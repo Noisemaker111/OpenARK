@@ -1,0 +1,208 @@
+/// Where a socket on a cooked dino skeleton sits, from the mesh's reference pose.
+namespace blood_ark_server
+
+/// A position and turn in mesh component space.
+priv struct BonePose {
+    priv name: str
+    priv qx: f32
+    priv qy: f32
+    priv qz: f32
+    priv qw: f32
+    priv pos: Vec3
+    priv scale: Vec3
+}
+
+/// A cooked mesh in its reference pose, with the skeleton's sockets and the dino's mesh component.
+pub struct RigPose {
+    bones: Vec<BonePose>
+    sockets: Vec<(str, str, Vec3)>
+    mesh_loc: Vec3
+    mesh_yaw: f32
+    mesh_scale: Vec3
+}
+
+/// @derived UE4.5 native FVector/FRotator tagged struct payload (three little-endian floats)
+fn cooked_vec3(v: blood_ark_core.PropertyValue) -> Option<Vec3> {
+    let bytes = match v { .Binary { bytes } => bytes.clone(), .Raw { bytes } => bytes.clone(), _ => return .None }
+    if bytes.len() != 12u64 { return .None }
+    .Some(Vec3.new(f32_le(bytes, 0u64), f32_le(bytes, 4u64), f32_le(bytes, 8u64)))
+}
+
+/// @derived UE4.5 FArchive little-endian int32
+priv fn u32_le(b: Vec<u8>, at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1u64].to_u32() << 8u32) | (b[at + 2u64].to_u32() << 16u32) | (b[at + 3u64].to_u32() << 24u32)
+}
+
+/// @derived UE4.5 FArchive little-endian float
+priv fn f32_le(b: Vec<u8>, at: u64) -> f32 {
+    std.f32.from_bits(u32_le(b, at))
+}
+
+/// @derived UE4.5 FQuat::RotateVector
+priv fn quat_rotate(b: BonePose, v: Vec3) -> Vec3 {
+    let tx = b.qy * v.z - b.qz * v.y + b.qw * v.x
+    let ty = b.qz * v.x - b.qx * v.z + b.qw * v.y
+    let tz = b.qx * v.y - b.qy * v.x + b.qw * v.z
+    Vec3.new(
+        v.x + 2.0f32 * (b.qy * tz - b.qz * ty),
+        v.y + 2.0f32 * (b.qz * tx - b.qx * tz),
+        v.z + 2.0f32 * (b.qx * ty - b.qy * tx),
+    )
+}
+
+/// @derived UE4.5 FTransform point transform: translation + rotation * (scale * point)
+priv fn bone_point(b: BonePose, p: Vec3) -> Vec3 {
+    let r = quat_rotate(b, Vec3.new(p.x * b.scale.x, p.y * b.scale.y, p.z * b.scale.z))
+    Vec3.new(b.pos.x + r.x, b.pos.y + r.y, b.pos.z + r.z)
+}
+
+/// The mesh's `FReferenceSkeleton`, each bone composed onto its parent.
+/// @derived USkeletalMesh::Serialize strip flags, FBoxSphereBounds, FSkeletalMaterial array, FReferenceSkeleton (FMeshBoneInfo array, FTransform array)
+priv fn read_bone_poses(pkg: blood_ark_core.UassetPackage, b: Vec<u8>) -> Vec<BonePose> {
+    let out = Vec.new<BonePose>()
+    let n = b.len()
+    if n < 38u64 { return out }
+    let materials = u32_le(b, 30u64).to_u64()
+    if materials > n / 8u64 { return out }
+    let at = 34u64 + materials * 8u64
+    if at + 4u64 > n { return out }
+    let count = u32_le(b, at).to_u64()
+    if count > n / 52u64 { return out }
+    let info = at + 4u64
+    let poses = info + count * 12u64 + 4u64
+    if poses + count * 40u64 > n { return out }
+    for i in 0..count {
+        let row = info + i * 12u64
+        let name_index = u32_le(b, row).to_u64()
+        let name = if name_index < pkg.names.len() { pkg.names[name_index].to_string_lossy() } else { "" }
+        let parent = u32_le(b, row + 8u64).to_u64()
+        let t = poses + i * 40u64
+        let local = BonePose {
+            name: move name,
+            qx: f32_le(b, t), qy: f32_le(b, t + 4u64), qz: f32_le(b, t + 8u64), qw: f32_le(b, t + 12u64),
+            pos: Vec3.new(f32_le(b, t + 16u64), f32_le(b, t + 20u64), f32_le(b, t + 24u64)),
+            scale: Vec3.new(f32_le(b, t + 28u64), f32_le(b, t + 32u64), f32_le(b, t + 36u64)),
+        }
+        if parent < out.len() {
+            let pos = bone_point(out[parent], local.pos)
+            let qx = out[parent].qw * local.qx + out[parent].qx * local.qw + out[parent].qy * local.qz - out[parent].qz * local.qy
+            let qy = out[parent].qw * local.qy - out[parent].qx * local.qz + out[parent].qy * local.qw + out[parent].qz * local.qx
+            let qz = out[parent].qw * local.qz + out[parent].qx * local.qy - out[parent].qy * local.qx + out[parent].qz * local.qw
+            let qw = out[parent].qw * local.qw - out[parent].qx * local.qx - out[parent].qy * local.qy - out[parent].qz * local.qz
+            let s = out[parent].scale
+            local.scale = Vec3.new(s.x * local.scale.x, s.y * local.scale.y, s.z * local.scale.z)
+            local.pos = pos
+            local.qx = qx
+            local.qy = qy
+            local.qz = qz
+            local.qw = qw
+        }
+        out.push(local)
+    }
+    out
+}
+
+/// The `SkeletalMeshSocket` exports of `pkg` as (socket, bone, offset on the bone).
+/// @derived UE4.5 USkeletalMeshSocket SocketName, BoneName, RelativeLocation
+priv fn read_sockets(pkg: blood_ark_core.UassetPackage, raw: [u8], mut out: Vec<(str, str, Vec3)>) {
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "SkeletalMeshSocket" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw, i) else { continue }
+        let name = ""
+        let bone = ""
+        let at = Vec3.zero()
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let prop = pkg.name(p.name)
+            if prop == "SocketName" && p.value is .Name { v } { name = pkg.name(v) }
+            if prop == "BoneName" && p.value is .Name { v } { bone = pkg.name(v) }
+            if prop == "RelativeLocation" { at = cooked_vec3(p.value) ?? Vec3.zero() }
+        }
+        out.push((move name, move bone, at))
+    }
+}
+
+/// A property of the dino's `CharacterMesh0`, most derived Blueprint first.
+/// @derived UE4.5 cooked class default subobject inheritance (CharacterMesh0 USkeletalMeshComponent)
+priv fn mesh_property(roots: ArkMapRoots, dino: str, prop: str) -> Option<(blood_ark_core.UassetPackage, blood_ark_core.PropertyValue)> needs { std.sys.Fs } {
+    let cur = dino.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        for i in 0..pkg.exports.len() {
+            if pkg.name(pkg.exports[i].object_name) != "CharacterMesh0" { continue }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            for j in 0..props.props.len() {
+                if pkg.name(props.props[j].name) == prop { return .Some((move pkg, props.props[j].value.clone())) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    .None
+}
+
+/// The skeleton, sockets and mesh placement of the dino Blueprint at `dino`.
+/// @derived UE4.5 USkeletalMeshComponent::GetSocketTransform over the reference pose, mesh Skeleton sockets overridden by mesh sockets
+pub fn load_rig_pose(roots: ArkMapRoots, dino: str) -> Option<RigPose> needs { std.sys.Fs } {
+    let .Some((owner, mesh)) = mesh_property(roots, dino, "SkeletalMesh") else { return .None }
+    let .Object { index } = mesh else { return .None }
+    let mesh_path = import_package_path(owner, index)
+    let .Some(raw) = read_cooked_package(roots, mesh_path) else { return .None }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    let bones = Vec.new<BonePose>()
+    let skeleton = ""
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if import_object_name(pkg, ex.class_index) != "SkeletalMesh" { continue }
+        if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return .None }
+        let start = ex.serial_offset.to_u64()
+        let end = start + ex.serial_size.to_u64()
+        if end > raw.len() { return .None }
+        let body: Option<blood_ark_core.ExportBody> = try {
+            .Some(pkg.read_body(raw.view_of()[start..end], ex.class_index, ex.object_flags)?)
+        } catch {
+            blood_ark_core.UassetError { .. } => .None
+        }
+        let .Some(body) = body else { return .None }
+        bones = read_bone_poses(pkg, body.native_bytes)
+        if body.props is .Some(props) {
+            for j in 0..props.props.len() {
+                if pkg.name(props.props[j].name) == "Skeleton" && props.props[j].value is .Object { index } {
+                    skeleton = import_package_path(pkg, index)
+                }
+            }
+        }
+    }
+    if bones.is_empty() { return .None }
+    let sockets = Vec.new<(str, str, Vec3)>()
+    read_sockets(pkg, raw.view_of(), mut sockets)
+    if read_cooked_package(roots, skeleton) is .Some(skel_raw) && parse_cooked_package(skel_raw.view_of()) is .Some(skel) {
+        read_sockets(skel, skel_raw.view_of(), mut sockets)
+    }
+    let mesh_loc = match mesh_property(roots, dino, "RelativeLocation") { .Some((_, v)) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
+    let rot = match mesh_property(roots, dino, "RelativeRotation") { .Some((_, v)) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
+    let mesh_scale = match mesh_property(roots, dino, "RelativeScale3D") { .Some((_, v)) => cooked_vec3(v) ?? Vec3.new(1.0f32, 1.0f32, 1.0f32), .None => Vec3.new(1.0f32, 1.0f32, 1.0f32) }
+    // FRotator serializes as (Pitch, Yaw, Roll).
+    .Some(RigPose { bones, sockets, mesh_loc, mesh_yaw: rot.y, mesh_scale })
+}
+
+/// Socket `name` relative to the actor's position: x ahead, y right, z up from the capsule centre.
+/// @derived UE4.5 USkeletalMeshComponent::GetSocketTransform, ACharacter mesh component relative to the capsule
+pub fn RigPose.socket(rig: RigPose, name: str) -> Option<Vec3> {
+    for i in 0..rig.sockets.len() {
+        if rig.sockets[i].0 != name { continue }
+        for b in 0..rig.bones.len() {
+            if rig.bones[b].name != rig.sockets[i].1 { continue }
+            let p = bone_point(rig.bones[b], rig.sockets[i].2)
+            let x = p.x * rig.mesh_scale.x
+            let y = p.y * rig.mesh_scale.y
+            let rad = rig.mesh_yaw * (std.f32.PI / 180.0f32)
+            let c = std.f32.cos(rad)
+            let s = std.f32.sin(rad)
+            return .Some(Vec3.new(rig.mesh_loc.x + c * x - s * y, rig.mesh_loc.y + s * x + c * y, rig.mesh_loc.z + p.z * rig.mesh_scale.z))
+        }
+        return .None
+    }
+    .None
+}

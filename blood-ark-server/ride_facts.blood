@@ -1,6 +1,5 @@
-/// Which saddle fits which dino, and how any cooked dino moves and bites under a rider. The 7
-/// built-in mounts keep their table in `riding.blood`; every other class is read from its
-/// Blueprint the first time it is saddled or ridden.
+/// Which saddle fits which dino, and how any cooked dino moves and bites under a rider, read from
+/// its Blueprint the first time it is saddled or ridden.
 namespace blood_ark_server
 
 /// Beds and saddles, kept out of the hand-written catalog chain.
@@ -26,12 +25,6 @@ pub fn saddle_fits(kind: u16, species_id: u16, tag: str) -> bool {
     }
 }
 
-/// How actor `i` handles under a rider.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBasedOn riding movement from the dino's own CharacterMovementComponent
-pub fn ride_of(gp: ActorGameplay.SoA, i: u64) -> MountProfile {
-    if gp.species_id[i] <= DINO_SPECIES_LAST { mount_profile(gp.species_id[i]) } else { gp.ride[i] }
-}
-
 /// A Name default on a cooked Blueprint or its parents.
 /// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 priv fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> Option<str> needs { std.sys.Fs } {
@@ -51,44 +44,226 @@ priv fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> O
     .None
 }
 
-/// Reads actor `di`'s saddle tag, and for a class beyond the built-in ones its riding numbers.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter bAllowRiding, CustomTag, RunningSpeedModifier, bIsFlyerDino
-pub fn ArkServer.prepare_ride(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
-    if di >= srv.gameplay.len() || srv.actors.kind[di] == KIND_PLAYER || !srv.gameplay.ride_tag[di].is_empty() { return }
-    let species = srv.gameplay.species_id[di]
-    let .Some(asset) = srv.dino_asset(species) else { return }
-    let roots = srv.dino_registry.roots.clone()
-    if roots.content_root.is_empty() { return }
-    let pkg = asset.bp_package.clone()
-    let tag = cooked_class_name(roots, pkg, "CustomTag") ?? (cooked_class_name(roots, pkg, "DinoNameTag") ?? "")
-    srv.gameplay.ride_tag[di] = move tag
-    if species <= DINO_SPECIES_LAST { return }
-    if !(read_cooked_class_bool(roots, pkg, "bAllowRiding") ?? false) { return }
+/// Per-species mounted movement, stamina, flight and attacks, all read from the dino Blueprint.
+@derive(Copy, Eq, Show)
+pub struct MountProfile {
+    pub species_id: u16
+    pub rideable: bool
+    pub can_fly: bool
+    pub can_jump: bool
+    pub walk_speed: f32
+    pub sprint_speed: f32
+    pub fly_speed: f32
+    pub jump_z: f32
+    pub sprint_stamina_per_sec: f32
+    pub fly_stamina_per_sec: f32
+    pub jump_stamina_cost: f32
+    /// The rider's socket from the dino's position: ahead, right and up.
+    pub rider_ahead: f32
+    pub rider_right: f32
+    pub rider_up: f32
+    pub capsule_radius: f32
+    pub capsule_half_height: f32
+    pub primary_damage: f32
+    pub primary_range_cm: f32
+    pub primary_cooldown: f32
+    pub primary_stamina_cost: f32
+    pub secondary_damage: f32
+    pub secondary_range_cm: f32
+    pub secondary_cooldown: f32
+    pub secondary_stamina_cost: f32
+    pub secondary_is_roar: bool
+}
+
+/// A dino nobody has saddled or ridden yet.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter bAllowRiding off
+pub fn MountProfile.unread() -> MountProfile {
+    MountProfile {
+        species_id: SPECIES_PLAYER, rideable: false, can_fly: false, can_jump: false,
+        walk_speed: 0.0f32, sprint_speed: 0.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+        sprint_stamina_per_sec: 0.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+        rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
+        primary_damage: 0.0f32, primary_range_cm: 0.0f32, primary_cooldown: 0.0f32, primary_stamina_cost: 0.0f32,
+        secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 0.0f32, secondary_stamina_cost: 0.0f32,
+        secondary_is_roar: false,
+    }
+}
+
+/// How actor `i` handles under a rider.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBasedOn riding movement from the dino's own CharacterMovementComponent
+pub fn ride_of(gp: ActorGameplay.SoA, i: u64) -> MountProfile {
+    gp.ride[i]
+}
+
+/// Where the rider of a dino at `dino` facing `yaw` degrees sits.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider attaches to the mesh's RiderSocketName
+pub fn rider_point(prof: MountProfile, dino: Vec3, yaw: f32) -> Vec3 {
+    let rad = yaw * (std.f32.PI / 180.0f32)
+    let c = std.f32.cos(rad)
+    let s = std.f32.sin(rad)
+    Vec3.new(dino.x + c * prof.rider_ahead - s * prof.rider_right, dino.y + s * prof.rider_ahead + c * prof.rider_right, dino.z + prof.rider_up)
+}
+
+/// One `FDinoAttackInfo` of the Blueprint's `AttackInfos`.
+priv struct CookedAttack {
+    priv name: str
+    priv range: f32
+    priv interval: f32
+    priv rider_interval: f32
+    priv stamina: f32
+    priv damage: f32
+    priv radius: f32
+    priv prevented_with_rider: bool
+    priv sockets: Vec<str>
+}
+
+/// @derived ShooterGameServer.pdb FDinoAttackInfo AttackRange, AttackInterval, RiderAttackInterval, StaminaCost, MeleeDamageAmount, MeleeSwingRadius, MeleeSwingSockets
+priv fn read_attacks(chain: Vec<ChainLink>) -> Vec<CookedAttack> {
+    let out = Vec.new<CookedAttack>()
+    let .Some((c, v)) = chain_value(chain, "AttackInfos", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let a = CookedAttack {
+            name: "", range: 0.0f32, interval: 0.0f32, rider_interval: 0.0f32, stamina: 0.0f32, damage: 0.0f32,
+            radius: 0.0f32, prevented_with_rider: false, sockets: Vec.new<str>(),
+        }
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            if name == "AttackName" && p.value is .Name { v: n } { a.name = chain[c].pkg.name(n) }
+            if name == "AttackRange" { a.range = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "RiderAttackInterval" { a.rider_interval = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "StaminaCost" { a.stamina = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "MeleeDamageAmount" { a.damage = (cooked_i32(p.value) ?? 0i32).to_f32() }
+            if name == "MeleeSwingRadius" { a.radius = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "bPreventWithRider" && p.tag is .Bool { value } { a.prevented_with_rider = value != 0u8 }
+            if name == "MeleeSwingSockets" && p.value is .Array { items: names } {
+                for s in 0..names.len() {
+                    if names[s] is .Name { v: n } { a.sockets.push(chain[c].pkg.name(n)) }
+                }
+            }
+        }
+        out.push(a)
+    }
+    out
+}
+
+/// How far ahead of the dino's centre a swing reaches: its farthest swing socket plus the sweep radius.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMeleeSwing sphere sweeps of MeleeSwingRadius at MeleeSwingSockets
+priv fn swing_reach(rig: RigPose, chain: Vec<ChainLink>, sockets: Vec<str>, radius: f32, capsule_radius: f32) -> f32 {
+    let far = capsule_radius
+    let named = sockets.len()
+    for i in 0..named {
+        if rig.socket(sockets[i]) is .Some(p) {
+            let d = std.f32.sqrt(p.x * p.x + p.y * p.y)
+            if d > far { far = d }
+        }
+    }
+    if named == 0u64 && chain_value(chain, "MeleeSwingSockets", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Name { v: n } && rig.socket(chain[c].pkg.name(n)) is .Some(p) {
+                let d = std.f32.sqrt(p.x * p.x + p.y * p.y)
+                if d > far { far = d }
+            }
+        }
+    }
+    far + radius
+}
+
+/// The mount profile of the dino Blueprint at `pkg`, or `.None` when stock does not let it be ridden
+/// or its mesh has no rider socket.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter bAllowRiding, bIsFlyerDino, RunningSpeedModifier, RiderSocketName "RiderSocket" (0x005d0530), APrimalDinoCharacter::DoAttack StaminaCost else MeleeAttackStaminaCost
+pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<MountProfile> needs { std.sys.Fs } {
+    if !(read_cooked_class_bool(roots, pkg, "bAllowRiding") ?? false) { return .None }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, pkg, mut chain)
+    let .Some(rig) = load_rig_pose(roots, pkg) else { return .None }
+    let socket = "RiderSocket"
+    if chain_value(chain, "RiderSocketName", 0i32) is .Some((c, v)) && v is .Name { v: n } { socket = chain[c].pkg.name(n) }
+    let .Some(seat) = rig.socket(socket) else { return .None }
 
     let walk = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxWalkSpeed") ?? 600.0f32
-    let run = read_cooked_class_f32(roots, pkg, "RunningSpeedModifier") ?? SPRINT_SPEED_MULT
+    let run = chain_f32(chain, "RunningSpeedModifier", 0i32, SPRINT_SPEED_MULT)
     let fly = read_cooked_class_bool(roots, pkg, "bIsFlyerDino") ?? false
     let jump_z = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "JumpZVelocity") ?? 0.0f32
     let status = status_chain(roots, pkg)
-    let ai = load_dino_ai(roots, pkg, srv.dino_registry.teams) ?? DinoAi.unread()
     let half = read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleHalfHeight") ?? 88.0f32
-    srv.not_1to1("ride-profile:${asset.class_name}", "saddle height is the capsule top, and ridden attack cooldown, secondary attack and harvest bonuses are not read")
-    srv.gameplay.ride[di] = MountProfile {
-        species_id: species, rideable: true, can_fly: fly, can_swim: false, can_jump: jump_z > 0.0f32,
-        walk_speed: walk, sprint_speed: walk * run,
-        fly_speed: if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 },
-        jump_z,
-        sprint_stamina_per_sec: -chain_f32(status, "RunningStaminaConsumptionRate", 0i32, -4.0f32),
-        fly_stamina_per_sec: if fly { -chain_f32(status, "SwimmingOrFlyingStaminaConsumptionRate", 0i32, -3.0f32) } else { 0.0f32 },
-        jump_stamina_cost: -chain_f32(status, "JumpStaminaConsumption", 0i32, -7.0f32),
-        saddle_height_cm: half,
-        capsule_radius: read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleRadius") ?? 34.0f32,
-        capsule_half_height: half,
-        primary_damage: ai.melee_damage, primary_range_cm: ai.attack_range, primary_cooldown: 1.0f32, primary_stamina_cost: 0.0f32,
-        secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 1.0f32, secondary_stamina_cost: 0.0f32,
-        secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
-        tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 1.0f32,
+    let radius = read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleRadius") ?? 34.0f32
+    let swing_damage = chain_f32_or_i32(chain, "MeleeDamageAmount")
+    let swing_radius = chain_f32(chain, "MeleeSwingRadius", 0i32, 0.0f32)
+    let swing_stamina = chain_f32(chain, "MeleeAttackStaminaCost", 0i32, 0.0f32)
+
+    let prof = MountProfile.unread()
+    prof.species_id = species
+    prof.rideable = true
+    prof.can_fly = fly
+    prof.can_jump = jump_z > 0.0f32
+    prof.walk_speed = walk
+    prof.sprint_speed = walk * run
+    prof.fly_speed = if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 }
+    prof.jump_z = jump_z
+    prof.sprint_stamina_per_sec = -chain_f32(status, "RunningStaminaConsumptionRate", 0i32, -4.0f32)
+    prof.fly_stamina_per_sec = if fly { -chain_f32(status, "SwimmingOrFlyingStaminaConsumptionRate", 0i32, -3.0f32) } else { 0.0f32 }
+    prof.jump_stamina_cost = -chain_f32(status, "JumpStaminaConsumption", 0i32, -7.0f32)
+    prof.rider_ahead = seat.x
+    prof.rider_right = seat.y
+    // Actor positions here are at the feet; the socket is measured from the capsule centre.
+    prof.rider_up = half + seat.z
+    prof.capsule_radius = radius
+    prof.capsule_half_height = half
+
+    let attacks = read_attacks(chain)
+    for i in 0..attacks.len() {
+        if i > 1u64 { break }
+        if attacks[i].prevented_with_rider { continue }
+        let interval = if attacks[i].rider_interval > 0.0f32 { attacks[i].rider_interval } else { attacks[i].interval }
+        let stamina = if attacks[i].stamina > 0.0f32 { attacks[i].stamina } else { swing_stamina }
+        let damage = if attacks[i].damage > 0.0f32 { attacks[i].damage } else if i == 0u64 { swing_damage } else { 0.0f32 }
+        let swing = if attacks[i].radius > 0.0f32 { attacks[i].radius } else { swing_radius }
+        let lower = ascii_lower_str(attacks[i].name)
+        let roar = damage <= 0.0f32 && (lower.contains("roar") || lower.contains("alert"))
+        let reach = if roar { attacks[i].range } else { swing_reach(rig, chain, attacks[i].sockets, swing, radius) }
+        if i == 0u64 {
+            prof.primary_damage = damage
+            prof.primary_range_cm = reach
+            prof.primary_cooldown = interval
+            prof.primary_stamina_cost = stamina
+        } else {
+            prof.secondary_damage = damage
+            prof.secondary_range_cm = reach
+            prof.secondary_cooldown = interval
+            prof.secondary_stamina_cost = stamina
+            prof.secondary_is_roar = roar
+        }
     }
+    .Some(prof)
+}
+
+/// @derived UE4.5 FIntProperty or FFloatProperty cooked default
+priv fn chain_f32_or_i32(chain: Vec<ChainLink>, prop: str) -> f32 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return 0.0f32 }
+    match cooked_i32(v) { .Some(n) => n.to_f32(), .None => cooked_f32(v) ?? 0.0f32 }
+}
+
+/// Reads actor `di`'s saddle tag and riding numbers from its Blueprint.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter CustomTag, bAllowRiding
+pub fn ArkServer.prepare_ride(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
+    if di >= srv.gameplay.len() || srv.actors.kind[di] == KIND_PLAYER || (srv.gameplay.ride[di].rideable && !srv.gameplay.ride_tag[di].is_empty()) { return }
+    let species = srv.gameplay.species_id[di]
+    let .Some(asset) = srv.dino_asset(species) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() {
+        srv.not_1to1("mount-without-content", "no cooked content, so no dino can be ridden")
+        return
+    }
+    let pkg = asset.bp_package.clone()
+    let tag = cooked_class_name(roots, pkg, "CustomTag") ?? (cooked_class_name(roots, pkg, "DinoNameTag") ?? "")
+    srv.gameplay.ride_tag[di] = move tag
+    let .Some(prof) = load_mount_profile(roots, species, pkg) else { return }
+    srv.gameplay.ride[di] = prof
+    srv.not_1to1("ride-profile:${asset.class_name}", "rider sits at the reference-pose socket; pounce root motion and mounted harvest effectiveness are not ported")
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::Use equipping a dino's saddle slot

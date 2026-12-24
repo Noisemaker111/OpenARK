@@ -166,11 +166,13 @@ fn ArkServer.transfer_item(
         let want = if qty == 0u32 || qty > have { have } else { qty }
         if !dst.container_can_add(capacity, src.items[found].kind, want) { return .None }
     }
+    if from is .Actor { i } && srv.saddle_in_use(i, item_id) { return .None }
     let .Some(moved) = src.move_stack(mut dst, item_id, qty, slot_index, srv.workshop_mods) else { return .None }
     let _ = srv.refresh_copy(from, mut src)
     let _ = srv.refresh_copy(to, mut dst)
     srv.commit_inventory(from, move src, .Some(pi), false)
     srv.commit_inventory(to, move dst, .Some(pi), show_hud)
+    if from is .Actor { i } { srv.drop_missing_saddle(i) }
     .Some(moved)
 }
 

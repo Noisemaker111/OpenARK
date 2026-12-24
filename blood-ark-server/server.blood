@@ -270,6 +270,9 @@ pub fn ArkServer.new(
 
     let pc_net_cache = build_player_controller_net_cache()
     add_death_rpcs(mut pc_net_cache)
+    add_equip_remote_rpc(mut pc_net_cache)
+    let dino_net_cache = build_dino_character_net_cache()
+    add_riding_rpcs(mut dino_net_cache)
 
     let char_net_cache = build_shooter_character_net_cache()
     // Stock v361.7 `AShooterCharacter` live gameplay C2S RPCs (ShooterGameServer.pdb).
@@ -347,7 +350,7 @@ pub fn ArkServer.new(
         ps_net_cache: build_player_state_net_cache(),
         char_net_cache: move char_net_cache,
         weapon_net_cache: build_shooter_weapon_net_cache(),
-        dino_net_cache: build_dino_character_net_cache(),
+        dino_net_cache: move dino_net_cache,
         inv_net_cache: build_inventory_component_net_cache(),
         mv_net_cache: build_character_movement_net_cache(),
         save_dir: "",

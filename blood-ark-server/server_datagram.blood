@@ -530,17 +530,7 @@ fn ArkServer.process_ue_datagram(
                 if dec_res is .Some(dec) {
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
-                            if rpc.function_name == "ServerClearRider" {
-                                srv.total_gameplay_rpcs += 1u64
-                                srv.peers[pi].gameplay_rpcs_handled += 1u64
-                                let side = parse_server_clear_rider_args(rpc.args) ?? 1i32
-                                if srv.peers[pi].player_actor_idx is .Some(ai) {
-                                    if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, side) is .Dismounted { .. } {
-                                        let char_guid = srv.peers[pi].char_guid
-                                        let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
-                                    }
-                                }
-                            }
+                            srv.handle_dino_rpc(pi, dg, rpc)
                         }
                     }
                 }

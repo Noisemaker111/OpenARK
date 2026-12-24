@@ -1,0 +1,115 @@
+/// Saddle slot, take-off, attacks and landing sent by a headless stock-protocol client over
+/// loopback UDP.
+namespace blood_ark_server
+
+test "over UDP a stock client saddles a Ptero, rides it into the air, attacks and lands" {
+    provide { std.sys.Host } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd)
+    let _ = try {
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    let gport = std.sys.Net.local_port(gfd) catch { std.sys.IoError { .. } => { assert false; return } }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Flight UDP", "TheIsland", gport, spawn_dino_herd(1u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let gz = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
+    srv.actors.px[0] = 280.0f32
+    srv.actors.py[0] = 0.0f32
+    srv.actors.pz[0] = gz
+    srv.actors.floor_z[0] = gz
+    srv.actors.mode[0] = MODE_WALKING
+    srv.actors.kind[0] = KIND_FLYER
+    srv.actors.stamina[0] = 500.0f32
+    srv.actors.max_stamina[0] = 500.0f32
+    srv.gameplay.species_id[0] = SPECIES_PTERO
+    srv.gameplay.is_tamed[0] = 1u8
+    srv.metadata[0].class_name = "Ptero_Character_BP_C"
+
+    let (conn, pm, ccache, pc_guid, _, dino_guid) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "Flyer", "76561198000777777", false,
+    ) catch { std.sys.IoError { .. } => { assert false; return } }
+    let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
+    let dino_inv = srv.peers[0].dino_inv_guids[0]
+    srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[pai]
+    let (saddle, _, _) = srv.inventories[0].add_item(ITEM_PTERO_SADDLE, 1u32, -1i32)
+
+    let pc_nc = build_player_controller_net_cache()
+    add_equip_remote_rpc(mut pc_nc)
+    let dino_nc = build_dino_character_net_cache()
+    add_riding_rpcs(mut dino_nc)
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout())
+    let dino_ch = ActorChannel.new(CH_IDX_FIRST_DINO, dino_guid, build_dino_character_layout())
+
+    // Saddle slot, then "Ride" from the radial menu.
+    let equip = Vec.new<RepPropValue>()
+    equip.push(.Object { v: dino_inv })
+    equip.push(saddle.to_prop_value())
+    let _ = try {
+        let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerEquipToRemoteInventory", equip, mut pm, ccache)?
+        let (b, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_request_mount_args(dino_guid, false), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 2u64)
+    assert srv.gameplay.saddle_item_kind[0] == ITEM_PTERO_SADDLE
+    assert srv.gameplay.mounted_dino_idx[pai] == 0i32
+
+    // Take off, and bite with the second attack, which costs its cooked 40 stamina.
+    let barrel = Vec.new<RepPropValue>()
+    barrel.push(.Int32 { v: 1i32 })
+    let _ = try {
+        let (a, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerRequestToggleFlight", Vec.new<RepPropValue>(), mut pm, ccache)?
+        let (b, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerRequestAttack", barrel, mut pm, ccache)?
+        conn.send_bunch(move a)?
+        conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    let stamina = srv.actors.stamina[0]
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 3u64)
+    assert srv.actors.mode[0] == MODE_FLYING && srv.actors.pz[0] > gz + 50.0f32
+    assert srv.total_mount_attacks == 1u64
+    assert stamina - srv.actors.stamina[0] > 40.0f32
+    assert srv.actors.pz[pai] > srv.actors.pz[0]
+
+    // A ridden saddle stays on; landing and dismounting free it.
+    let _ = try {
+        let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(dino_inv, saddle, 1i32, -1i32, false), mut pm, ccache)?
+        let (b, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerRequestToggleFlight", Vec.new<RepPropValue>(), mut pm, ccache)?
+        let (c, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerClearRider", encode_server_clear_rider_args(1i32), mut pm, ccache)?
+        let (d, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(dino_inv, saddle, 1i32, -1i32, false), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        conn.send_bunch(move b)?
+        conn.send_bunch(move c)?
+        conn.send_bunch(move d)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 4u64)
+    assert srv.gameplay.mounted_dino_idx[pai] == -1i32
+    assert srv.actors.mode[0] != MODE_FLYING
+    assert srv.gameplay.saddle_item_kind[0] == ITEM_NONE
+    assert srv.inventories[pai].count_kind(ITEM_PTERO_SADDLE) == 1u32
+    }
+}
+
+priv fn send_all(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection) needs { std.sys.Net } {
+    let out = conn.flush_net()
+    for i in 0..out.len() {
+        let _ = try { let _ = std.sys.Net.send_to(cfd, to, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+    }
+}

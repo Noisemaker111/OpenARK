@@ -11,7 +11,17 @@
 ///    hatched baby dinos with zero loss of untouched `.ark` sections.
 namespace blood_ark_server
 
+/// The cooked mount profile the server reads for `species` when it is first saddled or ridden.
+priv fn cooked_mount(srv: ArkServer, species: u16) -> MountProfile needs { std.sys.Fs } {
+    let .Some(asset) = srv.dino_asset(species) else { return MountProfile.unread() }
+    load_mount_profile(srv.dino_registry.roots, species, asset.bp_package) ?? MountProfile.unread()
+}
+
 test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar & ptero 3D flight physics" {
+    provide { std.sys.Host } {
+    let cooked = ArkServer.new("Mounts", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
+    cooked.on_fixture = true
+    cooked.load_cooked_content("")
     let col = CollisionWorld.build_island_beach_fixture()
     let sw = StructureWorld.new()
     let table = SpeciesStatTable.stock()
@@ -48,9 +58,15 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
         } else if is_p {
             row.targeting_team = TEAM_PLAYER_BASE + 1i32
         }
+        if i >= 1u64 && i <= 3u64 { row.ride = cooked_mount(cooked, sp_ids[i]) }
         gp.push(row)
         invs.push(ActorInventory.new(i, NetworkGuid.invalid(), st.max_weight))
     }
+    assert gp.ride[1].rideable && gp.ride[2].can_fly && gp.ride[3].secondary_is_roar
+    assert gp.ride[1].walk_speed == 480.0f32 && gp.ride[1].primary_damage == 15.0f32 && gp.ride[1].secondary_cooldown == 9.0f32
+    assert gp.ride[3].primary_damage == 62.0f32 && gp.ride[3].primary_cooldown == 0.4f32 && gp.ride[3].secondary_cooldown == 15.0f32
+    // The rider sits on the cooked `RiderSocket`, not on top of the capsule.
+    assert gp.ride[3].rider_up > 380.0f32 && gp.ride[3].rider_ahead > 150.0f32
 
     // 1. Mount rejected without saddle; wrong saddle rejected; matching saddle accepted!
     assert request_mount_dino(mut actors, mut gp, 0u64, 1u64) is .Rejected { .. }
@@ -84,7 +100,7 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
     }
     let mr1 = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 1u64, mv_sprint, FIXED_DT_30HZ)
     assert mr1.stamina < stam0
-    assert mr1.rider_pos.z > mr1.dino_pos.z + 100.0f32
+    assert mr1.rider_pos.z == mr1.dino_pos.z + gp.ride[1].rider_up
 
     // Raptor jump!
     let mv_jump = ServerMoveArgs {
@@ -102,12 +118,18 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
 
     // 3. Raptor secondary pounce leap + damage/torpor against wild Dodo!
     actors.mode[1] = MODE_WALKING
-    actors.px[4] = actors.px[1] + 380.0f32
+    actors.px[4] = actors.px[1] + 300.0f32
     actors.py[4] = actors.py[1]
     let fol = FoliageHarvestGrid.empty()
     let pounce = perform_mount_attack(mut actors, mut gp, col, sw, mut fol, 0u64, 1u64, MOUNT_ATTACK_SECONDARY, mults)
-    assert pounce.performed && pounce.pounced && pounce.targets_hit == 1u32
-    assert pounce.kills == 1u32 && pounce.item1_kind == ITEM_RAW_MEAT && pounce.item1_qty > 0u32
+    assert pounce.performed && pounce.targets_hit == 1u32
+    // Each attack waits its own cooked interval; the primary is still ready, and bites the corpse.
+    assert !perform_mount_attack(mut actors, mut gp, col, sw, mut fol, 0u64, 1u64, MOUNT_ATTACK_SECONDARY, mults).performed
+    gp.is_dead[4] = 1u8
+    gp.tame_food_count[4] = 2u32
+    actors.px[4] = actors.px[1] + 100.0f32
+    let bite = perform_mount_attack(mut actors, mut gp, col, sw, mut fol, 0u64, 1u64, MOUNT_ATTACK_PRIMARY, mults)
+    assert bite.performed && bite.item1_kind == ITEM_RAW_MEAT && bite.item1_qty == 2u32 && gp.tame_food_count[4] == 1u32
 
     // Dismount Raptor
     assert request_dismount_dino(mut actors, mut gp, col, sw, 0u64, 1i32) is .Dismounted { .. }
@@ -178,7 +200,8 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
     raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 1u32, x: actors.px[3] + 100.0f32, y: actors.py[3], z: actors.pz[3], scale: 1.5f32, kind: FOLIAGE_TREE, blocking: 1u8 })
     let fol2 = FoliageHarvestGrid.from_raw_instances(raw_f, 120.0f32)
     let rex_harv = perform_mount_attack(mut actors, mut gp, col, sw, mut fol2, 0u64, 3u64, MOUNT_ATTACK_PRIMARY, mults)
-    assert rex_harv.performed && rex_harv.harvested_node && rex_harv.item1_kind == ITEM_WOOD && rex_harv.item1_qty >= 25u32
+    assert rex_harv.performed && rex_harv.harvested_node && rex_harv.item1_kind == ITEM_WOOD && rex_harv.item1_qty > 0u32
+    }
 }
 
 test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection rejects corrupt archives" {
@@ -477,6 +500,7 @@ test "end-to-end UDP: equip saddle, mount Rex via ServerRequestMount, move, bite
 
     let srv = ArkServer.new("OpenARK Slice 7 Ride UDP", "TheIsland", gport, spawn_dino_herd(4u64))
     srv.on_fixture = true
+    srv.load_cooked_content("")
     // Configure dino[0] as a tamed Rex near beach spawn (280, 0) & dino[1] as wild Dodo target at (420, 0)
     let rex_st = srv.species_stats.get_stats(SPECIES_REX)
     let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
@@ -566,6 +590,22 @@ test "end-to-end UDP: equip saddle, mount Rex via ServerRequestMount, move, bite
     assert srv.actors.px[0] > 300.0f32
     assert srv.total_mount_attacks == 1u64
     assert srv.gameplay.is_dead[1] == 1u8
+
+    // The dino's own `ServerRequestAttack` bites the corpse for meat and hide.
+    add_riding_rpcs(mut dino_nc)
+    srv.gameplay.attack_cooldown[0] = 0.0f32
+    let ch_bite = ActorChannel.new(CH_IDX_FIRST_DINO, dino_guid, build_dino_character_layout())
+    let bite_args = Vec.new<RepPropValue>()
+    bite_args.push(.Int32 { v: 0i32 })
+    let _ = try {
+        let (bb, _) = ch_bite.build_client_rpc_bunch(dino_nc, dino_guid, "ServerRequestAttack", bite_args, mut pm, ccache)?
+        conn.send_bunch(move bb)?
+        true
+    } catch { NetError { .. } => false }
+    let opb = conn.flush_net()
+    for oi in 0..opb.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, opb[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    srv.poll_udp(qfd, gfd, 3u64)
+    assert srv.total_mount_attacks == 2u64
     assert srv.inventories[0].count_kind(ITEM_RAW_MEAT) > 0u32
 
     // 3. Dismount via stock PrimalDinoCharacter::ServerClearRider (RPC 214) over UDP!

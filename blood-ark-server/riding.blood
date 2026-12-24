@@ -7,9 +7,9 @@
 ///   `PrimalDinoCharacter::ServerClearRider` (RPC 214), enforcing tamed tribe ownership & saddle checks.
 /// - Forwarding `ServerMove` onto the mounted dino's species-specific walk/sprint/stamina/jump/fly
 ///   physics grounded on real `TheIsland` heightfields + SAH BVH + dynamic placed structures.
-/// - Mount primary & secondary attacks (`ServerStartWeaponFire` / `ServerStartWeaponAltFire`):
-///   Rex bite + roar fear, Raptor slash + pounce leap/stun, Trike gore + charge + berry/wood harvest
-///   bonuses, Ptero bite + barrel roll, Carno bite + headbutt, Para harvest, and Mega chomp.
+/// - Flight toggle (`ServerRequestToggleFlight`) and primary/secondary attacks (`ServerRequestAttack`,
+///   weapon fire) with the damage, reach, stamina and rider interval of the dino's cooked
+///   `AttackInfos` (`ride_facts.blood`).
 namespace blood_ark_server
 
 // ============================================================================
@@ -58,138 +58,6 @@ pub fn saddle_armor_for_item(kind: u16, durability: f32) -> f32 {
     let bonus = if durability > 100.0f32 { (durability - 100.0f32) * 0.5f32 } else { 0.0f32 }
     let base = match cooked_saddle(kind) { .Some(s) => s.armor, .None => 25.0f32 }
     base + bonus
-}
-
-/// Per-species mounted movement, stamina, jump/fly, and combat/harvest profile.
-@derive(Copy, Eq, Show)
-pub struct MountProfile {
-    pub species_id: u16
-    pub rideable: bool
-    pub can_fly: bool
-    pub can_swim: bool
-    pub can_jump: bool
-    pub walk_speed: f32
-    pub sprint_speed: f32
-    pub fly_speed: f32
-    pub jump_z: f32
-    pub sprint_stamina_per_sec: f32
-    pub fly_stamina_per_sec: f32
-    pub jump_stamina_cost: f32
-    pub saddle_height_cm: f32
-    pub capsule_radius: f32
-    pub capsule_half_height: f32
-    pub primary_damage: f32
-    pub primary_range_cm: f32
-    pub primary_cooldown: f32
-    pub primary_stamina_cost: f32
-    pub secondary_damage: f32
-    pub secondary_range_cm: f32
-    pub secondary_cooldown: f32
-    pub secondary_stamina_cost: f32
-    pub secondary_leap_cm: f32
-    pub secondary_torpor: f32
-    pub secondary_is_roar: bool
-    pub tree_harvest_mult: f32
-    pub rock_harvest_mult: f32
-    pub bush_harvest_mult: f32
-    pub corpse_harvest_mult: f32
-}
-
-pub fn mount_profile(species_id: u16) -> MountProfile {
-    if species_id == SPECIES_PARASAUR {
-        return MountProfile {
-            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: true,
-            walk_speed: 380.0f32, sprint_speed: 820.0f32, fly_speed: 0.0f32, jump_z: 420.0f32,
-            sprint_stamina_per_sec: 14.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 12.0f32,
-            saddle_height_cm: 135.0f32, capsule_radius: 48.0f32, capsule_half_height: 80.0f32,
-            primary_damage: 14.0f32, primary_range_cm: 320.0f32, primary_cooldown: 0.7f32, primary_stamina_cost: 4.0f32,
-            secondary_damage: 10.0f32, secondary_range_cm: 650.0f32, secondary_cooldown: 2.0f32, secondary_stamina_cost: 15.0f32,
-            secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: true,
-            tree_harvest_mult: 1.5f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 3.5f32, corpse_harvest_mult: 1.0f32,
-        }
-    }
-    if species_id == SPECIES_TRIKE {
-        return MountProfile {
-            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: false,
-            walk_speed: 320.0f32, sprint_speed: 680.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
-            sprint_stamina_per_sec: 16.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
-            saddle_height_cm: 150.0f32, capsule_radius: 62.0f32, capsule_half_height: 90.0f32,
-            primary_damage: 34.0f32, primary_range_cm: 360.0f32, primary_cooldown: 0.85f32, primary_stamina_cost: 6.0f32,
-            secondary_damage: 58.0f32, secondary_range_cm: 400.0f32, secondary_cooldown: 2.2f32, secondary_stamina_cost: 28.0f32,
-            secondary_leap_cm: 280.0f32, secondary_torpor: 25.0f32, secondary_is_roar: false,
-            tree_harvest_mult: 2.8f32, rock_harvest_mult: 1.2f32, bush_harvest_mult: 4.5f32, corpse_harvest_mult: 1.0f32,
-        }
-    }
-    if species_id == SPECIES_RAPTOR {
-        return MountProfile {
-            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: true,
-            walk_speed: 520.0f32, sprint_speed: 1120.0f32, fly_speed: 0.0f32, jump_z: 560.0f32,
-            sprint_stamina_per_sec: 15.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 14.0f32,
-            saddle_height_cm: 120.0f32, capsule_radius: 42.0f32, capsule_half_height: 72.0f32,
-            primary_damage: 22.0f32, primary_range_cm: 310.0f32, primary_cooldown: 0.55f32, primary_stamina_cost: 4.0f32,
-            secondary_damage: 42.0f32, secondary_range_cm: 360.0f32, secondary_cooldown: 1.8f32, secondary_stamina_cost: 24.0f32,
-            secondary_leap_cm: 420.0f32, secondary_torpor: 30.0f32, secondary_is_roar: false,
-            tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 3.5f32,
-        }
-    }
-    if species_id == SPECIES_CARNO {
-        return MountProfile {
-            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: false,
-            walk_speed: 480.0f32, sprint_speed: 980.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
-            sprint_stamina_per_sec: 16.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
-            saddle_height_cm: 185.0f32, capsule_radius: 58.0f32, capsule_half_height: 95.0f32,
-            primary_damage: 38.0f32, primary_range_cm: 370.0f32, primary_cooldown: 0.75f32, primary_stamina_cost: 6.0f32,
-            secondary_damage: 52.0f32, secondary_range_cm: 390.0f32, secondary_cooldown: 1.6f32, secondary_stamina_cost: 18.0f32,
-            secondary_leap_cm: 180.0f32, secondary_torpor: 15.0f32, secondary_is_roar: false,
-            tree_harvest_mult: 1.4f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 4.0f32,
-        }
-    }
-    if species_id == SPECIES_REX {
-        return MountProfile {
-            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: false,
-            walk_speed: 500.0f32, sprint_speed: 1020.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
-            sprint_stamina_per_sec: 18.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
-            saddle_height_cm: 265.0f32, capsule_radius: 78.0f32, capsule_half_height: 120.0f32,
-            primary_damage: 65.0f32, primary_range_cm: 460.0f32, primary_cooldown: 0.85f32, primary_stamina_cost: 8.0f32,
-            secondary_damage: 0.0f32, secondary_range_cm: 1100.0f32, secondary_cooldown: 3.0f32, secondary_stamina_cost: 20.0f32,
-            secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: true,
-            tree_harvest_mult: 3.2f32, rock_harvest_mult: 1.2f32, bush_harvest_mult: 1.5f32, corpse_harvest_mult: 5.0f32,
-        }
-    }
-    if species_id == SPECIES_PTERO {
-        return MountProfile {
-            species_id, rideable: true, can_fly: true, can_swim: false, can_jump: true,
-            walk_speed: 320.0f32, sprint_speed: 520.0f32, fly_speed: 1150.0f32, jump_z: 380.0f32,
-            sprint_stamina_per_sec: 12.0f32, fly_stamina_per_sec: 14.0f32, jump_stamina_cost: 10.0f32,
-            saddle_height_cm: 95.0f32, capsule_radius: 44.0f32, capsule_half_height: 60.0f32,
-            primary_damage: 20.0f32, primary_range_cm: 300.0f32, primary_cooldown: 0.65f32, primary_stamina_cost: 5.0f32,
-            secondary_damage: 54.0f32, secondary_range_cm: 380.0f32, secondary_cooldown: 2.0f32, secondary_stamina_cost: 35.0f32,
-            secondary_leap_cm: 480.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
-            tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 2.5f32,
-        }
-    }
-    if species_id == SPECIES_MEGA {
-        return MountProfile {
-            species_id, rideable: true, can_fly: false, can_swim: true, can_jump: false,
-            walk_speed: 340.0f32, sprint_speed: 760.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
-            sprint_stamina_per_sec: 14.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
-            saddle_height_cm: 110.0f32, capsule_radius: 60.0f32, capsule_half_height: 60.0f32,
-            primary_damage: 44.0f32, primary_range_cm: 360.0f32, primary_cooldown: 0.8f32, primary_stamina_cost: 6.0f32,
-            secondary_damage: 56.0f32, secondary_range_cm: 380.0f32, secondary_cooldown: 1.8f32, secondary_stamina_cost: 16.0f32,
-            secondary_leap_cm: 200.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
-            tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 4.0f32,
-        }
-    }
-    MountProfile {
-        species_id, rideable: false, can_fly: false, can_swim: false, can_jump: false,
-        walk_speed: 190.0f32, sprint_speed: 310.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
-        sprint_stamina_per_sec: 12.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
-        saddle_height_cm: 50.0f32, capsule_radius: 30.0f32, capsule_half_height: 45.0f32,
-        primary_damage: 5.0f32, primary_range_cm: 180.0f32, primary_cooldown: 1.0f32, primary_stamina_cost: 0.0f32,
-        secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 1.0f32, secondary_stamina_cost: 0.0f32,
-        secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
-        tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 1.0f32,
-    }
 }
 
 // ============================================================================
@@ -322,7 +190,7 @@ pub fn request_mount_dino(
     actors.az[dino_idx] = 0.0f32
     actors.max_walk_speed[dino_idx] = prof.walk_speed
 
-    let saddle_pos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx] + prof.saddle_height_cm)
+    let saddle_pos = rider_point(prof, Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx]), actors.yaw[dino_idx])
     actors.px[rider_idx] = saddle_pos.x
     actors.py[rider_idx] = saddle_pos.y
     actors.pz[rider_idx] = saddle_pos.z
@@ -606,7 +474,7 @@ pub fn step_mounted_move(
     actors.mode[dino_idx] = mode
 
     // Sync rider onto saddle socket!
-    let rider_pos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx] + prof.saddle_height_cm)
+    let rider_pos = rider_point(prof, Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx]), yaw)
     actors.px[rider_idx] = rider_pos.x
     actors.py[rider_idx] = rider_pos.y
     actors.pz[rider_idx] = rider_pos.z
@@ -642,7 +510,6 @@ pub struct MountAttackOutcome {
     pub kills: u32
     pub knockouts: u32
     pub roar_feared: u32
-    pub pounced: bool
     pub harvested_node: bool
     pub foliage_depleted: bool
     pub item1_kind: u16
@@ -663,7 +530,6 @@ priv fn empty_mount_attack(attack_kind: u8, species_id: u16) -> MountAttackOutco
         kills: 0u32,
         knockouts: 0u32,
         roar_feared: 0u32,
-        pounced: false,
         harvested_node: false,
         foliage_depleted: false,
         item1_kind: ITEM_NONE,
@@ -696,41 +562,21 @@ pub fn perform_mount_attack(
     }
     let sp_id = gp.species_id[dino_idx]
     let prof = ride_of(gp, dino_idx)
-    if gp.attack_cooldown[dino_idx] > 0.0f32 {
+    let is_sec = attack_kind == MOUNT_ATTACK_SECONDARY
+    let waiting = if is_sec { gp.alt_attack_cooldown[dino_idx] } else { gp.attack_cooldown[dino_idx] }
+    let has_attack = if is_sec { prof.secondary_damage > 0.0f32 || prof.secondary_is_roar } else { prof.primary_damage > 0.0f32 }
+    if waiting > 0.0f32 || !has_attack {
         return empty_mount_attack(attack_kind, sp_id)
     }
-    let is_sec = attack_kind == MOUNT_ATTACK_SECONDARY
     let stam_cost = if is_sec { prof.secondary_stamina_cost } else { prof.primary_stamina_cost }
     if actors.stamina[dino_idx] < stam_cost {
         return empty_mount_attack(attack_kind, sp_id)
     }
     actors.stamina[dino_idx] = actors.stamina[dino_idx] - stam_cost
-    gp.attack_cooldown[dino_idx] = if is_sec { prof.secondary_cooldown } else { prof.primary_cooldown }
+    if is_sec { gp.alt_attack_cooldown[dino_idx] = prof.secondary_cooldown } else { gp.attack_cooldown[dino_idx] = prof.primary_cooldown }
 
     let out = empty_mount_attack(attack_kind, sp_id)
     out.performed = true
-
-    // 1. Secondary leap/pounce/charge/barrel-roll impulse (Raptor pounce, Trike charge, Ptero roll)
-    if is_sec && prof.secondary_leap_cm > 0.0f32 {
-        let yaw_rad = actors.yaw[dino_idx] * (std.f32.PI / 180.0f32)
-        let from = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
-        let want = Vec3.new(
-            from.x + std.f32.cos(yaw_rad) * prof.secondary_leap_cm,
-            from.y + std.f32.sin(yaw_rad) * prof.secondary_leap_cm,
-            from.z,
-        )
-        let (land, _) = resolve_move_with_structures(col, sw, from, want, prof.capsule_radius, prof.capsule_half_height)
-        actors.px[dino_idx] = land.x
-        actors.py[dino_idx] = land.y
-        if actors.mode[dino_idx] != MODE_FLYING {
-            actors.pz[dino_idx] = land.z
-            actors.floor_z[dino_idx] = land.z
-        }
-        actors.px[rider_idx] = actors.px[dino_idx]
-        actors.py[rider_idx] = actors.py[dino_idx]
-        actors.pz[rider_idx] = actors.pz[dino_idx] + prof.saddle_height_cm
-        out.pounced = true
-    }
 
     let dpos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
     let my_team = gp.targeting_team[dino_idx]
@@ -758,13 +604,10 @@ pub fn perform_mount_attack(
         return out
     }
 
-    // 3. Melee cone/AoE combat sweep against enemy/wild dinos in reach
+    // 3. Melee sweep against enemy and wild dinos in reach
     let atk_dmg = if is_sec { prof.secondary_damage } else { prof.primary_damage }
-    let atk_torp = if is_sec { prof.secondary_torpor } else { 0.0f32 }
     let atk_range = if is_sec { prof.secondary_range_cm } else { prof.primary_range_cm }
     let r2 = atk_range * atk_range
-    let total_meat = 0u32
-    let total_hide = 0u32
     for j in 0..n {
         if j == dino_idx || j == rider_idx || gp.is_dead[j] != 0u8 {
             continue
@@ -776,7 +619,7 @@ pub fn perform_mount_attack(
         let dy = actors.py[j] - dpos.y
         let dz = actors.pz[j] - dpos.z
         if dx * dx + dy * dy + dz * dz <= r2 {
-            let hit = apply_damage_and_torpor(mut actors, mut gp, j, dino_idx.to_i32(), atk_dmg, atk_torp, mults)
+            let hit = apply_damage_and_torpor(mut actors, mut gp, j, dino_idx.to_i32(), atk_dmg, 0.0f32, mults)
             out.targets_hit += 1u32
             if hit.knocked_out {
                 out.knockouts += 1u32
@@ -785,37 +628,32 @@ pub fn perform_mount_attack(
             if hit.killed {
                 out.kills += 1u32
                 out.xp_gained = out.xp_gained + 18.0f32
-                if prof.corpse_harvest_mult > 1.0f32 {
-                    let meat_q = (4.0f32 * prof.corpse_harvest_mult * mults.harvest_mult + 0.5f32).to_u32()
-                    let hide_q = (3.0f32 * prof.corpse_harvest_mult * mults.harvest_mult + 0.5f32).to_u32()
-                    total_meat += meat_q
-                    total_hide += hide_q
-                }
+                gp.tame_food_count[j] = 2u32
             }
         }
     }
-    if total_meat > 0u32 || total_hide > 0u32 {
-        out.item1_kind = ITEM_RAW_MEAT
-        out.item1_qty = total_meat
-        out.item2_kind = ITEM_HIDE
-        out.item2_qty = total_hide
-    }
 
-    // 4. Mount Foliage Harvesting with species bonus (Trike/Para berries & wood, Rex trees, etc.)
+    // 4. With nothing alive in reach, bite a corpse for its meat and hide, else harvest the node ahead.
     if out.targets_hit == 0u32 {
-        let reach = atk_range + 160.0f32
-        if foliage.find_nearest_in_range(dpos.x, dpos.y, dpos.z, reach) is .Some(node_idx) {
-            let nk = foliage.nodes[node_idx].kind
-            let sp_bonus = if nk == FOLIAGE_TREE || nk == FOLIAGE_DRIFTWOOD {
-                prof.tree_harvest_mult
-            } else if nk == FOLIAGE_ROCK || nk == FOLIAGE_METAL_ROCK {
-                prof.rock_harvest_mult
-            } else {
-                prof.bush_harvest_mult
+        for j in 0..n {
+            if j == dino_idx || j == rider_idx || actors.kind[j] == KIND_PLAYER || gp.is_dead[j] == 0u8 || gp.tame_food_count[j] == 0u32 {
+                continue
             }
-            // Pick best virtual tool matching dino's specialty (bushes -> hands for berries, trees -> hatchet for wood)
-            let vtool = if nk == FOLIAGE_BUSH { ITEM_NONE } else { ITEM_STONE_HATCHET }
-            if foliage.harvest_node(node_idx, vtool, mults.harvest_mult * sp_bonus) is .Some(hout) {
+            let dx = actors.px[j] - dpos.x
+            let dy = actors.py[j] - dpos.y
+            if dx * dx + dy * dy > r2 { continue }
+            gp.tame_food_count[j] = gp.tame_food_count[j] - 1u32
+            out.item1_kind = ITEM_RAW_MEAT
+            out.item1_qty = (2.0f32 * mults.harvest_mult + 0.5f32).to_u32()
+            out.item2_kind = ITEM_HIDE
+            out.item2_qty = (2.0f32 * mults.harvest_mult + 0.5f32).to_u32()
+            out.xp_gained = out.xp_gained + 5.0f32
+            return out
+        }
+        if foliage.find_nearest_in_range(dpos.x, dpos.y, dpos.z, atk_range + 160.0f32) is .Some(node_idx) {
+            // Bushes are picked by hand for berries; everything else takes the hatchet's yields.
+            let vtool = if foliage.nodes[node_idx].kind == FOLIAGE_BUSH { ITEM_NONE } else { ITEM_STONE_HATCHET }
+            if foliage.harvest_node(node_idx, vtool, mults.harvest_mult) is .Some(hout) {
                 out.harvested_node = true
                 out.foliage_depleted = hout.depleted_now
                 out.item1_kind = hout.item1_kind
@@ -824,7 +662,7 @@ pub fn perform_mount_attack(
                 out.item2_qty = hout.item2_qty
                 out.item3_kind = hout.item3_kind
                 out.item3_qty = hout.item3_qty
-                out.xp_gained = out.xp_gained + hout.xp_gained * 1.5f32
+                out.xp_gained = out.xp_gained + hout.xp_gained
             }
         }
     }

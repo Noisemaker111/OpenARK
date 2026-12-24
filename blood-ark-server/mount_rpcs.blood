@@ -1,0 +1,151 @@
+/// What a stock client sends while saddling and riding: saddle slot, attacks, take-off and landing.
+namespace blood_ark_server
+
+/// A survivor's mounted attack, from weapon fire or the dino's own `ServerRequestAttack`: what it
+/// harvests goes into the dino's inventory and both get the XP.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30)
+fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: u8) needs { std.sys.Fs } {
+    if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
+    let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
+    let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
+    if !out.performed { return }
+    srv.total_mount_attacks += 1u64
+    if out.targets_hit > 0u32 { srv.total_weapon_hits += out.targets_hit.to_u64() }
+    if out.harvested_node {
+        srv.total_harvests += 1u64
+        if out.foliage_depleted { srv.note_foliage_depleted() }
+    }
+    if di < srv.inventories.len() {
+        srv.give_mount_item(pi, di, out.item1_kind, out.item1_qty)
+        srv.give_mount_item(pi, di, out.item2_kind, out.item2_qty)
+        srv.give_mount_item(pi, di, out.item3_kind, out.item3_qty)
+        srv.gameplay.weight[di] = srv.inventories[di].total_weight()
+    }
+    if out.xp_gained > 0.0f32 {
+        let xp_add = out.xp_gained * eff_mults.xp_mult
+        srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + xp_add * 0.5f32
+        srv.gameplay.xp[di] = srv.gameplay.xp[di] + xp_add
+        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObject, AShooterPlayerController::ClientAddActorItem / ClientUpdateItemQuantity
+priv fn ArkServer.give_mount_item(mut srv: ArkServer, pi: u64, di: u64, kind: u16, qty: u32) {
+    if kind == ITEM_NONE || qty == 0u32 { return }
+    let dig = srv.inventories[di].inv_guid
+    let (iid, total, is_new) = srv.inventories[di].add_item(kind, qty, -1i32)
+    if !dig.is_valid() { return }
+    if !is_new {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dig, iid, total.to_i32()))
+        return
+    }
+    if srv.inventories[di].find_by_id(iid) is .Some(slot) {
+        let add = srv.encode_client_add_item_for_peer(pi, dig, srv.inventories[di], slot, ClientAddItemOptions { equip_item: false, show_hud: true })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add)
+    }
+}
+
+/// Puts an item already in a tamed dino's inventory into its saddle slot.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerEquipToRemoteInventory_Implementation
+fn ArkServer.equip_remote(mut srv: ArkServer, pi: u64, inv_guid: NetworkGuid, item_id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if srv.inventory_access(ai, inv_guid) != .Some(true) { return }
+    let .Some(di) = srv.find_inventory_actor_by_guid(inv_guid) else { return }
+    if di >= srv.gameplay.len() || srv.actors.kind[di] == KIND_PLAYER { return }
+    if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[ai] { return }
+    srv.saddle_dino(di, item_id)
+}
+
+/// Whether `item_id` is the saddle someone is sitting on, which stays where it is.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUnequip refuses the saddle of a ridden dino
+fn ArkServer.saddle_in_use(srv: ArkServer, di: u64, item_id: ItemNetId) -> bool {
+    di < srv.gameplay.len() && srv.gameplay.rider_actor_idx[di] >= 0i32
+        && srv.gameplay.saddle_item_id1[di] == item_id.item_id1 && srv.gameplay.saddle_item_id2[di] == item_id.item_id2
+}
+
+/// A dino whose saddle left its inventory is bare.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoveItem unequips the saddle slot
+fn ArkServer.drop_missing_saddle(mut srv: ArkServer, di: u64) {
+    if di >= srv.gameplay.len() || di >= srv.inventories.len() || srv.gameplay.saddle_item_kind[di] == ITEM_NONE { return }
+    let id = ItemNetId { item_id1: srv.gameplay.saddle_item_id1[di], item_id2: srv.gameplay.saddle_item_id2[di] }
+    if srv.inventories[di].find_by_id(id) is .None { let _ = unequip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di) }
+}
+
+/// Takes a ridden flyer off the ground, or starts it landing.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestToggleFlight_Implementation SetFlight, StartLanding
+fn ArkServer.toggle_flight(mut srv: ArkServer, ai: u64) {
+    if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
+    let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
+    let prof = ride_of(srv.gameplay, di)
+    if !prof.can_fly { return }
+    if srv.actors.mode[di] == MODE_FLYING {
+        let px = srv.actors.px[di]
+        let py = srv.actors.py[di]
+        let ground = srv.collision.ground_z_at(px, py, srv.actors.pz[di] + 80.0f32, srv.actors.floor_z[di])
+        srv.actors.floor_z[di] = ground
+        srv.actors.vz[di] = 0.0f32
+        // Low enough to stand: it settles. Higher up it comes down under gravity.
+        if srv.actors.pz[di] <= ground + prof.capsule_half_height {
+            srv.actors.pz[di] = ground
+            srv.actors.mode[di] = MODE_WALKING
+        } else {
+            srv.actors.mode[di] = MODE_FALLING
+        }
+    } else {
+        if srv.actors.exhausted[di] != 0u8 || srv.actors.stamina[di] <= prof.jump_stamina_cost || mount_overloaded(srv.gameplay, ai, di) { return }
+        srv.actors.stamina[di] = srv.actors.stamina[di] - prof.jump_stamina_cost
+        srv.actors.mode[di] = MODE_FLYING
+        srv.actors.pz[di] = srv.actors.pz[di] + prof.capsule_half_height
+    }
+    srv.actors.mode[ai] = srv.actors.mode[di]
+    let seat = rider_point(prof, Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di]), srv.actors.yaw[di])
+    srv.actors.px[ai] = seat.x
+    srv.actors.py[ai] = seat.y
+    srv.actors.pz[ai] = seat.z
+}
+
+/// RPCs a client sends on a dino's channel; only the rider's own mount listens.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerClearRider, ServerRequestAttack, ServerRequestToggleFlight
+fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid, rpc: DecodedRpc) needs { std.sys.Fs } {
+    srv.log_net("[net-rpc] pi=$pi Dino::${rpc.function_name}")
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let .Some(di) = srv.find_dino_actor_by_guid(pi, dino_guid) else { return }
+    if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] != di.to_i32() { return }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if rpc.function_name == "ServerClearRider" {
+        let side = parse_server_clear_rider_args(rpc.args) ?? 1i32
+        if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, side) is .Dismounted { .. } {
+            let char_guid = srv.peers[pi].char_guid
+            let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
+        }
+    } else if rpc.function_name == "ServerRequestAttack" {
+        let index = if !rpc.args.is_empty() && rpc.args[0] is .Int32 { v } { v } else { 0i32 }
+        if index == 0i32 || index == 1i32 {
+            srv.mounted_attack(pi, ai, index.to_u8())
+        } else {
+            srv.not_1to1("rpc-unported:PrimalDinoCharacter::ServerRequestAttack:$index", "only the first two attacks are ridden")
+        }
+    } else if rpc.function_name == "ServerRequestToggleFlight" {
+        srv.toggle_flight(ai)
+    } else {
+        srv.not_1to1("rpc-unported:PrimalDinoCharacter::${rpc.function_name}", "received and ignored")
+    }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerRequestAttack 217, ServerRequestToggleFlight 219
+pub fn add_riding_rpcs(mut c: ClassNetCache) {
+    let attack = Vec.with_capacity<RpcParamDef>(1u64)
+    attack.push(RpcParamDef { name: "AttackIndex", ty: .Int32 })
+    c.add_rpc(217u32, "ServerRequestAttack", 0x04220CC0u32, move attack)
+    c.add_rpc(219u32, "ServerRequestToggleFlight", 0x04220CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerEquipToRemoteInventory 270
+pub fn add_equip_remote_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(2u64)
+    p.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    p.push(RpcParamDef { name: "ItemId", ty: .Struct { kind: .ItemNetId } })
+    c.add_rpc(270u32, "ServerEquipToRemoteInventory", 0x00220CC0u32, move p)
+}

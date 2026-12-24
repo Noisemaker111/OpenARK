@@ -31,15 +31,16 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 ### 1. Dino orders and riding (35 RPCs)
 
 Whistles (follow, stay, move, attack, stance) work for a survivor's own tames (`dino_orders.blood`).
-Mounts cannot attack or fly from a real client, and order groups are missing. Also in this wave:
-stamina, encumbrance, flyer take-off and landing.
-
-Any cooked saddle goes on the dino whose `CustomTag` it names (`saddle_items.blood`, rebuilt with
-`bun blood-ark-server/gen-saddles.ts`), and a class beyond the 7 built-in mounts is ridden with its
-cooked speeds, capsule, jump, stamina costs and bite (`ride_facts.blood`). A mount carrying more than
-its weight stat does not move. Missing: the cooked saddle socket (the rider sits at the capsule top),
-ridden attack cooldown, secondary attacks and harvest bonuses, swimming, partial encumbrance slowdown,
-and platform saddle building. The 7 built-in mounts keep their hand-written numbers.
+A client saddles (`ServerEquipToRemoteInventory`), rides, takes off and lands
+(`ServerRequestToggleFlight`) and attacks (`ServerRequestAttack`, weapon fire) over the stock RPCs
+(`mount_rpcs.blood`). Every mount reads one cooked profile (`ride_facts.blood`): speeds, capsule,
+jump, stamina, the rider's `RiderSocket` in the mesh reference pose, and the damage, reach, stamina
+and rider interval of its first two `AttackInfos`. Any cooked saddle goes on the dino whose
+`CustomTag` it names (`saddle_items.blood`, rebuilt with `bun blood-ark-server/gen-saddles.ts`). A
+mount carrying more than its weight stat does not move. Missing: order groups, pounce and charge
+root motion, mounted harvest effectiveness (a mount harvests at the hand or hatchet rate), attacks
+past the second, ridden projectiles, swimming, partial encumbrance slowdown and platform saddle
+building.
 
 - `APrimalDinoCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestAttack, RequestBraking, RequestToggleFlight, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
