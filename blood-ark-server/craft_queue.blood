@@ -15,6 +15,9 @@ pub struct CraftJob {
     pub remaining: f64
     /// Steam id credited with the craft.
     pub crafter: u64
+    /// The worn stack this entry repairs, and its cooked resource multiplier, instead of a craft.
+    pub repair: Option<ItemNetId>
+    pub multiplier: f32
 }
 
 /// Craft time of one `kind`: cooked `BlueprintTimeToCraft` over an inventory crafting speed of 1.
@@ -39,13 +42,13 @@ pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kin
     let .Some(ri) = book.index_of(kind) else { return .Err("no cooked recipe") }
     if !inv.has_ingredients(book.recipes[ri]) { return .Err("missing ingredients") }
     for i in 0..inv.craft_queue.len() {
-        if inv.craft_queue[i].kind == kind && inv.craft_queue[i].crafter == crafter {
+        if inv.craft_queue[i].kind == kind && inv.craft_queue[i].crafter == crafter && inv.craft_queue[i].repair.is_none() {
             inv.craft_queue[i].count = inv.craft_queue[i].count.saturating_add(1u16)
             return .Ok(true)
         }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
-    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter })
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32 })
     .Ok(true)
 }
 
@@ -60,6 +63,8 @@ priv fn ActorInventory.drop_head_job(mut inv: ActorInventory) {
 pub struct CraftDone {
     pub crafter: u64
     pub result: CraftResult
+    /// A repair changed a stack's durability rather than making one.
+    pub repaired: bool
 }
 
 /// Advances the head job by `seconds`. A unit whose ingredients are gone drops its whole entry.
@@ -74,9 +79,14 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
             break
         }
         left -= job.remaining
+        if job.repair is .Some(item) {
+            if inv.finish_repair(book, item, job.multiplier) is .Some(cr) { done.push(CraftDone { crafter: job.crafter, result: move cr, repaired: true }) }
+            inv.drop_head_job()
+            continue
+        }
         match inv.craft_kind_modded(book, job.kind, mods) {
             .Some(cr) => {
-                done.push(CraftDone { crafter: job.crafter, result: move cr })
+                done.push(CraftDone { crafter: job.crafter, result: move cr, repaired: false })
                 if job.count > 1u16 {
                     inv.craft_queue[0].count = job.count - 1u16
                     inv.craft_queue[0].remaining = craft_seconds(book, job.kind)
@@ -90,6 +100,29 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
     done
 }
 
+/// Pays the repair and restores the stack; nothing happens when it or the materials are gone.
+/// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640), UPrimalItem::BaseRepairingXP
+priv fn ActorInventory.finish_repair(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId, multiplier: f32) -> Option<CraftResult> {
+    let .Some(slot) = inv.find_by_id(item) else { return .None }
+    let kind = inv.items[slot].kind
+    let full = item_max_durability(kind)
+    let .Some(ri) = book.index_of(kind) else { return .None }
+    let cost = item_repair_cost(book.recipes[ri], multiplier, inv.items[slot].durability, full)
+    if !inv.has_all(cost) { return .None }
+    let deltas = Vec.new<(ItemNetId, u32)>()
+    for i in 0..cost.len() {
+        let (res, qty) = cost[i]
+        let used = inv.consume_kind(res, qty)
+        for k in 0..used.len() { deltas.push(used[k]) }
+    }
+    let .Some(at) = inv.find_by_id(item) else { return .None }
+    inv.items[at].durability = full
+    .Some(CraftResult {
+        crafted_kind: kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false,
+        xp_gained: book.recipes[ri].craft_xp, consumed_deltas: move deltas,
+    })
+}
+
 // ---- persistence ----
 
 /// Writes the queue beside `InventoryItems`; a drained queue overwrites its old entries.
@@ -97,12 +130,15 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
 pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, inv: ActorInventory) {
     if inv.craft_queue.is_empty() && ws_find_prop(save, save.objects[obj_idx], "BloodCraftKind", 0i32).is_none() { return }
     for i in 0..CRAFT_QUEUE_ENTRIES {
-        let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64 } }
+        let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32 } }
         let at = i.to_u32().to_i32()
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftKind", at, job.kind)
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftCount", at, job.count)
         ws_set_f64_at(mut save, mut idx, obj_idx, "BloodCraftRemaining", at, job.remaining)
         ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftOwner", at, job.crafter)
+        let repair = job.repair ?? ItemNetId { item_id1: 0u32, item_id2: 0u32 }
+        ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftRepair", at, (repair.item_id1.to_u64() << 32u64) | repair.item_id2.to_u64())
+        ws_set_f64_at(mut save, mut idx, obj_idx, "BloodCraftRepairShare", at, job.multiplier.to_f64())
     }
 }
 
@@ -114,7 +150,12 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
         let count = (ws_read_u64(save, obj, "BloodCraftCount", at) ?? 0u64).to_u16()
         if kind == ITEM_NONE || count == 0u16 { continue }
         let remaining = match ws_find_prop(save, obj, "BloodCraftRemaining", at) { .Some(.Float { v }) => v, _ => CRAFT_MIN_SECONDS }
-        inv.craft_queue.push(CraftJob { kind, count, remaining, crafter: ws_read_u64(save, obj, "BloodCraftOwner", at) ?? 0u64 })
+        let packed = ws_read_u64(save, obj, "BloodCraftRepair", at) ?? 0u64
+        let repair: Option<ItemNetId> = if packed == 0u64 { .None } else {
+            .Some(ItemNetId { item_id1: (packed >> 32u64).to_u32(), item_id2: (packed & 0xFFFF_FFFFu64).to_u32() })
+        }
+        let multiplier: f32 = match ws_find_prop(save, obj, "BloodCraftRepairShare", at) { .Some(.Float { v }) => v.to_f32(), _ => 0.0f32 }
+        inv.craft_queue.push(CraftJob { kind, count, remaining, crafter: ws_read_u64(save, obj, "BloodCraftOwner", at) ?? 0u64, repair, multiplier })
     }
 }
 
@@ -144,6 +185,21 @@ fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64
         return
     }
     srv.sync_item_deltas_to_peer(pi, inv_guid, cr.consumed_deltas)
+    if done.repaired {
+        let holder: Option<ActorInventory> = if actor is .Some(owner) {
+            .Some(srv.inventories[owner].clone())
+        } else if structure is .Some(si) {
+            match srv.structures.structures[si].inventory { .Some(sinv) => .Some(sinv.clone()), .None => .None }
+        } else { .None }
+        let .Some(inv) = holder else { return }
+        let .Some(slot) = inv.find_by_id(cr.crafted_id) else { return }
+        // Durability travels with the whole item, so the stack is sent again.
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, cr.crafted_id, false))
+        let again = srv.encode_client_add_item_for_peer(pi, inv_guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", again)
+        let _ = srv.award_player_xp(pi, player, cr.xp_gained)
+        return
+    }
     if cr.was_new_stack {
         let holder: Option<ActorInventory> = if actor is .Some(owner) {
             .Some(srv.inventories[owner].clone())
@@ -197,6 +253,7 @@ pub fn add_craft_queue_rpcs(mut c: ClassNetCache) {
     let params = Vec.with_capacity<RpcParamDef>(1u64)
     params.push(RpcParamDef { name: "InventoryComp", ty: .Object })
     c.add_rpc(275u32, "ServerInventoryClearCraftQueue", 0x00220CC0u32, move params)
+    add_inventory_rpcs(mut c)
 }
 
 /// Stock drops every queued entry behind the one being made and leaves that one a single unit.
@@ -206,7 +263,7 @@ pub fn ActorInventory.clear_craft_queue(mut inv: ActorInventory) {
     if inv.craft_queue.is_empty() { return }
     let head = inv.craft_queue[0]
     inv.craft_queue.clear()
-    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter })
+    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter, repair: head.repair, multiplier: head.multiplier })
 }
 
 /// The survivor's own inventory, or a structure's or tame's they may use.

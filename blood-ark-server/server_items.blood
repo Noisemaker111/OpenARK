@@ -146,7 +146,7 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
     let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     if srv.structures.find_storage_by_inv_guid(inv_guid) is .Some(si) {
-        return .Some(is_structure_friendly(srv.structures.structures[si], team, steam_id))
+        return .Some(srv.may_open_structure(si, ai))
     }
     if srv.structures.find_death_bag_by_inv_guid(inv_guid).is_some() { return .Some(true) }
     for ci in 0..srv.world_events.crates.len() {

@@ -1,0 +1,442 @@
+/// The everyday inventory verbs: transfer all, drop all, swap, repair and structure PIN codes.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::CheckIsOnTransferAllCooldown (0x00e5a900)
+pub const TRANSFER_ALL_COOLDOWN_SECS: f64 = 2.0
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDropAllItems_Implementation (0x00e72aa0)
+pub const DROP_ALL_COOLDOWN_SECS: f64 = 0.5
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ApplyPinCode (0x009ba170) wrong-code lockout
+pub const PIN_RETRY_SECS: f64 = 20.0
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem RepairResourceRequirementMultiplier
+const STOCK_REPAIR_RESOURCE_MULTIPLIER: f32 = 0.5f32
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem TimeForFullRepair
+const STOCK_TIME_FOR_FULL_REPAIR: f32 = 5.0f32
+
+/// What the cooked item Blueprint says about repairing it.
+@derive(Eq, Show)
+pub struct RepairFacts {
+    pub resource_multiplier: f32
+    pub full_seconds: f32
+    /// Inventory component classes that may repair it; empty means any that repairs.
+    pub inventories: Vec<str>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanRepairInInventory (0x008013f0), UPrimalItem::RepairItem (0x0080f640) cooked item defaults
+pub fn read_repair_facts(roots: ArkMapRoots, kind: u16) -> RepairFacts needs { std.sys.Fs } {
+    let package = package_of_class_path(item_spec(kind).blueprint_path)
+    RepairFacts {
+        resource_multiplier: read_cooked_class_f32(roots, package, "RepairResourceRequirementMultiplier") ?? STOCK_REPAIR_RESOURCE_MULTIPLIER,
+        full_seconds: read_cooked_class_f32(roots, package, "TimeForFullRepair") ?? STOCK_TIME_FOR_FULL_REPAIR,
+        inventories: cooked_object_names(roots, package, "CraftingRequiresInventoryComponent"),
+    }
+}
+
+/// Class names in the nearest cooked override of an array-of-classes property.
+/// @derived UE4.5 cooked package import/export tables (PrimalItem CraftingRequiresInventoryComponent)
+priv fn cooked_object_names(roots: ArkMapRoots, package_path: str, prop: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            for i in 0..props.props.len() {
+                if pkg.name(props.props[i].name) != prop { continue }
+                if props.props[i].value is .Array { items } {
+                    for k in 0..items.len() {
+                        if items[k] is .Object { index } { out.push(import_object_name(pkg, index)) }
+                    }
+                }
+                return out
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    out
+}
+
+/// What a repair from `durability` costs: each cooked ingredient times the multiplier times the
+/// missing share, rounded up.
+/// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640) CeilToInt(requirement * RepairResourceRequirementMultiplier * (1 - percentage))
+pub fn item_repair_cost(recipe: CookedRecipe, multiplier: f32, durability: f32, full: f32) -> Vec<(u16, u32)> {
+    let out = Vec.new<(u16, u32)>()
+    if !(full > 0.0f32) { return out }
+    let kept = std.f32.min(1.0f32, durability / full)
+    for i in 0..recipe.ingredients.len() {
+        let up = repair_cost(recipe.ingredients[i].qty, kept, multiplier)
+        if up > 0u32 { out.push((recipe.ingredients[i].kind, up)) }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanRepair (0x007fff00) requirements must be in the repairing inventory
+pub fn ActorInventory.has_all(inv: ActorInventory, cost: Vec<(u16, u32)>) -> bool {
+    for i in 0..cost.len() {
+        let (kind, qty) = cost[i]
+        if kind == ITEM_NONE || inv.count_kind(kind) < qty { return false }
+    }
+    true
+}
+
+/// @derived FClassNetCache ShooterPlayerController fields 221, 297, 305, 307, 315, 322
+pub fn add_inventory_rpcs(mut c: ClassNetCache) {
+    let item: RepPropType = .Struct { kind: .ItemNetId }
+    let repair = Vec.with_capacity<RpcParamDef>(2u64)
+    repair.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    repair.push(RpcParamDef { name: "ItemId", ty: item })
+    c.add_rpc(297u32, "ServerRepairItem", 0x00220CC0u32, move repair)
+    let all = Vec.with_capacity<RpcParamDef>(2u64)
+    all.push(RpcParamDef { name: "CurrentCustomFolderFilter", ty: .Str })
+    all.push(RpcParamDef { name: "CurrentNameFilter", ty: .Str })
+    c.add_rpc(305u32, "ServerRequestDropAllItems", 0x00220CC0u32, move all)
+    let swap = Vec.with_capacity<RpcParamDef>(3u64)
+    swap.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    swap.push(RpcParamDef { name: "ItemID1", ty: item })
+    swap.push(RpcParamDef { name: "ItemID2", ty: item })
+    c.add_rpc(307u32, "ServerRequestInventorySwapItems", 0x00220CC0u32, move swap)
+    let remote = Vec.with_capacity<RpcParamDef>(3u64)
+    remote.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    remote.push(RpcParamDef { name: "CurrentCustomFolderFilter", ty: .Str })
+    remote.push(RpcParamDef { name: "CurrentNameFilter", ty: .Str })
+    c.add_rpc(315u32, "ServerRequestRemoteDropAllItems", 0x00220CC0u32, move remote)
+    let pin = Vec.with_capacity<RpcParamDef>(4u64)
+    pin.push(RpcParamDef { name: "forTarget", ty: .Object })
+    pin.push(RpcParamDef { name: "PinValue", ty: .Int32 })
+    pin.push(RpcParamDef { name: "bIsSetting", ty: .Bool })
+    pin.push(RpcParamDef { name: "TheCustomIndex", ty: .Int32 })
+    c.add_rpc(322u32, "ServerRequestSetPin", 0x00220CC0u32, move pin)
+    let swapped = Vec.with_capacity<RpcParamDef>(3u64)
+    swapped.push(RpcParamDef { name: "forInventory", ty: .Object })
+    swapped.push(RpcParamDef { name: "ItemID1", ty: item })
+    swapped.push(RpcParamDef { name: "ItemID2", ty: item })
+    c.add_rpc(221u32, "ClientSwapActorItems", 0x01020CC0u32, move swapped)
+}
+
+priv fn arg_guid(args: Vec<RepPropValue>, i: u64) -> Option<NetworkGuid> {
+    if i < args.len() && args[i] is .Object { v } { .Some(v) } else { .None }
+}
+
+priv fn arg_item(args: Vec<RepPropValue>, i: u64) -> Option<ItemNetId> {
+    if i < args.len() { parse_item_net_id(args[i]) } else { .None }
+}
+
+priv fn arg_text(args: Vec<RepPropValue>, i: u64) -> str {
+    if i < args.len() && args[i] is .Str { v } { v.clone() } else { "" }
+}
+
+/// Handles the inventory verbs; false when `rpc` is none of them.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20)
+pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let name = rpc.function_name.clone()
+    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin"
+    if !ours { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
+    let args = rpc.args
+    if name == "ServerRequestDropAllItems" {
+        srv.drop_all(pi, ai, .None, arg_text(args, 0), arg_text(args, 1))
+        return true
+    }
+    let .Some(comp) = arg_guid(args, 0) else { return true }
+    if name == "ServerTransferAllToRemoteInventory" {
+        srv.transfer_all(pi, ai, comp, true, arg_text(args, 1), arg_text(args, 2))
+    } else if name == "ServerTransferAllFromRemoteInventory" {
+        srv.transfer_all(pi, ai, comp, false, arg_text(args, 1), arg_text(args, 2))
+    } else if name == "ServerRequestRemoteDropAllItems" {
+        srv.drop_all(pi, ai, .Some(comp), arg_text(args, 1), arg_text(args, 2))
+    } else if name == "ServerRequestInventorySwapItems" {
+        if arg_item(args, 1) is .Some(a) && arg_item(args, 2) is .Some(b) { srv.swap_items(pi, ai, comp, a, b) }
+    } else if name == "ServerRepairItem" {
+        if arg_item(args, 1) is .Some(item) { srv.queue_repair(pi, ai, comp, item) }
+    } else if args.len() >= 3u64 && args[1] is .Int32 { v: pin } && args[2] is .Bool { v: setting } {
+        srv.request_pin(pi, ai, comp, pin, setting)
+    }
+    true
+}
+
+/// The survivor's own inventory by its component id, else whatever inventory it names.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
+priv fn ArkServer.named_inventory(srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid) -> Option<InventoryRef> {
+    if comp == srv.peers[pi].inv_comp_guid { return .Some(.Actor { i: ai }) }
+    srv.inventory_ref(comp)
+}
+
+/// Stock matches the typed text against the item's cooked `DescriptiveNameBase`, ignoring case.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20) CurrentNameFilter
+priv fn ArkServer.name_passes(srv: ArkServer, kind: u16, filter: str) -> bool needs { std.sys.Fs } {
+    if filter.is_empty() { return true }
+    let package = package_of_class_path(item_spec(kind).blueprint_path)
+    let shown: str = if read_cooked_class_value(srv.dino_registry.roots.clone(), package, "DescriptiveNameBase") is .Some(.Str { v }) { v.to_string_lossy() } else { item_name(kind) }
+    ascii_lower_str(shown).contains(ascii_lower_str(filter))
+}
+
+/// Stacks a bulk verb may move: not engrams, not default items, nothing worn or held.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) bIgnorEquippedItems
+priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
+    let out = Vec.new<ItemNetId>()
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if it.is_engram || !it.allow_removal || it.equipped || inv.equipped_item_id == .Some(it.id) { continue }
+        if srv.name_passes(it.kind, name_filter) { out.push(it.id) }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20), ServerTransferAllFromRemoteInventory_Implementation (0x00e59000)
+priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, outward: bool, folder: str, name_filter: str) needs { std.sys.Fs } {
+    // Custom folders are not kept by this server, so a folder-limited transfer moves nothing.
+    if !folder.is_empty() {
+        srv.not_1to1("inventory-custom-folders", "custom folders are not stored: a folder-filtered transfer all is refused")
+        return
+    }
+    let .Some(other) = srv.inventory_ref(comp) else { return }
+    if outward && (other is .Bag { .. } || other is .Crate { .. }) { return }
+    if srv.inventory_access(ai, comp) != .Some(true) { return }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let pawn_owned = other is .Structure { .. } || other is .Actor { .. }
+    if pawn_owned {
+        let now = srv.world_time_secs()
+        if srv.environment.transfer_all_secs.lookup(steam) is .Some(last) && now - last < TRANSFER_ALL_COOLDOWN_SECS { return }
+        srv.environment.transfer_all_secs.insert(steam, now)
+    }
+    let own: InventoryRef = .Actor { i: ai }
+    let (from, to) = if outward { (own, other) } else { (other, own) }
+    srv.refresh_inventory(from, .Some(pi))
+    let ids: Vec<ItemNetId> = match from {
+        .Actor { i } => srv.bulk_stacks(srv.inventories[i], name_filter)
+        .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { srv.bulk_stacks(inv, name_filter) } else { Vec.new<ItemNetId>() }
+        .Bag { i } => srv.bulk_stacks(srv.structures.death_bags[i].inventory, name_filter)
+        .Crate { i } => srv.bulk_stacks(srv.world_events.crates[i].inventory, name_filter)
+    }
+    for k in 0..ids.len() {
+        let show_hud = from is .Crate { .. }
+        if srv.transfer_item(pi, from, to, ids[k], 0u32, -1i32, show_hud) is .Some(_) && outward {
+            if to is .Actor { i: dst } { srv.note_dino_deposit(ai, dst) }
+        }
+    }
+}
+
+/// Food put into a knocked-out wild creature is this survivor's taming.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamingItemsAdded
+fn ArkServer.note_dino_deposit(mut srv: ArkServer, ai: u64, dst: u64) {
+    if dst >= srv.gameplay.len() || srv.gameplay.unconscious[dst] == 0u8 || srv.gameplay.is_tamed[dst] != 0u8 { return }
+    srv.gameplay.taming_team_id[dst] = srv.gameplay.targeting_team[ai]
+    srv.gameplay.owner_actor_idx[dst] = ai.to_i32()
+    sync_dino_inventory_to_soa(srv.inventories[dst], mut srv.gameplay, dst, srv.dino_rules)
+}
+
+/// Puts the chosen stacks in an item cache at the owner's feet. A survivor drops their own; the
+/// remote form empties a creature's inventory, never a structure's.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDropAllItems_Implementation (0x00e72aa0), ServerRequestRemoteDropAllItems_Implementation (0x00e726f0)
+priv fn ArkServer.drop_all(mut srv: ArkServer, pi: u64, ai: u64, remote: Option<NetworkGuid>, folder: str, name_filter: str) needs { std.sys.Fs } {
+    if !folder.is_empty() {
+        srv.not_1to1("inventory-custom-folders", "custom folders are not stored: a folder-filtered drop all is refused")
+        return
+    }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let now = srv.world_time_secs()
+    if srv.environment.drop_all_secs.lookup(steam) is .Some(last) && now - last < DROP_ALL_COOLDOWN_SECS { return }
+    let owner: u64 = if remote is .Some(comp) {
+        if srv.inventory_access(ai, comp) != .Some(true) { return }
+        let .Some(.Actor { i }) = srv.inventory_ref(comp) else { return }
+        i
+    } else { ai }
+    srv.environment.drop_all_secs.insert(steam, now)
+    let at: InventoryRef = .Actor { i: owner }
+    srv.refresh_inventory(at, .Some(pi))
+    let ids = srv.bulk_stacks(srv.inventories[owner], name_filter)
+    if ids.is_empty() { return }
+    let chosen = srv.inventories[owner].clone()
+    let kept = Vec.new<InventoryItem>()
+    for i in 0..chosen.items.len() {
+        if !ids.contains(chosen.items[i].id) { kept.push(chosen.items[i]) }
+    }
+    let dropped = ActorInventory.new(owner, chosen.inv_guid, chosen.max_weight)
+    for i in 0..chosen.items.len() {
+        if ids.contains(chosen.items[i].id) { dropped.items.push(chosen.items[i]) }
+    }
+    dropped.next_item_seq = chosen.next_item_seq
+    let pos = Vec3.new(srv.actors.px[owner], srv.actors.py[owner], srv.actors.pz[owner])
+    let team = srv.gameplay.targeting_team[ai]
+    let who = if ai < srv.metadata.len() { srv.metadata[ai].player_name.clone() } else { "Survivor" }
+    if srv.structures.spawn_death_bag(pos, srv.collision, steam, team, who, mut dropped, mut srv.guid_cache) is .None { return }
+    for i in 0..ids.len() {
+        srv.peers_lose_item(pi, chosen.inv_guid, ids[i])
+    }
+    chosen.items = move kept
+    srv.gameplay.weight[owner] = chosen.total_weight_modded(srv.workshop_mods)
+    srv.inventories[owner] = move chosen
+    if owner != ai { srv.drop_missing_saddle(owner) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus removal to the owner and viewers
+priv fn ArkServer.peers_lose_item(mut srv: ArkServer, requester: u64, inv_guid: NetworkGuid, id: ItemNetId) {
+    for p in 0..srv.peers.len() {
+        let watching = srv.peers[p].handshake.state == .Joined && (srv.peers[p].inv_comp_guid == inv_guid || srv.peers[p].viewing_container == inv_guid)
+        if watching || p == requester {
+            let _ = srv.send_pc_rpc(p, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false))
+        }
+    }
+}
+
+/// Exchanges two stacks' places in `InventoryItems`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::SwapInventoryItems (0x0077abf0)
+pub fn ActorInventory.swap_stacks(mut inv: ActorInventory, a: ItemNetId, b: ItemNetId) -> bool {
+    let .Some(i) = inv.find_by_id(a) else { return false }
+    let .Some(j) = inv.find_by_id(b) else { return false }
+    if i == j || inv.items[i].is_engram || inv.items[j].is_engram { return false }
+    let first = inv.items[i]
+    inv.items[i] = inv.items[j]
+    inv.items[j] = first
+    true
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventorySwapItems_Implementation (0x00e56e20)
+priv fn ArkServer.swap_items(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, a: ItemNetId, b: ItemNetId) {
+    let .Some(at) = srv.named_inventory(pi, ai, comp) else { return }
+    if comp != srv.peers[pi].inv_comp_guid && srv.inventory_access(ai, comp) != .Some(true) { return }
+    let swapped = match at {
+        .Actor { i } => srv.inventories[i].swap_stacks(a, b)
+        .Structure { i } => {
+            if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
+                let done = inv.swap_stacks(a, b)
+                srv.structures.structures[i].inventory = .Some(move inv)
+                done
+            } else { false }
+        }
+        .Bag { i } => srv.structures.death_bags[i].inventory.swap_stacks(a, b)
+        .Crate { i } => srv.world_events.crates[i].inventory.swap_stacks(a, b)
+    }
+    if !swapped { return }
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: comp })
+    args.push(a.to_prop_value())
+    args.push(b.to_prop_value())
+    let _ = srv.send_pc_rpc(pi, "ClientSwapActorItems", args)
+}
+
+/// The class name of the inventory component at `at`, when it can repair at all.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRepairingItems (0x00768220)
+priv fn ArkServer.repairing_class(srv: ArkServer, ai: u64, at: InventoryRef) -> Option<str> {
+    match at {
+        .Actor { i } => if i == ai { .Some("") } else { .None }
+        .Structure { i } => {
+            let .Some(station) = cooked_station(srv.structures.structures[i].kind) else { return .None }
+            if station.role != ROLE_CRAFT { return .None }
+            // The component is named `<class stem>_C1` on the Blueprint.
+            let component = station.inventory_component
+            if component.ends_with("1") { .Some(component[0u64..component.len() - 1u64].clone()) } else { .Some(component.clone()) }
+        }
+        _ => .None
+    }
+}
+
+/// Queues a repair of `item`; it takes the cooked share of the full repair time and is paid when done.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRepairItem_Implementation (0x00e56d40), UPrimalInventoryComponent::ServerRepairItem (0x0077a720)
+priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, item: ItemNetId) needs { std.sys.Fs } {
+    let .Some(at) = srv.named_inventory(pi, ai, comp) else { return }
+    if comp != srv.peers[pi].inv_comp_guid && srv.inventory_access(ai, comp) != .Some(true) { return }
+    let .Some(class) = srv.repairing_class(ai, at) else { return }
+    srv.refresh_inventory(at, .Some(pi))
+    let inv: ActorInventory = match at {
+        .Actor { i } => srv.inventories[i].clone()
+        .Structure { i } => if srv.structures.structures[i].inventory is .Some(v) { v.clone() } else { return }
+        _ => return
+    }
+    let .Some(slot) = inv.find_by_id(item) else { return }
+    let it = inv.items[slot]
+    let full = item_max_durability(it.kind)
+    if it.is_blueprint || it.is_engram || !(full > 0.0f32) || !(it.durability < full) { return }
+    for j in 0..inv.craft_queue.len() {
+        if inv.craft_queue[j].repair == .Some(item) { return }
+    }
+    if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return }
+    let facts = read_repair_facts(srv.dino_registry.roots.clone(), it.kind)
+    if !facts.inventories.is_empty() && !facts.inventories.contains(class) {
+        srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} needs ${facts.inventories[0]}")
+        return
+    }
+    let .Some(ri) = srv.recipes.index_of(it.kind) else {
+        srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} has no cooked recipe to repair from")
+        return
+    }
+    let cost = item_repair_cost(srv.recipes.recipes[ri], facts.resource_multiplier, it.durability, full)
+    if !inv.has_all(cost) { return }
+    let seconds = std.f64.max((facts.full_seconds * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
+    let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: facts.resource_multiplier }
+    match at {
+        .Actor { i } => srv.inventories[i].craft_queue.push(job)
+        .Structure { i } => {
+            if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(v) {
+                v.craft_queue.push(job)
+                srv.structures.structures[i].inventory = .Some(move v)
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Sets, or enters, a structure's PIN. Only its tribe may set one; a right code lets an outsider use
+/// it, and a wrong one locks further tries for a while.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ApplyPinCode (0x009ba170), AShooterPlayerController::ServerRequestSetPin_Implementation (0x00e6c9f0)
+priv fn ArkServer.request_pin(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, pin: i32, setting: bool) {
+    if pin < 0i32 || pin > 9999i32 { return }
+    let at: Option<u64> = for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].actor_guid == target && !srv.structures.structures[i].destroyed { break .Some(i) }
+    } else { .None }
+    let .Some(si) = at else { return }
+    if srv.structures.structures[si].inventory.is_none() { return }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let friendly = is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam)
+    let sid = srv.structures.structures[si].structure_id
+    if setting {
+        if !friendly { return }
+        srv.structures.structures[si].pin_code = pin
+        srv.environment.forget_pin_users(sid)
+        return
+    }
+    let code = srv.structures.structures[si].pin_code
+    if code == 0i32 { return }
+    let now = srv.world_time_secs()
+    if srv.environment.pin_failures.lookup(steam) is .Some(failed) && now - failed < PIN_RETRY_SECS { return }
+    if pin != code {
+        srv.environment.pin_failures.insert(steam, now)
+        return
+    }
+    if !srv.environment.pin_validated(sid, steam) { srv.environment.pin_users.push((sid, steam)) }
+    let open = Vec.with_capacity<RepPropValue>(2u64)
+    open.push(.Object { v: target })
+    open.push(.Int32 { v: 0i32 })
+    let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", open)
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::IsValidatedPinCodePlayerController (0x009b8c40)
+pub fn SurvivorEnvironment.pin_validated(env: SurvivorEnvironment, structure_id: u32, steam: u64) -> bool {
+    for i in 0..env.pin_users.len() {
+        if env.pin_users[i] == (structure_id, steam) { return true }
+    }
+    false
+}
+
+/// A new code forgets everyone who knew the old one.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ApplyPinCode (0x009ba170) ValidatedByPinCodePlayerControllers.Empty
+priv fn SurvivorEnvironment.forget_pin_users(mut env: SurvivorEnvironment, structure_id: u32) {
+    let kept = Vec.new<(u32, u64)>()
+    for i in 0..env.pin_users.len() {
+        let (sid, steam) = env.pin_users[i]
+        if sid != structure_id { kept.push((sid, steam)) }
+    }
+    env.pin_users = move kept
+}
+
+/// The structure's tribe, or someone who has entered its PIN.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::IsValidatedPinCodePlayerController (0x009b8c40)
+pub fn ArkServer.may_open_structure(srv: ArkServer, si: u64, ai: u64) -> bool {
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+    is_structure_friendly(srv.structures.structures[si], team, steam) || srv.environment.pin_validated(srv.structures.structures[si].structure_id, steam)
+}

@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 78 dispatched, 260 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 85 dispatched, 253 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -84,12 +84,18 @@ building.
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 - `AShooterPlayerState`: DinoOrderGroup_AddOrRemoveDinoCharacter, DinoOrderGroup_AddOrRemoveDinoClass, DinoOrderGroup_Clear, DinoOrderGroup_RemoveEntryByIndex, RequestDinoOrderGroups, SetDinoGroupName, SetSelectedDinoOrderGroup
 
-### 2. Inventory, items and repair (38 RPCs)
+### 2. Inventory, items and repair (31 RPCs)
 
-Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Cancelling a craft queue works (stock keeps the unit in hand). Also in this wave: Encumbrance
-slowing movement, item durability loss.
+Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
+into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
+in the inventory, take the cooked share of the full repair time and pay
+`RepairResourceRequirementMultiplier` of the missing share when done; metal gear repairs only at the
+station the item names. Cancelling a craft queue works (stock keeps the unit in hand).
+Missing: single-item drop, grind, use-on-item, custom folders (a folder-filtered transfer or drop all
+is refused), structure repair of items at stations derived from the named one, the 5 s transfer-all
+cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
@@ -194,4 +200,4 @@ Character verbs and movement extras.
 ## Regenerate
 
 `/srv/ark/bin/pdbscan server find _Implementation`, keep the `::Server*` names, and subtract the names the
-`blood-ark-server` dispatch compares (`function_name == "Server..."`, and the `ServerCall*` names in `dino_orders.blood`).
+`blood-ark-server` dispatch compares (`function_name == "Server..."`, the list in `inventory_rpcs.blood`, and the `ServerCall*` names in `dino_orders.blood`).

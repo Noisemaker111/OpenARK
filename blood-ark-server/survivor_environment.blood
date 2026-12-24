@@ -10,11 +10,17 @@ pub struct SurvivorEnvironment {
     pub submerged_depth: f32,
     /// Highest point of each airborne survivor's current fall, by actor.
     pub falls: Vec<(u64, f32)>,
+    /// World seconds of each survivor's last transfer-all and drop-all, by Steam id.
+    pub transfer_all_secs: Map<u64, f64>,
+    pub drop_all_secs: Map<u64, f64>,
+    /// `(structure id, Steam id)` of everyone who has entered a structure's PIN, and the last wrong try.
+    pub pin_users: Vec<(u32, u64)>,
+    pub pin_failures: Map<u64, f64>,
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed

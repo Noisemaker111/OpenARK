@@ -488,6 +488,8 @@ pub struct PlacedStructure {
     pub crop: CropState
     /// World seconds a tribe member was last near (`LastInAllyRangeTime`); 0 until first seen.
     pub last_ally_secs: f64
+    /// Four-digit access code; 0 when none is set.
+    pub pin_code: i32
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.
@@ -1182,6 +1184,7 @@ pub fn StructureWorld.place_structure(
         save_object_index: -1i64,
         inventory: move inv_opt,
         last_ally_secs: 0.0,
+        pin_code: 0i32,
         processor: ContainerProcessState.empty(),
         turret: TurretState.new(),
         crop: CropState.bare(),

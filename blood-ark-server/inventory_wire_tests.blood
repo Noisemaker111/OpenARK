@@ -1,0 +1,177 @@
+/// Transfer all, swap, drop all, repair and PIN codes over a headless stock-protocol client, then
+/// reloaded from the `.ark`. Only the recipes are read from cooked content.
+namespace blood_ark_server
+
+priv fn inv_has(inv: Option<ActorInventory>, kind: u16) -> u32 {
+    if inv is .Some(v) { v.count_kind(kind) } else { 0u32 }
+}
+
+priv fn text_args(first: Option<NetworkGuid>, name_filter: str) -> Vec<RepPropValue> {
+    let args = Vec.new<RepPropValue>()
+    if first is .Some(g) { args.push(.Object { v: g }) }
+    args.push(.Str { v: "" })
+    args.push(.Str { v: name_filter.clone() })
+    args.push(.Str { v: "" })
+    args.push(.Bool { v: false })
+    args
+}
+
+priv fn pin_args(target: NetworkGuid, pin: i32, setting: bool) -> Vec<RepPropValue> {
+    [RepPropValue.Object { v: target }, .Int32 { v: pin }, .Bool { v: setting }, .Int32 { v: 0i32 }]
+}
+
+test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly what stock moves and survive a reload" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_inventory")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Inventory parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        let roots = find_ark_content_roots("")
+        assert !roots.content_root.is_empty()
+        srv.dino_registry.roots = roots.clone()
+        srv.recipes = load_recipe_book(roots)
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000781", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let polls = 1u64
+        srv.actors.px[0] = srv.actors.px[ai] + 100000.0f32
+        let own = srv.peers[0].inv_comp_guid
+
+        let team = srv.gameplay.targeting_team[ai]
+        let req = PlaceStructureRequest {
+            kind: STRUCT_STORAGE_BOX, build_location: Vec3.new(srv.actors.px[ai] + 150.0f32, srv.actors.py[ai], srv.actors.pz[ai]),
+            build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: team, owner_steam_id: srv.metadata[ai].steam_id,
+        }
+        assert srv.structures.place_structure(req, "Ember", "Tribe of Ember", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        let box = srv.structures.structures.len() - 1u64
+        let box_inv = srv.structures.structures[box].inv_guid
+        let box_actor = srv.structures.structures[box].actor_guid
+
+        // Transfer all: everything but the worn weapon goes; the name filter limits the way back.
+        srv.inventories[ai].items.clear()
+        let (pick, _, _) = srv.inventories[ai].add_item(ITEM_STONE_PICK, 1u32, -1i32)
+        let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
+        let (wood, _, _) = srv.inventories[ai].add_item(ITEM_WOOD, 40u32, -1i32)
+        assert srv.inventories[ai].equip_item(hatchet) is .Some(_)
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferAllToRemoteInventory", text_args(.Some(box_inv), ""), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].items.len() == 1u64 && srv.inventories[ai].items[0].id == hatchet
+        assert inv_has(srv.structures.structures[box].inventory, ITEM_WOOD) == 40u32 && inv_has(srv.structures.structures[box].inventory, ITEM_STONE_PICK) == 1u32
+        // A second transfer all inside two seconds is ignored.
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferAllFromRemoteInventory", text_args(.Some(box_inv), ""), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].items.len() == 1u64
+        srv.world_time_offset += 3.0
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferAllFromRemoteInventory", text_args(.Some(box_inv), "stone p"), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].count_kind(ITEM_STONE_PICK) == 1u32 && srv.inventories[ai].count_kind(ITEM_WOOD) == 0u32
+
+        // Swap changes the two stacks' places in the inventory. The pick came back under a new id.
+        let pick = srv.inventories[ai].items[1].id
+        assert srv.inventories[ai].items[0].id == hatchet
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventorySwapItems", [RepPropValue.Object { v: own }, hatchet.to_prop_value(), pick.to_prop_value()], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].items[0].id == pick && srv.inventories[ai].items[1].id == hatchet
+
+        // A worn pick is repaired for half its missing share of the cooked cost, after the repair time.
+        let .Some(ri) = srv.recipes.index_of(ITEM_STONE_PICK) else { assert false; return }
+        let worn = srv.inventories[ai].find_by_id(pick) ?? 0u64
+        let full = item_max_durability(ITEM_STONE_PICK)
+        srv.inventories[ai].items[worn].durability = full * 0.25f32
+        let cost = item_repair_cost(srv.recipes.recipes[ri], 0.5f32, full * 0.25f32, full)
+        assert !cost.is_empty()
+        for i in 0..cost.len() {
+            let (kind, qty) = cost[i]
+            let _ = srv.inventories[ai].add_item(kind, qty + 2u32, -1i32)
+        }
+        let (first_kind, first_qty) = cost[0]
+        let stocked = srv.inventories[ai].count_kind(first_kind)
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRepairItem", [RepPropValue.Object { v: own }, pick.to_prop_value()], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].craft_queue.len() == 1u64 && srv.inventories[ai].count_kind(first_kind) == stocked
+        srv.step_craft_queues(60.0)
+        let mended = srv.inventories[ai].find_by_id(pick) ?? 0u64
+        assert srv.inventories[ai].items[mended].durability == full && srv.inventories[ai].craft_queue.is_empty()
+        assert stocked - srv.inventories[ai].count_kind(first_kind) == first_qty
+
+        // Drop all leaves the held hatchet and puts the rest in a cache at the survivor's feet.
+        let carried = srv.inventories[ai].items.len()
+        let bags = srv.structures.death_bags.len()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestDropAllItems", [RepPropValue.Str { v: "" }, .Str { v: "" }], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].items.len() == 1u64 && srv.inventories[ai].items[0].id == hatchet
+        assert srv.structures.death_bags.len() == bags + 1u64 && srv.structures.death_bags[bags].inventory.items.len() == carried - 1u64
+
+        // The owner sets a PIN. As an outsider: a wrong code locks tries out, then the right one opens.
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, 4321i32, true), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures[box].pin_code == 4321i32
+        srv.structures.structures[box].owner_tribe_id = team + 7i32
+        srv.structures.structures[box].owner_steam_id = 1u64
+        assert !srv.may_open_structure(box, ai)
+        for code in [1111i32, 4321i32] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, code, false), mut pm, cache)?
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+        }
+        assert !srv.may_open_structure(box, ai)
+        srv.world_time_offset += 21.0
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, 4321i32, false), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.may_open_structure(box, ai)
+        // Not the owner: setting a new code is refused.
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, 1i32, true), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures[box].pin_code == 4321i32
+
+        // A queued repair and the PIN survive the save.
+        let again = srv.inventories[ai].find_by_id(hatchet) ?? 0u64
+        srv.inventories[ai].items[again].durability = 1.0f32
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRepairItem", [RepPropValue.Object { v: own }, hatchet.to_prop_value()], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let queued = srv.inventories[ai].craft_queue.len()
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Inventory restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded
+        let pinned: bool = for i in 0..back.structures.structures.len() {
+            if back.structures.structures[i].pin_code == 4321i32 { break true }
+        } else { false }
+        assert pinned
+        let repairing: bool = for i in 0..back.inventories.len() {
+            if !back.inventories[i].craft_queue.is_empty() { break back.inventories[i].craft_queue[0].repair.is_some() }
+        } else { queued == 0u64 }
+        assert repairing
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

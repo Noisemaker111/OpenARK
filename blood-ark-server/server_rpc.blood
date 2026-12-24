@@ -5,6 +5,7 @@ namespace blood_ark_server
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
+    if srv.handle_inventory_rpc(pi, rpc) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } { srv.clear_craft_queue_of(pi, v) }
@@ -152,24 +153,15 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // Stock never takes items into a death cache or a supply crate.
             if to is .Bag { .. } { return }
             if to is .Crate { .. } { return }
-            if to is .Structure { i: si } {
-                let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
-                let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-                if !is_structure_friendly(srv.structures.structures[si], team, steam_id) { return }
-            }
+            if to is .Structure { i: si } && !srv.may_open_structure(si, ai) { return }
             if to is .Actor { .. } {
                 if srv.inventory_access(ai, remote_inv_guid) != .Some(true) { return }
             }
             let .Some(moved) = srv.transfer_item(pi, .Actor { i: ai }, to, item_id, q, -1i32, false) else { return }
-            if to is .Actor { i: dst_ai } {
-                if dst_ai < srv.gameplay.len() {
-                    if srv.gameplay.unconscious[dst_ai] != 0u8 && srv.gameplay.is_tamed[dst_ai] == 0u8 {
-                        srv.gameplay.taming_team_id[dst_ai] = srv.gameplay.targeting_team[ai]
-                        srv.gameplay.owner_actor_idx[dst_ai] = ai.to_i32()
-                        sync_dino_inventory_to_soa(srv.inventories[dst_ai], mut srv.gameplay, dst_ai, srv.dino_rules)
-                    } else if also_equip && is_saddle_item(moved.kind) && srv.gameplay.is_tamed[dst_ai] != 0u8 && srv.gameplay.targeting_team[dst_ai] == srv.gameplay.targeting_team[ai] {
-                        srv.saddle_dino(dst_ai, moved.dst_id)
-                    }
+            if to is .Actor { i: dst_ai } && dst_ai < srv.gameplay.len() {
+                srv.note_dino_deposit(ai, dst_ai)
+                if also_equip && is_saddle_item(moved.kind) && srv.gameplay.is_tamed[dst_ai] != 0u8 && srv.gameplay.targeting_team[dst_ai] == srv.gameplay.targeting_team[ai] {
+                    srv.saddle_dino(dst_ai, moved.dst_id)
                 }
             }
         }
@@ -192,11 +184,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let q = if req_qty <= 0i32 { 0u32 } else { req_qty.to_u32() }
             let .Some(from) = srv.inventory_ref(remote_inv_guid) else { return }
             let show_hud = from is .Crate { .. }
-            if from is .Structure { i: si } {
-                let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
-                let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-                if !is_structure_friendly(srv.structures.structures[si], team, steam_id) { return }
-            }
+            if from is .Structure { i: si } && !srv.may_open_structure(si, ai) { return }
             if from is .Actor { .. } {
                 if srv.inventory_access(ai, remote_inv_guid) != .Some(true) { return }
             }
