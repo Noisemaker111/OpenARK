@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, shortHelp, unknownCommandMessage, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -1033,5 +1033,30 @@ describe("dispatch flags", () => {
     expect(readDispatchFlags(args, true).rest).toEqual(["run", "wild-removal", "--json", "--", "--seconds", "150"]);
     expect(readDispatchFlags(args, false).rest).toEqual(["run", "wild-removal", "--json", "--seconds", "150"]);
     expect(readDispatchFlags(args, true).json).toBe(true);
+  });
+});
+
+describe("openark help steers", () => {
+  test("--help fits one screen, lists every command, and its examples are real commands", () => {
+    const help = shortHelp();
+    const lines = help.split("\n");
+    expect(lines.length).toBeLessThanOrEqual(25);
+    for (const e of REGISTRY) expect(help).toContain(e.name);
+    const names = new Set(help.slice(help.indexOf("All commands:")).split(/\s+/));
+    for (const [, word] of help.matchAll(/^ {2}openark ([a-z-]+)/gm)) expect(names.has(word!)).toBe(true);
+  });
+
+  test("a typo names the nearest command", () => {
+    expect(unknownCommandMessage("hvae")).toContain('unknown command "hvae"');
+    expect(unknownCommandMessage("lookpu")).toContain("Did you mean `openark lookup`?");
+    expect(unknownCommandMessage("zzzzzzzz")).not.toContain("Did you mean");
+  });
+
+  test("every openark command AGENTS.md names exists", async () => {
+    const doc = await Bun.file(new URL("../AGENTS.md", import.meta.url)).text();
+    const known = new Set(shortHelp().slice(shortHelp().indexOf("All commands:")).split(/\s+/));
+    const named = [...doc.matchAll(/`openark ([a-z][a-z-]*)/g)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((n) => !known.has(n))).toEqual([]);
   });
 });

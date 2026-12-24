@@ -788,6 +788,7 @@ async function cmdPack(args: string[], root?: string): Promise<number> {
 
 // ---------- main ----------
 
+/** Everything by name plus its blurb: `openark help all` and `openark commands`. */
 export function suiteHelp(): string {
   const lines: string[] = ["openark — the OpenARK command suite", "", "internal:"];
   for (const [name, meta] of Object.entries(INTERNAL)) lines.push(`  ${name.padEnd(18)} ${meta.blurb}`);
@@ -801,6 +802,58 @@ export function suiteHelp(): string {
   lines.push("", "--engine=ase selects the ASE engine. --help describes a command without running it.");
   lines.push("--dry-run previews a delegated invocation. --json formats previews and supported reports.");
   return lines.join("\n");
+}
+
+const EVERYDAY = `openark: OpenARK's dev commands, run inside the repo. openark <name> --help explains one without running it.
+
+Everyday:
+  openark have <words>                              # what already exists for it: look before building
+  openark pdb client src UPrimalItem::Use           # what stock does, decompiled (server code: pdb server src <name>)
+  openark asset dump Raptor_Character_BP --inherit  # every cooked value, socket and bone: never type one by hand
+  openark lookup APrimalDinoCharacter               # offsets, symbols, vtables, signatures, our bindings
+  openark check                                     # the shared offline check; Blood code: blood-t3 <pkg> -- test`;
+
+const commandNames = (): string[] => [...Object.keys(INTERNAL), ...REGISTRY.map((e) => e.name)];
+
+/** `openark --help`: one screen. */
+export function shortHelp(): string {
+  const groups = new Map<string, string[]>([["repo", Object.keys(INTERNAL)]]);
+  for (const e of REGISTRY) groups.set(e.group, [...(groups.get(e.group) ?? []), e.name]);
+  const lines = [EVERYDAY, "", "All commands:"];
+  for (const [group, names] of groups) {
+    let line = `  ${`${group}:`.padEnd(9)}`;
+    for (const name of names) {
+      if (line.length + name.length > 116) {
+        lines.push(line.trimEnd());
+        line = " ".repeat(11);
+      }
+      line += `${name} `;
+    }
+    lines.push(line.trimEnd());
+  }
+  lines.push("openark help all    every command with its description");
+  return lines.join("\n");
+}
+
+/** A misspelled command gets the nearest real one, not the whole catalogue. */
+export function unknownCommandMessage(cmd: string): string {
+  const distance = (a: string, b: string): number => {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0]!;
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const up = row[j]!;
+        row[j] = Math.min(up + 1, row[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = up;
+      }
+    }
+    return row[b.length]!;
+  };
+  const scored = commandNames().map((n) => [cmd.length > 2 && (n.startsWith(cmd) || n.endsWith(`-${cmd}`)) ? 1 : distance(cmd, n), n] as const);
+  const [d, near] = scored.sort((a, b) => a[0] - b[0])[0]!;
+  const hint = d <= 2 ? ` Did you mean \`openark ${near}\`? (\`openark ${near} --help\`)` : "";
+  return `unknown command "${cmd}".${hint} Everyday: openark have <words> | pdb client src <Class::Method> | lookup <name> | check. All: openark --help`;
 }
 
 const internalFlags: Record<string, string[]> = {
@@ -892,8 +945,12 @@ async function tryBloodRegistryCommand(
 
 export async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv[0] === "help" && argv[1] ? [argv[1], "--help", ...argv.slice(2)] : argv;
-  if (!command || command === "--help" || command === "-h" || command === "help") {
+  if (command === "all" && argv[0] === "help") {
     console.log(suiteHelp());
+    return 0;
+  }
+  if (!command || command === "--help" || command === "-h" || command === "help") {
+    console.log(shortHelp());
     return 0;
   }
   const cmd = command === "sym" ? "symbols" : command === "art" ? "artifacts" : command;
@@ -937,7 +994,7 @@ export async function main(argv: string[]): Promise<number> {
     return delegate(entry, flags);
   }
   const meta = INTERNAL[cmd];
-  if (!meta || !Object.hasOwn(INTERNAL, cmd)) return commandError(`unknown command "${cmd}"\n\n${suiteHelp()}`, json);
+  if (!meta || !Object.hasOwn(INTERNAL, cmd)) return commandError(unknownCommandMessage(cmd), json);
   if (help) {
     console.log(`Usage: ${meta.usage}`);
     return 0;

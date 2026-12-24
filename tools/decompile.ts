@@ -237,6 +237,10 @@ export function auditRows(dir: string, rows: Row[]) {
 /** Prints a function's pseudo-C (or the list of matches); exit code 0 when something matched. */
 export function printSource(target: Target, query: string, engine = engineRepo()): number {
   const dir = join(engine, "decompile", target);
+  if (!existsSync(engine)) {
+    console.error(`no decompile on this machine yet. Run once: gh repo clone Noisemaker111/openark-engine ${engine}   (or set OPENARK_ENGINE), then repeat the command`);
+    return 1;
+  }
   const index = join(dir, "index.tsv");
   const complete = existsSync(index);
   const rows = complete ? parseIndex(readFileSync(index, "utf8"))
