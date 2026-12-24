@@ -4,6 +4,9 @@
 /// into fertilizer.
 namespace blood_ark_server
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRemovePawnItem_Implementation LastServerRemovePawnItemTime
+const REMOVE_PAWN_ITEM_COOLDOWN_SECS: f64 = 0.05
+
 /// `ADroppedItem::InitialLifeSpan`, unless the item cooks `DroppedItemLifeSpanOverride`.
 /// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x00290700), ADroppedItem::SetupDroppedItemLifeSpan
 pub const DROPPED_ITEM_LIFE_SECS: f32 = 120.0f32
@@ -169,6 +172,24 @@ pub fn ArkServer.drop_from_remote(mut srv: ArkServer, pi: u64, ai: u64, comp: Ne
     if at is .Actor { i } && srv.saddle_in_use(i, id) { return }
     let _ = inv.remove_by_id(id, item.quantity)
     srv.commit_inventory(at, move inv, .Some(pi), false)
+    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let life = dropped_life_secs(srv.dino_registry.roots.clone(), item.kind)
+    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone(), life)
+}
+
+/// Throws one of the survivor's own stacks on the ground, at most once every 0.05 s.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRemovePawnItem_Implementation, UPrimalInventoryComponent::RemoveItem bDoDrop
+pub fn ArkServer.drop_pawn_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(found) = srv.inventories[ai].find_by_id(id) else { return }
+    let item = srv.inventories[ai].items[found]
+    if item.is_engram || !item.allow_removal || item.equipped || srv.inventories[ai].equipped_item_id == .Some(id) || srv.saddle_in_use(ai, id) { return }
+    let now = srv.world_time_secs()
+    let steam = srv.metadata[ai].steam_id
+    if srv.environment.remove_item_secs.lookup(steam) is .Some(last) && now - last < REMOVE_PAWN_ITEM_COOLDOWN_SECS { return }
+    srv.environment.remove_item_secs.insert(steam, now)
+    let inv = srv.inventories[ai].clone()
+    let _ = inv.remove_by_id(id, item.quantity)
+    srv.commit_inventory(.Actor { i: ai }, move inv, .Some(pi), false)
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let life = dropped_life_secs(srv.dino_registry.roots.clone(), item.kind)
     srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone(), life)

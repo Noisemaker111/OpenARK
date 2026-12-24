@@ -79,7 +79,8 @@ pub fn ActorInventory.has_all(inv: ActorInventory, cost: Vec<(u16, u32)>) -> boo
     true
 }
 
-/// @derived FClassNetCache ShooterPlayerController fields 221, 268, 297, 305, 307, 315, 322
+/// Indices are the alphabetical net field order, which fills 290-296 and 316-321 exactly.
+/// @derived FClassNetCache ShooterPlayerController fields 221, 268, 294, 297, 305, 307, 315, 320, 322
 pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     let item: RepPropType = .Struct { kind: .ItemNetId }
     let repair = Vec.with_capacity<RpcParamDef>(2u64)
@@ -90,6 +91,14 @@ pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     drop.push(RpcParamDef { name: "ItemID", ty: item })
     c.add_rpc(268u32, "ServerDropFromRemoteInventory", 0x00220CC0u32, move drop)
     c.add_rpc(297u32, "ServerRepairItem", 0x00220CC0u32, move repair)
+    let remove = Vec.with_capacity<RpcParamDef>(2u64)
+    remove.push(RpcParamDef { name: "itemID", ty: item })
+    remove.push(RpcParamDef { name: "bSecondryAction", ty: .Bool })
+    c.add_rpc(294u32, "ServerRemovePawnItem", 0x00220CC0u32, move remove)
+    let unload = Vec.with_capacity<RpcParamDef>(2u64)
+    unload.push(RpcParamDef { name: "inventoryComp", ty: .Object })
+    unload.push(RpcParamDef { name: "itemID", ty: item })
+    c.add_rpc(320u32, "ServerRequestRemoveWeaponClipAmmo", 0x00220CC0u32, move unload)
     let all = Vec.with_capacity<RpcParamDef>(2u64)
     all.push(RpcParamDef { name: "CurrentCustomFolderFilter", ty: .Str })
     all.push(RpcParamDef { name: "CurrentNameFilter", ty: .Str })
@@ -136,7 +145,7 @@ priv fn arg_text(args: Vec<RepPropValue>, i: u64) -> str {
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20)
 pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     let name = rpc.function_name.clone()
-    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory"
+    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory" || name == "ServerRemovePawnItem" || name == "ServerRequestRemoveWeaponClipAmmo"
     if !ours { return false }
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -147,8 +156,15 @@ pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         srv.drop_all(pi, ai, .None, arg_text(args, 0), arg_text(args, 1))
         return true
     }
+    if name == "ServerRemovePawnItem" {
+        if arg_item(args, 0) is .Some(item) { srv.drop_pawn_item(pi, ai, item) }
+        return true
+    }
     let .Some(comp) = arg_guid(args, 0) else { return true }
-    if name == "ServerTransferAllToRemoteInventory" {
+    if name == "ServerRequestRemoveWeaponClipAmmo" {
+        // Only the survivor's own guns: unloading one left in a box is not built.
+        if comp == srv.peers[pi].inv_comp_guid && arg_item(args, 1) is .Some(item) { srv.unload_weapon(pi, ai, item) }
+    } else if name == "ServerTransferAllToRemoteInventory" {
         srv.transfer_all(pi, ai, comp, true, arg_text(args, 1), arg_text(args, 2))
     } else if name == "ServerTransferAllFromRemoteInventory" {
         srv.transfer_all(pi, ai, comp, false, arg_text(args, 1), arg_text(args, 2))

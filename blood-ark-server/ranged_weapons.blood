@@ -510,6 +510,21 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
     true
 }
 
+/// Takes the loaded rounds out of a gun and puts them back in the survivor's inventory.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRemoveWeaponClipAmmo_Implementation, UPrimalItem::RemoveClipAmmo (0x00815c40)
+pub fn ArkServer.unload_weapon(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    let item = srv.inventories[ai].items[slot]
+    if !is_ranged_kind(item.kind) || item.clip.rounds == 0u16 { return }
+    let .Some(p) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return }
+    let s = srv.ranged.profiles[p].stats
+    // A bow or spear never took its rounds out of the inventory, so there is nothing to give back.
+    if !s.consume_on_reload || s.full_reload_single { return }
+    srv.inventories[ai].items[slot].clip.rounds = 0u16
+    srv.grant_player_item_and_replicate(pi, ai, s.ammo_kind, item.clip.rounds.to_u32())
+    if srv.inventories[ai].equipped_item_id == .Some(id) { srv.send_clip(pi, 0u16) }
+}
+
 /// Dragging ammunition onto a weapon makes it the weapon's ammunition; loaded rounds return.
 /// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0)
 pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {

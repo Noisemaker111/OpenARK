@@ -126,6 +126,29 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         assert srv.inventories[ai].items.len() == 1u64 && srv.inventories[ai].items[0].id == hatchet
         assert srv.structures.death_bags.len() == bags + 1u64 && srv.structures.death_bags[bags].inventory.items.len() == carried - 1u64
 
+        // One stack thrown from the survivor's own inventory lands on the ground, and a gun unloads.
+        let (stone, _, _) = srv.inventories[ai].add_item(ITEM_STONE, 7u32, -1i32)
+        let lying = srv.structures.ground.len()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRemovePawnItem", [stone.to_prop_value(), .Bool { v: false }], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].count_kind(ITEM_STONE) == 0u32
+        assert srv.structures.ground.len() == lying + 1u64 && srv.structures.ground[lying].item.quantity == 7u32
+        let pistol: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            if cooked_gear(k) is .Some(g) && g.blueprint_path.contains("PrimalItem_WeaponMachinedPistol") { break k }
+        } else { ITEM_NONE }
+        let (held, _, _) = srv.inventories[ai].add_item(pistol, 1u32, -1i32)
+        let at_gun = srv.inventories[ai].find_by_id(held) ?? 0u64
+        let .Some(profile) = srv.ranged_profile(pistol, ITEM_NONE) else { assert false; return }
+        let ammo = srv.ranged.profiles[profile].stats.ammo_kind
+        srv.inventories[ai].items[at_gun].clip.rounds = 5u16
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestRemoveWeaponClipAmmo", [RepPropValue.Object { v: own }, held.to_prop_value()], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let loaded_left = srv.inventories[ai].items[srv.inventories[ai].find_by_id(held) ?? 0u64].clip.rounds
+        assert loaded_left == 0u16 && srv.inventories[ai].count_kind(ammo) == 5u32
+        let _ = srv.inventories[ai].remove_by_id(held, 1u32)
+
         // The owner sets a PIN. As an outsider: a wrong code locks tries out, then the right one opens.
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, 4321i32, true), mut pm, cache)?
         polls += 1u64
