@@ -49,6 +49,7 @@ pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kin
     .Ok(true)
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
 priv fn ActorInventory.drop_head_job(mut inv: ActorInventory) {
     let kept = Vec.new<CraftJob>()
     for i in 1..inv.craft_queue.len() { kept.push(inv.craft_queue[i]) }
@@ -92,6 +93,7 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
 // ---- persistence ----
 
 /// Writes the queue beside `InventoryItems`; a drained queue overwrites its old entries.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0) saved queue entries
 pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, inv: ActorInventory) {
     if inv.craft_queue.is_empty() && ws_find_prop(save, save.objects[obj_idx], "BloodCraftKind", 0i32).is_none() { return }
     for i in 0..CRAFT_QUEUE_ENTRIES {
@@ -104,6 +106,7 @@ pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64
     }
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0) saved queue entries
 pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory) {
     for i in 0..CRAFT_QUEUE_ENTRIES {
         let at = i.to_u32().to_i32()
@@ -117,6 +120,7 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
 
 // ---- server ----
 
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20)
 /// Sends the crafter the consumed stacks, the new item and the craft XP.
 fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64>, structure: Option<u64>) {
     srv.total_items_crafted += 1u64
@@ -160,6 +164,7 @@ fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64
     let _ = srv.award_player_xp(pi, player, cr.xp_gained)
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 /// Runs every actor and station queue. A station only works while switched on.
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
     for ai in 0..srv.inventories.len() {
