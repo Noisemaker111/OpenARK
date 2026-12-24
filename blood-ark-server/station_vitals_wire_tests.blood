@@ -100,6 +100,30 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
             polls += 1u64
             srv.poll_udp(qfd, gfd, polls)
         }
+        // The request only queues: the unit and its ingredients resolve after the cooked craft time.
+        let secs = craft_seconds(srv.recipes, want)
+        assert secs >= 1.0
+        assert srv.total_items_crafted == crafted
+        srv.step_craft_queues(secs - 0.5)
+        assert srv.total_items_crafted == crafted
+        assert srv.inventories[ai].count_kind(want) == 0u32
+        if n == 1u64 {
+            // A half-made craft survives an .ark save and reload.
+            let gc = NetGuidCache.new()
+            let save = create_empty_ark_save("TheIsland")
+            let _ = sync_structures_into_save(mut save, mut srv.structures)
+            let (loaded, _, _) = hydrate_structures_from_save(save, mut gc)
+            let back: Option<CraftJob> = for k in 0..loaded.structures.len() {
+                if loaded.structures[k].structure_id != srv.structures.structures[si].structure_id { continue }
+                let .Some(linv) = loaded.structures[k].inventory else { break .None }
+                if linv.craft_queue.len() == 1u64 { break .Some(linv.craft_queue[0]) }
+                break .None
+            } else { .None }
+            let .Some(job) = back else { assert false; return }
+            assert job.kind == want && job.count == 1u16 && job.crafter == steam
+            assert std.f64.abs(job.remaining - 0.5) < 0.01
+        }
+        srv.step_craft_queues(0.5)
         assert srv.total_items_crafted == crafted + 1u64
         let made = if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(want) } else { 0u32 }
         assert made >= 1u32

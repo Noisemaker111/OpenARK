@@ -1092,30 +1092,6 @@ pub fn item_uses_stats(kind: u16) -> bool {
         || kind == ITEM_TEK_REX_SADDLE
 }
 
-/// Complete inventory, hotbar, equipped weapon, and unlocked engrams for one actor (player or dino).
-@derive(Eq, Show)
-pub struct ActorInventory {
-    pub owner_actor_idx: u64
-    pub inv_guid: NetworkGuid
-    pub max_weight: f32
-    pub items: Vec<InventoryItem>
-    pub unlocked_engrams: Vec<u16>
-    pub equipped_item_id: Option<ItemNetId>
-    pub next_item_seq: u32
-}
-
-pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weight: f32) -> ActorInventory {
-    ActorInventory {
-        owner_actor_idx,
-        inv_guid,
-        max_weight,
-        items: Vec.new<InventoryItem>(),
-        unlocked_engrams: Vec.new<u16>(),
-        equipped_item_id: .None,
-        next_item_seq: 1u32,
-    }
-}
-
 pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
     let w = 0.0f32
     for i in 0..inv.items.len() {
@@ -1435,13 +1411,8 @@ priv fn ActorInventory.craft_kind_with_stack_cap(mut inv: ActorInventory, book: 
         return .None
     }
     let .Some(ri) = book.index_of(target_kind) else { return .None }
+    if !inv.has_ingredients(book.recipes[ri]) { return .None }
     let n = book.recipes[ri].ingredients.len()
-    for i in 0..n {
-        let kind = book.recipes[ri].ingredients[i].kind
-        if kind == ITEM_NONE || inv.count_kind(kind) < book.recipes[ri].ingredients[i].qty {
-            return .None
-        }
-    }
 
     let deltas = Vec.new<(ItemNetId, u32)>()
     for i in 0..n {

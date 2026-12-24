@@ -213,6 +213,7 @@ pub fn run_slice9_tek_multimap_e2e(
     for _ in 0..4 {
         srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
     }
+    srv.step_craft_queues(craft_seconds(srv.recipes, ITEM_TEK_RIFLE))
     let tek_replicator_craft_ok = match srv.structures.structures[rep_idx].inventory {
         .Some(sinv) => sinv.count_kind(ITEM_TEK_RIFLE) >= 1u32
         .None => false

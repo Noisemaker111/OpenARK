@@ -515,6 +515,8 @@ pub fn run_survival_loop_e2e(
         }
 
         let t0 = std.sys.Clock.now()
+        // Compress the cooked club craft time into the scripted run.
+        if phase == 2u8 { srv.step_craft_queues(craft_seconds(srv.recipes, ITEM_WOODEN_CLUB)) }
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
         let t1 = std.sys.Clock.now()
         let dt_ns = t1 - t0

@@ -12,7 +12,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         if parse_server_craft_item_args(rpc.args) is .Some((req_inv, item_id)) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             if srv.structures.find_storage_by_inv_guid(req_inv) is .Some(si) {
-                srv.craft_in_structure(pi, ai, si, req_inv, item_id)
+                srv.craft_in_structure(pi, ai, si, item_id)
                 return
             }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
@@ -29,33 +29,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 ITEM_NONE
             }
             srv.note_recipe_gap(recipe_kind)
-            if srv.inventories[target_ai].craft_kind_modded(srv.recipes, recipe_kind, srv.workshop_mods) is .Some(cr) {
-                srv.total_items_crafted += 1u64
-                srv.sync_item_deltas_to_peer(pi, inv_guid, cr.consumed_deltas)
-                if cr.was_new_stack {
-                    if srv.inventories[target_ai].find_by_id(cr.crafted_id) is .Some(slot) {
-                        let slot_idx = srv.inventories[target_ai].items[slot].slot_index
-                        let add_args = srv.encode_client_add_item_for_peer(
-                            pi,
-                            inv_guid,
-                            srv.inventories[target_ai],
-                            slot,
-                            ClientAddItemOptions { equip_item: false, show_hud: true },
-                        )
-                        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
-                        if slot_idx >= 0i32 {
-                            let _ = srv.send_inv_rpc(pi, "NetAddItemToSlot", encode_inv_net_add_item_to_slot_args(cr.crafted_id, slot_idx, false))
-                        }
-                        srv.log_net("[net-craft] pi=$pi crafted=${item_name(recipe_kind)} id=${cr.crafted_id.item_id1}:${cr.crafted_id.item_id2} slot=$slot_idx")
-                    }
-                } else {
-                    let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, cr.crafted_id, cr.crafted_qty.to_i32()))
-                    srv.log_net("[net-craft] pi=$pi crafted=${item_name(recipe_kind)} qty=${cr.crafted_qty}")
-                }
-                if target_ai < srv.gameplay.len() {
-                    let _ = srv.award_player_xp(pi, target_ai, cr.xp_gained)
-                    srv.gameplay.weight[target_ai] = srv.inventories[target_ai].total_weight_modded(srv.workshop_mods)
-                }
+            let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+            if srv.inventories[target_ai].queue_craft(srv.recipes, recipe_kind, crafter) is .Err(why) {
+                srv.log_net("[net-craft] pi=$pi refused ${item_name(recipe_kind)}: $why")
             }
         }
         return

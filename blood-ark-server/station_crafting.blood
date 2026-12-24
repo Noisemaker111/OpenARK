@@ -1,5 +1,5 @@
 /// `ServerCraftItem` against a placed structure's inventory: every crafting station goes through
-/// the same cooked recipe, engram, fuel and container pipeline.
+/// the same cooked recipe, engram, fuel and timed queue.
 namespace blood_ark_server
 
 /// The station's cooked default inventory is the list of what it can craft.
@@ -16,7 +16,8 @@ fn ArkServer.station_lists(mut srv: ArkServer, kind: u64, recipe_kind: u16) -> b
 
 /// Stations with an activation toggle only craft while switched on.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480), UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
-priv fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
+fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
+    if srv.structures.structures[si].kind == STRUCT_TEK_REPLICATOR { return srv.structures.structures[si].tek_powered }
     let kind = srv.structures.structures[si].kind.to_u64()
     if kind < srv.container_processors.len() {
         if srv.container_processors[kind] is .Some(spec) && spec.can_toggle {
@@ -27,7 +28,7 @@ priv fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), AShooterPlayerState engram ownership
-fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, inv_guid: NetworkGuid, item_id: ItemNetId) {
+fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, item_id: ItemNetId) {
     if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return }
     let team = srv.gameplay.targeting_team[ai]
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
@@ -44,7 +45,7 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     srv.note_recipe_gap(recipe_kind)
     if recipe_kind == ITEM_NONE { return }
     let kind = srv.structures.structures[si].kind
-    let res: Result<CraftResult, str> = if kind == STRUCT_TEK_REPLICATOR {
+    let res: Result<bool, str> = if kind == STRUCT_TEK_REPLICATOR {
         craft_in_tek_replicator(mut srv.structures, si, srv.inventories[ai], team, steam_id, srv.recipes, recipe_kind)
     } else if !is_structure_friendly(srv.structures.structures[si], team, steam_id) {
         .Err("not authorized for this station")
@@ -56,31 +57,11 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
         .Err("engram not learned")
     } else if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(sinv) {
         let _ = sinv.unlock_engram(recipe_kind)
-        let out: Result<CraftResult, str> = match sinv.craft_kind_modded(srv.recipes, recipe_kind, srv.workshop_mods) {
-            .Some(cr) => .Ok(move cr)
-            .None => .Err("missing ingredients in the station")
-        }
+        let out = sinv.queue_craft(srv.recipes, recipe_kind, steam_id)
         srv.structures.structures[si].inventory = .Some(move sinv)
         out
     } else {
         .Err("station has no inventory")
     }
-    match res {
-        .Ok(cr) => {
-            srv.total_items_crafted += 1u64
-            srv.sync_item_deltas_to_peer(pi, inv_guid, cr.consumed_deltas)
-            if cr.was_new_stack {
-                if srv.structures.structures[si].inventory is .Some(sinv) {
-                    if sinv.find_by_id(cr.crafted_id) is .Some(slot) {
-                        let add_args = srv.encode_client_add_item_for_peer(pi, inv_guid, sinv, slot, ClientAddItemOptions { equip_item: false, show_hud: true })
-                        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
-                    }
-                }
-            } else {
-                let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, cr.crafted_id, cr.crafted_qty.to_i32()))
-            }
-            let _ = srv.award_player_xp(pi, ai, cr.xp_gained)
-        }
-        .Err(why) => srv.log_net("[net-craft] pi=$pi refused ${item_name(recipe_kind)}: $why"),
-    }
+    if res is .Err(why) { srv.log_net("[net-craft] pi=$pi refused ${item_name(recipe_kind)}: $why") }
 }

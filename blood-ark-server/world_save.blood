@@ -193,6 +193,10 @@ fn ws_set_f64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", 0i32, .None, ws_bytes_u64(std.f64.to_bits(v)))
 }
 
+fn ws_set_f64_at(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f64) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", arr_index, .None, ws_bytes_u64(std.f64.to_bits(v)))
+}
+
 fn ws_set_i32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "IntProperty", arr_index, .None, ws_bytes_i32(v))
 }
@@ -201,7 +205,7 @@ fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
 }
 
-priv fn ws_set_u16(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
+fn ws_set_u16(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt16Property", arr_index, .None, ws_bytes_u16(v))
 }
 
@@ -257,7 +261,7 @@ priv fn ws_set_u16_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u6
     )
 }
 
-priv fn ws_find_prop(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<PropValue> {
+fn ws_find_prop(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<PropValue> {
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
         if p.index == arr_index && save.name_of(p.name) == prop_name {
@@ -623,6 +627,7 @@ pub fn sync_live_world_into_save_indexed(
                 }
                 ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
             }
+            save_craft_queue(mut save, mut idx, obj_idx, inv)
             if actors.kind[i] == KIND_PLAYER && !inv.unlocked_engrams.is_empty() {
                 ws_set_u16_array(mut save, mut idx, obj_idx, "UnlockedEngrams", inv.unlocked_engrams.clone())
             }
@@ -998,6 +1003,7 @@ pub fn sync_structures_into_save_indexed(
                 items_synced += 1u64
             }
             ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
+            save_craft_queue(mut save, mut idx, obj_idx, inv)
         }
         if !s.destroyed {
             structs_synced += 1u64
@@ -1143,6 +1149,7 @@ fn hydrate_inventory_from_save_object(
     if !engrams.is_empty() {
         inv.unlocked_engrams = move engrams
     }
+    load_craft_queue(save, obj, mut inv)
     let item_refs = ws_read_obj_array_indices(save, obj, "InventoryItems")
     let max_seq = 1u32
     for ri in 0..item_refs.len() {

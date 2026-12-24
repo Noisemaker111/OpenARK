@@ -635,7 +635,7 @@ pub fn craft_in_tek_replicator(
     steam_id: u64,
     book: RecipeBook,
     recipe_kind: u16,
-) -> Result<CraftResult, str> {
+) -> Result<bool, str> {
     if rep_idx >= sw.structures.len() || sw.structures[rep_idx].destroyed {
         return .Err("Tek Replicator not found")
     }
@@ -652,18 +652,14 @@ pub fn craft_in_tek_replicator(
         return .Err("player has not unlocked required Tek engram")
     }
     let inv_opt = std.mem.take(mut sw.structures[rep_idx].inventory)
-    let res: Result<CraftResult, str> = if inv_opt is .Some(sinv) {
+    if inv_opt is .Some(sinv) {
         let _ = sinv.unlock_engram(recipe_kind)
-        let out: Result<CraftResult, str> = match sinv.craft_kind(book, recipe_kind) {
-            .Some(cr) => .Ok(move cr)
-            .None => .Err("insufficient crafting ingredients in Tek Replicator")
-        }
+        let out = sinv.queue_craft(book, recipe_kind, steam_id)
         sw.structures[rep_idx].inventory = .Some(move sinv)
         out
     } else {
         .Err("Tek Replicator missing inventory")
     }
-    res
 }
 
 // ============================================================================

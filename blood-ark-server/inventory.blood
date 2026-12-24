@@ -1,0 +1,29 @@
+/// The inventory every player, dino and container carries.
+namespace blood_ark_server
+
+/// Complete inventory, hotbar, equipped weapon, and unlocked engrams for one actor (player or dino).
+@derive(Eq, Show)
+pub struct ActorInventory {
+    pub owner_actor_idx: u64
+    pub inv_guid: NetworkGuid
+    pub max_weight: f32
+    pub items: Vec<InventoryItem>
+    pub unlocked_engrams: Vec<u16>
+    pub equipped_item_id: Option<ItemNetId>
+    pub next_item_seq: u32
+    /// Timed crafts waiting in this inventory; the head entry is the one being made.
+    pub craft_queue: Vec<CraftJob>
+}
+
+pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weight: f32) -> ActorInventory {
+    ActorInventory {
+        owner_actor_idx,
+        inv_guid,
+        max_weight,
+        items: Vec.new<InventoryItem>(),
+        unlocked_engrams: Vec.new<u16>(),
+        equipped_item_id: .None,
+        next_item_seq: 1u32,
+        craft_queue: Vec.new<CraftJob>(),
+    }
+}

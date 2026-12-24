@@ -1,0 +1,201 @@
+/// Fuelled container processors (campfire, forge, generator): activation, fuel and auto-craft ticks.
+namespace blood_ark_server
+
+@derive(Copy, Eq, Show)
+pub struct ContainerProcessState {
+    pub active: bool
+    pub has_fuel: bool
+    pub fuel_remaining: f64
+    pub residue: u16
+    pub recipe: u16
+    pub craft_remaining: f64
+    pub cooldown_remaining: f64
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (0x009aa7c0)
+pub fn ContainerProcessState.empty() -> ContainerProcessState {
+    ContainerProcessState { active: false, has_fuel: false, fuel_remaining: 0.0, residue: ITEM_NONE, recipe: ITEM_NONE, craft_remaining: 0.0, cooldown_remaining: 0.0 }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580), GetCurrentNumInventoryItems (0x0077bf80)
+pub fn ActorInventory.container_can_add(inv: ActorInventory, capacity: i32, kind: u16, qty: u32) -> bool {
+    let max_stack = item_spec(kind).max_stack
+    if kind == ITEM_NONE || qty == 0u32 || qty > max_stack { return false }
+    if capacity <= 0i32 || inv.items.len() < capacity.to_u64() { return true }
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if it.kind == kind && !it.is_blueprint && it.quantity <= max_stack - qty { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500) ordered eligible templates
+priv fn container_fuel_available(spec: ContainerProcessor, inv: ActorInventory) -> Option<ContainerFuel> {
+    for i in 0..spec.fuels.len() {
+        if inv.count_kind(spec.fuels[i].kind) > 0u32 { return .Some(spec.fuels[i]) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320), SetContainerActive (0x009b6480)
+pub fn PlacedStructure.toggle_processor(mut s: PlacedStructure, spec: ContainerProcessor, underwater: bool) -> bool {
+    if s.destroyed || !spec.can_toggle || s.processor.cooldown_remaining > 0.0 { return false }
+    let .Some(inv) = s.inventory else { return false }
+    if s.processor.active {
+        s.processor = ContainerProcessState.empty()
+    } else {
+        if underwater || container_fuel_available(spec, inv).is_none() { return false }
+        s.processor.active = true
+        s.processor.has_fuel = true
+    }
+    s.processor.cooldown_remaining = spec.activation_cooldown
+    true
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CheckAutoCraftBlueprint (0x00816860), UPrimalItem::MeetBlueprintCraftingRequirements
+priv fn container_inputs_available(inv: ActorInventory, spec: ContainerProcessor, recipe: CookedRecipe) -> bool {
+    for i in 0..recipe.ingredients.len() {
+        let ing = recipe.ingredients[i]
+        let qty = if ing.kind != ITEM_NONE { inv.count_kind(ing.kind) } else { 0u32 }
+        if qty >= ing.qty { continue }
+        if !ing.exact_class {
+            for j in 0..spec.replenishments.len() {
+                let r = spec.replenishments[j]
+                if !r.classes.contains(ing.package_path) { continue }
+                for k in 0..inv.items.len() {
+                    let item = inv.items[k]
+                    if item.kind == r.kind && !item.is_blueprint && item.durability >= r.min_durability {
+                        qty = qty.saturating_add(item.quantity)
+                    }
+                }
+            }
+        }
+        if qty < ing.qty { return false }
+    }
+    true
+}
+
+/// @derived cooked UPrimalInventoryComponent::ItemCraftingConsumptionReplenishments, UPrimalInventoryComponent::IncrementItemTemplateQuantity
+priv fn consume_container_ingredient(mut inv: ActorInventory, spec: ContainerProcessor, ing: CookedIngredient) -> bool {
+    let available = if ing.kind != ITEM_NONE { inv.count_kind(ing.kind) } else { 0u32 }
+    let exact = if available < ing.qty { available } else { ing.qty }
+    if exact > 0u32 { let _ = inv.consume_kind(ing.kind, exact) }
+    let remaining = ing.qty - exact
+    if remaining == 0u32 { return true }
+    if ing.exact_class { return false }
+    for i in 0..spec.replenishments.len() {
+        let r = spec.replenishments[i]
+        if !r.classes.contains(ing.package_path) { continue }
+        while remaining > 0u32 {
+            let slot: Option<u64> = for j in 0..inv.items.len() {
+                let it = inv.items[j]
+                if it.kind == r.kind && !it.is_blueprint && it.durability >= r.min_durability { break .Some(j) }
+            } else { .None }
+            let .Some(j) = slot else { break }
+            let id = inv.items[j].id
+            let _ = inv.remove_by_id(id, 1u32)
+            let (new_id, _, _) = inv.add_item(r.replacement, 1u32, -1i32)
+            if inv.find_by_id(new_id) is .Some(at) { inv.items[at].durability = r.empty_durability }
+            remaining -= 1u32
+        }
+        if remaining == 0u32 { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
+pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerProcessor, book: RecipeBook, seconds: f64, underwater: bool) -> bool {
+    if s.destroyed || seconds <= 0.0 || !std.f64.is_finite(seconds) { return false }
+    s.processor.cooldown_remaining -= seconds
+    if s.processor.cooldown_remaining < 0.0 { s.processor.cooldown_remaining = 0.0 }
+    if !s.processor.active && spec.auto_activate && !underwater {
+        if s.inventory is .Some(inv) {
+            if container_fuel_available(spec, inv).is_some() {
+                s.processor.active = true
+                s.processor.has_fuel = true
+            }
+        }
+    }
+    if !s.processor.active {
+        let available = if s.inventory is .Some(inv) { container_fuel_available(spec, inv).is_some() } else { false }
+        let changed = s.processor.has_fuel != available
+        s.processor.has_fuel = available
+        return changed
+    }
+    if underwater {
+        s.processor = ContainerProcessState.empty()
+        return true
+    }
+    let .Some(inv) = std.mem.take(mut s.inventory) else {
+        s.processor = ContainerProcessState.empty()
+        return true
+    }
+    let remaining = seconds
+    let changed = false
+    while remaining > 0.0 {
+        if s.processor.fuel_remaining <= 0.0 {
+            let residue = s.processor.residue
+            if residue != ITEM_NONE {
+                if inv.container_can_add(spec.capacity, residue, 1u32) {
+                    let _ = inv.add_item(residue, 1u32, -1i32)
+                    changed = true
+                }
+                s.processor.residue = ITEM_NONE
+            }
+            let .Some(fuel) = container_fuel_available(spec, inv) else {
+                s.processor = ContainerProcessState.empty()
+                changed = true
+                break
+            }
+            let _ = inv.consume_kind(fuel.kind, 1u32)
+            s.processor.fuel_remaining = fuel.seconds
+            s.processor.residue = fuel.residue
+            s.processor.has_fuel = true
+            changed = true
+        }
+        let recipe: Option<u64> = .None
+        for i in 0..spec.recipe_indices.len() {
+            let ri = spec.recipe_indices[i]
+            let r = book.recipes[ri]
+            if s.processor.recipe != ITEM_NONE && s.processor.recipe != r.kind { continue }
+            if container_inputs_available(inv, spec, r) { recipe = .Some(ri); break }
+        }
+        if recipe.is_none() && s.processor.recipe != ITEM_NONE {
+            s.processor.recipe = ITEM_NONE
+            s.processor.craft_remaining = 0.0
+            continue
+        }
+        let elapsed = if remaining < s.processor.fuel_remaining { remaining } else { s.processor.fuel_remaining }
+        if recipe is .Some(ri) {
+            let r = book.recipes[ri]
+            if s.processor.recipe == ITEM_NONE {
+                s.processor.recipe = r.kind
+                s.processor.craft_remaining = r.seconds.to_f64()
+            }
+            if s.processor.craft_remaining < elapsed { elapsed = s.processor.craft_remaining }
+            if elapsed >= s.processor.craft_remaining {
+                // Commit inputs and output together. If the last ingredient stack frees a slot,
+                // the output may fill it; if it cannot fit, the inputs remain intact.
+                let replacement = inv.clone()
+                let ok = true
+                for i in 0..r.ingredients.len() {
+                    let ing = r.ingredients[i]
+                    if !consume_container_ingredient(mut replacement, spec, ing) { ok = false; break }
+                }
+                if ok && replacement.container_can_add(spec.capacity, r.kind, r.output_qty) {
+                    let _ = replacement.add_item(r.kind, r.output_qty, -1i32)
+                    inv = move replacement
+                    changed = true
+                }
+                s.processor.recipe = ITEM_NONE
+                s.processor.craft_remaining = 0.0
+            } else {
+                s.processor.craft_remaining -= elapsed
+            }
+        }
+        s.processor.fuel_remaining -= elapsed
+        remaining -= elapsed
+    }
+    s.inventory = .Some(move inv)
+    changed
+}

@@ -27,8 +27,10 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
    same container and fuel pipeline as the Forge (`station_crafting.blood`; their item and
-   structure rows come from `bun blood-ark-server/gen-gear.ts`). Missing: temperature and
-   insulation, the craft queue and craft time (crafting is instant), crafting speed bonuses,
+   structure rows come from `bun blood-ark-server/gen-gear.ts`). Every craft is queued and takes its
+   cooked `BlueprintTimeToCraft`; ingredients are consumed on completion and the queue survives an
+   `.ark` reload (`craft_queue.blood`). Missing: temperature and
+   insulation, craft progress and queue counts on the client, crafting speed bonuses,
    water refill while submerged, SCUBA and other breathing buffs, encumbrance, stamina costs,
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
 5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
@@ -55,7 +57,7 @@ building.
 
 ### 2. Inventory, items and repair (39 RPCs)
 
-Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Also in this wave: Encumbrance slowing movement, item durability loss, crafting queue clear.
+Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Also in this wave: Encumbrance slowing movement, item durability loss, cancelling queued crafts.
 
 - `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, InventoryClearCraftQueue, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass

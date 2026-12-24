@@ -55,6 +55,7 @@ priv fn take_droppable_items(mut player_inv: ActorInventory, mut bag: ActorInven
     }
     bag.next_item_seq = player_inv.next_item_seq
     player_inv.items = move kept
+    player_inv.craft_queue = Vec.new<CraftJob>()
     player_inv.equipped_item_id = .None
     moved
 }
