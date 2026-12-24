@@ -131,19 +131,47 @@ priv fn parent_blueprint_package(pkg: blood_ark_core.UassetPackage) -> str {
 priv fn default_object_props(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Option<blood_ark_core.PropertyList> {
     for i in 0..pkg.exports.len() {
         let ex = pkg.exports[i]
-        if !pkg.name(ex.object_name).starts_with("Default__") || ex.serial_offset < 0i64 || ex.serial_size <= 0i64 {
-            continue
+        if pkg.name(ex.object_name).starts_with("Default__") { return cooked_export_props(pkg, raw, i) }
+    }
+    .None
+}
+
+/// @derived UE4.5 cooked UObject::Serialize tagged properties and export serial bounds
+priv fn cooked_export_props(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> Option<blood_ark_core.PropertyList> {
+    let ex = pkg.exports[i]
+    if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return .None }
+    let start = ex.serial_offset.to_u64()
+    let end = start + ex.serial_size.to_u64()
+    if end > raw.len() { return .None }
+    try {
+        pkg.read_body(raw[start..end], ex.class_index, ex.object_flags)?.props
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+}
+
+/// Follow the inventory template's class import, applying a template override before its CDOs.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshInventoryItemCounts (0x009c7d30), UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
+pub fn read_cooked_container_capacity(roots: ArkMapRoots, class_path: str) -> Option<i32> needs { std.sys.Fs } {
+    let cur = package_of_class_path(class_path)
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        for i in 0..pkg.exports.len() {
+            let ci = pkg.exports[i].class_index
+            let path = import_package_path(pkg, ci)
+            if !import_object_name(pkg, ci).starts_with("PrimalInventoryBP_") || !path.starts_with("/Game/") { continue }
+            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
+                for j in 0..props.props.len() {
+                    let p = props.props[j]
+                    if pkg.name(p.name) == "MaxInventoryItems" { return cooked_i32(p.value) }
+                }
+            }
+            // Native constructor: -1 (no class slot limit). RefreshInventoryItemCounts maps it to zero.
+            return .Some(read_cooked_class_i32(roots, path, "MaxInventoryItems") ?? -1i32)
         }
-        let start = ex.serial_offset.to_u64()
-        let end = start + ex.serial_size.to_u64()
-        if end > raw.len() { continue }
-        let body: Option<blood_ark_core.ExportBody> = try {
-            .Some(pkg.read_body(raw[start..end], ex.class_index, ex.object_flags)?)
-        } catch {
-            blood_ark_core.UassetError { .. } => .None
-        }
-        let .Some(b) = body else { return .None }
-        return b.props
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
     }
     .None
 }

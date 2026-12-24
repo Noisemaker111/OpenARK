@@ -40,3 +40,39 @@ test "a crafted Campfire places on the ground with a cooked inventory component"
     assert structure_inventory_component_name(st.kind) == "PrimalInventoryBP_Campfire_C1"
     assert st.z == col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)
 }
+
+test "stock container count is occupied stacks and capacity comes from the cooked inventory" {
+    provide { std.sys.Host } {
+        check_stock_container_counts()
+    }
+}
+
+priv fn check_stock_container_counts() needs { std.sys.Env, std.sys.Fs } {
+    let roots = find_ark_content_roots("")
+    assert !roots.content_root.is_empty()
+    let cache = NetGuidCache.new()
+    let col = CollisionWorld.build_island_beach_fixture()
+    let layout = build_stock_structure_layout(true)
+    for (kind, slots) in [(STRUCT_CAMPFIRE, 3i32), (STRUCT_STORAGE_BOX, 15i32)] {
+        let sw = StructureWorld.new()
+        let spec = structure_spec(kind)
+        let capacity = read_cooked_container_capacity(roots, spec.blueprint_path)
+        assert capacity == .Some(slots)
+        let req = PlaceStructureRequest {
+            kind, build_location: Vec3.new(600.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+        }
+        assert sw.place_structure(req, "Container test", "", col, mut cache) is .Placed { .. }
+        let empty = build_stock_structure_values(layout, sw.structures[0], slots)
+        assert layout.get_by_name(empty, "MaxItemCount") == .Some(.Int32 { v: slots })
+        assert layout.get_by_name(empty, "CurrentItemCount") == .Some(.Int32 { v: 0i32 })
+        if std.mem.take(mut sw.structures[0].inventory) is .Some(inv) {
+            let _ = inv.add_item(ITEM_WOOD, 3u32, -1i32)
+            let _ = inv.add_item(ITEM_THATCH, 7u32, -1i32)
+            sw.structures[0].inventory = .Some(move inv)
+        }
+        let filled = build_stock_structure_values(layout, sw.structures[0], slots)
+        assert layout.get_by_name(filled, "CurrentItemCount") == .Some(.Int32 { v: 2i32 })
+    }
+}

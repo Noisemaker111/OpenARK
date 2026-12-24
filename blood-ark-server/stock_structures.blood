@@ -62,8 +62,8 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
 }
 
 /// Live values for one placed structure.
-/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0)
-pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure) -> Vec<RepPropValue> {
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0), APrimalStructureItemContainer::RefreshInventoryItemCounts (0x009c7d30), UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80)
+pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capacity: i32) -> Vec<RepPropValue> {
     let spec = structure_spec(s.kind)
     let vals = layout.default_values()
     // The server's `RemoteRole` handle lands in the client's `Role` (ROLE_SimulatedProxy).
@@ -84,7 +84,10 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure) -> Ve
     let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
     let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
     if s.inventory is .Some(inv) {
+        // Stock subtracts its default entries from InventoryItems.Num(). Our structure inventories
+        // store only real stacks, with default recipes kept separately from physical items.
         let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: inv.items.len().to_i32() })
+        let _ = layout.set_by_name(mut vals, "MaxItemCount", .Int32 { v: if capacity > 0i32 { capacity } else { 0i32 } })
     }
     vals
 }

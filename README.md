@@ -51,6 +51,8 @@ blood build
 
 From a checkout on another machine the same loop is `blood-t3 <pkg> -- test`. Only for memory, FFI or unsafe changes and releases, run `blood-t3 <pkg> -- verify` (check, lint, scrubbed release tests). By hand that is `blood check --all-errors`, `blood lint <files>` (explicit files skip transitive dependency noise) and `BLOOD_RT_SCRUB=1 blood test --release`.
 
+The Blood server's stock structure replication reports occupied stacks separately from slot capacity. It reads `MaxInventoryItems` from each structure's cooked inventory template and its Blueprint parents. The headless server tests use read-only cooked assets via `ARK_DIR`.
+
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
 
 Deep worktree paths plus `.blood/store` object paths hit Windows `MAX_PATH` (260 chars). Build from a short directory or junction (such as `C:\b\ui` or `%TEMP%\openark-ui`) using:

@@ -834,6 +834,7 @@ pub struct ArkServer {
     pub engrams: EngramBook
     /// Crafting recipes read from cooked `PrimalItem*.uasset`; empty until `load_cooked_content`.
     pub recipes: RecipeBook
+    pub container_capacities: Vec<i32>
     pub corpse_lifespans: CorpseLifespans
     pub corpses: Vec<Corpse>
     /// Every `[NOT-1:1]` shortcut taken so far.
@@ -1002,6 +1003,7 @@ pub fn ArkServer.new(
         total_tek_teleports: 0u64,
         engrams: EngramBook.empty(),
         recipes: RecipeBook.empty(),
+        container_capacities: Vec.new<i32>(),
         corpse_lifespans: CorpseLifespans.stock(),
         corpses: Vec.new<Corpse>(),
         shortcuts: ShortcutTally.new(),
@@ -1302,6 +1304,14 @@ pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
 pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
     let roots = find_ark_content_roots(map_dir)
     srv.recipes = load_recipe_book(roots)
+    srv.container_capacities.clear()
+    for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
+        let spec = structure_spec(kind)
+        let cap = if structure_category_has_inventory(spec.category) {
+            read_cooked_container_capacity(roots, spec.blueprint_path) ?? 0i32
+        } else { 0i32 }
+        srv.container_capacities.push(cap)
+    }
     srv.engrams = load_engram_book(roots)
     if !srv.engrams.is_loaded() {
         srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")
@@ -3886,6 +3896,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(remote_inv_guid, dst_id, dst_qty.to_i32()))
                         }
                         srv.structures.structures[si].inventory = .Some(move sinv)
+                        if dst_new { srv.structures.rep_revision += 1u64 }
                     }
                 }
             }
@@ -3927,6 +3938,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 let inv_opt = std.mem.take(mut srv.structures.structures[si].inventory)
                 if inv_opt is .Some(sinv) {
                     if sinv.remove_by_id(item_id, q) is .Some((kind, rem, moved)) {
+                        if rem == 0u32 { srv.structures.rep_revision += 1u64 }
                         let (dst_id, dst_qty, dst_new) = srv.inventories[ai].add_item(kind, moved, to_slot)
                         if ai < srv.gameplay.len() { srv.gameplay.weight[ai] = srv.inventories[ai].total_weight() }
                         if rem == 0u32 {
@@ -5647,7 +5659,9 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, 
         let svals = if compat {
             build_structure_rep_values(layout, st)
         } else {
-            build_stock_structure_values(layout, st)
+            let kind = st.kind.to_u64()
+            let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
+            build_stock_structure_values(layout, st, capacity)
         }
         let archetype = srv.struct_guids.archetype_for(st.kind)
         let sspawn = ActorSpawnHeader.dynamic(
