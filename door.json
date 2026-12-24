@@ -102,9 +102,9 @@
       "run": "bun test --parallel=4 --timeout 30000 {tests}"
     },
     {
-      "name": "blood test (server)",
-      "files": "blood-ark-server/**",
-      "run": "node \"$HOME/door/.bin/door.mjs\" blood-test {files}"
+      "name": "blood check and inventory wire proof (server)",
+      "when": "blood-ark-server/**",
+      "run": "cd blood-ark-server && blood pkg fetch && blood check && blood test inventory_wire_tests.blood"
     },
     {
       "name": "blood test (cli)",
@@ -117,6 +117,7 @@
   },
   "live": "~/Projects/OpenARK",
   "after": [
+    { "when": ["blood-ark-server/**", "blood-ark-core/**"], "run": "cd blood-ark-server && blood pkg fetch && blood test", "okExit": [0], "maxMinutes": 30 },
     {
       "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/gate/**", "tools/openark.ts"],
       "run": "bun tools/gate/windows-client.ts run",
