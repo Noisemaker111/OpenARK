@@ -57,6 +57,8 @@ Fuel containers read fuel priorities, burn times, byproducts, and default bluepr
 
 Food spoils on cooked timers (`SpoilingTime`, `SpoilingItem`) with each inventory's cooked multipliers; the Preserving Bin lights itself on sparkpowder and keeps food ten times longer. Survivors can split and merge stacks, timers travel with a transferred stack and persist in `.ark`, and loading a save resumes its world clock. Spoil deadlines travel with cluster uploads, so food keeps spoiling while uploaded. Knocked-out dinos tame by the cooked rules of their own Blueprint chain (food table, affinity and level scaling, effectiveness, torpor recovery, hunger while asleep); waking wild loses the tame. Not yet: the Feeding Trough and Refrigerator are not placeable, and encumbrance does not slow movement.
 
+What is still missing for playable parity, ranked: [server gap list](docs/blood-ark-server-gaps.md).
+
 Survivor melee checks the forward view ray, then a swept sphere, against cooked dino capsules and the loaded world collision. Walking wild and tamed dinos use cooked capsule dimensions and movement settings to resolve obstacles in the loaded static collision BVH. The headless tests check the melee geometry and sweep real cooked rock collision.
 
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
