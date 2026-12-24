@@ -1,0 +1,121 @@
+/// Cooked behaviour across every dino Blueprint, herd reactions, and whistle orders.
+namespace blood_ark_server
+
+test "every cooked dino class yields behaviour from its own Blueprint and AI controller" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        assert !roots.content_root.is_empty()
+        let teams = load_team_rules(roots)
+        assert teams.len() > 8u64
+        let dinos = std.path.join(roots.content_root, "PrimalEarth/Dinos")
+        let folders = std.sys.Fs.list(dinos) catch { std.sys.IoError { .. } => { assert false; return } }
+        let seen = 0u64
+        let loaded = 0u64
+        let runners = 0u64
+        let hunters = 0u64
+        for i in 0..folders.len() {
+            let files = std.sys.Fs.list(std.path.join(dinos, folders[i].name)) catch { std.sys.IoError { .. } => continue }
+            for f in 0..files.len() {
+                if !files[f].name.ends_with("_Character_BP.uasset") { continue }
+                let name = files[f].name[0u64..files[f].name.len() - 7u64].clone()
+                seen += 1u64
+                if load_dino_ai(roots, "/Game/PrimalEarth/Dinos/${folders[i].name}/$name", teams) is .Some(a) {
+                    loaded += 1u64
+                    if a.flees { runners += 1u64 }
+                    if a.hunts_players { hunters += 1u64 }
+                }
+            }
+        }
+        // The one without is the abstract base Dragon, whose Blueprint names no AI controller.
+        assert seen >= 130u64 && loaded + 1u64 == seen
+        assert runners >= 10u64 && hunters >= 40u64
+    }
+}
+
+test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let teams = load_team_rules(roots)
+        let .Some(dodo) = load_dino_ai(roots, species_asset(SPECIES_DODO).bp_package, teams) else { assert false; return }
+        assert dodo.flees && !dodo.hunts_players && dodo.temperament() == TEMPER_PASSIVE_FLEE
+        assert dodo.wander_min == 500.0f32 && dodo.wander_extra == 600.0f32 && dodo.flee_secs == 15.0f32
+        assert dodo.flee_health > 0.0f32 && dodo.walk_speed == 65.0f32
+        let .Some(raptor) = load_dino_ai(roots, species_asset(SPECIES_RAPTOR).bp_package, teams) else { assert false; return }
+        assert raptor.temperament() == TEMPER_AGGRESSIVE && raptor.hunts_players
+        assert raptor.sight_range == 4000.0f32 && raptor.attack_range == 350.0f32 && raptor.melee_damage == 15.0f32
+        assert raptor.walk_speed == 480.0f32 && f32_abs(raptor.run_modifier - 2.3f32) < 0.001f32
+        let .Some(trike) = load_dino_ai(roots, species_asset(SPECIES_TRIKE).bp_package, teams) else { assert false; return }
+        assert trike.temperament() == TEMPER_NEUTRAL && trike.notify_range == 7000.0f32 && trike.follow_stop == 400.0f32
+        let .Some(rex) = load_dino_ai(roots, species_asset(SPECIES_REX).bp_package, teams) else { assert false; return }
+        assert rex.hunts_players && rex.sight_range == 6500.0f32 && rex.notify_range == 5000.0f32
+    }
+}
+
+/// A survivor at row 0 and `n` Trikes in a line 500 cm apart.
+priv fn herd(n: u64) -> (WorldActor.SoA, ActorGameplay.SoA) {
+    let table = SpeciesStatTable.stock()
+    let st = table.get_stats(SPECIES_TRIKE)
+    let actors = WorldActor.SoA.with_capacity(n + 1u64)
+    let gp = ActorGameplay.SoA.with_capacity(n + 1u64)
+    for i in 0..(n + 1u64) {
+        let x = i.to_f32() * 500.0f32
+        actors.push(WorldActor {
+            actor_id: (i + 1u64).to_u32(), px: x, py: 0.0f32, pz: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32, health: st.max_health, max_health: st.max_health,
+            max_walk_speed: 150.0f32, floor_z: 0.0f32, water_z: -100000.0f32, ai_phase: 0u32, exhausted: 0u8, mode: MODE_WALKING, flags: FLAG_NONE,
+            kind: if i == 0u64 { KIND_PLAYER } else { KIND_DINO },
+        })
+        gp.push(make_actor_gameplay_row(st, x, 0.0f32, 0.0f32, 1i32, i == 0u64, (i + 1u64).to_u32()))
+    }
+    (move actors, move gp)
+}
+
+test "hitting one of a herd turns its neighbours on the attacker, runners run instead" {
+    let (actors, gp) = herd(3u64)
+    for i in 1..gp.len() {
+        gp.ai[i] = DinoAi.unread()
+        gp.ai[i].notify_range = 700.0f32
+        gp.temperament[i] = TEMPER_NEUTRAL
+    }
+    let mults = GameplayMultipliers.stock()
+    let _ = apply_damage_and_torpor(mut actors, mut gp, 1u64, 0i32, 5.0f32, 0.0f32, mults)
+    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[1] == 0i32
+    assert gp.ai_state[2] == AI_STATE_AGGRO_CHASE
+    // The third is out of the first's alert range.
+    assert gp.ai_state[3] == AI_STATE_WANDER
+
+    for i in 1..gp.len() { gp.temperament[i] = TEMPER_PASSIVE_FLEE }
+    let _ = apply_damage_and_torpor(mut actors, mut gp, 3u64, 0i32, 5.0f32, 0.0f32, mults)
+    assert gp.ai_state[3] == AI_STATE_FLEE
+}
+
+test "whistles move, hold, recall and set the stance of the whistler's own tames only" {
+    let (actors, gp) = herd(3u64)
+    let team = gp.targeting_team[0]
+    for i in 1..3u64 {
+        gp.is_tamed[i] = 1u8
+        gp.targeting_team[i] = team
+        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+    }
+    let nowhere = Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    assert whistle(mut actors, mut gp, 0u64, ORDER_FOLLOW, .None, -1i32, nowhere) == 2u32
+    assert gp.follow_target_idx[1] == 0i32 && gp.follow_target_idx[3] == -1i32
+    assert whistle(mut actors, mut gp, 0u64, ORDER_STAY, .Some(2u64), -1i32, nowhere) == 1u32
+    assert gp.follow_target_idx[2] == -1i32 && gp.follow_target_idx[1] == 0i32
+
+    let _ = whistle(mut actors, mut gp, 0u64, ORDER_MOVE_TO, .Some(1u64), -1i32, Vec3.new(500.0f32, 2000.0f32, 0.0f32))
+    assert gp.ai_state[1] == AI_STATE_ORDERED_MOVE && gp.goal_y[1] == 2000.0f32
+
+    let _ = whistle(mut actors, mut gp, 0u64, ORDER_ATTACK_TARGET, .None, 3i32, nowhere)
+    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[2] == 3i32
+
+    let _ = whistle(mut actors, mut gp, 0u64, ORDER_PASSIVE, .None, -1i32, nowhere)
+    assert gp.stance[1] == STANCE_PASSIVE && gp.target_actor_idx[1] == -1i32
+    // A passive tame takes the hit without turning.
+    let _ = apply_damage_and_torpor(mut actors, mut gp, 1u64, 3i32, 5.0f32, 0.0f32, GameplayMultipliers.stock())
+    assert gp.ai_state[1] == AI_STATE_TAMED_FOLLOW
+
+    // Out of earshot nothing obeys.
+    actors.px[0] = 100000.0f32
+    assert whistle(mut actors, mut gp, 0u64, ORDER_NEUTRAL, .None, -1i32, nowhere) == 0u32
+}

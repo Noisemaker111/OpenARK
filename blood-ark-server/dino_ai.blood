@@ -1,0 +1,240 @@
+/// Behaviour of any cooked dino, read from its own class Blueprint chain, the AI controller class
+/// it names and the game data's `NamedTeamDefinitions`: sight, wander and follow distances, herd
+/// alerting, reach, speed, whether it fights or flees, and which teams it hunts. Nothing here names
+/// a species; a property no Blueprint overrides keeps the native constructor value.
+namespace blood_ark_server
+
+/// The per-dino AI numbers the 30 Hz tick needs, one `ActorGameplay` column.
+@derive(Copy, Eq, Show)
+pub struct DinoAi {
+    /// False until cooked content was applied to the row.
+    pub cooked: bool
+    pub sight_range: f32
+    pub wander_min: f32
+    pub wander_extra: f32
+    pub follow_stop: f32
+    pub attack_range: f32
+    pub melee_damage: f32
+    /// Wild dinos of the same species within this range of one that is hit react with it.
+    pub notify_range: f32
+    pub flee_secs: f32
+    /// Health fraction below which the dino runs instead of fighting; 0 means it never does.
+    pub flee_health: f32
+    pub walk_speed: f32
+    pub run_modifier: f32
+    /// Its behaviour tree for having an enemy is a flee tree.
+    pub flees: bool
+    pub hunts_players: bool
+    /// Bit `n` set: it attacks wild dinos of named team `n` on sight.
+    pub hunts: u64
+}
+
+/// The row value before cooked content is applied: the species table stays in charge.
+pub fn DinoAi.unread() -> DinoAi {
+    DinoAi {
+        cooked: false,
+        sight_range: 0.0f32,
+        wander_min: 250.0f32,
+        wander_extra: 550.0f32,
+        follow_stop: DEFAULT_FOLLOW_STOP_DIST_CM,
+        attack_range: DEFAULT_ATTACK_RANGE_CM,
+        melee_damage: 0.0f32,
+        notify_range: 0.0f32,
+        flee_secs: 6.0f32,
+        flee_health: 0.0f32,
+        walk_speed: 0.0f32,
+        run_modifier: SPRINT_SPEED_MULT,
+        flees: false,
+        hunts_players: false,
+        hunts: 0u64,
+    }
+}
+
+pub fn DinoAi.hunts_team(a: DinoAi, team: i32) -> bool {
+    team > 0i32 && team < 64i32 && (a.hunts & (1u64 << team.to_u32())) != 0u64
+}
+
+pub fn DinoAi.temperament(a: DinoAi) -> u8 {
+    if a.flees { TEMPER_PASSIVE_FLEE } else if a.hunts_players || a.hunts != 0u64 { TEMPER_AGGRESSIVE } else { TEMPER_NEUTRAL }
+}
+
+/// Puts a dino's cooked behaviour on actor row `i`. A tamed dino keeps the team it was tamed to.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, APrimalDinoAIController::Possess
+pub fn DinoAi.apply(a: DinoAi, mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+    gp.ai[i] = a
+    gp.temperament[i] = a.temperament()
+    gp.aggro_range[i] = if a.hunts_players || a.hunts != 0u64 { a.sight_range } else { 0.0f32 }
+    gp.attack_range[i] = a.attack_range
+    gp.follow_stop_dist[i] = a.follow_stop
+    if a.melee_damage > 0.0f32 { gp.base_melee_damage[i] = a.melee_damage }
+    if a.walk_speed > 0.0f32 && i < actors.len() { actors.max_walk_speed[i] = a.walk_speed }
+}
+
+/// One `NamedTeamDefinitions` entry, as far as choosing targets goes.
+pub struct TeamRule {
+    pub name: str
+    pub exclusion: bool
+    pub inclusion: bool
+    /// `bTargetPlayersAndTamedOnly`: it ignores every wild dino.
+    pub players_only: bool
+    pub list: Vec<str>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340) cooked FTeamNameDefinition
+pub fn load_team_rules(roots: ArkMapRoots) -> Vec<TeamRule> needs { std.sys.Fs } {
+    let out = Vec.new<TeamRule>()
+    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
+    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return out }
+    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return out }
+    let game_data = class_defaults(mut pk, roots, ClassRef { file, index })
+    for i in 0..game_data.len() {
+        if game_data[i].name != "NamedTeamDefinitions" { continue }
+        let owner = game_data[i].file
+        let .Array { items } = game_data[i].prop.value else { continue }
+        for k in 0..items.len() {
+            let rule = TeamRule { name: "", exclusion: false, inclusion: false, players_only: false, list: Vec.new<str>() }
+            if items[k] is .Struct { props } {
+                for j in 0..props.props.len() {
+                    let p = props.props[j]
+                    let prop = pk.files[owner].pkg.name(p.name)
+                    if prop == "TeamName" {
+                        if p.value is .Name { v } { rule.name = pk.files[owner].pkg.name(v) }
+                    } else if prop == "bTargetingTeamExclusionList" {
+                        if p.tag is .Bool { value } { rule.exclusion = value != 0u8 }
+                    } else if prop == "bTargetingTeamInclusionList" {
+                        if p.tag is .Bool { value } { rule.inclusion = value != 0u8 }
+                    } else if prop == "bTargetPlayersAndTamedOnly" {
+                        if p.tag is .Bool { value } { rule.players_only = value != 0u8 }
+                    } else if prop == "TeamNameList" {
+                        if p.value is .Array { items: names } {
+                            for n in 0..names.len() {
+                                if names[n] is .Name { v } { rule.list.push(pk.files[owner].pkg.name(v)) }
+                            }
+                        }
+                    }
+                }
+            }
+            out.push(move rule)
+        }
+    }
+    out
+}
+
+/// An exclusion list attacks every team not on it (players are on none); an inclusion list
+/// attacks only the teams on it. A dino never hunts its own team.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire cooked FTeamNameDefinition
+priv fn team_targets(teams: Vec<TeamRule>, own: str) -> (bool, u64) {
+    for t in 0..teams.len() {
+        if teams[t].name != own { continue }
+        let mask = 0u64
+        for other in 1..teams.len() {
+            if other == t || other >= 64u64 { continue }
+            let listed = teams[t].list.contains(teams[other].name.clone())
+            if (teams[t].exclusion && !listed) || (teams[t].inclusion && listed) {
+                mask = mask | (1u64 << other.to_u32())
+            }
+        }
+        return (teams[t].exclusion, if teams[t].players_only { 0u64 } else { mask })
+    }
+    (false, 0u64)
+}
+
+/// Reads the behaviour of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when
+/// its class chain or AI controller cannot be read.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController, APrimalDinoCharacter::APrimalDinoCharacter, APrimalCharacter::APrimalCharacter RunningSpeedModifier
+pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Option<DinoAi> needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, dino, mut body)
+    if body.is_empty() { return .None }
+    let controller = Vec.new<ChainLink>()
+    push_class_chain(roots, chain_object(body, "AIControllerClass"), mut controller)
+    if controller.is_empty() { return .None }
+
+    let team = ""
+    if chain_value(body, "TargetingTeamNameOverride", 0i32) is .Some((c, v)) {
+        if v is .Name { v: n } { team = body[c].pkg.name(n) }
+    }
+    let (hunts_players, hunts) = team_targets(teams, team)
+
+    let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
+    let (reach, melee) = first_attack(body)
+    .Some(DinoAi {
+        cooked: true,
+        sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
+        wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
+        wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
+        follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
+        attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
+        melee_damage: if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
+        notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
+        flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
+        walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
+        run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
+        flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
+        hunts_players,
+        hunts,
+    })
+}
+
+/// Reach and damage of `AttackInfos[0]`, the attack a dino uses unless its Blueprint picks another.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackRange (0x005b6770)
+priv fn first_attack(body: Vec<ChainLink>) -> (f32, f32) {
+    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (0.0f32, 0.0f32) }
+    let .Array { items } = v else { return (0.0f32, 0.0f32) }
+    if items.is_empty() { return (0.0f32, 0.0f32) }
+    let .Struct { props } = items[0] else { return (0.0f32, 0.0f32) }
+    let reach = 0.0f32
+    let damage = 0.0f32
+    for j in 0..props.props.len() {
+        let p = props.props[j]
+        let name = body[c].pkg.name(p.name)
+        if name == "AttackRange" { reach = cooked_f32(p.value) ?? 0.0f32 }
+        if name == "MeleeDamageAmount" { damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
+    }
+    (reach, damage)
+}
+
+/// A wild dino reacts to being hit, and so do the same-species wild dinos near it: runners run,
+/// fighters turn on the attacker.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::AddToAggro (0x005b0bf0) bNotifyNeighbors
+@budget(max_heap_allocs: 0)
+pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: i32) {
+    if attacker < 0i32 || attacker.to_u64() >= actors.len() { return }
+    if gp.is_tamed[victim] != 0u8 {
+        // Passive tames take it; the others turn on a hostile attacker.
+        let au = attacker.to_u64()
+        if gp.stance[victim] == STANCE_PASSIVE || gp.targeting_team[au] == gp.targeting_team[victim] { return }
+        engage(mut gp, victim, attacker, 12.0f32)
+        return
+    }
+    let range = gp.ai[victim].notify_range
+    let range2 = range * range
+    start_reaction(actors, mut gp, victim, attacker)
+    if range <= 0.0f32 { return }
+    for j in 0..gp.len() {
+        if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
+        if gp.species_id[j] != gp.species_id[victim] || gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 { continue }
+        if actors.kind[j] == KIND_PLAYER || gp.ai_state[j] == AI_STATE_AGGRO_CHASE || gp.ai_state[j] == AI_STATE_MELEE_ATTACK { continue }
+        let dx = actors.px[j] - actors.px[victim]
+        let dy = actors.py[j] - actors.py[victim]
+        if dx * dx + dy * dy <= range2 { start_reaction(actors, mut gp, j, attacker) }
+    }
+}
+
+priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, attacker: i32) {
+    let hurt = gp.ai[i].flee_health > 0.0f32 && actors.health[i] < actors.max_health[i] * gp.ai[i].flee_health
+    if gp.temperament[i] == TEMPER_PASSIVE_FLEE || hurt {
+        gp.ai_state[i] = AI_STATE_FLEE
+        gp.target_actor_idx[i] = attacker
+        gp.ai_state_timer[i] = gp.ai[i].flee_secs
+    } else {
+        engage(mut gp, i, attacker, 12.0f32)
+    }
+}
+
+pub fn engage(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
+    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
+    gp.target_actor_idx[i] = target
+    gp.ai_state_timer[i] = secs
+}

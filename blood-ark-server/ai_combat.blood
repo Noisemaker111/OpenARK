@@ -37,6 +37,9 @@ pub const AI_STATE_DEAD: u8 = 7u8
 
 pub const AI_STATE_MOUNTED: u8 = 8u8
 
+/// A tame walking to the spot a move-to whistle named.
+pub const AI_STATE_ORDERED_MOVE: u8 = 9u8
+
 pub const TEMPER_PASSIVE_FLEE: u8 = 0u8
 
 pub const TEMPER_NEUTRAL: u8 = 1u8
@@ -219,6 +222,9 @@ pub struct ActorGameplay {
     /// Stock `TameIneffectivenessModifier`; effectiveness is derived from it.
     pub tame_ineffectiveness: f32
     pub tame: TameParams
+    pub ai: DinoAi
+    /// `TamedAggressionLevel`.
+    pub stance: u8
     pub tame_food_count: u32
     pub tame_food_affinity: f32
     pub tame_food_value: f32
@@ -306,6 +312,8 @@ pub fn make_actor_gameplay_row(
         taming_effectiveness: 1.0f32,
         tame_ineffectiveness: 0.0f32,
         tame: TameParams.native(),
+        ai: DinoAi.unread(),
+        stance: STANCE_NEUTRAL,
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,
         tame_food_value: 0.0f32,
@@ -492,17 +500,8 @@ pub fn apply_damage_and_torpor(
             gp.taming_team_id[victim_idx] = gp.targeting_team[attacker_idx.to_u64()]
             gp.owner_actor_idx[victim_idx] = attacker_idx
         }
-    } else if !was_ko && actors.kind[victim_idx] != KIND_PLAYER && attacker_idx >= 0i32 {
-        // Conscious dino reacts to attacker based on temperament!
-        if gp.temperament[victim_idx] == TEMPER_PASSIVE_FLEE {
-            gp.ai_state[victim_idx] = AI_STATE_FLEE
-            gp.target_actor_idx[victim_idx] = attacker_idx
-            gp.ai_state_timer[victim_idx] = 6.0f32
-        } else {
-            gp.ai_state[victim_idx] = AI_STATE_AGGRO_CHASE
-            gp.target_actor_idx[victim_idx] = attacker_idx
-            gp.ai_state_timer[victim_idx] = 12.0f32
-        }
+    } else if !was_ko && actors.kind[victim_idx] != KIND_PLAYER {
+        react_to_hit(mut actors, mut gp, victim_idx, attacker_idx)
     }
 
     CombatHitOutcome {
@@ -779,105 +778,11 @@ pub fn step_ai_and_status_tick(
         }
 
         // 1d. Conscious Dino AI state machine!
-        let st = gp.ai_state[i]
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        // Aggressive wild dinos & Bosses periodically scan nearby enemies (every 8 ticks, staggered).
-        // Bosses & Boss minions engage BOTH players AND tribe-tamed dinos in the Boss Arena!
-        // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
-        let is_boss_or_minion = gp.species_id[i] == SPECIES_BROODMOTHER
-            || gp.species_id[i] == SPECIES_MEGAPITHECUS
-            || gp.species_id[i] == SPECIES_ARANEOMORPHUS
-            || gp.species_id[i] == SPECIES_GIGANTOPITHECUS
-        if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
-            if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
-                let best_pi = -1i32
-                let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
-                for j in 0..n {
-                    if j == i || gp.is_dead[j] != 0u8 { continue }
-                    let valid_prey = if is_boss_or_minion {
-                        actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
-                    } else {
-                        actors.kind[j] == KIND_PLAYER
-                    }
-                    if valid_prey {
-                        if is_aquatic && actors.pz[j] >= actors.water_z[i] {
-                            continue
-                        }
-                        let dx = actors.px[j] - actors.px[i]
-                        let dy = actors.py[j] - actors.py[i]
-                        let dz = if is_aquatic { actors.pz[j] - actors.pz[i] } else { 0.0f32 }
-                        let d2 = dx * dx + dy * dy + dz * dz
-                        if d2 < best_d2 {
-                            best_d2 = d2
-                            best_pi = j.to_i32()
-                        }
-                    }
-                }
-                if best_pi >= 0i32 {
-                    gp.target_actor_idx[i] = best_pi
-                    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
-                    gp.ai_state_timer[i] = 15.0f32
-                    st = AI_STATE_AGGRO_CHASE
-                }
-            }
-        }
-        // Tamed dinos (e.g. tribe Rex squad in a Boss Arena) actively engage nearby hostile Bosses & minions!
-        if gp.is_tamed[i] != 0u8 && (st == AI_STATE_TAMED_FOLLOW || st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
-            if ((tick_num + i) & 3u64) == 0u64 {
-                let best_enemy = -1i32
-                let scan_r = if gp.aggro_range[i] > 2400.0f32 { gp.aggro_range[i] } else { 2400.0f32 }
-                let best_d2 = scan_r * scan_r
-                for j in 0..n {
-                    if j == i || gp.is_dead[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER {
-                        continue
-                    }
-                    let j_boss_hostile = gp.species_id[j] == SPECIES_BROODMOTHER
-                        || gp.species_id[j] == SPECIES_MEGAPITHECUS
-                        || gp.species_id[j] == SPECIES_ARANEOMORPHUS
-                        || gp.species_id[j] == SPECIES_GIGANTOPITHECUS
-                    if !j_boss_hostile {
-                        continue
-                    }
-                    let dx = actors.px[j] - actors.px[i]
-                    let dy = actors.py[j] - actors.py[i]
-                    let d2 = dx * dx + dy * dy
-                    if d2 < best_d2 {
-                        best_d2 = d2
-                        best_enemy = j.to_i32()
-                    }
-                }
-                if best_enemy >= 0i32 {
-                    gp.target_actor_idx[i] = best_enemy
-                    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
-                    gp.ai_state_timer[i] = 20.0f32
-                    st = AI_STATE_AGGRO_CHASE
-                }
-            }
-        }
-        // Passive aquatic fish (`Coelacanth`) flee in 3D when a swimmer or predator comes close
-        if is_aquatic && gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_PASSIVE_FLEE && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
-            if ((tick_num + i) & 7u64) == 0u64 {
-                let scare_r2 = 650.0f32 * 650.0f32
-                for j in 0..n {
-                    if j == i || gp.is_dead[j] != 0u8 { continue }
-                    let is_threat = actors.kind[j] == KIND_PLAYER || (gp.temperament[j] == TEMPER_AGGRESSIVE && actors.mode[j] == MODE_SWIMMING)
-                    if is_threat && actors.pz[j] < actors.water_z[i] {
-                        let dx = actors.px[j] - actors.px[i]
-                        let dy = actors.py[j] - actors.py[i]
-                        let dz = actors.pz[j] - actors.pz[i]
-                        if (dx * dx + dy * dy + dz * dz) < scare_r2 {
-                            gp.target_actor_idx[i] = j.to_i32()
-                            gp.ai_state[i] = AI_STATE_FLEE
-                            gp.ai_state_timer[i] = 4.5f32
-                            st = AI_STATE_FLEE
-                            break
-                        }
-                    }
-                }
-            }
-        }
+        let st = acquire_targets(actors, mut gp, i, tick_num)
+        let is_boss_or_minion = is_boss_species(gp.species_id[i])
 
         if st == AI_STATE_IDLE {
             actors.ax[i] = 0.0f32
@@ -888,7 +793,8 @@ pub fn step_ai_and_status_tick(
                 // Pick a new wander destination around home (3D underwater volume for marine AI!)
                 let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
                 let ang = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
-                let rad = 250.0f32 + ai_hash_f32(seed ^ 0xA5A5u32) * 550.0f32
+                // @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059f5d0)
+                let rad = gp.ai[i].wander_min + ai_hash_f32(seed ^ 0xA5A5u32) * gp.ai[i].wander_extra
                 let gx = gp.home_x[i] + std.f32.cos(ang) * rad
                 let gy = gp.home_y[i] + std.f32.sin(ang) * rad
                 let gz = if is_aquatic {
@@ -1032,6 +938,21 @@ pub fn step_ai_and_status_tick(
                     }
                 }
             }
+        } else if st == AI_STATE_ORDERED_MOVE {
+            let dx = gp.goal_x[i] - actors.px[i]
+            let dy = gp.goal_y[i] - actors.py[i]
+            let dz = if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 }
+            if (dx * dx + dy * dy + dz * dz) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 {
+                gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+                actors.ax[i] = 0.0f32
+                actors.ay[i] = 0.0f32
+                actors.az[i] = 0.0f32
+                actors.flags[i] = FLAG_NONE
+            } else if is_aquatic {
+                steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 1.0f32, true)
+            } else {
+                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, true)
+            }
         } else if st == AI_STATE_TAMED_FOLLOW {
             let fi = gp.follow_target_idx[i]
             if fi < 0i32 || fi.to_u64() >= n || gp.is_dead[fi.to_u64()] != 0u8 {
@@ -1125,7 +1046,8 @@ pub fn step_world_tick_grounded_ai(
         let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i]
         if max_walk < 50.0f32 { max_walk = 50.0f32 }
         let wants_sprint = (flags & FLAG_SPRINT) != 0u8
-        let max_spd = if wants_sprint { max_walk * SPRINT_SPEED_MULT } else { max_walk }
+        let run = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
+        let max_spd = if wants_sprint { max_walk * run } else { max_walk }
 
         if mode == MODE_WALKING {
             let shape = character_collision_shape(shapes, gp.species_id[i])

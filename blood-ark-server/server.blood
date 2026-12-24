@@ -225,6 +225,8 @@ pub struct ArkServer {
     pub species_spoil: Vec<SpoilProfile>
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
+    /// Cooked behaviour by species id.
+    pub dino_ai: Vec<Option<DinoAi>>
     pub player_spoil: SpoilProfile
     /// World seconds already elapsed when the loaded save was written.
     pub world_time_offset: f64
@@ -405,6 +407,7 @@ pub fn ArkServer.new(
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
         dino_rules: Vec.new<Option<DinoRules>>(),
+        dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
@@ -745,6 +748,14 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             }
         }
     }
+    for i in 0..n {
+        if !srv.gameplay.ai[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
+            let species = srv.gameplay.species_id[i].to_u64()
+            if species < srv.dino_ai.len() {
+                if srv.dino_ai[species] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, i) }
+            }
+        }
+    }
     // Sync unconscious dino inventories into SoA taming food columns (only touches unconscious dinos!)
     for i in 0..n {
         if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 && i < srv.inventories.len() {
@@ -963,6 +974,9 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
         }
         if di < srv.gameplay.len() {
             srv.gameplay.species_id[di] = SPECIES_DODO
+            // The staged row takes the Dodo's cooked behaviour and taming rules on the next tick.
+            srv.gameplay.ai[di] = DinoAi.unread()
+            srv.gameplay.tame[di] = TameParams.native()
             srv.gameplay.base_level[di] = 1i32
             srv.gameplay.torpor[di] = 0.0f32
             srv.gameplay.max_torpor[di] = dodo_st.max_torpor

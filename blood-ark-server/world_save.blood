@@ -148,57 +148,6 @@ priv fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str
     NameRef { index: next_i, instance: 0i32 }
 }
 
-priv fn ws_bytes_i32(v: i32) -> Vec<u8> {
-    let b = std.bytes.Bytes.with_capacity(4u64)
-    b.push_u32_le(v.to_u32())
-    std.bytes.Bytes.into_vec(move b)
-}
-
-priv fn ws_bytes_u32(v: u32) -> Vec<u8> {
-    let b = std.bytes.Bytes.with_capacity(4u64)
-    b.push_u32_le(v)
-    std.bytes.Bytes.into_vec(move b)
-}
-
-priv fn ws_bytes_u16(v: u16) -> Vec<u8> {
-    let b = std.bytes.Bytes.with_capacity(2u64)
-    b.push_u16_le(v)
-    std.bytes.Bytes.into_vec(move b)
-}
-
-priv fn ws_bytes_u64(v: u64) -> Vec<u8> {
-    let b = std.bytes.Bytes.with_capacity(8u64)
-    b.push_u64_le(v)
-    std.bytes.Bytes.into_vec(move b)
-}
-
-priv fn ws_bytes_f32(v: f32) -> Vec<u8> {
-    let b = std.bytes.Bytes.with_capacity(4u64)
-    b.push_u32_le(v.to_bits())
-    std.bytes.Bytes.into_vec(move b)
-}
-
-priv fn ws_bytes_fstring(s: str) -> Vec<u8> {
-    let a = ArkStr.from_str(s)
-    match a {
-        .Empty => ws_bytes_i32(0i32)
-        .Narrow { bytes } => {
-            let b = std.bytes.Bytes.with_capacity(4u64 + bytes.len())
-            b.push_u32_le(bytes.len().to_i32().to_u32())
-            b.push_bytes(bytes.view_of())
-            std.bytes.Bytes.into_vec(move b)
-        }
-        .Wide { units } => {
-            let b = std.bytes.Bytes.with_capacity(4u64 + units.len() * 2u64)
-            b.push_u32_le((-(units.len().to_i32())).to_u32())
-            for i in 0..units.len() {
-                b.push_u16_le(units[i])
-            }
-            std.bytes.Bytes.into_vec(move b)
-        }
-    }
-}
-
 priv fn ws_upsert_prop(
     mut save: ArkSave,
     mut idx: SavePatchIndex,
@@ -617,6 +566,9 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_bool(mut save, mut idx, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
         ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, gp.targeting_team[i])
         ws_set_i32(mut save, mut idx, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
+        if gp.is_tamed[i] != 0u8 {
+            ws_set_i32(mut save, mut idx, obj_idx, "TamedAggressionLevel", 0i32, gp.stance[i].to_u32().to_i32())
+        }
         ws_set_f32(mut save, mut idx, obj_idx, "CurrentTameAffinity", 0i32, gp.taming_affinity[i])
         ws_set_f32(mut save, mut idx, obj_idx, "RequiredTameAffinity", 0i32, gp.required_tame_affinity[i])
         ws_set_f32(mut save, mut idx, obj_idx, "TameIneffectivenessModifier", 0i32, gp.tame_ineffectiveness[i])
@@ -1487,6 +1439,7 @@ pub fn hydrate_full_world_from_save(
         gprow.max_water = ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water
         gprow.max_weight = ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight
         gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32) ?? gprow.melee_damage_mult
+        gprow.stance = (ws_read_i64(save, obj, "TamedAggressionLevel", 0i32) ?? STANCE_NEUTRAL.to_i64()).to_u8()
         if !is_player_obj {
             gprow.saddle_item_kind = (ws_read_u64(save, obj, "EquippedSaddleKind", 0i32) ?? 0u64).to_u16()
             gprow.saddle_armor = ws_read_f32(save, obj, "SaddleArmor", 0i32) ?? 0.0f32

@@ -100,7 +100,7 @@ pub fn EngramBook.check_unlock(book: EngramBook, kind: u16, extra_level: u16, le
 
 /// One loaded package, header only: export bodies are read from disk on demand, because the
 /// seek-free game data is a single package of over a gigabyte.
-priv struct GameDataFile {
+struct GameDataFile {
     pkg: blood_ark_core.UassetPackage
     path: str
     /// Top-level exports by object name, 1-based.
@@ -111,7 +111,7 @@ priv struct GameDataFile {
 
 /// Packages opened so far. A dedicated server ships one `.uasset` per class, a game client's
 /// seek-free package holds them all; class references resolve the same way in both.
-priv struct Packages {
+struct Packages {
     files: Vec<GameDataFile>
     loaded: Map<str, u64>
 }
@@ -123,7 +123,7 @@ struct ClassRef {
 }
 
 /// A class-default property and the package its object indexes belong to.
-priv struct CookedProp {
+struct CookedProp {
     file: u64
     name: str
     prop: blood_ark_core.TaggedProperty
@@ -160,7 +160,7 @@ priv fn open_game_data(path: str) -> Option<GameDataFile> needs { std.sys.Fs } {
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
-priv fn open_package(mut pk: Packages, roots: ArkMapRoots, package_path: str) -> Option<u64> needs { std.sys.Fs } {
+fn open_package(mut pk: Packages, roots: ArkMapRoots, package_path: str) -> Option<u64> needs { std.sys.Fs } {
     if pk.loaded.lookup(package_path.clone()) is .Some(i) { return .Some(i) }
     let .Some(path) = resolve_game_uasset_path(roots, package_path) else { return .None }
     let .Some(data) = open_game_data(path) else { return .None }
@@ -231,7 +231,7 @@ priv fn locate_class(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Opti
 
 /// Class-default properties of `at`, each from the nearest class in its chain that overrides it.
 /// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
-priv fn class_defaults(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Vec<CookedProp> needs { std.sys.Fs } {
+fn class_defaults(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Vec<CookedProp> needs { std.sys.Fs } {
     let out = Vec.new<CookedProp>()
     let seen = Vec.new<str>()
     let next = ClassRef { file: at.file, index: at.index }

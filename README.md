@@ -61,6 +61,8 @@ What is still missing for playable parity, ranked: [server gap list](docs/blood-
 
 Survivor melee checks the forward view ray, then a swept sphere, against cooked dino capsules and the loaded world collision. Walking wild and tamed dinos use cooked capsule dimensions and movement settings to resolve obstacles in the loaded static collision BVH. The headless tests check the melee geometry and sweep real cooked rock collision.
 
+Each dino's sight, wander, follow and herd-alert distances, reach, speed, flee-or-fight choice and hunted teams come from its own cooked Blueprint, AI controller and the game's named teams. Survivors' whistles (follow, stay, move, attack, stance) order their own tames. A tribe can demolish its structures for half the cooked cost, and what rested on a piece comes down with it. Not yet: behaviour trees and aggro decay, structure damage, species beyond the 14 with their own id.
+
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
 
 Deep worktree paths plus `.blood/store` object paths hit Windows `MAX_PATH` (260 chars). Build from a short directory or junction (such as `C:\b\ui` or `%TEMP%\openark-ui`) using:

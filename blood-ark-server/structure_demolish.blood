@@ -1,0 +1,76 @@
+/// Demolishing a placed structure: the owner's tribe takes it down, gets back part of its cooked
+/// crafting cost, and everything that was resting on it comes down too.
+namespace blood_ark_server
+
+/// `APrimalStructure::TryMultiUse` index of Demolish.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse UseIndex 0xc9
+pub const MULTI_USE_DEMOLISH: i32 = 201i32
+
+/// Native `DemolishGiveItemCraftingResourcePercentage`.
+/// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure, APrimalStructure::Demolish (0x00950720)
+pub const DEMOLISH_REFUND_FRACTION: f32 = 0.5f32
+
+/// Destroys the structure at `idx` and, transitively, everything whose support it was. Returns the
+/// indexes brought down, `idx` first. Foundations stand on the ground: snapping one to another
+/// does not make it depend on that neighbour.
+///
+/// Each structure records one support; stock keeps every link, so a piece that stock would hold up
+/// by a second neighbour still falls here.
+/// @derived ShooterGameServer.pdb APrimalStructure::Demolish (0x00950720) LinkedStructures collapse
+pub fn StructureWorld.collapse(mut sw: StructureWorld, idx: u64) -> Vec<u64> {
+    let down = Vec.new<u64>()
+    if idx >= sw.structures.len() || sw.structures[idx].destroyed { return down }
+    sw.structures[idx].destroyed = true
+    down.push(idx)
+    let next = 0u64
+    while next < down.len() {
+        let support = sw.structures[down[next]].structure_id
+        next += 1u64
+        if support == 0u32 { continue }
+        for i in 0..sw.structures.len() {
+            if sw.structures[i].destroyed || sw.structures[i].parent_structure_id != support { continue }
+            if structure_spec(sw.structures[i].kind).category == STRUCT_CAT_FOUNDATION { continue }
+            sw.structures[i].destroyed = true
+            down.push(i)
+        }
+    }
+    sw.rep_revision += 1u64
+    down
+}
+
+/// Handles a demolish pick on a structure: only the owning tribe may. What containers held is left
+/// in a bag where they stood.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse, APrimalStructure::Demolish (0x00950720)
+pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid) {
+    let .Some(idx) = srv.structures.find_by_guid(guid) else { return }
+    if actor_idx >= srv.gameplay.len() || srv.structures.structures[idx].destroyed { return }
+    if srv.structures.structures[idx].owner_tribe_id != srv.gameplay.targeting_team[actor_idx] { return }
+    let kind = srv.structures.structures[idx].kind
+    let down = srv.structures.collapse(idx)
+    for k in 0..down.len() {
+        srv.spill_structure_inventory(down[k])
+    }
+    let item = structure_spec(kind).item_kind
+    let .Some(r) = srv.recipes.index_of(item) else {
+        srv.not_1to1("demolish-refund:${structure_spec(kind).class_name}", "no cooked recipe, nothing refunded")
+        return
+    }
+    let count = srv.recipes.recipes[r].ingredients.len()
+    for n in 0..count {
+        let ingredient = srv.recipes.recipes[r].ingredients[n].kind
+        let qty = (srv.recipes.recipes[r].ingredients[n].qty.to_f32() * DEMOLISH_REFUND_FRACTION).to_u32()
+        if ingredient != ITEM_NONE && qty > 0u32 {
+            srv.grant_player_item_and_replicate(pi, actor_idx, ingredient, qty)
+        }
+    }
+}
+
+priv fn ArkServer.spill_structure_inventory(mut srv: ArkServer, idx: u64) {
+    let s = srv.structures.structures[idx]
+    let pos = Vec3.new(s.x, s.y, s.z)
+    let tribe = s.owner_tribe_id
+    let steam = s.owner_steam_id
+    let owner = s.owner_name.clone()
+    let .Some(inv) = std.mem.take(mut srv.structures.structures[idx].inventory) else { return }
+    let _ = srv.structures.spawn_death_bag(pos, srv.collision, steam, tribe, owner, mut inv, mut srv.guid_cache)
+}

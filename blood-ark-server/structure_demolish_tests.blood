@@ -1,0 +1,26 @@
+/// Demolish and support collapse.
+namespace blood_ark_server
+
+priv fn place(mut sw: StructureWorld, col: CollisionWorld, mut gc: NetGuidCache, kind: u16, x: f32, parent: NetworkGuid) -> NetworkGuid {
+    let placed = sw.place_structure(PlaceStructureRequest {
+        kind, build_location: Vec3.new(x, 0.0f32, 0.0f32),
+        build_yaw: 0.0f32, parent_guid: parent, snap_point_cycle: 0i32, want_snap: parent.is_valid(),
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1001u64,
+    }, "Alice", "TribeA", col, mut gc)
+    match placed { .Placed { actor_guid, .. } => actor_guid, .Rejected { .. } => NetworkGuid.invalid() }
+}
+
+test "taking down a foundation drops what stood on it and leaves the foundation beside it" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let gc = NetGuidCache.new()
+    let sw = StructureWorld.new()
+    let first = place(mut sw, col, mut gc, STRUCT_WOOD_FOUNDATION, 400.0f32, NetworkGuid.invalid())
+    let second = place(mut sw, col, mut gc, STRUCT_WOOD_FOUNDATION, 700.0f32, first)
+    let wall = place(mut sw, col, mut gc, STRUCT_WOOD_WALL, 400.0f32, first)
+    assert first.is_valid() && second.is_valid() && wall.is_valid() && sw.active_count() == 3u64
+    let .Some(idx) = sw.find_by_guid(first) else { assert false; return }
+    let down = sw.collapse(idx)
+    assert down.len() == 2u64 && down[0] == idx
+    assert sw.active_count() == 1u64
+    assert sw.collapse(idx).is_empty()
+}

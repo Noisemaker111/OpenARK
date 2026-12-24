@@ -8,7 +8,7 @@
 ///  3. `DayCycleManager` (17 handles, MaxIndex=30)
 ///  4. `ShooterPlayerController` (20 handles, MaxIndex=362, 51 RPCs + ServerExec alias)
 ///  5. `ShooterPlayerState` (99 handles, MaxIndex=106, 4 RPCs)
-///  6. `ShooterCharacter` (146 handles, MaxIndex=208, 3 RPCs)
+///  6. `ShooterCharacter` (146 handles, MaxIndex=208, 16 RPCs including whistles and dino orders)
 ///  7. `PrimalDinoCharacter` (165 handles, MaxIndex=243, 2 RPCs)
 ///  8. `PrimalCharacterStatusComponent` (94 handles, MaxIndex=19)
 ///  9. `PrimalInventoryComponent` (3 handles, MaxIndex=16, 3 RPCs)
@@ -21,7 +21,7 @@ pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x282C47F3u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0xBC84DF49u32
-pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x60A7ECB7u32
+pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x7352BA2Bu32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
 pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xB64537E5u32
 pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0xDDCE3932u32
@@ -946,22 +946,6 @@ pub fn build_shooter_character_layout() -> RepLayout {
     l.add(145u16, "PlayerHexagonCount", .Int32, .InitialOnly)
     l.add(146u16, "MerpersonAttribute", .Float, .InitialOnly)
     l
-}
-
-/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterCharacter` (FieldsBase=126, MaxIndex=208).
-/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
-pub fn build_shooter_character_net_cache() -> ClassNetCache {
-    let c = ClassNetCache.new("ShooterCharacter", 126u32, 208u32)
-    let p_121 = Vec.with_capacity<RpcParamDef>(1u64)
-    p_121.push(RpcParamDef { name: "bNewRunning", ty: .Bool })
-    c.add_rpc(121u32, "ServerSetRunning", 0x00280CC0u32, move p_121)
-    c.add_rpc(142u32, "ClientClearTribeRequest", 0x01020CC0u32, Vec.new<RpcParamDef>())
-    c.add_rpc(146u32, "ClientPlayHarvestAnim", 0x01020CC0u32, Vec.new<RpcParamDef>())
-    let p_178 = Vec.with_capacity<RpcParamDef>(2u64)
-    p_178.push(RpcParamDef { name: "bOnlyIfDefaultWeapon", ty: .Bool })
-    p_178.push(RpcParamDef { name: "bClientRequestNextWeaponID", ty: .Bool })
-    c.add_rpc(178u32, "ServerClearSwitchingWeapon", 0x00220CC0u32, move p_178)
-    c
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalDinoCharacter` (165 handles).

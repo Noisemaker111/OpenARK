@@ -1,0 +1,136 @@
+/// Whistles and tame stances: what a survivor's `ServerCall*` RPCs tell their tames to do.
+namespace blood_ark_server
+
+/// `EDinoTamedOrder` values `APrimalCharacter::ServerDinoOrder` takes.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallPassive_Implementation, ServerCallSetAggressive_Implementation, ServerCallAggressive_Implementation, ServerCallFollow_Implementation, ServerCallStay_Implementation
+pub const ORDER_PASSIVE: u8 = 0u8
+pub const ORDER_NEUTRAL: u8 = 1u8
+pub const ORDER_AGGRESSIVE: u8 = 2u8
+pub const ORDER_ATTACK_TARGET: u8 = 3u8
+pub const ORDER_FOLLOW: u8 = 5u8
+pub const ORDER_STAY: u8 = 6u8
+pub const ORDER_MOVE_TO: u8 = 7u8
+
+/// `TamedAggressionLevel`, the standing part of an order.
+pub const STANCE_PASSIVE: u8 = 0u8
+pub const STANCE_NEUTRAL: u8 = 1u8
+pub const STANCE_AGGRESSIVE: u8 = 2u8
+
+/// How far a whistle reaches.
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter TamedDinoCallOutRange 6000
+pub const WHISTLE_RANGE_CM: f32 = 6000.0f32
+
+/// One order to one tame. `target` is an actor row for attack orders, `to` the move-to spot.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ServerDinoOrder, APrimalDinoCharacter::ProcessOrderMoveTo, APrimalDinoCharacter::ProcessOrderAttackTarget
+pub fn order_dino(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, whistler: u64, order: u8, target: i32, to: Vec3) {
+    actors.ax[i] = 0.0f32
+    actors.ay[i] = 0.0f32
+    actors.az[i] = 0.0f32
+    actors.flags[i] = FLAG_NONE
+    if order == ORDER_PASSIVE || order == ORDER_NEUTRAL || order == ORDER_AGGRESSIVE {
+        gp.stance[i] = order
+        // Passive and neutral drop the fight in progress.
+        if order != ORDER_AGGRESSIVE {
+            gp.target_actor_idx[i] = -1i32
+            gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+        }
+    } else if order == ORDER_FOLLOW {
+        gp.follow_target_idx[i] = whistler.to_i32()
+        gp.target_actor_idx[i] = -1i32
+        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+    } else if order == ORDER_STAY {
+        gp.follow_target_idx[i] = -1i32
+        gp.target_actor_idx[i] = -1i32
+        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+    } else if order == ORDER_MOVE_TO {
+        gp.follow_target_idx[i] = -1i32
+        gp.target_actor_idx[i] = -1i32
+        gp.goal_x[i] = to.x
+        gp.goal_y[i] = to.y
+        gp.goal_z[i] = to.z
+        gp.stuck_ticks[i] = 0u16
+        gp.ai_state_timer[i] = 30.0f32
+        gp.ai_state[i] = AI_STATE_ORDERED_MOVE
+    } else if order == ORDER_ATTACK_TARGET && target >= 0i32 && target.to_u64() != i {
+        engage(mut gp, i, target, 30.0f32)
+    }
+}
+
+/// Gives `order` to every conscious, unridden tame of the whistler's team in earshot, or only to
+/// `only`. Returns how many obeyed.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallStay_Implementation, AShooterCharacter::ServerCallStayOne_Implementation
+pub fn whistle(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, whistler: u64, order: u8, only: Option<u64>, target: i32, to: Vec3) -> u32 {
+    let team = gp.targeting_team[whistler]
+    let obeyed = 0u32
+    for i in 0..gp.len() {
+        if i >= actors.len() || i == whistler || actors.kind[i] == KIND_PLAYER { continue }
+        if only is .Some(o) && o != i { continue }
+        if gp.is_tamed[i] == 0u8 || gp.targeting_team[i] != team || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 { continue }
+        if gp.rider_actor_idx[i] >= 0i32 { continue }
+        let dx = actors.px[i] - actors.px[whistler]
+        let dy = actors.py[i] - actors.py[whistler]
+        let dz = actors.pz[i] - actors.pz[whistler]
+        if dx * dx + dy * dy + dz * dz > WHISTLE_RANGE_CM * WHISTLE_RANGE_CM { continue }
+        order_dino(mut actors, mut gp, i, whistler, order, target, to)
+        obeyed += 1u32
+    }
+    obeyed
+}
+
+/// Handles a `ServerCall*` or `ServerDinoOrder` RPC from peer `pi`'s survivor. False when `rpc`
+/// is not one.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache ShooterCharacter fields 104-118
+pub fn ArkServer.handle_order_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    let name = rpc.function_name.clone()
+    let order = if name == "ServerCallPassive" || name == "ServerCallPassiveFlee" { ORDER_PASSIVE }
+        else if name == "ServerCallNeutral" { ORDER_NEUTRAL }
+        else if name == "ServerCallSetAggressive" { ORDER_AGGRESSIVE }
+        else if name == "ServerCallAggressive" || name == "ServerCallAttackTarget" { ORDER_ATTACK_TARGET }
+        else if name == "ServerCallFollow" || name == "ServerCallFollowOne" { ORDER_FOLLOW }
+        else if name == "ServerCallStay" || name == "ServerCallStayOne" { ORDER_STAY }
+        else if name == "ServerCallMoveTo" { ORDER_MOVE_TO }
+        else if name == "ServerDinoOrder" { 255u8 }
+        else { return false }
+    let .Some(me) = srv.peers[pi].player_actor_idx else { return true }
+    if me >= srv.gameplay.len() || me >= srv.actors.len() { return true }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+
+    let only: Option<u64> = .None
+    let target = -1i32
+    let to = Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    if name == "ServerCallFollowOne" || name == "ServerCallStayOne" || name == "ServerDinoOrder" {
+        let .Some(dino) = srv.order_actor_arg(pi, rpc, 0u64) else { return true }
+        only = .Some(dino)
+    }
+    if name == "ServerCallAttackTarget" {
+        let .Some(t) = srv.order_actor_arg(pi, rpc, 0u64) else { return true }
+        target = t.to_i32()
+    }
+    if name == "ServerDinoOrder" {
+        if rpc.args.len() < 3u64 { return true }
+        let .Byte { v } = rpc.args[1] else { return true }
+        order = v
+        if srv.order_actor_arg(pi, rpc, 2u64) is .Some(t) { target = t.to_i32() }
+    }
+    if name == "ServerCallMoveTo" {
+        if rpc.args.is_empty() { return true }
+        let .Vector { v } = rpc.args[0] else { return true }
+        to = v
+    }
+    // The Aggressive whistle without a target in the call keeps each tame's current fight.
+    // Stock never orders an attack on the whistler's own team.
+    if target >= 0i32 && srv.gameplay.targeting_team[target.to_u64()] == srv.gameplay.targeting_team[me] { return true }
+    let _ = whistle(mut srv.actors, mut srv.gameplay, me, order, only, target, to)
+    true
+}
+
+fn ArkServer.order_actor_arg(srv: ArkServer, pi: u64, rpc: DecodedRpc, k: u64) -> Option<u64> {
+    if k >= rpc.args.len() { return .None }
+    let .Object { v: guid } = rpc.args[k] else { return .None }
+    let found = srv.find_dino_actor_by_guid(pi, guid)
+    match found {
+        .Some(i) => if i < srv.gameplay.len() { .Some(i) } else { .None }
+        .None => .None
+    }
+}

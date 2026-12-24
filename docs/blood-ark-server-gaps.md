@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 49 dispatched, 289 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 61 dispatched, 277 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -12,20 +12,24 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 1. **Wild dino spawning** (`ANPCZoneManager`, 26 symbols; nothing in Blood reads spawn zones). A fresh map has no wildlife of its own.
 2. **Species coverage.** Cooked taming rules load for every dino Blueprint, but stats, spawn archetypes and
    movement still go through a 14-species table; any other class is shown as a Dodo.
-3. **Dino AI from cooked controllers**: aggro, wander and flee ranges are still a hand-written table
-   (`NaturalTargetingRange`, `WanderRandomDistanceAmount`, `AggroNotifyNeighborsRange`, `FleeHealthPercentage` unread).
+3. **Dino behaviour beyond the controller numbers**: sight, wander, follow and alert distances, reach,
+   speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Missing:
+   the behaviour trees themselves, aggro build-up and decay (`AddToAggro` / `UpdateAggro`), attack
+   choice past `AttackInfos[0]`, targeting desirability, pack and Blueprint overrides. Only the
+   14 species with their own id get it (see 2).
 4. **Survival stats**: temperature and insulation, encumbrance, stamina costs, buffs (`APrimalBuff`).
 5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
 
 ## RPC waves, in order
 
-### 1. Dino orders, whistles and riding (47 RPCs)
+### 1. Dino orders and riding (35 RPCs)
 
-A tame cannot be told to stay, follow, attack or move; mounts cannot attack or fly from a real client. Also in this wave: Stock behaviour-tree targeting and aggression levels, stamina, encumbrance, flyer take-off and landing.
+Whistles (follow, stay, move, attack, stance) work for a survivor's own tames (`dino_orders.blood`).
+Mounts cannot attack or fly from a real client, and order groups are missing. Also in this wave:
+stamina, encumbrance, flyer take-off and landing.
 
-- `APrimalCharacter`: DinoOrder
 - `APrimalDinoCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestAttack, RequestBraking, RequestToggleFlight, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
-- `AShooterCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, LaunchMountedDino, PrepareMountedDinoForLaunch
+- `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 - `AShooterPlayerState`: DinoOrderGroup_AddOrRemoveDinoCharacter, DinoOrderGroup_AddOrRemoveDinoClass, DinoOrderGroup_Clear, DinoOrderGroup_RemoveEntryByIndex, RequestDinoOrderGroups, SetDinoGroupName, SetSelectedDinoOrderGroup
 
 ### 2. Inventory, items and repair (41 RPCs)
@@ -59,7 +63,10 @@ Ranged combat does not work: no reload, projectile, hit notify, explosives, clim
 
 ### 4. Structures (5 RPCs)
 
-Placement works for a few kinds; pickup checks, demolish, doors, support collapse, elevators and pipes do not. Also in this wave: APrimalStructure::IsAllowedToBuild and Demolish, linked-structure support, TakeDamage, decay timers, water pipes, wires.
+Placement works for a few kinds. Demolish refunds half the cooked cost and drops what rested on the piece
+(one support per piece; stock keeps every link). Missing: structure damage from dinos and weapons,
+pickup checks, elevators, pipes. Also in this wave: APrimalStructure::IsAllowedToBuild, TakeDamage,
+decay timers, wires, cooked resource-node yields and respawn times.
 
 - `APrimalStructureElevatorPlatform`: Activate
 - `AShooterCharacter`: SeatingStructureAction
@@ -94,4 +101,4 @@ Character verbs and movement extras.
 ## Regenerate
 
 `/srv/ark/bin/pdbscan server find _Implementation`, keep the `::Server*` names, and subtract the names the
-`blood-ark-server` dispatch compares (`function_name == "Server..."`).
+`blood-ark-server` dispatch compares (`function_name == "Server..."`, and the `ServerCall*` names in `dino_orders.blood`).

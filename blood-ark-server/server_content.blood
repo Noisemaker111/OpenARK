@@ -50,6 +50,15 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         }
         srv.dino_rules.push(move rules)
     }
+    let teams = load_team_rules(roots)
+    srv.dino_ai.clear()
+    for species in 0u16..=DINO_SPECIES_LAST {
+        let ai: Option<DinoAi> = if species < DINO_SPECIES_FIRST { .None } else { load_dino_ai(roots, species_asset(species).bp_package, teams) }
+        if species >= DINO_SPECIES_FIRST && !roots.content_root.is_empty() && ai is .None {
+            srv.not_1to1("dino-ai:${species_asset(species).class_name}", "cooked AI controller unreadable; it behaves from the built-in species table")
+        }
+        srv.dino_ai.push(move ai)
+    }
     srv.species_spoil.clear()
     for species in 0u16..=DINO_SPECIES_LAST {
         if species < DINO_SPECIES_FIRST {
