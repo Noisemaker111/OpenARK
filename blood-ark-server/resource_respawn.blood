@@ -160,7 +160,7 @@ pub fn ArkServer.hold_crowded_respawns(mut srv: ArkServer, dt: f32) {
             let dy = srv.structures.structures[s].y - y
             if dx * dx + dy * dy < rule.structure_distance * rule.structure_distance { held = true }
         }
-        if held { srv.foliage.nodes[ni].regrow_timer = RESPAWN_RETRY_SECS }
+        if held { srv.foliage.nodes[ni].regrow_timer = dt + RESPAWN_RETRY_SECS }
     }
 }
 

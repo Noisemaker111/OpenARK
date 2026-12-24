@@ -219,17 +219,18 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16)
         wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
     }
     assert srv.foliage.nodes[0].depleted == 1u8 && w.items > 0u64
-    let wait = srv.foliage.nodes[0].regrow_timer
+    assert srv.foliage.nodes[0].regrow_timer > 60.0f32
     let after_empty = w.items
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
     assert w.items == after_empty
 
-    // Standing on it holds it off; walking away lets it back.
-    wire_frame(cfd, mut w, mut srv, qfd, gfd, wait + 1.0f32)
+    // With the wait nearly over: standing on it holds it off; walking away lets it back.
+    srv.foliage.nodes[0].regrow_timer = 0.01f32
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
     assert srv.foliage.nodes[0].depleted == 1u8
     let back_x = srv.actors.px[ai]
     srv.actors.px[ai] = back_x + 20000.0f32
-    wire_frame(cfd, mut w, mut srv, qfd, gfd, RESPAWN_RETRY_SECS + 1.0f32)
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 45u64)
     assert srv.foliage.nodes[0].depleted == 0u8
     srv.actors.px[ai] = back_x
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
