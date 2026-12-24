@@ -67,6 +67,10 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
     // Another tribe may only clear what has decayed.
     let owned = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[actor_idx]
     if !owned && !srv.structure_decayed(idx) { return }
+    if owned && !srv.rank_allows_demolish(pi) {
+        srv.log_net("[tribe] pi=$pi rank group does not allow demolishing")
+        return
+    }
     let kind = srv.structures.structures[idx].kind
     let down = srv.structures.collapse(idx)
     for k in 0..down.len() {

@@ -307,6 +307,9 @@ pub struct TribeManager {
     pub total_saves: u64
     /// When each player data id last got the online list.
     pub online_asked_ms: Map<u32, u64>
+    /// When each player data id last changed something in their tribe.
+    pub changed_ms: Map<u32, u64>
+    pub alliance_invites: Vec<AllianceInvite>
 }
 
 pub fn TribeManager.new(map_name: str) -> TribeManager {
@@ -317,6 +320,8 @@ pub fn TribeManager.new(map_name: str) -> TribeManager {
         map_name: map_name.clone(),
         total_saves: 0u64,
         online_asked_ms: Map.new<u32, u64>(),
+        changed_ms: Map.new<u32, u64>(),
+        alliance_invites: Vec.new<AllianceInvite>(),
     }
 }
 
@@ -380,6 +385,7 @@ pub fn TribeManager.invite_player(
     mut tm: TribeManager,
     inviter_id: u32,
     target_player_id: u32,
+    by_rank: bool,
 ) -> Result<i32, str> {
     if inviter_id == target_player_id {
         return .Err("cannot invite self")
@@ -398,8 +404,8 @@ pub fn TribeManager.invite_player(
     } else {
         false
     }
-    if !is_admin {
-        return .Err("only tribe admins can invite")
+    if !is_admin && !by_rank {
+        return .Err("only tribe admins or an inviting rank can invite")
     }
     for k in 0..tm.pending_invites.len() {
         if tm.pending_invites[k].tribe_id == tid && tm.pending_invites[k].target_player_id == target_player_id {
@@ -449,12 +455,19 @@ pub fn TribeManager.accept_invite(
     } catch {
         SaveError { .. } => false
     }
+    // A tribe with rank groups starts its new member in the default one.
+    let _ = try {
+        tm.tribes[ti].ark_tribe.pad_member_ranks()?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
     tm.tribes[ti].dirty = true
     .Ok(tm.tribes[ti].tribe_name.clone())
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState::IsTribeAdmin (0x00efc120)
-priv fn TribeManager.is_admin_in(tm: TribeManager, ti: u64, player_id: u32) -> bool {
+fn TribeManager.is_admin_in(tm: TribeManager, ti: u64, player_id: u32) -> bool {
     for m in 0..tm.tribes[ti].members.len() {
         if tm.tribes[ti].members[m].player_data_id == player_id { return tm.tribes[ti].members[m].is_admin }
     }
@@ -465,6 +478,7 @@ pub fn TribeManager.kick_member(
     mut tm: TribeManager,
     actor_id: u32,
     target_player_id: u32,
+    by_rank: bool,
 ) -> Result<i32, str> {
     if actor_id == target_player_id {
         return .Err("use leave tribe to depart")
@@ -473,7 +487,7 @@ pub fn TribeManager.kick_member(
     let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
     let actor_admin = tm.is_admin_in(ti, actor_id)
     let target_admin = tm.is_admin_in(ti, target_player_id)
-    if tm.tribes[ti].owner_player_id != actor_id && (!actor_admin || target_admin) {
+    if tm.tribes[ti].owner_player_id != actor_id && !by_rank && (!actor_admin || target_admin) {
         return .Err("only the owner, or an admin removing a non-admin, may remove a member")
     }
     if tm.tribes[ti].owner_player_id == target_player_id {

@@ -370,6 +370,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+            if use_idx == MULTI_USE_WAR_ACCEPT || (use_idx >= MULTI_USE_ALLIANCE_ACCEPT && use_idx <= MULTI_USE_ALLIANCE_INVITE_LAST) {
+                if srv.survivor_of(for_obj) is .Some((other, _)) { let _ = srv.governance_multi_use(pi, other, use_idx) }
+                return
+            }
             if use_idx >= MULTI_USE_TRIBE_INVITE && use_idx <= MULTI_USE_TRIBE_PROMOTE {
                 if srv.survivor_of(for_obj) is .Some((other, _)) { srv.tribe_multi_use(pi, other, use_idx) }
                 return

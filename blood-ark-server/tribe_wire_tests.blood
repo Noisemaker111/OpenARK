@@ -16,14 +16,19 @@ priv struct TribeClient {
     /// The client's `PlayerState` properties, as replicated.
     priv state: Vec<RepPropValue>
     priv online: str
+    /// The last alliance a `ClientInviteToAlliance` offered, and war statuses received.
+    priv alliance: str
+    priv wars: str
 }
 
 /// Reads what the server sent: the invite on the character channel and the log on the controller's.
 priv fn read_tribe_bunches(cfd: std.os.Fd, mut c: TribeClient) needs { std.sys.Net, std.sys.Clock } {
     let pc_nc = build_player_controller_net_cache()
     add_tribe_log_rpcs(mut pc_nc)
+    add_war_status_rpc(mut pc_nc)
     let char_nc = build_shooter_character_net_cache()
     add_tribe_request_rpc(mut char_nc)
+    add_alliance_invite_rpc(mut char_nc)
     let mv_nc = build_character_movement_net_cache()
     let inv_nc = build_inventory_component_net_cache()
     let layout_pc = build_player_controller_layout()
@@ -56,6 +61,8 @@ priv fn read_tribe_bunches(cfd: std.os.Fd, mut c: TribeClient) needs { std.sys.N
             for j in 0..dec.blocks.len() {
                 if dec.blocks[j] is .Rpc { rpc, .. } {
                     if rpc.function_name == "ClientNotifyTribeRequest" && rpc.args[0] is .Str { v } { c.offered = v.clone() }
+                    if rpc.function_name == "ClientInviteToAlliance" && rpc.args[2] is .Str { v } { c.alliance = v.clone() }
+                    if rpc.function_name == "NotifyTribeWarStatus" && rpc.args[0] is .Str { v } && rpc.args[1] is .Int32 { v: status } { c.wars = "${c.wars}$v=$status;" }
                     if rpc.function_name == "ClientReceiveTribeLog" && rpc.args[0] is .Str { v } { c.log.push(v.clone()) }
                     if rpc.function_name == "ClientReceiveMyTribeOnlineList" && rpc.args[0] is .Array { items } {
                         for k in 0..items.len() { if items[k] is .UInt32 { v } { c.online = "${c.online}$v;" } }
@@ -71,7 +78,7 @@ priv fn tribe_exchange(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, q
     for i in 0..out.len() {
         let _ = try { let _ = std.sys.Net.send_to(cfd, c.fd_addr, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
-    srv.poll_udp(qfd, gfd, 2u64)
+    srv.poll_udp_ms(qfd, gfd, std.num.max(srv.last_now_ms, 2_000u64))
     let _ = srv.flush_peer(0u64, gfd)
     let _ = srv.flush_peer(1u64, gfd)
     read_tribe_bunches(cfd, mut c)
@@ -82,7 +89,12 @@ priv fn tribe_send(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, qfd: 
     let on_ps = ps.is_valid()
     let guid = if on_ps { ps } else { c.pc }
     let nc = if on_ps { build_player_state_net_cache() } else { build_player_controller_net_cache() }
-    if on_ps { add_tribe_member_rpcs(mut nc) } else { add_tribe_log_rpcs(mut nc) }
+    if on_ps {
+        add_tribe_member_rpcs(mut nc)
+        add_tribe_governance_rpcs(mut nc)
+    } else {
+        add_tribe_log_rpcs(mut nc)
+    }
     let ch = ActorChannel.new(
         if on_ps { CH_IDX_PLAYER_STATE } else { CH_IDX_PLAYER_CONTROLLER },
         guid,
@@ -140,8 +152,8 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     srv.save_dir = dir.clone()
     let (conn_a, pm_a, cache_a, pc_a, char_a, _) = connect_cluster_udp_client(cfd_a, mut srv, qfd, gfd, server, "Alice", "76561198000000911", false)?
     let (conn_b, pm_b, cache_b, pc_b, char_b, _) = connect_cluster_udp_client(cfd_b, mut srv, qfd, gfd, server, "Bob", "76561198000000912", false)?
-    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>(), online: "", ps: srv.peers[0].ps_guid, state: build_player_state_layout().default_values() }
-    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>(), online: "", ps: srv.peers[1].ps_guid, state: build_player_state_layout().default_values() }
+    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>(), online: "", alliance: "", wars: "", ps: srv.peers[0].ps_guid, state: build_player_state_layout().default_values() }
+    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>(), online: "", alliance: "", wars: "", ps: srv.peers[1].ps_guid, state: build_player_state_layout().default_values() }
     let none = NetworkGuid.invalid()
     let alice = srv.player_id(0u64)
     let bob = srv.player_id(1u64)
@@ -228,9 +240,189 @@ priv fn tribe_numbers(state: Vec<RepPropValue>, name: str) -> str {
             let out = ""
             for k in 0..items.len() {
                 if items[k] is .UInt32 { v } { out = if k == 0u64 { "$v" } else { "$out,$v" } }
+                if items[k] is .Byte { v } { out = if k == 0u64 { "$v" } else { "$out,$v" } }
             }
             return out
         }
     }
     "?"
+}
+
+/// Sends a player-state call a little later, past stock's gap between tribe changes.
+priv fn governance_send(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, name: str, args: Vec<RepPropValue>) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    srv.last_now_ms += 1_100u64
+    let ps = c.ps
+    tribe_send(cfd, mut c, mut srv, qfd, gfd, ps, name, args)
+}
+
+priv fn one_arg(move v: RepPropValue) -> Vec<RepPropValue> {
+    let a = Vec.new<RepPropValue>()
+    a.push(v)
+    a
+}
+
+priv fn two_args(move a: RepPropValue, move b: RepPropValue) -> Vec<RepPropValue> {
+    let out = one_arg(a)
+    out.push(b)
+    out
+}
+
+/// A replicated struct array's field `f` of element `i`, as text.
+priv fn struct_field(state: Vec<RepPropValue>, name: str, i: u64, f: u64) -> str {
+    let layout = build_player_state_layout()
+    let .Some(.Array { items }) = layout.get_by_name(state, name) else { return "?" }
+    if i >= items.len() { return "" }
+    let .Struct { fields } = items[i] else { return "?" }
+    match fields[f] {
+        .Str { v } => v.clone()
+        .Byte { v } => "$v"
+        .Int32 { v } => "$v"
+        .UInt32 { v } => "$v"
+        .Bool { v } => "$v"
+        .Array { items: inner } => "${inner.len()}"
+        _ => "?"
+    }
+}
+
+priv fn government_value(pin: i32, dinos: i32, structures: i32, taming: i32, unclaim: i32) -> RepPropValue {
+    let f = Vec.new<RepPropValue>()
+    f.push(.Int32 { v: pin })
+    f.push(.Int32 { v: dinos })
+    f.push(.Int32 { v: structures })
+    f.push(.Int32 { v: taming })
+    f.push(.Int32 { v: unclaim })
+    .Struct { fields: move f }
+}
+
+test "stock rank groups, government, alliance and war calls work over UDP and persist in the tribe files" {
+    provide { std.sys.Host } {
+        let ran = try { stock_governance_round()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn stock_governance_round() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_governance_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let dir = "${tmp.path()}"
+    let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let qfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd_a = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd_a)
+    let cfd_b = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd_b)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    std.sys.Net.set_nonblocking(gfd, true)?
+    std.sys.Net.set_nonblocking(cfd_a, true)?
+    std.sys.Net.set_nonblocking(cfd_b, true)?
+    play_governance(qfd, gfd, cfd_a, cfd_b, std.sys.Net.local_port(gfd)?, dir)?
+}
+
+priv fn play_governance(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b: std.os.Fd, port: u16, dir: str) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let server = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+    let srv = ArkServer.new("StockGovernance", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.save_dir = dir.clone()
+    let (conn_a, pm_a, cache_a, pc_a, char_a, _) = connect_cluster_udp_client(cfd_a, mut srv, qfd, gfd, server, "Alice", "76561198000000921", false)?
+    let (conn_b, pm_b, cache_b, pc_b, char_b, _) = connect_cluster_udp_client(cfd_b, mut srv, qfd, gfd, server, "Bob", "76561198000000922", false)?
+    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>(), online: "", alliance: "", wars: "", ps: srv.peers[0].ps_guid, state: build_player_state_layout().default_values() }
+    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>(), online: "", alliance: "", wars: "", ps: srv.peers[1].ps_guid, state: build_player_state_layout().default_values() }
+    let none = NetworkGuid.invalid()
+    let alice = srv.player_id(0u64)
+    let bob = srv.player_id(1u64)
+
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_b, MULTI_USE_TRIBE_INVITE))
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_TRIBE_ACCEPT))
+    let ours = srv.tribes.tribe_id_for_player(alice) ?? 0i32
+    assert srv.tribes.tribe_id_for_player(bob) == .Some(ours)
+
+    // Rank groups: the first is the default and holds everyone.
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestAddRankGroup", one_arg(.Str { v: "Grunts" }))
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestAddRankGroup", one_arg(.Str { v: "Officers" }))
+    assert srv.may_invite(1u64) == false
+    let settings = TribeRankGroup.new("Officers of the Watch")
+    settings.values[RANK_RANK] = 200u8
+    settings.values[RANK_PREVENT_DEMOLISH] = 1u8
+    settings.values[RANK_ALLOW_INVITES] = 1u8
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestApplyRankGroupSettings", two_args(.Int32 { v: 1i32 }, settings.value()))
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerRequestSetTribeMemberGroupRank", two_args(.Int32 { v: 1i32 }, .Int32 { v: 1i32 }))
+    assert srv.may_invite(1u64) && !srv.rank_allows_demolish(1u64) && srv.rank_allows_demolish(0u64)
+    // A ranked member who is not an admin changes nothing.
+    governance_send(cfd_b, mut b, mut srv, qfd, gfd, "ServerTribeRequestAddRankGroup", one_arg(.Str { v: "Mine" }))
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerRequestSetTribeGovernment", one_arg(government_value(1i32, 7i32, 2i32, 1i32, 1i32)))
+    read_tribe_bunches(cfd_b, mut b)
+    assert struct_field(b.state, "MyTribeData_7", 0u64, 0u64) == "Grunts"
+    assert struct_field(b.state, "MyTribeData_7", 1u64, 0u64) == "Officers of the " && struct_field(b.state, "MyTribeData_7", 1u64, 1u64) == "10"
+    assert struct_field(b.state, "MyTribeData_7", 2u64, 0u64) == ""
+    assert tribe_numbers(b.state, "MyTribeData_2") == "0,1"
+    assert tribe_numbers(b.state, "MyTribeData.TribeGovern_DinoOwnership") == "2" && tribe_numbers(b.state, "MyTribeData.TribeGovern_PINCode") == "1"
+
+    // Removing Bob drops their rank with them; they start a tribe of their own.
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_b, MULTI_USE_TRIBE_REMOVE))
+    let ti = srv.tribes.find_tribe_idx(ours) ?? 0u64
+    assert srv.tribes.tribes[ti].ark_tribe.member_ranks().len() == 1u64
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestRemoveRankGroup", one_arg(.Int32 { v: 0i32 }))
+    assert srv.tribes.tribes[ti].ark_tribe.rank_groups().len() == 1u64
+    let create = two_args(.Str { v: "Nomads" }, government_value(0i32, 1i32, 1i32, 0i32, 0i32))
+    governance_send(cfd_b, mut b, mut srv, qfd, gfd, "ServerRequestCreateNewTribe", create)
+    let theirs = srv.tribes.tribe_id_for_player(bob) ?? 0i32
+    assert theirs > 0i32 && theirs != ours
+
+    // Alliance: found, ask, join.
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestNewAlliance", one_arg(.Str { v: "No" }))
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerTribeRequestNewAlliance", one_arg(.Str { v: "Pact" }))
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_ALLIANCE_ACCEPT))
+    assert !srv.tribes_allied(ours, theirs)
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_b, MULTI_USE_ALLIANCE_INVITE))
+    read_tribe_bunches(cfd_b, mut b)
+    assert b.alliance == "Pact"
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_ALLIANCE_ACCEPT))
+    assert srv.tribes_allied(ours, theirs) && srv.tribes_allied(theirs, ours)
+    read_tribe_bunches(cfd_a, mut a)
+    read_tribe_bunches(cfd_b, mut b)
+    assert struct_field(a.state, "MyTribeData_5", 0u64, 0u64) == "Pact" && struct_field(a.state, "MyTribeData_5", 0u64, 3u64) == "2"
+    assert struct_field(b.state, "MyTribeData_5", 0u64, 2u64) == "2" && struct_field(b.state, "MyTribeData_5", 0u64, 4u64) == "1"
+    let id = srv.tribes.tribes[ti].ark_tribe.alliances()[0].id
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerRequestPromoteAllianceMember", two_args(.UInt32 { v: id }, .UInt32 { v: theirs.to_u32() }))
+    assert srv.tribes.tribes[ti].ark_tribe.alliances()[0].admin_ids.len() == 2u64
+    governance_send(cfd_b, mut b, mut srv, qfd, gfd, "ServerRequestLeaveAlliance", one_arg(.UInt32 { v: id }))
+    assert !srv.tribes_allied(ours, theirs) && srv.tribes.tribes[ti].ark_tribe.alliances()[0].member_ids.len() == 1u64
+    read_tribe_bunches(cfd_b, mut b)
+    assert struct_field(b.state, "MyTribeData_5", 0u64, 0u64) == ""
+
+    // War: declare, turn down, declare again, accept.
+    let war = Vec.new<RepPropValue>()
+    war.push(.Int32 { v: theirs })
+    war.push(.Int32 { v: 5i32 })
+    war.push(.Int32 { v: 900i32 })
+    war.push(.Float { v: 100.0f32 })
+    war.push(.Float { v: 50.0f32 })
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerDeclareTribeWar", war.clone())
+    let pending = srv.tribes.tribes[ti].ark_tribe.wars()
+    assert pending.len() == 1u64 && !pending[0].approved
+    assert pending[0].start_day == 5i32 && pending[0].end_day == srv.day_number + 300i32 && pending[0].end_time == 101.0f32
+    governance_send(cfd_b, mut b, mut srv, qfd, gfd, "ServerRejectTribeWar", one_arg(.Int32 { v: ours }))
+    assert srv.tribes.tribes[ti].ark_tribe.wars().is_empty()
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerDeclareTribeWar", war)
+    // The declarer cannot accept their own war; the other side can, and then cannot undo it.
+    governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerAcceptTribeWar", one_arg(.Int32 { v: theirs }))
+    assert !srv.tribes.tribes[ti].ark_tribe.wars()[0].approved
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_WAR_ACCEPT))
+    governance_send(cfd_b, mut b, mut srv, qfd, gfd, "ServerRejectTribeWar", one_arg(.Int32 { v: ours }))
+    read_tribe_bunches(cfd_a, mut a)
+    read_tribe_bunches(cfd_b, mut b)
+    assert a.wars == "Nomads=1;Nomads=4;Nomads=1;Nomads=2;"
+    assert b.wars == "Tribe of Alice=0;Tribe of Alice=5;Tribe of Alice=0;Tribe of Alice=3;"
+    assert struct_field(b.state, "MyTribeData_6", 0u64, 5u64) == "true" && struct_field(b.state, "MyTribeData_6", 0u64, 7u64) == "Tribe of Alice"
+
+    // Everything is in the tribe files.
+    let again = TribeManager.new("TheIsland")
+    assert again.load_tribes_from_dir(dir)? == 2u64
+    let k = again.find_tribe_idx(ours) ?? 0u64
+    assert again.tribes[k].ark_tribe.rank_groups()[0].values[RANK_PREVENT_DEMOLISH] == 1u8
+    assert again.tribes[k].ark_tribe.government()[1] == 2i32 && again.tribes[k].ark_tribe.government()[2] == 2i32
+    assert again.tribes[k].ark_tribe.alliances()[0].name == "Pact" && again.tribes[k].ark_tribe.wars()[0].approved
 }

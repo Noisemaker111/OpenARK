@@ -590,7 +590,7 @@ pub fn PackageMapClient.read_export_block(
 // 2. UE 4.5 FRepLayout Property Types, Values, Conditions & Delta Codec
 // ============================================================================
 
-priv const REP_CHECKSUM_SENTINEL: u32 = 0xABAD_F00Du32
+const REP_CHECKSUM_SENTINEL: u32 = 0xABAD_F00Du32
 
 /// UE 4.5 `UPackageMap::SerializeName` (`0x01f876f8`) hardcoded name table ceiling.
 pub const MAX_NETWORKED_HARDCODED_NAME: u32 = 0x19Bu32
@@ -1399,31 +1399,16 @@ pub fn RepLayout.send_properties(
         let live_val = if downgrade { RepPropValue.Byte { v: 1u8 } } else { current[idx].dup() }
         w.write_int_packed(prop.handle.to_u32())
 
-        match prop.ty {
-            .DynamicArray { elem } => {
-                let inner_ty = elem.to_prop_type()
-                if live_val is .Array { items: live_items } {
-                    let shadow_items = match shadow.values[idx] {
-                        .Array { items } => items
-                        _ => Vec.new<RepPropValue>()
-                    }
-                    w.write_u16(live_items.len().to_u16())
-                    for ai in 0..live_items.len() {
-                        let is_diff = flags.net_initial || ai >= shadow_items.len() || !prop_value_net_eq(live_items[ai], shadow_items[ai])
-                        if is_diff {
-                            w.write_int_packed((ai + 1u64).to_u32())
-                            write_prop_value(mut w, inner_ty, live_items[ai], mut pm, cache)?
-                        }
-                    }
-                    w.write_int_packed(0u32)
-                    if l.do_checksum {
-                        w.write_u32(REP_CHECKSUM_SENTINEL)
-                    }
+        if prop.ty is .DynamicArray { elem } {
+            if live_val is .Array { items } {
+                let old = match shadow.values[idx] {
+                    .Array { items } => items.clone()
+                    _ => Vec.new<RepPropValue>()
                 }
+                write_rep_array(mut w, elem, items.clone(), old, flags.net_initial, l.do_checksum, mut pm, cache)?
             }
-            _ => {
-                write_prop_value(mut w, prop.ty, live_val, mut pm, cache)?
-            }
+        } else {
+            write_prop_value(mut w, prop.ty, live_val, mut pm, cache)?
         }
         shadow.values[idx] = move live_val
     }
@@ -1461,39 +1446,11 @@ pub fn RepLayout.receive_properties(
         let dst_idx = l.swapped_index(idx)
         match prop.ty {
             .DynamicArray { elem } => {
-                let inner_ty = elem.to_prop_type()
-                let array_num = r.read_u16(buf)?.to_u64()
-                let cur_items = match target[dst_idx] {
-                    .Array { items } => items
+                let cur = match target[dst_idx] {
+                    .Array { items } => items.clone()
                     _ => Vec.new<RepPropValue>()
                 }
-                let next_items = Vec.with_capacity<RepPropValue>(array_num)
-                for i in 0..array_num {
-                    if i < cur_items.len() {
-                        next_items.push(cur_items[i].dup())
-                    } else {
-                        next_items.push(inner_ty.default_value())
-                    }
-                }
-                loop () {
-                    let elem_h = r.read_int_packed(buf)?
-                    if elem_h == 0u32 {
-                        break
-                    }
-                    let elem_idx = (elem_h - 1u32).to_u64()
-                    let v = read_prop_value(mut r, buf, inner_ty, pm)?
-                    if elem_idx < next_items.len() {
-                        next_items[elem_idx] = move v
-                    }
-                    continue()
-                }
-                if has_checksum {
-                    let s = r.read_u32(buf)?
-                    if s != REP_CHECKSUM_SENTINEL {
-                        fail nerr("dynamic array checksum mismatch")
-                    }
-                }
-                target[dst_idx] = .Array { items: move next_items }
+                target[dst_idx] = .Array { items: read_rep_array(mut r, buf, elem, cur, has_checksum, pm)? }
             }
             _ => {
                 target[dst_idx] = read_prop_value(mut r, buf, prop.ty, pm)?

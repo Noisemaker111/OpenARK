@@ -69,7 +69,7 @@ priv fn two_digits(n: u32) -> str {
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer tribe data saved after every membership change
-priv fn ArkServer.save_tribes_now(mut srv: ArkServer) needs { std.sys.Fs } {
+fn ArkServer.save_tribes_now(mut srv: ArkServer) needs { std.sys.Fs } {
     srv.replicate_tribe_states()
     if srv.async_save_enabled { return }
     let saved = try {
@@ -90,12 +90,13 @@ pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index:
     let my_name = srv.peers[pi].handshake.player_name.clone()
     let their_name = srv.peers[q].handshake.player_name.clone()
     if use_index == MULTI_USE_TRIBE_INVITE {
+        if srv.tribes.tribe_id_for_player(me) is .Some(_) && !srv.may_invite(pi) { return }
         if srv.tribes.tribe_id_for_player(me) is .None {
             if srv.tribes.create_tribe(me, my_name, "Tribe of $my_name") is .Ok(tid) {
                 srv.sync_peer_tribe_membership(pi, tid, "Tribe of $my_name")
             }
         }
-        let .Ok(tid) = srv.tribes.invite_player(me, them) else { return }
+        let .Ok(tid) = srv.tribes.invite_player(me, them, srv.may_invite(pi)) else { return }
         let tribe_name = srv.tribes.tribe_name_for_id(tid) ?? ""
         let args = Vec.with_capacity<RepPropValue>(2u64)
         args.push(.Str { v: move tribe_name })
@@ -123,7 +124,7 @@ pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index:
 priv fn ArkServer.remove_tribe_member(mut srv: ArkServer, pi: u64, target: u32) needs { std.sys.Fs } {
     let name = srv.tribes.member_name(target)
     let my_name = srv.peers[pi].handshake.player_name.clone()
-    let .Ok(tid) = srv.tribes.kick_member(srv.player_id(pi), target) else { return }
+    let .Ok(tid) = srv.tribes.kick_member(srv.player_id(pi), target, srv.rank_allows_banish(pi, target)) else { return }
     srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 0, 1\">$name was removed from the Tribe by $my_name!</>")
     if srv.find_peer_by_player_id(target) is .Some(tpi) {
         let solo_name = "Tribe of ${srv.peers[tpi].handshake.player_name}"
@@ -191,6 +192,12 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
     let owner = 0u32
     let tribe_name = ""
     let dinos = 0i32
+    let government = Vec.new<i32>()
+    for _ in 0..5 { government.push(0i32) }
+    let set_government = false
+    let alliances = Vec.new<RepPropValue>()
+    let wars = Vec.new<RepPropValue>()
+    let groups = Vec.new<RepPropValue>()
     if srv.tribes.tribe_id_for_player(srv.player_id(pi)) is .Some(tid) && srv.tribes.find_tribe_idx(tid) is .Some(ti) {
         tribe_id = tid
         owner = srv.tribes.tribes[ti].owner_player_id
@@ -199,9 +206,19 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
             let member = srv.tribes.tribes[ti].members[j].player_data_id
             names.push(.Str { v: srv.tribes.tribes[ti].members[j].player_name.clone() })
             ids.push(.UInt32 { v: member })
-            ranks.push(.Byte { v: 0u8 })
             if srv.tribes.tribes[ti].members[j].is_admin && member != owner { admins.push(.UInt32 { v: member }) }
         }
+        let held = srv.tribes.tribes[ti].ark_tribe.member_ranks()
+        for j in 0..held.len() { ranks.push(.Byte { v: held[j] }) }
+        let settings = srv.tribes.tribes[ti].ark_tribe.government()
+        government = settings.clone()
+        set_government = !srv.tribes.tribes[ti].ark_tribe.rank_groups().is_empty() || settings[1] != 0i32 || settings[2] != 0i32
+        let list = srv.tribes.tribes[ti].ark_tribe.alliances()
+        for j in 0..list.len() { alliances.push(list[j].value()) }
+        let at_war = srv.tribes.tribes[ti].ark_tribe.wars()
+        for j in 0..at_war.len() { wars.push(at_war[j].value()) }
+        let held_groups = srv.tribes.tribes[ti].ark_tribe.rank_groups()
+        for j in 0..held_groups.len() { groups.push(held_groups[j].value()) }
         for i in 0..srv.gameplay.len() {
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.targeting_team[i] == tid { dinos += 1i32 }
         }
@@ -216,6 +233,15 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_2", .Array { items: move ranks })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_4", .Array { items: move admins })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.NumTribeDinos", .Int32 { v: dinos })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_5", .Array { items: move alliances })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_6", .Array { items: move wars })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_7", .Array { items: move groups })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.bSetGovernment", .Bool { v: set_government })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_PINCode", .Int32 { v: government[0] })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_DinoOwnership", .Int32 { v: government[1] })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_StructureOwnership", .Int32 { v: government[2] })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_DinoTaming", .Int32 { v: government[3] })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_DinoUnclaimAdminOnly", .Int32 { v: government[4] })
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
         let team = srv.gameplay.targeting_team[ai]
         let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })

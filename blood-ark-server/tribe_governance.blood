@@ -1,0 +1,737 @@
+/// Tribe governance over the stock protocol: rank groups and their rights, government settings,
+/// alliances and wars, all on the calls a stock client's tribe manager sends.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 0x326 accept the war the used survivor's tribe declared
+pub const MULTI_USE_WAR_ACCEPT: i32 = 806i32
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 0x370 accept the alliance invite
+pub const MULTI_USE_ALLIANCE_ACCEPT: i32 = 880i32
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 0x37a + your alliance's place in the list
+pub const MULTI_USE_ALLIANCE_INVITE: i32 = 890i32
+pub const MULTI_USE_ALLIANCE_INVITE_LAST: i32 = 899i32
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestAddRankGroup (0x00f00f80) TribeRankGroups.Num < 10
+pub const MAX_RANK_GROUPS: u64 = 10u64
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestNewAlliance (0x00f0f9f0) TribeAlliances.Num < 5
+pub const MAX_ALLIANCES: u64 = 5u64
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AcceptJoinAlliance (0x00f10370) MembersTribeID.Num > 11 refuses
+pub const MAX_ALLIANCE_TRIBES: u64 = 12u64
+/// @derived ShooterGameServer.pdb AShooterGameMode::AddTribeWar (0x00d314f0) TribeWars.Num < 6
+pub const MAX_TRIBE_WARS: u64 = 6u64
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetMultiUseEntries (0x00b724f0) AllianceInviteTime within 10 s
+pub const ALLIANCE_INVITE_MS: u64 = 10_000u64
+
+@derive(Copy, Eq, Show)
+pub struct AllianceInvite {
+    pub requesting_team: i32
+    pub alliance_id: u32
+    pub target_player_id: u32
+    pub at_ms: u64
+}
+
+/// The player state's governance calls.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerState RPCs 68-104
+pub fn add_tribe_governance_rpcs(mut c: ClassNetCache) {
+    let flags = 0x0022_0CC0u32
+    c.add_rpc(68u32, "ServerAcceptTribeWar", flags, one("EnemyTeamID", .Int32))
+    let war = Vec.with_capacity<RpcParamDef>(5u64)
+    war.push(RpcParamDef { name: "EnemyTeamID", ty: .Int32 })
+    war.push(RpcParamDef { name: "StartDayNum", ty: .Int32 })
+    war.push(RpcParamDef { name: "EndDayNumber", ty: .Int32 })
+    war.push(RpcParamDef { name: "WarStartTime", ty: .Float })
+    war.push(RpcParamDef { name: "WarEndTime", ty: .Float })
+    c.add_rpc(69u32, "ServerDeclareTribeWar", flags, move war)
+    c.add_rpc(80u32, "ServerRejectTribeWar", flags, one("EnemyTeamID", .Int32))
+    c.add_rpc(86u32, "ServerRequestLeaveAlliance", flags, one("AllianceID", .UInt32))
+    c.add_rpc(89u32, "ServerRequestPromoteAllianceMember", flags, two("AllianceID", .UInt32, "MemberID", .UInt32))
+    c.add_rpc(91u32, "ServerRequestRemoveAllianceMember", flags, two("AllianceID", .UInt32, "MemberID", .UInt32))
+    c.add_rpc(94u32, "ServerRequestSetTribeGovernment", flags, one("TribeGovernment", .Struct { kind: .TribeGovernment }))
+    c.add_rpc(95u32, "ServerRequestSetTribeMemberGroupRank", flags, two("PlayerIndexInTribe", .Int32, "RankGroupIndex", .Int32))
+    c.add_rpc(101u32, "ServerTribeRequestAddRankGroup", flags, one("GroupName", .Str))
+    c.add_rpc(102u32, "ServerTribeRequestApplyRankGroupSettings", flags, two("RankGroupIndex", .Int32, "newGroupSettings", .Struct { kind: .TribeRankGroup }))
+    c.add_rpc(103u32, "ServerTribeRequestNewAlliance", flags, one("AllianceName", .Str))
+    c.add_rpc(104u32, "ServerTribeRequestRemoveRankGroup", flags, one("RankGroupIndex", .Int32))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterCharacter ClientInviteToAlliance 143
+pub fn add_alliance_invite_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(4u64)
+    p.push(RpcParamDef { name: "RequestingTeam", ty: .Int32 })
+    p.push(RpcParamDef { name: "AllianceID", ty: .UInt32 })
+    p.push(RpcParamDef { name: "AllianceName", ty: .Str })
+    p.push(RpcParamDef { name: "InviteeName", ty: .Str })
+    c.add_rpc(143u32, "ClientInviteToAlliance", 0x0102_0CC0u32, move p)
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController NotifyTribeWarStatus 236
+pub fn add_war_status_rpc(mut c: ClassNetCache) {
+    c.add_rpc(236u32, "NotifyTribeWarStatus", 0x0102_0CC0u32, two("EnemyTribeString", .Str, "StatusType", .Int32))
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction parameter order
+fn one(move name: str, ty: RepPropType) -> Vec<RpcParamDef> {
+    let p = Vec.with_capacity<RpcParamDef>(1u64)
+    p.push(RpcParamDef { name, ty })
+    p
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction parameter order
+fn two(move a: str, at: RepPropType, move b: str, bt: RepPropType) -> Vec<RpcParamDef> {
+    let p = Vec.with_capacity<RpcParamDef>(2u64)
+    p.push(RpcParamDef { name: a, ty: at })
+    p.push(RpcParamDef { name: b, ty: bt })
+    p
+}
+
+/// The rank group new members start in: the one marked default, else the lowest ranked.
+/// @derived ShooterGameServer.pdb FTribeData::GetDefaultRankGroupIndex (0x0073a320)
+pub fn default_rank_index(groups: Vec<TribeRankGroup>) -> u64 {
+    let best = 0u64
+    let low = 1000000u32
+    for i in 0..groups.len() {
+        if groups[i].values[RANK_DEFAULT] != 0u8 { return i }
+        if groups[i].values[RANK_RANK].to_u32() < low {
+            best = i
+            low = groups[i].values[RANK_RANK].to_u32()
+        }
+    }
+    best
+}
+
+/// Gives every member past the end of the rank list the default group. No groups, no ranks.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestAddRankGroup (0x00f00f80) MembersRankGroups fill
+pub fn ArkTribe.pad_member_ranks(mut t: ArkTribe) fails { SaveError } {
+    let groups = t.rank_groups()
+    if groups.is_empty() { return }
+    let ranks = t.member_ranks()
+    let members = t.members_player_data_ids().len()
+    if ranks.len() >= members { return }
+    let start = default_rank_index(groups).to_u8()
+    while ranks.len() < members { ranks.push(start) }
+    t.set_member_ranks(ranks)?
+}
+
+// ----------------------------------------------------------------------------
+// Who may do what
+// ----------------------------------------------------------------------------
+
+/// The survivor's tribe and its index.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::IsInTribe (0x00efbaa0)
+fn ArkServer.my_tribe(srv: ArkServer, pi: u64) -> Option<(i32, u64)> {
+    let .Some(tid) = srv.tribes.tribe_id_for_player(srv.player_id(pi)) else { return .None }
+    let .Some(ti) = srv.tribes.find_tribe_idx(tid) else { return .None }
+    .Some((tid, ti))
+}
+
+/// The survivor's tribe, only for its owner or an admin.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::IsTribeOwner (0x00efbff0) owner or admin
+fn ArkServer.my_tribe_as_admin(srv: ArkServer, pi: u64) -> Option<(i32, u64)> {
+    let .Some((tid, ti)) = srv.my_tribe(pi) else { return .None }
+    if !srv.tribes.is_admin_in(ti, srv.player_id(pi)) { return .None }
+    .Some((tid, ti))
+}
+
+/// The rank group of member `player_id`, if the tribe has groups and they are in one.
+/// @derived ShooterGameServer.pdb FTribeData::GetTribeRankGroupForPlayer (0x00739a10)
+fn ArkServer.rank_group_of(srv: ArkServer, ti: u64, player_id: u32) -> Option<TribeRankGroup> {
+    let groups = srv.tribes.tribes[ti].ark_tribe.rank_groups()
+    let ids = srv.tribes.tribes[ti].ark_tribe.members_player_data_ids()
+    let ranks = srv.tribes.tribes[ti].ark_tribe.member_ranks()
+    for i in 0..ids.len() {
+        if ids[i] != player_id || i >= ranks.len() { continue }
+        let g = ranks[i].to_u64()
+        if g >= groups.len() { return .None }
+        return .Some(TribeRankGroup { name: groups[g].name.clone(), values: groups[g].values.clone() })
+    }
+    .None
+}
+
+/// The rank group that limits survivor `pi`: none for a lone survivor, an owner or an admin.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AllowTribeGroupPermission (0x00f10d80) owners and admins pass
+fn ArkServer.limiting_rank(srv: ArkServer, pi: u64) -> Option<TribeRankGroup> {
+    let .Some((_, ti)) = srv.my_tribe(pi) else { return .None }
+    let me = srv.player_id(pi)
+    if srv.tribes.is_admin_in(ti, me) { return .None }
+    srv.rank_group_of(ti, me)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AllowTribeGroupPermission (0x00f10d80) GENERAL_STRUCTUREDEMOLISH
+pub fn ArkServer.rank_allows_demolish(srv: ArkServer, pi: u64) -> bool {
+    match srv.limiting_rank(pi) {
+        .Some(g) => g.values[RANK_PREVENT_DEMOLISH] == 0u8
+        .None => true
+    }
+}
+
+/// Whether the survivor may invite: an owner or admin, or a rank group that allows it.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetMultiUseEntries (0x00b724f0) IsTribeOwner or INVITEMEMBER
+pub fn ArkServer.may_invite(srv: ArkServer, pi: u64) -> bool {
+    let .Some((_, ti)) = srv.my_tribe(pi) else { return false }
+    let me = srv.player_id(pi)
+    if srv.tribes.is_admin_in(ti, me) { return true }
+    let .Some(g) = srv.rank_group_of(ti, me) else { return false }
+    g.values[RANK_ALLOW_INVITES] != 0u8 && !(g.values[RANK_LIMIT_INVITES] != 0u8 && g.values[RANK_INVITES_REMAINING] == 0u8)
+}
+
+/// Whether the survivor's rank group lets them remove `target`, a non-admin ranked low enough.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AllowTribeGroupPermission (0x00f10d80) BANISHMEMBER
+pub fn ArkServer.rank_allows_banish(srv: ArkServer, pi: u64, target: u32) -> bool {
+    let .Some((_, ti)) = srv.my_tribe(pi) else { return false }
+    let .Some(mine) = srv.rank_group_of(ti, srv.player_id(pi)) else { return false }
+    if mine.values[RANK_ALLOW_BANISHMENTS] == 0u8 || srv.tribes.is_admin_in(ti, target) { return false }
+    let .Some(theirs) = srv.rank_group_of(ti, target) else { return false }
+    theirs.values[RANK_RANK] <= mine.values[RANK_MAX_BANISHMENT]
+}
+
+/// Stock throttles each player's tribe changes by the time since the last one.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::LastTribeRequestTime
+fn ArkServer.tribe_change_due(mut srv: ArkServer, pi: u64, gap_ms: u64) -> bool {
+    let me = srv.player_id(pi)
+    let last: Option<u64> = try { .Some(srv.tribes.changed_ms.get(me)?) } catch { std.NotFound { .. } => .None }
+    if last is .Some(at) && srv.last_now_ms < at + gap_ms { return false }
+    let _ = srv.tribes.changed_ms.insert(me, srv.last_now_ms)
+    true
+}
+
+/// Applies one change to a tribe's saved data and marks it for saving.
+/// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeData (0x00d017b0)
+fn ArkServer.tribe_write_failed(mut srv: ArkServer, what: str, e: str) {
+    srv.log_net("[tribe] could not store $what: $e")
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeData (0x00d017b0)
+fn ArkServer.store_groups(mut srv: ArkServer, ti: u64, groups: Vec<TribeRankGroup>) {
+    srv.tribes.tribes[ti].dirty = true
+    try { srv.tribes.tribes[ti].ark_tribe.set_rank_groups(groups)? } catch { SaveError { detail } => srv.tribe_write_failed("rank groups", detail) }
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::MembersRankGroups
+fn ArkServer.store_ranks(mut srv: ArkServer, ti: u64, ranks: Vec<u8>) {
+    srv.tribes.tribes[ti].dirty = true
+    try { srv.tribes.tribes[ti].ark_tribe.set_member_ranks(ranks)? } catch { SaveError { detail } => srv.tribe_write_failed("member ranks", detail) }
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeAlliances
+fn ArkServer.store_alliances(mut srv: ArkServer, ti: u64, list: Vec<TribeAlliance>) {
+    srv.tribes.tribes[ti].dirty = true
+    try { srv.tribes.tribes[ti].ark_tribe.set_alliances(list)? } catch { SaveError { detail } => srv.tribe_write_failed("alliances", detail) }
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeWars
+fn ArkServer.store_wars(mut srv: ArkServer, ti: u64, list: Vec<TribeWar>) {
+    srv.tribes.tribes[ti].dirty = true
+    try { srv.tribes.tribes[ti].ark_tribe.set_wars(list)? } catch { SaveError { detail } => srv.tribe_write_failed("wars", detail) }
+}
+
+// ----------------------------------------------------------------------------
+// Rank groups and government
+// ----------------------------------------------------------------------------
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestAddRankGroup_Implementation (0x00f00f80)
+priv fn ArkServer.add_rank_group(mut srv: ArkServer, pi: u64, name: str) {
+    let .Some((_, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    if !srv.tribe_change_due(pi, 500u64) { return }
+    let groups = srv.tribes.tribes[ti].ark_tribe.rank_groups()
+    if groups.len() >= MAX_RANK_GROUPS { return }
+    let g = TribeRankGroup.new(name.clone())
+    if groups.is_empty() { g.values[RANK_DEFAULT] = 1u8 }
+    groups.push(move g)
+    srv.store_groups(ti, groups)
+    try { srv.tribes.tribes[ti].ark_tribe.pad_member_ranks()? } catch { SaveError { detail } => srv.tribe_write_failed("member ranks", detail) }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestRemoveRankGroup_Implementation (0x00f01d90)
+priv fn ArkServer.remove_rank_group(mut srv: ArkServer, pi: u64, index: i32) {
+    let .Some((_, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    if !srv.tribe_change_due(pi, 500u64) { return }
+    let old = srv.tribes.tribes[ti].ark_tribe.rank_groups()
+    if index < 0i32 || index.to_u64() >= old.len() { return }
+    let gone = index.to_u64()
+    let groups = Vec.new<TribeRankGroup>()
+    for i in 0..old.len() {
+        if i != gone { groups.push(TribeRankGroup { name: old[i].name.clone(), values: old[i].values.clone() }) }
+    }
+    if groups.is_empty() {
+        srv.store_groups(ti, groups)
+        srv.store_ranks(ti, Vec.new<u8>())
+        return
+    }
+    let has_default = for i in 0..groups.len() {
+        if groups[i].values[RANK_DEFAULT] != 0u8 { break true }
+    } else { false }
+    if !has_default { groups[0].values[RANK_DEFAULT] = 1u8 }
+    let start = default_rank_index(groups).to_u8()
+    srv.store_groups(ti, groups)
+    let ranks = srv.tribes.tribes[ti].ark_tribe.member_ranks()
+    // Stock resets everyone at or past the removed slot.
+    for i in 0..ranks.len() {
+        if ranks[i].to_u64() >= gone { ranks[i] = start }
+    }
+    srv.store_ranks(ti, ranks)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings_Implementation (0x00f021e0)
+priv fn ArkServer.apply_rank_group(mut srv: ArkServer, pi: u64, index: i32, settings: RepPropValue) {
+    let .Some((_, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let .Some(new) = rank_group_from_value(settings) else { return }
+    if !srv.tribe_change_due(pi, 500u64) { return }
+    let groups = srv.tribes.tribes[ti].ark_tribe.rank_groups()
+    if index < 0i32 || index.to_u64() >= groups.len() { return }
+    let at = index.to_u64()
+    if groups[at].values[RANK_DEFAULT] != 0u8 { new.values[RANK_DEFAULT] = 1u8 }
+    new.validate()
+    let is_default = new.values[RANK_DEFAULT] != 0u8
+    groups[at] = move new
+    if is_default {
+        for i in 0..groups.len() {
+            if i != at { groups[i].values[RANK_DEFAULT] = 0u8 }
+        }
+    }
+    srv.store_groups(ti, groups)
+}
+
+/// Moves a member to another rank group.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestSetTribeMemberGroupRank_Implementation (0x00f00b00)
+priv fn ArkServer.set_member_rank(mut srv: ArkServer, pi: u64, member: i32, group: i32) {
+    let .Some((tid, ti)) = srv.my_tribe(pi) else { return }
+    let me = srv.player_id(pi)
+    let members = srv.tribes.tribes[ti].ark_tribe.members_player_data_ids()
+    let groups = srv.tribes.tribes[ti].ark_tribe.rank_groups()
+    if member < 0i32 || member.to_u64() >= members.len() || group < 0i32 || group.to_u64() >= groups.len() { return }
+    if !srv.tribe_change_due(pi, 500u64) { return }
+    let at = member.to_u64()
+    let to = group.to_u64()
+    let ranks = srv.tribes.tribes[ti].ark_tribe.member_ranks()
+    if !srv.tribes.is_admin_in(ti, me) {
+        let .Some(mine) = srv.rank_group_of(ti, me) else { return }
+        if at >= ranks.len() || ranks[at].to_u64() >= groups.len() { return }
+        let now = groups[ranks[at].to_u64()].values[RANK_RANK]
+        let next = groups[to].values[RANK_RANK]
+        let allowed = if now < next {
+            mine.values[RANK_ALLOW_PROMOTIONS] != 0u8 && now < mine.values[RANK_MAX_PROMOTION] && next <= mine.values[RANK_MAX_PROMOTION]
+        } else {
+            mine.values[RANK_ALLOW_DEMOTIONS] != 0u8 && now <= mine.values[RANK_MAX_DEMOTION]
+        }
+        if !allowed { return }
+    }
+    let names = srv.tribes.tribes[ti].ark_tribe.members_player_names()
+    if at < names.len() {
+        srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 1, 1\">${names[at]} set to Rank Group ${groups[to].name}!</>")
+    }
+    let start = default_rank_index(groups).to_u8()
+    while ranks.len() < members.len() { ranks.push(start) }
+    ranks[at] = group.to_u64().to_u8()
+    srv.store_ranks(ti, ranks)
+}
+
+/// The founder sets the tribe's government, each value held in stock's range.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestSetTribeGovernment_Implementation (0x00eff100), FTribeGovernment::ValidateSettings (0x00f13b90)
+priv fn ArkServer.set_government(mut srv: ArkServer, pi: u64, settings: RepPropValue) {
+    let .Some((_, ti)) = srv.my_tribe(pi) else { return }
+    if srv.tribes.tribes[ti].owner_player_id != srv.player_id(pi) { return }
+    let .Struct { fields } = settings else { return }
+    if fields.len() != 5u64 || !srv.tribe_change_due(pi, 1_000u64) { return }
+    let v = Vec.with_capacity<i32>(5u64)
+    for i in 0..5 {
+        let .Int32 { v: x } = fields[i] else { return }
+        v.push(x)
+    }
+    v[0] = std.num.clamp(v[0], 0i32, 1i32)
+    v[1] = std.num.clamp(v[1], 0i32, 2i32)
+    v[2] = std.num.clamp(v[2], -1i32, 2i32)
+    if v[2] < 1i32 { v[0] = 0i32 }
+    v[3] = std.num.clamp(v[3], 0i32, 1i32)
+    v[4] = std.num.clamp(v[4], 0i32, 1i32)
+    srv.tribes.tribes[ti].dirty = true
+    try { srv.tribes.tribes[ti].ark_tribe.set_government(v)? } catch { SaveError { detail } => srv.tribe_write_failed("government", detail) }
+}
+
+// ----------------------------------------------------------------------------
+// Alliances
+// ----------------------------------------------------------------------------
+
+/// @derived ShooterGameServer.pdb FTribeData::FindTribeAlliance (0x00739220)
+fn ArkServer.alliance(srv: ArkServer, ti: u64, id: u32) -> Option<TribeAlliance> {
+    let list = srv.tribes.tribes[ti].ark_tribe.alliances()
+    for i in 0..list.len() {
+        if list[i].id == id { return .Some(list[i].dup()) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::AreTribesAllied
+pub fn ArkServer.tribes_allied(srv: ArkServer, a: i32, b: i32) -> bool {
+    let .Some(ti) = srv.tribes.find_tribe_idx(a) else { return false }
+    let list = srv.tribes.tribes[ti].ark_tribe.alliances()
+    for i in 0..list.len() {
+        if list[i].member_ids.contains(b.to_u32()) { return true }
+    }
+    false
+}
+
+/// Writes one alliance into every tribe in `tribes`, dropping it from those no longer members.
+/// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeAllianceData (0x00d30df0)
+priv fn ArkServer.spread_alliance(mut srv: ArkServer, a: TribeAlliance, tribes: Vec<u32>, adding: bool) {
+    for t in 0..tribes.len() {
+        let .Some(ti) = srv.tribes.find_tribe_idx(tribes[t].to_i32()) else { continue }
+        let old = srv.tribes.tribes[ti].ark_tribe.alliances()
+        let next = Vec.new<TribeAlliance>()
+        let found = false
+        for i in 0..old.len() {
+            if old[i].id != a.id {
+                next.push(old[i].dup())
+                continue
+            }
+            found = true
+            if a.member_ids.contains(tribes[t]) { next.push(a.dup()) }
+        }
+        if !found && adding { next.push(a.dup()) }
+        srv.store_alliances(ti, next)
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestNewAlliance_Implementation (0x00f0f9f0)
+priv fn ArkServer.new_alliance(mut srv: ArkServer, pi: u64, name: str) {
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let list = srv.tribes.tribes[ti].ark_tribe.alliances()
+    let clean = name.trim()
+    if list.len() >= MAX_ALLIANCES || clean.len() < 3u64 { return }
+    for i in 0..list.len() {
+        if list[i].name.lower() == name.lower() { return }
+    }
+    let state = srv.last_now_ms ^ (tid.to_u32().to_u64() << 32) ^ list.len()
+    let id = (we_next_rand(mut state) % 900_000_000u64).to_u32() + 1u32
+    let member_names = Vec.new<str>()
+    member_names.push(srv.tribes.tribes[ti].tribe_name.clone())
+    let member_ids = Vec.new<u32>()
+    member_ids.push(tid.to_u32())
+    list.push(TribeAlliance { name: clean, id, member_names: move member_names, member_ids: member_ids.clone(), admin_ids: move member_ids })
+    srv.store_alliances(ti, list)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestRemoveAllianceMember_Implementation (0x00f0edd0), ServerRequestLeaveAlliance (0x00f10310)
+priv fn ArkServer.remove_alliance_member(mut srv: ArkServer, pi: u64, alliance_id: u32, member: u32) {
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let .Some(a) = srv.alliance(ti, alliance_id) else { return }
+    let mine = tid.to_u32()
+    if !a.admin_ids.contains(mine) && member != mine { return }
+    let before = a.member_ids.clone()
+    let names = Vec.new<str>()
+    let ids = Vec.new<u32>()
+    let gone = ""
+    for i in 0..a.member_ids.len() {
+        let n = if i < a.member_names.len() { a.member_names[i].clone() } else { "" }
+        if a.member_ids[i] == member {
+            gone = n
+        } else {
+            ids.push(a.member_ids[i])
+            names.push(n)
+        }
+    }
+    let admins = Vec.new<u32>()
+    for i in 0..a.admin_ids.len() {
+        if a.admin_ids[i] != member { admins.push(a.admin_ids[i]) }
+    }
+    if ids.len() == a.member_ids.len() && admins.len() == a.admin_ids.len() { return }
+    let who = srv.peers[pi].handshake.player_name.clone()
+    let line = "<RichColor Color=\"1, 0, 0, 1\">$who removed '$gone' Tribe from ${a.name} Alliance!</>"
+    srv.add_tribe_log(tid, line.clone())
+    for i in 0..ids.len() {
+        if ids[i] != mine { srv.add_tribe_log(ids[i].to_i32(), line.clone()) }
+    }
+    a.member_ids = move ids
+    a.member_names = move names
+    a.admin_ids = move admins
+    srv.spread_alliance(a, before, false)
+}
+
+/// Makes a tribe an alliance admin. Stock takes any listed member, and any id that is not an admin.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestPromoteAllianceMember_Implementation (0x00f0f8e0)
+priv fn ArkServer.promote_alliance_member(mut srv: ArkServer, pi: u64, alliance_id: u32, member: u32) {
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let .Some(a) = srv.alliance(ti, alliance_id) else { return }
+    if !a.admin_ids.contains(tid.to_u32()) { return }
+    if !a.member_ids.contains(member) && a.admin_ids.contains(member) { return }
+    a.admin_ids.push(member)
+    let members = a.member_ids.clone()
+    srv.spread_alliance(a, members, false)
+}
+
+/// The radial pick on a survivor of another tribe: ask them into alliance number `slot`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::InviteToAlliance (0x00ba6720), GetMultiUseEntries tribes only, not already allied
+priv fn ArkServer.invite_to_alliance(mut srv: ArkServer, pi: u64, q: u64, slot: u64) {
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let .Some((other, other_ti)) = srv.my_tribe(q) else { return }
+    if other == tid || srv.tribes_allied(tid, other) { return }
+    let list = srv.tribes.tribes[ti].ark_tribe.alliances()
+    if slot >= list.len() { return }
+    let inviter = srv.peers[pi].handshake.player_name.clone()
+    let their_tribe = srv.tribes.tribes[other_ti].tribe_name.clone()
+    srv.add_tribe_log(tid, "<RichColor Color=\"0, 1, 1, 1\">$inviter requested an Alliance with $their_tribe Tribe.</>")
+    let args = Vec.with_capacity<RepPropValue>(4u64)
+    args.push(.Int32 { v: tid })
+    args.push(.UInt32 { v: list[slot].id })
+    args.push(.Str { v: list[slot].name.clone() })
+    args.push(.Str { v: move inviter })
+    let _ = srv.send_char_rpc(q, "ClientInviteToAlliance", args)
+    let them = srv.player_id(q)
+    if !srv.tribes.is_admin_in(other_ti, them) { return }
+    let kept = Vec.new<AllianceInvite>()
+    for i in 0..srv.tribes.alliance_invites.len() {
+        let inv = srv.tribes.alliance_invites[i]
+        if inv.target_player_id != them { kept.push(inv) }
+    }
+    kept.push(AllianceInvite { requesting_team: tid, alliance_id: list[slot].id, target_player_id: them, at_ms: srv.last_now_ms })
+    srv.tribes.alliance_invites = move kept
+}
+
+/// The invited survivor picks "join" on the survivor who asked; `q` is that survivor.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AcceptJoinAlliance (0x00f10370)
+priv fn ArkServer.accept_alliance(mut srv: ArkServer, pi: u64, q: u64) {
+    let me = srv.player_id(pi)
+    let .Some((mine, my_ti)) = srv.my_tribe(pi) else { return }
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(q) else { return }
+    let found: Option<AllianceInvite> = .None
+    for i in 0..srv.tribes.alliance_invites.len() {
+        let inv = srv.tribes.alliance_invites[i]
+        if inv.target_player_id == me && inv.requesting_team == tid { found = .Some(inv) }
+    }
+    let .Some(inv) = found else { return }
+    if srv.last_now_ms >= inv.at_ms + ALLIANCE_INVITE_MS { return }
+    let .Some(a) = srv.alliance(ti, inv.alliance_id) else { return }
+    let new_id = mine.to_u32()
+    if a.member_ids.len() >= MAX_ALLIANCE_TRIBES || !a.admin_ids.contains(tid.to_u32()) { return }
+    if a.member_ids.contains(new_id) || a.admin_ids.contains(new_id) { return }
+    if srv.tribes.tribes[my_ti].ark_tribe.alliances().len() >= MAX_ALLIANCES { return }
+    let new_name = srv.tribes.tribes[my_ti].tribe_name.clone()
+    a.member_ids.push(new_id)
+    a.member_names.push(new_name.clone())
+    let who = srv.peers[q].handshake.player_name.clone()
+    let line = "<RichColor Color=\"0, 1, 1, 1\">$who added '$new_name' Tribe to ${a.name} Alliance!</>"
+    for i in 0..a.member_ids.len() { srv.add_tribe_log(a.member_ids[i].to_i32(), line.clone()) }
+    let members = a.member_ids.clone()
+    srv.spread_alliance(a, members, true)
+}
+
+// ----------------------------------------------------------------------------
+// Wars
+// ----------------------------------------------------------------------------
+
+/// @derived ShooterGameServer.pdb APlayerController::TargetingTeam, AShooterPlayerController::NotifyTribeWarStatus
+priv fn ArkServer.war_notice(mut srv: ArkServer, team: i32, enemy_name: str, status: i32) {
+    for q in 0..srv.peers.len() {
+        if srv.tribes.tribe_id_for_player(srv.player_id(q)) != .Some(team) { continue }
+        let args = Vec.with_capacity<RepPropValue>(2u64)
+        args.push(.Str { v: enemy_name.clone() })
+        args.push(.Int32 { v: status })
+        let _ = srv.send_pc_rpc(q, "NotifyTribeWarStatus", args)
+    }
+}
+
+/// Drops wars that are over, and requests nobody accepted before the start.
+/// @derived ShooterGameServer.pdb FTribeData::RefreshTribeWars (0x00738fe0)
+fn ArkServer.refresh_wars(mut srv: ArkServer, ti: u64) {
+    let day = srv.day_number
+    let secs = srv.day_time_secs
+    let old = srv.tribes.tribes[ti].ark_tribe.wars()
+    let kept = Vec.new<TribeWar>()
+    for i in 0..old.len() {
+        let w = old[i]
+        let over = w.end_day < day || (w.end_day == day && w.end_time < secs)
+        let started = w.start_day < day || (w.start_day == day && w.start_time <= secs)
+        if over || (!w.approved && started) { continue }
+        kept.push(war_dup(w))
+    }
+    if kept.len() != old.len() { srv.store_wars(ti, kept) }
+}
+
+/// @derived ShooterGameServer.pdb FTribeWar::operator=
+priv fn war_dup(w: TribeWar) -> TribeWar {
+    TribeWar { enemy_id: w.enemy_id, start_day: w.start_day, end_day: w.end_day, start_time: w.start_time, end_time: w.end_time, approved: w.approved, initiating_id: w.initiating_id, enemy_name: w.enemy_name.clone() }
+}
+
+/// Writes the war into both tribes; `approved` is set for the allies a war pulls in.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AddTribeWar (0x00d314f0) start within 100 days, end within 300
+priv fn ArkServer.add_war(mut srv: ArkServer, mine: i32, enemy: i32, start_day: i32, end_day: i32, start_time: f32, end_time: f32, approved: bool) {
+    if mine == enemy || srv.tribes_allied(enemy, mine) { return }
+    let .Some(a) = srv.tribes.find_tribe_idx(mine) else { return }
+    let .Some(b) = srv.tribes.find_tribe_idx(enemy) else { return }
+    srv.refresh_wars(a)
+    srv.refresh_wars(b)
+    let ours = srv.tribes.tribes[a].ark_tribe.wars()
+    let theirs = srv.tribes.tribes[b].ark_tribe.wars()
+    if ours.len() >= MAX_TRIBE_WARS || theirs.len() >= MAX_TRIBE_WARS { return }
+    for i in 0..ours.len() {
+        if ours[i].enemy_id == enemy { return }
+    }
+    for i in 0..theirs.len() {
+        if theirs[i].enemy_id == mine { return }
+    }
+    let first = std.num.min(std.num.max(start_day, 1i32), srv.day_number + 100i32)
+    let last = std.num.min(std.num.max(end_day, 1i32), srv.day_number + 300i32)
+    let from = std.f32.clamp(start_time, 0.0f32, 86400.0f32)
+    let until = std.f32.clamp(if end_time < from + 1.0f32 { from + 1.0f32 } else { end_time }, 0.0f32, 86400.0f32)
+    if last < first || (first == last && from >= until) { return }
+    let my_name = srv.tribes.tribes[a].tribe_name.clone()
+    let enemy_name = srv.tribes.tribes[b].tribe_name.clone()
+    ours.push(TribeWar { enemy_id: enemy, start_day: first, end_day: last, start_time: from, end_time: until, approved, initiating_id: mine, enemy_name: enemy_name.clone() })
+    theirs.push(TribeWar { enemy_id: mine, start_day: first, end_day: last, start_time: from, end_time: until, approved, initiating_id: mine, enemy_name: my_name.clone() })
+    srv.store_wars(a, ours)
+    srv.store_wars(b, theirs)
+    srv.war_notice(mine, enemy_name, if approved { 2i32 } else { 1i32 })
+    srv.war_notice(enemy, my_name, if approved { 3i32 } else { 0i32 })
+}
+
+/// `team` and every tribe allied with it.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerAcceptTribeWar_Implementation TribeAlliances loops
+priv fn ArkServer.war_side(srv: ArkServer, team: i32) -> Vec<i32> {
+    let side = Vec.new<i32>()
+    side.push(team)
+    let .Some(ti) = srv.tribes.find_tribe_idx(team) else { return side }
+    let list = srv.tribes.tribes[ti].ark_tribe.alliances()
+    for i in 0..list.len() {
+        for j in 0..list[i].member_ids.len() {
+            let t = list[i].member_ids[j].to_i32()
+            if !side.contains(t) { side.push(t) }
+        }
+    }
+    side
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerAcceptTribeWar_Implementation (0x00f0dc30)
+priv fn ArkServer.accept_war(mut srv: ArkServer, pi: u64, enemy: i32) {
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let .Some(other) = srv.tribes.find_tribe_idx(enemy) else { return }
+    srv.refresh_wars(ti)
+    srv.refresh_wars(other)
+    let ours = srv.tribes.tribes[ti].ark_tribe.wars()
+    let found: Option<u64> = .None
+    for i in 0..ours.len() {
+        if ours[i].enemy_id == enemy && ours[i].initiating_id != tid && !ours[i].approved { found = .Some(i) }
+    }
+    let .Some(at) = found else { return }
+    ours[at].approved = true
+    let war = war_dup(ours[at])
+    srv.store_wars(ti, ours)
+    let theirs = srv.tribes.tribes[other].ark_tribe.wars()
+    for i in 0..theirs.len() {
+        if theirs[i].enemy_id == tid { theirs[i].approved = true }
+    }
+    srv.store_wars(other, theirs)
+    let my_name = srv.tribes.tribes[ti].tribe_name.clone()
+    let enemy_name = srv.tribes.tribes[other].tribe_name.clone()
+    srv.war_notice(tid, enemy_name, 3i32)
+    srv.war_notice(enemy, my_name, 2i32)
+    // Allies of both sides join the accepted war.
+    let us = srv.war_side(tid)
+    let them = srv.war_side(enemy)
+    for i in 0..us.len() {
+        for j in 0..them.len() {
+            if us[i] == tid && them[j] == enemy { continue }
+            srv.add_war(us[i], them[j], war.start_day, war.end_day, war.start_time, war.end_time, true)
+        }
+    }
+}
+
+/// Turns down a request nobody has accepted; stock's server setting keeps accepted wars.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRejectTribeWar_Implementation (0x00f0e720), FTribeWar::CanBeRejected (0x0073a420)
+priv fn ArkServer.reject_war(mut srv: ArkServer, pi: u64, enemy: i32) {
+    let .Some((tid, ti)) = srv.my_tribe_as_admin(pi) else { return }
+    let .Some(other) = srv.tribes.find_tribe_idx(enemy) else { return }
+    srv.refresh_wars(ti)
+    srv.refresh_wars(other)
+    let removed = srv.drop_war(ti, enemy)
+    let their_removed = srv.drop_war(other, tid)
+    if !removed && !their_removed { return }
+    let my_name = srv.tribes.tribes[ti].tribe_name.clone()
+    let enemy_name = srv.tribes.tribes[other].tribe_name.clone()
+    srv.war_notice(tid, enemy_name, 5i32)
+    srv.war_notice(enemy, my_name, 4i32)
+}
+
+/// @derived ShooterGameServer.pdb FTribeWar::CanBeRejected (0x0073a420) bPvEAllowTribeWarCancel is off by default
+priv fn ArkServer.drop_war(mut srv: ArkServer, ti: u64, enemy: i32) -> bool {
+    let old = srv.tribes.tribes[ti].ark_tribe.wars()
+    let kept = Vec.new<TribeWar>()
+    for i in 0..old.len() {
+        if old[i].enemy_id != enemy || old[i].approved { kept.push(war_dup(old[i])) }
+    }
+    if kept.len() == old.len() { return false }
+    srv.store_wars(ti, kept)
+    true
+}
+
+// ----------------------------------------------------------------------------
+// Dispatch
+// ----------------------------------------------------------------------------
+
+/// Alliance and war picks on another survivor's radial menu; `q` is the peer used.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use indices 0x326, 0x370, 0x37a-0x383
+pub fn ArkServer.governance_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index: i32) -> bool needs { std.sys.Fs } {
+    let war = use_index == MULTI_USE_WAR_ACCEPT
+    let accept = use_index == MULTI_USE_ALLIANCE_ACCEPT
+    let invite = use_index >= MULTI_USE_ALLIANCE_INVITE && use_index <= MULTI_USE_ALLIANCE_INVITE_LAST
+    if !war && !accept && !invite { return false }
+    if pi == q || q >= srv.peers.len() { return true }
+    if war {
+        if srv.my_tribe(q) is .Some((enemy, _)) { srv.accept_war(pi, enemy) }
+    } else if accept {
+        srv.accept_alliance(pi, q)
+    } else {
+        srv.invite_to_alliance(pi, q, (use_index - MULTI_USE_ALLIANCE_INVITE).to_u64())
+    }
+    srv.save_tribes_now()
+    true
+}
+
+/// The player state's governance calls. False when `rpc` is not one.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerDeclareTribeWar_Implementation (0x00f0db30)
+pub fn ArkServer.handle_governance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let name = rpc.function_name.clone()
+    let ours = name == "ServerAcceptTribeWar" || name == "ServerDeclareTribeWar" || name == "ServerRejectTribeWar" || name == "ServerRequestLeaveAlliance" || name == "ServerRequestPromoteAllianceMember" || name == "ServerRequestRemoveAllianceMember" || name == "ServerRequestSetTribeGovernment" || name == "ServerRequestSetTribeMemberGroupRank" || name == "ServerTribeRequestAddRankGroup" || name == "ServerTribeRequestApplyRankGroupSettings" || name == "ServerTribeRequestNewAlliance" || name == "ServerTribeRequestRemoveRankGroup"
+    if !ours { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if rpc.args.is_empty() { return true }
+    if name == "ServerRequestSetTribeGovernment" {
+        srv.set_government(pi, rpc.args[0].dup())
+    } else if name == "ServerTribeRequestAddRankGroup" {
+        if rpc.args[0] is .Str { v } { srv.add_rank_group(pi, v.clone()) }
+    } else if name == "ServerTribeRequestNewAlliance" {
+        if rpc.args[0] is .Str { v } { srv.new_alliance(pi, v.clone()) }
+    } else if name == "ServerRequestLeaveAlliance" {
+        if rpc.args[0] is .UInt32 { v } && srv.my_tribe(pi) is .Some((tid, _)) { srv.remove_alliance_member(pi, v, tid.to_u32()) }
+    } else if name == "ServerRequestPromoteAllianceMember" || name == "ServerRequestRemoveAllianceMember" {
+        if rpc.args.len() < 2u64 { return true }
+        let .UInt32 { v: alliance_id } = rpc.args[0] else { return true }
+        let .UInt32 { v: member } = rpc.args[1] else { return true }
+        if name == "ServerRequestPromoteAllianceMember" {
+            srv.promote_alliance_member(pi, alliance_id, member)
+        } else {
+            srv.remove_alliance_member(pi, alliance_id, member)
+        }
+    } else {
+        let .Int32 { v: first } = rpc.args[0] else { return true }
+        if name == "ServerTribeRequestRemoveRankGroup" {
+            srv.remove_rank_group(pi, first)
+        } else if name == "ServerTribeRequestApplyRankGroupSettings" {
+            if rpc.args.len() >= 2u64 { srv.apply_rank_group(pi, first, rpc.args[1].dup()) }
+        } else if name == "ServerRequestSetTribeMemberGroupRank" {
+            if rpc.args.len() >= 2u64 && rpc.args[1] is .Int32 { v } { srv.set_member_rank(pi, first, v) }
+        } else if name == "ServerAcceptTribeWar" {
+            srv.accept_war(pi, first)
+        } else if name == "ServerRejectTribeWar" {
+            srv.reject_war(pi, first)
+        } else if rpc.args.len() >= 5u64 {
+            let .Int32 { v: start_day } = rpc.args[1] else { return true }
+            let .Int32 { v: end_day } = rpc.args[2] else { return true }
+            let .Float { v: start_time } = rpc.args[3] else { return true }
+            let .Float { v: end_time } = rpc.args[4] else { return true }
+            if srv.my_tribe_as_admin(pi) is .Some((tid, _)) {
+                srv.add_war(tid, first, start_day, end_day, start_time, end_time, false)
+            }
+        }
+    }
+    srv.save_tribes_now()
+    true
+}

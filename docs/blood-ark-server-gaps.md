@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 110 dispatched, 228 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 122 dispatched, 216 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -214,19 +214,24 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`). Missing: yields and node health still come from the built-in table, and foliage with
 no harvesting component is still harvestable on a built-in timer.
 
-### 5. Tribes, alliances and social (13 RPCs)
+### 5. Tribes, alliances and social (1 RPC)
 
 A lone survivor's team comes from their Steam ID. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
 membership survives a restart (`tribe_ownership.blood`). Stock invite, accept, remove and promote
 from the radial menu on another survivor, the tribe manager's remove / promote / demote / rename /
-transfer calls, and the tribe log work over the stock protocol (`tribe_rpcs.blood`). Each member's
-`PlayerState` carries the replicated `MyTribeData` (name, owner, id, member names and ids, admins,
-tamed count), which the stock tribe manager lists. The online member list is answered at most once
-every 5 s, as stock does; no stock client has asked for it yet. Missing: join / leave pop-ups, rank groups, per-rank permissions, merging, alliances, war,
-government options, and log entries for kills, tames and demolishes.
+transfer calls, and the tribe log work over the stock protocol (`tribe_rpcs.blood`). Rank groups (add,
+edit, remove, assign), government settings, alliances (found, invite, join, promote, remove, leave) and
+tribe wars (declare, accept, reject) follow stock's limits and permission rules and are saved in the
+`.arktribe` file (`tribe_governance.blood`, `tribe_data.blood`). Rank groups gate inviting, removing
+and demolishing. Each member's `PlayerState` carries the replicated `MyTribeData`, including ranks,
+government, alliances and wars. The online member list is answered at most once every 5 s, as stock
+does. No stock client has used any of the governance calls yet.
+Missing: join / leave pop-ups, merging, what a government setting or an alliance changes in the world
+(ownership rules, turrets sparing allies), PvE damage opening up during a war, the per-structure and
+per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
+entries for kills, tames and demolishes.
 
 - `AShooterPlayerController`: NotifyEditText
-- `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestRemoveAllianceMember, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup
 
 ### 6. Respawn, travel, transfer and taming list (17 RPCs)
 

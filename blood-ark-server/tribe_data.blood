@@ -1,0 +1,393 @@
+/// The governance half of stock `FTribeData`: rank groups, government, alliances and wars, held in
+/// the tribe's `.arktribe` properties so they are saved with it.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FTribeRankGroup declaration order after RankGroupName; 0x40 flags are one-bit bools
+pub const RANK_FIELDS: u64 = 24u64
+pub const RANK_RANK: u64 = 0u64
+pub const RANK_INVENTORY: u64 = 1u64
+pub const RANK_ACTIVATION: u64 = 2u64
+pub const RANK_PET_ORDER: u64 = 5u64
+pub const RANK_PET_RIDE: u64 = 6u64
+pub const RANK_MAX_PROMOTION: u64 = 8u64
+pub const RANK_MAX_DEMOTION: u64 = 9u64
+pub const RANK_MAX_BANISHMENT: u64 = 10u64
+pub const RANK_INVITES_REMAINING: u64 = 11u64
+pub const RANK_PREVENT_DEMOLISH: u64 = 12u64
+pub const RANK_ALLOW_INVITES: u64 = 16u64
+pub const RANK_LIMIT_INVITES: u64 = 17u64
+pub const RANK_ALLOW_DEMOTIONS: u64 = 18u64
+pub const RANK_ALLOW_PROMOTIONS: u64 = 19u64
+pub const RANK_ALLOW_BANISHMENTS: u64 = 20u64
+pub const RANK_DEFAULT: u64 = 23u64
+
+/// @derived ShooterGameServer.pdb Z_Construct_UScriptStruct_UPrimalGameData_FTribeRankGroup property names
+priv fn rank_field_names() -> Vec<str> {
+    "RankGroupRank InventoryRank StructureActivationRank NewStructureActivationRank NewStructureInventoryRank PetOrderRank PetRidingRank InviteToGroupRank MaxPromotionGroupRank MaxDemotionGroupRank MaxBanishmentGroupRank NumInvitesRemaining bPreventStructureDemolish bPreventStructureAttachment bPreventStructureBuildInRange bPreventUnclaiming bAllowInvites bLimitInvites bAllowDemotions bAllowPromotions bAllowBanishments TeleportMembersRank TeleportDinosRank bDefaultRank".split(" ")
+}
+
+/// Whether rank group field `i` is a one-bit bool rather than a byte.
+/// @derived ShooterGameServer.pdb FTribeRankGroup bitfields at 0x1c and 0x24
+pub fn rank_field_is_bool(i: u64) -> bool {
+    (i >= RANK_PREVENT_DEMOLISH && i <= RANK_ALLOW_BANISHMENTS) || i == RANK_DEFAULT
+}
+
+pub struct TribeRankGroup {
+    pub name: str
+    pub values: Vec<u8>
+}
+
+pub struct TribeAlliance {
+    pub name: str
+    pub id: u32
+    pub member_names: Vec<str>
+    pub member_ids: Vec<u32>
+    pub admin_ids: Vec<u32>
+}
+
+@derive(Eq, Show)
+pub struct TribeWar {
+    pub enemy_id: i32
+    pub start_day: i32
+    pub end_day: i32
+    pub start_time: f32
+    pub end_time: f32
+    pub approved: bool
+    pub initiating_id: i32
+    pub enemy_name: str
+}
+
+/// A rank group with every right off, as stock creates one before naming it.
+/// @derived ShooterGameServer.pdb FTribeRankGroup::MakeNew (0x0073aa10)
+pub fn TribeRankGroup.new(move name: str) -> TribeRankGroup {
+    let values = Vec.with_capacity<u8>(RANK_FIELDS)
+    for _ in 0..RANK_FIELDS { values.push(0u8) }
+    TribeRankGroup { name, values }
+}
+
+/// Name to 16 characters, ranks to at most 10 (anything over 9), invites left to at most 100.
+/// @derived ShooterGameServer.pdb FTribeRankGroup::ValidateSettings (0x0073abc0)
+pub fn TribeRankGroup.validate(mut g: TribeRankGroup) {
+    if g.name.len() > 16u64 { g.name = g.name[0u64..16u64].clone() }
+    for i in 0..RANK_FIELDS {
+        if i == RANK_INVITES_REMAINING {
+            if g.values[i] > 99u8 { g.values[i] = 100u8 }
+        } else if rank_field_is_bool(i) {
+            if g.values[i] > 1u8 { g.values[i] = 1u8 }
+        } else if g.values[i] > 9u8 {
+            g.values[i] = 10u8
+        }
+    }
+}
+
+/// The group as a `FTribeRankGroup` struct value, for replication.
+/// @derived ShooterGameServer.pdb FTribeRankGroup declaration order
+pub fn TribeRankGroup.value(g: TribeRankGroup) -> RepPropValue {
+    let f = Vec.with_capacity<RepPropValue>(RANK_FIELDS + 1u64)
+    f.push(.Str { v: g.name.clone() })
+    for i in 0..RANK_FIELDS {
+        if rank_field_is_bool(i) { f.push(.Bool { v: g.values[i] != 0u8 }) } else { f.push(.Byte { v: g.values[i] }) }
+    }
+    .Struct { fields: move f }
+}
+
+/// The group a client sent as a struct argument.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings newGroupSettings
+pub fn rank_group_from_value(v: RepPropValue) -> Option<TribeRankGroup> {
+    let .Struct { fields } = v else { return .None }
+    if fields.len() != RANK_FIELDS + 1u64 { return .None }
+    let .Str { v: name } = fields[0] else { return .None }
+    let g = TribeRankGroup.new(name.clone())
+    for i in 0..RANK_FIELDS {
+        match fields[i + 1u64] {
+            .Byte { v: b } => g.values[i] = b
+            .Bool { v: b } => g.values[i] = if b { 1u8 } else { 0u8 }
+            _ => return .None
+        }
+    }
+    .Some(g)
+}
+
+/// @derived ShooterGameServer.pdb FTribeAlliance declaration order
+pub fn TribeAlliance.value(a: TribeAlliance) -> RepPropValue {
+    let names = Vec.new<RepPropValue>()
+    for i in 0..a.member_names.len() { names.push(.Str { v: a.member_names[i].clone() }) }
+    let ids = Vec.new<RepPropValue>()
+    for i in 0..a.member_ids.len() { ids.push(.UInt32 { v: a.member_ids[i] }) }
+    let admins = Vec.new<RepPropValue>()
+    for i in 0..a.admin_ids.len() { admins.push(.UInt32 { v: a.admin_ids[i] }) }
+    let f = Vec.with_capacity<RepPropValue>(5u64)
+    f.push(.Str { v: a.name.clone() })
+    f.push(.UInt32 { v: a.id })
+    f.push(.Array { items: move names })
+    f.push(.Array { items: move ids })
+    f.push(.Array { items: move admins })
+    .Struct { fields: move f }
+}
+
+/// @derived ShooterGameServer.pdb FTribeAlliance::FTribeAlliance (0x00232c20)
+pub fn TribeAlliance.dup(a: TribeAlliance) -> TribeAlliance {
+    TribeAlliance { name: a.name.clone(), id: a.id, member_names: a.member_names.clone(), member_ids: a.member_ids.clone(), admin_ids: a.admin_ids.clone() }
+}
+
+/// @derived ShooterGameServer.pdb FTribeWar declaration order
+pub fn TribeWar.value(w: TribeWar) -> RepPropValue {
+    let f = Vec.with_capacity<RepPropValue>(8u64)
+    f.push(.Int32 { v: w.enemy_id })
+    f.push(.Int32 { v: w.start_day })
+    f.push(.Int32 { v: w.end_day })
+    f.push(.Float { v: w.start_time })
+    f.push(.Float { v: w.end_time })
+    f.push(.Bool { v: w.approved })
+    f.push(.Int32 { v: w.initiating_id })
+    f.push(.Str { v: w.enemy_name.clone() })
+    .Struct { fields: move f }
+}
+
+// ----------------------------------------------------------------------------
+// Tagged property codec for struct arrays and byte arrays
+// ----------------------------------------------------------------------------
+
+/// An `ArrayProperty` of structs: the count, then each element's properties up to "None".
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty (UE 4.5 has no inner tag)
+pub fn StrProperty.new_struct_array(name: str, items: Vec<StrProps>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    b.push_u32_le(items.len().to_i32().to_u32())
+    for i in 0..items.len() { items[i].write_to(mut b) }
+    array_property(name, "StructProperty", std.bytes.Bytes.into_vec(move b))
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty
+pub fn StrProperty.as_struct_array(p: StrProperty) -> Vec<StrProps> fails { SaveError } {
+    let r = ProfReader.new(p.value.len())
+    let count = r.count(p.value.view_of())?
+    let out = Vec.new<StrProps>()
+    for _ in 0..count { out.push(StrProps.read_from(mut r, p.value.view_of())?) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UByteProperty
+pub fn StrProperty.new_u8_array(name: str, items: Vec<u8>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(4u64 + items.len())
+    b.push_u32_le(items.len().to_i32().to_u32())
+    b.push_bytes(items.view_of())
+    array_property(name, "ByteProperty", std.bytes.Bytes.into_vec(move b))
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UByteProperty
+pub fn StrProperty.as_u8_array(p: StrProperty) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for i in 4..p.value.len() { out.push(p.value[i]) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb FPropertyTag::SerializeTaggedProperty (0x01f73b00)
+priv fn array_property(name: str, inner: str, move value: Vec<u8>) -> StrProperty {
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ArrayProperty"),
+        size: value.len().to_i32(),
+        index: 0i32,
+        tag: .Array { inner_type: ArkStr.from_str(inner) },
+        value,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+priv fn td_str_of(p: StrProps, name: str) -> str {
+    let .Some(v) = p.find_cloned(name) else { return "" }
+    v.as_str() ?? ""
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+priv fn td_i32_of(p: StrProps, name: str) -> i32 {
+    let .Some(v) = p.find_cloned(name) else { return 0i32 }
+    v.as_i32() ?? 0i32
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+priv fn td_u32_of(p: StrProps, name: str) -> u32 {
+    let .Some(v) = p.find_cloned(name) else { return 0u32 }
+    v.as_u32() ?? 0u32
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+priv fn td_f32_of(p: StrProps, name: str) -> f32 {
+    let .Some(v) = p.find_cloned(name) else { return 0.0f32 }
+    v.as_f32() ?? 0.0f32
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+priv fn td_bool_of(p: StrProps, name: str) -> bool {
+    let .Some(v) = p.find_cloned(name) else { return false }
+    v.as_bool() ?? false
+}
+
+// ----------------------------------------------------------------------------
+// FTribeData accessors
+// ----------------------------------------------------------------------------
+
+/// The properties of one `TribeData` array of structs; empty when the tribe has none.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadTribeData (0x00cf2d30)
+priv fn ArkTribe.struct_array(t: ArkTribe, name: str) -> Vec<StrProps> {
+    let .Some(td) = t.tribe_data() else { return Vec.new<StrProps>() }
+    let .Some(p) = td.find_cloned(name) else { return Vec.new<StrProps>() }
+    p.as_struct_array() catch { SaveError { .. } => Vec.new<StrProps>() }
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeRankGroups
+pub fn ArkTribe.rank_groups(t: ArkTribe) -> Vec<TribeRankGroup> {
+    let names = rank_field_names()
+    let out = Vec.new<TribeRankGroup>()
+    let items = t.struct_array("TribeRankGroups")
+    for k in 0..items.len() {
+        let g = TribeRankGroup.new(td_str_of(items[k], "RankGroupName"))
+        for i in 0..RANK_FIELDS {
+            if rank_field_is_bool(i) {
+                g.values[i] = if td_bool_of(items[k], names[i]) { 1u8 } else { 0u8 }
+            } else if items[k].find_cloned(names[i]) is .Some(p) {
+                g.values[i] = p.as_u8() ?? 0u8
+            }
+        }
+        out.push(move g)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveTribeData (0x00cf2120) TribeRankGroups
+pub fn ArkTribe.set_rank_groups(mut t: ArkTribe, groups: Vec<TribeRankGroup>) fails { SaveError } {
+    let names = rank_field_names()
+    let items = Vec.new<StrProps>()
+    for k in 0..groups.len() {
+        let p = StrProps.empty()
+        p.upsert(StrProperty.new_str("RankGroupName", groups[k].name.clone()))
+        for i in 0..RANK_FIELDS {
+            if rank_field_is_bool(i) {
+                p.upsert(StrProperty.new_bool(names[i].clone(), groups[k].values[i] != 0u8))
+            } else {
+                p.upsert(StrProperty.new_byte(names[i].clone(), 0i32, groups[k].values[i]))
+            }
+        }
+        items.push(move p)
+    }
+    t.set_tribe_data(StrProperty.new_struct_array("TribeRankGroups", items))?
+}
+
+/// The rank group index of each member, in member list order.
+/// @derived ShooterGameServer.pdb FTribeData::MembersRankGroups
+pub fn ArkTribe.member_ranks(t: ArkTribe) -> Vec<u8> {
+    let .Some(td) = t.tribe_data() else { return Vec.new<u8>() }
+    let .Some(p) = td.find_cloned("MembersRankGroups") else { return Vec.new<u8>() }
+    p.as_u8_array()
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::MembersRankGroups
+pub fn ArkTribe.set_member_ranks(mut t: ArkTribe, ranks: Vec<u8>) fails { SaveError } {
+    t.set_tribe_data(StrProperty.new_u8_array("MembersRankGroups", ranks))?
+}
+
+/// The five settings in `FTribeGovernment` order: PIN, dino ownership, structure ownership,
+/// taming, unclaim by admins only.
+/// @derived ShooterGameServer.pdb FTribeGovernment fields
+priv fn government_names() -> Vec<str> {
+    "TribeGovern_PINCode TribeGovern_DinoOwnership TribeGovern_StructureOwnership TribeGovern_DinoTaming TribeGovern_DinoUnclaimAdminOnly".split(" ")
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeGovernment
+pub fn ArkTribe.government(t: ArkTribe) -> Vec<i32> {
+    let names = government_names()
+    let out = Vec.with_capacity<i32>(5u64)
+    let props = StrProps.empty()
+    if t.tribe_data() is .Some(td) {
+        if td.find_cloned("TribeGovernment") is .Some(p) {
+            props = p.as_struct_props() catch { SaveError { .. } => StrProps.empty() }
+        }
+    }
+    for i in 0..names.len() { out.push(td_i32_of(props, names[i])) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestSetTribeGovernment (0x00eff100) bSetGovernment
+pub fn ArkTribe.set_government(mut t: ArkTribe, settings: Vec<i32>) fails { SaveError } {
+    let names = government_names()
+    let props = StrProps.empty()
+    for i in 0..names.len() {
+        props.upsert(StrProperty.new_i32(names[i].clone(), if i < settings.len() { settings[i] } else { 0i32 }))
+    }
+    t.set_tribe_data(StrProperty.new_struct("TribeGovernment", "TribeGovernment", props))?
+    t.set_tribe_data(StrProperty.new_bool("bSetGovernment", true))?
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeAlliances
+pub fn ArkTribe.alliances(t: ArkTribe) -> Vec<TribeAlliance> {
+    let out = Vec.new<TribeAlliance>()
+    let items = t.struct_array("TribeAlliances")
+    for k in 0..items.len() {
+        let names = match items[k].find_cloned("MembersTribeName") {
+            .Some(p) => p.as_string_array() catch { SaveError { .. } => Vec.new<str>() }
+            .None => Vec.new<str>()
+        }
+        let ids = match items[k].find_cloned("MembersTribeID") {
+            .Some(p) => p.as_u32_array() catch { SaveError { .. } => Vec.new<u32>() }
+            .None => Vec.new<u32>()
+        }
+        let admins = match items[k].find_cloned("AdminsTribeID") {
+            .Some(p) => p.as_u32_array() catch { SaveError { .. } => Vec.new<u32>() }
+            .None => Vec.new<u32>()
+        }
+        out.push(TribeAlliance { name: td_str_of(items[k], "AllianceName"), id: td_u32_of(items[k], "AllianceID"), member_names: move names, member_ids: move ids, admin_ids: move admins })
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveTribeData (0x00cf2120) TribeAlliances
+pub fn ArkTribe.set_alliances(mut t: ArkTribe, list: Vec<TribeAlliance>) fails { SaveError } {
+    let items = Vec.new<StrProps>()
+    for k in 0..list.len() {
+        let p = StrProps.empty()
+        p.upsert(StrProperty.new_str("AllianceName", list[k].name.clone()))
+        p.upsert(StrProperty.new_u32("AllianceID", list[k].id))
+        p.upsert(StrProperty.new_string_array("MembersTribeName", list[k].member_names.clone()))
+        p.upsert(StrProperty.new_u32_array("MembersTribeID", list[k].member_ids.clone()))
+        p.upsert(StrProperty.new_u32_array("AdminsTribeID", list[k].admin_ids.clone()))
+        items.push(move p)
+    }
+    t.set_tribe_data(StrProperty.new_struct_array("TribeAlliances", items))?
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeWars
+pub fn ArkTribe.wars(t: ArkTribe) -> Vec<TribeWar> {
+    let out = Vec.new<TribeWar>()
+    let items = t.struct_array("TribeWars")
+    for k in 0..items.len() {
+        out.push(TribeWar {
+            enemy_id: td_i32_of(items[k], "EnemyTribeID"),
+            start_day: td_i32_of(items[k], "StartDayNumber"),
+            end_day: td_i32_of(items[k], "EndDayNumber"),
+            start_time: td_f32_of(items[k], "StartDayTime"),
+            end_time: td_f32_of(items[k], "EndDayTime"),
+            approved: td_bool_of(items[k], "bIsApproved"),
+            initiating_id: td_i32_of(items[k], "InitiatingTribeID"),
+            enemy_name: td_str_of(items[k], "EnemyTribeName"),
+        })
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveTribeData (0x00cf2120) TribeWars
+pub fn ArkTribe.set_wars(mut t: ArkTribe, list: Vec<TribeWar>) fails { SaveError } {
+    let items = Vec.new<StrProps>()
+    for k in 0..list.len() {
+        let p = StrProps.empty()
+        p.upsert(StrProperty.new_i32("EnemyTribeID", list[k].enemy_id))
+        p.upsert(StrProperty.new_i32("StartDayNumber", list[k].start_day))
+        p.upsert(StrProperty.new_i32("EndDayNumber", list[k].end_day))
+        p.upsert(StrProperty.new_f32("StartDayTime", list[k].start_time))
+        p.upsert(StrProperty.new_f32("EndDayTime", list[k].end_time))
+        p.upsert(StrProperty.new_bool("bIsApproved", list[k].approved))
+        p.upsert(StrProperty.new_i32("InitiatingTribeID", list[k].initiating_id))
+        p.upsert(StrProperty.new_str("EnemyTribeName", list[k].enemy_name.clone()))
+        items.push(move p)
+    }
+    t.set_tribe_data(StrProperty.new_struct_array("TribeWars", items))?
+}

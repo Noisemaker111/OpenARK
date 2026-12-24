@@ -146,15 +146,15 @@ test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & at
         .Err(_) => { assert false; return }
     }
     assert tid > MIN_VALID_TRIBE_ID
-    assert tm.invite_player(101u32, 102u32).is_ok()
+    assert tm.invite_player(101u32, 102u32, false).is_ok()
     assert tm.accept_invite(102u32, "Bob", tid).is_ok()
-    assert tm.invite_player(101u32, 103u32).is_ok()
+    assert tm.invite_player(101u32, 103u32, false).is_ok()
     assert tm.accept_invite(103u32, "Charlie", tid).is_ok()
     assert tm.tribes[0].members.len() == 3u64
 
     // Non-owner cannot kick, owner can kick Charlie
-    assert tm.kick_member(102u32, 103u32).is_err()
-    assert tm.kick_member(101u32, 103u32).is_ok()
+    assert tm.kick_member(102u32, 103u32, false).is_err()
+    assert tm.kick_member(101u32, 103u32, false).is_ok()
     assert tm.tribes[0].members.len() == 2u64
     assert tm.tribe_id_for_player(103u32).is_none()
 

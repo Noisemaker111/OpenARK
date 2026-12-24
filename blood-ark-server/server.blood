@@ -284,9 +284,11 @@ pub fn ArkServer.new(
     add_death_rpcs(mut pc_net_cache)
     add_equip_remote_rpc(mut pc_net_cache)
     add_tribe_log_rpcs(mut pc_net_cache)
+    add_war_status_rpc(mut pc_net_cache)
     add_ammo_choice_rpc(mut pc_net_cache)
     let ps_net_cache = build_player_state_net_cache()
     add_tribe_member_rpcs(mut ps_net_cache)
+    add_tribe_governance_rpcs(mut ps_net_cache)
     add_order_group_rpcs(mut ps_net_cache)
     let dino_net_cache = build_dino_character_net_cache()
     add_riding_rpcs(mut dino_net_cache)
@@ -294,6 +296,7 @@ pub fn ArkServer.new(
 
     let char_net_cache = build_shooter_character_net_cache()
     add_single_dino_order_rpcs(mut char_net_cache)
+    add_alliance_invite_rpc(mut char_net_cache)
     // Stock v361.7 `AShooterCharacter` live gameplay C2S RPCs (ShooterGameServer.pdb).
     let p_emote = Vec.with_capacity<RpcParamDef>(1u64)
     p_emote.push(RpcParamDef { name: "EmoteIndex", ty: .Byte })

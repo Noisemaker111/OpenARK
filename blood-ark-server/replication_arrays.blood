@@ -1,0 +1,100 @@
+/// Replicated dynamic arrays. Stock numbers each element field with its own handle, so a struct
+/// array is not the plain element list an RPC carries.
+namespace blood_ark_server
+
+/// The count, then every changed element (scalars) or element field (structs) under a running
+/// 1-based handle, then 0. A nested array inside a struct takes one handle and restarts its own.
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties_DynamicArray_r (0x02662630), SendProperties_r (0x02662900)
+pub fn write_rep_array(
+    mut w: BitWriter,
+    elem: ArrayElemType,
+    live: Vec<RepPropValue>,
+    shadow: Vec<RepPropValue>,
+    initial: bool,
+    checksum: bool,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) fails { NetError } {
+    w.write_u16(live.len().to_u16())
+    let inner = elem.to_prop_type()
+    if inner is .Struct { kind } {
+        let types = kind.field_types()
+        for i in 0..live.len() {
+            let .Struct { fields } = live[i] else { fail nerr("replicated struct array element is not a struct") }
+            if fields.len() != types.len() { fail nerr("replicated struct array element has the wrong field count") }
+            for f in 0..types.len() {
+                let changed = initial || i >= shadow.len() || match shadow[i] {
+                    .Struct { fields: old } => f >= old.len() || !prop_value_net_eq(fields[f], old[f])
+                    _ => true
+                }
+                if !changed { continue }
+                w.write_int_packed((i * types.len() + f + 1u64).to_u32())
+                if types[f] is .DynamicArray { elem: nested } {
+                    let .Array { items } = fields[f] else { fail nerr("nested array field is not an array") }
+                    write_rep_array(mut w, nested, items.clone(), Vec.new<RepPropValue>(), true, checksum, mut pm, cache)?
+                } else {
+                    write_prop_value(mut w, types[f], fields[f], mut pm, cache)?
+                }
+            }
+        }
+    } else {
+        for i in 0..live.len() {
+            if initial || i >= shadow.len() || !prop_value_net_eq(live[i], shadow[i]) {
+                w.write_int_packed((i + 1u64).to_u32())
+                write_prop_value(mut w, inner, live[i], mut pm, cache)?
+            }
+        }
+    }
+    w.write_int_packed(0u32)
+    if checksum { w.write_u32(REP_CHECKSUM_SENTINEL) }
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::ReceiveProperties_DynamicArray_r
+pub fn read_rep_array(
+    mut r: BitReader,
+    buf: [u8],
+    elem: ArrayElemType,
+    current: Vec<RepPropValue>,
+    checksum: bool,
+    pm: PackageMapClient,
+) -> Vec<RepPropValue> fails { NetError } {
+    let count = r.read_u16(buf)?.to_u64()
+    let inner = elem.to_prop_type()
+    let next = Vec.with_capacity<RepPropValue>(count)
+    for i in 0..count {
+        if i < current.len() { next.push(current[i].dup()) } else { next.push(inner.default_value()) }
+    }
+    loop () {
+        let handle = r.read_int_packed(buf)?
+        if handle == 0u32 { break }
+        let at = (handle - 1u32).to_u64()
+        if inner is .Struct { kind } {
+            let types = kind.field_types()
+            let i = at / types.len()
+            let f = at % types.len()
+            if i >= next.len() { fail nerr("struct array handle past the end") }
+            let fields = match next[i] {
+                .Struct { fields } => fields.clone()
+                _ => fail nerr("struct array element is not a struct")
+            }
+            if types[f] is .DynamicArray { elem: nested } {
+                let old = match fields[f] {
+                    .Array { items } => items.clone()
+                    _ => Vec.new<RepPropValue>()
+                }
+                fields[f] = .Array { items: read_rep_array(mut r, buf, nested, old, checksum, pm)? }
+            } else {
+                fields[f] = read_prop_value(mut r, buf, types[f], pm)?
+            }
+            next[i] = .Struct { fields: move fields }
+        } else {
+            let v = read_prop_value(mut r, buf, inner, pm)?
+            if at < next.len() { next[at] = move v }
+        }
+        continue()
+    }
+    if checksum && r.read_u32(buf)? != REP_CHECKSUM_SENTINEL {
+        fail nerr("dynamic array checksum mismatch")
+    }
+    next
+}

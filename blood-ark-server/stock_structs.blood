@@ -15,6 +15,8 @@ pub enum ArrayElemType {
     VectorQuantizeWhole
     RotatorShort
     FlattenedStruct { field_count: u8 }
+    /// A replicated array of a stock struct whose fields are known.
+    Struct { kind: StockStructKind }
     SpawnPointInfo
     NormalVector
     HitResult
@@ -35,6 +37,9 @@ pub enum StockStructKind {
     HitResult
     DinoOrderGroup
     DinoOrderId
+    TribeRankGroup
+    TribeAlliance
+    TribeWar
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -51,6 +56,7 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
         .RotatorShort => .RotatorShort
         .FlattenedStruct { .. } => .Byte
+        .Struct { kind } => .Struct { kind }
         .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
         .NormalVector => .NormalVector
         .HitResult => .Struct { kind: .HitResult }
@@ -103,6 +109,32 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.UInt32)
             f.push(.Enum { max_value: 7u32 })
             f.push(.Object)
+            f.push(.Str)
+        }
+        .TribeRankGroup => {
+            // @derived ShooterGameServer.pdb FTribeRankGroup declaration order
+            f.push(.Str)
+            for i in 0..RANK_FIELDS {
+                if rank_field_is_bool(i) { f.push(.Bool) } else { f.push(.Byte) }
+            }
+        }
+        .TribeAlliance => {
+            // @derived ShooterGameServer.pdb FTribeAlliance declaration order
+            f.push(.Str)
+            f.push(.UInt32)
+            f.push(.DynamicArray { elem: .Str })
+            f.push(.DynamicArray { elem: .UInt32 })
+            f.push(.DynamicArray { elem: .UInt32 })
+        }
+        .TribeWar => {
+            // @derived ShooterGameServer.pdb FTribeWar declaration order
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Float)
+            f.push(.Float)
+            f.push(.Bool)
+            f.push(.Int32)
             f.push(.Str)
         }
         .TribeGovernment => {
