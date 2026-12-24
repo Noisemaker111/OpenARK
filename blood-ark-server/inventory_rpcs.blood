@@ -113,14 +113,17 @@ pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     c.add_rpc(221u32, "ClientSwapActorItems", 0x01020CC0u32, move swapped)
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x0265e9a0) RPC parameter order
 priv fn arg_guid(args: Vec<RepPropValue>, i: u64) -> Option<NetworkGuid> {
     if i < args.len() && args[i] is .Object { v } { .Some(v) } else { .None }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x0265e9a0) RPC parameter order
 priv fn arg_item(args: Vec<RepPropValue>, i: u64) -> Option<ItemNetId> {
     if i < args.len() { parse_item_net_id(args[i]) } else { .None }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x0265e9a0) RPC parameter order
 priv fn arg_text(args: Vec<RepPropValue>, i: u64) -> str {
     if i < args.len() && args[i] is .Str { v } { v.clone() } else { "" }
 }
