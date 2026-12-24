@@ -92,7 +92,8 @@ blood-ark-client.exe inspect "C:\...\stonepick_tpv_rig.uasset"
 
 ## Known Limits / Not Yet Wired
 
-- **Not 1:1 with stock yet:** at the locked beach and ocean poses the distant pine forest is sparser, atmospheric haze/fog tint and sand / wet-sand specular differ, and twigs/debris and water reflections are missing. Sky, fog, landscape and exposure values are still partly hand tuned in `c/wgpu_shim.c`.
+- **Not 1:1 with stock yet:** at the locked beach and ocean poses the distant pine forest is sparser, atmospheric haze/fog tint and sand / wet-sand specular differ, and water reflections are missing. Sky, fog, landscape and exposure values are still partly hand tuned in `c/wgpu_shim.c`.
+- **Ground clutter** (`ground_clutter.blood`): stock's own placement math on the CPU, run once around the starting camera (it does not re-fill as you walk). Landscape holes, suppression under structures and clutter shadows are not ported; mesh layers with a random seed of 5 or more collapse to one spot, as stock's 5-row random table makes them.
 - **Build mode:** snap points mirror `blood-ark-server`, not the stock client; preview tint and 8 m reach are hand picked; the stock placement widgets are not wired. The live window preview has not been driven by hand yet.
 - **Remaining `[NOT-1:1][HANDWRITTEN]` runtime items & honest parity gaps (printed on every run):**
   - `derived-audit` concrete smells in `blood-ark-client`: **0** (all 21 active shaders execute transpiled UE 4.5 DXBC; 0 hand-written lighting/fog/tonemapping WGSL shaders remain).

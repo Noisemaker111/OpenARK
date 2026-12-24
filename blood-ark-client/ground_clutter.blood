@@ -1,0 +1,760 @@
+/// The Island's ground clutter (twigs, shells, pebbles) placed the way stock's GPU places it.
+///
+/// Stock keeps no placed instances: `AGroundClutterLayerActor`s list meshes with a density and a
+/// `LayerID`, and every 100 m tile around the camera is filled by a compute shader. This is that
+/// shader (`TGenerateClutterCS<false,false>` in `GlobalShaderCache-PCD3D_SM5.bin`) and the layer-ID
+/// pass that feeds it (`FLandscapeInfoPS` in `WorldGridMaterial`), run on the CPU over the same
+/// cooked weightmaps, heightmaps and layer IDs.
+///
+/// Not ported: the landscape hole (visibility) layer and the structure/foliage suppression the info
+/// pass reads from `LandscapeInfoLayers`; clutter shadows.
+/// @derived FGroundClutterRenderData::FMeshLayerResource::GenerateTiles (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Tile edge in UE units. @derived FGroundClutterSceneProxy::BaseDrawCommandlistWrapper (ShooterGame.pdb)
+pub const CLUTTER_TILE_UU: f32 = 10000.0f32
+
+/// `r.GroundClutterRadius` default. @derived `CVarGroundClutterRadius` initializer (ShooterGame.pdb)
+pub const CLUTTER_RADIUS_UU: f32 = 10000.0f32
+
+/// `r.GroundClutterQuality` of `[GroundClutterQuality@2]` (High). @derived Engine/Config/BaseScalability.ini
+pub const CLUTTER_QUALITY_HIGH: f32 = 0.75f32
+
+/// Candidates per tile at density 1. @derived FGroundClutterRenderData::FMeshLayerResource::FMeshLayerResource
+pub const CLUTTER_MAX_PER_TILE: u64 = 6144u64
+
+/// Rows of the random-position texture. @derived FRandomClutterTexture::InitRHI (ShooterGame.pdb)
+const CLUTTER_RANDOM_ROWS: u64 = 5u64
+
+/// Edge of the landscape noise texture. @derived FLandscapeNoiseTexture::InitRHI (ShooterGame.pdb)
+const LAND_NOISE_SIZE: u64 = 256u64
+
+/// Layer-ID render target texels along one tile. @derived FDeferredShadingSceneRenderer::RenderLandscapeInfo
+const CLUTTER_INFO_TEXELS: f32 = 256.0f32
+
+/// The byte texture both `InitRHI`s fill: one LCG, four steps per BGRA texel, returned here as RGBA.
+/// @derived FRandomClutterTexture::InitRHI / FLandscapeNoiseTexture::InitRHI (ShooterGame.pdb)
+pub fn clutter_lcg_rgba(texels: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(texels * 4u64)
+    let s = 0u64
+    for _ in 0..texels {
+        let a = (s * 0xbb38435u64 + 0x3619636bu64) & 0xffffffffu64
+        let b = (a * 0xbb38435u64 + 0x3619636bu64) & 0xffffffffu64
+        let c = (b * 0xbb38435u64 + 0x3619636bu64) & 0xffffffffu64
+        let d = (c * 0xbb38435u64 + 0x3619636bu64) & 0xffffffffu64
+        s = d
+        out.push(((d / 255u64 + d) & 0xffu64).to_u8())
+        out.push(((c / 255u64 + c) & 0xffu64).to_u8())
+        out.push(((b / 255u64 + b) & 0xffu64).to_u8())
+        out.push(((a / 255u64 + a) & 0xffu64).to_u8())
+    }
+    move out
+}
+
+priv fn clutter_min(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+priv struct ClutterMeshLayer {
+    priv density: f32
+    priv min_size: f32
+    priv max_size: f32
+    priv seed: u64
+    // Import (another package) or export of the landscape package.
+    priv mesh_ref: i32
+}
+
+priv struct ClutterSet {
+    priv layer_id: u64
+    priv meshes: Vec<ClutterMeshLayer>
+}
+
+priv struct ClutterTag {
+    priv name: str
+    priv size: u64
+    priv at: u64
+}
+
+/// Next tagged property of a cooked object or struct; `.None` at the `None` terminator.
+/// @derived FPropertyTag (ShooterGame.pdb)
+priv fn next_clutter_tag(pkg: Ue4Package, mut r: Reader, d: [u8]) -> Option<ClutterTag> {
+    if r.remaining() < 8u64 { return .None }
+    let ni = r.i32(d) catch { Ue4Error { .. } => return .None }
+    let nn = r.i32(d) catch { Ue4Error { .. } => return .None }
+    let name = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => return .None }
+    if str_eq_nocase(name, "None") { return .None }
+    let ti = r.i32(d) catch { Ue4Error { .. } => return .None }
+    let tn = r.i32(d) catch { Ue4Error { .. } => return .None }
+    let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => return .None }
+    let psz = r.i32(d) catch { Ue4Error { .. } => return .None }
+    let _array_index = r.i32(d) catch { Ue4Error { .. } => return .None }
+    if str_eq_nocase(kind, "BoolProperty") {
+        let at = r.pos
+        r.skip(1u64) catch { Ue4Error { .. } => return .None }
+        return .Some(ClutterTag { name: name.clone(), size: 1u64, at })
+    }
+    if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+        r.skip(8u64) catch { Ue4Error { .. } => return .None }
+    }
+    let at = r.pos
+    let size = if psz > 0i32 { psz.to_u64() } else { 0u64 }
+    r.skip(size) catch { Ue4Error { .. } => return .None }
+    .Some(ClutterTag { name: name.clone(), size, at })
+}
+
+/// `LayerID` and `ClutterLayers` of one `UGroundClutterComponent`.
+/// @derived UGroundClutterComponent / FClutterData (ShooterGame.pdb)
+priv fn parse_clutter_component(pkg: Ue4Package, d: [u8]) -> Option<ClutterSet> {
+    let r = Reader.new(d.len())
+    let layer_id = 0u64
+    let meshes = Vec.new<ClutterMeshLayer>()
+    loop () {
+        let .Some(tag) = next_clutter_tag(pkg, mut r, d) else { break }
+        if tag.name == "LayerID" && tag.size >= 4u64 {
+            layer_id = std.bytes.load_u32_le(d, tag.at).to_u64()
+        } else if tag.name == "ClutterLayers" && tag.size >= 4u64 {
+            let ar = Reader.at(tag.at, tag.at + tag.size)
+            let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+            for _ in 0..(if cnt > 0i32 && cnt <= 32i32 { cnt.to_u64() } else { 0u64 }) {
+                // FClutterData class defaults for untagged members.
+                let density = 0.0f32
+                let min_size = 1.0f32
+                let max_size = 1.0f32
+                let seed = 0u64
+                let mesh = 0i32
+                loop () {
+                    let .Some(f) = next_clutter_tag(pkg, mut ar, d) else { break }
+                    if f.name == "Density" && f.size >= 4u64 {
+                        density = std.f32.from_bits(std.bytes.load_u32_le(d, f.at))
+                    } else if f.name == "MinSize" && f.size >= 4u64 {
+                        min_size = std.f32.from_bits(std.bytes.load_u32_le(d, f.at))
+                    } else if f.name == "MaxSize" && f.size >= 4u64 {
+                        max_size = std.f32.from_bits(std.bytes.load_u32_le(d, f.at))
+                    } else if f.name == "GenerationSeed" && f.size >= 4u64 {
+                        seed = std.bytes.load_u32_le(d, f.at).to_u64()
+                    } else if f.name == "StaticMesh" && f.size >= 4u64 {
+                        mesh = std.bytes.load_i32_le(d, f.at)
+                    }
+                }
+                if mesh != 0i32 {
+                    meshes.push(ClutterMeshLayer { density, min_size, max_size, seed, mesh_ref: mesh })
+                }
+            }
+        }
+    }
+    if meshes.is_empty() { return .None }
+    .Some(ClutterSet { layer_id, meshes: move meshes })
+}
+
+/// `ULandscapeLayerInfoObject::LandscapeInfoID`, or 0 when the layer grows nothing.
+/// @derived FLandscapeComponentSceneProxy::LandscapeInfoIDs (ShooterGame.pdb)
+priv fn parse_landscape_info_id(pkg: Ue4Package, d: [u8]) -> u64 {
+    let r = Reader.new(d.len())
+    loop () {
+        let .Some(tag) = next_clutter_tag(pkg, mut r, d) else { break }
+        if tag.name == "LandscapeInfoID" && tag.size >= 4u64 {
+            let v = std.bytes.load_u32_le(d, tag.at).to_u64()
+            return if v >= 1u64 && v < 32u64 { v } else { 0u64 }
+        }
+    }
+    0u64
+}
+
+priv struct ClutterLandTile {
+    priv base_x: f32
+    priv base_y: f32
+    priv quads: f32
+    priv sub_quads: u64
+    priv height: DecodedRawTexture
+    priv weights: Vec<DecodedRawTexture>
+    // Parallel to each other: weightmap texture, channel and LandscapeInfoID per allocation.
+    priv alloc_tex: Vec<u64>
+    priv alloc_channel: Vec<u8>
+    priv alloc_id: Vec<u64>
+}
+
+priv struct ClutterLand {
+    priv root_x: f32
+    priv root_y: f32
+    priv root_z: f32
+    priv scale_x: f32
+    priv scale_y: f32
+    priv scale_z: f32
+    priv tiles: Vec<ClutterLandTile>
+    priv noise: Vec<u8>
+}
+
+/// Height in UE units at fractional component-local quad `(qx, qy)`.
+priv fn clutter_height(land: ClutterLand, ti: u64, qx: f32, qy: f32) -> f32 {
+    let q = land.tiles[ti].quads
+    let cx = std.f32.clamp(qx, 0.0f32, q - 0.001f32)
+    let cy = std.f32.clamp(qy, 0.0f32, q - 0.001f32)
+    let x0 = cx.to_u64()
+    let y0 = cy.to_u64()
+    let fx = cx - x0.to_f32()
+    let fy = cy - y0.to_f32()
+    // The far corner is one texel on: a subsection's last vertex is duplicated, never skipped.
+    let sub = land.tiles[ti].sub_quads
+    let tx = landscape_quad_to_texel(x0, sub)
+    let ty = landscape_quad_to_texel(y0, sub)
+    let h00 = clutter_height_texel(land, ti, tx, ty)
+    let h10 = clutter_height_texel(land, ti, tx + 1u64, ty)
+    let h01 = clutter_height_texel(land, ti, tx, ty + 1u64)
+    let h11 = clutter_height_texel(land, ti, tx + 1u64, ty + 1u64)
+    let top = h00 + (h10 - h00) * fx
+    let bot = h01 + (h11 - h01) * fx
+    top + (bot - top) * fy
+}
+
+priv fn clutter_height_texel(land: ClutterLand, ti: u64, tx: u64, ty: u64) -> f32 {
+    let tw = land.tiles[ti].height.top_mip.width
+    let off = (ty * tw + tx) * 4u64
+    if off + 3u64 >= land.tiles[ti].height.top_mip.raw_bytes.len() { return land.root_z }
+    landscape_texel_to_ue_z(
+        land.tiles[ti].height.top_mip.raw_bytes[off + 2u64], land.tiles[ti].height.top_mip.raw_bytes[off + 1u64],
+        land.root_z, land.scale_z,
+    )
+}
+
+/// The info pass at one point: bit `id` is set when `max(noise * 0.6, 0.25) < weight` for a layer
+/// with that `LandscapeInfoID`. Noise is point sampled at the weightmap UV, on the layer's channel.
+/// @derived FLandscapeInfoPS (WorldGridMaterial.uasset)
+priv fn clutter_layer_mask(land: ClutterLand, ti: u64, qx: f32, qy: f32) -> u64 {
+    let sub = land.tiles[ti].sub_quads
+    let q = land.tiles[ti].quads
+    let cx = std.f32.clamp(qx, 0.0f32, q - 0.001f32)
+    let cy = std.f32.clamp(qy, 0.0f32, q - 0.001f32)
+    let x0 = cx.to_u64()
+    let y0 = cy.to_u64()
+    let fx = cx - x0.to_f32()
+    let fy = cy - y0.to_f32()
+    let tx0 = landscape_quad_to_texel(x0, sub)
+    let ty0 = landscape_quad_to_texel(y0, sub)
+    let mask = 0u64
+    for ai in 0..land.tiles[ti].alloc_id.len() {
+        let id = land.tiles[ti].alloc_id[ai]
+        let wi = land.tiles[ti].alloc_tex[ai]
+        let ch = land.tiles[ti].alloc_channel[ai]
+        let tw = land.tiles[ti].weights[wi].top_mip.width
+        let th = land.tiles[ti].weights[wi].top_mip.height
+        if tx0 + 1u64 >= tw || ty0 + 1u64 >= th { continue }
+        let off = (ty0 * tw + tx0) * 4u64
+        let w00 = extract_bgra_channel(land.tiles[ti].weights[wi].top_mip.raw_bytes.view_of(), off, ch).to_f32()
+        let w10 = extract_bgra_channel(land.tiles[ti].weights[wi].top_mip.raw_bytes.view_of(), off + 4u64, ch).to_f32()
+        let w01 = extract_bgra_channel(land.tiles[ti].weights[wi].top_mip.raw_bytes.view_of(), off + tw * 4u64, ch).to_f32()
+        let w11 = extract_bgra_channel(land.tiles[ti].weights[wi].top_mip.raw_bytes.view_of(), off + tw * 4u64 + 4u64, ch).to_f32()
+        let top = w00 + (w10 - w00) * fx
+        let bot = w01 + (w11 - w01) * fx
+        let weight = (top + (bot - top) * fy) / 255.0f32
+        if weight <= 0.25f32 { continue }
+        let u = (tx0.to_f32() + fx + 0.5f32) / tw.to_f32()
+        let v = (ty0.to_f32() + fy + 0.5f32) / th.to_f32()
+        let nx = (u * LAND_NOISE_SIZE.to_f32()).to_u64() % LAND_NOISE_SIZE
+        let ny = (v * LAND_NOISE_SIZE.to_f32()).to_u64() % LAND_NOISE_SIZE
+        let noise = land.noise[(ny * LAND_NOISE_SIZE + nx) * 4u64 + ch.to_u64()].to_f32() / 255.0f32
+        if std.f32.max(noise * 0.6f32, 0.25f32) < weight { mask = mask | (1u64 << id) }
+    }
+    mask
+}
+
+/// Loads the landscape components overlapping `[min, max]` (UE XY) with their layer IDs.
+/// @derived ULandscapeComponent::WeightmapLayerAllocations (ShooterGame.pdb)
+priv fn load_clutter_land(
+    path: str,
+    id_names: [str],
+    id_values: [u64],
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+) -> ClutterLand needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(path)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let (root_x, root_y, root_z, scale_x, scale_y, scale_z) = read_landscape_root_transform(fd, pkg)
+
+    let tiles = Vec.new<ClutterLandTile>()
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "LandscapeComponent" { continue }
+        let cbuf = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+            std.sys.IoError { .. } => fail uerr("read failed: LandscapeComponent")
+        }
+        let .Some(meta) = parse_landscape_component_meta(pkg, cbuf.view_of()) else { continue }
+        let wx0 = root_x + meta.section_base_x.to_f32() * scale_x
+        let wy0 = root_y + meta.section_base_y.to_f32() * scale_y
+        let wx1 = wx0 + meta.comp_quads.to_f32() * scale_x
+        let wy1 = wy0 + meta.comp_quads.to_f32() * scale_y
+        if wx1 < min_x || wx0 > max_x || wy1 < min_y || wy0 > max_y { continue }
+
+        let height = read_streamed_texture2d_export(fd, pkg, file_size, pkg.exports[meta.heightmap_export_idx], 512u64)?
+        let weights = Vec.new<DecodedRawTexture>()
+        for wi in 0..meta.weightmap_tex_exports.len() {
+            let w = read_streamed_texture2d_export(fd, pkg, file_size, pkg.exports[meta.weightmap_tex_exports[wi]], 512u64)?
+            let need = landscape_quad_to_texel(meta.comp_quads - 1u64, meta.sub_quads) + 2u64
+            if w.top_mip.width < need || w.top_mip.height < need {
+                fail uerr("weightmap is ${w.top_mip.width} texels, component needs $need ($path)")
+            }
+            weights.push(move w)
+        }
+        let alloc_tex = Vec.new<u64>()
+        let alloc_channel = Vec.new<u8>()
+        let alloc_id = Vec.new<u64>()
+        for ai in 0..meta.weightmap_allocs.len() {
+            let al = meta.weightmap_allocs[ai]
+            let wi = al.tex_index.to_u64()
+            if wi >= weights.len() { continue }
+            let id = for k in 0..id_names.len() {
+                if id_names[k] == meta.names[ai] { break id_values[k] }
+            } else {
+                0u64
+            }
+            if id == 0u64 { continue }
+            alloc_tex.push(wi)
+            alloc_channel.push(al.channel)
+            alloc_id.push(id)
+        }
+        tiles.push(ClutterLandTile {
+            base_x: meta.section_base_x.to_f32(),
+            base_y: meta.section_base_y.to_f32(),
+            quads: meta.comp_quads.to_f32(),
+            sub_quads: meta.sub_quads,
+            height: move height,
+            weights: move weights,
+            alloc_tex: move alloc_tex,
+            alloc_channel: move alloc_channel,
+            alloc_id: move alloc_id,
+        })
+    }
+    ClutterLand {
+        root_x, root_y, root_z, scale_x, scale_y, scale_z,
+        tiles: move tiles,
+        noise: clutter_lcg_rgba(LAND_NOISE_SIZE * LAND_NOISE_SIZE),
+    }
+}
+
+priv struct ClutterBucket {
+    priv bytes: std.bytes.Bytes
+    priv count: u32
+    priv min_x: f32
+    priv min_y: f32
+    priv min_z: f32
+    priv max_x: f32
+    priv max_y: f32
+    priv max_z: f32
+}
+
+priv fn new_clutter_bucket() -> ClutterBucket {
+    ClutterBucket {
+        bytes: std.bytes.Bytes.new(), count: 0u32,
+        min_x: 1.0e9f32, min_y: 1.0e9f32, min_z: 1.0e9f32,
+        max_x: -1.0e9f32, max_y: -1.0e9f32, max_z: -1.0e9f32,
+    }
+}
+
+/// Fills the tiles around the camera for one mesh layer; instances past 30 m go to the LOD1 bucket.
+/// `render` is the renderer's UE-space origin.
+/// @derived TGenerateClutterCS<false,false> (GlobalShaderCache-PCD3D_SM5.bin)
+priv fn generate_clutter(
+    land: ClutterLand,
+    random: [u8],
+    layer: ClutterMeshLayer,
+    layer_id: u64,
+    mesh_radius_uu: f32,
+    view_x: f32,
+    view_y: f32,
+    view_z: f32,
+    render_x: f32,
+    render_y: f32,
+    render_z: f32,
+    world_scale: f32,
+    mut near: ClutterBucket,
+    mut far: ClutterBucket,
+) {
+    let density = layer.density * CLUTTER_QUALITY_HIGH
+    if density <= 0.0f32 { return }
+    let max_count = std.f32.clamp(density * CLUTTER_MAX_PER_TILE.to_f32(), 1.0f32, CLUTTER_MAX_PER_TILE.to_f32()).to_u64()
+    let row = if density >= 1.0f32 { 0u64 } else { layer.seed }
+    // Each of the 1024 threads emits six candidates.
+    let candidates = clutter_min((max_count + 5u64) / 6u64 * 6u64, CLUTTER_MAX_PER_TILE)
+    let min_size = std.f32.max(layer.min_size, 0.01f32) * 1.585f32
+    let max_size = std.f32.max(layer.max_size, min_size) * 1.585f32
+
+    let tiles = std.f32.ceil(CLUTTER_RADIUS_UU / CLUTTER_TILE_UU).to_u64() * 2u64 + 1u64
+    let half = (tiles / 2u64).to_f32() * CLUTTER_TILE_UU
+    let first_x = std.f32.floor(view_x / CLUTTER_TILE_UU) * CLUTTER_TILE_UU - half
+    let first_y = std.f32.floor(view_y / CLUTTER_TILE_UU) * CLUTTER_TILE_UU - half
+
+    for tile_i in 0..tiles {
+        let tile_x = first_x + tile_i.to_f32() * CLUTTER_TILE_UU
+        for tile_j in 0..tiles {
+            let tile_y = first_y + tile_j.to_f32() * CLUTTER_TILE_UU
+            for c in 0..candidates {
+                // Loads past the texture return zero, so seeds >= 5 stack on one spot, as in stock.
+                let inside = row < CLUTTER_RANDOM_ROWS
+                let at = if inside { (row * CLUTTER_MAX_PER_TILE + c) * 4u64 } else { 0u64 }
+                let r0 = if inside { random[at].to_f32() / 255.0f32 } else { 0.0f32 }
+                let r1 = if inside { random[at + 1u64].to_f32() / 255.0f32 } else { 0.0f32 }
+                let r2 = if inside { random[at + 2u64].to_f32() / 255.0f32 } else { 0.0f32 }
+                let r3 = if inside { random[at + 3u64].to_f32() / 255.0f32 } else { 0.0f32 }
+                let lx = (r2 - 0.5f32) * 0.003922f32 + r0
+                let ly = (r3 - 0.5f32) * 0.003922f32 + r1
+                let wx = lx * CLUTTER_TILE_UU + tile_x
+                let wy = ly * CLUTTER_TILE_UU + tile_y
+
+                // The shader reads the info texel holding the point.
+                let texel = CLUTTER_TILE_UU / CLUTTER_INFO_TEXELS
+                let px = tile_x + (std.f32.floor(std.f32.clamp(lx, 0.0f32, 0.9999f32) * CLUTTER_INFO_TEXELS) + 0.5f32) * texel
+                let py = tile_y + (std.f32.floor(std.f32.clamp(ly, 0.0f32, 0.9999f32) * CLUTTER_INFO_TEXELS) + 0.5f32) * texel
+                let gx = (px - land.root_x) / land.scale_x
+                let gy = (py - land.root_y) / land.scale_y
+                let found: Option<u64> = for t in 0..land.tiles.len() {
+                    let ox = gx - land.tiles[t].base_x
+                    let oy = gy - land.tiles[t].base_y
+                    if ox >= 0.0f32 && oy >= 0.0f32 && ox < land.tiles[t].quads && oy < land.tiles[t].quads { break .Some(t) }
+                } else {
+                    .None
+                }
+                let .Some(ti) = found else { continue }
+                let qx = gx - land.tiles[ti].base_x
+                let qy = gy - land.tiles[ti].base_y
+                if (clutter_layer_mask(land, ti, qx, qy) & (1u64 << layer_id)) == 0u64 { continue }
+
+                let wz = clutter_height(land, ti, qx, qy)
+                let dx = wx - view_x
+                let dy = wy - view_y
+                let dz = wz - view_z
+                let dist = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+                let size = min_size + r3 * (max_size - min_size)
+                let fade_from = CLUTTER_RADIUS_UU - 1000.0f32
+                if dist > fade_from {
+                    size = size * (1.0f32 - std.f32.clamp((dist - fade_from) * 0.001f32, 0.0f32, 0.999f32))
+                }
+                if size <= 0.04f32 { continue }
+
+                let slope_x = (clutter_height(land, ti, qx + 0.5f32, qy) - clutter_height(land, ti, qx - 0.5f32, qy)) / land.scale_x
+                let slope_y = (clutter_height(land, ti, qx, qy + 0.5f32) - clutter_height(land, ti, qx, qy - 0.5f32)) / land.scale_y
+                let inv_n = 1.0f32 / std.f32.sqrt(slope_x * slope_x + slope_y * slope_y + 1.0f32)
+                let nx = -slope_x * inv_n
+                let ny = -slope_y * inv_n
+                let nz = inv_n
+                if nz <= 0.35f32 { continue }
+
+                // Yaw, then tilt onto the ground: Y = N x forward, X = Y x N.
+                let yaw = r2 * 3.14f32
+                let fwd_x = std.f32.cos(yaw)
+                let fwd_y = std.f32.sin(yaw)
+                let yx = -nz * fwd_y
+                let yy = nz * fwd_x
+                let yz = nx * fwd_y - ny * fwd_x
+                let inv_y = 1.0f32 / std.f32.sqrt(yx * yx + yy * yy + yz * yz)
+                let ux = yx * inv_y
+                let uy = yy * inv_y
+                let uz = yz * inv_y
+                let tf = UeAffineTransform {
+                    xx: (uy * nz - uz * ny) * size, xy: (uz * nx - ux * nz) * size, xz: (ux * ny - uy * nx) * size,
+                    yx: ux * size, yy: uy * size, yz: uz * size,
+                    zx: nx * size, zy: ny * size, zz: nz * size,
+                    tx: wx, ty: wy, tz: wz,
+                }
+                let bx = (wx - render_x) * world_scale
+                let by = (wz - render_z) * world_scale
+                let bz = (wy - render_y) * world_scale
+                let rad = mesh_radius_uu * size * world_scale
+                if dist > 3000.0f32 {
+                    push_clutter_instance(mut far, tf, render_x, render_y, render_z, world_scale, bx, by, bz, rad)
+                } else {
+                    push_clutter_instance(mut near, tf, render_x, render_y, render_z, world_scale, bx, by, bz, rad)
+                }
+            }
+        }
+    }
+}
+
+priv fn push_clutter_instance(
+    mut b: ClutterBucket,
+    tf: UeAffineTransform,
+    render_x: f32,
+    render_y: f32,
+    render_z: f32,
+    world_scale: f32,
+    bx: f32,
+    by: f32,
+    bz: f32,
+    rad: f32,
+) {
+    push_ue_affine_gpu_instance(mut b.bytes, tf, render_x, render_y, render_z, world_scale, 1.0f32, 1.0f32, 1.0f32)
+    b.count += 1u32
+    b.min_x = std.f32.min(b.min_x, bx - rad)
+    b.min_y = std.f32.min(b.min_y, by - rad)
+    b.min_z = std.f32.min(b.min_z, bz - rad)
+    b.max_x = std.f32.max(b.max_x, bx + rad)
+    b.max_y = std.f32.max(b.max_y, by + rad)
+    b.max_z = std.f32.max(b.max_z, bz + rad)
+}
+
+/// The `.uasset` that holds import `obj_ref`, opened, with the export of the same name.
+/// @derived ULinkerLoad::CreateImport (ShooterGame.pdb)
+priv fn open_clutter_import(
+    pkg: Ue4Package,
+    content_root: str,
+    obj_ref: i32,
+) -> (std.os.Fd, Ue4Package, u64, u64) needs { std.sys.Fs } fails { Ue4Error } {
+    let name = pkg.resolve_object_name(obj_ref)
+    let root = resolve_import_root_pkg(pkg, obj_ref)
+    if !root.starts_with("/Game/") { fail uerr("clutter import outside /Game: $root.$name") }
+    let rel = root[6u64..root.len()]
+    let (fd, dep, size) = open_umap_header("$content_root/$rel.uasset")?
+    for i in 0..dep.exports.len() {
+        if str_eq_nocase(dep.exports[i].object_name, name) { return (move fd, move dep, size, i) }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    fail uerr("clutter import $name is not in $root")
+}
+
+/// A section's material, followed into its own package when the mesh imports it.
+priv fn resolve_clutter_material(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    content_root: str,
+    mref: i32,
+    max_tex: u64,
+) -> ResolvedMicMaterial needs { std.sys.Fs } fails { Ue4Error } {
+    if mref >= 0i32 { return resolve_mic_material(fd, pkg, file_size, content_root, mref, max_tex) }
+    let (dfd, dep, dsize, idx) = open_clutter_import(pkg, content_root, mref)?
+    defer std.sys.Fs.close_quiet(move dfd)
+    resolve_mic_material(dfd, dep, dsize, content_root, idx.to_i32() + 1i32, max_tex)
+}
+
+/// Draw batches for one mesh LOD, one per textured section, sharing `bucket`'s instances.
+priv fn emit_clutter_batches(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    content_root: str,
+    max_tex: u64,
+    mesh_name: str,
+    lod: StaticMeshLod,
+    mat_refs: [i32],
+    bucket: ClutterBucket,
+    mut batches: Vec<InstancedPropBatch>,
+) needs { std.sys.Fs } fails { Ue4Error } {
+    if bucket.count == 0u32 { return }
+    for si in 0..lod.sections.len() {
+        let sec = lod.sections[si]
+        let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
+        if midx >= mat_refs.len() { continue }
+        let mm = resolve_clutter_material(fd, pkg, file_size, content_root, mat_refs[midx], max_tex)?
+        if mm.diff_tex.is_none() { fail uerr("no albedo for clutter mesh $mesh_name section $si") }
+        let s_start = sec.first_index.to_u64()
+        let s_end = clutter_min(s_start + sec.num_triangles.to_u64() * 3u64, lod.indices.len())
+        let ib = std.bytes.Bytes.new()
+        let idx_count = 0u32
+        for k in s_start..s_end {
+            ib.push_u32_le(lod.indices[k])
+            idx_count += 1u32
+        }
+        if idx_count == 0u32 { continue }
+        let (vb, _) = pack_local_static_mesh_vertices(lod, mm.diffuse_mult[0], mm.diffuse_mult[1], mm.diffuse_mult[2])
+        // MM_GroundClutter materials are BLEND_Masked with OpacityMaskClipValue 0.33333.
+        let alpha_cut = match mm.diff_tex {
+            .Some(t) => if t.format == PixelFormat.Dxt5 { 0.33333f32 } else { 0.0f32 }
+            .None => 0.0f32
+        }
+        batches.push(InstancedPropBatch {
+            mesh_name: "${mesh_name}[clutter/s$si]",
+            gpu_mesh: GpuMeshBuffer {
+                vertex_bytes: move vb,
+                index_bytes: std.bytes.Bytes.into_vec(move ib),
+                vertex_count: lod.vertices.len().to_u32(),
+                index_count: idx_count,
+            },
+            instance_mat4x3_bytes: bucket.bytes.view_of().to_vec(),
+            instance_count: bucket.count,
+            diffuse_tex: move mm.diff_tex,
+            normal_tex: move mm.norm_tex,
+            alpha_cutoff: alpha_cut,
+            roughness: mm.roughness,
+            specular: mm.specular,
+            min_x: bucket.min_x, min_y: bucket.min_y, min_z: bucket.min_z,
+            max_x: bucket.max_x, max_y: bucket.max_y, max_z: bucket.max_z,
+        })
+    }
+}
+
+/// Places one mesh layer's instances and emits its near (LOD0) and far (LOD1) batches.
+priv fn append_clutter_mesh(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    mesh_export: u64,
+    content_root: str,
+    max_tex: u64,
+    land: ClutterLand,
+    random: [u8],
+    layer: ClutterMeshLayer,
+    layer_id: u64,
+    view_x: f32,
+    view_y: f32,
+    view_z: f32,
+    render_x: f32,
+    render_y: f32,
+    render_z: f32,
+    world_scale: f32,
+    mut batches: Vec<InstancedPropBatch>,
+) needs { std.sys.Fs } fails { Ue4Error } {
+    let sm_ex = pkg.exports[mesh_export]
+    let sm_bytes = std.sys.Fs.read_exact_at(fd, sm_ex.serial_offset, sm_ex.serial_size) catch {
+        std.sys.IoError { .. } => fail uerr("read failed: clutter StaticMesh")
+    }
+    let sm = decode_static_mesh_export_slice(pkg, sm_ex, sm_bytes.view_of())?
+    if sm.lods.is_empty() || sm.lods[0].vertices.is_empty() { fail uerr("empty clutter mesh ${sm.object_name}") }
+    let (_, mesh_radius) = pack_local_static_mesh_vertices(sm.lods[0], 1.0f32, 1.0f32, 1.0f32)
+    let near = new_clutter_bucket()
+    let far = new_clutter_bucket()
+    generate_clutter(
+        land, random, layer, layer_id, mesh_radius,
+        view_x, view_y, view_z, render_x, render_y, render_z, world_scale, mut near, mut far,
+    )
+    let mat_refs = parse_static_mesh_mat_refs(pkg, sm_bytes.view_of())
+    let far_lod = if sm.lods.len() > 1u64 { 1u64 } else { 0u64 }
+    emit_clutter_batches(
+        fd, pkg, file_size, content_root, max_tex, sm.object_name, sm.lods[0], mat_refs.view_of(), near, mut batches,
+    )?
+    emit_clutter_batches(
+        fd, pkg, file_size, content_root, max_tex, sm.object_name, sm.lods[far_lod], mat_refs.view_of(), far, mut batches,
+    )?
+}
+
+/// Ground clutter around the camera at UE `(view_x, view_y, view_z)`, as ready-to-upload batches.
+/// `render_*` is the renderer's UE-space origin. The cooked (SeekFree) map holds the clutter sets,
+/// meshes and layer IDs; the Content map holds the landscape's full-size weightmaps.
+/// @derived UGroundClutterComponent::CreateSceneProxy (ShooterGame.pdb)
+pub fn load_island_ground_clutter(
+    cooked_path: str,
+    landscape_path: str,
+    content_root: str,
+    view_x: f32,
+    view_y: f32,
+    view_z: f32,
+    render_x: f32,
+    render_y: f32,
+    render_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+) -> Vec<InstancedPropBatch> needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(cooked_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let id_names = Vec.new<str>()
+    let id_values = Vec.new<u64>()
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "LandscapeLayerInfoObject" { continue }
+        let buf = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+            std.sys.IoError { .. } => fail uerr("read failed: LandscapeLayerInfoObject")
+        }
+        id_names.push(ex.object_name.clone())
+        id_values.push(parse_landscape_info_id(pkg, buf.view_of()))
+    }
+    let reach = CLUTTER_RADIUS_UU + CLUTTER_TILE_UU
+    let land = load_clutter_land(
+        landscape_path, id_names.view_of(), id_values.view_of(),
+        view_x - reach, view_y - reach, view_x + reach, view_y + reach,
+    )?
+    let random = clutter_lcg_rgba(CLUTTER_MAX_PER_TILE * CLUTTER_RANDOM_ROWS)
+    let batches = Vec.new<InstancedPropBatch>()
+
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "GroundClutterComponent" { continue }
+        let buf = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+            std.sys.IoError { .. } => fail uerr("read failed: GroundClutterComponent")
+        }
+        let .Some(set) = parse_clutter_component(pkg, buf.view_of()) else { continue }
+        for mi in 0..set.meshes.len() {
+            let layer = set.meshes[mi]
+            // Cooked maps embed the meshes; `resolve_static_mesh_ref` maps the import stub onto them.
+            let .Some(mx) = resolve_static_mesh_ref(pkg, layer.mesh_ref) else {
+                fail uerr("no export for clutter mesh ${layer.mesh_ref} '${pkg.resolve_object_name(layer.mesh_ref)}' root=${resolve_import_root_pkg(pkg, layer.mesh_ref)} exports=${pkg.exports.len()}")
+            }
+            append_clutter_mesh(
+                fd, pkg, file_size, mx, content_root, max_tex, land, random.view_of(), layer, set.layer_id,
+                view_x, view_y, view_z, render_x, render_y, render_z, world_scale, mut batches,
+            )?
+        }
+    }
+    move batches
+}
+
+/// What one `upload_prop_batches` call added to the scene.
+pub struct UploadedProps {
+    pub next_slot: u32
+    pub verts: u64
+    pub tris: u64
+    pub instances: u64
+}
+
+/// Uploads instanced prop batches into GPU mesh slots from `first_slot`, stopping at `max_slots`.
+/// @derived UInstancedStaticMeshComponent::CreateSceneProxy (ShooterGame.pdb)
+pub fn upload_prop_batches(
+    first_slot: u32,
+    max_slots: u32,
+    batches: [InstancedPropBatch],
+    cliff_diff: Option<DecodedRawTexture>,
+    cliff_norm: Option<DecodedRawTexture>,
+) -> UploadedProps needs { ArkWgpuHost } {
+    let slot = first_slot
+    let verts = 0u64
+    let tris = 0u64
+    let instances = 0u64
+    for bi in 0..batches.len() {
+        if slot >= max_slots { break }
+        let b = batches[bi]
+        if !upload_slot(slot, b.gpu_mesh) { continue }
+        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, b.instance_mat4x3_bytes.view_of(), b.instance_count)
+        let _ = ArkWgpuHost.set_slot_bounds(slot, b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z)
+        if b.diffuse_tex is .Some(dt) {
+            let _ = upload_raw_texture_to_slot(slot, false, dt)
+        } else if cliff_diff is .Some(cd) {
+            // Tri-planar rock materials that inherit textures from a parent Material.
+            let _ = upload_raw_texture_to_slot(slot, false, cd)
+        }
+        if b.normal_tex is .Some(nt) {
+            let _ = upload_raw_texture_to_slot(slot, true, nt)
+        } else if b.diffuse_tex.is_none() {
+            if cliff_norm is .Some(cn) {
+                let _ = upload_raw_texture_to_slot(slot, true, cn)
+            }
+        }
+        let _ = ArkWgpuHost.set_slot_material(slot, b.alpha_cutoff, b.roughness, b.specular, 1.0f32, 0.0f32)
+        verts += b.gpu_mesh.vertex_count.to_u64()
+        tris += (b.gpu_mesh.index_count.to_u64() / 3u64) * b.instance_count.to_u64()
+        instances += b.instance_count.to_u64()
+        slot += 1u32
+    }
+    UploadedProps { next_slot: slot, verts, tris, instances }
+}
+
+/// Loads and uploads the clutter around a standing camera at UE `(x, y)`.
+/// @derived UGroundClutterComponent::CreateSceneProxy (ShooterGame.pdb)
+pub fn upload_island_ground_clutter(
+    first_slot: u32,
+    max_slots: u32,
+    dirs: ArkGameDirs,
+    x: f32,
+    y: f32,
+    terrain: DecodedIslandTerrain,
+    max_tex: u64,
+) -> UploadedProps needs { std.sys.Fs, ArkWgpuHost } fails { Ue4Error } {
+    let rel = "Maps/TheIslandSubMaps/landscapesublevel.umap"
+    let ground_z = terrain.origin_ue_z + terrain.sample_y_m(
+        (x - terrain.origin_ue_x) * terrain.world_scale, (y - terrain.origin_ue_y) * terrain.world_scale,
+    ) / terrain.world_scale
+    let batches = load_island_ground_clutter(
+        std.path.join(dirs.seekfree_root, rel), std.path.join(dirs.content_root, rel),
+        dirs.content_root, x, y, ground_z, terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z,
+        terrain.world_scale, max_tex,
+    )?
+    upload_prop_batches(first_slot, max_slots, batches.view_of(), .None, .None)
+}

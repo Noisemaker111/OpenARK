@@ -122,7 +122,7 @@ pub fn slice_cache_file_path(
     let cx = std.f32.round(center_ue_x / 1000.0f32).to_i32()
     let cy = std.f32.round(center_ue_y / 1000.0f32).to_i32()
     let r = std.f32.round(radius_uu / 1000.0f32).to_i32()
-    let fname = "slice_v12_${map_name.lower()}_${cx}_${cy}_r${r}_t${max_tex}.bin"
+    let fname = "slice_v13_${map_name.lower()}_${cx}_${cy}_r${r}_t${max_tex}.bin"
     std.path.join(cache_dir, fname)
 }
 
@@ -473,6 +473,7 @@ pub fn decode_upload_and_cache_world_slice(
     center_ue_y: f32,
     horizon_radius_uu: f32,
     prop_radius_uu: f32,
+    view_ue_z: f32,
     max_tex: u64,
     cache_file: str,
     cache_fp: u64,
@@ -598,13 +599,20 @@ pub fn decode_upload_and_cache_world_slice(
     let prop_instances = 0u64
     let max_prop_slots = 3600u32
     let total_subs = umap_rels.len() + far_umap_rels.len()
-    for ui in 0..total_subs {
+    // Ground clutter goes first so the horizon sublevels can never starve it of slots.
+    let clutter = load_island_ground_clutter(
+        ls_path.replace(dirs.content_root, dirs.seekfree_root), ls_path, dirs.content_root, center_ue_x, center_ue_y, view_ue_z,
+        terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z, terrain.world_scale, max_tex,
+    )?
+    for ui in 0..(total_subs + 1u64) {
         if slot >= max_prop_slots { break }
+        let is_clutter = ui == 0u64
+        let ui = if is_clutter { 0u64 } else { ui - 1u64 }
         let is_far_pass = ui >= umap_rels.len()
-        let rel = if is_far_pass { far_umap_rels[ui - umap_rels.len()] } else { umap_rels[ui] }
+        let rel = if is_clutter { "" } else if is_far_pass { far_umap_rels[ui - umap_rels.len()] } else { umap_rels[ui] }
         let up = std.path.join(dirs.seekfree_root, rel)
         let exists = std.sys.Fs.exists(up) catch { std.sys.IoError { .. } => false }
-        if !exists { continue }
+        if !exists && !is_clutter { continue }
         // NOTE: In ARK TheIsland, *_near_wip.umap holds rocks/bushes/ground props while *_far_wip.umap
         // holds ALL tall trees (BigPalm, Ceiba, Kapok, Redwood) & large cliffs (they are disjoint, not duplicates!).
         // Stream full far-horizon forests across horizon_radius_uu + 300m (1.35km) and near sublevels across prop_radius_uu
@@ -612,13 +620,23 @@ pub fn decode_upload_and_cache_world_slice(
         let scan_r = if is_far_pass { horizon_radius_uu + 30000.0f32 } else { prop_radius_uu }
         let max_m = if is_far_pass { 48u64 } else if is_underwater_sub { 14u64 } else if ui < 2u64 { 64u64 } else { 40u64 }
         let max_inst = if is_far_pass { 3200u64 } else if is_underwater_sub { 240u64 } else { 1800u64 }
-        if (try load_seekfree_umap_instanced_props_validated(
-            up, dirs.content_root, center_ue_x, center_ue_y, scan_r,
-            terrain.origin_ue_z, 0.01f32, max_tex, max_m, max_inst, terrain,
-        )) is .Ok(wp) {
-            for bi in 0..wp.batches.len() {
+        let loaded: Option<Vec<InstancedPropBatch>> = if is_clutter {
+            .Some(clutter.clone())
+        } else {
+            try {
+                let wp = load_seekfree_umap_instanced_props_validated(
+                    up, dirs.content_root, center_ue_x, center_ue_y, scan_r,
+                    terrain.origin_ue_z, 0.01f32, max_tex, max_m, max_inst, terrain,
+                )?
+                .Some(move wp.batches)
+            } catch {
+                Ue4Error { .. } => .None
+            }
+        }
+        if loaded is .Some(batches) {
+            for bi in 0..batches.len() {
                 if slot >= max_prop_slots { break }
-                let b = wp.batches[bi]
+                let b = batches[bi]
                 // For coastal underwater sublevels, skip deep abyssal seabed clutter invisible from shore
                 if is_underwater_sub && b.max_y < terrain.sea_y_m - 6.0f32 { continue }
                 if !slice_upload_mesh(slot, b.gpu_mesh) { continue }

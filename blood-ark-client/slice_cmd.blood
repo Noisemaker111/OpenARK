@@ -244,7 +244,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         .None => {
             decode_upload_and_cache_world_slice(
                 dirs, dm.landscape_umap_path, umap_rels.view_of(), far_umap_rels.view_of(),
-                cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu, cfg.prop_radius_uu,
+                cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu, cfg.prop_radius_uu, cfg.ue_z + cfg.eye_offset_z,
                 cfg.max_tex, cfile, cfp, cfg.use_cache,
             ) catch {
                 Ue4Error { detail } => {

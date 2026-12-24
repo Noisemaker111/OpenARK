@@ -1499,33 +1499,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             for ci in 0..wp.colliders.len() {
                 all_colliders.push(wp.colliders[ci])
             }
-            for bi in 0..wp.batches.len() {
-                if slot >= max_prop_slots { break }
-                let b = wp.batches[bi]
-                if !upload_slot(slot, b.gpu_mesh) { continue }
-                let _ = ArkWgpuHost.upload_instances_mat4x3(slot, b.instance_mat4x3_bytes.view_of(), b.instance_count)
-                let _ = ArkWgpuHost.set_slot_bounds(slot, b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z)
-                if b.diffuse_tex is .Some(dt) {
-                    let _ = upload_raw_texture_to_slot(slot, false, dt)
-                } else if cliff_diff_fallback is .Some(cd) {
-                    // Tri-planar rock/boulder materials that inherit textures from parent Material use real cooked ARK cliff rock PBR maps
-                    let _ = upload_raw_texture_to_slot(slot, false, cd)
-                }
-                if b.normal_tex is .Some(nt) {
-                    let _ = upload_raw_texture_to_slot(slot, true, nt)
-                } else if b.diffuse_tex.is_none() {
-                    if cliff_norm_fallback is .Some(cn) {
-                        let _ = upload_raw_texture_to_slot(slot, true, cn)
-                    }
-                }
-                let _ = ArkWgpuHost.set_slot_material(slot, b.alpha_cutoff, b.roughness, b.specular, 1.0f32, 0.0f32)
-                total_verts += b.gpu_mesh.vertex_count.to_u64()
-                total_tris += (b.gpu_mesh.index_count.to_u64() / 3u64) * b.instance_count.to_u64()
-                total_instanced_props += b.instance_count.to_u64()
-                slot += 1u32
-            }
+            let sent = upload_prop_batches(slot, max_prop_slots, wp.batches.view_of(), cliff_diff_fallback, cliff_norm_fallback)
+            slot = sent.next_slot
+            total_verts += sent.verts
+            total_tris += sent.tris
+            total_instanced_props += sent.instances
         }
     }
+
+    let clutter = upload_island_ground_clutter(
+        slot, max_prop_slots, dirs, cfg.center_ue_x, cfg.center_ue_y, terrain, cfg.max_tex,
+    ) catch {
+        Ue4Error { detail } => {
+            write_line("error: ground clutter: $detail")
+            return 4u8
+        }
+    }
+    slot = clutter.next_slot
+    total_verts += clutter.verts
+    total_tris += clutter.tris
+    total_instanced_props += clutter.instances
 
     // 2B. Load Wildcard's real cooked UMG UI (`Hub_C` + `InventoryMenu2_C` AND `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C`)
     //     directly from `Base_ExtraResourcesContainer_4.uasset` sharing one GPU asset bank.
