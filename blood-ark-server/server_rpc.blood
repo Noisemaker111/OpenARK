@@ -35,8 +35,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             }
             srv.note_recipe_gap(recipe_kind)
             srv.queue_player_craft(pi, ai, target_ai, recipe_kind)
-        } else {
-            srv.log_net("[net-craft] pi=$pi unreadable ServerCraftItem args: ${rpc.args.len()}")
         }
         return
     }
@@ -602,10 +600,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     if !is_post_join_pc_rpc(rpc.function_name) {
         srv.not_1to1("rpc-unported:PlayerController::${rpc.function_name}", "received and ignored")
     }
-    let levels = srv.peers[pi].post_join.visible_levels.len()
     let action = dispatch_post_join_pc_rpc(mut srv.peers[pi].post_join, rpc)
-    let now = srv.peers[pi].post_join.visible_levels.len()
-    if now > levels { srv.log_net("[net-rpc] pi=$pi level visible ${srv.peers[pi].post_join.visible_levels[now - 1u64]}") }
     if is_ack_poss && !srv.peers[pi].post_join.hud_init_sent {
         srv.log_net("[net-rpc] pi=$pi ServerAcknowledgePossession -> InitStockHUD")
         let hud_cls = srv.stock_guids.bp_shooter_hud_class

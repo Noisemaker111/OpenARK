@@ -312,6 +312,14 @@ pub fn PostJoinRpcState.new() -> PostJoinRpcState {
     }
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ServerUpdateLevelVisibility (FName PackageName, bool bIsVisible)
+pub fn encode_level_visibility_args(package: str) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Name { v: .Dynamic { text: package.clone(), number: 0i32 } })
+    args.push(.Bool { v: true })
+    args
+}
+
 /// @derived ShooterGameServer.pdb APlayerController::ServerUpdateLevelVisibility_Implementation (`ClientVisibleLevelNames`)
 pub fn PostJoinRpcState.set_level_visible(mut st: PostJoinRpcState, package: str, visible: bool) {
     let n = st.visible_levels.len()

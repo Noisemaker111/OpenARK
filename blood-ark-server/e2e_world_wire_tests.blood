@@ -257,13 +257,6 @@ priv fn wire_whistle(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd:
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
 }
 
-priv fn level_shown(package: str) -> Vec<RepPropValue> {
-    let args = Vec.with_capacity<RepPropValue>(2u64)
-    args.push(.Name { v: .Dynamic { text: package.clone(), number: 0i32 } })
-    args.push(.Bool { v: true })
-    args
-}
-
 test "a headless client sees whistles, structures, foliage going and coming back, range, and another survivor" {
     provide { std.sys.Host } {
         let ran = try { play_world_wire()?; true } catch { std.sys.IoError { .. } => false }
@@ -405,7 +398,7 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
     let one = Vec.new<RawFoliageInstance>()
     one.push(rock)
     srv.foliage = FoliageHarvestGrid.from_raw_instances(one, FOLIAGE_DEFAULT_REGROW_SECS)
-    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerUpdateLevelVisibility", level_shown("/Game/$sublevel"))?
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerUpdateLevelVisibility", encode_level_visibility_args("/Game/$sublevel"))?
     for _ in 0..200 {
         if srv.foliage.nodes[0].depleted != 0u8 { break }
         wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
@@ -416,7 +409,6 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
     assert w.items == after_empty
 
-    // The client is told to hide exactly that instance.
     let component = srv.foliage.nodes[0].component_guid
     let instance = srv.foliage.nodes[0].instance_index.to_i32()
     let hidden = foliage_seen(w.foliage, "MulticastHideInstance", component.val, instance)
@@ -440,10 +432,9 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
     srv.actors.px[second] = srv.actors.px[ai] + 300.0f32
     srv.actors.py[second] = srv.actors.py[ai]
     srv.actors.pz[second] = srv.actors.pz[ai]
-    // No foliage channel before this client says it has the sublevel: stock would abort it.
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 3u64)
     assert srv.peers[1].view.foliage.is_empty()
-    wire_pc(cfd2, mut late, mut srv, qfd, gfd, "ServerUpdateLevelVisibility", level_shown("/Game/$sublevel"))?
+    wire_pc(cfd2, mut late, mut srv, qfd, gfd, "ServerUpdateLevelVisibility", encode_level_visibility_args("/Game/$sublevel"))?
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 17u64)
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
     assert late.visibility.len() > word && (late.visibility[word] & bit) == 0u32
@@ -492,11 +483,9 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     let _ = srv.inventories[ai].add_item(ITEM_WOOD, 40u32, -1i32)
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 3u64)
 
-    // Strangers are different teams.
     assert srv.gameplay.targeting_team[ai] != srv.gameplay.targeting_team[second]
     assert srv.gameplay.targeting_team[ai] == TEAM_PLAYER_BASE + srv.player_id(0u64).to_i32()
 
-    // A sleeping bag placed over the wire is on the respawn screen's list.
     let (bag_item, _, _) = srv.inventories[ai].add_item(ITEM_SLEEPING_BAG, 1u32, -1i32)
     let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
     let none = NetworkGuid.invalid()
@@ -533,7 +522,6 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     let respawn = ServerRequestRespawnAtPointArgs { spawn_point_id: bed_id, spawn_region_index: 0i32 }.to_rpc_args()
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerRequestRespawnAtPoint", respawn)?
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
-    // A sleeping bag is used up.
     assert srv.actors.px[ai] == bed_x && srv.structures.structures[bed].destroyed
     assert srv.gameplay.is_dead[ai] == 0u8 && srv.actors.health[ai] > 0.0f32
     assert srv.peers[0].char_guid != old_pawn && srv.peers[0].char_channel.ch_index != CH_IDX_SHOOTER_CHARACTER
