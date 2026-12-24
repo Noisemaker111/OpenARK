@@ -18,6 +18,15 @@ priv struct WireClient {
     priv closed: Vec<bool>
     priv items: u64
     priv step: u64
+    /// Which of the server's peers this client is.
+    priv peer: u64
+    /// Foliage multicasts received: (name, component, instance).
+    priv foliage: Vec<(str, u32, i32)>
+    /// The last `InstancesVisibility` words received.
+    priv visibility: Vec<u32>
+    priv dino_closes: u64
+    priv dino_spawns: u64
+    priv pawns: Vec<str>
 }
 
 /// Which placed structure the server has open on channel `ch`; a closed one keeps its number.
@@ -26,6 +35,67 @@ priv fn structure_of_channel(srv: ArkServer, ch: u32) -> u64 {
         if srv.peers[0].structure_channels[k].ch_index == ch { return k }
     }
     WIRE_STRUCTURE_SLOTS
+}
+
+priv fn foliage_channel(srv: ArkServer, peer: u64, ch: u32) -> bool {
+    for k in 0..srv.peers[peer].view.foliage.len() {
+        if srv.peers[peer].view.foliage[k].ch.ch_index == ch { return true }
+    }
+    false
+}
+
+priv fn pawn_channel(srv: ArkServer, peer: u64, ch: u32) -> bool {
+    for k in 0..srv.peers[peer].view.pawns.len() {
+        if srv.peers[peer].view.pawns[k].ch.ch_index == ch { return true }
+    }
+    false
+}
+
+/// Decodes a foliage actor bunch: the component's visibility words and its multicasts.
+priv fn read_foliage(b: Bunch, srv: ArkServer, mut w: WireClient) {
+    let targets = Vec.new<SubobjectDecodeTarget>()
+    for n in 0..srv.foliage.nodes.len() {
+        let layout = build_instanced_mesh_layout()
+        let props = layout.default_values()
+        targets.push(SubobjectDecodeTarget { guid: srv.foliage.nodes[n].component_guid, name_hint: "", layout: move layout, props: move props })
+    }
+    let actor = srv.foliage_actor_of(srv.foliage.nodes[0].component_guid)
+    let none = RepLayout.new("InstancedFoliageActor")
+    let no_props = Vec.new<RepPropValue>()
+    let cache = build_instanced_mesh_net_cache()
+    let decoded: Option<DecodedActorBunch> = try {
+        .Some(process_actor_bunch_with_subobjects(b, actor, false, none, cache, cache, mut no_props, mut targets, mut w.pm, mut w.cache)?)
+    } catch { NetError { .. } => .None }
+    let .Some(dec) = decoded else { return }
+    for j in 0..dec.blocks.len() {
+        if dec.blocks[j] is .Rpc { target_guid, rpc } {
+            if rpc.args[0] is .Int32 { v } { w.foliage.push((rpc.function_name.clone(), target_guid.val, v)) }
+        }
+    }
+    for t in 0..targets.len() {
+        if targets[t].props[0] is .Array { items } && !items.is_empty() {
+            w.visibility.clear()
+            for i in 0..items.len() {
+                if items[i] is .UInt32 { v } { w.visibility.push(v) }
+            }
+        }
+    }
+}
+
+/// Records the archetype another survivor's pawn spawned from, decoding its status component too.
+priv fn read_pawn(b: Bunch, srv: ArkServer, mut w: WireClient) {
+    let layout = build_shooter_character_layout()
+    let props = layout.default_values()
+    let status = build_player_status_component_layout()
+    let status_props = status.default_values()
+    let subs = Vec.new<SubobjectDecodeTarget>()
+    subs.push(SubobjectDecodeTarget { guid: srv.peers[0].status_comp_guid, name_hint: "", layout: move status, props: move status_props })
+    let cache = build_shooter_character_net_cache()
+    let decoded: Option<DecodedActorBunch> = try {
+        .Some(process_actor_bunch_with_subobjects(b, NetworkGuid.invalid(), false, layout, cache, cache, mut props, mut subs, mut w.pm, mut w.cache)?)
+    } catch { NetError { .. } => .None }
+    let .Some(dec) = decoded else { w.pawns.push("undecoded"); return }
+    if dec.spawn is .Some(sp) { w.pawns.push(w.cache.full_path(sp.archetype_guid) ?? "?") }
 }
 
 /// One server frame, then everything the client can read from its socket.
@@ -54,7 +124,19 @@ priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: s
             let b = pkt.delivered_bunches[i].dup()
             if b.ch_type != CH_TYPE_ACTOR { continue }
             let ch = b.ch_index
-            let k = structure_of_channel(srv, ch)
+            if foliage_channel(srv, w.peer, ch) {
+                read_foliage(b, srv, mut w)
+                continue
+            }
+            if pawn_channel(srv, w.peer, ch) {
+                if b.open && !b.close { read_pawn(b, srv, mut w) }
+                continue
+            }
+            if ch == CH_IDX_FIRST_DINO && w.peer == 0u64 {
+                if b.close { w.dino_closes += 1u64 }
+                if b.open { w.dino_spawns += 1u64 }
+            }
+            let k = if w.peer == 0u64 { structure_of_channel(srv, ch) } else { WIRE_STRUCTURE_SLOTS }
             if k < WIRE_STRUCTURE_SLOTS {
                 if b.close { w.closed[k] = true; continue }
                 let props = layout_wall.default_values()
@@ -104,11 +186,18 @@ priv fn wire_whistle(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd:
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
 }
 
-test "a headless client sees whistles, structure damage, repair, collapse and a node coming back" {
+test "a headless client sees whistles, structures, foliage going and coming back, range, and another survivor" {
     provide { std.sys.Host } {
         let ran = try { play_world_wire()?; true } catch { std.sys.IoError { .. } => false }
         assert ran
     }
+}
+
+priv fn foliage_seen(seen: Vec<(str, u32, i32)>, name: str, component: u32, instance: i32) -> bool {
+    for i in 0..seen.len() {
+        if seen[i].0 == name && seen[i].1 == component && seen[i].2 == instance { return true }
+    }
+    false
 }
 
 priv fn play_world_wire() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
@@ -122,11 +211,14 @@ priv fn play_world_wire() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.
     let cfd = std.sys.bind_udp(any)?
     defer std.sys.Net.close_quiet(move cfd)
     std.sys.Net.set_nonblocking(cfd, true)?
+    let cfd2 = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd2)
+    std.sys.Net.set_nonblocking(cfd2, true)?
     let port = std.sys.Net.local_port(gfd)?
-    join_and_play(qfd, gfd, cfd, port)?
+    join_and_play(qfd, gfd, cfd, cfd2, port)?
 }
 
-priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.os.Fd, port: u16) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     let server = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
     let srv = ArkServer.new("Wire", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
     srv.on_fixture = true
@@ -143,7 +235,8 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16)
     let w = WireClient {
         server, conn: move conn, pm: move pm, cache: move cache, pc, character, dino,
         dino_props: build_dino_character_layout().default_values(),
-        health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: 0u64,
+        health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: 0u64, peer: 0u64,
+        foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(),
     }
     for _ in 0..WIRE_STRUCTURE_SLOTS { w.health.push(-1.0f32); w.closed.push(false) }
     let ai = srv.peers[0].player_actor_idx ?? 0u64
@@ -216,6 +309,9 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16)
     } catch { UmapError { .. } => .None }
     let .Some(umap) = loaded else { assert false; return }
     let .Some(rock) = first_harvestable(srv.respawns.roots, srv.guid_cache, umap.foliage_instances) else { assert false; return }
+    // Away from the spawn point, so a survivor who joins there learns of it only on arrival.
+    let spawn_x = srv.actors.px[ai]
+    srv.actors.px[ai] = spawn_x + 60000.0f32
     rock.x = srv.actors.px[ai] + 150.0f32
     rock.y = srv.actors.py[ai]
     rock.z = srv.actors.pz[ai]
@@ -232,6 +328,37 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16)
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
     assert w.items == after_empty
 
+    // The client is told to hide exactly that instance.
+    let component = srv.foliage.nodes[0].component_guid
+    let instance = srv.foliage.nodes[0].instance_index.to_i32()
+    let hidden = foliage_seen(w.foliage, "MulticastHideInstance", component.val, instance)
+    let word = (instance / 32i32).to_u32().to_u64()
+    let bit = 1u32 << (instance % 32i32).to_u32()
+    // Whether it came as the multicast or with the actor's first visibility words.
+    assert hidden || (word < w.visibility.len() && (w.visibility[word] & bit) == 0u32)
+
+    // A second survivor joins afterwards: they get the gap in the foliage and see the first.
+    let (conn2, pm2, cache2, pc2, character2, _) = connect_cluster_udp_client(cfd2, mut srv, qfd, gfd, w.server, "Late", "76561198000000888", true)?
+    let late = WireClient {
+        server: w.server, conn: move conn2, pm: move pm2, cache: move cache2, pc: pc2, character: character2, dino: NetworkGuid.invalid(),
+        dino_props: build_dino_character_layout().default_values(),
+        health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: w.step, peer: 1u64,
+        foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(),
+    }
+    let second = srv.peers[1].player_actor_idx ?? 0u64
+    assert srv.peers[1].view.foliage.is_empty() && srv.peers[1].view.pawns.is_empty()
+    let second_home = srv.actors.px[second]
+    srv.actors.px[second] = srv.actors.px[ai] + 300.0f32
+    srv.actors.py[second] = srv.actors.py[ai]
+    srv.actors.pz[second] = srv.actors.pz[ai]
+    wire_frames(cfd2, mut late, mut srv, qfd, gfd, 20u64)
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
+    assert late.visibility.len() > word && (late.visibility[word] & bit) == 0u32
+    assert (late.cache.full_path(component) ?? "").contains("InstancedFoliageActor")
+    assert srv.peers[0].view.pawns.len() == 1u64 && srv.peers[1].view.pawns.len() == 1u64
+    assert late.pawns.len() > 0u64 && late.pawns[0].contains("PlayerPawnTest_Male")
+    srv.actors.px[second] = second_home
+
     // With the wait nearly over: standing on it holds it off; walking away lets it back.
     srv.foliage.nodes[0].regrow_timer = 0.01f32
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
@@ -240,7 +367,23 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16)
     srv.actors.px[ai] = back_x + 20000.0f32
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 45u64)
     assert srv.foliage.nodes[0].depleted == 0u8
+    assert foliage_seen(w.foliage, "MulticastShowInstance", component.val, instance)
+
+    // The tame stayed by the spawn point, so the trip out here closed its channel; coming back
+    // spawns it again, and leaving keeps it for the relevancy timeout before it closes.
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 160u64)
+    assert w.dino_closes == 1u64
+    let spawns = w.dino_spawns
+    srv.actors.px[ai] = srv.actors.px[dino_at] + 400.0f32
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 20u64)
+    assert w.dino_spawns == spawns + 1u64
+    srv.actors.px[ai] = back_x + 200000.0f32
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 100u64)
+    assert w.dino_closes == 1u64
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 90u64)
+    assert w.dino_closes == 2u64
     srv.actors.px[ai] = back_x
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
     assert w.items > after_empty
 }
