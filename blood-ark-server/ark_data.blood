@@ -26,6 +26,8 @@ pub fn add_ark_data_rpcs(mut c: ClassNetCache) {
     c.add_rpc(248u32, "ServerAddItemToArkInventory", 0x00220CC0u32, move_item.clone())
     c.add_rpc(247u32, "ServerAddItemFromArkInventory", 0x00220CC0u32, move move_item)
     c.add_rpc(359u32, "ServerUploadDino", 0x00220CC0u32, [RpcParamDef { name: "DownloadedDino", ty: .Object }])
+    c.add_rpc(267u32, "ServerDropAllNotReadyForUploadItems", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(173u32, "ClientOnDropAllNotReadyForUploadItemsFinished", 0x01020CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(280u32, "ServerLoadUploadedDinos", 0x00220CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(303u32, "ServerRequestDownloadDino", 0x00220CC0u32, [RpcParamDef { name: "DownloadedDino", ty: .Struct { kind: .ArkTributeDino } }])
 
@@ -176,6 +178,19 @@ fn ArkServer.download_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, 
     srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
 }
 
+/// Everything the ARK would refuse goes into an item cache at the survivor's feet.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerDropAllNotReadyForUploadItems_Implementation (0x00ec1640), UPrimalInventoryComponent::DropNotReadyInventoryDeposit
+fn ArkServer.drop_not_uploadable(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    if ai >= srv.inventories.len() { return }
+    let ids = Vec.new<ItemNetId>()
+    for i in 0..srv.inventories[ai].items.len() {
+        let it = srv.inventories[ai].items[i]
+        if !it.is_engram && it.allow_removal && !srv.may_upload_item(it.kind) { ids.push(it.id) }
+    }
+    if !ids.is_empty() { srv.drop_stacks(pi, ai, ai, ids) }
+    let _ = srv.send_pc_rpc(pi, "ClientOnDropAllNotReadyForUploadItemsFinished", Vec.new<RepPropValue>())
+}
+
 /// One uploaded tame as the list shows it: its name, the stats that travel, class and ids.
 /// @derived ShooterGameServer.pdb UPrimalLocalProfile::AddArkTributeDino FARKTributeDinoListing, UPrimalCharacterStatusComponent::GetStatusValueString, APrimalCharacter::GetDescriptiveName " - Lvl "
 fn ArkServer.dino_listing(mut srv: ArkServer, rec: DinoTransferRecord) -> RepPropValue needs { std.sys.Fs } {
@@ -252,7 +267,7 @@ pub fn ArkServer.handle_ark_data_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRp
     let up = name == "ServerAddItemToArkInventory"
     let down = name == "ServerAddItemFromArkInventory"
     if !(load || up || down || name == "ServerAsyncLoadArkInventoryItems" || name == "ServerUploadDino"
-        || name == "ServerLoadUploadedDinos" || name == "ServerRequestDownloadDino") { return false }
+        || name == "ServerLoadUploadedDinos" || name == "ServerRequestDownloadDino" || name == "ServerDropAllNotReadyForUploadItems") { return false }
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
@@ -270,6 +285,8 @@ pub fn ArkServer.handle_ark_data_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRp
     } else if name == "ServerUploadDino" && !rpc.args.is_empty() {
         let .Object { v: guid } = rpc.args[0] else { return true }
         srv.upload_tame(pi, ai, guid)
+    } else if name == "ServerDropAllNotReadyForUploadItems" {
+        srv.drop_not_uploadable(pi, ai)
     } else if name == "ServerLoadUploadedDinos" {
         srv.send_uploaded_dinos(pi, ai)
     } else if name == "ServerRequestDownloadDino" && !rpc.args.is_empty() {

@@ -5,7 +5,7 @@ namespace blood_ark_server
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
-    if srv.handle_inventory_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) { return }
+    if srv.handle_inventory_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } { srv.clear_craft_queue_of(pi, v) }

@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 142 dispatched, 196 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 145 dispatched, 193 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -139,7 +139,7 @@ and platform saddle building.
 - `APrimalDinoCharacter`: FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
-### 2. Inventory, items and repair (20 RPCs)
+### 2. Inventory, items and repair (19 RPCs)
 
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
@@ -164,7 +164,7 @@ characters). Missing: folders on the Ark data screen's inventory, text on items 
 word filter, use-on-item, structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DropAllNotReadyForUploadItems, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
@@ -238,7 +238,7 @@ Missing: join / leave pop-ups, merging, what a government setting or an alliance
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.
 
-### 6. Respawn, travel, transfer and taming list (15 RPCs)
+### 6. Respawn, travel, transfer and taming list (13 RPCs)
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
@@ -259,10 +259,13 @@ blueprints; engrams, items cooked as not uploadable (Element) and items whose up
 Blueprint code (the empty cryopod) are refused. Missing: uploading the survivor and character
 downloads; servers without a cluster, where the client keeps the list itself; upload expiry (nothing
 expires here; stock's default is a day); of a tame's stats only health, stamina, food and melee are
-listed, and its menu settings and mating do not travel. No stock client has used any of it. The taming
-list gets no answer.
+listed, and its menu settings and mating do not travel. "Drop all not ready for upload" throws the
+refused items into an item cache. No stock client has used any of it.
+The taming list shows the tribe's creatures being tamed with their progress, and one can be taken off
+it until it is fed again (`taming_list.blood`). Missing: the species icon, and finished tames are not
+kept on the list.
 
-- `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, RequestRemoveDinoFromTamingListByID, RequestTamingInfoList, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk
+- `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk
 - `AShooterPlayerState`: RequestCreateNewPlayer, RequestSpawnPointsForDownloadedCharacters
 
 ### 7. Everything else (14 RPCs)

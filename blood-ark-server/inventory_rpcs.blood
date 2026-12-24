@@ -248,6 +248,7 @@ fn ArkServer.note_dino_deposit(mut srv: ArkServer, ai: u64, dst: u64) {
     if dst >= srv.gameplay.len() || srv.gameplay.unconscious[dst] == 0u8 || srv.gameplay.is_tamed[dst] != 0u8 { return }
     srv.gameplay.taming_team_id[dst] = srv.gameplay.targeting_team[ai]
     srv.gameplay.owner_actor_idx[dst] = ai.to_i32()
+    let _ = srv.taming_unlisted.remove(taming_list_key(srv.gameplay.dino_id1[dst], srv.gameplay.dino_id2[dst]))
     sync_dino_inventory_to_soa(srv.inventories[dst], mut srv.gameplay, dst, srv.dino_rules)
 }
 
@@ -268,6 +269,13 @@ priv fn ArkServer.drop_all(mut srv: ArkServer, pi: u64, ai: u64, remote: Option<
     srv.refresh_inventory(at, .Some(pi))
     let ids = srv.bulk_stacks(srv.inventories[owner], folder, name_filter)
     if ids.is_empty() { return }
+    srv.drop_stacks(pi, ai, owner, ids)
+}
+
+/// Moves the stacks `ids` of `owner` into an item cache at their feet, in survivor `ai`'s name.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit
+fn ArkServer.drop_stacks(mut srv: ArkServer, pi: u64, ai: u64, owner: u64, ids: Vec<ItemNetId>) needs { std.sys.Fs } {
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let chosen = srv.inventories[owner].clone()
     let kept = Vec.new<InventoryItem>()
     for i in 0..chosen.items.len() {

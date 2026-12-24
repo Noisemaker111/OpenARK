@@ -119,6 +119,8 @@ pub struct ArkServer {
     pub aiming: Set<u64>
     /// When each survivor last moved something on or off the ARK.
     pub ark_changed_ms: Map<u32, u64>
+    /// Creatures dropped from the taming list, by dino id pair.
+    pub taming_unlisted: Set<u64>
     pub boss_arena: BossArenaState
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
@@ -290,6 +292,7 @@ pub fn ArkServer.new(
     add_tribe_log_rpcs(mut pc_net_cache)
     add_folder_rpcs(mut pc_net_cache)
     add_ark_data_rpcs(mut pc_net_cache)
+    add_taming_list_rpcs(mut pc_net_cache)
     add_war_status_rpc(mut pc_net_cache)
     add_ammo_choice_rpc(mut pc_net_cache)
     let ps_net_cache = build_player_state_net_cache()
@@ -345,6 +348,7 @@ pub fn ArkServer.new(
         order_groups: OrderGroupBook.new(),
         aiming: Set.new<u64>(),
         ark_changed_ms: Map.new<u32, u64>(),
+        taming_unlisted: Set.new<u64>(),
         boss_arena: move boss_arena,
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),

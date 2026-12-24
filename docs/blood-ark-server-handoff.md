@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-24
 
-**142 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**145 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -44,13 +44,16 @@ rules). The target is the nearest in reach, not the one looked at, and no stock 
 Items and tames go up, are listed with the limits, and come back, over the stock calls. Uploads never
 expire here. A blueprint used to come back from any cluster transfer as the real item; fixed.
 
+Also: "drop all not ready for upload", and the tribe manager's list of creatures being tamed (without
+the species icon).
+
 ## The count
 
-- 27 calls are new: 6 ARK data (a seventh, tame download, was already counted though only our own
+- 30 calls are new: 2 taming list, 1 drop-not-uploadable, 6 ARK data (a seventh, tame download, was already counted though only our own
   command reached it), 1 drag, 12 tribe governance, 4 folder and text box, 4 small survivor calls.
 - 5 already worked and had been left out of the old count (two weapon calls, tribe ownership
   transfer, and a 2-call arithmetic slip).
-- `docs/blood-ark-server-gaps.md` lists the 105 still missing that matter for play; 91 more are
+- `docs/blood-ark-server-gaps.md` lists the 102 still missing that matter for play; 91 more are
   admin, spectator, voice, mission and ship calls.
 
 ## Fixed on the way

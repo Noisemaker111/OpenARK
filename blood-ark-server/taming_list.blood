@@ -1,0 +1,88 @@
+/// The tribe manager's list of creatures being tamed: who they are, how far along, where they
+/// are, and dropping one from the list.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache ShooterPlayerController taming list calls
+pub fn add_taming_list_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(325u32, "ServerRequestTamingInfoList", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    let by_id = Vec.with_capacity<RpcParamDef>(2u64)
+    by_id.push(RpcParamDef { name: "InID1", ty: .Int32 })
+    by_id.push(RpcParamDef { name: "InID2", ty: .Int32 })
+    c.add_rpc(316u32, "ServerRequestRemoveDinoFromTamingListByID", 0x00220CC0u32, move by_id)
+    c.add_rpc(187u32, "ClientReceiveTamingInfoList", 0x01020CC0u32, [RpcParamDef { name: "InfoList", ty: .DynamicArray { elem: .Struct { kind: .TamingDinoInfo } } }])
+}
+
+/// @derived ShooterGameServer.pdb FTamingDinoInfo DataID1, DataID2
+pub fn taming_list_key(id1: u32, id2: u32) -> u64 {
+    (id1.to_u64() << 32u64) | id2.to_u64()
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTamingInfoList_Implementation HealthPercent, HungerPercent: current over max
+priv fn taming_share(part: f32, whole: f32) -> f32 {
+    if whole > 0.0f32 { part / whole } else { 0.0f32 }
+}
+
+/// One row, in `FTamingDinoInfo` order. The species icon entry is not looked up and goes empty.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTamingInfoList_Implementation (0x00e5ad50) affinity and effectiveness shares, TameEffectivenessLvlModifier
+fn ArkServer.taming_row(mut srv: ArkServer, i: u64) -> RepPropValue needs { std.sys.Fs } {
+    let class_name = srv.metadata[i].class_name.clone()
+    let package = srv.dino_registry.package_of(class_name.clone()) ?? ""
+    let roots = srv.dino_registry.roots.clone()
+    let species = match read_cooked_class_value(roots, package.clone(), "DescriptiveName") {
+        .Some(.Str { v }) => "$v"
+        _ => class_name.clone()
+    }
+    let name = if srv.metadata[i].tamed_name.is_empty() { species.clone() } else { srv.metadata[i].tamed_name.clone() }
+    let level = srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_u32().to_i32()
+    let eff = srv.gameplay.taming_effectiveness[i]
+    let bonus = std.f32.floor(srv.gameplay.base_level[i].to_f32() * srv.gameplay.tame[i].tamed_level_multiplier * eff).to_i64().to_i32()
+    let row = Vec.with_capacity<RepPropValue>(19u64)
+    row.push(.Str { v: "$name - Lvl $level ($species)" })
+    row.push(.Float { v: taming_share(srv.gameplay.taming_affinity[i], srv.gameplay.required_tame_affinity[i]) })
+    row.push(.Float { v: taming_share(srv.actors.health[i], srv.actors.max_health[i]) })
+    row.push(.Float { v: srv.actors.health[i] })
+    row.push(.Float { v: srv.actors.max_health[i] })
+    row.push(.Float { v: taming_share(srv.gameplay.food[i], srv.gameplay.max_food[i]) })
+    row.push(.Float { v: srv.gameplay.food[i] })
+    row.push(.Float { v: srv.gameplay.max_food[i] })
+    row.push(.Float { v: taming_share(srv.gameplay.torpor[i], srv.gameplay.max_torpor[i]) })
+    row.push(.Float { v: eff })
+    row.push(.Int32 { v: bonus })
+    row.push(.Vector { v: Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) })
+    row.push(.Bool { v: srv.gameplay.unconscious[i] == 0u8 })
+    row.push(.Bool { v: read_cooked_class_bool(roots, package, "bUsesGender") ?? true })
+    row.push(.Bool { v: srv.gameplay.is_female[i] != 0u8 })
+    row.push(.Bool { v: false })
+    row.push(.UInt32 { v: srv.gameplay.dino_id1[i] })
+    row.push(.UInt32 { v: srv.gameplay.dino_id2[i] })
+    row.push(.Object { v: NetworkGuid.invalid() })
+    .Struct { fields: move row }
+}
+
+/// Handles the taming list calls on `ShooterPlayerController`. False when `rpc` is not one.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTamingInfoList_Implementation (ActivelyTamingDinos of the team, alive), ServerRequestRemoveDinoFromTamingListByID_Implementation (0x00ed7c20)
+pub fn ArkServer.handle_taming_list_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let asked = rpc.function_name == "ServerRequestTamingInfoList"
+    if !asked && rpc.function_name != "ServerRequestRemoveDinoFromTamingListByID" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.gameplay.len() { return true }
+    let team = srv.gameplay.targeting_team[ai]
+    if team == 0i32 { return true }
+    let rows = Vec.new<RepPropValue>()
+    for i in 0..srv.gameplay.len() {
+        if srv.actors.kind[i] != KIND_DINO || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.is_tamed[i] != 0u8 { continue }
+        if srv.gameplay.taming_team_id[i] != team { continue }
+        let key = taming_list_key(srv.gameplay.dino_id1[i], srv.gameplay.dino_id2[i])
+        if asked {
+            if !srv.taming_unlisted.contains(key) { rows.push(srv.taming_row(i)) }
+        } else if rpc.args.len() >= 2u64 {
+            let .Int32 { v: id1 } = rpc.args[0] else { return true }
+            let .Int32 { v: id2 } = rpc.args[1] else { return true }
+            if key == taming_list_key(id1.to_u32(), id2.to_u32()) { let _ = srv.taming_unlisted.insert(key) }
+        }
+    }
+    if asked { let _ = srv.send_pc_rpc(pi, "ClientReceiveTamingInfoList", [RepPropValue.Array { items: move rows }]) }
+    true
+}

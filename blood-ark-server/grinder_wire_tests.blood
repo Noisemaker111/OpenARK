@@ -1,5 +1,5 @@
 /// Items changing form or place over a headless stock-protocol client: the grinder's menu
-/// commands, and the ARK data tab of a cluster.
+/// commands, the ARK data tab of a cluster, and the list of creatures being tamed.
 namespace blood_ark_server
 
 priv fn grind_args(target: NetworkGuid, command: str, id: ItemNetId) -> Vec<RepPropValue> {
@@ -96,10 +96,11 @@ priv fn blueprints_held(inv: ActorInventory, kind: u16) -> u32 {
     n
 }
 
-/// The ARK data calls the client was sent since it last looked.
+/// The ARK data and taming list calls the client was sent since it last looked.
 priv fn ark_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> str needs { std.sys.Net } {
     let nc = build_player_controller_net_cache()
     add_ark_data_rpcs(mut nc)
+    add_taming_list_rpcs(mut nc)
     let mv = build_character_movement_net_cache()
     let layout = build_player_controller_layout()
     let news = ""
@@ -117,8 +118,9 @@ priv fn ark_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut p
             let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, mv, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
             let .Some(dec) = decoded else { continue }
             for j in 0..dec.blocks.len() {
-                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name.contains("Ark") || dec.blocks[j] is .Rpc { rpc: called, .. } && called.function_name.contains("Dino") {
-                    let .Rpc { rpc: said, .. } = dec.blocks[j] else { continue }
+                let .Rpc { rpc: said, .. } = dec.blocks[j] else { continue }
+                let called = said.function_name.clone()
+                if called.contains("Ark") || called.contains("Dino") || called.contains("Upload") || called.contains("Taming") {
                     news = "${news}${said.function_name}"
                     for a in 0..said.args.len() {
                         match said.args[a] {
@@ -169,6 +171,7 @@ test "over UDP stacks and a tame go up to the ARK, are listed, come back once, a
         let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
         let nc = build_player_controller_net_cache()
         add_ark_data_rpcs(mut nc)
+        add_taming_list_rpcs(mut nc)
         let own = srv.peers[0].inv_comp_guid
         srv.inventories[ai].items.clear()
         let (stone, _, _) = srv.inventories[ai].add_item(ITEM_STONE, 7u32, -1i32)
@@ -194,27 +197,42 @@ test "over UDP stacks and a tame go up to the ARK, are listed, come back once, a
         for n in [3i32, 9i32, 1i32] {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemFromArkInventory", [RepPropValue.Object { v: own }, held.to_prop_value(), .Int32 { v: n }], mut pm, cache)?
         }
+        // A creature being tamed is listed until it is dropped from the list.
+        let team = srv.gameplay.targeting_team[ai]
+        srv.gameplay.is_tamed[0] = 0u8
+        srv.gameplay.taming_team_id[0] = team
+        let by_id: Vec<RepPropValue> = [RepPropValue.Int32 { v: srv.gameplay.dino_id1[0].to_i32() }, .Int32 { v: srv.gameplay.dino_id2[0].to_i32() }]
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestTamingInfoList", Vec.new<RepPropValue>(), mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestRemoveDinoFromTamingListByID", by_id, mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestTamingInfoList", Vec.new<RepPropValue>(), mut pm, cache)?
+        // What the ARK refuses can be thrown out in one go.
+        let bags = srv.structures.death_bags.len()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDropAllNotReadyForUploadItems", Vec.new<RepPropValue>(), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 4u64)
         // A tame waits six seconds after an ARK change.
         srv.gameplay.is_tamed[0] = 1u8
-        srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
+        srv.gameplay.targeting_team[0] = team
         srv.metadata[0].tamed_name = "Pebble"
         let id1 = srv.gameplay.dino_id1[0]
         let id2 = srv.gameplay.dino_id2[0]
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUploadDino", [RepPropValue.Object { v: dino }], mut pm, cache)?
-        srv.poll_udp(qfd, gfd, 4u64)
+        srv.poll_udp(qfd, gfd, 5u64)
         assert blueprints_held(srv.inventories[ai], ITEM_STONE) == 7u32 && cluster_ark_items(srv.cluster_cfg, account).is_empty()
         assert srv.gameplay.is_dead[0] == 0u8
+        assert srv.inventories[ai].count_kind(ITEM_ELEMENT) == 0u32 && srv.structures.death_bags.len() == bags + 1u64
         assert srv.inventories[ai].count_kind(ITEM_STONE) == 0u32
         srv.replicate_tick(gfd)
-        assert ark_news(cfd, mut conn, pc, mut pm, mut cache).contains("ClientFailedToAddItemFromArkInventory;")
+        let told = ark_news(cfd, mut conn, pc, mut pm, mut cache)
+        assert told.contains("ClientFailedToAddItemFromArkInventory;") && told.contains("ClientOnDropAllNotReadyForUploadItemsFinished;")
+        assert told.contains("ClientReceiveTamingInfoList#1:") && told.contains("ClientReceiveTamingInfoList#0;")
 
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUploadDino", [RepPropValue.Object { v: dino }], mut pm, cache)?
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerLoadUploadedDinos", Vec.new<RepPropValue>(), mut pm, cache)?
         srv.poll_udp(qfd, gfd, 20u64)
         assert srv.gameplay.is_dead[0] == 1u8
         srv.replicate_tick(gfd)
-        let told = ark_news(cfd, mut conn, pc, mut pm, mut cache)
-        assert told.contains("ClientUploadDino;") && told.contains("ClientUploadedDinosLoaded#1:Pebble - Lvl ")
+        let sent = ark_news(cfd, mut conn, pc, mut pm, mut cache)
+        assert sent.contains("ClientUploadDino;") && sent.contains("ClientUploadedDinosLoaded#1:Pebble - Lvl ")
 
         let fields = Vec.new<RepPropValue>()
         fields.push(.Int32 { v: 0i32 })

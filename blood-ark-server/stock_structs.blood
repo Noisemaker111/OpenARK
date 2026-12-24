@@ -43,6 +43,7 @@ pub enum StockStructKind {
     ServerCustomFolder
     ArkDinoListing
     ArkTributeDino
+    TamingDinoInfo
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -81,6 +82,16 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.UInt32)
             f.push(.UInt32)
             f.push(.UInt32)
+        }
+        .TamingDinoInfo => {
+            f.push(.Str)
+            for _ in 0..9u8 { f.push(.Float) }
+            f.push(.Int32)
+            f.push(.Vector)
+            for _ in 0..4u8 { f.push(.Bool) }
+            f.push(.UInt32)
+            f.push(.UInt32)
+            f.push(.Object)
         }
         .ArkTributeDino => {
             // FArkTributeEntity::UploadTime, then FARKTributeDino in offset order.
