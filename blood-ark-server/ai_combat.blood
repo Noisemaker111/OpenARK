@@ -1196,6 +1196,7 @@ priv fn steer_toward_grounded(
     mut actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,
     collision: CollisionWorld,
+    shapes: Vec<CharacterCollisionShape>,
     i: u64,
     tx: f32,
     ty: f32,
@@ -1218,10 +1219,12 @@ priv fn steer_toward_grounded(
     // Obstacle lookahead against the real cooked 1.88M-tri SAH BVH (rocks/cliffs/ruins):
     // if a steep wall blocks the forward capsule sweep, steer smoothly along the surface tangent!
     if actors.mode[i] == MODE_WALKING {
-        let start = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + 96.0f32)
+        let start = Vec3.new(actors.px[i], actors.py[i], actors.pz[i])
+        let shape = character_collision_shape(shapes, gp.species_id[i])
+        let floor_z = if gp.is_tamed[i] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }
         let probe = Vec3.new(dir_x * 160.0f32, dir_y * 160.0f32, 0.0f32)
-        if collision.static_bvh.sweep_capsule(start, probe, 34.0f32, 62.0f32, 1.0f32) is .Some(hit) {
-            if hit.normal.z < 0.65f32 {
+        if collision.sweep_grounded_obstacle(start, probe, shape, floor_z) is .Some(hit) {
+            if collision.sweep_grounded_obstacle(start.add(Vec3.new(0.0f32, 0.0f32, shape.step_height)), probe, shape, floor_z).is_some() {
                 // Compute left/right tangent of obstacle normal and pick side closer to goal
                 let tan_x = -hit.normal.y
                 let tan_y = hit.normal.x
@@ -1327,6 +1330,7 @@ pub fn step_ai_and_status_tick(
     mut actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,
     collision: CollisionWorld,
+    shapes: Vec<CharacterCollisionShape>,
     dt_raw: f32,
     tick_num: u64,
     mults: GameplayMultipliers,
@@ -1618,7 +1622,7 @@ pub fn step_ai_and_status_tick(
             } else if is_aquatic {
                 steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 0.70f32, false)
             } else {
-                steer_toward_grounded(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], 0.65f32, false)
+                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 0.65f32, false)
             }
         } else if st == AI_STATE_FLEE {
             let ti = gp.target_actor_idx[i]
@@ -1644,7 +1648,7 @@ pub fn step_ai_and_status_tick(
                         let fz = actors.pz[i] + away_z * inv * 320.0f32
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, fx, fy, fz, 1.0f32, true)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, i, fx, fy, 1.0f32, true)
+                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, fx, fy, 1.0f32, true)
                     }
                 }
             }
@@ -1684,7 +1688,7 @@ pub fn step_ai_and_status_tick(
                     } else if is_aquatic {
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], actors.pz[tu], 1.0f32, true)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], 1.0f32, true)
+                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[tu], actors.py[tu], 1.0f32, true)
                     }
                 }
             }
@@ -1742,7 +1746,7 @@ pub fn step_ai_and_status_tick(
                     if is_aquatic {
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[fu], actors.py[fu], actors.pz[fu], 0.9f32, far)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, i, actors.px[fu], actors.py[fu], 0.9f32, far)
+                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[fu], actors.py[fu], 0.9f32, far)
                     }
                 }
             }
@@ -1750,7 +1754,7 @@ pub fn step_ai_and_status_tick(
     }
 
     // 2. Advance grounded kinematics + heightfield snap + BVH obstacle blocking (0 heap allocs!)
-    step_world_tick_grounded_ai(mut actors, gp, collision, dt, tick_num)
+    step_world_tick_grounded_ai(mut actors, gp, collision, shapes, dt, tick_num)
     counters
 }
 
@@ -1762,6 +1766,7 @@ pub fn step_world_tick_grounded_ai(
     mut actors: WorldActor.SoA,
     gp: ActorGameplay.SoA,
     collision: CollisionWorld,
+    shapes: Vec<CharacterCollisionShape>,
     dt_raw: f32,
     _tick_num: u64,
 ) {
@@ -1813,6 +1818,8 @@ pub fn step_world_tick_grounded_ai(
         let max_spd = if wants_sprint { max_walk * SPRINT_SPEED_MULT } else { max_walk }
 
         if mode == MODE_WALKING {
+            let shape = character_collision_shape(shapes, gp.species_id[i])
+            let walkable_z = if gp.is_tamed[i] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }
             let acc_sq = ax * ax + ay * ay
             if acc_sq <= SMALL_NUMBER {
                 let (bx, by, _) = apply_braking_3d(vx, vy, 0.0f32, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
@@ -1832,11 +1839,14 @@ pub fn step_world_tick_grounded_ai(
             let next_py = py + vy * dt
             let dvx = next_px - px
             let dvy = next_py - py
-            if (dvx * dvx + dvy * dvy) > 0.25f32 {
-                let start = Vec3.new(px, py, pz + 96.0f32)
+            if dvx != 0.0f32 || dvy != 0.0f32 {
+                let start = Vec3.new(px, py, pz)
                 let delta = Vec3.new(dvx, dvy, 0.0f32)
-                if collision.static_bvh.sweep_capsule(start, delta, 34.0f32, 62.0f32, 1.0f32) is .Some(hit) {
-                    if hit.normal.z < 0.707f32 {
+                if collision.sweep_grounded_obstacle(start, delta, shape, walkable_z) is .Some(hit) {
+                    let step_floor = collision.ground_z_at(next_px, next_py, pz + shape.step_height, gz0)
+                    let can_step = step_floor > pz && step_floor - pz <= shape.step_height
+                        && collision.sweep_grounded_obstacle(Vec3.new(px, py, step_floor), delta, shape, walkable_z).is_none()
+                    if !can_step {
                         let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
                         let stop_x = px + dvx * safe_t
                         let stop_y = py + dvy * safe_t
@@ -1851,7 +1861,7 @@ pub fn step_world_tick_grounded_ai(
                     }
                 }
             }
-            let gz1 = collision.ground_z_at(next_px, next_py, pz + 80.0f32, gz0)
+            let gz1 = collision.ground_z_at(next_px, next_py, pz + shape.step_height, gz0)
             actors.floor_z[i] = gz1
             px = next_px
             py = next_py

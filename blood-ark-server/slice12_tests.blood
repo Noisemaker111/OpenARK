@@ -13,7 +13,7 @@ priv fn s12_zero_alloc_boss_combat_tick(
     col: CollisionWorld,
     tick_num: u64,
 ) -> AiTickCounters {
-    step_ai_and_status_tick(mut actors, mut gp, col, FIXED_DT_30HZ, tick_num, GameplayMultipliers.stock())
+    step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, tick_num, GameplayMultipliers.stock())
 }
 
 test "Slice 12: live Broodmother & Megapithecus Boss Arena E2E with Rex squad combat, Trophy & atomic .arkprofile Tek persistence" {

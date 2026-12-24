@@ -2,6 +2,39 @@
 /// zero-alloc `CollisionWorld` queries (plus streaming real `.umap` file parsing).
 namespace blood_ark_server
 
+test "grounded dino sweep blocks on cooked cliff rock BodySetup" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let path = "/Game/PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Meshes/CliffRock_01"
+        let .Some(disk) = resolve_game_uasset_path(roots, path) else { assert false; return }
+        let rock = decode_external_uasset_body_setup(disk)
+        assert !rock.tris.is_empty()
+        let col = CollisionWorld.empty()
+        col.static_bvh = TriMeshBvh.build(rock.tris.clone(), 4u64, false)
+        let shapes = load_character_collision_shapes(roots)
+        for species in [SPECIES_DODO, SPECIES_REX] {
+            let shape = character_collision_shape(shapes, species)
+            let hit = false
+            for i in 0..rock.tris.len() {
+                let tri = rock.tris[i]
+                if f32_abs(tri.face_normal.z) > 0.2f32 { continue }
+                let center = tri.v0.add(tri.v1).add(tri.v2).scale(1.0f32 / 3.0f32)
+                let normal = Vec3.new(tri.face_normal.x, tri.face_normal.y, 0.0f32)
+                let offset = normal.scale(shape.radius * 3.0f32)
+                let feet = center.add(offset).sub(Vec3.new(0.0f32, 0.0f32, shape.half_height + CHARACTER_FLOOR_DIST))
+                let delta = offset.scale(-1.5f32)
+                if col.sweep_grounded_obstacle(feet, delta, shape, shape.floor_z) is .Some(contact) {
+                    if !contact.start_penetrating && contact.t > 0.0f32 && contact.t < 1.0f32 {
+                        hit = true
+                        break
+                    }
+                }
+            }
+            assert hit
+        }
+    }
+}
+
 priv fn build_test_px_convex_tetrahedron() -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(256u64)
     b.push_str("NXS")

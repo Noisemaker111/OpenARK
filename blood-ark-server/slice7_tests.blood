@@ -352,6 +352,9 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
         srv1.gameplay.targeting_team[i] = TEAM_PLAYER_BASE + 77i32
         srv1.gameplay.is_female[i] = if i == 0u64 { 1u8 } else { 0u8 }
         srv1.gameplay.mating_enabled[i] = 1u8
+        // The breeding pair is parked together before enabling mating, not wandering away.
+        srv1.gameplay.ai_state[i] = AI_STATE_TAMED_FOLLOW
+        srv1.gameplay.follow_target_idx[i] = -1i32
         srv1.gameplay.mating_progress[i] = 0.0f32
         srv1.gameplay.next_allowed_mating_time[i] = 0.0f32
         srv1.gameplay.stat_pts_hp[i] = if i == 0u64 { 30u16 } else { 40u16 }

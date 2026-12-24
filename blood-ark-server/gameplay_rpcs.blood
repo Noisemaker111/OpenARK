@@ -18,6 +18,37 @@ namespace blood_ark_server
 
 // ============================================================================
 // 1. Stock Survival Item Catalog, Engrams & Crafting Recipes
+
+@derive(Copy, Eq, Show)
+pub struct MeleeTraceSpec {
+    pub range: f32
+    pub radius: f32
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::AShooterWeapon (0x00f3baa0) FPVMeleeTraceFXRange and TheMeleeSwingRadius
+pub fn MeleeTraceSpec.native() -> MeleeTraceSpec {
+    MeleeTraceSpec { range: 135.0f32, radius: 24.0f32 }
+}
+
+/// @derived cooked UPrimalItem::WeaponTemplate and AShooterCharacter::DefaultWeapon; AShooterWeapon::DoMeleeAttack (0x00f47700)
+pub fn load_melee_trace_specs(roots: ArkMapRoots) -> Vec<MeleeTraceSpec> needs { std.sys.Fs } {
+    let out = Vec.new<MeleeTraceSpec>()
+    for k in ITEM_NONE..=MAX_ITEM_KIND {
+        let spec = item_spec(k)
+        let trace = MeleeTraceSpec.native()
+        let package = if k == ITEM_NONE {
+            read_cooked_class_reference(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest", "DefaultWeapon")
+        } else if spec.equippable && !spec.is_ranged {
+            read_cooked_class_reference(roots, spec.blueprint_path, "WeaponTemplate")
+        } else { "" }
+        if !package.is_empty() {
+            trace.range = read_cooked_class_f32(roots, package, "FPVMeleeTraceFXRange") ?? trace.range
+            trace.radius = read_cooked_class_f32(roots, package, "TheMeleeSwingRadius") ?? trace.radius
+        }
+        out.push(trace)
+    }
+    out
+}
 // ============================================================================
 
 pub const ITEM_NONE: u16 = 0u16

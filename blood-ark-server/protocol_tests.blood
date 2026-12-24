@@ -243,6 +243,27 @@ test "crafting recipes come from the cooked PrimalItem assets" {
     }
 }
 
+test "stock melee segment reaches a cooked dino capsule ahead and cannot reach behind" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        assert !roots.content_root.is_empty()
+        let shapes = load_character_collision_shapes(roots)
+        let dodo = character_collision_shape(shapes, SPECIES_DODO)
+        let rex = character_collision_shape(shapes, SPECIES_REX)
+        assert dodo.radius == 36.0f32 && dodo.half_height == 55.0f32 && dodo.step_height == 60.0f32
+        assert rex.radius == 215.0f32 && rex.half_height == 270.0f32
+        let swing = load_melee_trace_specs(roots)[ITEM_NONE.to_u64()]
+        let start = Vec3.new(0.0f32, 0.0f32, 64.0f32)
+        let delta = Vec3.new(swing.range, 0.0f32, 0.0f32)
+        let at = Vec3.new(100.0f32, 0.0f32, dodo.half_height)
+        assert melee_capsule_contact(start, delta, at, dodo, 0.0f32).is_some()
+        assert melee_capsule_contact(start, delta, Vec3.new(-1.0f32, 0.0f32, at.z), dodo, swing.radius).is_none()
+        let near_side = Vec3.new(at.x, dodo.radius + swing.radius * 0.5f32, at.z)
+        assert melee_capsule_contact(start, delta, near_side, dodo, 0.0f32).is_none()
+        assert melee_capsule_contact(start, delta, near_side, dodo, swing.radius).is_some()
+    }
+}
+
 test "engram costs and level points come from the cooked game data" {
     provide { std.sys.Host } {
         let book = load_engram_book(find_ark_content_roots(""))

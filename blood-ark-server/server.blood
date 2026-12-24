@@ -714,6 +714,7 @@ pub struct PeerSession {
     pub weapon_swap_seq: u32
     pub harvest_press_seq: u32
     pub last_harvest_tick: u64
+    pub view_pitch: f32
 }
 
 pub struct ArkServer {
@@ -835,6 +836,8 @@ pub struct ArkServer {
     /// Crafting recipes read from cooked `PrimalItem*.uasset`; empty until `load_cooked_content`.
     pub recipes: RecipeBook
     pub container_capacities: Vec<i32>
+    pub character_shapes: Vec<CharacterCollisionShape>
+    pub melee_traces: Vec<MeleeTraceSpec>
     pub corpse_lifespans: CorpseLifespans
     pub corpses: Vec<Corpse>
     /// Every `[NOT-1:1]` shortcut taken so far.
@@ -1004,6 +1007,8 @@ pub fn ArkServer.new(
         engrams: EngramBook.empty(),
         recipes: RecipeBook.empty(),
         container_capacities: Vec.new<i32>(),
+        character_shapes: Vec.new<CharacterCollisionShape>(),
+        melee_traces: Vec.new<MeleeTraceSpec>(),
         corpse_lifespans: CorpseLifespans.stock(),
         corpses: Vec.new<Corpse>(),
         shortcuts: ShortcutTally.new(),
@@ -1096,6 +1101,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         crate_indices: Vec.new<u64>(),
         crate_guids: Vec.new<NetworkGuid>(),
         last_structure_rev: 0u64,
+        view_pitch: 0.0f32,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -1186,12 +1192,43 @@ priv fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> Ne
     NetworkGuid.invalid()
 }
 
-/// The server keeps a walking dino's `pz` on the ground; stock places an actor by its capsule
-/// centre, and stock peers currently see every dino as a Dodo (`CapsuleHalfHeight` 55).
+/// The simulation keeps a walking dino's `pz` at its feet; stock uses the capsule centre.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
 priv fn ArkServer.dino_replicated_pos(srv: ArkServer, i: u64) -> Vec3 {
-    let lift = if srv.actors.mode[i] == MODE_WALKING { 55.0f32 } else { 0.0f32 }
+    let lift = if srv.actors.mode[i] == MODE_WALKING && i < srv.gameplay.len() {
+        character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+    } else { 0.0f32 }
     Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + lift)
+}
+
+/// Stock takes the first eye-ray hit, then tries a sphere sweep along the same view segment.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700), AShooterCharacter::GetPawnViewLocation (0x00ba2d10), APawn::APawn BaseEyeHeight
+pub fn ArkServer.trace_survivor_melee(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<u64> {
+    let k = weapon.to_u64()
+    let trace = if k < srv.melee_traces.len() { srv.melee_traces[k] } else { MeleeTraceSpec.native() }
+    let start = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let pitch = pitch_deg * (std.f32.PI / 180.0f32)
+    let cp = std.f32.cos(pitch)
+    let delta = Vec3.new(cp * std.f32.cos(yaw), cp * std.f32.sin(yaw), std.f32.sin(pitch)).scale(trace.range)
+    for sweep in [0.0f32, trace.radius] {
+        let world_hit = if sweep == 0.0f32 { srv.collision.raycast(start, delta, 1.0f32) }
+            else { srv.collision.sweep_sphere(start, delta, sweep, 1.0f32) }
+        let best_t = match world_hit { .Some(hit) => hit.t, .None => 2.0f32 }
+        let best: Option<u64> = .None
+        for j in 0..srv.actors.len() {
+            if j == ai || srv.actors.kind[j] == KIND_PLAYER || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
+            let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[j])
+            if melee_capsule_contact(start, delta, srv.dino_replicated_pos(j), shape, sweep) is .Some(t) {
+                if t < best_t { best_t = t; best = .Some(j) }
+            }
+        }
+        if best is .Some(j) {
+            if srv.gameplay.is_tamed[j] != 0u8 && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { return .None }
+            return best
+        }
+    }
+    .None
 }
 
 priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValue> {
@@ -1303,6 +1340,8 @@ pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements and APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
     let roots = find_ark_content_roots(map_dir)
+    srv.character_shapes = load_character_collision_shapes(roots)
+    srv.melee_traces = load_melee_trace_specs(roots)
     srv.recipes = load_recipe_book(roots)
     srv.container_capacities.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
@@ -1483,6 +1522,7 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         crate_indices: Vec.new<u64>(),
         crate_guids: Vec.new<NetworkGuid>(),
         last_structure_rev: 0u64,
+        view_pitch: 0.0f32,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -2245,7 +2285,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i)
         }
     }
-    let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, dt, srv.tick_count, srv.multipliers)
+    let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
     srv.step_corpses()
     // Tick harvestable foliage regrowth (only visits depleted nodes: O(depleted), 0 allocs!)
     let _ = srv.foliage.step_regrowth(dt)
@@ -4091,7 +4131,11 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
         let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 90.0f32)
         let best_dino = -1i32
         let best_d2 = wspec.range_cm * wspec.range_cm
-        if !is_alt {
+        if !is_alt && !wspec.is_ranged {
+            if srv.trace_survivor_melee(ai, srv.peers[pi].view_pitch, wspec.kind) is .Some(vi) {
+                best_dino = vi.to_i32()
+            }
+        } else if !is_alt {
             for j in 0..srv.actors.len() {
                 if j == ai || srv.actors.kind[j] == KIND_PLAYER || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 {
                     continue
@@ -4570,6 +4614,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
 /// `ClientAdjustPosition` or `ClientAckGoodMove`.
 priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    srv.peers[pi].view_pitch = (mv.view >> 16u32).to_f32() * (360.0f32 / 65536.0f32)
     let auth_pos = Vec3.zero()
     let auth_vel = Vec3.zero()
     let blocked = false
@@ -7003,6 +7048,21 @@ pub fn run_survival_loop_e2e(
                     if srv.peers[0].player_actor_idx is .Some(pai) {
                         srv.actors.px[0] = srv.actors.px[pai] + 100.0f32
                         srv.actors.py[0] = srv.actors.py[pai]
+                        let target = srv.dino_replicated_pos(0u64)
+                        let dz = target.z - (srv.actors.pz[pai] + 64.0f32)
+                        let angle = std.f32.atan2(dz, target.x - srv.actors.px[pai])
+                        let turns = std.f32.rem_euclid(angle / (2.0f32 * std.f32.PI), 1.0f32)
+                        let view = (turns * 65536.0f32).to_u32() << 16u32
+                        let args = Vec.new<RepPropValue>()
+                        args.push(.Float { v: step.to_f32() * FIXED_DT_30HZ })
+                        args.push(.Byte { v: 0u8 })
+                        args.push(.UInt32 { v: view })
+                        let channel = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, cl.char_guid, layout_char)
+                        let _ = try {
+                            let (b, _) = channel.build_client_rpc_bunch(mv_nc, cl.move_comp_guid, "ServerMoveOnlyRotation", args, mut cl.pm, cl.guid_cache)?
+                            cl.conn.send_bunch(move b)?
+                            true
+                        } catch { NetError { .. } => false }
                     }
                     send_survival_pc_rpc(cfd, mut cl, game_addr, layout_pc, pc_nc, "ServerStartWeaponFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))?
                 } else {

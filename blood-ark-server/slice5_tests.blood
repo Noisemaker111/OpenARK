@@ -23,7 +23,7 @@ priv fn run_zero_alloc_ai_ticks(
 ) -> AiTickCounters {
     let acc = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, wakeups: 0u32 }
     for t in 0..ticks {
-        let c = step_ai_and_status_tick(mut actors, mut gp, col, FIXED_DT_30HZ, t, mults)
+        let c = step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, t, mults)
         acc.attacks_landed += c.attacks_landed
         acc.tames_completed += c.tames_completed
         acc.tame_bites_eaten += c.tame_bites_eaten

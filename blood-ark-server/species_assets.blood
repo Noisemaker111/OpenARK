@@ -7,6 +7,42 @@ namespace blood_ark_server
 pub const DINO_SPECIES_FIRST: u16 = 1u16
 pub const DINO_SPECIES_LAST: u16 = 14u16
 
+@derive(Copy, Eq, Show)
+pub struct CharacterCollisionShape {
+    pub radius: f32
+    pub half_height: f32
+    pub step_height: f32
+    pub floor_z: f32
+    pub tamed_floor_z: f32
+}
+
+/// @derived ShooterGameServer.pdb ACharacter::ACharacter (0x024abb60), UCharacterMovementComponent::UCharacterMovementComponent (0x024b2700)
+pub fn CharacterCollisionShape.native() -> CharacterCollisionShape {
+    CharacterCollisionShape { radius: 34.0f32, half_height: 88.0f32, step_height: 45.0f32, floor_z: 0.71f32, tamed_floor_z: 0.71f32 }
+}
+
+/// @derived cooked CollisionCylinder and CharMoveComp subobjects in PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset and inherited dino defaults
+pub fn load_character_collision_shapes(roots: ArkMapRoots) -> Vec<CharacterCollisionShape> needs { std.sys.Fs } {
+    let out = Vec.new<CharacterCollisionShape>()
+    for kind in 0u16..=DINO_SPECIES_LAST {
+        let shape = CharacterCollisionShape.native()
+        let path = if kind == SPECIES_PLAYER { "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest" } else { species_asset(kind).bp_package }
+        shape.radius = read_cooked_subobject_f32(roots, path, "CollisionCylinder", "CapsuleRadius") ?? shape.radius
+        shape.half_height = read_cooked_subobject_f32(roots, path, "CollisionCylinder", "CapsuleHalfHeight") ?? shape.half_height
+        shape.step_height = read_cooked_subobject_f32(roots, path, "CharMoveComp", "MaxStepHeight") ?? shape.step_height
+        shape.floor_z = read_cooked_subobject_f32(roots, path, "CharMoveComp", "WalkableFloorZ") ?? shape.floor_z
+        shape.tamed_floor_z = read_cooked_class_f32(roots, path, "TamedWalkableFloorZ") ?? shape.floor_z
+        out.push(shape)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb ACharacter::ACharacter (0x024abb60), default collision subobject of an uncooked ACharacter
+pub fn character_collision_shape(shapes: Vec<CharacterCollisionShape>, species: u16) -> CharacterCollisionShape {
+    let i = species.to_u64()
+    if i < shapes.len() { shapes[i] } else { CharacterCollisionShape.native() }
+}
+
 @derive(Eq, Show)
 pub struct SpeciesAsset {
     pub bp_package: str

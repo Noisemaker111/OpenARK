@@ -2109,6 +2109,15 @@ pub fn TriMeshBvh.sweep_capsule(
     half_height: f32,
     t_max_in: f32,
 ) -> Option<PhysHit> {
+    bvh.sweep_capsule_filtered(start, delta, radius, half_height, t_max_in, .None)
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
+@budget(max_heap_allocs: 0)
+priv fn TriMeshBvh.sweep_capsule_filtered(
+    bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
+    walkable_floor_z: Option<f32>,
+) -> Option<PhysHit> {
     if bvh.nodes.is_empty() {
         return .None
     }
@@ -2155,6 +2164,9 @@ pub fn TriMeshBvh.sweep_capsule(
                     tri.v0, tri.v1, tri.v2, tri.face_normal,
                     bvh.double_sided, tri.face_index, tri.material_index,
                 ) is .Some(h) {
+                    if walkable_floor_z is .Some(z) {
+                        if h.normal.z >= z || (h.start_penetrating && h.normal.dot(delta) >= 0.0f32) { continue }
+                    }
                     if hit_is_better(h, best) {
                         t_max = h.t
                         best = .Some(h)
@@ -3019,6 +3031,45 @@ pub const SURVIVOR_WALKABLE_FLOOR_Z: f32 = 0.7771459f32
 /// its floor.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight
 pub const CHARACTER_FLOOR_DIST: f32 = 2.15f32
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UCharacterMovementComponent::IsWalkable
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.sweep_grounded_obstacle(w: CollisionWorld, feet: Vec3, delta: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> Option<PhysHit> {
+    let center = feet.add(Vec3.new(0.0f32, 0.0f32, shape.half_height + CHARACTER_FLOOR_DIST))
+    w.static_bvh.sweep_capsule_filtered(center, delta, shape.radius, f32_max(shape.half_height - shape.radius, 0.0f32), 1.0f32, .Some(floor_z))
+}
+
+/// First contact of a segment with an upright capsule expanded by the melee sweep sphere.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700), UWorld::LineTraceSingle and UWorld::SweepSingle
+pub fn melee_capsule_contact(start: Vec3, delta: Vec3, center: Vec3, shape: CharacterCollisionShape, sweep_radius: f32) -> Option<f32> {
+    let rel = start.sub(center)
+    if center.sub(start).dot(delta) < 0.0f32 { return .None }
+    let stem = f32_max(0.0f32, shape.half_height - shape.radius)
+    let radius = shape.radius + sweep_radius
+    let radial_sq = rel.x * rel.x + rel.y * rel.y
+    let dz = rel.z - clamp_f32(rel.z, -stem, stem)
+    if radial_sq + dz * dz <= radius * radius { return .Some(0.0f32) }
+    let best = 2.0f32
+    let a = delta.x * delta.x + delta.y * delta.y
+    let b = rel.x * delta.x + rel.y * delta.y
+    let d = b * b - a * (radial_sq - radius * radius)
+    if a > 0.0f32 && d >= 0.0f32 {
+        let t = (-b - std.f32.sqrt(d)) / a
+        if t >= 0.0f32 && std.f32.abs(rel.z + t * delta.z) <= stem { best = t }
+    }
+    let a3 = delta.len_sq()
+    if a3 > 0.0f32 {
+        for z in [-stem, stem] {
+            let off = Vec3.new(rel.x, rel.y, rel.z - z)
+            let dot = off.dot(delta)
+            let disc = dot * dot - a3 * (off.len_sq() - radius * radius)
+            if disc < 0.0f32 { continue }
+            let t = (-dot - std.f32.sqrt(disc)) / a3
+            if t >= 0.0f32 && t < best { best = t }
+        }
+    }
+    if best <= 1.0f32 { .Some(best) } else { .None }
+}
 
 /// Whether this hit stops a walking character: a surface too steep to walk on, met head on. UE
 /// ignores an initial overlap the move is already leaving.
