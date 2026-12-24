@@ -354,7 +354,6 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
         let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir(map_dir, 2u64, 0u64, 32u64)?) } catch { UmapError { .. } => .None }
         if mb.is_some() { map_booted = true }
     }
-    srv.world_events.spawn_interval_secs = 0.0f32
     srv.world_events.mating_duration_secs = .Some(1.5f32)
     srv.world_events.egg_incubation_secs = .Some(2.0f32)
     srv.world_events.ambient_temp_override = .Some(33.0f32)
@@ -456,7 +455,14 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
     let dismounted_ok = srv.gameplay.mounted_dino_idx[pai] == -1i32
 
     // 2. Spawn Supply Drop Beacon + step simulation for descent, mating, egg incubation & baby hatch!
-    let (sci, _, crate_ag, crate_ig) = srv.world_events.spawn_supply_crate(SUPPLY_TIER_WHITE, 350.0f32, 0.0f32, 120.0f32, srv.collision, mut srv.guid_cache)
+    srv.dino_registry.roots = find_ark_content_roots(map_dir)
+    srv.load_crate_rules("/Game/PrimalEarth/Structures/SupplyCrate_Level03")
+    let _ = srv.spawn_cooked_crate("/Game/PrimalEarth/Structures/SupplyCrate_Level03", 350.0f32, 0.0f32, 0.0f32, -1i32)
+    let sci = srv.world_events.crates.len() - 1u64
+    let crate_ag = srv.world_events.crates[sci].actor_guid
+    let crate_ig = srv.world_events.crates[sci].inv_guid
+    // Skip to the last second of the cooked descent.
+    srv.world_events.crates[sci].age = srv.world_events.crates[sci].descent_secs - 1.0f32
     for _ in 0..140 {
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
         srv.tick_count += 1u64
@@ -486,7 +492,7 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
 
     Slice7WorldE2eReport {
         map_dir_booted: map_booted,
-        cooked_crates_loaded: srv.world_events.cooked_crates_loaded,
+        cooked_crates_loaded: srv.drops.rules.len(),
         cooked_eggs_loaded: srv.world_events.cooked_eggs_loaded,
         saddle_equipped_ok,
         mounted_ok,

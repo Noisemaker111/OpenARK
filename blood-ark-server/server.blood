@@ -37,7 +37,7 @@ pub const CH_IDX_PLAYER_WEAPON_POOL_BASE: u32 = 48u32
 
 pub const CH_IDX_FIRST_SUPPLY_CRATE: u32 = 32u32
 
-pub const MAX_REPLICATED_CRATES_PER_PEER: u64 = 6u64
+pub const MAX_REPLICATED_CRATES_PER_PEER: u64 = 16u64
 
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
@@ -109,6 +109,7 @@ pub struct ArkServer {
     pub foliage: FoliageHarvestGrid
     pub structures: StructureWorld
     pub world_events: WorldEventsState
+    pub drops: SupplyDrops
     pub cluster_cfg: ClusterConfig
     pub cluster_claim_seq: u64
     pub chat_history: ChatHistory
@@ -321,6 +322,7 @@ pub fn ArkServer.new(
         foliage: FoliageHarvestGrid.empty(),
         structures: StructureWorld.new(),
         world_events: WorldEventsState.new(),
+        drops: SupplyDrops.off(),
         cluster_cfg: ClusterConfig.disabled(),
         cluster_claim_seq: 1u64,
         chat_history: ChatHistory.new(),
@@ -811,7 +813,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.day_time_secs = srv.day_time_secs - 86400.0f32
         srv.day_number += 1i32
     }
-    srv.world_events.step_supply_crates(srv.collision, dt, mut srv.guid_cache)
+    srv.step_supply_drops(dt)
     srv.step_breeding(dt)
     // Tick active Obelisk Boss Arena encounter (phases, minions, victory Element/Tek rewards & return)
     let boss_ev = step_boss_arena_tick(

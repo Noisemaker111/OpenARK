@@ -639,6 +639,13 @@ pub fn sync_live_world_into_save_indexed(
     (actors_synced, items_synced)
 }
 
+/// @derived ShooterGame/Content cooked Blueprint package to its generated class name
+priv fn crate_save_class(package: str) -> str {
+    let path = crate_class_path(package)
+    let dot = path.find(".") catch { std.NotFound { .. } => return path }
+    path[dot + 1u64..path.len()].clone()
+}
+
 /// Patches active `SupplyCrate` beacons and grounded `FertilizedEggActor`s into `save`
 /// without shifting any existing `SaveObject` indices. Returns `(crates_synced, eggs_synced, items_synced)`.
 pub fn sync_world_events_into_save(
@@ -663,7 +670,7 @@ pub fn sync_world_events_into_save_indexed(
         let c_state = crates[ci].state
         let c_saved_idx = crates[ci].save_object_index
         let c_id = crates[ci].crate_id
-        let c_tier = crates[ci].tier
+        let c_package = crates[ci].package.clone()
         let cx = crates[ci].x
         let cy = crates[ci].y
         let cz = crates[ci].z
@@ -673,13 +680,12 @@ pub fn sync_world_events_into_save_indexed(
         let obj_idx: u64 = if c_saved_idx >= 0i64 && c_saved_idx.to_u64() < save.objects.len() {
             c_saved_idx.to_u64()
         } else {
-            let sp = supply_tier_spec(c_tier)
-            let cls_ref = ws_intern_name_idx(mut save, mut idx, "SupplyCrate_${sp.name}_C")
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, crate_save_class(c_package))
             let created_idx = save.objects.len()
             let onames = Vec.with_capacity<NameRef>(1u64)
             onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
             save.objects.push(SaveObject {
-                guid: Guid { a: c_id, b: 0x5099u32, c: c_tier.to_u32(), d: 0x0007u32 },
+                guid: Guid { a: c_id, b: 0x5099u32, c: 0u32, d: 0x0007u32 },
                 class_name: cls_ref,
                 is_item: 0i32,
                 names: move onames,
@@ -697,11 +703,15 @@ pub fn sync_world_events_into_save_indexed(
         let c = crates[ci]
         save.objects[obj_idx].location = .Some(ActorTransform { x: c.x, y: c.y, z: c.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
         ws_set_u32(mut save, mut idx, obj_idx, "SupplyCrateID", 0i32, c.crate_id)
-        ws_set_u16(mut save, mut idx, obj_idx, "CrateTier", 0i32, c.tier.to_u16())
+        ws_set_str(mut save, mut idx, obj_idx, "CratePackage", 0i32, c.package.clone())
         ws_set_u16(mut save, mut idx, obj_idx, "CrateState", 0i32, c.state.to_u16())
         ws_set_i32(mut save, mut idx, obj_idx, "MinLevelToAccess", 0i32, c.min_level)
         ws_set_f32(mut save, mut idx, obj_idx, "GroundZ", 0i32, c.ground_z)
-        ws_set_f32(mut save, mut idx, obj_idx, "RemainingLifetime", 0i32, c.remaining_lifetime)
+        ws_set_i32(mut save, mut idx, obj_idx, "MaxLevelToAccess", 0i32, c.max_level)
+        ws_set_f32(mut save, mut idx, obj_idx, "CrateAge", 0i32, c.age)
+        ws_set_f32(mut save, mut idx, obj_idx, "DescentSecs", 0i32, c.descent_secs)
+        ws_set_f32(mut save, mut idx, obj_idx, "LifetimeSecs", 0i32, c.lifetime_secs)
+        ws_set_i32(mut save, mut idx, obj_idx, "SpawnVolume", 0i32, c.volume)
         let item_refs = Vec.with_capacity<i32>(c.inventory.items.len())
         for ki in 0..c.inventory.items.len() {
             let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), c.inventory.items[ki])
@@ -804,27 +814,32 @@ pub fn hydrate_world_events_from_save(
             if state == SUPPLY_STATE_EXPIRED { continue }
             let cid = cid_u64.to_u32()
             if cid >= ev.next_crate_id { ev.next_crate_id = cid + 1u32 }
-            let tier = (ws_read_u64(save, obj, "CrateTier", 0i32) ?? 0u64).to_u8()
-            let sp = supply_tier_spec(tier)
+            // A crate without its class (saved before the cooked volumes) is not brought back.
+            let package = ws_read_str(save, obj, "CratePackage", 0i32) ?? ""
+            if package.is_empty() { continue }
             let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
-            let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_${sp.name}_$cid")
+            let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$cid")
             let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
             let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32)
             inv.inv_guid = ig
             items_loaded += lit
             ev.crates.push(SupplyCrate {
                 crate_id: cid,
-                tier,
+                class_guid: guid_cache.register_static_path(crate_class_path(package.clone()), Guid.zero()),
+                package,
                 state,
-                min_level: (ws_read_i64(save, obj, "MinLevelToAccess", 0i32) ?? sp.min_level.to_i64()).to_i32(),
+                min_level: (ws_read_i64(save, obj, "MinLevelToAccess", 0i32) ?? 0i64).to_i32(),
+                max_level: (ws_read_i64(save, obj, "MaxLevelToAccess", 0i32) ?? 0i64).to_i32(),
                 actor_guid: ag,
                 inv_guid: ig,
                 x: loc.x,
                 y: loc.y,
                 z: loc.z,
                 ground_z: ws_read_f32(save, obj, "GroundZ", 0i32) ?? loc.z,
-                descent_speed: SUPPLY_DROP_DESCENT_SPEED_CM_S,
-                remaining_lifetime: ws_read_f32(save, obj, "RemainingLifetime", 0i32) ?? SUPPLY_DROP_LIFETIME_SECS,
+                age: ws_read_f32(save, obj, "CrateAge", 0i32) ?? 0.0f32,
+                descent_secs: ws_read_f32(save, obj, "DescentSecs", 0i32) ?? 0.0f32,
+                lifetime_secs: ws_read_f32(save, obj, "LifetimeSecs", 0i32) ?? 0.0f32,
+                volume: (ws_read_i64(save, obj, "SpawnVolume", 0i32) ?? -1i64).to_i32(),
                 save_object_index: oi.to_i64(),
                 inventory: move inv,
             })

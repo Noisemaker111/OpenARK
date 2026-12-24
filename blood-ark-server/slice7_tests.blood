@@ -299,46 +299,6 @@ test "live two-server loopback UDP cluster transfer: upload on Server A -> claim
     }
 }
 
-test "supply drop beacons: descent, landing on terrain, level gate, loot transfer & empty/expiry cleanup" {
-    let col = CollisionWorld.build_island_beach_fixture()
-    let gc = NetGuidCache.new()
-    let ev = WorldEventsState.new()
-    ev.spawn_interval_secs = 0.0f32 // manual spawn control
-
-    // Spawn a Blue (Level 25) supply drop 480 cm above beach ground
-    let (ci, cid, _, _) = ev.spawn_supply_crate(SUPPLY_TIER_BLUE, 400.0f32, 0.0f32, 480.0f32, col, mut gc)
-    assert cid == 1u32
-    assert ev.crates[ci].state == SUPPLY_STATE_DESCENDING
-    assert ev.crates[ci].z > ev.crates[ci].ground_z + 400.0f32
-    assert !ev.can_access_crate(ci, 99i32) // cannot access while descending!
-
-    // Step 2.5 seconds of descent -> lands cleanly on terrain heightfield!
-    for _ in 0..75 {
-        ev.step_supply_crates(col, FIXED_DT_30HZ, mut gc)
-    }
-    assert ev.crates[ci].state == SUPPLY_STATE_LANDED
-    assert f32_abs(ev.crates[ci].z - ev.crates[ci].ground_z) < 0.5f32
-    assert !ev.can_access_crate(ci, 10i32) // below min_level 25!
-    assert ev.can_access_crate(ci, 25i32) // meets min_level 25!
-    assert ev.crates[ci].inventory.items.len() >= 3u64
-
-    // Loot all items -> empty cleanup marks crate EXPIRED!
-    ev.crates[ci].inventory.items.clear()
-    assert ev.check_crate_empty_cleanup(ci)
-    assert ev.crates[ci].state == SUPPLY_STATE_EXPIRED
-    assert ev.total_crates_looted == 1u64
-    assert ev.active_crate_count() == 0u64
-
-    // Spawn a second crate and verify timer expiry cleanup!
-    let (ci2, _, _, _) = ev.spawn_supply_crate(SUPPLY_TIER_WHITE, 500.0f32, 0.0f32, 10.0f32, col, mut gc)
-    ev.step_supply_crates(col, 1.0f32, mut gc)
-    assert ev.crates[ci2].state == SUPPLY_STATE_LANDED
-    ev.crates[ci2].remaining_lifetime = 0.5f32
-    ev.step_supply_crates(col, 1.0f32, mut gc)
-    assert ev.crates[ci2].state == SUPPLY_STATE_EXPIRED
-    assert ev.total_crates_expired == 1u64
-}
-
 test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ark v9 save/reload" {
     provide { std.sys.Host } {
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_s7_breed_") catch { std.sys.IoError { .. } => { assert false; return } }
@@ -351,7 +311,6 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
 
     let srv1 = ArkServer.new("OpenARK Slice 7 Breed", "TheIsland", 17777u16, spawn_dino_herd(2u64))
     srv1.attach_world_save(save_path, .Some(move base), 0u64)
-    srv1.world_events.spawn_interval_secs = 0.0f32
     srv1.load_breeding_facts(find_ark_content_roots(""), SPECIES_REX, species_asset(SPECIES_REX).bp_package)
     srv1.world_events.mating_duration_secs = .Some(2.0f32)
     srv1.world_events.egg_incubation_secs = .Some(4.0f32)
@@ -395,8 +354,11 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     assert equip_dino_saddle(mut srv1.inventories[0], mut srv1.gameplay, 0u64, rsid).is_some()
 
     // Also spawn a landed Supply Crate so it persists across atomic save/reload too!
-    let (sci, _, _, _) = srv1.world_events.spawn_supply_crate(SUPPLY_TIER_RED, 800.0f32, 0.0f32, 5.0f32, srv1.collision, mut srv1.guid_cache)
-    srv1.world_events.step_supply_crates(srv1.collision, 1.0f32, mut srv1.guid_cache)
+    srv1.dino_registry.roots = find_ark_content_roots("")
+    srv1.load_crate_rules("/Game/PrimalEarth/Structures/SupplyCrate_Level60")
+    let .Some(sci) = srv1.spawn_cooked_crate("/Game/PrimalEarth/Structures/SupplyCrate_Level60", 800.0f32, 0.0f32, 0.0f32, -1i32) else { assert false; return }
+    srv1.world_events.crates[sci].age = srv1.world_events.crates[sci].descent_secs
+    srv1.step_supply_drops(FIXED_DT_30HZ)
     assert srv1.world_events.crates[sci].state == SUPPLY_STATE_LANDED
 
     // 1. Step 2.2s of mating -> fertilized Rex egg is laid!
@@ -443,7 +405,7 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     } else {
         assert false
     }
-    assert srv2.world_events.crates.len() == 1u64 && srv2.world_events.crates[0].tier == SUPPLY_TIER_RED
+    assert srv2.world_events.crates.len() == 1u64 && srv2.world_events.crates[0].package == "/Game/PrimalEarth/Structures/SupplyCrate_Level60"
     assert srv2.world_events.crates[0].inventory.items.len() >= 3u64
     assert srv2.world_events.eggs.len() == 1u64
     assert f32_abs(srv2.world_events.eggs[0].incubation_progress - mid_prog) < 0.01f32
@@ -458,7 +420,6 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     assert found_saddled_mom
 
     // 4. Finish incubation on reloaded srv2 -> baby Rex hatches with inherited stats & tribe ownership!
-    srv2.world_events.spawn_interval_secs = 0.0f32
     srv2.load_breeding_facts(find_ark_content_roots(""), SPECIES_REX, species_asset(SPECIES_REX).bp_package)
     srv2.world_events.ambient_temp_override = .Some(33.0f32)
     srv2.world_events.baby_maturation_secs = .Some(2.0f32)

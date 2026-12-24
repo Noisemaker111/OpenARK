@@ -197,47 +197,8 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         }
         // 5. Harvested foliage: hide, show, and the hidden set for actors newly in range.
         srv.replicate_foliage(pi)
-        // 5. Replicate active descending / landed `SupplyCrate` beacons (`CH_IDX_FIRST_SUPPLY_CRATE + k`)
-        if srv.peers[pi].last_events_rev != srv.world_events.rep_revision {
-            let max_c = if srv.world_events.crates.len() < MAX_REPLICATED_CRATES_PER_PEER {
-                srv.world_events.crates.len()
-            } else {
-                MAX_REPLICATED_CRATES_PER_PEER
-            }
-            while srv.peers[pi].crate_channels.len() < max_c {
-                let ci = srv.peers[pi].crate_channels.len()
-                let cr = srv.world_events.crates[ci]
-                let ch_idx = CH_IDX_FIRST_SUPPLY_CRATE + ci.to_u32()
-                srv.peers[pi].crate_channels.push(ActorChannel.new(ch_idx, cr.actor_guid, srv.layout_supply_crate))
-                srv.peers[pi].crate_indices.push(ci)
-                srv.peers[pi].crate_guids.push(cr.actor_guid)
-            }
-            for k in 0..srv.peers[pi].crate_channels.len() {
-                let ci = srv.peers[pi].crate_indices[k]
-                let cr = srv.world_events.crates[ci]
-                let cvals = build_supply_crate_rep_values(srv.layout_supply_crate, cr)
-                let cspawn = ActorSpawnHeader.dynamic(
-                    cr.actor_guid,
-                    srv.event_guids.crate_guid(cr.tier),
-                    Vec3.new(cr.x, cr.y, cr.z),
-                    Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
-                )
-                let cmbm = Vec.with_capacity<NetworkGuid>(1u64)
-                cmbm.push(cr.inv_guid)
-                if (try {
-                    srv.peers[pi].crate_channels[k].replicate_properties(
-                        cspawn, cmbm, srv.layout_supply_crate, cvals, sim_flags,
-                        mut srv.peers[pi].package_map, srv.guid_cache,
-                    )?
-                } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-                    let was_open = b.open
-                    if srv.queue_peer_bunch(pi, move b, ex) && was_open {
-                        srv.peers[pi].actor_spawns_sent += 1u64
-                    }
-                }
-            }
-            srv.peers[pi].last_events_rev = srv.world_events.rep_revision
-        }
+        // 5. Supply crates in range.
+        srv.replicate_crates(pi, sim_flags)
         let sent = srv.flush_peer(pi, game_fd)
         if sent > 0u64 {
             srv.peers[pi].rep_packets_sent += sent

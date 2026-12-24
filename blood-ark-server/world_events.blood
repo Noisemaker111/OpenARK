@@ -1,95 +1,8 @@
-/// Supply Drop Beacons & Tamed Dino Breeding / Egg Incubation / Baby Hatching (`world_events.blood`).
-///
-/// Implements two core ARK world-lifecycle systems grounded on real cooked `TheIsland` assets:
-/// 1. **Periodic Descending Supply Drop Crates (`SupplyCrate`)**:
-///    - 6 real cooked ARK loot tiers (`SupplyCrate_Level03` White -> `SupplyCrate_Level60` Red)
-///    - Reads real cooked `SupplyCrate_Level*.uasset` CDO properties when `--map-dir` points to a
-///      real ARK install, spawns descending beacons high above real `TheIsland` terrain, grounds
-///      them via `CollisionWorld.ground_z_at`, exposes loot inventories via `ServerMultiUse` +
-///      `ServerTransferFromRemoteInventory` (enforcing survivor level requirements), replicates via
-///      UE 4.5 `FRepLayout`, and cleans up cleanly on empty or timer expiry.
-/// 2. **Tamed Dino Mating -> Fertilized Egg -> Temperature Incubation -> Baby Dino Hatch**:
-///    - Same-species opposite-sex tamed tribe dinos with `mating_enabled` advance `MatingProgress`
-///      and drop a grounded fertilized egg (`PrimalItemConsumable_Egg_*_Fertilized_C`) with
-///      inherited parent stat rolls (55% higher-parent ARK formula + mutation roll).
-///    - Temperature-checked incubation (using diurnal ambient temperature + nearby Campfire heat
-///      bonuses, pausing & decaying egg health when too cold or too hot) -> hatches into a live
-///      tribe-owned baby dino in `WorldActor.SoA` + `ActorGameplay.SoA` with maturation!
+/// Tamed dino mating, fertilized eggs, incubation and baby hatching, plus the world state the supply
+/// crates (`supply_crates.blood`) live in.
 namespace blood_ark_server
 
-// ============================================================================
-// 1. Supply Drop Tiers, Cooked Asset Paths & Loot Tables
-// ============================================================================
-
-pub const SUPPLY_TIER_WHITE: u8 = 0u8
-pub const SUPPLY_TIER_GREEN: u8 = 1u8
-pub const SUPPLY_TIER_BLUE: u8 = 2u8
-pub const SUPPLY_TIER_PURPLE: u8 = 3u8
-pub const SUPPLY_TIER_YELLOW: u8 = 4u8
-pub const SUPPLY_TIER_RED: u8 = 5u8
-
-pub const SUPPLY_STATE_DESCENDING: u8 = 0u8
-pub const SUPPLY_STATE_LANDED: u8 = 1u8
-pub const SUPPLY_STATE_EXPIRED: u8 = 2u8
-
-pub const SUPPLY_DROP_SPAWN_ALTITUDE_CM: f32 = 3600.0f32
-pub const SUPPLY_DROP_DESCENT_SPEED_CM_S: f32 = 240.0f32
-pub const SUPPLY_DROP_LIFETIME_SECS: f32 = 300.0f32
-pub const DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS: f32 = 120.0f32
-
 pub const MATING_RANGE_CM: f32 = 800.0f32
-
-@derive(Eq, Show)
-pub struct SupplyTierSpec {
-    pub tier: u8
-    pub name: str
-    pub min_level: i32
-    pub uasset_path: str
-    pub blueprint_path: str
-}
-
-pub fn supply_tier_spec(tier: u8) -> SupplyTierSpec {
-    if tier == SUPPLY_TIER_WHITE {
-        return SupplyTierSpec {
-            tier, name: "White", min_level: 3i32,
-            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level03",
-            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level03.SupplyCrate_Level03_C",
-        }
-    }
-    if tier == SUPPLY_TIER_GREEN {
-        return SupplyTierSpec {
-            tier, name: "Green", min_level: 15i32,
-            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level15",
-            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level15.SupplyCrate_Level15_C",
-        }
-    }
-    if tier == SUPPLY_TIER_BLUE {
-        return SupplyTierSpec {
-            tier, name: "Blue", min_level: 25i32,
-            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level25",
-            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level25.SupplyCrate_Level25_C",
-        }
-    }
-    if tier == SUPPLY_TIER_PURPLE {
-        return SupplyTierSpec {
-            tier, name: "Purple", min_level: 35i32,
-            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level35",
-            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level35.SupplyCrate_Level35_C",
-        }
-    }
-    if tier == SUPPLY_TIER_YELLOW {
-        return SupplyTierSpec {
-            tier, name: "Yellow", min_level: 45i32,
-            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level45",
-            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level45.SupplyCrate_Level45_C",
-        }
-    }
-    SupplyTierSpec {
-        tier: SUPPLY_TIER_RED, name: "Red", min_level: 60i32,
-        uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level60",
-        blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level60.SupplyCrate_Level60_C",
-    }
-}
 
 pub fn egg_uasset_path_for_species(species_id: u16) -> str {
     if species_id == SPECIES_DODO { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Dodo_Fertilized" }
@@ -114,33 +27,19 @@ pub fn egg_blueprint_path_for_species(species_id: u16) -> str {
     else { "${base}.PrimalItemConsumable_Egg_Dodo_Fertilized_C" }
 }
 
-/// Static NetGUID registry for all 6 cooked `SupplyCrate_Level*` beacons and 7 fertilized egg classes.
+/// Static NetGUID registry of the fertilized egg classes.
 pub struct WorldEventGuidRegistry {
-    pub crate_guids: Map<u8, NetworkGuid>
     pub egg_guids: Map<u16, NetworkGuid>
 }
 
 pub fn WorldEventGuidRegistry.register_all(mut cache: NetGuidCache) -> WorldEventGuidRegistry {
-    let cm = Map.new<u8, NetworkGuid>()
-    for t in 0u8..=5u8 {
-        let sp = supply_tier_spec(t)
-        let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
-        cm.insert(t, g)
-    }
     let em = Map.new<u16, NetworkGuid>()
     for sp_id in 1u16..=7u16 {
         let bp = egg_blueprint_path_for_species(sp_id)
         let g = cache.register_static_path(bp, Guid.zero())
         em.insert(sp_id, g)
     }
-    WorldEventGuidRegistry {
-        crate_guids: move cm,
-        egg_guids: move em,
-    }
-}
-
-pub fn WorldEventGuidRegistry.crate_guid(reg: WorldEventGuidRegistry, tier: u8) -> NetworkGuid {
-    reg.crate_guids.lookup(tier) ?? NetworkGuid.invalid()
+    WorldEventGuidRegistry { egg_guids: move em }
 }
 
 pub fn WorldEventGuidRegistry.egg_guid(reg: WorldEventGuidRegistry, species_id: u16) -> NetworkGuid {
@@ -148,26 +47,8 @@ pub fn WorldEventGuidRegistry.egg_guid(reg: WorldEventGuidRegistry, species_id: 
 }
 
 // ============================================================================
-// 2. Live Supply Crate & Fertilized Egg Actors
+// 2. Live Fertilized Egg Actors
 // ============================================================================
-
-@derive(Eq, Show)
-pub struct SupplyCrate {
-    pub crate_id: u32
-    pub tier: u8
-    pub state: u8
-    pub min_level: i32
-    pub actor_guid: NetworkGuid
-    pub inv_guid: NetworkGuid
-    pub x: f32
-    pub y: f32
-    pub z: f32
-    pub ground_z: f32
-    pub descent_speed: f32
-    pub remaining_lifetime: f32
-    pub save_object_index: i64
-    pub inventory: ActorInventory
-}
 
 @derive(Copy, Eq, Show)
 pub struct InheritedDinoStats {
@@ -211,9 +92,6 @@ pub struct WorldEventsState {
     pub eggs: Vec<FertilizedEggActor>
     pub next_crate_id: u32
     pub next_egg_id: u32
-    pub spawn_timer: f32
-    pub spawn_interval_secs: f32
-    pub max_active_crates: u64
     pub rng_state: u64
     pub ambient_temp_override: Option<f32>
     /// Overrides the cooked time when set.
@@ -224,9 +102,7 @@ pub struct WorldEventsState {
     pub egg_incubation_secs: Option<f32>
     /// Overrides the cooked time when set.
     pub baby_maturation_secs: Option<f32>
-    pub cooked_crates_loaded: u64
     pub cooked_eggs_loaded: u64
-    pub tier_min_levels: Vec<i32>
     pub total_crates_spawned: u64
     pub total_crates_looted: u64
     pub total_crates_expired: u64
@@ -236,27 +112,18 @@ pub struct WorldEventsState {
 }
 
 pub fn WorldEventsState.new() -> WorldEventsState {
-    let min_lvls = Vec.with_capacity<i32>(6u64)
-    for t in 0u8..=5u8 {
-        min_lvls.push(supply_tier_spec(t).min_level)
-    }
     WorldEventsState {
         crates: Vec.new<SupplyCrate>(),
         eggs: Vec.new<FertilizedEggActor>(),
         next_crate_id: 1u32,
         next_egg_id: 1u32,
-        spawn_timer: DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS,
-        spawn_interval_secs: DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS,
-        max_active_crates: 4u64,
         rng_state: 0x0A2C_5071_BEEF_1337u64,
         ambient_temp_override: .None,
         mating_duration_secs: .None,
         mating_cooldown_secs: .None,
         egg_incubation_secs: .None,
         baby_maturation_secs: .None,
-        cooked_crates_loaded: 0u64,
         cooked_eggs_loaded: 0u64,
-        tier_min_levels: move min_lvls,
         total_crates_spawned: 0u64,
         total_crates_looted: 0u64,
         total_crates_expired: 0u64,
@@ -276,70 +143,9 @@ fn we_next_rand(mut st: u64) -> u64 {
 // 3. Real Cooked `.uasset` Loader for Supply Crates & Fertilized Eggs
 // ============================================================================
 
-priv fn we_read_cooked_cdo_int(raw: [u8], target_prop: str) -> Option<i32> {
-    let hdr_opt: Option<UmapHeader> = try { .Some(parse_umap_header(raw)?) } catch { UmapError { .. } => .None }
-    let .Some(hdr) = hdr_opt else { return .None }
-    for ei in 0..hdr.exports.len() {
-        let exp = hdr.exports[ei]
-        let exp_name = hdr.resolve_name(exp.object_name)
-        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
-        if !is_cdo || exp.serial_offset < 0i64 || exp.serial_size <= 8i64 { continue }
-        let start = exp.serial_offset.to_u64()
-        let end = start + exp.serial_size.to_u64()
-        if end > raw.len() { continue }
-        let pos = start
-        loop () {
-            if pos + 8u64 > end { break }
-            let n_idx = std.bytes.load_i32_le(raw, pos)
-            let pname = if n_idx >= 0i32 && n_idx.to_u64() < hdr.names.len() { hdr.names[n_idx.to_u64()].clone() } else { "" }
-            pos += 8u64
-            if pname == "None" || pname.is_empty() { break }
-            if pos + 16u64 > end { break }
-            let t_idx = std.bytes.load_i32_le(raw, pos)
-            let tname = if t_idx >= 0i32 && t_idx.to_u64() < hdr.names.len() { hdr.names[t_idx.to_u64()].clone() } else { "" }
-            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
-            pos += 16u64
-            if psize < 0i32 { break }
-            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
-                if pos + 8u64 > end { break }
-                pos += 8u64
-            } else if tname == "BoolProperty" {
-                if pos + 1u64 > end { break }
-                pos += 1u64
-            }
-            let usz = psize.to_u64()
-            if pos + usz > end { break }
-            if pname == target_prop && tname == "IntProperty" && usz == 4u64 {
-                return .Some(std.bytes.load_i32_le(raw, pos))
-            }
-            pos += usz
-            continue()
-        }
-    }
-    .None
-}
-
-/// Loads real cooked `SupplyCrate_Level*.uasset` and `PrimalItemConsumable_Egg_*_Fertilized.uasset`
-/// CDO properties when `--map-dir` points to a real read-only ARK install!
-pub fn WorldEventsState.load_cooked_from_map_dir(mut ev: WorldEventsState, map_dir: str) -> (u64, u64) needs { std.sys.Fs } {
+/// Checks the cooked `PrimalItemConsumable_Egg_*_Fertilized` packages of a read-only ARK install.
+pub fn WorldEventsState.load_cooked_from_map_dir(mut ev: WorldEventsState, map_dir: str) -> u64 needs { std.sys.Fs } {
     let roots = resolve_ark_map_roots(map_dir)
-    let crates_ok = 0u64
-    for t in 0u8..=5u8 {
-        let sp = supply_tier_spec(t)
-        let .Some(disk) = resolve_game_uasset_path(roots, sp.uasset_path) else { continue }
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
-        let .Some(raw) = raw_opt else { continue }
-        let hdr = parse_umap_header(raw.view_of()) catch { UmapError { .. } => continue }
-        if !hdr.names.is_empty() {
-            if we_read_cooked_cdo_int(raw.view_of(), "MinLevelToAccess") is .Some(ml) {
-                if ml > 0i32 && ml <= 120i32 {
-                    ev.tier_min_levels[t.to_u64()] = ml
-                }
-            }
-            crates_ok += 1u64
-            ev.cooked_crates_loaded += 1u64
-        }
-    }
     let eggs_ok = 0u64
     for sp_id in 1u16..=7u16 {
         let upath = egg_uasset_path_for_species(sp_id)
@@ -352,212 +158,7 @@ pub fn WorldEventsState.load_cooked_from_map_dir(mut ev: WorldEventsState, map_d
             ev.cooked_eggs_loaded += 1u64
         }
     }
-    (crates_ok, eggs_ok)
-}
-
-// ============================================================================
-// 4. Supply Drop Spawning, Descent, Loot Access & Cleanup
-// ============================================================================
-
-priv fn populate_supply_crate_loot(mut inv: ActorInventory, tier: u8, seed: u64) {
-    let pick = (seed >> 16u64) % 2u64
-    if tier == SUPPLY_TIER_WHITE {
-        let _ = inv.add_item(ITEM_STONE_PICK, 1u32, -1i32)
-        let _ = inv.add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
-        let _ = inv.add_item(ITEM_THATCH_FOUNDATION, 4u32, -1i32)
-        let _ = inv.add_item(ITEM_NARCOTIC, 10u32, -1i32)
-    } else if tier == SUPPLY_TIER_GREEN {
-        let _ = inv.add_item(ITEM_BOW, 1u32, -1i32)
-        let _ = inv.add_item(ITEM_TRANQ_ARROW, 15u32, -1i32)
-        let _ = inv.add_item(if pick == 0u64 { ITEM_PARA_SADDLE } else { ITEM_TRIKE_SADDLE }, 1u32, -1i32)
-        let _ = inv.add_item(ITEM_SIMPLE_BED, 1u32, -1i32)
-    } else if tier == SUPPLY_TIER_BLUE {
-        let _ = inv.add_item(if pick == 0u64 { ITEM_RAPTOR_SADDLE } else { ITEM_PTERO_SADDLE }, 1u32, -1i32)
-        let _ = inv.add_item(ITEM_STONE_FOUNDATION, 4u32, -1i32)
-        let _ = inv.add_item(ITEM_COOKED_MEAT, 20u32, -1i32)
-    } else if tier == SUPPLY_TIER_PURPLE {
-        let (sid, _, _) = inv.add_item(ITEM_CARNO_SADDLE, 1u32, -1i32)
-        if inv.find_by_id(sid) is .Some(sl) { inv.items[sl].durability = 135.0f32 } // Journeyman armor!
-        let _ = inv.add_item(ITEM_TRANQ_ARROW, 30u32, -1i32)
-        let _ = inv.add_item(ITEM_NARCOTIC, 25u32, -1i32)
-    } else if tier == SUPPLY_TIER_YELLOW {
-        let (sid, _, _) = inv.add_item(if pick == 0u64 { ITEM_REX_SADDLE } else { ITEM_MEGA_SADDLE }, 1u32, -1i32)
-        if inv.find_by_id(sid) is .Some(sl) { inv.items[sl].durability = 160.0f32 } // Mastercraft armor!
-        let _ = inv.add_item(ITEM_CRYOPOD, 1u32, -1i32)
-        let _ = inv.add_item(ITEM_STONE_WALL, 8u32, -1i32)
-    } else {
-        // Red (Level 60) Ascendant drop!
-        let (sid, _, _) = inv.add_item(ITEM_REX_SADDLE, 1u32, -1i32)
-        if inv.find_by_id(sid) is .Some(sl) { inv.items[sl].durability = 200.0f32 } // 75 armor!
-        let _ = inv.add_item(ITEM_CRYOPOD, 2u32, -1i32)
-        let _ = inv.add_item(ITEM_TRANQ_ARROW, 50u32, -1i32)
-    }
-}
-
-pub fn WorldEventsState.active_crate_count(ev: WorldEventsState) -> u64 {
-    let c = 0u64
-    for i in 0..ev.crates.len() {
-        if ev.crates[i].state != SUPPLY_STATE_EXPIRED { c += 1u64 }
-    }
-    c
-}
-
-pub fn WorldEventsState.find_crate_by_actor_guid(ev: WorldEventsState, guid: NetworkGuid) -> Option<u64> {
-    if !guid.is_valid() { return .None }
-    for i in 0..ev.crates.len() {
-        if ev.crates[i].state != SUPPLY_STATE_EXPIRED && ev.crates[i].actor_guid == guid {
-            return .Some(i)
-        }
-    }
-    .None
-}
-
-pub fn WorldEventsState.find_crate_by_inv_guid(ev: WorldEventsState, inv_guid: NetworkGuid) -> Option<u64> {
-    if !inv_guid.is_valid() { return .None }
-    for i in 0..ev.crates.len() {
-        if ev.crates[i].state != SUPPLY_STATE_EXPIRED && ev.crates[i].inv_guid == inv_guid {
-            return .Some(i)
-        }
-    }
-    .None
-}
-
-/// Spawns a descending `SupplyCrate` beacon above real terrain `(x, y)` with cooked tier loot.
-pub fn WorldEventsState.spawn_supply_crate(
-    mut ev: WorldEventsState,
-    tier_raw: u8,
-    x: f32,
-    y: f32,
-    start_altitude_cm: f32,
-    col: CollisionWorld,
-    mut guid_cache: NetGuidCache,
-) -> (u64, u32, NetworkGuid, NetworkGuid) {
-    let tier = if tier_raw > SUPPLY_TIER_RED { SUPPLY_TIER_RED } else { tier_raw }
-    let cid = ev.next_crate_id
-    ev.next_crate_id += 1u32
-    let sp = supply_tier_spec(tier)
-    let gz = col.ground_z_at(x, y, 50_000.0f32, 0.0f32)
-    let alt = if start_altitude_cm > 0.0f32 { start_altitude_cm } else { SUPPLY_DROP_SPAWN_ALTITUDE_CM }
-    let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_${sp.name}_$cid")
-    let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
-    let inv = ActorInventory.new(300_000u64 + cid.to_u64(), ig, 10_000.0f32)
-    let seed = we_next_rand(mut ev.rng_state)
-    populate_supply_crate_loot(mut inv, tier, seed)
-    let min_lvl = if tier.to_u64() < ev.tier_min_levels.len() { ev.tier_min_levels[tier.to_u64()] } else { sp.min_level }
-    let idx = ev.crates.len()
-    ev.crates.push(SupplyCrate {
-        crate_id: cid,
-        tier,
-        state: SUPPLY_STATE_DESCENDING,
-        min_level: min_lvl,
-        actor_guid: ag,
-        inv_guid: ig,
-        x,
-        y,
-        z: gz + alt,
-        ground_z: gz,
-        descent_speed: SUPPLY_DROP_DESCENT_SPEED_CM_S,
-        remaining_lifetime: SUPPLY_DROP_LIFETIME_SECS,
-        save_object_index: -1i64,
-        inventory: move inv,
-    })
-    ev.total_crates_spawned += 1u64
-    ev.rep_revision += 1u64
-    (idx, cid, ag, ig)
-}
-
-/// Checks if a player of `player_level` can access supply crate `ci` (must be `LANDED` and meet `min_level`).
-pub fn WorldEventsState.can_access_crate(ev: WorldEventsState, ci: u64, player_level: i32) -> bool {
-    if ci >= ev.crates.len() { return false }
-    ev.crates[ci].state == SUPPLY_STATE_LANDED && player_level >= ev.crates[ci].min_level
-}
-
-/// Marks a supply crate expired & cleans it up if all items have been looted.
-pub fn WorldEventsState.check_crate_empty_cleanup(mut ev: WorldEventsState, ci: u64) -> bool {
-    if ci >= ev.crates.len() || ev.crates[ci].state == SUPPLY_STATE_EXPIRED { return false }
-    if ev.crates[ci].inventory.items.is_empty() {
-        ev.crates[ci].state = SUPPLY_STATE_EXPIRED
-        ev.crates[ci].remaining_lifetime = 0.0f32
-        ev.total_crates_looted += 1u64
-        ev.rep_revision += 1u64
-        return true
-    }
-    false
-}
-
-/// Advances all active supply drop beacons (descent -> landed -> lifetime expiry) and periodically
-/// spawns new grounded beacons on `TheIsland` terrain.
-pub fn WorldEventsState.step_supply_crates(
-    mut ev: WorldEventsState,
-    col: CollisionWorld,
-    dt: f32,
-    mut guid_cache: NetGuidCache,
-) {
-    // 1. Advance active crates
-    for i in 0..ev.crates.len() {
-        let st = ev.crates[i].state
-        if st == SUPPLY_STATE_EXPIRED { continue }
-        if st == SUPPLY_STATE_DESCENDING {
-            let nz = ev.crates[i].z - ev.crates[i].descent_speed * dt
-            if nz <= ev.crates[i].ground_z {
-                ev.crates[i].z = ev.crates[i].ground_z
-                ev.crates[i].state = SUPPLY_STATE_LANDED
-                ev.rep_revision += 1u64
-            } else {
-                ev.crates[i].z = nz
-            }
-        } else {
-            let rem = ev.crates[i].remaining_lifetime - dt
-            if rem <= 0.0f32 || ev.crates[i].inventory.items.is_empty() {
-                ev.crates[i].remaining_lifetime = 0.0f32
-                ev.crates[i].state = SUPPLY_STATE_EXPIRED
-                ev.total_crates_expired += 1u64
-                ev.rep_revision += 1u64
-            } else {
-                ev.crates[i].remaining_lifetime = rem
-            }
-        }
-    }
-    // 2. Periodic beacon spawning
-    if ev.spawn_interval_secs > 0.0f32 {
-        ev.spawn_timer = ev.spawn_timer - dt
-        if ev.spawn_timer <= 0.0f32 {
-            ev.spawn_timer = ev.spawn_interval_secs
-            if ev.active_crate_count() < ev.max_active_crates {
-                let r1 = we_next_rand(mut ev.rng_state)
-                let r2 = we_next_rand(mut ev.rng_state)
-                let tier = ((r1 >> 8u64) % 6u64).to_u8()
-                let rx = (((r1 >> 24u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 4000.0f32
-                let ry = (((r2 >> 24u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 4000.0f32
-                let _ = ev.spawn_supply_crate(tier, rx, ry, SUPPLY_DROP_SPAWN_ALTITUDE_CM, col, mut guid_cache)
-            }
-        }
-    }
-}
-
-/// UE 4.5 `FRepLayout` for replicating descending/landed `SupplyCrate` beacons over UDP.
-pub fn build_supply_crate_rep_layout() -> RepLayout {
-    let l = RepLayout.new("SupplyCrate")
-    l.add(1u16, "bHidden", .Bool, .None)
-    l.add(2u16, "CrateID", .UInt32, .None)
-    l.add(3u16, "CrateTier", .Byte, .None)
-    l.add(4u16, "CrateState", .Byte, .None)
-    l.add(5u16, "MinLevelToAccess", .Int32, .None)
-    l.add(6u16, "Location", .Vector, .None)
-    l.add(7u16, "ItemCount", .UInt32, .None)
-    l
-}
-
-pub fn build_supply_crate_rep_values(layout: RepLayout, c: SupplyCrate) -> Vec<RepPropValue> {
-    let vals = layout.default_values()
-    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: c.state == SUPPLY_STATE_EXPIRED })
-    let _ = layout.set_by_name(mut vals, "CrateID", .UInt32 { v: c.crate_id })
-    let _ = layout.set_by_name(mut vals, "CrateTier", .Byte { v: c.tier })
-    let _ = layout.set_by_name(mut vals, "CrateState", .Byte { v: c.state })
-    let _ = layout.set_by_name(mut vals, "MinLevelToAccess", .Int32 { v: c.min_level })
-    let _ = layout.set_by_name(mut vals, "Location", .Vector { v: Vec3.new(c.x, c.y, c.z) })
-    let _ = layout.set_by_name(mut vals, "ItemCount", .UInt32 { v: c.inventory.items.len().to_u32() })
-    vals
+    eggs_ok
 }
 
 // ============================================================================

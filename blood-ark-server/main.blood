@@ -641,7 +641,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 }
                 .Ok(ms) => {
                     write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} water_vols=${ms.water_volumes_loaded} ocean_z=${fmt_fixed2(ms.ocean_water_z.to_f64())} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
-                    srv.enable_wild_spawning()
+                    srv.enable_world_spawns()
                 }
             }
         }

@@ -1,0 +1,890 @@
+/// Supply crates and artifact crates: TheIsland's cooked `SupplyCrateSpawningVolume`s pick a spawn
+/// point, the crate rolls its cooked loot sets, rides the cooked spawn-in matinee down, waits and
+/// wears out.
+///
+/// Missing: rolled item quality (crate items come at base quality), additional item sets, the random
+/// "no spawn" entry, random points inside a volume with no listed spawn points, dinos around cave
+/// crates, event crates and `DayCycleManager::BPAllowSpawningCrate`.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::CheckCrateSpawn timer factor
+const SUPPLY_TIMER_FACTOR: f32 = 0.33f32
+
+pub const SUPPLY_STATE_DESCENDING: u8 = 0u8
+pub const SUPPLY_STATE_LANDED: u8 = 1u8
+pub const SUPPLY_STATE_EXPIRED: u8 = 2u8
+
+/// Expired crates stay this long so a save records them as gone, then leave memory.
+const SUPPLY_FORGET_SECS: f32 = 3600.0f32
+
+/// @derived cooked FSupplyCrateSpawnEntry
+pub struct CrateChoice {
+    pub weight: f32
+    pub package: str
+}
+
+/// @derived cooked FSupplyCrateSpawnPointEntry, the point's cooked RelativeLocation
+pub struct CratePoint {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub weight: f32
+    pub trace: bool
+    pub used_at: f64
+    pub choices: Vec<CrateChoice>
+}
+
+/// @derived cooked ASupplyCrateSpawningVolume
+pub struct CrateVolume {
+    pub choices: Vec<CrateChoice>
+    pub points: Vec<CratePoint>
+    pub max_crates: u64
+    pub delay: f32
+    pub delay_max: f32
+    pub interval: f32
+    pub interval_max: f32
+    pub maxed: f32
+    pub maxed_max: f32
+    pub min_player: f32
+    pub min_structure: f32
+    pub min_crate: f32
+    pub recheck: f32
+    pub min_reuse: f32
+    /// World seconds of the next spawn check; negative while the volume is full.
+    pub next_at: f64
+    pub live: u64
+}
+
+/// @derived cooked FSupplyCrateItemEntry
+pub struct LootEntry {
+    pub weight: f32
+    pub items: Vec<str>
+    pub item_weights: Vec<f32>
+    pub min_quantity: f32
+    pub max_quantity: f32
+    pub quantity_power: f32
+    pub force_blueprint: bool
+    pub blueprint_chance: f32
+    pub give_chance: f32
+}
+
+/// @derived cooked FSupplyCrateItemSet
+pub struct LootSet {
+    pub weight: f32
+    pub min_items: f32
+    pub max_items: f32
+    pub items_power: f32
+    pub without_replacement: bool
+    pub entries: Vec<LootEntry>
+}
+
+/// One crate class's cooked defaults.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::APrimalStructureItemContainer_SupplyCrate
+pub struct CrateRules {
+    pub package: str
+    pub min_level: i32
+    pub max_level: i32
+    pub lifetime_secs: f32
+    pub descent_secs: f32
+    pub min_sets: f32
+    pub max_sets: f32
+    pub sets_power: f32
+    pub sets_without_replacement: bool
+    pub cull_squared: f32
+    pub sets: Vec<LootSet>
+}
+
+pub struct SupplyDrops {
+    pub volumes: Vec<CrateVolume>
+    pub rules: Vec<CrateRules>
+    /// (seconds since spawn, height above the landing point), from the cooked spawn-in matinee.
+    pub descent: Vec<(f32, f32)>
+    pub clock: f64
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
+pub fn SupplyDrops.off() -> SupplyDrops {
+    SupplyDrops { volumes: Vec.new<CrateVolume>(), rules: Vec.new<CrateRules>(), descent: Vec.new<(f32, f32)>(), clock: 0.0 }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate
+pub struct SupplyCrate {
+    pub crate_id: u32
+    pub package: str
+    pub class_guid: NetworkGuid
+    pub state: u8
+    pub min_level: i32
+    pub max_level: i32
+    pub actor_guid: NetworkGuid
+    pub inv_guid: NetworkGuid
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub ground_z: f32
+    /// Seconds since spawn; once expired, seconds since it went.
+    pub age: f32
+    pub descent_secs: f32
+    /// Zero for a crate that never wears out.
+    pub lifetime_secs: f32
+    /// The spawning volume, or -1.
+    pub volume: i32
+    pub save_object_index: i64
+    pub inventory: ActorInventory
+}
+
+/// `rand()` as the fraction stock takes of it.
+/// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex
+fn crate_frand(mut state: u64) -> f32 {
+    ((we_next_rand(mut state) >> 33u64) & 0x7FFFu64).to_f32() / 32767.0f32
+}
+
+/// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex
+priv fn crate_pick(weights: Vec<f32>, mut rng: u64) -> Option<u64> {
+    let total = 0.0f32
+    for i in 0..weights.len() { total += weights[i] }
+    if total <= 0.0f32 { return .None }
+    let left = crate_frand(mut rng) * total
+    for i in 0..weights.len() {
+        if weights[i] > 0.0f32 && left <= weights[i] { return .Some(i) }
+        left = left - weights[i]
+    }
+    .Some(weights.len() - 1u64)
+}
+
+/// `trunc(min + round((max - min) * frand^power))`, how stock counts sets, picks and quantities.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) disasm
+priv fn roll_count(min: f32, max: f32, power: f32, mut rng: u64) -> u32 {
+    let spread = std.f32.round((max - min) * std.f32.pow(crate_frand(mut rng), power))
+    let n = min + spread
+    if n > 0.0f32 { n.to_u32() } else { 0u32 }
+}
+
+/// @derived ShooterGame/Content cooked Blueprint package path to its generated class
+pub fn crate_class_path(package: str) -> str {
+    let start = 0u64
+    for i in 0..package.len() {
+        if package.byte(i) == 47u8 { start = i + 1u64 }
+    }
+    "$package.${package[start..package.len()]}_C"
+}
+
+/// @derived UE4.5 FStructProperty array
+priv fn struct_rows(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.PropertyList> {
+    let out = Vec.new<blood_ark_core.PropertyList>()
+    if v is .Some(.Array { items }) {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props } { out.push(props.clone()) }
+        }
+    }
+    out
+}
+
+/// @derived UE4.5 FObjectProperty import reference
+priv fn package_prop(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> str {
+    match prop_named(pkg, props, name) {
+        .Some(.Object { index }) => import_package_path(pkg, index),
+        _ => "",
+    }
+}
+
+/// @derived cooked FSupplyCrateSpawnEntry
+priv fn read_choices(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>) -> Vec<CrateChoice> {
+    let rows = struct_rows(v)
+    let out = Vec.new<CrateChoice>()
+    for r in 0..rows.len() {
+        let package = package_prop(pkg, rows[r], "CrateTemplate")
+        if package.is_empty() { continue }
+        out.push(CrateChoice { weight: map_f32(pkg, rows[r], "EntryWeight", 1.0f32), package })
+    }
+    out
+}
+
+/// @derived cooked FSupplyCrateItemEntry
+priv fn read_entry(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList) -> LootEntry {
+    let items = Vec.new<str>()
+    if prop_named(pkg, props, "Items") is .Some(.Array { items: refs }) {
+        for i in 0..refs.len() {
+            if refs[i] is .Object { index } { items.push(import_package_path(pkg, index)) }
+        }
+    }
+    let weights = Vec.new<f32>()
+    if prop_named(pkg, props, "ItemsWeights") is .Some(.Array { items: listed }) {
+        for i in 0..listed.len() { weights.push(cooked_f32(listed[i].clone()) ?? 0.0f32) }
+    }
+    let force = match prop_named(pkg, props, "bForceBlueprint") { .Some(.BoolItem { v }) => v != 0u8, _ => false }
+    LootEntry {
+        weight: map_f32(pkg, props, "EntryWeight", 1.0f32),
+        items,
+        item_weights: weights,
+        min_quantity: map_f32(pkg, props, "MinQuantity", 1.0f32),
+        max_quantity: map_f32(pkg, props, "MaxQuantity", 1.0f32),
+        quantity_power: map_f32(pkg, props, "QuantityPower", 1.0f32),
+        force_blueprint: force,
+        blueprint_chance: map_f32(pkg, props, "ChanceToBeBlueprintOverride", 0.0f32),
+        give_chance: map_f32(pkg, props, "ChanceToActuallyGiveItem", 1.0f32),
+    }
+}
+
+/// @derived cooked FSupplyCrateItemSet
+priv fn read_set(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList) -> LootSet {
+    let rows = struct_rows(prop_named(pkg, props, "ItemEntries"))
+    let entries = Vec.new<LootEntry>()
+    for r in 0..rows.len() { entries.push(read_entry(pkg, rows[r])) }
+    let unique = match prop_named(pkg, props, "bItemsRandomWithoutReplacement") { .Some(.BoolItem { v }) => v != 0u8, _ => false }
+    LootSet {
+        weight: map_f32(pkg, props, "SetWeight", 1.0f32),
+        min_items: map_f32(pkg, props, "MinNumItems", 1.0f32),
+        max_items: map_f32(pkg, props, "MaxNumItems", 1.0f32),
+        items_power: map_f32(pkg, props, "NumItemsPower", 1.0f32),
+        without_replacement: unique,
+        entries,
+    }
+}
+
+/// An `ItemSetOverride` class replaces the whole set with its `ItemSet` default.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems ItemSetOverride default object
+priv fn read_sets(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>) -> Vec<LootSet> needs { std.sys.Fs } {
+    let rows = struct_rows(v)
+    let out = Vec.new<LootSet>()
+    for r in 0..rows.len() {
+        let override_package = package_prop(pkg, rows[r], "ItemSetOverride")
+        if override_package.is_empty() {
+            out.push(read_set(pkg, rows[r]))
+            continue
+        }
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, override_package, mut chain)
+        if chain_value(chain, "ItemSet", 0i32) is .Some((c, .Struct { props })) {
+            out.push(read_set(chain[c].pkg, props))
+        }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate constructor defaults and LoseHealth (first call at `InitialTimeToLoseHealth`, then every interval)
+priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f32) -> Option<CrateRules> needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package.clone(), mut chain)
+    if chain.is_empty() { return .None }
+    let first = chain_f32(chain, "InitialTimeToLoseHealth", 0i32, 120.0f32)
+    let every = chain_f32(chain, "IntervalTimeToLoseHealth", 0i32, 20.0f32)
+    let share = chain_f32(chain, "IntervalPercentHealthToLose", 0i32, 0.1f32)
+    let lifetime = if first <= 0.0f32 || share <= 0.0f32 {
+        0.0f32
+    } else {
+        first + every * (std.f32.ceil(1.0f32 / share - 0.001f32) - 1.0f32)
+    }
+    let sets = Vec.new<LootSet>()
+    let override_package = chain_object(chain, "ItemSetsOverride")
+    if override_package.is_empty() {
+        if chain_value(chain, "ItemSets", 0i32) is .Some((c, v)) { sets = read_sets(roots, chain[c].pkg, .Some(v)) }
+    } else {
+        let listed = Vec.new<ChainLink>()
+        push_class_chain(roots, override_package, mut listed)
+        if chain_value(listed, "ItemSets", 0i32) is .Some((c, v)) { sets = read_sets(roots, listed[c].pkg, .Some(v)) }
+    }
+    let descends = !chain_object(chain, "SpawnInMatinee").is_empty()
+    .Some(CrateRules {
+        package,
+        min_level: chain_int(chain, "RequiredLevelToAccess", 0i32),
+        max_level: chain_int(chain, "MaxLevelToAccess", 0i32),
+        lifetime_secs: lifetime,
+        descent_secs: if descends { descent_secs } else { 0.0f32 },
+        min_sets: chain_f32(chain, "MinItemSets", 0i32, 1.0f32),
+        max_sets: chain_f32(chain, "MaxItemSets", 0i32, 1.0f32),
+        sets_power: chain_f32(chain, "NumItemSetsPower", 0i32, 1.0f32),
+        sets_without_replacement: chain_bool(chain, "bSetsRandomWithoutReplacement", false),
+        cull_squared: chain_f32(chain, "NetCullDistanceSquared", 0i32, 225_000_000.0f32),
+        sets,
+    })
+}
+
+/// The overland crates' spawn-in matinee: its movement track, slowed by its play rate.
+/// @derived ShooterGame/Content/PrimalEarth/Test/MatineeActor1_Blueprint.uasset PlayRate, InterpDataTest InterpTrackMove PosTrack
+priv fn read_descent(roots: ArkMapRoots) -> Vec<(f32, f32)> needs { std.sys.Fs } {
+    let out = Vec.new<(f32, f32)>()
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/Test/MatineeActor1_Blueprint", mut chain)
+    let rate = chain_f32(chain, "PlayRate", 0i32, 1.0f32)
+    let data = chain_object(chain, "MatineeData")
+    if data.is_empty() || rate <= 0.0f32 { return out }
+    let .Some(raw) = read_cooked_package(roots, data) else { return out }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "InterpTrackMove" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let .Some(.Struct { props: track }) = prop_named(pkg, props, "PosTrack") else { continue }
+        let keys = struct_rows(prop_named(pkg, track, "Points"))
+        for k in 0..keys.len() {
+            let at = map_f32(pkg, keys[k], "InVal", 0.0f32)
+            let pos = match prop_named(pkg, keys[k], "OutVal") {
+                .Some(v) => cooked_vec3(v) ?? Vec3.zero(),
+                .None => Vec3.zero(),
+            }
+            out.push((at / rate, pos.z))
+        }
+    }
+    out
+}
+
+/// Height above the landing point `age` seconds into the spawn-in matinee.
+/// @derived UE4.5 FInterpCurve linear keys
+pub fn descent_height(curve: Vec<(f32, f32)>, age: f32) -> f32 {
+    if curve.is_empty() { return 0.0f32 }
+    if age <= curve[0].0 { return curve[0].1 }
+    for i in 1..curve.len() {
+        let (t1, z1) = curve[i]
+        if age > t1 { continue }
+        let (t0, z0) = curve[i - 1u64]
+        return z0 + (z1 - z0) * ((age - t0) / (t1 - t0))
+    }
+    curve[curve.len() - 1u64].1
+}
+
+/// @derived ShooterGame/Content supply crate class defaults
+pub fn ArkServer.crate_rules(srv: ArkServer, package: str) -> Option<u64> {
+    for i in 0..srv.drops.rules.len() {
+        if srv.drops.rules[i].package == package { return .Some(i) }
+    }
+    .None
+}
+
+/// Reads one crate class's rules once, so a tick never reads a file.
+/// @derived ShooterGame/Content supply crate class defaults
+pub fn ArkServer.load_crate_rules(mut srv: ArkServer, package: str) needs { std.sys.Fs } {
+    if srv.crate_rules(package).is_some() { return }
+    let roots = srv.dino_registry.roots.clone()
+    if srv.drops.descent.is_empty() { srv.drops.descent = read_descent(roots) }
+    let descent_secs = if srv.drops.descent.is_empty() { 0.0f32 } else { srv.drops.descent[srv.drops.descent.len() - 1u64].0 }
+    let .Some(rules) = read_crate_rules(roots, package.clone(), descent_secs) else {
+        srv.not_1to1("supply-crate:$package", "unreadable crate class: it never spawns")
+        return
+    }
+    srv.drops.rules.push(move rules)
+}
+
+/// Fills a crate the way `GenerateCrateItems` walks its sets.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) disasm
+pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInventory) {
+    let rng = srv.world_events.rng_state
+    let sets = Vec.new<u64>()
+    for i in 0..srv.drops.rules[ri].sets.len() { sets.push(i) }
+    let picks = roll_count(srv.drops.rules[ri].min_sets, srv.drops.rules[ri].max_sets, srv.drops.rules[ri].sets_power, mut rng)
+    for _ in 0..picks {
+        let weights = Vec.new<f32>()
+        for i in 0..sets.len() { weights.push(srv.drops.rules[ri].sets[sets[i]].weight) }
+        let .Some(chosen) = crate_pick(weights, mut rng) else { break }
+        let si = sets[chosen]
+        if srv.drops.rules[ri].sets_without_replacement {
+            let rest = Vec.new<u64>()
+            for i in 0..sets.len() {
+                if i != chosen { rest.push(sets[i]) }
+            }
+            sets = move rest
+        }
+        let left = Vec.new<u64>()
+        for i in 0..srv.drops.rules[ri].sets[si].entries.len() { left.push(i) }
+        let count = roll_count(srv.drops.rules[ri].sets[si].min_items, srv.drops.rules[ri].sets[si].max_items, srv.drops.rules[ri].sets[si].items_power, mut rng)
+        for _ in 0..count {
+            let entry_weights = Vec.new<f32>()
+            for i in 0..left.len() { entry_weights.push(srv.drops.rules[ri].sets[si].entries[left[i]].weight) }
+            let .Some(pick) = crate_pick(entry_weights, mut rng) else { break }
+            srv.give_entry(ri, si, left[pick], mut inv, mut rng)
+            if srv.drops.rules[ri].sets[si].without_replacement {
+                let rest = Vec.new<u64>()
+                for i in 0..left.len() {
+                    if i != pick { rest.push(left[i]) }
+                }
+                left = move rest
+            }
+        }
+    }
+    srv.world_events.rng_state = rng
+}
+
+/// One chosen entry: its quantity, each unit picking among the entry's classes.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems per-unit class pick
+priv fn ArkServer.give_entry(mut srv: ArkServer, ri: u64, si: u64, ei: u64, mut inv: ActorInventory, mut rng: u64) {
+    let lo = srv.drops.rules[ri].sets[si].entries[ei].min_quantity
+    let hi = srv.drops.rules[ri].sets[si].entries[ei].max_quantity
+    let power = srv.drops.rules[ri].sets[si].entries[ei].quantity_power
+    let quantity = roll_count(lo, hi, power, mut rng)
+    let n = srv.drops.rules[ri].sets[si].entries[ei].items.len()
+    if n == 0u64 { return }
+    for _ in 0..quantity {
+        let listed = srv.drops.rules[ri].sets[si].entries[ei].item_weights.len()
+        let k = if listed == n {
+            crate_pick(srv.drops.rules[ri].sets[si].entries[ei].item_weights.clone(), mut rng) ?? 0u64
+        } else {
+            std.num.min((crate_frand(mut rng) * n.to_f32()).to_u64(), n - 1u64)
+        }
+        let package = srv.drops.rules[ri].sets[si].entries[ei].items[k].clone()
+        let kind = item_kind_for_class_path(crate_class_path(package.clone()))
+        if kind == ITEM_NONE {
+            srv.not_1to1("supply-item:$package", "a crate item the catalog lacks is left out")
+            continue
+        }
+        if crate_frand(mut rng) > srv.drops.rules[ri].sets[si].entries[ei].give_chance { continue }
+        let blueprint = srv.drops.rules[ri].sets[si].entries[ei].force_blueprint || crate_frand(mut rng) < srv.drops.rules[ri].sets[si].entries[ei].blueprint_chance
+        if blueprint {
+            inv.add_blueprint(kind)
+        } else {
+            let _ = inv.add_item(kind, 1u32, -1i32)
+        }
+    }
+}
+
+/// A blueprint never stacks with the item it makes.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem bForceBlueprint
+priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16) {
+    let id = ItemNetId { item_id1: (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32), item_id2: inv.next_item_seq }
+    inv.next_item_seq += 1u32
+    inv.items.push(InventoryItem {
+        id, kind, quantity: 1u32, slot_index: -1i32, durability: 0.0f32, equipped: false,
+        is_blueprint: true, is_engram: false, allow_removal: true,
+        next_spoil: 0.0, last_spoil: 0.0, clip: WeaponClip.empty(),
+    })
+}
+
+/// Spawns one crate of `package` at a landing point, its loot already rolled.
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::CheckCrateSpawn, APrimalStructureItemContainer_SupplyCrate::BeginPlay
+pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f32, y: f32, ground_z: f32, volume: i32) -> Option<u64> {
+    let .Some(ri) = srv.crate_rules(package.clone()) else { return .None }
+    let id = srv.world_events.next_crate_id
+    srv.world_events.next_crate_id += 1u32
+    let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$id")
+    let inv_guid = srv.guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
+    let class_guid = srv.guid_cache.register_static_path(crate_class_path(package.clone()), Guid.zero())
+    let inv = ActorInventory.new(300_000u64 + id.to_u64(), inv_guid, 10_000.0f32)
+    srv.roll_crate_loot(ri, mut inv)
+    let descent_secs = srv.drops.rules[ri].descent_secs
+    let height = if descent_secs > 0.0f32 { descent_height(srv.drops.descent, 0.0f32) } else { 0.0f32 }
+    srv.world_events.crates.push(SupplyCrate {
+        crate_id: id,
+        package,
+        class_guid,
+        state: if descent_secs > 0.0f32 { SUPPLY_STATE_DESCENDING } else { SUPPLY_STATE_LANDED },
+        min_level: srv.drops.rules[ri].min_level,
+        max_level: srv.drops.rules[ri].max_level,
+        actor_guid,
+        inv_guid,
+        x,
+        y,
+        z: ground_z + height,
+        ground_z,
+        age: 0.0f32,
+        descent_secs,
+        lifetime_secs: srv.drops.rules[ri].lifetime_secs,
+        volume,
+        save_object_index: -1i64,
+        inventory: move inv,
+    })
+    srv.world_events.total_crates_spawned += 1u64
+    srv.world_events.rep_revision += 1u64
+    .Some(srv.world_events.crates.len() - 1u64)
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
+pub fn WorldEventsState.active_crate_count(ev: WorldEventsState) -> u64 {
+    let c = 0u64
+    for i in 0..ev.crates.len() {
+        if ev.crates[i].state != SUPPLY_STATE_EXPIRED { c += 1u64 }
+    }
+    c
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
+pub fn WorldEventsState.find_crate_by_actor_guid(ev: WorldEventsState, guid: NetworkGuid) -> Option<u64> {
+    if !guid.is_valid() { return .None }
+    for i in 0..ev.crates.len() {
+        if ev.crates[i].state != SUPPLY_STATE_EXPIRED && ev.crates[i].actor_guid == guid { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
+pub fn WorldEventsState.find_crate_by_inv_guid(ev: WorldEventsState, inv_guid: NetworkGuid) -> Option<u64> {
+    if !inv_guid.is_valid() { return .None }
+    for i in 0..ev.crates.len() {
+        if ev.crates[i].state != SUPPLY_STATE_EXPIRED && ev.crates[i].inv_guid == inv_guid { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::CanOpen
+pub fn WorldEventsState.can_access_crate(ev: WorldEventsState, ci: u64, player_level: i32) -> bool {
+    if ci >= ev.crates.len() || ev.crates[ci].state != SUPPLY_STATE_LANDED { return false }
+    player_level >= ev.crates[ci].min_level && (ev.crates[ci].max_level == 0i32 || player_level <= ev.crates[ci].max_level)
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
+priv fn WorldEventsState.expire_crate(mut ev: WorldEventsState, ci: u64) {
+    ev.crates[ci].state = SUPPLY_STATE_EXPIRED
+    ev.crates[ci].age = 0.0f32
+    ev.rep_revision += 1u64
+}
+
+/// A crate emptied by looting goes at once.
+/// @derived cooked SupplyCrateBaseBP bDestroyWhenAllItemsRemovedExceptDefaults
+pub fn WorldEventsState.check_crate_empty_cleanup(mut ev: WorldEventsState, ci: u64) -> bool {
+    if ci >= ev.crates.len() || ev.crates[ci].state == SUPPLY_STATE_EXPIRED { return false }
+    if !ev.crates[ci].inventory.items.is_empty() { return false }
+    ev.expire_crate(ci)
+    ev.total_crates_looted += 1u64
+    true
+}
+
+/// Descent, wear and removal of the crates in the world.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::LoseHealth
+pub fn WorldEventsState.step_supply_crates(mut ev: WorldEventsState, curve: Vec<(f32, f32)>, dt: f32) {
+    let forget = false
+    for i in 0..ev.crates.len() {
+        ev.crates[i].age += dt
+        if ev.crates[i].state == SUPPLY_STATE_EXPIRED {
+            if ev.crates[i].age > SUPPLY_FORGET_SECS { forget = true }
+            continue
+        }
+        if ev.crates[i].state == SUPPLY_STATE_DESCENDING {
+            if ev.crates[i].age >= ev.crates[i].descent_secs {
+                ev.crates[i].z = ev.crates[i].ground_z
+                ev.crates[i].state = SUPPLY_STATE_LANDED
+            } else {
+                ev.crates[i].z = ev.crates[i].ground_z + descent_height(curve, ev.crates[i].age)
+            }
+            ev.rep_revision += 1u64
+        }
+        if ev.crates[i].inventory.items.is_empty() || (ev.crates[i].lifetime_secs > 0.0f32 && ev.crates[i].age >= ev.crates[i].lifetime_secs) {
+            ev.expire_crate(i)
+            ev.total_crates_expired += 1u64
+        }
+    }
+    if !forget { return }
+    let at = 0u64
+    while at < ev.crates.len() {
+        if ev.crates[at].state == SUPPLY_STATE_EXPIRED && ev.crates[at].age > SUPPLY_FORGET_SECS {
+            let last = ev.crates.len() - 1u64
+            let moved = clone_supply_crate(ev.crates[last])
+            let _ = ev.crates.pop() catch { std.NotFound { .. } => return }
+            if at < last {
+                let _ = try ev.crates.replace(at, move moved)
+            }
+        } else {
+            at += 1u64
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::BeginPlay timer ranges
+priv fn timer_secs(lo: f32, hi: f32, mut rng: u64) -> f32 {
+    let top = if hi > 0.0f32 { hi } else { lo }
+    lo + (top - lo) * crate_frand(mut rng)
+}
+
+/// `UWorld` box overlaps: within `reach` on every axis.
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::GetValidSpawnPointEntry FBoxCenterAndExtent
+priv fn in_box(x: f32, y: f32, z: f32, ox: f32, oy: f32, oz: f32, reach: f32) -> bool {
+    std.f32.abs(x - ox) <= reach && std.f32.abs(y - oy) <= reach && std.f32.abs(z - oz) <= reach
+}
+
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::GetValidSpawnPointEntry distance and reuse rules
+priv fn ArkServer.crate_point_free(srv: ArkServer, vi: u64, pi: u64) -> bool {
+    let x = srv.drops.volumes[vi].points[pi].x
+    let y = srv.drops.volumes[vi].points[pi].y
+    let z = srv.drops.volumes[vi].points[pi].z
+    let used = srv.drops.volumes[vi].points[pi].used_at
+    if used >= 0.0 && srv.drops.clock - used < srv.drops.volumes[vi].min_reuse.to_f64() { return false }
+    let near_player = srv.drops.volumes[vi].min_player
+    if near_player > 0.0f32 {
+        for k in 0..srv.peers.len() {
+            let .Some(ai) = srv.peers[k].player_actor_idx else { continue }
+            if in_box(x, y, z, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], near_player) { return false }
+        }
+    }
+    let near_crate = srv.drops.volumes[vi].min_crate
+    for k in 0..srv.world_events.crates.len() {
+        if srv.world_events.crates[k].state == SUPPLY_STATE_EXPIRED { continue }
+        if in_box(x, y, z, srv.world_events.crates[k].x, srv.world_events.crates[k].y, srv.world_events.crates[k].ground_z, near_crate) { return false }
+    }
+    let near_structure = srv.drops.volumes[vi].min_structure
+    if near_structure > 0.0f32 {
+        for k in 0..srv.structures.structures.len() {
+            if in_box(x, y, z, srv.structures.structures[k].x, srv.structures.structures[k].y, srv.structures.structures[k].z, near_structure) { return false }
+        }
+    }
+    true
+}
+
+/// One volume's `CheckCrateSpawn`.
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::CheckCrateSpawn
+priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) {
+    let rng = srv.world_events.rng_state
+    let open = Vec.new<u64>()
+    let weights = Vec.new<f32>()
+    for p in 0..srv.drops.volumes[vi].points.len() {
+        if !srv.crate_point_free(vi, p) { continue }
+        open.push(p)
+        weights.push(srv.drops.volumes[vi].points[p].weight)
+    }
+    let spawned = false
+    if crate_pick(weights, mut rng) is .Some(o) {
+        let p = open[o]
+        let own = !srv.drops.volumes[vi].points[p].choices.is_empty()
+        let chances = Vec.new<f32>()
+        let packages = Vec.new<str>()
+        let n = if own { srv.drops.volumes[vi].points[p].choices.len() } else { srv.drops.volumes[vi].choices.len() }
+        for c in 0..n {
+            if own {
+                chances.push(srv.drops.volumes[vi].points[p].choices[c].weight)
+                packages.push(srv.drops.volumes[vi].points[p].choices[c].package.clone())
+            } else {
+                chances.push(srv.drops.volumes[vi].choices[c].weight)
+                packages.push(srv.drops.volumes[vi].choices[c].package.clone())
+            }
+        }
+        if crate_pick(chances, mut rng) is .Some(c) {
+            let x = srv.drops.volumes[vi].points[p].x
+            let y = srv.drops.volumes[vi].points[p].y
+            let z = srv.drops.volumes[vi].points[p].z
+            let ground = if srv.drops.volumes[vi].points[p].trace { srv.collision.ground_z_at(x, y, z + 500.0f32, z) } else { z }
+            srv.world_events.rng_state = rng
+            spawned = srv.spawn_cooked_crate(packages[c].clone(), x, y, ground, vi.to_u32().to_i32()).is_some()
+            rng = srv.world_events.rng_state
+            srv.drops.volumes[vi].points[p].used_at = srv.drops.clock
+        }
+    }
+    if spawned { srv.drops.volumes[vi].live += 1u64 }
+    let wait = if spawned {
+        timer_secs(srv.drops.volumes[vi].interval, srv.drops.volumes[vi].interval_max, mut rng)
+    } else {
+        srv.drops.volumes[vi].recheck
+    }
+    srv.drops.volumes[vi].next_at = if srv.drops.volumes[vi].live >= srv.drops.volumes[vi].max_crates {
+        -1.0
+    } else {
+        srv.drops.clock + (wait * SUPPLY_TIMER_FACTOR).to_f64()
+    }
+    srv.world_events.rng_state = rng
+}
+
+/// One server tick: crates age, and each volume whose timer ran out tries to spawn.
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::RemoveCrate, CheckCrateSpawn
+pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) {
+    srv.drops.clock += dt.to_f64()
+    srv.world_events.step_supply_crates(srv.drops.descent, dt)
+    if srv.drops.volumes.is_empty() { return }
+    let live = Vec.with_capacity<u64>(srv.drops.volumes.len())
+    for _ in 0..srv.drops.volumes.len() { live.push(0u64) }
+    for i in 0..srv.world_events.crates.len() {
+        let v = srv.world_events.crates[i].volume
+        if srv.world_events.crates[i].state != SUPPLY_STATE_EXPIRED && v >= 0i32 && v.to_u64() < live.len() { live[v.to_u64()] += 1u64 }
+    }
+    for vi in 0..srv.drops.volumes.len() {
+        let was_full = srv.drops.volumes[vi].next_at < 0.0
+        srv.drops.volumes[vi].live = live[vi]
+        if live[vi] >= srv.drops.volumes[vi].max_crates {
+            srv.drops.volumes[vi].next_at = -1.0
+            continue
+        }
+        if was_full {
+            let rng = srv.world_events.rng_state
+            let wait = timer_secs(srv.drops.volumes[vi].maxed, srv.drops.volumes[vi].maxed_max, mut rng)
+            srv.world_events.rng_state = rng
+            srv.drops.volumes[vi].next_at = srv.drops.clock + (wait * SUPPLY_TIMER_FACTOR).to_f64()
+        } else if srv.drops.clock >= srv.drops.volumes[vi].next_at {
+            srv.check_crate_spawn(vi)
+        }
+    }
+}
+
+/// Reads one map's spawning volumes and arms their first timers.
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/PersistentGameplaySublevel_SupplyDrops.umap; ShooterGameServer.pdb ASupplyCrateSpawningVolume constructor (recheck 15 s, 300 cm between crates)
+pub fn ArkServer.enable_supply_drops(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() || srv.a2s_state.map_name != "TheIsland" {
+        srv.not_1to1("supply-drops", "only TheIsland's spawning volumes are read: no supply crates on this map")
+        return
+    }
+    let path = "${roots.content_root}/Maps/TheIslandSubMaps/PersistentGameplaySublevel_SupplyDrops.umap"
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { srv.not_1to1("supply-drops", "unreadable supply drop map: no crates"); return } }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { srv.not_1to1("supply-drops", "unreadable supply drop map: no crates"); return }
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "SupplyCrateSpawningVolume" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let points = Vec.new<CratePoint>()
+        let rows = struct_rows(prop_named(pkg, props, "LinkedSpawnPointEntries"))
+        for r in 0..rows.len() {
+            let .Some(.Object { index }) = prop_named(pkg, rows[r], "LinkedSpawnPoint") else { continue }
+            if index <= 0i32 { continue }
+            let .Some(at) = actor_location(pkg, raw.view_of(), (index - 1i32).to_u64()) else { continue }
+            let trace = match prop_named(pkg, rows[r], "bTraceGroundPoint") { .Some(.BoolItem { v }) => v != 0u8, _ => false }
+            points.push(CratePoint {
+                x: at.x, y: at.y, z: at.z,
+                weight: map_f32(pkg, rows[r], "SpawnPointWeight", 1.0f32),
+                trace,
+                used_at: -1.0,
+                choices: read_choices(pkg, prop_named(pkg, rows[r], "OverrideSupplyCrateEntries")),
+            })
+        }
+        if points.is_empty() {
+            srv.not_1to1("supply-volume-no-points", "a spawning volume lists no spawn points and drops nothing")
+            continue
+        }
+        let max_crates = match prop_named(pkg, props, "MaxNumCrates") { .Some(v) => cooked_i32(v) ?? 0i32, .None => 0i32 }
+        if max_crates <= 0i32 { continue }
+        let delay = map_f32(pkg, props, "DelayBeforeFirstCrate", 0.0f32)
+        let delay_max = map_f32(pkg, props, "MaxDelayBeforeFirstCrate", 0.0f32)
+        let rng = srv.world_events.rng_state
+        let first = timer_secs(delay, delay_max, mut rng)
+        srv.world_events.rng_state = rng
+        srv.drops.volumes.push(CrateVolume {
+            choices: read_choices(pkg, prop_named(pkg, props, "LinkedSupplyCrateEntries")),
+            points,
+            max_crates: max_crates.to_u32().to_u64(),
+            delay,
+            delay_max,
+            interval: map_f32(pkg, props, "IntervalBetweenCrateSpawns", 0.0f32),
+            interval_max: map_f32(pkg, props, "MaxIntervalBetweenCrateSpawns", 0.0f32),
+            maxed: map_f32(pkg, props, "IntervalBetweenMaxedCrateSpawns", 0.0f32),
+            maxed_max: map_f32(pkg, props, "MaxIntervalBetweenMaxedCrateSpawns", 0.0f32),
+            min_player: map_f32(pkg, props, "MinCrateDistanceFromPlayer", 0.0f32),
+            min_structure: map_f32(pkg, props, "MinCrateDistanceFromStructure", 0.0f32),
+            min_crate: map_f32(pkg, props, "MinDistanceFromOtherCrate", 300.0f32),
+            recheck: map_f32(pkg, props, "NoValidSpawnReCheckInterval", 15.0f32),
+            min_reuse: map_f32(pkg, props, "MinTimeBetweenCrateSpawnsAtSamePoint", 0.0f32),
+            next_at: srv.drops.clock + first.to_f64(),
+            live: 0u64,
+        })
+    }
+    let packages = Vec.new<str>()
+    for v in 0..srv.drops.volumes.len() {
+        for c in 0..srv.drops.volumes[v].choices.len() { packages.push(srv.drops.volumes[v].choices[c].package.clone()) }
+        for p in 0..srv.drops.volumes[v].points.len() {
+            for c in 0..srv.drops.volumes[v].points[p].choices.len() { packages.push(srv.drops.volumes[v].points[p].choices[c].package.clone()) }
+        }
+    }
+    for i in 0..packages.len() { srv.load_crate_rules(packages[i].clone()) }
+}
+
+/// An actor's root component location.
+/// @derived UE4.5 USceneComponent RelativeLocation of the actor's RootComponent
+priv fn actor_location(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64) -> Option<Vec3> {
+    if actor >= pkg.exports.len() { return .None }
+    let .Some(props) = cooked_export_props(pkg, raw, actor) else { return .None }
+    let .Some(.Object { index }) = prop_named(pkg, props, "RootComponent") else { return .None }
+    if index <= 0i32 { return .None }
+    let .Some(root) = cooked_export_props(pkg, raw, (index - 1i32).to_u64()) else { return .None }
+    let .Some(v) = prop_named(pkg, root, "RelativeLocation") else { return .None }
+    cooked_vec3(v)
+}
+
+/// @derived blood-ark-server crate replication layout (not a stock FRepLayout)
+pub fn build_supply_crate_rep_layout() -> RepLayout {
+    let l = RepLayout.new("SupplyCrate")
+    l.add(1u16, "bHidden", .Bool, .None)
+    l.add(2u16, "CrateID", .UInt32, .None)
+    l.add(4u16, "CrateState", .Byte, .None)
+    l.add(5u16, "MinLevelToAccess", .Int32, .None)
+    l.add(6u16, "Location", .Vector, .None)
+    l.add(7u16, "ItemCount", .UInt32, .None)
+    l
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
+pub fn build_supply_crate_rep_values(layout: RepLayout, c: SupplyCrate) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: c.state == SUPPLY_STATE_EXPIRED })
+    let _ = layout.set_by_name(mut vals, "CrateID", .UInt32 { v: c.crate_id })
+    let _ = layout.set_by_name(mut vals, "CrateState", .Byte { v: c.state })
+    let _ = layout.set_by_name(mut vals, "MinLevelToAccess", .Int32 { v: c.min_level })
+    let _ = layout.set_by_name(mut vals, "Location", .Vector { v: Vec3.new(c.x, c.y, c.z) })
+    let _ = layout.set_by_name(mut vals, "ItemCount", .UInt32 { v: c.inventory.items.len().to_u32() })
+    vals
+}
+
+/// The crate a peer's slot should keep showing: still there and within its cull distance.
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor NetCullDistanceSquared
+priv fn ArkServer.crate_relevant(srv: ArkServer, pi: u64, id: u64) -> Option<u64> {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    for i in 0..srv.world_events.crates.len() {
+        if srv.world_events.crates[i].crate_id.to_u64() != id || srv.world_events.crates[i].state == SUPPLY_STATE_EXPIRED { continue }
+        let cull = 225_000_000.0f32
+        for r in 0..srv.drops.rules.len() {
+            if srv.drops.rules[r].package == srv.world_events.crates[i].package { cull = srv.drops.rules[r].cull_squared }
+        }
+        let dx = srv.world_events.crates[i].x - srv.actors.px[ai]
+        let dy = srv.world_events.crates[i].y - srv.actors.py[ai]
+        let dz = srv.world_events.crates[i].ground_z - srv.actors.pz[ai]
+        return if dx * dx + dy * dy + dz * dz <= cull { .Some(i) } else { .None }
+    }
+    .None
+}
+
+/// Opens, updates and closes the crate channels of one peer.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors relevancy open and close
+pub fn ArkServer.replicate_crates(mut srv: ArkServer, pi: u64, sim_flags: ReplicationFlags) {
+    let changed = srv.peers[pi].last_events_rev != srv.world_events.rep_revision
+    for k in 0..srv.peers[pi].crate_indices.len() {
+        let id = srv.peers[pi].crate_indices[k]
+        if id == 0u64 || srv.crate_relevant(pi, id).is_some() { continue }
+        let bunch = srv.peers[pi].crate_channels[k].build_close_bunch(false)
+        let _ = srv.queue_peer_bunch(pi, move bunch, Vec.new<NetworkGuid>())
+        srv.peers[pi].crate_indices[k] = 0u64
+    }
+    for i in 0..srv.world_events.crates.len() {
+        let id = srv.world_events.crates[i].crate_id.to_u64()
+        if srv.crate_relevant(pi, id).is_none() { continue }
+        let slot: Option<u64> = Option.None
+        let free: Option<u64> = Option.None
+        for k in 0..srv.peers[pi].crate_indices.len() {
+            if srv.peers[pi].crate_indices[k] == id { slot = .Some(k) }
+            if srv.peers[pi].crate_indices[k] == 0u64 && free.is_none() { free = .Some(k) }
+        }
+        let fresh = slot.is_none()
+        if !fresh && !changed { continue }
+        let guid = srv.world_events.crates[i].actor_guid
+        let k = match slot {
+            .Some(k) => k,
+            .None => {
+                let at = free ?? srv.peers[pi].crate_indices.len()
+                if at >= MAX_REPLICATED_CRATES_PER_PEER { continue }
+                let channel = ActorChannel.new(CH_IDX_FIRST_SUPPLY_CRATE + at.to_u32(), guid, srv.layout_supply_crate)
+                if at == srv.peers[pi].crate_indices.len() {
+                    srv.peers[pi].crate_channels.push(move channel)
+                    srv.peers[pi].crate_indices.push(id)
+                    srv.peers[pi].crate_guids.push(guid)
+                } else {
+                    let _ = try srv.peers[pi].crate_channels.replace(at, move channel)
+                    srv.peers[pi].crate_indices[at] = id
+                    srv.peers[pi].crate_guids[at] = guid
+                }
+                at
+            }
+        }
+        let values = build_supply_crate_rep_values(srv.layout_supply_crate, srv.world_events.crates[i])
+        let header = ActorSpawnHeader.dynamic(
+            guid,
+            srv.world_events.crates[i].class_guid,
+            Vec3.new(srv.world_events.crates[i].x, srv.world_events.crates[i].y, srv.world_events.crates[i].z),
+            Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+        )
+        let subobjects = Vec.with_capacity<NetworkGuid>(1u64)
+        subobjects.push(srv.world_events.crates[i].inv_guid)
+        if (try {
+            srv.peers[pi].crate_channels[k].replicate_properties(
+                header, subobjects, srv.layout_supply_crate, values, sim_flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            let was_open = b.open
+            if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
+        }
+    }
+    srv.peers[pi].last_events_rev = srv.world_events.rep_revision
+}
+
+/// Everything the map itself puts in the world: wild dinos and supply crates.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::BeginPlay, ASupplyCrateSpawningVolume::BeginPlay
+pub fn ArkServer.enable_world_spawns(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.enable_wild_spawning()
+    srv.enable_supply_drops()
+}

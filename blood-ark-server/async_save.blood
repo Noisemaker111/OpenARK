@@ -213,20 +213,24 @@ priv fn clone_death_bag(b: DeathBag) -> DeathBag {
     }
 }
 
-priv fn clone_supply_crate(c: SupplyCrate) -> SupplyCrate {
+fn clone_supply_crate(c: SupplyCrate) -> SupplyCrate {
     SupplyCrate {
         crate_id: c.crate_id,
-        tier: c.tier,
+        package: c.package.clone(),
+        class_guid: c.class_guid,
         state: c.state,
         min_level: c.min_level,
+        max_level: c.max_level,
         actor_guid: c.actor_guid,
         inv_guid: c.inv_guid,
         x: c.x,
         y: c.y,
         z: c.z,
         ground_z: c.ground_z,
-        descent_speed: c.descent_speed,
-        remaining_lifetime: c.remaining_lifetime,
+        age: c.age,
+        descent_secs: c.descent_secs,
+        lifetime_secs: c.lifetime_secs,
+        volume: c.volume,
         save_object_index: c.save_object_index,
         inventory: clone_actor_inventory(c.inventory),
     }

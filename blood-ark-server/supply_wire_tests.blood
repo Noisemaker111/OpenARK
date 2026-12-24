@@ -1,0 +1,67 @@
+/// TheIsland's cooked supply crate volumes: spawn timers, descent, loot, level gate and wear.
+namespace blood_ark_server
+
+test "cooked spawning volumes drop a crate that descends, fills from its loot sets, gates by level and wears out" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Supply drops", "TheIsland", 17798u16, spawn_dino_herd(1u64))
+    srv.on_fixture = true
+    srv.dino_registry.roots = find_ark_content_roots("")
+    srv.enable_supply_drops()
+    // 30 overland volumes, 2 more on the shore and the caves' own.
+    assert srv.drops.volumes.len() >= 30u64
+    let descent = srv.drops.descent.len()
+    assert descent == 6u64 && std.f32.abs(srv.drops.descent[0].1 - 51516.875f32) < 1.0f32
+
+    let level3 = "/Game/PrimalEarth/Structures/SupplyCrate_Level03"
+    let ri = srv.crate_rules(level3) ?? std.u64.MAX
+    assert srv.drops.rules[ri].min_level == 3i32 && srv.drops.rules[ri].sets_without_replacement
+    assert std.f32.abs(srv.drops.rules[ri].lifetime_secs - 605.0f32) < 0.01f32
+    assert std.f32.abs(srv.drops.rules[ri].descent_secs - 142.857f32) < 0.01f32
+
+    // Nothing before the first volume's cooked delay; crates appear once the timers run.
+    assert srv.world_events.crates.is_empty()
+    for _ in 0..400 { srv.step_supply_drops(1.0f32) }
+    let dropped = srv.world_events.total_crates_spawned
+    assert dropped >= 20u64
+
+    // Every class any volume can drop rolls loot the catalog holds. A cooked `MinQuantity` of 0 can
+    // still leave a rare crate empty, as it does in stock.
+    let empty = 0u64
+    for r in 0..srv.drops.rules.len() {
+        for _ in 0..40 {
+            let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 10_000.0f32)
+            srv.roll_crate_loot(r, mut inv)
+            if inv.items.is_empty() { empty += 1u64 }
+        }
+    }
+    assert empty * 50u64 < srv.drops.rules.len() * 40u64
+    for i in 0..srv.net_log.len() {
+        assert !srv.net_log[i].contains("supply-item:")
+    }
+
+    let _ = srv.spawn_cooked_crate(level3, 10.0f32, 20.0f32, 30.0f32, -1i32)
+    let ci = srv.world_events.crates.len() - 1u64
+    assert srv.world_events.crates[ci].state == SUPPLY_STATE_DESCENDING
+    assert srv.world_events.crates[ci].z > 50_000.0f32
+    assert !srv.world_events.can_access_crate(ci, 99i32)
+    srv.world_events.step_supply_crates(srv.drops.descent, 142.0f32)
+    assert srv.world_events.crates[ci].state == SUPPLY_STATE_DESCENDING && srv.world_events.crates[ci].z < 2_000.0f32
+    srv.world_events.step_supply_crates(srv.drops.descent, 1.0f32)
+    assert srv.world_events.crates[ci].state == SUPPLY_STATE_LANDED && srv.world_events.crates[ci].z == 30.0f32
+    assert !srv.world_events.can_access_crate(ci, 2i32) && srv.world_events.can_access_crate(ci, 3i32)
+    srv.world_events.step_supply_crates(srv.drops.descent, 461.0f32)
+    assert srv.world_events.crates[ci].state == SUPPLY_STATE_LANDED
+    srv.world_events.step_supply_crates(srv.drops.descent, 2.0f32)
+    assert srv.world_events.crates[ci].state == SUPPLY_STATE_EXPIRED
+
+    // A cave crate needs no descent, never wears out, and goes once emptied.
+    let cave = "/Game/PrimalEarth/Structures/SupplyCrate_Cave_QualityTier1"
+    srv.load_crate_rules(cave)
+    let _ = srv.spawn_cooked_crate(cave, 0.0f32, 0.0f32, 0.0f32, -1i32)
+    let c = srv.world_events.crates.len() - 1u64
+    assert srv.world_events.crates[c].state == SUPPLY_STATE_LANDED && srv.world_events.crates[c].lifetime_secs == 0.0f32
+    assert srv.world_events.crates[c].min_level == 10i32
+    srv.world_events.crates[c].inventory.items.clear()
+    assert srv.world_events.check_crate_empty_cleanup(c)
+    }
+}

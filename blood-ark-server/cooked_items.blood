@@ -80,11 +80,32 @@ fn package_of_class_path(class_path: str) -> str {
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
 fn item_kind_for_package(package_path: str) -> u16 {
-    let want = ascii_lower_str(package_path)
+    let n = package_path.len()
     for k in 1u16..=MAX_ITEM_KIND {
-        if ascii_lower_str(package_of_class_path(item_spec(k).blueprint_path)) == want { return k }
+        // The catalog path is `<package>.<Class>_C`; compared in place, as this runs per cooked reference.
+        let path = item_spec(k).blueprint_path
+        if (path.len() > n && path.byte(n) == 46u8) || path.len() == n {
+            if starts_ignoring_case(path, package_path) { return k }
+        }
     }
     ITEM_NONE
+}
+
+/// @derived UE4.5 FName comparison ignores ASCII case
+priv fn starts_ignoring_case(path: str, prefix: str) -> bool {
+    for i in 0..prefix.len() {
+        // Most catalog paths share a long head and differ near the end.
+        let at = prefix.len() - 1u64 - i
+        let a = path.byte(at)
+        let b = prefix.byte(at)
+        if a != b && lower_byte(a) != lower_byte(b) { return false }
+    }
+    true
+}
+
+/// @derived UE4.5 FName comparison ignores ASCII case
+priv fn lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)

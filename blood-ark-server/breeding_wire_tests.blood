@@ -55,7 +55,6 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         let srv = ArkServer.new("Brood parity", "TheIsland", port, spawn_dino_herd(1u64))
         srv.on_fixture = true
         srv.load_cooked_content("")
-        srv.world_events.spawn_interval_secs = 0.0f32
         srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
 
         // Cooked times: Rex 5 h, Dodo 50 min, a dire wolf's pregnancy a little over 4 h.

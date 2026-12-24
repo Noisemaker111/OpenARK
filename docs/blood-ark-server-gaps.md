@@ -69,6 +69,14 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    eat accepted food from their inventory. Missing: imprinting and cuddles, mutations beyond the
    existing roll, egg items you can pick up and carry, normal (unfertilized) eggs, baby size and
    food-rate tapering with age, the client's incubation and growth bars.
+6. **Supply and artifact crates** (`supply_crates.blood`, TheIsland): the cooked
+   `SupplyCrateSpawningVolume`s drop crates on their cooked timers, spawn points, distance and reuse
+   rules; overland crates ride the cooked spawn-in matinee down (about 143 s), can be opened from
+   their cooked level once landed, roll their cooked loot sets and wear out after about 10 minutes or
+   when emptied. Cave crates sit until emptied. Missing: rolled item quality (everything comes at
+   base quality and stats), additional item sets, random points inside a volume, dinos guarding cave
+   crates, event crates, other maps, and a check that a stock client draws them (the crate
+   replication layout is this server's own).
 
 ## RPC waves, in order
 

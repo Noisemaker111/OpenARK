@@ -9,7 +9,7 @@ priv fn build_rich_slice13_server(
     save_path: str,
     dino_count: u64,
     baseline_objects: u64,
-) -> ArkServer {
+) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
     let base = build_synthetic_save(baseline_objects)
     let srv = ArkServer.new("Slice13 AsyncSave", "TheIsland", 17777u16, spawn_dino_herd(dino_count))
     srv.save_dir = save_dir.clone()
@@ -135,14 +135,9 @@ priv fn build_rich_slice13_server(
         srv.collision,
         mut srv.guid_cache,
     )
-    let _ = srv.world_events.spawn_supply_crate(
-        SUPPLY_TIER_RED,
-        1500.0f32,
-        -400.0f32,
-        210.0f32,
-        srv.collision,
-        mut srv.guid_cache,
-    )
+    srv.dino_registry.roots = find_ark_content_roots("")
+    srv.load_crate_rules("/Game/PrimalEarth/Structures/SupplyCrate_Level60")
+    let _ = srv.spawn_cooked_crate("/Game/PrimalEarth/Structures/SupplyCrate_Level60", 1500.0f32, -400.0f32, 0.0f32, -1i32)
     srv
 }
 
