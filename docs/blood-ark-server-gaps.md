@@ -112,9 +112,9 @@ no harvesting component is still harvestable on a built-in timer.
 A lone survivor's team comes from their Steam ID. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
 membership survives a restart (`tribe_ownership.blood`). Stock invite, accept, remove and promote
 from the radial menu on another survivor, the tribe manager's remove / promote / demote / rename /
-transfer calls, and the tribe log work over the stock protocol (`tribe_rpcs.blood`). Missing: the
-member list is not sent to the client (`UpdateTribeData`), so a stock tribe manager screen has
-nothing to show; join / leave pop-ups, rank groups, per-rank permissions, merging, alliances, war,
+transfer calls, and the tribe log work over the stock protocol (`tribe_rpcs.blood`). Each member's
+`PlayerState` carries the replicated `MyTribeData` (name, owner, id, member names and ids, admins,
+tamed count), which the stock tribe manager lists. Missing: join / leave pop-ups, rank groups, per-rank permissions, merging, alliances, war,
 government options, and log entries for kills, tames and demolishes.
 
 - `AShooterPlayerController`: NotifyEditText, RequestMyTribeOnlineList

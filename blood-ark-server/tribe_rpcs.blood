@@ -66,6 +66,7 @@ priv fn two_digits(n: u32) -> str {
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer tribe data saved after every membership change
 priv fn ArkServer.save_tribes_now(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.replicate_tribe_states()
     if srv.async_save_enabled { return }
     let saved = try {
         let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
@@ -164,6 +165,68 @@ pub fn ArkServer.tribe_manager_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
         }
     }
     srv.save_tribes_now()
+}
+
+/// Sends every joined survivor's `MyTribeData` changes, so each stock tribe manager lists the
+/// current members, their ranks and the admins.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::UpdateTribeData (0x00efae20)
+pub fn ArkServer.replicate_tribe_states(mut srv: ArkServer) {
+    for pi in 0..srv.peers.len() { srv.replicate_tribe_state(pi) }
+}
+
+/// The replicated `FTribeData` of one survivor's `PlayerState`; a survivor in no tribe has id 0
+/// and empty lists.
+/// @derived ShooterGameServer.pdb FTribeData TribeName, OwnerPlayerDataID, TribeID, MembersPlayerName, MembersPlayerDataID, MembersRankGroups, TribeAdmins, NumTribeDinos (ShooterPlayerState handles 74-92)
+pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
+    if pi >= srv.peers.len() || !srv.peers[pi].ps_channel.opened { return }
+    let names = Vec.new<RepPropValue>()
+    let ids = Vec.new<RepPropValue>()
+    let ranks = Vec.new<RepPropValue>()
+    let admins = Vec.new<RepPropValue>()
+    let tribe_id = 0i32
+    let owner = 0u32
+    let tribe_name = ""
+    let dinos = 0i32
+    if srv.tribes.tribe_id_for_player(srv.player_id(pi)) is .Some(tid) && srv.tribes.find_tribe_idx(tid) is .Some(ti) {
+        tribe_id = tid
+        owner = srv.tribes.tribes[ti].owner_player_id
+        tribe_name = srv.tribes.tribes[ti].tribe_name.clone()
+        for j in 0..srv.tribes.tribes[ti].members.len() {
+            let member = srv.tribes.tribes[ti].members[j].player_data_id
+            names.push(.Str { v: srv.tribes.tribes[ti].members[j].player_name.clone() })
+            ids.push(.UInt32 { v: member })
+            ranks.push(.Byte { v: 0u8 })
+            if srv.tribes.tribes[ti].members[j].is_admin && member != owner { admins.push(.UInt32 { v: member }) }
+        }
+        for i in 0..srv.gameplay.len() {
+            if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.targeting_team[i] == tid { dinos += 1i32 }
+        }
+    }
+    // Start from what the client already has so only the tribe properties differ.
+    let vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeName", .Str { v: move tribe_name })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.OwnerPlayerDataID", .UInt32 { v: owner })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeId", .Int32 { v: tribe_id })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData", .Array { items: move names })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_1", .Array { items: move ids })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_2", .Array { items: move ranks })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData_4", .Array { items: move admins })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.NumTribeDinos", .Int32 { v: dinos })
+    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
+        let team = srv.gameplay.targeting_team[ai]
+        let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
+        let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: team })
+    }
+    let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    if (try {
+        srv.peers[pi].ps_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
 }
 
 /// The tribe log, oldest first, between the stock start and end calls.

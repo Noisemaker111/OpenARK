@@ -94,6 +94,8 @@ fn ArkServer.spawn_initial_channels(
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
+    // A returning tribe member gets the tribe back.
+    srv.replicate_tribe_state(pi)
 
     // 7. Stock post-join spawn RPC sequence on ShooterPlayerController (`AShooterGameMode::PostLogin`, `0x00ce2480`)
     let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(1_000_000i32))

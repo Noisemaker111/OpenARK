@@ -86,4 +86,5 @@ fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, team: i32, 
             std.sys.IoError { .. } => false
         }
     }
+    srv.replicate_tribe_states()
 }

@@ -8,10 +8,13 @@ priv struct TribeClient {
     priv pm: PackageMapClient
     priv cache: NetGuidCache
     priv pc: NetworkGuid
+    priv ps: NetworkGuid
     priv character: NetworkGuid
     /// The tribe name a `ClientNotifyTribeRequest` offered.
     priv offered: str
     priv log: Vec<str>
+    /// The client's `PlayerState` properties, as replicated.
+    priv state: Vec<RepPropValue>
 }
 
 /// Reads what the server sent: the invite on the character channel and the log on the controller's.
@@ -24,6 +27,8 @@ priv fn read_tribe_bunches(cfd: std.os.Fd, mut c: TribeClient) needs { std.sys.N
     let inv_nc = build_inventory_component_net_cache()
     let layout_pc = build_player_controller_layout()
     let layout_char = build_shooter_character_layout()
+    let layout_ps = build_player_state_layout()
+    let ps_nc = build_player_state_net_cache()
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     loop () {
         rx.clear()
@@ -41,6 +46,8 @@ priv fn read_tribe_bunches(cfd: std.os.Fd, mut c: TribeClient) needs { std.sys.N
                 let props = layout_char.default_values()
                 let subs = Vec.new<SubobjectDecodeTarget>()
                 try { .Some(process_character_channel_bunch(b, c.character, NetworkGuid.invalid(), NetworkGuid.invalid(), false, layout_char, char_nc, mv_nc, inv_nc, mut props, mut subs, mut c.pm, mut c.cache)?) } catch { NetError { .. } => .None }
+            } else if b.ch_index == CH_IDX_PLAYER_STATE {
+                try { .Some(process_actor_bunch(b, c.ps, false, layout_ps, ps_nc, mv_nc, mut c.state, mut c.pm, mut c.cache)?) } catch { NetError { .. } => .None }
             } else {
                 .None
             }
@@ -129,8 +136,8 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     srv.save_dir = dir.clone()
     let (conn_a, pm_a, cache_a, pc_a, char_a, _) = connect_cluster_udp_client(cfd_a, mut srv, qfd, gfd, server, "Alice", "76561198000000911", false)?
     let (conn_b, pm_b, cache_b, pc_b, char_b, _) = connect_cluster_udp_client(cfd_b, mut srv, qfd, gfd, server, "Bob", "76561198000000912", false)?
-    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>() }
-    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>() }
+    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>(), ps: srv.peers[0].ps_guid, state: build_player_state_layout().default_values() }
+    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>(), ps: srv.peers[1].ps_guid, state: build_player_state_layout().default_values() }
     let none = NetworkGuid.invalid()
     let alice = srv.player_id(0u64)
     let bob = srv.player_id(1u64)
@@ -169,7 +176,52 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     assert a.log[1].starts_with("Day 1, ") && a.log[1].contains("Bob was added to the Tribe by Alice!")
     assert a.log[2].contains("Bob was promoted to a Tribe Admin!") && a.log[3].contains("Tribe was renamed to Raiders!")
 
+    // Both tribe manager screens hold the member list, ids, admins and the new name.
+    read_tribe_bunches(cfd_b, mut b)
+    assert tribe_strings(a.state, "MyTribeData") == "Alice,Bob" && tribe_strings(b.state, "MyTribeData") == "Alice,Bob"
+    assert tribe_numbers(a.state, "MyTribeData_1") == "$alice,$bob" && tribe_numbers(b.state, "MyTribeData_4") == "$bob"
+    assert tribe_numbers(a.state, "MyTribeData.OwnerPlayerDataID") == "$alice" && tribe_numbers(b.state, "MyTribeData.TribeId") == "$tid"
+    assert tribe_strings(b.state, "MyTribeData.TribeName") == "Raiders"
+
     tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_b, MULTI_USE_TRIBE_REMOVE))
+    read_tribe_bunches(cfd_b, mut b)
+    assert tribe_strings(a.state, "MyTribeData") == "Alice" && tribe_strings(b.state, "MyTribeData") == ""
+    assert tribe_numbers(b.state, "MyTribeData.TribeId") == "0"
     assert srv.tribes.tribe_id_for_player(bob) == .None
     assert srv.gameplay.targeting_team[ai_b] != tid
+}
+
+/// The text of one replicated property: a string, or a string list joined with commas.
+priv fn tribe_strings(state: Vec<RepPropValue>, name: str) -> str {
+    let layout = build_player_state_layout()
+    for i in 0..layout.properties.len() {
+        if layout.properties[i].name != name { continue }
+        if state[i] is .Str { v } { return v.clone() }
+        if state[i] is .Array { items } {
+            let out = ""
+            for k in 0..items.len() {
+                if items[k] is .Str { v } { out = if k == 0u64 { v.clone() } else { "$out,$v" } }
+            }
+            return out
+        }
+    }
+    "?"
+}
+
+/// A replicated number, or number list joined with commas.
+priv fn tribe_numbers(state: Vec<RepPropValue>, name: str) -> str {
+    let layout = build_player_state_layout()
+    for i in 0..layout.properties.len() {
+        if layout.properties[i].name != name { continue }
+        if state[i] is .UInt32 { v } { return "$v" }
+        if state[i] is .Int32 { v } { return "$v" }
+        if state[i] is .Array { items } {
+            let out = ""
+            for k in 0..items.len() {
+                if items[k] is .UInt32 { v } { out = if k == 0u64 { "$v" } else { "$out,$v" } }
+            }
+            return out
+        }
+    }
+    "?"
 }
