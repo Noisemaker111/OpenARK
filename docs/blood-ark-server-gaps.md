@@ -118,14 +118,15 @@ target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock
 land, for all tames in earshot or one. An attack-target tame turns on what its survivor hits, and a
 passive-flee tame runs from what hits it. Dino order groups (`dino_order_groups.blood`) add and
 remove classes and single tames, rename, clear and select, refresh the client, and limit radius
-whistles to the selected group. A client saddles (`ServerEquipToRemoteInventory`), rides, takes off
+whistles to the selected group. The ten groups and the selected one are saved in the survivor's
+`.arkprofile` under stock's property names (`order_group_save.blood`) and sent again at every join. A client saddles (`ServerEquipToRemoteInventory`), rides, takes off
 and lands (`ServerRequestToggleFlight`) and attacks (`ServerRequestAttack`, weapon fire) over the
 stock RPCs (`mount_rpcs.blood`). Every mount reads one cooked profile (`ride_facts.blood`): speeds,
 capsule, jump, stamina, the rider's `RiderSocket` in the mesh reference pose, and the damage, reach,
 stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goes on the dino whose
 `CustomTag` it names (`saddle_items.blood`, rebuilt with `bun blood-ark-server/gen-saddles.ts`). A
 mount carrying more than its weight stat does not move.
-Missing: order groups are not saved across a restart and have not been shown on a stock client; the
+Missing: order groups have not been shown on a stock client, nor read back by a stock server; the
 radial menu's order picks on a dino (only Ride, Dismount and Enable Mating answer `ServerMultiUse`);
 pounce and charge root motion, mounted harvest effectiveness (a mount harvests at the hand or
 hatchet rate), attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown

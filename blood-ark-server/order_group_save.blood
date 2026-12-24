@@ -1,0 +1,112 @@
+/// Dino order groups in the survivor's `.arkprofile`, where stock keeps them.
+namespace blood_ark_server
+
+/// A class value in a saved property: type 1 and the object's full name.
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem, UObjectBaseUtility::GetFullName, WorldSerializedObject::FindObjectByFullName
+priv fn order_class_full_name(package: str) -> str {
+    if package.starts_with("/Script/") { return "Class $package" }
+    let names = package.split("/")
+    "BlueprintGeneratedClass $package.${names[names.len() - 1u64]}_C"
+}
+
+/// The group entry a saved class name stands for: a Blueprint package, or a native class path.
+/// @derived ShooterGameServer.pdb WorldSerializedObject::FindObjectByFullName
+priv fn order_class_entry(full: str) -> str {
+    let words = full.split(" ")
+    let path = words[words.len() - 1u64].clone()
+    if path.starts_with("/Script/") { return path }
+    path.split(".")[0].clone()
+}
+
+/// @derived ShooterGameServer.pdb FDinoOrderGroup DinoOrderGroupName, DinoOrderClasses (TSubclassOf), DinoOrderIDs (FDinoOrderID)
+priv fn order_group_props(g: DinoOrderGroup) -> StrProps {
+    let out = StrProps.empty()
+    out.upsert(StrProperty.new_str("DinoOrderGroupName", g.name.clone()))
+    let names = Vec.new<str>()
+    for i in 0..g.classes.len() { names.push(order_class_full_name(g.classes[i])) }
+    let classes = StrProperty.new_object_path_array("DinoOrderClasses", names)
+    classes.tag = .Array { inner_type: ArkStr.from_str("ClassProperty") }
+    out.upsert(move classes)
+    let ids = Vec.new<StrProps>()
+    for i in 0..g.ids1.len() {
+        let one = StrProps.empty()
+        one.upsert(StrProperty.new_i32("DinoID1", g.ids1[i].to_i32()))
+        one.upsert(StrProperty.new_i32("DinoID2", g.ids2[i].to_i32()))
+        one.upsert(StrProperty.new_str("DinoName", g.dino_names[i].clone()))
+        ids.push(move one)
+    }
+    out.upsert(StrProperty.new_struct_array("DinoOrderIDs", ids))
+    out
+}
+
+/// @derived ShooterGameServer.pdb FDinoOrderGroup, FDinoOrderID
+priv fn order_group_from_props(p: StrProps) -> DinoOrderGroup fails { SaveError } {
+    let g = DinoOrderGroup { name: "", classes: Vec.new<str>(), ids1: Vec.new<u32>(), ids2: Vec.new<u32>(), dino_names: Vec.new<str>() }
+    if p.find_cloned("DinoOrderGroupName") is .Some(n) { g.name = n.as_str() ?? "" }
+    if p.find_cloned("DinoOrderClasses") is .Some(c) {
+        let names = c.as_object_ref_array()?
+        for i in 0..names.len() { g.classes.push(order_class_entry(names[i])) }
+    }
+    if p.find_cloned("DinoOrderIDs") is .Some(list) {
+        let ids = list.as_struct_array()?
+        for i in 0..ids.len() {
+            let .Some(a) = ids[i].find_cloned("DinoID1") else { continue }
+            let .Some(b) = ids[i].find_cloned("DinoID2") else { continue }
+            let shown = match ids[i].find_cloned("DinoName") { .Some(n) => n.as_str() ?? "", .None => "" }
+            g.ids1.push((a.as_i32() ?? 0i32).to_u32())
+            g.ids2.push((b.as_i32() ?? 0i32).to_u32())
+            g.dino_names.push(move shown)
+        }
+    }
+    g
+}
+
+/// Writes the survivor's ten groups and the selected one into `MyPersistentCharacterStats`.
+/// A survivor who never touched them leaves the profile as it is.
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStats::DinoOrderGroups[10], CurrentlySelectedDinoOrderGroup, UPrimalPlayerData::ApplyToPlayerState (0x00873540)
+pub fn ArkServer.store_order_groups(srv: ArkServer, player_id: u32, mut prof: ArkProfile) fails { SaveError } {
+    for s in 0..srv.order_groups.survivors.len() {
+        if srv.order_groups.survivors[s].player_id != player_id { continue }
+        if prof.container.objects.is_empty() { return }
+        let .Some(md_prop) = prof.container.objects[0].properties.find_cloned("MyData") else { return }
+        let md = md_prop.as_struct_props()?
+        let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else { return }
+        let st = st_prop.as_struct_props()?
+        for g in 0..ORDER_GROUPS {
+            let group = StrProperty.new_struct("DinoOrderGroups", "DinoOrderGroup", order_group_props(srv.order_groups.survivors[s].groups[g]))
+            group.index = g.to_i32()
+            st.upsert(move group)
+        }
+        st.upsert(StrProperty.new_i32("CurrentlySelectedDinoOrderGroup", srv.order_groups.survivors[s].selected))
+        md.replace_struct("MyPersistentCharacterStats", st)?
+        prof.container.objects[0].properties.replace_struct("MyData", md)?
+        return
+    }
+}
+
+/// Reads a saved survivor's groups after a restart. Groups already in memory are newer than the disk.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::ApplyToPlayerState (0x00873540)
+pub fn ArkServer.restore_order_groups(mut srv: ArkServer, player_id: u32, prof: ArkProfile) {
+    for s in 0..srv.order_groups.survivors.len() {
+        if srv.order_groups.survivors[s].player_id == player_id { return }
+    }
+    let _ = try { srv.read_order_groups(player_id, prof)?; true } catch { SaveError { .. } => false }
+}
+
+priv fn ArkServer.read_order_groups(mut srv: ArkServer, player_id: u32, prof: ArkProfile) fails { SaveError } {
+    if prof.container.objects.is_empty() { return }
+    let .Some(md_prop) = prof.container.objects[0].properties.find_cloned("MyData") else { return }
+    let md = md_prop.as_struct_props()?
+    let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else { return }
+    let st = st_prop.as_struct_props()?
+    let .Some(selected) = st.find_cloned("CurrentlySelectedDinoOrderGroup") else { return }
+    let s = srv.order_groups.slot(player_id)
+    srv.order_groups.survivors[s].selected = selected.as_i32() ?? 0i32
+    for i in 0..st.props.len() {
+        if !st.props[i].name.eq_ignore_ascii_case("DinoOrderGroups") { continue }
+        let at = st.props[i].index
+        if at < 0i32 || at.to_u64() >= ORDER_GROUPS { continue }
+        let group = order_group_from_props(st.props[i].as_struct_props()?)?
+        srv.order_groups.survivors[s].groups[at.to_u64()] = move group
+    }
+}

@@ -84,6 +84,12 @@ priv fn ArkServer.prepare_peer_profile_write(
             SaveError { .. } => false
         }
     }
+    let _ = try {
+        srv.store_order_groups(player_data_id(steam_id), mut prof)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
     let pending: Option<PendingProfileWrite> = if !srv.save_dir.is_empty() {
         .Some(PendingProfileWrite {
             path: "${srv.save_dir}/$steam_id.arkprofile",
@@ -233,7 +239,7 @@ pub fn ArkServer.flush_pending_profile_saves(mut srv: ArkServer) -> u64 needs { 
 }
 
 /// Restores a survivor's `.arkprofile` (XP, unlocked Tek/standard Engrams, unlocked Explorer Notes
-/// & remaining 2x XP boost timer) from `srv.save_dir` when they connect or reconnect!
+/// & remaining 2x XP boost timer, dino order groups) from `srv.save_dir` when they connect or reconnect!
 pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, actor_idx: u64) -> bool needs { std.sys.Fs } {
     if srv.save_dir.is_empty() || steam_id == 0u64 {
         return false
@@ -264,6 +270,7 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     if !notes.is_empty() || boost > 0.0f32 {
         srv.explorer_notes.restore_player(steam_id, notes, boost)
     }
+    srv.restore_order_groups(player_data_id(steam_id), prof)
     srv.profiles.insert(steam_id, move prof)
     true
 }

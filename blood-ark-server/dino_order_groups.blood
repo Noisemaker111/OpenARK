@@ -36,7 +36,7 @@ pub fn OrderGroupBook.new() -> OrderGroupBook {
 
 /// The survivor's groups, ten empty ones the first time.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestDinoOrderGroups_Implementation loops over 10 groups
-priv fn OrderGroupBook.slot(mut b: OrderGroupBook, player_id: u32) -> u64 {
+fn OrderGroupBook.slot(mut b: OrderGroupBook, player_id: u32) -> u64 {
     for i in 0..b.survivors.len() {
         if b.survivors[i].player_id == player_id { return i }
     }
@@ -48,7 +48,7 @@ priv fn OrderGroupBook.slot(mut b: OrderGroupBook, player_id: u32) -> u64 {
     b.survivors.len() - 1u64
 }
 
-/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerState ClientRefreshDinoOrderGroup 49, ServerDinoOrderGroup_* 70-73, ServerRequestDinoOrderGroups 85, ServerSetDinoGroupName 99, ServerSetSelectedDinoOrderGroup 100
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerState ClientRefreshDinoOrderGroup 49, ServerDinoOrderGroup_* 70-73, ServerSetDinoGroupName 99, ServerSetSelectedDinoOrderGroup 100
 pub fn add_order_group_rpcs(mut c: ClassNetCache) {
     let refresh = Vec.with_capacity<RpcParamDef>(3u64)
     refresh.push(RpcParamDef { name: "groupIndex", ty: .Int32 })
@@ -67,9 +67,6 @@ pub fn add_order_group_rpcs(mut c: ClassNetCache) {
     remove.push(RpcParamDef { name: "bIsClass", ty: .Bool })
     remove.push(RpcParamDef { name: "entryIndex", ty: .Int32 })
     c.add_rpc(73u32, "ServerDinoOrderGroup_RemoveEntryByIndex", 0x00220CC0u32, move remove)
-    let request = Vec.with_capacity<RpcParamDef>(1u64)
-    request.push(RpcParamDef { name: "bSuppress", ty: .Bool })
-    c.add_rpc(85u32, "ServerRequestDinoOrderGroups", 0x00220CC0u32, move request)
     let rename = Vec.with_capacity<RpcParamDef>(2u64)
     rename.push(RpcParamDef { name: "groupIndex", ty: .Int32 })
     rename.push(RpcParamDef { name: "GroupName", ty: .Str })
@@ -171,7 +168,7 @@ pub fn ArkServer.group_allows(mut srv: ArkServer, player_id: u32, i: u64) -> boo
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ClientRefreshDinoOrderGroup
-priv fn ArkServer.refresh_order_group(mut srv: ArkServer, pi: u64, s: u64, g: u64) {
+fn ArkServer.refresh_order_group(mut srv: ArkServer, pi: u64, s: u64, g: u64) {
     let classes = Vec.new<RepPropValue>()
     let packages = srv.order_groups.survivors[s].groups[g].classes.clone()
     for n in 0..packages.len() { classes.push(.Object { v: srv.group_class_guid(packages[n]) }) }
@@ -211,13 +208,14 @@ pub fn ArkServer.handle_order_group_rpc(mut srv: ArkServer, pi: u64, rpc: Decode
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let s = srv.order_groups.slot(srv.player_id(pi))
     if name == "ServerRequestDinoOrderGroups" {
-        for g in 0..ORDER_GROUPS { srv.refresh_order_group(pi, s, g) }
+        srv.send_order_groups(pi)
         return true
     }
     if rpc.args.is_empty() { return true }
     let .Int32 { v: index } = rpc.args[0] else { return true }
     if name == "ServerSetSelectedDinoOrderGroup" {
         srv.order_groups.survivors[s].selected = index
+        srv.queue_profile_save(pi)
         return true
     }
     if index < 0i32 || index.to_u64() >= ORDER_GROUPS || rpc.args.len() < 2u64 { return true }
@@ -290,8 +288,23 @@ pub fn ArkServer.handle_order_group_rpc(mut srv: ArkServer, pi: u64, rpc: Decode
             changed = true
         }
     }
-    if changed { srv.refresh_order_group(pi, s, g) }
+    if changed {
+        srv.refresh_order_group(pi, s, g)
+        srv.queue_profile_save(pi)
+    }
     true
+}
+
+/// Sends all ten groups to a joining survivor.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::ApplyToPlayerState (0x00873540) calls ServerRequestDinoOrderGroups
+pub fn ArkServer.send_order_groups(mut srv: ArkServer, pi: u64) {
+    let s = srv.order_groups.slot(srv.player_id(pi))
+    for g in 0..ORDER_GROUPS { srv.refresh_order_group(pi, s, g) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::SaveToFile (0x008720d0): the groups live in the survivor's profile
+priv fn ArkServer.queue_profile_save(mut srv: ArkServer, pi: u64) {
+    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.pending_profile_saves.push(ai) }
 }
 
 /// `n` is inside the list: callers check it.

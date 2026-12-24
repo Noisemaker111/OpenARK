@@ -23,6 +23,9 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
 
     let srv = ArkServer.new("OpenARK Flight UDP", "TheIsland", gport, spawn_dino_herd(1u64))
     srv.on_fixture = true
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_groups_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    srv.save_dir = "${tmp.path()}"
     srv.load_cooked_content("")
     let gz = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
     srv.actors.px[0] = 280.0f32
@@ -130,34 +133,30 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     send_all(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 3u64)
     srv.replicate_tick(gfd)
-    let group = ""
-    let rx = std.bytes.Bytes.with_capacity(4096u64)
-    let layout_ps = build_player_state_layout()
-    loop () {
-        rx.clear()
-        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
-        if got.is_none() { break }
-        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
-        let .Some(pkt) = parsed else { continue }
-        for i in 0..pkt.delivered_bunches.len() {
-            let b = pkt.delivered_bunches[i].dup()
-            if b.ch_index != CH_IDX_PLAYER_STATE { continue }
-            let props = layout_ps.default_values()
-            let decoded: Option<DecodedActorBunch> = try {
-                .Some(process_actor_bunch(b, ps, false, layout_ps, ps_nc, ps_nc, mut props, mut pm, mut ccache)?)
-            } catch { NetError { .. } => .None }
-            let .Some(dec) = decoded else { continue }
-            for j in 0..dec.blocks.len() {
-                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientRefreshDinoOrderGroup" && rpc.args[1] is .Struct { fields } {
-                    let name = if fields[0] is .Str { v } { v.clone() } else { "" }
-                    let classes = if fields[1] is .Array { items } { items.len() } else { 0u64 }
-                    let dinos = if fields[2] is .Array { items } { items.len() } else { 0u64 }
-                    group = "$name classes=$classes dinos=$dinos"
-                }
-            }
-        }
-    }
-    assert group == "Hunters classes=1 dinos=1"
+    assert read_first_group(cfd, mut conn, ps, mut pm, mut ccache) == "Hunters classes=1 dinos=1 selected=1"
+
+    // A restarted server reads the groups back from the survivor's profile.
+    let _ = srv.flush_pending_profile_saves()
+    let again = ArkServer.new("OpenARK Flight UDP", "TheIsland", gport, spawn_dino_herd(1u64))
+    again.on_fixture = true
+    again.save_dir = "${tmp.path()}"
+    let cfd2 = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd2)
+    let _ = try { std.sys.Net.set_nonblocking(cfd2, true)?; true } catch { std.sys.IoError { .. } => false }
+    let (conn2, pm2, ccache2, _, _, _) = connect_cluster_udp_client(
+        cfd2, mut again, qfd, gfd, game_addr, "Flyer", "76561198000777777", false,
+    ) catch { std.sys.IoError { .. } => { assert false; return } }
+    let ps2 = again.peers[0].ps_guid
+    let ps_ch2 = ActorChannel.new(CH_IDX_PLAYER_STATE, ps2, build_player_state_layout())
+    let _ = try {
+        let (a, _) = ps_ch2.build_client_rpc_bunch(ps_nc, ps2, "ServerRequestDinoOrderGroups", Vec.new<RepPropValue>(), mut pm2, ccache2)?
+        conn2.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd2, game_addr, mut conn2)
+    again.poll_udp(qfd, gfd, 3u64)
+    again.replicate_tick(gfd)
+    assert read_first_group(cfd2, mut conn2, ps2, mut pm2, mut ccache2) == "Hunters classes=1 dinos=1 selected=1"
 
     // Take off, and bite with the second attack, which costs its cooked 40 stamina.
     let barrel = Vec.new<RepPropValue>()
@@ -203,4 +202,39 @@ priv fn send_all(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection
     for i in 0..out.len() {
         let _ = try { let _ = std.sys.Net.send_to(cfd, to, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
+}
+
+/// What the client was last told about its first order group.
+priv fn read_first_group(cfd: std.os.Fd, mut conn: NetConnection, ps: NetworkGuid, mut pm: PackageMapClient, mut ccache: NetGuidCache) -> str needs { std.sys.Net } {
+    let ps_nc = build_player_state_net_cache()
+    add_order_group_rpcs(mut ps_nc)
+    let layout = build_player_state_layout()
+    let group = ""
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_STATE { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try {
+                .Some(process_actor_bunch(b, ps, false, layout, ps_nc, ps_nc, mut props, mut pm, mut ccache)?)
+            } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientRefreshDinoOrderGroup" && rpc.args[0] is .Int32 { v: 0 } && rpc.args[1] is .Struct { fields } {
+                    let name = if fields[0] is .Str { v } { v.clone() } else { "" }
+                    let classes = if fields[1] is .Array { items } { items.len() } else { 0u64 }
+                    let dinos = if fields[2] is .Array { items } { items.len() } else { 0u64 }
+                    let selected = if rpc.args[2] is .Int32 { v } { v } else { -1i32 }
+                    group = "$name classes=$classes dinos=$dinos selected=$selected"
+                }
+            }
+        }
+    }
+    group
 }
