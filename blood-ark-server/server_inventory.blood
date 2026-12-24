@@ -24,7 +24,7 @@ fn ArkServer.inventory_ref(srv: ArkServer, guid: NetworkGuid) -> Option<Inventor
 
 /// A copy of the inventory at `at`; changes go back through `commit_inventory`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-priv fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<ActorInventory> {
+fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<ActorInventory> {
     match at {
         .Actor { i } => if i < srv.inventories.len() { .Some(srv.inventories[i].clone()) } else { .None }
         .Structure { i } => match srv.structures.structures[i].inventory {
@@ -64,7 +64,7 @@ priv fn ArkServer.refresh_copy(srv: ArkServer, at: InventoryRef, mut inv: ActorI
 
 /// Stores `inv` at `at` and tells its owner, its viewers and `requester` what changed.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-priv fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
+fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
     let .Some(before) = srv.copy_inventory(at) else { return }
     let guid = before.inv_guid
     let peers = Vec.new<u64>()

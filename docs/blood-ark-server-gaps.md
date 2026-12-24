@@ -105,7 +105,13 @@ into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.
 in the inventory, take the cooked share of the full repair time and pay
 `RepairResourceRequirementMultiplier` of the missing share when done; metal gear repairs only at the
 station the item names. Cancelling a craft queue works (stock keeps the unit in hand).
-Missing: single-item drop, grind, use-on-item, custom folders (a folder-filtered transfer or drop all
+The Industrial Grinder works (`grinder.blood`) over the commands its menu really sends
+(`ServerProcessNetExecCommand` `Grind` / `GrindStack` / `GrindAllItems`), with the yields, caps and
+chitin/polymer swaps its Blueprint cooks. `ServerGrindItemInRemoteInventory` stays undispatched: the
+server binary only runs it for inventories with `bUseBPCanGrindItems`, which no stock cooked asset
+sets. Grinding is refused (and logged) when a recipe gives back a resource outside the item catalog;
+grinder XP and sound are not sent.
+Missing: single-item drop, use-on-item, custom folders (a folder-filtered transfer or drop all
 is refused), structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
