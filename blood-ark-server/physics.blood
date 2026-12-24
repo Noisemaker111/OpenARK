@@ -3007,11 +3007,31 @@ pub fn CollisionWorld.is_swimming_at(
     .None
 }
 
+/// The survivor's movement capsule and walking limits, from the cooked `PlayerPawnTest`
+/// `CollisionCylinder` and `CharMoveComp`. The half-height includes the hemisphere, as
+/// `UCapsuleComponent::CapsuleHalfHeight` does.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset CollisionCylinder, CharMoveComp
+pub const SURVIVOR_CAPSULE_RADIUS: f32 = 45.0f32
+pub const SURVIVOR_CAPSULE_HALF_HEIGHT: f32 = 86.0f32
+pub const SURVIVOR_MAX_STEP_HEIGHT: f32 = 70.0f32
+pub const SURVIVOR_WALKABLE_FLOOR_Z: f32 = 0.7771459f32
+/// A walking capsule rides between `MIN_FLOOR_DIST` (1.9 cm) and `MAX_FLOOR_DIST` (2.4 cm) above
+/// its floor.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight
+pub const CHARACTER_FLOOR_DIST: f32 = 2.15f32
+
+/// Whether this hit stops a walking character: a surface too steep to walk on, met head on. UE
+/// ignores an initial overlap the move is already leaving.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveComponentImpl, UCharacterMovementComponent::IsWalkable
+priv fn blocks_walk(hit: PhysHit, delta: Vec3) -> bool {
+    hit.normal.z < SURVIVOR_WALKABLE_FLOOR_Z && !(hit.start_penetrating && hit.normal.dot(delta) > 0.0f32)
+}
+
 /// Validates a stock UE4 `ACharacter` move (`from_center -> to_center`, where Z is the capsule
-/// center = `feet_z + half_height`) against real cooked landscape tiles, blocking static BVH
-/// geometry, and cooked water volumes/ocean plane (0 heap allocations).
+/// center) against real cooked landscape tiles, blocking static BVH geometry, and cooked water
+/// volumes/ocean plane (0 heap allocations). `half_height` includes the hemisphere.
 /// Returns `(authoritative_center, ground_z, swimming_water_z, adjusted_or_blocked)`.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x02297490)
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x02297490), UCharacterMovementComponent::StepUp
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.resolve_stock_character_move(
     w: CollisionWorld,
@@ -3025,37 +3045,41 @@ pub fn CollisionWorld.resolve_stock_character_move(
     let adjusted = false
     let res_x = to_center.x
     let res_y = to_center.y
-    // A capsule resting exactly on a floor mesh starts the sweep in contact with it and cannot
-    // move. UE keeps the walking capsule up to `MAX_FLOOR_DIST` (2.4 cm) above the floor.
-    let clear_half_height = half_height - 2.4f32
+    // The sweep takes the capsule's straight segment. A capsule resting exactly on a floor mesh
+    // starts in contact with it, so keep UE's `MAX_FLOOR_DIST` (2.4 cm) of clearance.
+    let segment = half_height - radius - 2.4f32
 
     if horiz.len_sq() > 1.0e-6f32 {
-        let start = Vec3 { x: from_center.x, y: from_center.y, z: from_center.z }
-        if w.static_bvh.sweep_capsule(start, horiz, radius, clear_half_height, 1.0f32) is .Some(hit) {
-            if hit.normal.z < 0.707f32 {
-                adjusted = true
-                let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
-                let stop_x = from_center.x + horiz.x * safe_t
-                let stop_y = from_center.y + horiz.y * safe_t
-                let rem_x = (1.0f32 - safe_t) * horiz.x
-                let rem_y = (1.0f32 - safe_t) * horiz.y
-                let push = rem_x * hit.normal.x + rem_y * hit.normal.y
-                let slide_x = rem_x - hit.normal.x * push
-                let slide_y = rem_y - hit.normal.y * push
-                let slide_start = Vec3 { x: stop_x, y: stop_y, z: from_center.z }
-                let slide_delta = Vec3 { x: slide_x, y: slide_y, z: 0.0f32 }
-                if slide_delta.len_sq() > 1.0e-6f32 {
-                    if w.static_bvh.sweep_capsule(slide_start, slide_delta, radius, clear_half_height, 1.0f32) is .Some(sh) {
-                        let st = if sh.t > 0.02f32 { sh.t - 0.02f32 } else { 0.0f32 }
-                        res_x = stop_x + slide_x * st
-                        res_y = stop_y + slide_y * st
-                    } else {
-                        res_x = stop_x + slide_x
-                        res_y = stop_y + slide_y
-                    }
-                } else {
+        if w.static_bvh.sweep_capsule(from_center, horiz, radius, segment, 1.0f32) is .Some(hit) {
+            if blocks_walk(hit, horiz) {
+                // `StepUp`: the same move from one step higher gets over low ledges and rocks.
+                let lifted = Vec3 { x: from_center.x, y: from_center.y, z: from_center.z + SURVIVOR_MAX_STEP_HEIGHT }
+                let stepped = match w.static_bvh.sweep_capsule(lifted, horiz, radius, segment, 1.0f32) {
+                    .Some(up) => !blocks_walk(up, horiz)
+                    .None => true
+                }
+                if !stepped {
+                    adjusted = true
+                    let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+                    let stop_x = from_center.x + horiz.x * safe_t
+                    let stop_y = from_center.y + horiz.y * safe_t
+                    let rem_x = (1.0f32 - safe_t) * horiz.x
+                    let rem_y = (1.0f32 - safe_t) * horiz.y
+                    let push = rem_x * hit.normal.x + rem_y * hit.normal.y
+                    let slide_x = rem_x - hit.normal.x * push
+                    let slide_y = rem_y - hit.normal.y * push
+                    let slide_start = Vec3 { x: stop_x, y: stop_y, z: from_center.z }
+                    let slide_delta = Vec3 { x: slide_x, y: slide_y, z: 0.0f32 }
                     res_x = stop_x
                     res_y = stop_y
+                    if slide_delta.len_sq() > 1.0e-6f32 {
+                        let st = match w.static_bvh.sweep_capsule(slide_start, slide_delta, radius, segment, 1.0f32) {
+                            .Some(sh) => if !blocks_walk(sh, slide_delta) { 1.0f32 } else if sh.t > 0.02f32 { sh.t - 0.02f32 } else { 0.0f32 }
+                            .None => 1.0f32
+                        }
+                        res_x = stop_x + slide_x * st
+                        res_y = stop_y + slide_y * st
+                    }
                 }
             }
         }
@@ -3063,7 +3087,7 @@ pub fn CollisionWorld.resolve_stock_character_move(
 
     let probe_z = f32_max(from_center.z, to_center.z)
     let gz = w.ground_z_at(res_x, res_y, probe_z, fallback_floor_z)
-    let min_center_z = gz + half_height
+    let min_center_z = gz + half_height + CHARACTER_FLOOR_DIST
     let res_z = to_center.z
     // Reject underground clipping (> 18 cm below cooked heightfield + capsule half-height)
     if res_z < min_center_z - 18.0f32 {

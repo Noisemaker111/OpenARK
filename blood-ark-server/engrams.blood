@@ -1,0 +1,361 @@
+/// Engrams from cooked ARK content: what each catalog item costs to learn and how many engram
+/// points each character level grants, read from `PrimalGameData_BP` (the asset the game's
+/// `PrimalGlobals` names) and the `EngramEntry_*` classes it lists. Points are never stored: a
+/// survivor's free points are what their level granted minus what their learned engrams cost, both
+/// of which already persist.
+namespace blood_ark_server
+
+pub const PRIMAL_GAME_DATA_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+
+/// Native `UPrimalEngramEntry` constructor defaults, used when no Blueprint in the chain overrides.
+/// @derived ShooterGameServer.pdb UPrimalEngramEntry::UPrimalEngramEntry
+pub const STOCK_ENGRAM_REQUIRED_POINTS: i32 = 1i32
+pub const STOCK_ENGRAM_REQUIRED_LEVEL: i32 = 0i32
+
+/// @derived ShooterGameServer.pdb UPrimalEngramEntry::MeetsEngramRequirements
+@derive(Eq, Show)
+pub struct CookedEngram {
+    pub kind: u16
+    pub required_level: i32
+    pub required_points: i32
+    /// `bGiveBlueprintToPlayerInventory`: learning puts the craftable engram in the inventory.
+    pub gives_blueprint: bool
+    /// `EngramRequirementSets`: any one set learned in full. `ITEM_NONE` marks an engram outside
+    /// the catalog, which no survivor can have learned.
+    pub requirement_sets: Vec<Vec<u16>>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
+pub struct EngramBook {
+    pub entries: Vec<CookedEngram>
+    /// `PlayerLevelEngramPoints`, indexed by `ExtraCharacterLevel`.
+    pub level_points: Vec<i32>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
+pub fn EngramBook.empty() -> EngramBook {
+    EngramBook { entries: Vec.new<CookedEngram>(), level_points: Vec.new<i32>() }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
+pub fn EngramBook.is_loaded(book: EngramBook) -> bool {
+    !book.entries.is_empty() && !book.level_points.is_empty()
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::EngramBlueprintEntries lookup by BluePrintEntry
+pub fn EngramBook.index_of(book: EngramBook, kind: u16) -> Option<u64> {
+    for i in 0..book.entries.len() {
+        if book.entries[i].kind == kind { return .Some(i) }
+    }
+    .None
+}
+
+/// Points granted by every level-up so far. A level past the cooked table grants 1.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp
+pub fn EngramBook.total_points(book: EngramBook, extra_level: u16) -> i32 {
+    if !book.is_loaded() { return 0i32 }
+    let total = 0i32
+    for lvl in 1u64..(extra_level.to_u64() + 1u64) {
+        total += if lvl < book.level_points.len() { book.level_points[lvl] } else { 1i32 }
+    }
+    total
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerUnlockEngram (FreeEngramPoints)
+pub fn EngramBook.free_points(book: EngramBook, extra_level: u16, learned: Vec<u16>) -> i32 {
+    let free = book.total_points(extra_level)
+    for i in 0..learned.len() {
+        if book.index_of(learned[i]) is .Some(e) { free -= book.entries[e].required_points }
+    }
+    if free < 0i32 { 0i32 } else { free }
+}
+
+/// Why this survivor cannot learn `kind`, or `.Ok` with the points it costs.
+/// @derived ShooterGameServer.pdb UPrimalEngramEntry::MeetsEngramRequirements
+pub fn EngramBook.check_unlock(book: EngramBook, kind: u16, extra_level: u16, learned: Vec<u16>) -> Result<i32, str> {
+    let .Some(e) = book.index_of(kind) else { return .Err("no cooked engram entry") }
+    if learned.contains(kind) { return .Err("already learned") }
+    let level = extra_level.to_u32().to_i32() + 1i32
+    let need_level = book.entries[e].required_level
+    if level < need_level { return .Err("needs level $need_level, survivor is level $level") }
+    let cost = book.entries[e].required_points
+    let free = book.free_points(extra_level, learned)
+    if free < cost { return .Err("costs $cost engram points, survivor has $free") }
+    let sets = book.entries[e].requirement_sets.len()
+    if sets > 0u64 {
+        let met = for s in 0u64..sets {
+            let complete = for m in 0u64..book.entries[e].requirement_sets[s].len() {
+                if !learned.contains(book.entries[e].requirement_sets[s][m]) { break false }
+            } else {
+                true
+            }
+            if complete { break true }
+        } else {
+            false
+        }
+        if !met { return .Err("prerequisite engrams not learned") }
+    }
+    .Ok(cost)
+}
+
+/// One loaded package, header only: export bodies are read from disk on demand, because the
+/// seek-free game data is a single package of over a gigabyte.
+priv struct GameDataFile {
+    pkg: blood_ark_core.UassetPackage
+    path: str
+    /// Top-level exports by object name, 1-based.
+    top_level: Map<str, i32>
+    /// `Default__*` exports by `<outer>:<name>`, 0-based.
+    defaults: Map<str, u64>
+}
+
+/// Packages opened so far. A dedicated server ships one `.uasset` per class, a game client's
+/// seek-free package holds them all; class references resolve the same way in both.
+priv struct Packages {
+    files: Vec<GameDataFile>
+    loaded: Map<str, u64>
+}
+
+/// A class as one package refers to it: an export (`index > 0`) or an import to follow.
+priv struct ClassRef {
+    file: u64
+    index: i32
+}
+
+/// A class-default property and the package its object indexes belong to.
+priv struct CookedProp {
+    file: u64
+    name: str
+    prop: blood_ark_core.TaggedProperty
+}
+
+/// @derived UE4.5 cooked package summary (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
+priv fn open_game_data(path: str) -> Option<GameDataFile> needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) catch { std.sys.IoError { .. } => return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
+    let probe_len = if st.len < 65536u64 { st.len } else { 65536u64 }
+    let probe = std.sys.Fs.read_exact_at(fd, 0u64, probe_len) catch { std.sys.IoError { .. } => return .None }
+    let sum_opt: Option<UmapSummary> = try { .Some(parse_umap_summary(probe.view_of())?) } catch { UmapError { .. } => .None }
+    let .Some(sum) = sum_opt else { return .None }
+    if sum.total_header_size <= 0i32 || sum.total_header_size.to_u64() > st.len { return .None }
+    let header = std.sys.Fs.read_exact_at(fd, 0u64, sum.total_header_size.to_u64()) catch { std.sys.IoError { .. } => return .None }
+    let pkg_opt: Option<blood_ark_core.UassetPackage> = try {
+        .Some(blood_ark_core.parse_uasset(header.view_of())?)
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+    let .Some(pkg) = pkg_opt else { return .None }
+    let top_level = Map.new<str, i32>()
+    let defaults = Map.new<str, u64>()
+    for i in 0..pkg.exports.len() {
+        let name = pkg.name(pkg.exports[i].object_name)
+        if name.starts_with("Default__") {
+            defaults.insert("${pkg.exports[i].outer}:$name", i)
+        } else if pkg.exports[i].outer == 0i32 {
+            top_level.insert(move name, (i + 1u64).to_u32().to_i32())
+        }
+    }
+    .Some(GameDataFile { pkg: move pkg, path: path.clone(), top_level: move top_level, defaults: move defaults })
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
+priv fn open_package(mut pk: Packages, roots: ArkMapRoots, package_path: str) -> Option<u64> needs { std.sys.Fs } {
+    if pk.loaded.lookup(package_path.clone()) is .Some(i) { return .Some(i) }
+    let .Some(path) = resolve_game_uasset_path(roots, package_path) else { return .None }
+    let .Some(data) = open_game_data(path) else { return .None }
+    let slot = pk.files.len()
+    pk.files.push(move data)
+    pk.loaded.insert(package_path.clone(), slot)
+    .Some(slot)
+}
+
+/// Tagged properties of export `ei` (0-based).
+/// @derived UE4.5 cooked package export serialization (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
+priv fn export_props(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.PropertyList> needs { std.sys.Fs } {
+    if ei >= pk.files[file].pkg.exports.len() { return .None }
+    let ex = pk.files[file].pkg.exports[ei]
+    if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return .None }
+    let fd = std.sys.Fs.open(pk.files[file].path, .Read) catch { std.sys.IoError { .. } => return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let raw = std.sys.Fs.read_exact_at(fd, ex.serial_offset.to_u64(), ex.serial_size.to_u64()) catch { std.sys.IoError { .. } => return .None }
+    let body: Option<blood_ark_core.ExportBody> = try {
+        .Some(pk.files[file].pkg.read_body(raw.view_of(), ex.class_index, ex.object_flags)?)
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+    let .Some(b) = body else { return .None }
+    b.props
+}
+
+/// `/Game/...` package that owns object `index` (export > 0, import < 0).
+/// @derived UE4.5 cooked package import/export tables (forced exports of a seek-free package)
+priv fn object_package(pk: Packages, file: u64, index: i32) -> str {
+    let cur = index
+    for _ in 0..16 {
+        if cur > 0i32 {
+            let i = (cur - 1i32).to_u64()
+            if i >= pk.files[file].pkg.exports.len() { break }
+            if pk.files[file].pkg.exports[i].outer == 0i32 { return pk.files[file].pkg.name(pk.files[file].pkg.exports[i].object_name) }
+            cur = pk.files[file].pkg.exports[i].outer
+        } else if cur < 0i32 {
+            let i = (-cur - 1i32).to_u64()
+            if i >= pk.files[file].pkg.imports.len() { break }
+            if pk.files[file].pkg.imports[i].outer == 0i32 { return pk.files[file].pkg.name(pk.files[file].pkg.imports[i].object_name) }
+            cur = pk.files[file].pkg.imports[i].outer
+        } else {
+            break
+        }
+    }
+    ""
+}
+
+/// The export that defines the class `at` names, opening its package when it is an import.
+/// `.None` for a native class.
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
+priv fn locate_class(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Option<ClassRef> needs { std.sys.Fs } {
+    if at.index > 0i32 {
+        if (at.index - 1i32).to_u64() >= pk.files[at.file].pkg.exports.len() { return .None }
+        return .Some(ClassRef { file: at.file, index: at.index })
+    }
+    if at.index == 0i32 { return .None }
+    let i = (-at.index - 1i32).to_u64()
+    if i >= pk.files[at.file].pkg.imports.len() { return .None }
+    let name = pk.files[at.file].pkg.name(pk.files[at.file].pkg.imports[i].object_name)
+    let package_path = object_package(pk, at.file, at.index)
+    if !package_path.starts_with("/Game/") { return .None }
+    let .Some(file) = open_package(mut pk, roots, package_path) else { return .None }
+    let .Some(index) = pk.files[file].top_level.lookup(name) else { return .None }
+    .Some(ClassRef { file, index })
+}
+
+/// Class-default properties of `at`, each from the nearest class in its chain that overrides it.
+/// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
+priv fn class_defaults(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Vec<CookedProp> needs { std.sys.Fs } {
+    let out = Vec.new<CookedProp>()
+    let seen = Vec.new<str>()
+    let next = ClassRef { file: at.file, index: at.index }
+    for _ in 0..12 {
+        let .Some(cls) = locate_class(mut pk, roots, next) else { break }
+        let i = (cls.index - 1i32).to_u64()
+        let outer = pk.files[cls.file].pkg.exports[i].outer
+        let super_index = pk.files[cls.file].pkg.exports[i].super_index
+        let name = pk.files[cls.file].pkg.name(pk.files[cls.file].pkg.exports[i].object_name)
+        if pk.files[cls.file].defaults.lookup("$outer:Default__$name") is .Some(cdo) {
+            if export_props(pk, cls.file, cdo) is .Some(props) {
+                for k in 0..props.props.len() {
+                    let prop_name = pk.files[cls.file].pkg.name(props.props[k].name)
+                    if seen.contains(prop_name.clone()) { continue }
+                    seen.push(prop_name.clone())
+                    out.push(CookedProp { file: cls.file, name: move prop_name, prop: props.props[k].clone() })
+                }
+            }
+        }
+        next = ClassRef { file: cls.file, index: super_index }
+    }
+    out
+}
+
+/// Which catalog item an engram entry unlocks.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/Engrams cooked UPrimalEngramEntry::BluePrintEntry
+priv fn entry_item_kind(pk: Packages, values: Vec<CookedProp>) -> u16 {
+    for i in 0..values.len() {
+        if values[i].name == "BluePrintEntry" {
+            if values[i].prop.value is .Object { index } { return item_kind_for_package(object_package(pk, values[i].file, index)) }
+        }
+    }
+    ITEM_NONE
+}
+
+/// @derived cooked UPrimalEngramEntry::RequiredEngramPoints, RequiredCharacterLevel, EngramRequirementSets
+priv fn read_engram(mut pk: Packages, roots: ArkMapRoots, values: Vec<CookedProp>, kind: u16) -> CookedEngram needs { std.sys.Fs } {
+    let points = STOCK_ENGRAM_REQUIRED_POINTS
+    let level = STOCK_ENGRAM_REQUIRED_LEVEL
+    let gives = true
+    let sets = Vec.new<Vec<u16>>()
+    for i in 0..values.len() {
+        if values[i].name == "RequiredEngramPoints" {
+            points = cooked_i32(values[i].prop.value) ?? points
+        } else if values[i].name == "RequiredCharacterLevel" {
+            level = cooked_i32(values[i].prop.value) ?? level
+        } else if values[i].name == "bGiveBlueprintToPlayerInventory" {
+            if values[i].prop.tag is .Bool { value } { gives = value != 0u8 }
+        } else if values[i].name == "EngramRequirementSets" {
+            sets = read_requirement_sets(mut pk, roots, values[i])
+        }
+    }
+    CookedEngram { kind, required_level: level, required_points: points, gives_blueprint: gives, requirement_sets: move sets }
+}
+
+/// @derived cooked UPrimalEngramEntry::EngramRequirementSets (FEngramRequirementSet::EngramEntries)
+priv fn read_requirement_sets(mut pk: Packages, roots: ArkMapRoots, v: CookedProp) -> Vec<Vec<u16>> needs { std.sys.Fs } {
+    let out = Vec.new<Vec<u16>>()
+    if v.prop.value is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props } {
+                let members = Vec.new<u16>()
+                for j in 0..props.props.len() {
+                    if pk.files[v.file].pkg.name(props.props[j].name) != "EngramEntries" { continue }
+                    if props.props[j].value is .Array { items: entries } {
+                        for k in 0..entries.len() {
+                            if entries[k] is .Object { index } {
+                                let values = class_defaults(mut pk, roots, ClassRef { file: v.file, index })
+                                members.push(entry_item_kind(pk, values))
+                            }
+                        }
+                    }
+                }
+                if !members.is_empty() { out.push(move members) }
+            }
+        }
+    }
+    out
+}
+
+/// Reads the engram data for every catalog item. Empty when `PrimalGameData_BP` is not installed.
+/// @derived ShooterGameServer.pdb UPrimalGameData::EngramBlueprintClasses, PlayerLevelEngramPoints
+pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
+    let book = EngramBook.empty()
+    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
+    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return book }
+    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return book }
+    let game_data = class_defaults(mut pk, roots, ClassRef { file, index })
+    let classes = Vec.new<ClassRef>()
+    for i in 0..game_data.len() {
+        if game_data[i].name == "PlayerLevelEngramPoints" {
+            if game_data[i].prop.value is .Array { items } {
+                for k in 0..items.len() { book.level_points.push(cooked_i32(items[k]) ?? 0i32) }
+            }
+        } else if game_data[i].name == "EngramBlueprintClasses" || game_data[i].name == "AdditionalEngramBlueprintClasses" {
+            if game_data[i].prop.value is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .Object { index } { classes.push(ClassRef { file: game_data[i].file, index }) }
+                }
+            }
+        }
+    }
+    for i in 0..classes.len() {
+        let values = class_defaults(mut pk, roots, ClassRef { file: classes[i].file, index: classes[i].index })
+        let kind = entry_item_kind(pk, values)
+        if kind == ITEM_NONE || book.index_of(kind).is_some() { continue }
+        let entry = read_engram(mut pk, roots, values, kind)
+        book.entries.push(move entry)
+    }
+    book
+}
+
+/// Catalog item whose cooked class is exactly the one named by a client's object path.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn item_kind_for_class_path(path: str) -> u16 {
+    let dot = for i in 0u64..path.len() {
+        if path.byte(path.len() - 1u64 - i) == 46u8 { break path.len() - i }
+    } else {
+        0u64
+    }
+    let want = ascii_lower_str(path[dot..path.len()].clone())
+    for k in 1u16..=MAX_ITEM_KIND {
+        let bp = ascii_lower_str(item_spec(k).blueprint_path)
+        if !bp.is_empty() && bp.ends_with(".$want") { return k }
+    }
+    ITEM_NONE
+}

@@ -11,7 +11,7 @@ priv fn zero_alloc_stock_move_check(
     from_loc: Vec3,
     claimed_loc: Vec3,
 ) -> (Vec3, bool, bool) {
-    let (acc, _, swim_opt, adj) = w.resolve_stock_character_move(from_loc, claimed_loc, 42.0f32, 88.0f32, -15500.0f32)
+    let (acc, _, swim_opt, adj) = w.resolve_stock_character_move(from_loc, claimed_loc, SURVIVOR_CAPSULE_RADIUS, SURVIVOR_CAPSULE_HALF_HEIGHT, -15500.0f32)
     (acc, adj, swim_opt.is_some())
 }
 
@@ -128,8 +128,8 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
         let inv = ActorInventory.new(1u64, NetworkGuid { val: 621u32 }, 100.0f32)
         inv.seed_stock_survivor_defaults()
 
-        // Specimen Implant + 5 starter engrams (StonePick, Torch, StoneHatchet, Spear, Campfire)
-        assert inv.items.len() == 6u64
+        // Specimen Implant + the two engrams a fresh survivor already knows (StonePick, Torch)
+        assert inv.items.len() == 3u64
         assert inv.items[0].kind == ITEM_SPECIMEN_IMPLANT
         assert inv.items[0].quantity == 1u32
         assert !inv.items[0].allow_removal

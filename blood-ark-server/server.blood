@@ -830,6 +830,8 @@ pub struct ArkServer {
     pub total_artifacts_picked_up: u64
     pub total_explorer_notes_unlocked: u64
     pub total_structures_picked_up: u64
+    /// Engram costs and per-level points from cooked `PrimalGameData_BP`.
+    pub engrams: EngramBook
     /// Crafting recipes read from cooked `PrimalItem*.uasset`; empty until `load_cooked_content`.
     pub recipes: RecipeBook
     pub corpse_lifespans: CorpseLifespans
@@ -998,6 +1000,7 @@ pub fn ArkServer.new(
         total_chat_messages: 0u64,
         total_boss_victories: 0u64,
         total_tek_teleports: 0u64,
+        engrams: EngramBook.empty(),
         recipes: RecipeBook.empty(),
         corpse_lifespans: CorpseLifespans.stock(),
         corpses: Vec.new<Corpse>(),
@@ -1293,12 +1296,16 @@ pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
     }
 }
 
-/// Reads crafting recipes and corpse lifespans from the read-only cooked content found through
+/// Reads crafting recipes, engrams and corpse lifespans from the read-only cooked content found through
 /// `map_dir`, `ARK_DIR` or the usual install locations.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements and APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
     let roots = find_ark_content_roots(map_dir)
     srv.recipes = load_recipe_book(roots)
+    srv.engrams = load_engram_book(roots)
+    if !srv.engrams.is_loaded() {
+        srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")
+    }
     srv.corpse_lifespans = load_corpse_lifespans(roots)
     if !srv.recipes.is_loaded() {
         srv.not_1to1("cooked-content-missing", "no cooked PrimalEarth content found: crafting is disabled and corpse timers use native defaults")
@@ -2526,6 +2533,7 @@ priv fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: target_team })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
+    srv.set_engram_state(actor_idx, mut ps_vals)
     let ps_spawn = ActorSpawnHeader.dynamic(ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     if (try {
         srv.peers[pi].ps_channel.replicate_properties(
@@ -3082,6 +3090,50 @@ priv fn ArkServer.encode_client_add_item_for_peer(
     encode_client_add_actor_item_args(inv_guid, info, opts)
 }
 
+/// Whether survivor `ai` may open the inventory component `inv_guid`, or `.None` when it names
+/// no inventory: their own, a friendly structure's, a death bag, a crate they are high enough level
+/// for, or a creature that is tamed to their team, unconscious or dead.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing
+priv fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) -> Option<bool> {
+    if !inv_guid.is_valid() { return .None }
+    let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if srv.structures.find_storage_by_inv_guid(inv_guid) is .Some(si) {
+        return .Some(is_structure_friendly(srv.structures.structures[si], team, steam_id))
+    }
+    if srv.structures.find_death_bag_by_inv_guid(inv_guid).is_some() { return .Some(true) }
+    for ci in 0..srv.world_events.crates.len() {
+        if srv.world_events.crates[ci].inv_guid == inv_guid {
+            let level = if ai < srv.gameplay.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
+            return .Some(srv.world_events.can_access_crate(ci, level))
+        }
+    }
+    let .Some(oi) = srv.find_inventory_actor_by_guid(inv_guid) else { return .None }
+    if oi == ai { return .Some(true) }
+    if oi >= srv.gameplay.len() { return .Some(false) }
+    let tamed_mate = srv.gameplay.is_tamed[oi] != 0u8 && srv.gameplay.targeting_team[oi] == team
+    .Some(tamed_mate || srv.gameplay.unconscious[oi] != 0u8 || srv.gameplay.is_dead[oi] != 0u8)
+}
+
+/// One `ClientAddActorItem` per entry of `inv` belonging to the requested list.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070)
+priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv: NetworkGuid, inv: ActorInventory, equipped_only: bool) -> u64 {
+    let compat = pi < srv.peers.len() && srv.peers[pi].blood_compat
+    let sent = 0u64
+    for ki in 0..inv.items.len() {
+        let it = inv.items[ki]
+        // Held weapons stay in InventoryItems (hotbar/bag); only worn armor slots belong
+        // in EquippedItems.
+        let in_equipped_list = it.equipped && !item_spec(it.kind).equippable
+        if in_equipped_list != equipped_only { continue }
+        // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
+        if compat && it.is_engram { continue }
+        let add_args = srv.encode_client_add_item_for_peer(pi, target_inv, inv, ki, ClientAddItemOptions { equip_item: equipped_only, show_hud: false })
+        if srv.send_pc_rpc(pi, "ClientAddActorItem", add_args) { sent += 1u64 }
+    }
+    sent
+}
+
 /// Sends a full fenced `ClientStartReceivingActorItems` -> `ClientAddActorItem`* ->
 /// `ClientSendFolderData` -> `ClientFinishedReceivingActorItems` snapshot matching
 /// `UPrimalInventoryComponent::ServerRequestItems` (`0x0075e070`).
@@ -3092,35 +3144,29 @@ priv fn ArkServer.sync_peer_inventory_items(
     target_inv: NetworkGuid,
     equipped_only: bool,
 ) {
-    let compat = pi < srv.peers.len() && srv.peers[pi].blood_compat
-    let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
-    let inv_owner = srv.find_inventory_actor_by_guid(target_inv)
-    let owner_idx_opt: Option<u64> = match inv_owner {
-        .Some(idx) => .Some(idx)
-        .None => srv.peers[pi].player_actor_idx
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let own = target_inv == srv.peers[pi].inv_comp_guid
+    // Stock serves anyone the equipped list (it is what draws saddles and armour); the bag only
+    // to a survivor who may open it.
+    if !own && !equipped_only && srv.inventory_access(ai, target_inv) != .Some(true) {
+        srv.log_net("[net-inv] pi=$pi refused items of inv=${target_inv.val}: not an inventory this survivor may open")
+        return
     }
+    let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
     let sent_n = 0u64
-    if owner_idx_opt is .Some(oai) {
-        if oai < srv.inventories.len() {
-            let count = srv.inventories[oai].items.len()
-            for ki in 0..count {
-                let it = srv.inventories[oai].items[ki]
-                // Held weapons stay in InventoryItems (hotbar/bag); only worn armor slots belong
-                // in EquippedItems.
-                let in_equipped_list = it.equipped && !item_spec(it.kind).equippable
-                if in_equipped_list != equipped_only { continue }
-                // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
-                if compat && it.is_engram { continue }
-                let add_args = srv.encode_client_add_item_for_peer(
-                    pi,
-                    target_inv,
-                    srv.inventories[oai],
-                    ki,
-                    ClientAddItemOptions { equip_item: equipped_only, show_hud: false },
-                )
-                if srv.send_pc_rpc(pi, "ClientAddActorItem", add_args) {
-                    sent_n += 1u64
-                }
+    if own {
+        if ai < srv.inventories.len() { sent_n = srv.send_inventory_entries(pi, target_inv, srv.inventories[ai], equipped_only) }
+    } else if srv.structures.find_storage_by_inv_guid(target_inv) is .Some(si) {
+        if srv.structures.structures[si].inventory is .Some(sinv) { sent_n = srv.send_inventory_entries(pi, target_inv, sinv, equipped_only) }
+    } else if srv.structures.find_death_bag_by_inv_guid(target_inv) is .Some(bi) {
+        sent_n = srv.send_inventory_entries(pi, target_inv, srv.structures.death_bags[bi].inventory, equipped_only)
+    } else if srv.find_inventory_actor_by_guid(target_inv) is .Some(oi) {
+        sent_n = srv.send_inventory_entries(pi, target_inv, srv.inventories[oi], equipped_only)
+    } else {
+        for ci in 0..srv.world_events.crates.len() {
+            if srv.world_events.crates[ci].inv_guid == target_inv {
+                sent_n = srv.send_inventory_entries(pi, target_inv, srv.world_events.crates[ci].inventory, equipped_only)
+                break
             }
         }
     }
@@ -3471,6 +3517,87 @@ pub fn ArkServer.trigger_boss_summon(
     outcome
 }
 
+/// `TotalEngramPoints`, `FreeEngramPoints` and `EngramItemBlueprints` as this survivor has them.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerUnlockEngram, UPrimalCharacterStatusComponent::ServerApplyLevelUp
+priv fn ArkServer.set_engram_state(srv: ArkServer, ai: u64, mut ps_vals: Vec<RepPropValue>) {
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    let level = srv.gameplay.extra_level[ai]
+    let learned = srv.inventories[ai].unlocked_engrams.clone()
+    let blueprints = Vec.with_capacity<RepPropValue>(learned.len())
+    for i in 0..learned.len() {
+        let g = srv.item_guids.guid_for(learned[i])
+        if g.is_valid() { blueprints.push(.Object { v: g }) }
+    }
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: srv.engrams.total_points(level) })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: srv.engrams.free_points(level, learned) })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "EngramItemBlueprints", .Array { items: move blueprints })
+}
+
+/// Sends the engram properties that changed on the survivor's `PlayerState`.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::OnRep_UpdatedEngrams
+priv fn ArkServer.replicate_engram_state(mut srv: ArkServer, pi: u64) {
+    if pi >= srv.peers.len() || !srv.peers[pi].ps_channel.opened { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    // Start from what the client already has so only the engram properties differ.
+    let ps_vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+    srv.set_engram_state(ai, mut ps_vals)
+    let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let owner_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    if (try {
+        srv.peers[pi].ps_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_ps, ps_vals, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+/// `ServerRequestApplyEngramPoints(forItemEntry)`: spends points on an engram the survivor meets
+/// the level, cost and prerequisites for, then gives the craftable entry and the HUD notice.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation (0x00f03850), AShooterPlayerState::ServerUnlockEngram (0x00f03b10)
+priv fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || rpc.args.is_empty() { return }
+    let kind = match rpc.args[0] {
+        .Str { v } => item_kind_for_class_path(v)
+        .Object { v } => for k in 1u16..=MAX_ITEM_KIND {
+            if srv.item_guids.guid_for(k) == v { break k }
+        } else {
+            ITEM_NONE
+        }
+        _ => ITEM_NONE
+    }
+    if kind == ITEM_NONE {
+        srv.not_1to1("engram-outside-catalog", "asked to learn an item the catalog does not have")
+        return
+    }
+    let level = srv.gameplay.extra_level[ai]
+    let learned = srv.inventories[ai].unlocked_engrams.clone()
+    let cost = match srv.engrams.check_unlock(kind, level, learned) {
+        .Ok(c) => c
+        .Err(why) => {
+            srv.log_net("[net-engram] pi=$pi refused ${item_name(kind)}: $why")
+            return
+        }
+    }
+    let .Some(ei) = srv.engrams.index_of(kind) else { return }
+    let _ = srv.inventories[ai].unlock_engram(kind)
+    if srv.engrams.entries[ei].gives_blueprint {
+        if srv.inventories[ai].ensure_engram_item(kind) is .Some(slot) {
+            let inv_guid = srv.peers[pi].inv_comp_guid
+            let add_args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+        }
+    }
+    srv.replicate_engram_state(pi)
+    let _ = srv.send_pc_rpc(pi, "ClientNotifyUnlockedEngram", encode_client_notify_unlocked_engram_args(srv.item_guids.guid_for(kind), false))
+    srv.log_net("[net-engram] pi=$pi learned ${item_name(kind)} cost=$cost free=${srv.engrams.free_points(level, srv.inventories[ai].unlocked_engrams.clone())}")
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let name = srv.peers[pi].handshake.player_name.clone()
+    srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp)
+}
+
 /// Handles one decoded Client -> Server RPC on `AShooterPlayerController` (`CH_IDX_PLAYER_CONTROLLER`).
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
@@ -3663,6 +3790,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             } else if stat_idx == 9u8 {
                 srv.gameplay.speed_mult[ai] = srv.gameplay.speed_mult[ai] + 0.015f32
             }
+            srv.replicate_engram_state(pi)
             srv.log_net("[net-levelup] pi=$pi stat=$stat_idx extra_lvl=${srv.gameplay.extra_level[ai]} max_hp=${srv.actors.max_health[ai]} max_stam=${srv.actors.max_stamina[ai]} max_wt=${srv.gameplay.max_weight[ai]}")
         }
         return
@@ -4081,10 +4209,18 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         return
     }
+    if rpc.function_name == "ServerActorViewRemoteInventory" || rpc.function_name == "ServerActorCloseRemoteInventory" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        // Stock keeps a viewer list so one player's changes reach another's open panel.
+        srv.not_1to1("remote-inventory-viewers", "changes by others are not pushed to an open inventory")
+        return
+    }
     if rpc.function_name == "ServerMultiUse" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_server_multi_use_args(rpc.args) is .Some((for_obj, use_idx)) {
+            srv.log_net("[net-use] pi=$pi target=${for_obj.val} use_index=$use_idx structure=${srv.structures.find_by_guid(for_obj).is_some()}")
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
@@ -4113,6 +4249,19 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 if request_mount_dino(mut srv.actors, mut srv.gameplay, ai, di) is .Mounted { .. } {
                     srv.total_mounts += 1u64
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(for_obj, ViewTargetTransitionParams.instant()))
+                }
+                return
+            }
+            // "Access Inventory" names the inventory component; stock answers `ClientDoMultiUse`
+            // and the client opens the panel and asks for the items.
+            if srv.inventory_access(ai, for_obj) is .Some(allowed) {
+                if allowed && use_idx == MULTI_USE_ACCESS_INVENTORY {
+                    let args = Vec.with_capacity<RepPropValue>(2u64)
+                    args.push(.Object { v: for_obj })
+                    args.push(.Int32 { v: use_idx })
+                    let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", args)
+                } else {
+                    srv.not_1to1("multiuse-unported:inventory-component", "only Access Inventory is answered")
                 }
                 return
             }
@@ -4423,8 +4572,8 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
             let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
                 from,
                 target,
-                34.0f32,
-                88.0f32,
+                SURVIVOR_CAPSULE_RADIUS,
+                SURVIVOR_CAPSULE_HALF_HEIGHT,
                 srv.actors.floor_z[ai],
             )
             srv.actors.floor_z[ai] = gz
@@ -4487,6 +4636,9 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
     let char_guid = srv.peers[pi].char_guid
     let move_comp_guid = srv.peers[pi].move_comp_guid
     if needs_adjust {
+        if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
+            srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")
+        }
         let adj = ClientAdjustPositionArgs {
             timestamp: mv.timestamp,
             new_loc: auth_pos,
@@ -5106,6 +5258,12 @@ priv fn ArkServer.process_ue_datagram(
                 for bk in 0..dec.blocks.len() {
                     if dec.blocks[bk] is .Rpc { rpc, .. } {
                         srv.log_net("[net-rpc] pi=$pi PS::${rpc.function_name}")
+                        if rpc.function_name == "ServerRequestApplyEngramPoints" {
+                            srv.total_gameplay_rpcs += 1u64
+                            srv.peers[pi].gameplay_rpcs_handled += 1u64
+                            srv.learn_engram(pi, rpc)
+                            continue
+                        }
                         if rpc.function_name != "ServerRequestCreateNewTribe" && rpc.function_name != "ServerRequestLeaveTribe" {
                             srv.not_1to1("rpc-unported:PlayerState::${rpc.function_name}", "received and ignored")
                         }
@@ -6756,9 +6914,10 @@ pub fn run_survival_loop_e2e(
                 send_survival_pc_rpc(cfd, mut cl, game_addr, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))?
                 phase = 1u8
             } else if phase == 1u8 && cl.items_received.len() >= 5u64 {
-                // Step 2: Craft WoodenClub (`item_id1 = ITEM_WOODEN_CLUB`)! One forage does not
-                // reach the cooked recipe, so top the survivor up to it first.
+                // Step 2: Craft WoodenClub (`item_id1 = ITEM_WOODEN_CLUB`)! A fresh survivor neither
+                // knows the engram nor has the cooked recipe from one forage, so stage both.
                 if srv.peers[0].player_actor_idx is .Some(pai) && srv.recipes.index_of(ITEM_WOODEN_CLUB) is .Some(club) {
+                    let _ = srv.inventories[pai].unlock_engram(ITEM_WOODEN_CLUB)
                     for i in 0..srv.recipes.recipes[club].ingredients.len() {
                         let ing_kind = srv.recipes.recipes[club].ingredients[i].kind
                         let ing_qty = srv.recipes.recipes[club].ingredients[i].qty

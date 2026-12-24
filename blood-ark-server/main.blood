@@ -604,7 +604,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         srv.handshake_cfg.no_steam_auth = steam_auth_mode == .LoopbackNoAuth
         srv.set_max_players(max_players)
         srv.load_cooked_content(map_dir)
-        write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
+        write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} engrams=${srv.engrams.entries.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone()
             let tribes_loaded = try { srv.tribes.load_tribes_from_dir(save_dir)? } catch { std.sys.IoError { .. } => 0u64 }

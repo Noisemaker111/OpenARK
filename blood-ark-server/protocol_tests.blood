@@ -243,6 +243,58 @@ test "crafting recipes come from the cooked PrimalItem assets" {
     }
 }
 
+test "engram costs and level points come from the cooked game data" {
+    provide { std.sys.Host } {
+        let book = load_engram_book(find_ark_content_roots(""))
+        assert book.is_loaded()
+        // (kind, required character level, engram points)
+        let want = [(ITEM_STONE_PICK, 1i32, 0i32), (ITEM_TORCH, 1i32, 0i32), (ITEM_CAMPFIRE, 2i32, 3i32), (ITEM_SPEAR, 2i32, 3i32), (ITEM_STONE_HATCHET, 2i32, 3i32)]
+        for w in 0..want.len() {
+            let (kind, level, points) = want[w]
+            let .Some(e) = book.index_of(kind) else { assert false; return }
+            assert book.entries[e].required_level == level
+            assert book.entries[e].required_points == points
+        }
+        assert book.total_points(0u16) == 0i32
+        assert book.total_points(1u16) == 8i32
+
+        let learned = Vec.new<u16>()
+        learned.push(ITEM_STONE_PICK)
+        learned.push(ITEM_TORCH)
+        assert book.check_unlock(ITEM_CAMPFIRE, 0u16, learned.clone()) is .Err(_)
+        assert book.check_unlock(ITEM_TORCH, 1u16, learned.clone()) is .Err(_)
+        assert book.check_unlock(ITEM_CAMPFIRE, 1u16, learned.clone()) == .Ok(3i32)
+        learned.push(ITEM_CAMPFIRE)
+        assert book.free_points(1u16, learned.clone()) == 5i32
+    }
+}
+
+test "a DEFAULT object reference names the class a client asks to learn" {
+    let bp = item_spec(ITEM_CAMPFIRE).blueprint_path
+    let dot = bp.find(".") catch { std.NotFound { .. } => bp.len() }
+    let w = BitWriter.new()
+    w.write_u32(1u32)
+    w.write_u32(1u32)
+    w.write_u32(0u32)
+    w.write_fstring(bp[0u64..dot].clone())
+    w.write_guid(Guid.zero())
+    w.write_fstring(bp[(dot + 1u64)..bp.len()].clone())
+    let r = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let (guid, path) = PackageMapClient.new().read_object_path_ref(mut r, w.buf.view_of()) catch { NetError { .. } => { assert false; return } }
+    assert guid.is_default()
+    assert path == bp
+    assert item_kind_for_class_path(path) == ITEM_CAMPFIRE
+
+    // Only a class parameter takes the path: `ServerMove`'s base object names a landscape
+    // component the same way and must stay an object reference, or every step is dropped.
+    let as_object = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let object = read_prop_value(mut as_object, w.buf.view_of(), .Object, PackageMapClient.new()) catch { NetError { .. } => { assert false; return } }
+    assert object == .Object { v: guid }
+    let as_class = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let class_ref = read_prop_value(mut as_class, w.buf.view_of(), .ClassRef, PackageMapClient.new()) catch { NetError { .. } => { assert false; return } }
+    assert class_ref == .Str { v: bp }
+}
+
 priv fn asset_exists(roots: ArkMapRoots, class_or_package: str) -> bool needs { std.sys.Fs } {
     let dot = class_or_package.find(".") catch { std.NotFound { .. } => class_or_package.len() }
     read_cooked_package(roots, class_or_package[0u64..dot].clone()).is_some()
@@ -426,7 +478,42 @@ test "the NOT-1:1 tally prints each shortcut once and counts every use" {
 test "a survivor standing exactly on a floor mesh can still walk" {
     let col = CollisionWorld.build_island_beach_fixture()
     let from = Vec3.new(400.0f32, 0.0f32, 268.0f32)
-    let (moved, _, _, adjusted) = col.resolve_stock_character_move(from, Vec3.new(500.0f32, 0.0f32, 268.0f32), 34.0f32, 88.0f32, 180.0f32)
+    let (moved, _, _, adjusted) = col.resolve_stock_character_move(from, Vec3.new(500.0f32, 0.0f32, 268.0f32), SURVIVOR_CAPSULE_RADIUS, SURVIVOR_CAPSULE_HALF_HEIGHT, 180.0f32)
     assert !adjusted
     assert f32_abs(moved.x - 500.0f32) < 0.01f32
+}
+
+priv fn wall_quad(mut tris: Vec<WorldTri>, x: f32, z0: f32, z1: f32) {
+    let a = Vec3.new(x, -400.0f32, z0)
+    let b = Vec3.new(x, 400.0f32, z0)
+    let c = Vec3.new(x, 400.0f32, z1)
+    let d = Vec3.new(x, -400.0f32, z1)
+    tris.push(WorldTri.new(a, b, c, tris.len().to_u32(), 0u16))
+    tris.push(WorldTri.new(a, c, d, tris.len().to_u32(), 0u16))
+}
+
+test "a survivor steps over low rocks, stops at walls and is never trapped by rock below the feet" {
+    let tris = Vec.new<WorldTri>()
+    // Feet rest at z = 0; the capsule centre rides at 88.
+    wall_quad(mut tris, -50.0f32, -60.0f32, -3.0f32) // buried rock just behind, below the feet
+    wall_quad(mut tris, 100.0f32, -50.0f32, 40.0f32) // ledge lower than a step
+    wall_quad(mut tris, 300.0f32, -50.0f32, 400.0f32) // cliff face
+    let col = CollisionWorld.empty()
+    col.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    let from = Vec3.new(0.0f32, 0.0f32, 88.0f32)
+    let radius = SURVIVOR_CAPSULE_RADIUS
+    let half = SURVIVOR_CAPSULE_HALF_HEIGHT
+
+    let (back, _, _, back_adjusted) = col.resolve_stock_character_move(from, Vec3.new(-80.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32)
+    assert !back_adjusted
+    assert f32_abs(back.x - (-80.0f32)) < 0.01f32
+
+    let (step, _, _, step_adjusted) = col.resolve_stock_character_move(from, Vec3.new(70.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32)
+    assert !step_adjusted
+    assert f32_abs(step.x - 70.0f32) < 0.01f32
+
+    let near_cliff = Vec3.new(200.0f32, 0.0f32, 88.0f32)
+    let (stopped, _, _, cliff_adjusted) = col.resolve_stock_character_move(near_cliff, Vec3.new(290.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32)
+    assert cliff_adjusted
+    assert stopped.x < 300.0f32 - radius + 1.0f32
 }

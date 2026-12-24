@@ -75,7 +75,7 @@ priv fn package_of_class_path(class_path: str) -> str {
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn item_kind_for_package(package_path: str) -> u16 {
+fn item_kind_for_package(package_path: str) -> u16 {
     let want = ascii_lower_str(package_path)
     for k in 1u16..=MAX_ITEM_KIND {
         if ascii_lower_str(package_of_class_path(item_spec(k).blueprint_path)) == want { return k }
@@ -158,7 +158,7 @@ priv fn parse_cooked_package(raw: [u8]) -> Option<blood_ark_core.UassetPackage> 
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn cooked_i32(v: blood_ark_core.PropertyValue) -> Option<i32> {
+fn cooked_i32(v: blood_ark_core.PropertyValue) -> Option<i32> {
     match v { .I32 { v: n } => .Some(n), _ => .None }
 }
 

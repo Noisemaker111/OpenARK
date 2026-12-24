@@ -1038,49 +1038,12 @@ pub struct ActorInventory {
 }
 
 pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weight: f32) -> ActorInventory {
-    let engrams = Vec.new<u16>()
-    // Level-1 starter engrams known by default
-    engrams.push(ITEM_STONE_PICK)
-    engrams.push(ITEM_TORCH)
-    engrams.push(ITEM_STONE_HATCHET)
-    engrams.push(ITEM_WOODEN_CLUB)
-    engrams.push(ITEM_SPEAR)
-    engrams.push(ITEM_CAMPFIRE)
-    engrams.push(ITEM_THATCH_FOUNDATION)
-    engrams.push(ITEM_STORAGE_BOX)
-    engrams.push(ITEM_WOOD_FOUNDATION)
-    engrams.push(ITEM_STONE_FOUNDATION)
-    engrams.push(ITEM_THATCH_WALL)
-    engrams.push(ITEM_WOOD_WALL)
-    engrams.push(ITEM_STONE_WALL)
-    engrams.push(ITEM_THATCH_CEILING)
-    engrams.push(ITEM_WOOD_CEILING)
-    engrams.push(ITEM_STONE_CEILING)
-    engrams.push(ITEM_THATCH_DOORFRAME)
-    engrams.push(ITEM_WOOD_DOORFRAME)
-    engrams.push(ITEM_STONE_DOORFRAME)
-    engrams.push(ITEM_THATCH_DOOR)
-    engrams.push(ITEM_WOOD_DOOR)
-    engrams.push(ITEM_STONE_DOOR)
-    engrams.push(ITEM_SIMPLE_BED)
-    engrams.push(ITEM_NARCOTIC)
-    engrams.push(ITEM_BOW)
-    engrams.push(ITEM_TRANQ_ARROW)
-    engrams.push(ITEM_PARA_SADDLE)
-    engrams.push(ITEM_TRIKE_SADDLE)
-    engrams.push(ITEM_RAPTOR_SADDLE)
-    engrams.push(ITEM_CARNO_SADDLE)
-    engrams.push(ITEM_REX_SADDLE)
-    engrams.push(ITEM_PTERO_SADDLE)
-    engrams.push(ITEM_MEGA_SADDLE)
-    engrams.push(ITEM_CRYOPOD)
-    engrams.push(ITEM_CRYOFRIDGE)
     ActorInventory {
         owner_actor_idx,
         inv_guid,
         max_weight,
         items: Vec.new<InventoryItem>(),
-        unlocked_engrams: move engrams,
+        unlocked_engrams: Vec.new<u16>(),
         equipped_item_id: .None,
         next_item_seq: 1u32,
     }
@@ -1143,6 +1106,30 @@ pub fn ActorInventory.unlock_engram(mut inv: ActorInventory, kind: u16) -> bool 
     true
 }
 
+/// The craftable engram entry (`bIsEngram=true, bIsBlueprint=true`) for a learned engram, added
+/// once. Returns its index when it was new.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AddEngramBlueprintToPlayerInventory
+pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> Option<u64> {
+    for i in 0..inv.items.len() {
+        if inv.items[i].kind == kind && inv.items[i].is_engram { return .None }
+    }
+    let id1 = (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32)
+    let id2 = inv.next_item_seq
+    inv.next_item_seq += 1u32
+    inv.items.push(InventoryItem {
+        id: ItemNetId { item_id1: id1, item_id2: id2 },
+        kind,
+        quantity: 1u32,
+        slot_index: -1i32,
+        durability: 0.0f32,
+        equipped: false,
+        is_blueprint: true,
+        is_engram: true,
+        allow_removal: false,
+    })
+    .Some(inv.items.len() - 1u64)
+}
+
 /// Adds `qty` of `kind` into `inv` (stacking onto an existing stack if possible).
 /// Returns `(item_id, new_quantity, was_new_stack)`.
 pub fn ActorInventory.add_item(mut inv: ActorInventory, kind: u16, qty: u32, slot_index: i32) -> (ItemNetId, u32, bool) {
@@ -1189,9 +1176,9 @@ pub fn ActorInventory.add_item_with_stack_cap(
 }
 
 /// Seeds a stock fresh survivor's initial inventory matching `UPrimalInventoryComponent::GiveInitialItems`
-/// (`0x00761a10`): adds the non-removable Specimen Implant (`PrimalItem_StartingNote_C`) and starter
-/// level-1 craftable engrams (`Stone Pick`, `Torch`, `Stone Hatchet`, `Spear`, `Campfire`) as
-/// `bIsEngram=true, bIsBlueprint=true` entries if not already present.
+/// (`0x00761a10`): adds the non-removable Specimen Implant (`PrimalItem_StartingNote_C`) and the
+/// starter engrams (`Stone Pick`, `Torch`) as `bIsEngram=true, bIsBlueprint=true` entries if not
+/// already present.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10)
 /// Engram entries and the Specimen Implant never leave the survivor.
 pub fn InventoryItem.drops_on_death(it: InventoryItem) -> bool {
@@ -1206,7 +1193,7 @@ pub fn ActorInventory.has_droppable_items(inv: ActorInventory) -> bool {
     false
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitDefaultInventory (0x00762010)
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitDefaultInventory (0x00762010) cooked PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset DefaultInventoryItems
 pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
     let has_implant = for i in 0..inv.items.len() {
         if inv.items[i].kind == ITEM_SPECIMEN_IMPLANT && !inv.items[i].is_engram {
@@ -1231,33 +1218,14 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             allow_removal: false,
         })
     }
-    let starters = [ITEM_STONE_PICK, ITEM_TORCH, ITEM_STONE_HATCHET, ITEM_SPEAR, ITEM_CAMPFIRE]
+    // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with
+    // engram points; engrams learned earlier come back with their craftable entry.
+    let starters = [ITEM_STONE_PICK, ITEM_TORCH]
     for si in 0..starters.len() {
-        let ek = starters[si]
-        let _ = inv.unlock_engram(ek)
-        let has_eg = for i in 0..inv.items.len() {
-            if inv.items[i].kind == ek && inv.items[i].is_engram {
-                break true
-            }
-        } else {
-            false
-        }
-        if !has_eg {
-            let id1 = (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32)
-            let id2 = inv.next_item_seq
-            inv.next_item_seq += 1u32
-            inv.items.push(InventoryItem {
-                id: ItemNetId { item_id1: id1, item_id2: id2 },
-                kind: ek,
-                quantity: 1u32,
-                slot_index: -1i32,
-                durability: 0.0f32,
-                equipped: false,
-                is_blueprint: true,
-                is_engram: true,
-                allow_removal: false,
-            })
-        }
+        let _ = inv.unlock_engram(starters[si])
+    }
+    for ei in 0..inv.unlocked_engrams.len() {
+        let _ = inv.ensure_engram_item(inv.unlocked_engrams[ei])
     }
 }
 

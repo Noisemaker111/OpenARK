@@ -19,7 +19,7 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x7BF8C9E2u32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x282C47F3u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0xBC84DF49u32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x60A7ECB7u32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
@@ -554,6 +554,10 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     let p_128 = Vec.with_capacity<RpcParamDef>(1u64)
     p_128.push(RpcParamDef { name: "Chat", ty: .Struct { kind: .ChatMessage } })
     c.add_rpc(128u32, "ClientChatMessage", 0x01020CC0u32, move p_128)
+    let p_132 = Vec.with_capacity<RpcParamDef>(2u64)
+    p_132.push(RpcParamDef { name: "ForObject", ty: .Object })
+    p_132.push(RpcParamDef { name: "useIndex", ty: .Int32 })
+    c.add_rpc(132u32, "ClientDoMultiUse", 0x01020CC0u32, move p_132)
     let p_141 = Vec.with_capacity<RpcParamDef>(2u64)
     p_141.push(RpcParamDef { name: "forInventory", ty: .Object })
     p_141.push(RpcParamDef { name: "bEquippedItems", ty: .Bool })
@@ -587,6 +591,12 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     p_228.push(RpcParamDef { name: "ItemId", ty: .Struct { kind: .ItemNetId } })
     p_228.push(RpcParamDef { name: "ItemQuantity", ty: .Int32 })
     c.add_rpc(228u32, "ClientUpdateItemQuantity", 0x01020CC0u32, move p_228)
+    let p_244 = Vec.with_capacity<RpcParamDef>(1u64)
+    p_244.push(RpcParamDef { name: "forInventory", ty: .Object })
+    c.add_rpc(244u32, "ServerActorCloseRemoteInventory", 0x00220CC0u32, move p_244)
+    let p_245 = Vec.with_capacity<RpcParamDef>(1u64)
+    p_245.push(RpcParamDef { name: "forInventory", ty: .Object })
+    c.add_rpc(245u32, "ServerActorViewRemoteInventory", 0x00220CC0u32, move p_245)
     let p_259 = Vec.with_capacity<RpcParamDef>(2u64)
     p_259.push(RpcParamDef { name: "InventoryComp", ty: .Object })
     p_259.push(RpcParamDef { name: "ItemId", ty: .Struct { kind: .ItemNetId } })
@@ -789,7 +799,7 @@ pub fn build_player_state_layout() -> RepLayout {
 pub fn build_player_state_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerState", 40u32, 106u32)
     let p_81 = Vec.with_capacity<RpcParamDef>(1u64)
-    p_81.push(RpcParamDef { name: "forItemEntry", ty: .Object })
+    p_81.push(RpcParamDef { name: "forItemEntry", ty: .ClassRef })
     c.add_rpc(81u32, "ServerRequestApplyEngramPoints", 0x00220CC0u32, move p_81)
     let p_83 = Vec.with_capacity<RpcParamDef>(2u64)
     p_83.push(RpcParamDef { name: "TribeName", ty: .Str })

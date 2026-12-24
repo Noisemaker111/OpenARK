@@ -146,10 +146,19 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 - **Three shims remain for `blood-ark-client`**, chosen only by its zero-HMAC preconnect and logged as `[NOT-1:1]`: the 8-byte `OK36` preconnect ack over raw UDP, the 6-field `FItemNetInfo` (engram entries are withheld and its weapon carries no `AssociatedItemNetInfo`), and the 10-handle structure layout.
 - **`[NOT-1:1][HANDWRITTEN]` telemetry:** every other non-stock path (unported or undecodable RPCs, hand-written forage, corpse yields, item stats, fixed spawn point, staged Dodos, unvalidated movement without `--map-dir`, unreplicated foliage depletion, unreadable or unported recipes) prints once when first taken and again in a tally at shutdown.
 - **Crafting recipes are read from cooked `PrimalItem*.uasset`** `BaseCraftingResourceRequirements` (54 recipes; the Campfire needs its stock 2 Wood). There is no hand-written fallback: without cooked content, crafting is off. Fifteen invented structure class paths and four item paths now name real cooked assets.
-- **Item weights and stack sizes now match the cooked `PrimalItem` assets** (many were wrong: Thatch stacks to 200, the Bow weighs 7), item names come from the cooked class names, and saves write real item classes. Combat, food, taming and engram numbers are still hand-entered.
+- **Item weights and stack sizes now match the cooked `PrimalItem` assets** (many were wrong: Thatch stacks to 200, the Bow weighs 7), item names come from the cooked class names, and saves write real item classes. Combat, food and taming numbers are still hand-entered.
 - **Corpses** get `CorpseDestructionTime` from the cooked `CorpseLifespan` / `TamedCorpseLifespan` (300 s wild, 1800 s tamed by native default); wild and tamed dino bodies are removed when it passes and stay gone after a restart.
 - Fixed along the way: survivors were snapped to foot height between movement packets; a capsule resting exactly on a floor mesh could not move; a dead survivor holding only the implant shed an empty death bag every tick; a cluster upload turned engram entries into real items.
-- **Still to do:** `blood-ark-client` needs SteamNetworkingSockets, the stock item and structure layouts, and `CurrentWeapon` for equip state; the stock `InstancedFoliageActor` depletion path is unported; the stock `ShooterGame.exe` pass on Windows has not been run against this change.
+- **Engram costs, level requirements and level points are read from cooked `PrimalGameData`** (`engrams.blood`, 46 entries). A new survivor knows only Stone Pick and Torch; everything else is learned with points.
+
+### Player-driven stock pass on Windows (2026-12-23)
+
+Stock `ShooterGame.exe` against this server with full `TheIsland` (`--map-dir`), driven only by `rig.ts drive` and movement input:
+
+- Works: join on dry South Beach, walking, harvesting (rock, tree, bush, Stone Pick flint), levelling, learning Campfire, crafting Stone Pick and Campfire from their cooked recipes, hotbar placement, opening the placed Campfire's inventory, and the Campfire plus the survivor (engrams, inventory, hotbar, XP) surviving an RCON `SaveWorld` + `DoExit` restart.
+- Fixed by this pass: survivors could get stuck for good on low rocks (the server's capsule was narrower and reached below the feet; it now uses the cooked 45 x 86 capsule with 70 cm step-up); "Access Inventory" ran beach harvesting instead of opening the container; unknown view-inventory RPCs left the panel at "Receiving Remote Inventory..."; an item request for a container returned the player's own items.
+- Known gap: the Campfire's storage counter reads `-6 / 3` because the server does not yet give it its built-in cooking blueprint items, so cooking does not work.
+- **Still to do:** `blood-ark-client` needs SteamNetworkingSockets, the stock item and structure layouts, and `CurrentWeapon` for equip state; the stock `InstancedFoliageActor` depletion path is unported.
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness

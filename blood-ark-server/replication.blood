@@ -369,24 +369,33 @@ pub fn PackageMapClient.write_object_ref(mut pm: PackageMapClient, mut w: BitWri
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
-priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> NetworkGuid fails { NetError } {
+priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> (NetworkGuid, str) fails { NetError } {
     if depth > 16u32 {
         fail nerr("read_object_ref recursion depth exceeded")
     }
     let guid = NetworkGuid { val: r.read_u32(buf)? }
     if guid.is_default() {
-        let outer = read_object_ref_depth(mut r, buf, depth + 1u32)?
-        let _path = r.read_fstring(buf)?
+        let (outer, outer_path) = read_object_ref_depth(mut r, buf, depth + 1u32)?
+        let path = r.read_fstring(buf)?
         if !outer.is_valid() {
             let _pkg_guid = r.read_guid(buf)?
         }
+        let full = if outer_path.is_empty() { path } else { "$outer_path.$path" }
+        return (guid, move full)
     }
-    guid
+    (guid, "")
 }
 
 /// Reads a bare 32-bit `FNetworkGUID` reference (including inline `DEFAULT=1` static path refs).
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
 pub fn PackageMapClient.read_object_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> NetworkGuid fails { NetError } {
+    let (guid, _) = pm.read_object_path_ref(mut r, buf)?
+    guid
+}
+
+/// `read_object_ref` plus the dotted path of a `DEFAULT` reference (empty for an assigned GUID).
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn PackageMapClient.read_object_path_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> (NetworkGuid, str) fails { NetError } {
     let _ = pm
     read_object_ref_depth(mut r, buf, 0u32)?
 }
@@ -794,6 +803,9 @@ pub enum RepPropType {
     NetworkGuid
     Struct { kind: StockStructKind }
     DynamicArray { elem: ArrayElemType }
+    /// An object parameter a client may name by class path, such as the engram entry class of
+    /// `ServerRequestApplyEngramPoints`: a `DEFAULT` reference decodes to its path.
+    ClassRef
 }
 
 /// Concrete replicated property / RPC argument value.
@@ -982,6 +994,7 @@ pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
         .Name => .Name { v: .Hardcoded { index: 0u32 } }
         .Str => .Str { v: "" }
         .Object => .Object { v: NetworkGuid.invalid() }
+        .ClassRef => .Object { v: NetworkGuid.invalid() }
         .Vector => .Vector { v: Vec3.zero() }
         .Vector2D => .Vector2D { x: 0.0f32, y: 0.0f32 }
         .QuantizeVector { .. } => .Vector { v: Vec3.zero() }
@@ -1115,6 +1128,7 @@ pub fn write_prop_value(
         .Name => match val { .Name { v } => w.write_net_name(v), _ => fail nerr("expected Name") }
         .Str => match val { .Str { v } => w.write_fstring(v), _ => fail nerr("expected Str") }
         .Object => match val { .Object { v } => pm.write_object_ref(mut w, v, cache), _ => fail nerr("expected Object") }
+        .ClassRef => match val { .Object { v } => pm.write_object_ref(mut w, v, cache), _ => fail nerr("expected Object") }
         .Vector => match val { .Vector { v } => w.write_vec3_raw(v), _ => fail nerr("expected Vector") }
         .Vector2D => match val {
             .Vector2D { x, y } => {
@@ -1265,6 +1279,11 @@ pub fn read_prop_value(
         .Name => .Name { v: r.read_net_name(buf)? }
         .Str => .Str { v: r.read_fstring(buf)? }
         .Object => .Object { v: pm.read_object_ref(mut r, buf)? }
+        // A client names an object it has no NetGUID for by path (`DEFAULT` guid + outer chain).
+        .ClassRef => {
+            let (v, path) = pm.read_object_path_ref(mut r, buf)?
+            if v.is_default() { .Str { v: move path } } else { .Object { v } }
+        }
         .Vector => .Vector { v: r.read_vec3_raw(buf)? }
         .Vector2D => {
             let x = r.read_f32(buf)?
