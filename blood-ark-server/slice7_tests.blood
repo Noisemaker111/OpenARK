@@ -495,7 +495,7 @@ test "end-to-end UDP: equip saddle, mount Rex via ServerRequestMount, move, bite
     let _ = try { std.sys.Net.set_nonblocking(cfd, true)?; true } catch { std.sys.IoError { .. } => false }
 
     let (conn, pm, ccache, pc_guid, char_guid, dino_guid) = connect_cluster_udp_client(
-        cfd, mut srv, qfd, gfd, game_addr, "DinoRider", "76561198000888888",
+        cfd, mut srv, qfd, gfd, game_addr, "DinoRider", "76561198000888888", false,
     ) catch { std.sys.IoError { .. } => { assert false; return } }
     assert pc_guid.is_valid() && char_guid.is_valid() && dino_guid.is_valid()
     let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }

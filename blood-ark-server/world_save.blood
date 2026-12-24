@@ -241,6 +241,11 @@ priv fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, pro
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "FloatProperty", arr_index, .None, ws_bytes_f32(v))
 }
 
+/// @derived UE4 FDoubleProperty save tag and little-endian value
+priv fn ws_set_f64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: f64) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", 0i32, .None, ws_bytes_u64(std.f64.to_bits(v)))
+}
+
 priv fn ws_set_i32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "IntProperty", arr_index, .None, ws_bytes_i32(v))
 }
@@ -1059,6 +1064,13 @@ pub fn sync_structures_into_save_indexed(
             ws_set_u64(mut save, mut idx, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
         }
         if s.inventory is .Some(inv) {
+            if structure_spec(s.kind).category == STRUCT_CAT_STORAGE && (s.processor.active || ws_find_prop(save, save.objects[obj_idx], "BloodAutoCraftKind", 0i32).is_some()) {
+                ws_set_bool(mut save, mut idx, obj_idx, "bContainerActivated", 0i32, s.processor.active)
+                ws_set_f64(mut save, mut idx, obj_idx, "CurrentFuelTimeCache", s.processor.fuel_remaining)
+                ws_set_u16(mut save, mut idx, obj_idx, "BloodFuelResidueKind", 0i32, s.processor.residue)
+                ws_set_u16(mut save, mut idx, obj_idx, "BloodAutoCraftKind", 0i32, s.processor.recipe)
+                ws_set_f64(mut save, mut idx, obj_idx, "BloodAutoCraftRemaining", s.processor.craft_remaining)
+            }
             let item_refs = Vec.with_capacity<i32>(inv.items.len())
             for ki in 0..inv.items.len() {
                 let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), inv.items[ki])
@@ -1255,6 +1267,15 @@ pub fn hydrate_structures_from_save(
             bp_object_id: 0u64,
             save_object_index: oi.to_i64(),
             inventory: move inv_opt,
+            processor: ContainerProcessState {
+                active: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
+                has_fuel: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
+                fuel_remaining: match ws_find_prop(save, obj, "CurrentFuelTimeCache", 0i32) { .Some(.Float { v }) => v, _ => 0.0 },
+                residue: (ws_read_u64(save, obj, "BloodFuelResidueKind", 0i32) ?? 0u64).to_u16(),
+                recipe: (ws_read_u64(save, obj, "BloodAutoCraftKind", 0i32) ?? 0u64).to_u16(),
+                craft_remaining: match ws_find_prop(save, obj, "BloodAutoCraftRemaining", 0i32) { .Some(.Float { v }) => v, _ => 0.0 },
+                cooldown_remaining: 0.0,
+            },
         })
         structs_loaded += 1u64
     }

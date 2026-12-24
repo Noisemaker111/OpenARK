@@ -88,6 +88,8 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
         // store only real stacks, with default recipes kept separately from physical items.
         let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: inv.items.len().to_i32() })
         let _ = layout.set_by_name(mut vals, "MaxItemCount", .Int32 { v: if capacity > 0i32 { capacity } else { 0i32 } })
+        let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: s.processor.active })
+        let _ = layout.set_by_name(mut vals, "bHasFuel", .Bool { v: s.processor.has_fuel })
     }
     vals
 }
@@ -97,6 +99,8 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
 pub fn structure_inventory_component_name(kind: u16) -> str {
     if kind == STRUCT_CAMPFIRE { "PrimalInventoryBP_Campfire_C1" }
+    else if kind == STRUCT_FORGE { "PrimalInventoryBP_Forge_C1" }
+    else if kind == STRUCT_COOKING_POT { "PrimalInventoryBP_CookingPot_C1" }
     else if kind == STRUCT_STORAGE_BOX { "PrimalInventoryBP_StorageBox_Small_C1" }
     else if kind == STRUCT_TEK_GENERATOR { "PrimalInventoryBP_TekGenerator_C1" }
     else if kind == STRUCT_TEK_REPLICATOR { "PrimalInventoryBP_TekReplicator_C1" }

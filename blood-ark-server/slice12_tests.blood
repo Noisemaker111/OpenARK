@@ -167,7 +167,7 @@ test "Slice 12: RCON PrepBossRaid & BossStatus work cleanly over live TCP" {
         defer std.sys.Net.close_quiet(move cfd)
         std.sys.Net.set_nonblocking(cfd, true)?
         let (_, _, _, _, _, _) = connect_cluster_udp_client(
-            cfd, mut srv, qfd, gfd, gaddr, "RconBossTester", "76561198000129999",
+            cfd, mut srv, qfd, gfd, gaddr, "RconBossTester", "76561198000129999", false,
         )?
 
         let rcon = RconServer.bind(lo, 0u16, "S12BossPw")?

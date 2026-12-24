@@ -130,7 +130,16 @@ pub const ITEM_CRYSTAL: u16 = 75u16
 pub const ITEM_ELEMENT_SHARD: u16 = 76u16
 pub const ITEM_BLACK_PEARL: u16 = 77u16
 pub const ITEM_ELECTRONICS: u16 = 78u16
-pub const MAX_ITEM_KIND: u16 = 78u16
+pub const ITEM_CHARCOAL: u16 = 79u16
+pub const ITEM_METAL: u16 = 80u16
+pub const ITEM_GASOLINE: u16 = 81u16
+pub const ITEM_SPARKPOWDER: u16 = 82u16
+pub const ITEM_ANGLER_GEL: u16 = 83u16
+pub const ITEM_RAW_PRIME_MEAT: u16 = 84u16
+pub const ITEM_COOKED_PRIME_MEAT: u16 = 85u16
+pub const ITEM_FORGE: u16 = 86u16
+pub const ITEM_COOKING_POT: u16 = 87u16
+pub const MAX_ITEM_KIND: u16 = ITEM_COOKING_POT
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -231,7 +240,39 @@ pub struct ItemSpec {
     pub engram_points: i32
 }
 
+/// @derived cooked PrimalItem class paths, BaseItemWeight and MaxItemQuantity for catalog items
+priv fn stackable_item_spec(kind: u16, blueprint_path: str, weight_each: f32, max_stack: u32) -> ItemSpec {
+    ItemSpec {
+        kind, blueprint_path: blueprint_path.clone(), weight_each, max_stack, equippable: false, consumable: false,
+        is_ranged: false, melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32,
+        food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+        engram_level: 1i32, engram_points: 0i32,
+    }
+}
+
 pub fn item_spec(kind: u16) -> ItemSpec {
+    if kind == ITEM_CHARCOAL { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Charcoal.PrimalItemResource_Charcoal_C", 0.25f32, 100u32) }
+    if kind == ITEM_METAL { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Metal.PrimalItemResource_Metal_C", 1.0f32, 300u32) }
+    if kind == ITEM_GASOLINE { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline.PrimalItemResource_Gasoline_C", 0.1f32, 100u32) }
+    if kind == ITEM_SPARKPOWDER { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Sparkpowder.PrimalItemResource_Sparkpowder_C", 0.1f32, 100u32) }
+    if kind == ITEM_ANGLER_GEL { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_AnglerGel.PrimalItemResource_AnglerGel_C", 0.01f32, 100u32) }
+    if kind == ITEM_RAW_PRIME_MEAT {
+        let spec = stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_RawPrimeMeat.PrimalItemConsumable_RawPrimeMeat_C", 0.1f32, 1u32)
+        spec.consumable = true
+        spec.food_restore = 20.0f32
+        spec.health_restore = -5.0f32
+        return spec
+    }
+    if kind == ITEM_COOKED_PRIME_MEAT {
+        let spec = stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CookedPrimeMeat.PrimalItemConsumable_CookedPrimeMeat_C", 0.1f32, 30u32)
+        spec.consumable = true
+        spec.food_restore = 35.0f32
+        spec.health_restore = 25.0f32
+        return spec
+    }
+    if kind == ITEM_FORGE { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Forge.PrimalItemStructure_Forge_C", 4.0f32, 100u32) }
+    if kind == ITEM_COOKING_POT { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CookingPot.PrimalItemStructure_CookingPot_C", 4.0f32, 100u32) }
     if kind == ITEM_THATCH {
         return ItemSpec {
             kind, blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Thatch.PrimalItemResource_Thatch_C",

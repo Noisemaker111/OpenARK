@@ -25,6 +25,8 @@ pub struct CookedRecipe {
     pub ingredients: Vec<CookedIngredient>
     pub output_qty: u32
     pub craft_xp: f32
+    pub auto_craft: bool
+    pub seconds: f32
 }
 
 @derive(Eq, Show)
@@ -190,29 +192,57 @@ pub fn read_cooked_class_reference(roots: ArkMapRoots, package_path: str, prop: 
 }
 
 /// Follow the inventory template's class import, applying a template override before its CDOs.
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshInventoryItemCounts (0x009c7d30), UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
-pub fn read_cooked_container_capacity(roots: ArkMapRoots, class_path: str) -> Option<i32> needs { std.sys.Fs } {
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70) finds the owned UPrimalInventoryComponent subclass
+priv fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>, str)> needs { std.sys.Fs } {
     let cur = package_of_class_path(class_path)
     for _ in 0..12 {
         let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
         for i in 0..pkg.exports.len() {
             let ci = pkg.exports[i].class_index
+            if ci >= 0i32 || pkg.exports[i].outer <= 0i32 { continue }
             let path = import_package_path(pkg, ci)
-            if !import_object_name(pkg, ci).starts_with("PrimalInventoryBP_") || !path.starts_with("/Game/") { continue }
-            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
-                for j in 0..props.props.len() {
-                    let p = props.props[j]
-                    if pkg.name(p.name) == "MaxInventoryItems" { return cooked_i32(p.value) }
-                }
-            }
-            // Native constructor: -1 (no class slot limit). RefreshInventoryItemCounts maps it to zero.
-            return .Some(read_cooked_class_i32(roots, path, "MaxInventoryItems") ?? -1i32)
+            let direct = path == "/Script/ShooterGame" && import_object_name(pkg, ci) == "PrimalInventoryComponent"
+            if !direct && !is_cooked_inventory_class(roots, path) { continue }
+            let props = cooked_export_props(pkg, raw.view_of(), i)
+            return .Some((move pkg, move props, move path))
         }
         cur = parent_blueprint_package(pkg)
         if cur.is_empty() { break }
     }
     .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UObjectBaseUtility::IsA on UPrimalInventoryComponent
+priv fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if !cur.starts_with("/Game/") { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        for i in 0..pkg.exports.len() {
+            let ex = pkg.exports[i]
+            if ex.super_index >= 0i32 || !pkg.name(ex.object_name).ends_with("_C") { continue }
+            if import_package_path(pkg, ex.super_index) == "/Script/ShooterGame" {
+                return import_object_name(pkg, ex.super_index) == "PrimalInventoryComponent"
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshInventoryItemCounts (0x009c7d30), UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
+pub fn read_cooked_container_capacity(roots: ArkMapRoots, class_path: str) -> Option<i32> needs { std.sys.Fs } {
+    let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return .None }
+    if override_props is .Some(props) {
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            if pkg.name(p.name) == "MaxInventoryItems" { return cooked_i32(p.value) }
+        }
+    }
+    // Native constructor: -1 (no class slot limit). RefreshInventoryItemCounts maps it to zero.
+    .Some(read_cooked_class_i32(roots, path, "MaxInventoryItems") ?? -1i32)
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
@@ -270,6 +300,8 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
     let ingredients: Option<Vec<CookedIngredient>> = .None
     let output: Option<i32> = .None
     let xp: Option<f32> = .None
+    let auto: Option<bool> = .None
+    let seconds: Option<f32> = .None
     let found_asset = false
     for _ in 0..12 {
         if package_path.is_empty() { break }
@@ -286,6 +318,10 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
                     output = cooked_i32(p.value)
                 } else if name == "BaseCraftingXP" && xp.is_none() {
                     xp = cooked_f32(p.value)
+                } else if name == "BlueprintTimeToCraft" && seconds.is_none() {
+                    seconds = cooked_f32(p.value)
+                } else if name == "bAutoCraftBlueprint" && auto.is_none() && p.tag is .Bool { value } {
+                    auto = .Some(value != 0u8)
                 }
             }
         }
@@ -301,6 +337,8 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
         ingredients: ingredients ?? Vec.new<CookedIngredient>(),
         output_qty: out_qty,
         craft_xp: xp ?? STOCK_BASE_CRAFTING_XP,
+        auto_craft: auto ?? false,
+        seconds: seconds ?? 5.0f32,
     })
 }
 
@@ -346,4 +384,171 @@ pub fn read_cooked_class_f32(roots: ArkMapRoots, package_path: str, prop: str) -
 pub fn read_cooked_class_i32(roots: ArkMapRoots, package_path: str, prop: str) -> Option<i32> needs { std.sys.Fs } {
     let .Some(v) = read_cooked_class_value(roots, package_path, prop) else { return .None }
     cooked_i32(v)
+}
+
+@derive(Copy, Eq, Show)
+pub struct ContainerFuel {
+    pub kind: u16
+    pub seconds: f64
+    pub residue: u16
+}
+
+@derive(Eq, Show)
+pub struct ContainerProcessor {
+    pub fuels: Vec<ContainerFuel>
+    pub recipe_indices: Vec<u64>
+    pub capacity: i32
+    pub activation_cooldown: f64
+    pub disable_underwater: bool
+    pub activation_distance: f32
+}
+
+@derive(Eq, Show)
+pub struct CookedInventoryBlueprint {
+    pub blueprint_path: str
+    pub flags: u32
+}
+
+/// @derived cooked FPackageIndex class import and FObjectProperty class path
+priv fn imported_item_class_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+    let package = import_package_path(pkg, index)
+    let name = import_object_name(pkg, index)
+    if package.starts_with("/Game/") && !name.is_empty() { "$package.$name" } else { "" }
+}
+
+/// @derived UE4.5 FArrayProperty and FObjectProperty cooked defaults for ActiveRequiresFuelItems and DefaultInventoryItems
+priv fn merge_cooked_item_refs(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, prop: str, mut refs: Vec<Option<str>>) {
+    for i in 0..props.props.len() {
+        let p = props.props[i]
+        if pkg.name(p.name) != prop || p.array_index < 0i32 { continue }
+        let start = p.array_index.to_u64()
+        if p.value is .Array { items } {
+            for j in 0..items.len() {
+                let slot = start + j
+                while refs.len() <= slot { refs.push(.None) }
+                if refs[slot].is_none() && items[j] is .Object { index } {
+                    refs[slot] = .Some(imported_item_class_path(pkg, index))
+                }
+            }
+            return
+        }
+        if p.value is .Object { index } {
+            while refs.len() <= start { refs.push(.None) }
+            if refs[start].is_none() { refs[start] = .Some(imported_item_class_path(pkg, index)) }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), FItemNetInfo bIsBlueprint/bIsEngram/bHideFromInventoryDisplay
+pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> Vec<CookedInventoryBlueprint> needs { std.sys.Fs } {
+    let out = Vec.new<CookedInventoryBlueprint>()
+    let .Some((tpl, template_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
+    let refs = Vec.new<Option<str>>()
+    let all_engrams: Option<bool> = .None
+    let force_bp: Option<bool> = .None
+    let hide: Option<bool> = .None
+    let engrams: Option<Vec<blood_ark_core.PropertyValue>> = .None
+    let cur = path
+    for depth in 0..=12 {
+        let row: Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>)> = if depth == 0 {
+            .Some((tpl.clone(), template_props.clone()))
+        } else {
+            let .Some(raw) = read_cooked_package(roots, cur) else { break }
+            let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+            cur = parent_blueprint_package(pkg)
+            let props = default_object_props(pkg, raw.view_of())
+            .Some((move pkg, move props))
+        }
+        if row is .Some((pkg, .Some(props))) {
+            merge_cooked_item_refs(pkg, props, "DefaultInventoryItems", mut refs)
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                let name = pkg.name(p.name)
+                if name == "bAllDefaultInventoryIsEngrams" && all_engrams.is_none() && p.tag is .Bool { value } { all_engrams = .Some(value != 0u8) }
+                else if name == "bForceInventoryBlueprints" && force_bp.is_none() && p.tag is .Bool { value } { force_bp = .Some(value != 0u8) }
+                else if name == "bHideDefaultInventoryItemsFromDisplay" && hide.is_none() && p.tag is .Bool { value } { hide = .Some(value != 0u8) }
+                else if name == "DefaultEngrams" && engrams.is_none() && p.value is .Array { items } { engrams = .Some(items.clone()) }
+            }
+        }
+        if cur.is_empty() { break }
+    }
+    let choices = engrams ?? Vec.new<blood_ark_core.PropertyValue>()
+    for i in 0..refs.len() {
+        let .Some(path) = refs[i] else { continue }
+        if path.is_empty() { continue }
+        let engram = (all_engrams ?? false) || (i < choices.len() && match choices[i] {
+            .BoolItem { v } => v == 1u8, .Byte { v } => v == 1u8, _ => false,
+        })
+        if !engram && !(force_bp ?? false) { continue }
+        let flags = (if engram { 3u32 } else { 1u32 }) | (if hide ?? false { 64u32 } else { 0u32 })
+        out.push(CookedInventoryBlueprint { blueprint_path: path.clone(), flags })
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::CheckForAutoCraftBlueprints (0x0077bfe0)
+pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: RecipeBook, capacity: i32, defaults: Vec<CookedInventoryBlueprint>) -> Option<ContainerProcessor> needs { std.sys.Fs } {
+    let cur = package_of_class_path(class_path)
+    let fuel_refs = Vec.new<Option<str>>()
+    let residue_refs = Vec.new<Option<str>>()
+    let intervals: Option<blood_ark_core.PropertyValue> = .None
+    let durability: Option<blood_ark_core.PropertyValue> = .None
+    let multiplier: Option<f32> = .None
+    let cooldown: Option<f32> = .None
+    let distance: Option<f32> = .None
+    let toggle: Option<bool> = .None
+    let underwater: Option<bool> = .None
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            merge_cooked_item_refs(pkg, props, "ActiveRequiresFuelItems", mut fuel_refs)
+            merge_cooked_item_refs(pkg, props, "FuelItemsConsumedGiveItems", mut residue_refs)
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                let name = pkg.name(p.name)
+                if name == "FuelItemsConsumeInterval" && intervals.is_none() { intervals = .Some(p.value.clone()) }
+                else if name == "FuelConsumeDecreaseDurabilityAmounts" && durability.is_none() { durability = .Some(p.value.clone()) }
+                else if name == "FuelConsumptionIntervalsMultiplier" && multiplier.is_none() { multiplier = cooked_f32(p.value) }
+                else if name == "ActivationCooldownTime" && cooldown.is_none() { cooldown = cooked_f32(p.value) }
+                else if name == "MaxActivationDistance" && distance.is_none() { distance = cooked_f32(p.value) }
+                else if name == "bCanToggleActivation" && toggle.is_none() && p.tag is .Bool { value } { toggle = .Some(value != 0u8) }
+                else if name == "bDisableActivationUnderwater" && underwater.is_none() && p.tag is .Bool { value } { underwater = .Some(value != 0u8) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    if toggle != .Some(true) { return .None }
+    let .Some(.Array { items }) = intervals else { return .None }
+    let fuels = Vec.new<ContainerFuel>()
+    for i in 0..fuel_refs.len() {
+        let kind = match fuel_refs[i] { .Some(path) => item_kind_for_package(package_of_class_path(path)), .None => ITEM_NONE }
+        if kind == ITEM_NONE || i >= items.len() { continue }
+        if durability is .Some(.Array { items: amounts }) {
+            if i < amounts.len() && (cooked_f32(amounts[i]) ?? 0.0f32) < 0.0f32 { continue }
+        }
+        // Native APrimalStructureItemContainer constructor initializes the multiplier to 1.
+        let interval = (cooked_f32(items[i]) ?? 0.0f32) * (multiplier ?? 1.0f32)
+        if !std.f32.is_finite(interval) || interval <= 0.0f32 { continue }
+        let residue = if i < residue_refs.len() {
+            match residue_refs[i] { .Some(path) => item_kind_for_package(package_of_class_path(path)), .None => ITEM_NONE }
+        } else { ITEM_NONE }
+        fuels.push(ContainerFuel { kind, seconds: interval.to_f64(), residue })
+    }
+    if fuels.is_empty() { return .None }
+    let recipe_indices = Vec.new<u64>()
+    for i in 0..defaults.len() {
+        let kind = item_kind_for_package(package_of_class_path(defaults[i].blueprint_path))
+        if recipes.index_of(kind) is .Some(ri) {
+            let r = recipes.recipes[ri]
+            if r.auto_craft && r.seconds > 0.0f32 && std.f32.is_finite(r.seconds) { recipe_indices.push(ri) }
+        }
+    }
+    .Some(ContainerProcessor {
+        fuels: move fuels, recipe_indices: move recipe_indices, capacity,
+        // Native APrimalStructureItemContainer::APrimalStructureItemContainer default.
+        activation_cooldown: (cooldown ?? 0.4f32).to_f64(), disable_underwater: underwater ?? false,
+        activation_distance: distance ?? 0.0f32,
+    })
 }

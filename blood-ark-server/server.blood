@@ -715,6 +715,7 @@ pub struct PeerSession {
     pub harvest_press_seq: u32
     pub last_harvest_tick: u64
     pub view_pitch: f32
+    pub viewing_container: NetworkGuid
 }
 
 pub struct ArkServer {
@@ -836,6 +837,8 @@ pub struct ArkServer {
     /// Crafting recipes read from cooked `PrimalItem*.uasset`; empty until `load_cooked_content`.
     pub recipes: RecipeBook
     pub container_capacities: Vec<i32>
+    pub container_processors: Vec<Option<ContainerProcessor>>
+    pub container_blueprints: Vec<Vec<(NetworkGuid, u32)>>
     pub character_shapes: Vec<CharacterCollisionShape>
     pub melee_traces: Vec<MeleeTraceSpec>
     pub corpse_lifespans: CorpseLifespans
@@ -1007,6 +1010,8 @@ pub fn ArkServer.new(
         engrams: EngramBook.empty(),
         recipes: RecipeBook.empty(),
         container_capacities: Vec.new<i32>(),
+        container_processors: Vec.new<Option<ContainerProcessor>>(),
+        container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
         character_shapes: Vec.new<CharacterCollisionShape>(),
         melee_traces: Vec.new<MeleeTraceSpec>(),
         corpse_lifespans: CorpseLifespans.stock(),
@@ -1102,6 +1107,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         crate_guids: Vec.new<NetworkGuid>(),
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
+        viewing_container: NetworkGuid.invalid(),
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -1344,12 +1350,27 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.melee_traces = load_melee_trace_specs(roots)
     srv.recipes = load_recipe_book(roots)
     srv.container_capacities.clear()
+    srv.container_processors.clear()
+    srv.container_blueprints.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
         let spec = structure_spec(kind)
         let cap = if structure_category_has_inventory(spec.category) {
             read_cooked_container_capacity(roots, spec.blueprint_path) ?? 0i32
         } else { 0i32 }
         srv.container_capacities.push(cap)
+        let defaults = if structure_category_has_inventory(spec.category) {
+            read_cooked_container_blueprints(roots, spec.blueprint_path)
+        } else { Vec.new<CookedInventoryBlueprint>() }
+        let processor: Option<ContainerProcessor> = if spec.category == STRUCT_CAT_STORAGE {
+            read_container_processor(roots, spec.blueprint_path, srv.recipes, cap, defaults)
+        } else { .None }
+        srv.container_processors.push(move processor)
+        let wire = Vec.with_capacity<(NetworkGuid, u32)>(defaults.len())
+        for i in 0..defaults.len() {
+            let guid = srv.guid_cache.register_static_path(defaults[i].blueprint_path.clone(), Guid.zero())
+            wire.push((guid, defaults[i].flags))
+        }
+        srv.container_blueprints.push(move wire)
     }
     srv.engrams = load_engram_book(roots)
     if !srv.engrams.is_loaded() {
@@ -1523,6 +1544,7 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         crate_guids: Vec.new<NetworkGuid>(),
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
+        viewing_container: NetworkGuid.invalid(),
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -2291,6 +2313,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     let _ = srv.foliage.step_regrowth(dt)
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)
+    srv.step_structure_processors(dt.to_f64())
     let _ = srv.cave_artifacts.step_respawns(dt)
     if srv.explorer_notes.player_progress.len() > 0u64 {
         srv.explorer_notes.step_buffs(dt)
@@ -3236,6 +3259,12 @@ priv fn ArkServer.sync_peer_inventory_items(
         if ai < srv.inventories.len() { sent_n = srv.send_inventory_entries(pi, target_inv, srv.inventories[ai], equipped_only) }
     } else if srv.structures.find_storage_by_inv_guid(target_inv) is .Some(si) {
         if srv.structures.structures[si].inventory is .Some(sinv) { sent_n = srv.send_inventory_entries(pi, target_inv, sinv, equipped_only) }
+        if !equipped_only {
+            srv.peers[pi].viewing_container = target_inv
+            if !srv.peers[pi].blood_compat {
+                sent_n += srv.send_container_blueprints(pi, si)
+            }
+        }
     } else if srv.structures.find_death_bag_by_inv_guid(target_inv) is .Some(bi) {
         sent_n = srv.send_inventory_entries(pi, target_inv, srv.structures.death_bags[bi].inventory, equipped_only)
     } else if srv.find_inventory_actor_by_guid(target_inv) is .Some(oi) {
@@ -3253,6 +3282,67 @@ priv fn ArkServer.sync_peer_inventory_items(
     }
     let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
     srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$equipped_only sent=$sent_n")
+}
+
+/// Stock empties the local bag at the start of every snapshot, then subtracts the cooked
+/// default count when drawing storage. Replicate the actual non-removable entries alongside items.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80), ServerRequestItems (0x0075e070), FItemNetInfo::NetSerialize (0x007a3760)
+priv fn ArkServer.send_container_blueprints(mut srv: ArkServer, pi: u64, si: u64) -> u64 {
+    let k = srv.structures.structures[si].kind.to_u64()
+    if k >= srv.container_blueprints.len() { return 0u64 }
+    let inv_guid = srv.structures.structures[si].inv_guid
+    let sent = 0u64
+    for i in 0..srv.container_blueprints[k].len() {
+        let (guid, flags) = srv.container_blueprints[k][i]
+        let fields = Vec.new<RepPropValue>()
+        fields.push(.Object { v: guid })
+        fields.push(.UInt32 { v: inv_guid.val })
+        fields.push(.UInt32 { v: i.to_u32() + 1u32 })
+        fields.push(.UInt32 { v: 1u32 })
+        fields.push(.Int32 { v: -1i32 })
+        fields.push(.Int32 { v: 0i32 })
+        fields.push(.UInt32 { v: flags })
+        fields.push(.Float { v: 0.0f32 })
+        fields.push(.Float { v: 0.0f32 })
+        let args = Vec.new<RepPropValue>()
+        args.push(.Object { v: inv_guid })
+        args.push(.Struct { fields: move fields })
+        args.push(.Bool { v: false })
+        args.push(.Bool { v: false })
+        if srv.send_pc_rpc(pi, "ClientAddActorItem", args) { sent += 1u64 }
+    }
+    sent
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshFuelState (0x009be2e0), ABiomeZoneVolume::IsPointUnderwater
+priv fn ArkServer.container_underwater(srv: ArkServer, si: u64, spec: ContainerProcessor) -> bool {
+    if !spec.disable_underwater { return false }
+    let st = srv.structures.structures[si]
+    if srv.collision.water_z_at(st.x, st.y, st.z) is .Some(wz) { st.z < wz } else { false }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070), APrimalStructureItemContainer::ClientNotifyInventoryItemChange (0x009be280)
+priv fn ArkServer.refresh_container_viewers(mut srv: ArkServer, guid: NetworkGuid, except: Option<u64>) {
+    for pi in 0..srv.peers.len() {
+        if except != .Some(pi) && srv.peers[pi].handshake.state == .Joined && srv.peers[pi].viewing_container == guid {
+            srv.sync_peer_inventory_items(pi, guid, false)
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
+priv fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
+    for si in 0..srv.structures.structures.len() {
+        let k = srv.structures.structures[si].kind.to_u64()
+        if k >= srv.container_processors.len() { continue }
+        let .Some(spec) = srv.container_processors[k] else { continue }
+        let underwater = srv.container_underwater(si, spec)
+        if srv.structures.structures[si].step_processor(spec, srv.recipes, seconds, underwater) {
+            srv.structures.rep_revision += 1u64
+            let guid = srv.structures.structures[si].inv_guid
+            srv.refresh_container_viewers(guid, .None)
+        }
+    }
 }
 
 /// Harvests a nearby cooked foliage node (or South Beach ground stone/bush/driftwood) for peer
@@ -3916,6 +4006,13 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
                 let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
                 if !is_structure_friendly(srv.structures.structures[si], team, steam_id) { return }
+                let .Some(source) = srv.inventories[ai].find_by_id(item_id) else { return }
+                let item = srv.inventories[ai].items[source]
+                let qty = if q == 0u32 || q > item.quantity { item.quantity } else { q }
+                let .Some(target) = srv.structures.structures[si].inventory else { return }
+                let k = srv.structures.structures[si].kind.to_u64()
+                let cap = if k < srv.container_capacities.len() { srv.container_capacities[k] } else { 0i32 }
+                if !target.container_can_add(cap, item.kind, qty) { return }
                 if srv.inventories[ai].remove_by_id(item_id, q) is .Some((kind, rem, moved)) {
                     let src_guid = srv.peers[pi].inv_comp_guid
                     if ai < srv.gameplay.len() { srv.gameplay.weight[ai] = srv.inventories[ai].total_weight() }
@@ -3937,6 +4034,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         }
                         srv.structures.structures[si].inventory = .Some(move sinv)
                         if dst_new { srv.structures.rep_revision += 1u64 }
+                        srv.refresh_container_viewers(remote_inv_guid, .Some(pi))
                     }
                 }
             }
@@ -3996,6 +4094,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         }
                     }
                     srv.structures.structures[si].inventory = .Some(move sinv)
+                    srv.refresh_container_viewers(remote_inv_guid, .Some(pi))
                 }
             } else if srv.structures.find_death_bag_by_inv_guid(remote_inv_guid) is .Some(bi) {
                 if srv.structures.death_bags[bi].inventory.remove_by_id(item_id, q) is .Some((kind, rem, moved)) {
@@ -4296,8 +4395,15 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
     if rpc.function_name == "ServerActorViewRemoteInventory" || rpc.function_name == "ServerActorCloseRemoteInventory" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
-        // Stock keeps a viewer list so one player's changes reach another's open panel.
-        srv.not_1to1("remote-inventory-viewers", "changes by others are not pushed to an open inventory")
+        if !rpc.args.is_empty() && rpc.args[0] is .Object { v } {
+            if rpc.function_name == "ServerActorCloseRemoteInventory" {
+                if srv.peers[pi].viewing_container == v { srv.peers[pi].viewing_container = NetworkGuid.invalid() }
+            } else if srv.structures.find_storage_by_inv_guid(v).is_some() {
+                if srv.peers[pi].player_actor_idx is .Some(ai) {
+                    if srv.inventory_access(ai, v) == .Some(true) { srv.peers[pi].viewing_container = v }
+                }
+            }
+        }
         return
     }
     if rpc.function_name == "ServerMultiUse" {
@@ -4308,6 +4414,22 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+            if use_idx == MULTI_USE_TOGGLE_CONTAINER {
+                let si = srv.structures.find_by_guid(for_obj) ?? (srv.structures.find_storage_by_inv_guid(for_obj) ?? srv.structures.structures.len())
+                if si < srv.structures.structures.len() && is_structure_friendly(srv.structures.structures[si], team, steam_id) {
+                    let k = srv.structures.structures[si].kind.to_u64()
+                    if k < srv.container_processors.len() && srv.container_processors[k] is .Some(spec) {
+                        if spec.activation_distance > 0.0f32 {
+                            let st = srv.structures.structures[si]
+                            let distance = Vec3.new(srv.actors.px[ai] - st.x, srv.actors.py[ai] - st.y, srv.actors.pz[ai] - st.z)
+                            if distance.len_sq() > spec.activation_distance * spec.activation_distance { return }
+                        }
+                        let underwater = srv.container_underwater(si, spec)
+                        if srv.structures.structures[si].toggle_processor(spec, underwater) { srv.structures.rep_revision += 1u64 }
+                        return
+                    }
+                }
+            }
             // 1. Mount / Dismount / Toggle Mating on a tamed dino!
             if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
                 if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
@@ -7212,9 +7334,11 @@ priv fn connect_cluster_udp_client(
     game_addr: std.sys.SocketAddr,
     player_name: str,
     steam_id: str,
+    stock_layout: bool,
 ) -> (NetConnection, PackageMapClient, NetGuidCache, NetworkGuid, NetworkGuid, NetworkGuid) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let conn = NetConnection.new_ark_client()
     let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = stock_layout
     let ccache = NetGuidCache.new()
     let layout_pc = build_player_controller_layout()
     let layout_char = build_shooter_character_layout()
@@ -7232,7 +7356,19 @@ priv fn connect_cluster_udp_client(
     let stage = 1u8
 
     let pre = build_ark_preconnect(ARK_BUILD_ID)
+    if stock_layout { pre[0x54u64] = 1u8 }
     let _ = std.sys.Net.send_to(cfd, game_addr, pre.view_of())?
+    let hello = ControlMessage.Hello {
+        is_little_endian: 1u8, client_info: "", remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+        remote_net_version: ARK_ENGINE_NET_VERSION_WIN, project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID,
+    }
+    if stock_layout {
+        // Like probe_join, use the stock silent raw pre-connect on the no-Steam loopback fixture.
+        let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+        let op = conn.flush_net()
+        for oi in 0..op.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())? }
+        stage = 2u8
+    }
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     for _ in 0..40 {
         srv.poll_udp(qfd, gfd, 1u64)
@@ -7242,14 +7378,6 @@ priv fn connect_cluster_udp_client(
             let .Some(dinfo) = dinfo_opt else { break }
             if dinfo.len == 0u64 { continue }
             if stage == 1u8 && dinfo.len == 8u64 {
-                let hello = ControlMessage.Hello {
-                    is_little_endian: 1u8,
-                    client_info: "",
-                    remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
-                    remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
-                    project_id: ark_project_id(),
-                    ark_build_id: ARK_BUILD_ID,
-                }
                 let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
                 let op = conn.flush_net()
                 for oi in 0..op.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())? }
@@ -7374,7 +7502,7 @@ pub fn run_cluster_transfer_e2e(
     defer std.sys.Net.close_quiet(move cfd_a)
     std.sys.Net.set_nonblocking(cfd_a, true)?
     let (conn_a, pm_a, cache_a, pc_a, char_a, dino_a) = connect_cluster_udp_client(
-        cfd_a, mut srv_a, qa_fd, ga_fd, addr_a, "ClusterTraveler", steam_str,
+        cfd_a, mut srv_a, qa_fd, ga_fd, addr_a, "ClusterTraveler", steam_str, false,
     )?
     let pai_a = srv_a.peers[0].player_actor_idx ?? 0u64
 
@@ -7430,7 +7558,7 @@ pub fn run_cluster_transfer_e2e(
     defer std.sys.Net.close_quiet(move cfd_b)
     std.sys.Net.set_nonblocking(cfd_b, true)?
     let (conn_b, pm_b, cache_b, pc_b, _, _) = connect_cluster_udp_client(
-        cfd_b, mut srv_b, qb_fd, gb_fd, addr_b, "ClusterTraveler", steam_str,
+        cfd_b, mut srv_b, qb_fd, gb_fd, addr_b, "ClusterTraveler", steam_str, false,
     )?
     let pai_b = srv_b.peers[0].player_actor_idx ?? 0u64
     let pre_actors_b = srv_b.actors.len()
@@ -7568,7 +7696,7 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
     defer std.sys.Net.close_quiet(move cfd)
     std.sys.Net.set_nonblocking(cfd, true)?
     let (conn, pm, ccache, pc_guid, char_guid, dino_guid) = connect_cluster_udp_client(
-        cfd, mut srv, qfd, gfd, game_addr, "Slice7Rider", "76561198000777001",
+        cfd, mut srv, qfd, gfd, game_addr, "Slice7Rider", "76561198000777001", false,
     )?
     let pai = srv.peers[0].player_actor_idx ?? 0u64
     srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[pai]
@@ -7836,13 +7964,13 @@ pub fn run_slice8_rcon_chat_boss_e2e(
     defer std.sys.Net.close_quiet(move cfd_a)
     std.sys.Net.set_nonblocking(cfd_a, true)?
     let (conn_a, pm_a, cache_a, pc_a, _, _) = connect_cluster_udp_client(
-        cfd_a, mut srv, qfd, gfd, game_addr, "Alice", "76561198000880001",
+        cfd_a, mut srv, qfd, gfd, game_addr, "Alice", "76561198000880001", false,
     )?
     let cfd_b = std.sys.bind_udp(bind_zero)?
     defer std.sys.Net.close_quiet(move cfd_b)
     std.sys.Net.set_nonblocking(cfd_b, true)?
     let (conn_b, pm_b, cache_b, pc_b, _, _) = connect_cluster_udp_client(
-        cfd_b, mut srv, qfd, gfd, game_addr, "Bob", "76561198000880002",
+        cfd_b, mut srv, qfd, gfd, game_addr, "Bob", "76561198000880002", false,
     )?
 
     let layout_pc = build_player_controller_layout()
@@ -8184,7 +8312,7 @@ pub fn run_slice9_tek_multimap_e2e(
     defer std.sys.Net.close_quiet(move cfd)
     std.sys.Net.set_nonblocking(cfd, true)?
     let (conn, pm, cache, pc_guid, _, _) = connect_cluster_udp_client(
-        cfd, mut srv, qfd, gfd, game_addr, "TekAlice", "76561198000009001",
+        cfd, mut srv, qfd, gfd, game_addr, "TekAlice", "76561198000009001", false,
     )?
     let layout_pc = build_player_controller_layout()
     let pc_nc = build_player_controller_net_cache()
@@ -8884,7 +9012,7 @@ pub fn run_slice12_boss_arena_e2e(
     let steam_id_str = "76561198000120001"
     let steam_id_u64 = 76561198000120001u64
     let (conn, pm, cache, pc_guid, _, _) = connect_cluster_udp_client(
-        cfd, mut srv, qfd, gfd, game_addr, "BossLeader", steam_id_str,
+        cfd, mut srv, qfd, gfd, game_addr, "BossLeader", steam_id_str, false,
     )?
     let layout_pc = build_player_controller_layout()
     let pc_nc = build_player_controller_net_cache()
