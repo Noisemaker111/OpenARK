@@ -12,6 +12,7 @@
 //     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates on
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
+//   - no cargo at all in door's after run unless the landed diff changes a Rust input (rustChanged);
 //   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
 //     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
@@ -79,7 +80,21 @@ export function tsSuites(root: string, env: Record<string, string>, junitDir: st
   });
 }
 
-export function staticSuites(root: string): Suite[] {
+/** A file cargo can build from: the Rust trees (not their TS tools or docs) and the root cargo files. */
+const RUST_INPUT = /^(?:(?:games|helpers|ark-render|installer)\/(?!.*\.(?:tsx?|md)$)|\.cargo\/|Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$)/;
+
+/**
+ * Rust is retired here (Blood rewrites only), so door's after run compiles it only when the landed
+ * diff changes it: a Blood or TS landing must never start cargo. By hand (no DOOR_BASE_SHA) all of it runs.
+ */
+export function rustChanged(root: string, base = process.env.DOOR_BASE_SHA, head = process.env.DOOR_HEAD_SHA ?? "HEAD"): boolean {
+  if (!base) return true;
+  const r = Bun.spawnSync(["git", "diff", "--name-only", "--no-renames", base, head], { cwd: root });
+  if (r.exitCode !== 0) throw new Error(`check: git diff ${base} ${head} failed: ${r.stderr.toString().trim()}`);
+  return r.stdout.toString().split("\n").some((f) => RUST_INPUT.test(f.trim()));
+}
+
+export function staticSuites(root: string, rust = true): Suite[] {
   const bun = process.execPath;
   const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
   const suites: Suite[] = [
@@ -88,9 +103,9 @@ export function staticSuites(root: string): Suite[] {
     { name: "lint tsc (root)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     { name: "lint tsc (ark-render)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: path.join(root, "ark-render"), timeoutMs: SUITE_TIMEOUT_MS },
     // Keep pure-Rust ark-server, ark-server-net, and root workspace free of clippy rot.
-    { name: "lint clippy (workspace)", cmd: [cargo, "clippy", "--workspace", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
+    ...(rust ? [{ name: "lint clippy (workspace)", cmd: [cargo, "clippy", "--workspace", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     { name: "lint clippy (ark-server-net)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    { name: "lint clippy (ark-server)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
+    { name: "lint clippy (ark-server)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }] : []),
     // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
     { name: "lint prologues", cmd: [bun, "ark-render/tools/prologues.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
@@ -247,13 +262,15 @@ if (import.meta.main) {
     if (code !== 0) process.exit(code);
   }
   const os = gateOs();
-  const workspaces = cargoWorkspaces(cwd, os);
+  const rust = rustChanged(cwd);
+  if (!rust) console.log("skip rust: the landed diff changes no Rust input");
+  const workspaces = rust ? cargoWorkspaces(cwd, os) : [];
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const { env, dir: sandbox } = sandboxEnv(run);
   const junitDir = path.join(sandbox, "junit");
   mkdirSync(junitDir, { recursive: true });
   const ts = tsSuites(cwd, env, junitDir);
-  const lints = staticSuites(cwd);
+  const lints = staticSuites(cwd, rust);
   if (os === "windows") {
     const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
     if (linux.length) lints.push(linuxSuite(cwd, linux));

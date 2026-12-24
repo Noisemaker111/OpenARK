@@ -146,7 +146,7 @@ export class Pool {
  * older than a day (failed or killed) are swept. HOME/USERPROFILE stay real: git, cargo and bun read
  * their own config from there.
  */
-export function sandboxEnv(run: string, base = path.join(tmpdir(), "openark-gate")): { env: Record<string, string>; dir: string } {
+export function sandboxEnv(run: string, base = path.join(tmpdir(), `openark-gate${process.getuid ? `-${process.getuid()}` : ""}`)): { env: Record<string, string>; dir: string } {
   mkdirSync(base, { recursive: true });
   for (const e of readdirSync(base)) {
     const p = path.join(base, e);
