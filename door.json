@@ -69,15 +69,12 @@
   ],
   "tests": [
     {
-      "name": "bun (root) a-h",
+      "name": "bun (root)",
       "tests": [
-        "tools/*.test.ts",
-        "tools/gate/**/*.test.ts",
-        "tools/kit/**/*.test.ts"
+        "tools/**/*.test.ts"
       ],
       "skip": [
-        "**/*.perf.test.ts",
-        "tools/{i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z}*.test.ts"
+        "**/*.perf.test.ts"
       ],
       "env": {
         "TMPDIR": "{tmp}",
@@ -87,60 +84,7 @@
         "APPDATA": "{tmp}/appdata",
         "XDG_DATA_HOME": "{tmp}/xdg-data"
       },
-      "run": "bun test --timeout 30000 {tests}"
-    },
-    {
-      "name": "bun (root) i-o",
-      "tests": "tools/*.test.ts",
-      "skip": [
-        "**/*.perf.test.ts",
-        "tools/{a,b,c,d,e,f,g,h,p,q,r,s,t,u,v,w,x,y,z}*.test.ts"
-      ],
-      "env": {
-        "TMPDIR": "{tmp}",
-        "TEMP": "{tmp}",
-        "TMP": "{tmp}",
-        "LOCALAPPDATA": "{tmp}/localappdata",
-        "APPDATA": "{tmp}/appdata",
-        "XDG_DATA_HOME": "{tmp}/xdg-data"
-      },
-      "run": "bun test --timeout 30000 {tests}"
-    },
-    {
-      "name": "bun (root) p-z",
-      "tests": "tools/*.test.ts",
-      "skip": [
-        "**/*.perf.test.ts",
-        "tools/{a,b,c,d,e,f,g,h,i,j,k,l,m,n,o}*.test.ts"
-      ],
-      "env": {
-        "TMPDIR": "{tmp}",
-        "TEMP": "{tmp}",
-        "TMP": "{tmp}",
-        "LOCALAPPDATA": "{tmp}/localappdata",
-        "APPDATA": "{tmp}/appdata",
-        "XDG_DATA_HOME": "{tmp}/xdg-data"
-      },
-      "run": "bun test --timeout 30000 {tests}"
-    },
-    {
-      "name": "bun (root) suites",
-      "tests": "tools/**/*.test.ts",
-      "skip": [
-        "**/*.perf.test.ts",
-        "tools/gate/**",
-        "tools/kit/**",
-        "tools/*.test.ts"
-      ],
-      "env": {
-        "TMPDIR": "{tmp}",
-        "TEMP": "{tmp}",
-        "TMP": "{tmp}",
-        "LOCALAPPDATA": "{tmp}/localappdata",
-        "APPDATA": "{tmp}/appdata",
-        "XDG_DATA_HOME": "{tmp}/xdg-data"
-      },
-      "run": "bun test --timeout 30000 {tests}"
+      "run": "bun test --parallel=8 --timeout 30000 {tests}"
     },
     {
       "name": "bun (ark-render)",
@@ -155,7 +99,7 @@
         "APPDATA": "{tmp}/appdata",
         "XDG_DATA_HOME": "{tmp}/xdg-data"
       },
-      "run": "bun test --timeout 30000 {tests}"
+      "run": "bun test --parallel=4 --timeout 30000 {tests}"
     },
     {
       "name": "blood test (server)",
