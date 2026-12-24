@@ -227,6 +227,24 @@ pub fn ArkServer.dino_slot_of_channel(srv: ArkServer, pi: u64, ch: u32) -> u64 {
     NO_ACTOR
 }
 
+/// What this peer has open on `ch`, so a client's `NMT_Abort` names the actor it could not spawn.
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50) NMT_ActorChannelFailure
+pub fn ArkServer.channel_label(srv: ArkServer, pi: u64, ch: u32) -> str {
+    let k = srv.dino_slot_of_channel(pi, ch)
+    if k != NO_ACTOR {
+        let ai = srv.peers[pi].dino_actor_indices[k]
+        let species = srv.gameplay.species_id[ai]
+        let dead = srv.gameplay.is_dead[ai] != 0u8
+        return "dino actor=$ai species=$species dead=$dead class=${species_asset(species).class_name}"
+    }
+    for i in 0..srv.peers[pi].structure_channels.len() {
+        if srv.peers[pi].structure_indices[i] != NO_ACTOR && srv.peers[pi].structure_channels[i].ch_index == ch { return "structure ${srv.peers[pi].structure_indices[i]}" }
+    }
+    for f in srv.peers[pi].view.foliage { if f.ch.ch_index == ch { return "foliage actor ${f.actor_guid.val}" } }
+    for o in srv.peers[pi].view.observed { if o.guid.is_valid() && o.ch.ch_index == ch { return "held weapon or projectile ${o.guid.val}" } }
+    "another actor"
+}
+
 /// Opens dinos that came into range and closes the ones gone past the timeout.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) RelevantTime
 pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {

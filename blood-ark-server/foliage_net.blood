@@ -49,6 +49,22 @@ pub fn ArkServer.foliage_actor_of(srv: ArkServer, component: NetworkGuid) -> Net
     }
 }
 
+/// Whether this client has the level an actor is placed in: the persistent map it loaded or a
+/// sublevel it reported visible. A channel opened any earlier comes back as `NMT_Abort`.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) level visibility check
+pub fn ArkServer.client_has_level(srv: ArkServer, pi: u64, actor: NetworkGuid) -> bool {
+    let at = actor
+    let package = ""
+    while at.is_valid() {
+        let .Some(e) = srv.guid_cache.get_cloned(at) else { return false }
+        package = e.path_name.clone()
+        at = e.outer
+    }
+    if srv.peers[pi].post_join.loaded_world_package is .Some(world) && world.eq_ignore_ascii_case(package) { return true }
+    for level in srv.peers[pi].post_join.visible_levels { if level.eq_ignore_ascii_case(package) { return true } }
+    false
+}
+
 /// Instances each component holds, counted from the map's own instance list.
 /// @derived UE4.5 UInstancedStaticMeshComponent::PerInstanceSMData
 priv fn ArkServer.size_foliage_components(mut srv: ArkServer) {
@@ -125,7 +141,15 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
             let _ = srv.queue_peer_bunch(pi, move b, ex)
         }
     }
-    srv.peers[pi].view.foliage.push(FoliageChannel { actor_guid: actor, ch: move ch })
+    srv.log_net("[net-foliage] pi=$pi open ch=${ch.ch_index} ${srv.guid_cache.full_path(actor) ?? ""}")
+    let opened = FoliageChannel { actor_guid: actor, ch: move ch }
+    for k in 0..srv.peers[pi].view.foliage.len() {
+        if !srv.peers[pi].view.foliage[k].actor_guid.is_valid() {
+            srv.peers[pi].view.foliage[k] = move opened
+            return
+        }
+    }
+    srv.peers[pi].view.foliage.push(move opened)
 }
 
 /// The instances emptied or grown back since the last send, on channels already open.
@@ -157,12 +181,21 @@ priv fn ArkServer.send_foliage_changes(mut srv: ArkServer, pi: u64) {
 pub fn ArkServer.replicate_foliage(mut srv: ArkServer, pi: u64) {
     let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
     if srv.peers[pi].blood_compat { return }
+    for k in 0..srv.peers[pi].view.foliage.len() {
+        let actor = srv.peers[pi].view.foliage[k].actor_guid
+        if !actor.is_valid() || srv.client_has_level(pi, actor) { continue }
+        let close = srv.peers[pi].view.foliage[k].ch.build_close_bunch(false)
+        let ch = close.ch_index
+        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        srv.peers[pi].view.foliage[k].actor_guid = NetworkGuid.invalid()
+    }
     srv.send_foliage_changes(pi)
     for d in 0..srv.foliage.depleted_indices.len() {
         let n = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()]
         if !srv.in_net_range(viewer, n.x, n.y, n.z, NET_CULL_DIST_SQ) { continue }
         let actor = srv.foliage_actor_of(n.component_guid)
-        if !actor.is_valid() { continue }
+        if !actor.is_valid() || !srv.client_has_level(pi, actor) { continue }
         let known = false
         for k in 0..srv.peers[pi].view.foliage.len() {
             if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }

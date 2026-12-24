@@ -165,6 +165,7 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
 /// Sends the crafter the consumed stacks, the new item and the craft XP.
 fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64>, structure: Option<u64>) {
     srv.total_items_crafted += 1u64
+    srv.log_net("[net-craft] made ${item_name(done.result.crafted_kind)} x${done.result.crafted_qty}")
     let pi: Option<u64> = for p in 0..srv.peers.len() {
         if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.metadata.len() && srv.metadata[ai].steam_id == done.crafter { break .Some(p) }
     } else { .None }
@@ -225,8 +226,9 @@ fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16) {
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    if srv.inventories[target_ai].queue_craft(srv.recipes, kind, crafter) is .Err(why) {
-        srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: $why")
+    match srv.inventories[target_ai].queue_craft(srv.recipes, kind, crafter) {
+        .Ok(_) => srv.log_net("[net-craft] pi=$pi queued ${item_name(kind)}")
+        .Err(why) => srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: $why")
     }
 }
 
@@ -254,6 +256,7 @@ pub fn add_craft_queue_rpcs(mut c: ClassNetCache) {
     params.push(RpcParamDef { name: "InventoryComp", ty: .Object })
     c.add_rpc(275u32, "ServerInventoryClearCraftQueue", 0x00220CC0u32, move params)
     add_inventory_rpcs(mut c)
+    add_property_multicast_rpc(mut c)
 }
 
 /// Stock drops every queued entry behind the one being made and leaves that one a single unit.

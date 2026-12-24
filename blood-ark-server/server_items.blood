@@ -285,6 +285,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
         let .Some(spec) = srv.container_processors[k] else { continue }
         let underwater = srv.container_underwater(si, spec)
         let was_active = srv.structures.structures[si].processor.active
+        let had_fuel = srv.structures.structures[si].processor.has_fuel
         // What spoiled under the old multiplier is settled before the burner changes it.
         if spec.auto_activate && !was_active && srv.tick_count % INVENTORY_REFRESH_TICKS == 0u64 {
             srv.refresh_inventory(.Structure { i: si }, .None)
@@ -296,6 +297,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
             let guid = srv.structures.structures[si].inv_guid
             srv.refresh_container_viewers(guid, .None)
         }
+        if srv.structures.structures[si].processor.has_fuel != had_fuel { srv.multicast_has_fuel(si) }
     }
 }
 

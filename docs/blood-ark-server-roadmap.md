@@ -161,6 +161,15 @@ Stock `ShooterGame.exe` against this server with full `TheIsland` (`--map-dir`),
 - **Still to do:** `blood-ark-client` needs SteamNetworkingSockets, the stock item and structure layouts, and `CurrentWeapon` for equip state; the stock `InstancedFoliageActor` depletion path is unported.
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
+### Stock pass over the newer waves (2026-12-24)
+
+Stock `ShooterGame.exe` v361.7 (ARK (Stream) content) against a local server:
+
+- Seen working: join, spawn, rejoin with inventory, XP and engrams restored, walking, harvesting with E, punching and Stone Pick foraging, levelling, learning and crafting, placing and lighting a campfire, wood burning to charcoal, hunting a Dodo for meat and hide.
+- Fixed, each with a wire test: a fire fuelled after the client saw it could not be lit (`bHasFuel` is initial-only, stock multicasts it); a fire with all three slots full never cooked; harvested foliage channels opened before the client had streamed the sublevel came back as `NMT_Abort` and stayed broken until rejoin.
+- Open: two craft requests in one session produced nothing (not reproduced, now logged); most staged wild dinos on a fresh world die within 40 minutes.
+- Not tried against stock: taming and riding in this pass, electricity and turrets, armor and guns, farming, breeding, high-level crafting stations.
+
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.
 - Add the thin `libsteam_api.so` (`SteamGameServer012`) C FFI shim for real Steam auth + server browser listing, plus Source RCON (`blood/panel/rcon.blood`).

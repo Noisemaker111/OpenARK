@@ -29,6 +29,37 @@ pub fn ActorInventory.container_can_add(inv: ActorInventory, capacity: i32, kind
     false
 }
 
+/// @derived FClassNetCache AActor field 24 PropertyServerToClients(ActorToRep, PropertyName, ReplicationData)
+pub fn add_property_multicast_rpc(mut c: ClassNetCache) {
+    let params = Vec.with_capacity<RpcParamDef>(3u64)
+    params.push(RpcParamDef { name: "ActorToRep", ty: .Object })
+    params.push(RpcParamDef { name: "PropertyName", ty: .Name })
+    params.push(RpcParamDef { name: "ReplicationData", ty: .DynamicArray { elem: .Byte } })
+    c.add_rpc(24u32, "PropertyServerToClients", 0x00024cc0u32, move params)
+}
+
+/// `bHasFuel` replicates only in a structure's opening bunch; stock pushes each later change to the
+/// controllers that see it, and without it the stock client offers no way to light a fire.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshFuelState (0x009be2e0), AActor::MulticastProperty (0x02476490)
+pub fn ArkServer.multicast_has_fuel(mut srv: ArkServer, si: u64) {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].blood_compat { continue }
+        let sees: bool = for k in 0..srv.peers[pi].structure_indices.len() {
+            if srv.peers[pi].structure_indices[k] == si { break true }
+        } else { false }
+        if !sees { continue }
+        let data = Vec.with_capacity<RepPropValue>(1u64)
+        data.push(.Byte { v: if srv.structures.structures[si].processor.has_fuel { 1u8 } else { 0u8 } })
+        let args = Vec.with_capacity<RepPropValue>(3u64)
+        args.push(.Object { v: srv.structures.structures[si].actor_guid })
+        args.push(.Name { v: .Dynamic { text: "bHasFuel", number: 0i32 } })
+        args.push(.Array { items: move data })
+        if !srv.send_pc_rpc(pi, "PropertyServerToClients", args) {
+            srv.log_net("[net-struct] pi=$pi could not send bHasFuel for structure $si")
+        }
+    }
+}
+
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500) ordered eligible templates
 priv fn container_fuel_available(spec: ContainerProcessor, inv: ActorInventory) -> Option<ContainerFuel> {
     for i in 0..spec.fuels.len() {
@@ -174,15 +205,16 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
             }
             if s.processor.craft_remaining < elapsed { elapsed = s.processor.craft_remaining }
             if elapsed >= s.processor.craft_remaining {
-                // Commit inputs and output together. If the last ingredient stack frees a slot,
-                // the output may fill it; if it cannot fit, the inputs remain intact.
+                // Commit inputs and output together. A crafted unit ignores the slot count (stock
+                // AddItem only checks AbsoluteMaxInventoryItems), so a full campfire still cooks.
+                // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItem (0x00754a40), UPrimalItem::FinishCraftingBlueprint (0x00803a20)
                 let replacement = inv.clone()
                 let ok = true
                 for i in 0..r.ingredients.len() {
                     let ing = r.ingredients[i]
                     if !consume_container_ingredient(mut replacement, spec, ing) { ok = false; break }
                 }
-                if ok && replacement.container_can_add(spec.capacity, r.kind, r.output_qty) {
+                if ok {
                     let _ = replacement.add_item(r.kind, r.output_qty, -1i32)
                     inv = move replacement
                     changed = true

@@ -84,7 +84,7 @@ fn ArkServer.process_ue_datagram(
             let .Some(ctrl_msgs) = msgs else { continue }
             for mi in 0..ctrl_msgs.len() {
                 match ctrl_msgs[mi] {
-                    .Abort { ch_index } => srv.log_net("[net-ctrl] pi=$pi rx NMT_Abort ch=$ch_index")
+                    .Abort { ch_index } => srv.log_net("[net-ctrl] pi=$pi rx NMT_Abort ch=$ch_index ${srv.channel_label(pi, ch_index.to_u32())}")
                     _ => srv.log_net("[net-ctrl] pi=$pi rx op=${ctrl_msgs[mi].opcode()}")
                 }
                 let evs = srv.peers[pi].handshake.on_message(ctrl_msgs[mi], srv.handshake_cfg, cur_joined)

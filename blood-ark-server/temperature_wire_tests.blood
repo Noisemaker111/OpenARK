@@ -71,6 +71,28 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
         }
         assert srv.structures.place_structure(req, "Frost", "Tribe of Frost", srv.collision, mut srv.guid_cache) is .Placed { .. }
         srv.structures.structures[0].z = cold_at.z
+
+        // Fuel dropped into a fire the client already sees reaches it: stock only sends bHasFuel on open.
+        srv.peers[0].blood_compat = false
+        let _ = srv.update_structure_relevancy(0u64)
+        let .Some(fire) = srv.container_processors[STRUCT_CAMPFIRE.to_u64()] else { assert false; return }
+        if std.mem.take(mut srv.structures.structures[0].inventory) is .Some(inv) {
+            let _ = inv.add_item(fire.fuels[0].kind, 4u32, -1i32)
+            let _ = inv.add_item(ITEM_RAW_MEAT, 2u32, -1i32)
+            let _ = inv.add_item(ITEM_MEJOBERRY, 1u32, -1i32)
+            srv.structures.structures[0].inventory = .Some(move inv)
+        }
+        let sent = srv.peers[0].post_join.client_rpcs_sent
+        srv.step_structure_processors(0.1)
+        assert srv.structures.structures[0].processor.has_fuel
+        assert srv.peers[0].post_join.client_rpcs_sent > sent
+
+        // With all three slots taken the fire still cooks, as stock's does (on dry land: the cold spot is in the sea).
+        srv.structures.structures[0].z = 10_000.0f32
+        srv.structures.structures[0].processor.active = true
+        srv.step_structure_processors(25.0)
+        if srv.structures.structures[0].inventory is .Some(inv) { assert inv.count_kind(ITEM_COOKED_MEAT) == 1u32 } else { assert false }
+        srv.structures.structures[0].z = cold_at.z
         srv.structures.structures[0].processor.active = true
         let (warm_cold, _) = srv.insulation(ai)
         assert std.f32.abs(warm_cold - fur_cold - 100.0f32 * 1.125f32) < 0.5f32

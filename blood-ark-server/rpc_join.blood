@@ -285,6 +285,8 @@ pub struct PostJoinRpcState {
     pub actor_items_requests_seen: u64
     pub respawn_requests_seen: u64
     pub level_visibility_updates_seen: u64
+    /// Sublevel packages the client has added to its world.
+    pub visible_levels: Vec<str>
     pub hud_init_sent: bool
     pub initial_items_sent: bool
     pub client_rpcs_sent: u64
@@ -303,10 +305,26 @@ pub fn PostJoinRpcState.new() -> PostJoinRpcState {
         actor_items_requests_seen: 0u64,
         respawn_requests_seen: 0u64,
         level_visibility_updates_seen: 0u64,
+        visible_levels: Vec.new<str>(),
         hud_init_sent: false,
         initial_items_sent: false,
         client_rpcs_sent: 0u64,
     }
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::ServerUpdateLevelVisibility_Implementation (`ClientVisibleLevelNames`)
+pub fn PostJoinRpcState.set_level_visible(mut st: PostJoinRpcState, package: str, visible: bool) {
+    let n = st.visible_levels.len()
+    let at = 0u64
+    while at < n && !st.visible_levels[at].eq_ignore_ascii_case(package) { at += 1u64 }
+    if visible {
+        if at == n { st.visible_levels.push(package.clone()) }
+        return
+    }
+    if at == n { return }
+    let kept = Vec.with_capacity<str>(n)
+    for i in 0..n { if i != at { kept.push(st.visible_levels[i].clone()) } }
+    st.visible_levels = move kept
 }
 
 /// Resolves an Island beach spawn coordinate for `(spawn_point_id, spawn_region_index)`
@@ -393,6 +411,9 @@ pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> P
     }
     if rpc.function_name == "ServerUpdateLevelVisibility" {
         st.level_visibility_updates_seen += 1u64
+        if rpc.args.len() == 2u64 && rpc.args[1] is .Bool { v } {
+            if parse_server_notify_loaded_world_args(rpc.args) is .Some(pkg) { st.set_level_visible(pkg, v) }
+        }
         return .None
     }
     if rpc.function_name == "ServerVerifyViewTarget" || rpc.function_name == "ServerCheckClientPossession" {
