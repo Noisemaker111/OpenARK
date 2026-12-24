@@ -229,6 +229,7 @@ pub struct ArkServer {
     pub ranged: RangedState
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
+    pub climate: Climate
     pub respawns: ResourceRespawns
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
@@ -427,6 +428,7 @@ pub fn ArkServer.new(
         ranged: RangedState.new(),
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
+        climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>() },
         respawns: ResourceRespawns.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
@@ -770,6 +772,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_structure_repairs(dt)
     srv.step_worn_armor()
     srv.step_survivor_environment(dt)
+    srv.step_body_temperature(dt)
     srv.step_ranged(dt)
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)

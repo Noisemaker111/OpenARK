@@ -1,0 +1,94 @@
+/// The Island's cooked climate, armor and structure insulation, hypothermia and drinking, observed
+/// by a headless stock-protocol client over loopback UDP.
+namespace blood_ark_server
+
+test "over UDP The Island's cooked climate chills a bare survivor, fur and a campfire hold it off, and swimming refills water" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Climate parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Frost", "76561198000000778", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+
+        // The cooked BaseTemperature keys: 9 at midnight, 25.5 at matinee time 5.814904 of 10.3.
+        assert srv.climate.curve.len() == 5u64 && srv.climate.volumes.len() > 20u64
+        assert std.f32.abs(srv.climate.base_temperature(0.0f32) - 9.0f32) < 0.01f32
+        assert std.f32.abs(srv.climate.base_temperature(86400.0f32 * 5.814904f32 / 10.3f32) - 25.5f32) < 0.01f32
+
+        // Stand in the coldest spot a fur set and a fire can still answer.
+        let cold_at = Vec3.zero()
+        let coldest = 1000.0f32
+        for i in 0..srv.climate.volumes.len() {
+            let v = srv.climate.volumes[i]
+            let mid = v.center.add(v.lo.add(v.hi).scale(0.5f32))
+            let t = srv.climate.temperature_at(mid, 0.0f32)
+            if t < coldest && t > -10.0f32 { coldest = t; cold_at = mid }
+        }
+        assert coldest < HYPOTHERMIA_DEGREES - 3.0f32
+        srv.actors.px[ai] = cold_at.x
+        srv.actors.py[ai] = cold_at.y
+        srv.actors.pz[ai] = cold_at.z
+        srv.day_time_secs = 0.0f32
+        srv.actors.health[ai] = 100.0f32
+        let food = srv.gameplay.food[ai]
+        srv.step_body_temperature(10.0f32)
+        assert std.f32.abs(srv.gameplay.temperature[ai] - coldest) < 0.01f32
+        let below = HYPOTHERMIA_DEGREES - coldest
+        assert std.f32.abs(100.0f32 - srv.actors.health[ai] - 10.0f32 * (0.05f32 + 0.002f32 * below)) < 0.01f32
+        assert food - srv.gameplay.food[ai] > 9.0f32 * srv.gameplay.food_drain_rate[ai]
+
+        // A worn fur set and a lit campfire at the survivor's feet cover the cold.
+        let (bare_cold, _) = srv.insulation(ai)
+        assert bare_cold == 0.0f32
+        let worn = 0u32
+        for kind in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            let .Some(g) = cooked_gear(kind) else { continue }
+            if !g.blueprint_path.contains("/Fur/") { continue }
+            let (id, _, _) = srv.inventories[ai].add_item(kind, 1u32, -1i32)
+            let _ = srv.toggle_worn_armor(0u64, ai, id)
+            worn += 1u32
+        }
+        assert worn == 5u32
+        let (fur_cold, _) = srv.insulation(ai)
+        assert fur_cold > 100.0f32
+        let req = PlaceStructureRequest {
+            kind: STRUCT_CAMPFIRE, build_location: cold_at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+        }
+        assert srv.structures.place_structure(req, "Frost", "Tribe of Frost", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        srv.structures.structures[0].z = cold_at.z
+        srv.structures.structures[0].processor.active = true
+        let (warm_cold, _) = srv.insulation(ai)
+        assert std.f32.abs(warm_cold - fur_cold - 100.0f32 * 1.125f32) < 0.5f32
+        assert coldest > HYPOTHERMIA_DEGREES - 0.06f32 * warm_cold
+        let hp = srv.actors.health[ai]
+        srv.step_body_temperature(10.0f32)
+        assert srv.actors.health[ai] == hp
+
+        // Swimming drinks: 30 water a second, up to the maximum.
+        srv.gameplay.water[ai] = 10.0f32
+        srv.actors.mode[ai] = MODE_SWIMMING
+        srv.step_body_temperature(1.0f32)
+        assert std.f32.abs(srv.gameplay.water[ai] - 40.0f32) < 0.01f32
+        srv.step_body_temperature(100.0f32)
+        assert srv.gameplay.water[ai] == srv.gameplay.max_water[ai]
+
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

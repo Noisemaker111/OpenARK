@@ -29,9 +29,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    same container and fuel pipeline as the Forge (`station_crafting.blood`; their item and
    structure rows come from `bun blood-ark-server/gen-gear.ts`). Every craft is queued and takes its
    cooked `BlueprintTimeToCraft`; ingredients are consumed on completion and the queue survives an
-   `.ark` reload (`craft_queue.blood`). Missing: temperature and
-   insulation, craft progress and queue counts on the client, crafting speed bonuses,
-   water refill while submerged, SCUBA and other breathing buffs, encumbrance, stamina costs,
+   `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
+   and biome volumes; worn armor, campfires and air conditioners insulate; hypothermia and
+   hyperthermia cost health plus food or water; swimming refills water
+   (`environment_temperature.blood`). Missing: weather, indoor shelter and fortitude insulation,
+   the hot and cold status icons, biome volume shapes past their box, other maps' climates,
+   drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
+   SCUBA and other breathing buffs, encumbrance, stamina costs,
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
    Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
    their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of
