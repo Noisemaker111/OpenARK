@@ -1007,6 +1007,7 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
         }
         placed += 1u64
     }
+    if placed > 0u64 { srv.not_1to1("staged-dodos", "with --actors, Dodos are placed beside the first survivor instead of spawning from the map's NPC zones") }
 }
 
 /// Polls A2S query UDP and UE 4.5 / GameNetworkingSockets v5 game UDP sockets using millisecond clock.

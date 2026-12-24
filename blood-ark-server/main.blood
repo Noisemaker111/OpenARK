@@ -442,7 +442,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
 priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
     let game_port = 17777u16
     let query_port = 27015u16
-    let actors_n = 1000u64
+    let actors_n = 0u64 // the synthetic herd is for load tests; a world starts empty and fills from its map
     let max_ticks = 0u64
     let save_path = ""
     let autosave_ticks = 9000u64
@@ -479,7 +479,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
             query_port = parse_u64_or(args[i + 1u64], 27015u64).to_u16()
             i += 2u64
         } else if a == "--actors" && i + 1u64 < args.len() {
-            actors_n = parse_u64_or(args[i + 1u64], 1000u64)
+            actors_n = parse_u64_or(args[i + 1u64], 0u64)
             i += 2u64
         } else if a == "--max-ticks" && i + 1u64 < args.len() {
             max_ticks = parse_u64_or(args[i + 1u64], 0u64)

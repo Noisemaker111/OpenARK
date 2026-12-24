@@ -103,8 +103,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
   only the first call of a block ran. Not reproduced with a stock client, so it is unconfirmed as
   the cause seen. A campfire asked for before its engram is learned is still refused without a
   word to the client (logged as `refused ... engram not learned`).
-- Most wild dinos on a fresh world die within about 40 minutes. Read of the code only: wild dinos take
-  no damage from hunger, so starvation is not it.
+- Most staged wild dinos on a fresh world die within about 40 minutes. Cause: `serve` seeded 1,000
+  synthetic dinos, predators among prey, inside a 200 m square at the origin; 808 of them were dead
+  after 3 simulated minutes. Fixed: `serve` starts with none and the map's zones fill the world
+  (`--actors N` still seeds the herd for load tests). Hunger does no damage to wild dinos. With the
+  map's zones, no dino died in 3 simulated minutes around one survivor; not run for 40.
 
 ## RPC waves, in order
 

@@ -27,6 +27,10 @@ pub struct DinoAi {
     pub hunts_players: bool
     /// Bit `n` set: it attacks wild dinos of named team `n` on sight.
     pub hunts: u64
+    /// Against wild prey: a share of the sight range, and how far above or below it may stand.
+    pub wild_range_mult: f32
+    pub wild_above: f32
+    pub wild_below: f32
     /// How far from a client it stays replicated, squared.
     pub net_cull_sq: f32
     /// Its damaging cooked attacks, the first `attack_count` of them.
@@ -66,6 +70,9 @@ pub fn DinoAi.unread() -> DinoAi {
         flees: false,
         hunts_players: false,
         hunts: 0u64,
+        wild_range_mult: 1.0f32,
+        wild_above: 2000.0f32,
+        wild_below: 1250.0f32,
         net_cull_sq: NET_CULL_DIST_SQ,
         attacks: [AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none()],
         attack_count: 0u8,
@@ -210,6 +217,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
         hunts,
+        wild_range_mult: chain_f32(controller, "RangeTargetWildDinosMultiplier", 0i32, 1.0f32),
+        wild_above: chain_f32(controller, "WildAboveDeltaZTargetingRange", 0i32, 2000.0f32),
+        wild_below: chain_f32(controller, "WildBelowDeltaZTargetingRange", 0i32, 1250.0f32),
         attacks,
         attack_count,
         aggro_fade: chain_f32(controller, "AggroFactorDecreaseSpeed", 0i32, 0.1f32),

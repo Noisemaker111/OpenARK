@@ -183,7 +183,6 @@ fn ArkServer.process_ue_datagram(
                                 srv.inventories.push(ActorInventory.new(new_idx, NetworkGuid.invalid(), pst.max_weight))
                                 srv.metadata.push(ActorMetadata.player(player_name, steam_id, "Tribe of $player_name"))
                                 if use_island_beach && cur_joined == 0u64 {
-                                    srv.not_1to1("staged-dodos", "Dodos are placed beside the first survivor instead of spawning from the map's NPC zones")
                                     srv.stage_beach_dodos(spawn_x, spawn_y, gz)
                                 }
                                 new_idx

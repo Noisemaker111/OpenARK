@@ -35,6 +35,13 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                     let dy = actors.py[j] - actors.py[i]
                     let dz = if is_aquatic { actors.pz[j] - actors.pz[i] } else { 0.0f32 }
                     let d2 = dx * dx + dy * dy + dz * dz
+                    if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
+                        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
+                        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
+                        let rise = actors.pz[j] - actors.pz[i]
+                        if d2 > reach * reach { continue }
+                        if actors.mode[j] == MODE_WALKING && (rise > gp.ai[i].wild_above || 0.0f32 - rise > gp.ai[i].wild_below) { continue }
+                    }
                     if d2 < best_d2 {
                         best_d2 = d2
                         best_pi = j.to_i32()
