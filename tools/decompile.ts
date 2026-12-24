@@ -238,7 +238,7 @@ export function auditRows(dir: string, rows: Row[]) {
 export function printSource(target: Target, query: string, engine = engineRepo()): number {
   const dir = join(engine, "decompile", target);
   if (!existsSync(engine)) {
-    console.error(`no decompile on this machine yet. Run once: gh repo clone Noisemaker111/openark-engine ${engine}   (or set OPENARK_ENGINE), then repeat the command`);
+    console.error(`no engine repo at ${engine}. Run once: gh repo clone Noisemaker111/openark-engine ${engine} (or set OPENARK_ENGINE). That gives \`openark lookup <name>\` addresses and vtable slots; function bodies also need the decompile output`);
     return 1;
   }
   const index = join(dir, "index.tsv");
@@ -278,7 +278,7 @@ export function printSource(target: Target, query: string, engine = engineRepo()
   }
   const live = fromProject(target, query, dir);
   if (live !== undefined) return live;
-  console.error(`no ${target} decompile at ${dir}: openark decompile gen ${target}`);
+  console.error(`no ${target} decompile at ${dir} (none on this machine). \`openark lookup ${query}\` gives its address, vtable slot and our bindings now; bodies need \`openark decompile gen ${target}\` (a ~28 GB Ghidra job)`);
   return 1;
 }
 
