@@ -12,7 +12,7 @@ const files = [...new Bun.Glob("**/PrimalItemArmor_*Saddle*.uasset").scanSync(co
 const unrated: string[] = [];
 const rows: { path: string; tags: string; weight: string; armor: string }[] = [];
 for (const file of files) {
-  const dump = await $`openark asset dump ${`${content}/${file}`} --inherit`.text();
+  const dump = await $`openark-cli asset dump ${`${content}/${file}`} --inherit`.text();
   const value = (key: RegExp) => dump.match(key)?.[1];
   const tags = value(/^ +EquipRequiresExplicitOwnerTags = \[(.*)\]$/m);
   if (!tags) continue;

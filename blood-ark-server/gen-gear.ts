@@ -17,7 +17,7 @@ const dumps = new Map<string, Promise<string>>();
 const dump = (path: string) => {
   let d = dumps.get(path);
   if (!d) {
-    d = $`openark asset dump ${`${content}/${path.replace("/Game/", "")}.uasset`} --inherit`.text();
+    d = $`openark-cli asset dump ${`${content}/${path.replace("/Game/", "")}.uasset`} --inherit`.text();
     dumps.set(path, d);
   }
   return d;
@@ -101,7 +101,7 @@ rows.sort((a, b) => a.path.localeCompare(b.path));
 
 // Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
 // kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
-const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9 };
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13 };
 const stationStructures: [string, number][] = [
   ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
   ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
@@ -112,7 +112,7 @@ const stationStructures: [string, number][] = [
   ["C4Charge", role.explosive],
 ];
 const first = 197;
-type Station = { item: number; role: number; className: string; path: string; component: string; health: number; half: number[] };
+type Station = { item: number; role: number; className: string; path: string; component: string; health: number; half: number[]; greenhouse: boolean };
 const stations: Station[] = [];
 const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
   const text = await dump(item);
@@ -150,6 +150,7 @@ async function addStation(stem: string, kind: number) {
     component: await inventoryComponent(path),
     health: Number(value(text, "Health") ?? 0),
     half: extent ? extent.slice(1).map(Number) : [0, 0, 0],
+    greenhouse: (Number(value(text, "DefaultStasisComponentOctreeFlags") ?? 0) & 0x80000) !== 0,
   });
   rows.push(await itemRow(item));
 }
@@ -223,7 +224,7 @@ for (const file of seedFiles) {
 
 // What TheIsland's supply and artifact crates give: every class their cooked loot sets name that the
 // catalog lacks, appended last so earlier item kinds keep their numbers.
-const drops = await $`openark asset dump ${content}/Maps/TheIslandSubMaps/PersistentGameplaySublevel_SupplyDrops.umap`.text();
+const drops = await $`openark-cli asset dump ${content}/Maps/TheIslandSubMaps/PersistentGameplaySublevel_SupplyDrops.umap`.text();
 const classRefs = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].flatMap((m) => [...m[0].matchAll(/'(\/Game\/[^.']+)\./g)].map((n) => n[1]));
 const lootSets = new Set<string>(), lootItems = new Set<string>();
@@ -267,6 +268,16 @@ for (const path of classRefs(grinder, /^ +GrindGiveItemTo\[\d+\] = .*$/gm))
 // The compost bin and the dung it turns into fertilizer.
 await addStation("CompostBin", role.craft);
 for (const size of ["Small", "Medium", "Large", "Massive"]) await farmItem(`${consumables}/PrimalItemConsumable_DinoPoop${size}`);
+
+// Greenhouse building pieces. Their collision is boxed like the other tiers' pieces, so the cooked
+// placement probe is replaced by that box.
+for (const [stem, kind, half] of [
+  ["Wall", role.wall, [18, 150, 125]], ["Ceiling", role.ceiling, [150, 150, 15]],
+  ["Doorframe", role.doorframe, [18, 150, 125]], ["Door", role.door, [14, 75, 105]],
+] as [string, number, number[]][]) {
+  await addStation(`Greenhouse_Modular/Greenhouse_${stem}`, kind);
+  stations[stations.length - 1].half = half;
+}
 
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
 const f32 = (n: number) => `${n.toFixed(2)}f32`;
@@ -354,11 +365,13 @@ pub struct CookedStation {
     pub half_x: f32
     pub half_y: f32
     pub half_z: f32
+    /// Counts toward a crop plot's greenhouse bonus.
+    pub greenhouse: bool
 }
 
 /// @derived ShooterGame/Content PrimalEarth/Structures class defaults Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem
 pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
-${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return .Some(CookedStation { item_kind: ${first + s.item}u16, role: ${s.role}u8, class_name: "${s.className}", blueprint_path: "${s.path}", inventory_component: "${s.component}", health: ${f32(s.health)}, half_x: ${f32(s.half[0])}, half_y: ${f32(s.half[1])}, half_z: ${f32(s.half[2])} }) }`).join("\n")}
+${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return .Some(CookedStation { item_kind: ${first + s.item}u16, role: ${s.role}u8, class_name: "${s.className}", blueprint_path: "${s.path}", inventory_component: "${s.component}", health: ${f32(s.health)}, half_x: ${f32(s.half[0])}, half_y: ${f32(s.half[1])}, half_z: ${f32(s.half[2])}, greenhouse: ${s.greenhouse} }) }`).join("\n")}
     .None
 }
 `;

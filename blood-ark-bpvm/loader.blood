@@ -1035,3 +1035,144 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
 
     summary
 }
+
+// --- Level script timers ---
+
+/// A matinee controller's `Finished` event that waits a random time before it starts again.
+/// @derived UE4.5 FLatentActionInfo delay in a level ubergraph (TheIsland.umap)
+pub struct FinishedDelay {
+    /// The `<controller>_Finished` function.
+    pub event: str
+    pub min_secs: f32
+    pub max_secs: f32
+    /// Events that reach the same wait share one timer.
+    pub wait_at: u64
+}
+
+/// What a level Blueprint does on timers: its matinee repeat waits, and the matinee actor whose
+/// `bIsPlaying` it copies into `bIsRaining` (empty when it never rains).
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap TheIsland_C
+pub struct LevelTimers {
+    pub waits: Vec<FinishedDelay>
+    pub rain_actor: str
+}
+
+/// @derived UE4.5 UStruct::SerializeExpr object and name operands
+priv fn script_names(pkg: ParsedPkg, e: RawExpr, mut out: Vec<str>) {
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Obj(idx) => out.push(resolve_pkg_sym(pkg, idx).name.clone())
+            .Name(nr) => out.push(pkg_name(pkg, nr))
+            .Expr(sub) => script_names(pkg, sub.view(), mut out)
+            .Exprs(list) => for j in 0..list.len() { script_names(pkg, list[j], mut out) }
+            _ => ()
+        }
+    }
+}
+
+/// @derived UE4.5 UStruct::SerializeExpr code-skip operand
+priv fn script_u32(e: RawExpr) -> Option<u32> {
+    for i in 0..e.args.len() {
+        if e.args[i] is .U32(v) { return .Some(v) }
+    }
+    .None
+}
+
+/// Every `EX_IntConst` or `EX_FloatConst` word under `e`, in order.
+/// @derived UE4.5 EExprToken EX_IntConst, EX_FloatConst
+priv fn script_words(e: RawExpr, token: u8, mut out: Vec<u32>) {
+    if e.token == token && script_u32(e) is .Some(v) { out.push(v) }
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Expr(sub) => script_words(sub.view(), token, mut out)
+            .Exprs(list) => for j in 0..list.len() { script_words(list[j], token, mut out) }
+            _ => ()
+        }
+    }
+}
+
+/// The variable read for `<actor>.bIsPlaying`, as the actor's name.
+/// @derived ShooterGame/Content TheIsland.umap TheIsland_C::ExecuteUbergraph_TheIsland bIsRaining from bIsPlaying
+priv fn playing_actor(pkg: ParsedPkg, e: RawExpr) -> Option<str> {
+    let names: Vec<str> = []
+    script_names(pkg, e, mut names)
+    if !names.contains("bIsPlaying") { return .None }
+    for i in 0..names.len() {
+        if !names[i].ends_with("_RefProperty") { continue }
+        let at = names[i].find("_ExecuteUbergraph_") catch { std.NotFound { .. } => continue }
+        return .Some(names[i][0u64..at].clone())
+    }
+    .None
+}
+
+/// Reads the waits after each matinee's `Finished` event from a cooked level Blueprint, following
+/// jumps and the execution-flow stack and taking branches as true (the server has authority).
+/// @derived UE4.5 UObject::ProcessInternal EX_Jump, EX_PushExecutionFlow, EX_PopExecutionFlow
+pub fn level_timers(data: [u8]) -> LevelTimers fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let graph: Vec<RawExpr> = []
+    let events: Vec<(str, u64)> = []
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if export_layout(pkg, e) != LAYOUT_FUNCTION { continue }
+        let df = decode_field_export(pkg, data, e, LAYOUT_FUNCTION)?
+        if df.name.starts_with("ExecuteUbergraph_") {
+            graph = std.mem.take(mut df.script.exprs)
+        } else if df.name.ends_with("_Finished") {
+            let entry: Vec<u32> = []
+            for k in 0..df.script.exprs.len() { script_words(df.script.exprs[k], 0x1du8, mut entry) }
+            if !entry.is_empty() { events.push((df.name.clone(), entry[0].to_u64())) }
+        }
+    }
+    let at: Map<u64, u64> = Map.new()
+    let offset = 0u64
+    let rain_actor = ""
+    for i in 0..graph.len() {
+        at.insert(offset, i)
+        offset += calc_raw_expr_mem_size(graph[i])
+        let names: Vec<str> = []
+        script_names(pkg, graph[i], mut names)
+        if rain_actor.is_empty() && names.contains("bIsRaining") && playing_actor(pkg, graph[i]) is .Some(actor) {
+            rain_actor = actor
+        }
+    }
+    let waits: Vec<FinishedDelay> = []
+    for n in 0..events.len() {
+        let pc = at.lookup(events[n].1) ?? graph.len()
+        let stack: Vec<u64> = []
+        for step in 0..256u64 {
+            if pc >= graph.len() { break }
+            let token = graph[pc].token
+            let target = (script_u32(graph[pc]) ?? 0u32).to_u64()
+            if token == 0x06u8 {
+                pc = at.lookup(target) ?? graph.len()
+                continue
+            }
+            if token == 0x4cu8 {
+                stack.push(target)
+                pc += 1u64
+                continue
+            }
+            if token == 0x4du8 {
+                let back = try { stack.pop()? } catch { std.NotFound { .. } => break }
+                pc = at.lookup(back) ?? graph.len()
+                continue
+            }
+            if token == 0x04u8 { break }
+            let names: Vec<str> = []
+            script_names(pkg, graph[pc], mut names)
+            if names.contains("RandomFloatInRange") {
+                let range: Vec<u32> = []
+                script_words(graph[pc], 0x1eu8, mut range)
+                if range.len() == 2u64 {
+                    waits.push(FinishedDelay {
+                        event: events[n].0.clone(), min_secs: f32.from_bits(range[0]), max_secs: f32.from_bits(range[1]), wait_at: pc,
+                    })
+                }
+                break
+            }
+            pc += 1u64
+        }
+    }
+    LevelTimers { waits: move waits, rain_actor: move rain_actor }
+}

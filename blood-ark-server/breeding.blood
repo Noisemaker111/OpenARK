@@ -12,6 +12,11 @@ const NATIVE_MIN_BETWEEN_MATING: f32 = 64800.0f32
 const NATIVE_MAX_BETWEEN_MATING: f32 = 172800.0f32
 /// @derived ShooterGameServer.pdb ADroppedItemEgg::ADroppedItemEgg EggThermalInsulationTemperatureMultiplier
 const EGG_INSULATION_DEGREES: f32 = 0.025f32
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::ADroppedItemEgg IndoorsHypoThermalInsulation, IndoorsHyperThermalInsulation
+const EGG_INDOORS_COLD: f32 = 100.0f32
+const EGG_INDOORS_HEAT: f32 = 50.0f32
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::CalcInsulation next calculation within 3 s
+const EGG_SHELTER_TICKS: u64 = 90u64
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent BabyDinoConsumingFoodRateMultiplier
 const BABY_FOOD_RATE: f32 = 25.5f32
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent BabyDinoStarvationHealthDecreaseRateMultiplier (x StarvationHealthConsumptionRate 1/s)
@@ -182,6 +187,16 @@ priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
                 continue
             }
             let (cold, heat) = srv.structure_insulation(at)
+            // Stock recalculates an egg's insulation every few seconds, not every tick.
+            if ei >= srv.egg_indoors.len() || (srv.tick_count + ei) % EGG_SHELTER_TICKS == 0u64 {
+                let inside = srv.is_indoors_at(at)
+                while ei >= srv.egg_indoors.len() { srv.egg_indoors.push(false) }
+                srv.egg_indoors[ei] = inside
+            }
+            if srv.egg_indoors[ei] {
+                cold += EGG_INDOORS_COLD
+                heat += EGG_INDOORS_HEAT
+            }
             let low = srv.world_events.eggs[ei].min_temp_c - cold * EGG_INSULATION_DEGREES
             let high = srv.world_events.eggs[ei].max_temp_c + heat * EGG_INSULATION_DEGREES
             if degrees < low || degrees > high {

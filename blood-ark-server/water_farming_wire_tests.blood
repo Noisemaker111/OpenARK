@@ -20,6 +20,16 @@ priv fn farm_place(mut srv: ArkServer, ai: u64, class_name: str, at: Vec3) -> u6
     si
 }
 
+priv fn farm_room_piece(mut srv: ArkServer, ai: u64, kind: u16, at: Vec3, parent: Option<u64>, edge: i32) -> u64 {
+    let parent_guid = if parent is .Some(p) { srv.structures.structures[p].actor_guid } else { NetworkGuid.invalid() }
+    let req = PlaceStructureRequest {
+        kind, build_location: at, build_yaw: 0.0f32, parent_guid, snap_point_cycle: edge, want_snap: false,
+        owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+    }
+    assert srv.structures.place_structure(req, "Sow", "Tribe of Sow", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    srv.structures.structures.len() - 1u64
+}
+
 priv fn farm_held(srv: ArkServer, si: u64, kind: u16) -> u32 {
     if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(kind) } else { 0u32 }
 }
@@ -140,6 +150,47 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         back.structures.structures[intake].destroyed = true
         for _ in 0..200 { back.step_farms(600.0) }
         assert back.structures.structures[plot].crop.seed == ITEM_NONE
+
+        // A greenhouse room: indoors, still under the sky to a plot, and five pieces of growth bonus.
+        let at = Vec3.new(home.x - 6000.0f32, home.y, home.z)
+        let base = farm_room_piece(mut srv, ai, STRUCT_WOOD_FOUNDATION, at, .None, 0i32)
+        let fx = srv.structures.structures[base].x
+        let fy = srv.structures.structures[base].y
+        let middle = Vec3.new(fx, fy, srv.structures.structures[base].z + 140.0f32)
+        assert !srv.is_indoors_at(middle) && srv.open_to_sky(middle)
+        for edge in 0..4i32 {
+            let _ = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Wall_C"), at, .Some(base), edge)
+        }
+        let wall = srv.structures.structures.len() - 1u64
+        let roof = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Ceiling_C"), middle, .Some(wall), 0i32)
+        srv.structures.structures[roof].x = fx
+        srv.structures.structures[roof].y = fy
+        assert srv.structures.structures[roof].z > middle.z && srv.is_indoors_at(middle) && srv.open_to_sky(middle)
+        assert srv.greenhouse_count(middle, 20u32) == 5u32
+        srv.structures.structures[roof].kind = STRUCT_WOOD_CEILING
+        assert srv.is_indoors_at(middle) && !srv.open_to_sky(middle)
+
+        // The Island's cooked weather: a shared heat or cold wait and a rain wait, then rain that
+        // cools the air for its 303 s and waits again.
+        assert srv.weather.timers.len() == 2u64
+        let rain: u64 = for i in 0..srv.weather.timers.len() {
+            if srv.weather.timers[i].choices[0].rain { break i }
+        } else { 9u64 }
+        let front = 1u64 - rain
+        assert srv.weather.timers[rain].min_secs == 650.0f32 && srv.weather.timers[rain].max_secs == 3600.0f32
+        assert srv.weather.timers[front].min_secs == 1600.0f32 && srv.weather.timers[front].choices.len() == 2u64
+        assert std.f32.abs(srv.weather.timers[rain].choices[0].seconds - 302.96f32) < 0.1f32 && !srv.weather.raining()
+        srv.weather.timers[front].wait = 100000.0f32
+        srv.step_weather(srv.weather.timers[rain].wait + 0.1f32)
+        srv.step_weather(152.0f32)
+        assert srv.weather.raining() && std.f32.abs(srv.climate.weather_offset + 6.5f32) < 0.1f32
+        // Rain waters a plot under the sky that no tap reaches.
+        let dry_at = Vec3.new(home.x - 9000.0f32, home.y, home.z)
+        let dry_plot = farm_place(mut srv, ai, "CropPlotSmall_SM_C", dry_at)
+        srv.step_farms(10.0)
+        assert srv.structures.structures[dry_plot].crop.water > 1.0
+        srv.step_weather(200.0f32)
+        assert !srv.weather.raining() && srv.weather.timers[rain].wait >= 650.0f32
         true
     } catch { std.sys.IoError { .. } => false }
     assert played

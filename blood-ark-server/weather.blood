@@ -1,0 +1,189 @@
+/// The Island's weather, run the way its cooked level Blueprint runs it: rain, heat waves and cold
+/// fronts are matinees that start after a random wait and start waiting again when they finish.
+namespace blood_ark_server
+
+/// One weather matinee actor.
+pub struct WeatherMatinee {
+    pub name: str
+    pub rain: bool
+    /// Real seconds it lasts: `InterpLength / PlayRate`.
+    pub seconds: f32
+    pub play_rate: f32
+    /// Its `FTI_Add` `BaseTemperature` keys as (matinee time, degrees).
+    pub temperature: Vec<(f32, f32)>
+}
+
+/// Matinees that share one wait: when the wait ends one of them is picked at random.
+pub struct WeatherTimer {
+    pub min_secs: f32
+    pub max_secs: f32
+    pub choices: Vec<WeatherMatinee>
+    pub wait: f32
+    /// Index of the playing choice, -1 while waiting.
+    pub playing: i32
+    pub elapsed: f32
+}
+
+pub struct Weather {
+    pub timers: Vec<WeatherTimer>
+    pub rng: u64
+}
+
+/// @derived ShooterGameServer.pdb ADayCycleManager bIsRaining false at construction
+pub fn Weather.clear() -> Weather {
+    Weather { timers: Vec.new<WeatherTimer>(), rng: 0u64 }
+}
+
+/// @derived UE4.5 UKismetMathLibrary::RandomFloatInRange
+priv fn weather_frand(mut w: Weather) -> f32 {
+    w.rng = w.rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+    ((w.rng >> 40u64) % 10000u64).to_f32() / 10000.0f32
+}
+
+/// @derived ShooterGameServer.pdb ADayCycleManager::IsRainingAtLocation_Implementation (0x0028a060)
+pub fn Weather.raining(w: Weather) -> bool {
+    for i in 0..w.timers.len() {
+        let p = w.timers[i].playing
+        if p >= 0i32 && w.timers[i].choices[p.to_u32().to_u64()].rain { return true }
+    }
+    false
+}
+
+/// Degrees the playing matinees add to the day's base temperature.
+/// @derived UE4.5 UInterpTrackFloatProp FTI_Add, linear FInterpCurve::Eval
+pub fn Weather.temperature_offset(w: Weather) -> f32 {
+    let total = 0.0f32
+    for i in 0..w.timers.len() {
+        let p = w.timers[i].playing
+        if p < 0i32 { continue }
+        let c = p.to_u32().to_u64()
+        let at = w.timers[i].elapsed * w.timers[i].choices[c].play_rate
+        for k in 1..w.timers[i].choices[c].temperature.len() {
+            let (t0, v0) = w.timers[i].choices[c].temperature[k - 1u64]
+            let (t1, v1) = w.timers[i].choices[c].temperature[k]
+            if at >= t0 && at <= t1 && t1 > t0 {
+                total += v0 + (v1 - v0) * (at - t0) / (t1 - t0)
+                break
+            }
+        }
+    }
+    total
+}
+
+/// Advances every timer; a finished matinee starts its wait again.
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap TheIsland_C::ExecuteUbergraph_TheIsland
+pub fn Weather.step(mut w: Weather, dt: f32) {
+    for i in 0..w.timers.len() {
+        let p = w.timers[i].playing
+        if p >= 0i32 {
+            w.timers[i].elapsed += dt
+            if w.timers[i].elapsed >= w.timers[i].choices[p.to_u32().to_u64()].seconds {
+                w.timers[i].playing = -1i32
+                let roll = weather_frand(mut w)
+                w.timers[i].wait = w.timers[i].min_secs + (w.timers[i].max_secs - w.timers[i].min_secs) * roll
+            }
+            continue
+        }
+        w.timers[i].wait -= dt
+        if w.timers[i].wait > 0.0f32 { continue }
+        let n = w.timers[i].choices.len()
+        let pick = std.num.min((weather_frand(mut w) * n.to_f32()).to_u64(), n - 1u64)
+        w.timers[i].playing = pick.to_u32().to_i32()
+        w.timers[i].elapsed = 0.0f32
+    }
+}
+
+/// @derived UE4.5 cooked FName or FString property
+priv fn cooked_text(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> str {
+    match v { .Name { v: n } => pkg.name(n), .Str { v: s } => "${s}", _ => "" }
+}
+
+/// The export an object property points at, when it is in this package.
+/// @derived UE4.5 FPackageIndex
+priv fn cooked_local(v: Option<blood_ark_core.PropertyValue>) -> Option<u64> {
+    let .Some(.Object { index }) = v else { return .None }
+    if index > 0i32 { .Some((index - 1i32).to_u32().to_u64()) } else { .None }
+}
+
+/// @derived UE4.5 FPackageIndex array properties (InterpGroups, InterpTracks)
+priv fn export_refs(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, prop: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let .Some(props) = cooked_export_props(pkg, raw, i) else { return out }
+    let .Some(.Array { items }) = prop_named(pkg, props, prop) else { return out }
+    for k in 0..items.len() {
+        if cooked_local(.Some(items[k].clone())) is .Some(at) { out.push(at) }
+    }
+    out
+}
+
+/// The `FTI_Add` `BaseTemperature` keys under one `InterpData`.
+/// @derived ShooterGame/Content TheIsland.umap InterpData InterpGroups InterpTracks FloatTrack
+priv fn temperature_keys(pkg: blood_ark_core.UassetPackage, raw: [u8], data: u64) -> Vec<(f32, f32)> {
+    let out = Vec.new<(f32, f32)>()
+    let groups = export_refs(pkg, raw, data, "InterpGroups")
+    for g in 0..groups.len() {
+        let tracks = export_refs(pkg, raw, groups[g], "InterpTracks")
+        for t in 0..tracks.len() {
+            let .Some(props) = cooked_export_props(pkg, raw, tracks[t]) else { continue }
+            let .Some(.Name { v: target }) = prop_named(pkg, props, "PropertyName") else { continue }
+            if pkg.name(target) != "BaseTemperature" || prop_named(pkg, props, "InterpMode").is_none() { continue }
+            let .Some(.Struct { props: curve }) = prop_named(pkg, props, "FloatTrack") else { continue }
+            let .Some(.Array { items }) = prop_named(pkg, curve, "Points") else { continue }
+            for k in 0..items.len() {
+                let .Struct { props: key } = items[k] else { continue }
+                out.push((map_f32(pkg, key, "InVal", 0.0f32), map_f32(pkg, key, "OutVal", 0.0f32)))
+            }
+        }
+    }
+    out
+}
+
+/// Reads the level's weather: which matinees wait and repeat (its Blueprint), and what each does.
+/// Matinees that neither rain nor move the temperature (fog) are left out.
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap MatineeActor PlayRate, MatineeData, MatineeControllerName
+pub fn read_weather(path: str, seed: u64) -> Option<Weather> needs { std.sys.Fs } {
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
+    let timers = try { blood_ark_bpvm.level_timers(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => return .None }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    let w = Weather { timers: Vec.new<WeatherTimer>(), rng: seed }
+    let waits = Vec.new<u64>()
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "MatineeActor" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let .Some(controller) = prop_named(pkg, props, "MatineeControllerName") else { continue }
+        let event = "${cooked_text(pkg, controller)}_Finished"
+        let name = pkg.name(pkg.exports[i].object_name)
+        for t in 0..timers.waits.len() {
+            if timers.waits[t].event != event { continue }
+            let .Some(data) = cooked_local(prop_named(pkg, props, "MatineeData")) else { continue }
+            let .Some(data_props) = cooked_export_props(pkg, raw.view_of(), data) else { continue }
+            let play_rate = map_f32(pkg, props, "PlayRate", 1.0f32)
+            let length = map_f32(pkg, data_props, "InterpLength", 0.0f32)
+            let temperature = temperature_keys(pkg, raw.view_of(), data)
+            let rain = name == timers.rain_actor
+            if !(play_rate > 0.0f32 && length > 0.0f32) || (!rain && temperature.is_empty()) { continue }
+            let matinee = WeatherMatinee { name: name.clone(), rain, seconds: length / play_rate, play_rate, temperature: move temperature }
+            let slot = for s in 0..waits.len() {
+                if waits[s] == timers.waits[t].wait_at { break s }
+            } else { waits.len() }
+            if slot == waits.len() {
+                waits.push(timers.waits[t].wait_at)
+                let choices = Vec.new<WeatherMatinee>()
+                choices.push(move matinee)
+                let min_secs = timers.waits[t].min_secs
+                let max_secs = timers.waits[t].max_secs
+                let wait = min_secs + (max_secs - min_secs) * weather_frand(mut w)
+                w.timers.push(WeatherTimer { min_secs, max_secs, choices: move choices, wait, playing: -1i32, elapsed: 0.0f32 })
+            } else {
+                w.timers[slot].choices.push(move matinee)
+            }
+        }
+    }
+    .Some(move w)
+}
+
+/// @derived ShooterGameServer.pdb ADayCycleManager::IsRainingAtLocation (0x01380e80)
+pub fn ArkServer.step_weather(mut srv: ArkServer, dt: f32) {
+    srv.weather.step(dt)
+    srv.climate.weather_offset = srv.weather.temperature_offset()
+}

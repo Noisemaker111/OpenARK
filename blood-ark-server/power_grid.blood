@@ -50,6 +50,10 @@ pub struct DeviceSpec {
     pub water_check: Vec3
     pub water_range: f32
     pub max_water: f32
+    pub rain_water_per_sec: f32
+    pub uses_greenhouse: bool
+    pub max_greenhouse: u32
+    pub greenhouse_growth: f32
 }
 
 /// Live turret settings and timers.
@@ -139,6 +143,11 @@ fn load_device_spec(roots: ArkMapRoots, class_path: str) -> DeviceSpec needs { s
         water_check: chain_vec3(chain, "WaterVolumeCheckPointOffset"),
         water_range: chain_f32(chain, "WaterNearbyStructureRange", 0i32, 0.0f32),
         max_water: chain_f32(chain, "MaxWaterAmount", 0i32, 0.0f32),
+        // Native values from APrimalStructureItemContainer_CropPlot's constructor.
+        rain_water_per_sec: chain_f32(chain, "ActiveRainWaterIncreaseSpeed", 0i32, 2.0f32),
+        uses_greenhouse: chain_value(chain, "bCropUsesGreenhouse", 0i32).is_none() || chain_flag(chain, "bCropUsesGreenhouse"),
+        max_greenhouse: std.num.max(chain_int(chain, "MaxGreenHouseStructures", 20i32), 1i32).to_u32(),
+        greenhouse_growth: chain_f32(chain, "MaxGreenHouseCropGrowthMultiplier", 0i32, 4.0f32),
     }
 }
 

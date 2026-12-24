@@ -94,6 +94,22 @@ pub struct StructureSpec {
     pub blocks_movement: bool
 }
 
+/// `gen-gear.ts` roles of building pieces; every other cooked station stores or wires.
+pub const ROLE_WALL: u8 = 10u8
+pub const ROLE_CEILING: u8 = 11u8
+pub const ROLE_DOORFRAME: u8 = 12u8
+pub const ROLE_DOOR: u8 = 13u8
+
+/// @derived ShooterGame/Content PrimalEarth/Structures BuildingBases parent classes, gen-gear.ts roles
+priv fn station_category(st: CookedStation) -> u8 {
+    if st.role == ROLE_WALL { STRUCT_CAT_WALL }
+    else if st.role == ROLE_CEILING { STRUCT_CAT_CEILING }
+    else if st.role == ROLE_DOORFRAME { STRUCT_CAT_DOORFRAME }
+    else if st.role == ROLE_DOOR { STRUCT_CAT_DOOR }
+    else if st.inventory_component.is_empty() { STRUCT_CAT_WIRING }
+    else { STRUCT_CAT_STORAGE }
+}
+
 pub fn structure_spec(kind: u16) -> StructureSpec {
     if kind == STRUCT_THATCH_FOUNDATION {
         return StructureSpec {
@@ -322,10 +338,10 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
     }
     if cooked_station(kind) is .Some(st) {
         return StructureSpec {
-            kind, item_kind: st.item_kind, category: if st.inventory_component.is_empty() { STRUCT_CAT_WIRING } else { STRUCT_CAT_STORAGE }, tier: 1u8,
+            kind, item_kind: st.item_kind, category: station_category(st), tier: 1u8,
             class_name: st.class_name.clone(), blueprint_path: st.blueprint_path.clone(),
             max_health: st.health, half_x: st.half_x, half_y: st.half_y, half_z: st.half_z,
-            is_walkable_surface: false, blocks_movement: st.half_x > 0.0f32,
+            is_walkable_surface: st.role == ROLE_CEILING, blocks_movement: st.role != ROLE_DOORFRAME && st.half_x > 0.0f32,
         }
     }
     StructureSpec {
@@ -692,12 +708,11 @@ pub fn StructureWorld.surface_z_at(sw: StructureWorld, x: f32, y: f32, probe_z: 
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed { continue }
-        let is_floor = (s.kind >= STRUCT_THATCH_FOUNDATION && s.kind <= STRUCT_STONE_FOUNDATION)
-            || (s.kind >= STRUCT_THATCH_CEILING && s.kind <= STRUCT_STONE_CEILING)
-        if !is_floor { continue }
+        let category = structure_spec(s.kind).category
+        if category != STRUCT_CAT_FOUNDATION && category != STRUCT_CAT_CEILING { continue }
         let (lx, ly) = world_to_local_xy(x, y, s.x, s.y, s.yaw)
         if f32_abs(lx) <= FOUNDATION_HALF_CM + 4.0f32 && f32_abs(ly) <= FOUNDATION_HALF_CM + 4.0f32 {
-            let hz = if s.kind <= STRUCT_STONE_FOUNDATION { 40.0f32 } else { 15.0f32 }
+            let hz = if category == STRUCT_CAT_FOUNDATION { 40.0f32 } else { 15.0f32 }
             let top_z = s.z + hz
             if top_z <= probe_z + 60.0f32 && top_z > best_z {
                 best_z = top_z
@@ -717,8 +732,9 @@ pub fn StructureWorld.blocks_capsule(sw: StructureWorld, pos: Vec3, radius: f32,
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed { continue }
-        let is_wall = s.kind >= STRUCT_THATCH_WALL && s.kind <= STRUCT_STONE_WALL
-        let is_closed_door = (s.kind >= STRUCT_THATCH_DOOR && s.kind <= STRUCT_STONE_DOOR) && !s.is_door_open
+        let category = structure_spec(s.kind).category
+        let is_wall = category == STRUCT_CAT_WALL
+        let is_closed_door = category == STRUCT_CAT_DOOR && !s.is_door_open
         let is_storage = s.kind == STRUCT_STORAGE_BOX
         if !is_wall && !is_closed_door && !is_storage {
             continue

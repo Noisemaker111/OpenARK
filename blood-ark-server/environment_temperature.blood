@@ -49,6 +49,8 @@ pub struct Climate {
     /// Matinee time at midnight's end of the day.
     pub day_length: f32
     pub volumes: Vec<BiomeVolume>
+    /// Degrees the playing weather adds to `base_temperature`.
+    pub weather_offset: f32
 }
 
 /// @derived ShooterGameServer.pdb ABiomeZoneVolume::ABiomeZoneVolume offsets, thresholds and override before cooked values
@@ -89,7 +91,7 @@ pub fn Climate.base_temperature(c: Climate, day_secs: f32) -> f32 {
 /// Degrees at `at`: the highest priority volume containing the point adjusts the day's base.
 /// @derived ShooterGameServer.pdb ABiomeZoneVolume::GetBiomeTemperature (0x00201e10), BiomeZonePriority
 pub fn Climate.temperature_at(c: Climate, at: Vec3, day_secs: f32) -> f32 {
-    let base = c.base_temperature(day_secs)
+    let base = c.base_temperature(day_secs) + c.weather_offset
     let best: Option<u64> = .None
     for i in 0..c.volumes.len() {
         let v = c.volumes[i]
@@ -153,7 +155,7 @@ priv fn read_climate_map(path: str, mut out: Climate) needs { std.sys.Fs } {
             let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
             let .Some(.Name { v: track }) = prop_named(pkg, props, "PropertyName") else { continue }
             if pkg.name(track) != "BaseTemperature" { continue }
-            // `FTI_Add` tracks are weather layered on top; only the day itself is kept.
+            // `FTI_Add` tracks are weather layered on top (`weather.blood`); only the day itself is kept here.
             if prop_named(pkg, props, "InterpMode").is_some() { continue }
             let .Some(.Struct { props: curve }) = prop_named(pkg, props, "FloatTrack") else { continue }
             let .Some(.Array { items }) = prop_named(pkg, curve, "Points") else { continue }
@@ -188,15 +190,24 @@ priv fn read_climate_map(path: str, mut out: Climate) needs { std.sys.Fs } {
 
 /// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap and PersistentGameplaySublevel_Biomes.umap
 fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
-    srv.climate = Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>() }
-    if roots.content_root.is_empty() || srv.a2s_state.map_name != "TheIsland" { return }
+    srv.climate = Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 }
+    srv.weather = Weather.clear()
+    if roots.content_root.is_empty() || srv.a2s_state.map_name != "TheIsland" {
+        srv.not_1to1("weather", "only The Island's day cycle and weather are read: none on this map")
+        return
+    }
     let maps = "${roots.content_root}/Maps/TheIslandSubMaps"
     read_climate_map("$maps/TheIsland.umap", mut srv.climate)
     read_climate_map("$maps/PersistentGameplaySublevel_Biomes.umap", mut srv.climate)
     if srv.climate.curve.is_empty() || srv.climate.volumes.is_empty() {
         srv.not_1to1("climate", "the cooked day cycle or biome volumes were not read: no temperature")
     } else {
-        srv.not_1to1("climate-partial", "no weather; biome volumes are boxed")
+        srv.not_1to1("climate-partial", "biome volumes are boxed; clients are not shown rain")
+    }
+    if read_weather("$maps/TheIsland.umap", srv.world_events.rng_state) is .Some(w) && !w.timers.is_empty() {
+        srv.weather = move w
+    } else {
+        srv.not_1to1("weather", "the cooked level's weather timers were not read: no rain, heat waves or cold fronts")
     }
 }
 

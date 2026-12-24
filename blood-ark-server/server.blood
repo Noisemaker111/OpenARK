@@ -231,6 +231,9 @@ pub struct ArkServer {
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
+    pub weather: Weather
+    /// `is_indoors_at` for each egg, refreshed every few seconds.
+    pub egg_indoors: Vec<bool>
     pub breeding: Vec<Option<BreedingFacts>>
     pub wild: WildSpawner
     pub respawns: ResourceRespawns
@@ -434,7 +437,9 @@ pub fn ArkServer.new(
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),
         breeding: Vec.new<Option<BreedingFacts>>(),
-        climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>() },
+        climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 },
+        weather: Weather.clear(),
+        egg_indoors: Vec.new<bool>(),
         respawns: ResourceRespawns.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
@@ -778,6 +783,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_structure_repairs(dt)
     srv.step_worn_armor()
     srv.step_survivor_environment(dt)
+    srv.step_weather(dt)
     srv.step_body_temperature(dt)
     srv.step_ranged(dt)
     srv.step_structure_ally_range()

@@ -164,9 +164,9 @@ priv fn plant_from(mut inv: ActorInventory, mut crop: CropState) {
 }
 
 /// One plot advanced by `seconds`: plant a waiting seed, grow or wither, and bear fruit up to the cap.
-/// Returns whether the inventory changed.
+/// `greenhouse` speeds growth and slows withering. Returns whether the inventory changed.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0), ShooterGame/Content PrimalItemConsumable_Seed_* CropPhasesData
-pub fn grow_crop(mut inv: ActorInventory, mut crop: CropState, seconds: f64, mut rng: u64) -> bool {
+pub fn grow_crop(mut inv: ActorInventory, mut crop: CropState, seconds: f64, greenhouse: f64, mut rng: u64) -> bool {
     let before = inv.items.len()
     if crop.seed == ITEM_NONE { plant_from(mut inv, mut crop) }
     let .Some(seed) = cooked_seed(crop.seed) else { return inv.items.len() != before }
@@ -175,7 +175,7 @@ pub fn grow_crop(mut inv: ActorInventory, mut crop: CropState, seconds: f64, mut
     if crop.water <= 0.0 || fertilizer.is_none() {
         // Starved: the cache drains, phases fall back and a plant with nothing left dies.
         crop.fruit_cache = 0.0
-        crop.cache -= seed.starve_rate.to_f64() * dt
+        crop.cache -= seed.starve_rate.to_f64() * dt / greenhouse
         if crop.cache <= 0.0 {
             let water = crop.water
             crop = CropState.bare()
@@ -187,7 +187,7 @@ pub fn grow_crop(mut inv: ActorInventory, mut crop: CropState, seconds: f64, mut
     }
     let .Some(slot) = fertilizer else { return false }
     if crop.phase < CROP_PHASE_FRUITING {
-        crop.cache += spend_fertilizer(mut inv, slot, seed.grow_fertilizer.to_f64() * dt)
+        crop.cache += spend_fertilizer(mut inv, slot, seed.grow_fertilizer.to_f64() * dt) * greenhouse
         crop.water = std.f64.max(crop.water - seed.grow_water.to_f64() * dt, 0.0)
         if crop.cache > phase_end(seed, crop.phase) {
             crop.phase += 1u8
@@ -202,7 +202,7 @@ pub fn grow_crop(mut inv: ActorInventory, mut crop: CropState, seconds: f64, mut
         crop.water = std.f64.max(crop.water - seed.full_water.to_f64() * dt, 0.0)
         return inv.items.len() != before
     }
-    crop.fruit_cache += spend_fertilizer(mut inv, slot, seed.grow_fertilizer.to_f64() * dt)
+    crop.fruit_cache += spend_fertilizer(mut inv, slot, seed.grow_fertilizer.to_f64() * dt) * greenhouse
     crop.water = std.f64.max(crop.water - seed.grow_water.to_f64() * dt, 0.0)
     let added = false
     while crop.fruit_cache > seed.fruit_cost.to_f64() && fruit_count(inv, seed, crop.seed) < seed.max_fruits {
@@ -222,7 +222,8 @@ priv fn phase_end(seed: CookedSeed, phase: u8) -> f64 {
     at.to_f64()
 }
 
-/// Water flows to plots from a wet tap within their cooked reach, taps fill containers, plants grow.
+/// Water flows to plots from a wet tap within their cooked reach and from rain on those that see the
+/// sky, taps fill containers, and plants grow, faster inside a greenhouse.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshWatered (0x009d4070) WaterNearbyStructureRange
 pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
     if srv.devices.is_empty() { return }
@@ -253,10 +254,21 @@ pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
                 break
             }
         }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop rain water, greenhouse growth
+        let sky = srv.open_to_sky(at)
+        if sky && srv.weather.raining() {
+            let gain = srv.devices[k].rain_water_per_sec.to_f64() * seconds * CROP_TIME_SCALE
+            crop.water = std.f64.min(crop.water + gain, srv.devices[k].max_water.to_f64())
+        }
+        let greenhouse = 1.0
+        if sky && srv.devices[k].uses_greenhouse {
+            let share = srv.greenhouse_count(at, srv.devices[k].max_greenhouse).to_f64() / srv.devices[k].max_greenhouse.to_f64()
+            greenhouse = 1.0 - share + share * srv.devices[k].greenhouse_growth.to_f64()
+        }
         let changed = false
         if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
             let rng = srv.tick_count.wrapping_mul(31u64).wrapping_add(sid.to_u64())
-            changed = grow_crop(mut inv, mut crop, seconds, mut rng)
+            changed = grow_crop(mut inv, mut crop, seconds, greenhouse, mut rng)
             srv.structures.structures[i].inventory = .Some(move inv)
         }
         srv.structures.structures[i].crop = crop

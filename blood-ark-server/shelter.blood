@@ -1,0 +1,101 @@
+/// What is over and around a spot: whether it is indoors, whether a crop plot sees the sky, and how
+/// many greenhouse pieces warm it.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsIndoorsAtLoc (0x00b7c9c0) sweep radius
+const SHELTER_SWEEP_CM: f32 = 20.0f32
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsIndoorsAtLoc floor, roof and wall reach
+const FLOOR_REACH_CM: f32 = 1200.0f32
+const ROOF_REACH_CM: f32 = 3000.0f32
+const WALL_REACH_CM: f32 = 4000.0f32
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshOpenToSky (0x009cbd30) trace from +100 to +4100
+const SKY_TRACE_START_CM: f32 = 100.0f32
+const SKY_TRACE_END_CM: f32 = 4100.0f32
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshOpenToSky overlap extent
+const GREENHOUSE_EXTENT_CM: f32 = 2000.0f32
+
+/// A greenhouse piece carries the `0x80000` stasis octree flag.
+/// @derived ShooterGame/Content PrimalEarth/Structures/Greenhouse_Modular DefaultStasisComponentOctreeFlags
+pub fn is_greenhouse(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.greenhouse } else { false }
+}
+
+/// Whether a swept sphere meets a placed building piece or the world. Greenhouse pieces can be
+/// looked through, as the sky trace does.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle against structure collision, boxed per piece
+pub fn ArkServer.shelter_blocked(srv: ArkServer, from: Vec3, delta: Vec3, radius: f32, through_greenhouse: bool) -> bool {
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if s.destroyed || (through_greenhouse && is_greenhouse(s.kind)) { continue }
+        let spec = structure_spec(s.kind)
+        let solid = spec.category == STRUCT_CAT_FOUNDATION || spec.category == STRUCT_CAT_WALL
+            || spec.category == STRUCT_CAT_CEILING || spec.category == STRUCT_CAT_DOORFRAME
+            || (spec.category == STRUCT_CAT_DOOR && !s.is_door_open)
+        if !solid { continue }
+        // Slab test in the piece's own frame.
+        let (ox, oy) = rotate_xy_yaw(from.x - s.x, from.y - s.y, -s.yaw)
+        let (dx, dy) = rotate_xy_yaw(delta.x, delta.y, -s.yaw)
+        let origin = [ox, oy, from.z - s.z]
+        let step = [dx, dy, delta.z]
+        let half = [spec.half_x + radius, spec.half_y + radius, spec.half_z + radius]
+        let near = 0.0f32
+        let far = 1.0f32
+        let hit = true
+        for a in 0..3u64 {
+            if std.f32.abs(step[a]) < 0.001f32 {
+                if std.f32.abs(origin[a]) > half[a] { hit = false }
+                continue
+            }
+            let t0 = (-half[a] - origin[a]) / step[a]
+            let t1 = (half[a] - origin[a]) / step[a]
+            near = std.f32.max(near, std.f32.min(t0, t1))
+            far = std.f32.min(far, std.f32.max(t0, t1))
+        }
+        if !hit || near > far { continue }
+        // A doorframe's opening is as large as the door it takes.
+        if spec.category == STRUCT_CAT_DOORFRAME {
+            let door = structure_spec(STRUCT_WOOD_DOOR)
+            let y = origin[1] + step[1] * near
+            let z = origin[2] + step[2] * near
+            if std.f32.abs(y) < door.half_y - radius && z < 2.0f32 * door.half_z - spec.half_z - radius { continue }
+        }
+        return true
+    }
+    if radius > 0.0f32 { srv.collision.sweep_sphere(from, delta, radius, 1.0f32).is_some() } else { srv.collision.raycast(from, delta, 1.0f32).is_some() }
+}
+
+/// Floor below, roof above and something within reach on all eight sides.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsIndoorsAtLoc (0x00b7c9c0)
+pub fn ArkServer.is_indoors_at(srv: ArkServer, at: Vec3) -> bool {
+    if !srv.shelter_blocked(at, Vec3.new(0.0f32, 0.0f32, -FLOOR_REACH_CM), SHELTER_SWEEP_CM, false) { return false }
+    if !srv.shelter_blocked(at, Vec3.new(0.0f32, 0.0f32, ROOF_REACH_CM), SHELTER_SWEEP_CM, false) { return false }
+    for x in [-1.0f32, 0.0f32, 1.0f32] {
+        for y in [-1.0f32, 0.0f32, 1.0f32] {
+            if x == 0.0f32 && y == 0.0f32 { continue }
+            let side = Vec3.new(x * WALL_REACH_CM, y * WALL_REACH_CM, 0.0f32)
+            if !srv.shelter_blocked(at, side, SHELTER_SWEEP_CM, false) { return false }
+        }
+    }
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshOpenToSky (0x009cbd30)
+pub fn ArkServer.open_to_sky(srv: ArkServer, at: Vec3) -> bool {
+    let from = Vec3.new(at.x, at.y, at.z + SKY_TRACE_START_CM)
+    !srv.shelter_blocked(from, Vec3.new(0.0f32, 0.0f32, SKY_TRACE_END_CM - SKY_TRACE_START_CM), 0.0f32, true)
+}
+
+/// Greenhouse pieces around a spot, up to the plot's cap.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshOpenToSky MaxGreenHouseStructures
+pub fn ArkServer.greenhouse_count(srv: ArkServer, at: Vec3, cap: u32) -> u32 {
+    let n = 0u32
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if s.destroyed || !is_greenhouse(s.kind) { continue }
+        if std.f32.abs(s.x - at.x) <= GREENHOUSE_EXTENT_CM && std.f32.abs(s.y - at.y) <= GREENHOUSE_EXTENT_CM
+            && std.f32.abs(s.z - at.z) <= GREENHOUSE_EXTENT_CM {
+            n += 1u32
+        }
+    }
+    std.num.min(n, cap)
+}

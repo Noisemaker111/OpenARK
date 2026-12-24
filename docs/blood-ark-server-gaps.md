@@ -42,9 +42,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
    and biome volumes; worn armor, fortitude, campfires and air conditioners insulate; hypothermia and
    hyperthermia cost health plus food or water; swimming refills water
-   (`environment_temperature.blood`). Missing: weather, wall and ceiling shelter insulation (The Island's cooked items give it only on
+   (`environment_temperature.blood`). The Island's rain, heat waves and cold fronts start, last and
+   repeat as its cooked level script and matinees say, and move the air temperature (`weather.blood`).
+   Missing: rain and fog drawn on clients, weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
-   the hot and cold status icons, biome volume shapes past their box, other maps' climates,
+   the hot and cold status icons, biome volume shapes past their box,
    drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
    SCUBA and other breathing buffs,
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
@@ -65,7 +67,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    waterskins, canteens and jars left in it. Small, medium and large crop plots plant a seed from
    their inventory, take fertilizer and water from a tap within their cooked reach, grow through the
    cooked phases, bear the cooked fruit up to the cap, wither without supply and keep it all across
-   a reload. Missing: rain, greenhouses, watering a plot by hand, water tanks, Plant Species X,
+   a reload. Rain waters plots that see the sky, and greenhouse walls, ceilings, doorframes and doors
+   can be placed; plots near them grow up to their cooked greenhouse multiplier (`shelter.blood`).
+   Indoor detection follows stock's floor, roof and eight-way sweeps and warms eggs. Shelter sweeps
+   see placed pieces as boxes. Missing: greenhouse roofs, sloped walls and windows, the client's
+   greenhouse percentage, watering a plot by hand, water tanks, Plant Species X,
    crop phase and water amount on the client.
    Fertilizer (`ground_items.blood`): wild dinos that are awake drop their cooked dung on their cooked
    timers, and a Compost Bin turns 50 thatch and 3 dung of any size into fertilizer over the cooked
