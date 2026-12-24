@@ -14,7 +14,7 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.send_spawn_points(pi)
         return
     }
-    let my_id = srv.peers[pi].handshake.client_id.to_u32()
+    let my_id = srv.player_id(pi)
     let my_name = srv.peers[pi].handshake.player_name.clone()
     if rpc.function_name == "ServerRequestCreateNewTribe" {
         srv.total_gameplay_rpcs += 1u64

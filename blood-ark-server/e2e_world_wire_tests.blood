@@ -480,6 +480,10 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     let _ = srv.inventories[ai].add_item(ITEM_WOOD, 40u32, -1i32)
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 3u64)
 
+    // Strangers are different teams.
+    assert srv.gameplay.targeting_team[ai] != srv.gameplay.targeting_team[second]
+    assert srv.gameplay.targeting_team[ai] == TEAM_PLAYER_BASE + srv.player_id(0u64).to_i32()
+
     // A sleeping bag placed over the wire is on the respawn screen's list.
     let (bag_item, _, _) = srv.inventories[ai].add_item(ITEM_SLEEPING_BAG, 1u32, -1i32)
     let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
@@ -552,4 +556,62 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     } else {
         assert late.remains.len() == opened + 1u64 && late.remains[opened].contains("DeathItemCache_PlayerDeath")
     }
+}
+
+test "a tribe joiner brings their base, a leaver leaves it, and membership survives a restart" {
+    provide { std.sys.Host } {
+        let ran = try { tribe_ownership_round()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn tribe_ownership_round() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_tribe_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    tribe_ownership_in("${tmp.path()}")?
+}
+
+priv fn tribe_ownership_in(dir: str) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let qfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let gfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let cfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    tribe_play(qfd, gfd, cfd, std.sys.Net.local_port(gfd)?, dir)?
+}
+
+priv fn tribe_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16, dir: str) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let server = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+    let srv = ArkServer.new("Tribes", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    srv.save_dir = dir.clone()
+    let _ = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, server, "Joiner", "76561198000000901", true)?
+    let ai = srv.peers[0].player_actor_idx ?? 0u64
+    let solo = srv.gameplay.targeting_team[ai]
+    let steam_id = srv.peers[0].handshake.steam_id
+    let req = PlaceStructureRequest {
+        kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(srv.actors.px[ai] + 200.0f32, srv.actors.py[ai], srv.actors.pz[ai]), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: solo, owner_steam_id: steam_id,
+    }
+    assert srv.structures.place_structure(req, "Joiner", "Tribe of Joiner", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let tid = match srv.tribes.create_tribe(srv.player_id(0u64), "Joiner", "Crew") { .Ok(t) => t, .Err(_) => 0i32 }
+    assert tid > 0i32
+    srv.sync_peer_tribe_membership(0u64, tid, "Crew")
+    assert srv.structures.structures[0].owner_tribe_id == tid && srv.gameplay.targeting_team[ai] == tid
+
+    // A restarted server reads the tribe back and puts the same survivor on it.
+    let again = ArkServer.new("TribesAgain", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    assert again.tribes.load_tribes_from_dir(dir)? == 1u64
+    assert again.tribes.tribe_id_for_player(player_data_id(steam_id)) == .Some(tid)
+
+    assert srv.tribes.leave_tribe(srv.player_id(0u64)) is .Ok(_)
+    srv.sync_peer_tribe_membership(0u64, solo, "Tribe of Joiner")
+    assert srv.gameplay.targeting_team[ai] == solo && srv.structures.structures[0].owner_tribe_id == tid
+    assert !is_structure_friendly(srv.structures.structures[0], solo, steam_id)
 }

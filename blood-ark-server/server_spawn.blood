@@ -11,6 +11,7 @@ fn ArkServer.spawn_initial_channels(
     player_name: str,
     joined_now: u64,
 ) {
+    srv.assign_player_team(pi, actor_idx)
     let cid = srv.peers[pi].handshake.client_id
     let pc_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_$cid")
     let ps_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_$cid")
@@ -77,7 +78,7 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: cid })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
@@ -143,7 +144,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let _ = srv.layout_char.set_by_name(mut char_vals, "bPlaySpawnAnim", .Bool { v: false })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bPlayFirstSpawnAnim", .Bool { v: false })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsConnected", .Bool { v: true })
-    let _ = srv.layout_char.set_by_name(mut char_vals, "LinkedPlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "LinkedPlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileName", .Str { v: player_name.clone() })
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedCurrentTorpor", .Float { v: 0.0f32 })

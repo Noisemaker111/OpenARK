@@ -83,43 +83,6 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
     delivered
 }
 
-fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, tribe_id: i32, tribe_name: str) needs { std.sys.Fs } {
-    if pi >= srv.peers.len() { return }
-    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() { return }
-    srv.gameplay.targeting_team[ai] = tribe_id
-    if ai < srv.metadata.len() {
-        srv.metadata[ai].tribe_name = tribe_name.clone()
-    }
-    // Reassign ownership of player's tamed dinos to the new tribe!
-    for di in 0..srv.gameplay.len() {
-        if di != ai && srv.gameplay.is_tamed[di] != 0u8 && srv.gameplay.owner_actor_idx[di] == ai.to_i32() {
-            srv.gameplay.targeting_team[di] = tribe_id
-            srv.gameplay.taming_team_id[di] = tribe_id
-            if di < srv.metadata.len() {
-                srv.metadata[di].tribe_name = tribe_name.clone()
-            }
-        }
-    }
-    if !srv.async_save_enabled {
-        let _ = try {
-            let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
-            true
-        } catch {
-            std.sys.IoError { .. } => false
-        }
-    }
-}
-
-fn ArkServer.find_peer_by_client_id(srv: ArkServer, client_id: u32) -> Option<u64> {
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].handshake.client_id.to_u32() == client_id {
-            return .Some(pi)
-        }
-    }
-    .None
-}
-
 /// Validates Obelisk proximity & artifacts and initiates a Boss Arena encounter for peer `pi`.
 pub fn ArkServer.trigger_boss_summon(
     mut srv: ArkServer,

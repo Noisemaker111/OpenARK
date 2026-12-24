@@ -33,7 +33,7 @@ priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: 
     let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
     let _ = srv.layout_ps.set_by_name(mut vals, "PlayerName", .Str { v: name.clone() })
     let _ = srv.layout_ps.set_by_name(mut vals, "PlayerId", .Int32 { v: cid })
-    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(q).to_u64() })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerName", .Str { v: name.clone() })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: name.clone() })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: team })

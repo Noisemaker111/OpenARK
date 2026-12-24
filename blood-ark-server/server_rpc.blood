@@ -721,7 +721,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             return
         }
         if parse_tribe_net_exec_rpc(rpc.args) is .Some(tcmd) {
-            let my_id = srv.peers[pi].handshake.client_id.to_u32()
+            let my_id = srv.player_id(pi)
             let my_name = srv.peers[pi].handshake.player_name.clone()
             match tcmd {
                 .InvitePlayer { target_player_id } => {
@@ -734,7 +734,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 }
                 .KickMember { target_player_id } => {
                     if srv.tribes.kick_member(my_id, target_player_id) is .Ok(_) {
-                        if srv.find_peer_by_client_id(target_player_id) is .Some(tpi) {
+                        if srv.find_peer_by_player_id(target_player_id) is .Some(tpi) {
                             let solo_team = TEAM_PLAYER_BASE + target_player_id.to_i32()
                             let solo_name = "Tribe of ${srv.peers[tpi].handshake.player_name}"
                             srv.sync_peer_tribe_membership(tpi, solo_team, solo_name)

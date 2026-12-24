@@ -1,0 +1,88 @@
+/// Who owns what: a survivor alone is a team of one, a tribe member shares the tribe's team, and
+/// both survive a restart.
+namespace blood_ark_server
+
+/// A survivor's lasting player data id, the same every session. It starts at 100 million so a
+/// lone survivor's team never lands on a tribe id (those count up from `MIN_VALID_TRIBE_ID`).
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::PlayerDataID (stock draws a lasting id per character)
+pub fn player_data_id(steam_id: u64) -> u32 {
+    (steam_id % 900_000_000u64).to_u32() + 100_000_000u32
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::MyPlayerDataStruct.PlayerDataID
+pub fn ArkServer.player_id(srv: ArkServer, pi: u64) -> u32 {
+    player_data_id(srv.peers[pi].handshake.steam_id)
+}
+
+/// The joined peer whose survivor has player data id `id`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::GetPlayerIDForSteamID
+fn ArkServer.find_peer_by_player_id(srv: ArkServer, id: u32) -> Option<u64> {
+    for pi in 0..srv.peers.len() {
+        if srv.player_id(pi) == id { return .Some(pi) }
+    }
+    .None
+}
+
+/// Puts a joining survivor on their tribe's team, or their own.
+/// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0) TargetingTeam from TribeID or PlayerDataID
+fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) {
+    if ai >= srv.gameplay.len() { return }
+    let id = srv.player_id(pi)
+    let name = srv.peers[pi].handshake.player_name.clone()
+    let tribe = srv.tribes.tribe_id_for_player(id)
+    let team = tribe ?? (TEAM_PLAYER_BASE + id.to_i32())
+    let tribe_name = match tribe {
+        .Some(t) => srv.tribes.tribe_name_for_id(t) ?? "Tribe of $name"
+        .None => "Tribe of $name"
+    }
+    // Worlds written before survivors had their own team hold everything on team 1.
+    srv.move_personal_property(pi, 1i32, team, tribe_name.clone())
+    srv.gameplay.targeting_team[ai] = team
+    if ai < srv.metadata.len() { srv.metadata[ai].tribe_name = move tribe_name }
+}
+
+/// Hands this survivor's own structures and tames on team `from` to team `to`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeData transfers the joiner's structures and dinos
+priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32, to: i32, tribe_name: str) {
+    let steam_id = srv.peers[pi].handshake.steam_id
+    if from == to { return }
+    let moved_structures = false
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].owner_steam_id != steam_id || srv.structures.structures[i].owner_tribe_id != from { continue }
+        srv.structures.structures[i].owner_tribe_id = to
+        srv.structures.structures[i].tribe_name = tribe_name.clone()
+        moved_structures = true
+    }
+    if moved_structures { srv.structures.rep_revision += 1u64 }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    for di in 0..srv.gameplay.len() {
+        if di == ai || srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
+        if from == 1i32 && srv.gameplay.owner_actor_idx[di] != ai.to_i32() { continue }
+        srv.gameplay.targeting_team[di] = to
+        srv.gameplay.taming_team_id[di] = to
+        if di < srv.metadata.len() { srv.metadata[di].tribe_name = tribe_name.clone() }
+    }
+}
+
+/// Joining a tribe brings personal property with it; leaving or being removed leaves it with the
+/// tribe.
+/// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeData
+fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, team: i32, tribe_name: str) needs { std.sys.Fs } {
+    if pi >= srv.peers.len() { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() { return }
+    let was = srv.gameplay.targeting_team[ai]
+    if srv.tribes.find_tribe_idx(team) is .Some(_) { srv.move_personal_property(pi, was, team, tribe_name.clone()) }
+    srv.gameplay.targeting_team[ai] = team
+    if ai < srv.metadata.len() {
+        srv.metadata[ai].tribe_name = tribe_name.clone()
+    }
+    if !srv.async_save_enabled {
+        let _ = try {
+            let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+    }
+}

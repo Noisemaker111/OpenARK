@@ -215,7 +215,7 @@ pub fn run_slice8_rcon_chat_boss_e2e(
     let pc_ch_a = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_a, layout_pc)
     let _ = try {
         let (b_ct, _) = ps_ch_a.build_client_rpc_bunch(ps_nc, ps_a_guid, "ServerRequestCreateNewTribe", encode_create_tribe_args("AlphaRiders", TribeGovernmentConfig.default_tribe()), mut pm_a, cache_a)?
-        let (b_inv, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerProcessNetExecCommand", encode_tribe_invite_args(bob_cid), mut pm_a, cache_a)?
+        let (b_inv, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerProcessNetExecCommand", encode_tribe_invite_args(srv.player_id(1u64)), mut pm_a, cache_a)?
         conn_a.send_bunch(move b_ct)?
         conn_a.send_bunch(move b_inv)?
         true
@@ -224,7 +224,7 @@ pub fn run_slice8_rcon_chat_boss_e2e(
     for oi in 0..op_ta.len() { let _ = std.sys.Net.send_to(cfd_a, game_addr, op_ta[oi].bytes.view_of())? }
     srv.poll_udp(qfd, gfd, 2u64)
 
-    let alice_tid = srv.tribes.tribe_id_for_player(srv.peers[0].handshake.client_id.to_u32()) ?? 0i32
+    let alice_tid = srv.tribes.tribe_id_for_player(srv.player_id(0u64)) ?? 0i32
     let pc_ch_b = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_b, layout_pc)
     let _ = try {
         let (b_acc, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerProcessNetExecCommand", encode_tribe_accept_args(alice_tid), mut pm_b, cache_b)?

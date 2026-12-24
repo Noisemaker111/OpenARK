@@ -87,7 +87,11 @@ no harvesting component is still harvestable on a built-in timer.
 
 ### 5. Tribes, alliances and social (20 RPCs)
 
-Ranks, promotion, removal, rename, alliances, war and the tribe log are missing. Also in this wave: Tribe log entries from kills, tames and demolishes; ownership rules.
+A lone survivor is a team of one (before, every new survivor shared team 1 and could use each other's
+bases). Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
+membership survives a restart (`tribe_ownership.blood`). Invite, accept and kick still use a Blood-only
+command that a stock client never sends; stock invitations are unported. Ranks, promotion, removal,
+rename, alliances, war and the tribe log are missing. Also in this wave: Tribe log entries from kills, tames and demolishes; tribe government options.
 
 - `AShooterPlayerController`: NotifyEditText, RequestMyTribeOnlineList, RequestTribeLog
 - `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestDemotePlayerInMyTribe, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestPromotePlayerInMyTribe, RequestRemoveAllianceMember, RequestRemovePlayerIndexFromMyTribe, RequestRenameTribe, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, RequestTransferOwnershipInMyTribe, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup

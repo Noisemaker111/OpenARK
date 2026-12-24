@@ -111,7 +111,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let _ = srv.layout_char.set_by_name(mut cvals, "TargetingTeam", .Int32 { v: target_team })
             let _ = srv.layout_char.set_by_name(mut cvals, "PlayerState", .Object { v: srv.peers[pi].ps_guid })
             let _ = srv.layout_char.set_by_name(mut cvals, "bIsConnected", .Bool { v: true })
-            let _ = srv.layout_char.set_by_name(mut cvals, "LinkedPlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+            let _ = srv.layout_char.set_by_name(mut cvals, "LinkedPlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
             let _ = srv.layout_char.set_by_name(mut cvals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
             if srv.peers[pi].weapon_guid.is_valid() {
                 let _ = srv.layout_char.set_by_name(mut cvals, "CurrentWeapon", .Object { v: srv.peers[pi].weapon_guid })
