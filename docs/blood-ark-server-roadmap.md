@@ -135,7 +135,9 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
   - Proof screenshots (under local `_proof/blood-ark-server/`): `blood-ark-probe-inventory.png`, `blood-ark-probe-pick-equipped.png`, `blood-ark-milestone-inventory.png`.
   - Spending level-up points on Health and Weight updates the stock inventory screen.
   - Fixed: wild Dodos sat half-sunk for stock players (they are now placed by capsule centre). Fists hit for their item spec's 8 damage, not a hard-coded 12.
-  - Still pending live rig verification (unit/code wired, not yet triggered in stock): a wild Dodo kill + corpse harvest, and knockout taming.
+  - Fixed: the staged beach Dodos kept their generated species' stats, including a torpor drain six times a Dodo's, so a knocked-out Dodo woke after about 20 seconds.
+  - Verified live in stock: killing a wild Dodo and harvesting `RawMeat` + `Hide` from the corpse; punching one unconscious (stock ragdoll and `(Unconscious)` tag); and taming it on Mejoberries (stock reads `Tamed By: <survivor>`). That run held the Dodos still and placed the berries in the unconscious Dodo server-side.
+  - Not yet verified in stock: feeding through the stock inventory screen (the rig cannot press the access-inventory key), chasing down a Dodo that flees, and a tamed Dodo surviving a restart. The stock corpse tag reads `Decomposes In: 0:00`.
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness

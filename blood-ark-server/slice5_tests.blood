@@ -372,3 +372,25 @@ test "live UDP Slice 5 survival E2E: harvest -> craft -> slot -> equip -> KO -> 
         assert rep.restart_inventory_restored_ok
     }
 }
+
+test "a staged beach Dodo takes the whole Dodo stat row, so it stays knocked out long enough to tame" {
+    let srv = ArkServer.new("StageDodo", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(1u64))
+    let rap = srv.species_stats.get_stats(SPECIES_RAPTOR)
+    let dodo = srv.species_stats.get_stats(SPECIES_DODO)
+    srv.actors.push(WorldActor {
+        actor_id: 1u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
+        health: rap.max_health, max_health: rap.max_health, max_walk_speed: rap.walk_speed,
+        floor_z: 0.0f32, water_z: -200.0f32, ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+    })
+    srv.gameplay.push(make_actor_gameplay_row(rap, 0.0f32, 0.0f32, 0.0f32, 10i32, false, 1u32))
+    assert srv.gameplay.torpor_drain_rate[0] != dodo.torpor_drain_per_sec
+
+    srv.stage_beach_dodos(0.0f32, 0.0f32, 0.0f32)
+
+    assert srv.gameplay.species_id[0] == SPECIES_DODO
+    assert srv.gameplay.max_torpor[0] == dodo.max_torpor
+    assert srv.gameplay.torpor_drain_rate[0] == dodo.torpor_drain_per_sec
+    assert srv.gameplay.food_drain_rate[0] == dodo.food_drain_per_sec
+    assert srv.gameplay.required_tame_affinity[0] == dodo.required_tame_affinity
+}

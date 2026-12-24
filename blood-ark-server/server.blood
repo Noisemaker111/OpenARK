@@ -4484,6 +4484,67 @@ pub fn ArkServer.poll_udp(
     srv.poll_udp_ms(query_fd, game_fd, now_secs * 1000u64)
 }
 
+/// Stages the first wild dinos as peaceful Dodos on the sand in front of the first survivor. The
+/// staged actor was generated as another species, so every species stat is replaced: a Dodo that
+/// kept a predator's torpor drain woke up 20 seconds after being knocked out.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
+pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f32, gz: f32) {
+    let dodo_st = srv.species_stats.get_stats(SPECIES_DODO)
+    let placed = 0u64
+    for di in 0..srv.actors.len() {
+        if placed >= NEARBY_DINO_CHANNELS { break }
+        if srv.actors.kind[di] == KIND_PLAYER { continue }
+        let dx = spawn_x + 320.0f32 + placed.to_f32() * 130.0f32
+        let dy = spawn_y - 160.0f32 + placed.to_f32() * 110.0f32
+        let dz = if srv.map_boot.is_some() {
+            srv.collision.ground_z_at(dx, dy, 50_000.0f32, gz)
+        } else {
+            -14_230.0f32
+        }
+        srv.actors.px[di] = dx
+        srv.actors.py[di] = dy
+        srv.actors.pz[di] = dz
+        srv.actors.vx[di] = 0.0f32
+        srv.actors.vy[di] = 0.0f32
+        srv.actors.vz[di] = 0.0f32
+        srv.actors.floor_z[di] = dz
+        srv.actors.water_z[di] = -14_400.0f32
+        srv.actors.mode[di] = MODE_WALKING
+        srv.actors.kind[di] = KIND_DINO
+        srv.actors.health[di] = dodo_st.max_health
+        srv.actors.max_health[di] = dodo_st.max_health
+        // The class name is what a `.ark` restart rebuilds the species from.
+        if di < srv.metadata.len() {
+            srv.metadata[di].class_name = dodo_st.class_name.clone()
+        }
+        if di < srv.gameplay.len() {
+            srv.gameplay.species_id[di] = SPECIES_DODO
+            srv.gameplay.base_level[di] = 1i32
+            srv.gameplay.torpor[di] = 0.0f32
+            srv.gameplay.max_torpor[di] = dodo_st.max_torpor
+            srv.gameplay.torpor_drain_rate[di] = dodo_st.torpor_drain_per_sec
+            srv.gameplay.food[di] = dodo_st.max_food
+            srv.gameplay.max_food[di] = dodo_st.max_food
+            srv.gameplay.food_drain_rate[di] = dodo_st.food_drain_per_sec
+            srv.gameplay.required_tame_affinity[di] = dodo_st.required_tame_affinity
+            srv.gameplay.base_melee_damage[di] = dodo_st.base_melee_damage
+            srv.gameplay.aggro_range[di] = dodo_st.aggro_range
+            srv.gameplay.attack_range[di] = dodo_st.attack_range
+            srv.gameplay.max_weight[di] = dodo_st.max_weight
+            srv.gameplay.temperament[di] = TEMPER_PASSIVE_FLEE
+            srv.gameplay.targeting_team[di] = TEAM_WILD_HERBIVORE
+            srv.gameplay.ai_state[di] = AI_STATE_IDLE
+            srv.gameplay.home_x[di] = dx
+            srv.gameplay.home_y[di] = dy
+            srv.gameplay.home_z[di] = dz
+            srv.gameplay.goal_x[di] = dx
+            srv.gameplay.goal_y[di] = dy
+            srv.gameplay.goal_z[di] = dz
+        }
+        placed += 1u64
+    }
+}
+
 /// Polls A2S query UDP and UE 4.5 / GameNetworkingSockets v5 game UDP sockets using millisecond clock.
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170)
 pub fn ArkServer.poll_udp_ms(
@@ -4809,52 +4870,7 @@ priv fn ArkServer.process_ue_datagram(
                                 srv.gameplay.push(make_actor_gameplay_row(pst, spawn_x, spawn_y, spawn_z, 1i32, true, aid))
                                 srv.inventories.push(ActorInventory.new(new_idx, NetworkGuid.invalid(), pst.max_weight))
                                 srv.metadata.push(ActorMetadata.player(player_name, steam_id, "Tribe of $player_name"))
-                                // Stage the first 4 wild dinos as peaceful beach Dodos on the sand right
-                                // in front of the player so live dinos are grounded and visible!
-                                if use_island_beach && cur_joined == 0u64 {
-                                    let dodo_st = srv.species_stats.get_stats(SPECIES_DODO)
-                                    let placed = 0u64
-                                    for di in 0..srv.actors.len() {
-                                        if placed >= NEARBY_DINO_CHANNELS { break }
-                                        if srv.actors.kind[di] == KIND_PLAYER { continue }
-                                        let dx = spawn_x + 320.0f32 + placed.to_f32() * 130.0f32
-                                        let dy = spawn_y - 160.0f32 + placed.to_f32() * 110.0f32
-                                        let dz = if srv.map_boot.is_some() {
-                                            srv.collision.ground_z_at(dx, dy, 50_000.0f32, gz)
-                                        } else {
-                                            -14_230.0f32
-                                        }
-                                        srv.actors.px[di] = dx
-                                        srv.actors.py[di] = dy
-                                        srv.actors.pz[di] = dz
-                                        srv.actors.vx[di] = 0.0f32
-                                        srv.actors.vy[di] = 0.0f32
-                                        srv.actors.vz[di] = 0.0f32
-                                        srv.actors.floor_z[di] = dz
-                                        srv.actors.water_z[di] = -14_400.0f32
-                                        srv.actors.mode[di] = MODE_WALKING
-                                        srv.actors.kind[di] = KIND_DINO
-                                        srv.actors.health[di] = dodo_st.max_health
-                                        srv.actors.max_health[di] = dodo_st.max_health
-                                        // The class name is what a `.ark` restart rebuilds the species from.
-                                        if di < srv.metadata.len() {
-                                            srv.metadata[di].class_name = dodo_st.class_name.clone()
-                                        }
-                                        if di < srv.gameplay.len() {
-                                            srv.gameplay.species_id[di] = SPECIES_DODO
-                                            srv.gameplay.temperament[di] = TEMPER_PASSIVE_FLEE
-                                            srv.gameplay.targeting_team[di] = TEAM_WILD_HERBIVORE
-                                            srv.gameplay.ai_state[di] = AI_STATE_IDLE
-                                            srv.gameplay.home_x[di] = dx
-                                            srv.gameplay.home_y[di] = dy
-                                            srv.gameplay.home_z[di] = dz
-                                            srv.gameplay.goal_x[di] = dx
-                                            srv.gameplay.goal_y[di] = dy
-                                            srv.gameplay.goal_z[di] = dz
-                                        }
-                                        placed += 1u64
-                                    }
-                                }
+                                if use_island_beach && cur_joined == 0u64 { srv.stage_beach_dodos(spawn_x, spawn_y, gz) }
                                 new_idx
                             }
                             srv.peers[pi].player_actor_idx = .Some(p_idx)
