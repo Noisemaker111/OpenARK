@@ -3,7 +3,7 @@
 // one check a slice passes to land on main, and door's `after` runs this file on the Linux runner once the slice
 // has landed (a failure opens a GitHub issue). Run it by hand too.
 //
-//   bun tools/check.ts [--list]
+//   bun tools/check.ts [--list] [--no-rust | --rust-only]
 //
 // Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
 //   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;
@@ -12,7 +12,8 @@
 //     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates on
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
-//   - no cargo at all in door's after run unless the landed diff changes a Rust input (rustChanged);
+//   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo: door.json's after entries pick
+//     by changed path, so a landing with no Rust input never compiles the retired crates;
 //   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
 //     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
@@ -78,20 +79,6 @@ export function tsSuites(root: string, env: Record<string, string>, junitDir: st
       parse: (out) => bunSuiteCounts(junit, out),
     };
   });
-}
-
-/** A file cargo can build from: the Rust trees (not their TS tools or docs) and the root cargo files. */
-const RUST_INPUT = /^(?:(?:games|helpers|ark-render|installer)\/(?!.*\.(?:tsx?|md)$)|\.cargo\/|Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$)/;
-
-/**
- * Rust is retired here (Blood rewrites only), so door's after run compiles it only when the landed
- * diff changes it: a Blood or TS landing must never start cargo. By hand (no DOOR_BASE_SHA) all of it runs.
- */
-export function rustChanged(root: string, base = process.env.DOOR_BASE_SHA, head = process.env.DOOR_HEAD_SHA ?? "HEAD"): boolean {
-  if (!base) return true;
-  const r = Bun.spawnSync(["git", "diff", "--name-only", "--no-renames", base, head], { cwd: root });
-  if (r.exitCode !== 0) throw new Error(`check: git diff ${base} ${head} failed: ${r.stderr.toString().trim()}`);
-  return r.stdout.toString().split("\n").some((f) => RUST_INPUT.test(f.trim()));
 }
 
 export function staticSuites(root: string, rust = true): Suite[] {
@@ -262,15 +249,15 @@ if (import.meta.main) {
     if (code !== 0) process.exit(code);
   }
   const os = gateOs();
-  const rust = rustChanged(cwd);
-  if (!rust) console.log("skip rust: the landed diff changes no Rust input");
+  const rust = !process.argv.includes("--no-rust");
+  const rustOnly = process.argv.includes("--rust-only");
   const workspaces = rust ? cargoWorkspaces(cwd, os) : [];
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const { env, dir: sandbox } = sandboxEnv(run);
   const junitDir = path.join(sandbox, "junit");
   mkdirSync(junitDir, { recursive: true });
-  const ts = tsSuites(cwd, env, junitDir);
-  const lints = staticSuites(cwd, rust);
+  const ts = rustOnly ? [] : tsSuites(cwd, env, junitDir);
+  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || s.name.startsWith("lint clippy"));
   if (os === "windows") {
     const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
     if (linux.length) lints.push(linuxSuite(cwd, linux));

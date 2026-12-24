@@ -158,7 +158,7 @@ This section applies only to the frozen D3D11 shim inside stock `ShooterGame.exe
 | `installer/` | **Legacy (replacing)** | Legacy Rust Win32 `OpenARK.exe` patcher/CLI (replaced by `openark-blood-ui/`) |
 | `games/evolved/` | **Reference / paused Rust** | Ground truth (`arkpdb`, `ark-server-abi`) and paused Rust `ark-server` rewrite |
 | `helpers/{ark-contracts,ark-metrics,game-toolkit}` | **Shared (shim/ref)** | Rust contracts, metrics, and typed memory rails for frozen shims |
-| `tools/` & `ark-render/tools/` | **Active tooling** | Root `openark` CLI, `check.ts` after-land suite (compiles the retired Rust only when a Rust input changed), hygiene gates, cluster ops (`vps.ts`) |
+| `tools/` & `ark-render/tools/` | **Active tooling** | Root `openark` CLI, `check.ts` after-land suite (`door.json` compiles the retired Rust only when a Rust file landed), hygiene gates, cluster ops (`vps.ts`) |
 
 ## Docs
 

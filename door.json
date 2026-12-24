@@ -119,7 +119,7 @@
   "after": [
     { "when": ["blood-ark-server/**", "blood-ark-core/**"], "run": "cd blood-ark-server && blood pkg fetch && blood test", "okExit": [0], "maxMinutes": 30 },
     {
-      "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/gate/**", "tools/openark.ts"],
+      "when": ["ark-render/**/*.rs", "ark-render/**/Cargo.*", "games/**/*.rs", "games/**/Cargo.*", "helpers/**/*.rs", "helpers/**/Cargo.*", "installer/**/*.rs", "installer/**/Cargo.*", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/**/*.rs", "tools/**/Cargo.*", "tools/gate/windows-client*"],
       "run": "bun tools/gate/windows-client.ts run",
       "okExit": [
         0
@@ -130,8 +130,8 @@
       }
     },
     {
-      "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/**", "site/**", "cluster/**", "**/*.{ts,tsx,js,mjs}", "bun.lock", "package.json", "tsconfig.json", "accept.json", ".portmap.toml", ".portmap-baseline.tsv", ".public-leak.json", ".github/**"],
-      "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts",
+      "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "tools/**", "site/**", "cluster/**", "**/*.{ts,tsx,js,mjs}", "bun.lock", "package.json", "tsconfig.json", "accept.json", ".portmap.toml", ".portmap-baseline.tsv", ".public-leak.json", ".github/**"],
+      "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --no-rust",
       "okExit": [
         0
       ],
@@ -139,6 +139,13 @@
       "env": {
         "OPENARK_SHARED_CORES": "1"
       }
+    },
+    {
+      "when": ["ark-render/**/*.rs", "ark-render/**/Cargo.*", "games/**/*.rs", "games/**/Cargo.*", "helpers/**/*.rs", "helpers/**/Cargo.*", "installer/**/*.rs", "installer/**/Cargo.*", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/**/*.rs", "tools/**/Cargo.*"],
+      "run": "bun tools/check.ts --rust-only",
+      "okExit": [0],
+      "maxMinutes": 45,
+      "env": { "OPENARK_SHARED_CORES": "1" }
     },
     {
       "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/gate/windows-lane.json"],
