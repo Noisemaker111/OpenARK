@@ -1,0 +1,570 @@
+/// Real cooked `Matinee_MasterDayCycle`, `Matinee_DayTime`, and `TrueSkySequenceActor_0`
+/// (`TheIsland_LessFog_Manual`) evaluator for `theisland.umap`.
+///
+/// Replaces hand-approximated solar arcs and noon fog/lighting constants with direct reads of:
+/// - `Matinee_DayTime` `InterpTrackFloatProp` `MatineePosition` (`CurrentTime` -> MasterDayCycle time)
+/// - `Matinee_MasterDayCycle` `InterpTrackMove` (`DirectionalLight` `EulerTrack`, `bUseQuatInterpolation`)
+/// - `Matinee_MasterDayCycle` float/color/vector tracks (`DirectionalLight` Intensity & LightColor,
+///   `SkyLight1` Intensity, `DayCycleManager3` `SM4DirLightMult`/`SM4SkyLightMult`/`SkyIBLIntensityMultiplier`/
+///   `GlobalTrueSkyBrightness`/`GlobalTrueSkyColorMultiplier`, `Global_PostProcess_Blueprint`
+///   `Settings.BloomIntensity`/`Settings.BloomThreshold`/`Settings.AutoExposureMaxBrightness`,
+///   `TrueSkySequenceActor_0` `Brightness`)
+/// - `TheIsland_LessFog_Manual` (`SequenceText` `skyKeyframer` `Haze` & `Rayleigh` at `daytime = hour/24`)
+/// - `AtmosphericFogComponent0.bVisible` & `Default__Global_PostProcess_Blueprint_C.Settings.ColorGradingIntensity`
+/// @derived Matinee_MasterDayCycle / Matinee_DayTime / TrueSkySequenceActor_0 (SeekFree theisland.umap)
+namespace blood_ark_client
+
+/// One keyframe `(in_val, out_val)` from a cooked UE 4.5 `FInterpCurveFloat`.
+/// @derived FInterpCurvePointFloat (ShooterGame.pdb)
+@derive(Copy, Eq, Show)
+pub struct CurveKeyF32 {
+    pub t: f32
+    pub v: f32
+}
+
+/// One keyframe `(in_val, x, y, z)` from a cooked UE 4.5 `FInterpCurveVector`.
+/// @derived FInterpCurvePointVector (ShooterGame.pdb)
+@derive(Copy, Eq, Show)
+pub struct CurveKeyVec3 {
+    pub t: f32
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+/// Evaluated cooked day-cycle state at a specific `time_of_day_hours` in `[0..24)`.
+/// @derived Matinee_MasterDayCycle / TrueSkySequenceActor_0 (SeekFree theisland.umap)
+@derive(Eq)
+pub struct CookedDayCycleSample {
+    pub loaded: bool
+    pub matinee_pos: f32
+    pub has_sun_dir: bool
+    pub sun_dir: math.Vec3
+    pub sun_elev_sin: f32
+    pub dir_intensity: f32
+    pub dir_color_r: f32
+    pub dir_color_g: f32
+    pub dir_color_b: f32
+    pub sky_intensity: f32
+    pub sm4_dir_mult: f32
+    pub sm4_sky_mult: f32
+    pub sky_ibl_mult: f32
+    pub truesky_brightness: f32
+    pub truesky_mul_r: f32
+    pub truesky_mul_g: f32
+    pub truesky_mul_b: f32
+    pub bloom_intensity: f32
+    pub bloom_threshold: f32
+    pub auto_exposure_max: f32
+    pub has_bloom_threshold: bool
+    pub has_bloom_intensity: bool
+    pub has_auto_exposure_max: bool
+    pub atmo_visible: bool
+    pub truesky_haze: f32
+    pub has_truesky_haze: bool
+}
+
+/// Linearly evaluates sorted `FInterpCurveFloat` keys at `t`.
+/// @derived FInterpCurveFloat::Eval (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn eval_curve_f32(keys: [CurveKeyF32], t: f32) -> Option<f32> {
+    if keys.is_empty() { return .None }
+    if t <= keys[0].t { return .Some(keys[0].v) }
+    let last = keys.len() - 1u64
+    if t >= keys[last].t { return .Some(keys[last].v) }
+    for i in 0..last {
+        let a = keys[i]
+        let b = keys[i + 1u64]
+        if t >= a.t && t <= b.t {
+            let span = b.t - a.t
+            let frac = if span > 1.0e-6f32 { (t - a.t) / span } else { 0.0f32 }
+            return .Some(a.v + (b.v - a.v) * frac)
+        }
+    }
+    .Some(keys[last].v)
+}
+
+/// Linearly evaluates sorted `FInterpCurveVector` keys at `t`.
+/// @derived FInterpCurveVector::Eval (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn eval_curve_vec3(keys: [CurveKeyVec3], t: f32) -> Option<(f32, f32, f32)> {
+    if keys.is_empty() { return .None }
+    if t <= keys[0].t { return .Some((keys[0].x, keys[0].y, keys[0].z)) }
+    let last = keys.len() - 1u64
+    if t >= keys[last].t { return .Some((keys[last].x, keys[last].y, keys[last].z)) }
+    for i in 0..last {
+        let a = keys[i]
+        let b = keys[i + 1u64]
+        if t >= a.t && t <= b.t {
+            let span = b.t - a.t
+            let frac = if span > 1.0e-6f32 { (t - a.t) / span } else { 0.0f32 }
+            return .Some((
+                a.x + (b.x - a.x) * frac,
+                a.y + (b.y - a.y) * frac,
+                a.z + (b.z - a.z) * frac,
+            ))
+        }
+    }
+    .Some((keys[last].x, keys[last].y, keys[last].z))
+}
+
+/// Converts UE4 `FInterpTrackMove` Euler `(Roll, Pitch, Yaw)` degrees into a UE4 `FQuat` `(x, y, z, w)`
+/// matching `FQuat::MakeFromEuler` (`RotZ(Yaw) * RotY(Pitch) * RotX(Roll)`).
+/// @derived FQuat::MakeFromEuler (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn ue4_euler_to_quat(roll_deg: f32, pitch_deg: f32, yaw_deg: f32) -> (f32, f32, f32, f32) {
+    let half = std.f32.PI / 360.0f32
+    let sr = std.f32.sin(roll_deg * half); let cr = std.f32.cos(roll_deg * half)
+    let sp = std.f32.sin(pitch_deg * half); let cp = std.f32.cos(pitch_deg * half)
+    let sy = std.f32.sin(yaw_deg * half); let cy = std.f32.cos(yaw_deg * half)
+    let qx =  cr * sp * sy - sr * cp * cy
+    let qy = -cr * sp * cy - sr * cp * sy
+    let qz =  cr * cp * sy - sr * sp * cy
+    let qw =  cr * cp * cy + sr * sp * sy
+    (qx, qy, qz, qw)
+}
+
+/// Evaluates UE4 `UInterpTrackMove::EulerTrack` with quaternion slerp (`bUseQuatInterpolation = true`)
+/// and returns the unit vector **toward the sun** in Blood renderer Y-up coords `(UE_X, UE_Z, UE_Y)`.
+/// @derived UInterpTrackMove::GetKeyTransformAtTime (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn eval_sun_dir_from_euler_track(keys: [CurveKeyVec3], t: f32) -> Option<(math.Vec3, f32)> {
+    if keys.is_empty() { return .None }
+    let (qx, qy, qz, qw) = if t <= keys[0].t {
+        ue4_euler_to_quat(keys[0].x, keys[0].y, keys[0].z)
+    } else if t >= keys[keys.len() - 1u64].t {
+        let k = keys[keys.len() - 1u64]
+        ue4_euler_to_quat(k.x, k.y, k.z)
+    } else {
+        let last = keys.len() - 1u64
+        let out = ue4_euler_to_quat(keys[last].x, keys[last].y, keys[last].z)
+        for i in 0..last {
+            let a = keys[i]
+            let b = keys[i + 1u64]
+            if t >= a.t && t <= b.t {
+                let span = b.t - a.t
+                let frac = if span > 1.0e-6f32 { (t - a.t) / span } else { 0.0f32 }
+                let (ax, ay, az, aw) = ue4_euler_to_quat(a.x, a.y, a.z)
+                let (bx0, by0, bz0, bw0) = ue4_euler_to_quat(b.x, b.y, b.z)
+                let dot = ax * bx0 + ay * by0 + az * bz0 + aw * bw0
+                let (bx, by, bz, bw) = if dot < 0.0f32 { (-bx0, -by0, -bz0, -bw0) } else { (bx0, by0, bz0, bw0) }
+                let d = std.f32.abs(dot)
+                let (w0, w1) = if d > 0.9995f32 {
+                    (1.0f32 - frac, frac)
+                } else {
+                    let ang = std.f32.acos(if d > 1.0f32 { 1.0f32 } else { d })
+                    let inv_s = 1.0f32 / std.f32.sin(ang)
+                    (std.f32.sin((1.0f32 - frac) * ang) * inv_s, std.f32.sin(frac * ang) * inv_s)
+                }
+                let rx = ax * w0 + bx * w1
+                let ry = ay * w0 + by * w1
+                let rz = az * w0 + bz * w1
+                let rw = aw * w0 + bw * w1
+                let rl = std.f32.sqrt(rx * rx + ry * ry + rz * rz + rw * rw)
+                let inv = if rl > 1.0e-6f32 { 1.0f32 / rl } else { 1.0f32 }
+                out = (rx * inv, ry * inv, rz * inv, rw * inv)
+                break
+            }
+        }
+        out
+    }
+    // DirectionalLight shines along local +X rotated by Q; vector TOWARD sun is -Q.RotateVector((1,0,0)).
+    let lx = 1.0f32 - 2.0f32 * (qy * qy + qz * qz)
+    let ly = 2.0f32 * (qx * qy + qz * qw)
+    let lz = 2.0f32 * (qx * qz - qy * qw)
+    // UE4 (X, Y, Z) -> Renderer (X, Z, Y)
+    let sx = -lx
+    let sy = -lz
+    let sz = -ly
+    let dir = math.Vec3.new(sx, sy, sz).normalize_or_zero()
+    .Some((dir, dir.y))
+}
+
+/// Parses `FInterpCurveFloat` points from a tagged `StructProperty` payload (`Points` `ArrayProperty`).
+/// @derived UInterpTrackFloatBase (SeekFree theisland.umap)
+priv fn parse_interp_curve_float(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) -> Vec<CurveKeyF32> {
+    let out = Vec.new<CurveKeyF32>()
+    let r = Reader.at(p0, p0 + plen)
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(d) catch { Ue4Error { .. } => break }
+        let nn = r.i32(d) catch { Ue4Error { .. } => break }
+        let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(pname, "None") { break }
+        let ti = r.i32(d) catch { Ue4Error { .. } => break }
+        let tn = r.i32(d) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let psz = r.i32(d) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            r.skip(8u64) catch { Ue4Error { .. } => break }
+        }
+        let s0 = r.pos
+        if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+        if str_eq_nocase(pname, "Points") && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
+            let ar = Reader.at(s0, s0 + psz.to_u64())
+            let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+            if cnt > 0i32 && cnt <= 256i32 {
+                for _ in 0..cnt {
+                    let kv_t = 0.0f32
+                    let kv_v = 0.0f32
+                    loop () {
+                        if ar.remaining() < 8u64 { break }
+                        let fni = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let fnn = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let fnm = pkg.resolve_name(fni, fnn) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(fnm, "None") { break }
+                        let fti = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let ftn = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let fkd = pkg.resolve_name(fti, ftn) catch { Ue4Error { .. } => break }
+                        let fpsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let _fslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(fkd, "BoolProperty") {
+                            ar.skip(1u64) catch { Ue4Error { .. } => break }
+                            continue()
+                        }
+                        if str_eq_nocase(fkd, "StructProperty") || str_eq_nocase(fkd, "ByteProperty") || str_eq_nocase(fkd, "ArrayProperty") {
+                            ar.skip(8u64) catch { Ue4Error { .. } => break }
+                        }
+                        let fp0 = ar.pos
+                        if fpsz > 0i32 { ar.skip(fpsz.to_u64()) catch { Ue4Error { .. } => break } }
+                        if str_eq_nocase(fnm, "InVal") && fpsz >= 4i32 {
+                            kv_t = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                        } else if str_eq_nocase(fnm, "OutVal") && fpsz >= 4i32 {
+                            kv_v = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                        }
+                        continue()
+                    }
+                    out.push(CurveKeyF32 { t: kv_t, v: kv_v })
+                }
+            }
+        }
+        continue()
+    }
+    out
+}
+
+/// Parses `FInterpCurveVector` points from a tagged `StructProperty` payload (`Points` `ArrayProperty`).
+/// @derived UInterpTrackVectorBase / UInterpTrackMove (SeekFree theisland.umap)
+priv fn parse_interp_curve_vec3(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) -> Vec<CurveKeyVec3> {
+    let out = Vec.new<CurveKeyVec3>()
+    let r = Reader.at(p0, p0 + plen)
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(d) catch { Ue4Error { .. } => break }
+        let nn = r.i32(d) catch { Ue4Error { .. } => break }
+        let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(pname, "None") { break }
+        let ti = r.i32(d) catch { Ue4Error { .. } => break }
+        let tn = r.i32(d) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let psz = r.i32(d) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            r.skip(8u64) catch { Ue4Error { .. } => break }
+        }
+        let s0 = r.pos
+        if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+        if str_eq_nocase(pname, "Points") && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
+            let ar = Reader.at(s0, s0 + psz.to_u64())
+            let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+            if cnt > 0i32 && cnt <= 256i32 {
+                for _ in 0..cnt {
+                    let kv_t = 0.0f32; let vx = 0.0f32; let vy = 0.0f32; let vz = 0.0f32
+                    loop () {
+                        if ar.remaining() < 8u64 { break }
+                        let fni = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let fnn = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let fnm = pkg.resolve_name(fni, fnn) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(fnm, "None") { break }
+                        let fti = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let ftn = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let fkd = pkg.resolve_name(fti, ftn) catch { Ue4Error { .. } => break }
+                        let fpsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                        let _fslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(fkd, "BoolProperty") {
+                            ar.skip(1u64) catch { Ue4Error { .. } => break }
+                            continue()
+                        }
+                        if str_eq_nocase(fkd, "StructProperty") || str_eq_nocase(fkd, "ByteProperty") || str_eq_nocase(fkd, "ArrayProperty") {
+                            ar.skip(8u64) catch { Ue4Error { .. } => break }
+                        }
+                        let fp0 = ar.pos
+                        if fpsz > 0i32 { ar.skip(fpsz.to_u64()) catch { Ue4Error { .. } => break } }
+                        if str_eq_nocase(fnm, "InVal") && fpsz >= 4i32 {
+                            kv_t = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                        } else if str_eq_nocase(fnm, "OutVal") && fpsz >= 12i32 {
+                            vx = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                            vy = std.f32.from_bits(std.bytes.load_u32_le(d, fp0 + 4u64))
+                            vz = std.f32.from_bits(std.bytes.load_u32_le(d, fp0 + 8u64))
+                        }
+                        continue()
+                    }
+                    out.push(CurveKeyVec3 { t: kv_t, x: vx, y: vy, z: vz })
+                }
+            }
+        }
+        continue()
+    }
+    out
+}
+
+/// Checks if an export's outer chain passes through `target_name`.
+/// @derived UObject::GetOuter (ShooterGame.pdb)
+priv fn export_under_outer(pkg: Ue4Package, outer_idx: i32, target_name: str) -> bool {
+    let cur = outer_idx
+    for _ in 0u64..8u64 {
+        if cur <= 0i32 || (cur - 1i32).to_u64() >= pkg.exports.len() { return false }
+        let ex = pkg.exports[(cur - 1i32).to_u64()]
+        if str_eq_nocase(ex.object_name, target_name) { return true }
+        cur = ex.outer
+    }
+    false
+}
+
+/// Parses `"Haze": "<val>"` and `"daytime": "<val>"` pairs inside `TheIsland_LessFog_Manual`'s
+/// `skyKeyframer` `SequenceText` JSON to evaluate real cooked TrueSky atmospheric haze at `daytime`.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+pub fn eval_truesky_sequence_haze(seq_bytes: [u8], daytime_01: f32) -> Option<f32> {
+    let n = seq_bytes.len()
+    let marker = "skyKeyframer"
+    let start = 0u64
+    let found_sky = false
+    while start + marker.len() <= n {
+        let ok = for j in 0..marker.len() {
+            if seq_bytes[start + j] != marker.byte(j) { break false }
+        } else { true }
+        if ok { found_sky = true; break }
+        start += 1u64
+    }
+    if !found_sky { return .None }
+    let keys = Vec.new<CurveKeyF32>()
+    let cur_haze = -1.0f32
+    let i = start
+    while i + 16u64 < n {
+        if seq_bytes[i] == 34u8 {
+            // Check "\"Haze\"" or "\"daytime\""
+            let is_haze = i + 6u64 < n && seq_bytes[i + 1u64] == 72u8 && seq_bytes[i + 2u64] == 97u8
+                && seq_bytes[i + 3u64] == 122u8 && seq_bytes[i + 4u64] == 101u8 && seq_bytes[i + 5u64] == 34u8
+            let is_dt = i + 9u64 < n && seq_bytes[i + 1u64] == 100u8 && seq_bytes[i + 2u64] == 97u8
+                && seq_bytes[i + 3u64] == 121u8 && seq_bytes[i + 4u64] == 116u8 && seq_bytes[i + 5u64] == 105u8
+                && seq_bytes[i + 6u64] == 109u8 && seq_bytes[i + 7u64] == 101u8 && seq_bytes[i + 8u64] == 34u8
+            if is_haze || is_dt {
+                let q = i + (if is_haze { 6u64 } else { 9u64 })
+                while q < n && seq_bytes[q] != 58u8 { q += 1u64 } // ':'
+                q += 1u64
+                while q < n && seq_bytes[q] != 34u8 { q += 1u64 } // opening '"'
+                q += 1u64
+                let v0 = q
+                while q < n && seq_bytes[q] != 34u8 { q += 1u64 } // closing '"'
+                if (try std.text.from_utf8_slice(seq_bytes[v0..q])) is .Ok(txt) {
+                    let fv = parse_f32_or(txt.trim(), -1.0f32)
+                    if is_haze && fv >= 0.0f32 {
+                        cur_haze = fv
+                    } else if is_dt && fv >= 0.0f32 && cur_haze >= 0.0f32 {
+                        keys.push(CurveKeyF32 { t: fv, v: cur_haze })
+                        cur_haze = -1.0f32
+                    }
+                }
+                i = q + 1u64
+                continue
+            }
+        }
+        i += 1u64
+    }
+    eval_curve_f32(keys.view_of(), daytime_01)
+}
+
+/// Evaluates `Matinee_DayTime`, `Matinee_MasterDayCycle`, `AtmosphericFogComponent0.bVisible`,
+/// and `TheIsland_LessFog_Manual` directly from `theisland.umap` at `time_of_day_hours`.
+/// @derived Matinee_MasterDayCycle / Matinee_DayTime / TrueSkySequenceActor_0 (SeekFree theisland.umap)
+pub fn sample_theisland_day_cycle(seekfree_root: str, time_of_day_hours: f32) -> CookedDayCycleSample needs { std.sys.Fs } {
+    let out = CookedDayCycleSample {
+        loaded: false, matinee_pos: 61.4f32, has_sun_dir: false,
+        sun_dir: math.Vec3.new(0.5f32, 0.866f32, 0.0f32), sun_elev_sin: 0.866f32,
+        dir_intensity: 30.0f32, dir_color_r: 1.0f32, dir_color_g: 1.0f32, dir_color_b: 1.0f32,
+        sky_intensity: 1.0f32, sm4_dir_mult: 6.5f32, sm4_sky_mult: 0.12f32, sky_ibl_mult: 0.47f32,
+        truesky_brightness: 3.0f32, truesky_mul_r: 1.0f32, truesky_mul_g: 0.98f32, truesky_mul_b: 0.9f32,
+        bloom_intensity: 2.33f32, bloom_threshold: 1.46f32, auto_exposure_max: 2.9f32,
+        has_bloom_threshold: false, has_bloom_intensity: false, has_auto_exposure_max: false,
+        atmo_visible: true, truesky_haze: 0.0f32, has_truesky_haze: false,
+    }
+    if seekfree_root.is_empty() { return out }
+    let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(map_path)?) } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, file_size)) = (move opened) else { return out }
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
+    let t_day = (h / 24.0f32) * 10.3f32
+    let mat_pos = (h / 24.0f32) * 122.76477f32
+
+    // Pass 1: find Matinee_DayTime -> MatineePosition curve and AtmosphericFogComponent0.bVisible + LessFog Haze
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let cls = pkg.class_of(ex)
+        if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 262_144u64 { continue }
+        let want_day_track = cls == "InterpTrackFloatProp" && export_under_outer(pkg, ex.outer, "Matinee_DayTime")
+        let want_atmo = str_eq_nocase(ex.object_name, "AtmosphericFogComponent0")
+        let want_lessfog = str_eq_nocase(ex.object_name, "TheIsland_LessFog_Manual")
+        if !want_day_track && !want_atmo && !want_lessfog { continue }
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else { continue }
+        let d = raw.view_of()
+        let r = Reader.new(d.len())
+        let prop_name = ""
+        let fkeys = Vec.new<CurveKeyF32>()
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                let bval = r.u8(d) catch { Ue4Error { .. } => 1u8 }
+                if want_atmo && str_eq_nocase(pname, "bVisible") { out.atmo_visible = bval != 0u8 }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if want_day_track && str_eq_nocase(pname, "PropertyName") && psz >= 8i32 {
+                let fi = std.bytes.load_i32_le(d, p0); let fn_n = std.bytes.load_i32_le(d, p0 + 4u64)
+                if (try pkg.resolve_name(fi, fn_n)) is .Ok(nm) { prop_name = nm }
+            } else if want_day_track && str_eq_nocase(pname, "FloatTrack") && psz >= 8i32 {
+                fkeys = parse_interp_curve_float(pkg, d, p0, psz.to_u64())
+            } else if want_lessfog && str_eq_nocase(pname, "SequenceText") && psz >= 8i32 {
+                let cnt = std.bytes.load_i32_le(d, p0)
+                if cnt > 0i32 && p0 + 4u64 + cnt.to_u64() <= d.len() {
+                    if eval_truesky_sequence_haze(d[(p0 + 4u64)..(p0 + 4u64 + cnt.to_u64())], h / 24.0f32) is .Some(hz) {
+                        out.truesky_haze = hz
+                        out.has_truesky_haze = true
+                        out.loaded = true
+                    }
+                }
+            }
+            continue()
+        }
+        if want_day_track && str_eq_nocase(prop_name, "MatineePosition") {
+            if eval_curve_f32(fkeys.view_of(), t_day) is .Some(mp) {
+                mat_pos = mp
+                out.loaded = true
+            }
+        }
+    }
+    out.matinee_pos = mat_pos
+
+    // Pass 2: evaluate Matinee_MasterDayCycle tracks at `mat_pos`
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let cls = pkg.class_of(ex)
+        if cls != "InterpTrackMove" && cls != "InterpTrackFloatProp" && cls != "InterpTrackColorProp" && cls != "InterpTrackVectorProp" {
+            continue
+        }
+        if !export_under_outer(pkg, ex.outer, "Matinee_MasterDayCycle") { continue }
+        if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 262_144u64 { continue }
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else { continue }
+        let d = raw.view_of()
+        let r = Reader.new(d.len())
+        let prop_name = ""
+        let fkeys = Vec.new<CurveKeyF32>()
+        let vkeys = Vec.new<CurveKeyVec3>()
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                r.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if str_eq_nocase(pname, "PropertyName") && psz >= 8i32 {
+                let fi = std.bytes.load_i32_le(d, p0); let fn_n = std.bytes.load_i32_le(d, p0 + 4u64)
+                if (try pkg.resolve_name(fi, fn_n)) is .Ok(nm) { prop_name = nm }
+            } else if str_eq_nocase(pname, "FloatTrack") && psz >= 8i32 {
+                fkeys = parse_interp_curve_float(pkg, d, p0, psz.to_u64())
+            } else if (str_eq_nocase(pname, "EulerTrack") || str_eq_nocase(pname, "VectorTrack")) && psz >= 8i32 {
+                vkeys = parse_interp_curve_vec3(pkg, d, p0, psz.to_u64())
+            }
+            continue()
+        }
+        if cls == "InterpTrackMove" {
+            if eval_sun_dir_from_euler_track(vkeys.view_of(), mat_pos) is .Some((sd, se)) {
+                out.sun_dir = sd
+                out.sun_elev_sin = se
+                out.has_sun_dir = true
+                out.loaded = true
+            }
+        } else if cls == "InterpTrackFloatProp" {
+            if eval_curve_f32(fkeys.view_of(), mat_pos) is .Some(v) {
+                if str_eq_nocase(prop_name, "Intensity") { out.dir_intensity = v }
+                else if str_eq_nocase(prop_name, "SkyLightComponent0.Intensity") { out.sky_intensity = v }
+                else if str_eq_nocase(prop_name, "SM4DirLightMult") { out.sm4_dir_mult = v }
+                else if str_eq_nocase(prop_name, "SM4SkyLightMult") { out.sm4_sky_mult = v }
+                else if str_eq_nocase(prop_name, "SkyIBLIntensityMultiplier") { out.sky_ibl_mult = v }
+                else if str_eq_nocase(prop_name, "Brightness") { out.truesky_brightness = v }
+                else if str_eq_nocase(prop_name, "Settings.BloomIntensity") { out.bloom_intensity = v; out.has_bloom_intensity = true }
+                else if str_eq_nocase(prop_name, "Settings.BloomThreshold") { out.bloom_threshold = v; out.has_bloom_threshold = true }
+                else if str_eq_nocase(prop_name, "Settings.AutoExposureMaxBrightness") { out.auto_exposure_max = v; out.has_auto_exposure_max = true }
+                out.loaded = true
+            }
+        } else if cls == "InterpTrackColorProp" && str_eq_nocase(prop_name, "LightColor") {
+            if eval_curve_vec3(vkeys.view_of(), mat_pos) is .Some((cr, cg, cb)) {
+                out.dir_color_r = cr; out.dir_color_g = cg; out.dir_color_b = cb
+                out.loaded = true
+            }
+        } else if cls == "InterpTrackVectorProp" && str_eq_nocase(prop_name, "GlobalTrueSkyColorMultiplier") {
+            if eval_curve_vec3(vkeys.view_of(), mat_pos) is .Some((cr, cg, cb)) {
+                out.truesky_mul_r = cr; out.truesky_mul_g = cg; out.truesky_mul_b = cb
+                out.loaded = true
+            }
+        }
+    }
+    out
+}
+
+test "ue4_euler_to_quat and eval_sun_dir_from_euler_track match TheIsland noon DirectionalLight" {
+    let keys: [CurveKeyVec3; 2] = [
+        CurveKeyVec3 { t: 44.567535f32, x: -179.99997f32, y: -46.039978f32, z: -179.99995f32 },
+        CurveKeyVec3 { t: 62.07872f32,  x: -179.99995f32, y: -60.746796f32, z: -179.99994f32 },
+    ]
+    let .Some((sd, se)) = eval_sun_dir_from_euler_track(keys, 61.399f32) else { assert false; return }
+    assert sd.x > 0.45f32 && sd.x < 0.55f32
+    assert sd.y > 0.84f32 && sd.y < 0.90f32
+    assert std.f32.abs(sd.z) < 0.02f32
+    assert se > 0.84f32
+}
+
+test "eval_truesky_sequence_haze parses TheIsland_LessFog_Manual clear noon haze" {
+    let sample = "\"skyKeyframer\":{\"keyframes\":[{\"Haze\":\"60.8\",\"daytime\":\"0.25\"},{\"Haze\":\"9.99e-006\",\"daytime\":\"0.5\"}]}"
+    let bytes = std.bytes.of_str(sample)
+    let .Some(hz) = eval_truesky_sequence_haze(bytes.view_of(), 0.5f32) else { assert false; return }
+    assert hz < 0.001f32
+}

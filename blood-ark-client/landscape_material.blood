@@ -26,6 +26,7 @@ pub struct LandLayerSource {
     pub far: str
     pub scale_param: str
     pub far_scale_param: str
+    pub spec_param: str
     pub world_uv: bool
     pub normal_in_ag: bool
 }
@@ -34,7 +35,15 @@ pub struct LandLayerSource {
 priv fn src(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
     .Some(LandLayerSource {
         diff: diff.clone(), norm: norm.clone(), far: far.clone(),
-        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), world_uv: false, normal_in_ag: false,
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: false,
+    })
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn src_spec(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str, spec_param: str) -> Option<LandLayerSource> {
+    .Some(LandLayerSource {
+        diff: diff.clone(), norm: norm.clone(), far: far.clone(),
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: spec_param.clone(), world_uv: false, normal_in_ag: false,
     })
 }
 
@@ -42,7 +51,7 @@ priv fn src(diff: str, norm: str, far: str, scale_param: str, far_scale_param: s
 priv fn packed(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
     .Some(LandLayerSource {
         diff: diff.clone(), norm: norm.clone(), far: far.clone(),
-        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), world_uv: false, normal_in_ag: true,
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: true,
     })
 }
 
@@ -67,16 +76,24 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
             src("shared/grass01_d", "shared/grass01_n", "shared/fargrass_d", "SharedGrass01 Scale", "FarGrass Scale")
         "Shared_WetDirt_01_LayerInfo" =>
             src("shared/wetdirt_01_d", "shared/wetdirt_01_n", "shared/wetdirt_01_far_d", "Shared_WetDirt_01 Scale", "Shared_WetDirt_01 Scale-Far")
-        "Ground_Pebbles_01_LayerInfo" =>
-            src("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "", "GroundPebbles01 Scale", "")
+        "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" =>
+            src_spec("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "", "GroundPebbles01 Scale", "", "GroundPebbles01 Specular")
         "Jungle_Leaves_01_LayerInfo" =>
             src("jungle/ground_leaves01_d", "jungle/ground_leaves01_n", "", "JungleLeaves01 Scale", "")
         "Jungle_Pebbles_01_LayerInfo" =>
             src("jungle/ground_pebbles01_d", "jungle/ground_pebbles01_n", "", "JunglePebbles01 Scale", "")
-        "Shared_Cliffs_01_LayerInfo" | "Shared_Cliffs_02_LayerInfo" =>
+        "Shared_Cliffs_01_LayerInfo" =>
             .Some(LandLayerSource {
                 diff: "shared/cliffs_01_d", norm: "shared/cliffs_01_n", far: "",
-                scale_param: "SharedCliffs01 Scale", far_scale_param: "",
+                scale_param: "SharedCliffs01 Scale", far_scale_param: "", spec_param: "SharedCliffs01 Specular",
+                world_uv: true, normal_in_ag: false,
+            })
+        "Shared_Cliffs_02_LayerInfo" =>
+            .Some(LandLayerSource {
+                diff: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_d",
+                norm: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_N",
+                far: "",
+                scale_param: "SharedCliffs01 Scale", far_scale_param: "", spec_param: "SharedCliffs02 Specular",
                 world_uv: true, normal_in_ag: false,
             })
         _ => .None
@@ -204,12 +221,154 @@ pub fn LandSplat.rgba(s: LandSplat, bound: [str], first: u64) -> Vec<u8> {
     out
 }
 
+/// One scalar override read from `MI_NewIsland::ScalarParameterValues`.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+priv struct MiScalarOverride {
+    priv name: str
+    priv value: f32
+}
+
+/// Real `MI_NewIsland` `ScalarParameterValues` and `Diffuse Multiply` overrides parsed from `landscapesublevel.umap`.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+pub struct MiNewIslandOverrides {
+    pub scalars: Vec<MiScalarOverride>
+    pub diffuse_mult: f32
+}
+
+/// Reads `MI_NewIsland` scalar & vector overrides directly from `landscapesublevel.umap` (falling
+/// back to the sibling `SeekFreeContent` package when `umap_path` is the `Content` package where
+/// `MI_NewIsland` is an import) so real material instance overrides (`BeachSands02 Scale=6`,
+/// `FarSand Scale=128`, `Specular - Default=0.015`, `Wetness Roughness=0.2`, `Wetness Specular=0.4`,
+/// `Water Line Height=100`, `Water Height Blend Power=2`, `Diffuse Multiply=0.75`) override `MM_NewIsland`.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+pub fn read_mi_newisland_overrides_from_pkg(fd: std.os.Fd, pkg: Ue4Package) -> MiNewIslandOverrides needs { std.sys.Fs } {
+    let out = MiNewIslandOverrides { scalars: Vec.new<MiScalarOverride>(), diffuse_mult: 1.0f32 }
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if !str_eq_nocase(ex.object_name, "MI_NewIsland") { continue }
+        if ex.serial_size == 0u64 || ex.serial_size > 262_144u64 { continue }
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else { continue }
+        let d = raw.view_of()
+        let r = Reader.new(d.len())
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") { r.skip(1u64) catch { Ue4Error { .. } => break }; continue() }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if (str_eq_nocase(pname, "ScalarParameterValues") || str_eq_nocase(pname, "VectorParameterValues")) && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
+                let is_vec = str_eq_nocase(pname, "VectorParameterValues")
+                let ar = Reader.at(p0, p0 + psz.to_u64())
+                let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+                if cnt > 0i32 && cnt <= 256i32 {
+                    for _ in 0..cnt {
+                        let oname = ""
+                        let oval = 0.0f32
+                        let got = false
+                        loop () {
+                            if ar.remaining() < 8u64 { break }
+                            let sni = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let snn = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let spnm = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                            if str_eq_nocase(spnm, "None") { break }
+                            let sti = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let stn = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let skd = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                            let spsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let _sslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                            if str_eq_nocase(skd, "BoolProperty") { ar.skip(1u64) catch { Ue4Error { .. } => break }; continue() }
+                            if str_eq_nocase(skd, "StructProperty") || str_eq_nocase(skd, "ByteProperty") || str_eq_nocase(skd, "ArrayProperty") {
+                                ar.skip(8u64) catch { Ue4Error { .. } => break }
+                            }
+                            let sp0 = ar.pos
+                            if spsz > 0i32 { ar.skip(spsz.to_u64()) catch { Ue4Error { .. } => break } }
+                            if str_eq_nocase(spnm, "ParameterName") && spsz >= 8i32 {
+                                let fi = std.bytes.load_i32_le(d, sp0); let fn_n = std.bytes.load_i32_le(d, sp0 + 4u64)
+                                if (try pkg.resolve_name(fi, fn_n)) is .Ok(nm) { oname = nm }
+                            } else if str_eq_nocase(spnm, "ParameterValue") {
+                                if is_vec && spsz >= 12i32 {
+                                    let vr = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
+                                    let vg = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 4u64))
+                                    let vb = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 8u64))
+                                    oval = (vr + vg + vb) / 3.0f32
+                                    got = true
+                                } else if !is_vec && spsz >= 4i32 {
+                                    oval = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
+                                    got = true
+                                }
+                            }
+                            continue()
+                        }
+                        if got && !oname.is_empty() {
+                            if is_vec {
+                                if str_eq_nocase(oname, "Diffuse Multiply") { out.diffuse_mult = oval }
+                            } else {
+                                out.scalars.push(MiScalarOverride { name: oname, value: oval })
+                            }
+                        }
+                    }
+                }
+            }
+            continue()
+        }
+        break
+    }
+    out
+}
+
+/// Reads `MI_NewIsland` overrides from `pkg` or its sibling `SeekFreeContent` `landscapesublevel.umap`.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+pub fn read_mi_newisland_overrides(fd: std.os.Fd, pkg: Ue4Package, umap_path: str) -> MiNewIslandOverrides needs { std.sys.Fs } {
+    let direct = read_mi_newisland_overrides_from_pkg(fd, pkg)
+    if !direct.scalars.is_empty() { return direct }
+    let sf_path = umap_path.replace("\\Content\\", "\\SeekFreeContent\\").replace("/Content/", "/SeekFreeContent/")
+    if sf_path != umap_path {
+        let ov_opt: Option<MiNewIslandOverrides> = try {
+            let (sfd, spkg, _sz) = open_umap_header(sf_path)?
+            defer std.sys.Fs.close_quiet(move sfd)
+            .Some(read_mi_newisland_overrides_from_pkg(sfd, spkg))
+        } catch { Ue4Error { .. } => .None }
+        if ov_opt is .Some(ov) && !ov.scalars.is_empty() { return ov }
+    }
+    direct
+}
+
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+priv fn lookup_mi_scalar(ov: MiNewIslandOverrides, name: str) -> Option<f32> {
+    for i in 0..ov.scalars.len() {
+        if str_eq_nocase(ov.scalars[i].name, name) { return .Some(ov.scalars[i].value) }
+    }
+    .None
+}
+
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
-priv fn require_param(pkg: Ue4Package, maps: [Vec<u8>], name: str) -> f32 fails { Ue4Error } {
+priv fn require_param(pkg: Ue4Package, ov: MiNewIslandOverrides, maps: [Vec<u8>], name: str) -> f32 fails { Ue4Error } {
+    if lookup_mi_scalar(ov, name) is .Some(v) { return v }
     for i in 0..maps.len() {
         if cooked_scalar_param(pkg, maps[i].view_of(), name) is .Some(v) { return v }
     }
-    fail uerr("landscape material parameter '$name' is not in any nearby cooked shader map")
+    fail uerr("landscape material parameter '$name' is not in MI_NewIsland or any nearby cooked shader map")
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn opt_param(pkg: Ue4Package, ov: MiNewIslandOverrides, maps: [Vec<u8>], name: str, fallback: f32) -> f32 {
+    if lookup_mi_scalar(ov, name) is .Some(v) { return v }
+    for i in 0..maps.len() {
+        if cooked_scalar_param(pkg, maps[i].view_of(), name) is .Some(v) { return v }
+    }
+    fallback
 }
 
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
@@ -222,9 +381,11 @@ priv fn push_uniform(mut out: std.bytes.Bytes, a: f32, b: f32, c: f32, d: f32) {
 
 /// The landscape uniform block for `bound` layers. `maps` are the shader maps of the components
 /// around the camera, `origin_q*` the camera focus in landscape quads.
-/// @derived maps/theislandsubmaps/landscapesublevel.umap
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
 pub fn land_uniform(
+    fd: std.os.Fd,
     pkg: Ue4Package,
+    umap_path: str,
     maps: [Vec<u8>],
     bound: [str],
     sea_y_m: f32,
@@ -232,26 +393,34 @@ pub fn land_uniform(
     world_scale: f32,
     origin_qx: f32,
     origin_qy: f32,
-) -> Vec<u8> fails { Ue4Error } {
+) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
+    let ov = read_mi_newisland_overrides(fd, pkg, umap_path)
     let out = std.bytes.Bytes.with_capacity(LAND_UNIFORM_FLOATS * 4u64)
-    let near_m = require_param(pkg, maps, "Distance Factor-Near")? * world_scale
-    let range_m = require_param(pkg, maps, "Distance Factor-Far")? * world_scale
-    let spec = require_param(pkg, maps, "Specular - Default")?
+    let near_m = require_param(pkg, ov, maps, "Distance Factor-Near")? * world_scale
+    let range_m = require_param(pkg, ov, maps, "Distance Factor-Far")? * world_scale
+    let spec = require_param(pkg, ov, maps, "Specular - Default")?
+    let water_line_h_m = opt_param(pkg, ov, maps, "Water Line Height", 100.0f32) * world_scale
+    let wet_power = opt_param(pkg, ov, maps, "Water Height Blend Power", 2.0f32)
+    let wet_rough = opt_param(pkg, ov, maps, "Wetness Roughness", 0.2f32)
+    let wet_spec = opt_param(pkg, ov, maps, "Wetness Specular", 0.4f32)
+    let dry_rough = opt_param(pkg, ov, maps, "Roughness - High Mult", 0.92f32)
     push_uniform(mut out, sea_y_m, quad_uu * world_scale, origin_qx, origin_qy)
-    // Water Line Height = 100 uu (MI_RiverRocks); the wet and underwater tints are still hand set.
-    push_uniform(mut out, near_m, range_m, 100.0f32 * world_scale, 0.88f32)
-    push_uniform(mut out, 0.16f32, 0.46f32, 0.58f32, 0.28f32)
+    // p1: near_m, range_m, water_line_h_m, dry_rough (all from MI_NewIsland / MM_NewIsland)
+    push_uniform(mut out, near_m, range_m, water_line_h_m, dry_rough)
+    // p2: wet_rough, wet_power, wet_spec, diffuse_mult (all from MI_NewIsland)
+    push_uniform(mut out, wet_rough, wet_power, wet_spec, ov.diffuse_mult)
     for k in 0..LAND_LAYER_SLOTS {
         if k >= bound.len() {
             push_uniform(mut out, 1.0f32, 0.0f32, spec, 0.0f32)
             continue
         }
         let .Some(s) = land_layer_source(bound[k]) else { fail uerr("no texture row for ${bound[k]}") }
-        let scale = require_param(pkg, maps, s.scale_param)?
+        let scale = require_param(pkg, ov, maps, s.scale_param)?
         let near_inv = if s.world_uv { quad_uu / scale } else { 1.0f32 / scale }
-        let far_inv = if s.far.is_empty() { 0.0f32 } else { 1.0f32 / require_param(pkg, maps, s.far_scale_param)? }
+        let far_inv = if s.far.is_empty() { 0.0f32 } else { 1.0f32 / require_param(pkg, ov, maps, s.far_scale_param)? }
+        let layer_spec = if s.spec_param.is_empty() { spec } else { opt_param(pkg, ov, maps, s.spec_param, spec) }
         let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 }) + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
-        push_uniform(mut out, near_inv, far_inv, spec, flags)
+        push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
     }
     std.bytes.Bytes.into_vec(move out)
 }
@@ -435,7 +604,11 @@ pub fn upload_landscape(
         let rels: [str; 3] = [s.diff, s.norm, s.far]
         for kind in 0u64..3u64 {
             if rels[kind].is_empty() { continue }
-            let path = std.path.join(content_root, "PrimalEarth/Environment/Landscape/${rels[kind]}.uasset")
+            let path = if rels[kind].starts_with("PrimalEarth/") {
+                std.path.join(content_root, "${rels[kind]}.uasset")
+            } else {
+                std.path.join(content_root, "PrimalEarth/Environment/Landscape/${rels[kind]}.uasset")
+            }
             let bytes = std.sys.Fs.read(path) catch {
                 std.sys.IoError { .. } => fail uerr("cannot read landscape texture $path")
             }

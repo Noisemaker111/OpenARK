@@ -592,8 +592,7 @@ enum {
     OP_DCL_TEMPS = 104, OP_DCL_INDEXABLE_TEMP = 105, OP_DCL_GLOBAL_FLAGS = 106,
     OP_GATHER4 = 109,
     OP_DERIV_RTX_COARSE = 122, OP_DERIV_RTX_FINE = 123,
-    OP_DERIV_RTY_COARSE = 124, OP_DERIV_RTY_FINE = 125,
-    OP_RCP = 129
+    OP_DERIV_RTY_COARSE = 124, OP_DERIV_RTY_FINE = 125, OP_RCP = 129, OP_BFI = 140
 };
 
 /* ---- Inspect ---- */
@@ -1429,29 +1428,29 @@ int ark_dxbc_to_wgsl(
             uint32_t nc = mask_count(m);
             int is_signed = (op == OP_ISHR || op == OP_IADD);
             const char *iop = op == OP_IADD ? "+" : (op == OP_ISHL ? "<<" : ">>");
-            emit_assign_open(&sb, &ops[0], 0, m); if (nc == 1u) sb_append(&sb, "bitcast<f32>(");
-            else sb_printf(&sb, "bitcast<vec%u<f32>>(", nc);
-            fmt_vec_ctor_f(&sb, &ops[1], m, is_signed, !is_signed);
-            sb_printf(&sb, " %s ", iop);
-            int rhs_signed = (op == OP_IADD);
-            fmt_vec_ctor_f(&sb, &ops[2], m, rhs_signed, !rhs_signed);
+            emit_assign_open(&sb, &ops[0], 0, m); if (nc == 1u) sb_append(&sb, "bitcast<f32>("); else sb_printf(&sb, "bitcast<vec%u<f32>>(", nc);
+            fmt_vec_ctor_f(&sb, &ops[1], m, is_signed, !is_signed); sb_printf(&sb, " %s ", iop);
+            int rhs_signed = (op == OP_IADD); fmt_vec_ctor_f(&sb, &ops[2], m, rhs_signed, !rhs_signed);
             sb_append(&sb, ")"); emit_assign_close_dst(&sb, &ops[0], 0, m);
+        } else if (op == OP_BFI && nops >= 5u) {
+            uint8_t m = dst_mask_of(&ops[0]); uint32_t nc = mask_count(m);
+            const char *ut = nc == 1u ? "u32" : (nc == 2u ? "vec2<u32>" : (nc == 3u ? "vec3<u32>" : "vec4<u32>"));
+            const char *ft = nc == 1u ? "f32" : (nc == 2u ? "vec2<f32>" : (nc == 3u ? "vec3<f32>" : "vec4<f32>"));
+            sb_append(&sb, "{ let _bw="); fmt_vec_ctor_f(&sb, &ops[1], m, 0, 1); sb_append(&sb, "; let _bo="); fmt_vec_ctor_f(&sb, &ops[2], m, 0, 1);
+            sb_append(&sb, "; let _bi="); fmt_vec_ctor_f(&sb, &ops[3], m, 0, 1); sb_append(&sb, "; let _bb="); fmt_vec_ctor_f(&sb, &ops[4], m, 0, 1);
+            sb_printf(&sb, "; let _bm=((%s(1u)<<(_bw&%s(31u)))-%s(1u))<<(_bo&%s(31u)); ", ut, ut, ut, ut);
+            emit_assign_open(&sb, &ops[0], 0, m); sb_printf(&sb, "bitcast<%s>((_bb&~_bm)|((_bi<<(_bo&%s(31u)))&_bm))", ft, ut);
+            emit_assign_close_dst(&sb, &ops[0], 0, m); sb_append(&sb, " }\n");
         } else if (op == OP_IMUL && nops >= 4u) {
             if (ops[1].ty != OTY_NULL) {
-                uint8_t m = dst_mask_of(&ops[1]);
-                uint32_t nc = mask_count(m);
-                emit_assign_open(&sb, &ops[1], 0, m);
-                if (nc == 1u) sb_append(&sb, "bitcast<f32>(");
-                else sb_printf(&sb, "bitcast<vec%u<f32>>(", nc);
-                fmt_vec_ctor_f(&sb, &ops[2], m, 1, 0);
-                sb_append(&sb, " * ");
-                fmt_vec_ctor_f(&sb, &ops[3], m, 1, 0);
+                uint8_t m = dst_mask_of(&ops[1]); uint32_t nc = mask_count(m);
+                emit_assign_open(&sb, &ops[1], 0, m); if (nc == 1u) sb_append(&sb, "bitcast<f32>("); else sb_printf(&sb, "bitcast<vec%u<f32>>(", nc);
+                fmt_vec_ctor_f(&sb, &ops[2], m, 1, 0); sb_append(&sb, " * "); fmt_vec_ctor_f(&sb, &ops[3], m, 1, 0);
                 sb_append(&sb, ")"); emit_assign_close_dst(&sb, &ops[1], 0, m);
             }
             if (ops[0].ty != OTY_NULL) {
                 if (ops[1].ty != OTY_NULL) for (int k = 0; k < indent; k++) sb_append(&sb, " ");
-                uint8_t m = dst_mask_of(&ops[0]);
-                uint32_t nc = mask_count(m);
+                uint8_t m = dst_mask_of(&ops[0]); uint32_t nc = mask_count(m);
                 emit_assign_open(&sb, &ops[0], 0, m);
                 if (nc == 1u) sb_append(&sb, "0.0");
                 else sb_printf(&sb, "vec%u<f32>(0.0)", nc);
@@ -1510,8 +1509,7 @@ int ark_dxbc_to_wgsl(
                 if (nc == 1u) sb_printf(&sb, "bitcast<f32>(%s(", ct);
                 else sb_printf(&sb, "bitcast<vec%u<f32>>(vec%u<%s>(", nc, nc, ct);
                 fmt_vec_ctor_f(&sb, &ops[1], m, 0, 0);
-                if (nc == 1u) sb_append(&sb, "))");
-                else sb_append(&sb, ")))");
+                sb_append(&sb, "))");
                 emit_assign_close_dst(&sb, &ops[0], 0, m);
             }
         } else if ((op == OP_ITOF || op == OP_UTOF) && nops >= 2u) {

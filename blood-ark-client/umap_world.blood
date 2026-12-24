@@ -2351,7 +2351,7 @@ pub fn load_island_multitile_vista(
     let splat1_rgba = splat.rgba(land_layers.view_of(), 4u64)
     let splatmap_rgba = splat.rgba(land_layers.view_of(), 0u64)
     let land_params = land_uniform(
-        pkg, near_maps.view_of(), land_layers.view_of(), sea_y_m, scale_x, world_scale, center_qx_f, center_qy_f,
+        fd, pkg, landscapesublevel_path, near_maps.view_of(), land_layers.view_of(), sea_y_m, scale_x, world_scale, center_qx_f, center_qy_f,
     )?
 
     // Full-vista depth-aware Ocean mesh (257x257 interior + 4500m horizon ring)

@@ -1374,7 +1374,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     } else {
         write_line("dino_color_defs: loaded=${color_defs.len()} real ColorDefinitions from SeekFree PrimalGameData_BP")
     }
-    let map_sky = load_map_sky_settings(dirs.seekfree_root)
+    let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     if map_sky.loaded {

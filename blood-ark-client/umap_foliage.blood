@@ -233,29 +233,40 @@ priv fn select_prop_cluster_lod(
     if lods.len() <= 1u64 { return 0u64 }
     // Keep near foliage on LOD0/LOD1; use LOD2 for rocks >160m and distant horizon trees >220m;
     // use coarsest real 3D non-billboard LOD for far-horizon ridges (>340m) so 1.35km forests stay dense & fast!
-    let want = if is_foliage && cluster_dist_m > 340.0f32 && lods.len() > 3u64 {
+    let want = if is_foliage && cluster_dist_m > 420.0f32 && lods.len() > 3u64 {
         lods.len() - 1u64
-    } else if lods.len() > 2u64 && ((!is_foliage && cluster_dist_m > 160.0f32) || (is_foliage && cluster_dist_m > 220.0f32)) {
+    } else if lods.len() > 2u64 && ((!is_foliage && cluster_dist_m > 180.0f32) || (is_foliage && cluster_dist_m > 340.0f32)) {
         2u64
-    } else if cluster_dist_m > 55.0f32 {
+    } else if (!is_foliage && cluster_dist_m > 55.0f32) || (is_foliage && cluster_dist_m > 110.0f32) {
         1u64
     } else {
         0u64
     }
-    // Never pick a degenerate billboard-only LOD (< 24 non-billboard tris) when a real 3D LOD exists
+    let lod0_secs = 0u32
+    for si0 in 0..lods[0].sections.len() {
+        let s0 = lods[0].sections[si0]
+        let m0 = if s0.material_index >= 0i32 { s0.material_index.to_u64() } else { 0u64 }
+        let ms0 = if m0 < mat_bboard.len() { m0 } else if !mat_bboard.is_empty() { 0u64 } else { 9999u64 }
+        if ms0 < mat_bboard.len() && mat_bboard[ms0] { continue }
+        if s0.num_triangles > 0u32 { lod0_secs += 1u32 }
+    }
+    let min_secs = if is_foliage && lod0_secs >= 2u32 { 2u32 } else { 1u32 }
+    // Never pick a degenerate billboard-only LOD (or trunk-only LOD whose canopy became a billboard)
     let idx = want
     while idx > 0u64 {
         let l = lods[idx]
         if !l.vertices.is_empty() && l.indices.len() >= 72u64 && !l.sections.is_empty() {
             let valid_tris = 0u32
+            let valid_secs = 0u32
             for si in 0..l.sections.len() {
                 let sec = l.sections[si]
                 let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
                 let mslot = if midx < mat_bboard.len() { midx } else if !mat_bboard.is_empty() { 0u64 } else { 9999u64 }
                 if mslot < mat_bboard.len() && mat_bboard[mslot] { continue }
                 valid_tris += sec.num_triangles
+                if sec.num_triangles > 24u32 { valid_secs += 1u32 }
             }
-            if valid_tris >= 24u32 {
+            if valid_tris >= 24u32 && valid_secs >= min_secs {
                 return idx
             }
         }
@@ -712,7 +723,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
                 // Never draw an untextured opaque canopy proxy/card on foliage meshes (prevents white/grey cones)
                 if is_foliage_sec && !has_diff { continue }
                 let alpha_cut = match diff_copy {
-                    .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_sec { 0.44f32 } else { 0.0f32 }
+                    .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_sec { 0.3333f32 } else { 0.0f32 }
                     .None => 0.0f32
                 }
                 let mic_tr = if mslot < mat_tr.len() { mat_tr[mslot] } else { 1.0f32 }

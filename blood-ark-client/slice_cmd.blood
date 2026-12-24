@@ -65,7 +65,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         anim_time: 0.42f32,
         slice_radius_uu: 28000.0f32,
         horizon_radius_uu: 105000.0f32,
-        prop_radius_uu: 28000.0f32,
+        prop_radius_uu: 52000.0f32,
         include_far: true,
         cache_dir: "",
         use_cache: true,
@@ -159,7 +159,9 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
             cfg.out_path = a.clone(); i += 1u64
         }
     }
-    if !has_prop_r { cfg.prop_radius_uu = cfg.slice_radius_uu }
+    if !has_prop_r {
+        if cfg.slice_radius_uu > cfg.prop_radius_uu { cfg.prop_radius_uu = cfg.slice_radius_uu }
+    }
     if cfg.horizon_radius_uu < cfg.slice_radius_uu { cfg.horizon_radius_uu = cfg.slice_radius_uu }
     cfg
 }
@@ -202,9 +204,10 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let has_bc = ArkWgpuHost.has_bc() != 0i32
     let _ = ArkWgpuHost.clear_all_meshes()
 
-    // Load real cooked TheIsland lighting, PostProcess LUT, DayCycleManager3 & Sky Clouds
+    // Load real cooked TheIsland lighting, Matinee_MasterDayCycle, PostProcess LUT, DayCycleManager3 & Sky Clouds
     let t_sky0 = std.sys.Clock.now()
     let map_sky = load_map_sky_settings(dirs.seekfree_root)
+    apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     let t_sky1 = std.sys.Clock.now()

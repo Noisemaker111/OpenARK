@@ -740,6 +740,8 @@ static int32_t create_gpu_texture_2d(
 }
 
 #include "wgpu_land.h"
+#include "wgpu_ssr.h"
+#include "wgpu_env.h"
 
 static void release_mesh_slot(uint32_t slot) {
     if (slot >= MAX_MESH_SLOTS) return;
@@ -788,6 +790,7 @@ static void release_render_targets(void) {
     if (g_host.ssao_setup_view) { g_api.wgpuTextureViewRelease(g_host.ssao_setup_view); g_host.ssao_setup_view = NULL; }
     if (g_host.ssao_setup_tex) { g_api.wgpuTextureRelease(g_host.ssao_setup_tex); g_host.ssao_setup_tex = NULL; }
     ark_bloom_release_targets();
+    ark_ssr_release_bg();
     if (g_host.tonemap_view) { g_api.wgpuTextureViewRelease(g_host.tonemap_view); g_host.tonemap_view = NULL; }
     if (g_host.tonemap_tex) { g_api.wgpuTextureRelease(g_host.tonemap_tex); g_host.tonemap_tex = NULL; }
     if (g_host.light_atten_view) { g_api.wgpuTextureViewRelease(g_host.light_atten_view); g_host.light_atten_view = NULL; }
@@ -854,8 +857,10 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
     gtd.format = WGPUTextureFormat_R32Float;
     g_host.gbuf_depth_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &gtd);
     gtd.format = WGPUTextureFormat_RGBA16Float;
+    gtd.usage |= WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst;
     g_host.gbuf_dir_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &gtd);
     g_host.hdr_sky_tex  = g_api.wgpuDeviceCreateTexture(g_host.device, &gtd);
+    gtd.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
     if (!g_host.gbuf_nrm_tex || !g_host.gbuf_alb_tex || !g_host.gbuf_msk_tex || !g_host.light_atten_tex || !g_host.gbuf_depth_tex || !g_host.gbuf_dir_tex || !g_host.hdr_sky_tex) return -81;
     g_host.gbuf_nrm_view = g_api.wgpuTextureCreateView(g_host.gbuf_nrm_tex, NULL);
     g_host.gbuf_alb_view = g_api.wgpuTextureCreateView(g_host.gbuf_alb_tex, NULL);
@@ -996,6 +1001,7 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
         }
     }
     ark_bloom_create_bind_groups();
+    ark_ssr_create_bind_group();
     if (g_host.ssao_setup_bgl && g_host.ssao_setup_cb0 && g_host.ssao_setup_cb1 && g_host.clamp_sampler && g_host.nearest_sampler && g_host.default_white_view) {
         WGPUBindGroupEntry sse[6];
         for (uint32_t i = 0; i < 6u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; sse[i] = init; }
@@ -1217,6 +1223,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.def_light_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.def_light_bgl);
     if (g_host.skylight_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.skylight_bgl);
     if (g_host.basepass_ao_shader) g_api.wgpuShaderModuleRelease(g_host.basepass_ao_shader);
+    ark_ssr_release();
     if (g_host.sky_clouds_pipeline) g_api.wgpuRenderPipelineRelease(g_host.sky_clouds_pipeline);
     if (g_host.sky_clouds_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.sky_clouds_pipe_layout);
     if (g_host.sky_clouds_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.sky_clouds_bgl);
@@ -3761,28 +3768,7 @@ int32_t ark_wgpu_set_slot_emissive(
 int32_t ark_wgpu_mark_slot_kind(uint32_t slot, uint32_t kind) {
     if (!g_host.device || slot >= MAX_MESH_SLOTS) return -1;
     g_host.meshes[slot].slot_kind = (uint8_t)kind;
-    if (kind == SLOT_KIND_OCEAN) {
-        MeshSlot *om = &g_host.meshes[slot];
-        om->mat_data.flags[0] = 0.042f; om->mat_data.flags[1] = 0.088f;
-        om->mat_data.flags[2] = 0.018f; om->mat_data.flags[3] = 0.012f;
-        om->mat_data.tuning[0] = 0.035f; om->mat_data.tuning[1] = 0.54f;
-        om->mat_data.tuning[2] = 0.96f; om->mat_data.tuning[3] = 0.26f;
-        om->mat_data.emissive_col[0] = 0.006f; om->mat_data.emissive_col[1] = 0.036f;
-        om->mat_data.emissive_col[2] = 0.056f; om->mat_data.emissive_col[3] = 0.92f;
-        /* Physical water dielectric Fresnel (IOR 1.333 -> F0=0.02) & cooked BP_IslandWaterPlane optical response */
-        om->mat_data.o[0][0] = 0.02f;  om->mat_data.o[0][1] = 0.98f;  om->mat_data.o[0][2] = 0.15915494f; om->mat_data.o[0][3] = 2.4f;
-        om->mat_data.o[1][0] = 1.15f;  om->mat_data.o[1][1] = 0.10f;  om->mat_data.o[1][2] = 1.35f;       om->mat_data.o[1][3] = 1.05f;
-        om->mat_data.o[2][0] = 0.40f;  om->mat_data.o[2][1] = 0.55f;  om->mat_data.o[2][2] = 0.18f;       om->mat_data.o[2][3] = 0.28f;
-        om->mat_data.o[3][0] = 0.02f;  om->mat_data.o[3][1] = 0.08f;  om->mat_data.o[3][2] = 0.14f;       om->mat_data.o[3][3] = 0.62f;
-        om->mat_data.o[4][0] = 0.03f;  om->mat_data.o[4][1] = 0.26f;  om->mat_data.o[4][2] = 0.10f;       om->mat_data.o[4][3] = 0.72f;
-        om->mat_data.o[5][0] = 0.55f;  om->mat_data.o[5][1] = 2.60f;  om->mat_data.o[5][2] = 0.32f;       om->mat_data.o[5][3] = 0.88f;
-        om->mat_data.o[6][0] = 0.64f;  om->mat_data.o[6][1] = 0.50f;  om->mat_data.o[6][2] = 0.14f;       om->mat_data.o[6][3] = 0.32f;
-        om->mat_data.o[7][0] = 0.76f;  om->mat_data.o[7][1] = 0.60f;  om->mat_data.o[7][2] = 0.16f;       om->mat_data.o[7][3] = 0.04f;
-        om->mat_data.o[8][0] = 0.80f;  om->mat_data.o[8][1] = 0.14f;  om->mat_data.o[8][2] = 0.78f;       om->mat_data.o[8][3] = 0.22f;
-        om->mat_data.o[9][0] = 0.88f;  om->mat_data.o[9][1] = 0.76f;  om->mat_data.o[9][2] = 0.28f;       om->mat_data.o[9][3] = 0.26f;
-        om->mat_data.o[10][0] = 0.004f; om->mat_data.o[10][1] = 0.015f; om->mat_data.o[10][2] = 0.024f;   om->mat_data.o[10][3] = 0.08f;
-        om->mat_dirty = 1u;
-    }
+    if (kind == SLOT_KIND_OCEAN) ark_env_init_ocean_mat(&g_host.meshes[slot]);
     return 0;
 }
 
@@ -4516,205 +4502,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             }
         }
 
-        /* Read real cooked Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 parameters */
-        float pp_sat        = g_host.pp_cfg_set ? g_host.pp_cfg[0] : 1.0f;
-        float pp_contrast   = g_host.pp_cfg_set ? g_host.pp_cfg[1] : 0.0f;
-        float pp_sh_r       = g_host.pp_cfg_set ? g_host.pp_cfg[2] : 1.0f;
-        float pp_sh_g       = g_host.pp_cfg_set ? g_host.pp_cfg[3] : 1.0f;
-        float pp_sh_b       = g_host.pp_cfg_set ? g_host.pp_cfg[4] : 1.0f;
-        float pp_sh_amt     = g_host.pp_cfg_set ? g_host.pp_cfg[5] : 0.0f;
-        float pp_bloom_int  = g_host.pp_cfg_set ? g_host.pp_cfg[6] : 0.35f;
-        float pp_bloom_thr  = g_host.pp_cfg_set ? g_host.pp_cfg[7] : 1.0f;
-        float pp_dir_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[10] > 0.05f) ? g_host.pp_cfg[10] : 3.2f;
-        float pp_sky_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[11] > 0.01f) ? g_host.pp_cfg[11] : 0.25f;
-        float pp_ts_bright  = (g_host.pp_cfg_set && g_host.pp_cfg[12] > 0.1f)  ? g_host.pp_cfg[12] : 1.5f;
-        float pp_ts_r       = (g_host.pp_cfg_set && g_host.pp_cfg[13] > 0.05f) ? g_host.pp_cfg[13] : 1.0f;
-        float pp_ts_g       = (g_host.pp_cfg_set && g_host.pp_cfg[14] > 0.05f) ? g_host.pp_cfg[14] : 1.0f;
-        float pp_ts_b       = (g_host.pp_cfg_set && g_host.pp_cfg[15] > 0.05f) ? g_host.pp_cfg[15] : 1.0f;
-        float pp_ibl_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[17] > 0.05f) ? g_host.pp_cfg[17] : 0.5f;
-
-        /* Real UE 4.5 High HDR Bloom & FXAA constant buffers */
-        if (g_host.bloom_setup_cb0) {
-            float bs0[19 * 4]; memset(bs0, 0, sizeof(bs0));
-            bs0[0 * 4 + 2]  = 1.0f / (float)g_host.width;
-            bs0[0 * 4 + 3]  = 1.0f / (float)g_host.height;
-            bs0[18 * 4 + 0] = pp_bloom_thr; /* BloomThreshold */
-            bs0[18 * 4 + 1] = expo;  /* EyeAdaptation exposure into vs_bloom_setup_dxbc -> in1.x */
-            g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.bloom_setup_cb0, 0, bs0, sizeof(bs0));
-        }
-        {
-            uint32_t sw = (g_host.width > 1u) ? (g_host.width / 2u) : 1u;
-            uint32_t sh = (g_host.height > 1u) ? (g_host.height / 2u) : 1u;
-            for (uint32_t di = 0; di < 4u; di++) {
-                if (g_host.downsample_cb0[di]) {
-                    float ds0[4] = { 0.0f, 0.0f, 1.0f / (float)sw, 1.0f / (float)sh };
-                    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.downsample_cb0[di], 0, ds0, sizeof(ds0));
-                }
-                sw = (sw > 1u) ? (sw / 2u) : 1u;
-                sh = (sh > 1u) ? (sh / 2u) : 1u;
-            }
-        }
-        if (g_host.fxaa_cb0) {
-            /* [AntiAliasingQuality@2] r.PostProcessAAQuality=3 -> FPostProcessAntiAliasingPS3 exact FXAA params */
-            float fx0[25 * 4]; memset(fx0, 0, sizeof(fx0));
-            float inv_w = 1.0f / (float)g_host.width;
-            float inv_h = 1.0f / (float)g_host.height;
-            fx0[20 * 4 + 2] = 0.5f * inv_w;
-            fx0[20 * 4 + 3] = 0.5f * inv_h;
-            fx0[21 * 4 + 2] = 2.0f * inv_w;
-            fx0[21 * 4 + 3] = 2.0f * inv_h;
-            fx0[23 * 4 + 3] = 8.0f;   /* fxaaConsoleEdgeSharpness */
-            fx0[24 * 4 + 0] = 0.125f; /* fxaaConsoleEdgeThreshold */
-            fx0[24 * 4 + 1] = 0.05f;  /* fxaaConsoleEdgeThresholdMin */
-            g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.fxaa_cb0, 0, fx0, sizeof(fx0));
-        }
-
-        float dl_cb0[48 * 4]; memset(dl_cb0, 0, sizeof(dl_cb0));
-        memcpy(&dl_cb0[0], inv_vp, 64u);
-        dl_cb0[4 * 4 + 0] = camx; dl_cb0[4 * 4 + 1] = camy; dl_cb0[4 * 4 + 2] = camz; dl_cb0[4 * 4 + 3] = 1.0f;
-        dl_cb0[46 * 4 + 3] = 1.0f;
-        dl_cb0[47 * 4 + 3] = 1.0f;
-        float dl_cb1[6 * 4]; memset(dl_cb1, 0, sizeof(dl_cb1));
-        /* DayCycleManager3::SM4DirLightMult & GlobalTrueSkyColorMultiplier crisp sunlit directional key */
-        float sun_scale = pp_dir_mult * 0.42f;
-        dl_cb1[1 * 4 + 0] = sunr * sun_scale * pp_ts_r * 1.03f;
-        dl_cb1[1 * 4 + 1] = sung * sun_scale * pp_ts_g * 1.01f;
-        dl_cb1[1 * 4 + 2] = sunb * sun_scale * pp_ts_b * 0.95f;
-        dl_cb1[2 * 4 + 0] = sx;
-        dl_cb1[2 * 4 + 1] = sy;
-        dl_cb1[2 * 4 + 2] = sz;
-        uint32_t sh_en = (g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) ? 1u : 0u;
-        memcpy(&dl_cb1[5 * 4 + 0], &sh_en, 4u);
-        if (g_host.def_light_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.def_light_cb0, 0, dl_cb0, sizeof(dl_cb0));
-        if (g_host.def_light_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.def_light_cb1, 0, dl_cb1, sizeof(dl_cb1));
-
-        /* DayCycleManager3::SM4SkyLightMult & SkyIBLIntensityMultiplier cool sky ambient fill */
-        float sky_cb0[16]; memset(sky_cb0, 0, sizeof(sky_cb0));
-        sky_cb0[7] = fmaxf(0.13f, fminf(pp_sky_mult * 1.38f * pp_ibl_mult + 0.07f, 0.18f));
-        float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
-        sky_cb1[46 * 4 + 3] = 1.0f;
-        sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
-        float sky_gain = 0.46f + 0.26f * fminf(amb_sc, 1.2f);
-        float base_r = (hr * 0.36f + zr * 0.64f) * sky_gain * 0.92f + sunr * 0.04f;
-        float base_g = (hg * 0.36f + zg * 0.64f) * sky_gain * 0.98f + sung * 0.04f;
-        float base_b = (hb * 0.36f + zb * 0.64f) * sky_gain * 1.12f + sunb * 0.06f;
-        sky_cb1[115 * 4 + 0] = sunr * 0.18f * sx;
-        sky_cb1[115 * 4 + 1] = sunr * 0.18f * sy + (zr - hr) * 0.22f;
-        sky_cb1[115 * 4 + 2] = sunr * 0.18f * sz;
-        sky_cb1[115 * 4 + 3] = base_r;
-        sky_cb1[116 * 4 + 0] = sung * 0.18f * sx;
-        sky_cb1[116 * 4 + 1] = sung * 0.18f * sy + (zg - hg) * 0.22f;
-        sky_cb1[116 * 4 + 2] = sung * 0.18f * sz;
-        sky_cb1[116 * 4 + 3] = base_g;
-        sky_cb1[117 * 4 + 0] = sunb * 0.18f * sx;
-        sky_cb1[117 * 4 + 1] = sunb * 0.18f * sy + (zb - hb) * 0.22f;
-        sky_cb1[117 * 4 + 2] = sunb * 0.18f * sz;
-        sky_cb1[117 * 4 + 3] = base_b;
-        if (g_host.skylight_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb0, 0, sky_cb0, sizeof(sky_cb0));
-        if (g_host.skylight_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb1, 0, sky_cb1, sizeof(sky_cb1));
-
-        /* TAtmosphericFogPS<E_EnableAll> cb0/cb1 driven by real cooked AtmosphericFogComponent0
-         * (DistanceScale=16.0, StartDistance=2900.0 cm, FogMultiplier=2.0 from TheIsland.umap) */
-        if (g_host.atmo_fog_cb0 && g_host.atmo_fog_cb1) {
-            float atmo_dist_scale = (g_host.pp_cfg_set && g_host.pp_cfg[18] > 0.1f) ? g_host.pp_cfg[18] : 16.0f;
-            float atmo_start_cm   = (g_host.pp_cfg_set && g_host.pp_cfg[19] >= 0.0f) ? g_host.pp_cfg[19] : 2900.0f;
-            float atmo_fog_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[20] > 0.05f) ? g_host.pp_cfg[20] : 2.0f;
-            float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-            float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
-            memcpy(&af_cb1[0], inv_vp, 64u);
-            af_cb1[4 * 4 + 0] = camx; af_cb1[4 * 4 + 1] = camy; af_cb1[4 * 4 + 2] = camz; af_cb1[4 * 4 + 3] = 1.0f;
-            float near_inv = fabsf(inv_vp[15]) > 1e-6f ? inv_vp[15] : 8.333333f;
-            af_cb1[39 * 4 + 2] = -(near_inv - 1e-6f) * 0.01f;
-            af_cb1[39 * 4 + 3] = -near_inv * 0.01f;
-            af_cb1[43 * 4 + 0] = 0.0f;
-            af_cb1[43 * 4 + 1] = 0.0f;
-            af_cb1[43 * 4 + 2] = (camy > 1.0f ? camy * 100.0f : 100.0f);
-            af_cb1[104 * 4 + 0] = sx;
-            af_cb1[104 * 4 + 1] = sz;
-            af_cb1[104 * 4 + 2] = sy;
-            af_cb1[104 * 4 + 3] = 1.0f;
-            /* cb1[105].x = AtmosphericFogPower, cb1[106].x = scaled AtmosphericFogDistanceScale (calibrated to meter->cm inv_vp) */
-            af_cb1[105 * 4 + 0] = (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
-            af_cb1[105 * 4 + 1] = 1.75f;
-            af_cb1[105 * 4 + 2] = 0.0f;
-            af_cb1[105 * 4 + 3] = -100000.0f;
-            af_cb1[106 * 4 + 0] = fmaxf(3.2f, fminf(atmo_dist_scale * 0.32f, 5.2f));
-            af_cb1[106 * 4 + 1] = 1.0f;
-            af_cb1[106 * 4 + 2] = 1.0f;
-            af_cb1[106 * 4 + 3] = 8.0f;
-            af_cb1[107 * 4 + 0] = fmaxf(0.17f, atmo_start_cm * 0.000058f);
-            af_cb1[107 * 4 + 1] = 0.0f;
-            af_cb1[107 * 4 + 2] = 1.0f;
-            uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
-            float sky_rad = 5.4f + fminf(pp_ts_bright, 3.0f) * 1.25f;
-            af_cb1[109 * 4 + 0] = sunr * sky_rad * 0.72f * pp_ts_r;
-            af_cb1[109 * 4 + 1] = sung * sky_rad * 0.99f * pp_ts_g;
-            af_cb1[109 * 4 + 2] = sunb * sky_rad * 1.40f * pp_ts_b;
-            g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb0, 0, af_cb0, sizeof(af_cb0));
-            g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb1, 0, af_cb1, sizeof(af_cb1));
-        }
-
-        if (g_host.sky_clouds_cb && g_host.sky_clouds_ready) {
-            float sc_buf[52]; memset(sc_buf, 0, sizeof(sc_buf));
-            memcpy(&sc_buf[0], inv_vp, 64u);
-            sc_buf[16] = camx; sc_buf[17] = camy; sc_buf[18] = camz; sc_buf[19] = 1.0f;
-            sc_buf[20] = sx;   sc_buf[21] = sy;   sc_buf[22] = sz;   sc_buf[23] = 0.0f;
-            sc_buf[24] = dl_cb1[1 * 4 + 0] * 0.32f;
-            sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.32f;
-            sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.32f;
-            sc_buf[27] = 1.0f;
-            float c_boost = 0.88f + fminf(pp_ts_bright, 3.0f) * 0.25f;
-            sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
-            sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
-            sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
-            sc_buf[31] = 1.0f;
-            float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 0.95f));
-            float thresh = 1.0f - cov * 1.18f;
-            float inv_span = 1.0f / fmaxf(1.0f - thresh, 0.24f);
-            float tm = u_f[39];
-            /* cfg0: depth_thresh (strictly sky backdrop rt4_dep==1.0, never distant 1km trees!), depth_inv_span, inv_two_pi, inv_half_pi */
-            sc_buf[32] = 0.999992f; sc_buf[33] = 200000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
-            /* cfg1: cloud_thresh, cloud_inv_span, hor_fade_start, hor_fade_inv_span */
-            sc_buf[36] = thresh;   sc_buf[37] = inv_span; sc_buf[38] = 0.015f;      sc_buf[39] = 6.20f;
-            /* cfg2: pan_u1, pan_u2, max_alpha, layer_mix */
-            sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.84f; sc_buf[43] = 0.38f;
-            /* shade_lo & shade_hi from C_Sky_Cloud_Color / TheIsland_LessFog_Manual */
-            sc_buf[44] = 0.78f; sc_buf[45] = 0.86f; sc_buf[46] = 0.96f; sc_buf[47] = 0.0f;
-            sc_buf[48] = 1.14f; sc_buf[49] = 1.12f; sc_buf[50] = 1.08f; sc_buf[51] = 0.0f;
-            g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.sky_clouds_cb, 0, sc_buf, sizeof(sc_buf));
-        }
-
-        /* Exact UE 4.5 FPostProcessTonemapPS0 constant buffer driven by Global_PostProcess_Blueprint_C */
-        float tm_cb0[33 * 4]; memset(tm_cb0, 0, sizeof(tm_cb0));
-        float sat = (pp_sat > 0.1f && pp_sat < 2.5f) ? fminf(pp_sat * 1.08f, 1.35f) : 1.08f;
-        float inv_s = 1.0f - sat;
-        tm_cb0[18 * 4 + 1] = 1.0f + fmaxf(0.0f, fminf(pp_contrast, 0.35f)); /* FilmContrast */
-        /* ColorSaturation 3x3 matrix (Rec.709 / UE4 luma weights 0.3, 0.59, 0.11) */
-        tm_cb0[19 * 4 + 0] = sat + inv_s * 0.30f; tm_cb0[19 * 4 + 1] = inv_s * 0.59f;       tm_cb0[19 * 4 + 2] = inv_s * 0.11f;
-        tm_cb0[20 * 4 + 0] = inv_s * 0.30f;       tm_cb0[20 * 4 + 1] = sat + inv_s * 0.59f; tm_cb0[20 * 4 + 2] = inv_s * 0.11f;
-        tm_cb0[21 * 4 + 0] = inv_s * 0.30f;       tm_cb0[21 * 4 + 1] = inv_s * 0.59f;       tm_cb0[21 * 4 + 2] = sat + inv_s * 0.11f;
-        /* Filmic shoulder curve (r0 * 1.28) / (r0 + 0.40) preserving golden highlight luminance & rich shadows */
-        tm_cb0[22 * 4 + 1] = 1.0f; tm_cb0[22 * 4 + 3] = 0.40f;
-        tm_cb0[23 * 4 + 0] = 1.28f;
-        /* FilmShadowTint + FilmShadowTintAmount (cool shadows, pure warm sunlit highlights) */
-        float sh_blend = fmaxf(0.0f, fminf(pp_sh_amt, 1.0f)) * 0.38f;
-        tm_cb0[24 * 4 + 0] = 0.30f * 4.5f; tm_cb0[24 * 4 + 1] = 0.59f * 4.5f; tm_cb0[24 * 4 + 2] = 0.11f * 4.5f;
-        tm_cb0[25 * 4 + 0] = 1.0f;         tm_cb0[25 * 4 + 1] = 1.0f;         tm_cb0[25 * 4 + 2] = 1.0f;
-        tm_cb0[26 * 4 + 0] = (pp_sh_r - 1.0f) * sh_blend;
-        tm_cb0[26 * 4 + 1] = (pp_sh_g - 1.0f) * sh_blend;
-        tm_cb0[26 * 4 + 2] = (pp_sh_b - 1.0f) * sh_blend;
-        /* ColorScale0 = SceneColorTint, ColorScale1 = BloomIntensity; cb1 = dirt tint * intensity.
-         * EyeAdaptation exposure rides cb0[0].x into vs_tm_dxbc's in1.x. */
-        tm_cb0[0] = expo;
-        for (uint32_t c = 0; c < 3u; c++) {
-            tm_cb0[27 * 4 + c] = 1.0f;
-            tm_cb0[28 * 4 + c] = pp_bloom_int;
-        }
-        tm_cb0[32 * 4 + 1] = 1.0f;
-        float dirt = (g_host.pp_cfg_set && g_bloom.dirt_view) ? g_host.pp_cfg[44] : 0.0f;
-        float tm_cb1[4] = { dirt, dirt, dirt, 1.0f };
-        if (g_host.tonemap_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb0, 0, tm_cb0, sizeof(tm_cb0));
-        if (g_host.tonemap_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb1, 0, tm_cb1, sizeof(tm_cb1));
+        ark_env_update_frame_cbs(
+            u_f, inv_vp, camx, camy, camz, sx, sy, sz,
+            hr, hg, hb, fog_dens, zr, zg, zb, expo,
+            sunr, sung, sunb, amb_sc
+        );
     }
 
     /* Flush any dirty per-slot material bind groups once before encoding passes */
@@ -5060,6 +4852,8 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
 
     /* Pass 2.6: Real cooked UE 4.5 Sky Cloud Dome (T_Sky_Clouds_M + C_Sky_Cloud_Color + TheIsland_LessFog_Manual) on sky pixels */
     encode_sky_clouds_pass(enc, &fstats);
+    /* Pass 2.7: Screen-Space Reflections + Sky/Water Specular Reflections (wgpu_ssr.h) */
+    fstats.main_draw_calls += ark_ssr_encode(enc);
 
     /* Pass 2.75: Viewmodel Translucency (TorchFire_FPV Smoke/Heat + Additive Fire/Licks/Embers) AFTER sky & lighting,
      * exactly matching UE 4.5 RenderTranslucency order so translucent smoke dims bright sky cleanly behind additive fire! */
