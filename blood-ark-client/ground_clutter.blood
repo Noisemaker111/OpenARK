@@ -51,10 +51,14 @@ pub fn clutter_lcg_rgba(texels: u64) -> Vec<u8> {
     move out
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData::FMeshLayerResource::FMeshLayerResource (ShooterGame.pdb)
 priv fn clutter_min(a: u64, b: u64) -> u64 {
     if a < b { a } else { b }
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 priv struct ClutterMeshLayer {
     priv density: f32
     priv min_size: f32
@@ -64,11 +68,15 @@ priv struct ClutterMeshLayer {
     priv mesh_ref: i32
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 priv struct ClutterSet {
     priv layer_id: u64
     priv meshes: Vec<ClutterMeshLayer>
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 priv struct ClutterTag {
     priv name: str
     priv size: u64
@@ -160,6 +168,8 @@ priv fn parse_landscape_info_id(pkg: Ue4Package, d: [u8]) -> u64 {
     0u64
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 priv struct ClutterLandTile {
     priv base_x: f32
     priv base_y: f32
@@ -173,6 +183,8 @@ priv struct ClutterLandTile {
     priv alloc_id: Vec<u64>
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 priv struct ClutterLand {
     priv root_x: f32
     priv root_y: f32
@@ -185,6 +197,7 @@ priv struct ClutterLand {
 }
 
 /// Height in UE units at fractional component-local quad `(qx, qy)`.
+/// @derived FLandscapeComponentSceneProxy heightmap, as FLandscapeInfoPS rasterizes it (ShooterGame.pdb)
 priv fn clutter_height(land: ClutterLand, ti: u64, qx: f32, qy: f32) -> f32 {
     let q = land.tiles[ti].quads
     let cx = std.f32.clamp(qx, 0.0f32, q - 0.001f32)
@@ -206,6 +219,8 @@ priv fn clutter_height(land: ClutterLand, ti: u64, qx: f32, qy: f32) -> f32 {
     top + (bot - top) * fy
 }
 
+/// Helper of the stock clutter pass.
+/// @derived ULandscapeComponent::HeightmapTexture (ShooterGame.pdb)
 priv fn clutter_height_texel(land: ClutterLand, ti: u64, tx: u64, ty: u64) -> f32 {
     let tw = land.tiles[ti].height.top_mip.width
     let off = (ty * tw + tx) * 4u64
@@ -332,6 +347,8 @@ priv fn load_clutter_land(
     }
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 priv struct ClutterBucket {
     priv bytes: std.bytes.Bytes
     priv count: u32
@@ -343,6 +360,8 @@ priv struct ClutterBucket {
     priv max_z: f32
 }
 
+/// Helper of the stock clutter pass.
+/// @derived FGroundClutterTileGroup::FGroundClutterTileGroup (ShooterGame.pdb)
 priv fn new_clutter_bucket() -> ClutterBucket {
     ClutterBucket {
         bytes: std.bytes.Bytes.new(), count: 0u32,
@@ -472,6 +491,8 @@ priv fn generate_clutter(
     }
 }
 
+/// Helper of the stock clutter pass.
+/// @derived TGenerateClutterCS<false,false> output buffer (GlobalShaderCache-PCD3D_SM5.bin)
 priv fn push_clutter_instance(
     mut b: ClutterBucket,
     tf: UeAffineTransform,
@@ -514,6 +535,7 @@ priv fn open_clutter_import(
 }
 
 /// A section's material, followed into its own package when the mesh imports it.
+/// @derived FGroundClutterRenderData::FMeshLayerResource::FMeshLayerResource (ShooterGame.pdb)
 priv fn resolve_clutter_material(
     fd: std.os.Fd,
     pkg: Ue4Package,
@@ -529,6 +551,7 @@ priv fn resolve_clutter_material(
 }
 
 /// Draw batches for one mesh LOD, one per textured section, sharing `bucket`'s instances.
+/// @derived FGroundClutterRenderData::FMeshLayerResource::GetDynamicMeshElements (ShooterGame.pdb)
 priv fn emit_clutter_batches(
     fd: std.os.Fd,
     pkg: Ue4Package,
@@ -585,6 +608,7 @@ priv fn emit_clutter_batches(
 }
 
 /// Places one mesh layer's instances and emits its near (LOD0) and far (LOD1) batches.
+/// @derived FGroundClutterRenderData::FMeshLayerResource::GenerateTiles (ShooterGame.pdb)
 priv fn append_clutter_mesh(
     fd: std.os.Fd,
     pkg: Ue4Package,
@@ -690,6 +714,7 @@ pub fn load_island_ground_clutter(
 }
 
 /// What one `upload_prop_batches` call added to the scene.
+/// @derived FGroundClutterRenderData (ShooterGame.pdb)
 pub struct UploadedProps {
     pub next_slot: u32
     pub verts: u64
