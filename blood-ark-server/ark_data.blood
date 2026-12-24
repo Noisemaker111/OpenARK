@@ -1,0 +1,285 @@
+/// The ARK Data tab at an obelisk or transmitter on a cluster: the account's uploaded items and
+/// tames are listed, items move both ways and tames go up and come back, over the stock calls.
+namespace blood_ark_server
+
+/// Native upload limits.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame (0x00c8f9b0) MaxTributeItems 50, MaxTributeDinos 20, MaxTributeCharacters 10
+pub const ARK_ITEM_LIMIT: u64 = 50u64
+pub const ARK_DINO_LIMIT: u64 = 20u64
+pub const ARK_CHARACTER_LIMIT: i32 = 10i32
+
+/// How long after an ARK change a tame may be uploaded.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUploadDino_Implementation LastClientModifiedARKInventoryTime > 6
+const DINO_UPLOAD_AGAIN_MS: u64 = 6000u64
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache ShooterPlayerController ARK data calls
+pub fn add_ark_data_rpcs(mut c: ClassNetCache) {
+    let items = Vec.with_capacity<RpcParamDef>(2u64)
+    items.push(RpcParamDef { name: "ArkInventoryItems", ty: .DynamicArray { elem: .Struct { kind: .ItemNetInfo } } })
+    items.push(RpcParamDef { name: "bFinalBatch", ty: .Bool })
+    c.add_rpc(278u32, "ServerLoadArkInventoryItems", 0x00220CC0u32, items.clone())
+    c.add_rpc(251u32, "ServerAsyncLoadArkInventoryItems", 0x00220CC0u32, move items)
+    let move_item = Vec.with_capacity<RpcParamDef>(3u64)
+    move_item.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    move_item.push(RpcParamDef { name: "ItemId", ty: .Struct { kind: .ItemNetId } })
+    move_item.push(RpcParamDef { name: "RequestedQuantity", ty: .Int32 })
+    c.add_rpc(248u32, "ServerAddItemToArkInventory", 0x00220CC0u32, move_item.clone())
+    c.add_rpc(247u32, "ServerAddItemFromArkInventory", 0x00220CC0u32, move move_item)
+    c.add_rpc(359u32, "ServerUploadDino", 0x00220CC0u32, [RpcParamDef { name: "DownloadedDino", ty: .Object }])
+    c.add_rpc(280u32, "ServerLoadUploadedDinos", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(303u32, "ServerRequestDownloadDino", 0x00220CC0u32, [RpcParamDef { name: "DownloadedDino", ty: .Struct { kind: .ArkTributeDino } }])
+
+    let limits = Vec.with_capacity<RpcParamDef>(6u64)
+    limits.push(RpcParamDef { name: "LimitItems", ty: .Bool })
+    limits.push(RpcParamDef { name: "LimitDinos", ty: .Bool })
+    limits.push(RpcParamDef { name: "LimitCharacters", ty: .Bool })
+    limits.push(RpcParamDef { name: "MaxItems", ty: .Int32 })
+    limits.push(RpcParamDef { name: "MaxDinos", ty: .Int32 })
+    limits.push(RpcParamDef { name: "MaxCharacters", ty: .Int32 })
+    c.add_rpc(206u32, "ClientSetArkTributeLimits", 0x01020CC0u32, move limits)
+    let listed = Vec.with_capacity<RpcParamDef>(4u64)
+    listed.push(RpcParamDef { name: "forInventory", ty: .Object })
+    listed.push(RpcParamDef { name: "itemInfos", ty: .DynamicArray { elem: .Struct { kind: .ItemNetInfo } } })
+    listed.push(RpcParamDef { name: "bClear", ty: .Bool })
+    listed.push(RpcParamDef { name: "bFinalBatch", ty: .Bool })
+    c.add_rpc(146u32, "ClientLoadArkItems", 0x01020CC0u32, move listed)
+    c.add_rpc(140u32, "ClientFinishedLoadArkItems", 0x01020CC0u32, [RpcParamDef { name: "forInventory", ty: .Object }])
+    let added = Vec.with_capacity<RpcParamDef>(3u64)
+    added.push(RpcParamDef { name: "forInventory", ty: .Object })
+    added.push(RpcParamDef { name: "ItemInfo", ty: .Struct { kind: .ItemNetInfo } })
+    added.push(RpcParamDef { name: "bFromLoad", ty: .Bool })
+    c.add_rpc(127u32, "ClientAddItemToArk", 0x01020CC0u32, move added)
+    let removed = Vec.with_capacity<RpcParamDef>(2u64)
+    removed.push(RpcParamDef { name: "forInventory", ty: .Object })
+    removed.push(RpcParamDef { name: "RemovedItemID", ty: .Struct { kind: .ItemNetId } })
+    c.add_rpc(191u32, "ClientRemoveItemFromArk", 0x01020CC0u32, move removed)
+    c.add_rpc(139u32, "ClientFailedToAddItemFromArkInventory", 0x01020CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(230u32, "ClientUploadDino", 0x01020CC0u32, [RpcParamDef { name: "DownloadedDino", ty: .Object }])
+    c.add_rpc(232u32, "ClientUploadedDinosLoaded", 0x01020CC0u32, [RpcParamDef { name: "UploadedDinosDataListings", ty: .DynamicArray { elem: .Struct { kind: .ArkDinoListing } } }])
+    c.add_rpc(133u32, "ClientDownloadDinoRequestFinished", 0x01020CC0u32, [RpcParamDef { name: "Success", ty: .Bool }])
+}
+
+/// The survivor's UTC clock, which uploaded food keeps spoiling against.
+/// @derived ShooterGameServer.pdb FPlatformTime::SimpleUTCTimeSeconds
+priv fn ark_utc_secs() -> f64 needs { std.sys.Clock } {
+    (std.sys.Clock.wall().ns / 1_000_000_000i64).to_f64()
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::PrimalLocalProfile is the Steam account's
+fn ArkServer.ark_account(srv: ArkServer, pi: u64, ai: u64) -> u64 {
+    if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
+}
+
+/// Cooked rules of what may leave the server. An item that asks its Blueprint is refused, as that
+/// check is not run here.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanBeArkTributeItem (0x0081a6d0) bPreventUpload, bCanBeArkTributeItem, bUseBPPreventUpload
+fn ArkServer.may_upload_item(srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let package = package_of_class_path(item_spec(kind).blueprint_path)
+    !(read_cooked_class_bool(roots, package.clone(), "bPreventUpload") ?? false)
+        && (read_cooked_class_bool(roots, package.clone(), "bCanBeArkTributeItem") ?? true)
+        && !(read_cooked_class_bool(roots, package, "bUseBPPreventUpload") ?? false)
+}
+
+/// The item as the client shows it on the ARK, in the form an `ClientAddActorItem` carries it.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo
+fn ArkServer.ark_item_info(srv: ArkServer, pi: u64, id1: u32, id2: u32, item: TransferredItem) -> Option<RepPropValue> needs { std.sys.Clock } {
+    let shown = ActorInventory.new(0u64, NetworkGuid.invalid(), 1.0e9f32)
+    let copy = transferred_copy(item)
+    copy.equipped = false
+    let .Some(slot) = insert_transferred_item(mut shown, copy, srv.world_time_secs(), ark_utc_secs()) else { return .None }
+    shown.items[slot].id = ItemNetId { item_id1: id1, item_id2: id2 }
+    let args = srv.encode_client_add_item_for_peer(pi, NetworkGuid.invalid(), shown, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+    .Some(args[1].clone())
+}
+
+/// Lists the account's uploads and limits when the client opens the ARK data tab. Off a cluster the
+/// client keeps that list itself, and there is nothing to send.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::OnArkTributeAllClustersInventoryItemsLoaded ClientSetArkTributeLimits, LoadArkTriuteItems
+fn ArkServer.send_ark_items(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() { return }
+    let account = srv.ark_account(pi, ai)
+    let held = cluster_ark_items(srv.cluster_cfg, account)
+    let dinos = cluster_list_uploaded_dinos(srv.cluster_cfg, account).len()
+    let inv = srv.peers[pi].inv_comp_guid
+    let limits: Vec<RepPropValue> = [RepPropValue.Bool { v: held.len() >= ARK_ITEM_LIMIT }, .Bool { v: dinos >= ARK_DINO_LIMIT }, .Bool { v: false },
+        .Int32 { v: ARK_ITEM_LIMIT.to_u32().to_i32() }, .Int32 { v: ARK_DINO_LIMIT.to_u32().to_i32() }, .Int32 { v: ARK_CHARACTER_LIMIT }]
+    let _ = srv.send_pc_rpc(pi, "ClientSetArkTributeLimits", limits)
+    let infos = Vec.with_capacity<RepPropValue>(held.len())
+    for i in 0..held.len() {
+        if srv.ark_item_info(pi, held[i].id1, held[i].id2, held[i].item) is .Some(info) { infos.push(info) }
+    }
+    let _ = srv.send_pc_rpc(pi, "ClientLoadArkItems", [RepPropValue.Object { v: inv }, .Array { items: move infos }, .Bool { v: true }, .Bool { v: true }])
+    let _ = srv.send_pc_rpc(pi, "ClientFinishedLoadArkItems", [RepPropValue.Object { v: inv }])
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemToArkInventory_Implementation (0x00e96030)
+fn ArkServer.upload_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wanted: i32) needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || ai >= srv.inventories.len() { return }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    let it = srv.inventories[ai].items[slot]
+    if it.is_engram || !it.allow_removal || !srv.may_upload_item(it.kind) { return }
+    let account = srv.ark_account(pi, ai)
+    if cluster_ark_items(srv.cluster_cfg, account).len() >= ARK_ITEM_LIMIT { return }
+    let take = if wanted < 1i32 { 1u32 } else if wanted.to_u32() > it.quantity { it.quantity } else { wanted.to_u32() }
+    let world_now = srv.world_time_secs()
+    let utc = ark_utc_secs()
+    let item = TransferredItem {
+        kind: it.kind, quantity: take, slot_index: -1i32, durability: it.durability, equipped: false,
+        cryo_species_id: SPECIES_PLAYER, cryo_level: 0i32, cryo_name: "",
+        spoil_utc: if it.last_spoil > 0.0 { utc + (it.next_spoil - world_now) } else { 0.0 },
+        spoil_period: it.last_spoil, clip: it.clip, is_blueprint: it.is_blueprint,
+    }
+    // Stored before it is taken, so a failed write loses nothing.
+    let .Some((id1, id2)) = cluster_add_ark_item(srv.cluster_cfg, account, it.id.item_id1, it.id.item_id2, item) else { return }
+    let info = srv.ark_item_info(pi, id1, id2, item)
+    let worn = srv.inventories[ai].equipped_item_id == .Some(id)
+    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(id, take) else { return }
+    if worn && left == 0u32 {
+        srv.inventories[ai].equipped_item_id = .None
+        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
+    }
+    let inv = srv.peers[pi].inv_comp_guid
+    if left == 0u32 {
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv, id, false))
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv, id, left.to_i32()))
+    }
+    if info is .Some(shown) {
+        let _ = srv.send_pc_rpc(pi, "ClientAddItemToArk", [RepPropValue.Object { v: inv }, shown, .Bool { v: false }])
+    }
+    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemFromArkInventory_Implementation bServerAllowArkDownload, ClientFailedToAddItemFromArkInventory
+fn ArkServer.download_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wanted: i32) needs { std.sys.Fs, std.sys.Clock } {
+    if ai >= srv.inventories.len() { return }
+    let account = srv.ark_account(pi, ai)
+    let take = if wanted < 1i32 { 1u32 } else { wanted.to_u32() }
+    let .Some((item, left)) = cluster_take_ark_item(srv.cluster_cfg, account, id.item_id1, id.item_id2, take) else {
+        let _ = srv.send_pc_rpc(pi, "ClientFailedToAddItemFromArkInventory", Vec.new<RepPropValue>())
+        return
+    }
+    let inv = srv.peers[pi].inv_comp_guid
+    let _ = srv.send_pc_rpc(pi, "ClientRemoveItemFromArk", [RepPropValue.Object { v: inv }, id.to_prop_value()])
+    if left > 0u32 {
+        let rest = transferred_copy(item)
+        rest.quantity = left
+        if srv.ark_item_info(pi, id.item_id1, id.item_id2, rest) is .Some(shown) {
+            let _ = srv.send_pc_rpc(pi, "ClientAddItemToArk", [RepPropValue.Object { v: inv }, shown, .Bool { v: false }])
+        }
+    }
+    if insert_transferred_item(mut srv.inventories[ai], item, srv.world_time_secs(), ark_utc_secs()) is .Some(slot) {
+        let args = srv.encode_client_add_item_for_peer(pi, inv, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: true })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+    }
+    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+}
+
+/// One uploaded tame as the list shows it: its name, the stats that travel, class and ids.
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::AddArkTributeDino FARKTributeDinoListing, UPrimalCharacterStatusComponent::GetStatusValueString, APrimalCharacter::GetDescriptiveName " - Lvl "
+fn ArkServer.dino_listing(mut srv: ArkServer, rec: DinoTransferRecord) -> RepPropValue needs { std.sys.Fs } {
+    let package = srv.dino_registry.package_of(rec.class_name.clone()) ?? ""
+    let roots = srv.dino_registry.roots.clone()
+    let species = match read_cooked_class_value(roots, package.clone(), "DescriptiveName") {
+        .Some(.Str { v }) => "$v"
+        _ => rec.class_name.clone()
+    }
+    let name = if rec.tamed_name.is_empty() { species.clone() } else { rec.tamed_name.clone() }
+    let level = rec.base_level + rec.extra_level.to_u32().to_i32()
+    // Names and display forms are PrimalGameData `StatusValueDefinitions`; only what travels is listed.
+    let stats = Vec.with_capacity<RepPropValue>(20u64)
+    stats.push(.Str { v: "$name - Lvl $level ($species)" })
+    stats.push(.Str { v: "Health: ${ark_stat(rec.health)} / ${ark_stat(rec.max_health)}" })
+    stats.push(.Str { v: "Stamina: ${ark_stat(rec.stamina)} / ${ark_stat(rec.max_stamina)}" })
+    stats.push(.Str { v: "" })
+    stats.push(.Str { v: "" })
+    stats.push(.Str { v: "Food: ${ark_stat(rec.food)} / ${ark_stat(rec.max_food)}" })
+    for _ in 0..3u8 { stats.push(.Str { v: "" }) }
+    stats.push(.Str { v: "Melee Damage: ${ark_stat(rec.melee_damage_mult * 100.0f32)} %" })
+    for _ in 0..3u8 { stats.push(.Str { v: "" }) }
+    stats.push(.Float { v: rec.xp })
+    let (_, class, _) = srv.guid_cache.register_class_and_archetype(package, rec.class_name.clone(), Guid.zero())
+    stats.push(.Object { v: class })
+    let path = if rec.class_name.ends_with("_C") { rec.class_name[0u64..rec.class_name.len() - 2u64].clone() } else { rec.class_name.clone() }
+    stats.push(.Str { v: "Blueprint'${package.clone()}.$path'" })
+    stats.push(.UInt32 { v: rec.dino_id1 })
+    stats.push(.UInt32 { v: rec.dino_id2 })
+    // Zero is stock's "never expires": uploads here are kept until downloaded.
+    stats.push(.UInt32 { v: 0u32 })
+    .Struct { fields: move stats }
+}
+
+/// `%.1f`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueString (0x0057f9f0)
+priv fn ark_stat(v: f32) -> str {
+    let tenths = std.f32.round(v * 10.0f32).to_i64()
+    let sign = if tenths < 0i64 { "-" } else { "" }
+    let whole = if tenths < 0i64 { -tenths } else { tenths }
+    "$sign${whole / 10i64}.${whole % 10i64}"
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerLoadUploadedDinos_Implementation
+fn ArkServer.send_uploaded_dinos(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    let account = srv.ark_account(pi, ai)
+    let ids = cluster_list_uploaded_dinos(srv.cluster_cfg, account)
+    let listings = Vec.with_capacity<RepPropValue>(ids.len())
+    for i in 0..ids.len() {
+        let (id1, id2) = ids[i]
+        if cluster_peek_dino(srv.cluster_cfg, account, id1, id2) is .Some(rec) { listings.push(srv.dino_listing(rec)) }
+    }
+    let _ = srv.send_pc_rpc(pi, "ClientUploadedDinosLoaded", [RepPropValue.Array { items: move listings }])
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUploadDino_Implementation (0x00e71640) MaxTributeDinos, ClientUploadDino
+fn ArkServer.upload_tame(mut srv: ArkServer, pi: u64, ai: u64, guid: NetworkGuid) needs { std.sys.Fs, std.sys.Clock } {
+    let player = srv.player_id(pi)
+    let last: Option<u64> = try { .Some(srv.ark_changed_ms.get(player)?) } catch { std.NotFound { .. } => .None }
+    if last is .Some(at) && srv.last_now_ms < at + DINO_UPLOAD_AGAIN_MS { return }
+    let .Some(di) = srv.find_dino_actor_by_guid(pi, guid) else { return }
+    if cluster_list_uploaded_dinos(srv.cluster_cfg, srv.ark_account(pi, ai)).len() >= ARK_DINO_LIMIT { return }
+    if srv.upload_dino_to_cluster(pi, di) is .Ok(_) {
+        let _ = srv.ark_changed_ms.insert(player, srv.last_now_ms)
+        let _ = srv.send_pc_rpc(pi, "ClientUploadDino", [RepPropValue.Object { v: guid }])
+    }
+}
+
+/// Handles the ARK data calls on `ShooterPlayerController`. False when `rpc` is not one.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerLoadArkInventoryItems_Implementation, ServerAsyncLoadArkInventoryItems_Implementation (nothing on a cluster), ServerRequestDownloadDino_Implementation
+pub fn ArkServer.handle_ark_data_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let name = rpc.function_name.clone()
+    let load = name == "ServerLoadArkInventoryItems"
+    let up = name == "ServerAddItemToArkInventory"
+    let down = name == "ServerAddItemFromArkInventory"
+    if !(load || up || down || name == "ServerAsyncLoadArkInventoryItems" || name == "ServerUploadDino"
+        || name == "ServerLoadUploadedDinos" || name == "ServerRequestDownloadDino") { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return true }
+    if load {
+        srv.send_ark_items(pi, ai)
+    } else if (up || down) && rpc.args.len() >= 3u64 {
+        let .Object { v: comp } = rpc.args[0] else { return true }
+        if comp != srv.peers[pi].inv_comp_guid { return true }
+        let .Some(id) = parse_item_net_id(rpc.args[1]) else { return true }
+        let .Int32 { v: wanted } = rpc.args[2] else { return true }
+        if up { srv.upload_item(pi, ai, id, wanted) } else { srv.download_item(pi, ai, id, wanted) }
+        let player = srv.player_id(pi)
+        let _ = srv.ark_changed_ms.insert(player, srv.last_now_ms)
+    } else if name == "ServerUploadDino" && !rpc.args.is_empty() {
+        let .Object { v: guid } = rpc.args[0] else { return true }
+        srv.upload_tame(pi, ai, guid)
+    } else if name == "ServerLoadUploadedDinos" {
+        srv.send_uploaded_dinos(pi, ai)
+    } else if name == "ServerRequestDownloadDino" && !rpc.args.is_empty() {
+        let .Struct { fields } = rpc.args[0] else { return true }
+        if fields.len() < 22u64 { return true }
+        let .UInt32 { v: id1 } = fields[20] else { return true }
+        let .UInt32 { v: id2 } = fields[21] else { return true }
+        let account = srv.ark_account(pi, ai)
+        let came = srv.download_dino_from_cluster(pi, account, id1, id2).is_some()
+        let _ = srv.send_pc_rpc(pi, "ClientDownloadDinoRequestFinished", [RepPropValue.Bool { v: came }])
+    }
+    true
+}

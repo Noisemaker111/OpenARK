@@ -17,6 +17,7 @@ pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
 pub const CLUSTER_ARCHIVE_VERSION: u16 = 3u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
+pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
 
 /// Shared cross-cluster transfer configuration (`--cluster-dir <dir> --cluster-id <id>`).
 @derive(Eq, Show)
@@ -92,6 +93,8 @@ pub struct TransferredItem {
     pub spoil_period: f64
     /// A weapon's loaded rounds and chosen ammunition (version 3).
     pub clip: WeaponClip
+    /// A blueprint must come back as one, never as the item it makes.
+    pub is_blueprint: bool
 }
 
 /// Complete cross-cluster survivor snapshot (profile stats, engrams, inventory & cryopods).
@@ -205,7 +208,7 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         b.push_u32_le(it.quantity)
         b.push_u32_le(it.slot_index.to_u32())
         push_f32(mut b, it.durability)
-        b.push_byte(if it.equipped { 1u8 } else { 0u8 })
+        b.push_byte((if it.equipped { 1u8 } else { 0u8 }) | (if it.is_blueprint { 2u8 } else { 0u8 }))
         b.push_u16_le(it.cryo_species_id)
         b.push_u32_le(it.cryo_level.to_u32())
         push_len_str(mut b, it.cryo_name)
@@ -268,7 +271,7 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let quantity = read_u32_at(raw, mut pos)?
         let slot_index = read_u32_at(raw, mut pos)?.to_i32()
         let durability = read_f32_at(raw, mut pos)?
-        let equipped = read_u8_at(raw, mut pos)? != 0u8
+        let flags = read_u8_at(raw, mut pos)?
         let cryo_species_id = read_u16_at(raw, mut pos)?
         let cryo_level = read_u32_at(raw, mut pos)?.to_i32()
         let cryo_name = read_len_str_at(raw, mut pos)?
@@ -287,7 +290,8 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
             quantity,
             slot_index,
             durability,
-            equipped,
+            equipped: (flags & 1u8) != 0u8,
+            is_blueprint: (flags & 2u8) != 0u8,
             cryo_species_id,
             cryo_level,
             cryo_name: move cryo_name,
@@ -755,6 +759,7 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory, world_now: f64, utc_n
             spoil_utc: if it.last_spoil > 0.0 { utc_now + (it.next_spoil - world_now) } else { 0.0 },
             spoil_period: it.last_spoil,
             clip: it.clip,
+            is_blueprint: it.is_blueprint,
         })
     }
     out
@@ -781,22 +786,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
     inv.items = move kept
     inv.equipped_item_id = .None
     for i in 0..items.len() {
-        let ti = items[i]
-        // A stack cap of 1 keeps every uploaded stack separate, each with its own deadline.
-        let (iid, _, _) = inv.add_item_with_stack_cap(ti.kind, ti.quantity, ti.slot_index, 1u32)
-        if inv.find_by_id(iid) is .Some(slot) {
-            inv.items[slot].durability = ti.durability
-            inv.items[slot].clip = ti.clip
-            inv.items[slot].equipped = ti.equipped
-            if ti.spoil_period > 0.0 {
-                let left = ti.spoil_utc - utc_now
-                inv.items[slot].next_spoil = world_now + (if left < ti.spoil_period { left } else { ti.spoil_period })
-                inv.items[slot].last_spoil = ti.spoil_period
-            }
-            if ti.equipped {
-                inv.equipped_item_id = .Some(iid)
-            }
-        }
+        let _ = insert_transferred_item(mut inv, items[i], world_now, utc_now)
     }
 }
 
@@ -892,4 +882,150 @@ pub fn parse_cluster_net_exec_rpc(args: Vec<RepPropValue>) -> Option<ClusterRpcC
         return .Some(.DownloadDino { dino_id1: i0.to_u32(), dino_id2: i1.to_u32() })
     }
     .None
+}
+
+/// Adds one archived stack back into an inventory, returning its slot.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130)
+pub fn insert_transferred_item(mut inv: ActorInventory, ti: TransferredItem, world_now: f64, utc_now: f64) -> Option<u64> {
+    // A stack cap of 1 keeps every uploaded stack separate, each with its own deadline.
+    let (iid, _, _) = inv.add_item_with_stack_cap(ti.kind, ti.quantity, ti.slot_index, 1u32)
+    let .Some(slot) = inv.find_by_id(iid) else { return .None }
+    inv.items[slot].durability = ti.durability
+    inv.items[slot].clip = ti.clip
+    inv.items[slot].equipped = ti.equipped
+    inv.items[slot].is_blueprint = ti.is_blueprint
+    if ti.spoil_period > 0.0 {
+        let left = ti.spoil_utc - utc_now
+        inv.items[slot].next_spoil = world_now + (if left < ti.spoil_period { left } else { ti.spoil_period })
+        inv.items[slot].last_spoil = ti.spoil_period
+    }
+    if ti.equipped { inv.equipped_item_id = .Some(iid) }
+    .Some(slot)
+}
+
+/// One stack an account keeps on the ARK, under the item id the client names it by.
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::FArkTributeInventoryItem
+pub struct ArkItem {
+    pub id1: u32
+    pub id2: u32
+    pub item: TransferredItem
+}
+
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile ArkTribute profile, one per account per cluster
+pub fn ClusterConfig.ark_items_path(cfg: ClusterConfig, steam_id: u64) -> str {
+    "${cfg.root_dir()}/${steam_id}.items.arkcluster"
+}
+
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::GetArkTributeInventoryItems
+priv fn read_ark_items(path: str) -> Vec<ArkItem> needs { std.sys.Fs } fails { ClusterError } {
+    let out = Vec.new<ArkItem>()
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => fail cerr("cannot stat '$path'") }
+    if !there { return out }
+    let raw = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail cerr("cannot read '$path'") }
+    let pos = unwrap_and_verify(raw.view_of(), CLUSTER_RECORD_ARK_ITEMS)?
+    let count = read_u32_at(raw.view_of(), mut pos)?.to_u64()
+    if count > 4096u64 { fail cerr("too many items on the ARK") }
+    let ids = Vec.with_capacity<(u32, u32)>(count)
+    for _ in 0..count {
+        let id1 = read_u32_at(raw.view_of(), mut pos)?
+        ids.push((id1, read_u32_at(raw.view_of(), mut pos)?))
+    }
+    let items = read_transferred_items_at(raw.view_of(), mut pos)?
+    if items.len() != count { fail cerr("ARK item archive ids and items differ") }
+    for i in 0..items.len() {
+        let (id1, id2) = ids[i]
+        out.push(ArkItem { id1, id2, item: transferred_copy(items[i]) })
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::SaveProfile ArkTribute items
+priv fn encode_ark_items(entries: Vec<ArkItem>) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(64u64 + entries.len() * 64u64)
+    b.push_u32_le(entries.len().to_u32())
+    let items = Vec.with_capacity<TransferredItem>(entries.len())
+    for i in 0..entries.len() {
+        b.push_u32_le(entries[i].id1)
+        b.push_u32_le(entries[i].id2)
+        items.push(transferred_copy(entries[i].item))
+    }
+    push_transferred_items(mut b, items)
+    wrap_with_checksum(CLUSTER_RECORD_ARK_ITEMS, b.view_of())
+}
+
+/// @derived ShooterGameServer.pdb FArkTributeInventoryItem::operator=
+pub fn transferred_copy(t: TransferredItem) -> TransferredItem {
+    TransferredItem {
+        kind: t.kind, quantity: t.quantity, slot_index: t.slot_index, durability: t.durability, equipped: t.equipped,
+        cryo_species_id: t.cryo_species_id, cryo_level: t.cryo_level, cryo_name: t.cryo_name.clone(),
+        spoil_utc: t.spoil_utc, spoil_period: t.spoil_period, clip: t.clip, is_blueprint: t.is_blueprint,
+    }
+}
+
+/// What the account holds; nothing when the cluster is off or the archive cannot be read.
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::GetArkTributeInventoryItems
+pub fn cluster_ark_items(cfg: ClusterConfig, steam_id: u64) -> Vec<ArkItem> needs { std.sys.Fs } {
+    if !cfg.is_enabled() { return Vec.new<ArkItem>() }
+    try { read_ark_items(cfg.ark_items_path(steam_id))? } catch { ClusterError { .. } => Vec.new<ArkItem>() }
+}
+
+/// Adds a stack under an unused id and returns that id; `.None` leaves the archive untouched.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerAddToArkTributeInventory
+pub fn cluster_add_ark_item(cfg: ClusterConfig, steam_id: u64, id1: u32, id2: u32, item: TransferredItem) -> Option<(u32, u32)> needs { std.sys.Fs } {
+    if !cfg.is_enabled() { return .None }
+    let _ = try { std.sys.Fs.make_dir_all(cfg.root_dir())?; true } catch { std.sys.IoError { .. } => false }
+    let path = cfg.ark_items_path(steam_id)
+    let res: Option<(u32, u32)> = std.sys.Fs.with_lock(cfg.lock_path(), .Exclusive) {
+        let held: Option<Vec<ArkItem>> = try { .Some(read_ark_items(path)?) } catch { ClusterError { .. } => .None }
+        let .Some(entries) = held else { return .None }
+        let free = id2
+        while ark_item_at(entries, id1, free) is .Some(_) { free = free.wrapping_add(1u32) }
+        entries.push(ArkItem { id1, id2: free, item: transferred_copy(item) })
+        let bytes = encode_ark_items(entries)
+        std.sys.Fs.write_atomic(path, bytes.view_of()) catch { std.sys.IoError { .. } => return .None }
+        .Some((id1, free))
+    } catch { std.sys.IoError { .. } => .None }
+    res
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::FindArkTributeItem
+pub fn ark_item_at(entries: Vec<ArkItem>, id1: u32, id2: u32) -> Option<u64> {
+    for i in 0..entries.len() {
+        if entries[i].id1 == id1 && entries[i].id2 == id2 { return .Some(i) }
+    }
+    .None
+}
+
+/// Takes up to `quantity` of one stack off the ARK: the part taken and how many stay.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerAddFromArkTributeInventory
+pub fn cluster_take_ark_item(cfg: ClusterConfig, steam_id: u64, id1: u32, id2: u32, quantity: u32) -> Option<(TransferredItem, u32)> needs { std.sys.Fs } {
+    if !cfg.is_enabled() || quantity == 0u32 { return .None }
+    let path = cfg.ark_items_path(steam_id)
+    let res: Option<(TransferredItem, u32)> = std.sys.Fs.with_lock(cfg.lock_path(), .Exclusive) {
+        let held: Option<Vec<ArkItem>> = try { .Some(read_ark_items(path)?) } catch { ClusterError { .. } => .None }
+        let .Some(entries) = held else { return .None }
+        let .Some(at) = ark_item_at(entries, id1, id2) else { return .None }
+        let taken = transferred_copy(entries[at].item)
+        let left = if quantity < taken.quantity { taken.quantity - quantity } else { 0u32 }
+        taken.quantity = taken.quantity - left
+        let kept = Vec.with_capacity<ArkItem>(entries.len())
+        for i in 0..entries.len() {
+            if i == at && left == 0u32 { continue }
+            let item = transferred_copy(entries[i].item)
+            if i == at { item.quantity = left }
+            kept.push(ArkItem { id1: entries[i].id1, id2: entries[i].id2, item: move item })
+        }
+        let bytes = encode_ark_items(kept)
+        std.sys.Fs.write_atomic(path, bytes.view_of()) catch { std.sys.IoError { .. } => return .None }
+        .Some((move taken, left))
+    } catch { std.sys.IoError { .. } => .None }
+    res
+}
+
+/// Reads an uploaded dino without claiming it, for the upload list.
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::GetArkTributeDinosData
+pub fn cluster_peek_dino(cfg: ClusterConfig, owner_steam_id: u64, dino_id1: u32, dino_id2: u32) -> Option<DinoTransferRecord> needs { std.sys.Fs } {
+    if !cfg.is_enabled() { return .None }
+    let raw = std.sys.Fs.read(cfg.dino_archive_path(owner_steam_id, dino_id1, dino_id2)) catch { std.sys.IoError { .. } => return .None }
+    try { .Some(decode_dino_transfer(raw.view_of())?) } catch { ClusterError { .. } => .None }
 }

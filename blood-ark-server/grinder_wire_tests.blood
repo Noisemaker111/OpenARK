@@ -1,5 +1,5 @@
-/// The grinder's menu commands over a headless stock-protocol client. Only the recipes are read
-/// from cooked content.
+/// Items changing form or place over a headless stock-protocol client: the grinder's menu
+/// commands, and the ARK data tab of a cluster.
 namespace blood_ark_server
 
 priv fn grind_args(target: NetworkGuid, command: str, id: ItemNetId) -> Vec<RepPropValue> {
@@ -86,6 +86,153 @@ test "over UDP the grinder's Grind and GrindAllItems commands return the cooked 
     } catch {
         std.sys.IoError { .. } => false
     }
+    assert played
+    }
+}
+
+priv fn blueprints_held(inv: ActorInventory, kind: u16) -> u32 {
+    let n = 0u32
+    for it in inv.items { if it.kind == kind && it.is_blueprint { n += it.quantity } }
+    n
+}
+
+/// The ARK data calls the client was sent since it last looked.
+priv fn ark_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> str needs { std.sys.Net } {
+    let nc = build_player_controller_net_cache()
+    add_ark_data_rpcs(mut nc)
+    let mv = build_character_movement_net_cache()
+    let layout = build_player_controller_layout()
+    let news = ""
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, mv, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name.contains("Ark") || dec.blocks[j] is .Rpc { rpc: called, .. } && called.function_name.contains("Dino") {
+                    let .Rpc { rpc: said, .. } = dec.blocks[j] else { continue }
+                    news = "${news}${said.function_name}"
+                    for a in 0..said.args.len() {
+                        match said.args[a] {
+                            .Array { items } => {
+                                news = "${news}#${items.len()}"
+                                if items.len() > 0u64 && items[0] is .Struct { fields } && fields[0] is .Str { v } { news = "$news:$v" }
+                            }
+                            .Bool { v } => { news = "$news,$v" }
+                            _ => {}
+                        }
+                    }
+                    news = "$news;"
+                }
+            }
+        }
+    }
+    news
+}
+
+test "over UDP stacks and a tame go up to the ARK, are listed, come back once, and Element stays" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_ark_data")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("ARK data parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.configure_cluster("${tmp.path()}/cluster", "Ark", "a")
+        srv.dino_registry.roots = find_ark_content_roots("")
+        let (conn, pm, cache, pc, _, dino) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000783", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        srv.peers[0].blood_compat = false
+        srv.peers[0].package_map.use_stock_item_net_info = true
+        pm.use_stock_item_net_info = true
+        let account = srv.metadata[ai].steam_id
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        add_ark_data_rpcs(mut nc)
+        let own = srv.peers[0].inv_comp_guid
+        srv.inventories[ai].items.clear()
+        let (stone, _, _) = srv.inventories[ai].add_item(ITEM_STONE, 7u32, -1i32)
+        let (element, _, _) = srv.inventories[ai].add_item(ITEM_ELEMENT, 3u32, -1i32)
+        srv.inventories[ai].items[0].is_blueprint = true
+        for (item, n) in [(stone, 5i32), (element, 1i32)] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToArkInventory", [RepPropValue.Object { v: own }, item.to_prop_value(), .Int32 { v: n }], mut pm, cache)?
+        }
+        srv.poll_udp(qfd, gfd, 2u64)
+        assert blueprints_held(srv.inventories[ai], ITEM_STONE) == 2u32 && srv.inventories[ai].count_kind(ITEM_ELEMENT) == 3u32
+        let up = cluster_ark_items(srv.cluster_cfg, account)
+        assert up.len() == 1u64 && up[0].item.quantity == 5u32 && up[0].item.is_blueprint
+        srv.replicate_tick(gfd)
+        let _ = ark_news(cfd, mut conn, pc, mut pm, mut cache)
+
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerLoadArkInventoryItems", [RepPropValue.Array { items: Vec.new<RepPropValue>() }, .Bool { v: true }], mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 3u64)
+        srv.replicate_tick(gfd)
+        assert ark_news(cfd, mut conn, pc, mut pm, mut cache) == "ClientSetArkTributeLimits,false,false,false;ClientLoadArkItems#1,true,true;ClientFinishedLoadArkItems;"
+
+        // Three back, then the rest; a third ask finds nothing.
+        let held = ItemNetId { item_id1: up[0].id1, item_id2: up[0].id2 }
+        for n in [3i32, 9i32, 1i32] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemFromArkInventory", [RepPropValue.Object { v: own }, held.to_prop_value(), .Int32 { v: n }], mut pm, cache)?
+        }
+        // A tame waits six seconds after an ARK change.
+        srv.gameplay.is_tamed[0] = 1u8
+        srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
+        srv.metadata[0].tamed_name = "Pebble"
+        let id1 = srv.gameplay.dino_id1[0]
+        let id2 = srv.gameplay.dino_id2[0]
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUploadDino", [RepPropValue.Object { v: dino }], mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 4u64)
+        assert blueprints_held(srv.inventories[ai], ITEM_STONE) == 7u32 && cluster_ark_items(srv.cluster_cfg, account).is_empty()
+        assert srv.gameplay.is_dead[0] == 0u8
+        assert srv.inventories[ai].count_kind(ITEM_STONE) == 0u32
+        srv.replicate_tick(gfd)
+        assert ark_news(cfd, mut conn, pc, mut pm, mut cache).contains("ClientFailedToAddItemFromArkInventory;")
+
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUploadDino", [RepPropValue.Object { v: dino }], mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerLoadUploadedDinos", Vec.new<RepPropValue>(), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 20u64)
+        assert srv.gameplay.is_dead[0] == 1u8
+        srv.replicate_tick(gfd)
+        let told = ark_news(cfd, mut conn, pc, mut pm, mut cache)
+        assert told.contains("ClientUploadDino;") && told.contains("ClientUploadedDinosLoaded#1:Pebble - Lvl ")
+
+        let fields = Vec.new<RepPropValue>()
+        fields.push(.Int32 { v: 0i32 })
+        fields.push(.Str { v: "" })
+        fields.push(.Object { v: NetworkGuid.invalid() })
+        fields.push(.Array { items: Vec.new<RepPropValue>() })
+        for _ in 0..14u8 { fields.push(.Str { v: "" }) }
+        for _ in 0..2u8 { fields.push(.Float { v: 0.0f32 }) }
+        fields.push(.UInt32 { v: id1 })
+        fields.push(.UInt32 { v: id2 })
+        let actors = srv.actors.len()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestDownloadDino", [RepPropValue.Struct { fields: move fields }], mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 21u64)
+        assert srv.actors.len() == actors + 1u64 && srv.metadata[actors].tamed_name == "Pebble"
+        srv.replicate_tick(gfd)
+        assert ark_news(cfd, mut conn, pc, mut pm, mut cache).contains("ClientDownloadDinoRequestFinished,true;")
+        true
+    } catch { std.sys.IoError { .. } => false }
     assert played
     }
 }

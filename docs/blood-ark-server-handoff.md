@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-24
 
-**136 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**142 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -15,6 +15,7 @@
   groups gate only inviting, removing members and demolishing.
 - Aiming is shown to other players but does not slow movement on the server.
 - Text on items and signs, the bad-word filter and folders on the Ark data screen are not built.
+- The ARK data screen only works on a cluster, and survivors cannot be uploaded from it yet.
 
 ## What works now
 
@@ -38,12 +39,18 @@
 A survivor can drag a knocked-out creature, a body or a logged-off sleeper (cooked weights, PvE and war
 rules). The target is the nearest in reach, not the one looked at, and no stock client has seen it.
 
+## ARK data screen
+
+Items and tames go up, are listed with the limits, and come back, over the stock calls. Uploads never
+expire here. A blueprint used to come back from any cluster transfer as the real item; fixed.
+
 ## The count
 
-- 21 calls are new: 1 drag, 12 tribe governance, 4 folder and text box, 4 small survivor calls.
+- 27 calls are new: 6 ARK data (a seventh, tame download, was already counted though only our own
+  command reached it), 1 drag, 12 tribe governance, 4 folder and text box, 4 small survivor calls.
 - 5 already worked and had been left out of the old count (two weapon calls, tribe ownership
   transfer, and a 2-call arithmetic slip).
-- `docs/blood-ark-server-gaps.md` lists the 111 still missing that matter for play; 91 more are
+- `docs/blood-ark-server-gaps.md` lists the 105 still missing that matter for play; 91 more are
   admin, spectator, voice, mission and ship calls.
 
 ## Fixed on the way
@@ -60,4 +67,4 @@ passing at each landing.
 
 ## Next
 
-The Ark upload/download calls (the biggest missing block).
+Survivor upload and download from the ARK data screen, then paint, skins and item use.

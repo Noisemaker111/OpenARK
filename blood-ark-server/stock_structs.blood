@@ -41,6 +41,8 @@ pub enum StockStructKind {
     TribeAlliance
     TribeWar
     ServerCustomFolder
+    ArkDinoListing
+    ArkTributeDino
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -69,6 +71,31 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
     match k {
+        .ArkDinoListing => {
+            // FARKTributeDinoListing in offset order; DinoStats is a fixed array of 12.
+            f.push(.Str)
+            for _ in 0..12u8 { f.push(.Str) }
+            f.push(.Float)
+            f.push(.Object)
+            f.push(.Str)
+            f.push(.UInt32)
+            f.push(.UInt32)
+            f.push(.UInt32)
+        }
+        .ArkTributeDino => {
+            // FArkTributeEntity::UploadTime, then FARKTributeDino in offset order.
+            f.push(.Int32)
+            f.push(.Str)
+            f.push(.Object)
+            f.push(.DynamicArray { elem: .Byte })
+            f.push(.Str)
+            f.push(.Str)
+            for _ in 0..12u8 { f.push(.Str) }
+            f.push(.Float)
+            f.push(.Float)
+            f.push(.UInt32)
+            f.push(.UInt32)
+        }
         .ServerCustomFolder => {
             f.push(.Int32)
             f.push(.Str)
