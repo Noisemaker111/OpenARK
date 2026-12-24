@@ -27,6 +27,9 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
+    if actor_idx < srv.gameplay.len() {
+        let _ = srv.layout_char.set_by_name(mut vals, "bIsDead", .Bool { v: srv.gameplay.is_dead[actor_idx] != 0u8 })
+    }
     if srv.corpse_destroy_at(actor_idx) is .Some(at) {
         let _ = srv.layout_char.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
     }

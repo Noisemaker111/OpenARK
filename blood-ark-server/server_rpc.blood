@@ -839,28 +839,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     let pt = resolve_island_spawn_point(spawn_point_id, spawn_region_index, srv.collision)
                     .Some((pt, 0.0f32))
                 }
-                if respawn_pt is .Some((pt, yaw)) {
-                    srv.actors.px[ai] = pt.x
-                    srv.actors.py[ai] = pt.y
-                    srv.actors.pz[ai] = pt.z
-                    srv.actors.vx[ai] = 0.0f32
-                    srv.actors.vy[ai] = 0.0f32
-                    srv.actors.vz[ai] = 0.0f32
-                    srv.actors.yaw[ai] = yaw
-                    srv.actors.floor_z[ai] = pt.z
-                    srv.actors.health[ai] = srv.actors.max_health[ai]
-                    srv.actors.stamina[ai] = srv.actors.max_stamina[ai]
-                    srv.actors.mode[ai] = MODE_WALKING
-                    if ai < srv.gameplay.len() {
-                        srv.gameplay.is_dead[ai] = 0u8
-                        srv.gameplay.unconscious[ai] = 0u8
-                        srv.gameplay.torpor[ai] = 0.0f32
-                        srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
-                        srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
-                    }
-                    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(srv.peers[pi].char_guid, ViewTargetTransitionParams.instant()))
-                    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(srv.peers[pi].char_guid))
-                }
+                if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }
             }
         }
     }

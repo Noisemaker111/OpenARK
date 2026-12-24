@@ -193,11 +193,11 @@ priv fn ws_set_f64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, pro
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", 0i32, .None, ws_bytes_u64(std.f64.to_bits(v)))
 }
 
-priv fn ws_set_i32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
+fn ws_set_i32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "IntProperty", arr_index, .None, ws_bytes_i32(v))
 }
 
-priv fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u32) {
+fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u32) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
 }
 
@@ -205,20 +205,20 @@ priv fn ws_set_u16(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, pro
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt16Property", arr_index, .None, ws_bytes_u16(v))
 }
 
-priv fn ws_set_u64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u64) {
+fn ws_set_u64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u64) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt64Property", arr_index, .None, ws_bytes_u64(v))
 }
 
-priv fn ws_set_bool(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: bool) {
+fn ws_set_bool(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: bool) {
     let bv = if v { 1u8 } else { 0u8 }
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "BoolProperty", arr_index, .Bool { value: bv }, Vec.new<u8>())
 }
 
-priv fn ws_set_str(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, s: str) {
+fn ws_set_str(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, s: str) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "StrProperty", arr_index, .None, ws_bytes_fstring(s))
 }
 
-priv fn ws_set_obj_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, refs: Vec<i32>) {
+fn ws_set_obj_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, refs: Vec<i32>) {
     let elem_ty = ws_intern_name_idx(mut save, mut idx, "ObjectProperty")
     let b = std.bytes.Bytes.with_capacity(4u64 + refs.len() * 8u64)
     b.push_u32_le(refs.len().to_i32().to_u32())
@@ -283,7 +283,7 @@ priv fn ws_read_f64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i
     }
 }
 
-priv fn ws_read_i64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<i64> {
+fn ws_read_i64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<i64> {
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.Int { v }) => .Some(v)
         .Some(.UInt { v }) => .Some(v.to_i64())
@@ -291,7 +291,7 @@ priv fn ws_read_i64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i
     }
 }
 
-priv fn ws_read_u64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<u64> {
+fn ws_read_u64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<u64> {
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.UInt { v }) => .Some(v)
         .Some(.Int { v }) => if v >= 0i64 { .Some(v.to_u64()) } else { .None }
@@ -299,14 +299,14 @@ priv fn ws_read_u64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i
     }
 }
 
-priv fn ws_read_bool(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<bool> {
+fn ws_read_bool(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<bool> {
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.Bool { v }) => .Some(v)
         _ => .None
     }
 }
 
-priv fn ws_read_str(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<str> {
+fn ws_read_str(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<str> {
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.Str { v }) => .Some(v)
         .Some(.Name { v }) => .Some(v)
@@ -393,7 +393,7 @@ pub fn create_empty_ark_save(map_name: str) -> ArkSave {
 
 /// Finds an existing `is_item == 1` `SaveObject` owned by `owner_obj_idx` with matching `(id1, id2)`,
 /// or appends a new `SaveObject` at the end of `save.objects` without shifting any existing index.
-priv fn upsert_item_save_object(
+fn upsert_item_save_object(
     mut save: ArkSave,
     mut idx: SavePatchIndex,
     owner_obj_idx: i32,
@@ -999,62 +999,7 @@ pub fn sync_structures_into_save_indexed(
         }
     }
 
-    // Persist active player DeathBags
-    for bi in 0..death_bags.len() {
-        let bag_consumed = death_bags[bi].consumed
-        let bag_saved_idx = death_bags[bi].save_object_index
-        let bag_id = death_bags[bi].bag_id
-        let bx = death_bags[bi].x
-        let by = death_bags[bi].y
-        let bz = death_bags[bi].z
-        if bag_consumed && bag_saved_idx < 0i64 {
-            continue
-        }
-        let obj_idx: u64 = if bag_saved_idx >= 0i64 && bag_saved_idx.to_u64() < save.objects.len() {
-            bag_saved_idx.to_u64()
-        } else {
-            let cls_ref = ws_intern_name_idx(mut save, mut idx, "DeathItemCache_PlayerDeath_C")
-            let created_idx = save.objects.len()
-            let onames = Vec.with_capacity<NameRef>(1u64)
-            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
-            save.objects.push(SaveObject {
-                guid: Guid { a: bag_id, b: 0xDEADu32, c: 0xBA60u32, d: 0x0006u32 },
-                class_name: cls_ref,
-                is_item: 0i32,
-                names: move onames,
-                from_data_file: 0i32,
-                data_file_index: 0i32,
-                location: .Some(ActorTransform {
-                    x: bx,
-                    y: by,
-                    z: bz,
-                    pitch: 0.0f32,
-                    yaw: 0.0f32,
-                    roll: 0.0f32,
-                }),
-                properties_offset: 0i32,
-                trailing: 0i32,
-                properties: Vec.new<SaveProperty>(),
-                extra: Vec.new<u8>(),
-            })
-            death_bags[bi].save_object_index = created_idx.to_i64()
-            created_idx
-        }
-        let bag = death_bags[bi]
-        ws_set_u32(mut save, mut idx, obj_idx, "DeathBagID", 0i32, bag.bag_id)
-        ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, bag.owner_steam_id)
-        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, bag.owner_tribe_id)
-        ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, bag.owner_name.clone())
-        ws_set_f32(mut save, mut idx, obj_idx, "RemainingLifetime", 0i32, bag.remaining_lifetime)
-        ws_set_bool(mut save, mut idx, obj_idx, "bBagConsumed", 0i32, bag.consumed)
-        let item_refs = Vec.with_capacity<i32>(bag.inventory.items.len())
-        for ki in 0..bag.inventory.items.len() {
-            let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), bag.inventory.items[ki])
-            item_refs.push(item_obj_idx)
-            items_synced += 1u64
-        }
-        ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
-    }
+    items_synced += sync_remains_into_save(mut save, mut idx, mut death_bags)
 
     (structs_synced, items_synced)
 }
@@ -1075,32 +1020,8 @@ pub fn hydrate_structures_from_save(
         let cls_name = save.name_of(obj.class_name)
 
         // Check DeathBag first
-        if ws_read_u64(save, obj, "DeathBagID", 0i32) is .Some(bid_u64) {
-            let consumed = ws_read_bool(save, obj, "bBagConsumed", 0i32) ?? false
-            if consumed { continue }
-            let bid = bid_u64.to_u32()
-            if bid >= sw.next_bag_id { sw.next_bag_id = bid + 1u32 }
-            let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
-            let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
-            let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
-            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 200_000u64 + bid.to_u64(), 10_000.0f32)
-            inv.inv_guid = ig
-            items_loaded += loaded_it
-            sw.death_bags.push(DeathBag {
-                bag_id: bid,
-                actor_guid: ag,
-                inv_guid: ig,
-                x: loc.x,
-                y: loc.y,
-                z: loc.z,
-                owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
-                owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
-                owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
-                remaining_lifetime: ws_read_f32(save, obj, "RemainingLifetime", 0i32) ?? DEATH_BAG_LIFETIME_SECS,
-                consumed: false,
-                save_object_index: oi.to_i64(),
-                inventory: move inv,
-            })
+        if ws_read_u64(save, obj, "DeathBagID", 0i32) is .Some(bid) {
+            items_loaded += hydrate_remains(mut sw, save, oi, bid.to_u32(), mut guid_cache)
             continue
         }
 
@@ -1205,7 +1126,7 @@ pub fn hydrate_structures_from_save(
 // 3. Full World Hydration from `.ark` v9 Save (Players + Dinos + Status + Inventories)
 // ============================================================================
 
-priv fn hydrate_inventory_from_save_object(
+fn hydrate_inventory_from_save_object(
     save: ArkSave,
     obj: SaveObject,
     owner_actor_idx: u64,

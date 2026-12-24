@@ -68,6 +68,7 @@ pub struct PeerView {
     /// Other survivors' `ShooterPlayerState` channels; stock keeps player states always relevant.
     pub players: Vec<ActorChannel>
     pub foliage: Vec<FoliageChannel>
+    pub remains: Vec<SeenRemains>
     /// The client has been told its survivor is dead.
     pub death_told: bool
 }
@@ -82,6 +83,7 @@ pub fn PeerView.new() -> PeerView {
         pawns: Vec.new<SeenPawn>(),
         players: Vec.new<ActorChannel>(),
         foliage: Vec.new<FoliageChannel>(),
+        remains: Vec.new<SeenRemains>(),
         death_told: false,
     }
 }

@@ -91,7 +91,7 @@ priv fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move in
             srv.structures.structures[i].inventory = .Some(move inv)
         }
         .Bag { i } => {
-            if inv.items.is_empty() { srv.structures.death_bags[i].consumed = true }
+            if inv.items.is_empty() && srv.structures.death_bags[i].body_secs <= 0.0f32 { srv.structures.death_bags[i].consumed = true }
             srv.structures.death_bags[i].inventory = move inv
         }
         .Crate { i } => {

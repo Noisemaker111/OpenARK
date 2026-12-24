@@ -1,0 +1,501 @@
+/// What a dead survivor leaves: the old pawn stays as a lootable corpse holding the inventory, the
+/// player gets a new pawn on respawn, and a decomposed corpse leaves `DeathItemCache_PlayerDeath`.
+namespace blood_ark_server
+
+/// Cooked component name of the death cache's inventory (`SCS_Node.VariableName`).
+/// @derived ShooterGame/Content/PrimalEarth/Structures/DeathItemCache.uasset SCS_Node_2
+pub const DEATH_CACHE_INVENTORY: str = "PrimalInventoryBP_DeathItemCache_C1"
+
+/// A survivor's corpse while `body_secs > 0`, otherwise the dropped item cache.
+@derive(Eq, Show)
+pub struct DeathBag {
+    pub bag_id: u32
+    pub actor_guid: NetworkGuid
+    pub inv_guid: NetworkGuid
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw: f32
+    pub owner_steam_id: u64
+    pub owner_tribe_id: i32
+    pub owner_name: str
+    pub remaining_lifetime: f32
+    /// Seconds before the corpse decomposes; 0 for an item cache.
+    pub body_secs: f32
+    pub consumed: bool
+    pub save_object_index: i64
+    pub inventory: ActorInventory
+}
+
+/// One corpse or cache as one client knows it.
+pub struct SeenRemains {
+    pub guid: NetworkGuid
+    pub ch: ActorChannel
+    pub seen: u64
+}
+
+/// Moves what drops on death into `bag`; engrams and the Specimen Implant stay.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00)
+priv fn take_droppable_items(mut player_inv: ActorInventory, mut bag: ActorInventory) -> u64 {
+    let kept = Vec.new<InventoryItem>()
+    let moved = 0u64
+    for i in 0..player_inv.items.len() {
+        let it = player_inv.items[i]
+        if !it.drops_on_death() {
+            kept.push(it)
+            continue
+        }
+        let stored = it
+        stored.slot_index = -1i32
+        stored.equipped = false
+        stored.is_engram = false
+        stored.allow_removal = true
+        bag.items.push(stored)
+        moved += 1u64
+    }
+    bag.next_item_seq = player_inv.next_item_seq
+    player_inv.items = move kept
+    player_inv.equipped_item_id = .None
+    moved
+}
+
+/// Spawns a grounded item cache holding what `player_inv` drops; none when it drops nothing.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00)
+pub fn StructureWorld.spawn_death_bag(
+    mut sw: StructureWorld,
+    pos: Vec3,
+    col: CollisionWorld,
+    owner_steam_id: u64,
+    owner_tribe_id: i32,
+    owner_name: str,
+    mut player_inv: ActorInventory,
+    mut guid_cache: NetGuidCache,
+) -> Option<(u64, NetworkGuid, NetworkGuid, u64)> {
+    // Engrams and the Specimen Implant stay with the survivor: with nothing else there is no bag.
+    if !player_inv.has_droppable_items() {
+        return .None
+    }
+    let bid = sw.next_bag_id
+    sw.next_bag_id += 1u32
+    let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
+    let inv_guid = guid_cache.get_or_assign_static(actor_guid, DEATH_CACHE_INVENTORY, .None)
+    let bag_inv = ActorInventory.new(200_000u64 + bid.to_u64(), inv_guid, 10_000.0f32)
+    let moved_count = take_droppable_items(mut player_inv, mut bag_inv)
+    let bidx = sw.death_bags.len()
+    sw.death_bags.push(DeathBag {
+        bag_id: bid,
+        actor_guid,
+        inv_guid,
+        x: pos.x,
+        y: pos.y,
+        z: sw.cache_z(pos, col),
+        yaw: 0.0f32,
+        owner_steam_id,
+        owner_tribe_id,
+        owner_name: owner_name.clone(),
+        remaining_lifetime: DEATH_BAG_LIFETIME_SECS,
+        body_secs: 0.0f32,
+        consumed: false,
+        save_object_index: -1i64,
+        inventory: move bag_inv,
+    })
+    sw.rep_revision += 1u64
+    .Some((bidx, actor_guid, inv_guid, moved_count))
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) traces to the ground
+priv fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
+    let ground = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
+        .Some(sz) => sz
+        .None => col.ground_z_at(pos.x, pos.y, pos.z + 200.0f32, pos.z)
+    }
+    ground + 18.0f32
+}
+
+/// Ticks item cache decay timers (zero-alloc when empty!). Corpses decompose in `step_remains`.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::CheckForDeathCacheEmitter (0x009b1780)
+@budget(max_heap_allocs: 0)
+pub fn StructureWorld.step_decay(mut sw: StructureWorld, dt: f32) {
+    for i in 0..sw.death_bags.len() {
+        if sw.death_bags[i].consumed || sw.death_bags[i].body_secs > 0.0f32 { continue }
+        let rem = sw.death_bags[i].remaining_lifetime - dt
+        if rem <= 0.0f32 {
+            sw.death_bags[i].remaining_lifetime = 0.0f32
+            sw.death_bags[i].consumed = true
+        } else {
+            sw.death_bags[i].remaining_lifetime = rem
+        }
+    }
+}
+
+/// Turns dead survivor `ai` into a corpse that owns their dropped items, under their pawn's GUIDs.
+/// `.None` when this death already left one.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) the pawn keeps its UPrimalInventoryComponent
+pub fn ArkServer.leave_body(mut srv: ArkServer, ai: u64) -> Option<(NetworkGuid, NetworkGuid, u64)> {
+    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return .None }
+    if srv.structures.find_death_bag_by_inv_guid(srv.inventories[ai].inv_guid).is_some() { return .None }
+    let pawn = for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) { break srv.peers[pi].char_guid }
+    } else { NetworkGuid.invalid() }
+    let bid = srv.structures.next_bag_id
+    srv.structures.next_bag_id += 1u32
+    let actor_guid = if pawn.is_valid() { pawn } else { srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_Corpse_$bid") }
+    if !srv.inventories[ai].inv_guid.is_valid() {
+        srv.inventories[ai].inv_guid = srv.guid_cache.get_or_assign_static(actor_guid, "PrimalInventory1", .None)
+    }
+    let inv_guid = srv.inventories[ai].inv_guid
+    let max_weight = srv.inventories[ai].max_weight
+    let body_inv = ActorInventory.new(200_000u64 + bid.to_u64(), inv_guid, max_weight)
+    let moved = take_droppable_items(mut srv.inventories[ai], mut body_inv)
+    srv.structures.death_bags.push(DeathBag {
+        bag_id: bid,
+        actor_guid,
+        inv_guid,
+        x: srv.actors.px[ai],
+        y: srv.actors.py[ai],
+        z: srv.actors.pz[ai],
+        yaw: srv.actors.yaw[ai],
+        owner_steam_id: if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 },
+        owner_tribe_id: srv.gameplay.targeting_team[ai],
+        owner_name: if ai < srv.metadata.len() { srv.metadata[ai].player_name.clone() } else { "Survivor" },
+        remaining_lifetime: DEATH_BAG_LIFETIME_SECS,
+        body_secs: srv.corpse_lifespans.of(SPECIES_PLAYER, false),
+        consumed: false,
+        save_object_index: -1i64,
+        inventory: move body_inv,
+    })
+    srv.structures.rep_revision += 1u64
+    .Some((actor_guid, inv_guid, moved))
+}
+
+/// Gives every freshly dead survivor a corpse, and turns decomposed corpses into item caches.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DeathHarvestingFadeOut_Implementation (0x005289d0) DeathDestructionDepositInventoryClass
+pub fn ArkServer.step_remains(mut srv: ArkServer, dt: f32) {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined || !srv.survivor_is_dead(pi) { continue }
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if srv.kill_player_actor(ai) is .Some(_) { srv.log_net("[net-death] pi=$pi actor=$ai left a corpse") }
+    }
+    for i in 0..srv.structures.death_bags.len() {
+        if srv.structures.death_bags[i].consumed || srv.structures.death_bags[i].body_secs <= 0.0f32 { continue }
+        let left = srv.structures.death_bags[i].body_secs - dt
+        if left > 0.0f32 {
+            srv.structures.death_bags[i].body_secs = left
+            continue
+        }
+        srv.decompose_body(i)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00)
+priv fn ArkServer.decompose_body(mut srv: ArkServer, i: u64) {
+    srv.structures.death_bags[i].body_secs = 0.0f32
+    srv.structures.rep_revision += 1u64
+    if srv.structures.death_bags[i].inventory.items.is_empty() {
+        srv.structures.death_bags[i].consumed = true
+        return
+    }
+    let bid = srv.structures.death_bags[i].bag_id
+    let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
+    let inv_guid = srv.guid_cache.get_or_assign_static(actor_guid, DEATH_CACHE_INVENTORY, .None)
+    let pos = Vec3.new(srv.structures.death_bags[i].x, srv.structures.death_bags[i].y, srv.structures.death_bags[i].z)
+    let z = srv.structures.cache_z(pos, srv.collision)
+    srv.structures.death_bags[i].actor_guid = actor_guid
+    srv.structures.death_bags[i].inv_guid = inv_guid
+    srv.structures.death_bags[i].inventory.inv_guid = inv_guid
+    srv.structures.death_bags[i].z = z
+}
+
+/// Whether `guid` is a joined survivor's current pawn, which pawn replication carries.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) one channel per actor
+priv fn ArkServer.is_live_pawn(srv: ArkServer, guid: NetworkGuid) -> bool {
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state == .Joined && srv.peers[q].char_guid == guid { return true }
+    }
+    false
+}
+
+/// Spawns a corpse (the survivor pawn, dead) or an item cache on a new channel.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
+priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
+    let body = srv.structures.death_bags[i].body_secs > 0.0f32
+    let guid = srv.structures.death_bags[i].actor_guid
+    let pos = Vec3.new(srv.structures.death_bags[i].x, srv.structures.death_bags[i].y, srv.structures.death_bags[i].z)
+    let rot = Rotator { pitch: 0.0f32, yaw: srv.structures.death_bags[i].yaw, roll: 0.0f32 }
+    let team = srv.structures.death_bags[i].owner_tribe_id
+    let name = srv.structures.death_bags[i].owner_name.clone()
+    let layout = if body { build_shooter_character_layout() } else { build_stock_structure_layout(true) }
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
+    if body {
+        let at = srv.world_time_secs() + srv.structures.death_bags[i].body_secs.to_f64()
+        let _ = layout.set_by_name(mut vals, "bIsDead", .Bool { v: true })
+        let _ = layout.set_by_name(mut vals, "PlayerName", .Str { v: move name })
+        let _ = layout.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
+        let _ = layout.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: 0.0f32 })
+    } else {
+        let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move name })
+        let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: srv.structures.death_bags[i].inventory.items.len().to_i32() })
+    }
+    let archetype = if body { srv.stock_guids.bp_player_pawn_archetype } else { srv.struct_guids.death_bag_archetype }
+    let inv_layout = build_inventory_component_layout()
+    let inv_vals = inv_layout.default_values()
+    let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+    let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+    let shadow = RepState.new(inv_layout)
+    let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
+    subs.push(SubobjectRepEntry {
+        guid: srv.structures.death_bags[i].inv_guid,
+        class_guid: srv.stock_guids.inventory_component_class,
+        stably_named: true,
+        layout: move inv_layout,
+        live_values: move inv_vals,
+        rep_state: move shadow,
+    })
+    let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
+    let spawn = ActorSpawnHeader.dynamic(guid, archetype, pos, rot)
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        ch.replicate_properties_and_subobjects(
+            spawn, Vec.new<NetworkGuid>(), layout, vals, mut subs, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) {
+            srv.peers[pi].actor_spawns_sent += 1u64
+            srv.log_net("[net-remains] pi=$pi spawn body=$body ch=${ch.ch_index}")
+        }
+    }
+    let seen = SeenRemains { guid, ch: move ch, seen: srv.tick_count }
+    let slot = 0u64
+    while slot < srv.peers[pi].view.remains.len() && srv.peers[pi].view.remains[slot].guid.is_valid() { slot += 1u64 }
+    if slot == srv.peers[pi].view.remains.len() { srv.peers[pi].view.remains.push(move seen) } else { srv.peers[pi].view.remains[slot] = move seen }
+}
+
+/// Tells a client its open pawn channel is now an unpossessed dead body.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) DetachFromControllerPendingDestroy
+priv fn ArkServer.send_corpse_delta(mut srv: ArkServer, pi: u64, slot: u64) {
+    let vals = srv.peers[pi].view.remains[slot].ch.rep_state.values.clone()
+    let none = NetworkGuid.invalid()
+    for field in ["Owner", "Controller", "PlayerState", "CurrentWeapon"] {
+        let _ = srv.layout_char.set_by_name(mut vals, field, .Object { v: none })
+    }
+    let _ = srv.layout_char.set_by_name(mut vals, "bIsDead", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: 0.0f32 })
+    let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].view.remains[slot].guid)
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        srv.peers[pi].view.remains[slot].ch.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_char, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+/// Opens, updates and closes one client's corpse and item cache channels.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+pub fn ArkServer.replicate_remains(mut srv: ArkServer, pi: u64) {
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
+    for i in 0..srv.structures.death_bags.len() {
+        if srv.structures.death_bags[i].consumed { continue }
+        let guid = srv.structures.death_bags[i].actor_guid
+        if srv.is_live_pawn(guid) { continue }
+        if !srv.in_net_range(viewer, srv.structures.death_bags[i].x, srv.structures.death_bags[i].y, srv.structures.death_bags[i].z, NET_CULL_DIST_SQ) { continue }
+        let slot = 0u64
+        while slot < srv.peers[pi].view.remains.len() && srv.peers[pi].view.remains[slot].guid != guid { slot += 1u64 }
+        if slot == srv.peers[pi].view.remains.len() {
+            srv.open_remains(pi, i)
+            continue
+        }
+        srv.peers[pi].view.remains[slot].seen = srv.tick_count
+    }
+    for k in 0..srv.peers[pi].view.remains.len() {
+        let guid = srv.peers[pi].view.remains[k].guid
+        if !guid.is_valid() { continue }
+        let exists = for i in 0..srv.structures.death_bags.len() {
+            if !srv.structures.death_bags[i].consumed && srv.structures.death_bags[i].actor_guid == guid { break true }
+        } else { false }
+        if exists && srv.tick_count < srv.peers[pi].view.remains[k].seen + RELEVANT_TIMEOUT_TICKS { continue }
+        let close = srv.peers[pi].view.remains[k].ch.build_close_bunch(false)
+        let ch = close.ch_index
+        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        srv.peers[pi].view.remains[k].guid = NetworkGuid.invalid()
+    }
+}
+
+/// Keeps every client's channel on the old pawn open as the corpse, and leaves peer `pi` with a
+/// fresh, unopened pawn channel for a new pawn.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0) then APlayerController::ServerRestartPlayer
+priv fn ArkServer.hand_over_pawn(mut srv: ArkServer, pi: u64) {
+    let old = srv.peers[pi].char_guid
+    for q in 0..srv.peers.len() {
+        for k in 0..srv.peers[q].view.pawns.len() {
+            if srv.peers[q].view.pawns[k].char_guid != old { continue }
+            let ch = std.mem.replace(mut srv.peers[q].view.pawns[k].ch, ActorChannel.new(0u32, NetworkGuid.invalid(), srv.layout_char))
+            srv.peers[q].view.remains.push(SeenRemains { guid: old, ch: move ch, seen: srv.tick_count })
+            srv.send_corpse_delta(q, srv.peers[q].view.remains.len() - 1u64)
+            srv.peers[q].view.pawns[k].char_guid = NetworkGuid.invalid()
+        }
+    }
+    let next = ActorChannel.new(srv.take_channel(pi), NetworkGuid.invalid(), srv.layout_char)
+    let own = std.mem.replace(mut srv.peers[pi].char_channel, move next)
+    srv.peers[pi].view.remains.push(SeenRemains { guid: old, ch: move own, seen: srv.tick_count })
+    srv.send_corpse_delta(pi, srv.peers[pi].view.remains.len() - 1u64)
+}
+
+/// Restarts survivor `pi` at `pt`: a new pawn with a new inventory component; engrams, implant,
+/// level and XP carry over, and the corpse stays behind.
+/// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0)
+pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f32) {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] == 0u8 { return }
+    // Deaths that did not come through `kill_player_actor` leave their corpse now.
+    let _ = srv.kill_player_actor(ai)
+    srv.close_weapon(pi)
+    srv.hand_over_pawn(pi)
+    let cid = srv.peers[pi].handshake.client_id
+    let life = srv.structures.next_bag_id
+    let char_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_${cid}_$life")
+    srv.peers[pi].char_guid = char_guid
+    srv.peers[pi].char_channel.actor_guid = char_guid
+    srv.peers[pi].move_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "CharMoveComp", .None)
+    srv.peers[pi].status_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PlayerCharacterStatus", .None)
+    srv.peers[pi].inv_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
+    srv.inventories[ai].inv_guid = srv.peers[pi].inv_comp_guid
+    srv.inventories[ai].seed_stock_survivor_defaults()
+
+    srv.actors.px[ai] = pt.x
+    srv.actors.py[ai] = pt.y
+    srv.actors.pz[ai] = pt.z
+    srv.actors.vx[ai] = 0.0f32
+    srv.actors.vy[ai] = 0.0f32
+    srv.actors.vz[ai] = 0.0f32
+    srv.actors.yaw[ai] = yaw
+    srv.actors.floor_z[ai] = pt.z
+    srv.actors.health[ai] = srv.actors.max_health[ai]
+    srv.actors.stamina[ai] = srv.actors.max_stamina[ai]
+    srv.actors.mode[ai] = MODE_WALKING
+    srv.gameplay.is_dead[ai] = 0u8
+    srv.gameplay.unconscious[ai] = 0u8
+    srv.gameplay.torpor[ai] = 0.0f32
+    srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
+    srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
+    srv.gameplay.ai_state[ai] = AI_STATE_IDLE
+    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+
+    srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
+    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
+    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
+    let _ = srv.send_pc_rpc(pi, "ClientSetCameraMode", encode_client_set_camera_mode_args("FirstPerson"))
+    srv.equip_stock_fists(pi)
+}
+
+/// The dead pawn's weapon actor goes with it.
+/// @derived ShooterGameServer.pdb AShooterCharacter::Destroyed (0x00b05b70) DestroyInventory
+priv fn ArkServer.close_weapon(mut srv: ArkServer, pi: u64) {
+    if !srv.peers[pi].weapon_guid.is_valid() { return }
+    let ch = srv.peers[pi].weapon_channel.ch_index
+    let _ = try {
+        srv.peers[pi].conn.close_channel(ch, false)?
+        true
+    } catch { NetError { .. } => false }
+    srv.peers[pi].weapon_guid = NetworkGuid.invalid()
+}
+
+/// Writes every corpse and item cache into `save`; returns the items written.
+/// @derived ShooterGameServer.pdb UWorld::SaveToFile (object header + properties per actor)
+pub fn sync_remains_into_save(mut save: ArkSave, mut idx: SavePatchIndex, mut death_bags: Vec<DeathBag>) -> u64 {
+    let items_synced = 0u64
+    for bi in 0..death_bags.len() {
+        let bag_consumed = death_bags[bi].consumed
+        let bag_saved_idx = death_bags[bi].save_object_index
+        let bag_id = death_bags[bi].bag_id
+        if bag_consumed && bag_saved_idx < 0i64 {
+            continue
+        }
+        let obj_idx: u64 = if bag_saved_idx >= 0i64 && bag_saved_idx.to_u64() < save.objects.len() {
+            bag_saved_idx.to_u64()
+        } else {
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, "DeathItemCache_PlayerDeath_C")
+            let created_idx = save.objects.len()
+            let onames = Vec.with_capacity<NameRef>(1u64)
+            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
+            save.objects.push(SaveObject {
+                guid: Guid { a: bag_id, b: 0xDEADu32, c: 0xBA60u32, d: 0x0006u32 },
+                class_name: cls_ref,
+                is_item: 0i32,
+                names: move onames,
+                from_data_file: 0i32,
+                data_file_index: 0i32,
+                location: .Some(ActorTransform {
+                    x: death_bags[bi].x,
+                    y: death_bags[bi].y,
+                    z: death_bags[bi].z,
+                    pitch: 0.0f32,
+                    yaw: death_bags[bi].yaw,
+                    roll: 0.0f32,
+                }),
+                properties_offset: 0i32,
+                trailing: 0i32,
+                properties: Vec.new<SaveProperty>(),
+                extra: Vec.new<u8>(),
+            })
+            death_bags[bi].save_object_index = created_idx.to_i64()
+            created_idx
+        }
+        let bag = death_bags[bi]
+        ws_set_u32(mut save, mut idx, obj_idx, "DeathBagID", 0i32, bag.bag_id)
+        ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, bag.owner_steam_id)
+        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, bag.owner_tribe_id)
+        ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, bag.owner_name.clone())
+        ws_set_f32(mut save, mut idx, obj_idx, "RemainingLifetime", 0i32, bag.remaining_lifetime)
+        ws_set_f32(mut save, mut idx, obj_idx, "BodySecondsLeft", 0i32, bag.body_secs)
+        ws_set_bool(mut save, mut idx, obj_idx, "bBagConsumed", 0i32, bag.consumed)
+        let item_refs = Vec.with_capacity<i32>(bag.inventory.items.len())
+        for ki in 0..bag.inventory.items.len() {
+            let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), bag.inventory.items[ki])
+            item_refs.push(item_obj_idx)
+            items_synced += 1u64
+        }
+        ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
+    }
+    items_synced
+}
+
+/// Reads save object `oi` as a corpse or item cache into `sw`; returns the items read.
+/// @derived ShooterGameServer.pdb UWorld::SaveToFile (object header + properties per actor)
+pub fn hydrate_remains(mut sw: StructureWorld, save: ArkSave, oi: u64, bid: u32, mut guid_cache: NetGuidCache) -> u64 {
+    let obj = save.objects[oi]
+    if ws_read_bool(save, obj, "bBagConsumed", 0i32) ?? false { return 0u64 }
+    if bid >= sw.next_bag_id { sw.next_bag_id = bid + 1u32 }
+    let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let body_secs = ws_read_f32(save, obj, "BodySecondsLeft", 0i32) ?? 0.0f32
+    let body = body_secs > 0.0f32
+    let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), if body { "ShooterCharacter_Corpse_$bid" } else { "DeathItemCache_PlayerDeath_$bid" })
+    let ig = guid_cache.get_or_assign_static(ag, if body { "PrimalInventory1" } else { DEATH_CACHE_INVENTORY }, .None)
+    let (inv, loaded) = hydrate_inventory_from_save_object(save, obj, 200_000u64 + bid.to_u64(), 10_000.0f32)
+    inv.inv_guid = ig
+    sw.death_bags.push(DeathBag {
+        bag_id: bid,
+        actor_guid: ag,
+        inv_guid: ig,
+        x: loc.x,
+        y: loc.y,
+        z: loc.z,
+        yaw: loc.yaw,
+        owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
+        owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
+        owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+        remaining_lifetime: ws_read_f32(save, obj, "RemainingLifetime", 0i32) ?? DEATH_BAG_LIFETIME_SECS,
+        body_secs,
+        consumed: false,
+        save_object_index: oi.to_i64(),
+        inventory: move inv,
+    })
+    loaded
+}

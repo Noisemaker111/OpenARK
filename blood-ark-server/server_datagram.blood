@@ -325,7 +325,7 @@ fn ArkServer.process_ue_datagram(
                     }
                 }
             }
-        } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == CH_IDX_SHOOTER_CHARACTER {
+        } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == srv.peers[pi].char_channel.ch_index {
             let dummy = srv.layout_char.default_values()
             let empty_subs = Vec.new<SubobjectDecodeTarget>()
             let cg = srv.peers[pi].char_guid

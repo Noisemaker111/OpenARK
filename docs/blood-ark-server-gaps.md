@@ -96,7 +96,10 @@ Ranks, promotion, removal, rename, alliances, war and the tribe log are missing.
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
-real client. Respawn reuses the same pawn: no corpse stays and the client gets no new pawn.
+real client. Respawn gives the player a new pawn and leaves the old one as a lootable corpse for its
+cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
+save and restart (`player_remains.blood`). Missing: corpse harvesting and ragdoll, a corpse or cache
+for a survivor killed while logged out, and weapons or armour shown on the corpse.
 
 Spawn point list, fast travel, the Ark data upload/download screens and the taming list are stock client screens that get no answer. Also in this wave: ArkTribute item and dino upload protocol (today transfers use our own command).
 

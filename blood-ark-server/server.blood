@@ -665,8 +665,8 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi].package_map.use_stock_item_net_info = true
 }
 
-/// Kills a player actor (e.g. fatal combat damage or fall) and drops a grounded `DeathBag`
-/// containing all of their inventory items, replicating item removals to their connected peer.
+/// Kills a player actor (e.g. fatal combat damage or fall), leaving their corpse with their items
+/// and replicating the item removals to their connected peer. `.None` if this death already did.
 pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(NetworkGuid, NetworkGuid, u64)> {
     if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() {
         return .None
@@ -684,34 +684,19 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
             removed_ids.push(srv.inventories[ai].items[ki].id)
         }
     }
-    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    let pname = if ai < srv.metadata.len() { srv.metadata[ai].player_name.clone() } else { "Survivor" }
-    let tribe_id = srv.gameplay.targeting_team[ai]
-    let drop_res = srv.structures.spawn_death_bag(
-        pos,
-        srv.collision,
-        steam_id,
-        tribe_id,
-        pname,
-        mut srv.inventories[ai],
-        mut srv.guid_cache,
-    )
+    let .Some((body_guid, inv_guid, moved)) = srv.leave_body(ai) else { return .None }
     srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
-    if drop_res is .Some((_, bag_actor_guid, bag_inv_guid, moved_cnt)) {
-        srv.total_death_bags_dropped += 1u64
-        // Notify owning peer that their inventory items moved into the death bag
-        for pi in 0..srv.peers.len() {
-            if srv.peers[pi].player_actor_idx == .Some(ai) {
-                let ig = srv.peers[pi].inv_comp_guid
-                for ri in 0..removed_ids.len() {
-                    let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, removed_ids[ri], false))
-                }
+    srv.total_death_bags_dropped += 1u64
+    // Notify owning peer that their inventory items now belong to the corpse
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) {
+            let ig = srv.peers[pi].inv_comp_guid
+            for ri in 0..removed_ids.len() {
+                let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, removed_ids[ri], false))
             }
         }
-        return .Some((bag_actor_guid, bag_inv_guid, moved_cnt))
     }
-    .None
+    .Some((body_guid, inv_guid, moved))
 }
 
 /// Pushes the new stack sizes of actor `ai`'s inventory (after it ate) to every joined client.
@@ -769,6 +754,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)
+    srv.step_remains(dt)
     srv.step_structure_processors(dt.to_f64())
     srv.step_inventory_refresh()
     let _ = srv.cave_artifacts.step_respawns(dt)
@@ -847,16 +833,6 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             }
         }
         let _ = srv.broadcast_server_chat("VICTORY! ${boss_ev.victory_boss_name} defeated (+${boss_ev.victory_element} Element, $trophy_nm & Tek Engrams)!", true)
-    }
-    // Drop grounded DeathBags for any player who just died in combat with items on them
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx is .Some(ai) {
-            if ai < n && ai < srv.inventories.len() && srv.gameplay.is_dead[ai] != 0u8 && srv.inventories[ai].has_droppable_items() {
-                if srv.kill_player_actor(ai) is .Some(_) {
-                    srv.log_net("[net-death] pi=$pi actor=$ai dropped a death bag")
-                }
-            }
-        }
     }
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {

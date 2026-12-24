@@ -418,7 +418,7 @@ pub fn StructureGuidRegistry.register_all(mut cache: NetGuidCache) -> StructureG
             cdos.insert(k, cdo)
         }
     }
-    let bag_g = cache.register_static_path("/Game/PrimalEarth/Structures/DeathItemCache_PlayerDeath.DeathItemCache_PlayerDeath_C", Guid.zero())
+    let (_, _, bag_g) = cache.register_class_and_archetype("/Game/PrimalEarth/Structures/DeathItemCache_PlayerDeath", "DeathItemCache_PlayerDeath_C", Guid.zero())
     StructureGuidRegistry {
         guids_by_kind: move m,
         archetypes_by_kind: move cdos,
@@ -677,24 +677,6 @@ pub struct PlacedStructure {
     pub processor: ContainerProcessState
     /// World seconds a tribe member was last near (`LastInAllyRangeTime`); 0 until first seen.
     pub last_ally_secs: f64
-}
-
-/// Dropped player death item cache (`DeathItemCache_PlayerDeath_C`).
-@derive(Eq, Show)
-pub struct DeathBag {
-    pub bag_id: u32
-    pub actor_guid: NetworkGuid
-    pub inv_guid: NetworkGuid
-    pub x: f32
-    pub y: f32
-    pub z: f32
-    pub owner_steam_id: u64
-    pub owner_tribe_id: i32
-    pub owner_name: str
-    pub remaining_lifetime: f32
-    pub consumed: bool
-    pub save_object_index: i64
-    pub inventory: ActorInventory
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.
@@ -1448,92 +1430,6 @@ pub fn StructureWorld.request_bed_respawn(
         }
     }
     .Denied { reason: "bed not found" }
-}
-
-/// Spawns a grounded player death item cache (`DeathBag`) transferring all items from `player_inv`.
-pub fn StructureWorld.spawn_death_bag(
-    mut sw: StructureWorld,
-    pos: Vec3,
-    col: CollisionWorld,
-    owner_steam_id: u64,
-    owner_tribe_id: i32,
-    owner_name: str,
-    mut player_inv: ActorInventory,
-    mut guid_cache: NetGuidCache,
-) -> Option<(u64, NetworkGuid, NetworkGuid, u64)> {
-    // Engrams and the Specimen Implant stay with the survivor: with nothing else there is no bag.
-    if !player_inv.has_droppable_items() {
-        return .None
-    }
-    let bid = sw.next_bag_id
-    sw.next_bag_id += 1u32
-    let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
-    let inv_guid = guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
-    let bag_inv = ActorInventory.new(200_000u64 + bid.to_u64(), inv_guid, 10_000.0f32)
-    let kept = Vec.new<InventoryItem>()
-    let moved_count = 0u64
-    for i in 0..player_inv.items.len() {
-        let it = player_inv.items[i]
-        if !it.drops_on_death() {
-            kept.push(it)
-            continue
-        }
-        bag_inv.items.push(InventoryItem {
-            id: it.id,
-            kind: it.kind,
-            quantity: it.quantity,
-            slot_index: -1i32,
-            durability: it.durability,
-            equipped: false,
-            is_blueprint: it.is_blueprint,
-            is_engram: false,
-            allow_removal: true,
-            next_spoil: it.next_spoil,
-            last_spoil: it.last_spoil,
-        })
-        moved_count += 1u64
-    }
-    bag_inv.next_item_seq = player_inv.next_item_seq
-    player_inv.items = move kept
-    player_inv.equipped_item_id = .None
-
-    let gz = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
-        .Some(sz) => sz
-        .None => col.ground_z_at(pos.x, pos.y, pos.z + 200.0f32, pos.z)
-    }
-    let bidx = sw.death_bags.len()
-    sw.death_bags.push(DeathBag {
-        bag_id: bid,
-        actor_guid,
-        inv_guid,
-        x: pos.x,
-        y: pos.y,
-        z: gz + 18.0f32,
-        owner_steam_id,
-        owner_tribe_id,
-        owner_name: owner_name.clone(),
-        remaining_lifetime: DEATH_BAG_LIFETIME_SECS,
-        consumed: false,
-        save_object_index: -1i64,
-        inventory: move bag_inv,
-    })
-    sw.rep_revision += 1u64
-    .Some((bidx, actor_guid, inv_guid, moved_count))
-}
-
-/// Ticks death bag decay timers (zero-alloc when empty!).
-@budget(max_heap_allocs: 0)
-pub fn StructureWorld.step_decay(mut sw: StructureWorld, dt: f32) {
-    for i in 0..sw.death_bags.len() {
-        if sw.death_bags[i].consumed { continue }
-        let rem = sw.death_bags[i].remaining_lifetime - dt
-        if rem <= 0.0f32 {
-            sw.death_bags[i].remaining_lifetime = 0.0f32
-            sw.death_bags[i].consumed = true
-        } else {
-            sw.death_bags[i].remaining_lifetime = rem
-        }
-    }
 }
 
 // ============================================================================

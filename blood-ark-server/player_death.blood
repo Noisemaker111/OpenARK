@@ -26,7 +26,7 @@ pub fn add_death_rpcs(mut cache: ClassNetCache) {
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::DoServerCheckUnfreeze_Implementation (0x00e47dd0)
-priv fn ArkServer.survivor_is_dead(srv: ArkServer, pi: u64) -> bool {
+fn ArkServer.survivor_is_dead(srv: ArkServer, pi: u64) -> bool {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
     ai < srv.gameplay.len() && srv.gameplay.is_dead[ai] != 0u8
 }

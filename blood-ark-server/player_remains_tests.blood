@@ -1,0 +1,61 @@
+/// A survivor's corpse across a save and restart, and its decomposition into an item cache.
+namespace blood_ark_server
+
+test "a corpse and its items come back from the world save, then decompose into an item cache" {
+    provide { std.sys.Host } {
+        let ran = try { corpse_survives_restart()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn corpse_survives_restart() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_corpse_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    die_save_reload("${tmp.path()}/TheIsland.ark")?
+}
+
+priv fn die_save_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let srv = ArkServer.new("Saved", "TheIsland", 17795u16, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    srv.actors.push(WorldActor {
+        actor_id: 1u32, px: 500.0f32, py: 600.0f32, pz: 100.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+        health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 100.0f32, water_z: -200.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 100.0f32, 1i32, true, 1u32))
+    srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), pst.max_weight))
+    srv.metadata.push(ActorMetadata.player("Faller", 76561198000000042u64, "Tribe of Faller"))
+    let ai = 0u64
+    let _ = srv.inventories[ai].add_item(ITEM_WOOD, 30u32, -1i32)
+    assert srv.kill_player_actor(ai) is .Some(_)
+    assert srv.kill_player_actor(ai) is .None
+    let span = srv.corpse_lifespans.of(SPECIES_PLAYER, false)
+    assert span > 0.0f32
+    assert srv.structures.death_bags[0].body_secs == span
+    srv.step_remains(10.0f32)
+    assert srv.checkpoint_world_atomic()?.is_some()
+
+    let back = ArkServer.new("Restarted", "TheIsland", 17796u16, WorldActor.SoA.with_capacity(0u64))
+    back.on_fixture = true
+    back.load_cooked_content("")
+    let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+    assert loaded && back.structures.death_bags.len() == 1u64
+    assert back.structures.death_bags[0].body_secs == span - 10.0f32
+    assert back.structures.death_bags[0].yaw == 90.0f32
+    assert back.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) == 30u32
+    let body_guid = back.structures.death_bags[0].actor_guid
+
+    // The cache timer does not run while the corpse is still there.
+    back.structures.step_decay(10.0f32)
+    assert back.structures.death_bags[0].remaining_lifetime == DEATH_BAG_LIFETIME_SECS
+    back.step_remains(span)
+    assert back.structures.death_bags[0].body_secs == 0.0f32 && !back.structures.death_bags[0].consumed
+    assert back.structures.death_bags[0].actor_guid != body_guid
+    assert back.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) == 30u32
+    back.structures.step_decay(DEATH_BAG_LIFETIME_SECS)
+    assert back.structures.death_bags[0].consumed
+}
