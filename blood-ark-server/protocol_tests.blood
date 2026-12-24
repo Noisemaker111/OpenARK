@@ -96,7 +96,7 @@ fn probe_join(
                         }
                     }
                 } else if b.ch_type == CH_TYPE_ACTOR {
-                    let is_dino = b.ch_index >= CH_IDX_FIRST_DINO && b.ch_index < CH_IDX_FIRST_DINO + NEARBY_DINO_CHANNELS.to_u32()
+                    let is_dino = b.ch_index >= CH_IDX_FIRST_DINO && b.ch_index < CH_IDX_FIRST_DINO + CH_IDX_JOIN_DINOS
                     let is_pc = b.ch_index == CH_IDX_PLAYER_CONTROLLER
                     let opened = b.open
                     let ch = b.ch_index
@@ -199,9 +199,10 @@ test "stock and blood-ark-client peers get the same actors, HUD and Specimen Imp
             let blood = probe_join(mut srv, qfd, gfd, game_addr, c2, false, "Blood", "76561198000000222")?
             assert srv.shortcuts.count_of("shim:blood-client-raw-udp") == 1u64
 
-            // WorldSettings, GameState, PC, pawn, PlayerState and the Dodos.
+            // WorldSettings, GameState, PC, pawn, PlayerState and the Dodos; the second joiner is
+            // also told about the first.
             assert stock.actors.len() >= 7u64
-            assert stock.actors.len() == blood.actors.len()
+            assert blood.actors.len() > stock.actors.len()
             for i in 0..stock.actors.len() {
                 assert probe_has(blood.actors, stock.actors[i])
             }

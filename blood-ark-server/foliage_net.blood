@@ -1,0 +1,172 @@
+/// Harvested trees, rocks and bushes on the client. Stock hides an emptied instance of a map's
+/// `InstancedFoliageActor` component with the `MulticastHideInstance` RPC, shows it again with
+/// `MulticastShowInstance`, and replicates the component's `InstancesVisibility` bits, which hide
+/// what was already gone when the client learnt of the actor.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_UInstancedStaticMeshComponent_MulticastHideInstance (0x02c99df0) FunctionFlags
+pub const FUNC_FLAGS_HIDE_INSTANCE: u32 = 0x0082_4CC0u32
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_UInstancedStaticMeshComponent_MulticastShowInstance (0x02c9a210) FunctionFlags
+pub const FUNC_FLAGS_SHOW_INSTANCE: u32 = 0x0002_4CC0u32
+/// `bIsActive`, `bReplicates`, nine `USceneComponent` properties and `StaticMesh` come before it.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetLifetimeReplicatedProps (0x02583500), USceneComponent::GetLifetimeReplicatedProps
+pub const HANDLE_ISM_INSTANCES_VISIBILITY: u16 = 13u16
+
+/// One foliage actor a client has a channel for.
+pub struct FoliageChannel {
+    pub actor_guid: NetworkGuid
+    pub ch: ActorChannel
+}
+
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetLifetimeReplicatedProps (0x02583500)
+pub fn build_instanced_mesh_layout() -> RepLayout {
+    let l = RepLayout.new("InstancedStaticMeshComponent")
+    l.add(HANDLE_ISM_INSTANCES_VISIBILITY, "InstancesVisibility", .DynamicArray { elem: .UInt32 }, .None)
+    l
+}
+
+/// Fields 0..11 belong to the parent classes; this class adds `InstancesVisibility` and the three
+/// multicasts in name order, and `UHierarchicalInstancedStaticMeshComponent` adds none.
+/// @derived ShooterGameServer.pdb UClass::Link (0x01f84aa0) NetFields, FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+pub fn build_instanced_mesh_net_cache() -> ClassNetCache {
+    let c = ClassNetCache.new("InstancedStaticMeshComponent", 12u32, 16u32)
+    let hide = Vec.with_capacity<RpcParamDef>(2u64)
+    hide.push(RpcParamDef { name: "originalIndex", ty: .Int32 })
+    hide.push(RpcParamDef { name: "HitDirection", ty: .Vector })
+    c.add_rpc(13u32, "MulticastHideInstance", FUNC_FLAGS_HIDE_INSTANCE, move hide)
+    let show = Vec.with_capacity<RpcParamDef>(1u64)
+    show.push(RpcParamDef { name: "originalIndex", ty: .Int32 })
+    c.add_rpc(14u32, "MulticastShowInstance", FUNC_FLAGS_SHOW_INSTANCE, move show)
+    c
+}
+
+/// The `InstancedFoliageActor` a component belongs to.
+/// @derived UE4.5 cooked map export outer chain (Maps/TheIslandSubMaps/B2_Near_WIP.umap)
+pub fn ArkServer.foliage_actor_of(srv: ArkServer, component: NetworkGuid) -> NetworkGuid {
+    match srv.guid_cache.get_cloned(component) {
+        .Some(e) => e.outer
+        .None => NetworkGuid.invalid()
+    }
+}
+
+/// Instances each component holds, counted from the map's own instance list.
+/// @derived UE4.5 UInstancedStaticMeshComponent::PerInstanceSMData
+priv fn ArkServer.size_foliage_components(mut srv: ArkServer) {
+    if srv.respawns.sized_nodes == srv.foliage.nodes.len() { return }
+    srv.respawns.sizes = Map.new<u32, u32>()
+    for i in 0..srv.foliage.nodes.len() {
+        let key = srv.foliage.nodes[i].component_guid.val
+        let count = srv.foliage.nodes[i].instance_index + 1u32
+        if count > (srv.respawns.sizes.lookup(key) ?? 0u32) { srv.respawns.sizes.insert(key, count) }
+    }
+    srv.respawns.sized_nodes = srv.foliage.nodes.len()
+}
+
+/// One component's visibility words with its emptied instances cleared.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::HideInstance (0x02583760)
+priv fn ArkServer.hidden_words(srv: ArkServer, component: NetworkGuid, words: u64) -> Vec<RepPropValue> {
+    let bits = Vec.with_capacity<u32>(words)
+    for _ in 0..words { bits.push(0xFFFF_FFFFu32) }
+    for d in 0..srv.foliage.depleted_indices.len() {
+        let n = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()]
+        if n.component_guid != component { continue }
+        let w = (n.instance_index / 32u32).to_u64()
+        if w < words { bits[w] = bits[w] & (0xFFFF_FFFFu32 ^ (1u32 << (n.instance_index % 32u32))) }
+    }
+    let out = Vec.with_capacity<RepPropValue>(words)
+    for i in 0..words { out.push(.UInt32 { v: bits[i] }) }
+    out
+}
+
+/// Opens a foliage actor's channel and sends which of its instances are already gone.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, UInstancedStaticMeshComponent::PostNetReceive (0x02584a00)
+priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: NetworkGuid) {
+    srv.size_foliage_components()
+    let layout = RepLayout.new("InstancedFoliageActor")
+    let ch = ActorChannel.new(srv.take_channel(pi), actor, layout)
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    let spawn = ActorSpawnHeader.stably_named(actor)
+    // The open bunch names the actor; the bits follow, so only the words that differ are sent.
+    if (try {
+        ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, Vec.new<RepPropValue>(), flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if !srv.queue_peer_bunch(pi, move b, ex) { return }
+    }
+    let components = Vec.new<NetworkGuid>()
+    for d in 0..srv.foliage.depleted_indices.len() {
+        let guid = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()].component_guid
+        if srv.foliage_actor_of(guid) != actor || components.contains(guid) { continue }
+        components.push(guid)
+    }
+    let subs = Vec.new<SubobjectRepEntry>()
+    for i in 0..components.len() {
+        let count = srv.respawns.sizes.lookup(components[i].val) ?? 0u32
+        let words = ((count + 31u32) / 32u32).to_u64()
+        let ism = build_instanced_mesh_layout()
+        let all = Vec.with_capacity<RepPropValue>(words)
+        for _ in 0..words { all.push(.UInt32 { v: 0xFFFF_FFFFu32 }) }
+        let shadow = Vec.with_capacity<RepPropValue>(1u64)
+        shadow.push(.Array { items: move all })
+        let live = Vec.with_capacity<RepPropValue>(1u64)
+        live.push(.Array { items: srv.hidden_words(components[i], words) })
+        subs.push(SubobjectRepEntry {
+            guid: components[i],
+            class_guid: NetworkGuid.invalid(),
+            stably_named: true,
+            layout: move ism,
+            live_values: move live,
+            rep_state: RepState { values: move shadow },
+        })
+    }
+    if !subs.is_empty() {
+        if (try {
+            ch.replicate_properties_and_subobjects(spawn, Vec.new<NetworkGuid>(), layout, Vec.new<RepPropValue>(), mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            let _ = srv.queue_peer_bunch(pi, move b, ex)
+        }
+    }
+    srv.peers[pi].view.foliage.push(FoliageChannel { actor_guid: actor, ch: move ch })
+}
+
+/// The instances emptied or grown back since the last send, on channels already open.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0)
+priv fn ArkServer.send_foliage_changes(mut srv: ArkServer, pi: u64) {
+    let cache = build_instanced_mesh_net_cache()
+    for i in 0..srv.respawns.changes.len() {
+        let change = srv.respawns.changes[i]
+        let actor = srv.foliage_actor_of(change.component_guid)
+        for k in 0..srv.peers[pi].view.foliage.len() {
+            if srv.peers[pi].view.foliage[k].actor_guid != actor { continue }
+            let args = Vec.with_capacity<RepPropValue>(2u64)
+            args.push(.Int32 { v: change.instance_index.to_i32() })
+            if change.depleted { args.push(.Vector { v: Vec3.zero() }) }
+            let name = if change.depleted { "MulticastHideInstance" } else { "MulticastShowInstance" }
+            let ch = srv.peers[pi].view.foliage[k].ch.ch_index
+            if (try {
+                Option.Some(build_actor_rpc_bunch(ch, actor, cache, change.component_guid, NetworkGuid.invalid(), true, name, args, mut srv.peers[pi].package_map, srv.guid_cache)?)
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
+        }
+    }
+}
+
+/// Keeps one peer's foliage in step: changes first, then any actor whose emptied instances have
+/// just come into range.
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570), measured to the emptied instance
+pub fn ArkServer.replicate_foliage(mut srv: ArkServer, pi: u64) {
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
+    if srv.peers[pi].blood_compat { return }
+    srv.send_foliage_changes(pi)
+    for d in 0..srv.foliage.depleted_indices.len() {
+        let n = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()]
+        if !srv.in_net_range(viewer, n.x, n.y, n.z, NET_CULL_DIST_SQ) { continue }
+        let actor = srv.foliage_actor_of(n.component_guid)
+        if !actor.is_valid() { continue }
+        let known = false
+        for k in 0..srv.peers[pi].view.foliage.len() {
+            if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
+        }
+        if !known { srv.open_foliage_channel(pi, actor) }
+    }
+}

@@ -250,7 +250,7 @@ priv fn play_container_survival_protocol(qfd: std.os.Fd, gfd: std.os.Fd, cfd: st
     srv.poll_udp(qfd, gfd, 2u64)
     assert srv.peers[0].viewing_container == guid
     srv.replicate_tick(gfd)
-    assert_container_snapshot(cfd, mut conn, mut pm, mut cache, pc, actor_guid, guid)
+    assert_container_snapshot(cfd, mut conn, mut pm, mut cache, pc, actor_guid, guid, srv.peers[0].structure_channels[0].ch_index)
     if srv.structures.structures[0].inventory is .Some(before) {
         assert before.count_kind(ITEM_WOOD) == 1u32 && before.count_kind(ITEM_RAW_MEAT) == 1u32
     } else { assert false }
@@ -282,7 +282,7 @@ priv fn play_container_survival_protocol(qfd: std.os.Fd, gfd: std.os.Fd, cfd: st
     } else { assert false }
 }
 
-priv fn assert_container_snapshot(cfd: std.os.Fd, mut conn: NetConnection, mut pm: PackageMapClient, mut cache: NetGuidCache, pc: NetworkGuid, actor: NetworkGuid, inv: NetworkGuid) needs { std.sys.Net } {
+priv fn assert_container_snapshot(cfd: std.os.Fd, mut conn: NetConnection, mut pm: PackageMapClient, mut cache: NetGuidCache, pc: NetworkGuid, actor: NetworkGuid, inv: NetworkGuid, structure_ch: u32) needs { std.sys.Net } {
     let pc_layout = build_player_controller_layout()
     let pc_cache = build_player_controller_net_cache()
     let sub_cache = build_inventory_component_net_cache()
@@ -303,7 +303,7 @@ priv fn assert_container_snapshot(cfd: std.os.Fd, mut conn: NetConnection, mut p
         for i in 0..pkt.delivered_bunches.len() {
             let bunch = pkt.delivered_bunches[i].dup()
             if bunch.ch_type != CH_TYPE_ACTOR { continue }
-            if bunch.ch_index == CH_IDX_FIRST_STRUCTURE {
+            if bunch.ch_index == structure_ch {
                 let _ = try { process_actor_bunch(bunch, actor, false, layout, pc_cache, sub_cache, mut props, mut pm, mut cache)?; true } catch { NetError { .. } => false }
             } else if bunch.ch_index == CH_IDX_PLAYER_CONTROLLER {
                 let msg: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(bunch, pc, false, pc_layout, pc_cache, sub_cache, mut pc_values, mut pm, mut cache)?) } catch { NetError { .. } => .None }

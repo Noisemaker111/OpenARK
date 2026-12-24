@@ -102,7 +102,7 @@ pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<Str
     out.repair_interval = chain_f32(body, "RepairCheckInterval", 0i32, out.repair_interval)
     let period = chain_f32(body, "DecayDestructionPeriod", 0i32, 345600.0f32) * chain_f32(body, "DecayDestructionPeriodMultiplier", 0i32, 1.0f32) * chain_f32(settings, "DecayDestructionPeriodMultiplier", 0i32, 1.0f32)
     out.decay_secs = period.to_f64()
-    let cull = chain_f32(body, "NetCullDistanceSquared", 0i32, 225000000.0f32)
+    let cull = chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ)
     out.ally_range = std.f32.sqrt(cull)
     .Some(move out)
 }

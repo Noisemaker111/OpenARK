@@ -20,6 +20,14 @@ priv struct WireClient {
     priv step: u64
 }
 
+/// Which placed structure the server has open on channel `ch`; a closed one keeps its number.
+priv fn structure_of_channel(srv: ArkServer, ch: u32) -> u64 {
+    for k in 0..srv.peers[0].structure_channels.len() {
+        if srv.peers[0].structure_channels[k].ch_index == ch { return k }
+    }
+    WIRE_STRUCTURE_SLOTS
+}
+
 /// One server frame, then everything the client can read from its socket.
 priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, dt: f32) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     w.step += 1u64
@@ -46,8 +54,8 @@ priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: s
             let b = pkt.delivered_bunches[i].dup()
             if b.ch_type != CH_TYPE_ACTOR { continue }
             let ch = b.ch_index
-            if ch >= CH_IDX_FIRST_STRUCTURE && ch < CH_IDX_FIRST_STRUCTURE + WIRE_STRUCTURE_SLOTS.to_u32() {
-                let k = (ch - CH_IDX_FIRST_STRUCTURE).to_u64()
+            let k = structure_of_channel(srv, ch)
+            if k < WIRE_STRUCTURE_SLOTS {
                 if b.close { w.closed[k] = true; continue }
                 let props = layout_wall.default_values()
                 let _ = layout_wall.set_by_name(mut props, "ReplicatedHealth", .Float { v: w.health[k] })

@@ -1,0 +1,145 @@
+/// Other survivors on each client: their `ShooterPlayerState` always, their pawn while in range.
+namespace blood_ark_server
+
+/// `AShooterCharacter` updates at 18 Hz: every other 30 Hz tick.
+/// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter NetUpdateFrequency 18
+pub const PAWN_UPDATE_TICKS: u64 = 2u64
+
+/// Another survivor's pawn values as a simulated proxy.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps
+fn ArkServer.seen_pawn_props(srv: ArkServer, q: u64, actor: u64) -> Vec<RepPropValue> {
+    let none = NetworkGuid.invalid()
+    let vals = srv.build_char_props(actor, none, srv.peers[q].handshake.player_name.clone())
+    let _ = srv.layout_char.set_by_name(mut vals, "Instigator", .Object { v: srv.peers[q].char_guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "PlayerState", .Object { v: srv.peers[q].ps_guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "bIsConnected", .Bool { v: true })
+    if actor < srv.gameplay.len() {
+        let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor] })
+    }
+    if srv.peers[q].weapon_guid.is_valid() {
+        let _ = srv.layout_char.set_by_name(mut vals, "CurrentWeapon", .Object { v: srv.peers[q].weapon_guid })
+    }
+    vals
+}
+
+/// @derived ShooterGameServer.pdb APlayerState::GetLifetimeReplicatedProps, AShooterPlayerState::GetLifetimeReplicatedProps
+priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: u64) {
+    let cid = srv.peers[q].handshake.client_id
+    let name = srv.peers[q].handshake.player_name.clone()
+    let team = if actor < srv.gameplay.len() { srv.gameplay.targeting_team[actor] } else { TEAM_PLAYER_BASE + cid }
+    let vals = srv.layout_ps.default_values()
+    let _ = srv.layout_ps.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_ps.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
+    let _ = srv.layout_ps.set_by_name(mut vals, "PlayerName", .Str { v: name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut vals, "PlayerId", .Int32 { v: cid })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerName", .Str { v: name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: team })
+    let _ = srv.layout_ps.set_by_name(mut vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[q].handshake.steam_id}") })
+    let ch = ActorChannel.new(srv.take_channel(pi), srv.peers[q].ps_guid, srv.layout_ps)
+    let spawn = ActorSpawnHeader.dynamic(srv.peers[q].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+    srv.peers[pi].view.players.push(move ch)
+}
+
+/// Spawns, or sends the changes of, one other survivor's pawn and status component.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor
+priv fn ArkServer.send_pawn(mut srv: ArkServer, pi: u64, q: u64, actor: u64, slot: u64) {
+    let open = !srv.peers[pi].view.pawns[slot].ch.opened
+    let vals = srv.seen_pawn_props(q, actor)
+    let status_vals = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor)
+    let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
+    subs.push(SubobjectRepEntry {
+        guid: srv.peers[q].status_comp_guid,
+        class_guid: srv.stock_guids.status_component_class,
+        stably_named: true,
+        layout: build_player_status_component_layout(),
+        live_values: move status_vals,
+        rep_state: RepState { values: srv.peers[pi].view.pawns[slot].status.values.clone() },
+    })
+    let spawn = if open {
+        ActorSpawnHeader.dynamic(
+            srv.peers[q].char_guid,
+            srv.stock_guids.bp_player_pawn_archetype,
+            Vec3.new(srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor]),
+            Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor], roll: 0.0f32 },
+        )
+    } else {
+        ActorSpawnHeader.stably_named(srv.peers[q].char_guid)
+    }
+    let flags = ReplicationFlags { net_initial: open, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        srv.peers[pi].view.pawns[slot].ch.replicate_properties_and_subobjects(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_char, vals, mut subs, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        srv.peers[pi].view.pawns[slot].status = RepState { values: subs[0].rep_state.values.clone() }
+        if srv.queue_peer_bunch(pi, move b, ex) && open { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+}
+
+/// The joined peer whose survivor has this character GUID, with its actor row.
+/// @derived ShooterGameServer.pdb UWorld::Listen PlayerController per connection
+priv fn ArkServer.survivor_of(srv: ArkServer, char_guid: NetworkGuid) -> Option<(u64, u64)> {
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state != .Joined || srv.peers[q].char_guid != char_guid { continue }
+        let .Some(actor) = srv.peers[q].player_actor_idx else { continue }
+        if actor >= srv.actors.len() || actor >= srv.gameplay.len() || srv.actors.mode[actor] == MODE_NONE { continue }
+        return .Some((q, actor))
+    }
+    .None
+}
+
+/// Replicates every other joined survivor to peer `pi`.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), APlayerState bAlwaysRelevant
+pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
+    for q in 0..srv.peers.len() {
+        if q == pi || srv.peers[q].handshake.state != .Joined || !srv.peers[q].ps_guid.is_valid() { continue }
+        let .Some(actor) = srv.peers[q].player_actor_idx else { continue }
+        if actor >= srv.actors.len() || actor >= srv.gameplay.len() || srv.actors.mode[actor] == MODE_NONE { continue }
+        let known = false
+        for k in 0..srv.peers[pi].view.players.len() {
+            if srv.peers[pi].view.players[k].actor_guid == srv.peers[q].ps_guid { known = true }
+        }
+        if !known { srv.open_player_state(pi, q, actor) }
+        if !srv.in_net_range(viewer, srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor], NET_CULL_DIST_SQ) { continue }
+        let slot = 0u64
+        while slot < srv.peers[pi].view.pawns.len() && srv.peers[pi].view.pawns[slot].char_guid != srv.peers[q].char_guid { slot += 1u64 }
+        if slot == srv.peers[pi].view.pawns.len() {
+            let pawn = SeenPawn {
+                char_guid: srv.peers[q].char_guid,
+                ch: ActorChannel.new(srv.take_channel(pi), srv.peers[q].char_guid, srv.layout_char),
+                status: RepState.new(srv.layout_player_status),
+                seen: srv.tick_count,
+            }
+            // A slot whose channel closed is taken over.
+            slot = 0u64
+            while slot < srv.peers[pi].view.pawns.len() && srv.peers[pi].view.pawns[slot].char_guid.is_valid() { slot += 1u64 }
+            if slot == srv.peers[pi].view.pawns.len() { srv.peers[pi].view.pawns.push(move pawn) } else { srv.peers[pi].view.pawns[slot] = move pawn }
+        }
+        srv.peers[pi].view.pawns[slot].seen = srv.tick_count
+        if !srv.peers[pi].view.pawns[slot].ch.opened || srv.tick_count % PAWN_UPDATE_TICKS == 0u64 {
+            srv.send_pawn(pi, q, actor, slot)
+        }
+    }
+    for k in 0..srv.peers[pi].view.pawns.len() {
+        if !srv.peers[pi].view.pawns[k].char_guid.is_valid() { continue }
+        // A survivor who left goes at once; one out of range after the relevancy timeout.
+        let left = srv.survivor_of(srv.peers[pi].view.pawns[k].char_guid).is_none()
+        if !left && srv.tick_count < srv.peers[pi].view.pawns[k].seen + RELEVANT_TIMEOUT_TICKS { continue }
+        let close = srv.peers[pi].view.pawns[k].ch.build_close_bunch(false)
+        let ch = close.ch_index
+        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        srv.peers[pi].view.pawns[k].char_guid = NetworkGuid.invalid()
+    }
+}

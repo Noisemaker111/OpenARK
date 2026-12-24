@@ -27,6 +27,8 @@ pub struct DinoAi {
     pub hunts_players: bool
     /// Bit `n` set: it attacks wild dinos of named team `n` on sight.
     pub hunts: u64
+    /// How far from a client it stays replicated, squared.
+    pub net_cull_sq: f32
 }
 
 /// The row value before cooked content is applied: the species table stays in charge.
@@ -48,6 +50,7 @@ pub fn DinoAi.unread() -> DinoAi {
         flees: false,
         hunts_players: false,
         hunts: 0u64,
+        net_cull_sq: NET_CULL_DIST_SQ,
     }
 }
 
@@ -173,6 +176,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
+        net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,

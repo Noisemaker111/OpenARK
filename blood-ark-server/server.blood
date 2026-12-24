@@ -27,13 +27,11 @@ pub const CH_IDX_SHOOTER_CHARACTER: u32 = 7u32
 
 pub const CH_IDX_FIRST_DINO: u32 = 8u32
 
-pub const NEARBY_DINO_CHANNELS: u64 = 4u64
+pub const BEACH_DODOS: u64 = 4u64
 
 pub const CH_IDX_FOLIAGE_MANAGER: u32 = 12u32
 
 pub const CH_IDX_FIRST_STRUCTURE: u32 = 13u32
-
-pub const MAX_REPLICATED_STRUCTURES_PER_PEER: u64 = 16u64
 
 pub const CH_IDX_PLAYER_WEAPON: u32 = 30u32
 
@@ -75,6 +73,7 @@ pub struct PeerSession {
     pub dino_actor_indices: Vec<u64>
     pub dino_guids: Vec<NetworkGuid>
     pub dino_inv_guids: Vec<NetworkGuid>
+    pub view: PeerView
     pub structure_channels: Vec<ActorChannel>
     pub structure_indices: Vec<u64>
     pub structure_guids: Vec<NetworkGuid>
@@ -508,6 +507,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         dino_actor_indices: Vec.new<u64>(),
         dino_guids: Vec.new<NetworkGuid>(),
         dino_inv_guids: Vec.new<NetworkGuid>(),
+        view: PeerView.new(),
         structure_channels: Vec.new<ActorChannel>(),
         structure_indices: Vec.new<u64>(),
         structure_guids: Vec.new<NetworkGuid>(),
@@ -588,18 +588,9 @@ priv fn ArkServer.step_corpses(mut srv: ArkServer) {
     }
 }
 
-/// Takes a decomposed dino out of the world; closing its channel destroys it on every client.
+/// Takes a decomposed dino out of the world; the next relevancy pass destroys it on every client.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Destroyed (0x00684410)
 priv fn ArkServer.remove_dino_body(mut srv: ArkServer, ai: u64) {
-    for pi in 0..srv.peers.len() {
-        for di in 0..srv.peers[pi].dino_channels.len() {
-            if srv.peers[pi].dino_actor_indices[di] != ai { continue }
-            if srv.peers[pi].dino_channels[di].opened && !srv.peers[pi].dino_channels[di].dormant {
-                let close = srv.peers[pi].dino_channels[di].build_close_bunch(true)
-                let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
-            }
-        }
-    }
     srv.actors.mode[ai] = MODE_NONE
     srv.gameplay.tame_food_count[ai] = 0u32
     if ai < srv.inventories.len() {
@@ -651,6 +642,7 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         dino_actor_indices: Vec.new<u64>(),
         dino_guids: Vec.new<NetworkGuid>(),
         dino_inv_guids: Vec.new<NetworkGuid>(),
+        view: PeerView.new(),
         structure_channels: Vec.new<ActorChannel>(),
         structure_indices: Vec.new<u64>(),
         structure_guids: Vec.new<NetworkGuid>(),
@@ -960,7 +952,7 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
     let dodo_st = srv.species_stats.get_stats(SPECIES_DODO)
     let placed = 0u64
     for di in 0..srv.actors.len() {
-        if placed >= NEARBY_DINO_CHANNELS { break }
+        if placed >= BEACH_DODOS { break }
         if srv.actors.kind[di] == KIND_PLAYER { continue }
         // Only the synthetic herd is restaged; a dino from the save keeps its species.
         if di >= srv.gameplay.len() || srv.gameplay.save_object_index[di] >= 0i64 { continue }

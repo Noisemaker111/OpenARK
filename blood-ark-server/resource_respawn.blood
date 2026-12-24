@@ -1,9 +1,9 @@
 /// When a harvested resource node comes back: the harvesting component its foliage component
 /// names (`AttachedComponentClass` in the map package) gives the replenish window and how far
 /// players and structures hold it off.
+/// `foliage_net.blood` tells clients.
 ///
-/// Not read from stock yet, so not built: stock clients are not told a node is gone or back (the
-/// InstancedFoliageActor replication is unported), and yields still come from the built-in table.
+/// Not built: yields and node health still come from the built-in table.
 namespace blood_ark_server
 
 pub const RESPAWN_RETRY_SECS: f32 = 1.0f32
@@ -32,11 +32,16 @@ pub struct ResourceRespawns {
     pub roots: ArkMapRoots
     pub by_component: Map<u32, Option<HarvestRespawn>>
     pub holds: Map<u32, HarvestRespawn>
+    /// Nodes emptied or grown back that clients have not been told about yet.
+    pub changes: Vec<FoliageDeltaEvent>
+    /// Instances per foliage component, and the node count they were counted from.
+    pub sizes: Map<u32, u32>
+    pub sized_nodes: u64
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent replenish state, loaded per map component on first depletion
 pub fn ResourceRespawns.empty() -> ResourceRespawns {
-    ResourceRespawns { roots: ArkMapRoots.empty(), by_component: Map.new<u32, Option<HarvestRespawn>>(), holds: Map.new<u32, HarvestRespawn>() }
+    ResourceRespawns { roots: ArkMapRoots.empty(), by_component: Map.new<u32, Option<HarvestRespawn>>(), holds: Map.new<u32, HarvestRespawn>(), changes: Vec.new<FoliageDeltaEvent>(), sizes: Map.new<u32, u32>(), sized_nodes: 0u64 }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::UPrimalHarvestingComponent (ShouldReplenish false)
@@ -119,6 +124,7 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
     if srv.foliage.pending_events.is_empty() { return }
     let events = std.mem.take(mut srv.foliage.pending_events)
     for i in 0..events.len() {
+        srv.respawns.changes.push(events[i])
         if !events[i].depleted || events[i].node_id == 0u32 { continue }
         let node = (events[i].node_id - 1u32).to_u64()
         if node >= srv.foliage.nodes.len() { continue }

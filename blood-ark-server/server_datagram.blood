@@ -537,8 +537,8 @@ fn ArkServer.process_ue_datagram(
                     }
                 }
             }
-        } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index >= CH_IDX_FIRST_DINO && bunch.ch_index < CH_IDX_FIRST_DINO + NEARBY_DINO_CHANNELS.to_u32() {
-            let dslot = (bunch.ch_index - CH_IDX_FIRST_DINO).to_u64()
+        } else if bunch.ch_type == CH_TYPE_ACTOR && srv.dino_slot_of_channel(pi, bunch.ch_index) != NO_ACTOR {
+            let dslot = srv.dino_slot_of_channel(pi, bunch.ch_index)
             if dslot < srv.peers[pi].dino_guids.len() {
                 let dummy = srv.layout_dino.default_values()
                 let dg = srv.peers[pi].dino_guids[dslot]

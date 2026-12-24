@@ -36,7 +36,6 @@ fn ArkServer.spawn_initial_channels(
     srv.peers[pi].move_rep_state = RepState.new(srv.layout_move)
 
     let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
-    let sim_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
 
     // 1..3. WorldSettings, DayCycleManager, ShooterGameState
     srv.replicate_world_singletons(pi, joined_now, false)
@@ -182,65 +181,8 @@ fn ArkServer.spawn_initial_channels(
     // `AShooterHUD::InitUIScenes` runs after the final map `UWorld` viewport is laid out (otherwise
     // `bInitializedUIScenes` latches true on an uninitialized HUD).
 
-    // 8. Nearby dinos (ch 8..11) — attach each dino's `PrimalInventory1` NetGUID so players can
-    //    transfer berries/meat/narcotics into unconscious dinos for live taming!
-    let dino_count = 0u64
-    for ai in 0..srv.actors.len() {
-        if dino_count >= NEARBY_DINO_CHANNELS {
-            break
-        }
-        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE {
-            continue
-        }
-        let species = if ai < srv.gameplay.len() { srv.gameplay.species_id[ai] } else { SPECIES_DODO }
-        let .Some(asset) = srv.dino_asset(species) else {
-            srv.not_1to1("species-unloaded:$species", "no cooked class for this dino; it is not shown to clients")
-            continue
-        }
-        let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
-        let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")
-        if ai < srv.inventories.len() {
-            srv.inventories[ai].inv_guid = d_inv_guid
-        }
-        let ch_idx = CH_IDX_FIRST_DINO + dino_count.to_u32()
-        let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
-        let d_vals = srv.build_dino_props(ai)
-        let d_spawn = ActorSpawnHeader.dynamic(
-            d_guid,
-            srv.stock_guids.dino_archetype(species),
-            srv.dino_replicated_pos(ai),
-            Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
-        )
-        // Stock creates the dino's inventory from this subobject block, which is what lets the
-        // player open an unconscious dino and feed it.
-        let d_subs = Vec.new<SubobjectRepEntry>()
-        let inv_layout = build_inventory_component_layout()
-        let inv_vals = inv_layout.default_values()
-        let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
-        let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
-        let shadow = RepState.new(inv_layout)
-        d_subs.push(SubobjectRepEntry {
-            guid: d_inv_guid,
-            class_guid: srv.stock_guids.dino_inventory_class(species),
-            stably_named: false,
-            layout: move inv_layout,
-            live_values: move inv_vals,
-            rep_state: move shadow,
-        })
-        if (try {
-            d_ch.replicate_properties_and_subobjects(
-                d_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, d_vals, mut d_subs, sim_flags,
-                mut srv.peers[pi].package_map, srv.guid_cache,
-            )?
-        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-            if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
-        }
-        srv.peers[pi].dino_channels.push(move d_ch)
-        srv.peers[pi].dino_actor_indices.push(ai)
-        srv.peers[pi].dino_guids.push(d_guid)
-        srv.peers[pi].dino_inv_guids.push(d_inv_guid)
-        dino_count += 1u64
-    }
+    // 8. Every dino in net range of this survivor, each with its `PrimalInventory1`.
+    srv.update_dino_relevancy(pi)
 }
 
 fn ArkServer.find_inventory_actor_by_guid(srv: ArkServer, inv_guid: NetworkGuid) -> Option<u64> {

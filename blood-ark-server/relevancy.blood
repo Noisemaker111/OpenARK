@@ -1,0 +1,343 @@
+/// Which dinos, structures and other survivors each client has a channel for. Stock keeps an actor
+/// relevant while it is inside its own `NetCullDistanceSquared` of the viewer, holds the channel a
+/// further `RelevantTimeout`, then closes it (the client destroys the actor) and spawns it again
+/// when the viewer comes back.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AActor::AActor NetCullDistanceSquared
+pub const NET_CULL_DIST_SQ: f32 = 529000000.0f32
+/// `RelevantTimeout=5.0` at the 30 Hz tick.
+/// @derived UE4.5 Engine/Config/BaseEngine.ini [/Script/OnlineSubsystemUtils.IpNetDriver] RelevantTimeout
+pub const RELEVANT_TIMEOUT_TICKS: u64 = 150u64
+/// Channels after the four at `CH_IDX_FIRST_DINO` come from here, clear of the fixed ones.
+/// @derived ShooterGameServer.pdb UNetConnection::CreateChannel picks any free index
+pub const CH_IDX_FIRST_RELEVANT: u32 = 256u32
+pub const CH_IDX_JOIN_DINOS: u32 = 4u32
+/// A channel slot no actor is using.
+pub const NO_ACTOR: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
+
+/// New actors one client is sent per tick, nearest first, while its send queue keeps up: stock
+/// stops opening channels on a saturated connection. The byte budget itself is not read yet, so
+/// these two counts stand in for it.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) UNetConnection::IsNetReady
+pub const ACTOR_OPENS_PER_TICK: u64 = 8u64
+pub const NET_BACKLOG_BUNCHES: u64 = 64u64
+
+/// An actor in range without a channel, and how far it is.
+@derive(Copy)
+struct Waiting {
+    dist_sq: f32
+    index: u64
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::IsNetReady
+priv fn ArkServer.open_budget(srv: ArkServer, pi: u64) -> u64 {
+    if srv.peers[pi].conn.queued_bunches_len() < NET_BACKLOG_BUNCHES { ACTOR_OPENS_PER_TICK } else { 0u64 }
+}
+
+/// @derived ShooterGameServer.pdb AActor::GetNetPriority (nearer actors first)
+priv fn nearest_first(mut waiting: Vec<Waiting>) {
+    waiting.sort_by { a, b =>
+        if a.dist_sq < b.dist_sq { .Less } else if a.dist_sq > b.dist_sq { .Greater } else if a.index < b.index { .Less } else if a.index > b.index { .Greater } else { .Equal }
+    }
+}
+
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570)
+priv fn ArkServer.dist_sq_from(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f32) -> f32 {
+    let dx = srv.actors.px[viewer] - x
+    let dy = srv.actors.py[viewer] - y
+    let dz = srv.actors.pz[viewer] - z
+    dx * dx + dy * dy + dz * dz
+}
+
+/// Another survivor's pawn as one client knows it.
+pub struct SeenPawn {
+    pub char_guid: NetworkGuid
+    pub ch: ActorChannel
+    pub status: RepState
+    pub seen: u64
+}
+
+/// The bookkeeping one client's relevant channels need beyond the channel lists.
+pub struct PeerView {
+    pub next_channel: u32
+    pub free_channels: Vec<u32>
+    pub dino_seen: Vec<u64>
+    pub structure_seen: Vec<u64>
+    pub pawns: Vec<SeenPawn>
+    /// Other survivors' `ShooterPlayerState` channels; stock keeps player states always relevant.
+    pub players: Vec<ActorChannel>
+    pub foliage: Vec<FoliageChannel>
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (empty channel table)
+pub fn PeerView.new() -> PeerView {
+    PeerView {
+        next_channel: CH_IDX_FIRST_RELEVANT,
+        free_channels: Vec.new<u32>(),
+        dino_seen: Vec.new<u64>(),
+        structure_seen: Vec.new<u64>(),
+        pawns: Vec.new<SeenPawn>(),
+        players: Vec.new<ActorChannel>(),
+        foliage: Vec.new<FoliageChannel>(),
+    }
+}
+
+/// Nothing of this channel is still waiting to be sent or acknowledged.
+/// @derived ShooterGameServer.pdb UChannel::ReceivedAcks (a closing channel is freed once acked)
+pub fn NetConnection.channel_idle(conn: NetConnection, ch_index: u32) -> bool {
+    for i in 0..conn.queued_bunches.len() {
+        if conn.queued_bunches[i].ch_index == ch_index { return false }
+    }
+    for i in 0..conn.channels.len() {
+        if conn.channels[i].ch_index == ch_index { return conn.channels[i].out_rec.is_empty() }
+    }
+    true
+}
+
+/// A channel index no open or still-closing channel of this client holds.
+/// @derived ShooterGameServer.pdb UNetConnection::CreateChannel
+pub fn ArkServer.take_channel(mut srv: ArkServer, pi: u64) -> u32 {
+    for i in 0..srv.peers[pi].view.free_channels.len() {
+        let ch = srv.peers[pi].view.free_channels[i]
+        if srv.peers[pi].conn.channel_idle(ch) {
+            let last = srv.peers[pi].view.free_channels.len() - 1u64
+            srv.peers[pi].view.free_channels[i] = srv.peers[pi].view.free_channels[last]
+            let _ = srv.peers[pi].view.free_channels.pop() catch { std.NotFound { .. } => 0u32 }
+            return ch
+        }
+    }
+    let ch = srv.peers[pi].view.next_channel
+    srv.peers[pi].view.next_channel = ch + 1u32
+    ch
+}
+
+/// Whether actor at (x, y, z) is inside `cull_sq` of the peer's survivor.
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570) squared distance below NetCullDistanceSquared
+pub fn ArkServer.in_net_range(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f32, cull_sq: f32) -> bool {
+    srv.dist_sq_from(viewer, x, y, z) < cull_sq
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetNetStasisAndRangeMultiplier (0x006ebe60), cooked NetCullDistanceSquared
+fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
+    if ai >= srv.gameplay.len() || ai >= srv.actors.len() { return false }
+    if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
+    // The pawn a survivor is riding is always relevant to them.
+    if viewer < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32() { return true }
+    let rule = srv.gameplay.ai[ai]
+    srv.in_net_range(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], rule.net_cull_sq)
+}
+
+/// Spawns one dino with its `PrimalInventory1` on a channel; false when its class is not cooked.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
+fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
+    let species = srv.gameplay.species_id[ai]
+    let .Some(asset) = srv.dino_asset(species) else {
+        srv.not_1to1("species-unloaded:$species", "no cooked class for this dino; it is not shown to clients")
+        return false
+    }
+    let slot = 0u64
+    while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != NO_ACTOR { slot += 1u64 }
+    let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
+    let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")
+    if ai < srv.inventories.len() {
+        srv.inventories[ai].inv_guid = d_inv_guid
+    }
+    let ch_idx = srv.take_dino_channel(pi)
+    let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
+    let d_vals = srv.build_dino_props(ai)
+    let d_spawn = ActorSpawnHeader.dynamic(
+        d_guid,
+        srv.stock_guids.dino_archetype(species),
+        srv.dino_replicated_pos(ai),
+        Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
+    )
+    // Stock creates the dino's inventory from this subobject block, which is what lets the
+    // player open an unconscious dino and feed it.
+    let d_subs = Vec.new<SubobjectRepEntry>()
+    let inv_layout = build_inventory_component_layout()
+    let inv_vals = inv_layout.default_values()
+    let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+    let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+    let shadow = RepState.new(inv_layout)
+    d_subs.push(SubobjectRepEntry {
+        guid: d_inv_guid,
+        class_guid: srv.stock_guids.dino_inventory_class(species),
+        stably_named: false,
+        layout: move inv_layout,
+        live_values: move inv_vals,
+        rep_state: move shadow,
+    })
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        d_ch.replicate_properties_and_subobjects(
+            d_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, d_vals, mut d_subs, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+    if slot == srv.peers[pi].dino_actor_indices.len() {
+        srv.peers[pi].dino_channels.push(move d_ch)
+        srv.peers[pi].dino_actor_indices.push(ai)
+        srv.peers[pi].dino_guids.push(d_guid)
+        srv.peers[pi].dino_inv_guids.push(d_inv_guid)
+        srv.peers[pi].view.dino_seen.push(srv.tick_count)
+    } else {
+        srv.peers[pi].dino_channels[slot] = move d_ch
+        srv.peers[pi].dino_actor_indices[slot] = ai
+        srv.peers[pi].dino_guids[slot] = d_guid
+        srv.peers[pi].dino_inv_guids[slot] = d_inv_guid
+        srv.peers[pi].view.dino_seen[slot] = srv.tick_count
+    }
+    true
+}
+
+/// The first four dinos a client learns of sit right after its own actors.
+/// @derived ShooterGameServer.pdb UNetConnection::CreateChannel
+priv fn ArkServer.take_dino_channel(mut srv: ArkServer, pi: u64) -> u32 {
+    for c in 0u32..CH_IDX_JOIN_DINOS {
+        let ch = CH_IDX_FIRST_DINO + c
+        let used = false
+        for k in 0..srv.peers[pi].dino_channels.len() {
+            if srv.peers[pi].dino_actor_indices[k] != NO_ACTOR && srv.peers[pi].dino_channels[k].ch_index == ch { used = true }
+        }
+        if !used && srv.peers[pi].conn.channel_idle(ch) { return ch }
+    }
+    srv.take_channel(pi)
+}
+
+/// The peer's dino slot open on channel `ch`, or `NO_ACTOR`.
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60) Channels[ChIndex]
+pub fn ArkServer.dino_slot_of_channel(srv: ArkServer, pi: u64, ch: u32) -> u64 {
+    for k in 0..srv.peers[pi].dino_channels.len() {
+        if srv.peers[pi].dino_actor_indices[k] != NO_ACTOR && srv.peers[pi].dino_channels[k].ch_index == ch { return k }
+    }
+    NO_ACTOR
+}
+
+/// Opens dinos that came into range and closes the ones gone past the timeout.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) RelevantTime
+pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let open = Vec.with_capacity<bool>(n)
+    for _ in 0..n { open.push(false) }
+    for k in 0..srv.peers[pi].dino_actor_indices.len() {
+        let ai = srv.peers[pi].dino_actor_indices[k]
+        if ai == NO_ACTOR { continue }
+        let gone = ai >= n || srv.actors.mode[ai] == MODE_NONE
+        if !gone && srv.dino_relevant(viewer, ai) {
+            srv.peers[pi].view.dino_seen[k] = srv.tick_count
+        }
+        if gone || srv.tick_count >= srv.peers[pi].view.dino_seen[k] + RELEVANT_TIMEOUT_TICKS {
+            let close = srv.peers[pi].dino_channels[k].build_close_bunch(false)
+            let ch = close.ch_index
+            let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+            if ch >= CH_IDX_FIRST_RELEVANT { srv.peers[pi].view.free_channels.push(ch) }
+            srv.peers[pi].dino_actor_indices[k] = NO_ACTOR
+            srv.peers[pi].dino_guids[k] = NetworkGuid.invalid()
+            srv.peers[pi].dino_inv_guids[k] = NetworkGuid.invalid()
+        } else if ai < n {
+            open[ai] = true
+        }
+    }
+    let budget = srv.open_budget(pi)
+    if budget == 0u64 { return }
+    let waiting = Vec.new<Waiting>()
+    for ai in 0..n {
+        if !open[ai] && srv.dino_relevant(viewer, ai) {
+            waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), index: ai })
+        }
+    }
+    // The nearest go this tick, spawned in actor order.
+    nearest_first(mut waiting)
+    let now = Vec.new<u64>()
+    for i in 0..waiting.len() {
+        if i >= budget { break }
+        now.push(waiting[i].index)
+    }
+    now.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    for i in 0..now.len() {
+        let _ = srv.open_dino_channel(pi, now[i])
+    }
+}
+
+/// Stock's cull distance for a placed piece: its cooked `NetCullDistanceSquared`.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsNetRelevantFor (0x0095a250)
+fn ArkServer.structure_cull_sq(srv: ArkServer, kind: u16) -> f32 {
+    let k = kind.to_u64()
+    if k < srv.structure_profiles.len() {
+        if srv.structure_profiles[k] is .Some(p) { return p.ally_range * p.ally_range }
+    }
+    NET_CULL_DIST_SQ
+}
+
+/// Gives every structure in range a channel and closes destroyed or long-gone ones; returns the
+/// slots opened now, which still need their spawn bunch.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) RelevantTime
+pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<u64> {
+    let opened = Vec.new<u64>()
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return opened }
+    let n = srv.structures.structures.len()
+    let open = Vec.with_capacity<bool>(n)
+    for _ in 0..n { open.push(false) }
+    for k in 0..srv.peers[pi].structure_indices.len() {
+        let si = srv.peers[pi].structure_indices[k]
+        if si == NO_ACTOR { continue }
+        let gone = si >= n || srv.structures.structures[si].destroyed
+        if !gone {
+            let st = srv.structures.structures[si]
+            if srv.in_net_range(viewer, st.x, st.y, st.z, srv.structure_cull_sq(st.kind)) {
+                srv.peers[pi].view.structure_seen[k] = srv.tick_count
+            }
+        }
+        if gone || srv.tick_count >= srv.peers[pi].view.structure_seen[k] + RELEVANT_TIMEOUT_TICKS {
+            // Stock destroys the client's copy when a channel closes without dormancy.
+            let close = srv.peers[pi].structure_channels[k].build_close_bunch(false)
+            let ch = close.ch_index
+            let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+            srv.peers[pi].view.free_channels.push(ch)
+            srv.peers[pi].structure_indices[k] = NO_ACTOR
+            srv.peers[pi].structure_guids[k] = NetworkGuid.invalid()
+        } else if si < n {
+            open[si] = true
+        }
+    }
+    let budget = srv.open_budget(pi)
+    if budget == 0u64 { return opened }
+    let waiting = Vec.new<Waiting>()
+    for si in 0..n {
+        if open[si] || srv.structures.structures[si].destroyed { continue }
+        let st = srv.structures.structures[si]
+        if !srv.in_net_range(viewer, st.x, st.y, st.z, srv.structure_cull_sq(st.kind)) { continue }
+        waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, st.x, st.y, st.z), index: si })
+    }
+    nearest_first(mut waiting)
+    for i in 0..waiting.len() {
+        if i >= budget { break }
+        let si = waiting[i].index
+        let st = srv.structures.structures[si]
+        let slot = 0u64
+        while slot < srv.peers[pi].structure_indices.len() && srv.peers[pi].structure_indices[slot] != NO_ACTOR { slot += 1u64 }
+        let layout = if srv.peers[pi].blood_compat {
+            build_structure_rep_layout()
+        } else {
+            build_stock_structure_layout(structure_category_has_inventory(structure_spec(st.kind).category))
+        }
+        let ch = ActorChannel.new(srv.take_channel(pi), st.actor_guid, layout)
+        if slot == srv.peers[pi].structure_indices.len() {
+            srv.peers[pi].structure_channels.push(move ch)
+            srv.peers[pi].structure_indices.push(si)
+            srv.peers[pi].structure_guids.push(st.actor_guid)
+            srv.peers[pi].view.structure_seen.push(srv.tick_count)
+        } else {
+            srv.peers[pi].structure_channels[slot] = move ch
+            srv.peers[pi].structure_indices[slot] = si
+            srv.peers[pi].structure_guids[slot] = st.actor_guid
+            srv.peers[pi].view.structure_seen[slot] = srv.tick_count
+        }
+        opened.push(slot)
+    }
+    opened
+}
