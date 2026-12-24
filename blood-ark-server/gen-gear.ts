@@ -101,7 +101,7 @@ rows.sort((a, b) => a.path.localeCompare(b.path));
 
 // Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
 // kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
-const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6 };
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9 };
 const stationStructures: [string, number][] = [
   ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
   ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
@@ -111,6 +111,7 @@ const stationStructures: [string, number][] = [
   ["BuildingBases/StructureTurretBaseBP", role.turret], ["BuildingBases/StructureTurretBaseBP_Heavy", role.turret],
   ["C4Charge", role.explosive],
 ];
+const first = 197;
 type Station = { item: number; role: number; className: string; path: string; component: string; health: number; half: number[] };
 const stations: Station[] = [];
 const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
@@ -122,7 +123,19 @@ const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
     slot, family, armor: 0, durability: family && value(text, "bUseItemDurability") !== "false" ? stat(text, 2) : 0, hypo: 0, hyper: 0,
   };
 };
-for (const [stem, kind] of stationStructures) {
+/** The inventory component variable, declared on the Blueprint or one of its parents (water taps). */
+async function inventoryComponent(path: string): Promise<string> {
+  for (let depth = 0, at = path; depth < 8; depth++) {
+    const text = await dump(at);
+    const found = text.match(/variables declared: .*?(PrimalInventory\S+)/)?.[1];
+    if (found) return found;
+    const parent = text.match(/parent=(\S+)/)?.[1];
+    if (!parent || parent.startsWith("/Script/")) break;
+    at = parent.split(".")[0];
+  }
+  return "";
+}
+async function addStation(stem: string, kind: number) {
   const path = `/Game/PrimalEarth/Structures/${stem}`;
   const name = stem.split("/").pop()!;
   const text = await dump(path);
@@ -134,18 +147,80 @@ for (const [stem, kind] of stationStructures) {
     role: kind,
     className: `${name}_C`,
     path: `${path}.${name}_C`,
-    component: text.match(/variables declared: .*?(PrimalInventory\S+)/)?.[1] ?? "",
+    component: await inventoryComponent(path),
     health: Number(value(text, "Health") ?? 0),
     half: extent ? extent.slice(1).map(Number) : [0, 0, 0],
   });
   rows.push(await itemRow(item));
 }
+for (const [stem, kind] of stationStructures) await addStation(stem, kind);
 // Thrown and placed explosives: the grenade is a `ShooterWeapon_Projectile`, C4's detonator a placer.
 const weapons = "/Game/PrimalEarth/CoreBlueprints/Weapons";
 rows.push(await itemRow(`${weapons}/PrimalItem_WeaponC4`, 255, 4));
 rows.push(await itemRow(`${weapons}/PrimalItem_WeaponGrenade`, 255, 2));
 
-const first = 197;
+// Water pipes, taps and crop plots, in the order their item kinds were first handed out.
+for (const tier of ["Stone", "Metal"])
+  for (const piece of ["Intake", "Straight", "Intersection", "Vertical", "Up"]) await addStation(`Pipes/WaterPipe_${tier}_${piece}`, role.pipe);
+for (const stem of ["WaterTap", "WaterTap_Metal"]) await addStation(stem, role.tap);
+for (const size of ["Small", "Medium", "Large"]) await addStation(`Wooden/CropPlot${size}_SM`, role.crop);
+
+// Items the farm and the taps need. One the catalog already names by hand keeps its kind.
+const catalog = await Bun.file(`${import.meta.dir}/gameplay_rpcs.blood`).text();
+const handConst = new Map([...catalog.matchAll(/pub const (ITEM_\w+): u16 = (\d+)u16/g)].map((m) => [m[1], Number(m[2])]));
+const handKinds = new Map([...catalog.matchAll(/if kind == (ITEM_\w+) \{[^}]*?"(\/Game\/[^".]+)\./g)].map((m) => [m[2], handConst.get(m[1])!]));
+const kindOfPath = new Map<string, number>();
+async function farmItem(path: string): Promise<number> {
+  const known = kindOfPath.get(path) ?? handKinds.get(path);
+  if (known) return known;
+  const row = await itemRow(path);
+  const text = await dump(path);
+  if (value(text, "bUseItemDurability") === "true") row.durability = stat(text, 2) || 100;
+  kindOfPath.set(path, first + rows.length);
+  rows.push(row);
+  return first + rows.length - 1;
+}
+const consumables = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables";
+const containers: [number, number][] = [];
+for (const name of ["PrimalItemConsumable_WaterskinCraftable", "PrimalItemConsumable_CanteenCraftable", "PrimalItemConsumable_WaterJarCraftable"]) {
+  const path = `${consumables}/${name}`;
+  containers.push([await farmItem(path), stat(await dump(path), 2) || 100]);
+}
+await farmItem(`${consumables}/PrimalItemConsumable_Fertilizer_Compost`);
+type Seed = { kind: number; thresholds: number[]; give: [number, number][]; rates: number[]; maxFruits: number };
+const seeds: Seed[] = [];
+const seedFiles = [...new Bun.Glob("PrimalItemConsumable_Seed_*.uasset").scanSync(`${content}/${consumables.replace("/Game/", "")}/Seeds`)]
+  .filter((f) => !/SpeedHack|_Base|_Test/.test(f)).sort();
+for (const file of seedFiles) {
+  const path = `${consumables}/Seeds/${file.replace(".uasset", "")}`;
+  const text = await dump(path);
+  const give: [number, number][] = [];
+  const weights = value(text, "CropPhasesData[3].StageReachedItemsToGiveWeights")?.match(/[0-9.]+/g)?.map(Number) ?? [];
+  for (let i = 0; ; i++) {
+    const raw = value(text, `CropPhasesData[3].StageReachedItemsToGive[${i}]`);
+    if (!raw) break;
+    // A class in this same package prints as its bare name.
+    const out = objectPath(raw) ?? (raw.startsWith(`${path.split("/").pop()}_C `) ? path : undefined);
+    if (!out || weights[i] === undefined) throw new Error(`${path}: unreadable fruit ${i}: ${raw}`);
+    give.push([await farmItem(out), weights[i]]);
+  }
+  const num = (key: string) => {
+    const v = value(text, key);
+    if (v === undefined) throw new Error(`${path} cooks no ${key}`);
+    return Number(v);
+  };
+  // Plant Species X grows a turret structure rather than fruit.
+  if (!give.length) { skipped.push(path.split("/").pop()!); continue; }
+  if (give.length > 2) throw new Error(`${path} gives ${give.length} fruit kinds; CookedSeed holds two`);
+  seeds.push({
+    kind: await farmItem(path),
+    thresholds: [0, 1, 2, 3].map((i) => num(`CropPhasesData[${i}].NextStageFertilizerCacheThreshold`)),
+    give,
+    rates: ["CropGrowingFertilizerConsumptionRate", "CropMaxFruitFertilizerConsumptionRate", "CropGrowingWaterConsumptionRate", "CropMaxFruitWaterConsumptionRate", "CropNoFertilizerOrWaterCacheReductionRate"].map(num),
+    maxFruits: num("CropMaxFruits"),
+  });
+}
+
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
 const f32 = (n: number) => `${n.toFixed(2)}f32`;
 const out = `/// @generated by gen-gear.ts from the cooked armor, firearm and ammunition Blueprints; do not edit.
@@ -185,6 +260,41 @@ pub const ROLE_CABLE: u8 = 3u8
 pub const ROLE_DEVICE: u8 = 4u8
 pub const ROLE_TURRET: u8 = 5u8
 pub const ROLE_EXPLOSIVE: u8 = 6u8
+pub const ROLE_PIPE: u8 = 7u8
+pub const ROLE_TAP: u8 = 8u8
+pub const ROLE_CROP: u8 = 9u8
+
+/// A water container's full durability, the water it holds.
+/// @derived ShooterGame/Content PrimalItemConsumable_{Waterskin,Canteen,WaterJar}Craftable ItemStatInfos[2], bUseInWaterRestoreDurability
+pub fn water_container_capacity(kind: u16) -> Option<f32> {
+${containers.map(([k, c]) => `    if kind == ${k}u16 { return .Some(${f32(c)}) }`).join("\n")}
+    .None
+}
+
+/// What one seed does in a crop plot: the fertilizer cache each growth phase ends at (the last is
+/// the cost of one fruit), what fruiting gives and how often, the consumption rates and the fruit cap.
+pub struct CookedSeed {
+    pub threshold0: f32
+    pub threshold1: f32
+    pub threshold2: f32
+    pub fruit_cost: f32
+    pub give0: u16
+    pub weight0: f32
+    pub give1: u16
+    pub weight1: f32
+    pub grow_fertilizer: f32
+    pub full_fertilizer: f32
+    pub grow_water: f32
+    pub full_water: f32
+    pub starve_rate: f32
+    pub max_fruits: u32
+}
+
+/// @derived ShooterGame/Content PrimalItemConsumable_Seed_* CropPhasesData, Crop*ConsumptionRate, CropNoFertilizerOrWaterCacheReductionRate, CropMaxFruits
+pub fn cooked_seed(kind: u16) -> Option<CookedSeed> {
+${seeds.map((s) => `    if kind == ${s.kind}u16 { return .Some(CookedSeed { threshold0: ${s.thresholds[0]}.0f32, threshold1: ${s.thresholds[1]}.0f32, threshold2: ${s.thresholds[2]}.0f32, fruit_cost: ${s.thresholds[3]}.0f32, give0: ${s.give[0][0]}u16, weight0: ${s.give[0][1]}f32, give1: ${s.give[1]?.[0] ?? 0}u16, weight1: ${s.give[1]?.[1] ?? 0}f32, grow_fertilizer: ${s.rates[0]}f32, full_fertilizer: ${s.rates[1]}f32, grow_water: ${s.rates[2]}f32, full_water: ${s.rates[3]}f32, starve_rate: ${s.rates[4]}f32, max_fruits: ${s.maxFruits}u32 }) }`.replace(/(\d)f32/g, (_, d) => `${d}f32`)).join("\n")}
+    .None
+}
 
 /// One cooked structure; extents and health are zero where the Blueprint cooks none.
 pub struct CookedStation {
@@ -206,4 +316,4 @@ ${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return 
 }
 `;
 await Bun.write(`${import.meta.dir}/gear_items.blood`, out);
-console.log(`${rows.filter((r) => r.slot < 5).length} armor, ${rows.filter((r) => r.family === 1).length} guns, ${rows.filter((r) => r.family === 2).length} launchers, ${rows.filter((r) => r.family === 3).length} bows, ${rows.filter((r) => r.slot === 255 && !r.family).length - stations.length - 1} ammo, ${stations.length} crafting stations; skipped armor: ${skipped.join(" ")}`);
+console.log(`${rows.filter((r) => r.slot < 5).length} armor, ${rows.filter((r) => r.family === 1).length} guns, ${rows.filter((r) => r.family === 2).length} launchers, ${rows.filter((r) => r.family === 3).length} bows, ${stations.length} structures, ${seeds.length} seeds; skipped: ${skipped.join(" ")}`);

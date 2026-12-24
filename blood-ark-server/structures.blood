@@ -485,6 +485,7 @@ pub struct PlacedStructure {
     pub inventory: Option<ActorInventory>
     pub processor: ContainerProcessState
     pub turret: TurretState
+    pub crop: CropState
     /// World seconds a tribe member was last near (`LastInAllyRangeTime`); 0 until first seen.
     pub last_ally_secs: f64
 }
@@ -1183,6 +1184,7 @@ pub fn StructureWorld.place_structure(
         last_ally_secs: 0.0,
         processor: ContainerProcessState.empty(),
         turret: TurretState.new(),
+        crop: CropState.bare(),
     })
     sw.rep_revision += 1u64
 

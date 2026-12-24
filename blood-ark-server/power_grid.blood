@@ -46,6 +46,10 @@ pub struct DeviceSpec {
     pub hypo_insulation: f32
     pub hyper_insulation: f32
     pub turret: Option<TurretSpec>
+    pub always_water: bool
+    pub water_check: Vec3
+    pub water_range: f32
+    pub max_water: f32
 }
 
 /// Live turret settings and timers.
@@ -131,7 +135,17 @@ fn load_device_spec(roots: ArkMapRoots, class_path: str) -> DeviceSpec needs { s
         hypo_insulation: chain_f32(chain, "HypoThermiaInsulation", 0i32, 0.0f32),
         hyper_insulation: chain_f32(chain, "HyperThermiaInsulation", 0i32, 0.0f32),
         turret: read_turret(chain),
+        always_water: chain_flag(chain, "bAlwaysHasWater"),
+        water_check: chain_vec3(chain, "WaterVolumeCheckPointOffset"),
+        water_range: chain_f32(chain, "WaterNearbyStructureRange", 0i32, 0.0f32),
+        max_water: chain_f32(chain, "MaxWaterAmount", 0i32, 0.0f32),
     }
+}
+
+/// @derived UE4.5 cooked FVector class default, zero when none is cooked
+priv fn chain_vec3(chain: Vec<ChainLink>, prop: str) -> Vec3 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return Vec3.zero() }
+    cooked_vec3(v) ?? Vec3.zero()
 }
 
 /// @derived UE4.5 UBoolProperty class default object inheritance
@@ -166,7 +180,7 @@ priv fn is_wire(kind: u16) -> bool {
 }
 
 /// @derived UE4.5 FTransform of a cooked SnapPoints PointLocOffset
-priv fn ArkServer.snap_world(srv: ArkServer, si: u64, at: Vec3) -> Vec3 {
+fn ArkServer.snap_world(srv: ArkServer, si: u64, at: Vec3) -> Vec3 {
     let s = srv.structures.structures[si]
     let (x, y) = rotate_xy_yaw(at.x, at.y, s.yaw)
     Vec3.new(s.x + x, s.y + y, s.z + at.z)
@@ -174,7 +188,7 @@ priv fn ArkServer.snap_world(srv: ArkServer, si: u64, at: Vec3) -> Vec3 {
 
 /// The smallest gap between two compatible snap points, and how far `a` would move to close it.
 /// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild snap type flags
-priv fn ArkServer.snap_gap(srv: ArkServer, a: u64, b: u64) -> Option<(f32, Vec3)> {
+fn ArkServer.snap_gap(srv: ArkServer, a: u64, b: u64) -> Option<(f32, Vec3)> {
     let ka = srv.structures.structures[a].kind.to_u64()
     let kb = srv.structures.structures[b].kind.to_u64()
     if ka >= srv.devices.len() || kb >= srv.devices.len() { return .None }
@@ -193,15 +207,18 @@ priv fn ArkServer.snap_gap(srv: ArkServer, a: u64, b: u64) -> Option<(f32, Vec3)
     best
 }
 
-/// Moves a newly placed generator, cable or junction onto the nearest friendly snap point.
+/// Moves a newly placed generator, cable, junction, pipe or tap onto the nearest friendly snap point.
 /// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild snap points
 pub fn ArkServer.snap_wiring(mut srv: ArkServer, si: u64) {
-    if si >= srv.structures.structures.len() || !is_wire(srv.structures.structures[si].kind) { return }
+    if si >= srv.structures.structures.len() { return }
+    let kind = srv.structures.structures[si].kind
+    let plumbing = is_plumbing(kind)
+    if !plumbing && !is_wire(kind) { return }
     let team = srv.structures.structures[si].owner_tribe_id
     let best: Option<(f32, Vec3, u32)> = .None
     for j in 0..srv.structures.structures.len() {
         let o = srv.structures.structures[j]
-        if j == si || o.destroyed || o.owner_tribe_id != team || !is_wire(o.kind) { continue }
+        if j == si || o.destroyed || o.owner_tribe_id != team || (if plumbing { !is_plumbing(o.kind) } else { !is_wire(o.kind) }) { continue }
         let .Some((gap, move_by)) = srv.snap_gap(si, j) else { continue }
         let closer = if best is .Some(held) { gap < held.0 } else { true }
         if gap <= WIRE_SNAP_REACH_CM && closer { best = .Some((gap, move_by, o.structure_id)) }

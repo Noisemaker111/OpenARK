@@ -1,0 +1,301 @@
+/// Water pipes, taps and crop plots: an intake under water fills the pipes snapped to it, a tap on
+/// them gives drinks and fills containers, and a crop plot near such a tap grows its seed on
+/// fertilizer. Every number comes from the cooked Blueprints (`gen-gear.ts`, `load_device_specs`).
+namespace blood_ark_server
+
+/// `APrimalStructureItemContainer::TryMultiUse` "Drink Water".
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) case 0x25d
+pub const MULTI_USE_DRINK_WATER: i32 = 0x25di32
+/// Crop plots advance once a second.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::DoRefreshCrop periodic refresh
+const FARM_STEP_TICKS: u64 = 30u64
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0) DeltaTime * 1.67
+const CROP_TIME_SCALE: f64 = 1.67
+const CROP_PHASE_FRUITING: u8 = 3u8
+
+@derive(Copy, Eq, Show)
+pub struct CropState {
+    /// Item kind of the planted seed; `ITEM_NONE` when the plot is bare.
+    pub seed: u16
+    pub phase: u8
+    /// `CropPhaseFertilizerCache`: fertilizer the plant has taken in since it was planted.
+    pub cache: f64
+    /// `CropFruitFertilizerCache`: what is left toward the next fruit.
+    pub fruit_cache: f64
+    pub water: f64
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::APrimalStructureItemContainer_CropPlot bare plot
+pub fn CropState.bare() -> CropState {
+    CropState { seed: ITEM_NONE, phase: 0u8, cache: 0.0, fruit_cache: 0.0, water: 0.0 }
+}
+
+/// @derived ShooterGame/Content PrimalEarth/Structures/Pipes, WaterTap, Wooden/CropPlot*_SM
+pub fn water_role(kind: u16) -> Option<u8> {
+    let .Some(st) = cooked_station(kind) else { return .None }
+    if st.role == ROLE_PIPE || st.role == ROLE_TAP || st.role == ROLE_CROP { .Some(st.role) } else { .None }
+}
+
+/// Pipes and taps are one snapped network.
+/// @derived ShooterGameServer.pdb APrimalStructureWaterPipe::ParseGraphForWater LinkedStructures
+pub fn is_plumbing(kind: u16) -> bool {
+    if water_role(kind) is .Some(r) { r == ROLE_PIPE || r == ROLE_TAP } else { false }
+}
+
+/// An intake supplies water while its cooked check point is below a water surface.
+/// @derived ShooterGame/Content PrimalEarth/Structures/Pipes/WaterPipe_Base_Intake bAlwaysHasWater, bOnlyAllowPlacementInWater, WaterVolumeCheckPointOffset
+priv fn ArkServer.intake_has_water(srv: ArkServer, si: u64) -> bool {
+    let s = srv.structures.structures[si]
+    let k = s.kind.to_u64()
+    if k >= srv.devices.len() || !srv.devices[k].always_water { return false }
+    let at = srv.snap_world(si, srv.devices[k].water_check)
+    if srv.collision.water_z_at(at.x, at.y, at.z) is .Some(surface) { at.z < surface } else { false }
+}
+
+/// Every pipe and tap that water from an intake reaches.
+/// @derived ShooterGameServer.pdb APrimalStructureWaterPipe::CheckForWater (0x00a69050), ParseGraphForWater
+pub fn ArkServer.watered_plumbing(srv: ArkServer) -> Vec<u64> {
+    let dry = Vec.new<u64>()
+    let wet = Vec.new<u64>()
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if s.destroyed || !is_plumbing(s.kind) { continue }
+        if srv.intake_has_water(i) { wet.push(i) } else { dry.push(i) }
+    }
+    let reached = 0u64
+    while reached < wet.len() {
+        let from = wet[reached]
+        reached += 1u64
+        for d in 0..dry.len() {
+            let to = dry[d]
+            if srv.structures.structures[to].owner_tribe_id != srv.structures.structures[from].owner_tribe_id || wet.contains(to) { continue }
+            let .Some((gap, _)) = srv.snap_gap(from, to) else { continue }
+            if gap <= WIRE_LINK_CM { wet.push(to) }
+        }
+    }
+    wet
+}
+
+/// Drinking from a tap and switching it on. False leaves the use to others.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) cases 600 and 0x25d
+pub fn ArkServer.tap_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+    if use_idx != MULTI_USE_DRINK_WATER && use_idx != MULTI_USE_TOGGLE_CONTAINER { return false }
+    let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
+    let .Some(si) = found else { return false }
+    let s = srv.structures.structures[si]
+    if water_role(s.kind) != .Some(ROLE_TAP) { return false }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if s.destroyed || !is_structure_friendly(s, srv.gameplay.targeting_team[ai], steam) { return true }
+    if use_idx == MULTI_USE_TOGGLE_CONTAINER {
+        srv.structures.structures[si].processor.active = !s.processor.active
+        srv.structures.rep_revision += 1u64
+    } else if srv.watered_plumbing().contains(si) {
+        srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
+    }
+    true
+}
+
+/// A switched-on tap with water tops up every container left in it.
+/// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_Tap "When the tap is active, put empty containers in here to fill them with water"
+priv fn ArkServer.fill_containers(mut srv: ArkServer, si: u64) {
+    if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+        let filled = false
+        for i in 0..inv.items.len() {
+            let .Some(full) = water_container_capacity(inv.items[i].kind) else { continue }
+            if inv.items[i].durability < full {
+                inv.items[i].durability = full
+                filled = true
+            }
+        }
+        let guid = srv.structures.structures[si].inv_guid
+        srv.structures.structures[si].inventory = .Some(move inv)
+        if filled { srv.refresh_container_viewers(guid, .None) }
+    }
+}
+
+/// The fertilizer a plot draws on: the first stack item with nitrogen left.
+/// @derived ShooterGame/Content PrimalItemConsumable_Fertilizer_Base bUseItemDurability "Nitrogen"
+priv fn fertilizer_slot(inv: ActorInventory) -> Option<u64> {
+    for i in 0..inv.items.len() {
+        if is_fertilizer(inv.items[i].kind) && inv.items[i].durability > 0.0001f32 { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGame/Content PrimalItemConsumable_Fertilizer_Compost
+pub fn is_fertilizer(kind: u16) -> bool {
+    if cooked_gear(kind) is .Some(g) { g.blueprint_path.contains("PrimalItemConsumable_Fertilizer_") } else { false }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::GetPhaseInventoryItemCount Fruiting
+priv fn fruit_count(inv: ActorInventory, seed: CookedSeed, planted: u16) -> u32 {
+    let n = 0u32
+    if seed.give0 != planted { n += inv.count_kind(seed.give0) }
+    if seed.give1 != planted && seed.give1 != ITEM_NONE { n += inv.count_kind(seed.give1) }
+    n
+}
+
+/// Uses up to `want` nitrogen from the slot and drops the item once it is spent.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0) ItemDurability, RemoveItem
+priv fn spend_fertilizer(mut inv: ActorInventory, slot: u64, want: f64) -> f64 {
+    let held = inv.items[slot].durability.to_f64()
+    let used = std.f64.min(want, held)
+    inv.items[slot].durability = (held - used).to_f32()
+    if inv.items[slot].durability <= 0.0001f32 {
+        let id = inv.items[slot].id
+        let _ = inv.remove_by_id(id, 1u32)
+    }
+    used
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0) planting from the plot inventory
+priv fn plant_from(mut inv: ActorInventory, mut crop: CropState) {
+    for i in 0..inv.items.len() {
+        if cooked_seed(inv.items[i].kind).is_none() { continue }
+        let id = inv.items[i].id
+        let kind = inv.items[i].kind
+        let _ = inv.remove_by_id(id, 1u32)
+        crop.seed = kind
+        crop.phase = 0u8
+        crop.cache = 0.0
+        crop.fruit_cache = 0.0
+        return
+    }
+}
+
+/// One plot advanced by `seconds`: plant a waiting seed, grow or wither, and bear fruit up to the cap.
+/// Returns whether the inventory changed.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0), ShooterGame/Content PrimalItemConsumable_Seed_* CropPhasesData
+pub fn grow_crop(mut inv: ActorInventory, mut crop: CropState, seconds: f64, mut rng: u64) -> bool {
+    let before = inv.items.len()
+    if crop.seed == ITEM_NONE { plant_from(mut inv, mut crop) }
+    let .Some(seed) = cooked_seed(crop.seed) else { return inv.items.len() != before }
+    let dt = seconds * CROP_TIME_SCALE
+    let fertilizer = fertilizer_slot(inv)
+    if crop.water <= 0.0 || fertilizer.is_none() {
+        // Starved: the cache drains, phases fall back and a plant with nothing left dies.
+        crop.fruit_cache = 0.0
+        crop.cache -= seed.starve_rate.to_f64() * dt
+        if crop.cache <= 0.0 {
+            let water = crop.water
+            crop = CropState.bare()
+            crop.water = water
+        } else if crop.phase > 0u8 && crop.cache < phase_end(seed, crop.phase - 1u8) {
+            crop.phase -= 1u8
+        }
+        return inv.items.len() != before
+    }
+    let .Some(slot) = fertilizer else { return false }
+    if crop.phase < CROP_PHASE_FRUITING {
+        crop.cache += spend_fertilizer(mut inv, slot, seed.grow_fertilizer.to_f64() * dt)
+        crop.water = std.f64.max(crop.water - seed.grow_water.to_f64() * dt, 0.0)
+        if crop.cache > phase_end(seed, crop.phase) {
+            crop.phase += 1u8
+            if crop.phase == CROP_PHASE_FRUITING { crop.fruit_cache = crop.cache - phase_end(seed, 2u8) }
+        }
+        return inv.items.len() != before
+    }
+    let fruits = fruit_count(inv, seed, crop.seed)
+    if fruits >= seed.max_fruits {
+        // A full plot only needs maintenance.
+        let _ = spend_fertilizer(mut inv, slot, seed.full_fertilizer.to_f64() * dt)
+        crop.water = std.f64.max(crop.water - seed.full_water.to_f64() * dt, 0.0)
+        return inv.items.len() != before
+    }
+    crop.fruit_cache += spend_fertilizer(mut inv, slot, seed.grow_fertilizer.to_f64() * dt)
+    crop.water = std.f64.max(crop.water - seed.grow_water.to_f64() * dt, 0.0)
+    let added = false
+    while crop.fruit_cache > seed.fruit_cost.to_f64() && fruit_count(inv, seed, crop.seed) < seed.max_fruits {
+        rng = rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let roll = ((rng >> 40u64) % 10000u64).to_f32() / 10000.0f32 * (seed.weight0 + seed.weight1)
+        let give = if roll < seed.weight0 { seed.give0 } else { seed.give1 }
+        let _ = inv.add_item(give, 1u32, -1i32)
+        crop.fruit_cache -= seed.fruit_cost.to_f64()
+        added = true
+    }
+    added || inv.items.len() != before
+}
+
+/// @derived ShooterGame/Content PrimalItemConsumable_Seed_* CropPhasesData NextStageFertilizerCacheThreshold
+priv fn phase_end(seed: CookedSeed, phase: u8) -> f64 {
+    let at = match phase { 0u8 => seed.threshold0, 1u8 => seed.threshold1, _ => seed.threshold2 }
+    at.to_f64()
+}
+
+/// Water flows to plots from a wet tap within their cooked reach, taps fill containers, plants grow.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshWatered (0x009d4070) WaterNearbyStructureRange
+pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
+    if srv.devices.is_empty() { return }
+    let farming = for i in 0..srv.structures.structures.len() {
+        if water_role(srv.structures.structures[i].kind).is_some() { break true }
+    } else { false }
+    if !farming { return }
+    let wet = srv.watered_plumbing()
+    for i in 0..srv.structures.structures.len() {
+        let kind = srv.structures.structures[i].kind
+        let owner = srv.structures.structures[i].owner_tribe_id
+        let sid = srv.structures.structures[i].structure_id
+        if srv.structures.structures[i].destroyed { continue }
+        if water_role(kind) == .Some(ROLE_TAP) {
+            if srv.structures.structures[i].processor.active && wet.contains(i) { srv.fill_containers(i) }
+            continue
+        }
+        let k = kind.to_u64()
+        if water_role(kind) != .Some(ROLE_CROP) || k >= srv.devices.len() { continue }
+        let reach = srv.devices[k].water_range
+        let at = Vec3.new(srv.structures.structures[i].x, srv.structures.structures[i].y, srv.structures.structures[i].z)
+        let crop = srv.structures.structures[i].crop
+        for w in 0..wet.len() {
+            let t = srv.structures.structures[wet[w]]
+            if water_role(t.kind) != .Some(ROLE_TAP) || t.owner_tribe_id != owner { continue }
+            if Vec3.new(t.x - at.x, t.y - at.y, t.z - at.z).len_sq() <= reach * reach {
+                crop.water = srv.devices[k].max_water.to_f64()
+                break
+            }
+        }
+        let changed = false
+        if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
+            let rng = srv.tick_count.wrapping_mul(31u64).wrapping_add(sid.to_u64())
+            changed = grow_crop(mut inv, mut crop, seconds, mut rng)
+            srv.structures.structures[i].inventory = .Some(move inv)
+        }
+        srv.structures.structures[i].crop = crop
+        if changed {
+            // New fruit starts its spoil timer now.
+            srv.refresh_inventory(.Structure { i }, .None)
+            let guid = srv.structures.structures[i].inv_guid
+            srv.refresh_container_viewers(guid, .None)
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop periodic timer
+pub fn ArkServer.step_farm_timer(mut srv: ArkServer) {
+    if srv.tick_count % FARM_STEP_TICKS == 0u64 { srv.step_farms(FARM_STEP_TICKS.to_f64() * FIXED_DT_30HZ.to_f64()) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot SaveGame WaterAmount, CurrentCropPhase, CropPhaseFertilizerCache, CropFruitFertilizerCache
+pub fn save_crop_state(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, crop: CropState) {
+    if crop == CropState.bare() && ws_find_prop(save, save.objects[obj_idx], "BloodCropSeed", 0i32).is_none() { return }
+    ws_set_u16(mut save, mut idx, obj_idx, "BloodCropSeed", 0i32, crop.seed)
+    ws_set_u16(mut save, mut idx, obj_idx, "CurrentCropPhase", 0i32, crop.phase.to_u16())
+    ws_set_f64_at(mut save, mut idx, obj_idx, "CropPhaseFertilizerCache", 0i32, crop.cache)
+    ws_set_f64_at(mut save, mut idx, obj_idx, "CropFruitFertilizerCache", 0i32, crop.fruit_cache)
+    ws_set_f64_at(mut save, mut idx, obj_idx, "WaterAmount", 0i32, crop.water)
+}
+
+/// @derived ShooterGameServer.pdb UE4.5 FFloatProperty save value, zero when absent
+priv fn saved_f64(save: ArkSave, obj: SaveObject, name: str) -> f64 {
+    match ws_find_prop(save, obj, name, 0i32) { .Some(.Float { v }) => v, _ => 0.0 }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot SaveGame WaterAmount, CurrentCropPhase, CropPhaseFertilizerCache, CropFruitFertilizerCache
+pub fn load_crop_state(save: ArkSave, obj: SaveObject) -> CropState {
+    CropState {
+        seed: (ws_read_u64(save, obj, "BloodCropSeed", 0i32) ?? 0u64).to_u16(),
+        phase: (ws_read_u64(save, obj, "CurrentCropPhase", 0i32) ?? 0u64).to_u8(),
+        cache: saved_f64(save, obj, "CropPhaseFertilizerCache"),
+        fruit_cache: saved_f64(save, obj, "CropFruitFertilizerCache"),
+        water: saved_f64(save, obj, "WaterAmount"),
+    }
+}

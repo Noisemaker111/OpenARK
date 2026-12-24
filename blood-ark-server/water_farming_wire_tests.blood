@@ -1,0 +1,147 @@
+/// Water intake, pipes, tap and a crop plot, driven by a headless stock-protocol client over
+/// loopback UDP, grown to fruit and reloaded from the `.ark`.
+namespace blood_ark_server
+
+priv fn farm_kind(class_name: str) -> u16 {
+    for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+        if cooked_station(k) is .Some(st) && st.class_name == class_name { return k }
+    }
+    STRUCT_NONE
+}
+
+priv fn farm_place(mut srv: ArkServer, ai: u64, class_name: str, at: Vec3) -> u64 {
+    let req = PlaceStructureRequest {
+        kind: farm_kind(class_name), build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+    }
+    assert srv.structures.place_structure(req, "Sow", "Tribe of Sow", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let si = srv.structures.structures.len() - 1u64
+    srv.snap_wiring(si)
+    si
+}
+
+priv fn farm_held(srv: ArkServer, si: u64, kind: u16) -> u32 {
+    if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(kind) } else { 0u32 }
+}
+
+test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop plot beside it grows mejoberries across a restart" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_farm")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Farm parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Sow", "76561198000000779", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let polls = 1u64
+
+        let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        srv.actors.px[0] = home.x + 100000.0f32
+        // The sea stands at the survivor's feet, so the intake's check point 193 below it is wet.
+        srv.collision.has_water_plane = true
+        srv.collision.ocean_water_z = home.z
+
+        let intake = farm_place(mut srv, ai, "WaterPipe_Stone_Intake_C", Vec3.new(home.x, home.y, home.z))
+        let pipe = farm_place(mut srv, ai, "WaterPipe_Stone_Straight_C", Vec3.new(home.x + 170.0f32, home.y, home.z))
+        let tap = farm_place(mut srv, ai, "WaterTap_C", Vec3.new(home.x + 320.0f32, home.y, home.z))
+        let ix = srv.structures.structures[intake].x
+        assert std.f32.abs(srv.structures.structures[pipe].x - (ix + 149.7f32)) < 0.5f32
+        assert std.f32.abs(srv.structures.structures[tap].x - (ix + 299.4f32)) < 0.5f32 && std.f32.abs(srv.structures.structures[tap].y - (home.y - 15.0f32)) < 0.5f32
+        let dry_tap = farm_place(mut srv, ai, "WaterTap_C", Vec3.new(home.x + 3000.0f32, home.y, home.z))
+        let wet = srv.watered_plumbing()
+        assert wet.contains(tap) && !wet.contains(dry_tap)
+
+        // Drinking at a tap refills the survivor only where water reaches.
+        let tap_guid = srv.structures.structures[tap].actor_guid
+        let dry_guid = srv.structures.structures[dry_tap].actor_guid
+        srv.gameplay.water[ai] = 10.0f32
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(dry_guid, MULTI_USE_DRINK_WATER), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.water[ai] == 10.0f32
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(tap_guid, MULTI_USE_DRINK_WATER), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.water[ai] == srv.gameplay.max_water[ai]
+
+        // An empty canteen left in a switched-on tap comes out full.
+        let (canteen, _, _) = srv.inventories[ai].add_item(ITEM_CANTEEN, 1u32, -1i32)
+        let slot = srv.inventories[ai].find_by_id(canteen) ?? 0u64
+        srv.inventories[ai].items[slot].durability = 0.0f32
+        let tap_inv = srv.structures.structures[tap].inv_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(tap_inv, canteen, false, 0i32), mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(tap_guid, MULTI_USE_TOGGLE_CONTAINER), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert farm_held(srv, tap, ITEM_CANTEEN) == 1u32 && srv.structures.structures[tap].processor.active
+        srv.step_farms(1.0)
+        let filled = if srv.structures.structures[tap].inventory is .Some(inv) { inv.items[0].durability } else { 0.0f32 }
+        assert filled == 300.0f32
+
+        // Seed and fertilizer go in over the stock transfer RPC.
+        let seed_kind: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            if cooked_seed(k) is .Some(s) && s.give1 == ITEM_MEJOBERRY { break k }
+        } else { ITEM_NONE }
+        let compost: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            if is_fertilizer(k) { break k }
+        } else { ITEM_NONE }
+        assert seed_kind != ITEM_NONE && compost != ITEM_NONE
+        let plot = farm_place(mut srv, ai, "CropPlotSmall_SM_C", Vec3.new(home.x + 300.0f32, home.y + 120.0f32, home.z))
+        assert srv.devices[srv.structures.structures[plot].kind.to_u64()].max_water == 200.0f32
+        let plot_inv = srv.structures.structures[plot].inv_guid
+        let (seed, _, _) = srv.inventories[ai].add_item(seed_kind, 1u32, -1i32)
+        let (bag_a, _, _) = srv.inventories[ai].add_item(compost, 1u32, -1i32)
+        let (bag_b, _, _) = srv.inventories[ai].add_item(compost, 1u32, -1i32)
+        for item in [seed, bag_a, bag_b] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(plot_inv, item, false, 0i32), mut pm, cache)?
+        }
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert farm_held(srv, plot, seed_kind) == 1u32 && farm_held(srv, plot, compost) == 2u32
+
+        // The first ten minutes: planted, watered from the tap, fertilizer taken at 1 a second times 1.67.
+        srv.step_farms(600.0)
+        let young = srv.structures.structures[plot].crop
+        assert young.seed == seed_kind && young.phase == 0u8 && farm_held(srv, plot, seed_kind) == 0u32
+        assert std.f64.abs(young.cache - 1002.0) < 0.5 && young.water > 180.0 && young.water < 200.0
+
+        // Saved mid-growth and reloaded, it carries on to fruit.
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Farm restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        back.collision.has_water_plane = true
+        back.collision.ocean_water_z = home.z
+        let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded && back.structures.structures.len() == srv.structures.structures.len()
+        let kept = back.structures.structures[plot].crop
+        assert kept.seed == seed_kind && std.f64.abs(kept.cache - young.cache) < 0.5 && back.structures.structures[tap].processor.active
+        for _ in 0..50 { back.step_farms(600.0) }
+        let grown = back.structures.structures[plot].crop
+        assert grown.phase == 3u8 && farm_held(back, plot, ITEM_MEJOBERRY) > 10u32
+        // Without a wet tap the plot drinks its store dry and the plant falls back.
+        back.structures.structures[intake].destroyed = true
+        for _ in 0..200 { back.step_farms(600.0) }
+        assert back.structures.structures[plot].crop.seed == ITEM_NONE
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

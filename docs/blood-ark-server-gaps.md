@@ -42,7 +42,14 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    a live junction. Turrets take their ammo, damage, fire interval and ranges from cooked data, obey
    the range, AI and warning settings, and keep them across a reload. Missing: turret aim and fire
    are not drawn on clients, turrets do not pull ammo from nearby boxes, no dino class filters,
-   no water pipes, batteries or solar; snapping beyond the client's own uses a 1.5 m server reach.
+   no batteries or solar; snapping beyond the client's own uses a 1.5 m server reach.
+   Water and farming (`water_farming.blood`): stone and metal intakes, pipes and taps snap like
+   cables; an intake under water feeds them; a tap gives a drink and, switched on, fills
+   waterskins, canteens and jars left in it. Small, medium and large crop plots plant a seed from
+   their inventory, take fertilizer and water from a tap within their cooked reach, grow through the
+   cooked phases, bear the cooked fruit up to the cap, wither without supply and keep it all across
+   a reload. Missing: rain, greenhouses, watering a plot by hand, water tanks, Plant Species X,
+   crop phase and water amount on the client, compost bins (no way to make fertilizer yet).
 5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
 
 ## RPC waves, in order

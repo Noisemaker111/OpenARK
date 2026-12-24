@@ -269,7 +269,7 @@ fn ArkServer.container_underwater(srv: ArkServer, si: u64, spec: ContainerProces
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070), APrimalStructureItemContainer::ClientNotifyInventoryItemChange (0x009be280)
-priv fn ArkServer.refresh_container_viewers(mut srv: ArkServer, guid: NetworkGuid, except: Option<u64>) {
+fn ArkServer.refresh_container_viewers(mut srv: ArkServer, guid: NetworkGuid, except: Option<u64>) {
     for pi in 0..srv.peers.len() {
         if except != .Some(pi) && srv.peers[pi].handshake.state == .Joined && srv.peers[pi].viewing_container == guid {
             srv.sync_peer_inventory_items(pi, guid, false)

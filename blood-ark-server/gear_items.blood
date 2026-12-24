@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 pub const ITEM_COOKED_GEAR_FIRST: u16 = 197u16
-pub const ITEM_COOKED_GEAR_LAST: u16 = 309u16
+pub const ITEM_COOKED_GEAR_LAST: u16 = 342u16
 
 /// One cooked item: `slot` is its `EPrimalEquipmentType` (255 for none), `family` 1 for a
 /// `ShooterWeapon_Instant` gun, 2 for a `ShooterWeapon_Projectile` launcher, 3 for a `PrimalWeaponBow`, then the base armor, durability and insulation stats.
@@ -133,11 +133,44 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
     if kind == 307u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/Test/PrimalItemC4Ammo.PrimalItemC4Ammo_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 308u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponC4.PrimalItem_WeaponC4_C", weight: 0.00f32, max_stack: 1u32, slot: 255u8, family: 4u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 309u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponGrenade.PrimalItem_WeaponGrenade_C", weight: 0.00f32, max_stack: 10u32, slot: 255u8, family: 2u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 310u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_StonePipeIntake.PrimalItemStructure_StonePipeIntake_C", weight: 5.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 311u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_StonePipeStraight.PrimalItemStructure_StonePipeStraight_C", weight: 1.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 312u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_StonePipeIntersection.PrimalItemStructure_StonePipeIntersection_C", weight: 3.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 313u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_StonePipeVertical.PrimalItemStructure_StonePipeVertical_C", weight: 1.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 314u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_StonePipeIncline.PrimalItemStructure_StonePipeIncline_C", weight: 2.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 315u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_MetalPipeIntake.PrimalItemStructure_MetalPipeIntake_C", weight: 5.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 316u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_MetalPipeStraight.PrimalItemStructure_MetalPipeStraight_C", weight: 1.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 317u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_MetalPipeIntersection.PrimalItemStructure_MetalPipeIntersection_C", weight: 3.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 318u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_MetalPipeVertical.PrimalItemStructure_MetalPipeVertical_C", weight: 1.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 319u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_MetalPipeIncline.PrimalItemStructure_MetalPipeIncline_C", weight: 2.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 320u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_StonePipeTap.PrimalItemStructure_StonePipeTap_C", weight: 7.50f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 321u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_MetalPipeTap.PrimalItemStructure_MetalPipeTap_C", weight: 7.50f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 322u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CropPlot_Small.PrimalItemStructure_CropPlot_Small_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 323u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CropPlot_Medium.PrimalItemStructure_CropPlot_Medium_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 324u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CropPlot_Large.PrimalItemStructure_CropPlot_Large_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 325u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Fertilizer_Compost.PrimalItemConsumable_Fertilizer_Compost_C", weight: 0.10f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 54000.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 326u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Amarberry.PrimalItemConsumable_Seed_Amarberry_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 327u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Amarberry.PrimalItemConsumable_Berry_Amarberry_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 328u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Azulberry.PrimalItemConsumable_Seed_Azulberry_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 329u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Azulberry.PrimalItemConsumable_Berry_Azulberry_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 330u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Citronal.PrimalItemConsumable_Seed_Citronal_C", weight: 0.04f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 331u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Veggie_Citronal.PrimalItemConsumable_Veggie_Citronal_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 332u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Longrass.PrimalItemConsumable_Seed_Longrass_C", weight: 0.04f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 333u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Veggie_Longrass.PrimalItemConsumable_Veggie_Longrass_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 334u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Mejoberry.PrimalItemConsumable_Seed_Mejoberry_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 335u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Narcoberry.PrimalItemConsumable_Seed_Narcoberry_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 336u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Rockarrot.PrimalItemConsumable_Seed_Rockarrot_C", weight: 0.04f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 337u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Veggie_Rockarrot.PrimalItemConsumable_Veggie_Rockarrot_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 338u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Savoroot.PrimalItemConsumable_Seed_Savoroot_C", weight: 0.04f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 339u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Veggie_Savoroot.PrimalItemConsumable_Veggie_Savoroot_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 340u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Stimberry.PrimalItemConsumable_Seed_Stimberry_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 341u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Stimberry.PrimalItemConsumable_Berry_Stimberry_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 342u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/Seeds/PrimalItemConsumable_Seed_Tintoberry.PrimalItemConsumable_Seed_Tintoberry_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     .None
 }
 
 pub const STRUCT_COOKED_STATION_FIRST: u16 = 28u16
-pub const STRUCT_COOKED_STATION_LAST: u16 = 41u16
+pub const STRUCT_COOKED_STATION_LAST: u16 = 56u16
 
 /// What the server does with a cooked structure beyond placing and damaging it.
 pub const ROLE_CRAFT: u8 = 0u8
@@ -147,6 +180,52 @@ pub const ROLE_CABLE: u8 = 3u8
 pub const ROLE_DEVICE: u8 = 4u8
 pub const ROLE_TURRET: u8 = 5u8
 pub const ROLE_EXPLOSIVE: u8 = 6u8
+pub const ROLE_PIPE: u8 = 7u8
+pub const ROLE_TAP: u8 = 8u8
+pub const ROLE_CROP: u8 = 9u8
+
+/// A water container's full durability, the water it holds.
+/// @derived ShooterGame/Content PrimalItemConsumable_{Waterskin,Canteen,WaterJar}Craftable ItemStatInfos[2], bUseInWaterRestoreDurability
+pub fn water_container_capacity(kind: u16) -> Option<f32> {
+    if kind == 88u16 { return .Some(100.00f32) }
+    if kind == 90u16 { return .Some(300.00f32) }
+    if kind == 89u16 { return .Some(200.00f32) }
+    .None
+}
+
+/// What one seed does in a crop plot: the fertilizer cache each growth phase ends at (the last is
+/// the cost of one fruit), what fruiting gives and how often, the consumption rates and the fruit cap.
+pub struct CookedSeed {
+    pub threshold0: f32
+    pub threshold1: f32
+    pub threshold2: f32
+    pub fruit_cost: f32
+    pub give0: u16
+    pub weight0: f32
+    pub give1: u16
+    pub weight1: f32
+    pub grow_fertilizer: f32
+    pub full_fertilizer: f32
+    pub grow_water: f32
+    pub full_water: f32
+    pub starve_rate: f32
+    pub max_fruits: u32
+}
+
+/// @derived ShooterGame/Content PrimalItemConsumable_Seed_* CropPhasesData, Crop*ConsumptionRate, CropNoFertilizerOrWaterCacheReductionRate, CropMaxFruits
+pub fn cooked_seed(kind: u16) -> Option<CookedSeed> {
+    if kind == 326u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 210.0f32, give0: 326u16, weight0: 0.05f32, give1: 327u16, weight1: 0.95f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 300u32 }) }
+    if kind == 328u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 210.0f32, give0: 328u16, weight0: 0.05f32, give1: 329u16, weight1: 0.95f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 300u32 }) }
+    if kind == 330u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 1260.0f32, give0: 330u16, weight0: 0.1f32, give1: 331u16, weight1: 0.9f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 150u32 }) }
+    if kind == 332u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 1260.0f32, give0: 332u16, weight0: 0.1f32, give1: 333u16, weight1: 0.9f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 150u32 }) }
+    if kind == 334u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 225.0f32, give0: 334u16, weight0: 0.05f32, give1: 9u16, weight1: 0.95f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 300u32 }) }
+    if kind == 335u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 225.0f32, give0: 335u16, weight0: 0.05f32, give1: 10u16, weight1: 0.95f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 300u32 }) }
+    if kind == 336u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 1080.0f32, give0: 336u16, weight0: 0.1f32, give1: 337u16, weight1: 0.9f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 150u32 }) }
+    if kind == 338u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 1080.0f32, give0: 338u16, weight0: 0.1f32, give1: 339u16, weight1: 0.9f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 150u32 }) }
+    if kind == 340u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 210.0f32, give0: 340u16, weight0: 0.05f32, give1: 341u16, weight1: 0.95f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 300u32 }) }
+    if kind == 342u16 { return .Some(CookedSeed { threshold0: 21600.0f32, threshold1: 43200.0f32, threshold2: 46800.0f32, fruit_cost: 210.0f32, give0: 342u16, weight0: 0.05f32, give1: 91u16, weight1: 0.95f32, grow_fertilizer: 1f32, full_fertilizer: 0.05f32, grow_water: 0.01f32, full_water: 0.0005f32, starve_rate: 1f32, max_fruits: 300u32 }) }
+    .None
+}
 
 /// One cooked structure; extents and health are zero where the Blueprint cooks none.
 pub struct CookedStation {
@@ -177,5 +256,20 @@ pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
     if struct_kind == 39u16 { return .Some(CookedStation { item_kind: 305u16, role: 5u8, class_name: "StructureTurretBaseBP_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretBaseBP.StructureTurretBaseBP_C", inventory_component: "PrimalInventoryBP_Turret_C1", health: 3000.00f32, half_x: 10.00f32, half_y: 10.00f32, half_z: 15.00f32 }) }
     if struct_kind == 40u16 { return .Some(CookedStation { item_kind: 306u16, role: 5u8, class_name: "StructureTurretBaseBP_Heavy_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretBaseBP_Heavy.StructureTurretBaseBP_Heavy_C", inventory_component: "PrimalInventoryBP_HeavyTurret_C1", health: 20000.00f32, half_x: 10.00f32, half_y: 10.00f32, half_z: 15.00f32 }) }
     if struct_kind == 41u16 { return .Some(CookedStation { item_kind: 307u16, role: 6u8, class_name: "C4Charge_C", blueprint_path: "/Game/PrimalEarth/Structures/C4Charge.C4Charge_C", inventory_component: "", health: 2.00f32, half_x: 3.00f32, half_y: 3.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 42u16 { return .Some(CookedStation { item_kind: 310u16, role: 7u8, class_name: "WaterPipe_Stone_Intake_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Stone_Intake.WaterPipe_Stone_Intake_C", inventory_component: "", health: 0.00f32, half_x: 8.00f32, half_y: 8.00f32, half_z: 2.00f32 }) }
+    if struct_kind == 43u16 { return .Some(CookedStation { item_kind: 311u16, role: 7u8, class_name: "WaterPipe_Stone_Straight_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Stone_Straight.WaterPipe_Stone_Straight_C", inventory_component: "", health: 0.00f32, half_x: 10.00f32, half_y: 10.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 44u16 { return .Some(CookedStation { item_kind: 312u16, role: 7u8, class_name: "WaterPipe_Stone_Intersection_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Stone_Intersection.WaterPipe_Stone_Intersection_C", inventory_component: "", health: 0.00f32, half_x: 20.00f32, half_y: 20.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 45u16 { return .Some(CookedStation { item_kind: 313u16, role: 7u8, class_name: "WaterPipe_Stone_Vertical_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Stone_Vertical.WaterPipe_Stone_Vertical_C", inventory_component: "", health: 0.00f32, half_x: 10.00f32, half_y: 10.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 46u16 { return .Some(CookedStation { item_kind: 314u16, role: 7u8, class_name: "WaterPipe_Stone_Up_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Stone_Up.WaterPipe_Stone_Up_C", inventory_component: "", health: 0.00f32, half_x: 21.00f32, half_y: 21.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 47u16 { return .Some(CookedStation { item_kind: 315u16, role: 7u8, class_name: "WaterPipe_Metal_Intake_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Metal_Intake.WaterPipe_Metal_Intake_C", inventory_component: "", health: 0.00f32, half_x: 8.00f32, half_y: 8.00f32, half_z: 2.00f32 }) }
+    if struct_kind == 48u16 { return .Some(CookedStation { item_kind: 316u16, role: 7u8, class_name: "WaterPipe_Metal_Straight_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Metal_Straight.WaterPipe_Metal_Straight_C", inventory_component: "", health: 0.00f32, half_x: 10.00f32, half_y: 10.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 49u16 { return .Some(CookedStation { item_kind: 317u16, role: 7u8, class_name: "WaterPipe_Metal_Intersection_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Metal_Intersection.WaterPipe_Metal_Intersection_C", inventory_component: "", health: 0.00f32, half_x: 20.00f32, half_y: 20.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 50u16 { return .Some(CookedStation { item_kind: 318u16, role: 7u8, class_name: "WaterPipe_Metal_Vertical_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Metal_Vertical.WaterPipe_Metal_Vertical_C", inventory_component: "", health: 0.00f32, half_x: 10.00f32, half_y: 10.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 51u16 { return .Some(CookedStation { item_kind: 319u16, role: 7u8, class_name: "WaterPipe_Metal_Up_C", blueprint_path: "/Game/PrimalEarth/Structures/Pipes/WaterPipe_Metal_Up.WaterPipe_Metal_Up_C", inventory_component: "", health: 0.00f32, half_x: 21.00f32, half_y: 21.00f32, half_z: 3.00f32 }) }
+    if struct_kind == 52u16 { return .Some(CookedStation { item_kind: 320u16, role: 8u8, class_name: "WaterTap_C", blueprint_path: "/Game/PrimalEarth/Structures/WaterTap.WaterTap_C", inventory_component: "PrimalInventoryBP_Tap_C1", health: 0.00f32, half_x: 0.00f32, half_y: 0.00f32, half_z: 0.00f32 }) }
+    if struct_kind == 53u16 { return .Some(CookedStation { item_kind: 321u16, role: 8u8, class_name: "WaterTap_Metal_C", blueprint_path: "/Game/PrimalEarth/Structures/WaterTap_Metal.WaterTap_Metal_C", inventory_component: "PrimalInventoryBP_Tap_C1", health: 0.00f32, half_x: 0.00f32, half_y: 0.00f32, half_z: 0.00f32 }) }
+    if struct_kind == 54u16 { return .Some(CookedStation { item_kind: 322u16, role: 9u8, class_name: "CropPlotSmall_SM_C", blueprint_path: "/Game/PrimalEarth/Structures/Wooden/CropPlotSmall_SM.CropPlotSmall_SM_C", inventory_component: "PrimalInventoryBP_CropPlot_Small_C1", health: 5000.00f32, half_x: 30.00f32, half_y: 30.00f32, half_z: 7.50f32 }) }
+    if struct_kind == 55u16 { return .Some(CookedStation { item_kind: 323u16, role: 9u8, class_name: "CropPlotMedium_SM_C", blueprint_path: "/Game/PrimalEarth/Structures/Wooden/CropPlotMedium_SM.CropPlotMedium_SM_C", inventory_component: "PrimalInventoryBP_CropPlot_Medium_C1", health: 5000.00f32, half_x: 30.00f32, half_y: 30.00f32, half_z: 7.50f32 }) }
+    if struct_kind == 56u16 { return .Some(CookedStation { item_kind: 324u16, role: 9u8, class_name: "CropPlotLarge_SM_C", blueprint_path: "/Game/PrimalEarth/Structures/Wooden/CropPlotLarge_SM.CropPlotLarge_SM_C", inventory_component: "PrimalInventoryBP_CropPlot_Large_C2", health: 5000.00f32, half_x: 30.00f32, half_y: 30.00f32, half_z: 7.50f32 }) }
     .None
 }
