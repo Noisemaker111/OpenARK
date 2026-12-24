@@ -1400,41 +1400,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let total_tris = vista.total_tile_tris + terrain.ocean_mesh.index_count.to_u64() / 3u64
     let slot = 0u32
 
-    // Upload unified seamless 512x512 RGBA8 splatmap + 4 real cooked ARK PBR layer pairs (Sand/Grass/Dirt/Cliff)
-    let _ = ArkWgpuHost.set_landscape_splatmap(
-        vista.splatmap_w,
-        vista.splatmap_h,
-        terrain.splatmap_rgba.view_of(),
-    )
-    let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.52f32, 0.036f32, 1.05f32)
-    let layer_specs: [(str, str); 4] = [
-        ("PrimalEarth/Environment/Landscape/Beach/beach_sands_01_d_new.uasset", "PrimalEarth/Environment/Landscape/Beach/beach_sands_01_n.uasset"),
-        ("PrimalEarth/Environment/Landscape/Shared/grass01_d.uasset",           "PrimalEarth/Environment/Landscape/Shared/grass01_n.uasset"),
-        ("PrimalEarth/Environment/Landscape/Beach/SandsDirt/sandsdirt_d_new.uasset", "PrimalEarth/Environment/Landscape/Beach/SandsDirt/sandsdirt_n.uasset"),
-        ("PrimalEarth/Environment/Landscape/Shared/cliffs_01_d.uasset",         "PrimalEarth/Environment/Landscape/Shared/cliffs_01_n.uasset"),
-    ]
-    let land_tex_loaded = 0u32
-    let cliff_diff_fallback: Option<DecodedRawTexture> = .None
-    let cliff_norm_fallback: Option<DecodedRawTexture> = .None
-    for li in 0u64..4u64 {
-        let (d_rel, n_rel) = layer_specs[li]
-        let dp = std.path.join(dirs.content_root, d_rel)
-        let np = std.path.join(dirs.content_root, n_rel)
-        let d_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
-        if d_opt is .Some(db) {
-            if (try decode_texture2d_raw(db.view_of(), cfg.max_tex)) is .Ok(dtex) {
-                if li == 3u64 { cliff_diff_fallback = .Some(dtex.clone()) }
-                if upload_landscape_layer_texture(li.to_u32(), false, dtex) { land_tex_loaded += 1u32 }
-            }
-        }
-        let n_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
-        if n_opt is .Some(nb) {
-            if (try decode_texture2d_raw(nb.view_of(), cfg.max_tex)) is .Ok(ntex) {
-                if li == 3u64 { cliff_norm_fallback = .Some(ntex.clone()) }
-                if upload_landscape_layer_texture(li.to_u32(), true, ntex) { land_tex_loaded += 1u32 }
-            }
+    let land_bc = ArkWgpuHost.has_bc() != 0i32
+    let land = upload_landscape(dirs.content_root, vista, cfg.max_tex, land_bc) catch {
+        Ue4Error { detail } => {
+            write_line("error: landscape: $detail")
+            return 5u8
         }
     }
+    let land_tex_loaded = land.len()
+    // Cliff textures also skin cooked rock meshes that reference them.
+    let cliff_diff_fallback = load_cliff_texture(dirs.content_root, "cliffs_01_d", cfg.max_tex)
+    let cliff_norm_fallback = load_cliff_texture(dirs.content_root, "cliffs_01_n", cfg.max_tex)
 
     // Upload each real LandscapeComponent tile into its own frustum-cullable GPU mesh slot
     for ti in 0..vista.tile_batches.len() {

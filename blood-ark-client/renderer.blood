@@ -63,9 +63,9 @@ pub extern service ArkWgpuHost {
     fn set_slot_material(slot: u32, alpha_cutoff: f32, roughness: f32, spec_strength: f32, normal_strength: f32, emissive_boost: f32) -> i32 = "ark_wgpu_set_slot_material"
     fn set_slot_emissive(slot: u32, r: f32, g: f32, b: f32, use_alpha_mask: u32) -> i32 = "ark_wgpu_set_slot_emissive"
     fn mark_slot_kind(slot: u32, kind: u32) -> i32 = "ark_wgpu_mark_slot_kind"
-    fn set_landscape_splatmap(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_landscape_splatmap"
-    fn set_landscape_layer(layer: u32, is_normal: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_landscape_layer"
-    fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
+    fn set_landscape_splatmap(which: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_landscape_splatmap"
+    fn set_landscape_layer(layer: u32, kind: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_landscape_layer"
+    fn set_landscape_params(uniform: [u8]) -> i32 = "ark_wgpu_set_landscape_params"
     fn set_ocean_fx_tex(kind: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_ocean_fx_tex"
     fn set_post_process(lut_rgba: [u8], lut_w: u32, lut_h: u32, pp_params: [u8]) -> i32 = "ark_wgpu_set_post_process"
     fn set_bloom_dirt(fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_bloom_dirt"
@@ -180,34 +180,6 @@ pub fn upload_ocean_fx_texture(kind: u32, tex: DecodedRawTexture) -> bool needs 
         .None => {
             let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
             ArkWgpuHost.set_ocean_fx_tex(kind, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of()) == 0i32
-        }
-    }
-}
-
-/// Uploads a cooked `DecodedRawTexture` to one of the 4 landscape splatmap layers (`0=Sand, 1=Grass, 2=Dirt, 3=Cliff`),
-/// preferring hardware BC1/BC3/BC5 when supported and falling back to CPU-decoded RGBA8 otherwise.
-pub fn upload_landscape_layer_texture(layer: u32, is_normal: bool, tex: DecodedRawTexture) -> bool needs { ArkWgpuHost } {
-    let w = tex.top_mip.width
-    let h = tex.top_mip.height
-    let norm_flag = if is_normal { 1u32 } else { 0u32 }
-    let bc_ok = ArkWgpuHost.has_bc() != 0i32 && (w & 3u64) == 0u64 && (h & 3u64) == 0u64
-    let gpu_fmt: Option<u32> = if bc_ok {
-        match tex.format {
-            .Dxt1 => .Some(GPU_TEX_BC1)
-            .Dxt5 => .Some(GPU_TEX_BC3)
-            .Bc5 => .Some(GPU_TEX_BC5)
-            _ => .None
-        }
-    } else {
-        .None
-    }
-    match gpu_fmt {
-        .Some(fcode) => {
-            ArkWgpuHost.set_landscape_layer(layer, norm_flag, fcode, w.to_u32(), h.to_u32(), tex.top_mip.raw_bytes.view_of()) == 0i32
-        }
-        .None => {
-            let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
-            ArkWgpuHost.set_landscape_layer(layer, norm_flag, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of()) == 0i32
         }
     }
 }

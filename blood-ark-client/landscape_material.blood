@@ -1,0 +1,496 @@
+/// The Island's landscape layers as `MI_NewIsland` draws them: which cooked textures each
+/// `ULandscapeLayerInfoObject` uses, and the cooked scale / distance / specular parameters read
+/// out of the component's own `LandscapeMaterialInstanceConstant` shader map.
+///
+/// The compiled base-pass shader samples near detail at `LandscapeCoords / Scale` (coords in quads)
+/// and cross-fades to the far texture by `saturate((distance - Near) / Far)`. Cliffs sample in
+/// world units instead. Not ported: height blend, triplanar cliffs, macro variation, per-layer
+/// roughness.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap shader maps)
+namespace blood_ark_client
+
+/// Texture layers the landscape shader binds at once.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub const LAND_LAYER_SLOTS: u64 = 8u64
+
+/// Floats in the landscape uniform block: 3 header vectors plus one vector per layer slot.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub const LAND_UNIFORM_FLOATS: u64 = 12u64 + 8u64 * 4u64
+
+/// Cooked textures and parameter names for one landscape layer. Paths are under
+/// `PrimalEarth/Environment/Landscape/`; an empty `far` means the layer has no far texture.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub struct LandLayerSource {
+    pub diff: str
+    pub norm: str
+    pub far: str
+    pub scale_param: str
+    pub far_scale_param: str
+    pub world_uv: bool
+    pub normal_in_ag: bool
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn src(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
+    .Some(LandLayerSource {
+        diff: diff.clone(), norm: norm.clone(), far: far.clone(),
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), world_uv: false, normal_in_ag: false,
+    })
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn packed(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
+    .Some(LandLayerSource {
+        diff: diff.clone(), norm: norm.clone(), far: far.clone(),
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), world_uv: false, normal_in_ag: true,
+    })
+}
+
+/// Cooked sources for a `LayerInfo` object name; `.None` for layers with no texture row yet.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
+    let far_sand = "beach/beach_sands_01_far_new"
+    let far_dirt = "beach/sandsdirt_01_far_d_new"
+    match layer {
+        // Wet and black sand have only tint parameters; they sample the base sand set.
+        "Beach_Sands_01_LayerInfo" | "Beach_Sands_Wet_LayerInfo" =>
+            src("beach/beach_sands_01_d_new", "beach/beach_sands_01_n", far_sand, "BeachSands01 Scale", "FarSand Scale")
+        "Beach_Sands_02_LayerInfo" =>
+            src("beach/beachsands02_d_new", "beach/beachsands02_n", far_sand, "BeachSands02 Scale", "FarSand Scale")
+        "Beach_Sands_Dirt_01_LayerInfo" =>
+            src("beach/sandsdirt/sandsdirt_d_new", "beach/sandsdirt/sandsdirt_n", far_dirt, "BeachSandsDirt01 Scale", "FarSand Scale")
+        "Beach_Sands_Dirt_02_LayerInfo" =>
+            packed("beach/sandsdirtv02/sandstwigs_d_new", "beach/sandsdirtv02/sandstwigs_mnr", far_dirt, "BeachSandsDirt02 Scale", "FarSand Scale")
+        "Beach_Sands_Pebbles_01_LayerInfo" =>
+            packed("beach/sandspebles/sandspebles_d_new", "beach/sandspebles/sandspebbles_mnr", far_sand, "BeachSandsPebble01 Scale", "FarSand Scale")
+        "Shared_Grass_01_LayerInfo" =>
+            src("shared/grass01_d", "shared/grass01_n", "shared/fargrass_d", "SharedGrass01 Scale", "FarGrass Scale")
+        "Shared_WetDirt_01_LayerInfo" =>
+            src("shared/wetdirt_01_d", "shared/wetdirt_01_n", "shared/wetdirt_01_far_d", "Shared_WetDirt_01 Scale", "Shared_WetDirt_01 Scale-Far")
+        "Ground_Pebbles_01_LayerInfo" =>
+            src("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "", "GroundPebbles01 Scale", "")
+        "Jungle_Leaves_01_LayerInfo" =>
+            src("jungle/ground_leaves01_d", "jungle/ground_leaves01_n", "", "JungleLeaves01 Scale", "")
+        "Jungle_Pebbles_01_LayerInfo" =>
+            src("jungle/ground_pebbles01_d", "jungle/ground_pebbles01_n", "", "JunglePebbles01 Scale", "")
+        "Shared_Cliffs_01_LayerInfo" | "Shared_Cliffs_02_LayerInfo" =>
+            .Some(LandLayerSource {
+                diff: "shared/cliffs_01_d", norm: "shared/cliffs_01_n", far: "",
+                scale_param: "SharedCliffs01 Scale", far_scale_param: "",
+                world_uv: true, normal_in_ag: false,
+            })
+        _ => .None
+    }
+}
+
+/// Default of a named scalar material parameter, read from a cooked shader map: the record is
+/// `[FName expression type][FName parameter][f32 default]`.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn cooked_scalar_param(pkg: Ue4Package, shader_map: [u8], param: str) -> Option<f32> {
+    let name_idx = 0u64
+    while name_idx < pkg.names.len() && pkg.names[name_idx] != param { name_idx += 1u64 }
+    if name_idx >= pkg.names.len() { return .None }
+    let at = 8u64
+    while at + 12u64 <= shader_map.len() {
+        if std.bytes.load_i32_le(shader_map, at) == name_idx.to_i32()
+            && std.bytes.load_i32_le(shader_map, at + 4u64) == 0i32
+        {
+            let kind = std.bytes.load_i32_le(shader_map, at - 8u64)
+            if kind >= 0i32 && kind.to_u64() < pkg.names.len()
+                && pkg.names[kind.to_u64()] == "FMaterialUniformExpressionScalarParameter"
+            {
+                return .Some(std.f32.from_bits(std.bytes.load_u32_le(shader_map, at + 8u64)))
+            }
+        }
+        at += 1u64
+    }
+    .None
+}
+
+/// Most distinct layers a vista accumulates before choosing the ones to bind.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+const LAND_LAYER_MAX: u64 = 32u64
+
+/// Full-resolution per-layer weights for a vista, plus how much each layer covers near the camera.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub struct LandSplat {
+    pub side: u64
+    pub names: Vec<str>
+    pub weights: Vec<u8>
+    pub near_total: Vec<u64>
+    pub total: Vec<u64>
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn LandSplat.new(side: u64) -> LandSplat {
+    LandSplat {
+        side,
+        names: Vec.new<str>(),
+        weights: Vec.filled(side * side * LAND_LAYER_MAX, 0u8),
+        near_total: Vec.filled(LAND_LAYER_MAX, 0u64),
+        total: Vec.filled(LAND_LAYER_MAX, 0u64),
+    }
+}
+
+/// Vista-wide id of a layer name, adding it on first sight.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn LandSplat.layer_id(mut s: LandSplat, name: str) -> u64 {
+    for i in 0..s.names.len() {
+        if s.names[i] == name { return i }
+    }
+    if s.names.len() + 1u64 >= LAND_LAYER_MAX { return LAND_LAYER_MAX - 1u64 }
+    s.names.push(name.clone())
+    s.names.len() - 1u64
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn LandSplat.add(mut s: LandSplat, texel: u64, id: u64, weight: u8, near: bool) {
+    if weight == 0u8 { return }
+    s.weights[texel * LAND_LAYER_MAX + id] = weight
+    s.total[id] = s.total[id] + weight.to_u64()
+    if near { s.near_total[id] = s.near_total[id] + weight.to_u64() }
+}
+
+/// The bound layers, most important first: coverage near the camera, then across the vista.
+/// Layers without a cooked texture row are never bound.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn LandSplat.pick(s: LandSplat) -> Vec<str> {
+    let taken = Vec.filled(LAND_LAYER_MAX, false)
+    let out = Vec.new<str>()
+    for _ in 0..LAND_LAYER_SLOTS {
+        let best: Option<u64> = .None
+        let best_score = 0u64
+        for i in 0..s.names.len() {
+            if taken[i] || land_layer_source(s.names[i]) is .None { continue }
+            let score = s.near_total[i] * 1_000_000u64 + s.total[i]
+            if score > best_score {
+                best = .Some(i)
+                best_score = score
+            }
+        }
+        let .Some(b) = best else { break }
+        taken[b] = true
+        out.push(s.names[b].clone())
+    }
+    out
+}
+
+/// RGBA8 weight texture for slots `first .. first + 4` of `bound`, normalized over all bound slots.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn LandSplat.rgba(s: LandSplat, bound: [str], first: u64) -> Vec<u8> {
+    let ids = Vec.new<u64>()
+    for b in 0..bound.len() {
+        for i in 0..s.names.len() {
+            if s.names[i] == bound[b] { ids.push(i) }
+        }
+    }
+    let pts = s.side * s.side
+    let out = Vec.filled(pts * 4u64, 0u8)
+    for t in 0..pts {
+        let base = t * LAND_LAYER_MAX
+        let sum = 0u32
+        for k in 0..ids.len() { sum += s.weights[base + ids[k]].to_u32() }
+        if sum == 0u32 {
+            // Outside every loaded component: the first bound layer covers it.
+            if first == 0u64 { out[t * 4u64] = 255u8 }
+            continue
+        }
+        for c in 0..4u64 {
+            let k = first + c
+            if k >= ids.len() { break }
+            out[t * 4u64 + c] = ((s.weights[base + ids[k]].to_u32() * 255u32 + sum / 2u32) / sum).to_u8()
+        }
+    }
+    out
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn require_param(pkg: Ue4Package, maps: [Vec<u8>], name: str) -> f32 fails { Ue4Error } {
+    for i in 0..maps.len() {
+        if cooked_scalar_param(pkg, maps[i].view_of(), name) is .Some(v) { return v }
+    }
+    fail uerr("landscape material parameter '$name' is not in any nearby cooked shader map")
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn push_uniform(mut out: std.bytes.Bytes, a: f32, b: f32, c: f32, d: f32) {
+    out.push_u32_le(a.to_bits())
+    out.push_u32_le(b.to_bits())
+    out.push_u32_le(c.to_bits())
+    out.push_u32_le(d.to_bits())
+}
+
+/// The landscape uniform block for `bound` layers. `maps` are the shader maps of the components
+/// around the camera, `origin_q*` the camera focus in landscape quads.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn land_uniform(
+    pkg: Ue4Package,
+    maps: [Vec<u8>],
+    bound: [str],
+    sea_y_m: f32,
+    quad_uu: f32,
+    world_scale: f32,
+    origin_qx: f32,
+    origin_qy: f32,
+) -> Vec<u8> fails { Ue4Error } {
+    let out = std.bytes.Bytes.with_capacity(LAND_UNIFORM_FLOATS * 4u64)
+    let near_m = require_param(pkg, maps, "Distance Factor-Near")? * world_scale
+    let range_m = require_param(pkg, maps, "Distance Factor-Far")? * world_scale
+    let spec = require_param(pkg, maps, "Specular - Default")?
+    push_uniform(mut out, sea_y_m, quad_uu * world_scale, origin_qx, origin_qy)
+    // Water Line Height = 100 uu (MI_RiverRocks); the wet and underwater tints are still hand set.
+    push_uniform(mut out, near_m, range_m, 100.0f32 * world_scale, 0.88f32)
+    push_uniform(mut out, 0.16f32, 0.46f32, 0.58f32, 0.28f32)
+    for k in 0..LAND_LAYER_SLOTS {
+        if k >= bound.len() {
+            push_uniform(mut out, 1.0f32, 0.0f32, spec, 0.0f32)
+            continue
+        }
+        let .Some(s) = land_layer_source(bound[k]) else { fail uerr("no texture row for ${bound[k]}") }
+        let scale = require_param(pkg, maps, s.scale_param)?
+        let near_inv = if s.world_uv { quad_uu / scale } else { 1.0f32 / scale }
+        let far_inv = if s.far.is_empty() { 0.0f32 } else { 1.0f32 / require_param(pkg, maps, s.far_scale_param)? }
+        let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 }) + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
+        push_uniform(mut out, near_inv, far_inv, spec, flags)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn first_texel(base: i32, min: i32, span: f32, last: f32) -> u64 {
+    let f = (base - min).to_f32() / span * last
+    if f > 0.0f32 { f.to_u64() } else { 0u64 }
+}
+
+/// Adds one component's cooked weightmaps to the vista weight grid; returns whether the
+/// component lies near the camera focus.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn LandSplat.add_component(
+    mut s: LandSplat,
+    names: [str],
+    allocs: [WeightmapAlloc],
+    wm_textures: [Option<DecodedRawTexture>],
+    base_x: i32,
+    base_y: i32,
+    comp_quads: u64,
+    sub_quads: u64,
+    min_qx: i32,
+    min_qy: i32,
+    span_qx: f32,
+    span_qy: f32,
+    center_qx: f32,
+    center_qy: f32,
+    near_quads: f32,
+) -> bool {
+    let ids = Vec.new<u64>()
+    for i in 0..names.len() { ids.push(s.layer_id(names[i])) }
+    let end_x = (base_x + comp_quads.to_i32()).to_f32()
+    let end_y = (base_y + comp_quads.to_i32()).to_f32()
+    let side = s.side
+    let last = (side - 1u64).to_f32()
+    let r2 = near_quads * near_quads
+    let sx0 = first_texel(base_x, min_qx, span_qx, last)
+    let sy0 = first_texel(base_y, min_qy, span_qy, last)
+    for sy in sy0..side {
+        let qy = min_qy.to_f32() + (sy.to_f32() / last) * span_qy
+        if qy > end_y + 0.5f32 { break }
+        if qy < base_y.to_f32() - 0.5f32 { continue }
+        let ly_i = (qy - base_y.to_f32() + 0.5f32).to_i32()
+        let ly = if ly_i < 0i32 { 0u64 } else if ly_i.to_u64() > comp_quads { comp_quads } else { ly_i.to_u64() }
+        let ty = landscape_quad_to_texel(ly, sub_quads)
+        for sx in sx0..side {
+            let qx = min_qx.to_f32() + (sx.to_f32() / last) * span_qx
+            if qx > end_x + 0.5f32 { break }
+            if qx < base_x.to_f32() - 0.5f32 { continue }
+            let lx_i = (qx - base_x.to_f32() + 0.5f32).to_i32()
+            let lx = if lx_i < 0i32 { 0u64 } else if lx_i.to_u64() > comp_quads { comp_quads } else { lx_i.to_u64() }
+            let tx = landscape_quad_to_texel(lx, sub_quads)
+            let dx = qx - center_qx
+            let dy = qy - center_qy
+            let near = dx * dx + dy * dy < r2
+            for ai in 0..allocs.len() {
+                let al = allocs[ai]
+                let ti = al.tex_index.to_u64()
+                if ti >= wm_textures.len() { continue }
+                if wm_textures[ti] is .Some(wtex) {
+                    if tx < wtex.top_mip.width && ty < wtex.top_mip.height {
+                        let off = (ty * wtex.top_mip.width + tx) * 4u64
+                        let w = extract_bgra_channel(wtex.top_mip.raw_bytes.view_of(), off, al.channel)
+                        s.add(sy * side + sx, ids[ai], w, near)
+                    }
+                }
+            }
+        }
+    }
+    // Distance from the focus to the component's footprint.
+    let gap_x = std.f32.max(std.f32.max(base_x.to_f32() - center_qx, center_qx - end_x), 0.0f32)
+    let gap_y = std.f32.max(std.f32.max(base_y.to_f32() - center_qy, center_qy - end_y), 0.0f32)
+    gap_x * gap_x + gap_y * gap_y < r2
+}
+
+/// Landscape splatmap layer slots (R=Sand, G=Grass, B=Dirt/Leaves, A=Cliff/Rock).
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub const SPLAT_LAYER_SAND: u8 = 0u8
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub const SPLAT_LAYER_GRASS: u8 = 1u8
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub const SPLAT_LAYER_DIRT: u8 = 2u8
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub const SPLAT_LAYER_CLIFF: u8 = 3u8
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn contains_nocase(haystack: str, needle: str) -> bool {
+    let hl = haystack.len()
+    let nl = needle.len()
+    if nl == 0u64 { return true }
+    if nl > hl { return false }
+    let limit = hl - nl + 1u64
+    for i in 0..limit {
+        let matched = for j in 0..nl {
+            if ascii_lower(haystack.byte(i + j)) != ascii_lower(needle.byte(j)) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched { return true }
+    }
+    false
+}
+
+/// Maps a real UE4 `ULandscapeLayerInfoObject` name from `landscapesublevel.umap`
+/// into one of 4 canonical PBR splat channels:
+/// 0 = Beach Sand, 1 = Jungle Grass, 2 = Dirt / Jungle Floor, 3 = Cliff / Rock.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn classify_landscape_layer(layer_name: str) -> u8 {
+    if contains_nocase(layer_name, "underwater") || contains_nocase(layer_name, "coral") {
+        return SPLAT_LAYER_SAND
+    }
+    if contains_nocase(layer_name, "grass") {
+        return SPLAT_LAYER_GRASS
+    }
+    if contains_nocase(layer_name, "dirt")
+        || contains_nocase(layer_name, "leaves")
+        || contains_nocase(layer_name, "mud")
+        || contains_nocase(layer_name, "pebble")
+        || contains_nocase(layer_name, "forest")
+        || contains_nocase(layer_name, "twigs")
+    {
+        return SPLAT_LAYER_DIRT
+    }
+    if contains_nocase(layer_name, "sand") || contains_nocase(layer_name, "beach") {
+        return SPLAT_LAYER_SAND
+    }
+    SPLAT_LAYER_CLIFF
+}
+
+/// Extracts one UE4 `WeightmapTextureChannel` (`0=R, 1=G, 2=B, 3=A`) from a `PF_B8G8R8A8` texel at `p_off`.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+@budget(max_heap_allocs: 0)
+pub fn extract_bgra_channel(raw: [u8], p_off: u64, channel: u8) -> u8 {
+    if p_off + 3u64 >= raw.len() { return 0u8 }
+    if channel == 0u8 { raw[p_off + 2u64] }      // R in BGRA wire order
+    else if channel == 1u8 { raw[p_off + 1u64] } // G
+    else if channel == 2u8 { raw[p_off] }        // B
+    else { raw[p_off + 3u64] }                   // A
+}
+
+/// One `FWeightmapLayerAllocationInfo` decoded from a `ULandscapeComponent`.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+@derive(Copy, Eq, Show)
+pub struct WeightmapAlloc {
+    pub layer_slot: u8
+    pub tex_index: u8
+    pub channel: u8
+}
+
+/// One decoded layer texture as it went to the GPU (`kind`: 0 diffuse, 1 normal, 2 far diffuse).
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub struct LandUpload {
+    pub layer: u32
+    pub kind: u32
+    pub tex: CachedGpuTex
+}
+
+/// Uploads the vista's weight textures, cooked parameters and every bound layer texture.
+/// A missing or undecodable cooked texture is an error, never a stand-in.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn upload_landscape(
+    content_root: str,
+    vista: DecodedIslandVista,
+    max_tex: u64,
+    bc_ok: bool,
+) -> Vec<LandUpload> needs { std.sys.Fs, ArkWgpuHost } fails { Ue4Error } {
+    let w = vista.splatmap_w
+    let h = vista.splatmap_h
+    if ArkWgpuHost.set_landscape_splatmap(0u32, w, h, vista.terrain.splatmap_rgba.view_of()) != 0i32
+        || ArkWgpuHost.set_landscape_splatmap(1u32, w, h, vista.splat1_rgba.view_of()) != 0i32
+        || ArkWgpuHost.set_landscape_params(vista.land_params.view_of()) != 0i32
+    {
+        fail uerr("landscape weight textures or parameters were rejected by the GPU")
+    }
+    let out = Vec.new<LandUpload>()
+    for li in 0..vista.land_layers.len() {
+        let .Some(s) = land_layer_source(vista.land_layers[li]) else { continue }
+        let rels: [str; 3] = [s.diff, s.norm, s.far]
+        for kind in 0u64..3u64 {
+            if rels[kind].is_empty() { continue }
+            let path = std.path.join(content_root, "PrimalEarth/Environment/Landscape/${rels[kind]}.uasset")
+            let bytes = std.sys.Fs.read(path) catch {
+                std.sys.IoError { .. } => fail uerr("cannot read landscape texture $path")
+            }
+            let .Ok(raw) = (try decode_texture2d_raw(bytes.view_of(), max_tex)) else {
+                fail uerr("cannot decode landscape texture $path")
+            }
+            let tex = prepare_gpu_tex_for_cache(raw, bc_ok)
+            if ArkWgpuHost.set_landscape_layer(
+                li.to_u32(), kind.to_u32(), tex.fmt_code, tex.width, tex.height, tex.bytes.view_of(),
+            ) != 0i32 {
+                fail uerr("landscape texture $path was rejected by the GPU")
+            }
+            out.push(LandUpload { layer: li.to_u32(), kind: kind.to_u32(), tex: move tex })
+        }
+    }
+    out
+}
+
+/// The cliff texture that also skins cooked rock meshes referencing it.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn load_cliff_texture(content_root: str, name: str, max_tex: u64) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    let path = std.path.join(content_root, "PrimalEarth/Environment/Landscape/Shared/$name.uasset")
+    let bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(b) = bytes else { return .None }
+    if (try decode_texture2d_raw(b.view_of(), max_tex)) is .Ok(t) { return .Some(move t) }
+    .None
+}
+
+/// A component's material instance only overrides weight textures; its `Parent` in the same
+/// package is the layer-combination instance that carries the compiled shader map.
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn landscape_shader_map(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    instance_export: u64,
+) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
+    let ex = pkg.exports[instance_export]
+    let bytes = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+        std.sys.IoError { .. } => fail uerr("cannot read landscape material ${ex.object_name}")
+    }
+    let d = bytes.view_of()
+    let at = 0u64
+    // Tagged property: [FName "Parent"][FName type][i32 size][i32 index][i32 export].
+    while at + 28u64 <= d.len() && at < 256u64 {
+        let ni = std.bytes.load_i32_le(d, at)
+        if ni >= 0i32 && ni.to_u64() < pkg.names.len() && pkg.names[ni.to_u64()] == "Parent" {
+            let oi = std.bytes.load_i32_le(d, at + 24u64)
+            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                let px = pkg.exports[(oi - 1i32).to_u64()]
+                return std.sys.Fs.read_exact_at(fd, px.serial_offset, px.serial_size) catch {
+                    std.sys.IoError { .. } => fail uerr("cannot read landscape material ${px.object_name}")
+                }
+            }
+        }
+        at += 1u64
+    }
+    bytes
+}

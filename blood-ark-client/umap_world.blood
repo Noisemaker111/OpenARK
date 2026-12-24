@@ -267,74 +267,6 @@ pub fn landscape_texel_to_ue_z(r_hi: u8, g_lo: u8, root_z: f32, scale_z: f32) ->
     root_z + (h16.to_f32() - 32768.0f32) * UE4_LANDSCAPE_ZSCALE * scale_z
 }
 
-/// Landscape splatmap layer slots (R=Sand, G=Grass, B=Dirt/Leaves, A=Cliff/Rock).
-pub const SPLAT_LAYER_SAND: u8 = 0u8
-pub const SPLAT_LAYER_GRASS: u8 = 1u8
-pub const SPLAT_LAYER_DIRT: u8 = 2u8
-pub const SPLAT_LAYER_CLIFF: u8 = 3u8
-
-priv fn contains_nocase(haystack: str, needle: str) -> bool {
-    let hl = haystack.len()
-    let nl = needle.len()
-    if nl == 0u64 { return true }
-    if nl > hl { return false }
-    let limit = hl - nl + 1u64
-    for i in 0..limit {
-        let matched = for j in 0..nl {
-            if ascii_lower(haystack.byte(i + j)) != ascii_lower(needle.byte(j)) {
-                break false
-            }
-        } else {
-            true
-        }
-        if matched { return true }
-    }
-    false
-}
-
-/// Maps a real UE4 `ULandscapeLayerInfoObject` name from `landscapesublevel.umap`
-/// into one of 4 canonical PBR splat channels:
-/// 0 = Beach Sand, 1 = Jungle Grass, 2 = Dirt / Jungle Floor, 3 = Cliff / Rock.
-pub fn classify_landscape_layer(layer_name: str) -> u8 {
-    if contains_nocase(layer_name, "underwater") || contains_nocase(layer_name, "coral") {
-        return SPLAT_LAYER_SAND
-    }
-    if contains_nocase(layer_name, "grass") {
-        return SPLAT_LAYER_GRASS
-    }
-    if contains_nocase(layer_name, "dirt")
-        || contains_nocase(layer_name, "leaves")
-        || contains_nocase(layer_name, "mud")
-        || contains_nocase(layer_name, "pebble")
-        || contains_nocase(layer_name, "forest")
-        || contains_nocase(layer_name, "twigs")
-    {
-        return SPLAT_LAYER_DIRT
-    }
-    if contains_nocase(layer_name, "sand") || contains_nocase(layer_name, "beach") {
-        return SPLAT_LAYER_SAND
-    }
-    SPLAT_LAYER_CLIFF
-}
-
-/// Extracts one UE4 `WeightmapTextureChannel` (`0=R, 1=G, 2=B, 3=A`) from a `PF_B8G8R8A8` texel at `p_off`.
-@budget(max_heap_allocs: 0)
-pub fn extract_bgra_channel(raw: [u8], p_off: u64, channel: u8) -> u8 {
-    if p_off + 3u64 >= raw.len() { return 0u8 }
-    if channel == 0u8 { raw[p_off + 2u64] }      // R in BGRA wire order
-    else if channel == 1u8 { raw[p_off + 1u64] } // G
-    else if channel == 2u8 { raw[p_off] }        // B
-    else { raw[p_off + 3u64] }                   // A
-}
-
-/// One `FWeightmapLayerAllocationInfo` decoded from a `ULandscapeComponent`.
-@derive(Copy, Eq, Show)
-pub struct WeightmapAlloc {
-    pub layer_slot: u8
-    pub tex_index: u8
-    pub channel: u8
-}
-
 /// Decoded patch of real cooked `TheIsland` `landscapesublevel.umap` terrain + weightmap splatmap.
 pub struct DecodedIslandTerrain {
     pub mesh: GpuMeshBuffer
@@ -407,6 +339,8 @@ priv struct LandscapeTileMeta {
     priv heightmap_export_idx: u64
     priv weightmap_allocs: Vec<WeightmapAlloc>
     priv weightmap_tex_exports: Vec<u64>
+    priv names: Vec<str>
+    priv material_export_idx: Option<u64>
 }
 
 priv fn read_landscape_root_transform(
@@ -474,6 +408,8 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
     let hm_exp: Option<u64> = .None
     let weightmap_allocs = Vec.new<WeightmapAlloc>()
     let weightmap_tex_exports = Vec.new<u64>()
+    let names = Vec.new<str>()
+    let material: Option<u64> = .None
     loop () {
         if r.remaining() < 8u64 { break }
         let ni = r.i32(d) catch { Ue4Error { .. } => break }
@@ -507,6 +443,9 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
             if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
                 hm_exp = .Some((oi - 1i32).to_u64())
             }
+        } else if kind == "ObjectProperty" && pname == "MaterialInstance" && psz >= 4i32 {
+            let oi = std.bytes.load_i32_le(d, p0)
+            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() { material = .Some((oi - 1i32).to_u64()) }
         } else if kind == "ArrayProperty" && pname == "WeightmapTextures" && extra == "ObjectProperty" && psz >= 4i32 {
             let cnt = std.bytes.load_i32_le(d, p0)
             if cnt > 0i32 && cnt <= 32i32 {
@@ -529,6 +468,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
                 let tex_idx = 0u8
                 let ch_idx = 0u8
                 let has_info = false
+                let info_name = ""
                 loop () {
                     if ar.remaining() < 8u64 { break }
                     let sni = ar.i32(d) catch { Ue4Error { .. } => break }
@@ -555,6 +495,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
                         if !lname.is_empty() {
                             lslot = classify_landscape_layer(lname)
                             has_info = true
+                            info_name = lname
                         }
                     } else if sn == "WeightmapTextureIndex" && ssz >= 1i32 {
                         tex_idx = d[sp0]
@@ -569,6 +510,7 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
                         tex_index: tex_idx,
                         channel: ch_idx,
                     })
+                    names.push(info_name)
                 }
             }
         }
@@ -583,6 +525,8 @@ priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<Lands
         heightmap_export_idx: he,
         weightmap_allocs: move weightmap_allocs,
         weightmap_tex_exports: move weightmap_tex_exports,
+        names: move names,
+        material_export_idx: material,
     })
 }
 
@@ -2006,11 +1950,14 @@ pub struct LandscapeTileBatch {
 }
 
 /// Complete multi-tile (16-25+ tile) real `TheIsland` vista: per-tile LOD meshes with world AABBs,
-/// unified seamless 512x512 RGBA8 splatmap, 513x513 heightfield lookup, and full-vista ocean mesh.
+/// per-layer weight textures, 513x513 heightfield lookup, and full-vista ocean mesh.
 pub struct DecodedIslandVista {
     pub terrain: DecodedIslandTerrain
     pub splatmap_w: u32
     pub splatmap_h: u32
+    pub splat1_rgba: Vec<u8>
+    pub land_layers: Vec<str>
+    pub land_params: Vec<u8>
     pub tile_batches: Vec<LandscapeTileBatch>
     pub lod0_tiles: u64
     pub lod1_tiles: u64
@@ -2040,7 +1987,7 @@ priv fn sample_tile_hm_ue_z(
 
 /// Streams a massive multi-tile (4x4 = 16 to 5x5 = 25+) real `TheIsland` vista directly from
 /// `landscapesublevel.umap`, building per-tile distance-LOD GPU meshes with anti-crack edge skirts,
-/// exact per-tile world AABBs for GPU frustum culling, a unified seamless 512x512 RGBA8 splatmap
+/// exact per-tile world AABBs for GPU frustum culling, per-layer weight textures
 /// from all tiles' real `WeightmapTextures`, a 513x513 heightfield lookup, and a full-vista ocean mesh.
 pub fn load_island_multitile_vista(
     landscapesublevel_path: str,
@@ -2124,7 +2071,7 @@ pub fn load_island_multitile_vista(
     let total_qx_span = if all_max_qx > all_min_qx { (all_max_qx - all_min_qx).to_f32() } else { 1.0f32 }
     let total_qy_span = if all_max_qy > all_min_qy { (all_max_qy - all_min_qy).to_f32() } else { 1.0f32 }
 
-    // Unified 513x513 heightfield lookup + seamless 512x512 RGBA8 splatmap across all tiles
+    // Unified 513x513 heightfield lookup + weight grid across all tiles
     let grid_w = 513u64
     let grid_h = 513u64
     let grid_pts = grid_w * grid_h
@@ -2136,12 +2083,12 @@ pub fn load_island_multitile_vista(
     let grid_step_x_m = (max_x_m - min_x_m) / (grid_w - 1u64).to_f32()
     let grid_step_z_m = (max_z_m - min_z_m) / (grid_h - 1u64).to_f32()
 
-    let sp_w = 512u64
-    let sp_h = 512u64
-    let sp_pts = sp_w * sp_h
-    let splatmap_rgba = Vec.filled(sp_pts * 4u64, 0u8)
-    let splat_populated = Vec.filled(sp_pts, 0u8)
-
+    let sp_w = 1024u64
+    let sp_h = 1024u64
+    let splat = LandSplat.new(sp_w)
+    let near_maps = Vec.new<Vec<u8>>()
+    // Camera focus in landscape quads; layer UVs and near-field coverage are measured from it.
+    let near_quads = 15000.0f32 / scale_x
     let tile_batches = Vec.with_capacity<LandscapeTileBatch>(metas.len())
     let loaded_comps = 0u64
     let weightmap_tex_count = 0u64
@@ -2385,58 +2332,14 @@ pub fn load_island_multitile_vista(
             }
         }
 
-        // Populate this tile's footprint in the unified seamless 512x512 RGBA8 splatmap
-        let sy0_f = ((meta.section_base_y - all_min_qy).to_f32() / total_qy_span) * (sp_h - 1u64).to_f32()
-        let sy1_f = ((c_end_y - all_min_qy).to_f32() / total_qy_span) * (sp_h - 1u64).to_f32()
-        let sx0_f = ((meta.section_base_x - all_min_qx).to_f32() / total_qx_span) * (sp_w - 1u64).to_f32()
-        let sx1_f = ((c_end_x - all_min_qx).to_f32() / total_qx_span) * (sp_w - 1u64).to_f32()
-        let sy0 = if sy0_f > 0.0f32 { sy0_f.to_u64() } else { 0u64 }
-        let sy1 = if sy1_f.to_u64() + 1u64 < sp_h { sy1_f.to_u64() + 1u64 } else { sp_h - 1u64 }
-        let sx0 = if sx0_f > 0.0f32 { sx0_f.to_u64() } else { 0u64 }
-        let sx1 = if sx1_f.to_u64() + 1u64 < sp_w { sx1_f.to_u64() + 1u64 } else { sp_w - 1u64 }
-        for sy in sy0..=sy1 {
-            let qy_f = all_min_qy.to_f32() + (sy.to_f32() / (sp_h - 1u64).to_f32()) * total_qy_span
-            if qy_f < meta.section_base_y.to_f32() - 0.5f32 || qy_f > c_end_y.to_f32() + 0.5f32 { continue }
-            let ly_i = (qy_f - meta.section_base_y.to_f32() + 0.5f32).to_i32()
-            let ly = if ly_i < 0i32 { 0u64 } else if ly_i.to_u64() > meta.comp_quads { meta.comp_quads } else { ly_i.to_u64() }
-            let ty = landscape_quad_to_texel(ly, meta.sub_quads)
-            for sx in sx0..=sx1 {
-                let qx_f = all_min_qx.to_f32() + (sx.to_f32() / (sp_w - 1u64).to_f32()) * total_qx_span
-                if qx_f < meta.section_base_x.to_f32() - 0.5f32 || qx_f > c_end_x.to_f32() + 0.5f32 { continue }
-                let lx_i = (qx_f - meta.section_base_x.to_f32() + 0.5f32).to_i32()
-                let lx = if lx_i < 0i32 { 0u64 } else if lx_i.to_u64() > meta.comp_quads { meta.comp_quads } else { lx_i.to_u64() }
-                let tx = landscape_quad_to_texel(lx, meta.sub_quads)
-                let a0 = 0u32; let a1 = 0u32; let a2 = 0u32; let a3 = 0u32
-                for ai in 0..meta.weightmap_allocs.len() {
-                    let al = meta.weightmap_allocs[ai]
-                    let ti_u = al.tex_index.to_u64()
-                    if ti_u >= wm_textures.len() { continue }
-                    if wm_textures[ti_u] is .Some(wtex) {
-                        if tx < wtex.top_mip.width && ty < wtex.top_mip.height {
-                            let w_off = (ty * wtex.top_mip.width + tx) * 4u64
-                            let wval = extract_bgra_channel(wtex.top_mip.raw_bytes.view_of(), w_off, al.channel).to_u32()
-                            if al.layer_slot == SPLAT_LAYER_SAND { a0 += wval }
-                            else if al.layer_slot == SPLAT_LAYER_GRASS { a1 += wval }
-                            else if al.layer_slot == SPLAT_LAYER_DIRT { a2 += wval }
-                            else { a3 += wval }
-                        }
-                    }
-                }
-                let si = sy * sp_w + sx
-                let wsum = a0 + a1 + a2 + a3
-                if wsum > 0u32 {
-                    let r_b = (a0 * 255u32 + wsum / 2u32) / wsum
-                    let g_b = (a1 * 255u32 + wsum / 2u32) / wsum
-                    let b_b = (a2 * 255u32 + wsum / 2u32) / wsum
-                    let a_b = (a3 * 255u32 + wsum / 2u32) / wsum
-                    let o4 = si * 4u64
-                    splatmap_rgba[o4] = if r_b > 255u32 { 255u8 } else { r_b.to_u8() }
-                    splatmap_rgba[o4 + 1u64] = if g_b > 255u32 { 255u8 } else { g_b.to_u8() }
-                    splatmap_rgba[o4 + 2u64] = if b_b > 255u32 { 255u8 } else { b_b.to_u8() }
-                    splatmap_rgba[o4 + 3u64] = if a_b > 255u32 { 255u8 } else { a_b.to_u8() }
-                    splat_populated[si] = 1u8
-                }
-            }
+        let near = splat.add_component(
+            meta.names.view_of(), meta.weightmap_allocs.view_of(), wm_textures.view_of(),
+            meta.section_base_x, meta.section_base_y, meta.comp_quads, meta.sub_quads,
+            all_min_qx, all_min_qy, total_qx_span, total_qy_span, center_qx_f, center_qy_f, near_quads,
+        )
+        if near && meta.material_export_idx is .Some(mx) {
+            let map = landscape_shader_map(fd, pkg, mx)?
+            near_maps.push(move map)
         }
     }
 
@@ -2444,13 +2347,12 @@ pub fn load_island_multitile_vista(
         fail uerr("no readable heightmap tiles in multi-tile vista")
     }
 
-    // Fill any unpopulated splat border texels cleanly by elevation
-    for si in 0..sp_pts {
-        if splat_populated[si] == 0u8 {
-            let o4 = si * 4u64
-            splatmap_rgba[o4] = 255u8
-        }
-    }
+    let land_layers = splat.pick()
+    let splat1_rgba = splat.rgba(land_layers.view_of(), 4u64)
+    let splatmap_rgba = splat.rgba(land_layers.view_of(), 0u64)
+    let land_params = land_uniform(
+        pkg, near_maps.view_of(), land_layers.view_of(), sea_y_m, scale_x, world_scale, center_qx_f, center_qy_f,
+    )?
 
     // Full-vista depth-aware Ocean mesh (257x257 interior + 4500m horizon ring)
     let oc_n = 257u64
@@ -2541,6 +2443,9 @@ pub fn load_island_multitile_vista(
         terrain: move terrain,
         splatmap_w: sp_w.to_u32(),
         splatmap_h: sp_h.to_u32(),
+        splat1_rgba,
+        land_layers,
+        land_params,
         tile_batches: move tile_batches,
         lod0_tiles,
         lod1_tiles,

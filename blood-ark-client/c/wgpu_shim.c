@@ -70,7 +70,6 @@ static void ark_mkdir_p(const char *dir) {
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
 #define MAX_MESH_SLOTS 4096u
-#define LAND_LAYERS 4u
 #define SHADOW_CASCADES 3u
 #define MAX_UMG_TEXTURES 256u
 #define MAX_UMG_BATCHES 2048u
@@ -246,12 +245,6 @@ typedef struct {
     float emissive_col[4]; /* r, g, b, use_alpha_mask */
     float o[11][4];       /* ocean Fresnel/sky/cove coefficients for SLOT_KIND_OCEAN */
 } MatUniformData;
-
-typedef struct {
-    float p0[4]; /* sea_y_m, detail_scale, macro_scale, normal_strength */
-    float p1[4]; /* macro_blend, wet_height_m (Water Line Height = 100 uu), dry_rough, wet_rough */
-    float p2[4]; /* wet_darken, wet_spec, dry_spec, sub_darken */
-} LandUniformData;
 
 typedef struct {
     uint32_t main_draw_calls;
@@ -477,15 +470,7 @@ typedef struct {
     WGPUBuffer default_mat_buf;
     WGPUBindGroup default_mat_bg;
     /* Landscape multi-layer splatmap resources */
-    WGPUTexture land_splat_tex;
-    WGPUTextureView land_splat_view;
-    WGPUTexture land_diff_tex[LAND_LAYERS];
-    WGPUTextureView land_diff_view[LAND_LAYERS];
-    WGPUTexture land_norm_tex[LAND_LAYERS];
-    WGPUTextureView land_norm_view[LAND_LAYERS];
-    WGPUBuffer land_uni_buf;
     WGPUBindGroup land_bg;
-    LandUniformData land_data;
     /* Real cooked UE4 UMG WidgetBlueprint + UFont SDF 2D UI resources (Hub, Inventory, AND PlayerHUDNew_C) */
     UmgTexSlot umg_textures[MAX_UMG_TEXTURES];
     UmgBatch umg_batches[MAX_UMG_BATCHES];
@@ -608,38 +593,6 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
     bgd.entries = entries;
     ms->mat_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     return ms->mat_bg ? 0 : -3;
-}
-
-static int32_t rebuild_landscape_bg(void) {
-    if (!g_host.device || !g_host.land_bgl || !g_host.land_uni_buf) return -1;
-    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.land_uni_buf, 0, &g_host.land_data, sizeof(LandUniformData));
-    if (g_host.land_bg) {
-        g_api.wgpuBindGroupRelease(g_host.land_bg);
-        g_host.land_bg = NULL;
-    }
-    WGPUBindGroupEntry e[12];
-    for (uint32_t i = 0; i < 12u; i++) {
-        WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT;
-        e[i] = init;
-        e[i].binding = i;
-    }
-    e[0].textureView = g_host.land_splat_view ? g_host.land_splat_view : g_host.default_white_view;
-    for (uint32_t i = 0; i < LAND_LAYERS; i++) {
-        e[1u + i].textureView = g_host.land_diff_view[i] ? g_host.land_diff_view[i] : g_host.default_white_view;
-        e[5u + i].textureView = g_host.land_norm_view[i] ? g_host.land_norm_view[i] : g_host.default_norm_view;
-    }
-    e[9].sampler = g_host.linear_sampler;
-    e[10].sampler = g_host.clamp_sampler;
-    e[11].buffer = g_host.land_uni_buf;
-    e[11].offset = 0;
-    e[11].size = sizeof(LandUniformData);
-
-    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    bgd.layout = g_host.land_bgl;
-    bgd.entryCount = 12;
-    bgd.entries = e;
-    g_host.land_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
-    return g_host.land_bg ? 0 : -2;
 }
 
 static int32_t create_gpu_texture_2d(
@@ -785,6 +738,8 @@ static int32_t create_gpu_texture_2d(
     *out_view = view;
     return 0;
 }
+
+#include "wgpu_land.h"
 
 static void release_mesh_slot(uint32_t slot) {
     if (slot >= MAX_MESH_SLOTS) return;
@@ -1163,16 +1118,7 @@ int32_t ark_wgpu_shutdown(void) {
         if (g_host.umg_pba_view[i]) g_api.wgpuTextureViewRelease(g_host.umg_pba_view[i]);
         if (g_host.umg_pba_tex[i]) g_api.wgpuTextureRelease(g_host.umg_pba_tex[i]);
     }
-    if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
-    if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
-    if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
-    if (g_host.land_splat_tex) g_api.wgpuTextureRelease(g_host.land_splat_tex);
-    for (uint32_t i = 0; i < LAND_LAYERS; i++) {
-        if (g_host.land_diff_view[i]) g_api.wgpuTextureViewRelease(g_host.land_diff_view[i]);
-        if (g_host.land_diff_tex[i]) g_api.wgpuTextureRelease(g_host.land_diff_tex[i]);
-        if (g_host.land_norm_view[i]) g_api.wgpuTextureViewRelease(g_host.land_norm_view[i]);
-        if (g_host.land_norm_tex[i]) g_api.wgpuTextureRelease(g_host.land_norm_tex[i]);
-    }
+    land_release();
     if (g_host.ocean_extra_bg) g_api.wgpuBindGroupRelease(g_host.ocean_extra_bg);
     if (g_host.ocean_foam_view) g_api.wgpuTextureViewRelease(g_host.ocean_foam_view);
     if (g_host.ocean_foam_tex) g_api.wgpuTextureRelease(g_host.ocean_foam_tex);
@@ -1889,6 +1835,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     WGPULimits req_limits = WGPU_LIMITS_INIT;
     WGPULimits ad_limits = WGPU_LIMITS_INIT;
     if (g_api.wgpuAdapterGetLimits && g_api.wgpuAdapterGetLimits(g_host.adapter, &ad_limits) == WGPUStatus_Success) {
+        req_limits.maxSampledTexturesPerShaderStage = 32u; /* landscape binds 26 */
         req_limits.maxColorAttachmentBytesPerSample = ad_limits.maxColorAttachmentBytesPerSample >= 64u ? 64u : ad_limits.maxColorAttachmentBytesPerSample;
         ddesc.requiredLimits = &req_limits;
     }
@@ -2462,25 +2409,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     mat_bgld.entries = mat_entries;
     g_host.mat_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &mat_bgld);
 
-    /* Landscape splatmap @group(1): 1 splat + 4 diff + 4 norm + 2 samplers + 1 uniform */
-    WGPUBindGroupLayoutEntry land_entries[12];
-    for (uint32_t i = 0; i < 12u; i++) {
-        WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-        land_entries[i] = init;
-        land_entries[i].binding = i;
-        land_entries[i].visibility = WGPUShaderStage_Fragment;
-    }
-    for (uint32_t i = 0; i < 9u; i++) {
-        land_entries[i].texture.sampleType = WGPUTextureSampleType_Float;
-        land_entries[i].texture.viewDimension = WGPUTextureViewDimension_2D;
-    }
-    land_entries[9].sampler.type = WGPUSamplerBindingType_Filtering;
-    land_entries[10].sampler.type = WGPUSamplerBindingType_Filtering;
-    land_entries[11].buffer.type = WGPUBufferBindingType_Uniform;
-    WGPUBindGroupLayoutDescriptor land_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    land_bgld.entryCount = 12;
-    land_bgld.entries = land_entries;
-    g_host.land_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &land_bgld);
+    land_create_bgl();
 
     /* Real cooked UMG + UFont SDF 2D UI @group(0): ui_tex + ui_samp */
     /* Real cooked TSlateElementPS* DXBC @group(0): cb0(0), s0(16), t0(32) */
@@ -3488,25 +3417,8 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     dm_bgd.entries = dm_entries;
     g_host.default_mat_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &dm_bgd);
 
-    /* Default landscape uniform buffer + bind group */
-    g_host.land_data.p0[0] = -10.0f; /* sea_y_m */
-    g_host.land_data.p0[1] = 0.18f;  /* detail_scale */
-    g_host.land_data.p0[2] = 0.036f; /* macro_scale */
-    g_host.land_data.p0[3] = 1.05f;  /* normal_strength */
-    g_host.land_data.p1[0] = 0.28f;
-    g_host.land_data.p1[1] = 1.00f;
-    g_host.land_data.p1[2] = 0.88f;
-    g_host.land_data.p1[3] = 0.16f;
-    g_host.land_data.p2[0] = 0.46f;
-    g_host.land_data.p2[1] = 0.58f;
-    g_host.land_data.p2[2] = 0.18f;
-    g_host.land_data.p2[3] = 0.28f;
-    WGPUBufferDescriptor lubd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    lubd.size = sizeof(LandUniformData);
-    lubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-    g_host.land_uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &lubd);
-    if (!g_host.land_uni_buf) return -16;
-    if (rebuild_landscape_bg() != 0) return -17;
+    int32_t land_rc = land_init();
+    if (land_rc != 0) return land_rc;
 
     /* Shared identity 64B instance (identity 3x4 affine + tint=(1,1,1,1)) */
     const float ident[16] = {
@@ -3871,67 +3783,6 @@ int32_t ark_wgpu_mark_slot_kind(uint32_t slot, uint32_t kind) {
         om->mat_data.o[10][0] = 0.004f; om->mat_data.o[10][1] = 0.015f; om->mat_data.o[10][2] = 0.024f;   om->mat_data.o[10][3] = 0.08f;
         om->mat_dirty = 1u;
     }
-    return 0;
-}
-
-int32_t ark_wgpu_set_landscape_splatmap(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
-    if (!g_host.device) return -1;
-    WGPUTexture tex = NULL;
-    WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
-    if (rc != 0) return rc;
-    if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
-    if (g_host.land_splat_tex) g_api.wgpuTextureRelease(g_host.land_splat_tex);
-    g_host.land_splat_tex = tex;
-    g_host.land_splat_view = view;
-    g_host.land_data.p1[0] = 1.0f;
-    return rebuild_landscape_bg();
-}
-
-int32_t ark_wgpu_set_landscape_layer(
-    uint32_t layer,
-    uint32_t is_normal,
-    uint32_t fmt_code,
-    uint32_t width,
-    uint32_t height,
-    const uint8_t *pixels,
-    size_t len
-) {
-    if (!g_host.device || layer >= LAND_LAYERS) return -1;
-    WGPUTexture tex = NULL;
-    WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d(fmt_code, width, height, pixels, len, &tex, &view);
-    if (rc != 0) return rc;
-    if (is_normal) {
-        if (g_host.land_norm_view[layer]) g_api.wgpuTextureViewRelease(g_host.land_norm_view[layer]);
-        if (g_host.land_norm_tex[layer]) g_api.wgpuTextureRelease(g_host.land_norm_tex[layer]);
-        g_host.land_norm_tex[layer] = tex;
-        g_host.land_norm_view[layer] = view;
-    } else {
-        if (g_host.land_diff_view[layer]) g_api.wgpuTextureViewRelease(g_host.land_diff_view[layer]);
-        if (g_host.land_diff_tex[layer]) g_api.wgpuTextureRelease(g_host.land_diff_tex[layer]);
-        g_host.land_diff_tex[layer] = tex;
-        g_host.land_diff_view[layer] = view;
-    }
-    return rebuild_landscape_bg();
-}
-
-int32_t ark_wgpu_set_landscape_params(float sea_y_m, float detail_scale, float macro_scale, float normal_strength) {
-    if (!g_host.device || !g_host.land_uni_buf) return -1;
-    g_host.land_data.p0[0] = sea_y_m;
-    g_host.land_data.p0[1] = detail_scale;
-    g_host.land_data.p0[2] = detail_scale * 0.27f;
-    g_host.land_data.p0[3] = normal_strength;
-    g_host.land_data.p1[0] = 0.28f;
-    g_host.land_data.p1[1] = 1.00f; /* Real cooked Water Line Height = 100 uu (MI_RiverRocks / TheIsland) */
-    g_host.land_data.p1[2] = 0.88f;
-    g_host.land_data.p1[3] = 0.16f;
-    g_host.land_data.p2[0] = 0.46f;
-    g_host.land_data.p2[1] = 0.58f;
-    g_host.land_data.p2[2] = 0.18f;
-    g_host.land_data.p2[3] = 0.28f;
-    (void)macro_scale;
-    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.land_uni_buf, 0, &g_host.land_data, sizeof(LandUniformData));
     return 0;
 }
 
