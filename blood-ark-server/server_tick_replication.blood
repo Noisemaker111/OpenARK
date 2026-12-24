@@ -199,6 +199,8 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         srv.replicate_foliage(pi)
         // 5. Supply crates in range.
         srv.replicate_crates(pi, sim_flags)
+        // 6. Rain and weather matinees, relevant everywhere.
+        srv.replicate_weather(pi, sim_flags)
         let sent = srv.flush_peer(pi, game_fd)
         if sent > 0u64 {
             srv.peers[pi].rep_packets_sent += sent

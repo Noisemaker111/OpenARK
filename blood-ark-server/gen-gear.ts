@@ -101,7 +101,7 @@ rows.sort((a, b) => a.path.localeCompare(b.path));
 
 // Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
 // kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
-const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13 };
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15 };
 const stationStructures: [string, number][] = [
   ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
   ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
@@ -136,14 +136,16 @@ async function inventoryComponent(path: string): Promise<string> {
   return "";
 }
 async function addStation(stem: string, kind: number) {
-  const path = `/Game/PrimalEarth/Structures/${stem}`;
+  const path = stem.startsWith("/Game/") ? stem : `/Game/PrimalEarth/Structures/${stem}`;
   const name = stem.split("/").pop()!;
   const text = await dump(path);
   const item = objectPath(value(text, "ConsumesPrimalItem"));
   if (!item) throw new Error(`${path} cooks no ConsumesPrimalItem`);
   const extent = value(text, "PlacementEncroachmentBoxExtent")?.match(/X=([0-9.]+), Y=([0-9.]+), Z=([0-9.]+)/);
+  // A crate's loot may already carry the piece's item: one item, one catalog row.
+  const known = rows.findIndex((r) => r.path.startsWith(`${item}.`));
   stations.push({
-    item: rows.length,
+    item: known >= 0 ? known : rows.length,
     role: kind,
     className: `${name}_C`,
     path: `${path}.${name}_C`,
@@ -152,7 +154,7 @@ async function addStation(stem: string, kind: number) {
     half: extent ? extent.slice(1).map(Number) : [0, 0, 0],
     greenhouse: (Number(value(text, "DefaultStasisComponentOctreeFlags") ?? 0) & 0x80000) !== 0,
   });
-  rows.push(await itemRow(item));
+  if (known < 0) rows.push(await itemRow(item));
 }
 for (const [stem, kind] of stationStructures) await addStation(stem, kind);
 // Thrown and placed explosives: the grenade is a `ShooterWeapon_Projectile`, C4's detonator a placer.
@@ -278,6 +280,29 @@ for (const [stem, kind, half] of [
   await addStation(`Greenhouse_Modular/Greenhouse_${stem}`, kind);
   stations[stations.length - 1].half = half;
 }
+// Roofs, sloped walls, window walls and windows, boxed on the same grid (a sloped wall as a whole
+// wall). A window closes a window wall the way a door closes a doorframe.
+for (const [stem, kind, half] of [
+  ["Greenhouse_Modular/Greenhouse_Roof", role.ceiling, [150, 150, 15]],
+  ["Greenhouse_Modular/Greenhouse_Sloped_Wall_Left", role.wall, [18, 150, 125]],
+  ["Greenhouse_Modular/Greenhouse_Sloped_Wall_Right", role.wall, [18, 150, 125]],
+  ["Greenhouse_Modular/Greenhouse_Window", role.window, [14, 75, 50]],
+  ["Wooden/WindowWall_Wood_SM_New", role.windowWall, [18, 150, 125]], ["Wooden/Window_Wood_BP", role.window, [14, 75, 50]],
+  ["Stone/WallWindow/WindowWall_Stone", role.windowWall, [18, 150, 125]], ["Stone/Stone_Window/Window_Stone_BP", role.window, [14, 75, 50]],
+  ["Metal/WindowWall_Metal", role.windowWall, [18, 150, 125]], ["Metal/Window_Metal_BP", role.window, [14, 75, 50]],
+] as [string, number, number[]][]) {
+  await addStation(stem, kind);
+  stations[stations.length - 1].half = half;
+}
+// Every tier's roof and sloped walls (the greenhouse roof's engram needs the stone roof).
+const roofs = "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs";
+for (const tier of ["Thatch", "Wood", "Stone", "Metal"])
+  for (const [piece, kind, half] of [
+    ["Roof", role.ceiling, [150, 150, 15]], ["Wall_Sloped_Left", role.wall, [18, 150, 125]], ["Wall_Sloped_Right", role.wall, [18, 150, 125]],
+  ] as [string, number, number[]][]) {
+    await addStation(`${roofs}/${tier}/${tier}${piece}_SM`, kind);
+    stations[stations.length - 1].half = half;
+  }
 
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
 const f32 = (n: number) => `${n.toFixed(2)}f32`;

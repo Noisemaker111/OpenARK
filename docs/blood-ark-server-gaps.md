@@ -44,7 +44,9 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    hyperthermia cost health plus food or water; swimming refills water
    (`environment_temperature.blood`). The Island's rain, heat waves and cold fronts start, last and
    repeat as its cooked level script and matinees say, and move the air temperature (`weather.blood`).
-   Missing: rain and fog drawn on clients, weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
+   Stock clients are sent the playing `MatineeActor`s and `DayCycleManager.bIsRaining`, proven
+   with the headless client, not with a real one.
+   Missing: fog matinees, weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box,
    drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
@@ -67,11 +69,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    waterskins, canteens and jars left in it. Small, medium and large crop plots plant a seed from
    their inventory, take fertilizer and water from a tap within their cooked reach, grow through the
    cooked phases, bear the cooked fruit up to the cap, wither without supply and keep it all across
-   a reload. Rain waters plots that see the sky, and greenhouse walls, ceilings, doorframes and doors
-   can be placed; plots near them grow up to their cooked greenhouse multiplier (`shelter.blood`).
+   a reload. Rain waters plots that see the sky. Greenhouse walls, ceilings, roofs, sloped
+   walls, windows, doorframes and doors, and every tier's roof, sloped walls, window wall and
+   window, can be learned, crafted and placed; plots near them grow up to their cooked greenhouse multiplier (`shelter.blood`).
    Indoor detection follows stock's floor, roof and eight-way sweeps and warms eggs. Shelter sweeps
-   see placed pieces as boxes. Missing: greenhouse roofs, sloped walls and windows, the client's
-   greenhouse percentage, watering a plot by hand, water tanks, Plant Species X,
+   see placed pieces as boxes. Roofs and sloped walls are boxed as flat ceilings and whole walls, an open window
+   does not let shelter sweeps through, and the thatch, wood, stone and metal roofs share one grid
+   box. Missing: the client's greenhouse percentage, watering a plot by hand, water tanks, Plant Species X,
    crop phase and water amount on the client.
    Fertilizer (`ground_items.blood`): wild dinos that are awake drop their cooked dung on their cooked
    timers, and a Compost Bin turns 50 thatch and 3 dung of any size into fertilizer over the cooked

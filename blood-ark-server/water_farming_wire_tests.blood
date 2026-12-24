@@ -34,6 +34,148 @@ priv fn farm_held(srv: ArkServer, si: u64, kind: u16) -> u32 {
     if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(kind) } else { 0u32 }
 }
 
+/// Ticks the server until the client has decoded `bIsRaining` and the playing rain matinee.
+priv fn farm_weather_wire(mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, cfd: std.os.Fd, mut conn: NetConnection, mut pm: PackageMapClient, mut cache: NetGuidCache) -> (bool, f32) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let day_layout = build_day_cycle_manager_layout()
+    let day_props = day_layout.default_values()
+    let rain_layout = build_matinee_actor_layout()
+    let rain_props = rain_layout.default_values()
+    let no_rpcs = build_day_cycle_manager_net_cache()
+    let raining = false
+    let position = 0.0f32
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for round in 0u64..60u64 {
+        srv.replicate_tick(gfd)
+        for _ in 0..64 {
+            rx.clear()
+            let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+            if got.is_none() { break }
+            let pkt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+            let .Some(pkt) = pkt else { continue }
+            for bi in 0..pkt.delivered_bunches.len() {
+                let b = pkt.delivered_bunches[bi].dup()
+                for k in 0..srv.peers[0].view.weather.len() {
+                    if srv.peers[0].view.weather[k].ch.ch_index != b.ch_index { continue }
+                    let guid = srv.peers[0].view.weather[k].actor_guid
+                    let name = if cache.get_cloned(guid) is .Some(e) { e.path_name.clone() } else { "" }
+                    let day = k == 0u64
+                    let ok = try {
+                        if day {
+                            let _ = process_actor_bunch(b.dup(), guid, false, day_layout, no_rpcs, no_rpcs, mut day_props, mut pm, mut cache)?
+                        } else {
+                            let _ = process_actor_bunch(b.dup(), guid, false, rain_layout, no_rpcs, no_rpcs, mut rain_props, mut pm, mut cache)?
+                        }
+                        true
+                    } catch { NetError { .. } => false }
+                    assert ok
+                    let known = if cache.get_cloned(guid) is .Some(e) { e.path_name.clone() } else { name }
+                    if day && known.starts_with("DayCycleManager") {
+                        raining = match day_props[day_layout.properties.len() - 1u64] { .Bool { v } => v, _ => false }
+                    }
+                    if !day && known == "Matinee_WeatherRain" {
+                        for h in 0..rain_layout.properties.len() {
+                            if rain_layout.properties[h].name == "InterpPosition" && rain_props[h] is .Float { v } { position = v }
+                        }
+                    }
+                }
+            }
+        }
+        let out = conn.flush_net()
+        for i in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game, out[i].bytes.view_of())? }
+        srv.poll_udp(qfd, gfd, 100u64 + round)
+        if raining && position > 0.0f32 { break }
+    }
+    (raining, position)
+}
+
+/// A player learns, crafts and places a greenhouse roof over the stock RPCs onto a room of the
+/// other new pieces, and an egg indoors stays warm where the same egg outside chills.
+priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, cfd: std.os.Fd, mut conn: NetConnection, mut pm: PackageMapClient, mut cache: NetGuidCache, pc: NetworkGuid) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    for name in ["Greenhouse_Roof_C", "Greenhouse_Sloped_Wall_Left_C", "Greenhouse_Sloped_Wall_Right_C", "Greenhouse_Window_C", "WindowWall_Wood_SM_New_C", "Window_Wood_BP_C", "WindowWall_Stone_C", "Window_Stone_BP_C", "WindowWall_Metal_C", "Window_Metal_BP_C"] {
+        let item = structure_spec(farm_kind(name)).item_kind
+        assert srv.engrams.index_of(item).is_some() && srv.recipes.index_of(item).is_some()
+    }
+    let roof_item = structure_spec(farm_kind("Greenhouse_Roof_C")).item_kind
+    let .Some(ri) = srv.recipes.index_of(roof_item) else { assert false; return }
+    srv.gameplay.extra_level[ai] = 70u16
+    for k in 0..srv.recipes.recipes[ri].ingredients.len() {
+        let ing = srv.recipes.recipes[ri].ingredients[k]
+        let _ = srv.inventories[ai].add_item(ing.kind, ing.qty, -1i32)
+    }
+    // Learn the cooked prerequisite chain first, each engram over the stock call.
+    let chain = Vec.new<u16>()
+    chain.push(roof_item)
+    for at in 0u64..64u64 {
+        if at >= chain.len() { break }
+        let .Some(e) = srv.engrams.index_of(chain[at]) else { assert false; return }
+        if srv.engrams.entries[e].requirement_sets.len() == 0u64 { continue }
+        for m in 0..srv.engrams.entries[e].requirement_sets[0].len() { chain.push(srv.engrams.entries[e].requirement_sets[0][m]) }
+    }
+    let ps = ActorChannel.new(CH_IDX_PLAYER_STATE, srv.peers[0].ps_guid, build_player_state_layout())
+    for n in 0..chain.len() {
+        let kind = chain[chain.len() - 1u64 - n]
+        if srv.inventories[ai].unlocked_engrams.contains(kind) { continue }
+        let ask = Vec.with_capacity<RepPropValue>(1u64)
+        ask.push(.Object { v: srv.item_guids.guid_for(kind) })
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ps, build_player_state_net_cache(), srv.peers[0].ps_guid, "ServerRequestApplyEngramPoints", ask, mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 300u64 + n)
+    }
+    assert srv.inventories[ai].unlocked_engrams.contains(roof_item)
+    let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+    let nc = build_player_controller_net_cache()
+    let craft = encode_server_craft_item_args(srv.peers[0].inv_comp_guid, ItemNetId { item_id1: roof_item.to_u32(), item_id2: 0u32 })
+    send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", craft, mut pm, cache)?
+    srv.poll_udp(qfd, gfd, 301u64)
+    srv.step_craft_queues(craft_seconds(srv.recipes, roof_item))
+    assert srv.inventories[ai].count_kind(roof_item) == 1u32
+    let made = for k in 0..srv.inventories[ai].items.len() {
+        if srv.inventories[ai].items[k].kind == roof_item && !srv.inventories[ai].items[k].is_engram { break k }
+    } else { 0u64 }
+
+    let at = Vec3.new(home.x - 20000.0f32, home.y, home.z)
+    let base = farm_room_piece(mut srv, ai, STRUCT_WOOD_FOUNDATION, at, .None, 0i32)
+    let fx = srv.structures.structures[base].x
+    let fy = srv.structures.structures[base].y
+    let middle = Vec3.new(fx, fy, srv.structures.structures[base].z + 140.0f32)
+    let windowed = farm_room_piece(mut srv, ai, farm_kind("WindowWall_Wood_SM_New_C"), at, .Some(base), 0i32)
+    let _ = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Sloped_Wall_Left_C"), at, .Some(base), 1i32)
+    let _ = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Sloped_Wall_Right_C"), at, .Some(base), 2i32)
+    let _ = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Wall_C"), at, .Some(base), 3i32)
+    let pane = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Window_C"), at, .Some(windowed), 0i32)
+    assert srv.structures.structures[pane].parent_structure_id == srv.structures.structures[windowed].structure_id
+
+    let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let place = ServerRequestPlaceStructureArgs {
+        structure_index: 0i32, build_location: Vec3.new(fx, fy, middle.z + 140.0f32), build_rotation: rot, player_view_rotation: rot,
+        attach_to_pawn: NetworkGuid.invalid(), dino_character: NetworkGuid.invalid(), parent_structure: NetworkGuid.invalid(),
+        place_using_item_id: srv.inventories[ai].items[made].id, snapped: true, is_cheat: false, is_flipped: false, snap_point_cycle: 0i32,
+    }
+    let before = srv.structures.structures.len()
+    send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestPlaceStructure", place.to_rpc_args(), mut pm, cache)?
+    srv.poll_udp(qfd, gfd, 302u64)
+    assert srv.structures.structures.len() == before + 1u64 && srv.inventories[ai].count_kind(roof_item) == 0u32
+    // Only pieces cooked with the greenhouse flag count: the flat wall and the roof.
+    assert srv.is_indoors_at(middle) && srv.greenhouse_count(middle, 20u32) == 2u32
+
+    let species: u64 = for k in 0..srv.breeding.len() {
+        if srv.breeding[k] is .Some(f) && !f.gestates { break k }
+    } else { 0u64 }
+    let degrees = srv.climate.temperature_at(middle, srv.day_time_secs)
+    for spot in [middle, Vec3.new(fx + 3000.0f32, fy, middle.z)] {
+        srv.world_events.eggs.push(FertilizedEggActor {
+            egg_id: srv.world_events.next_egg_id, species_id: species.to_u16(), actor_guid: NetworkGuid.invalid(),
+            x: spot.x, y: spot.y, z: spot.z, incubation_progress: 0.0f32, incubation_duration_secs: 10000.0f32,
+            egg_health: 100.0f32, min_temp_c: degrees + 1.0f32, max_temp_c: degrees + 100.0f32,
+            inherited: roll_inherited_dino_stats(0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, mut 1u64),
+            mother_dino_id1: 0u32, father_dino_id1: 0u32, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: 0u64,
+            owner_name: "Sow", tribe_name: "Tribe of Sow", hatched: false, spoiled: false, gestating: false, save_object_index: -1i64,
+        })
+    }
+    srv.step_breeding(5.0f32)
+    let last = srv.world_events.eggs.len() - 1u64
+    assert srv.world_events.eggs[last - 1u64].egg_health == 100.0f32 && srv.world_events.eggs[last].egg_health < 100.0f32
+}
+
 test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop plot beside it grows mejoberries across a restart" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -184,6 +326,11 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         srv.step_weather(srv.weather.timers[rain].wait + 0.1f32)
         srv.step_weather(152.0f32)
         assert srv.weather.raining() && std.f32.abs(srv.climate.weather_offset + 6.5f32) < 0.1f32
+        // The stock client is told: the rain matinee plays and the day cycle manager says it rains.
+        srv.peers[0].blood_compat = false // only a stock client is sent level actors
+        let told = farm_weather_wire(mut srv, qfd, gfd, game, cfd, mut conn, mut pm, mut cache)?
+        assert told.0 && std.f32.abs(told.1 - 152.0f32 * srv.weather.timers[rain].choices[0].play_rate) < 0.1f32
+        assert told.0 && std.f32.abs(told.1 - 152.0f32 * srv.weather.timers[rain].choices[0].play_rate) < 0.1f32
         // Rain waters a plot under the sky that no tap reaches.
         let dry_at = Vec3.new(home.x - 9000.0f32, home.y, home.z)
         let dry_plot = farm_place(mut srv, ai, "CropPlotSmall_SM_C", dry_at)
@@ -191,6 +338,7 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         assert srv.structures.structures[dry_plot].crop.water > 1.0
         srv.step_weather(200.0f32)
         assert !srv.weather.raining() && srv.weather.timers[rain].wait >= 650.0f32
+        farm_player_greenhouse(mut srv, ai, home, qfd, gfd, game, cfd, mut conn, mut pm, mut cache, pc)?
         true
     } catch { std.sys.IoError { .. } => false }
     assert played

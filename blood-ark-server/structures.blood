@@ -99,13 +99,24 @@ pub const ROLE_WALL: u8 = 10u8
 pub const ROLE_CEILING: u8 = 11u8
 pub const ROLE_DOORFRAME: u8 = 12u8
 pub const ROLE_DOOR: u8 = 13u8
+pub const ROLE_WINDOW_WALL: u8 = 14u8
+pub const ROLE_WINDOW: u8 = 15u8
+
+/// Whether `child` closes the opening in `parent`: a window goes in a window wall, a door in a
+/// doorframe.
+/// @derived ShooterGame/Content PrimalEarth/Structures BuildingBases Door_Base_SM StructureSnapTypeFlags, WindowWall_Base_SM
+priv fn fits_opening(child: u16, parent: u16) -> bool {
+    let role = if cooked_station(child) is .Some(c) { c.role } else { ROLE_DOOR }
+    if role == ROLE_WINDOW { return if cooked_station(parent) is .Some(p) { p.role == ROLE_WINDOW_WALL } else { false } }
+    structure_spec(parent).category == STRUCT_CAT_DOORFRAME
+}
 
 /// @derived ShooterGame/Content PrimalEarth/Structures BuildingBases parent classes, gen-gear.ts roles
 priv fn station_category(st: CookedStation) -> u8 {
-    if st.role == ROLE_WALL { STRUCT_CAT_WALL }
+    if st.role == ROLE_WALL || st.role == ROLE_WINDOW_WALL { STRUCT_CAT_WALL }
     else if st.role == ROLE_CEILING { STRUCT_CAT_CEILING }
     else if st.role == ROLE_DOORFRAME { STRUCT_CAT_DOORFRAME }
-    else if st.role == ROLE_DOOR { STRUCT_CAT_DOOR }
+    else if st.role == ROLE_DOOR || st.role == ROLE_WINDOW { STRUCT_CAT_DOOR }
     else if st.inventory_component.is_empty() { STRUCT_CAT_WIRING }
     else { STRUCT_CAT_STORAGE }
 }
@@ -1074,15 +1085,15 @@ pub fn StructureWorld.place_structure(
         snapped = true
         parent_id = p.structure_id
     } else if spec.category == STRUCT_CAT_DOOR {
-        // Must snap inside a friendly Doorframe
+        // Must snap inside a friendly Doorframe or window wall
         let snap_parent: Option<u64> = match explicit_parent {
-            .Some(pi) => if structure_spec(sw.structures[pi].kind).category == STRUCT_CAT_DOORFRAME { .Some(pi) } else { .None }
+            .Some(pi) => if fits_opening(req.kind, sw.structures[pi].kind) { .Some(pi) } else { .None }
             .None => {
                 let best_pi = -1i64
                 let best_d2 = 300.0f32 * 300.0f32
                 for i in 0..sw.structures.len() {
                     let s = sw.structures[i]
-                    if s.destroyed || structure_spec(s.kind).category != STRUCT_CAT_DOORFRAME { continue }
+                    if s.destroyed || !fits_opening(req.kind, s.kind) { continue }
                     if !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
                     let dx = s.x - req.build_location.x
                     let dy = s.y - req.build_location.y
@@ -1096,7 +1107,7 @@ pub fn StructureWorld.place_structure(
             }
         }
         let .Some(pi) = snap_parent else {
-            return .Rejected { reason: "door requires a friendly doorframe" }
+            return .Rejected { reason: "door or window requires a friendly doorframe or window wall" }
         }
         let p = sw.structures[pi]
         final_x = p.x

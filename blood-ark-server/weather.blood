@@ -5,6 +5,8 @@ namespace blood_ark_server
 /// One weather matinee actor.
 pub struct WeatherMatinee {
     pub name: str
+    /// Level actor path, the name a client knows it by.
+    pub path: str
     pub rain: bool
     /// Real seconds it lasts: `InterpLength / PlayRate`.
     pub seconds: f32
@@ -27,11 +29,13 @@ pub struct WeatherTimer {
 pub struct Weather {
     pub timers: Vec<WeatherTimer>
     pub rng: u64
+    /// The level's `DayCycleManager`, which carries `bIsRaining` to clients.
+    pub day_cycle_path: str
 }
 
 /// @derived ShooterGameServer.pdb ADayCycleManager bIsRaining false at construction
 pub fn Weather.clear() -> Weather {
-    Weather { timers: Vec.new<WeatherTimer>(), rng: 0u64 }
+    Weather { timers: Vec.new<WeatherTimer>(), rng: 0u64, day_cycle_path: "" }
 }
 
 /// @derived UE4.5 UKismetMathLibrary::RandomFloatInRange
@@ -98,6 +102,21 @@ priv fn cooked_text(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.Propert
     match v { .Name { v: n } => pkg.name(n), .Str { v: s } => "${s}", _ => "" }
 }
 
+/// The level path of export `i`: package, world, level, actor.
+/// @derived UE4.5 UObject::GetPathName
+priv fn cooked_path(pkg: blood_ark_core.UassetPackage, package: str, i: u64) -> str {
+    let out = pkg.name(pkg.exports[i].object_name)
+    let outer = pkg.exports[i].outer
+    for _ in 0..16u32 {
+        if outer <= 0i32 || (outer - 1i32).to_u32().to_u64() >= pkg.exports.len() { break }
+        let at = (outer - 1i32).to_u32().to_u64()
+        let above = pkg.exports[at].outer
+        out = "${pkg.name(pkg.exports[at].object_name)}${if above > 0i32 { "." } else { ":" }}$out"
+        outer = above
+    }
+    "$package.$out"
+}
+
 /// The export an object property points at, when it is in this package.
 /// @derived UE4.5 FPackageIndex
 priv fn cooked_local(v: Option<blood_ark_core.PropertyValue>) -> Option<u64> {
@@ -141,13 +160,14 @@ priv fn temperature_keys(pkg: blood_ark_core.UassetPackage, raw: [u8], data: u64
 /// Reads the level's weather: which matinees wait and repeat (its Blueprint), and what each does.
 /// Matinees that neither rain nor move the temperature (fog) are left out.
 /// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap MatineeActor PlayRate, MatineeData, MatineeControllerName
-pub fn read_weather(path: str, seed: u64) -> Option<Weather> needs { std.sys.Fs } {
+pub fn read_weather(path: str, package: str, seed: u64) -> Option<Weather> needs { std.sys.Fs } {
     let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
     let timers = try { blood_ark_bpvm.level_timers(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => return .None }
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
-    let w = Weather { timers: Vec.new<WeatherTimer>(), rng: seed }
+    let w = Weather { timers: Vec.new<WeatherTimer>(), rng: seed, day_cycle_path: "" }
     let waits = Vec.new<u64>()
     for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) == "DayCycleManager" { w.day_cycle_path = cooked_path(pkg, package, i) }
         if pkg.class_of(pkg.exports[i]) != "MatineeActor" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
         let .Some(controller) = prop_named(pkg, props, "MatineeControllerName") else { continue }
@@ -162,7 +182,7 @@ pub fn read_weather(path: str, seed: u64) -> Option<Weather> needs { std.sys.Fs 
             let temperature = temperature_keys(pkg, raw.view_of(), data)
             let rain = name == timers.rain_actor
             if !(play_rate > 0.0f32 && length > 0.0f32) || (!rain && temperature.is_empty()) { continue }
-            let matinee = WeatherMatinee { name: name.clone(), rain, seconds: length / play_rate, play_rate, temperature: move temperature }
+            let matinee = WeatherMatinee { name: name.clone(), path: cooked_path(pkg, package, i), rain, seconds: length / play_rate, play_rate, temperature: move temperature }
             let slot = for s in 0..waits.len() {
                 if waits[s] == timers.waits[t].wait_at { break s }
             } else { waits.len() }
@@ -186,4 +206,82 @@ pub fn read_weather(path: str, seed: u64) -> Option<Weather> needs { std.sys.Fs 
 pub fn ArkServer.step_weather(mut srv: ArkServer, dt: f32) {
     srv.weather.step(dt)
     srv.climate.weather_offset = srv.weather.temperature_offset()
+}
+
+/// One client's channel on a level weather actor.
+pub struct WeatherChannel {
+    pub actor_guid: NetworkGuid
+    pub ch: ActorChannel
+}
+
+/// Sends `vals` on this client's channel for the level actor at `path`; only changes go out.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (stably named level actors)
+priv fn ArkServer.send_level_actor(mut srv: ArkServer, pi: u64, path: str, layout: RepLayout, vals: Vec<RepPropValue>, open: bool, flags: ReplicationFlags) {
+    let actor = srv.guid_cache.register_static_path(path.clone(), Guid.zero())
+    let at = for k in 0..srv.peers[pi].view.weather.len() {
+        if srv.peers[pi].view.weather[k].actor_guid == actor { break k }
+    } else {
+        // A level actor nothing has happened to already matches what the client loaded.
+        if !open { return }
+        let ch = ActorChannel.new(srv.take_channel(pi), actor, layout)
+        srv.peers[pi].view.weather.push(WeatherChannel { actor_guid: actor, ch: move ch })
+        srv.peers[pi].view.weather.len() - 1u64
+    }
+    if (try {
+        srv.peers[pi].view.weather[at].ch.replicate_properties(
+            ActorSpawnHeader.stably_named(actor), Vec.new<NetworkGuid>(), layout, vals, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+/// Rain and weather for one client, as stock sends it: the playing `MatineeActor`s (the client
+/// runs the rain, fog and temperature tracks itself) and `DayCycleManager.bIsRaining`.
+/// `InterpPosition` moves once a second, the matinee actor's `NetUpdateFrequency`.
+/// @derived ShooterGameServer.pdb AMatineeActor::GetLifetimeReplicatedProps (0x02666c40), PostNetReceive (0x02667890), AMatineeActor::AMatineeActor NetUpdateFrequency 1, ADayCycleManager::GetLifetimeReplicatedProps (0x00288b30)
+pub fn ArkServer.replicate_weather(mut srv: ArkServer, pi: u64, flags: ReplicationFlags) {
+    if srv.peers[pi].blood_compat || srv.weather.timers.is_empty() { return }
+    let raining = srv.weather.raining()
+    let day = srv.weather.day_cycle_path.clone()
+    if !day.is_empty() {
+        let layout = build_day_cycle_manager_layout()
+        let vals = layout.default_values()
+        let _ = layout.set_by_name(mut vals, "bIsRaining", .Bool { v: raining })
+        srv.send_level_actor(pi, day, layout, vals, raining, flags)
+    }
+    for i in 0..srv.weather.timers.len() {
+        let playing = srv.weather.timers[i].playing
+        let elapsed = std.f32.floor(srv.weather.timers[i].elapsed)
+        for c in 0..srv.weather.timers[i].choices.len() {
+            let on = playing >= 0i32 && playing.to_u32().to_u64() == c
+            let layout = build_matinee_actor_layout()
+            let vals = layout.default_values()
+            let rate = srv.weather.timers[i].choices[c].play_rate
+            let end = srv.weather.timers[i].choices[c].seconds * rate
+            let _ = layout.set_by_name(mut vals, "PlayRate", .Float { v: rate })
+            let _ = layout.set_by_name(mut vals, "InterpPosition", .Float { v: if on { elapsed * rate } else { end } })
+            let _ = layout.set_by_name(mut vals, "bIsPlaying", .Bool { v: on })
+            let path = srv.weather.timers[i].choices[c].path.clone()
+            srv.send_level_actor(pi, path, layout, vals, on, flags)
+        }
+    }
+}
+
+/// Stock `FRepLayout` for `/Script/Engine.MatineeActor` (24 handles): the replicated members in
+/// declaration order after `AActor`'s 16.
+/// @derived ShooterGameServer.pdb AMatineeActor::GetLifetimeReplicatedProps (0x02666c40), class layout offsets PlayRate 0x490, bLooping 0x4a0, InterpPosition 0x4ac, GroupActorInfos 0x4b0, bIsPlaying 0x4e8, ReplicationForceIsPlaying 0x4f0
+pub fn build_matinee_actor_layout() -> RepLayout {
+    let l = RepLayout.new("MatineeActor")
+    add_stock_actor_base_1_to_16(mut l)
+    l.add(17u16, "PlayRate", .Float, .None)
+    l.add(18u16, "bLooping", .Bool, .None)
+    l.add(19u16, "InterpPosition", .Float, .None)
+    l.add(20u16, "GroupActorInfos", .DynamicArray { elem: .FlattenedStruct { field_count: 2u8 } }, .None)
+    l.add(21u16, "bIsPlaying", .Bool, .None)
+    l.add(22u16, "bReversePlayback", .Bool, .None)
+    l.add(23u16, "bPaused", .Bool, .None)
+    l.add(24u16, "ReplicationForceIsPlaying", .Byte, .None)
+    l
 }

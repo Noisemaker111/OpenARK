@@ -68,6 +68,8 @@ pub struct PeerView {
     /// Other survivors' `ShooterPlayerState` channels; stock keeps player states always relevant.
     pub players: Vec<ActorChannel>
     pub foliage: Vec<FoliageChannel>
+    /// Level weather actors this client has a channel on.
+    pub weather: Vec<WeatherChannel>
     pub remains: Vec<SeenRemains>
     /// Weapons in other hands and projectiles in flight.
     pub observed: Vec<SeenActor>
@@ -87,6 +89,7 @@ pub fn PeerView.new() -> PeerView {
         pawns: Vec.new<SeenPawn>(),
         players: Vec.new<ActorChannel>(),
         foliage: Vec.new<FoliageChannel>(),
+        weather: Vec.new<WeatherChannel>(),
         remains: Vec.new<SeenRemains>(),
         observed: Vec.new<SeenActor>(),
         weapon_archetype: NetworkGuid.invalid(),

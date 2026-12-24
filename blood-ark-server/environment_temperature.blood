@@ -202,9 +202,9 @@ fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sy
     if srv.climate.curve.is_empty() || srv.climate.volumes.is_empty() {
         srv.not_1to1("climate", "the cooked day cycle or biome volumes were not read: no temperature")
     } else {
-        srv.not_1to1("climate-partial", "biome volumes are boxed; clients are not shown rain")
+        srv.not_1to1("climate-partial", "biome volumes are boxed")
     }
-    if read_weather("$maps/TheIsland.umap", srv.world_events.rng_state) is .Some(w) && !w.timers.is_empty() {
+    if read_weather("$maps/TheIsland.umap", "/Game/Maps/TheIslandSubMaps/TheIsland", srv.world_events.rng_state) is .Some(w) && !w.timers.is_empty() {
         srv.weather = move w
     } else {
         srv.not_1to1("weather", "the cooked level's weather timers were not read: no rain, heat waves or cold fronts")
