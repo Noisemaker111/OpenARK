@@ -30,16 +30,6 @@ pub const TORCH_FIRE_FRAME_COUNT: u32 = 64u32
 pub const TEK_RIFLE_MASK_REL: str = "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_m.uasset"
 pub const TEK_RIFLE_PANEL_DIFF_REL: str = "PrimalEarth/WeaponTekRifle/Textures/Tek_Rifle_Panals_D.uasset"
 
-/// Default ARK Male Survivor colorize palette for 1st-person arms/hands (matches `inventory_ui.blood`).
-pub const FPV_HUMAN_SKIN_PALETTE: [(f32, f32, f32); 6] = [
-    (0.84f32, 0.65f32, 0.54f32),
-    (0.24f32, 0.17f32, 0.12f32),
-    (0.26f32, 0.24f32, 0.21f32),
-    (0.78f32, 0.59f32, 0.48f32),
-    (0.28f32, 0.22f32, 0.18f32),
-    (0.72f32, 0.54f32, 0.44f32),
-]
-
 /// Data-driven catalog entry mapping an ARK weapon key to its real cooked `.uasset` files.
 pub struct WeaponAssetDescriptor {
     pub key: str
@@ -144,176 +134,36 @@ pub struct CookedViewmodelAsset {
     pub scale_m: f32
 }
 
-/// Resolves the cooked UE 4.5 asset descriptor for a named ARK weapon/tool
-/// (`stonepick`, `hatchet`, `torch`, `tekrifle`, `bow`, `metalpick`, `metalaxe`).
-/// @derived AShooterWeapon PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
+/// Resolves the cooked UE 4.5 asset descriptor for a named ARK weapon/tool via the data-driven catalog.
+/// @derived AShooterWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
 pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
-    if key == "hatchet" || key == "stonehatchet" {
-        return WeaponAssetDescriptor {
-            key: "hatchet",
-            bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBaseHatchet.uasset",
-            mesh_rel: "PrimalEarth/WeaponHatchet/hatchet_tpv.uasset",
-            fpv_mesh_rel: "PrimalEarth/WeaponHatchet/hatchet_fpv.uasset",
-            diff_rel: "",
-            norm_rel: "PrimalEarth/WeaponHatchet/hatchet_normal.uasset",
-            mask_rel: "",
-            panel_rel: "",
-            // Real cooked 3D Hatchet textures live inside SeekFree `meshbundle.uasset` (NOT `hud_hatchet_colorize_d` 2D icon!)
-            seekfree_diff_export: "Hatchet_colorize_d",
-            seekfree_mask_export: "Hatchet_colorize_m",
-            seekfree_norm_export: "",
-            is_horizontal: false,
-            has_emissive_mask: false,
-            has_flame_fx: false,
-            is_metallic: false,
-        }
-    }
-    if key == "torch" || key == "weaptorch" {
-        return WeaponAssetDescriptor {
-            key: "torch",
-            bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapTorch.uasset",
-            mesh_rel: "PrimalEarth/WeaponTorch/torch_tpv.uasset",
-            fpv_mesh_rel: "PrimalEarth/WeaponTorch/torch_fpv.uasset",
-            diff_rel: "",
-            norm_rel: "",
-            mask_rel: "",
-            panel_rel: "",
-            // Real cooked 3D Torch textures live inside SeekFree `meshbundle.uasset` (NOT `hud_torch_colorize_d` 2D icon!)
-            seekfree_diff_export: "Torch_colorize_d",
-            seekfree_mask_export: "Torch_colorize_m",
-            seekfree_norm_export: "torch_N",
-            is_horizontal: false,
-            has_emissive_mask: false,
-            has_flame_fx: true,
-            is_metallic: false,
-        }
-    }
-    if key == "tekrifle" || key == "weaptekrifle" {
-        return WeaponAssetDescriptor {
-            key: "tekrifle",
-            bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapTekRifle.uasset",
-            mesh_rel: "PrimalEarth/WeaponTekRifle/tekrifle_fpv_rig.uasset",
-            fpv_mesh_rel: "PrimalEarth/WeaponTekRifle/tekrifle_fpv_rig.uasset",
-            diff_rel: "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_d.uasset",
-            norm_rel: "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_N.uasset",
-            mask_rel: TEK_RIFLE_MASK_REL,
-            panel_rel: TEK_RIFLE_PANEL_DIFF_REL,
-            seekfree_diff_export: "",
-            seekfree_mask_export: "",
-            seekfree_norm_export: "",
-            is_horizontal: true,
-            has_emissive_mask: true,
-            has_flame_fx: false,
-            is_metallic: true,
-        }
-    }
-    if key == "bow" || key == "weapbow" {
-        return WeaponAssetDescriptor {
-            key: "bow",
-            bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBow.uasset",
-            mesh_rel: "PrimalEarth/WeaponBow/bow_tpv_rig.uasset",
-            fpv_mesh_rel: "",
-            diff_rel: "PrimalEarth/WeaponBow/colorization/bow_colorize_d.uasset",
-            norm_rel: "PrimalEarth/WeaponBow/textures/bow_low_normal.uasset",
-            mask_rel: "",
-            panel_rel: "",
-            seekfree_diff_export: "",
-            seekfree_mask_export: "",
-            seekfree_norm_export: "",
-            is_horizontal: false,
-            has_emissive_mask: false,
-            has_flame_fx: false,
-            is_metallic: false,
-        }
-    }
-    if key == "metalpick" {
-        return WeaponAssetDescriptor {
-            key: "metalpick",
-            bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapMetalPick.uasset",
-            mesh_rel: "PrimalEarth/WeaponMetalPick/metalpick_tpv_rig.uasset",
-            fpv_mesh_rel: "PrimalEarth/WeaponMetalPick/metalpick_fpv_rig.uasset",
-            diff_rel: "PrimalEarth/WeaponMetalPick/metalpick_colorize_d.uasset",
-            norm_rel: "PrimalEarth/WeaponMetalPick/t_metalpick_normal_.uasset",
-            mask_rel: "",
-            panel_rel: "",
-            seekfree_diff_export: "",
-            seekfree_mask_export: "",
-            seekfree_norm_export: "",
-            is_horizontal: false,
-            has_emissive_mask: false,
-            has_flame_fx: false,
-            is_metallic: true,
-        }
-    }
-    if key == "metalaxe" {
-        return WeaponAssetDescriptor {
-            key: "metalaxe",
-            bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapMetalHatchet.uasset",
-            mesh_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_tpv_rig.uasset",
-            fpv_mesh_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_fpv_rig.uasset",
-            diff_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_colorize_d.uasset",
-            norm_rel: "PrimalEarth/WeaponMetalAxe/t_metalaxe_normal.uasset",
-            mask_rel: "",
-            panel_rel: "",
-            seekfree_diff_export: "",
-            seekfree_mask_export: "",
-            seekfree_norm_export: "",
-            is_horizontal: false,
-            has_emissive_mask: false,
-            has_flame_fx: false,
-            is_metallic: true,
-        }
-    }
-    WeaponAssetDescriptor {
-        key: "stonepick",
-        bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset",
-        mesh_rel: "PrimalEarth/WeaponStonePick/stonepick_tpv_rig.uasset",
-        fpv_mesh_rel: "PrimalEarth/WeaponStonePick/stonepick_fpv_rig.uasset",
-        diff_rel: "PrimalEarth/WeaponStonePick/stonepick_colorize_d.uasset",
-        norm_rel: "PrimalEarth/WeaponStonePick/stonepick_n.uasset",
-        mask_rel: "",
-        panel_rel: "",
-        seekfree_diff_export: "",
-        seekfree_mask_export: "",
-        seekfree_norm_export: "",
-        is_horizontal: false,
-        has_emissive_mask: false,
-        has_flame_fx: false,
-        is_metallic: false,
-    }
+    find_weapon_catalog_entry(key).desc
 }
 
 /// Maps a 0-based 10-slot hotbar index (`0..9` for keys `1..9, 0`) to its real cooked ARK first-person
-/// viewmodel weapon key: Slot 1=`stonepick`, Slot 2=`hatchet`, Slot 3=`torch`, Slot 4=`tekrifle`, Slot 8=`bow`.
+/// viewmodel weapon key from the data-driven weapon catalog.
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
 pub fn hotbar_slot_weapon_name(slot_zero_based: u32) -> Option<str> {
-    if slot_zero_based == 0u32 { return .Some("stonepick") }
-    if slot_zero_based == 1u32 { return .Some("hatchet") }
-    if slot_zero_based == 2u32 { return .Some("torch") }
-    if slot_zero_based == 3u32 { return .Some("tekrifle") }
-    if slot_zero_based == 7u32 { return .Some("bow") }
+    if find_weapon_catalog_by_slot(slot_zero_based) is .Some(e) {
+        return .Some(e.desc.key)
+    }
     .None
 }
 
 /// Maps a replicated `UPrimalItem` class name (e.g. `PrimalItem_WeaponStonePick_C`) to its
-/// cooked viewmodel weapon key (`"stonepick"`, `"hatchet"`, `"torch"`, `"tekrifle"`, `"bow"`),
-/// or `""` when the item has no held weapon viewmodel (consumables, resources, implant).
-/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
+/// cooked viewmodel weapon key, or `""` when the item has no held weapon viewmodel.
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
 pub fn weapon_key_from_class_name(class_name: str) -> str {
-    if net_contains_nocase(class_name, "tekrifle") { return "tekrifle" }
-    if net_contains_nocase(class_name, "stonepick") || net_contains_nocase(class_name, "metalpick") || net_contains_nocase(class_name, "pick") { return "stonepick" }
-    if net_contains_nocase(class_name, "hatchet") || net_contains_nocase(class_name, "axe") { return "hatchet" }
-    if net_contains_nocase(class_name, "torch") { return "torch" }
-    if net_contains_nocase(class_name, "bow") { return "bow" }
+    if find_weapon_catalog_by_class(class_name) is .Some(e) {
+        return e.desc.key
+    }
     ""
 }
 
-/// Maps a weapon name back to its matching 0-based hotbar slot (`0..7`).
+/// Maps a weapon name back to its matching 0-based hotbar slot (`0..9`).
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
 pub fn weapon_name_to_hotbar_slot(weapon_name: str) -> u32 {
-    if weapon_name == "hatchet" || weapon_name == "stonehatchet" { return 1u32 }
-    if weapon_name == "torch" || weapon_name == "weaptorch" { return 2u32 }
-    if weapon_name == "tekrifle" || weapon_name == "weaptekrifle" { return 3u32 }
-    if weapon_name == "bow" || weapon_name == "weapbow" { return 7u32 }
-    0u32
+    find_weapon_catalog_entry(weapon_name).hotbar_slot ?? 0u32
 }
 
 /// Parses cooked `FPVRelativeLocation` (`FVector`, cm) and `FPVRelativeRotation` (`FRotator`, deg)
@@ -772,20 +622,14 @@ pub fn viewmodel_tip_world_pos(
 
 /// Builds a real cooked Tek Rifle RGBA8 texture combining `T_TekRifle_Colorize_d` with its
 /// cooked 6-region colorize mask `T_TekRifle_Colorize_m` (Region 5 electric-cyan Tek conduits)
+/// using the cooked `VectorParameterValues` palette from `hud_tekrifle_colorize_mic.uasset`,
 /// and packing the real cooked Tek emissive conduit mask into Alpha for the `_DE` emissive pass.
 /// @derived UMaterialInstanceConstant PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_m.uasset
 pub fn compose_tek_rifle_de_rgba(
     dw: u64, dh: u64, diff_rgba: [u8],
     mw: u64, mh: u64, mask_rgba: [u8],
+    pal: [(f32, f32, f32)],
 ) -> Vec<u8> {
-    let pal: [(f32, f32, f32); 6] = [
-        (0.32f32, 0.35f32, 0.40f32), // R0: dark titanium receiver
-        (0.18f32, 0.20f32, 0.24f32), // R1: carbon grip & shroud
-        (0.68f32, 0.74f32, 0.80f32), // R2: brushed silver Tek plates
-        (0.58f32, 0.64f32, 0.70f32), // R3: metallic rails
-        (0.82f32, 0.88f32, 0.94f32), // R4: bright alloy accents
-        (0.12f32, 0.86f32, 1.00f32), // R5: glowing electric-cyan Element conduits
-    ]
     let tinted = apply_ark_colorize_mask(dw, dh, diff_rgba, mw, mh, mask_rgba, pal)
     let out = tinted
     if mw == 0u64 || mh == 0u64 || dw == 0u64 || dh == 0u64 { return out }
@@ -982,6 +826,16 @@ priv fn load_fpv_anim_opt(content_root: str, rel: str, bnames: [str]) -> Option<
     }
 }
 
+priv fn apply_fpv_skin_material(arms_slot: u32) needs { ArkWgpuHost } {
+    let _ = ArkWgpuHost.set_slot_material(arms_slot, 0.0f32, 0.56f32, 0.24f32, 0.90f32, 0.0f32)
+    let _ = ArkWgpuHost.set_slot_emissive(arms_slot, 1.0f32, 1.0f32, 1.0f32, 0u32)
+}
+
+priv fn apply_fpv_implant_material(implant_slot: u32) needs { ArkWgpuHost } {
+    let _ = ArkWgpuHost.set_slot_material(implant_slot, 0.0f32, 0.28f32, 0.72f32, 1.0f32, 0.85f32)
+    let _ = ArkWgpuHost.set_slot_emissive(implant_slot, 0.14f32, 0.78f32, 1.00f32, 0u32)
+}
+
 /// Loads `human_male_fpv.uasset` + cooked skin/normal/implant textures onto `arms_slot`/`implant_slot`,
 /// and decodes the real cooked FPV animations shared with `stonepick_fpv_rig`, `hatchet_fpv`, `torch_fpv`, and `tekrifle_fpv_rig`.
 /// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
@@ -1022,10 +876,11 @@ pub fn load_fpv_arms_rig(
                 if (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mtex) {
                     let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
                     let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
+                    let human_pal = load_human_male_mic_palette(content_root)
                     let tinted = apply_ark_colorize_mask(
                         dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
                         mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
-                        FPV_HUMAN_SKIN_PALETTE,
+                        human_pal.view_of(),
                     )
                     let _ = ArkWgpuHost.set_slot_diffuse(
                         arms_slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
@@ -1045,8 +900,7 @@ pub fn load_fpv_arms_rig(
             let _ = upload_raw_texture_to_slot(arms_slot, true, ntex)
         }
     }
-    let _ = ArkWgpuHost.set_slot_material(arms_slot, 0.0f32, 0.56f32, 0.24f32, 0.90f32, 0.0f32)
-    let _ = ArkWgpuHost.set_slot_emissive(arms_slot, 1.0f32, 1.0f32, 1.0f32, 0u32)
+    apply_fpv_skin_material(arms_slot)
 
     // Upload real cooked left-wrist Specimen Implant diffuse + normal + cyan glow
     let _ = ArkWgpuHost.mark_slot_kind(implant_slot, SLOT_KIND_VIEWMODEL)
@@ -1064,8 +918,7 @@ pub fn load_fpv_arms_rig(
             let _ = upload_raw_texture_to_slot(implant_slot, true, intex)
         }
     }
-    let _ = ArkWgpuHost.set_slot_material(implant_slot, 0.0f32, 0.28f32, 0.72f32, 1.0f32, 0.85f32)
-    let _ = ArkWgpuHost.set_slot_emissive(implant_slot, 0.14f32, 0.78f32, 1.00f32, 0u32)
+    apply_fpv_implant_material(implant_slot)
 
     .Some(FpvArmsRig {
         mesh: move sk,
@@ -1482,9 +1335,11 @@ pub fn apply_weapon_descriptor_textures(
                         if (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mtex) {
                             let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
                             let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
+                            let tek_pal = load_tek_rifle_mic_palette(content_root)
                             let de_rgba = compose_tek_rifle_de_rgba(
                                 dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
                                 mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                                tek_pal.view_of(),
                             )
                             let _ = ArkWgpuHost.set_slot_diffuse(
                                 slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), de_rgba.view_of(),
@@ -1537,6 +1392,13 @@ priv fn apply_weapon_panel_textures(slot: u32, content_root: str, panel_rel: str
     let _ = ArkWgpuHost.set_slot_emissive(slot, 0.14f32, 0.92f32, 1.50f32, 0u32)
 }
 
+/// One decoded entry in `MultiToolViewmodelBank` backed by `default_weapon_catalog()`.
+pub struct LoadedWeaponSlot {
+    pub entry: WeaponCatalogEntry
+    pub tpv_asset: Option<CookedViewmodelAsset>
+    pub fpv_mesh: Option<DecodedSkeletalMesh>
+}
+
 /// Preloaded multi-tool first-person viewmodel bank tied to the ARK hotbar, with real cooked
 /// `Human_Male_FPV.uasset` arms/hands + weapon FPV meshes posed by shared `UAnimSequence` clips
 /// and real cooked `fire_64_2048_01.uasset` Torch fire flipbook sprites.
@@ -1548,15 +1410,7 @@ pub struct MultiToolViewmodelBank {
     pub implant_slot: u32
     pub active_hotbar_slot: u32
     pub active_weapon_name: str
-    pub pick_asset: Option<CookedViewmodelAsset>
-    pub hatchet_asset: Option<CookedViewmodelAsset>
-    pub torch_asset: Option<CookedViewmodelAsset>
-    pub tekrifle_asset: Option<CookedViewmodelAsset>
-    pub bow_asset: Option<CookedViewmodelAsset>
-    pub pick_fpv_mesh: Option<DecodedSkeletalMesh>
-    pub hatchet_fpv_mesh: Option<DecodedSkeletalMesh>
-    pub torch_fpv_mesh: Option<DecodedSkeletalMesh>
-    pub tekrifle_fpv_mesh: Option<DecodedSkeletalMesh>
+    pub weapon_slots: Vec<LoadedWeaponSlot>
     pub arms_rig: Option<FpvArmsRig>
     pub flame_flipbook: Option<TorchFlameFlipbookAsset>
     pub flame_tex_uploaded: bool
@@ -1567,6 +1421,26 @@ pub struct MultiToolViewmodelBank {
     pub swing_is_ranged: bool
     pub swing_dur_s: f32
     pub audit_notes: Vec<(str, str)>
+}
+
+/// Returns whether the active equipped weapon is ranged per `default_weapon_catalog()`.
+/// @derived AShooterWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
+pub fn MultiToolViewmodelBank.active_is_ranged(bank: MultiToolViewmodelBank) -> bool {
+    if bank.active_weapon_name.is_empty() { return false }
+    find_weapon_catalog_entry(bank.active_weapon_name).is_ranged
+}
+
+/// Returns the active weapon's dynamic held light intensity (positive = warm fire, negative = cyan Tek).
+/// @derived UPointLightComponent PrimalEarth/CoreBlueprints/Weapons/WeapTorch.uasset
+pub fn MultiToolViewmodelBank.active_light_intensity(bank: MultiToolViewmodelBank) -> f32 {
+    if bank.active_weapon_name.is_empty() { return 0.0f32 }
+    find_weapon_catalog_entry(bank.active_weapon_name).light_intensity
+}
+
+priv fn push_entry_audit_note(mut audit_notes: Vec<(str, str)>, entry: WeaponCatalogEntry) {
+    if !entry.audit_subsystem.is_empty() {
+        audit_notes.push((entry.audit_subsystem.clone(), entry.audit_reason.clone()))
+    }
 }
 
 /// @derived AShooterWeapon PrimalEarth/Human/Male/human_male_fpv.uasset
@@ -1593,8 +1467,8 @@ priv fn load_cooked_fpv_weapon_mesh(content_root: str, weapon_key: str) -> Optio
     .Some(move sk)
 }
 
-/// Loads all 5 cooked hotbar weapon meshes (`stonepick`, `hatchet`, `torch`, `tekrifle`, `bow`) +
-/// real cooked `Human_Male_FPV.uasset` arms/hands/implant + real cooked SeekFree Torch textures +
+/// Loads all hotbar-bound cooked weapon meshes from `default_weapon_catalog()` +
+/// real cooked `Human_Male_FPV.uasset` arms/hands/implant + real cooked SeekFree textures +
 /// real cooked `fire_64_2048_01.uasset` 8x8 fire flipbook.
 /// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn load_multi_tool_viewmodel_bank(
@@ -1611,24 +1485,19 @@ pub fn load_multi_tool_viewmodel_bank(
 ) -> MultiToolViewmodelBank needs { std.sys.Fs, ArkWgpuHost } {
     let base_socket = load_fpv_base_socket_transform(content_root)
     let swing_dur_s = load_fpv_swing_duration_s(content_root)
-    let pick_opt = load_cooked_weapon_asset(content_root, "stonepick", base_socket)
-    let hatch_opt = load_cooked_weapon_asset(content_root, "hatchet", base_socket)
-    let torch_opt = load_cooked_weapon_asset(content_root, "torch", base_socket)
-    let tek_opt = load_cooked_weapon_asset(content_root, "tekrifle", base_socket)
-    let bow_opt = load_cooked_weapon_asset(content_root, "bow", base_socket)
-    let pick_fpv = load_cooked_fpv_weapon_mesh(content_root, "stonepick")
-    let hatch_fpv = load_cooked_fpv_weapon_mesh(content_root, "hatchet")
-    let torch_fpv = load_cooked_fpv_weapon_mesh(content_root, "torch")
-    let tek_fpv = load_cooked_fpv_weapon_mesh(content_root, "tekrifle")
+    let catalog = default_weapon_catalog()
+    let weapon_slots = Vec.new<LoadedWeaponSlot>()
+    let tv = 0u64; let tt = 0u64; let cnt = 0u32
+    for ci in 0..catalog.len() {
+        let entry = catalog[ci].clone()
+        if entry.hotbar_slot.is_none() { continue }
+        let tpv_opt = load_cooked_weapon_asset(content_root, entry.desc.key, base_socket)
+        let fpv_opt = load_cooked_fpv_weapon_mesh(content_root, entry.desc.key)
+        if tpv_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
+        weapon_slots.push(LoadedWeaponSlot { entry: move entry, tpv_asset: move tpv_opt, fpv_mesh: move fpv_opt })
+    }
     let arms_rig = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex)
     let flipbook_opt = load_torch_flame_flipbook_asset(content_root, max_tex)
-
-    let tv = 0u64; let tt = 0u64; let cnt = 0u32
-    if pick_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
-    if hatch_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
-    if torch_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
-    if tek_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
-    if bow_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
     if arms_rig is .Some(ar) { tv += ar.mesh.vertices.len(); tt += ar.mesh.indices.len() / 3u64 }
 
     let active_w = match weapon_override {
@@ -1637,12 +1506,11 @@ pub fn load_multi_tool_viewmodel_bank(
     }
     let flame_uploaded = false
     let audit_notes = Vec.new<(str, str)>()
-    audit_notes.push(("viewmodel_catalog", "weapon_asset_descriptor uses a hardcoded weapon list instead of PrimalGameData_BP/Weap*.uasset CDO discovery"))
-    audit_notes.push(("fpv_skin_palette", "FPV_HUMAN_SKIN_PALETTE is hardcoded instead of replicated player customization ColorParams"))
     audit_notes.push(("fpv_camera_offset", "manual off_r/off_u/off_f framing offsets and is_hidden_fpv_shoulder_bone shoulder culling"))
     audit_notes.push(("torch_flame_flipbook", "hand-written 3-quad billboard emitter over real fire_64_2048_01.uasset instead of TorchFire_FPV UParticleSystem modules"))
     if !active_w.is_empty() {
-        let desc = weapon_asset_descriptor(active_w)
+        let entry = find_weapon_catalog_entry(active_w)
+        let desc = entry.desc
         apply_weapon_descriptor_textures(vm_slot, content_root, seekfree_root, desc, max_tex)
         if !desc.panel_rel.is_empty() {
             apply_weapon_panel_textures(flame_core_slot, content_root, desc.panel_rel, max_tex)
@@ -1652,13 +1520,7 @@ pub fn load_multi_tool_viewmodel_bank(
                 flame_uploaded = true
             }
         }
-        if desc.key == "torch" {
-            audit_notes.push(("torch_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
-        } else if desc.key == "hatchet" {
-            audit_notes.push(("hatchet_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
-        } else if desc.key == "bow" {
-            audit_notes.push(("bow_viewmodel", "no standalone bow_fpv.uasset; falls back to bow_tpv_rig.uasset without cooked FPV arms or swing anim"))
-        }
+        push_entry_audit_note(mut audit_notes, entry)
     }
     MultiToolViewmodelBank {
         vm_slot,
@@ -1668,15 +1530,7 @@ pub fn load_multi_tool_viewmodel_bank(
         implant_slot,
         active_hotbar_slot: initial_hotbar_slot,
         active_weapon_name: move active_w,
-        pick_asset: move pick_opt,
-        hatchet_asset: move hatch_opt,
-        torch_asset: move torch_opt,
-        tekrifle_asset: move tek_opt,
-        bow_asset: move bow_opt,
-        pick_fpv_mesh: move pick_fpv,
-        hatchet_fpv_mesh: move hatch_fpv,
-        torch_fpv_mesh: move torch_fpv,
-        tekrifle_fpv_mesh: move tek_fpv,
+        weapon_slots: move weapon_slots,
         arms_rig: move arms_rig,
         flame_flipbook: move flipbook_opt,
         flame_tex_uploaded: flame_uploaded,
@@ -1735,7 +1589,8 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
         return true
     }
     bank.active_weapon_name = weapon_key.clone()
-    let desc = weapon_asset_descriptor(weapon_key)
+    let entry = find_weapon_catalog_entry(weapon_key)
+    let desc = entry.desc
     apply_weapon_descriptor_textures(bank.vm_slot, content_root, seekfree_root, desc, max_tex)
     if !desc.panel_rel.is_empty() {
         apply_weapon_panel_textures(bank.flame_core_slot, content_root, desc.panel_rel, max_tex)
@@ -1745,13 +1600,7 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
             bank.flame_tex_uploaded = true
         }
     }
-    if desc.key == "torch" {
-        bank.audit_notes.push(("torch_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
-    } else if desc.key == "hatchet" {
-        bank.audit_notes.push(("hatchet_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
-    } else if desc.key == "bow" {
-        bank.audit_notes.push(("bow_viewmodel", "no standalone bow_fpv.uasset; falls back to bow_tpv_rig.uasset without cooked FPV arms or swing anim"))
-    }
+    push_entry_audit_note(mut bank.audit_notes, entry)
     true
 }
 
@@ -1918,11 +1767,11 @@ priv fn upload_active_fpv_arms_and_weapon(
         rig, wep_mesh.bones.view_of(), wep_bind.view_of(), arms_posed.view_of(), desc.key, time_sec, bank.swing_phase,
     )
 
-    // Frame the full forearm, curled hand gripping the handle, and weapon head cleanly inside 1080p view
-    // (for Torch, lower slightly so the full real cooked fire flipbook sits cleanly inside the viewport!)
-    let off_r = if desc.is_horizontal { 0.05f32 } else { 0.03f32 }
-    let off_u = if desc.is_horizontal { -0.025f32 } else if desc.has_flame_fx { -0.045f32 } else { -0.005f32 }
-    let off_f = if desc.is_horizontal { 0.30f32 } else { 0.24f32 }
+    // Frame the full forearm, curled hand gripping the handle, and weapon head from the catalog entry
+    let entry = find_weapon_catalog_entry(desc.key)
+    let off_r = entry.off_right_m
+    let off_u = entry.off_up_m
+    let off_f = entry.off_fwd_m
     let two_handed = desc.is_horizontal
 
     // Upload real cooked Human_Male_FPV arms/hands (section 0) & wrist Specimen Implant (section 1)
@@ -2036,39 +1885,20 @@ pub fn MultiToolViewmodelBank.update_frame(
         return .None
     }
     let desc = weapon_asset_descriptor(wname)
-    let fpv_wep_opt: Option<DecodedSkeletalMesh> = if desc.key == "hatchet" {
-        bank.hatchet_fpv_mesh
-    } else if desc.key == "torch" {
-        bank.torch_fpv_mesh
-    } else if desc.key == "tekrifle" {
-        bank.tekrifle_fpv_mesh
-    } else if desc.key == "stonepick" {
-        bank.pick_fpv_mesh
-    } else {
-        .None
-    }
-    if bank.arms_rig is .Some(rig) && fpv_wep_opt is .Some(wep_mesh) {
-        return upload_active_fpv_arms_and_weapon(bank, rig, wep_mesh, desc, cam, time_sec)
-    }
-    let active_opt: Option<CookedViewmodelAsset> = if desc.key == "hatchet" {
-        bank.hatchet_asset
-    } else if desc.key == "torch" {
-        bank.torch_asset
-    } else if desc.key == "tekrifle" {
-        bank.tekrifle_asset
-    } else if desc.key == "bow" {
-        bank.bow_asset
-    } else {
-        bank.pick_asset
-    }
-    match active_opt {
-        .Some(a) => upload_active_weapon_mesh(bank, a, cam, time_sec)
-        .None => {
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
-            .None
+    for si in 0..bank.weapon_slots.len() {
+        if str_eq_nocase(bank.weapon_slots[si].entry.desc.key, desc.key) {
+            if bank.arms_rig is .Some(rig) && bank.weapon_slots[si].fpv_mesh is .Some(wep_mesh) {
+                return upload_active_fpv_arms_and_weapon(bank, rig, wep_mesh, desc, cam, time_sec)
+            }
+            match bank.weapon_slots[si].tpv_asset {
+                .Some(a) => return upload_active_weapon_mesh(bank, a, cam, time_sec)
+                .None => break
+            }
         }
     }
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
+    .None
 }

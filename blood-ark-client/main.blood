@@ -381,48 +381,6 @@ priv fn parse_prop_spec(spec: str) -> ShowcaseProp {
     p
 }
 
-priv fn dino_palette_fallback_only(name: str, mut audit: ParityAuditLog) -> Vec<(f32, f32, f32)> needs { std.sys.Stdio } {
-    audit.record_and_print("dino_palette", "fallback RGB table used for '$name' (no DinoColorSet/ColorDefinitions entry loaded)")
-    if name == "rex_saddle" {
-        return [
-            (0.46f32, 0.28f32, 0.15f32),
-            (0.28f32, 0.24f32, 0.22f32),
-            (0.64f32, 0.44f32, 0.22f32),
-            (0.56f32, 0.18f32, 0.14f32),
-            (0.36f32, 0.34f32, 0.32f32),
-            (0.78f32, 0.62f32, 0.32f32),
-        ]
-    }
-    if name == "tek_rex_saddle" {
-        return [
-            (0.26f32, 0.30f32, 0.36f32),
-            (0.54f32, 0.60f32, 0.68f32),
-            (0.14f32, 0.18f32, 0.24f32),
-            (0.08f32, 0.80f32, 0.98f32),
-            (0.38f32, 0.44f32, 0.52f32),
-            (0.74f32, 0.82f32, 0.90f32),
-        ]
-    }
-    if name == "dragon" {
-        return [
-            (0.68f32, 0.18f32, 0.12f32),
-            (0.24f32, 0.20f32, 0.18f32),
-            (0.82f32, 0.62f32, 0.30f32),
-            (0.54f32, 0.24f32, 0.14f32),
-            (0.38f32, 0.32f32, 0.26f32),
-            (0.88f32, 0.44f32, 0.16f32),
-        ]
-    }
-    [
-        (0.72f32, 0.68f32, 0.60f32),
-        (0.45f32, 0.52f32, 0.42f32),
-        (0.85f32, 0.80f32, 0.70f32),
-        (0.62f32, 0.42f32, 0.28f32),
-        (0.36f32, 0.46f32, 0.54f32),
-        (0.76f32, 0.58f32, 0.32f32),
-    ]
-}
-
 priv fn resolve_palette_with_audit(
     content_root: str,
     color_defs: Map<str, (f32, f32, f32)>,
@@ -433,7 +391,8 @@ priv fn resolve_palette_with_audit(
     if resolve_dino_palette_from_uassets(content_root, color_defs, name, seed_idx) is .Some((pal, _rel)) {
         return pal
     }
-    dino_palette_fallback_only(name, mut audit)
+    audit.record_and_print("dino_palette", "missing DinoColorSet/ColorDefinitions entry for '$name'; no fallback RGB palette used")
+    []
 }
 
 priv fn cmd_showcase(
@@ -555,7 +514,9 @@ priv fn cmd_showcase(
                 }
                 let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
                 let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
-                let pal = dino_palette_fallback_only(pr.palette, mut showcase_audit)
+                let sf_root = content_to_seekfree_root(content_root)
+                let color_defs_sc = load_pgd_color_definitions(sf_root)
+                let pal = resolve_palette_with_audit(content_root, color_defs_sc, pr.palette, 0u64, mut showcase_audit)
                 let tinted = apply_ark_colorize_mask(
                     d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
                     k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
@@ -1387,7 +1348,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     } else {
         write_line("dino_color_defs: loaded=${color_defs.len()} real ColorDefinitions from SeekFree PrimalGameData_BP")
     }
-    audit_log.record_and_print("sky_shader", "SkyParams.from_time_of_day uses hand-tuned sky/sun/fog/exposure/underwater RGB curves (not DayCycleManager/TrueSky/PostProcessVolume .uasset)")
+    let map_sky = load_map_sky_settings(dirs.seekfree_root)
+    load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
+    if map_sky.loaded {
+        write_line("map_sky: loaded real AtmosphericFog/DirectionalLight/SkyLight/HeightFog from theisland.umap curves=${map_sky.has_curves} zen=(${map_sky.curve_zenith_r},${map_sky.curve_zenith_g},${map_sky.curve_zenith_b}) hor=(${map_sky.curve_horizon_r},${map_sky.curve_horizon_g},${map_sky.curve_horizon_b})")
+    } else {
+        audit_log.record_and_print("sky_shader", "theisland.umap sky settings unavailable; using neutral unit MapSkySettings")
+    }
     let t_load0 = std.sys.Clock.now()
 
     // 1. Stream REAL multi-tile (16-25+ tiles) cooked TheIsland LandscapeComponent heightmaps & weightmaps
@@ -2020,7 +1987,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         math.Vec3.new(72.0f32, spawn_ground + 1.5f32, -52.0f32)
     }
 
-    let sky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time)
+    let sky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time)
     if cfg.aerial_cam || cfg.mount_flyer {
         sky.shadow_half_extent = 115.0f32
         sky.fog_density = 0.28f32
@@ -2163,8 +2130,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
             if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked {
-                let active_w = if vm_bank_opt is .Some(b) { b.active_weapon_name.clone() } else { "" }
-                let is_ranged = active_w == "tekrifle" || active_w == "bow" || active_hb_slot == 3u32 || active_hb_slot == 7u32
+                let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
                 if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                     bank.trigger_swing(is_ranged)
                     write_line("weapon_swing: slot=${active_hb_slot + 1u32} weapon='${bank.active_weapon_name}' ranged=$is_ranged")
@@ -2500,18 +2466,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 bank.step_swing(dt)
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
                 if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {
-                    let li = if bank.active_weapon_name == "tekrifle" || bank.active_weapon_name == "weaptekrifle" {
-                        -2.6f32
-                    } else {
-                        4.8f32
-                    }
-                    env_fx.set_held_torch_light(tx, ty, tz, li)
+                    env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())
                 } else {
                     env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
                 }
                 vm_bank_opt = .Some(move bank)
             }
-            let fsky = SkyParams.from_time_of_day(cfg.time_of_day, sim_t)
+            let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, sim_t)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
@@ -2548,12 +2509,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     if vm_bank_opt is .Some(bank) {
         if bank.update_frame(cam, cfg.anim_time, 1.4f32) is .Some((tx, ty, tz)) {
-            let li = if bank.active_weapon_name == "tekrifle" || bank.active_weapon_name == "weaptekrifle" {
-                -2.6f32
-            } else {
-                4.8f32
-            }
-            env_fx.set_held_torch_light(tx, ty, tz, li)
+            env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())
         }
     }
     let ui_st_headless = if live_sess_opt is .Some(ls) {
@@ -2606,7 +2562,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let t_b0 = std.sys.Clock.now()
         for f in 0..cfg.bench_frames {
             let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
-            let fsky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
+            let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
             if cfg.aerial_cam || cfg.mount_flyer {
                 fsky.shadow_half_extent = 115.0f32
                 fsky.fog_density = 0.28f32

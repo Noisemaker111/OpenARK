@@ -110,7 +110,15 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     // Verify Tek Rifle _DE RGBA emissive channel composition preserves Region 5 magenta conduit pixels in Alpha
     let d_px: [u8; 8] = [140u8, 145u8, 155u8, 255u8, 120u8, 130u8, 140u8, 255u8]
     let m_px: [u8; 8] = [240u8, 10u8, 240u8, 0u8, 10u8, 10u8, 10u8, 0u8]
-    let de = compose_tek_rifle_de_rgba(2u64, 1u64, d_px, 2u64, 1u64, m_px)
+    let test_pal: [(f32, f32, f32); 6] = [
+        (0.075f32, 0.053f32, 0.043f32),
+        (0.398f32, 0.438f32, 0.465f32),
+        (0.561f32, 0.616f32, 0.655f32),
+        (0.586f32, 0.609f32, 0.640f32),
+        (0.561f32, 0.616f32, 0.655f32),
+        (0.000f32, 0.181f32, 1.000f32),
+    ]
+    let de = compose_tek_rifle_de_rgba(2u64, 1u64, d_px, 2u64, 1u64, m_px, test_pal)
     assert de.len() == 8u64
     assert de[3] > 200u8
     assert de[7] < 16u8

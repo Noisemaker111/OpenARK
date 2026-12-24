@@ -72,13 +72,116 @@ pub fn parse_obelisk_theme(name: str) -> ObeliskTheme {
     .Green
 }
 
-/// Returns `(core_rgb, aura_rgb)` emissive colors for an ARK Obelisk theme.
-pub fn obelisk_emissive_colors(theme: ObeliskTheme) -> ((f32, f32, f32), (f32, f32, f32)) {
-    match theme {
-        .Green => ((0.55f32, 1.00f32, 0.72f32), (0.14f32, 0.96f32, 0.44f32))
-        .Blue => ((0.64f32, 0.92f32, 1.00f32), (0.14f32, 0.62f32, 1.00f32))
-        .Red => ((1.00f32, 0.62f32, 0.50f32), (1.00f32, 0.22f32, 0.14f32))
+/// Loads `(core_rgb, aura_rgb)` emissive colors for an ARK Obelisk theme directly from
+/// `MI_Obelisk_E` / `MI_Obelisk_E_Blue` / `MI_Obelisk_E_Red` inside `SeekFreeContent/Maps/TheIslandSubMaps/obelisks.umap`.
+/// Returns `None` if the cooked `.umap` or MIC export cannot be read.
+/// @derived UMaterialInstanceConstant (SeekFree obelisks.umap -> MI_Obelisk_E*)
+pub fn load_obelisk_emissive_colors(seekfree_root: str, theme: ObeliskTheme) -> Option<((f32, f32, f32), (f32, f32, f32))> needs { std.sys.Fs } {
+    let target_export = match theme {
+        .Green => "MI_Obelisk_E"
+        .Blue => "MI_Obelisk_E_Blue"
+        .Red => "MI_Obelisk_E_Red"
     }
+    let ob_path = std.path.join(seekfree_root, OBELISK_UMAP_REL)
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header(ob_path)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    match move opened {
+        .Some((fd, pkg, file_size)) => {
+            defer std.sys.Fs.close_quiet(move fd)
+            for ei in 0..pkg.exports.len() {
+                let ex = pkg.exports[ei]
+                if !str_eq_nocase(ex.object_name, target_export) { continue }
+                if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 1_000_000u64 { continue }
+                let raw_opt: Option<Vec<u8>> = try {
+                    .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                let .Some(raw) = raw_opt else { continue }
+                let d = raw.view_of()
+                let r = Reader.new(d.len())
+                loop () {
+                    if r.remaining() < 8u64 { break }
+                    let ni = r.i32(d) catch { Ue4Error { .. } => break }
+                    let nn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(pname, "None") { break }
+                    let ti = r.i32(d) catch { Ue4Error { .. } => break }
+                    let tn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+                    let psz = r.i32(d) catch { Ue4Error { .. } => break }
+                    let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(kind, "BoolProperty") {
+                        r.skip(1u64) catch { Ue4Error { .. } => break }
+                        continue()
+                    }
+                    if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                        r.skip(8u64) catch { Ue4Error { .. } => break }
+                    }
+                    let p0 = r.pos
+                    if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if str_eq_nocase(pname, "VectorParameterValues") && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
+                        let ar = Reader.at(p0, p0 + psz.to_u64())
+                        let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+                        if cnt > 0i32 && cnt <= 32i32 {
+                            for _ in 0..cnt {
+                                let vname = ""
+                                let cr = 0.0f32; let cg = 0.0f32; let cb = 0.0f32
+                                let got = false
+                                loop () {
+                                    if ar.remaining() < 8u64 { break }
+                                    let sni = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let snn = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let spname = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                                    if str_eq_nocase(spname, "None") { break }
+                                    let sti = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let stn = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let skind = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                                    let spsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let _sslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    if str_eq_nocase(skind, "BoolProperty") {
+                                        ar.skip(1u64) catch { Ue4Error { .. } => break }
+                                        continue()
+                                    }
+                                    if str_eq_nocase(skind, "StructProperty") || str_eq_nocase(skind, "ByteProperty") || str_eq_nocase(skind, "ArrayProperty") {
+                                        ar.skip(8u64) catch { Ue4Error { .. } => break }
+                                    }
+                                    let sp0 = ar.pos
+                                    if spsz > 0i32 { ar.skip(spsz.to_u64()) catch { Ue4Error { .. } => break } }
+                                    if str_eq_nocase(spname, "ParameterName") && str_eq_nocase(skind, "NameProperty") && spsz >= 8i32 {
+                                        let fi = std.bytes.load_i32_le(d, sp0)
+                                        let fn_n = std.bytes.load_i32_le(d, sp0 + 4u64)
+                                        if (try pkg.resolve_name(fi, fn_n)) is .Ok(nm) { vname = nm }
+                                    } else if str_eq_nocase(spname, "ParameterValue") && str_eq_nocase(skind, "StructProperty") && spsz >= 16i32 {
+                                        cr = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
+                                        cg = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 4u64))
+                                        cb = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 8u64))
+                                        got = true
+                                    }
+                                    continue()
+                                }
+                                if str_eq_nocase(vname, "Emissive_Color") && got {
+                                    // Convert linear HDR color directly to normalized RGB core & saturated aura (no invented tints)
+                                    let mx = std.f32.max(cr, std.f32.max(cg, cb))
+                                    let inv = if mx > 1.0e-4f32 { 1.0f32 / mx } else { 1.0f32 }
+                                    let ar2 = cr * inv
+                                    let ag2 = cg * inv
+                                    let ab2 = cb * inv
+                                    return .Some(((ar2, ag2, ab2), (ar2, ag2, ab2)))
+                                }
+                            }
+                        }
+                    }
+                    continue()
+                }
+            }
+        }
+        .None => {}
+    }
+    .None
 }
 
 /// Summary of uploaded real cooked Obelisk tower, helix, and glowing energy beam slots.
@@ -364,7 +467,7 @@ pub fn load_and_upload_cooked_obelisk(
     let metal_diff = load_obelisk_tex(dirs.content_root, OBELISK_DIFF_METAL_REL, max_tex)
     let int_diff = load_obelisk_tex(dirs.content_root, OBELISK_DIFF_INT_REL, max_tex)
     let ob_norm = load_obelisk_tex(dirs.content_root, OBELISK_NORM_REL, max_tex)
-    let ((core_r, core_g, core_b), (aura_r, aura_g, aura_b)) = obelisk_emissive_colors(theme)
+    let ((core_r, core_g, core_b), (aura_r, aura_g, aura_b)) = load_obelisk_emissive_colors(dirs.seekfree_root, theme) ?? ((1.0f32, 1.0f32, 1.0f32), (1.0f32, 1.0f32, 1.0f32))
 
     let slot = start_slot
     // Upload each material section of `SM_Obelisk` cleanly:
@@ -524,50 +627,21 @@ pub fn compute_mounted_flyer_pose(sea_y_m: f32, anim_time: f32) -> SkyFlyerPose 
     }
 }
 
-/// Returns authentic ARK 6-region color palettes for Argentavis, Saddles, Tek Armor, & Pteranodon.
-pub fn flyer_palette(name: str) -> Vec<(f32, f32, f32)> {
-    if name == "argentavis" {
-        // Golden Eagle / Snowy Crown Argentavis: rich chestnut-bronze body, cream crown, dark charcoal wingtips
-        return [
-            (0.46f32, 0.28f32, 0.16f32),
-            (0.88f32, 0.82f32, 0.70f32),
-            (0.22f32, 0.18f32, 0.16f32),
-            (0.76f32, 0.50f32, 0.22f32),
-            (0.64f32, 0.34f32, 0.18f32),
-            (0.90f32, 0.76f32, 0.38f32),
-        ]
-    }
-    if name == "argent_saddle" {
-        // Classic stitched ARK Argentavis Saddle: warm tanned saddle leather, forged iron plates, brass buckles, crimson straps
-        return [
-            (0.48f32, 0.28f32, 0.14f32),
-            (0.32f32, 0.28f32, 0.26f32),
-            (0.72f32, 0.52f32, 0.22f32),
-            (0.62f32, 0.20f32, 0.14f32),
-            (0.38f32, 0.34f32, 0.30f32),
-            (0.82f32, 0.66f32, 0.34f32),
-        ]
-    }
+/// Loads a cooked 6-region color palette for flyers (`dinocolorset_argent`/`dinocolorset_ptero` +
+/// `ColorDefinitions`) or Tek armor (`hud_tekrifle_colorize_mic`). Returns empty `Vec` if unavailable
+/// so callers display the genuine un-tinted cooked diffuse texture (zero invented RGB triples).
+/// @derived UPrimalColorSet PrimalEarth/CoreBlueprints/dinocolorset_argent.uasset
+pub fn load_flyer_palette_from_uassets(content_root: str, seekfree_root: str, name: str) -> Vec<(f32, f32, f32)> needs { std.sys.Fs } {
     if name == "tek_armor" {
-        // Iconic ARK Tek Tier Suit: dark titanium-slate alloy plates, brushed steel trim, electric-cyan energy accents
-        return [
-            (0.22f32, 0.26f32, 0.32f32),
-            (0.48f32, 0.54f32, 0.62f32),
-            (0.14f32, 0.18f32, 0.24f32),
-            (0.10f32, 0.78f32, 0.96f32),
-            (0.34f32, 0.40f32, 0.48f32),
-            (0.68f32, 0.76f32, 0.84f32),
-        ]
+        return load_tek_rifle_mic_palette(content_root)
     }
-    // Coastal Island Pteranodon: deep ocean-teal wings, warm golden-amber head crest, pale ivory underside
-    [
-        (0.18f32, 0.44f32, 0.56f32),
-        (0.82f32, 0.46f32, 0.18f32),
-        (0.86f32, 0.82f32, 0.70f32),
-        (0.26f32, 0.62f32, 0.58f32),
-        (0.72f32, 0.24f32, 0.16f32),
-        (0.90f32, 0.74f32, 0.34f32),
-    ]
+    if name == "argentavis" || name == "ptero" {
+        let color_defs = load_pgd_color_definitions(seekfree_root)
+        if resolve_dino_palette_from_uassets(content_root, color_defs, name, 0u64) is .Some((pal, _rel)) {
+            return pal
+        }
+    }
+    []
 }
 
 priv struct FlyerTexSpec {
@@ -592,15 +666,20 @@ priv fn upload_flyer_tex_pair(slot: u32, t: FlyerTexSpec) needs { std.sys.Fs, Ar
                         if (try decode_texture2d_raw(kb.view_of(), t.max_tex)) is .Ok(k_raw) {
                             let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
                             let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
-                            let pal = flyer_palette(t.palette_name)
-                            let tinted = apply_ark_colorize_mask(
-                                d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
-                                k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
-                                pal.view_of(),
-                            )
-                            let _ = ArkWgpuHost.set_slot_diffuse(
-                                slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
-                            )
+                            let sf_root = content_to_seekfree_root(t.content_root)
+                            let pal = load_flyer_palette_from_uassets(t.content_root, sf_root, t.palette_name)
+                            if pal.len() >= 6u64 {
+                                let tinted = apply_ark_colorize_mask(
+                                    d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
+                                    k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
+                                    pal.view_of(),
+                                )
+                                let _ = ArkWgpuHost.set_slot_diffuse(
+                                    slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
+                                )
+                            } else {
+                                let _ = upload_raw_texture_to_slot(slot, false, d_raw)
+                            }
                         }
                     }
                 } else {
@@ -1133,14 +1212,30 @@ pub fn parse_supply_drop_tier(name: str) -> SupplyDropTier {
     .Gold
 }
 
-/// Returns `(core_rgb, aura_rgb)` emissive colors for an iconic ARK Supply Drop vertical light beam.
-pub fn supply_drop_emissive_colors(tier: SupplyDropTier) -> ((f32, f32, f32), (f32, f32, f32)) {
+/// Maps a `SupplyDropTier` to its real cooked `MI_SupplyCrateEmissiveFlash_*` MIC path.
+/// @derived UMaterialInstanceConstant PrimalEarth/effects/mic/scifi/structurephasemat/supplycrate/mi_supplycrateemissiveflash_level45.uasset
+pub fn supply_drop_mic_rel_path(tier: SupplyDropTier) -> str {
     match tier {
-        .Gold => ((1.00f32, 0.94f32, 0.56f32), (1.00f32, 0.66f32, 0.14f32))
-        .Red => ((1.00f32, 0.68f32, 0.54f32), (1.00f32, 0.18f32, 0.10f32))
-        .Cyan => ((0.64f32, 0.96f32, 1.00f32), (0.14f32, 0.72f32, 1.00f32))
-        .Purple => ((0.92f32, 0.68f32, 1.00f32), (0.68f32, 0.18f32, 0.98f32))
+        .Gold => "PrimalEarth/effects/mic/scifi/structurephasemat/supplycrate/mi_supplycrateemissiveflash_level45.uasset"
+        .Red => "PrimalEarth/effects/mic/scifi/structurephasemat/supplycrate/mi_supplycrateemissiveflash_level60.uasset"
+        .Cyan => "PrimalEarth/effects/mic/scifi/structurephasemat/supplycrate/mi_supplycrateemissiveflash_cyan.uasset"
+        .Purple => "PrimalEarth/effects/mic/scifi/structurephasemat/supplycrate/mi_supplycrateemissiveflash_level25.uasset"
     }
+}
+
+/// Loads `(core_rgb, aura_rgb)` emissive colors for a Supply Drop beam directly from its real cooked
+/// `MI_SupplyCrateEmissiveFlash_*.uasset` `RimColor` `VectorParameterValues` entry.
+/// @derived UMaterialInstanceConstant PrimalEarth/effects/mic/scifi/structurephasemat/supplycrate/mi_supplycrateemissiveflash_level45.uasset
+pub fn load_supply_drop_emissive_colors(content_root: str, tier: SupplyDropTier) -> Option<((f32, f32, f32), (f32, f32, f32))> needs { std.sys.Fs } {
+    let p = std.path.join(content_root, supply_drop_mic_rel_path(tier))
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let params = read_mic_vector_params(raw.view_of())
+    let .Some((rr, rg, rb)) = params.lookup("rimcolor") else { return .None }
+    let mx = std.f32.max(rr, std.f32.max(rg, rb))
+    if mx <= 1.0e-4f32 { return .None }
+    let ar = rr / mx; let ag = rg / mx; let ab = rb / mx
+    .Some(((ar, ag, ab), (ar, ag, ab)))
 }
 
 /// Summary & runtime handle for an uploaded real cooked ARK Supply Drop Beacon.
@@ -1190,7 +1285,7 @@ pub fn load_and_upload_supply_drop(
     }
     if start_slot >= max_slot { return rep }
     let slot = start_slot
-    let ((core_r, core_g, core_b), (aura_r, aura_g, aura_b)) = supply_drop_emissive_colors(tier)
+    let ((core_r, core_g, core_b), (aura_r, aura_g, aura_b)) = load_supply_drop_emissive_colors(dirs.content_root, tier) ?? ((1.0f32, 1.0f32, 1.0f32), (1.0f32, 1.0f32, 1.0f32))
 
     // 1. Real cooked `SK_AlienLootChest` descending supply pod
     let cpath = std.path.join(dirs.content_root, SUPPLY_CRATE_MESH_REL)

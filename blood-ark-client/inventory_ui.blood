@@ -236,29 +236,9 @@ pub fn load_cooked_engram_catalog(content_root: str) -> Vec<CraftingRecipeEntry>
 /// Maps a replicated `UPrimalItem` class name to its real cooked `/Game/...` icon path, display name, and equipment slot index (`-1` if not armor).
 /// @derived UPrimalItem::ItemIcon / EPrimalEquipmentType (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset)
 priv fn resolve_replicated_item_meta(cname: str) -> Option<(str, str, f32, i32)> {
-    if net_contains_nocase(cname, "startingnote") || net_contains_nocase(cname, "specimenimplant") || net_contains_nocase(cname, "implant") {
-        return .Some(("Specimen Implant", "/Game/$INV_ICON_SPECIMEN_IMPLANT_REL", 0.0f32, -1i32))
+    if lookup_item_catalog_row(cname) is .Some(row) {
+        return .Some((row.display_name, "/Game/${row.icon_rel}", row.unit_weight, row.equip_slot))
     }
-    if net_contains_nocase(cname, "tekrifle") { return .Some(("Tek Rifle", "/Game/$HOTBAR_ICON_TEK_RIFLE_REL", 6.0f32, -1i32)) }
-    if net_contains_nocase(cname, "stonepick") || net_contains_nocase(cname, "pick") { return .Some(("Stone Pick", "/Game/$HOTBAR_ICON_STONE_PICK_REL", 2.0f32, -1i32)) }
-    if net_contains_nocase(cname, "hatchet") { return .Some(("Stone Hatchet", "/Game/$HOTBAR_ICON_STONE_HATCHET_REL", 2.0f32, -1i32)) }
-    if net_contains_nocase(cname, "torch") { return .Some(("Torch", "/Game/$HOTBAR_ICON_TORCH_REL", 1.0f32, -1i32)) }
-    if net_contains_nocase(cname, "campfire") { return .Some(("Campfire", "/Game/$HOTBAR_ICON_CAMPFIRE_REL", 4.0f32, -1i32)) }
-    if net_contains_nocase(cname, "spear") { return .Some(("Spear", "/Game/$HOTBAR_ICON_SPEAR_REL", 3.0f32, -1i32)) }
-    if net_contains_nocase(cname, "club") { return .Some(("Wooden Club", "/Game/$HOTBAR_ICON_WOODEN_CLUB_REL", 2.0f32, -1i32)) }
-    if net_contains_nocase(cname, "bow") { return .Some(("Bow", "/Game/$HOTBAR_ICON_BOW_REL", 3.0f32, -1i32)) }
-    if net_contains_nocase(cname, "narcoberry") { return .Some(("Narcoberry", "/Game/$INV_ICON_NARCOBERRY_REL", 0.1f32, -1i32)) }
-    if net_contains_nocase(cname, "narcotic") { return .Some(("Narcotic", "/Game/$INV_ICON_NARCOTIC_REL", 0.1f32, -1i32)) }
-    if net_contains_nocase(cname, "mejoberry") || net_contains_nocase(cname, "berry") { return .Some(("Mejoberry", "/Game/$HOTBAR_ICON_MEJOBERRY_REL", 0.1f32, -1i32)) }
-    if net_contains_nocase(cname, "cookedmeat") { return .Some(("Cooked Meat", "/Game/$INV_ICON_COOKED_MEAT_REL", 0.1f32, -1i32)) }
-    if net_contains_nocase(cname, "meat") { return .Some(("Raw Meat", "/Game/$HOTBAR_ICON_RAW_MEAT_REL", 0.1f32, -1i32)) }
-    if net_contains_nocase(cname, "thatch") { return .Some(("Thatch", "/Game/$INV_ICON_THATCH_REL", 0.02f32, -1i32)) }
-    if net_contains_nocase(cname, "wood") { return .Some(("Wood", "/Game/$INV_ICON_WOOD_REL", 0.5f32, -1i32)) }
-    if net_contains_nocase(cname, "stone") { return .Some(("Stone", "/Game/$INV_ICON_STONE_REL", 0.5f32, -1i32)) }
-    if net_contains_nocase(cname, "flint") { return .Some(("Flint", "/Game/$INV_ICON_FLINT_REL", 0.05f32, -1i32)) }
-    if net_contains_nocase(cname, "fiber") || net_contains_nocase(cname, "fibers") { return .Some(("Fiber", "/Game/$INV_ICON_FIBER_REL", 0.01f32, -1i32)) }
-    if net_contains_nocase(cname, "hide") { return .Some(("Hide", "/Game/$INV_ICON_HIDE_REL", 0.01f32, -1i32)) }
-    if net_contains_nocase(cname, "element") { return .Some(("Element", "/Game/$INV_ICON_ELEMENT_REL", 0.1f32, -1i32)) }
     .None
 }
 
@@ -399,15 +379,8 @@ pub fn load_and_upload_survivor_preview_mesh(
         return empty
     }
 
-    // Default ARK Male Survivor colorize palette (R=skin, G=hair/eyebrows, B=eyes/underwear)
-    let human_palette: [(f32, f32, f32); 6] = [
-        (0.84f32, 0.65f32, 0.54f32),
-        (0.24f32, 0.17f32, 0.12f32),
-        (0.26f32, 0.24f32, 0.21f32),
-        (0.78f32, 0.59f32, 0.48f32),
-        (0.28f32, 0.22f32, 0.18f32),
-        (0.72f32, 0.54f32, 0.44f32),
-    ]
+    // Default ARK Male Survivor colorize palette read directly from cooked Human_Male_Head_Colorized_BASEMIC
+    let human_palette = load_human_male_mic_palette(content_root)
 
     let ok_any = false
     if gb_head.index_count > 0u32 {

@@ -106,13 +106,27 @@ test "GpuBookkeeper handles 1920x1080 RowLayout, FrameRing, LeaseTracker, and BG
 }
 
 test "SkyParams day-night cycle and directional shadow light_vp pack deterministically" {
-    let golden = SkyParams.from_time_of_day(16.0f32, 0.5f32)
-    let noon = SkyParams.from_time_of_day(12.0f32, 0.5f32)
-    let night = SkyParams.from_time_of_day(23.0f32, 0.5f32)
+    let island_sky = MapSkySettings {
+        sun_intensity: 30.0f32,
+        shadow_distance_m: 135.0f32,
+        scatter_r: 2.0f32, scatter_g: 2.0f32, scatter_b: 1.875f32,
+        loss_r: 1.0f32, loss_g: 0.954286f32, loss_b: 0.857143f32,
+        fog_multiplier: 2.0f32,
+        fog_max_opacity: 0.93f32,
+        fog_inscatter_r: 0.4f32, fog_inscatter_g: 0.4f32, fog_inscatter_b: 0.4f32,
+        skylight_intensity: 1.0420823f32,
+        loaded: true,
+        has_curves: false,
+        curve_zenith_r: 1.0f32, curve_zenith_g: 1.0f32, curve_zenith_b: 1.0f32,
+        curve_horizon_r: 1.0f32, curve_horizon_g: 1.0f32, curve_horizon_b: 1.0f32,
+    }
+    let golden = SkyParams.from_map_settings(island_sky, 16.0f32, 0.5f32)
+    let noon = SkyParams.from_map_settings(island_sky, 12.0f32, 0.5f32)
+    let night = SkyParams.from_map_settings(island_sky, 23.0f32, 0.5f32)
     assert noon.sun_dir.y > golden.sun_dir.y
     assert golden.sun_dir.y > 0.20f32
     assert golden.sun_r > golden.sun_b
-    assert night.sun_b > night.sun_r
+    assert golden.sun_r > night.sun_r
 
     let cam = Camera.look_at(
         math.Vec3.new(-8.5f32, 3.4f32, 12.2f32),
@@ -124,7 +138,7 @@ test "SkyParams day-night cycle and directional shadow light_vp pack determinist
     )
     let uni = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_into(cam, golden, mut uni.items.slice_mut(0u64, UNIFORM_BYTES))
-    // Shadow strength packed at offset 268 matches golden.shadow_strength
+    // Shadow strength packed at offset 268 matches golden.shadow_strength (FogMaxOpacity=0.93)
     let sh_str = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 268u64))
-    assert sh_str > 0.80f32
+    assert sh_str > 0.90f32
 }

@@ -1,16 +1,10 @@
-/// Hermetic unit tests for `obelisk_sky.blood` (Obelisk themes, Engine cylinder path, sky flock & palettes).
+/// Hermetic unit tests for `obelisk_sky.blood` (Obelisk themes, Engine cylinder path, sky flock & MIC paths).
 namespace blood_ark_client
 
-test "obelisk theme parsing and emissive colors cover Green, Blue, and Red obelisks" {
+test "obelisk theme parsing covers Green, Blue, and Red obelisks" {
     assert parse_obelisk_theme("green") == .Green
     assert parse_obelisk_theme("BLUE") == .Blue
     assert parse_obelisk_theme("Red") == .Red
-    let ((gr, gg, gb), (_, ag, _)) = obelisk_emissive_colors(.Green)
-    assert gg > gr && gg > gb && ag > 0.8f32
-    let ((_, _, bb), (_, _, ab)) = obelisk_emissive_colors(.Blue)
-    assert bb > 0.9f32 && ab > 0.9f32
-    let ((rr, _, _), (ar, _, _)) = obelisk_emissive_colors(.Red)
-    assert rr > 0.9f32 && ar > 0.9f32
 }
 
 test "resolve_engine_cylinder_uasset maps ShooterGame/Content to Engine/Content/EngineMeshes/Cylinder.uasset" {
@@ -27,26 +21,21 @@ test "compute_mounted_flyer_pose places mounted Argentavis cleanly above sea lev
     assert mcam.position.y > mp.y
 }
 
-test "flyer_palette returns 6 valid RGB colorize regions for Argentavis, Saddle, Tek Armor, and Pteranodon" {
-    let ap = flyer_palette("argentavis")
-    let sp = flyer_palette("argent_saddle")
-    let tp = flyer_palette("tek_armor")
-    let pp = flyer_palette("ptero")
-    assert ap.len() == 6u64
-    assert sp.len() == 6u64
-    assert tp.len() == 6u64
-    assert pp.len() == 6u64
+test "flyer mesh constants and DinoColorSet paths resolve cleanly" {
+    assert dino_colorset_rel_path("argentavis").contains("dinocolorset_argent")
+    assert dino_colorset_rel_path("ptero").contains("dinocolorset_ptero")
     assert ARGENT_SADDLE_MESH_REL.contains("sk_argentavissaddle_new_rig")
     assert RIDER_BODY_MESH_REL.contains("human_male_tpv")
     assert RIDER_TEK_SHIRT_MESH_REL.contains("tek_armor_male_shirt")
 }
 
-test "supply drop tier colors cover Gold/Red/Cyan/Purple" {
+test "supply drop tier parsing maps to real cooked MIC assets" {
     assert parse_supply_drop_tier("gold") == .Gold
     assert parse_supply_drop_tier("RED") == .Red
     assert parse_supply_drop_tier("cyan") == .Cyan
     assert parse_supply_drop_tier("purple") == .Purple
-    let ((gr, gg, gb), (ar, ag, ab)) = supply_drop_emissive_colors(.Gold)
-    assert gr > 0.9f32 && gg > 0.8f32 && ar > 0.9f32 && ag > 0.5f32 && gb > ab
+    assert supply_drop_mic_rel_path(.Gold).contains("mi_supplycrateemissiveflash_level45")
+    assert supply_drop_mic_rel_path(.Red).contains("mi_supplycrateemissiveflash_level60")
+    assert supply_drop_mic_rel_path(.Cyan).contains("mi_supplycrateemissiveflash_cyan")
     assert SUPPLY_CRATE_MESH_REL.contains("sk_alienlootchest")
 }

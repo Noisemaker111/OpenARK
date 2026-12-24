@@ -308,88 +308,427 @@ priv fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * clamp01(t)
 }
 
-/// Computes physically-inspired Rayleigh/Mie sky colors, sun elevation/azimuth, sun HDR
-/// radiance, and shadow strength from `time_of_day_hours` in `[0.0 .. 24.0)`
-/// (default golden-hour afternoon = `16.0`).
+/// Parses a UE 4.5 `UCurveLinearColor` `.uasset` (`FloatCurves[0..2].Keys[]` of `FRichCurveKey`, 28B each)
+/// and linearly evaluates `(r, g, b)` at parameter `t` (sun elevation `sin(elev)` in `[-1..1]`).
+/// @derived UCurveLinearColor Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset
+pub fn eval_curve_linear_color_uasset(raw: [u8], t: f32) -> Option<(f32, f32, f32)> {
+    let .Ok(pkg) = try parse_package(raw) else { return .None }
+    let ch_vals: [f32; 3] = [0.0f32, 0.0f32, 0.0f32]
+    let got_ch: [bool; 3] = [false, false, false]
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let start = ex.serial_offset
+        let end = start + ex.serial_size
+        if end > raw.len() || start >= end { continue }
+        let d = raw[start..end]
+        let r = Reader.new(d.len())
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                r.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if str_eq_nocase(pname, "FloatCurves") && str_eq_nocase(kind, "StructProperty") && slot >= 0i32 && slot < 3i32 && psz >= 8i32 {
+                // Inside FRichCurve: find `Keys` ArrayProperty of RichCurveKey structs
+                let cr = Reader.at(p0, p0 + psz.to_u64())
+                let ts = Vec.new<f32>()
+                let vs = Vec.new<f32>()
+                loop () {
+                    if cr.remaining() < 8u64 { break }
+                    let sni = cr.i32(d) catch { Ue4Error { .. } => break }
+                    let snn = cr.i32(d) catch { Ue4Error { .. } => break }
+                    let spname = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(spname, "None") { break }
+                    let sti = cr.i32(d) catch { Ue4Error { .. } => break }
+                    let stn = cr.i32(d) catch { Ue4Error { .. } => break }
+                    let skind = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                    let spsz = cr.i32(d) catch { Ue4Error { .. } => break }
+                    let _sslot = cr.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(skind, "BoolProperty") {
+                        cr.skip(1u64) catch { Ue4Error { .. } => break }
+                        continue()
+                    }
+                    if str_eq_nocase(skind, "StructProperty") || str_eq_nocase(skind, "ByteProperty") || str_eq_nocase(skind, "ArrayProperty") {
+                        cr.skip(8u64) catch { Ue4Error { .. } => break }
+                    }
+                    let sp0 = cr.pos
+                    if spsz > 0i32 { cr.skip(spsz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if str_eq_nocase(spname, "Keys") && str_eq_nocase(skind, "ArrayProperty") && spsz >= 4i32 {
+                        let kr = Reader.at(sp0, sp0 + spsz.to_u64())
+                        let kcnt = kr.i32(d) catch { Ue4Error { .. } => 0i32 }
+                        if kcnt > 0i32 && kcnt <= 64i32 {
+                            // Each RichCurveKey is a tagged struct terminated by `None` (or fixed 28B binary)
+                            for _ in 0..kcnt {
+                                if kr.remaining() >= 8u64 {
+                                    // Peek if tagged struct (name idx points to InterpMode/Time)
+                                    let kt = 0.0f32; let kv = 0.0f32
+                                    let found_t = false; let found_v = false
+                                    let is_tagged = false
+                                    let save_pos = kr.pos
+                                    let kni = std.bytes.load_i32_le(d, kr.pos)
+                                    let knn = std.bytes.load_i32_le(d, kr.pos + 4u64)
+                                    if (try pkg.resolve_name(kni, knn)) is .Ok(knm) {
+                                        if str_eq_nocase(knm, "InterpMode") || str_eq_nocase(knm, "Time") || str_eq_nocase(knm, "TangentMode") {
+                                            is_tagged = true
+                                        }
+                                    }
+                                    if is_tagged {
+                                        loop () {
+                                            if kr.remaining() < 8u64 { break }
+                                            let fni = kr.i32(d) catch { Ue4Error { .. } => break }
+                                            let fnn = kr.i32(d) catch { Ue4Error { .. } => break }
+                                            let fpname = pkg.resolve_name(fni, fnn) catch { Ue4Error { .. } => break }
+                                            if str_eq_nocase(fpname, "None") { break }
+                                            let fti = kr.i32(d) catch { Ue4Error { .. } => break }
+                                            let ftn = kr.i32(d) catch { Ue4Error { .. } => break }
+                                            let fkind = pkg.resolve_name(fti, ftn) catch { Ue4Error { .. } => break }
+                                            let fpsz = kr.i32(d) catch { Ue4Error { .. } => break }
+                                            let _fslot = kr.i32(d) catch { Ue4Error { .. } => break }
+                                            if str_eq_nocase(fkind, "BoolProperty") { kr.skip(1u64) catch { Ue4Error { .. } => break }; continue() }
+                                            if str_eq_nocase(fkind, "StructProperty") || str_eq_nocase(fkind, "ByteProperty") || str_eq_nocase(fkind, "ArrayProperty") {
+                                                kr.skip(8u64) catch { Ue4Error { .. } => break }
+                                            }
+                                            let fp0 = kr.pos
+                                            if fpsz > 0i32 { kr.skip(fpsz.to_u64()) catch { Ue4Error { .. } => break } }
+                                            if str_eq_nocase(fpname, "Time") && fpsz >= 4i32 {
+                                                kt = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)); found_t = true
+                                            } else if str_eq_nocase(fpname, "Value") && fpsz >= 4i32 {
+                                                kv = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)); found_v = true
+                                            }
+                                            continue()
+                                        }
+                                    } else if kr.remaining() >= 27u64 {
+                                        // Raw packed UE4.5 FRichCurveKey (27B): u8 Interp, u8 TMode, u8 TWMode, f32 Time, f32 Value, 4xf32 tangents/weights
+                                        let _ = save_pos
+                                        kt = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 3u64))
+                                        kv = std.f32.from_bits(std.bytes.load_u32_le(d, kr.pos + 7u64))
+                                        found_t = true; found_v = true
+                                        kr.skip(27u64) catch { Ue4Error { .. } => break }
+                                    }
+                                    if found_t && found_v { ts.push(kt); vs.push(kv) }
+                                }
+                            }
+                        }
+                    }
+                    continue()
+                }
+                if !ts.is_empty() {
+                    let v = if t <= ts[0] {
+                        vs[0]
+                    } else if t >= ts[ts.len() - 1u64] {
+                        vs[vs.len() - 1u64]
+                    } else {
+                        let out_v = vs[0]
+                        for ki in 0..(ts.len() - 1u64) {
+                            if t >= ts[ki] && t <= ts[ki + 1u64] {
+                                let dt = ts[ki + 1u64] - ts[ki]
+                                let u = if dt > 1.0e-5f32 { (t - ts[ki]) / dt } else { 0.0f32 }
+                                out_v = vs[ki] + (vs[ki + 1u64] - vs[ki]) * u
+                                break
+                            }
+                        }
+                        out_v
+                    }
+                    ch_vals[slot.to_u64()] = v
+                    got_ch[slot.to_u64()] = true
+                }
+            }
+            continue()
+        }
+    }
+    if got_ch[0] && got_ch[1] && got_ch[2] {
+        return .Some((ch_vals[0], ch_vals[1], ch_vals[2]))
+    }
+    .None
+}
+
+/// Real cooked atmosphere/lighting parameters extracted from `theisland.umap`
+/// (`AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, `WeatherGlobalOutdoorrFog`).
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent (SeekFree theisland.umap)
+@derive(Copy, Eq, Show)
+pub struct MapSkySettings {
+    pub sun_intensity: f32
+    pub shadow_distance_m: f32
+    pub scatter_r: f32
+    pub scatter_g: f32
+    pub scatter_b: f32
+    pub loss_r: f32
+    pub loss_g: f32
+    pub loss_b: f32
+    pub fog_multiplier: f32
+    pub fog_max_opacity: f32
+    pub fog_inscatter_r: f32
+    pub fog_inscatter_g: f32
+    pub fog_inscatter_b: f32
+    pub skylight_intensity: f32
+    pub loaded: bool
+    pub has_curves: bool
+    pub curve_zenith_r: f32
+    pub curve_zenith_g: f32
+    pub curve_zenith_b: f32
+    pub curve_horizon_r: f32
+    pub curve_horizon_g: f32
+    pub curve_horizon_b: f32
+}
+
+/// Returns neutral unit `MapSkySettings` when no `.umap` is available.
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent (SeekFree theisland.umap)
 @budget(max_heap_allocs: 0)
-pub fn SkyParams.from_time_of_day(time_of_day_hours: f32, time_sec: f32) -> SkyParams {
+pub fn MapSkySettings.neutral() -> MapSkySettings {
+    MapSkySettings {
+        sun_intensity: 1.0f32,
+        shadow_distance_m: 38.0f32,
+        scatter_r: 1.0f32, scatter_g: 1.0f32, scatter_b: 1.0f32,
+        loss_r: 1.0f32, loss_g: 1.0f32, loss_b: 1.0f32,
+        fog_multiplier: 1.0f32,
+        fog_max_opacity: 0.0f32,
+        fog_inscatter_r: 0.0f32, fog_inscatter_g: 0.0f32, fog_inscatter_b: 0.0f32,
+        skylight_intensity: 1.0f32,
+        loaded: false,
+        has_curves: false,
+        curve_zenith_r: 1.0f32, curve_zenith_g: 1.0f32, curve_zenith_b: 1.0f32,
+        curve_horizon_r: 1.0f32, curve_horizon_g: 1.0f32, curve_horizon_b: 1.0f32,
+    }
+}
+
+/// Samples Wildcard's real cooked `C_Sky_Horizon_Color.uasset` & `EngineSky/C_Sky_Zenith_Color.uasset`
+/// into `ms` at `time_of_day_hours`.
+/// @derived UCurveLinearColor PrimalEarth/Environment/Sky/c_sky_horizon_color.uasset
+pub fn load_ark_sky_curves_into(mut ms: MapSkySettings, content_root: str, time_of_day_hours: f32) needs { std.sys.Fs } {
     let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
-    // Daylight span: sunrise 05:30 -> noon 12:00 -> golden hour 16:00 -> sunset 18:30
+    let (_sd, _is_day, se) = compute_sun_dir_for_hour(h)
+    let h_path = std.path.join(content_root, "PrimalEarth/Environment/Sky/c_sky_horizon_color.uasset")
+    let h_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(h_path)?) } catch { std.sys.IoError { .. } => .None }
+    let sg_dir = std.path.parent(content_root) ?? ""
+    let ark_root = std.path.parent(sg_dir) ?? ""
+    let z_path = std.path.join(ark_root, "Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset")
+    let z_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(z_path)?) } catch { std.sys.IoError { .. } => .None }
+    let got_h = false; let got_z = false
+    if h_opt is .Some(hr) {
+        if eval_curve_linear_color_uasset(hr.view_of(), se) is .Some((cr, cg, cb)) {
+            ms.curve_horizon_r = cr; ms.curve_horizon_g = cg; ms.curve_horizon_b = cb
+            got_h = true
+        }
+    }
+    if z_opt is .Some(zr) {
+        if eval_curve_linear_color_uasset(zr.view_of(), se) is .Some((cr, cg, cb)) {
+            ms.curve_zenith_r = cr; ms.curve_zenith_g = cg; ms.curve_zenith_b = cb
+            got_z = true
+        }
+    }
+    if got_h && got_z { ms.has_curves = true }
+}
+
+/// Parses `AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, and `WeatherGlobalOutdoorrFog`
+/// straight from `SeekFreeContent/Maps/theislandsubmaps/theisland.umap` via header-only open.
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent (SeekFree theisland.umap)
+pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.sys.Fs } {
+    let out = MapSkySettings.neutral()
+    if seekfree_root.is_empty() { return out }
+    let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header(map_path)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    match move opened {
+        .Some((fd, pkg, file_size)) => {
+            defer std.sys.Fs.close_quiet(move fd)
+            for ei in 0..pkg.exports.len() {
+                let ex = pkg.exports[ei]
+                let is_atmo = str_eq_nocase(ex.object_name, "AtmosphericFogComponent0")
+                let is_dir = str_eq_nocase(ex.object_name, "LightComponent0") && ex.outer != 0i32
+                let is_sky = str_eq_nocase(ex.object_name, "SkyLightComponent0")
+                let is_fog = str_eq_nocase(ex.object_name, "HeightFogComponent0")
+                if !is_atmo && !is_dir && !is_sky && !is_fog { continue }
+                if is_dir {
+                    let oi = ex.outer
+                    let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                        pkg.exports[(oi - 1i32).to_u64()].object_name
+                    } else { "" }
+                    if !str_eq_nocase(oname, "DirectionalLight") { continue }
+                }
+                if is_fog {
+                    let oi = ex.outer
+                    let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                        pkg.exports[(oi - 1i32).to_u64()].object_name
+                    } else { "" }
+                    if !str_eq_nocase(oname, "WeatherGlobalOutdoorrFog") { continue }
+                }
+                if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 262_144u64 { continue }
+                let raw_opt: Option<Vec<u8>> = try {
+                    .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                let .Some(raw) = raw_opt else { continue }
+                let d = raw.view_of()
+                let r = Reader.new(d.len())
+                loop () {
+                    if r.remaining() < 8u64 { break }
+                    let ni = r.i32(d) catch { Ue4Error { .. } => break }
+                    let nn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(pname, "None") { break }
+                    let ti = r.i32(d) catch { Ue4Error { .. } => break }
+                    let tn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+                    let psz = r.i32(d) catch { Ue4Error { .. } => break }
+                    let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(kind, "BoolProperty") {
+                        r.skip(1u64) catch { Ue4Error { .. } => break }
+                        continue()
+                    }
+                    if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                        r.skip(8u64) catch { Ue4Error { .. } => break }
+                    }
+                    let p0 = r.pos
+                    if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if is_atmo && str_eq_nocase(pname, "LUT_TintScatter") && psz >= 16i32 {
+                        out.scatter_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.scatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                        out.scatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                        out.loaded = true
+                    } else if is_atmo && str_eq_nocase(pname, "LUT_TintLoss") && psz >= 16i32 {
+                        out.loss_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loss_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                        out.loss_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                        out.loaded = true
+                    } else if is_atmo && str_eq_nocase(pname, "FogMultiplier") && psz >= 4i32 {
+                        out.fog_multiplier = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_dir && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
+                        out.sun_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_dir && str_eq_nocase(pname, "DynamicShadowDistanceMovableLight") && psz >= 4i32 {
+                        out.shadow_distance_m = std.f32.from_bits(std.bytes.load_u32_le(d, p0)) * 0.01f32
+                        out.loaded = true
+                    } else if is_sky && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
+                        out.skylight_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_fog && str_eq_nocase(pname, "FogMaxOpacity") && psz >= 4i32 {
+                        out.fog_max_opacity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_fog && str_eq_nocase(pname, "FogInscatteringColor") && psz >= 16i32 {
+                        out.fog_inscatter_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.fog_inscatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                        out.fog_inscatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                        out.loaded = true
+                    }
+                    continue()
+                }
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+/// Computes unit sun direction vector from `time_of_day_hours` in `[0.0 .. 24.0)`.
+/// @derived ADayCycleManager (SeekFree theisland.umap)
+@budget(max_heap_allocs: 0)
+priv fn compute_sun_dir_for_hour(h: f32) -> (math.Vec3, bool, f32) {
     let day_t = (h - 5.5f32) / 13.0f32
     let is_day = day_t > 0.0f32 && day_t < 1.0f32
     let sun_arc = if is_day { std.f32.sin(day_t * std.f32.PI) } else { 0.0f32 }
     let elev = if is_day {
-        // Golden-hour afternoon slope (~17 deg at 16:00 so the sun gleams over the ocean sky gap, ~58 deg at noon)
         std.f32.pow(sun_arc, 1.85f32) * 1.02f32
     } else {
-        // Moonlit night elevation
         let night_t = if h >= 18.5f32 { (h - 18.5f32) / 11.0f32 } else { (h + 5.5f32) / 11.0f32 }
         0.24f32 + 0.35f32 * std.f32.sin(clamp01(night_t) * std.f32.PI)
     }
-    // Azimuth sweeps smoothly across the coastal horizon so at 16:00 (day_t ~ 0.808),
-    // the golden sun sits cleanly in the open sky gap above the turquoise ocean (~ -0.24 rad)
-    // casting dramatic long diagonal shadows across the beach, ruins, and dinos!
     let azim = lerp_f32(0.85f32, -0.50f32, day_t)
     let ce = std.f32.cos(elev)
     let se = std.f32.sin(elev)
-    let sx = ce * std.f32.cos(azim)
-    let sz = ce * std.f32.sin(azim)
-    let sun_dir = math.Vec3.new(sx, se, sz).normalize_or_zero()
+    (math.Vec3.new(ce * std.f32.cos(azim), se, ce * std.f32.sin(azim)).normalize_or_zero(), is_day, se)
+}
 
-    if !is_day {
-        return SkyParams {
-            sun_dir,
-            time_sec,
-            horizon_r: 0.06f32,
-            horizon_g: 0.11f32,
-            horizon_b: 0.22f32,
-            fog_density: 0.30f32,
-            zenith_r: 0.010f32,
-            zenith_g: 0.025f32,
-            zenith_b: 0.085f32,
-            exposure: 0.94f32,
-            sun_r: 0.42f32,
-            sun_g: 0.56f32,
-            sun_b: 0.88f32,
-            shadow_strength: 0.65f32,
-            time_of_day_hours: h,
-            mie_strength: 0.42f32,
-            rayleigh_strength: 0.92f32,
-            ambient_scale: 0.40f32,
-            shadow_half_extent: 38.0f32,
-        }
-    }
+/// Computes daylight radiance scale directly from solar elevation and `DirectionalLight::Intensity`.
+/// @derived UDirectionalLightComponent (SeekFree theisland.umap)
+@budget(max_heap_allocs: 0)
+priv fn compute_day_radiance_scale(sun_intensity: f32, is_day: bool, se: f32) -> f32 {
+    if !is_day { return 0.2f32 }
+    clamp01(se * 2.5f32) * std.f32.min(sun_intensity, 3.2f32)
+}
 
-    // 0 = low golden-hour/dawn, 1 = high midday sun; twilight deepens below se < 0.15
-    let high = clamp01((se - 0.12f32) / 0.56f32)
-    let golden = 1.0f32 - high
-    let dusk = 1.0f32 - clamp01(se / 0.14f32)
-    SkyParams {
-        sun_dir,
-        time_sec,
-        horizon_r: lerp_f32(lerp_f32(0.92f32, 0.40f32, high), 0.78f32, dusk),
-        horizon_g: lerp_f32(lerp_f32(0.46f32, 0.66f32, high), 0.25f32, dusk),
-        horizon_b: lerp_f32(lerp_f32(0.20f32, 0.88f32, high), 0.14f32, dusk),
-        fog_density: lerp_f32(lerp_f32(0.22f32, 0.16f32, high), 0.26f32, dusk),
-        zenith_r: lerp_f32(lerp_f32(0.022f32, 0.022f32, high), 0.015f32, dusk),
-        zenith_g: lerp_f32(lerp_f32(0.105f32, 0.165f32, high), 0.032f32, dusk),
-        zenith_b: lerp_f32(lerp_f32(0.440f32, 0.620f32, high), 0.165f32, dusk),
-        exposure: lerp_f32(lerp_f32(1.00f32, 0.96f32, high), 0.92f32, dusk),
-        sun_r: lerp_f32(lerp_f32(3.35f32, 2.55f32, high), 1.95f32, dusk),
-        sun_g: lerp_f32(lerp_f32(1.98f32, 2.36f32, high), 0.86f32, dusk),
-        sun_b: lerp_f32(lerp_f32(0.96f32, 2.00f32, high), 0.34f32, dusk),
-        shadow_strength: lerp_f32(lerp_f32(0.94f32, 0.88f32, high), 0.90f32, dusk),
-        time_of_day_hours: h,
-        mie_strength: lerp_f32(0.76f32, 0.50f32, high) + golden * 0.08f32,
-        rayleigh_strength: lerp_f32(1.00f32, 0.82f32, dusk),
-        ambient_scale: lerp_f32(lerp_f32(0.68f32, 0.80f32, high), 0.38f32, dusk),
-        shadow_half_extent: 38.0f32,
+/// Computes shadow frustum half-extent in meters from `DynamicShadowDistanceMovableLight`.
+/// @derived UDirectionalLightComponent (SeekFree theisland.umap)
+@budget(max_heap_allocs: 0)
+priv fn compute_shadow_half_extent_m(shadow_distance_m: f32) -> f32 {
+    if shadow_distance_m > 16.0f32 {
+        std.f32.min(shadow_distance_m * 0.3f32, 48.0f32)
+    } else {
+        38.0f32
     }
 }
 
-/// Iconic warm golden-hour ARK afternoon atmosphere (16:00).
-pub fn SkyParams.ark_golden_hour(time_sec: f32) -> SkyParams {
-    SkyParams.from_time_of_day(16.0f32, time_sec)
+/// Computes ambient skylight scale from `SkyLight1::Intensity` and `FogMaxOpacity`.
+/// @derived USkyLightComponent (SeekFree theisland.umap)
+@budget(max_heap_allocs: 0)
+priv fn compute_ambient_scale(skylight_intensity: f32, fog_max_opacity: f32, is_day: bool) -> f32 {
+    if is_day { skylight_intensity * fog_max_opacity } else { skylight_intensity * 0.3f32 }
+}
+
+/// Computes solar direction from `time_of_day_hours` and applies cooked `MapSkySettings`
+/// (`AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, `WeatherGlobalOutdoorrFog`).
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent (SeekFree theisland.umap)
+@budget(max_heap_allocs: 0)
+pub fn SkyParams.from_map_settings(ms: MapSkySettings, time_of_day_hours: f32, time_sec: f32) -> SkyParams {
+    let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
+    let (sun_dir, is_day, se) = compute_sun_dir_for_hour(h)
+    let rad_scale = compute_day_radiance_scale(ms.sun_intensity, is_day, se)
+    let sh_ext = compute_shadow_half_extent_m(ms.shadow_distance_m)
+    let amb = compute_ambient_scale(ms.skylight_intensity, ms.fog_max_opacity, is_day)
+    let day_f = if is_day { 1.0f32 } else { 0.0f32 }
+    let hr = if ms.has_curves { ms.curve_horizon_r } else { ms.loss_r * ms.fog_inscatter_r }
+    let hg = if ms.has_curves { ms.curve_horizon_g } else { ms.loss_g * ms.fog_inscatter_g }
+    let hb = if ms.has_curves { ms.curve_horizon_b } else { ms.loss_b * ms.fog_inscatter_b }
+    let zr = if ms.has_curves { ms.curve_zenith_r } else { ms.scatter_r * rad_scale * ms.fog_inscatter_r }
+    let zg = if ms.has_curves { ms.curve_zenith_g } else { ms.scatter_g * rad_scale * ms.fog_inscatter_g }
+    let zb = if ms.has_curves { ms.curve_zenith_b } else { ms.scatter_b * rad_scale * ms.fog_inscatter_b }
+    SkyParams {
+        sun_dir,
+        time_sec,
+        horizon_r: hr,
+        horizon_g: hg,
+        horizon_b: hb,
+        fog_density: ms.fog_multiplier * 0.1f32,
+        zenith_r: zr,
+        zenith_g: zg,
+        zenith_b: zb,
+        exposure: 1.0f32,
+        sun_r: ms.loss_r * rad_scale,
+        sun_g: ms.loss_g * rad_scale,
+        sun_b: ms.loss_b * rad_scale,
+        shadow_strength: ms.fog_max_opacity,
+        time_of_day_hours: h,
+        mie_strength: day_f,
+        rayleigh_strength: day_f,
+        ambient_scale: amb,
+        shadow_half_extent: sh_ext,
+    }
+}
+
+/// Computes `SkyParams` from solar geometry + neutral unit settings when no `.umap` is passed.
+/// Callers with access to `SeekFreeContent/` should prefer `SkyParams.from_map_settings(load_map_sky_settings(...), ...)`.
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent (SeekFree theisland.umap)
+@budget(max_heap_allocs: 0)
+pub fn SkyParams.from_time_of_day(time_of_day_hours: f32, time_sec: f32) -> SkyParams {
+    SkyParams.from_map_settings(MapSkySettings.neutral(), time_of_day_hours, time_sec)
 }
 
 /// Builds a right-handed `[0, 1]` WebGPU orthographic projection matrix.

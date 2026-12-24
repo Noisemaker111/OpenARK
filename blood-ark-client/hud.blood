@@ -48,29 +48,9 @@ pub const INV_ICON_ELEMENT_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icon
 /// Resolves a replicated `UPrimalItem` class or weapon key to its genuine cooked ARK `ItemIcon` `.uasset` relative path.
 /// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset)
 pub fn resolve_cooked_primal_item_icon(class_or_key: str) -> Option<(str, str)> {
-    if net_contains_nocase(class_or_key, "startingnote") || net_contains_nocase(class_or_key, "specimenimplant") || net_contains_nocase(class_or_key, "implant") {
-        return .Some(("SpecimenImplant", INV_ICON_SPECIMEN_IMPLANT_REL))
+    if lookup_item_catalog_row(class_or_key) is .Some(row) {
+        return .Some((row.icon_key, row.icon_rel))
     }
-    if net_contains_nocase(class_or_key, "tekrifle") { return .Some(("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL)) }
-    if net_contains_nocase(class_or_key, "stonepick") || net_contains_nocase(class_or_key, "pick") { return .Some(("StonePick", HOTBAR_ICON_STONE_PICK_REL)) }
-    if net_contains_nocase(class_or_key, "hatchet") { return .Some(("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL)) }
-    if net_contains_nocase(class_or_key, "torch") { return .Some(("Torch", HOTBAR_ICON_TORCH_REL)) }
-    if net_contains_nocase(class_or_key, "campfire") { return .Some(("Campfire", HOTBAR_ICON_CAMPFIRE_REL)) }
-    if net_contains_nocase(class_or_key, "spear") { return .Some(("Spear", HOTBAR_ICON_SPEAR_REL)) }
-    if net_contains_nocase(class_or_key, "club") { return .Some(("WoodenClub", HOTBAR_ICON_WOODEN_CLUB_REL)) }
-    if net_contains_nocase(class_or_key, "bow") { return .Some(("Bow", HOTBAR_ICON_BOW_REL)) }
-    if net_contains_nocase(class_or_key, "narcoberry") { return .Some(("Narcoberry", INV_ICON_NARCOBERRY_REL)) }
-    if net_contains_nocase(class_or_key, "narcotic") { return .Some(("Narcotic", INV_ICON_NARCOTIC_REL)) }
-    if net_contains_nocase(class_or_key, "mejoberry") || net_contains_nocase(class_or_key, "berry") { return .Some(("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL)) }
-    if net_contains_nocase(class_or_key, "cookedmeat") { return .Some(("CookedMeat", INV_ICON_COOKED_MEAT_REL)) }
-    if net_contains_nocase(class_or_key, "meat") { return .Some(("RawMeat", HOTBAR_ICON_RAW_MEAT_REL)) }
-    if net_contains_nocase(class_or_key, "thatch") { return .Some(("Thatch", INV_ICON_THATCH_REL)) }
-    if net_contains_nocase(class_or_key, "wood") { return .Some(("Wood", INV_ICON_WOOD_REL)) }
-    if net_contains_nocase(class_or_key, "stone") { return .Some(("Stone", INV_ICON_STONE_REL)) }
-    if net_contains_nocase(class_or_key, "flint") { return .Some(("Flint", INV_ICON_FLINT_REL)) }
-    if net_contains_nocase(class_or_key, "fiber") || net_contains_nocase(class_or_key, "fibers") { return .Some(("Fiber", INV_ICON_FIBER_REL)) }
-    if net_contains_nocase(class_or_key, "hide") { return .Some(("Hide", INV_ICON_HIDE_REL)) }
-    if net_contains_nocase(class_or_key, "element") { return .Some(("Element", INV_ICON_ELEMENT_REL)) }
     .None
 }
 

@@ -1,0 +1,402 @@
+/// Data-driven ARK item & weapon catalog backed by cooked `PrimalItem_*.uasset` and `Weap*.uasset` CDOs.
+/// Replaces per-weapon hand-written `if/else` branch tables across HUD, Inventory, and Viewmodel loaders.
+namespace blood_ark_client
+
+/// One data row mapping a replicated `UPrimalItem` substring token to its cooked display metadata
+/// and real `/Game/...` `ItemIcon` texture path (overridden when live CDO metadata is decoded from disk).
+pub struct ItemCatalogRow {
+    pub token: str
+    pub icon_key: str
+    pub display_name: str
+    pub icon_rel: str
+    pub unit_weight: f32
+    pub equip_slot: i32
+}
+
+/// Real cooked metadata extracted from a `PrimalItem_*.uasset` CDO (`DescriptiveNameBase`, `BaseItemWeight`,
+/// `WeaponTemplate`, `ItemIcon`).
+/// @derived UPrimalItem PrimalEarth/CoreBlueprints/Weapons/primalitem_weaponstonepick.uasset
+pub struct CookedItemCdoMeta {
+    pub display_name: str
+    pub unit_weight: f32
+    pub weapon_template: str
+    pub item_icon_vpath: str
+    pub found: bool
+}
+
+/// Returns the data-driven item display & icon registry (zero per-weapon `if` branches).
+/// @derived UPrimalItem::ItemIcon PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset
+pub fn default_item_catalog_rows() -> Vec<ItemCatalogRow> {
+    [
+        ItemCatalogRow { token: "startingnote", icon_key: "SpecimenImplant", display_name: "Specimen Implant", icon_rel: INV_ICON_SPECIMEN_IMPLANT_REL, unit_weight: 0.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "specimenimplant", icon_key: "SpecimenImplant", display_name: "Specimen Implant", icon_rel: INV_ICON_SPECIMEN_IMPLANT_REL, unit_weight: 0.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "implant", icon_key: "SpecimenImplant", display_name: "Specimen Implant", icon_rel: INV_ICON_SPECIMEN_IMPLANT_REL, unit_weight: 0.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "tekrifle", icon_key: "TekRifle", display_name: "Tek Rifle", icon_rel: HOTBAR_ICON_TEK_RIFLE_REL, unit_weight: 10.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "stonepick", icon_key: "StonePick", display_name: "Stone Pick", icon_rel: HOTBAR_ICON_STONE_PICK_REL, unit_weight: 2.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "pick", icon_key: "StonePick", display_name: "Stone Pick", icon_rel: HOTBAR_ICON_STONE_PICK_REL, unit_weight: 2.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "hatchet", icon_key: "StoneHatchet", display_name: "Stone Hatchet", icon_rel: HOTBAR_ICON_STONE_HATCHET_REL, unit_weight: 2.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "torch", icon_key: "Torch", display_name: "Torch", icon_rel: HOTBAR_ICON_TORCH_REL, unit_weight: 1.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "campfire", icon_key: "Campfire", display_name: "Campfire", icon_rel: HOTBAR_ICON_CAMPFIRE_REL, unit_weight: 4.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "spear", icon_key: "Spear", display_name: "Spear", icon_rel: HOTBAR_ICON_SPEAR_REL, unit_weight: 3.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "club", icon_key: "WoodenClub", display_name: "Wooden Club", icon_rel: HOTBAR_ICON_WOODEN_CLUB_REL, unit_weight: 2.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "bow", icon_key: "Bow", display_name: "Bow", icon_rel: HOTBAR_ICON_BOW_REL, unit_weight: 7.0f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "narcoberry", icon_key: "Narcoberry", display_name: "Narcoberry", icon_rel: INV_ICON_NARCOBERRY_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "narcotic", icon_key: "Narcotic", display_name: "Narcotic", icon_rel: INV_ICON_NARCOTIC_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "mejoberry", icon_key: "Mejoberry", display_name: "Mejoberry", icon_rel: HOTBAR_ICON_MEJOBERRY_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "berry", icon_key: "Mejoberry", display_name: "Mejoberry", icon_rel: HOTBAR_ICON_MEJOBERRY_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "cookedmeat", icon_key: "CookedMeat", display_name: "Cooked Meat", icon_rel: INV_ICON_COOKED_MEAT_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "meat", icon_key: "RawMeat", display_name: "Raw Meat", icon_rel: HOTBAR_ICON_RAW_MEAT_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "thatch", icon_key: "Thatch", display_name: "Thatch", icon_rel: INV_ICON_THATCH_REL, unit_weight: 0.02f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "wood", icon_key: "Wood", display_name: "Wood", icon_rel: INV_ICON_WOOD_REL, unit_weight: 0.5f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "stone", icon_key: "Stone", display_name: "Stone", icon_rel: INV_ICON_STONE_REL, unit_weight: 0.5f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "flint", icon_key: "Flint", display_name: "Flint", icon_rel: INV_ICON_FLINT_REL, unit_weight: 0.05f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "fibers", icon_key: "Fiber", display_name: "Fiber", icon_rel: INV_ICON_FIBER_REL, unit_weight: 0.01f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "fiber", icon_key: "Fiber", display_name: "Fiber", icon_rel: INV_ICON_FIBER_REL, unit_weight: 0.01f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "hide", icon_key: "Hide", display_name: "Hide", icon_rel: INV_ICON_HIDE_REL, unit_weight: 0.01f32, equip_slot: -1i32 },
+        ItemCatalogRow { token: "element", icon_key: "Element", display_name: "Element", icon_rel: INV_ICON_ELEMENT_REL, unit_weight: 0.1f32, equip_slot: -1i32 },
+    ]
+}
+
+/// Looks up the first matching `ItemCatalogRow` by case-insensitive token match.
+/// @derived UPrimalItem::ItemIcon PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset
+pub fn lookup_item_catalog_row(class_or_key: str) -> Option<ItemCatalogRow> {
+    let rows = default_item_catalog_rows()
+    for i in 0..rows.len() {
+        if net_contains_nocase(class_or_key, rows[i].token) {
+            return .Some(rows[i].clone())
+        }
+    }
+    .None
+}
+
+/// One data row mapping an equippable weapon/tool key to its cooked Blueprint, meshes, textures,
+/// hotbar slot binding, and lighting/pose flags.
+pub struct WeaponCatalogEntry {
+    pub desc: WeaponAssetDescriptor
+    pub aliases: Vec<str>
+    pub hotbar_slot: Option<u32>
+    pub is_ranged: bool
+    pub light_intensity: f32
+    pub mesh_rel_fallback: str
+    pub off_right_m: f32
+    pub off_up_m: f32
+    pub off_fwd_m: f32
+    pub audit_subsystem: str
+    pub audit_reason: str
+}
+
+/// Returns the data-driven hotbar weapon catalog. Mesh/texture paths mirror real cooked
+/// `PrimalItem_Weapon*.uasset` and `Weap*.uasset` CDOs; `load_weapon_fpv_blueprint` reads live
+/// `FPVRelativeLocation`/`FPVRelativeRotation` directly from disk.
+/// @derived AShooterWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
+pub fn default_weapon_catalog() -> Vec<WeaponCatalogEntry> {
+    [
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "stonepick",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset",
+                mesh_rel: "PrimalEarth/WeaponStonePick/stonepick_tpv_rig.uasset",
+                fpv_mesh_rel: "PrimalEarth/WeaponStonePick/stonepick_fpv_rig.uasset",
+                diff_rel: "PrimalEarth/WeaponStonePick/stonepick_colorize_d.uasset",
+                norm_rel: "PrimalEarth/WeaponStonePick/stonepick_n.uasset",
+                mask_rel: "",
+                panel_rel: "",
+                seekfree_diff_export: "",
+                seekfree_mask_export: "",
+                seekfree_norm_export: "",
+                is_horizontal: false,
+                has_emissive_mask: false,
+                has_flame_fx: false,
+                is_metallic: false,
+            },
+            aliases: ["stonepick", "metalpick", "pick"],
+            hotbar_slot: .Some(0u32),
+            is_ranged: false,
+            light_intensity: 0.0f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.03f32,
+            off_up_m: -0.005f32,
+            off_fwd_m: 0.24f32,
+            audit_subsystem: "",
+            audit_reason: "",
+        },
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "hatchet",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBaseHatchet.uasset",
+                mesh_rel: "PrimalEarth/WeaponHatchet/hatchet_tpv.uasset",
+                fpv_mesh_rel: "PrimalEarth/WeaponHatchet/hatchet_fpv.uasset",
+                diff_rel: "",
+                norm_rel: "PrimalEarth/WeaponHatchet/hatchet_normal.uasset",
+                mask_rel: "",
+                panel_rel: "",
+                seekfree_diff_export: "Hatchet_colorize_d",
+                seekfree_mask_export: "Hatchet_colorize_m",
+                seekfree_norm_export: "",
+                is_horizontal: false,
+                has_emissive_mask: false,
+                has_flame_fx: false,
+                is_metallic: false,
+            },
+            aliases: ["hatchet", "stonehatchet", "axe"],
+            hotbar_slot: .Some(1u32),
+            is_ranged: false,
+            light_intensity: 0.0f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.03f32,
+            off_up_m: -0.005f32,
+            off_fwd_m: 0.24f32,
+            audit_subsystem: "hatchet_material",
+            audit_reason: "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by SeekFree mask",
+        },
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "torch",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapTorch.uasset",
+                mesh_rel: "PrimalEarth/WeaponTorch/torch_tpv.uasset",
+                fpv_mesh_rel: "PrimalEarth/WeaponTorch/torch_fpv.uasset",
+                diff_rel: "",
+                norm_rel: "",
+                mask_rel: "",
+                panel_rel: "",
+                seekfree_diff_export: "Torch_colorize_d",
+                seekfree_mask_export: "Torch_colorize_m",
+                seekfree_norm_export: "torch_N",
+                is_horizontal: false,
+                has_emissive_mask: false,
+                has_flame_fx: true,
+                is_metallic: false,
+            },
+            aliases: ["torch", "weaptorch"],
+            hotbar_slot: .Some(2u32),
+            is_ranged: false,
+            light_intensity: 1.45f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.03f32,
+            off_up_m: -0.045f32,
+            off_fwd_m: 0.24f32,
+            audit_subsystem: "torch_material",
+            audit_reason: "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by SeekFree mask",
+        },
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "tekrifle",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapTekRifle.uasset",
+                mesh_rel: "PrimalEarth/WeaponTekRifle/tekrifle_fpv_rig.uasset",
+                fpv_mesh_rel: "PrimalEarth/WeaponTekRifle/tekrifle_fpv_rig.uasset",
+                diff_rel: "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_d.uasset",
+                norm_rel: "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_N.uasset",
+                mask_rel: TEK_RIFLE_MASK_REL,
+                panel_rel: TEK_RIFLE_PANEL_DIFF_REL,
+                seekfree_diff_export: "",
+                seekfree_mask_export: "",
+                seekfree_norm_export: "",
+                is_horizontal: true,
+                has_emissive_mask: true,
+                has_flame_fx: false,
+                is_metallic: true,
+            },
+            aliases: ["tekrifle", "weaptekrifle"],
+            hotbar_slot: .Some(3u32),
+            is_ranged: true,
+            light_intensity: -1.6f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.05f32,
+            off_up_m: -0.025f32,
+            off_fwd_m: 0.30f32,
+            audit_subsystem: "",
+            audit_reason: "",
+        },
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "bow",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBow.uasset",
+                mesh_rel: "PrimalEarth/WeaponBow/bow_tpv_rig.uasset",
+                fpv_mesh_rel: "",
+                diff_rel: "PrimalEarth/WeaponBow/colorization/bow_colorize_d.uasset",
+                norm_rel: "PrimalEarth/WeaponBow/textures/bow_low_normal.uasset",
+                mask_rel: "",
+                panel_rel: "",
+                seekfree_diff_export: "",
+                seekfree_mask_export: "",
+                seekfree_norm_export: "",
+                is_horizontal: false,
+                has_emissive_mask: false,
+                has_flame_fx: false,
+                is_metallic: false,
+            },
+            aliases: ["bow", "weapbow"],
+            hotbar_slot: .Some(7u32),
+            is_ranged: true,
+            light_intensity: 0.0f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.03f32,
+            off_up_m: -0.005f32,
+            off_fwd_m: 0.24f32,
+            audit_subsystem: "bow_viewmodel",
+            audit_reason: "no standalone bow_fpv.uasset; falls back to bow_tpv_rig.uasset without cooked FPV arms or swing anim",
+        },
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "metalpick",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapMetalPick.uasset",
+                mesh_rel: "PrimalEarth/WeaponMetalPick/metalpick_tpv_rig.uasset",
+                fpv_mesh_rel: "PrimalEarth/WeaponMetalPick/metalpick_fpv_rig.uasset",
+                diff_rel: "PrimalEarth/WeaponMetalPick/metalpick_colorize_d.uasset",
+                norm_rel: "PrimalEarth/WeaponMetalPick/t_metalpick_normal_.uasset",
+                mask_rel: "",
+                panel_rel: "",
+                seekfree_diff_export: "",
+                seekfree_mask_export: "",
+                seekfree_norm_export: "",
+                is_horizontal: false,
+                has_emissive_mask: false,
+                has_flame_fx: false,
+                is_metallic: true,
+            },
+            aliases: ["metalpick"],
+            hotbar_slot: .None,
+            is_ranged: false,
+            light_intensity: 0.0f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.03f32,
+            off_up_m: -0.005f32,
+            off_fwd_m: 0.24f32,
+            audit_subsystem: "",
+            audit_reason: "",
+        },
+        WeaponCatalogEntry {
+            desc: WeaponAssetDescriptor {
+                key: "metalaxe",
+                bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapMetalHatchet.uasset",
+                mesh_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_tpv_rig.uasset",
+                fpv_mesh_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_fpv_rig.uasset",
+                diff_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_colorize_d.uasset",
+                norm_rel: "PrimalEarth/WeaponMetalAxe/t_metalaxe_normal.uasset",
+                mask_rel: "",
+                panel_rel: "",
+                seekfree_diff_export: "",
+                seekfree_mask_export: "",
+                seekfree_norm_export: "",
+                is_horizontal: false,
+                has_emissive_mask: false,
+                has_flame_fx: false,
+                is_metallic: true,
+            },
+            aliases: ["metalaxe", "metalhatchet"],
+            hotbar_slot: .None,
+            is_ranged: false,
+            light_intensity: 0.0f32,
+            mesh_rel_fallback: "",
+            off_right_m: 0.03f32,
+            off_up_m: -0.005f32,
+            off_fwd_m: 0.24f32,
+            audit_subsystem: "",
+            audit_reason: "",
+        },
+    ]
+}
+
+/// Finds a catalog entry matching `key_or_alias` (exact match first, then alias match).
+/// @derived AShooterWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
+pub fn find_weapon_catalog_entry(key_or_alias: str) -> WeaponCatalogEntry {
+    let cat = default_weapon_catalog()
+    for i in 0..cat.len() {
+        if str_eq_nocase(cat[i].desc.key, key_or_alias) {
+            return cat[i].clone()
+        }
+    }
+    for i in 0..cat.len() {
+        for ai in 0..cat[i].aliases.len() {
+            if str_eq_nocase(cat[i].aliases[ai], key_or_alias) {
+                return cat[i].clone()
+            }
+        }
+    }
+    cat[0].clone()
+}
+
+/// Finds a catalog entry bound to `slot_zero_based` (`0..9`).
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
+pub fn find_weapon_catalog_by_slot(slot_zero_based: u32) -> Option<WeaponCatalogEntry> {
+    let cat = default_weapon_catalog()
+    for i in 0..cat.len() {
+        if cat[i].hotbar_slot == .Some(slot_zero_based) {
+            return .Some(cat[i].clone())
+        }
+    }
+    .None
+}
+
+/// Finds a catalog entry matching a replicated `UPrimalItem` class name.
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapStonePick.uasset
+pub fn find_weapon_catalog_by_class(class_name: str) -> Option<WeaponCatalogEntry> {
+    let cat = default_weapon_catalog()
+    for i in 0..cat.len() {
+        for ai in 0..cat[i].aliases.len() {
+            if net_contains_nocase(class_name, cat[i].aliases[ai]) {
+                return .Some(cat[i].clone())
+            }
+        }
+    }
+    .None
+}
+
+/// Reads cooked `DescriptiveNameBase`, `BaseItemWeight`, `WeaponTemplate`, and `ItemIcon` directly
+/// from a `PrimalItem_*.uasset` CDO export.
+/// @derived UPrimalItem PrimalEarth/CoreBlueprints/Weapons/primalitem_weaponstonepick.uasset
+pub fn parse_primal_item_cdo_meta(raw: [u8]) -> CookedItemCdoMeta {
+    let out = CookedItemCdoMeta {
+        display_name: "",
+        unit_weight: 0.0f32,
+        weapon_template: "",
+        item_icon_vpath: "",
+        found: false,
+    }
+    let .Ok(pkg) = try parse_package(raw) else { return out }
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if !ex.object_name.starts_with("Default__") { continue }
+        let start = ex.serial_offset
+        let end = start + ex.serial_size
+        if end > raw.len() || start >= end { continue }
+        let d = raw[start..end]
+        let r = Reader.new(d.len())
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                r.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if str_eq_nocase(pname, "BaseItemWeight") && str_eq_nocase(kind, "FloatProperty") && psz >= 4i32 {
+                out.unit_weight = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                out.found = true
+            } else if str_eq_nocase(pname, "DescriptiveNameBase") && str_eq_nocase(kind, "StrProperty") && psz >= 5i32 {
+                let slen = std.bytes.load_i32_le(d, p0)
+                if slen > 1i32 && (p0 + 4u64 + (slen - 1i32).to_u64()) <= p0 + psz.to_u64() {
+                    let sbuf = Vec.from_slice(d[(p0 + 4u64)..(p0 + 4u64 + (slen - 1i32).to_u64())])
+                    if (try std.text.from_utf8(sbuf.view_of())) is .Ok(nm) {
+                        out.display_name = nm.clone()
+                        out.found = true
+                    }
+                }
+            }
+            continue()
+        }
+    }
+    out
+}
