@@ -451,14 +451,19 @@ pub struct TameTarget {
     pub icon_res: usize,
 }
 
-/// ARK's own use target (`GetAimedUseActor`, what E acts on), when it is a dino of the player's team.
-pub fn aimed_own_tame(pc: *mut c_void) -> Option<TameTarget> {
-    let f = fns()?;
+/// ARK's own use target (`GetAimedUseActor`, what E and F act on).
+pub fn aimed_use_actor(pc: *mut c_void) -> Option<usize> {
     let pcp = GamePtr::<u8>::from_ptr(pc.cast())?;
     let aimed = pcp.vcall::<usize>(APlayerController_GetAimedUseActor * 8).and_then(GameFn::<AimedUseActorFn>::from_addr)?.as_fn();
     let mut comp: *mut c_void = std::ptr::null_mut();
     let mut body: i32 = 0;
-    let actor = obj(unsafe { aimed(pc, &mut comp, &mut body, false, false) } as usize)?;
+    obj(unsafe { aimed(pc, &mut comp, &mut body, false, false) } as usize).map(|a| a.addr())
+}
+
+/// The aimed use target when it is a dino of the player's team.
+pub fn aimed_own_tame(pc: *mut c_void) -> Option<TameTarget> {
+    let f = fns()?;
+    let actor = obj(aimed_use_actor(pc)?)?;
     if !unsafe { (f.is_a)(actor.as_ptr().cast(), (f.dino_class)()) } {
         return None;
     }

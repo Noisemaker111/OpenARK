@@ -723,3 +723,25 @@ fn resolve_place_equip_and_confirm_guardrails() {
     let confirmed = craft::resolve_place_confirm(&transfer::ItemSelector::Id(11, 22), Some(&ready)).unwrap();
     assert_eq!(confirmed.id_str(), "11:22");
 }
+
+#[test]
+fn a_test_can_press_keys_and_drag_items_to_the_hotbar() {
+    use super::drive::{Press, aim_angles, parse_assign, parse_key};
+    use super::transfer::ItemSelector;
+    assert_eq!(parse_action("key:F"), ParsedAction::Key("F".into(), Press::Tap));
+    assert_eq!(parse_action("key:LeftMouseButton:press"), ParsedAction::Key("LeftMouseButton".into(), Press::Down));
+    assert_eq!(parse_key("E:release"), Ok(("E".into(), Press::Up)));
+    assert!(parse_key("F:hold").is_err() && parse_key("").is_err());
+    assert_eq!(
+        parse_action("hotbar-assign:item=Campfire,slot=1"),
+        ParsedAction::HotbarAssign(ItemSelector::Name("Campfire".into()), 1)
+    );
+    assert_eq!(parse_assign("id=5:9,slot=0"), Ok((ItemSelector::Id(5, 9), 0)));
+    assert!(parse_assign("item=Campfire,slot=10").is_err() && parse_assign("item=Campfire").is_err());
+    assert_eq!(parse_action("tree"), ParsedAction::Tree);
+    assert_eq!(parse_action("target"), ParsedAction::Target);
+    assert_eq!(parse_action("look-at:Dodo"), ParsedAction::LookAt("Dodo".into()));
+    // Due +Y and level is yaw 90; straight below is pitch -90.
+    assert_eq!(aim_angles([0.0; 3], [0.0, 100.0, 0.0]), (90.0, 0.0));
+    assert_eq!(aim_angles([0.0, 0.0, 100.0], [0.0; 3]).1, -90.0);
+}

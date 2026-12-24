@@ -1,0 +1,329 @@
+/// `--drive`: the app without a window, for agents and CI. It runs the same `draw_app` and
+/// `update_state` as the real window over a headless surface, lists the library's own semantic
+/// tree, and clicks or types by activating nodes in it. Nothing is launched or written: what a
+/// real window would hand its worker is reported as `effects`.
+namespace openark_ui
+
+priv const ROLE_HEADING: u8 = 5u8
+priv const ROLE_LABEL: u8 = 6u8
+priv const ROLE_BUTTON: u8 = 7u8
+priv const ROLE_FIELD: u8 = 8u8
+priv const ROLE_SWITCH: u8 = 9u8
+
+/// One semantic node with its text, as `--drive tree` prints it.
+@derive(Copy)
+priv struct NodeBox {
+    id: u64
+    parent: u64
+    role: u8
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+}
+
+pub struct DriveNode {
+    pub id: u64
+    pub role: str
+    pub label: str
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+priv fn role_name(role: u8) -> str {
+    if role == ROLE_BUTTON { return "button" }
+    if role == ROLE_FIELD { return "field" }
+    if role == ROLE_SWITCH { return "switch" }
+    if role == ROLE_HEADING { return "heading" }
+    if role == ROLE_LABEL { return "text" }
+    "group"
+}
+
+priv fn packed_text(bytes: Vec<u8>, at: u32, len: u32) -> str {
+    let from = at.to_u64()
+    let end = from + len.to_u64()
+    if len == 0u32 || end > bytes.len() { return "" }
+    std.text.from_utf8_slice(bytes.items.slice_u8(from, end)) catch { std.Malformed { .. } => "" }
+}
+
+/// Whether node `j` sits anywhere under `outer` (a card's title is several levels down).
+priv fn inside(boxes: Vec<NodeBox>, j: u64, outer: u64) -> bool {
+    let at = boxes[j].parent
+    for _ in 0..16u64 {
+        if at == outer { return true }
+        let next = at
+        for b in boxes {
+            if b.id == at { next = b.parent }
+        }
+        if next == at { return false }
+        at = next
+    }
+    false
+}
+
+/// Buttons, fields, switches and text on screen. A control with no label of its own takes the
+/// text inside it, which is what a player reads on it.
+pub fn drive_nodes<Msg>(scene: ui.Scene<Msg>) -> Vec<DriveNode> {
+    let raw: Vec<ui.engine.A11yNode> = []
+    let removed: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = scene.a11y.pack_full(mut raw, mut removed, mut bytes)
+    let boxes: Vec<NodeBox> = []
+    let labels: Vec<str> = []
+    for n in raw {
+        boxes.push(NodeBox { id: n.id, parent: n.parent, role: n.role, x: n.x, y: n.y, w: n.w, h: n.h })
+        let own = packed_text(bytes, n.label_at, n.label_len)
+        labels.push(if own.is_empty() { packed_text(bytes, n.value_at, n.value_len) } else { own })
+    }
+    let out: Vec<DriveNode> = []
+    for i in 0..boxes.len() {
+        let b = boxes[i]
+        let control = b.role == ROLE_BUTTON || b.role == ROLE_FIELD || b.role == ROLE_SWITCH
+        let label = labels[i].clone()
+        if label.is_empty() && control {
+            for j in 0..boxes.len() {
+                if !labels[j].is_empty() && inside(boxes, j, b.id) {
+                    if !label.is_empty() { label.push(" ") }
+                    label.push(labels[j])
+                }
+            }
+        }
+        if !control && label.is_empty() { continue }
+        out.push(DriveNode { id: b.id, role: role_name(b.role), label, x: b.x, y: b.y, w: b.w, h: b.h })
+    }
+    out
+}
+
+/// The control a `click:<target>` names: `#<id>`, else the control whose label is `target`,
+/// else the only control whose label contains it (case ignored).
+pub fn find_control(nodes: Vec<DriveNode>, target: str) -> Result<u64, str> {
+    if target.starts_with("#") {
+        for n in nodes {
+            if "#${n.id}" == target { return .Ok(n.id) }
+        }
+        return .Err("no node ${target} on screen")
+    }
+    let want = ascii_lower(target.trim())
+    let partial: Vec<u64> = []
+    let names: Vec<str> = []
+    for n in nodes {
+        if n.role == "text" || n.role == "heading" || n.role == "group" { continue }
+        let have = ascii_lower(n.label)
+        if have == want { return .Ok(n.id) }
+        if have.contains(want) {
+            partial.push(n.id)
+            names.push(n.label.clone())
+        } else {
+            names.push(n.label.clone())
+        }
+    }
+    if partial.len() == 1u64 { return .Ok(partial[0]) }
+    if partial.len() > 1u64 { return .Err("${partial.len()} controls contain \"${target}\"; use click:#<id> from tree") }
+    .Err("no control \"${target}\"; on screen: ${std.text.join(names, ", ")}")
+}
+
+/// The key a `key:<name>` step presses.
+pub fn drive_key(name: str) -> Option<ui.KeyIn> {
+    let k = ascii_lower(name)
+    if k == "enter" { return .Some(ui.KeyIn.Enter) }
+    if k == "escape" || k == "esc" { return .Some(ui.KeyIn.Escape) }
+    if k == "backspace" { return .Some(ui.KeyIn.Backspace) }
+    if k == "tab" { return .Some(ui.KeyIn.Tab) }
+    if k == "space" { return .Some(ui.KeyIn.Space) }
+    if k == "up" { return .Some(ui.KeyIn.Up) }
+    if k == "down" { return .Some(ui.KeyIn.Down) }
+    if k == "left" { return .Some(ui.KeyIn.Left) }
+    if k == "right" { return .Some(ui.KeyIn.Right) }
+    if name.len() == 1u64 { return .Some(ui.KeyIn.Char { ch: name.byte(0u64).to_u32() }) }
+    .None
+}
+
+priv fn page_name(p: Page) -> str {
+    match p {
+        .Play => "play"
+        .Servers => "servers"
+        .Mods => "mods"
+        .Host => "host"
+        .Settings => "settings"
+    }
+}
+
+/// Work the window loop would have picked up after these actions.
+pub fn drive_effects(s: AppState) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.pending_launch is .Some(_) { out.push("join") }
+    if s.pending_blood_client_launch is .Some(_) { out.push("blood-client-launch") }
+    if s.pending_clipboard_copy is .Some(_) { out.push("copy") }
+    if s.pending_add_probe is .Some(_) { out.push("add-server-probe") }
+    if s.pending_probe_server is .Some(_) { out.push("server-probe") }
+    if s.pending_open_url is .Some(_) { out.push("open-url") }
+    if s.pending_host_start is .Some(_) { out.push("host-start") }
+    if s.pending_host_stop_pid is .Some(_) { out.push("host-stop") }
+    if s.pending_rcon_exec is .Some(_) { out.push("rcon") }
+    if s.pending_studio_launch is .Some(_) { out.push("studio-launch") }
+    if s.pending_mod_audit is .Some(_) { out.push("mod-audit") }
+    if s.refresh_requested { out.push("refresh") }
+    if s.patch_install_requested { out.push("patch-install") }
+    if s.patch_uninstall_requested { out.push("patch-uninstall") }
+    if s.self_update_requested { out.push("self-update") }
+    out
+}
+
+priv fn drive_state_json(s: AppState) -> str {
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("page", page_name(s.page))
+        w.field_u64("servers", s.servers.len())
+        w.field_u64("selected_server", s.selected_server)
+        w.field_str("selected_name", if s.selected_server < s.servers.len() { s.servers[s.selected_server].name.clone() } else { "" })
+        w.field_str("search", s.search_query)
+        w.field_bool("add_server_open", s.add_modal_open)
+        w.field_bool("password_open", s.pw_modal_open)
+        w.field_bool("cluster_open", s.cluster_modal_open)
+        w.field_str("banner", s.banner_text)
+        w.field_array("effects") { mut w =>
+            for e in drive_effects(s) { w.str(e) }
+        }
+    }
+    w.finish()
+}
+
+priv fn drive_tree_json(s: AppState, nodes: Vec<DriveNode>) -> str {
+    let w = std.json.Writer.with_capacity(8192u64)
+    w.object { mut w =>
+        w.field_str("page", page_name(s.page))
+        w.field_array("nodes") { mut w =>
+            for n in nodes {
+                w.object { mut w =>
+                    // A string: ids are 64-bit and JSON readers round numbers past 2^53.
+                    w.field_str("id", "${n.id}")
+                    w.field_str("role", n.role)
+                    w.field_str("label", n.label)
+                    w.field_u64("x", px(n.x))
+                    w.field_u64("y", px(n.y))
+                    w.field_u64("w", px(n.w))
+                    w.field_u64("h", px(n.h))
+                }
+            }
+        }
+    }
+    w.finish()
+}
+
+priv fn px(v: f32) -> u64 {
+    if !(v > 0.0) { return 0u64 }
+    std.f32.to_u64(v)
+}
+
+priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
+    let text = "${line}\n"
+    let bytes = std.bytes.of_str(text)
+    try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
+    let kind = scene.step_host_with(s, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, kind, false)
+}
+
+/// `--drive tree|state|act <step>...`. Steps: `click:<label or #id>`, `key:<name>`, `type:<text>`,
+/// `tree`, `state`. Exit 1 at the first step that finds nothing, 2 on bad usage.
+pub fn run_drive_cli(args: Vec<str>) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let steps: Vec<str> = []
+    let verb = ""
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--drive" {
+            if i + 1u64 < args.len() { verb = args[i + 1u64].clone() }
+            i += 2u64
+            continue
+        }
+        if a == "--page" {
+            i += 2u64
+            continue
+        }
+        if !a.starts_with("--") && !verb.is_empty() { steps.push(a.clone()) }
+        i += 1u64
+    }
+    if verb == "tree" || verb == "state" {
+        steps = [verb.clone()]
+    } else if verb != "act" || steps.is_empty() {
+        let _ = print_line("usage: OpenARK.exe --drive tree|state|act <click:<label>|key:<name>|type:<text>|tree|state>... [--page p] [--live]")
+        return 2u8
+    }
+
+    let state = AppState { page: parse_start_page(args) }
+    if resolve_config_path() is .Some(cp) {
+        let loaded = load_config_from(cp)
+        apply_loaded_config(mut state, move loaded)
+    }
+    if resolve_user_servers_path() is .Some(usp) {
+        let loaded = load_user_servers_from(usp)
+        apply_loaded_user_servers(mut state, move loaded)
+    }
+    if has_flag(args, "--live") {
+        let snap = run_live_snapshot(1500u64)
+        apply_live_snapshot(mut state, move snap)
+    }
+
+    let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+    let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+    scene.prefer(.Instant)
+    draw_headless(mut state, mut scene, mut sh)
+
+    for step in steps {
+        let started = std.sys.Clock.now()
+        if step == "tree" {
+            if !print_line(drive_tree_json(state, drive_nodes(scene))) { return 4u8 }
+            continue
+        }
+        if step == "state" {
+            if !print_line(drive_state_json(state)) { return 4u8 }
+            continue
+        }
+        if step.starts_with("click:") {
+            let target = step[6u64..step.len()].clone()
+            match find_control(drive_nodes(scene), target) {
+                .Ok(id) => {
+                    scene.input_with(mut state, .Activate { id: ui.Id { bits: id } }, draw_app, update_state)
+                    draw_headless(mut state, mut scene, mut sh)
+                }
+                .Err(why) => {
+                    let _ = print_line("FAIL ${step}: ${why}")
+                    return 1u8
+                }
+            }
+        } else if step.starts_with("key:") {
+            let name = step[4u64..step.len()].clone()
+            let .Some(key) = drive_key(name) else {
+                let _ = print_line("FAIL ${step}: unknown key")
+                return 1u8
+            }
+            scene.input_with(mut state, .Key { key }, draw_app, update_state)
+            draw_headless(mut state, mut scene, mut sh)
+        } else if step.starts_with("type:") {
+            let text = step[5u64..step.len()].clone()
+            for ch in text.chars() {
+                let shift = ch >= 65u32 && ch <= 90u32
+                let key: ui.KeyIn = if ch == 32u32 { .Space } else { .Char { ch } }
+                scene.input_with(mut state, .Key { key, mods: ui.Mods { shift } }, draw_app, update_state)
+                draw_headless(mut state, mut scene, mut sh)
+            }
+        } else {
+            let _ = print_line("FAIL ${step}: unknown step (click:, key:, type:, tree, state)")
+            return 1u8
+        }
+        let us = (std.sys.Clock.now() - started) / 1000u64
+        if !print_line("ok ${step} (${us} us)") { return 4u8 }
+    }
+    0u8
+}

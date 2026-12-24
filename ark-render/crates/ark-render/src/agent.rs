@@ -421,8 +421,8 @@ fn start_job(job: Job, game: &mut GameSide) {
                 }
                 return;
             }
-            if !matches!(what.as_str(), "world" | "menu" | "pawn" | "loading_done") {
-                let _ = tx.send(AgentResponse::err(format!("unknown wait condition '{what}'; use world, menu, pawn or loading_done")));
+            if !matches!(what.as_str(), "world" | "menu" | "pawn" | "loading_done" | "remote_inventory") {
+                let _ = tx.send(AgentResponse::err(format!("unknown wait condition '{what}'; use world, menu, pawn, loading_done or remote_inventory")));
                 return;
             }
             game.pending = Some(Pending { kind: PendingKind::WaitFor { what }, tx, deadline });
@@ -542,6 +542,10 @@ fn poll_pending(p: &mut Pending, fps: f32) -> Option<AgentResponse> {
                 r.state = Some(build_state(fps));
                 r
             })
+        }
+        PendingKind::WaitFor { what } if what.as_str() == "remote_inventory" => {
+            let open = play::live_facts(pc_ptr_of_controller()).remote_inventory.is_some();
+            open.then(AgentResponse::ok)
         }
         PendingKind::Spawn { last_press, created } => {
             let pc = agent_hooks::agent_controller();

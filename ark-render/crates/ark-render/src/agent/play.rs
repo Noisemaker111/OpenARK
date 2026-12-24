@@ -33,6 +33,8 @@ type ApplyEngram = unsafe extern "system" fn(*mut c_void, *mut c_void);
 type UseItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
 type ServerCraftItem = unsafe extern "system" fn(*mut c_void, *mut c_void, u64);
 type IsCraftingAllowed = unsafe extern "system" fn(*mut c_void, *mut c_void) -> bool;
+// (item, inventory, quantity, controller, craft-queue check, queued-only)
+type MeetCrafting = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *mut c_void, bool, bool) -> bool;
 type TransferToRemote = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, bool, i32);
 type TransferFromRemote = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, i32, i32, bool);
 type PlayEmote = unsafe extern "system" fn(*mut c_void, u8);
@@ -67,6 +69,7 @@ const SYM_APPLY_ENGRAM: &str = "?ServerRequestApplyEngramPoints@AShooterPlayerSt
 const SYM_USE_ITEM: &str = "?ServerRequestInventoryUseItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
 const SYM_SERVER_CRAFT_ITEM: &str = "?ServerCraftItem@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@@Z";
 const SYM_IS_CRAFTING_ALLOWED: &str = "?IsCraftingAllowed@UPrimalInventoryComponent@@QEAA_NPEAVUPrimalItem@@@Z";
+const SYM_MEET_CRAFTING: &str = "?MeetBlueprintCraftingRequirements@UPrimalItem@@QEAA_NPEAVUPrimalInventoryComponent@@HPEAVAShooterPlayerController@@_N2@Z";
 const SYM_TRANSFER_TO_REMOTE: &str = "?ServerTransferToRemoteInventory@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@_NH@Z";
 const SYM_TRANSFER_FROM_REMOTE: &str = "?ServerTransferFromRemoteInventory@AShooterPlayerController@@QEAAXPEAVUPrimalInventoryComponent@@UFItemNetID@@HH_N@Z";
 const SYM_FNAME_TO_STRING: &str = "?ToString@FName@@QEBAXAEAVFString@@@Z";
@@ -125,6 +128,7 @@ struct Fns {
     use_item: Option<UseItem>,
     server_craft_item: Option<ServerCraftItem>,
     is_crafting_allowed: Option<IsCraftingAllowed>,
+    meet_crafting: Option<MeetCrafting>,
     transfer_to_remote: Option<TransferToRemote>,
     transfer_from_remote: Option<TransferFromRemote>,
     fname_to_string: Option<FNameToString>,
@@ -157,6 +161,7 @@ fn fns() -> Option<&'static Fns> {
             use_item: at(SYM_USE_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
             server_craft_item: at(SYM_SERVER_CRAFT_ITEM).and_then(GameFn::from_addr).map(GameFn::as_fn),
             is_crafting_allowed: at(SYM_IS_CRAFTING_ALLOWED).and_then(GameFn::from_addr).map(GameFn::as_fn),
+            meet_crafting: at(SYM_MEET_CRAFTING).and_then(GameFn::from_addr).map(GameFn::as_fn),
             transfer_to_remote: at(SYM_TRANSFER_TO_REMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             transfer_from_remote: at(SYM_TRANSFER_FROM_REMOTE).and_then(GameFn::from_addr).map(GameFn::as_fn),
             fname_to_string: at(SYM_FNAME_TO_STRING).and_then(GameFn::from_addr).map(GameFn::as_fn),
@@ -439,6 +444,11 @@ enum ParsedAction {
     AccessInventory,
     TransferList,
     Transfer(TransferSpec),
+    Key(String, drive::Press),
+    HotbarAssign(transfer::ItemSelector, i32),
+    Tree,
+    Target,
+    LookAt(String),
     Craft(CraftSpec),
     Place(PlaceSpec),
     Invalid(String),
@@ -464,6 +474,8 @@ fn parse_action(raw: &str) -> ParsedAction {
         "use" | "pickup" => ParsedAction::Use,
         "access-inventory" | "access_inventory" => ParsedAction::AccessInventory,
         "transfer:list" => ParsedAction::TransferList,
+        "tree" => ParsedAction::Tree,
+        "target" => ParsedAction::Target,
         "deposit" | "withdraw" => ParsedAction::Invalid(format!(
             "{name} requires parameters: {name}:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>]"
         )),
@@ -474,6 +486,21 @@ fn parse_action(raw: &str) -> ParsedAction {
             "place requires subcommand: place:status, place:equip:id=<id1>:<id2>|item=<name>, or place:confirm:id=<id1>:<id2>|item=<name>".into(),
         ),
         _ => {
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "key:") {
+                return match drive::parse_key(rest) {
+                    Ok((key, press)) => ParsedAction::Key(key, press),
+                    Err(msg) => ParsedAction::Invalid(msg),
+                };
+            }
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "hotbar-assign:") {
+                return match drive::parse_assign(rest) {
+                    Ok((item, slot)) => ParsedAction::HotbarAssign(item, slot),
+                    Err(msg) => ParsedAction::Invalid(msg),
+                };
+            }
+            if let Some(query) = strip_prefix_ascii_ci(trimmed, "look-at:") {
+                return ParsedAction::LookAt(query.to_string());
+            }
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
             }
@@ -518,7 +545,7 @@ fn parse_action(raw: &str) -> ParsedAction {
     }
 }
 
-const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], craft:id=<id1>:<id2>|item=<name>, place:status, place:equip:id=<id1>:<id2>|item=<name>, place:confirm:id=<id1>:<id2>|item=<name>, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>]";
+const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], craft:id=<id1>:<id2>|item=<name>, place:status, place:equip:id=<id1>:<id2>|item=<name>, place:confirm:id=<id1>:<id2>|item=<name>, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>], tree, target, look-at:<class>, key:<UE key>[:press|release], hotbar-assign:id=<id1>:<id2>|item=<name>,slot=<0-9>";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -778,6 +805,19 @@ fn level_up(f: &Fns, pc: *mut c_void, stat: &str) -> AgentResponse {
     r
 }
 
+/// Item classes of the engrams this survivor has learned.
+fn learned_blueprints(pc: *mut c_void) -> Vec<usize> {
+    let ps = player_state(pc);
+    if !valid(ps.cast_const()) {
+        return Vec::new();
+    }
+    let learned = arr_at(ps.cast_const(), AShooterPlayerState_EngramItemBlueprints);
+    if learned.data.is_null() || learned.num <= 0 || learned.num > 100_000 {
+        return Vec::new();
+    }
+    (0..learned.num as usize).map(|i| (unsafe { *learned.data.add(i) }).addr()).collect()
+}
+
 pub(crate) fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
     let gd = game_data();
     if !valid(gd.cast_const()) {
@@ -792,16 +832,7 @@ pub(crate) fn engram_rows(pc: *mut c_void) -> Result<Vec<EngramRow>, String> {
     let level = stats.as_ref().map_or(0, |s| s.level);
     let free_points = stats.as_ref().map_or(0, |s| s.engram_points as i32);
 
-    let ps = player_state(pc);
-    let mut learned_addrs = Vec::new();
-    if valid(ps.cast_const()) {
-        let learned = arr_at(ps.cast_const(), AShooterPlayerState_EngramItemBlueprints);
-        if !learned.data.is_null() && learned.num > 0 && learned.num <= 100_000 {
-            for i in 0..learned.num as usize {
-                learned_addrs.push((unsafe { *learned.data.add(i) }).addr());
-            }
-        }
-    }
+    let learned_addrs = learned_blueprints(pc);
 
     let total = (entries.num as usize).min(10_000);
     let mut rows = Vec::with_capacity(total);
@@ -971,6 +1002,11 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
             unsafe { reload(p) };
             AgentResponse::ok()
         }
+        ParsedAction::Key(key, press) => drive::key(pc, &key, press),
+        ParsedAction::HotbarAssign(item, slot) => drive::assign(f, pc, &item, slot),
+        ParsedAction::Tree => drive::tree(f, pc),
+        ParsedAction::Target => drive::target(pc),
+        ParsedAction::LookAt(query) => drive::look_at(pc, &query),
         ParsedAction::Hotbar(n) => {
             let Some(call) = f.hotbar[n as usize] else {
                 return AgentResponse::err(format!("hotbar slot {n} handler not in this build's symbols"));
@@ -1049,7 +1085,7 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
                 r.text = Some("access-inventory opened (TryAccessInventory returned true)".into());
                 r
             } else {
-                AgentResponse::err("TryAccessInventory returned false")
+                AgentResponse::err(format!("TryAccessInventory returned false: {}", drive::aim_text(pc)))
             }
         }
         ParsedAction::TransferList => list_transferable(f, pc),
@@ -1271,6 +1307,7 @@ pub fn live_facts(pc: *mut c_void) -> LiveFacts {
 
 mod consume;
 mod craft;
+mod drive;
 mod transfer;
 pub(super) use transfer::StackWait;
 use consume::{suicide, use_consumable};

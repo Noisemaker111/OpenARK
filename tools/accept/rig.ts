@@ -8,6 +8,7 @@
 //   bun tools/accept/rig.ts acquire [--owner <who>] [--ttl <sec>] [--slot <slot>] [--wait] [--json]
 //   bun tools/accept/rig.ts release [--slot <slot>] [--owner <who>]
 //   bun tools/accept/rig.ts openark [--slot <slot>] <args...>
+//   bun tools/accept/rig.ts drive [--slot <slot>] tree|state|ui|act <step>...
 //   bun tools/accept/rig.ts status [--json]
 //
 // Isolation & lease rules (Stage 73):
@@ -86,6 +87,7 @@ import {
   type OpenArkRunner,
   type PlayReport,
 } from "./rig-play.ts";
+import { DRIVE_USAGE, drive } from "./drive.ts";
 
 export {
   allSlotPaths,
@@ -824,6 +826,7 @@ const USAGE = `usage: bun tools/accept/rig.ts <verb> [flags]
   release [--owner <who>]                        close the slot's ARK and end the lease
   openark [--owner <who>] <OpenARK.exe args...>  run OpenARK.exe against the slot (game commands get the slot's own --pid;
                        \`game join --testmap <name>\` reads host:query_port + password from the game host's testmap registry)
+  ${DRIVE_USAGE}
   play [--slot <slot>] [--owner <who>] [--fps <N>] [--password <pw>] [--dry-run] [--json] <step...>
                        composable event-driven script against the running slot ARK (join:<host:qport>, spawn,
                        walk:<sec>[:<dir>], look:<yaw>[:<pitch>], say:<text>, console:<cmd>, pos|state, shot:<path>,
@@ -1088,6 +1091,21 @@ async function main(argv: string[]): Promise<number> {
       const { cmd, env } = openarkArgs(args, slot);
       const p = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit", stdin: stdin === undefined ? "inherit" : Buffer.from(stdin) });
       return p.exitCode ?? 1;
+    }
+    case "drive": {
+      const pass = [...rest];
+      const take = (flag: string): string | undefined => {
+        const i = pass.indexOf(flag);
+        return i < 0 || pass[i + 1] === undefined ? undefined : pass.splice(i, 2)[1];
+      };
+      const slotArg = take("--slot");
+      const owner = take("--owner") ?? process.env.OPENARK_OWNER;
+      if (slotArg && !RIG_SLOTS.includes(slotArg as RigSlotName)) throw new Error(`--slot must be one of ${RIG_SLOTS.join(", ")}`);
+      const slot = (slotArg as RigSlotName | undefined) ?? (owner ? ownSlot(owner) : null) ?? "rig-1";
+      // The pid this slot launched (rig.json): looking it up in the process list costs more than the whole drive.
+      const pid = readState(slot)?.pid;
+      if (!pid) throw new Error(`[${slot}] no rig ARK was launched here: \`bun tools/accept/rig.ts up --owner <who> --map TheIsland\` first`);
+      return await drive(pass, pid);
     }
     case "play": {
       const cli = parsePlayArgs(rest);

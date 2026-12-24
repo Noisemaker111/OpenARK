@@ -209,7 +209,7 @@ fn transferable_reason(item: &ItemSnapshot) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn item_matches(item: &ItemSnapshot, selector: &ItemSelector) -> bool {
+pub(super) fn item_matches(item: &ItemSnapshot, selector: &ItemSelector) -> bool {
     match selector {
         ItemSelector::Id(id1, id2) => item.item_id1 == *id1 && item.item_id2 == *id2,
         ItemSelector::Name(q) => {
@@ -392,7 +392,7 @@ pub(super) fn format_dispatch_text(resolved: &ResolvedTransfer) -> String {
 // -----------------------------------------------------------------------------------------
 // Live game-thread inspection & stock client RPC dispatch.
 
-fn remote_container_meta(f: &Fns, pc: *mut c_void) -> Option<(*mut c_void, ContainerMeta)> {
+pub(super) fn remote_container_meta(f: &Fns, pc: *mut c_void) -> Option<(*mut c_void, ContainerMeta)> {
     let hud = shooter_hud(f, pc);
     if !valid(hud.cast_const()) {
         return None;
@@ -435,7 +435,12 @@ fn read_item_name(f: &Fns, item: *const c_void, class_ptr: *const c_void, object
     object_name.to_string()
 }
 
-fn read_inventory_items(f: &Fns, inv: *mut c_void) -> Result<Vec<ItemSnapshot>, String> {
+pub(super) fn read_inventory_items(f: &Fns, inv: *mut c_void) -> Result<Vec<ItemSnapshot>, String> {
+    read_inventory_items_where(f, inv, |_, _| true)
+}
+
+/// `keep(item class, is engram)` runs before any name is read, so skipped entries cost nothing.
+pub(super) fn read_inventory_items_where(f: &Fns, inv: *mut c_void, keep: impl Fn(usize, bool) -> bool) -> Result<Vec<ItemSnapshot>, String> {
     if !valid(inv.cast_const()) {
         return Err("inventory component pointer is invalid".into());
     }
@@ -458,6 +463,9 @@ fn read_inventory_items(f: &Fns, inv: *mut c_void) -> Result<Vec<ItemSnapshot>, 
         let is_equipped = (read_or::<u32>(item.cast_const(), UPrimalItem_bEquippedItem) & UPrimalItem_bEquippedItem_MASK) != 0;
         let is_blueprint = (read_or::<u32>(item.cast_const(), UPrimalItem_bIsBlueprint) & UPrimalItem_bIsBlueprint_MASK) != 0;
         let class_ptr: *const c_void = read_or(item.cast_const(), UObjectBase_Class);
+        if !keep(class_ptr.addr(), is_engram) {
+            continue;
+        }
         let class_name = if valid(class_ptr) { fname_text(f, class_ptr) } else { String::new() };
         let object_name = fname_text(f, item.cast_const());
         let display_name = read_item_name(f, item.cast_const(), class_ptr, &object_name);

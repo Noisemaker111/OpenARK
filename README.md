@@ -74,6 +74,8 @@ Synthetic self-written fixtures are only for unit-level codec regression tests. 
 - Blueprint VM opcode census on cooked mods/maps: `blood-ark-bpvm census <file.uasset>`
 - Real `.ark` v9 world save parity: `blood-ark-server inspect-save <save.ark>`
 - Desktop app headless verification (no game launch): `openark-blood-ui --version`, `--status`, `--dry-run-launch`, `--screenshot-all <out_dir>`
+- Drive the desktop app like a user, no window: `OpenARK.exe --drive tree|state|act <click:<label|#id>|key:<name>|type:<text>|tree|state>... [--page p] [--live]` (nothing is launched or written; work it would have started comes back as `effects`)
+- Drive the hidden-desktop rig game like a player, never with server cheats: `bun tools/accept/rig.ts drive --owner <who> tree|state|ui|act <step>...` — real keys (`key:F`), inventory transfer, `level:` / `learn:` / `craft:`, `hotbar-assign:` and `place:`; run it with no step for the list
 
 ## What OpenARK does
 

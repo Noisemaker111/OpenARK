@@ -365,9 +365,29 @@ fn read_placeable_items_for(f: &Fns, pc: *mut c_void) -> Result<(usize, *mut c_v
     Ok((inv.addr(), inv, items))
 }
 
+/// The controller's structure ghost, while one is being placed. The server still judges the spot.
+fn controller_placer(pc: *mut c_void, items: &[PlaceableSnapshot]) -> Option<PlacerState> {
+    let placer: *mut c_void = read_or(pc.cast_const(), AShooterPlayerController_StructurePlacer);
+    if !valid(placer.cast_const()) {
+        return None;
+    }
+    let ghost: *mut c_void = read_or(placer.cast_const(), APrimalStructurePlacer_CurrentPlacingStructure);
+    if !valid(ghost.cast_const()) {
+        return None;
+    }
+    let using: u64 = read_or(placer.cast_const(), APrimalStructurePlacer_PlaceUsingItemID);
+    let associated_item = items.iter().find(|it| !it.item.is_engram && it.item.packed_id() == using).map(|it| it.item.clone());
+    Some(PlacerState { weapon_class: crate::agent::ui::class_name(ghost.addr()), has_structure_to_place: true, can_be_placed: true, associated_item })
+}
+
 /// The held weapon as a placer state, read from the survivor (never the possessed pawn:
 /// while riding, the pawn is the mount). `None` when no weapon is held.
 fn current_placer(f: &Fns, pc: *mut c_void, items: &[PlaceableSnapshot]) -> Option<PlacerState> {
+    // Stock structure items place through the controller's StructurePlacer with empty hands;
+    // the held weapon below is only the other kind of placer.
+    if let Some(state) = controller_placer(pc, items) {
+        return Some(state);
+    }
     let survivor = crate::ue::player_character(pc)?;
     let weapon: *mut c_void = read_or(survivor.ptr().cast_const(), AShooterCharacter_CurrentWeapon);
     if !valid(weapon.cast_const()) {
@@ -436,6 +456,20 @@ pub(super) fn execute_craft(f: &Fns, pc: *mut c_void, _p: *mut c_void, spec: &Cr
             resolved.item.id_str()
         ));
     }
+    // The server drops a craft it refuses without a word, so ask stock's own check first.
+    let Some(meets) = f.meet_crafting else {
+        return AgentResponse::err("MeetBlueprintCraftingRequirements not in this build's symbols; refusing to craft blind");
+    };
+    if !unsafe { meets(item_ptr, inv, 0, pc, false, false) } {
+        let name = &resolved.item.display_name;
+        let class: *const c_void = read_or(item_ptr.cast_const(), UObjectBase_Class);
+        let why = if resolved.item.is_engram && !learned_blueprints(pc).contains(&class.addr()) {
+            format!("the engram is not learned: `learn:{name}` first")
+        } else {
+            "not enough resources or character level".to_string()
+        };
+        return AgentResponse::err(format!("cannot craft {name}: {why}"));
+    }
     let raw_id = resolved.item.packed_id();
     // Stock client RPC signature: (pc, UPrimalInventoryComponent*, FItemNetID).
     unsafe { call(pc, inv, raw_id) };
@@ -500,7 +534,7 @@ pub(super) fn execute_place(f: &Fns, pc: *mut c_void, _p: *mut c_void, spec: &Pl
     match spec {
         PlaceSpec::Status => place_status(f, pc),
         PlaceSpec::Action { op: PlaceOp::Equip, selector } => {
-            let (own_inv_addr, _inv, items) = match read_placeable_items_for(f, pc) {
+            let (own_inv_addr, inv, items) = match read_placeable_items_for(f, pc) {
                 Ok(v) => v,
                 Err(r) => return r,
             };
@@ -508,14 +542,20 @@ pub(super) fn execute_place(f: &Fns, pc: *mut c_void, _p: *mut c_void, spec: &Pl
                 Ok(r) => r,
                 Err(e) => return AgentResponse::err(e),
             };
-            if resolved.item_ptr == 0 {
-                return AgentResponse::err("resolved placeable item has no live item pointer; refusing to equip");
-            }
-            // The stock hotbar path: UPrimalItem::LocalUse equips the item, which for a
-            // structure item spawns the placer weapon/ghost (wheel::game::equip_item).
-            if !crate::wheel::game::equip_item(pc, resolved.item_ptr) {
-                return AgentResponse::err("UPrimalItem::LocalUse equip path unavailable on the resolved item (no LocalUse vtable slot)");
-            }
+            // Stock only starts the placement ghost from the item's hotbar key: LocalUse on
+            // the item asks the server to use it and never shows the ghost on a remote server.
+            let Some(slot) = super::drive::hotbar_slot(inv, resolved.item.packed_id()) else {
+                return AgentResponse::err(format!(
+                    "{} is not on the hotbar; `hotbar-assign:id={},slot=<0-9>` first, then place:equip",
+                    resolved.item.display_name,
+                    resolved.item.id_str()
+                ));
+            };
+            let (Some(press), Some(release)) = (f.hotbar[slot], f.hotbar_release[slot]) else {
+                return AgentResponse::err("hotbar handlers not in this build's symbols");
+            };
+            unsafe { press(pc) };
+            unsafe { release(pc) };
             let name = if resolved.item.display_name.is_empty() {
                 &resolved.item.class_name
             } else {
@@ -523,7 +563,7 @@ pub(super) fn execute_place(f: &Fns, pc: *mut c_void, _p: *mut c_void, spec: &Pl
             };
             let mut r = AgentResponse::ok();
             r.text = Some(format!(
-                "place equip requested via UPrimalItem::LocalUse: item={name} (class={}) id={}; when the placer ghost is held, confirm with place:confirm:id={} (check place:status first)",
+                "place equip requested via hotbar key (slot {slot}): item={name} (class={}) id={}; when the placer ghost is held, confirm with place:confirm:id={} (check place:status first)",
                 resolved.item.class_name,
                 resolved.item.id_str(),
                 resolved.item.id_str()
@@ -543,15 +583,14 @@ pub(super) fn execute_place(f: &Fns, pc: *mut c_void, _p: *mut c_void, spec: &Pl
             let Some(start) = f.start_fire else {
                 return AgentResponse::err("OnStartFire not in this build's symbols; cannot press the placer's fire input");
             };
-            // The player's own placement click: controller OnStartFire reaches the held
-            // AShooterWeapon_Placer::StartFire, which dispatches PlaceStructure ->
-            // ServerRequestPlaceStructure with the ghost transform the game resolved.
+            // The player's own placement click: controller OnStartFire confirms the ghost (or fires the
+            // held placer weapon), and the game sends its own place request with that transform.
             unsafe { start(pc) };
             *lock(&FIRE_LEFT_MS) = FIRE_HOLD_MS;
             let name = if confirmed.display_name.is_empty() { &confirmed.class_name } else { &confirmed.display_name };
             let mut r = AgentResponse::ok();
             r.text = Some(format!(
-                "place confirm requested via OnStartFire (AShooterWeapon_Placer::StartFire -> PlaceStructure -> ServerRequestPlaceStructure): item={name} (class={}) id={}; bStructureCanBePlaced=true; verify the placement via place:status or inventory",
+                "place confirm requested via OnStartFire (the player's placing click): item={name} (class={}) id={}; bStructureCanBePlaced=true; verify the placement via place:status or inventory",
                 confirmed.class_name,
                 confirmed.id_str()
             ));

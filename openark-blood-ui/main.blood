@@ -66,6 +66,7 @@ Usage:
   OpenARK.exe --dry-run-studio --mod-id <id> [--mode mod-gallery|validate-mod]
   OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
   OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
+  OpenARK.exe --drive tree|state|act <click:<label>|key:<name>|type:<text>>... [--page p] [--live]
   OpenARK.exe --rcon-test
   OpenARK.exe --verify-live-host [--map MapName]
   OpenARK.exe --verify-audit-pack [--mods id1,id2,...]
@@ -2322,6 +2323,9 @@ pub fn main() -> u8 {
         }
         if has_flag(args, "--status") {
             return run_status_cli()
+        }
+        if has_flag(args, "--drive") {
+            return run_drive_cli(args)
         }
         if has_flag(args, "--dry-run-launch") {
             return run_dry_run_launch_cli(args)

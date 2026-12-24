@@ -1846,3 +1846,25 @@ test "v0.4.6 dual launch (Steam + blood-ark-client), <100ms ping filter, host re
     assert s.pending_host_status_pid is .Some(spid) && spid == 4242u32
     let _ = move cmds
 }
+
+test "drive clicks a control by its exact label, a unique part of it, or its id" {
+    let nodes: Vec<DriveNode> = [
+        DriveNode { id: 1u64, role: "button", label: "Play", x: 0.0, y: 0.0, w: 10.0, h: 10.0 }
+        DriveNode { id: 2u64, role: "button", label: "Play Offline", x: 0.0, y: 0.0, w: 10.0, h: 10.0 }
+        DriveNode { id: 3u64, role: "text", label: "Servers online", x: 0.0, y: 0.0, w: 10.0, h: 10.0 }
+        DriveNode { id: 4u64, role: "button", label: "Servers", x: 0.0, y: 0.0, w: 10.0, h: 10.0 }
+    ]
+    assert find_control(nodes, "play") == .Ok(1u64)
+    assert find_control(nodes, "offline") == .Ok(2u64)
+    assert find_control(nodes, "#4") == .Ok(4u64)
+    assert find_control(nodes, "serv") == .Ok(4u64)
+    assert find_control(nodes, "pla").is_err()
+    assert find_control(nodes, "settings").is_err()
+}
+
+test "drive key names map to the app's key bindings" {
+    assert drive_key("Escape") is .Some(.Escape)
+    assert drive_key("enter") is .Some(.Enter)
+    assert drive_key("3") is .Some(.Char { .. })
+    assert drive_key("warp") is .None
+}

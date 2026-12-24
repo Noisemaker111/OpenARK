@@ -205,6 +205,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("USceneComponent", "RelativeScale3D"),
     ("USceneComponent", "ComponentToWorld"),
     ("USceneComponent", "AttachParent"),
+    ("USceneComponent", "Bounds"),
     ("ACharacter", "Mesh"),
     ("ACharacter", "CapsuleComponent"),
     ("ACharacter", "CharacterMovement"),
@@ -451,6 +452,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     // --- Structures & Beds ---
     ("APrimalStructurePlacer", "CurrentPlacingStructure"),
     ("APrimalStructurePlacer", "PlaceableStructures"),
+    ("APrimalStructurePlacer", "PlaceUsingItemID"),
     ("APrimalStructure", "StructureTag"),
     ("APrimalStructure", "OwningPlayerName"),
     ("APrimalStructure", "OwnerName"),
