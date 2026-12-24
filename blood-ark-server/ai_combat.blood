@@ -229,6 +229,9 @@ pub struct ActorGameplay {
     pub tame_ineffectiveness: f32
     pub tame: TameParams
     pub ai: DinoAi
+    pub aggro: AggroList
+    /// Seconds until each of `ai.attacks` may be used again.
+    pub attack_ready: [f32; 8]
     /// `TamedAggressionLevel`.
     pub stance: u8
     pub tame_food_count: u32
@@ -329,6 +332,8 @@ pub fn make_actor_gameplay_row(
         tame_ineffectiveness: 0.0f32,
         tame: TameParams.native(),
         ai: DinoAi.unread(),
+        aggro: AggroList.empty(),
+        attack_ready: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32],
         stance: STANCE_NEUTRAL,
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,
@@ -544,7 +549,7 @@ pub fn apply_final_damage(
             gp.owner_actor_idx[victim_idx] = attacker_idx
         }
     } else if !was_ko && actors.kind[victim_idx] != KIND_PLAYER {
-        react_to_hit(mut actors, mut gp, victim_idx, attacker_idx)
+        react_to_hit(mut actors, mut gp, victim_idx, attacker_idx, dmg)
     }
 
     CombatHitOutcome {
@@ -791,6 +796,13 @@ pub fn step_ai_and_status_tick(
             let ac = gp.attack_cooldown[i] - dt
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
         }
+        let angry = gp.aggro[i]
+        angry.fade(dt, gp.ai[i].aggro_fade, gp.ai[i].aggro_grace)
+        gp.aggro[i] = angry
+        for k in 0..gp.ai[i].attack_count.to_u64() {
+            let left = gp.attack_ready[i][k] - dt
+            gp.attack_ready[i][k] = if left > 0.0f32 { left } else { 0.0f32 }
+        }
         if gp.alt_attack_cooldown[i] > 0.0f32 {
             let left = gp.alt_attack_cooldown[i] - dt
             gp.alt_attack_cooldown[i] = if left < 0.0f32 { 0.0f32 } else { left }
@@ -979,10 +991,7 @@ pub fn step_ai_and_status_tick(
                     actors.az[i] = 0.0f32
                     actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
                     if gp.attack_cooldown[i] <= 0.0f32 {
-                        let base_dmg = gp.base_melee_damage[i]
-                        let _ = apply_damage_and_torpor(mut actors, mut gp, tu, i.to_i32(), base_dmg, base_dmg * 0.25f32, mults)
-                        gp.attack_cooldown[i] = 1.1f32
-                        counters.attacks_landed += 1u32
+                        if melee_swing(mut actors, mut gp, i, tu, std.f32.sqrt(d2), tick_num, mults) { counters.attacks_landed += 1u32 }
                     }
                 }
             }

@@ -25,9 +25,14 @@ replicated, nearest first, and dropped after stock's 5 s relevancy timeout (`rel
 `player_replication.blood`). Missing: stock's byte budget (8 new actors a tick while fewer than 64
 bunches wait stands in), per-actor net priority beyond distance, and viewers other than the pawn.
 3. **Dino behaviour beyond the controller numbers**: sight, wander, follow and alert distances, reach,
-   speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Missing:
-   the behaviour trees themselves, aggro build-up and decay (`AddToAggro` / `UpdateAggro`), attack
-   choice past `AttackInfos[0]`, targeting desirability, pack and Blueprint overrides.
+   speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Damage
+   builds stock aggro that packmates share by distance and that fades after the cooked grace period,
+   dinos turn on whoever angered them most, and they pick among their damaging `AttackInfos` by
+   cooked weight, range, interval and tamed/untamed limits (`dino_aggro.blood`). Missing: the
+   behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
+   grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
+   under the aggro (taken as equal), tames assisting an attacked owner, the six-entry aggro cap,
+   pack and Blueprint overrides.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the

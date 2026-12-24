@@ -17,7 +17,7 @@ priv fn corpse_survives_restart() needs { std.sys.Fs, std.sys.Env, std.sys.Clock
 priv fn die_save_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     let srv = ArkServer.new("Saved", "TheIsland", 17795u16, WorldActor.SoA.with_capacity(0u64))
     srv.on_fixture = true
-    srv.load_cooked_content("")
+    srv.dino_registry.roots = find_ark_content_roots("")
     srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
     let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
     srv.actors.push(WorldActor {
@@ -41,7 +41,7 @@ priv fn die_save_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Cloc
 
     let back = ArkServer.new("Restarted", "TheIsland", 17796u16, WorldActor.SoA.with_capacity(0u64))
     back.on_fixture = true
-    back.load_cooked_content("")
+    back.dino_registry.roots = find_ark_content_roots("")
     let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
     assert loaded && back.structures.death_bags.len() == 1u64
     assert back.structures.death_bags[0].body_secs == span - 10.0f32

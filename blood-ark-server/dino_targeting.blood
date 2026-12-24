@@ -42,11 +42,16 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                 }
             }
             if best_pi >= 0i32 {
-                gp.target_actor_idx[i] = best_pi
-                gp.ai_state[i] = AI_STATE_AGGRO_CHASE
-                gp.ai_state_timer[i] = 15.0f32
+                switch_target(mut gp, i, best_pi, 15.0f32)
                 st = AI_STATE_AGGRO_CHASE
             }
+        }
+    }
+    // A fighting dino turns on whoever has angered it most.
+    if (st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK) && ((tick_num + i) & 7u64) == 0u64 {
+        if angriest_at(actors, gp, i) is .Some(t) && t != gp.target_actor_idx[i] && gp.aggro[i].of(t) > gp.aggro[i].of(gp.target_actor_idx[i]) {
+            switch_target(mut gp, i, t, 12.0f32)
+            st = AI_STATE_AGGRO_CHASE
         }
     }
     // Tamed dinos (e.g. tribe Rex squad in a Boss Arena) actively engage nearby hostile Bosses & minions!

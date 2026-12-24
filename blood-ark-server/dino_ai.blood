@@ -29,6 +29,17 @@ pub struct DinoAi {
     pub hunts: u64
     /// How far from a client it stays replicated, squared.
     pub net_cull_sq: f32
+    /// Its damaging cooked attacks, the first `attack_count` of them.
+    pub attacks: [AttackSpec; 8]
+    pub attack_count: u8
+    /// `AggroFactorDecreaseSpeed` per second, after `AggroFactorDecreaseGracePeriod`.
+    pub aggro_fade: f32
+    pub aggro_grace: f32
+    /// Aggro per share of maximum health lost (`AggroFactorDamagePercentageMultiplier`).
+    pub aggro_per_damage: f32
+    /// Share and distance falloff of what packmates hear of it.
+    pub aggro_pack_share: f32
+    pub aggro_pack_falloff: f32
 }
 
 /// The row value before cooked content is applied: the species table stays in charge.
@@ -51,6 +62,13 @@ pub fn DinoAi.unread() -> DinoAi {
         hunts_players: false,
         hunts: 0u64,
         net_cull_sq: NET_CULL_DIST_SQ,
+        attacks: [AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none()],
+        attack_count: 0u8,
+        aggro_fade: 0.1f32,
+        aggro_grace: 9.0f32,
+        aggro_per_damage: 3.0f32,
+        aggro_pack_share: 0.5f32,
+        aggro_pack_falloff: 1.0f32,
     }
 }
 
@@ -164,6 +182,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
 
     let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
     let (reach, melee) = first_attack(body)
+    let (attacks, attack_count) = read_ai_attacks(body)
     .Some(DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
@@ -181,6 +200,13 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
         hunts,
+        attacks,
+        attack_count,
+        aggro_fade: chain_f32(controller, "AggroFactorDecreaseSpeed", 0i32, 0.1f32),
+        aggro_grace: chain_f32(controller, "AggroFactorDecreaseGracePeriod", 0i32, 9.0f32),
+        aggro_per_damage: chain_f32(controller, "AggroFactorDamagePercentageMultiplier", 0i32, 3.0f32),
+        aggro_pack_share: chain_f32(controller, "AggroNotifyNeighborsMultiplier", 0i32, 0.5f32),
+        aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
     })
 }
 
@@ -202,17 +228,24 @@ priv fn first_attack(body: Vec<ChainLink>) -> (f32, f32) {
     (reach, damage)
 }
 
-/// A wild dino reacts to being hit, and so do the same-species wild dinos near it: runners run,
-/// fighters turn on the attacker.
+/// A wild dino reacts to being hit and grows angry at the attacker; same-species wild dinos near
+/// it share the anger by distance. Runners run, fighters turn on whoever they are angriest at.
+/// `damage` is what the hit took off.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::AddToAggro (0x005b0bf0) bNotifyNeighbors
 @budget(max_heap_allocs: 0)
-pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: i32) {
-    if attacker < 0i32 || attacker.to_u64() >= actors.len() { return }
+pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: i32, damage: f32) {
+    if attacker < 0i32 || attacker.to_u64() >= actors.len() || attacker.to_u64() == victim { return }
+    let max_health = actors.max_health[victim]
+    if max_health <= 0.0f32 { return }
+    let amount = damage / max_health * gp.ai[victim].aggro_per_damage
+    let list = gp.aggro[victim]
+    list.add(attacker, amount)
+    gp.aggro[victim] = list
     if gp.is_tamed[victim] != 0u8 {
         // Passive tames take it; the others turn on a hostile attacker.
         let au = attacker.to_u64()
         if gp.stance[victim] == STANCE_PASSIVE || gp.targeting_team[au] == gp.targeting_team[victim] { return }
-        engage(mut gp, victim, attacker, 12.0f32)
+        switch_target(mut gp, victim, attacker, 12.0f32)
         return
     }
     let range = gp.ai[victim].notify_range
@@ -221,11 +254,22 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     if range <= 0.0f32 { return }
     for j in 0..gp.len() {
         if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
-        if gp.species_id[j] != gp.species_id[victim] || gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 { continue }
-        if actors.kind[j] == KIND_PLAYER || gp.ai_state[j] == AI_STATE_AGGRO_CHASE || gp.ai_state[j] == AI_STATE_MELEE_ATTACK { continue }
+        if gp.species_id[j] != gp.species_id[victim] || gp.targeting_team[j] != gp.targeting_team[victim] { continue }
+        if gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
         let dx = actors.px[j] - actors.px[victim]
         let dy = actors.py[j] - actors.py[victim]
-        if dx * dx + dy * dy <= range2 { start_reaction(actors, mut gp, j, attacker) }
+        let dz = actors.pz[j] - actors.pz[victim]
+        let d2 = dx * dx + dy * dy + dz * dz
+        if d2 > range2 { continue }
+        let near = 1.0f32 - std.f32.sqrt(d2) / range
+        let falloff = gp.ai[victim].aggro_pack_falloff
+        let weight = if falloff == 1.0f32 { near } else { std.f32.pow(near, falloff) }
+        let heard = gp.aggro[j]
+        heard.add(attacker, amount * gp.ai[victim].aggro_pack_share * weight)
+        gp.aggro[j] = heard
+        if gp.ai_state[j] != AI_STATE_AGGRO_CHASE && gp.ai_state[j] != AI_STATE_MELEE_ATTACK && heard.of(attacker) > 0.0f32 {
+            start_reaction(actors, mut gp, j, attacker)
+        }
     }
 }
 
@@ -237,7 +281,7 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         gp.target_actor_idx[i] = attacker
         gp.ai_state_timer[i] = gp.ai[i].flee_secs
     } else {
-        engage(mut gp, i, attacker, 12.0f32)
+        switch_target(mut gp, i, angriest_at(actors, gp, i) ?? attacker, 12.0f32)
     }
 }
 

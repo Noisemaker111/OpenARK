@@ -1,0 +1,231 @@
+/// Who a dino is angry at and which of its cooked attacks it uses: stock's aggro list (built by
+/// damage, shared with nearby packmates, fading after a grace period) and its weighted choice
+/// among the `AttackInfos` that can reach.
+namespace blood_ark_server
+
+/// Entries kept per dino. Stock's list is unbounded; the weakest entry makes room here.
+pub const AGGRO_SLOTS: u64 = 6
+/// `AttackInfos` kept per dino; every stock dino cooks fewer.
+pub const ATTACK_SLOTS: u64 = 8
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) MinAggroValue, AggroToAddUponRemovingTarget, AggroToAddUponAcquiringTarget, BeyondTargetingRangeAggroAddition
+pub const MIN_AGGRO: f32 = -1.0f32
+pub const AGGRO_ON_DROPPING_TARGET: f32 = -0.15f32
+pub const AGGRO_ON_TAKING_TARGET: f32 = 0.17f32
+pub const AGGRO_BEYOND_SIGHT: f32 = -0.2f32
+
+pub const ATTACK_SKIP_UNTAMED: u8 = 1
+pub const ATTACK_SKIP_TAMED: u8 = 2
+pub const ATTACK_PLAYERS_ONLY: u8 = 4
+
+/// @derived ShooterGameServer.pdb FAggroEntry::FAggroEntry (0x005cdd50)
+@derive(Copy, Eq, Show)
+pub struct AggroEntry {
+    /// Actor row, `-1` for an empty slot.
+    pub who: i32
+    pub factor: f32
+    /// Seconds since the last time it was fed.
+    pub age: f32
+}
+
+@derive(Copy, Eq, Show)
+pub struct AggroList {
+    pub entries: [AggroEntry; 6]
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AggroEntries
+pub fn AggroList.empty() -> AggroList {
+    let none = AggroEntry { who: -1i32, factor: 0.0f32, age: 0.0f32 }
+    AggroList { entries: [none, none, none, none, none, none] }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0)
+pub fn AggroList.of(list: AggroList, who: i32) -> f32 {
+    for k in 0..AGGRO_SLOTS {
+        if list.entries[k].who == who { return list.entries[k].factor }
+    }
+    0.0f32
+}
+
+/// A new attacker starts at what it did; a known one adds up, never below `MinAggroValue`; fresh
+/// damage replaces a negative factor.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0)
+pub fn AggroList.add(mut list: AggroList, who: i32, amount: f32) {
+    if who < 0i32 || amount == 0.0f32 { return }
+    let free: u64 = AGGRO_SLOTS
+    let weakest: u64 = 0
+    for k in 0..AGGRO_SLOTS {
+        if list.entries[k].who == who {
+            let held = list.entries[k].factor
+            let next: f32 = if amount <= 0.0f32 || held >= 0.0f32 {
+                if held + amount >= MIN_AGGRO { held + amount } else { MIN_AGGRO }
+            } else { amount }
+            list.entries[k] = AggroEntry { who, factor: next, age: 0.0f32 }
+            return
+        }
+        if list.entries[k].who < 0i32 && free == AGGRO_SLOTS { free = k }
+        if list.entries[k].factor < list.entries[weakest].factor { weakest = k }
+    }
+    let slot = if free < AGGRO_SLOTS { free } else { weakest }
+    list.entries[slot] = AggroEntry { who, factor: amount, age: 0.0f32 }
+}
+
+/// After the grace period a factor drifts to zero at `speed` per second and is dropped there.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::UpdateAggro (0x005b37a0)
+@budget(max_heap_allocs: 0)
+pub fn AggroList.fade(mut list: AggroList, dt: f32, speed: f32, grace: f32) {
+    for k in 0..AGGRO_SLOTS {
+        let e = list.entries[k]
+        if e.who < 0i32 { continue }
+        let age = e.age + dt
+        let factor = e.factor
+        let gone = false
+        if age > grace {
+            if factor > 0.0f32 {
+                factor -= speed * dt
+                gone = factor < 0.0f32
+            } else {
+                factor += speed * dt
+                gone = factor > 0.0f32
+            }
+        }
+        list.entries[k] = if gone { AggroEntry { who: -1i32, factor: 0.0f32, age: 0.0f32 } } else { AggroEntry { who: e.who, factor, age } }
+    }
+}
+
+/// One cooked `FDinoAttackInfo` that does damage.
+/// @derived ShooterGameServer.pdb FDinoAttackInfo AttackWeight, AttackRange, MinAttackRange, AttackInterval, MeleeDamageAmount
+@derive(Copy, Eq, Show)
+pub struct AttackSpec {
+    pub weight: f32
+    pub min_range: f32
+    pub range: f32
+    pub interval: f32
+    pub damage: f32
+    pub flags: u8
+}
+
+/// @derived ShooterGameServer.pdb FDinoAttackInfo
+pub fn AttackSpec.none() -> AttackSpec {
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8 }
+}
+
+/// The attacks the AI may use: not `bSkipAI`, and doing damage (roars and stance changes are not
+/// simulated). Returns them with their number.
+/// @derived cooked APrimalDinoCharacter::AttackInfos (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
+pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
+    let none = AttackSpec.none()
+    let out = [none, none, none, none, none, none, none, none]
+    let count = 0u8
+    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (out, count) }
+    let .Array { items } = v else { return (out, count) }
+    for i in 0..items.len() {
+        if count.to_u64() >= ATTACK_SLOTS { break }
+        let .Struct { props } = items[i] else { continue }
+        let a = AttackSpec.none()
+        let skip_ai = false
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = body[c].pkg.name(p.name)
+            let on = if p.tag is .Bool { value } { value != 0u8 } else { false }
+            if name == "AttackWeight" { a.weight = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "AttackRange" { a.range = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "MinAttackRange" { a.min_range = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "MeleeDamageAmount" { a.damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
+            else if name == "bSkipAI" { skip_ai = on }
+            else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
+            else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
+            else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY }
+        }
+        if skip_ai || a.damage <= 0.0f32 || a.range <= 0.0f32 || a.weight <= 0.0f32 { continue }
+        out[count.to_u64()] = a
+        count += 1u8
+    }
+    (out, count)
+}
+
+/// The weighted pick among the attacks that reach `distance`, are off their interval and allowed
+/// against this target; `.None` when all of them must wait. `roll` is uniform in `[0, 1)`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
+@budget(max_heap_allocs: 0)
+pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], distance: f32, tamed: bool, at_player: bool, roll: f32) -> Option<u64> {
+    let total = 0.0f32
+    let mask = 0u32
+    for k in 0..ai.attack_count.to_u64() {
+        let a = ai.attacks[k]
+        if ready_in[k] > 0.0f32 || distance < a.min_range || distance > a.range * 1.15f32 { continue }
+        if (tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u8) || (!tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u8) { continue }
+        if !at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u8 { continue }
+        total += a.weight
+        mask = mask | (1u32 << k.to_u32())
+    }
+    if total <= 0.0f32 { return .None }
+    let at = roll * total
+    let seen = 0.0f32
+    let last: Option<u64> = .None
+    for k in 0..ai.attack_count.to_u64() {
+        if (mask & (1u32 << k.to_u32())) == 0u32 { continue }
+        seen += ai.attacks[k].weight
+        last = .Some(k)
+        if at <= seen { break }
+    }
+    last
+}
+
+/// Turns `i` on `target`, feeding the aggro list the way taking and dropping a target does.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70)
+@budget(max_heap_allocs: 0)
+pub fn switch_target(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
+    let old = gp.target_actor_idx[i]
+    if old != target {
+        let list = gp.aggro[i]
+        if old >= 0i32 { list.add(old, AGGRO_ON_DROPPING_TARGET) }
+        list.add(target, AGGRO_ON_TAKING_TARGET)
+        gp.aggro[i] = list
+    }
+    engage(mut gp, i, target, secs)
+}
+
+/// The living attacker with the most aggro on `i` (less a fifth beyond sight), nearest first on a
+/// tie. Stock weighs this by a per-target desire that is taken as equal here.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), GetTargetingDesire (0x005aabd0) AggroFactorDesirabilityMultiplier
+@budget(max_heap_allocs: 0)
+pub fn angriest_at(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> Option<i32> {
+    let best: Option<i32> = .None
+    let best_score = 0.0f32
+    let best_d2 = 0.0f32
+    for k in 0..AGGRO_SLOTS {
+        let e = gp.aggro[i].entries[k]
+        if e.who < 0i32 || e.factor <= 0.0f32 { continue }
+        let j = e.who.to_u64()
+        if j == i || j >= actors.len() || gp.is_dead[j] != 0u8 { continue }
+        let dx = actors.px[j] - actors.px[i]
+        let dy = actors.py[j] - actors.py[i]
+        let d2 = dx * dx + dy * dy
+        let sight = gp.ai[i].sight_range
+        let score = e.factor + (if sight > 0.0f32 && d2 > sight * sight { AGGRO_BEYOND_SIGHT } else { 0.0f32 })
+        if best.is_none() || score > best_score || (score == best_score && d2 < best_d2) {
+            best = .Some(e.who)
+            best_score = score
+            best_d2 = d2
+        }
+    }
+    best
+}
+
+/// One swing: the chosen attack's damage, scaled as the dino's own melee damage was.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, APrimalDinoCharacter::DoAttack
+pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, target: u64, distance: f32, tick_num: u64, mults: GameplayMultipliers) -> bool {
+    let damage = gp.base_melee_damage[i]
+    if gp.ai[i].attack_count > 0u8 {
+        let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
+        let .Some(k) = choose_attack(gp.ai[i], gp.attack_ready[i], distance, gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
+        let own = gp.ai[i].melee_damage
+        damage = if own > 0.0f32 { gp.ai[i].attacks[k].damage * (damage / own) } else { gp.ai[i].attacks[k].damage }
+        gp.attack_ready[i][k] = gp.ai[i].attacks[k].interval
+    }
+    let _ = apply_damage_and_torpor(mut actors, mut gp, target, i.to_i32(), damage, damage * 0.25f32, mults)
+    gp.attack_cooldown[i] = 1.1f32
+    true
+}

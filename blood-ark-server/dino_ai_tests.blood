@@ -119,3 +119,44 @@ test "whistles move, hold, recall and set the stance of the whistler's own tames
     actors.px[0] = 100000.0f32
     assert whistle(mut actors, mut gp, 0u64, ORDER_NEUTRAL, .None, -1i32, nowhere) == 0u32
 }
+
+test "damage builds aggro that packmates share by distance and that fades; a Raptor weighs its cooked attacks" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(raptor) = load_dino_ai(roots, species_asset(SPECIES_RAPTOR).bp_package, load_team_rules(roots)) else { assert false; return }
+        // Bite and Pounce; the roar does no damage and the fourth entry is `bSkipAI`.
+        assert raptor.attack_count == 2u8 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32
+        let ready = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+        // Pounce cooks `bSkipUntamed`: only a tame picks it, and not again inside its interval.
+        assert choose_attack(raptor, ready, 200.0f32, false, true, 0.99f32) == .Some(0u64)
+        assert choose_attack(raptor, ready, 200.0f32, true, false, 0.99f32) == .Some(1u64)
+        ready[1] = 5.0f32
+        assert choose_attack(raptor, ready, 200.0f32, true, false, 0.99f32) == .Some(0u64)
+        assert choose_attack(raptor, ready, 2000.0f32, false, true, 0.5f32) == .None
+
+        let (actors, gp) = herd(3u64)
+        for i in 1..gp.len() {
+            gp.ai[i] = DinoAi.unread()
+            gp.ai[i].notify_range = 2000.0f32
+            gp.temperament[i] = TEMPER_NEUTRAL
+        }
+        let tenth = actors.max_health[1] * 0.1f32
+        react_to_hit(mut actors, mut gp, 1u64, 0i32, tenth)
+        // A tenth of its health is 0.3 aggro, plus 0.17 for taking the attacker as target.
+        assert f32_abs(gp.aggro[1].of(0i32) - 0.47f32) < 0.001f32
+        // 500 cm away hears half of it, scaled by the distance left of 2000.
+        assert f32_abs(gp.aggro[2].of(0i32) - (0.3f32 * 0.5f32 * 0.75f32 + 0.17f32)) < 0.001f32
+        assert gp.aggro[3].of(0i32) < gp.aggro[2].of(0i32)
+
+        // A second attacker that hurts more takes over.
+        react_to_hit(mut actors, mut gp, 1u64, 3i32, actors.max_health[1] * 0.5f32)
+        assert angriest_at(actors, gp, 1u64) == .Some(3i32) && gp.target_actor_idx[1] == 3i32
+
+        // Nine seconds of grace, then 0.1 a second.
+        let list = gp.aggro[2]
+        list.fade(9.0f32, 0.1f32, 9.0f32)
+        assert list.of(0i32) > 0.28f32
+        list.fade(3.0f32, 0.1f32, 9.0f32)
+        assert list.of(0i32) == 0.0f32
+    }
+}

@@ -117,7 +117,7 @@ priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
     placed.push(rock)
     let srv = ArkServer.new("Saved", "TheIsland", 17793u16, WorldActor.SoA.with_capacity(0u64))
     srv.on_fixture = true
-    srv.load_cooked_content("")
+    srv.dino_registry.roots = find_ark_content_roots("")
     srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
     srv.foliage = FoliageHarvestGrid.from_raw_instances(placed.clone(), FOLIAGE_DEFAULT_REGROW_SECS)
     srv.restore_depleted_nodes([DepletedNode { x: 900.0f32, y: 0.0f32, z: 0.0f32, remaining: 4321.0f32 }].to_vec())
@@ -133,7 +133,7 @@ priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
 
     let back = ArkServer.new("Restarted", "TheIsland", 17794u16, WorldActor.SoA.with_capacity(0u64))
     back.on_fixture = true
-    back.load_cooked_content("")
+    back.dino_registry.roots = find_ark_content_roots("")
     back.foliage = FoliageHarvestGrid.from_raw_instances(placed, FOLIAGE_DEFAULT_REGROW_SECS)
     let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
     assert loaded && back.structures.structures.len() == 1u64
