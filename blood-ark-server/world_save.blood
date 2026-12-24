@@ -605,7 +605,7 @@ pub fn sync_live_world_into_save_indexed(
             ws_set_u16_array(mut save, mut idx, obj_idx, "WildStatPoints", spts)
         }
         if i < metadata.len() {
-            if !metadata[i].tamed_name.is_empty() {
+            if !metadata[i].tamed_name.is_empty() || ws_find_prop(save, save.objects[obj_idx], "TamedName", 0i32) is .Some {
                 ws_set_str(mut save, mut idx, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
             }
             if !metadata[i].tamer_string.is_empty() {
@@ -630,6 +630,7 @@ pub fn sync_live_world_into_save_indexed(
                 ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
             }
             save_craft_queue(mut save, mut idx, obj_idx, inv)
+            ws_set_custom_folders(mut save, mut idx, obj_idx, inv.folders)
             if actors.kind[i] == KIND_PLAYER && !inv.unlocked_engrams.is_empty() {
                 ws_set_u16_array(mut save, mut idx, obj_idx, "UnlockedEngrams", inv.unlocked_engrams.clone())
             }
@@ -1027,6 +1028,7 @@ pub fn sync_structures_into_save_indexed(
             }
             ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
             save_craft_queue(mut save, mut idx, obj_idx, inv)
+            ws_set_custom_folders(mut save, mut idx, obj_idx, inv.folders)
         }
         if !s.destroyed {
             structs_synced += 1u64
@@ -1176,6 +1178,7 @@ fn hydrate_inventory_from_save_object(
         inv.unlocked_engrams = move engrams
     }
     load_craft_queue(save, obj, mut inv)
+    inv.folders = ws_read_custom_folders(save, obj)
     let item_refs = ws_read_obj_array_indices(save, obj, "InventoryItems")
     let max_seq = 1u32
     for ri in 0..item_refs.len() {

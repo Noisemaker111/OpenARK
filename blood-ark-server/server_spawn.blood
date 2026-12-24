@@ -109,7 +109,7 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.send_pc_rpc(pi, "ClientGotoState", encode_client_goto_state_args("Playing"))
     let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
-    let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", encode_client_send_folder_data_args(inv_comp_guid))
+    let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", srv.folder_data_args(pi, inv_comp_guid))
     // `ClientSetHUD` / `ClientSetHUDAndInitUIScenes` wait for `ServerNotifyLoadedWorld`, so
     // `AShooterHUD::InitUIScenes` runs after the final map `UWorld` viewport is laid out (otherwise
     // `bInitializedUIScenes` latches true on an uninitialized HUD).

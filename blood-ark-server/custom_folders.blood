@@ -1,0 +1,246 @@
+/// Custom inventory folders and the text box calls: create, fill and delete folders, name a tame.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FServerCustomFolder InventoryCompType, FolderName, CustomFolderItemIds
+@derive(Eq, Show)
+pub struct CustomFolder {
+    pub comp_type: i32
+    pub name: str
+    pub item_ids: Vec<ItemNetId>
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation CustomFolderItems.Num < 0x14
+pub const MAX_CUSTOM_FOLDERS: u64 = 20u64
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation FString::Left(Name, 0x18)
+const FOLDER_NAME_CHARS: u64 = 24u64
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessEditText squared reach 1e8
+const TAME_RENAME_REACH_SQ: f32 = 100000000.0f32
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ClientAddFolderToInventoryComponent 126, ServerAddItemToCustomFolder 249, ServerDeleteCustomFolder 262, ServerDeleteItemFromCustomFolder 263, ServerNotifyEditText 284
+pub fn add_folder_rpcs(mut c: ClassNetCache) {
+    let added = Vec.with_capacity<RpcParamDef>(3u64)
+    added.push(RpcParamDef { name: "forInventory", ty: .Object })
+    added.push(RpcParamDef { name: "NewCustomFolderName", ty: .Str })
+    added.push(RpcParamDef { name: "InventoryCompType", ty: .Int32 })
+    c.add_rpc(126u32, "ClientAddFolderToInventoryComponent", 0x01020CC0u32, move added)
+    c.add_rpc(249u32, "ServerAddItemToCustomFolder", 0x00220CC0u32, folder_item_params())
+    let gone = Vec.with_capacity<RpcParamDef>(3u64)
+    gone.push(RpcParamDef { name: "forInventory", ty: .Object })
+    gone.push(RpcParamDef { name: "CFolderName", ty: .Str })
+    gone.push(RpcParamDef { name: "InventoryCompType", ty: .Int32 })
+    c.add_rpc(262u32, "ServerDeleteCustomFolder", 0x00220CC0u32, move gone)
+    c.add_rpc(263u32, "ServerDeleteItemFromCustomFolder", 0x00220CC0u32, folder_item_params())
+    let edit = Vec.with_capacity<RpcParamDef>(6u64)
+    edit.push(RpcParamDef { name: "TextToUse", ty: .Str })
+    edit.push(RpcParamDef { name: "checkedBox", ty: .Bool })
+    edit.push(RpcParamDef { name: "ForObjectClass", ty: .ClassRef })
+    edit.push(RpcParamDef { name: "ExtraID1", ty: .UInt32 })
+    edit.push(RpcParamDef { name: "ExtraID2", ty: .UInt32 })
+    edit.push(RpcParamDef { name: "ForObject", ty: .Object })
+    c.add_rpc(284u32, "ServerNotifyEditText", 0x00220CC0u32, move edit)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemToCustomFolder forInventory, CFolderName, InventoryCompType, ItemId
+priv fn folder_item_params() -> Vec<RpcParamDef> {
+    let p = Vec.with_capacity<RpcParamDef>(4u64)
+    p.push(RpcParamDef { name: "forInventory", ty: .Object })
+    p.push(RpcParamDef { name: "CFolderName", ty: .Str })
+    p.push(RpcParamDef { name: "InventoryCompType", ty: .Int32 })
+    p.push(RpcParamDef { name: "ItemId", ty: .Struct { kind: .ItemNetId } })
+    p
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CustomFolderItems
+priv fn ArkServer.folders_at(srv: ArkServer, at: InventoryRef) -> Vec<CustomFolder> {
+    match at {
+        .Actor { i } => srv.inventories[i].folders.clone()
+        .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { inv.folders.clone() } else { Vec.new<CustomFolder>() }
+        .Bag { i } => srv.structures.death_bags[i].inventory.folders.clone()
+        .Crate { i } => srv.world_events.crates[i].inventory.folders.clone()
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CustomFolderItems
+priv fn ArkServer.set_folders_at(mut srv: ArkServer, at: InventoryRef, move folders: Vec<CustomFolder>) {
+    match at {
+        .Actor { i } => srv.inventories[i].folders = move folders
+        .Structure { i } => {
+            if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
+                inv.folders = move folders
+                srv.structures.structures[i].inventory = .Some(move inv)
+            }
+        }
+        .Bag { i } => srv.structures.death_bags[i].inventory.folders = move folders
+        .Crate { i } => srv.world_events.crates[i].inventory.folders = move folders
+    }
+}
+
+/// An inventory this survivor may rearrange: their own, or one they may take from.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems
+priv fn ArkServer.folder_inventory(srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid) -> Option<InventoryRef> {
+    if comp == srv.peers[pi].inv_comp_guid { return .Some(.Actor { i: ai }) }
+    if srv.inventory_access(ai, comp) != .Some(true) { return .None }
+    srv.inventory_ref(comp)
+}
+
+/// `ClientSendFolderData` for the inventory with component `comp`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070)
+pub fn ArkServer.folder_data_args(srv: ArkServer, pi: u64, comp: NetworkGuid) -> Vec<RepPropValue> {
+    let at: Option<InventoryRef> = if comp == srv.peers[pi].inv_comp_guid {
+        if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() { .Some(.Actor { i: ai }) } else { .None }
+    } else { srv.inventory_ref(comp) }
+    let list = Vec.new<RepPropValue>()
+    if at is .Some(found) {
+        let folders = srv.folders_at(found)
+        for f in 0..folders.len() {
+            let ids = Vec.new<RepPropValue>()
+            for i in 0..folders[f].item_ids.len() { ids.push(folders[f].item_ids[i].to_prop_value()) }
+            let fields = Vec.with_capacity<RepPropValue>(3u64)
+            fields.push(.Int32 { v: folders[f].comp_type })
+            fields.push(.Str { v: folders[f].name.clone() })
+            fields.push(.Array { items: move ids })
+            list.push(.Struct { fields: move fields })
+        }
+    }
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: comp })
+    args.push(.Array { items: move list })
+    args
+}
+
+/// The item ids held by folders called `name`, for a folder-limited transfer or drop.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20) CurrentCustomFolderFilter
+pub fn ActorInventory.folder_items(inv: ActorInventory, name: str) -> Vec<ItemNetId> {
+    let out = Vec.new<ItemNetId>()
+    for f in 0..inv.folders.len() {
+        if inv.folders[f].name.lower() != name.lower() { continue }
+        for i in 0..inv.folders[f].item_ids.len() { out.push(inv.folders[f].item_ids[i]) }
+    }
+    out
+}
+
+/// Puts `item` in the folder of that name and takes it out of every other folder of the same kind.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteAddItemToCustomFolder
+pub fn add_to_folder(mut folders: Vec<CustomFolder>, comp_type: i32, name: str, item: ItemNetId) {
+    for f in 0..folders.len() {
+        if folders[f].comp_type != comp_type { continue }
+        if folders[f].name.lower() == name.lower() {
+            if !folders[f].item_ids.contains(item) { folders[f].item_ids.push(item) }
+        } else {
+            remove_folder_item(mut folders, f, item)
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteAddItemToCustomFolder CustomFolderItemIds.RemoveAt
+priv fn remove_folder_item(mut folders: Vec<CustomFolder>, f: u64, item: ItemNetId) {
+    let kept = Vec.new<ItemNetId>()
+    for i in 0..folders[f].item_ids.len() {
+        if folders[f].item_ids[i] != item { kept.push(folders[f].item_ids[i]) }
+    }
+    folders[f].item_ids = move kept
+}
+
+/// The folder calls and the text box; false when `rpc` is none of them.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemToCustomFolder_Implementation, ServerDeleteCustomFolder_Implementation, ServerDeleteItemFromCustomFolder_Implementation, ServerNotifyEditText_Implementation
+pub fn ArkServer.handle_folder_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    let name = rpc.function_name.clone()
+    let ours = name == "ServerAddItemToCustomFolder" || name == "ServerDeleteCustomFolder" || name == "ServerDeleteItemFromCustomFolder" || name == "ServerNotifyEditText"
+    if !ours { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return true }
+    if name == "ServerNotifyEditText" {
+        srv.notify_edit_text(pi, ai, rpc)
+        return true
+    }
+    if rpc.args.len() < 3u64 { return true }
+    let .Object { v: comp } = rpc.args[0] else { return true }
+    let .Str { v: folder } = rpc.args[1] else { return true }
+    let .Int32 { v: comp_type } = rpc.args[2] else { return true }
+    let .Some(at) = srv.folder_inventory(pi, ai, comp) else { return true }
+    let folders = srv.folders_at(at)
+    if name == "ServerDeleteCustomFolder" {
+        let kept = Vec.new<CustomFolder>()
+        for f in 0..folders.len() {
+            if folders[f].comp_type != comp_type || folders[f].name.lower() != folder.lower() { kept.push(folders[f].clone()) }
+        }
+        srv.set_folders_at(at, move kept)
+        return true
+    }
+    if rpc.args.len() < 4u64 { return true }
+    let .Some(item) = parse_item_net_id(rpc.args[3]) else { return true }
+    if name == "ServerAddItemToCustomFolder" {
+        add_to_folder(mut folders, comp_type, folder, item)
+    } else {
+        for f in 0..folders.len() {
+            if folders[f].comp_type == comp_type && folders[f].name.lower() == folder.lower() { remove_folder_item(mut folders, f, item) }
+        }
+    }
+    srv.set_folders_at(at, move folders)
+    true
+}
+
+/// The text box names a new folder on an inventory, or a tame.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation
+priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc) {
+    if rpc.args.len() < 6u64 { return }
+    let .Str { v: text } = rpc.args[0] else { return }
+    let .UInt32 { v: extra } = rpc.args[3] else { return }
+    let .Object { v: target } = rpc.args[5] else { return }
+    let class = srv.class_package(rpc.args[2]) ?? ""
+    if class.contains("Inventory") {
+        srv.create_folder(pi, ai, target, text, extra)
+    } else if srv.find_dino_actor_by_guid(pi, target) is .Some(i) {
+        srv.rename_tame(ai, i, text)
+    } else {
+        srv.not_1to1("edit-text", "item and sign text are not stored")
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation FString::Trim, Left, ClientAddFolderToInventoryComponent
+priv fn ArkServer.create_folder(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, text: str, comp_type: u32) {
+    let .Some(at) = srv.folder_inventory(pi, ai, comp) else { return }
+    let (name, _) = first_chars(text.trim(), FOLDER_NAME_CHARS)
+    let folders = srv.folders_at(at)
+    if name.is_empty() || folders.len() >= MAX_CUSTOM_FOLDERS { return }
+    for f in 0..folders.len() {
+        if folders[f].name.lower() == name.lower() { return }
+    }
+    let kind = comp_type.to_i32()
+    folders.push(CustomFolder { comp_type: kind, name: name.clone(), item_ids: Vec.new<ItemNetId>() })
+    srv.set_folders_at(at, move folders)
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: comp })
+    args.push(.Str { v: name })
+    args.push(.Int32 { v: kind })
+    let _ = srv.send_pc_rpc(pi, "ClientAddFolderToInventoryComponent", args)
+}
+
+/// The text with line breaks gone, cut to `limit` characters, and how many it kept.
+/// @derived ShooterGameServer.pdb UVictoryCore::StripNewlineCharacters, FString::Left
+priv fn first_chars(text: str, limit: u64) -> (str, u64) {
+    let flat = text.replace("\n", "").replace("\r", "")
+    let taken = 0u64
+    let end = 0u64
+    for ch in flat.chars() {
+        if taken == limit { break }
+        end += if ch < 0x80u32 { 1u64 } else if ch < 0x800u32 { 2u64 } else if ch < 0x10000u32 { 3u64 } else { 4u64 }
+        taken += 1u64
+    }
+    (flat[0u64..end].clone(), taken)
+}
+
+/// A tame of the survivor's tribe within reach takes the name; under two characters clears it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessEditText, NetUpdateDinoNameStrings
+priv fn ArkServer.rename_tame(mut srv: ArkServer, ai: u64, i: u64, text: str) {
+    if i >= srv.gameplay.len() || i >= srv.metadata.len() || srv.gameplay.is_tamed[i] == 0u8 { return }
+    if srv.gameplay.targeting_team[i] != srv.gameplay.targeting_team[ai] { return }
+    let dx = srv.actors.px[i] - srv.actors.px[ai]
+    let dy = srv.actors.py[i] - srv.actors.py[ai]
+    let dz = srv.actors.pz[i] - srv.actors.pz[ai]
+    if dx * dx + dy * dy + dz * dz > TAME_RENAME_REACH_SQ { return }
+    let (name, length) = first_chars(text.trim(), FOLDER_NAME_CHARS)
+    srv.metadata[i].tamed_name = if length < 2u64 { "" } else { name }
+}

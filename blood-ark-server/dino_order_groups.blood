@@ -87,7 +87,7 @@ priv fn group_params(entry: str, ty: RepPropType) -> Vec<RpcParamDef> {
 
 /// The package path of the class `value` names: a class path the client sent, or a known GUID.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
-priv fn ArkServer.class_package(srv: ArkServer, value: RepPropValue) -> Option<str> {
+fn ArkServer.class_package(srv: ArkServer, value: RepPropValue) -> Option<str> {
     let path = match value {
         .Str { v } => v.clone()
         .Object { v } => {

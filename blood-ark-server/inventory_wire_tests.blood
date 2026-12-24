@@ -198,3 +198,132 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
     assert played
     }
 }
+
+priv fn edit_args(text: str, class: NetworkGuid, target: NetworkGuid) -> Vec<RepPropValue> {
+    [RepPropValue.Str { v: text.clone() }, .Bool { v: false }, .Object { v: class }, .UInt32 { v: 1u32 }, .UInt32 { v: 0u32 }, .Object { v: target }]
+}
+
+/// What the client was told about folders since it last looked.
+priv fn read_folder_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> str needs { std.sys.Net } {
+    let nc = build_player_controller_net_cache()
+    add_folder_rpcs(mut nc)
+    let mv = build_character_movement_net_cache()
+    let layout = build_player_controller_layout()
+    let news = ""
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try {
+                .Some(process_actor_bunch(b, pc, false, layout, nc, mv, mut props, mut pm, mut cache)?)
+            } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } {
+                    if rpc.function_name == "ClientAddFolderToInventoryComponent" && rpc.args[1] is .Str { v } { news = "${news}added $v;" }
+                    if rpc.function_name == "ClientSendFolderData" && rpc.args[1] is .Array { items } {
+                        for f in 0..items.len() {
+                            let .Struct { fields } = items[f] else { continue }
+                            let name = if fields[1] is .Str { v } { v.clone() } else { "" }
+                            let held = if fields[2] is .Array { items: ids } { ids.len() } else { 0u64 }
+                            news = "${news}$name=$held;"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    news
+}
+
+test "over UDP the text box makes folders and names a tame, folders limit drop all, and both survive a reload" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_folders")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Folder parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let (conn, pm, cache, pc, _, dino) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000782", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        add_folder_rpcs(mut nc)
+        let own = srv.peers[0].inv_comp_guid
+        let (_, inv_class, _) = srv.guid_cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", Guid.zero())
+        let (_, seen, _) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", Guid.zero())
+        assert seen.val != 0u32
+        srv.inventories[ai].items.clear()
+        let (stone, _, _) = srv.inventories[ai].add_item(ITEM_STONE, 7u32, -1i32)
+        let (wood, _, _) = srv.inventories[ai].add_item(ITEM_WOOD, 4u32, -1i32)
+        for text in ["  Rocks  ", "Bits", "rocks"] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args(text.clone(), inv_class, own), mut pm, cache)?
+        }
+        srv.poll_udp(qfd, gfd, 2u64)
+        srv.replicate_tick(gfd)
+        assert read_folder_news(cfd, mut conn, pc, mut pm, mut cache) == "added Rocks;added Bits;"
+        // A stack sits in one folder of its kind: moving the stone to Rocks takes it out of Bits.
+        for (folder, item) in [("Bits", stone), ("Bits", wood), ("rocks", stone)] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: folder.clone() }, .Int32 { v: 1i32 }, item.to_prop_value()], mut pm, cache)?
+        }
+        let ask = ServerRequestActorItemsArgs { for_inventory: own, inventory_items: true, is_first_spawn: false }.to_rpc_args()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestActorItems", ask, mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 3u64)
+        srv.replicate_tick(gfd)
+        assert read_folder_news(cfd, mut conn, pc, mut pm, mut cache) == "Rocks=1;Bits=1;"
+
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestDropAllItems", [RepPropValue.Str { v: "Rocks" }, .Str { v: "" }], mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteItemFromCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 4u64)
+        assert srv.inventories[ai].count_kind(ITEM_STONE) == 0u32 && srv.inventories[ai].count_kind(ITEM_WOOD) == 4u32
+        assert srv.inventories[ai].folders[1].item_ids.is_empty()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "rocks" }, .Int32 { v: 1i32 }], mut pm, cache)?
+
+        // The text box on a tame of the tribe names it.
+        srv.gameplay.is_tamed[0] = 1u8
+        srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
+        srv.actors.px[0] = srv.actors.px[ai] + 200.0f32
+        srv.actors.py[0] = srv.actors.py[ai]
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args("Pebble the unstoppable dodo", NetworkGuid.invalid(), dino), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 5u64)
+        assert srv.metadata[0].tamed_name == "Pebble the unstoppable d"
+
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Folder restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        assert try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        let kept: bool = for i in 0..back.inventories.len() {
+            let f = back.inventories[i].folders.clone()
+            if f.len() == 1u64 && f[0].name == "Bits" && f[0].comp_type == 1i32 && f[0].item_ids.len() == 1u64 && f[0].item_ids[0] == wood { break true }
+        } else { false }
+        assert kept
+        let named: bool = for i in 0..back.metadata.len() {
+            if back.metadata[i].tamed_name == "Pebble the unstoppable d" { break true }
+        } else { false }
+        assert named
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

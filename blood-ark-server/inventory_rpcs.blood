@@ -144,6 +144,7 @@ priv fn arg_text(args: Vec<RepPropValue>, i: u64) -> str {
 /// Handles the inventory verbs; false when `rpc` is none of them.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20)
 pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if srv.handle_folder_rpc(pi, rpc) { return true }
     let name = rpc.function_name.clone()
     let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory" || name == "ServerRemovePawnItem" || name == "ServerRequestRemoveWeaponClipAmmo"
     if !ours { return false }
@@ -200,11 +201,13 @@ priv fn ArkServer.name_passes(srv: ArkServer, kind: u16, filter: str) -> bool ne
 
 /// Stacks a bulk verb may move: not engrams, not default items, nothing worn or held.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) bIgnorEquippedItems
-priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
+priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, folder: str, name_filter: str) -> Vec<ItemNetId> needs { std.sys.Fs } {
     let out = Vec.new<ItemNetId>()
+    let in_folder = inv.folder_items(folder)
     for i in 0..inv.items.len() {
         let it = inv.items[i]
         if it.is_engram || !it.allow_removal || it.equipped || inv.equipped_item_id == .Some(it.id) { continue }
+        if !folder.is_empty() && !in_folder.contains(it.id) { continue }
         if srv.name_passes(it.kind, name_filter) { out.push(it.id) }
     }
     out
@@ -212,11 +215,6 @@ priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, name_filter: 
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20), ServerTransferAllFromRemoteInventory_Implementation (0x00e59000)
 priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, outward: bool, folder: str, name_filter: str) needs { std.sys.Fs } {
-    // Custom folders are not kept by this server, so a folder-limited transfer moves nothing.
-    if !folder.is_empty() {
-        srv.not_1to1("inventory-custom-folders", "custom folders are not stored: a folder-filtered transfer all is refused")
-        return
-    }
     let .Some(other) = srv.inventory_ref(comp) else { return }
     if outward && (other is .Bag { .. } || other is .Crate { .. }) { return }
     if srv.inventory_access(ai, comp) != .Some(true) { return }
@@ -231,10 +229,10 @@ priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
     let (from, to) = if outward { (own, other) } else { (other, own) }
     srv.refresh_inventory(from, .Some(pi))
     let ids: Vec<ItemNetId> = match from {
-        .Actor { i } => srv.bulk_stacks(srv.inventories[i], name_filter)
-        .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { srv.bulk_stacks(inv, name_filter) } else { Vec.new<ItemNetId>() }
-        .Bag { i } => srv.bulk_stacks(srv.structures.death_bags[i].inventory, name_filter)
-        .Crate { i } => srv.bulk_stacks(srv.world_events.crates[i].inventory, name_filter)
+        .Actor { i } => srv.bulk_stacks(srv.inventories[i], folder, name_filter)
+        .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { srv.bulk_stacks(inv, folder, name_filter) } else { Vec.new<ItemNetId>() }
+        .Bag { i } => srv.bulk_stacks(srv.structures.death_bags[i].inventory, folder, name_filter)
+        .Crate { i } => srv.bulk_stacks(srv.world_events.crates[i].inventory, folder, name_filter)
     }
     for k in 0..ids.len() {
         let show_hud = from is .Crate { .. }
@@ -257,10 +255,6 @@ fn ArkServer.note_dino_deposit(mut srv: ArkServer, ai: u64, dst: u64) {
 /// remote form empties a creature's inventory, never a structure's.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDropAllItems_Implementation (0x00e72aa0), ServerRequestRemoteDropAllItems_Implementation (0x00e726f0)
 priv fn ArkServer.drop_all(mut srv: ArkServer, pi: u64, ai: u64, remote: Option<NetworkGuid>, folder: str, name_filter: str) needs { std.sys.Fs } {
-    if !folder.is_empty() {
-        srv.not_1to1("inventory-custom-folders", "custom folders are not stored: a folder-filtered drop all is refused")
-        return
-    }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let now = srv.world_time_secs()
     if srv.environment.drop_all_secs.lookup(steam) is .Some(last) && now - last < DROP_ALL_COOLDOWN_SECS { return }
@@ -272,7 +266,7 @@ priv fn ArkServer.drop_all(mut srv: ArkServer, pi: u64, ai: u64, remote: Option<
     srv.environment.drop_all_secs.insert(steam, now)
     let at: InventoryRef = .Actor { i: owner }
     srv.refresh_inventory(at, .Some(pi))
-    let ids = srv.bulk_stacks(srv.inventories[owner], name_filter)
+    let ids = srv.bulk_stacks(srv.inventories[owner], folder, name_filter)
     if ids.is_empty() { return }
     let chosen = srv.inventories[owner].clone()
     let kept = Vec.new<InventoryItem>()

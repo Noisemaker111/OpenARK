@@ -769,6 +769,27 @@ pub fn parse_ark_save(data: [u8]) -> ArkSave fails { SaveError } {
     }
 }
 
+/// The value of an `ArrayProperty` of structs: the count, then each element up to "None".
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty (UE 4.5 has no inner tag)
+pub fn encode_struct_array(elements: Vec<Vec<SaveProperty>>, none: NameRef) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    write_i32_le(mut b, elements.len().to_i32())
+    for i in 0..elements.len() { write_tagged_properties(mut b, elements[i], none) }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty
+pub fn decode_struct_array(save: ArkSave, value: Vec<u8>) -> Vec<Vec<SaveProperty>> fails { SaveError } {
+    let r = SaveReader.new(value.len())
+    let count = r.i32(value.view_of())?
+    let kinds = build_tag_kind_table(save.names)
+    let out = Vec.new<Vec<SaveProperty>>()
+    for _ in 0..count {
+        out.push(read_tagged_properties(mut r, value.view_of(), save.names, kinds)?)
+    }
+    out
+}
+
 priv fn write_tagged_properties(mut b: std.bytes.Bytes, props: Vec<SaveProperty>, end_name: NameRef) {
     for i in 0..props.len() {
         let p = props[i]

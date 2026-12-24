@@ -1,0 +1,85 @@
+/// Custom folders in the world save: `CustomFolderItems`, an array of `FServerCustomFolder`, beside
+/// the inventory's items.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FPropertyTag::SerializeTaggedProperty (0x01f73b00)
+priv fn folder_prop(mut save: ArkSave, mut idx: SavePatchIndex, name: str, ty: str, tag: PropertyTag, move value: Vec<u8>) -> SaveProperty {
+    let nref = ws_intern_name_idx(mut save, mut idx, name)
+    let tref = ws_intern_name_idx(mut save, mut idx, ty)
+    SaveProperty { name: nref, ty: tref, size: value.len().to_i32(), index: 0i32, tag, value }
+}
+
+/// @derived ShooterGameServer.pdb UIntProperty::SerializeItem (four little-endian bytes)
+priv fn folder_int_bytes(v: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Writes the folders of the inventory saved on object `obj_idx`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CustomFolderItems, FServerCustomFolder InventoryCompType, FolderName, CustomFolderItemIds (FItemNetID ItemID1, ItemID2)
+pub fn ws_set_custom_folders(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, folders: Vec<CustomFolder>) {
+    if folders.is_empty() && ws_find_prop(save, save.objects[obj_idx], "CustomFolderItems", 0i32) is .None { return }
+    let none = ws_intern_name_idx(mut save, mut idx, "None")
+    let struct_type = ws_intern_name_idx(mut save, mut idx, "StructProperty")
+    let elements = Vec.new<Vec<SaveProperty>>()
+    for f in 0..folders.len() {
+        let ids = Vec.new<Vec<SaveProperty>>()
+        for i in 0..folders[f].item_ids.len() {
+            let id = Vec.with_capacity<SaveProperty>(2u64)
+            id.push(folder_prop(mut save, mut idx, "ItemID1", "UInt32Property", .None, folder_int_bytes(folders[f].item_ids[i].item_id1)))
+            id.push(folder_prop(mut save, mut idx, "ItemID2", "UInt32Property", .None, folder_int_bytes(folders[f].item_ids[i].item_id2)))
+            ids.push(move id)
+        }
+        let one = Vec.with_capacity<SaveProperty>(3u64)
+        one.push(folder_prop(mut save, mut idx, "InventoryCompType", "IntProperty", .None, folder_int_bytes(folders[f].comp_type.to_u32())))
+        one.push(folder_prop(mut save, mut idx, "FolderName", "StrProperty", .None, ws_bytes_fstring(folders[f].name.clone())))
+        one.push(folder_prop(mut save, mut idx, "CustomFolderItemIds", "ArrayProperty", .Array { elem_type: struct_type }, encode_struct_array(ids, none)))
+        elements.push(move one)
+    }
+    ws_upsert_prop(
+        mut save, mut idx, obj_idx, "CustomFolderItems", "ArrayProperty", 0i32,
+        .Array { elem_type: struct_type }, encode_struct_array(elements, none),
+    )
+}
+
+/// @derived ShooterGameServer.pdb FPropertyTag::SerializeTaggedProperty (0x01f73b00)
+priv fn folder_field(save: ArkSave, props: Vec<SaveProperty>, name: str) -> Option<PropValue> {
+    for i in 0..props.len() {
+        if save.name_of(props[i].name) == name { return .Some(decode_property(save, props[i])) }
+    }
+    .None
+}
+
+/// The folders saved with the inventory on `obj`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CustomFolderItems
+pub fn ws_read_custom_folders(save: ArkSave, obj: SaveObject) -> Vec<CustomFolder> {
+    for i in 0..obj.properties.len() {
+        if save.name_of(obj.properties[i].name) != "CustomFolderItems" { continue }
+        let found: Option<Vec<CustomFolder>> = try { .Some(folders_from_value(save, obj.properties[i].value.clone())?) } catch { SaveError { .. } => .None }
+        if found is .Some(folders) { return folders.clone() }
+    }
+    Vec.new<CustomFolder>()
+}
+
+/// @derived ShooterGameServer.pdb FServerCustomFolder, FItemNetID
+priv fn folders_from_value(save: ArkSave, value: Vec<u8>) -> Vec<CustomFolder> fails { SaveError } {
+    let out = Vec.new<CustomFolder>()
+    let elements = decode_struct_array(save, value)?
+    for f in 0..elements.len() {
+        let comp_type = match folder_field(save, elements[f], "InventoryCompType") { .Some(.Int { v }) => v.to_i32(), _ => 0i32 }
+        let name = match folder_field(save, elements[f], "FolderName") { .Some(.Str { v }) => v.clone(), _ => "" }
+        let item_ids = Vec.new<ItemNetId>()
+        for p in 0..elements[f].len() {
+            if save.name_of(elements[f][p].name) != "CustomFolderItemIds" { continue }
+            let ids = decode_struct_array(save, elements[f][p].value.clone())?
+            for i in 0..ids.len() {
+                let item_id1 = match folder_field(save, ids[i], "ItemID1") { .Some(.UInt { v }) => v.to_u32(), _ => 0u32 }
+                let item_id2 = match folder_field(save, ids[i], "ItemID2") { .Some(.UInt { v }) => v.to_u32(), _ => 0u32 }
+                item_ids.push(ItemNetId { item_id1, item_id2 })
+            }
+        }
+        out.push(CustomFolder { comp_type, name: move name, item_ids: move item_ids })
+    }
+    out
+}

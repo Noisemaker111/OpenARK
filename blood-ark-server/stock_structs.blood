@@ -40,6 +40,7 @@ pub enum StockStructKind {
     TribeRankGroup
     TribeAlliance
     TribeWar
+    ServerCustomFolder
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -68,6 +69,11 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
     match k {
+        .ServerCustomFolder => {
+            f.push(.Int32)
+            f.push(.Str)
+            f.push(.DynamicArray { elem: .Struct { kind: .ItemNetId } })
+        }
         .ViewTargetTransitionParams => {
             f.push(.Float)
             f.push(.Enum { max_value: 6u32 })

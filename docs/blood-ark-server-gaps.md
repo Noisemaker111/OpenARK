@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 122 dispatched, 216 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 126 dispatched, 212 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -135,7 +135,7 @@ and platform saddle building.
 - `APrimalDinoCharacter`: FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
-### 2. Inventory, items and repair (29 RPCs)
+### 2. Inventory, items and repair (26 RPCs)
 
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
@@ -151,11 +151,14 @@ grinder XP and sound are not sent.
 Dropping one item from a box, and picking a dropped item up, work (`ground_items.blood`): it lies on
 the ground for its cooked lifespan or stock's 120 s. Dropped items are not saved across a restart,
 and their replication layout has not been checked against a stock client.
-Missing: use-on-item, custom folders (a folder-filtered transfer or drop all
-is refused), structure repair of items at stations derived from the named one, the 5 s transfer-all
+Custom folders (create, fill, move between, delete) are saved with the inventory in the `.ark`, listed
+when an inventory is opened, and limit transfer all and drop all (`custom_folders.blood`,
+`custom_folder_save.blood`). The text box also names a tame of your tribe within reach (24
+characters). Missing: folders on the Ark data screen's inventory, text on items and signs, the bad
+word filter, use-on-item, structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DropAllNotReadyForUploadItems, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
@@ -215,7 +218,7 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`). Missing: yields and node health still come from the built-in table, and foliage with
 no harvesting component is still harvestable on a built-in timer.
 
-### 5. Tribes, alliances and social (1 RPC)
+### 5. Tribes, alliances and social (0 RPCs)
 
 A lone survivor's team comes from their Steam ID. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
 membership survives a restart (`tribe_ownership.blood`). Stock invite, accept, remove and promote
@@ -231,8 +234,6 @@ Missing: join / leave pop-ups, merging, what a government setting or an alliance
 (ownership rules, turrets sparing allies), PvE damage opening up during a war, the per-structure and
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.
-
-- `AShooterPlayerController`: NotifyEditText
 
 ### 6. Respawn, travel, transfer and taming list (17 RPCs)
 
@@ -269,4 +270,5 @@ Character verbs and movement extras.
 
 `/srv/ark/bin/pdbscan server find _Implementation`, keep the `::Server*` names, and subtract the names the
 `blood-ark-server` dispatch compares (`function_name == "Server..."`, the list in `inventory_rpcs.blood`, the `ServerCall*` names in `dino_orders.blood` and the order
-group names in `dino_order_groups.blood`).
+group names in `dino_order_groups.blood`, the tribe governance names in `tribe_governance.blood` and the folder
+names in `custom_folders.blood`).

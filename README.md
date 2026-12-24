@@ -14,7 +14,7 @@ This table is the live status; update it here. Ranked gaps: [server](docs/blood-
 | --- | --- |
 | **A player can use today** | The public download, [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest): `OpenARK.exe` for stock ARK. The cluster web panel is live |
 | **Works in local tests (not live cluster)** | Stock `ShooterGame.exe` joining a local Blood server (spawn, rejoin with inventory/XP/engrams, walking, harvesting, crafting, placing/fuelling/lighting/cooking on a campfire, hunting Dodos — [details](docs/blood-ark-server-roadmap.md#stock-pass-over-the-newer-waves-2026-12-24)). Headless/local only: the Blood desktop app (`v0.4.6-blood`, not released), most newer Blood server waves (taming, riding, electricity, farming, breeding), and the Blood client joining the Blood server on loopback |
-| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 216 of 338 stock server calls |
+| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 212 of 338 stock server calls |
 
 ## The 3 Core Pillars (Goal vs. Current Status)
 

@@ -564,7 +564,7 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     c.add_rpc(195u32, "ClientRunLocalConsoleCommand", 0x01020CC0u32, move p_195)
     let p_199 = Vec.with_capacity<RpcParamDef>(2u64)
     p_199.push(RpcParamDef { name: "forInventory", ty: .Object })
-    p_199.push(RpcParamDef { name: "ServerCustomFolder", ty: .DynamicArray { elem: .Byte } })
+    p_199.push(RpcParamDef { name: "ServerCustomFolder", ty: .DynamicArray { elem: .Struct { kind: .ServerCustomFolder } } })
     c.add_rpc(199u32, "ClientSendFolderData", 0x01020CC0u32, move p_199)
     let p_208 = Vec.with_capacity<RpcParamDef>(1u64)
     p_208.push(RpcParamDef { name: "NewHUDClass", ty: .Object })
