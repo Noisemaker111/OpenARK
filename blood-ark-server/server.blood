@@ -216,6 +216,7 @@ pub struct ArkServer {
     pub recipes: RecipeBook
     pub container_capacities: Vec<i32>
     pub container_processors: Vec<Option<ContainerProcessor>>
+    pub devices: Vec<DeviceSpec>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
     pub structure_spoil: Vec<SpoilProfile>
@@ -416,6 +417,7 @@ pub fn ArkServer.new(
         recipes: RecipeBook.empty(),
         container_capacities: Vec.new<i32>(),
         container_processors: Vec.new<Option<ContainerProcessor>>(),
+        devices: Vec.new<DeviceSpec>(),
         spoil_book: SpoilBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
@@ -774,6 +776,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.structures.step_decay(dt)
     srv.step_remains(dt)
     srv.step_structure_processors(dt.to_f64())
+    srv.step_power_grid(dt)
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
     let _ = srv.cave_artifacts.step_respawns(dt)

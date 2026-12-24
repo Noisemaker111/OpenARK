@@ -100,6 +100,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         srv.container_blueprints.push(move wire)
     }
     srv.load_structure_rules(roots)
+    srv.load_device_specs(roots)
     srv.respawns.roots = roots.clone()
     srv.engrams = load_engram_book(roots)
     if !srv.engrams.is_loaded() {

@@ -296,7 +296,7 @@ priv fn ArkServer.eye_of(srv: ArkServer, ai: u64) -> Vec3 {
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter capsule component, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
-priv fn ArkServer.body_of(srv: ArkServer, j: u64) -> (Vec3, CharacterCollisionShape) {
+fn ArkServer.body_of(srv: ArkServer, j: u64) -> (Vec3, CharacterCollisionShape) {
     if srv.actors.kind[j] == KIND_PLAYER {
         let shape = character_collision_shape(srv.character_shapes, 0u16)
         shape.radius = SURVIVOR_CAPSULE_RADIUS

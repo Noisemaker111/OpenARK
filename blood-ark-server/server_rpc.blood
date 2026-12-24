@@ -367,6 +367,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
             if outcome is .Placed { .. } {
                 srv.total_structures_placed += 1u64
+                srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 if inv_item_opt.is_some() {
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
                         let ig = srv.peers[pi].inv_comp_guid
@@ -415,6 +416,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if srv.survivor_of(for_obj) is .Some((other, _)) { srv.tribe_multi_use(pi, other, use_idx) }
                 return
             }
+            if srv.device_multi_use(ai, for_obj, use_idx) { return }
             if use_idx == MULTI_USE_TOGGLE_CONTAINER {
                 let si = srv.structures.find_by_guid(for_obj) ?? (srv.structures.find_storage_by_inv_guid(for_obj) ?? srv.structures.structures.len())
                 if si < srv.structures.structures.len() && is_structure_friendly(srv.structures.structures[si], team, steam_id) {

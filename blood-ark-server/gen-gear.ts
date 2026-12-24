@@ -99,30 +99,51 @@ for (const item of items.filter((i) => i.stem.startsWith("PrimalItemAmmo_") && !
 }
 rows.sort((a, b) => a.path.localeCompare(b.path));
 
-// Crafting stations: appended after the sorted rows so earlier item kinds keep their numbers.
-const stationStructures = ["MortarAndPestle", "StorageBox_AnvilBench", "StorageBox_Fabricator"];
-const stations: { item: number; className: string; path: string; component: string; health: number; half: number[] }[] = [];
-for (const stem of stationStructures) {
+// Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
+// kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6 };
+const stationStructures: [string, number][] = [
+  ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
+  ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
+  ["Electric/ElectricCableStraight", role.cable], ["Electric/Electric_Cable_Vertical", role.cable],
+  ["Electric/ElectricCableDiagonal", role.cable], ["Electric/ElectricCableIntersection", role.cable],
+  ["Electric/AirConditioner", role.device], ["Electric/IceBox", role.device],
+  ["BuildingBases/StructureTurretBaseBP", role.turret], ["BuildingBases/StructureTurretBaseBP_Heavy", role.turret],
+  ["C4Charge", role.explosive],
+];
+type Station = { item: number; role: number; className: string; path: string; component: string; health: number; half: number[] };
+const stations: Station[] = [];
+const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
+  const text = await dump(item);
+  return {
+    path: `${item}.${item.split("/").pop()}_C`,
+    weight: Number(value(text, "BaseItemWeight") ?? 0),
+    stack: Number(value(text, "MaxItemQuantity") ?? 1),
+    slot, family, armor: 0, durability: family ? stat(text, 2) : 0, hypo: 0, hyper: 0,
+  };
+};
+for (const [stem, kind] of stationStructures) {
   const path = `/Game/PrimalEarth/Structures/${stem}`;
+  const name = stem.split("/").pop()!;
   const text = await dump(path);
-  const item = objectPath(value(text, "ConsumesPrimalItem"))!;
-  const itemText = await dump(item);
+  const item = objectPath(value(text, "ConsumesPrimalItem"));
+  if (!item) throw new Error(`${path} cooks no ConsumesPrimalItem`);
   const extent = value(text, "PlacementEncroachmentBoxExtent")?.match(/X=([0-9.]+), Y=([0-9.]+), Z=([0-9.]+)/);
   stations.push({
     item: rows.length,
-    className: `${stem}_C`,
-    path: `${path}.${stem}_C`,
-    component: text.match(/variables declared: (\S+)/)![1],
-    health: Number(value(text, "Health")),
+    role: kind,
+    className: `${name}_C`,
+    path: `${path}.${name}_C`,
+    component: text.match(/variables declared: .*?(PrimalInventory\S+)/)?.[1] ?? "",
+    health: Number(value(text, "Health") ?? 0),
     half: extent ? extent.slice(1).map(Number) : [0, 0, 0],
   });
-  rows.push({
-    path: `${item}.${item.split("/").pop()}_C`,
-    weight: Number(value(itemText, "BaseItemWeight")),
-    stack: Number(value(itemText, "MaxItemQuantity") ?? 1),
-    slot: 255, family: 0, armor: 0, durability: 0, hypo: 0, hyper: 0,
-  });
+  rows.push(await itemRow(item));
 }
+// Thrown and placed explosives: the grenade is a `ShooterWeapon_Projectile`, C4's detonator a placer.
+const weapons = "/Game/PrimalEarth/CoreBlueprints/Weapons";
+rows.push(await itemRow(`${weapons}/PrimalItem_WeaponC4`));
+rows.push(await itemRow(`${weapons}/PrimalItem_WeaponGrenade`, 255, 2));
 
 const first = 197;
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
@@ -156,9 +177,19 @@ ${rows.map((r, i) => `    if kind == ${first + i}u16 { return .Some(CookedGear {
 pub const STRUCT_COOKED_STATION_FIRST: u16 = ${firstStation}u16
 pub const STRUCT_COOKED_STATION_LAST: u16 = ${firstStation + stations.length - 1}u16
 
-/// One cooked crafting station structure; extents are zero where the Blueprint cooks none.
+/// What the server does with a cooked structure beyond placing and damaging it.
+pub const ROLE_CRAFT: u8 = 0u8
+pub const ROLE_GENERATOR: u8 = 1u8
+pub const ROLE_JUNCTION: u8 = 2u8
+pub const ROLE_CABLE: u8 = 3u8
+pub const ROLE_DEVICE: u8 = 4u8
+pub const ROLE_TURRET: u8 = 5u8
+pub const ROLE_EXPLOSIVE: u8 = 6u8
+
+/// One cooked structure; extents and health are zero where the Blueprint cooks none.
 pub struct CookedStation {
     pub item_kind: u16
+    pub role: u8
     pub class_name: str
     pub blueprint_path: str
     pub inventory_component: str
@@ -168,11 +199,11 @@ pub struct CookedStation {
     pub half_z: f32
 }
 
-/// @derived ShooterGame/Content PrimalEarth/Structures MortarAndPestle, StorageBox_AnvilBench, StorageBox_Fabricator Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem
+/// @derived ShooterGame/Content PrimalEarth/Structures class defaults Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem
 pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
-${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return .Some(CookedStation { item_kind: ${first + s.item}u16, class_name: "${s.className}", blueprint_path: "${s.path}", inventory_component: "${s.component}", health: ${f32(s.health)}, half_x: ${f32(s.half[0])}, half_y: ${f32(s.half[1])}, half_z: ${f32(s.half[2])} }) }`).join("\n")}
+${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return .Some(CookedStation { item_kind: ${first + s.item}u16, role: ${s.role}u8, class_name: "${s.className}", blueprint_path: "${s.path}", inventory_component: "${s.component}", health: ${f32(s.health)}, half_x: ${f32(s.half[0])}, half_y: ${f32(s.half[1])}, half_z: ${f32(s.half[2])} }) }`).join("\n")}
     .None
 }
 `;
 await Bun.write(`${import.meta.dir}/gear_items.blood`, out);
-console.log(`${rows.filter((r) => r.slot < 5).length} armor, ${rows.filter((r) => r.family === 1).length} guns, ${rows.filter((r) => r.family === 2).length} launchers, ${rows.filter((r) => r.family === 3).length} bows, ${rows.filter((r) => r.slot === 255 && !r.family).length - stations.length} ammo, ${stations.length} crafting stations; skipped armor: ${skipped.join(" ")}`);
+console.log(`${rows.filter((r) => r.slot < 5).length} armor, ${rows.filter((r) => r.family === 1).length} guns, ${rows.filter((r) => r.family === 2).length} launchers, ${rows.filter((r) => r.family === 3).length} bows, ${rows.filter((r) => r.slot === 255 && !r.family).length - stations.length - 1} ammo, ${stations.length} crafting stations; skipped armor: ${skipped.join(" ")}`);

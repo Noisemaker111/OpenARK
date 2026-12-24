@@ -1,0 +1,382 @@
+/// The electricity grid and what runs on it: generator, cables, junctions, powered containers and
+/// auto turrets, all read from the cooked Blueprints.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (0x009aa7c0) PoweredNearbyStructureRange
+pub const POWER_NEARBY_CM: f32 = 1000.0f32
+/// How far a placement may be from a snap point and still take it. Stock snaps on the client; this
+/// server reach is our stand-in.
+pub const WIRE_SNAP_REACH_CM: f32 = 150.0f32
+/// Snap points this close are connected.
+pub const WIRE_LINK_CM: f32 = 30.0f32
+
+/// ServerMultiUse indices of `APrimalStructureTurret` warning, range and AI settings.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse
+pub const MULTI_USE_TURRET_WARNING: i32 = 0x15aaei32
+pub const MULTI_USE_TURRET_RANGE: i32 = 0x15ab1i32
+pub const MULTI_USE_TURRET_AI: i32 = 0x15ab4i32
+
+@derive(Copy, Eq, Show)
+pub struct SnapPoint {
+    pub at: Vec3
+    pub to_flags: u32
+}
+
+@derive(Copy, Eq, Show)
+pub struct TurretSpec {
+    pub ammo_kind: u16
+    pub bullets: u32
+    pub interval: f32
+    pub near_cm: f32
+    pub mid_cm: f32
+    pub far_cm: f32
+    pub damage: f32
+    pub warning_expiry: f32
+}
+
+/// What one structure kind does for power and body temperature.
+pub struct DeviceSpec {
+    pub requires_power: bool
+    pub is_junction: bool
+    pub can_toggle: bool
+    pub power_range: f32
+    pub snap_type: u32
+    pub snaps: Vec<SnapPoint>
+    pub insulation_range: f32
+    pub hypo_insulation: f32
+    pub hyper_insulation: f32
+    pub turret: Option<TurretSpec>
+}
+
+/// Live turret settings and timers.
+@derive(Copy, Eq, Show)
+pub struct TurretState {
+    /// `RangeSetting`: near, mid, far.
+    pub range: u8
+    /// `AISetting`: who it shoots.
+    pub ai: u8
+    /// `WarningSetting`: none, short, long.
+    pub warning: u8
+    pub cooldown: f32
+    pub warmup: f32
+    /// Seconds since a target was last in sight.
+    pub quiet: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::APrimalStructureTurret RangeSetting 1, AISetting 1, WarningSetting 0
+pub fn TurretState.new() -> TurretState {
+    TurretState { range: 1u8, ai: 1u8, warning: 0u8, cooldown: 0.0f32, warmup: 0.0f32, quiet: 1000000.0f32 }
+}
+
+/// @derived UE4.5 cooked FStructureSnapPoint members PointLocOffset, ToPointSnapTypeFlags
+priv fn read_snap_points(chain: Vec<ChainLink>) -> Vec<SnapPoint> {
+    let out = Vec.new<SnapPoint>()
+    let .Some((c, v)) = chain_value(chain, "SnapPoints", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for i in 0..items.len() {
+        let .Struct { props } = items[i] else { continue }
+        let at = Vec3.zero()
+        let to = 0u32
+        for k in 0..props.props.len() {
+            let p = props.props[k]
+            let name = chain[c].pkg.name(p.name)
+            if name == "PointLocOffset" { at = cooked_vec3(p.value.clone()) ?? at }
+            else if name == "ToPointSnapTypeFlags" {
+                if p.value is .I32 { v: n } { to = n.to_u32() }
+                else if p.value is .U32 { v: n } { to = n }
+            }
+        }
+        out.push(SnapPoint { at, to_flags: to })
+    }
+    out
+}
+
+/// @derived UE4.5 cooked IntProperty class default, else the native value
+priv fn chain_int(chain: Vec<ChainLink>, prop: str, native: i32) -> i32 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return native }
+    cooked_i32(v) ?? native
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::APrimalStructureTurret FireInterval 0.35, TargetingRanges 1500/4000/6000, NumBulletsPerShot 1
+priv fn read_turret(chain: Vec<ChainLink>) -> Option<TurretSpec> {
+    let ammo = chain_object(chain, "AmmoItemTemplate")
+    let damage_type = chain_object(chain, "FireDamageType")
+    if ammo.is_empty() || damage_type.is_empty() { return .None }
+    let kind = item_kind_for_package(ammo)
+    if kind == ITEM_NONE { return .None }
+    .Some(TurretSpec {
+        ammo_kind: kind,
+        bullets: std.num.max(chain_int(chain, "NumBulletsPerShot", 1i32), 1i32).to_u32(),
+        interval: chain_f32(chain, "FireInterval", 0i32, 0.35f32),
+        near_cm: chain_f32(chain, "TargetingRanges", 0i32, 1500.0f32),
+        mid_cm: chain_f32(chain, "TargetingRanges", 1i32, 4000.0f32),
+        far_cm: chain_f32(chain, "TargetingRanges", 2i32, 6000.0f32),
+        damage: chain_f32(chain, "FireDamageAmount", 0i32, 0.0f32),
+        warning_expiry: chain_f32(chain, "WarningExpirationTime", 0i32, 20.0f32),
+    })
+}
+
+/// @derived ShooterGame/Content PrimalEarth/Structures class defaults bActiveRequiresPower, bIsPowerJunction, SnapPoints, InsulationRange
+fn load_device_spec(roots: ArkMapRoots, class_path: str) -> DeviceSpec needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    if !class_path.is_empty() { push_class_chain(roots, package_of_class_path(class_path), mut chain) }
+    DeviceSpec {
+        requires_power: chain_flag(chain, "bActiveRequiresPower"),
+        is_junction: chain_flag(chain, "bIsPowerJunction"),
+        can_toggle: chain_flag(chain, "bCanToggleActivation"),
+        power_range: chain_f32(chain, "PoweredNearbyStructureRange", 0i32, POWER_NEARBY_CM),
+        snap_type: chain_int(chain, "StructureSnapTypeFlags", 0i32).to_u32(),
+        snaps: read_snap_points(chain),
+        insulation_range: chain_f32(chain, "InsulationRange", 0i32, 0.0f32),
+        hypo_insulation: chain_f32(chain, "HypoThermiaInsulation", 0i32, 0.0f32),
+        hyper_insulation: chain_f32(chain, "HyperThermiaInsulation", 0i32, 0.0f32),
+        turret: read_turret(chain),
+    }
+}
+
+/// @derived UE4.5 UBoolProperty class default object inheritance
+priv fn chain_flag(chain: Vec<ChainLink>, prop: str) -> bool {
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if chain[c].pkg.name(p.name) != prop { continue }
+            if p.tag is .Bool { value } { return value != 0u8 }
+        }
+    }
+    false
+}
+
+/// @derived ShooterGame/Content cooked structure class defaults, read once per server
+fn ArkServer.load_device_specs(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    srv.devices.clear()
+    for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
+        srv.devices.push(load_device_spec(roots, structure_spec(kind).blueprint_path))
+    }
+}
+
+priv fn is_generator(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_GENERATOR } else { false }
+}
+
+/// Generators, cables and junctions carry the current.
+priv fn is_wire(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_GENERATOR || st.role == ROLE_JUNCTION || st.role == ROLE_CABLE } else { false }
+}
+
+priv fn ArkServer.snap_world(srv: ArkServer, si: u64, at: Vec3) -> Vec3 {
+    let s = srv.structures.structures[si]
+    let (x, y) = rotate_xy_yaw(at.x, at.y, s.yaw)
+    Vec3.new(s.x + x, s.y + y, s.z + at.z)
+}
+
+/// The smallest gap between two compatible snap points, and how far `a` would move to close it.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild snap type flags
+priv fn ArkServer.snap_gap(srv: ArkServer, a: u64, b: u64) -> Option<(f32, Vec3)> {
+    let ka = srv.structures.structures[a].kind.to_u64()
+    let kb = srv.structures.structures[b].kind.to_u64()
+    if ka >= srv.devices.len() || kb >= srv.devices.len() { return .None }
+    let best: Option<(f32, Vec3)> = .None
+    for i in 0..srv.devices[ka].snaps.len() {
+        for j in 0..srv.devices[kb].snaps.len() {
+            let pa = srv.devices[ka].snaps[i]
+            let pb = srv.devices[kb].snaps[j]
+            if (pa.to_flags & srv.devices[kb].snap_type) == 0u32 && (pb.to_flags & srv.devices[ka].snap_type) == 0u32 { continue }
+            let move_by = srv.snap_world(b, pb.at).sub(srv.snap_world(a, pa.at))
+            let gap = std.f32.sqrt(move_by.len_sq())
+            let closer = if best is .Some(held) { gap < held.0 } else { true }
+            if closer { best = .Some((gap, move_by)) }
+        }
+    }
+    best
+}
+
+/// Moves a newly placed generator, cable or junction onto the nearest friendly snap point.
+pub fn ArkServer.snap_wiring(mut srv: ArkServer, si: u64) {
+    if si >= srv.structures.structures.len() || !is_wire(srv.structures.structures[si].kind) { return }
+    let team = srv.structures.structures[si].owner_tribe_id
+    let best: Option<(f32, Vec3, u32)> = .None
+    for j in 0..srv.structures.structures.len() {
+        let o = srv.structures.structures[j]
+        if j == si || o.destroyed || o.owner_tribe_id != team || !is_wire(o.kind) { continue }
+        let .Some((gap, move_by)) = srv.snap_gap(si, j) else { continue }
+        let closer = if best is .Some(held) { gap < held.0 } else { true }
+        if gap <= WIRE_SNAP_REACH_CM && closer { best = .Some((gap, move_by, o.structure_id)) }
+    }
+    let .Some((_, move_by, parent)) = best else { return }
+    srv.structures.structures[si].x += move_by.x
+    srv.structures.structures[si].y += move_by.y
+    srv.structures.structures[si].z += move_by.z
+    srv.structures.structures[si].parent_structure_id = parent
+}
+
+/// Junctions that current from a running generator reaches.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowerJunctionLink (0x009c46d0)
+priv fn ArkServer.live_junctions(srv: ArkServer) -> Vec<u64> {
+    let wires = Vec.new<u64>()
+    let live = Vec.new<u64>()
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if s.destroyed || !is_wire(s.kind) { continue }
+        if is_generator(s.kind) { if s.processor.active { live.push(i) } } else { wires.push(i) }
+    }
+    let out = Vec.new<u64>()
+    let reached = 0u64
+    while reached < live.len() {
+        let from = live[reached]
+        reached += 1u64
+        for w in 0..wires.len() {
+            let to = wires[w]
+            if srv.structures.structures[to].owner_tribe_id != srv.structures.structures[from].owner_tribe_id || live.contains(to) { continue }
+            let .Some((gap, _)) = srv.snap_gap(from, to) else { continue }
+            if gap > WIRE_LINK_CM { continue }
+            live.push(to)
+            if srv.devices[srv.structures.structures[to].kind.to_u64()].is_junction { out.push(to) }
+        }
+    }
+    out
+}
+
+/// Switches every powered structure with its supply, then lets live turrets act.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30), SetContainerActive (0x009b6480)
+pub fn ArkServer.step_power_grid(mut srv: ArkServer, dt: f32) {
+    if srv.devices.is_empty() || srv.structures.structures.is_empty() { return }
+    let junctions = srv.live_junctions()
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || k >= srv.devices.len() || !srv.devices[k].requires_power { continue }
+        let reach = srv.devices[k].power_range
+        let powered = for j in 0..junctions.len() {
+            let w = srv.structures.structures[junctions[j]]
+            if w.owner_tribe_id == s.owner_tribe_id && Vec3.new(w.x - s.x, w.y - s.y, w.z - s.z).len_sq() <= reach * reach { break true }
+        } else { false }
+        // A toggled device stays as its owner left it while powered; the rest run whenever powered.
+        let active = powered && (!srv.devices[k].can_toggle || s.processor.active)
+        if active != s.processor.active {
+            srv.structures.structures[i].processor.active = active
+            srv.structures.rep_revision += 1u64
+        }
+        if active && srv.devices[k].turret.is_some() { srv.step_turret(i, dt) }
+    }
+}
+
+priv fn ArkServer.is_ridden(srv: ArkServer, j: u64) -> bool {
+    for p in 0..srv.peers.len() {
+        if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] == j.to_i32() { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget AISetting 0 all, 1 players and tames, 2 players, 3 wild, 4 tames, 5 players and ridden
+priv fn ArkServer.turret_wants(srv: ArkServer, ai_setting: u8, team: i32, j: u64) -> bool {
+    if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
+    let other = srv.gameplay.targeting_team[j]
+    if other == team { return false }
+    let player = srv.actors.kind[j] == KIND_PLAYER
+    let claimed = other > 50000i32
+    match ai_setting {
+        0u8 => true,
+        1u8 => player || claimed,
+        3u8 => !player && !claimed,
+        4u8 => !player && claimed,
+        _ => player || srv.is_ridden(j),
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget, StartWarning, DoFire, ConsumeAmmo
+priv fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
+    let s = srv.structures.structures[si]
+    let .Some(spec) = srv.devices[s.kind.to_u64()].turret else { return }
+    let state = s.turret
+    state.cooldown = std.f32.max(state.cooldown - dt, 0.0f32)
+    let reach = match state.range { 0u8 => spec.near_cm, 1u8 => spec.mid_cm, _ => spec.far_cm }
+    let muzzle = Vec3.new(s.x, s.y, s.z + 2.0f32 * structure_spec(s.kind).half_z)
+    let target: Option<u64> = .None
+    let best = reach * reach
+    for j in 0..srv.actors.len() {
+        if !srv.turret_wants(state.ai, s.owner_tribe_id, j) { continue }
+        let (center, _) = srv.body_of(j)
+        let ray = center.sub(muzzle)
+        if ray.len_sq() > best || srv.collision.raycast(muzzle, ray, 0.95f32).is_some() { continue }
+        best = ray.len_sq()
+        target = .Some(j)
+    }
+    let .Some(victim) = target else {
+        state.quiet += dt
+        state.warmup = 0.0f32
+        srv.structures.structures[si].turret = state
+        return
+    }
+    if state.warning > 0u8 && state.quiet >= spec.warning_expiry {
+        state.warmup = if state.warning == 1u8 { 2.0f32 } else { 4.0f32 }
+    }
+    state.quiet = 0.0f32
+    if state.warmup > 0.0f32 {
+        state.warmup -= dt
+        srv.structures.structures[si].turret = state
+        return
+    }
+    let loaded = if s.inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) >= spec.bullets } else { false }
+    if state.cooldown > 0.0f32 || !loaded {
+        srv.structures.structures[si].turret = state
+        return
+    }
+    state.cooldown = spec.interval
+    srv.structures.structures[si].turret = state
+    if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+        let _ = inv.consume_kind(spec.ammo_kind, spec.bullets)
+        srv.structures.structures[si].inventory = .Some(move inv)
+    }
+    // A hit with no bone: saddle or worn armor takes its share, and worn pieces wear at the tick's end.
+    let dealt = armor_reduce(mut srv.gameplay, victim, spec.damage)
+    let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, -1i32, dealt, 0.0f32)
+    srv.total_tek_turret_shots += 1u64
+    srv.refresh_inventory(.Structure { i: si }, .None)
+}
+
+/// Turning a powered device on or off, and the turret's settings. False leaves the use to others.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse, APrimalStructureItemContainer::TryMultiUse (0x009ae320)
+pub fn ArkServer.device_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+    let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
+    let .Some(si) = found else { return false }
+    let s = srv.structures.structures[si]
+    let k = s.kind.to_u64()
+    if k >= srv.devices.len() || !srv.devices[k].requires_power || !srv.devices[k].can_toggle { return false }
+    let team = srv.gameplay.targeting_team[ai]
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if !is_structure_friendly(s, team, steam) { return true }
+    if use_idx == MULTI_USE_TOGGLE_CONTAINER {
+        // Switching on only sticks while a junction supplies it; the grid clears it otherwise.
+        srv.structures.structures[si].processor.active = !s.processor.active
+    } else if srv.devices[k].turret.is_some() && use_idx >= MULTI_USE_TURRET_WARNING && use_idx < MULTI_USE_TURRET_RANGE {
+        srv.structures.structures[si].turret.warning = (use_idx - MULTI_USE_TURRET_WARNING).to_u8()
+    } else if srv.devices[k].turret.is_some() && use_idx >= MULTI_USE_TURRET_RANGE && use_idx < MULTI_USE_TURRET_AI {
+        srv.structures.structures[si].turret.range = (use_idx - MULTI_USE_TURRET_RANGE).to_u8()
+    } else if srv.devices[k].turret.is_some() && use_idx >= MULTI_USE_TURRET_AI && use_idx < MULTI_USE_TURRET_AI + 6i32 {
+        srv.structures.structures[si].turret.ai = (use_idx - MULTI_USE_TURRET_AI).to_u8()
+    } else {
+        return false
+    }
+    srv.structures.rep_revision += 1u64
+    true
+}
+
+/// Only settings the owner changed, or changed back, are written.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret SaveGame RangeSetting, AISetting, WarningSetting
+pub fn save_turret_state(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, t: TurretState) {
+    let fresh = TurretState.new()
+    let changed = t.range != fresh.range || t.ai != fresh.ai || t.warning != fresh.warning
+    if !changed && ws_find_prop(save, save.objects[obj_idx], "RangeSetting", 0i32).is_none() { return }
+    ws_set_u16(mut save, mut idx, obj_idx, "RangeSetting", 0i32, t.range.to_u16())
+    ws_set_u16(mut save, mut idx, obj_idx, "AISetting", 0i32, t.ai.to_u16())
+    ws_set_u16(mut save, mut idx, obj_idx, "WarningSetting", 0i32, t.warning.to_u16())
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret SaveGame RangeSetting, AISetting, WarningSetting
+pub fn load_turret_state(save: ArkSave, obj: SaveObject) -> TurretState {
+    let t = TurretState.new()
+    t.range = (ws_read_u64(save, obj, "RangeSetting", 0i32) ?? t.range.to_u64()).to_u8()
+    t.ai = (ws_read_u64(save, obj, "AISetting", 0i32) ?? t.ai.to_u64()).to_u8()
+    t.warning = (ws_read_u64(save, obj, "WarningSetting", 0i32) ?? t.warning.to_u64()).to_u8()
+    t
+}

@@ -33,6 +33,12 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    insulation, craft progress and queue counts on the client, crafting speed bonuses,
    water refill while submerged, SCUBA and other breathing buffs, encumbrance, stamina costs,
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
+   Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
+   their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of
+   a live junction. Turrets take their ammo, damage, fire interval and ranges from cooked data, obey
+   the range, AI and warning settings, and keep them across a reload. Missing: turret aim and fire
+   are not drawn on clients, turrets do not pull ammo from nearby boxes, no dino class filters,
+   no water pipes, batteries or solar; snapping beyond the client's own uses a 1.5 m server reach.
 5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
 
 ## RPC waves, in order
@@ -80,8 +86,8 @@ what it absorbed. `BoneDamageAdjusters` of the hit class multiply gun hits (head
 Missing: bone hits for arrows and other server-flown projectiles and for melee (they use total
 armor), spread, arrow-speed damage factors, shotgun pellets past the first, ballistic-limit checks on
 the client's launch direction, arrow pickup, melee weapons past the hand-written ones, thrown
-grenades and placed explosives, auto turrets and their ammo, climbing pick, grapple, shields, and
-replicating projectiles to other players. Dino saddles keep the older `100 / (100 + 4 * armor)`
+grenades and C4 detonation, Tek and ballista turrets past the hand-written Tek one, climbing pick,
+grapple, shields, and replicating projectiles to other players. Dino saddles keep the older `100 / (100 + 4 * armor)`
 formula. No stock client has fired or worn these yet.
 
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType

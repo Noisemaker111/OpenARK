@@ -1,0 +1,173 @@
+/// Generator, cables, junction and auto turret, driven by a headless stock-protocol client over
+/// loopback UDP, then reloaded from the `.ark`.
+namespace blood_ark_server
+
+priv fn cooked_kind(class_name: str) -> u16 {
+    for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+        if cooked_station(k) is .Some(st) && st.class_name == class_name { return k }
+    }
+    STRUCT_NONE
+}
+
+priv fn place_at(mut srv: ArkServer, ai: u64, class_name: str, at: Vec3) -> u64 {
+    let req = PlaceStructureRequest {
+        kind: cooked_kind(class_name), build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+    }
+    assert srv.structures.place_structure(req, "Volt", "Tribe of Volt", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let si = srv.structures.structures.len() - 1u64
+    srv.snap_wiring(si)
+    si
+}
+
+priv fn stocked(srv: ArkServer, si: u64, kind: u16) -> u32 {
+    if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(kind) } else { 0u32 }
+}
+
+test "over UDP a fuelled generator powers a cabled auto turret that shoots wild dinos, and it all survives a restart" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_power")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Power parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Volt", "76561198000000777", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let polls = 1u64
+
+        let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        // Keep the dino out of sight until the turret is armed.
+        srv.actors.px[0] = home.x + 100000.0f32
+        let gen = place_at(mut srv, ai, "ElectricGenerator_C", Vec3.new(home.x + 100.0f32, home.y, home.z))
+        let gx = srv.structures.structures[gen].x
+        let gy = srv.structures.structures[gen].y
+        let gz = srv.structures.structures[gen].z
+        let gen_id = srv.structures.structures[gen].structure_id
+        let gen_guid = srv.structures.structures[gen].actor_guid
+
+        // The first cable goes down through the stock placement RPC and takes the generator's point.
+        let cable_item = structure_spec(cooked_kind("ElectricCableStraight_C")).item_kind
+        let (cable_id, _, _) = srv.inventories[ai].add_item(cable_item, 1u32, -1i32)
+        let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+        let place = ServerRequestPlaceStructureArgs {
+            structure_index: 0i32, build_location: Vec3.new(gx - 200.0f32, gy, gz), build_rotation: rot, player_view_rotation: rot,
+            attach_to_pawn: NetworkGuid.invalid(), dino_character: NetworkGuid.invalid(), parent_structure: NetworkGuid.invalid(),
+            place_using_item_id: cable_id, snapped: true, is_cheat: false, is_flipped: false, snap_point_cycle: 0i32,
+        }
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestPlaceStructure", place.to_rpc_args(), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures.len() == 2u64
+        // Generator point (-35,0,0) meets the straight cable's cooked +149.7 end.
+        assert std.f32.abs(srv.structures.structures[1].x - (gx - 184.7f32)) < 0.5f32 && std.f32.abs(srv.structures.structures[1].y - gy) < 0.5f32
+        assert srv.structures.structures[1].parent_structure_id == gen_id
+
+        let _ = place_at(mut srv, ai, "ElectricCableStraight_C", Vec3.new(gx - 480.0f32, gy, gz))
+        let junction = place_at(mut srv, ai, "ElectricJunction_C", Vec3.new(gx - 620.0f32, gy, gz))
+        assert std.f32.abs(srv.structures.structures[junction].y - (gy - 15.0f32)) < 0.5f32
+        let turret = place_at(mut srv, ai, "StructureTurretBaseBP_C", Vec3.new(gx - 700.0f32, gy + 300.0f32, gz))
+        let fridge = place_at(mut srv, ai, "IceBox_C", Vec3.new(gx - 500.0f32, gy - 300.0f32, gz))
+        let far = place_at(mut srv, ai, "IceBox_C", Vec3.new(gx - 2400.0f32, gy, gz))
+        let .Some(spec) = srv.devices[srv.structures.structures[turret].kind.to_u64()].turret else { assert false; return }
+        assert spec.damage == 77.0f32 && spec.bullets == 1u32 && spec.interval == 0.35f32
+
+        let (gas, _, _) = srv.inventories[ai].add_item(ITEM_GASOLINE, 2u32, -1i32)
+        let (ammo, _, _) = srv.inventories[ai].add_item(spec.ammo_kind, 20u32, -1i32)
+        let gen_inv = srv.structures.structures[gen].inv_guid
+        let turret_inv = srv.structures.structures[turret].inv_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(gen_inv, gas, false, 0i32), mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(turret_inv, ammo, false, 0i32), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert stocked(srv, gen, ITEM_GASOLINE) == 2u32 && stocked(srv, turret, spec.ammo_kind) == 20u32
+
+        // Without current the turret will not stay switched on.
+        let turret_guid = srv.structures.structures[turret].actor_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, MULTI_USE_TOGGLE_CONTAINER), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.step_simulation_tick(0.1f32)
+        assert !srv.structures.structures[turret].processor.active
+        assert !srv.structures.structures[fridge].processor.active
+
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(gen_guid, MULTI_USE_TOGGLE_CONTAINER), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.step_simulation_tick(0.1f32)
+        assert srv.structures.structures[gen].processor.active
+        assert stocked(srv, gen, ITEM_GASOLINE) == 1u32
+        // The fridge has no switch: it runs while a junction within 10 m supplies it.
+        assert srv.structures.structures[fridge].processor.active
+        assert !srv.structures.structures[far].processor.active
+
+        // Switch the turret on, wild dinos only, far range.
+        for use_idx in [MULTI_USE_TOGGLE_CONTAINER, MULTI_USE_TURRET_AI + 3i32, MULTI_USE_TURRET_RANGE + 2i32] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, use_idx), mut pm, cache)?
+        }
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures[turret].turret.ai == 3u8 && srv.structures.structures[turret].turret.range == 2u8
+        let tx = srv.structures.structures[turret].x
+        let ty = srv.structures.structures[turret].y
+        let tz = srv.structures.structures[turret].z
+        srv.actors.px[0] = tx
+        srv.actors.py[0] = ty + 900.0f32
+        srv.actors.pz[0] = tz
+        srv.actors.max_health[0] = 1000.0f32
+        srv.actors.health[0] = 1000.0f32
+        let _ = srv.step_simulation_tick(0.1f32)
+        assert srv.structures.structures[turret].processor.active
+        assert stocked(srv, turret, spec.ammo_kind) == 19u32
+        assert std.f32.abs(1000.0f32 - srv.actors.health[0] - 77.0f32) < 0.5f32
+        // The next round waits for the 0.35 s fire interval.
+        let _ = srv.step_simulation_tick(0.1f32)
+        assert stocked(srv, turret, spec.ammo_kind) == 19u32
+        let _ = srv.step_simulation_tick(0.3f32)
+        assert stocked(srv, turret, spec.ammo_kind) == 18u32
+
+        // Players only: the wild dino is ignored and the owner's tribe is never a target.
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, MULTI_USE_TURRET_AI + 2i32), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.step_simulation_tick(0.5f32)
+        assert stocked(srv, turret, spec.ammo_kind) == 18u32
+
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Power restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded && back.structures.structures.len() == srv.structures.structures.len()
+        let kept = back.structures.structures[turret]
+        assert kept.turret.ai == 2u8 && kept.turret.range == 2u8 && kept.processor.active
+        let _ = back.step_simulation_tick(0.1f32)
+        assert back.structures.structures[turret].processor.active && back.structures.structures[fridge].processor.active
+        // Each gasoline burns 1800 s times the cooked 2.0 multiplier; then the grid goes dark.
+        back.step_structure_processors(3599.0)
+        assert back.structures.structures[gen].processor.active
+        back.step_structure_processors(3601.0)
+        let _ = back.step_simulation_tick(0.1f32)
+        assert !back.structures.structures[gen].processor.active
+        assert !back.structures.structures[turret].processor.active && !back.structures.structures[fridge].processor.active
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

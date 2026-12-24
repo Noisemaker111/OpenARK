@@ -977,7 +977,7 @@ pub fn sync_structures_into_save_indexed(
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
         ws_set_bool(mut save, mut idx, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
-        if structure_spec(s.kind).category >= STRUCT_CAT_TEK_GENERATOR {
+        if structure_spec(s.kind).category >= STRUCT_CAT_TEK_GENERATOR && structure_spec(s.kind).category != STRUCT_CAT_WIRING {
             ws_set_bool(mut save, mut idx, obj_idx, "bTekEnabled", 0i32, s.tek_enabled)
             ws_set_bool(mut save, mut idx, obj_idx, "bTekPowered", 0i32, s.tek_powered)
             ws_set_u16(mut save, mut idx, obj_idx, "TekRadiusLevel", 0i32, s.tek_radius_level.to_u16())
@@ -989,6 +989,7 @@ pub fn sync_structures_into_save_indexed(
             ws_set_f32(mut save, mut idx, obj_idx, "TekTurretRangeCm", 0i32, s.tek_turret_range_cm)
             ws_set_u64(mut save, mut idx, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
         }
+        save_turret_state(mut save, mut idx, obj_idx, s.turret)
         if s.inventory is .Some(inv) {
             if structure_spec(s.kind).category == STRUCT_CAT_STORAGE && (s.processor.active || ws_find_prop(save, save.objects[obj_idx], "BloodAutoCraftKind", 0i32).is_some()) {
                 ws_set_bool(mut save, mut idx, obj_idx, "bContainerActivated", 0i32, s.processor.active)
@@ -1116,6 +1117,7 @@ pub fn hydrate_structures_from_save(
             bp_object_id: 0u64,
             save_object_index: oi.to_i64(),
             inventory: move inv_opt,
+            turret: load_turret_state(save, obj),
             processor: ContainerProcessState {
                 active: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
                 has_fuel: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,

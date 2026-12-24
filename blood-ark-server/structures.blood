@@ -59,6 +59,8 @@ pub const STRUCT_CAT_TEK_TELEPORTER: u8 = 9u8
 pub const STRUCT_CAT_TEK_REPLICATOR: u8 = 10u8
 pub const STRUCT_CAT_TEK_TURRET: u8 = 11u8
 pub const STRUCT_CAT_CRYOFRIDGE: u8 = 12u8
+/// Cables, junctions and placed charges: no inventory, and they sit against other structures.
+pub const STRUCT_CAT_WIRING: u8 = 13u8
 
 pub fn structure_category_has_inventory(cat: u8) -> bool {
     cat == STRUCT_CAT_STORAGE
@@ -320,7 +322,7 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
     }
     if cooked_station(kind) is .Some(st) {
         return StructureSpec {
-            kind, item_kind: st.item_kind, category: STRUCT_CAT_STORAGE, tier: 1u8,
+            kind, item_kind: st.item_kind, category: if st.inventory_component.is_empty() { STRUCT_CAT_WIRING } else { STRUCT_CAT_STORAGE }, tier: 1u8,
             class_name: st.class_name.clone(), blueprint_path: st.blueprint_path.clone(),
             max_health: st.health, half_x: st.half_x, half_y: st.half_y, half_z: st.half_z,
             is_walkable_surface: false, blocks_movement: st.half_x > 0.0f32,
@@ -482,6 +484,7 @@ pub struct PlacedStructure {
     pub save_object_index: i64
     pub inventory: Option<ActorInventory>
     pub processor: ContainerProcessState
+    pub turret: TurretState
     /// World seconds a tribe member was last near (`LastInAllyRangeTime`); 0 until first seen.
     pub last_ally_secs: f64
 }
@@ -632,7 +635,7 @@ priv fn wrap_yaw_deg(yaw: f32) -> f32 {
 }
 
 /// Rotates local `(lx, ly)` by `yaw_deg` in UE XY plane.
-priv fn rotate_xy_yaw(lx: f32, ly: f32, yaw_deg: f32) -> (f32, f32) {
+fn rotate_xy_yaw(lx: f32, ly: f32, yaw_deg: f32) -> (f32, f32) {
     let r = deg_to_rad(yaw_deg)
     let c = std.f32.cos(r)
     let s = std.f32.sin(r)
@@ -778,7 +781,8 @@ priv fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32
             if d2 < 180.0f32 * 180.0f32 && dz < 80.0f32 { return true }
         } else if category == STRUCT_CAT_DOOR && sp.category == STRUCT_CAT_DOOR {
             if d2 < 45.0f32 * 45.0f32 && dz < 120.0f32 { return true }
-        } else if (category == STRUCT_CAT_BED || category == STRUCT_CAT_STORAGE || category >= STRUCT_CAT_TEK_GENERATOR)
+        } else if category != STRUCT_CAT_WIRING && sp.category != STRUCT_CAT_WIRING
+            && (category == STRUCT_CAT_BED || category == STRUCT_CAT_STORAGE || category >= STRUCT_CAT_TEK_GENERATOR)
             && (sp.category == STRUCT_CAT_BED || sp.category == STRUCT_CAT_STORAGE || sp.category >= STRUCT_CAT_TEK_GENERATOR) {
             if d2 < 85.0f32 * 85.0f32 && dz < 80.0f32 { return true }
         }
@@ -1076,6 +1080,9 @@ pub fn StructureWorld.place_structure(
         final_yaw = p.yaw
         snapped = true
         parent_id = p.structure_id
+    } else if spec.category == STRUCT_CAT_WIRING {
+        // Cables, junctions and charges stay where the client traced them, against any surface.
+        final_z = req.build_location.z
     } else {
         // Simple Bed / Storage Box: snap onto friendly Foundation/Ceiling if present, else real terrain!
         let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z + 200.0f32)
@@ -1173,6 +1180,7 @@ pub fn StructureWorld.place_structure(
         inventory: move inv_opt,
         last_ally_secs: 0.0,
         processor: ContainerProcessState.empty(),
+        turret: TurretState.new(),
     })
     sw.rep_revision += 1u64
 
