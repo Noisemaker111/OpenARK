@@ -156,6 +156,7 @@ priv fn ArkServer.load_wild_teams_from(mut srv: ArkServer, roots: ArkMapRoots) n
     }
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents, UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
 fn ArkServer.set_wild_team(mut srv: ArkServer, species_id: u16, team: i32) {
     for i in 0..srv.species_stats.entries.len() {
         if srv.species_stats.entries[i].species_id == species_id { srv.species_stats.entries[i].wild_team = team }

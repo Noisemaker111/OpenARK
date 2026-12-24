@@ -527,6 +527,7 @@ pub fn SpeciesStatTable.locomotion(t: SpeciesStatTable, species_id: u16) -> (boo
 }
 
 /// Id of an exact class name already in the table; `SPECIES_UNLOADED` otherwise.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld resolves a saved actor by its exact class name
 pub fn SpeciesStatTable.species_of_class(t: SpeciesStatTable, class_name: str) -> u16 {
     for i in 0..t.entries.len() {
         if t.entries[i].species_id != SPECIES_PLAYER && t.entries[i].class_name == class_name { return t.entries[i].species_id }

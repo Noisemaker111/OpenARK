@@ -59,6 +59,7 @@ pub fn StructureProfile.native() -> StructureProfile {
     }
 }
 
+/// @derived cooked TArray<FDamageTypeAdjuster> of PrimalEarth/Structures/Wooden/StructureSettings_BrokenByMetal.uasset
 priv fn read_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<DamageAdjuster>) {
     let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return }
     let .Array { items } = v else { return }

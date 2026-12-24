@@ -24,6 +24,7 @@ pub struct DinoRegistry {
     pub teams: Vec<TeamRule>
 }
 
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 pub fn DinoRegistry.empty() -> DinoRegistry {
     DinoRegistry {
         roots: ArkMapRoots.empty(),
@@ -49,6 +50,7 @@ fn prefer_package(held: str, found: str) -> bool {
     found.len() < held.len()
 }
 
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 priv fn index_dino_packages(dir: str, game_path: str, depth: u32, mut index: Map<str, str>) needs { std.sys.Fs } {
     let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
     for i in 0..entries.len() {
@@ -70,6 +72,7 @@ priv fn index_dino_packages(dir: str, game_path: str, depth: u32, mut index: Map
 }
 
 /// The cooked package of a dino class, or `.None` when no content has it.
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 pub fn DinoRegistry.package_of(mut reg: DinoRegistry, class_name: str) -> Option<str> needs { std.sys.Fs } {
     if !reg.indexed {
         reg.indexed = true
@@ -81,6 +84,7 @@ pub fn DinoRegistry.package_of(mut reg: DinoRegistry, class_name: str) -> Option
 }
 
 /// The class a species id was loaded from, for ids past the built-in ones.
+/// @derived ShooterGameServer.pdb UPrimalGameData::Initialize class registry; ids past the built-in range
 pub fn DinoRegistry.find(reg: DinoRegistry, species_id: u16) -> Option<u64> {
     if species_id <= DINO_SPECIES_LAST { return .None }
     let i = (species_id - DINO_SPECIES_LAST - 1u16).to_u64()
@@ -88,6 +92,7 @@ pub fn DinoRegistry.find(reg: DinoRegistry, species_id: u16) -> Option<u64> {
 }
 
 /// The client-facing class and inventory of a species, or `.None` for an id nothing was loaded for.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) spawns the actor from its class archetype
 pub fn ArkServer.dino_asset(srv: ArkServer, species_id: u16) -> Option<SpeciesAsset> {
     if species_id >= DINO_SPECIES_FIRST && species_id <= DINO_SPECIES_LAST { return .Some(species_asset(species_id)) }
     let .Some(i) = srv.dino_registry.find(species_id) else { return .None }
@@ -100,6 +105,7 @@ pub fn ArkServer.dino_asset(srv: ArkServer, species_id: u16) -> Option<SpeciesAs
     .Some(SpeciesAsset { bp_package: move package, class_name: srv.dino_registry.species[i].class_name.clone(), inventory_class: move inventory_class })
 }
 
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 priv fn last_slash(s: str) -> Option<u64> {
     for i in 0u64..s.len() {
         let at = s.len() - 1u64 - i

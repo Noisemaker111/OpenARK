@@ -58,6 +58,7 @@ fn ws_bytes_fstring(s: str) -> Vec<u8> {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SaveWorld / AShooterGameMode::SaveWorld writes the .ark in one atomic replace
 /// Crash-safe atomic `.ark` v9 checkpoint writer using `std.sys.Fs.write_atomic`.
 pub fn write_ark_save_atomic(
     path: str,
@@ -68,6 +69,7 @@ pub fn write_ark_save_atomic(
     write_ark_save_atomic_with_structures(path, save, actors_synced, items_synced, 0u64)?
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SaveWorld / AShooterGameMode::SaveWorld writes the .ark in one atomic replace
 pub fn write_ark_save_atomic_with_structures(
     path: str,
     save: ArkSave,
@@ -78,6 +80,7 @@ pub fn write_ark_save_atomic_with_structures(
     write_ark_save_atomic_full(path, save, actors_synced, items_synced, structures_synced, 0u64, 0u64)?
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SaveWorld / AShooterGameMode::SaveWorld writes the .ark in one atomic replace
 pub fn write_ark_save_atomic_full(
     path: str,
     save: ArkSave,

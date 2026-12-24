@@ -101,6 +101,7 @@ fn ArkServer.spill_structure_inventory(mut srv: ArkServer, idx: u64) {
 
 /// Picks up a friendly placed structure back into item form when a Workshop structure mod
 /// (e.g. Structures Plus `731604991`) enables `mod_rules.allow_pickup`.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790), APrimalStructure::PickupStructure
 pub fn StructureWorld.pickup_structure(
     mut sw: StructureWorld,
     struct_guid: NetworkGuid,
