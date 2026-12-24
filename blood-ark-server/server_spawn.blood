@@ -1,0 +1,280 @@
+/// Actor channels opened when a peer joins, and GUID lookups.
+namespace blood_ark_server
+
+/// Spawns initial UE 4.5 `UActorChannel`s (`WorldSettings`, `DayCycleManager`, `ShooterGameState`,
+/// `ShooterPlayerController`, `ShooterCharacter`, `ShooterPlayerState`, and nearby dinos) and
+/// queues the stock v361.7 post-join spawn RPC sequence on `ShooterPlayerController`.
+fn ArkServer.spawn_initial_channels(
+    mut srv: ArkServer,
+    pi: u64,
+    actor_idx: u64,
+    player_name: str,
+    joined_now: u64,
+) {
+    let cid = srv.peers[pi].handshake.client_id
+    let pc_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_$cid")
+    let ps_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_$cid")
+    let char_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_$cid")
+    // UE 4.5 / ARK stably-named default subobjects on `PlayerPawnTest_Male_C` MUST use static
+    // (odd) NetGUIDs (`UPackageMapClient::InternalLoadObject` resolves them via `StaticFindObject`
+    // rather than aborting the actor channel with `NMT_Abort`).
+    let move_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "CharMoveComp", .None)
+    let status_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PlayerCharacterStatus", .None)
+    let inv_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
+
+    srv.peers[pi].pc_guid = pc_guid
+    srv.peers[pi].ps_guid = ps_guid
+    srv.peers[pi].char_guid = char_guid
+    srv.peers[pi].move_comp_guid = move_comp_guid
+    srv.peers[pi].status_comp_guid = status_comp_guid
+    srv.peers[pi].inv_comp_guid = inv_comp_guid
+    srv.peers[pi].pc_channel = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, srv.layout_pc)
+    srv.peers[pi].ps_channel = ActorChannel.new(CH_IDX_PLAYER_STATE, ps_guid, srv.layout_ps)
+    srv.peers[pi].char_channel = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, srv.layout_char)
+    srv.peers[pi].status_rep_state = RepState.new(srv.layout_player_status)
+    srv.peers[pi].inv_rep_state = RepState.new(srv.layout_inv)
+    srv.peers[pi].move_rep_state = RepState.new(srv.layout_move)
+
+    let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+    let sim_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+
+    // 1..3. WorldSettings, DayCycleManager, ShooterGameState
+    srv.replicate_world_singletons(pi, joined_now, false)
+
+    // 4. ShooterPlayerController (ch 5)
+    let target_team = if actor_idx < srv.gameplay.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
+    let pc_archetype = srv.stock_guids.bp_player_controller_archetype
+    let char_archetype = srv.stock_guids.bp_player_pawn_archetype
+
+    let px = srv.actors.px[actor_idx]
+    let py = srv.actors.py[actor_idx]
+    let pz = srv.actors.pz[actor_idx]
+    let pc_vals = srv.layout_pc.default_values()
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "TargetingTeam", .Int32 { v: target_team })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "PlayerState", .Object { v: ps_guid })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Pawn", .Object { v: char_guid })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, pz) })
+    let pc_spawn = ActorSpawnHeader.dynamic(pc_guid, pc_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    pc_spawn.net_player_index = .Some(0u8)
+    if (try {
+        srv.peers[pi].pc_channel.replicate_properties(
+            pc_spawn, Vec.new<NetworkGuid>(), srv.layout_pc, pc_vals, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 5. ShooterCharacter (ch 7, MustBeMappedGUIDs = [CharMoveComp, PlayerCharacterStatus, PrimalInventory1])
+    //    with initial stock v361.7 PrimalCharacterStatusComponent, PrimalInventoryComponent, and
+    //    CharacterMovementComponent subobject property blocks packed inside the bOpen bunch!
+    let char_vals = srv.build_char_props(actor_idx, pc_guid, player_name)
+    let _ = srv.layout_char.set_by_name(mut char_vals, "Instigator", .Object { v: char_guid })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "TargetingTeam", .Int32 { v: target_team })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "PlayerState", .Object { v: ps_guid })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "bIsSleeping", .Bool { v: false })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "bIsDead", .Bool { v: false })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "bPlaySpawnAnim", .Bool { v: false })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "bPlayFirstSpawnAnim", .Bool { v: false })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "bIsConnected", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "LinkedPlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileName", .Str { v: player_name.clone() })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedCurrentTorpor", .Float { v: 0.0f32 })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
+    let char_spawn = ActorSpawnHeader.dynamic(char_guid, char_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
+    if actor_idx < srv.inventories.len() {
+        srv.inventories[actor_idx].inv_guid = inv_comp_guid
+    }
+
+    let status_vals = if actor_idx < srv.gameplay.len() {
+        build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor_idx)
+    } else {
+        build_initial_player_status_values(
+            srv.layout_player_status,
+            srv.actors.max_health[actor_idx],
+            srv.actors.health[actor_idx],
+            200.0f32,
+            1i32,
+        )
+    }
+    let max_w = if actor_idx < srv.inventories.len() { srv.inventories[actor_idx].max_weight } else { 200.0f32 }
+    let inv_vals = build_initial_player_inventory_values(srv.layout_inv, max_w)
+    let move_vals = build_initial_movement_component_values(srv.layout_move)
+    let sub_entries = Vec.with_capacity<SubobjectRepEntry>(3u64)
+    sub_entries.push(SubobjectRepEntry {
+        guid: status_comp_guid,
+        class_guid: srv.stock_guids.status_component_class,
+        stably_named: true,
+        layout: build_player_status_component_layout(),
+        live_values: move status_vals,
+        rep_state: RepState.new(srv.layout_player_status),
+    })
+    sub_entries.push(SubobjectRepEntry {
+        guid: inv_comp_guid,
+        class_guid: srv.stock_guids.inventory_component_class,
+        stably_named: true,
+        layout: build_inventory_component_layout(),
+        live_values: move inv_vals,
+        rep_state: RepState.new(srv.layout_inv),
+    })
+    sub_entries.push(SubobjectRepEntry {
+        guid: move_comp_guid,
+        class_guid: srv.stock_guids.movement_component_class,
+        stably_named: true,
+        layout: build_character_movement_layout(),
+        live_values: move move_vals,
+        rep_state: RepState.new(srv.layout_move),
+    })
+    if (try {
+        srv.peers[pi].char_channel.replicate_properties_and_subobjects(
+            char_spawn, Vec.new<NetworkGuid>(), srv.layout_char, char_vals, mut sub_entries, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        srv.peers[pi].status_rep_state = RepState { values: sub_entries[0].rep_state.values.clone() }
+        srv.peers[pi].inv_rep_state = RepState { values: sub_entries[1].rep_state.values.clone() }
+        srv.peers[pi].move_rep_state = RepState { values: sub_entries[2].rep_state.values.clone() }
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 6. ShooterPlayerState (ch 6)
+    let ps_vals = srv.layout_ps.default_values()
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "Owner", .Object { v: pc_guid })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "TargetingTeam", .Int32 { v: target_team })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: player_name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: cid })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: player_name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: player_name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: target_team })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
+    srv.set_engram_state(actor_idx, mut ps_vals)
+    let ps_spawn = ActorSpawnHeader.dynamic(ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    if (try {
+        srv.peers[pi].ps_channel.replicate_properties(
+            ps_spawn, Vec.new<NetworkGuid>(), srv.layout_ps, ps_vals, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 7. Stock post-join spawn RPC sequence on ShooterPlayerController (`AShooterGameMode::PostLogin`, `0x00ce2480`)
+    let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(1_000_000i32))
+    let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
+    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
+    let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
+    let _ = srv.send_pc_rpc(pi, "ClientSetCameraMode", encode_client_set_camera_mode_args("FirstPerson"))
+    let _ = srv.send_pc_rpc(pi, "ClientGotoState", encode_client_goto_state_args("Playing"))
+    let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", encode_client_send_folder_data_args(inv_comp_guid))
+    // `ClientSetHUD` / `ClientSetHUDAndInitUIScenes` wait for `ServerNotifyLoadedWorld`, so
+    // `AShooterHUD::InitUIScenes` runs after the final map `UWorld` viewport is laid out (otherwise
+    // `bInitializedUIScenes` latches true on an uninitialized HUD).
+
+    // 8. Nearby dinos (ch 8..11) — attach each dino's `PrimalInventory1` NetGUID so players can
+    //    transfer berries/meat/narcotics into unconscious dinos for live taming!
+    let dino_count = 0u64
+    for ai in 0..srv.actors.len() {
+        if dino_count >= NEARBY_DINO_CHANNELS {
+            break
+        }
+        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE {
+            continue
+        }
+        let species = if ai < srv.gameplay.len() { srv.gameplay.species_id[ai] } else { SPECIES_DODO }
+        let asset = species_asset(species)
+        if ai < srv.metadata.len() && !srv.metadata[ai].class_name.is_empty() && srv.metadata[ai].class_name != asset.class_name {
+            srv.not_1to1("species-substituted:${srv.metadata[ai].class_name}", "spawned to clients as ${asset.class_name}")
+        }
+        let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
+        let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")
+        if ai < srv.inventories.len() {
+            srv.inventories[ai].inv_guid = d_inv_guid
+        }
+        let ch_idx = CH_IDX_FIRST_DINO + dino_count.to_u32()
+        let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
+        let d_vals = srv.build_dino_props(ai)
+        let d_spawn = ActorSpawnHeader.dynamic(
+            d_guid,
+            srv.stock_guids.dino_archetype(species),
+            srv.dino_replicated_pos(ai),
+            Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
+        )
+        // Stock creates the dino's inventory from this subobject block, which is what lets the
+        // player open an unconscious dino and feed it.
+        let d_subs = Vec.new<SubobjectRepEntry>()
+        let inv_layout = build_inventory_component_layout()
+        let inv_vals = inv_layout.default_values()
+        let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+        let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+        let shadow = RepState.new(inv_layout)
+        d_subs.push(SubobjectRepEntry {
+            guid: d_inv_guid,
+            class_guid: srv.stock_guids.dino_inventory_class(species),
+            stably_named: false,
+            layout: move inv_layout,
+            live_values: move inv_vals,
+            rep_state: move shadow,
+        })
+        if (try {
+            d_ch.replicate_properties_and_subobjects(
+                d_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, d_vals, mut d_subs, sim_flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+        }
+        srv.peers[pi].dino_channels.push(move d_ch)
+        srv.peers[pi].dino_actor_indices.push(ai)
+        srv.peers[pi].dino_guids.push(d_guid)
+        srv.peers[pi].dino_inv_guids.push(d_inv_guid)
+        dino_count += 1u64
+    }
+}
+
+fn ArkServer.find_inventory_actor_by_guid(srv: ArkServer, inv_guid: NetworkGuid) -> Option<u64> {
+    if !inv_guid.is_valid() {
+        return .None
+    }
+    for i in 0..srv.inventories.len() {
+        if srv.inventories[i].inv_guid == inv_guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn ArkServer.find_dino_actor_by_guid(srv: ArkServer, pi: u64, dino_guid: NetworkGuid) -> Option<u64> {
+    if !dino_guid.is_valid() {
+        return .None
+    }
+    if pi < srv.peers.len() {
+        for k in 0..srv.peers[pi].dino_guids.len() {
+            if srv.peers[pi].dino_guids[k] == dino_guid && k < srv.peers[pi].dino_actor_indices.len() {
+                return .Some(srv.peers[pi].dino_actor_indices[k])
+            }
+        }
+    }
+    if srv.guid_cache.get_cloned(dino_guid) is .Some(ent) {
+        for i in 0..srv.actors.len() {
+            if srv.actors.kind[i] != KIND_PLAYER {
+                let aid = srv.actors.actor_id[i]
+                if ent.path_name == "Dino_$aid" || ent.path_name == "BabyDino_$aid" || ent.path_name == "ClusterDino_$aid" {
+                    return .Some(i)
+                }
+            }
+        }
+    }
+    .None
+}

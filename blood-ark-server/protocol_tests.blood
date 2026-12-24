@@ -13,7 +13,7 @@ priv struct ProbeSeen {
 /// Joins over loopback UDP either as `blood-ark-client` (zero-HMAC preconnect, compact items) or
 /// the way a stock client is classified (HMAC preconnect, stock `FItemNetInfo`), then possesses
 /// the pawn and asks for its inventory.
-priv fn probe_join(
+fn probe_join(
     mut srv: ArkServer,
     qfd: std.os.Fd,
     gfd: std.os.Fd,

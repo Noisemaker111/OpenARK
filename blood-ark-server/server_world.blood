@@ -1,0 +1,236 @@
+/// Cooked map boot and `.ark` world load and checkpoint.
+namespace blood_ark_server
+
+/// Boots `ArkServer` directly from a real read-only cooked ARK `--map-dir`: loads
+/// `TheIsland.umap` + `landscapesublevel.umap` + adjacent sublevels, registers real cooked
+/// `PackageGuid`s and static actor `NetGUID`s into `srv.guid_cache`, builds the terrain
+/// heightfield + static rock/cliff/ruin SAH BVH `CollisionWorld`, computes real `world_bounds`,
+/// and snaps walking actors to real ground height.
+pub fn ArkServer.boot_from_map_dir(
+    mut srv: ArkServer,
+    map_dir: str,
+    max_adjacent_sublevels: u64,
+    max_hf_tiles: u64,
+    max_hism_per_comp: u64,
+) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    srv.boot_from_map_dir_named(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp)?
+}
+
+/// Multi-map variant of `boot_from_map_dir` supporting `--map <MapName>` for any real cooked
+/// ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`, `Aberration`, `TheCenter`, `Fjordur`, etc.).
+pub fn ArkServer.boot_from_map_dir_named(
+    mut srv: ArkServer,
+    map_dir: str,
+    map_name: str,
+    max_adjacent_sublevels: u64,
+    max_hf_tiles: u64,
+    max_hism_per_comp: u64,
+) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    let booted = load_map_dir_for_map(
+        map_dir,
+        map_name,
+        max_adjacent_sublevels,
+        max_hf_tiles,
+        max_hism_per_comp,
+        mut srv.guid_cache,
+    )?
+    srv.collision = move booted.collision
+    srv.foliage = move booted.foliage
+    srv.world_bounds = booted.summary.world_bounds
+    srv.a2s_state.map_name = booted.summary.map_name.clone()
+    srv.tribes.map_name = booted.summary.map_name.clone()
+    let summary = MapBootSummary {
+        map_name: booted.summary.map_name.clone(),
+        map_dir: booted.summary.map_dir.clone(),
+        umaps_loaded: booted.summary.umaps_loaded,
+        umap_names: booted.summary.umap_names.clone(),
+        persistent_package_guid: booted.summary.persistent_package_guid,
+        static_actor_guids_registered: booted.summary.static_actor_guids_registered,
+        heightfield_tiles_loaded: booted.summary.heightfield_tiles_loaded,
+        heightfield_samples_loaded: booted.summary.heightfield_samples_loaded,
+        heightfield_quad_tris_loaded: booted.summary.heightfield_quad_tris_loaded,
+        body_setups_decoded: booted.summary.body_setups_decoded,
+        embedded_sm_instances: booted.summary.embedded_sm_instances,
+        external_sm_uassets_resolved: booted.summary.external_sm_uassets_resolved,
+        external_sm_instances: booted.summary.external_sm_instances,
+        hism_instances_loaded: booted.summary.hism_instances_loaded,
+        foliage_nodes_indexed: booted.summary.foliage_nodes_indexed,
+        foliage_trees_indexed: booted.summary.foliage_trees_indexed,
+        foliage_rocks_indexed: booted.summary.foliage_rocks_indexed,
+        foliage_bushes_indexed: booted.summary.foliage_bushes_indexed,
+        bvh_tris: booted.summary.bvh_tris,
+        bvh_nodes: booted.summary.bvh_nodes,
+        water_volumes_loaded: booted.summary.water_volumes_loaded,
+        has_water_plane: booted.summary.has_water_plane,
+        ocean_water_z: booted.summary.ocean_water_z,
+        world_bounds: booted.summary.world_bounds,
+        boot_ms: booted.summary.boot_ms,
+    }
+    srv.map_boot = .Some(move booted.summary)
+    // Load real cooked species status CDOs (`DinoCharacterStatusComponent_BP_*.uasset`) +
+    // cooked SupplyCrate, Fertilized Egg, Obelisk/Boss, & Tek structure assets!
+    let _ = srv.species_stats.load_cooked_from_map_dir(map_dir, mut srv.bp_runtime)
+    let _ = srv.world_events.load_cooked_from_map_dir(map_dir)
+    let _ = srv.boss_arena.load_cooked_from_map_dir(map_dir)
+    let _ = srv.tek_cooked.load_cooked_from_map_dir(map_dir)
+    let _ = srv.cave_artifacts.load_cooked_from_map_dir(map_dir)
+    let _ = srv.explorer_notes.load_cooked_from_map_dir(map_dir)
+    srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    // Snap walking actors to real loaded terrain/static ground height
+    for i in 0..srv.actors.len() {
+        if srv.actors.mode[i] == MODE_WALKING {
+            let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], 50_000.0f32, srv.actors.floor_z[i])
+            srv.actors.floor_z[i] = gz
+            srv.actors.pz[i] = gz
+            if i < srv.gameplay.len() {
+                srv.gameplay.home_z[i] = gz
+                srv.gameplay.goal_z[i] = gz
+            }
+        }
+    }
+    summary
+}
+
+/// Attaches a `.ark` v9 save target path (and optional parsed baseline `ArkSave`) for crash-safe
+/// atomic checkpointing.
+pub fn ArkServer.attach_world_save(
+    mut srv: ArkServer,
+    save_path: str,
+    move existing_save: Option<ArkSave>,
+    autosave_interval_ticks: u64,
+) {
+    srv.save_file_path = save_path.clone()
+    srv.autosave_interval_ticks = autosave_interval_ticks
+    srv.world_save = move existing_save
+}
+
+/// Loads an existing `.ark` v9 world save from `save_path` (preserving ALL untouched objects,
+/// `data_files`, `embedded` blobs, `object_map`, and `hibernation` bytes), hydrating live players,
+/// dinos, status/torpor/taming state, and full inventories into `srv`.
+pub fn ArkServer.load_world_from_save_file(
+    mut srv: ArkServer,
+    save_path: str,
+    min_actors: u64,
+    autosave_interval_ticks: u64,
+) -> Option<HydratedWorldState> needs { std.sys.Fs } fails { SaveError } {
+    srv.attach_world_save(save_path, .None, autosave_interval_ticks)
+    let exists = try { std.sys.Fs.exists(save_path)? } catch { std.sys.IoError { .. } => false }
+    if !exists {
+        srv.world_save = .Some(create_empty_ark_save(srv.a2s_state.map_name))
+        return .None
+    }
+    let raw = std.sys.Fs.read(save_path) catch {
+        std.sys.IoError { .. } => fail SaveError { detail: "could not read save '$save_path'" }
+    }
+    let parsed = parse_ark_save(raw.view_of())?
+    let hydrated = hydrate_full_world_from_save(parsed, srv.species_stats, min_actors)
+    let (loaded_sw, structs_loaded, struct_items_loaded) = hydrate_structures_from_save(parsed, mut srv.guid_cache)
+    let (loaded_ev, crates_loaded, eggs_loaded, ev_items_loaded) = hydrate_world_events_from_save(parsed, mut srv.guid_cache)
+    let p_cnt = hydrated.players_loaded
+    let d_cnt = hydrated.dinos_loaded
+    let i_cnt = hydrated.items_loaded + struct_items_loaded + ev_items_loaded
+    srv.actors = move hydrated.actors
+    srv.gameplay = move hydrated.gameplay
+    srv.inventories = move hydrated.inventories
+    srv.metadata = move hydrated.metadata
+    srv.structures = move loaded_sw
+    srv.world_events = move loaded_ev
+    srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
+    srv.world_save = .Some(move parsed)
+    // Snap walking actors to current collision ground height if terrain is loaded
+    for i in 0..srv.actors.len() {
+        if srv.actors.mode[i] == MODE_WALKING && !srv.collision.extra_tiles.is_empty() {
+            let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, srv.actors.floor_z[i])
+            srv.actors.floor_z[i] = gz
+            if srv.actors.pz[i] < gz {
+                srv.actors.pz[i] = gz
+            }
+        }
+    }
+    .Some(HydratedWorldState {
+        actors: WorldActor.SoA.with_capacity(0u64),
+        gameplay: ActorGameplay.SoA.with_capacity(0u64),
+        inventories: Vec.new<ActorInventory>(),
+        metadata: Vec.new<ActorMetadata>(),
+        players_loaded: p_cnt,
+        dinos_loaded: d_cnt,
+        structures_loaded: structs_loaded,
+        crates_loaded: crates_loaded,
+        eggs_loaded: eggs_loaded,
+        items_loaded: i_cnt,
+    })
+}
+
+/// Syncs live actors, structures, death bags, status/torpor/taming, and inventories into `srv.world_save`
+/// (preserving all untouched objects/sections/embedded blobs/hibernation byte-for-byte) and writes
+/// atomically to `srv.save_file_path` via `std.sys.Fs.write_atomic`.
+pub fn ArkServer.checkpoint_world_atomic(
+    mut srv: ArkServer,
+) -> Option<WorldCheckpointSummary> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    if srv.save_file_path.is_empty() {
+        return .None
+    }
+    let base_save = match std.mem.take(mut srv.world_save) {
+        .Some(s) => move s
+        .None => create_empty_ark_save(srv.a2s_state.map_name)
+    }
+    let game_secs = srv.world_time_secs().to_f32()
+    let patch_idx = SavePatchIndex.from_save(base_save)
+    let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
+        mut base_save,
+        mut patch_idx,
+        srv.actors,
+        mut srv.gameplay,
+        srv.inventories,
+        srv.metadata,
+        game_secs,
+    )
+    let (structs_synced, struct_items_synced) = sync_structures_into_save_indexed(
+        mut base_save,
+        mut patch_idx,
+        mut srv.structures.structures,
+        mut srv.structures.death_bags,
+    )
+    let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save_indexed(
+        mut base_save,
+        mut patch_idx,
+        mut srv.world_events.crates,
+        mut srv.world_events.eggs,
+    )
+    let summary = write_ark_save_atomic_full(
+        srv.save_file_path,
+        base_save,
+        actors_synced,
+        items_synced + struct_items_synced + ev_items_synced,
+        structs_synced,
+        crates_synced,
+        eggs_synced,
+    )?
+    srv.world_save = .Some(move base_save)
+    srv.total_world_saves += 1u64
+    .Some(move summary)
+}
+
+/// Full synchronous atomic checkpoint of `.arkprofile`s, `.arktribe`s, and `.ark` v9 world save.
+/// Used for clean shutdown (`DoExit`) and single-threaded callers without an `AsyncSaveWorker`.
+pub fn ArkServer.save_world_sync(
+    mut srv: ArkServer,
+) -> SyncWorldSaveSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let prof_writes = srv.collect_pending_profile_writes(true)
+    let profiles_saved = 0u64
+    if !prof_writes.is_empty() && !srv.save_dir.is_empty() {
+        std.sys.Fs.make_dir_all(srv.save_dir)?
+    }
+    for i in 0..prof_writes.len() {
+        let _ = write_ark_profile_atomic(prof_writes[i].path, prof_writes[i].profile)?
+        srv.total_profile_saves += 1u64
+        profiles_saved += 1u64
+    }
+    let tribes_saved = srv.tribes.save_tribes_atomic(srv.save_dir, true)?
+    let world = srv.checkpoint_world_atomic()?
+    SyncWorldSaveSummary {
+        world: move world,
+        profiles_saved,
+        tribes_saved,
+    }
+}

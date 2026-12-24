@@ -46,55 +46,55 @@ priv struct PkgReader {
     priv len: u64
 }
 
-priv fn PkgReader.new(len: u64) -> PkgReader {
+fn PkgReader.new(len: u64) -> PkgReader {
     PkgReader { pos: 0u64, len }
 }
 
-priv fn PkgReader.at(pos: u64, len: u64) -> PkgReader {
+fn PkgReader.at(pos: u64, len: u64) -> PkgReader {
     PkgReader { pos, len }
 }
 
-priv fn PkgReader.remaining(r: PkgReader) -> u64 {
+fn PkgReader.remaining(r: PkgReader) -> u64 {
     if r.pos < r.len { r.len - r.pos } else { 0u64 }
 }
 
-priv fn PkgReader.need(r: PkgReader, n: u64) fails { UmapError } {
+fn PkgReader.need(r: PkgReader, n: u64) fails { UmapError } {
     if n > r.remaining() {
         fail uerr("umap EOF: need $n bytes at ${r.pos} (len ${r.len})")
     }
 }
 
-priv fn PkgReader.skip(mut r: PkgReader, n: u64) fails { UmapError } {
+fn PkgReader.skip(mut r: PkgReader, n: u64) fails { UmapError } {
     r.need(n)?
     r.pos += n
 }
 
-priv fn PkgReader.u8(mut r: PkgReader, b: [u8]) -> u8 fails { UmapError } {
+fn PkgReader.u8(mut r: PkgReader, b: [u8]) -> u8 fails { UmapError } {
     r.need(1u64)?
     let v = b[r.pos]
     r.pos += 1u64
     v
 }
 
-priv fn PkgReader.u16_le(mut r: PkgReader, b: [u8]) -> u16 fails { UmapError } {
+fn PkgReader.u16_le(mut r: PkgReader, b: [u8]) -> u16 fails { UmapError } {
     r.need(2u64)?
     let v = std.bytes.load_u16_le(b, r.pos)
     r.pos += 2u64
     v
 }
 
-priv fn PkgReader.u32_le(mut r: PkgReader, b: [u8]) -> u32 fails { UmapError } {
+fn PkgReader.u32_le(mut r: PkgReader, b: [u8]) -> u32 fails { UmapError } {
     r.need(4u64)?
     let v = std.bytes.load_u32_le(b, r.pos)
     r.pos += 4u64
     v
 }
 
-priv fn PkgReader.i32_le(mut r: PkgReader, b: [u8]) -> i32 fails { UmapError } {
+fn PkgReader.i32_le(mut r: PkgReader, b: [u8]) -> i32 fails { UmapError } {
     r.u32_le(b)?.to_i32()
 }
 
-priv fn PkgReader.u64_le(mut r: PkgReader, b: [u8]) -> u64 fails { UmapError } {
+fn PkgReader.u64_le(mut r: PkgReader, b: [u8]) -> u64 fails { UmapError } {
     r.need(8u64)?
     let v = std.bytes.load_u64_le(b, r.pos)
     r.pos += 8u64
@@ -105,11 +105,11 @@ priv fn PkgReader.i64_le(mut r: PkgReader, b: [u8]) -> i64 fails { UmapError } {
     r.u64_le(b)?.to_i64()
 }
 
-priv fn PkgReader.f32_le(mut r: PkgReader, b: [u8]) -> f32 fails { UmapError } {
+fn PkgReader.f32_le(mut r: PkgReader, b: [u8]) -> f32 fails { UmapError } {
     std.f32.from_bits(r.u32_le(b)?)
 }
 
-priv fn PkgReader.guid(mut r: PkgReader, b: [u8]) -> Guid fails { UmapError } {
+fn PkgReader.guid(mut r: PkgReader, b: [u8]) -> Guid fails { UmapError } {
     let ga = r.u32_le(b)?
     let gb = r.u32_le(b)?
     let gc = r.u32_le(b)?
@@ -117,7 +117,7 @@ priv fn PkgReader.guid(mut r: PkgReader, b: [u8]) -> Guid fails { UmapError } {
     Guid { a: ga, b: gb, c: gc, d: gd }
 }
 
-priv fn PkgReader.fstring(mut r: PkgReader, b: [u8]) -> str fails { UmapError } {
+fn PkgReader.fstring(mut r: PkgReader, b: [u8]) -> str fails { UmapError } {
     let n = r.i32_le(b)?
     if n == 0i32 {
         return ""
@@ -1324,7 +1324,7 @@ pub fn resolve_game_uasset_path(roots: ArkMapRoots, ue_pkg_path: str) -> Option<
 
 /// Streams a single cooked external `UStaticMesh` `.uasset` read-only from disk and decodes all
 /// `UBodySetup` cooked PhysX (`PxConvexMesh` / `PxTriangleMesh` / `AggGeom.BoxElems`) in local space.
-priv fn decode_external_uasset_body_setup(uasset_path: str) -> CachedMeshBody needs { std.sys.Fs } {
+fn decode_external_uasset_body_setup(uasset_path: str) -> CachedMeshBody needs { std.sys.Fs } {
     let empty = CachedMeshBody {
         tris: Vec.new<WorldTri>(),
         trimeshes: 0u64,

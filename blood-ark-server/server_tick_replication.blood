@@ -1,0 +1,269 @@
+/// Per-tick structure and actor replication to joined peers.
+namespace blood_ark_server
+
+/// Spawns or updates placed structures for one peer. Stock `ShooterGame.exe` gets the real
+/// `APrimalStructure` handle table, the Blueprint's class default object and its cooked inventory
+/// component; Blood clients keep the compact layout.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, sim_flags: ReplicationFlags) {
+    let compat = srv.peers[pi].blood_compat
+    if compat && max_s > 0u64 {
+        srv.not_1to1("shim:compact-structure-replayout", "blood-ark-client reads a 10-handle structure layout, not the APrimalStructure table")
+    }
+    while srv.peers[pi].structure_channels.len() < max_s {
+        let si = srv.peers[pi].structure_channels.len()
+        let st = srv.structures.structures[si]
+        let ch_idx = CH_IDX_FIRST_STRUCTURE + si.to_u32()
+        let layout = if compat {
+            build_structure_rep_layout()
+        } else {
+            build_stock_structure_layout(structure_category_has_inventory(structure_spec(st.kind).category))
+        }
+        srv.peers[pi].structure_channels.push(ActorChannel.new(ch_idx, st.actor_guid, layout))
+        srv.peers[pi].structure_indices.push(si)
+        srv.peers[pi].structure_guids.push(st.actor_guid)
+    }
+    for k in 0..srv.peers[pi].structure_channels.len() {
+        let si = srv.peers[pi].structure_indices[k]
+        let st = srv.structures.structures[si]
+        if !compat && st.destroyed {
+            // Stock destroys a picked-up structure when its channel closes.
+            if srv.peers[pi].structure_channels[k].opened && !srv.peers[pi].structure_channels[k].dormant {
+                let close = srv.peers[pi].structure_channels[k].build_close_bunch(true)
+                let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+            }
+            continue
+        }
+        let container = structure_category_has_inventory(structure_spec(st.kind).category)
+        let layout = if compat { build_structure_rep_layout() } else { build_stock_structure_layout(container) }
+        let svals = if compat {
+            build_structure_rep_values(layout, st)
+        } else {
+            let kind = st.kind.to_u64()
+            let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
+            build_stock_structure_values(layout, st, capacity)
+        }
+        let archetype = srv.struct_guids.archetype_for(st.kind)
+        let sspawn = ActorSpawnHeader.dynamic(
+            st.actor_guid,
+            archetype,
+            Vec3.new(st.x, st.y, st.z),
+            Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 },
+        )
+        // The first bunch also names the inventory component, so stock can open it.
+        let subs = Vec.new<SubobjectRepEntry>()
+        if container && !srv.peers[pi].structure_channels[k].opened {
+            let inv_layout = build_inventory_component_layout()
+            let inv_vals = inv_layout.default_values()
+            let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+            let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+            let shadow = RepState.new(inv_layout)
+            subs.push(SubobjectRepEntry {
+                guid: st.inv_guid,
+                class_guid: srv.stock_guids.inventory_component_class,
+                stably_named: true,
+                layout: move inv_layout,
+                live_values: move inv_vals,
+                rep_state: move shadow,
+            })
+        }
+        if (try {
+            srv.peers[pi].structure_channels[k].replicate_properties_and_subobjects(
+                sspawn, Vec.new<NetworkGuid>(), layout, svals, mut subs, sim_flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            let was_open = b.open
+            if srv.queue_peer_bunch(pi, move b, ex) && was_open {
+                srv.peers[pi].actor_spawns_sent += 1u64
+                srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${CH_IDX_FIRST_STRUCTURE + si.to_u32()} compat=$compat")
+            }
+        }
+    }
+    srv.peers[pi].last_structure_rev = srv.structures.rep_revision
+}
+
+/// Replicates authoritative UE 4.5 `FRepLayout` deltas for every joined peer's `ShooterCharacter`
+/// and nearby `PrimalDinoCharacter` actor channels over UDP.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
+pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { std.sys.Net } {
+    srv.replicate_tick_ms(game_fd, srv.last_now_ms)
+}
+
+/// Replicates authoritative UE 4.5 `FRepLayout` deltas and emits SNS/UE4 keepalives so
+/// `GameNetworkingSockets.dll` never times out during long map loads.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
+pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_ms: u64) needs { std.sys.Net } {
+    srv.last_now_ms = now_ms
+    // Always keep SNS links alive (including peers in AwaitingJoin while loading TheIsland!).
+    let sns_ka = srv.sns.tick_keepalives(now_ms)
+    for ki in 0..sns_ka.len() {
+        let _ = try {
+            let _ = std.sys.Net.send_to(game_fd, sns_ka[ki].peer, sns_ka[ki].bytes.view_of())?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+    }
+    if srv.actors.is_empty() {
+        return
+    }
+    let owner_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    let sim_flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined {
+            // Drain any pending control ACKs/bunches for peers in handshake/loading.
+            if srv.peers[pi].conn.has_pending_data() {
+                let _ = srv.flush_peer(pi, game_fd)
+            }
+            continue
+        }
+        // 1. Replicate player's authoritative ShooterCharacter + PlayerCharacterStatus + PrimalInventory1 deltas
+        if srv.peers[pi].player_actor_idx is .Some(ai) {
+            let cid = srv.peers[pi].handshake.client_id
+            let target_team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + cid }
+            let cvals = srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name.clone())
+            let _ = srv.layout_char.set_by_name(mut cvals, "Instigator", .Object { v: srv.peers[pi].char_guid })
+            let _ = srv.layout_char.set_by_name(mut cvals, "TargetingTeam", .Int32 { v: target_team })
+            let _ = srv.layout_char.set_by_name(mut cvals, "PlayerState", .Object { v: srv.peers[pi].ps_guid })
+            let _ = srv.layout_char.set_by_name(mut cvals, "bIsConnected", .Bool { v: true })
+            let _ = srv.layout_char.set_by_name(mut cvals, "LinkedPlayerDataID", .UInt64 { v: if cid > 0i32 { cid.to_u64() } else { 1u64 } })
+            let _ = srv.layout_char.set_by_name(mut cvals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
+            if srv.peers[pi].weapon_guid.is_valid() {
+                let _ = srv.layout_char.set_by_name(mut cvals, "CurrentWeapon", .Object { v: srv.peers[pi].weapon_guid })
+            }
+            let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].char_guid)
+            let status_vals = if ai < srv.gameplay.len() {
+                build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, ai)
+            } else {
+                build_initial_player_status_values(srv.layout_player_status, srv.actors.max_health[ai], srv.actors.health[ai], 200.0f32, 1i32)
+            }
+            let max_w = if ai < srv.inventories.len() { srv.inventories[ai].max_weight } else { 200.0f32 }
+            let inv_vals = build_initial_player_inventory_values(srv.layout_inv, max_w)
+            let sub_entries = Vec.with_capacity<SubobjectRepEntry>(2u64)
+            sub_entries.push(SubobjectRepEntry {
+                guid: srv.peers[pi].status_comp_guid,
+                class_guid: srv.stock_guids.status_component_class,
+                stably_named: true,
+                layout: build_player_status_component_layout(),
+                live_values: move status_vals,
+                rep_state: RepState { values: srv.peers[pi].status_rep_state.values.clone() },
+            })
+            sub_entries.push(SubobjectRepEntry {
+                guid: srv.peers[pi].inv_comp_guid,
+                class_guid: srv.stock_guids.inventory_component_class,
+                stably_named: true,
+                layout: build_inventory_component_layout(),
+                live_values: move inv_vals,
+                rep_state: RepState { values: srv.peers[pi].inv_rep_state.values.clone() },
+            })
+            if (try {
+                srv.peers[pi].char_channel.replicate_properties_and_subobjects(
+                    dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_char, cvals, mut sub_entries, owner_flags,
+                    mut srv.peers[pi].package_map, srv.guid_cache,
+                )?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                srv.peers[pi].status_rep_state = RepState { values: sub_entries[0].rep_state.values.clone() }
+                srv.peers[pi].inv_rep_state = RepState { values: sub_entries[1].rep_state.values.clone() }
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
+        }
+        // 2. Replicate nearby dino FRepLayout deltas (round-robin + ForceNetUpdate on unconscious/taming dinos)
+        let d_len = srv.peers[pi].dino_channels.len()
+        if d_len > 0u64 {
+            let rr_di = srv.tick_count % d_len
+            for di in 0..d_len {
+                let ai = srv.peers[pi].dino_actor_indices[di]
+                let force_net = ai < srv.gameplay.len() && (
+                    srv.gameplay.unconscious[ai] != 0u8
+                    || srv.gameplay.rider_actor_idx[ai] >= 0i32
+                    || srv.gameplay.mating_enabled[ai] != 0u8
+                    || srv.gameplay.is_dead[ai] != 0u8
+                    || srv.actors.health[ai] < srv.actors.max_health[ai]
+                )
+                if di != rr_di && !force_net {
+                    continue
+                }
+                if srv.actors.mode[ai] == MODE_NONE { continue }
+                let dvals = srv.build_dino_props(ai)
+                let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
+                if (try {
+                    srv.peers[pi].dino_channels[di].replicate_properties(
+                        dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, dvals, sim_flags,
+                        mut srv.peers[pi].package_map, srv.guid_cache,
+                    )?
+                } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                    let _ = srv.queue_peer_bunch(pi, move b, ex)
+                }
+            }
+        }
+        // 4. Replicate placed `PrimalStructure` deltas (`CH_IDX_FIRST_STRUCTURE + k`)
+        let max_s = if srv.structures.structures.len() < MAX_REPLICATED_STRUCTURES_PER_PEER {
+            srv.structures.structures.len()
+        } else {
+            MAX_REPLICATED_STRUCTURES_PER_PEER
+        }
+        if srv.peers[pi].last_structure_rev != srv.structures.rep_revision || srv.peers[pi].structure_channels.len() < max_s {
+            srv.replicate_structures(pi, max_s, sim_flags)
+        }
+        // 5. Replicate active descending / landed `SupplyCrate` beacons (`CH_IDX_FIRST_SUPPLY_CRATE + k`)
+        if srv.peers[pi].last_events_rev != srv.world_events.rep_revision {
+            let max_c = if srv.world_events.crates.len() < MAX_REPLICATED_CRATES_PER_PEER {
+                srv.world_events.crates.len()
+            } else {
+                MAX_REPLICATED_CRATES_PER_PEER
+            }
+            while srv.peers[pi].crate_channels.len() < max_c {
+                let ci = srv.peers[pi].crate_channels.len()
+                let cr = srv.world_events.crates[ci]
+                let ch_idx = CH_IDX_FIRST_SUPPLY_CRATE + ci.to_u32()
+                srv.peers[pi].crate_channels.push(ActorChannel.new(ch_idx, cr.actor_guid, srv.layout_supply_crate))
+                srv.peers[pi].crate_indices.push(ci)
+                srv.peers[pi].crate_guids.push(cr.actor_guid)
+            }
+            for k in 0..srv.peers[pi].crate_channels.len() {
+                let ci = srv.peers[pi].crate_indices[k]
+                let cr = srv.world_events.crates[ci]
+                let cvals = build_supply_crate_rep_values(srv.layout_supply_crate, cr)
+                let cspawn = ActorSpawnHeader.dynamic(
+                    cr.actor_guid,
+                    srv.event_guids.crate_guid(cr.tier),
+                    Vec3.new(cr.x, cr.y, cr.z),
+                    Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+                )
+                let cmbm = Vec.with_capacity<NetworkGuid>(1u64)
+                cmbm.push(cr.inv_guid)
+                if (try {
+                    srv.peers[pi].crate_channels[k].replicate_properties(
+                        cspawn, cmbm, srv.layout_supply_crate, cvals, sim_flags,
+                        mut srv.peers[pi].package_map, srv.guid_cache,
+                    )?
+                } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                    let was_open = b.open
+                    if srv.queue_peer_bunch(pi, move b, ex) && was_open {
+                        srv.peers[pi].actor_spawns_sent += 1u64
+                    }
+                }
+            }
+            srv.peers[pi].last_events_rev = srv.world_events.rep_revision
+        }
+        let sent = srv.flush_peer(pi, game_fd)
+        if sent > 0u64 {
+            srv.peers[pi].rep_packets_sent += sent
+            srv.rep_snapshots_sent += sent
+        } else {
+            srv.peers[pi].ticks_since_tx += 1u32
+            if srv.peers[pi].ticks_since_tx >= 30u32 {
+                let ka = srv.peers[pi].conn.send_keepalive()
+                let wire = srv.sns.wrap_outbound(srv.peers[pi].addr, ka.bytes.view_of(), now_ms)
+                let _ = try {
+                    let _ = std.sys.Net.send_to(game_fd, srv.peers[pi].addr, wire.view_of())?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                srv.peers[pi].ticks_since_tx = 0u32
+            }
+        }
+    }
+}

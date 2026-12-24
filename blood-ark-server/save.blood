@@ -18,7 +18,7 @@ pub struct SaveError {
     pub detail: str
 }
 
-priv fn serr(msg: str) -> SaveError {
+fn serr(msg: str) -> SaveError {
     SaveError { detail: msg.clone() }
 }
 
@@ -39,7 +39,7 @@ pub fn Guid.from_words(a: u32, b: u32, c: u32, d: u32) -> Guid {
     Guid { a, b, c, d }
 }
 
-priv fn push_hex_u32_upper(mut out: std.bytes.Bytes, v: u32) {
+fn push_hex_u32_upper(mut out: std.bytes.Bytes, v: u32) {
     let shift = 28u32
     for _ in 0..8 {
         let nib = ((v >> shift) & 0xFu32).to_u8()
@@ -70,7 +70,7 @@ pub enum ArkStr {
     Wide { units: Vec<u16> }
 }
 
-priv fn copy_slice_to_vec(data: [u8], start: u64, len: u64) -> Vec<u8> {
+fn copy_slice_to_vec(data: [u8], start: u64, len: u64) -> Vec<u8> {
     if len == 0u64 {
         return Vec.new<u8>()
     }
@@ -356,15 +356,15 @@ priv struct SaveReader {
     priv end: u64
 }
 
-priv fn SaveReader.new(len: u64) -> SaveReader {
+fn SaveReader.new(len: u64) -> SaveReader {
     SaveReader { pos: 0u64, end: len }
 }
 
-priv fn SaveReader.slice(start: u64, end: u64) -> SaveReader {
+fn SaveReader.slice(start: u64, end: u64) -> SaveReader {
     SaveReader { pos: start, end }
 }
 
-priv fn SaveReader.remaining(r: SaveReader) -> u64 {
+fn SaveReader.remaining(r: SaveReader) -> u64 {
     if r.pos <= r.end { r.end - r.pos } else { 0u64 }
 }
 
@@ -374,47 +374,47 @@ priv fn SaveReader.ensure(r: SaveReader, n: u64) fails { SaveError } {
     }
 }
 
-priv fn SaveReader.u8(mut r: SaveReader, data: [u8]) -> u8 fails { SaveError } {
+fn SaveReader.u8(mut r: SaveReader, data: [u8]) -> u8 fails { SaveError } {
     r.ensure(1u64)?
     let v = data[r.pos]
     r.pos += 1u64
     v
 }
 
-priv fn SaveReader.i16(mut r: SaveReader, data: [u8]) -> i16 fails { SaveError } {
+fn SaveReader.i16(mut r: SaveReader, data: [u8]) -> i16 fails { SaveError } {
     r.ensure(2u64)?
     let v = std.bytes.load_i16_le(data, r.pos)
     r.pos += 2u64
     v
 }
 
-priv fn SaveReader.u16(mut r: SaveReader, data: [u8]) -> u16 fails { SaveError } {
+fn SaveReader.u16(mut r: SaveReader, data: [u8]) -> u16 fails { SaveError } {
     r.ensure(2u64)?
     let v = std.bytes.load_u16_le(data, r.pos)
     r.pos += 2u64
     v
 }
 
-priv fn SaveReader.i32(mut r: SaveReader, data: [u8]) -> i32 fails { SaveError } {
+fn SaveReader.i32(mut r: SaveReader, data: [u8]) -> i32 fails { SaveError } {
     r.ensure(4u64)?
     let v = std.bytes.load_i32_le(data, r.pos)
     r.pos += 4u64
     v
 }
 
-priv fn SaveReader.u32(mut r: SaveReader, data: [u8]) -> u32 fails { SaveError } {
+fn SaveReader.u32(mut r: SaveReader, data: [u8]) -> u32 fails { SaveError } {
     r.ensure(4u64)?
     let v = std.bytes.load_u32_le(data, r.pos)
     r.pos += 4u64
     v
 }
 
-priv fn SaveReader.f32(mut r: SaveReader, data: [u8]) -> f32 fails { SaveError } {
+fn SaveReader.f32(mut r: SaveReader, data: [u8]) -> f32 fails { SaveError } {
     let bits = r.u32(data)?
     std.f32.from_bits(bits)
 }
 
-priv fn SaveReader.guid(mut r: SaveReader, data: [u8]) -> Guid fails { SaveError } {
+fn SaveReader.guid(mut r: SaveReader, data: [u8]) -> Guid fails { SaveError } {
     let a = r.u32(data)?
     let b = r.u32(data)?
     let c = r.u32(data)?
@@ -422,20 +422,20 @@ priv fn SaveReader.guid(mut r: SaveReader, data: [u8]) -> Guid fails { SaveError
     Guid { a, b, c, d }
 }
 
-priv fn SaveReader.name(mut r: SaveReader, data: [u8]) -> NameRef fails { SaveError } {
+fn SaveReader.name(mut r: SaveReader, data: [u8]) -> NameRef fails { SaveError } {
     let index = r.i32(data)?
     let instance = r.i32(data)?
     NameRef { index, instance }
 }
 
-priv fn SaveReader.bytes(mut r: SaveReader, data: [u8], n: u64) -> Vec<u8> fails { SaveError } {
+fn SaveReader.bytes(mut r: SaveReader, data: [u8], n: u64) -> Vec<u8> fails { SaveError } {
     r.ensure(n)?
     let out = copy_slice_to_vec(data, r.pos, n)
     r.pos += n
     out
 }
 
-priv fn SaveReader.count(mut r: SaveReader, data: [u8]) -> u64 fails { SaveError } {
+fn SaveReader.count(mut r: SaveReader, data: [u8]) -> u64 fails { SaveError } {
     let at = r.pos
     let n = r.i32(data)?
     if n < 0i32 || n.to_u64() > r.remaining() {
@@ -444,7 +444,7 @@ priv fn SaveReader.count(mut r: SaveReader, data: [u8]) -> u64 fails { SaveError
     n.to_u64()
 }
 
-priv fn SaveReader.ark_str(mut r: SaveReader, data: [u8]) -> ArkStr fails { SaveError } {
+fn SaveReader.ark_str(mut r: SaveReader, data: [u8]) -> ArkStr fails { SaveError } {
     let at = r.pos
     let n = r.i32(data)?
     if n == 0i32 {
@@ -891,7 +891,7 @@ pub fn write_ark_save(s: ArkSave) -> Vec<u8> {
     out
 }
 
-priv fn patch_u32_le(mut out: Vec<u8>, at: u64, v: u32) {
+fn patch_u32_le(mut out: Vec<u8>, at: u64, v: u32) {
     out[at] = (v & 0xFFu32).to_u8()
     out[at + 1u64] = ((v >> 8u32) & 0xFFu32).to_u8()
     out[at + 2u64] = ((v >> 16u32) & 0xFFu32).to_u8()

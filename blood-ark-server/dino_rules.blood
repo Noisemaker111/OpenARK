@@ -325,3 +325,52 @@ pub fn DinoRules.apply(r: DinoRules, mut gp: ActorGameplay.SoA, i: u64) {
         gp.required_tame_affinity[i] = if r.tameable { r.required_affinity + r.required_affinity_per_level * lvl } else { 0.0f32 }
     }
 }
+
+/// Feeds or starves one knocked-out wild dino and completes its tame.
+@budget(max_heap_allocs: 0)
+pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, mults: GameplayMultipliers, mut counters: AiTickCounters) {
+    // One feeding attempt per cooked interval; an empty inventory drains affinity.
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerSleepingTick, APrimalDinoCharacter::GetBestInventoryFoodItem
+    if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 {
+        let p = gp.tame[i]
+        gp.eat_cooldown[i] = p.consume_interval
+        if gp.tame_food_count[i] == 0u32 {
+            let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * p.no_food_decay
+            gp.taming_affinity[i] = if left > 0.0f32 { left } else { 0.0f32 }
+        } else if gp.tame_food_affinity[i] > 0.0f32 && gp.tame_food_value[i] <= gp.max_food[i] - gp.food[i] {
+            gp.tame_food_count[i] = gp.tame_food_count[i] - 1u32
+            gp.tame_bites_consumed[i] = gp.tame_bites_consumed[i] + 1u32
+            let next_food = gp.food[i] + gp.tame_food_value[i]
+            gp.food[i] = if next_food > gp.max_food[i] { gp.max_food[i] } else { next_food }
+            let gain = gp.tame_food_affinity[i] * mults.taming_speed_mult * 4.0f32
+            gp.taming_affinity[i] = gp.taming_affinity[i] + gain
+            gp.tame_ineffectiveness[i] = gp.tame_ineffectiveness[i] + p.ineffectiveness_by_affinity / gain
+            gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
+            counters.tame_bites_eaten += 1u32
+
+            if gp.taming_affinity[i] >= gp.required_tame_affinity[i] {
+                // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed, UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600)
+                let eff = gp.taming_effectiveness[i]
+                gp.is_tamed[i] = 1u8
+                gp.unconscious[i] = 0u8
+                gp.torpor[i] = 0.0f32
+                gp.taming_affinity[i] = gp.required_tame_affinity[i]
+                gp.extra_level[i] = gp.extra_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_u16()
+                let hp = actors.max_health[i] * p.health_multiplier + p.health_add
+                actors.max_health[i] = if p.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + p.health_taming_multiplier * eff) } else { hp }
+                actors.health[i] = actors.max_health[i]
+                let melee = gp.melee_damage_mult[i] + p.melee_add
+                gp.melee_damage_mult[i] = if p.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + p.melee_taming_multiplier * eff) } else { melee }
+                if gp.taming_team_id[i] > 0i32 {
+                    gp.targeting_team[i] = gp.taming_team_id[i]
+                } else {
+                    gp.targeting_team[i] = TEAM_PLAYER_BASE + 1i32
+                }
+                gp.follow_target_idx[i] = gp.owner_actor_idx[i]
+                gp.target_actor_idx[i] = -1i32
+                gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+                counters.tames_completed += 1u32
+            }
+        }
+    }
+}

@@ -98,24 +98,24 @@ priv struct ProfReader {
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.new(len: u64) -> ProfReader {
+fn ProfReader.new(len: u64) -> ProfReader {
     ProfReader { pos: 0u64, len }
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.remaining(r: ProfReader) -> u64 {
+fn ProfReader.remaining(r: ProfReader) -> u64 {
     if r.pos < r.len { r.len - r.pos } else { 0u64 }
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.need(r: ProfReader, n: u64) fails { SaveError } {
+fn ProfReader.need(r: ProfReader, n: u64) fails { SaveError } {
     if n > r.remaining() {
         fail serr("profile EOF: need $n bytes at ${r.pos} (len ${r.len})")
     }
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.u8(mut r: ProfReader, b: [u8]) -> u8 fails { SaveError } {
+fn ProfReader.u8(mut r: ProfReader, b: [u8]) -> u8 fails { SaveError } {
     r.need(1u64)?
     let v = b[r.pos]
     r.pos += 1u64
@@ -123,7 +123,7 @@ priv fn ProfReader.u8(mut r: ProfReader, b: [u8]) -> u8 fails { SaveError } {
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.u16_le(mut r: ProfReader, b: [u8]) -> u16 fails { SaveError } {
+fn ProfReader.u16_le(mut r: ProfReader, b: [u8]) -> u16 fails { SaveError } {
     r.need(2u64)?
     let v = std.bytes.load_u16_le(b, r.pos)
     r.pos += 2u64
@@ -131,7 +131,7 @@ priv fn ProfReader.u16_le(mut r: ProfReader, b: [u8]) -> u16 fails { SaveError }
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.i32_le(mut r: ProfReader, b: [u8]) -> i32 fails { SaveError } {
+fn ProfReader.i32_le(mut r: ProfReader, b: [u8]) -> i32 fails { SaveError } {
     r.need(4u64)?
     let v = std.bytes.load_i32_le(b, r.pos)
     r.pos += 4u64
@@ -139,7 +139,7 @@ priv fn ProfReader.i32_le(mut r: ProfReader, b: [u8]) -> i32 fails { SaveError }
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.u32_le(mut r: ProfReader, b: [u8]) -> u32 fails { SaveError } {
+fn ProfReader.u32_le(mut r: ProfReader, b: [u8]) -> u32 fails { SaveError } {
     r.need(4u64)?
     let v = std.bytes.load_u32_le(b, r.pos)
     r.pos += 4u64
@@ -147,12 +147,12 @@ priv fn ProfReader.u32_le(mut r: ProfReader, b: [u8]) -> u32 fails { SaveError }
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.f32_le(mut r: ProfReader, b: [u8]) -> f32 fails { SaveError } {
+fn ProfReader.f32_le(mut r: ProfReader, b: [u8]) -> f32 fails { SaveError } {
     std.f32.from_bits(r.u32_le(b)?)
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.count(mut r: ProfReader, b: [u8]) -> u64 fails { SaveError } {
+fn ProfReader.count(mut r: ProfReader, b: [u8]) -> u64 fails { SaveError } {
     let n = r.i32_le(b)?
     if n < 0i32 {
         fail serr("negative count $n at ${r.pos}")
@@ -161,7 +161,7 @@ priv fn ProfReader.count(mut r: ProfReader, b: [u8]) -> u64 fails { SaveError } 
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.guid(mut r: ProfReader, b: [u8]) -> Guid fails { SaveError } {
+fn ProfReader.guid(mut r: ProfReader, b: [u8]) -> Guid fails { SaveError } {
     let ga = r.u32_le(b)?
     let gb = r.u32_le(b)?
     let gc = r.u32_le(b)?
@@ -170,7 +170,7 @@ priv fn ProfReader.guid(mut r: ProfReader, b: [u8]) -> Guid fails { SaveError } 
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.bytes(mut r: ProfReader, b: [u8], n: u64) -> Vec<u8> fails { SaveError } {
+fn ProfReader.bytes(mut r: ProfReader, b: [u8], n: u64) -> Vec<u8> fails { SaveError } {
     r.need(n)?
     let out = copy_slice_to_vec(b, r.pos, n)
     r.pos += n
@@ -178,7 +178,7 @@ priv fn ProfReader.bytes(mut r: ProfReader, b: [u8], n: u64) -> Vec<u8> fails { 
 }
 
 /// @derived ShooterGameServer.pdb UObject::SerializeScriptProperties (0x01fa85e0)
-priv fn ProfReader.ark_str(mut r: ProfReader, b: [u8]) -> ArkStr fails { SaveError } {
+fn ProfReader.ark_str(mut r: ProfReader, b: [u8]) -> ArkStr fails { SaveError } {
     let n = r.i32_le(b)?
     if n == 0i32 {
         return .Empty
@@ -703,7 +703,7 @@ pub fn StrProps.empty() -> StrProps {
 }
 
 /// @derived ShooterGameServer.pdb FPropertyTag::SerializeTaggedProperty (0x01f73b00)
-priv fn StrProps.read_from(mut r: ProfReader, b: [u8]) -> StrProps fails { SaveError } {
+fn StrProps.read_from(mut r: ProfReader, b: [u8]) -> StrProps fails { SaveError } {
     let props = Vec.new<StrProperty>()
     loop () {
         let at = r.pos
@@ -804,7 +804,7 @@ pub fn StrProps.replace_struct(mut sp: StrProps, name: str, inner: StrProps) fai
 // ============================================================================
 
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0)
-priv fn ContainerObject.write_header(obj: ContainerObject, mut w: std.bytes.Bytes, props_offset: i32) {
+fn ContainerObject.write_header(obj: ContainerObject, mut w: std.bytes.Bytes, props_offset: i32) {
     push_guid_le(mut w, obj.guid)
     push_ark_str(mut w, obj.class_name)
     w.push_u32_le(obj.is_item.to_u32())

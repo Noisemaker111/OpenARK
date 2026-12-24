@@ -20,33 +20,57 @@ namespace blood_ark_server
 // ============================================================================
 
 pub const AI_STATE_IDLE: u8 = 0u8
+
 pub const AI_STATE_WANDER: u8 = 1u8
+
 pub const AI_STATE_FLEE: u8 = 2u8
+
 pub const AI_STATE_AGGRO_CHASE: u8 = 3u8
+
 pub const AI_STATE_MELEE_ATTACK: u8 = 4u8
+
 pub const AI_STATE_UNCONSCIOUS_TORPOR: u8 = 5u8
+
 pub const AI_STATE_TAMED_FOLLOW: u8 = 6u8
+
 pub const AI_STATE_DEAD: u8 = 7u8
+
 pub const AI_STATE_MOUNTED: u8 = 8u8
 
 pub const TEMPER_PASSIVE_FLEE: u8 = 0u8
+
 pub const TEMPER_NEUTRAL: u8 = 1u8
+
 pub const TEMPER_AGGRESSIVE: u8 = 2u8
 
 pub const SPECIES_PLAYER: u16 = 0u16
+
 pub const SPECIES_DODO: u16 = 1u16
+
 pub const SPECIES_PARASAUR: u16 = 2u16
+
 pub const SPECIES_TRIKE: u16 = 3u16
+
 pub const SPECIES_RAPTOR: u16 = 4u16
+
 pub const SPECIES_CARNO: u16 = 5u16
+
 pub const SPECIES_REX: u16 = 6u16
+
 pub const SPECIES_PTERO: u16 = 7u16
+
 pub const SPECIES_MEGA: u16 = 8u16
+
 pub const SPECIES_BROODMOTHER: u16 = 9u16
+
 pub const SPECIES_MEGAPITHECUS: u16 = 10u16
+
 pub const SPECIES_ARANEOMORPHUS: u16 = 11u16
+
 pub const SPECIES_GIGANTOPITHECUS: u16 = 12u16
+
 pub const SPECIES_COEL: u16 = 13u16
+
 pub const SPECIES_MOSA: u16 = 14u16
 
 pub fn is_aquatic_species(species_id: u16) -> bool {
@@ -57,12 +81,17 @@ pub fn is_aquatic_species(species_id: u16) -> bool {
 /// content names a species' team. Stock clients treat 50,000 and up as a player's or tribe's.
 /// @derived PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP NamedTeamDefinitions
 pub const TEAM_WILD_HERBIVORE: i32 = 1i32
+
 pub const TEAM_WILD_CARNIVORE: i32 = 4i32
+
 pub const TEAM_PLAYER_BASE: i32 = 1_000_000_000i32
 
 pub const DEFAULT_FOLLOW_STOP_DIST_CM: f32 = 250.0f32
+
 pub const DEFAULT_AGGRO_RANGE_CM: f32 = 2400.0f32
+
 pub const DEFAULT_ATTACK_RANGE_CM: f32 = 260.0f32
+
 pub const DEFAULT_LEASH_RANGE_CM: f32 = 5500.0f32
 
 /// Server-wide gameplay multipliers (configurable via `ServerBpRuntime` / `ArkNativeHost.ini`).
@@ -141,708 +170,6 @@ pub fn eval_multipliers_via_bp(mut rt: ServerBpRuntime, base: GameplayMultiplier
         }
     }
     out
-}
-
-/// Per-species stock/cooked CDO baseline stats (`UPrimalCharacterStatusComponent`).
-@derive(Eq, Show)
-pub struct SpeciesStats {
-    pub species_id: u16
-    pub class_name: str
-    pub status_bp_path: str
-    pub temperament: u8
-    pub max_health: f32
-    pub max_stamina: f32
-    pub max_torpor: f32
-    pub max_oxygen: f32
-    pub max_food: f32
-    pub max_water: f32
-    pub max_weight: f32
-    pub base_melee_damage: f32
-    pub walk_speed: f32
-    pub sprint_speed: f32
-    pub aggro_range: f32
-    pub attack_range: f32
-    pub torpor_drain_per_sec: f32
-    pub food_drain_per_sec: f32
-    pub required_tame_affinity: f32
-    pub health_per_level_wild: f32
-    pub torpor_increase_per_base_level: f32
-    pub taming_health_add: f32
-    pub taming_melee_mult: f32
-    pub loaded_from_uasset: bool
-    /// Cooked `TargetingTeamNameOverride` as a named-team index; 0 until cooked content is read.
-    pub wild_team: i32
-}
-
-/// The `TargetingTeam` a wild dino of this species stands on.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents, UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
-pub fn SpeciesStats.team_in_the_wild(st: SpeciesStats) -> i32 {
-    if st.wild_team > 0i32 { st.wild_team } else if st.temperament == TEMPER_AGGRESSIVE { TEAM_WILD_CARNIVORE } else { TEAM_WILD_HERBIVORE }
-}
-
-/// Collection of species stat tables (seeded with stock ASE v361.7 values and overridden from
-/// real cooked `DinoCharacterStatusComponent_BP_*.uasset` files when an ARK install is present).
-pub struct SpeciesStatTable {
-    pub entries: Vec<SpeciesStats>
-    pub uassets_loaded: u64
-    pub bp_packages_loaded: u64
-}
-
-pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
-    let entries = Vec.with_capacity<SpeciesStats>(13u64)
-    entries.push(SpeciesStats {
-        species_id: SPECIES_PLAYER,
-        class_name: "ShooterCharacter",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP",
-        temperament: TEMPER_NEUTRAL,
-        max_health: 100.0f32,
-        max_stamina: 100.0f32,
-        max_torpor: 200.0f32,
-        max_oxygen: 100.0f32,
-        max_food: 100.0f32,
-        max_water: 100.0f32,
-        max_weight: 200.0f32,
-        base_melee_damage: 8.0f32,
-        walk_speed: 440.0f32,
-        sprint_speed: 660.0f32,
-        aggro_range: 0.0f32,
-        attack_range: 240.0f32,
-        torpor_drain_per_sec: 1.5f32,
-        food_drain_per_sec: 0.025f32,
-        required_tame_affinity: 0.0f32,
-        health_per_level_wild: 10.0f32,
-        torpor_increase_per_base_level: 0.0f32,
-        taming_health_add: 0.0f32,
-        taming_melee_mult: 0.0f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_DODO,
-        class_name: "Dodo_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Dodo",
-        temperament: TEMPER_PASSIVE_FLEE,
-        max_health: 40.0f32,
-        max_stamina: 100.0f32,
-        max_torpor: 30.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 450.0f32,
-        max_water: 100.0f32,
-        max_weight: 50.0f32,
-        base_melee_damage: 5.0f32,
-        walk_speed: 190.0f32,
-        sprint_speed: 310.0f32,
-        aggro_range: 600.0f32,
-        attack_range: 180.0f32,
-        torpor_drain_per_sec: 0.3f32,
-        food_drain_per_sec: 0.35f32,
-        required_tame_affinity: 150.0f32,
-        health_per_level_wild: 8.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.15f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_PARASAUR,
-        class_name: "Para_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Para",
-        temperament: TEMPER_PASSIVE_FLEE,
-        max_health: 200.0f32,
-        max_stamina: 450.0f32,
-        max_torpor: 150.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 1500.0f32,
-        max_water: 100.0f32,
-        max_weight: 480.0f32,
-        base_melee_damage: 12.0f32,
-        walk_speed: 340.0f32,
-        sprint_speed: 580.0f32,
-        aggro_range: 1000.0f32,
-        attack_range: 220.0f32,
-        torpor_drain_per_sec: 0.45f32,
-        food_drain_per_sec: 0.55f32,
-        required_tame_affinity: 400.0f32,
-        health_per_level_wild: 40.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_TRIKE,
-        class_name: "Trike_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Trike",
-        temperament: TEMPER_NEUTRAL,
-        max_health: 375.0f32,
-        max_stamina: 150.0f32,
-        max_torpor: 250.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 3000.0f32,
-        max_water: 100.0f32,
-        max_weight: 365.0f32,
-        base_melee_damage: 32.0f32,
-        walk_speed: 280.0f32,
-        sprint_speed: 500.0f32,
-        aggro_range: 1600.0f32,
-        attack_range: 280.0f32,
-        torpor_drain_per_sec: 0.55f32,
-        food_drain_per_sec: 0.65f32,
-        required_tame_affinity: 850.0f32,
-        health_per_level_wild: 75.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_RAPTOR,
-        class_name: "Raptor_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Raptor",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 200.0f32,
-        max_stamina: 150.0f32,
-        max_torpor: 180.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 1200.0f32,
-        max_water: 100.0f32,
-        max_weight: 140.0f32,
-        base_melee_damage: 15.0f32,
-        walk_speed: 440.0f32,
-        sprint_speed: 780.0f32,
-        aggro_range: 2200.0f32,
-        attack_range: 250.0f32,
-        torpor_drain_per_sec: 0.6f32,
-        food_drain_per_sec: 0.8f32,
-        required_tame_affinity: 450.0f32,
-        health_per_level_wild: 40.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_CARNO,
-        class_name: "Carno_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Carno",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 420.0f32,
-        max_stamina: 300.0f32,
-        max_torpor: 350.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 2000.0f32,
-        max_water: 100.0f32,
-        max_weight: 300.0f32,
-        base_melee_damage: 35.0f32,
-        walk_speed: 420.0f32,
-        sprint_speed: 740.0f32,
-        aggro_range: 2600.0f32,
-        attack_range: 290.0f32,
-        torpor_drain_per_sec: 0.8f32,
-        food_drain_per_sec: 0.9f32,
-        required_tame_affinity: 1000.0f32,
-        health_per_level_wild: 84.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_REX,
-        class_name: "Rex_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Rex",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 1100.0f32,
-        max_stamina: 420.0f32,
-        max_torpor: 1550.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 3000.0f32,
-        max_water: 100.0f32,
-        max_weight: 500.0f32,
-        base_melee_damage: 62.0f32,
-        walk_speed: 460.0f32,
-        sprint_speed: 820.0f32,
-        aggro_range: 3000.0f32,
-        attack_range: 380.0f32,
-        torpor_drain_per_sec: 1.5f32,
-        food_drain_per_sec: 1.2f32,
-        required_tame_affinity: 2200.0f32,
-        health_per_level_wild: 220.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_PTERO,
-        class_name: "Ptero_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Ptero",
-        temperament: TEMPER_PASSIVE_FLEE,
-        max_health: 210.0f32,
-        max_stamina: 150.0f32,
-        max_torpor: 120.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 1200.0f32,
-        max_water: 100.0f32,
-        max_weight: 120.0f32,
-        base_melee_damage: 18.0f32,
-        walk_speed: 480.0f32,
-        sprint_speed: 780.0f32,
-        aggro_range: 1200.0f32,
-        attack_range: 220.0f32,
-        torpor_drain_per_sec: 0.7f32,
-        food_drain_per_sec: 0.6f32,
-        required_tame_affinity: 450.0f32,
-        health_per_level_wild: 42.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_MEGA,
-        class_name: "Megalodon_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Mega",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 600.0f32,
-        max_stamina: 320.0f32,
-        max_torpor: 800.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 2000.0f32,
-        max_water: 100.0f32,
-        max_weight: 250.0f32,
-        base_melee_damage: 40.0f32,
-        walk_speed: 320.0f32,
-        sprint_speed: 560.0f32,
-        aggro_range: 2800.0f32,
-        attack_range: 300.0f32,
-        torpor_drain_per_sec: 1.0f32,
-        food_drain_per_sec: 0.8f32,
-        required_tame_affinity: 1200.0f32,
-        health_per_level_wild: 120.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_BROODMOTHER,
-        class_name: "SpiderL_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_SpiderBoss",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 324_000.0f32,
-        max_stamina: 5000.0f32,
-        max_torpor: 100_000.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 10_000.0f32,
-        max_water: 100.0f32,
-        max_weight: 5000.0f32,
-        base_melee_damage: 140.0f32,
-        walk_speed: 420.0f32,
-        sprint_speed: 680.0f32,
-        aggro_range: 8000.0f32,
-        attack_range: 520.0f32,
-        torpor_drain_per_sec: 50.0f32,
-        food_drain_per_sec: 0.0f32,
-        required_tame_affinity: 0.0f32,
-        health_per_level_wild: 1000.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.0f32,
-        taming_melee_mult: 0.0f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_MEGAPITHECUS,
-        class_name: "Gorilla_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/Dinos/Gorilla/DinoCharacterStatusComponent_BP_Gorilla",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 180_000.0f32,
-        max_stamina: 5000.0f32,
-        max_torpor: 100_000.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 10_000.0f32,
-        max_water: 100.0f32,
-        max_weight: 5000.0f32,
-        base_melee_damage: 185.0f32,
-        walk_speed: 480.0f32,
-        sprint_speed: 780.0f32,
-        aggro_range: 8000.0f32,
-        attack_range: 540.0f32,
-        torpor_drain_per_sec: 50.0f32,
-        food_drain_per_sec: 0.0f32,
-        required_tame_affinity: 0.0f32,
-        health_per_level_wild: 1000.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.0f32,
-        taming_melee_mult: 0.0f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_ARANEOMORPHUS,
-        class_name: "SpiderS_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Spider",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 150.0f32,
-        max_stamina: 150.0f32,
-        max_torpor: 120.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 900.0f32,
-        max_water: 100.0f32,
-        max_weight: 100.0f32,
-        base_melee_damage: 22.0f32,
-        walk_speed: 380.0f32,
-        sprint_speed: 600.0f32,
-        aggro_range: 4500.0f32,
-        attack_range: 240.0f32,
-        torpor_drain_per_sec: 1.0f32,
-        food_drain_per_sec: 0.4f32,
-        required_tame_affinity: 0.0f32,
-        health_per_level_wild: 30.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.0f32,
-        taming_melee_mult: 0.0f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_GIGANTOPITHECUS,
-        class_name: "Bigfoot_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Bigfoot",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 640.0f32,
-        max_stamina: 300.0f32,
-        max_torpor: 450.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 1500.0f32,
-        max_water: 100.0f32,
-        max_weight: 220.0f32,
-        base_melee_damage: 42.0f32,
-        walk_speed: 360.0f32,
-        sprint_speed: 620.0f32,
-        aggro_range: 4500.0f32,
-        attack_range: 260.0f32,
-        torpor_drain_per_sec: 1.0f32,
-        food_drain_per_sec: 0.5f32,
-        required_tame_affinity: 0.0f32,
-        health_per_level_wild: 120.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.0f32,
-        taming_melee_mult: 0.0f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_COEL,
-        class_name: "Coel_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Coel",
-        temperament: TEMPER_PASSIVE_FLEE,
-        max_health: 30.0f32,
-        max_stamina: 100.0f32,
-        max_torpor: 15.0f32,
-        max_oxygen: 0.0f32,
-        max_food: 100.0f32,
-        max_water: 100.0f32,
-        max_weight: 20.0f32,
-        base_melee_damage: 5.0f32,
-        walk_speed: 220.0f32,
-        sprint_speed: 390.0f32,
-        aggro_range: 700.0f32,
-        attack_range: 140.0f32,
-        torpor_drain_per_sec: 0.25f32,
-        food_drain_per_sec: 0.2f32,
-        required_tame_affinity: 0.0f32,
-        health_per_level_wild: 6.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.0f32,
-        taming_melee_mult: 0.0f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    entries.push(SpeciesStats {
-        species_id: SPECIES_MOSA,
-        class_name: "Mosa_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/Dinos/Mosasaurus/DinoCharacterStatusComponent_BP_Mosasaur",
-        temperament: TEMPER_AGGRESSIVE,
-        max_health: 3600.0f32,
-        max_stamina: 400.0f32,
-        max_torpor: 3000.0f32,
-        max_oxygen: 0.0f32,
-        max_food: 8000.0f32,
-        max_water: 100.0f32,
-        max_weight: 1300.0f32,
-        base_melee_damage: 100.0f32,
-        walk_speed: 480.0f32,
-        sprint_speed: 860.0f32,
-        aggro_range: 3400.0f32,
-        attack_range: 420.0f32,
-        torpor_drain_per_sec: 1.8f32,
-        food_drain_per_sec: 1.5f32,
-        required_tame_affinity: 3800.0f32,
-        health_per_level_wild: 720.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.17f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    })
-    SpeciesStatTable { entries: move entries, uassets_loaded: 0u64, bp_packages_loaded: 0u64 }
-}
-
-pub fn SpeciesStatTable.get_stats(t: SpeciesStatTable, species_id: u16) -> SpeciesStats {
-    for i in 0..t.entries.len() {
-        if t.entries[i].species_id == species_id {
-            return SpeciesStats {
-                species_id: t.entries[i].species_id,
-                class_name: t.entries[i].class_name.clone(),
-                status_bp_path: t.entries[i].status_bp_path.clone(),
-                temperament: t.entries[i].temperament,
-                max_health: t.entries[i].max_health,
-                max_stamina: t.entries[i].max_stamina,
-                max_torpor: t.entries[i].max_torpor,
-                max_oxygen: t.entries[i].max_oxygen,
-                max_food: t.entries[i].max_food,
-                max_water: t.entries[i].max_water,
-                max_weight: t.entries[i].max_weight,
-                base_melee_damage: t.entries[i].base_melee_damage,
-                walk_speed: t.entries[i].walk_speed,
-                sprint_speed: t.entries[i].sprint_speed,
-                aggro_range: t.entries[i].aggro_range,
-                attack_range: t.entries[i].attack_range,
-                torpor_drain_per_sec: t.entries[i].torpor_drain_per_sec,
-                food_drain_per_sec: t.entries[i].food_drain_per_sec,
-                required_tame_affinity: t.entries[i].required_tame_affinity,
-                health_per_level_wild: t.entries[i].health_per_level_wild,
-                torpor_increase_per_base_level: t.entries[i].torpor_increase_per_base_level,
-                taming_health_add: t.entries[i].taming_health_add,
-                taming_melee_mult: t.entries[i].taming_melee_mult,
-                loaded_from_uasset: t.entries[i].loaded_from_uasset,
-                wild_team: t.entries[i].wild_team,
-            }
-        }
-    }
-    SpeciesStats {
-        species_id: SPECIES_DODO,
-        class_name: "Dodo_Character_BP_C",
-        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Dodo",
-        temperament: TEMPER_PASSIVE_FLEE,
-        max_health: 40.0f32,
-        max_stamina: 100.0f32,
-        max_torpor: 30.0f32,
-        max_oxygen: 150.0f32,
-        max_food: 450.0f32,
-        max_water: 100.0f32,
-        max_weight: 50.0f32,
-        base_melee_damage: 5.0f32,
-        walk_speed: 190.0f32,
-        sprint_speed: 310.0f32,
-        aggro_range: 600.0f32,
-        attack_range: 180.0f32,
-        torpor_drain_per_sec: 0.3f32,
-        food_drain_per_sec: 0.35f32,
-        required_tame_affinity: 150.0f32,
-        health_per_level_wild: 8.0f32,
-        torpor_increase_per_base_level: 0.06f32,
-        taming_health_add: 0.5f32,
-        taming_melee_mult: 0.15f32,
-        loaded_from_uasset: false,
-        wild_team: 0i32,
-    }
-}
-
-pub fn classify_species_from_class_name(cls_name: str) -> u16 {
-    let lo = ascii_lower_str(cls_name)
-    if lo.contains("shootercharacter") || lo.contains("playerpawn") {
-        SPECIES_PLAYER
-    } else if lo.contains("spiderl") || lo.contains("broodmother") {
-        SPECIES_BROODMOTHER
-    } else if lo.contains("gorilla") || lo.contains("megapithecus") {
-        SPECIES_MEGAPITHECUS
-    } else if lo.contains("spiders") || lo.contains("araneo") {
-        SPECIES_ARANEOMORPHUS
-    } else if lo.contains("bigfoot") || lo.contains("gigantopithecus") {
-        SPECIES_GIGANTOPITHECUS
-    } else if lo.contains("rex") {
-        SPECIES_REX
-    } else if lo.contains("carno") {
-        SPECIES_CARNO
-    } else if lo.contains("raptor") {
-        SPECIES_RAPTOR
-    } else if lo.contains("trike") {
-        SPECIES_TRIKE
-    } else if lo.contains("para") {
-        SPECIES_PARASAUR
-    } else if lo.contains("ptero") || lo.contains("argent") {
-        SPECIES_PTERO
-    } else if lo.contains("coel") {
-        SPECIES_COEL
-    } else if lo.contains("mosa") {
-        SPECIES_MOSA
-    } else if lo.contains("mega") {
-        SPECIES_MEGA
-    } else {
-        SPECIES_DODO
-    }
-}
-
-// ============================================================================
-// 2. Real Cooked `.uasset` Status CDO Extractor + `ServerBpRuntime` Loader
-// ============================================================================
-
-priv fn cdo_name_at(hdr: UmapHeader, idx: i32) -> str {
-    if idx >= 0i32 && idx.to_u64() < hdr.names.len() {
-        hdr.names[idx.to_u64()].clone()
-    } else {
-        ""
-    }
-}
-
-priv fn apply_cooked_status_cdo_props(raw: [u8], mut st: SpeciesStats) -> bool {
-    let hdr_opt: Option<UmapHeader> = try {
-        .Some(parse_umap_header(raw)?)
-    } catch {
-        UmapError { .. } => .None
-    }
-    let .Some(hdr) = hdr_opt else { return false }
-    let applied = false
-    for ei in 0..hdr.exports.len() {
-        let exp = hdr.exports[ei]
-        let exp_name = hdr.resolve_name(exp.object_name)
-        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
-        if !is_cdo {
-            continue
-        }
-        if exp.serial_offset < 0i64 || exp.serial_size <= 8i64 {
-            continue
-        }
-        let start = exp.serial_offset.to_u64()
-        let end = start + exp.serial_size.to_u64()
-        if end > raw.len() {
-            continue
-        }
-        let pos = start
-        loop () {
-            if pos + 8u64 > end {
-                break
-            }
-            let n_idx = std.bytes.load_i32_le(raw, pos)
-            let pname = cdo_name_at(hdr, n_idx)
-            pos += 8u64
-            if pname == "None" || pname.is_empty() {
-                break
-            }
-            if pos + 16u64 > end {
-                break
-            }
-            let t_idx = std.bytes.load_i32_le(raw, pos)
-            let tname = cdo_name_at(hdr, t_idx)
-            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
-            let arr_idx = std.bytes.load_i32_le(raw, pos + 12u64)
-            pos += 16u64
-            if psize < 0i32 {
-                break
-            }
-            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
-                if pos + 8u64 > end { break }
-                pos += 8u64
-            } else if tname == "BoolProperty" {
-                if pos + 1u64 > end { break }
-                pos += 1u64
-            }
-            let usz = psize.to_u64()
-            if pos + usz > end {
-                break
-            }
-            if tname == "FloatProperty" && usz == 4u64 {
-                let fv = std.f32.from_bits(std.bytes.load_u32_le(raw, pos))
-                if std.f32.is_finite(fv) && fv > 0.0f32 {
-                    if pname == "MaxStatusValues" {
-                        if arr_idx == 0i32 { st.max_health = fv; applied = true }
-                        else if arr_idx == 1i32 { st.max_stamina = fv; applied = true }
-                        else if arr_idx == 2i32 { st.max_torpor = fv; applied = true }
-                        else if arr_idx == 3i32 { st.max_oxygen = fv; applied = true }
-                        else if arr_idx == 4i32 { st.max_food = fv; applied = true }
-                        else if arr_idx == 5i32 { st.max_water = fv; applied = true }
-                        else if arr_idx == 7i32 { st.max_weight = fv; applied = true }
-                    } else if pname == "AmountMaxGainedPerLevelUpValue" && arr_idx == 0i32 {
-                        st.health_per_level_wild = fv
-                        applied = true
-                    } else if pname == "TheMaxTorporIncreasePerBaseLevel" {
-                        st.torpor_increase_per_base_level = fv
-                        applied = true
-                    } else if pname == "TamingMaxStatAdditions" && arr_idx == 0i32 {
-                        st.taming_health_add = fv
-                        applied = true
-                    } else if pname == "TamingMaxStatMultipliers" && arr_idx == 8i32 {
-                        st.taming_melee_mult = fv
-                        applied = true
-                    } else if pname == "BaseFoodConsumptionRate" {
-                        st.food_drain_per_sec = fv
-                        applied = true
-                    }
-                }
-            }
-            pos += usz
-            continue()
-        }
-    }
-    if applied {
-        st.loaded_from_uasset = true
-    }
-    applied
-}
-
-/// Loads real cooked `DinoCharacterStatusComponent_BP_*.uasset` files from an ARK install
-/// (resolved relative to `map_dir`) into both `table` (CDO `MaxStatusValues`, level gains,
-/// torpor scaling, taming additions) AND `bp_runtime` (`blood-ark-bpvm` `ArkNativeHost`).
-pub fn SpeciesStatTable.load_cooked_from_map_dir(
-    mut table: SpeciesStatTable,
-    map_dir: str,
-    mut bp_runtime: ServerBpRuntime,
-) -> u64 needs { std.sys.Fs } {
-    let roots = resolve_ark_map_roots(map_dir)
-    let loaded_cnt = 0u64
-    for i in 0..table.entries.len() {
-        let bp_path = table.entries[i].status_bp_path.clone()
-        if bp_path.is_empty() {
-            continue
-        }
-        let .Some(disk_path) = resolve_game_uasset_path(roots, bp_path) else {
-            continue
-        }
-        let raw_opt: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read(disk_path)?)
-        } catch {
-            std.sys.IoError { .. } => .None
-        }
-        let .Some(raw) = raw_opt else { continue }
-        let st_copy = table.get_stats(table.entries[i].species_id)
-        if apply_cooked_status_cdo_props(raw.view_of(), mut st_copy) {
-            table.entries[i] = move st_copy
-            table.uassets_loaded += 1u64
-            loaded_cnt += 1u64
-        }
-        // Also load the cooked Blueprint package into ServerBpRuntime (blood-ark-bpvm)!
-        let bp_ok = try {
-            let _ = bp_runtime.load_uasset_file(disk_path)?
-            true
-        } catch {
-            BpRuntimeError { .. } => false
-        }
-        if bp_ok {
-            table.bp_packages_loaded += 1u64
-        }
-    }
-    loaded_cnt
 }
 
 // ============================================================================
@@ -1447,50 +774,7 @@ pub fn step_ai_and_status_tick(
             actors.vy[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
 
-            // One feeding attempt per cooked interval; an empty inventory drains affinity.
-            // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerSleepingTick, APrimalDinoCharacter::GetBestInventoryFoodItem
-            if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 {
-                let p = gp.tame[i]
-                gp.eat_cooldown[i] = p.consume_interval
-                if gp.tame_food_count[i] == 0u32 {
-                    let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * p.no_food_decay
-                    gp.taming_affinity[i] = if left > 0.0f32 { left } else { 0.0f32 }
-                } else if gp.tame_food_affinity[i] > 0.0f32 && gp.tame_food_value[i] <= gp.max_food[i] - gp.food[i] {
-                    gp.tame_food_count[i] = gp.tame_food_count[i] - 1u32
-                    gp.tame_bites_consumed[i] = gp.tame_bites_consumed[i] + 1u32
-                    let next_food = gp.food[i] + gp.tame_food_value[i]
-                    gp.food[i] = if next_food > gp.max_food[i] { gp.max_food[i] } else { next_food }
-                    let gain = gp.tame_food_affinity[i] * mults.taming_speed_mult * 4.0f32
-                    gp.taming_affinity[i] = gp.taming_affinity[i] + gain
-                    gp.tame_ineffectiveness[i] = gp.tame_ineffectiveness[i] + p.ineffectiveness_by_affinity / gain
-                    gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
-                    counters.tame_bites_eaten += 1u32
-
-                    if gp.taming_affinity[i] >= gp.required_tame_affinity[i] {
-                        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed, UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600)
-                        let eff = gp.taming_effectiveness[i]
-                        gp.is_tamed[i] = 1u8
-                        gp.unconscious[i] = 0u8
-                        gp.torpor[i] = 0.0f32
-                        gp.taming_affinity[i] = gp.required_tame_affinity[i]
-                        gp.extra_level[i] = gp.extra_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_u16()
-                        let hp = actors.max_health[i] * p.health_multiplier + p.health_add
-                        actors.max_health[i] = if p.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + p.health_taming_multiplier * eff) } else { hp }
-                        actors.health[i] = actors.max_health[i]
-                        let melee = gp.melee_damage_mult[i] + p.melee_add
-                        gp.melee_damage_mult[i] = if p.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + p.melee_taming_multiplier * eff) } else { melee }
-                        if gp.taming_team_id[i] > 0i32 {
-                            gp.targeting_team[i] = gp.taming_team_id[i]
-                        } else {
-                            gp.targeting_team[i] = TEAM_PLAYER_BASE + 1i32
-                        }
-                        gp.follow_target_idx[i] = gp.owner_actor_idx[i]
-                        gp.target_actor_idx[i] = -1i32
-                        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
-                        counters.tames_completed += 1u32
-                    }
-                }
-            }
+            step_sleeping_tame(mut actors, mut gp, i, mults, mut counters)
             continue
         }
 

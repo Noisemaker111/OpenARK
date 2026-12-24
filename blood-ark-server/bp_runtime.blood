@@ -19,7 +19,7 @@ pub struct BpRuntimeError {
     pub detail: str
 }
 
-priv fn bperr(msg: str) -> BpRuntimeError {
+fn bperr(msg: str) -> BpRuntimeError {
     BpRuntimeError { detail: msg.clone() }
 }
 

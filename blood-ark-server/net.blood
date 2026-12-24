@@ -17,7 +17,7 @@ pub struct NetError {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
-priv fn nerr(msg: str) -> NetError {
+fn nerr(msg: str) -> NetError {
     NetError { detail: msg.clone() }
 }
 
@@ -386,7 +386,7 @@ pub fn A2sResponder.new(secret: u64) -> A2sResponder {
 }
 
 /// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
-priv fn peer_ip_bits(addr: std.sys.SocketAddr) -> (u64, u16) {
+fn peer_ip_bits(addr: std.sys.SocketAddr) -> (u64, u16) {
     match addr {
         .V4 { ip, port } => (ip.addr.to_u64(), port)
         .V6 { port, scope_id, .. } => (scope_id.to_u64(), port)
@@ -699,7 +699,7 @@ pub enum VectorQuantize {
 }
 
 /// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
-priv fn VectorQuantize.scale(q: VectorQuantize) -> f32 {
+fn VectorQuantize.scale(q: VectorQuantize) -> f32 {
     match q {
         .Low => 1.0f32
         .Whole => 1.0f32
@@ -1862,7 +1862,7 @@ pub struct NetConnection {
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (0x025f2ed6)
-priv fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> NetConnection {
+fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> NetConnection {
     let channels = Vec.new<ChannelState>()
     channels.push(ChannelState.new(CONTROL_CHANNEL_INDEX, CH_TYPE_CONTROL))
     NetConnection {

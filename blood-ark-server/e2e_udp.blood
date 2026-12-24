@@ -1,0 +1,639 @@
+/// Localhost UDP join, move and query end-to-end harness.
+namespace blood_ark_server
+
+@derive(Eq, Show)
+pub struct E2eUdpReport {
+    pub query_port: u16
+    pub game_port: u16
+    pub actor_count: u64
+    pub ticks_executed: u64
+    pub clients_joined: u64
+    pub actor_spawns_decoded: u64
+    pub post_join_rpcs_handled: u64
+    pub client_spawn_rpcs_received: u64
+    pub hud_init_rpcs_received: u64
+    pub item_fence_rpcs_received: u64
+    pub server_moves_processed: u64
+    pub client_acks_received: u64
+    pub client_adjusts_received: u64
+    pub rep_layout_deltas_decoded: u64
+    pub subobjects_replicated_ok: bool
+    pub foundation_snap_ok: bool
+    pub wall_block_ok: bool
+    pub profiles_persisted_ok: bool
+    pub a2s_info_ok: bool
+    pub a2s_players_ok: bool
+    pub a2s_rules_ok: bool
+    pub a2s_players_seen: u64
+    pub a2s_rules_seen: u64
+    pub min_tick_ns: u64
+    pub avg_tick_ns: u64
+    pub max_tick_ns: u64
+    pub final_checksum: u64
+}
+
+priv struct TestUdpClient {
+    priv fd: std.os.Fd
+    priv conn: NetConnection
+    priv pm: PackageMapClient
+    priv guid_cache: NetGuidCache
+    priv stage: u8 // 0=preconnect, 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
+    priv name: str
+    priv steam_id: str
+    priv pc_guid: NetworkGuid
+    priv char_guid: NetworkGuid
+    priv move_comp_guid: NetworkGuid
+    priv inv_comp_guid: NetworkGuid
+    priv dcm_props: Vec<RepPropValue>
+    priv ps_props: Vec<RepPropValue>
+    priv char_props: Vec<RepPropValue>
+    priv char_sub_targets: Vec<SubobjectDecodeTarget>
+    priv dino_props: Vec<RepPropValue>
+    priv ws_props: Vec<RepPropValue>
+    priv gs_props: Vec<RepPropValue>
+    priv pc_props: Vec<RepPropValue>
+    priv spawns_decoded: u64
+    priv rep_deltas_decoded: u64
+    priv post_join_sent: bool
+    priv respawn_sent: bool
+    priv client_spawn_rpcs: u64
+    priv hud_init_rpcs: u64
+    priv item_fence_rpcs: u64
+    priv moves_sent: u64
+    priv acks_received: u64
+    priv adjusts_received: u64
+    priv last_auth_pos: Vec3
+    priv saw_foundation_z: bool
+    priv saw_wall_stop: bool
+}
+
+/// Runs a full live end-to-end localhost UDP Slice 2 verification over real OS kernel sockets:
+/// - Ephemeral `127.0.0.1:0` query + game ports, `actor_count` dinos, `CollisionWorld` Island beach
+/// - `num_clients` UDP clients complete `NMT_Hello -> Challenge -> Login -> Welcome -> Join`
+/// - Decodes real `UActorChannel` spawns (`WorldSettings`, `GameState`, `PlayerController`,
+///   `ShooterCharacter`, 4 dinos) with `PackageMapClient` NetGUID imports & `MustBeMappedGUIDs`
+/// - Sends `ServerMove` RPCs walking across terrain, onto the stone foundation (`z=180`), and into
+///   the blocking stone wall (`x=1200`), verifying `ClientAckGoodMove` + `ClientAdjustPosition` +
+///   authoritative `FRepLayout` position deltas
+/// - Verifies `.arkprofile` disk persistence & byte-exact reload + live A2S INFO/PLAYER/RULES
+pub fn run_localhost_udp_e2e(
+    actor_count: u64,
+    num_clients: u64,
+    ticks: u64,
+) -> E2eUdpReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+
+    let query_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move query_fd)
+    std.sys.Net.set_nonblocking(query_fd, true)?
+    let query_port = std.sys.Net.local_port(query_fd)?
+
+    let game_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move game_fd)
+    std.sys.Net.set_nonblocking(game_fd, true)?
+    let game_port = std.sys.Net.local_port(game_fd)?
+
+    let query_addr = std.sys.SocketAddr.V4 { ip: lo, port: query_port }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: game_port }
+
+    let tmp_dir = std.r#test.TempDir.with_prefix("blood_ark_s2_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp_dir)?; true } catch { std.sys.IoError { .. } => false } }
+
+    let tmp_path = tmp_dir.path()
+    let actors = spawn_dino_herd(actor_count)
+    let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", game_port, move actors)
+    srv.on_fixture = true
+    srv.save_dir = tmp_path.clone()
+
+    let layout_ws = build_world_settings_layout()
+    let layout_dcm = build_day_cycle_manager_layout()
+    let layout_gs = build_game_state_layout()
+    let layout_pc = build_player_controller_layout()
+    let layout_ps = build_player_state_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_player_status = build_player_status_component_layout()
+    let layout_inv = build_inventory_component_layout()
+    let layout_move = build_character_movement_layout()
+    let layout_dino = build_dino_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+
+    let a2s_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move a2s_fd)
+    std.sys.Net.set_nonblocking(a2s_fd, true)?
+
+    let clients = Vec.new_linear<TestUdpClient>()
+    defer clients.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    for i in 0..num_clients {
+        let cfd = std.sys.bind_udp(bind_zero)?
+        errdefer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let sub_targets = Vec.with_capacity<SubobjectDecodeTarget>(3u64)
+        sub_targets.push(SubobjectDecodeTarget {
+            guid: NetworkGuid.invalid(),
+            name_hint: "PlayerCharacterStatus",
+            layout: build_player_status_component_layout(),
+            props: layout_player_status.default_values(),
+        })
+        sub_targets.push(SubobjectDecodeTarget {
+            guid: NetworkGuid.invalid(),
+            name_hint: "PrimalInventory1",
+            layout: build_inventory_component_layout(),
+            props: layout_inv.default_values(),
+        })
+        sub_targets.push(SubobjectDecodeTarget {
+            guid: NetworkGuid.invalid(),
+            name_hint: "CharMoveComp",
+            layout: build_character_movement_layout(),
+            props: layout_move.default_values(),
+        })
+        clients.push_linear(TestUdpClient {
+            fd: move cfd,
+            conn: NetConnection.new_ark_client(),
+            pm: PackageMapClient.new(),
+            guid_cache: NetGuidCache.new(),
+            stage: 0u8,
+            name: "Player_$i",
+            steam_id: "${76561198000000100u64 + i}",
+            pc_guid: NetworkGuid.invalid(),
+            char_guid: NetworkGuid.invalid(),
+            move_comp_guid: NetworkGuid.invalid(),
+            inv_comp_guid: NetworkGuid.invalid(),
+            dcm_props: layout_dcm.default_values(),
+            ps_props: layout_ps.default_values(),
+            char_props: layout_char.default_values(),
+            char_sub_targets: move sub_targets,
+            dino_props: layout_dino.default_values(),
+            ws_props: layout_ws.default_values(),
+            gs_props: layout_gs.default_values(),
+            pc_props: layout_pc.default_values(),
+            spawns_decoded: 0u64,
+            rep_deltas_decoded: 0u64,
+            post_join_sent: false,
+            respawn_sent: false,
+            client_spawn_rpcs: 0u64,
+            hud_init_rpcs: 0u64,
+            item_fence_rpcs: 0u64,
+            moves_sent: 0u64,
+            acks_received: 0u64,
+            adjusts_received: 0u64,
+            last_auth_pos: Vec3.zero(),
+            saw_foundation_z: false,
+            saw_wall_stop: false,
+        })
+    }
+
+    let rx = std.bytes.Bytes.with_capacity(2048u64)
+    let min_tick_ns = std.u64.MAX
+    let max_tick_ns = 0u64
+    let total_tick_ns = 0u64
+
+    let total_steps = if ticks < 30u64 { 30u64 } else { ticks }
+    for step in 0..total_steps {
+        for ci in 0..clients.len() {
+            if clients[ci].stage == 0u8 {
+                let pre = build_ark_preconnect(ARK_BUILD_ID)
+                let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pre.view_of())?
+                clients[ci].stage = 1u8
+            }
+
+            // Once PlayerController + ShooterCharacter have spawned, send the full stock post-join
+            // Client -> Server RPC sequence!
+            if clients[ci].stage == 4u8 && clients[ci].pc_guid.is_valid() && clients[ci].char_guid.is_valid() && !clients[ci].post_join_sent {
+                let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, clients[ci].pc_guid, layout_pc)
+                let pc_g = clients[ci].pc_guid
+                let ch_g = clients[ci].char_guid
+                let inv_g = clients[ci].inv_comp_guid
+                let cam_args = ServerUpdateCameraArgs { cam_loc: Vec3.new(300.0f32, 0.0f32, 240.0f32), cam_pitch_and_yaw: 0i32 }.to_rpc_args()
+                let items_args = ServerRequestActorItemsArgs { for_inventory: inv_g, inventory_items: true, is_first_spawn: true }.to_rpc_args()
+
+                let _ = try {
+                    let (b1, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_g, "ServerNotifyLoadedWorld", encode_server_notify_loaded_world_args("/Game/Maps/TheIslandSubMaps/TheIsland"), mut clients[ci].pm, clients[ci].guid_cache)?
+                    let (b2, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_g, "ServerAcknowledgePossession", encode_server_ack_possession_args(ch_g), mut clients[ci].pm, clients[ci].guid_cache)?
+                    let (b3, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_g, "ServerShortTimeout", encode_server_short_timeout_args(), mut clients[ci].pm, clients[ci].guid_cache)?
+                    let (b4, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_g, "ServerUpdateCamera", cam_args, mut clients[ci].pm, clients[ci].guid_cache)?
+                    let (b5, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_g, "ServerRequestActorItems", items_args, mut clients[ci].pm, clients[ci].guid_cache)?
+                    clients[ci].conn.send_bunch(move b1)?
+                    clients[ci].conn.send_bunch(move b2)?
+                    clients[ci].conn.send_bunch(move b3)?
+                    clients[ci].conn.send_bunch(move b4)?
+                    clients[ci].conn.send_bunch(move b5)?
+                    true
+                } catch { NetError { .. } => false }
+                let pkts = clients[ci].conn.flush_net()
+                for pi in 0..pkts.len() {
+                    let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pkts[pi].bytes.view_of())?
+                }
+                clients[ci].post_join_sent = true
+            }
+
+            if clients[ci].post_join_sent && !clients[ci].respawn_sent && clients[ci].moves_sent >= 12u64 {
+                let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, clients[ci].pc_guid, layout_pc)
+                let pc_g = clients[ci].pc_guid
+                let r_args = ServerRequestRespawnAtPointArgs { spawn_point_id: 0i32, spawn_region_index: 1i32 }.to_rpc_args()
+                let _ = try {
+                    let (br, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_g, "ServerRequestRespawnAtPoint", r_args, mut clients[ci].pm, clients[ci].guid_cache)?
+                    clients[ci].conn.send_bunch(move br)?
+                    true
+                } catch { NetError { .. } => false }
+                let pkts = clients[ci].conn.flush_net()
+                for pi in 0..pkts.len() {
+                    let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pkts[pi].bytes.view_of())?
+                }
+                clients[ci].respawn_sent = true
+            }
+
+            // Once spawned with a valid ShooterCharacter + CharMoveComp, send ServerMove RPCs!
+            if clients[ci].stage == 4u8 && clients[ci].move_comp_guid.is_valid() && clients[ci].moves_sent < 12u64 {
+                let mstep = clients[ci].moves_sent
+                // Walk across stone foundation (x=340..780, deliberately requesting a capsule centre
+                // 80 cm too low to verify the snap to top z=180 + 88 half-height),
+                // then step onto beach terrain and walk into the blocking stone wall at x=1200!
+                let target_x = 340.0f32 + mstep.to_f32() * 110.0f32
+                let target_z = if mstep < 4u64 { 188.0f32 } else { 268.0f32 }
+                let sm = ServerMoveArgs {
+                    timestamp: (step + 1u64).to_f32() * FIXED_DT_30HZ,
+                    in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
+                    client_loc: Vec3.new(target_x, 0.0f32, target_z),
+                    compressed_move_flags: FLAG_SPRINT,
+                    client_roll: 0u8,
+                    view: 0u32,
+                    client_movement_base: NetworkGuid.invalid(),
+                    client_movement_mode: MODE_WALKING,
+                }
+                let dummy_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, clients[ci].char_guid, layout_char)
+                let mc_guid = clients[ci].move_comp_guid
+                let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+                    .Some(dummy_ch.build_client_rpc_bunch(
+                        mv_nc,
+                        mc_guid,
+                        "ServerMove",
+                        sm.to_rpc_args(),
+                        mut clients[ci].pm,
+                        clients[ci].guid_cache,
+                    )?)
+                } catch {
+                    NetError { .. } => .None
+                }
+                if built is .Some((mb, _)) {
+                    let _ = try {
+                        clients[ci].conn.send_bunch(move mb)?
+                        true
+                    } catch {
+                        NetError { .. } => false
+                    }
+                    let pkts = clients[ci].conn.flush_net()
+                    for pi in 0..pkts.len() {
+                        let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pkts[pi].bytes.view_of())?
+                    }
+                    clients[ci].moves_sent += 1u64
+                }
+            }
+
+            // Drain incoming UDP packets for this client
+            for _ in 0..32 {
+                rx.clear()
+                let got_res: Option<std.sys.DatagramInfo> = try {
+                    .Some(std.sys.Net.recv_from(clients[ci].fd, mut rx, 2048u64)?)
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                let .Some(dinfo) = got_res else { break }
+                if dinfo.len == 0u64 { continue }
+
+                if clients[ci].stage == 1u8 && dinfo.len == 8u64 {
+                    let hello = ControlMessage.Hello {
+                        is_little_endian: 1u8,
+                        client_info: "",
+                        remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+                        remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+                        project_id: ark_project_id(),
+                        ark_build_id: ARK_BUILD_ID,
+                    }
+                    let _ = try {
+                        clients[ci].conn.send_bunch(hello.to_bunch(true))?
+                        true
+                    } catch {
+                        NetError { .. } => false
+                    }
+                    let pkts = clients[ci].conn.flush_net()
+                    for pi in 0..pkts.len() {
+                        let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pkts[pi].bytes.view_of())?
+                    }
+                    clients[ci].stage = 2u8
+                    continue
+                }
+
+                let rx_pkt: Option<PacketReceiveResult> = try {
+                    .Some(clients[ci].conn.received_packet(rx.view_of())?)
+                } catch {
+                    NetError { .. } => .None
+                }
+                let .Some(pkt) = rx_pkt else { continue }
+                for bi in 0..pkt.delivered_bunches.len() {
+                    let b = pkt.delivered_bunches[bi].dup()
+                    if b.ch_index == CONTROL_CHANNEL_INDEX && b.ch_type == CH_TYPE_CONTROL {
+                        let cms: Option<Vec<ControlMessage>> = try {
+                            .Some(decode_control_bunch(b)?)
+                        } catch {
+                            NetError { .. } => .None
+                        }
+                        let .Some(msgs) = cms else { continue }
+                        for mi in 0..msgs.len() {
+                            match msgs[mi] {
+                                .Challenge { .. } => {
+                                    if clients[ci].stage == 2u8 {
+                                        let login = ControlMessage.Login {
+                                            client_response: "OK",
+                                            request_url: "TheIsland?Name=${clients[ci].name}",
+                                            unique_id: .Some(clients[ci].steam_id.clone()),
+                                            flags: 0u8,
+                                        }
+                                        let _ = try {
+                                            clients[ci].conn.send_bunch(login.to_bunch(false))?
+                                            true
+                                        } catch {
+                                            NetError { .. } => false
+                                        }
+                                        clients[ci].stage = 3u8
+                                    }
+                                }
+                                .Welcome { .. } => {
+                                    if clients[ci].stage == 3u8 {
+                                        let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
+                                        let jn = ControlMessage.Join { join_token: 1000u64 + ci }
+                                        let _ = try {
+                                            clients[ci].conn.send_bunch(ns.to_bunch(false))?
+                                            clients[ci].conn.send_bunch(jn.to_bunch(false))?
+                                            true
+                                        } catch {
+                                            NetError { .. } => false
+                                        }
+                                        clients[ci].stage = 4u8
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    } else if b.ch_type == CH_TYPE_ACTOR {
+                        let dec_opt: Option<DecodedActorBunch> = if b.ch_index == CH_IDX_WORLD_SETTINGS {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_ws, pc_nc, mv_nc, mut clients[ci].ws_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_DAY_CYCLE {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_dcm, pc_nc, mv_nc, mut clients[ci].dcm_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_GAME_STATE {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_gs, pc_nc, mv_nc, mut clients[ci].gs_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                            let pc_g = clients[ci].pc_guid
+                            try { .Some(process_actor_bunch(b, pc_g, false, layout_pc, pc_nc, mv_nc, mut clients[ci].pc_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_PLAYER_STATE {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_ps, pc_nc, mv_nc, mut clients[ci].ps_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                            let c_guid = clients[ci].char_guid
+                            try { .Some(process_actor_bunch_with_subobjects(b, c_guid, false, layout_char, pc_nc, mv_nc, mut clients[ci].char_props, mut clients[ci].char_sub_targets, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_dino, pc_nc, mv_nc, mut clients[ci].dino_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        }
+                        if dec_opt is .Some(dec) {
+                            if dec.spawn is .Some(sp) {
+                                clients[ci].spawns_decoded += 1u64
+                                if b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                                    clients[ci].pc_guid = sp.actor_guid
+                                } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                                    clients[ci].char_guid = sp.actor_guid
+                                    if subobject_guid_named(dec, clients[ci].guid_cache, "CharMoveComp") is .Some(g) {
+                                        clients[ci].move_comp_guid = g
+                                    }
+                                    if subobject_guid_named(dec, clients[ci].guid_cache, "PrimalInventory1") is .Some(g) {
+                                        clients[ci].inv_comp_guid = g
+                                    }
+                                }
+                            }
+                            for bk in 0..dec.blocks.len() {
+                                match dec.blocks[bk] {
+                                    .Properties { changed_props, .. } => {
+                                        clients[ci].rep_deltas_decoded += changed_props.len()
+                                        if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                                            if layout_char.get_by_name(clients[ci].char_props, "ReplicatedMovement") is .Some(.RepMovement { v: rm }) {
+                                                clients[ci].last_auth_pos = rm.location
+                                                if rm.location.x >= 200.0f32 && rm.location.x <= 800.0f32 && f32_abs(rm.location.z - 268.0f32) < 2.0f32 {
+                                                    clients[ci].saw_foundation_z = true
+                                                }
+                                                if rm.location.x >= 1000.0f32 && rm.location.x < 1180.0f32 {
+                                                    clients[ci].saw_wall_stop = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .Rpc { rpc, .. } => {
+                                        if rpc.function_name == "ClientAckGoodMove" {
+                                            clients[ci].acks_received += 1u64
+                                        } else if rpc.function_name == "ClientAdjustPosition" {
+                                            clients[ci].adjusts_received += 1u64
+                                            if parse_client_adjust_position_args(rpc.args) is .Some(pa) {
+                                                clients[ci].last_auth_pos = pa.new_loc
+                                                if pa.new_loc.x >= 200.0f32 && pa.new_loc.x <= 800.0f32 && f32_abs(pa.new_loc.z - 268.0f32) < 2.0f32 {
+                                                    clients[ci].saw_foundation_z = true
+                                                }
+                                                if pa.new_loc.x >= 1000.0f32 && pa.new_loc.x < 1180.0f32 {
+                                                    clients[ci].saw_wall_stop = true
+                                                }
+                                            }
+                                        } else if rpc.function_name == "ClientRestart" || rpc.function_name == "ClientSetViewTarget" || rpc.function_name == "ClientSetHUD" || rpc.function_name == "ClientGotoState" || rpc.function_name == "ClientSetCameraMode" || rpc.function_name == "ClientEnableNetworkVoice" {
+                                            clients[ci].client_spawn_rpcs += 1u64
+                                        } else if rpc.function_name == "ClientSetHUDAndInitUIScenes" {
+                                            clients[ci].hud_init_rpcs += 1u64
+                                        } else if rpc.function_name == "ClientStartReceivingActorItems" || rpc.function_name == "ClientFinishedReceivingActorItems" {
+                                            clients[ci].item_fence_rpcs += 1u64
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let out_p = clients[ci].conn.flush_net()
+                for pi in 0..out_p.len() {
+                    let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, out_p[pi].bytes.view_of())?
+                }
+            }
+        }
+
+        // Timed server 30 Hz tick WITH live terrain + BVH collision!
+        let t0 = std.sys.Clock.now()
+        // The same tick `serve` runs.
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        let t1 = std.sys.Clock.now()
+        let tick_ns = t1 - t0
+        if tick_ns < min_tick_ns { min_tick_ns = tick_ns }
+        if tick_ns > max_tick_ns { max_tick_ns = tick_ns }
+        total_tick_ns += tick_ns
+        srv.tick_count += 1u64
+
+        srv.poll_udp(query_fd, game_fd, 1_700_000_000u64 + step)
+        srv.replicate_tick(game_fd)
+    }
+
+    // Persist final profiles for every joined peer and verify byte-exact reload from disk!
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state == .Joined {
+            srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
+        }
+    }
+    let profiles_persisted_ok = for ci in 0..clients.len() {
+        let ppath = "$tmp_path/${clients[ci].steam_id}.arkprofile"
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ppath)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else {
+            break false
+        }
+        let parsed_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
+        let .Some(prof) = parsed_opt else {
+            break false
+        }
+        if write_ark_profile(prof) != raw || prof.player_name() != .Some(clients[ci].name.clone()) || prof.experience_points() is .None {
+            break false
+        }
+    } else {
+        true
+    }
+
+    // Live UDP A2S queries against query_fd
+    let a2s_info_ok = false
+    let a2s_players_ok = false
+    let a2s_rules_ok = false
+    let a2s_players_seen = 0u64
+    let a2s_rules_seen = 0u64
+
+    let q_info = build_a2s_info_query(.None)
+    let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_info.view_of())?
+    srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
+    rx.clear()
+    let r_info: Option<std.sys.DatagramInfo> = try {
+        .Some(std.sys.Net.recv_from(a2s_fd, mut rx, 2048u64)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    if r_info is .Some(_) {
+        if parse_a2s_info(rx.view_of()) is .Some(pi) {
+            if pi.map_name == "TheIsland" && pi.players.to_u64() == num_clients && pi.game_port == .Some(game_port) {
+                a2s_info_ok = true
+            }
+        }
+    }
+
+    let q_pl0 = build_a2s_challenge_query(85u8, -1i32)
+    let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_pl0.view_of())?
+    srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
+    rx.clear()
+    let r_chal: Option<std.sys.DatagramInfo> = try {
+        .Some(std.sys.Net.recv_from(a2s_fd, mut rx, 2048u64)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let challenge_tok = 0i32
+    if r_chal is .Some(_) && rx.len() >= 9u64 && rx.view_of()[4] == 65u8 {
+        challenge_tok = std.bytes.load_i32_le(rx.view_of(), 5u64)
+    }
+    if challenge_tok != 0i32 {
+        let q_pl1 = build_a2s_challenge_query(85u8, challenge_tok)
+        let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_pl1.view_of())?
+        srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
+        rx.clear()
+        let r_pl: Option<std.sys.DatagramInfo> = try {
+            .Some(std.sys.Net.recv_from(a2s_fd, mut rx, 2048u64)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        if r_pl is .Some(_) {
+            if parse_a2s_players(rx.view_of()) is .Some(pls) {
+                a2s_players_seen = pls.len()
+                a2s_players_ok = pls.len() == num_clients
+            }
+        }
+
+        let q_rl = build_a2s_challenge_query(86u8, challenge_tok)
+        let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_rl.view_of())?
+        srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
+        let rl_parts = Vec.new<Vec<u8>>()
+        for _ in 0..8 {
+            rx.clear()
+            let r_rl: Option<std.sys.DatagramInfo> = try {
+                .Some(std.sys.Net.recv_from(a2s_fd, mut rx, 2048u64)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(_) = r_rl else { break }
+            rl_parts.push(copy_slice_to_vec(rx.view_of(), 0u64, rx.len()))
+        }
+        if reassemble_a2s_split(rl_parts) is .Some(full_rl) {
+            if parse_a2s_rules(full_rl.view_of()) is .Some(rls) {
+                a2s_rules_seen = rls.len()
+                a2s_rules_ok = rls.len() >= 15u64
+            }
+        }
+    }
+
+    let total_spawns = 0u64
+    let total_deltas = 0u64
+    let total_acks = 0u64
+    let total_adjusts = 0u64
+    let total_spawn_rpcs = 0u64
+    let total_hud_inits = 0u64
+    let total_item_fences = 0u64
+    let foundation_ok = true
+    let wall_ok = true
+    let subobjects_ok = true
+    for ci in 0..clients.len() {
+        total_spawns += clients[ci].spawns_decoded
+        total_deltas += clients[ci].rep_deltas_decoded
+        total_acks += clients[ci].acks_received
+        total_adjusts += clients[ci].adjusts_received
+        total_spawn_rpcs += clients[ci].client_spawn_rpcs
+        total_hud_inits += clients[ci].hud_init_rpcs
+        total_item_fences += clients[ci].item_fence_rpcs
+        if !clients[ci].saw_foundation_z { foundation_ok = false }
+        if !clients[ci].saw_wall_stop { wall_ok = false }
+        let st_p = clients[ci].char_sub_targets[0].props
+        let inv_p = clients[ci].char_sub_targets[1].props
+        if layout_player_status.get_by_name(st_p, "MaxStatusValues") != .Some(.Float { v: 100.0f32 })
+            || layout_player_status.get_by_name(st_p, "BaseCharacterLevel") != .Some(.Int32 { v: 1i32 })
+            || layout_player_status.get_by_name(st_p, "CurrentStatusStates[6]") != .Some(.Int8 { v: -2i8 })
+            || layout_inv.get_by_name(inv_p, "MaxInventoryWeight") != .Some(.Float { v: 200.0f32 })
+            || layout_inv.get_by_name(inv_p, "bIsActive") != .Some(.Bool { v: true })
+        {
+            subobjects_ok = false
+        }
+    }
+    let joined = srv.joined_count()
+    let final_chk = checksum_world(srv.actors)
+
+    E2eUdpReport {
+        query_port,
+        game_port,
+        actor_count: srv.actors.len(),
+        ticks_executed: srv.tick_count,
+        clients_joined: joined,
+        actor_spawns_decoded: total_spawns,
+        post_join_rpcs_handled: srv.total_post_join_rpcs,
+        client_spawn_rpcs_received: total_spawn_rpcs,
+        hud_init_rpcs_received: total_hud_inits,
+        item_fence_rpcs_received: total_item_fences,
+        server_moves_processed: srv.total_server_moves,
+        client_acks_received: total_acks,
+        client_adjusts_received: total_adjusts,
+        rep_layout_deltas_decoded: total_deltas,
+        subobjects_replicated_ok: subobjects_ok,
+        foundation_snap_ok: foundation_ok,
+        wall_block_ok: wall_ok,
+        profiles_persisted_ok,
+        a2s_info_ok,
+        a2s_players_ok,
+        a2s_rules_ok,
+        a2s_players_seen,
+        a2s_rules_seen,
+        min_tick_ns,
+        avg_tick_ns: total_tick_ns / srv.tick_count,
+        max_tick_ns,
+        final_checksum: final_chk,
+    }
+}

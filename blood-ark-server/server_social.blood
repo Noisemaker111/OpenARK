@@ -1,0 +1,233 @@
+/// Chat, tribe membership, boss summons and engrams.
+namespace blood_ark_server
+
+/// Broadcasts a server-originated chat message (`ServerChat` or `Broadcast`) to all joined peers.
+pub fn ArkServer.broadcast_server_chat(mut srv: ArkServer, msg: str, is_broadcast: bool) -> u64 {
+    let payload = ChatMessagePayload {
+        sender_name: if is_broadcast { "SERVER" } else { "Admin" },
+        sender_steam_name: "SERVER",
+        sender_tribe_name: "",
+        sender_id: 0u32,
+        message: msg.clone(),
+        receiver_name: "",
+        sender_tribe_id: 0i32,
+        send_time: srv.tick_count.to_f64() * 0.033333335,
+        send_mode: CHAT_MODE_SERVER_BROADCAST,
+        sender_team_id: 0u32,
+        icon_idx: if is_broadcast { 1u8 } else { 0u8 },
+        sender_icon: NetworkGuid.invalid(),
+        chat_tag: if is_broadcast { "Broadcast" } else { "ServerChat" },
+    }
+    let _ = srv.chat_history.record(payload)
+    srv.total_chat_messages += 1u64
+    let delivered = 0u64
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        let args = encode_client_chat_message_args(payload)
+        if srv.send_pc_rpc(pi, "ClientChatMessage", args) {
+            delivered += 1u64
+        }
+    }
+    delivered
+}
+
+/// Routes a player's `ServerSendChatMessage` across Global, Tribe-only, or Local radius recipients.
+pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str, send_mode: u8) -> u64 {
+    if sender_pi >= srv.peers.len() { return 0u64 }
+    let .Some(sender_ai) = srv.peers[sender_pi].player_actor_idx else { return 0u64 }
+    if sender_ai >= srv.actors.len() || sender_ai >= srv.gameplay.len() { return 0u64 }
+    let clean = msg.trim()
+    if clean.is_empty() { return 0u64 }
+
+    let sender_name = if sender_ai < srv.metadata.len() && !srv.metadata[sender_ai].player_name.is_empty() {
+        srv.metadata[sender_ai].player_name.clone()
+    } else {
+        srv.peers[sender_pi].handshake.player_name.clone()
+    }
+    let sender_tribe_id = srv.gameplay.targeting_team[sender_ai]
+    let sender_tribe_name = srv.tribes.tribe_name_for_id(sender_tribe_id)
+        ?? (if sender_ai < srv.metadata.len() { srv.metadata[sender_ai].tribe_name.clone() } else { "" })
+    let sender_pos = Vec3.new(srv.actors.px[sender_ai], srv.actors.py[sender_ai], srv.actors.pz[sender_ai])
+    let payload = ChatMessagePayload {
+        sender_name: sender_name.clone(),
+        sender_steam_name: srv.peers[sender_pi].handshake.player_name.clone(),
+        sender_tribe_name,
+        sender_id: srv.peers[sender_pi].handshake.client_id.to_u32(),
+        message: clean,
+        receiver_name: "",
+        sender_tribe_id,
+        send_time: srv.tick_count.to_f64() * 0.033333335,
+        send_mode,
+        sender_team_id: sender_tribe_id.to_u32(),
+        icon_idx: 0u8,
+        sender_icon: NetworkGuid.invalid(),
+        chat_tag: "",
+    }
+    let _ = srv.chat_history.record(payload)
+    srv.total_chat_messages += 1u64
+
+    let delivered = 0u64
+    for rpi in 0..srv.peers.len() {
+        if srv.peers[rpi].handshake.state != .Joined { continue }
+        let .Some(rai) = srv.peers[rpi].player_actor_idx else { continue }
+        if rai >= srv.actors.len() || rai >= srv.gameplay.len() { continue }
+        let rpos = Vec3.new(srv.actors.px[rai], srv.actors.py[rai], srv.actors.pz[rai])
+        let rtribe = srv.gameplay.targeting_team[rai]
+        if should_deliver_chat(send_mode, sender_pos, sender_tribe_id, rpos, rtribe) {
+            let args = encode_client_chat_message_args(payload)
+            if srv.send_pc_rpc(rpi, "ClientChatMessage", args) {
+                delivered += 1u64
+            }
+        }
+    }
+    delivered
+}
+
+fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, tribe_id: i32, tribe_name: str) needs { std.sys.Fs } {
+    if pi >= srv.peers.len() { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() { return }
+    srv.gameplay.targeting_team[ai] = tribe_id
+    if ai < srv.metadata.len() {
+        srv.metadata[ai].tribe_name = tribe_name.clone()
+    }
+    // Reassign ownership of player's tamed dinos to the new tribe!
+    for di in 0..srv.gameplay.len() {
+        if di != ai && srv.gameplay.is_tamed[di] != 0u8 && srv.gameplay.owner_actor_idx[di] == ai.to_i32() {
+            srv.gameplay.targeting_team[di] = tribe_id
+            srv.gameplay.taming_team_id[di] = tribe_id
+            if di < srv.metadata.len() {
+                srv.metadata[di].tribe_name = tribe_name.clone()
+            }
+        }
+    }
+    if !srv.async_save_enabled {
+        let _ = try {
+            let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+    }
+}
+
+fn ArkServer.find_peer_by_client_id(srv: ArkServer, client_id: u32) -> Option<u64> {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.client_id.to_u32() == client_id {
+            return .Some(pi)
+        }
+    }
+    .None
+}
+
+/// Validates Obelisk proximity & artifacts and initiates a Boss Arena encounter for peer `pi`.
+pub fn ArkServer.trigger_boss_summon(
+    mut srv: ArkServer,
+    pi: u64,
+    req: BossSummonRequest,
+    bypass_tribute_and_distance: bool,
+) -> BossSummonOutcome {
+    if pi >= srv.peers.len() {
+        return .Rejected { reason: "invalid peer" }
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else {
+        return .Rejected { reason: "peer has no player actor" }
+    }
+    let outcome = start_boss_arena_encounter(
+        mut srv.boss_arena,
+        req,
+        ai,
+        bypass_tribute_and_distance,
+        mut srv.actors,
+        mut srv.gameplay,
+        mut srv.inventories,
+        mut srv.metadata,
+        srv.species_stats,
+        mut srv.guid_cache,
+    )
+    if outcome is .Started { boss_name, participants_count, .. } {
+        let _ = srv.broadcast_server_chat("Boss Encounter started: $boss_name ($participants_count participants teleported to arena)!", true)
+    }
+    outcome
+}
+
+/// `TotalEngramPoints`, `FreeEngramPoints` and `EngramItemBlueprints` as this survivor has them.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerUnlockEngram, UPrimalCharacterStatusComponent::ServerApplyLevelUp
+fn ArkServer.set_engram_state(srv: ArkServer, ai: u64, mut ps_vals: Vec<RepPropValue>) {
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    let level = srv.gameplay.extra_level[ai]
+    let learned = srv.inventories[ai].unlocked_engrams.clone()
+    let blueprints = Vec.with_capacity<RepPropValue>(learned.len())
+    for i in 0..learned.len() {
+        let g = srv.item_guids.guid_for(learned[i])
+        if g.is_valid() { blueprints.push(.Object { v: g }) }
+    }
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: srv.engrams.total_points(level) })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: srv.engrams.free_points(level, learned) })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "EngramItemBlueprints", .Array { items: move blueprints })
+}
+
+/// Sends the engram properties that changed on the survivor's `PlayerState`.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::OnRep_UpdatedEngrams
+fn ArkServer.replicate_engram_state(mut srv: ArkServer, pi: u64) {
+    if pi >= srv.peers.len() || !srv.peers[pi].ps_channel.opened { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    // Start from what the client already has so only the engram properties differ.
+    let ps_vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+    srv.set_engram_state(ai, mut ps_vals)
+    let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let owner_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    if (try {
+        srv.peers[pi].ps_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_ps, ps_vals, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+/// `ServerRequestApplyEngramPoints(forItemEntry)`: spends points on an engram the survivor meets
+/// the level, cost and prerequisites for, then gives the craftable entry and the HUD notice.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation (0x00f03850), AShooterPlayerState::ServerUnlockEngram (0x00f03b10)
+fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || rpc.args.is_empty() { return }
+    let kind = match rpc.args[0] {
+        .Str { v } => item_kind_for_class_path(v)
+        .Object { v } => for k in 1u16..=MAX_ITEM_KIND {
+            if srv.item_guids.guid_for(k) == v { break k }
+        } else {
+            ITEM_NONE
+        }
+        _ => ITEM_NONE
+    }
+    if kind == ITEM_NONE {
+        srv.not_1to1("engram-outside-catalog", "asked to learn an item the catalog does not have")
+        return
+    }
+    let level = srv.gameplay.extra_level[ai]
+    let learned = srv.inventories[ai].unlocked_engrams.clone()
+    let cost = match srv.engrams.check_unlock(kind, level, learned) {
+        .Ok(c) => c
+        .Err(why) => {
+            srv.log_net("[net-engram] pi=$pi refused ${item_name(kind)}: $why")
+            return
+        }
+    }
+    let .Some(ei) = srv.engrams.index_of(kind) else { return }
+    let _ = srv.inventories[ai].unlock_engram(kind)
+    if srv.engrams.entries[ei].gives_blueprint {
+        if srv.inventories[ai].ensure_engram_item(kind) is .Some(slot) {
+            let inv_guid = srv.peers[pi].inv_comp_guid
+            let add_args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+        }
+    }
+    srv.replicate_engram_state(pi)
+    let _ = srv.send_pc_rpc(pi, "ClientNotifyUnlockedEngram", encode_client_notify_unlocked_engram_args(srv.item_guids.guid_for(kind), false))
+    srv.log_net("[net-engram] pi=$pi learned ${item_name(kind)} cost=$cost free=${srv.engrams.free_points(level, srv.inventories[ai].unlocked_engrams.clone())}")
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let name = srv.peers[pi].handshake.player_name.clone()
+    srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp)
+}

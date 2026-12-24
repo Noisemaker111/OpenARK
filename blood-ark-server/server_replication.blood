@@ -1,0 +1,178 @@
+/// Property values each actor channel replicates to a peer, and their packet queue.
+namespace blood_ark_server
+
+fn actor_rep_movement(actors: WorldActor.SoA, i: u64) -> RepMovement {
+    RepMovement {
+        simulated_physic_sleep: false,
+        rep_physics: false,
+        compressed_rotation: true,
+        compressed_rotation_pitch: false,
+        linear_velocity_hq: false,
+        location: Vec3 { x: actors.px[i], y: actors.py[i], z: actors.pz[i] },
+        rotation: Rotator { pitch: 0.0f32, yaw: actors.yaw[i], roll: 0.0f32 },
+        linear_velocity: Vec3 { x: actors.vx[i], y: actors.vy[i], z: actors.vz[i] },
+        angular_velocity: Vec3.zero(),
+    }
+}
+
+fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGuid, player_name: str) -> Vec<RepPropValue> {
+    let vals = srv.layout_char.default_values()
+    let _ = srv.layout_char.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
+    let _ = srv.layout_char.set_by_name(mut vals, "Owner", .Object { v: pc_guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "Controller", .Object { v: pc_guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
+    if srv.corpse_destroy_at(actor_idx) is .Some(at) {
+        let _ = srv.layout_char.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
+    }
+    if actor_idx < srv.metadata.len() && !srv.metadata[actor_idx].tribe_name.is_empty() {
+        let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
+    }
+    if actor_idx < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[actor_idx] >= 0i32 {
+        let di = srv.gameplay.mounted_dino_idx[actor_idx].to_u64()
+        let dg = srv.dino_guid_for_actor(di)
+        if dg.is_valid() {
+            let _ = srv.layout_char.set_by_name(mut vals, "MountedDino", .Object { v: dg })
+        }
+    }
+    vals
+}
+
+priv fn ArkServer.dino_guid_for_actor(srv: ArkServer, dino_idx: u64) -> NetworkGuid {
+    for pi in 0..srv.peers.len() {
+        for k in 0..srv.peers[pi].dino_actor_indices.len() {
+            if srv.peers[pi].dino_actor_indices[k] == dino_idx && k < srv.peers[pi].dino_guids.len() {
+                return srv.peers[pi].dino_guids[k]
+            }
+        }
+    }
+    NetworkGuid.invalid()
+}
+
+priv fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> NetworkGuid {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(actor_idx) {
+            return srv.peers[pi].char_guid
+        }
+    }
+    NetworkGuid.invalid()
+}
+
+/// The simulation keeps a walking dino's `pz` at its feet; stock uses the capsule centre.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+fn ArkServer.dino_replicated_pos(srv: ArkServer, i: u64) -> Vec3 {
+    let lift = if srv.actors.mode[i] == MODE_WALKING && i < srv.gameplay.len() {
+        character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+    } else { 0.0f32 }
+    Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + lift)
+}
+
+/// Stock takes the first eye-ray hit, then tries a sphere sweep along the same view segment.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700), AShooterCharacter::GetPawnViewLocation (0x00ba2d10), APawn::APawn BaseEyeHeight
+pub fn ArkServer.trace_survivor_melee(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<u64> {
+    let k = weapon.to_u64()
+    let trace = if k < srv.melee_traces.len() { srv.melee_traces[k] } else { MeleeTraceSpec.native() }
+    let start = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let pitch = pitch_deg * (std.f32.PI / 180.0f32)
+    let cp = std.f32.cos(pitch)
+    let delta = Vec3.new(cp * std.f32.cos(yaw), cp * std.f32.sin(yaw), std.f32.sin(pitch)).scale(trace.range)
+    for sweep in [0.0f32, trace.radius] {
+        let world_hit = if sweep == 0.0f32 { srv.collision.raycast(start, delta, 1.0f32) }
+            else { srv.collision.sweep_sphere(start, delta, sweep, 1.0f32) }
+        let best_t = match world_hit { .Some(hit) => hit.t, .None => 2.0f32 }
+        let best: Option<u64> = .None
+        for j in 0..srv.actors.len() {
+            if j == ai || srv.actors.kind[j] == KIND_PLAYER || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
+            let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[j])
+            if melee_capsule_contact(start, delta, srv.dino_replicated_pos(j), shape, sweep) is .Some(t) {
+                if t < best_t { best_t = t; best = .Some(j) }
+            }
+        }
+        if best is .Some(j) {
+            if srv.gameplay.is_tamed[j] != 0u8 && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { return .None }
+            return best
+        }
+    }
+    .None
+}
+
+fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValue> {
+    let vals = srv.layout_dino.default_values()
+    let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let movement = actor_rep_movement(srv.actors, actor_idx)
+    movement.location = srv.dino_replicated_pos(actor_idx)
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
+    if actor_idx < srv.gameplay.len() {
+        let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentTorpor", .Float { v: srv.gameplay.torpor[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxTorpor", .Float { v: srv.gameplay.max_torpor[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsSleeping", .Bool { v: srv.gameplay.unconscious[actor_idx] != 0u8 })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsDead", .Bool { v: srv.gameplay.is_dead[actor_idx] != 0u8 })
+        let _ = srv.layout_dino.set_by_name(mut vals, "CurrentTameAffinity", .Float { v: srv.gameplay.taming_affinity[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "RequiredTameAffinity", .Float { v: srv.gameplay.required_tame_affinity[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "TameIneffectivenessModifier", .Float { v: srv.gameplay.tame_ineffectiveness[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "TamingTeamID", .Int32 { v: srv.gameplay.taming_team_id[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "DinoID1", .UInt32 { v: srv.gameplay.dino_id1[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "DinoID2", .UInt32 { v: srv.gameplay.dino_id2[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsFlying", .Bool { v: srv.actors.mode[actor_idx] == MODE_FLYING })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsFemale", .Bool { v: srv.gameplay.is_female[actor_idx] != 0u8 })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bEnableTamedMating", .Bool { v: srv.gameplay.mating_enabled[actor_idx] != 0u8 })
+        let _ = srv.layout_dino.set_by_name(mut vals, "MatingProgress", .Float { v: srv.gameplay.mating_progress[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "NextAllowedMatingTime", .Double { v: srv.gameplay.next_allowed_mating_time[actor_idx].to_f64() })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsBaby", .Bool { v: srv.gameplay.is_baby[actor_idx] != 0u8 })
+        let _ = srv.layout_dino.set_by_name(mut vals, "BabyAge", .Float { v: srv.gameplay.baby_age[actor_idx] })
+        if srv.corpse_destroy_at(actor_idx) is .Some(at) {
+            let _ = srv.layout_dino.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
+        }
+        if srv.gameplay.rider_actor_idx[actor_idx] >= 0i32 {
+            let rg = srv.peer_char_guid_for_actor(srv.gameplay.rider_actor_idx[actor_idx].to_u64())
+            if rg.is_valid() {
+                let _ = srv.layout_dino.set_by_name(mut vals, "Rider", .Object { v: rg })
+            }
+        }
+        if srv.gameplay.saddle_item_kind[actor_idx] != ITEM_NONE {
+            let sg = srv.item_guids.guid_for(srv.gameplay.saddle_item_kind[actor_idx])
+            let _ = srv.layout_dino.set_by_name(mut vals, "SaddleItemClass", .Object { v: sg })
+            let _ = srv.layout_dino.set_by_name(mut vals, "SaddleStruct.ItemID1", .UInt32 { v: srv.gameplay.saddle_item_id1[actor_idx] })
+            let _ = srv.layout_dino.set_by_name(mut vals, "SaddleStruct.ItemID2", .UInt32 { v: srv.gameplay.saddle_item_id2[actor_idx] })
+        }
+    }
+    if actor_idx < srv.metadata.len() {
+        if !srv.metadata[actor_idx].tamed_name.is_empty() {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TamedName", .Str { v: srv.metadata[actor_idx].tamed_name.clone() })
+        }
+        if !srv.metadata[actor_idx].tamer_string.is_empty() {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TamerString", .Str { v: srv.metadata[actor_idx].tamer_string.clone() })
+        }
+        if !srv.metadata[actor_idx].tribe_name.is_empty() {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
+        }
+    }
+    vals
+}
+
+fn ArkServer.queue_peer_bunch(mut srv: ArkServer, pi: u64, move bunch: Bunch, exports: Vec<NetworkGuid>) -> bool {
+    let ok = try {
+        srv.peers[pi].conn.send_bunch(move bunch)?
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    if ok {
+        for i in 0..exports.len() {
+            srv.peers[pi].pending_exports.push(exports[i])
+        }
+    }
+    ok
+}

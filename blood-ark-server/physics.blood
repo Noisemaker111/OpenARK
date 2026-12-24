@@ -35,7 +35,7 @@ priv fn perr(msg: str) -> PhysicsError {
 // ============================================================================
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn f32_abs(x: f32) -> f32 {
+fn f32_abs(x: f32) -> f32 {
     if x < 0.0f32 { -x } else { x }
 }
 
@@ -50,7 +50,7 @@ priv fn f32_max(a: f32, b: f32) -> f32 {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn f32_floor_i32(x: f32) -> i32 {
+fn f32_floor_i32(x: f32) -> i32 {
     let i = x.to_i32()
     if x < i.to_f32() { i - 1i32 } else { i }
 }
@@ -487,30 +487,30 @@ priv struct PhysCursor {
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.new(len: u64) -> PhysCursor {
+fn PhysCursor.new(len: u64) -> PhysCursor {
     PhysCursor { pos: 0u64, len }
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.remaining(c: PhysCursor) -> u64 {
+fn PhysCursor.remaining(c: PhysCursor) -> u64 {
     if c.pos < c.len { c.len - c.pos } else { 0u64 }
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.need(c: PhysCursor, n: u64) fails { PhysicsError } {
+fn PhysCursor.need(c: PhysCursor, n: u64) fails { PhysicsError } {
     if n > c.remaining() {
         fail perr("physx stream EOF: need $n bytes at ${c.pos} (len ${c.len})")
     }
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.skip(mut c: PhysCursor, n: u64) fails { PhysicsError } {
+fn PhysCursor.skip(mut c: PhysCursor, n: u64) fails { PhysicsError } {
     c.need(n)?
     c.pos += n
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.u8(mut c: PhysCursor, b: [u8]) -> u8 fails { PhysicsError } {
+fn PhysCursor.u8(mut c: PhysCursor, b: [u8]) -> u8 fails { PhysicsError } {
     c.need(1u64)?
     let v = b[c.pos]
     c.pos += 1u64
@@ -526,7 +526,7 @@ priv fn PhysCursor.i16_le(mut c: PhysCursor, b: [u8]) -> i16 fails { PhysicsErro
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.u16_le(mut c: PhysCursor, b: [u8]) -> u16 fails { PhysicsError } {
+fn PhysCursor.u16_le(mut c: PhysCursor, b: [u8]) -> u16 fails { PhysicsError } {
     c.need(2u64)?
     let v = std.bytes.load_u16_le(b, c.pos)
     c.pos += 2u64
@@ -534,7 +534,7 @@ priv fn PhysCursor.u16_le(mut c: PhysCursor, b: [u8]) -> u16 fails { PhysicsErro
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
+fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
     c.need(4u64)?
     let v = std.bytes.load_u32_le(b, c.pos)
     c.pos += 4u64
@@ -542,7 +542,7 @@ priv fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsErro
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.i32_le(mut c: PhysCursor, b: [u8]) -> i32 fails { PhysicsError } {
+fn PhysCursor.i32_le(mut c: PhysCursor, b: [u8]) -> i32 fails { PhysicsError } {
     c.u32_le(b)?.to_i32()
 }
 
@@ -555,7 +555,7 @@ priv fn PhysCursor.u32_be(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsErro
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
-priv fn PhysCursor.f32_le(mut c: PhysCursor, b: [u8]) -> f32 fails { PhysicsError } {
+fn PhysCursor.f32_le(mut c: PhysCursor, b: [u8]) -> f32 fails { PhysicsError } {
     std.f32.from_bits(c.u32_le(b)?)
 }
 

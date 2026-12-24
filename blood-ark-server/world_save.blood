@@ -8,10 +8,8 @@
 ///   to the end of `save.names` and new objects only to the end of `save.objects` so existing
 ///   1-based `NameRef` and 0-based `ObjectProperty` indices never shift!
 /// - **Full survival state persistence**: persists and reloads player & dino transforms, health,
-///   stamina, torpor, food, water, `bIsSleeping`, `bIsDead`, tamed state, `CurrentTameAffinity`,
-///   `RequiredTameAffinity`, `TargetingTeam`, `TamedName`, `TamerString`, `TribeName`,
-///   `BaseCharacterLevel`, `ExtraCharacterLevel`, `ExperiencePoints`, and full actor inventories
-///   (real `is_item = 1` `SaveObject`s linked via `InventoryItems` `ObjectProperty` arrays).
+///   stamina, torpor, food, water, `bIsSleeping`, `bIsDead`, tamed state, `CurrentTameAffinity`, `RequiredTameAffinity`, `TargetingTeam`, `TamedName`, `TamerString`, `TribeName`,
+///   `BaseCharacterLevel`, `ExtraCharacterLevel`, `ExperiencePoints`, and full actor inventories (real `is_item = 1` `SaveObject`s linked via `InventoryItems` `ObjectProperty` arrays).
 /// - **Crash-safe atomic checkpointing**: writes `.ark` files atomically via `std.sys.Fs.write_atomic`.
 namespace blood_ark_server
 

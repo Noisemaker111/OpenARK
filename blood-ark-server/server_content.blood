@@ -1,0 +1,144 @@
+/// Cooked content loaded into a running server, and the shortcut tally.
+namespace blood_ark_server
+
+/// Component NetGUIDs the way the client learns them: from the subobject blocks themselves.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateSubobject (0x024fe580)
+fn subobject_guid_named(dec: DecodedActorBunch, cache: NetGuidCache, name: str) -> Option<NetworkGuid> {
+    for bk in 0..dec.blocks.len() {
+        if dec.blocks[bk] is .Properties { target_guid, .. } {
+            if cache.get_cloned(target_guid) is .Some(ent) {
+                if ent.path_name == name { return .Some(target_guid) }
+            }
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateSubobject (0x024fe580)
+fn first_subobject_guid(dec: DecodedActorBunch, actor_guid: NetworkGuid) -> Option<NetworkGuid> {
+    for bk in 0..dec.blocks.len() {
+        if dec.blocks[bk] is .Properties { target_guid, .. } {
+            if target_guid != actor_guid { return .Some(target_guid) }
+        }
+    }
+    .None
+}
+
+/// Counts a non-stock path and prints it the first time it is taken, verbose logging or not.
+pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
+    if srv.shortcuts.record(key, detail) {
+        srv.net_log.push("$NOT11_TAG $key: $detail")
+    }
+}
+
+/// Reads crafting recipes, engrams and corpse lifespans from the read-only cooked content found through
+/// `map_dir`, `ARK_DIR` or the usual install locations.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements and APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
+    let roots = find_ark_content_roots(map_dir)
+    srv.character_shapes = load_character_collision_shapes(roots)
+    srv.melee_traces = load_melee_trace_specs(roots)
+    srv.recipes = load_recipe_book(roots)
+    srv.spoil_book = load_spoil_book(roots)
+    srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
+    let food_items = load_food_items(roots)
+    srv.dino_rules.clear()
+    for species in 0u16..=DINO_SPECIES_LAST {
+        let rules: Option<DinoRules> = if species < DINO_SPECIES_FIRST { .None } else { load_dino_rules(roots, species_asset(species).bp_package, food_items) }
+        if species >= DINO_SPECIES_FIRST && !roots.content_root.is_empty() && rules is .None {
+            srv.not_1to1("dino-rules:${species_asset(species).class_name}", "cooked taming rules unreadable; it cannot be tamed by food")
+        }
+        srv.dino_rules.push(move rules)
+    }
+    srv.species_spoil.clear()
+    for species in 0u16..=DINO_SPECIES_LAST {
+        if species < DINO_SPECIES_FIRST {
+            srv.species_spoil.push(SpoilProfile.none())
+        } else {
+            srv.species_spoil.push(read_cooked_spoil_profile(roots, species_asset(species).bp_package))
+        }
+    }
+    srv.structure_spoil.clear()
+    srv.container_capacities.clear()
+    srv.container_processors.clear()
+    srv.container_blueprints.clear()
+    for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
+        let spec = structure_spec(kind)
+        let cap = if structure_category_has_inventory(spec.category) {
+            read_cooked_container_capacity(roots, spec.blueprint_path) ?? 0i32
+        } else { 0i32 }
+        srv.container_capacities.push(cap)
+        srv.structure_spoil.push(if structure_category_has_inventory(spec.category) {
+            read_cooked_spoil_profile(roots, spec.blueprint_path)
+        } else { SpoilProfile.none() })
+        let defaults = if structure_category_has_inventory(spec.category) {
+            read_cooked_container_blueprints(roots, spec.blueprint_path)
+        } else { Vec.new<CookedInventoryBlueprint>() }
+        let processor: Option<ContainerProcessor> = if spec.category == STRUCT_CAT_STORAGE {
+            read_container_processor(roots, spec.blueprint_path, srv.recipes, cap, defaults)
+        } else { .None }
+        srv.container_processors.push(move processor)
+        let wire = Vec.with_capacity<(NetworkGuid, u32)>(defaults.len())
+        for i in 0..defaults.len() {
+            let guid = srv.guid_cache.register_static_path(defaults[i].blueprint_path.clone(), Guid.zero())
+            wire.push((guid, defaults[i].flags))
+        }
+        srv.container_blueprints.push(move wire)
+    }
+    srv.engrams = load_engram_book(roots)
+    if !srv.engrams.is_loaded() {
+        srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")
+    }
+    srv.corpse_lifespans = load_corpse_lifespans(roots)
+    srv.load_wild_teams_from(roots)
+    if !srv.recipes.is_loaded() {
+        srv.not_1to1("cooked-content-missing", "no cooked PrimalEarth content found: crafting is disabled and corpse timers use native defaults")
+    }
+}
+
+/// Puts each species, and every untamed dino already in the world, on its cooked wild team.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents, UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+priv fn ArkServer.load_wild_teams_from(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    let species = Vec.new<u16>()
+    for i in 0..srv.species_stats.entries.len() {
+        if srv.species_stats.entries[i].species_id != SPECIES_PLAYER { species.push(srv.species_stats.entries[i].species_id) }
+    }
+    let teams = load_wild_teams(roots, species)
+    for t in 0..teams.len() {
+        for i in 0..srv.species_stats.entries.len() {
+            if srv.species_stats.entries[i].species_id == teams[t].0 { srv.species_stats.entries[i].wild_team = teams[t].1 }
+        }
+    }
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 { continue }
+        srv.gameplay.targeting_team[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).team_in_the_wild()
+    }
+}
+
+fn ArkServer.note_foliage_depleted(mut srv: ArkServer) {
+    srv.total_foliage_depletions += 1u64
+    srv.not_1to1("foliage-depletion-unreplicated", "the stock InstancedFoliageActor path is unported, so clients keep showing harvested foliage")
+}
+
+/// Flags a craft request the cooked data cannot satisfy.
+fn ArkServer.note_recipe_gap(mut srv: ArkServer, kind: u16) {
+    if kind == ITEM_NONE { return }
+    let name = item_name(kind)
+    let .Some(ri) = srv.recipes.index_of(kind) else {
+        srv.not_1to1("recipe-unread:$name", "no cooked recipe loaded, so it cannot be crafted")
+        return
+    }
+    for i in 0..srv.recipes.recipes[ri].ingredients.len() {
+        if srv.recipes.recipes[ri].ingredients[i].kind == ITEM_NONE {
+            let cls = srv.recipes.recipes[ri].ingredients[i].class_name.clone()
+            srv.not_1to1("recipe-unported-ingredient:$name", "needs $cls, which the item catalog does not have")
+        }
+    }
+}
+
+/// TheIsland served without `--map-dir`: survivors are at real Island coordinates, but there is no
+/// geometry there to check movement against.
+/// @derived ShooterGameServer.pdb AShooterGameMode::ChoosePlayerStart_Implementation (0x00ce3f40), stood in by a fixed beach spot tallied [NOT-1:1]
+fn ArkServer.spawns_on_unbooted_island(srv: ArkServer) -> bool {
+    srv.map_boot.is_none() && !srv.on_fixture && srv.a2s_state.map_name == "TheIsland"
+}

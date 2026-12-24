@@ -216,7 +216,7 @@ pub fn StockNetGuidRegistry.weapon_archetype_for_item_kind(reg: StockNetGuidRegi
 
 /// Exact stock v361.7 `AActor` base handles 1..16 shared by all AActor subclasses.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
-priv fn add_stock_actor_base_1_to_16(mut l: RepLayout) {
+fn add_stock_actor_base_1_to_16(mut l: RepLayout) {
     l.add(1u16, "bHidden", .Bool, .None)
     l.add(2u16, "bTearOff", .Bool, .None)
     l.add(3u16, "bReplicateMovement", .Bool, .None)

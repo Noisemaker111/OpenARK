@@ -102,46 +102,46 @@ priv struct ModBinReader {
     priv len: u64
 }
 
-priv fn ModBinReader.new(len: u64) -> ModBinReader {
+fn ModBinReader.new(len: u64) -> ModBinReader {
     ModBinReader { pos: 0u64, len }
 }
 
-priv fn ModBinReader.remaining(r: ModBinReader) -> u64 {
+fn ModBinReader.remaining(r: ModBinReader) -> u64 {
     if r.pos < r.len { r.len - r.pos } else { 0u64 }
 }
 
-priv fn ModBinReader.need(r: ModBinReader, n: u64) fails { ModError } {
+fn ModBinReader.need(r: ModBinReader, n: u64) fails { ModError } {
     if n > r.remaining() {
         fail merr("mod manifest EOF: need $n bytes at ${r.pos} (len ${r.len})")
     }
 }
 
-priv fn ModBinReader.u8(mut r: ModBinReader, b: [u8]) -> u8 fails { ModError } {
+fn ModBinReader.u8(mut r: ModBinReader, b: [u8]) -> u8 fails { ModError } {
     r.need(1u64)?
     let v = b[r.pos]
     r.pos += 1u64
     v
 }
 
-priv fn ModBinReader.u32_le(mut r: ModBinReader, b: [u8]) -> u32 fails { ModError } {
+fn ModBinReader.u32_le(mut r: ModBinReader, b: [u8]) -> u32 fails { ModError } {
     r.need(4u64)?
     let v = std.bytes.load_u32_le(b, r.pos)
     r.pos += 4u64
     v
 }
 
-priv fn ModBinReader.i32_le(mut r: ModBinReader, b: [u8]) -> i32 fails { ModError } {
+fn ModBinReader.i32_le(mut r: ModBinReader, b: [u8]) -> i32 fails { ModError } {
     r.u32_le(b)?.to_i32()
 }
 
-priv fn ModBinReader.u64_le(mut r: ModBinReader, b: [u8]) -> u64 fails { ModError } {
+fn ModBinReader.u64_le(mut r: ModBinReader, b: [u8]) -> u64 fails { ModError } {
     r.need(8u64)?
     let v = std.bytes.load_u64_le(b, r.pos)
     r.pos += 8u64
     v
 }
 
-priv fn ModBinReader.fstring(mut r: ModBinReader, b: [u8]) -> str fails { ModError } {
+fn ModBinReader.fstring(mut r: ModBinReader, b: [u8]) -> str fails { ModError } {
     let n = r.i32_le(b)?
     if n == 0i32 {
         return ""

@@ -124,7 +124,7 @@ pub struct SnsSession {
 }
 
 /// @derived ShooterGameServer.pdb FSocketSteamOpenSource::Accept (0x0211b190)
-priv fn SnsSession.new(
+fn SnsSession.new(
     peer: std.sys.SocketAddr,
     client_conn_id: u32,
     server_conn_id: u32,
@@ -526,7 +526,7 @@ pub fn SnsTransport.handle_inbound(
 
 /// Parses a `0x21` (`CMsgSteamSockets_UDP_ChallengeReply`): `(conn_id, challenge)`.
 /// @derived ShooterGameServer.pdb FSocketSteamOpenSource::Accept (0x0211b190)
-priv fn sns_parse_challenge_reply(raw: [u8]) -> Option<(u32, u64)> {
+fn sns_parse_challenge_reply(raw: [u8]) -> Option<(u32, u64)> {
     if raw.len() < 2u64 || raw[0] != SNS_MSG_CHALLENGE_REPLY {
         return .None
     }
@@ -541,7 +541,7 @@ priv fn sns_parse_challenge_reply(raw: [u8]) -> Option<(u32, u64)> {
 
 /// Parses a `0x23` (`CMsgSteamSockets_UDP_ConnectOK`): `(client_conn_id, server_conn_id)`.
 /// @derived ShooterGameServer.pdb FSocketSteamOpenSource::Accept (0x0211b190)
-priv fn sns_parse_connect_ok(raw: [u8]) -> Option<(u32, u32)> {
+fn sns_parse_connect_ok(raw: [u8]) -> Option<(u32, u32)> {
     if raw.len() < 2u64 || raw[0] != SNS_MSG_CONNECT_OK {
         return .None
     }

@@ -1,0 +1,314 @@
+/// Survivor and dino upload and download through the shared cluster directory.
+namespace blood_ark_server
+
+/// Uploads peer `pi`'s live survivor (stats, engrams, inventory, cryopods) into the shared
+/// cluster directory atomically, clearing local inventory so zero duplication can occur.
+pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() {
+        return .Err("cluster transfer disabled")
+    }
+    if pi >= srv.peers.len() {
+        return .Err("invalid peer")
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .Err("peer has no player actor") }
+    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() {
+        return .Err("player actor out of range")
+    }
+    if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
+        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32)
+    }
+    let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
+        srv.metadata[ai].steam_id
+    } else {
+        srv.peers[pi].handshake.steam_id
+    }
+    let pname = if ai < srv.metadata.len() && !srv.metadata[ai].player_name.is_empty() {
+        srv.metadata[ai].player_name.clone()
+    } else {
+        srv.peers[pi].handshake.player_name.clone()
+    }
+    let tname = if ai < srv.metadata.len() { srv.metadata[ai].tribe_name.clone() } else { "" }
+    let rec = SurvivorTransferRecord {
+        cluster_id: srv.cluster_cfg.cluster_id.clone(),
+        source_server: srv.a2s_state.server_name.clone(),
+        steam_id,
+        upload_nonce: srv.tick_count.wrapping_mul(2654435761u64) ^ steam_id,
+        uploaded_at_secs: srv.tick_count / 30u64,
+        player_name: move pname,
+        tribe_name: move tname,
+        base_level: srv.gameplay.base_level[ai],
+        extra_level: srv.gameplay.extra_level[ai],
+        xp: srv.gameplay.xp[ai],
+        health: srv.actors.health[ai],
+        max_health: srv.actors.max_health[ai],
+        stamina: srv.actors.stamina[ai],
+        max_stamina: srv.actors.max_stamina[ai],
+        food: srv.gameplay.food[ai],
+        max_food: srv.gameplay.max_food[ai],
+        water: srv.gameplay.water[ai],
+        max_water: srv.gameplay.max_water[ai],
+        max_weight: srv.gameplay.max_weight[ai],
+        melee_damage_mult: srv.gameplay.melee_damage_mult[ai],
+        unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
+        items: snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_time_secs(), utc_now_secs()),
+    }
+    let out_path = cluster_upload_survivor(srv.cluster_cfg, rec) catch {
+        ClusterError { detail } => return .Err(detail)
+    }
+    // Remove local items & mark survivor uploaded to prevent local dupes!
+    let ig = srv.peers[pi].inv_comp_guid
+    let removed_ids = Vec.with_capacity<ItemNetId>(srv.inventories[ai].items.len())
+    for ki in 0..srv.inventories[ai].items.len() {
+        removed_ids.push(srv.inventories[ai].items[ki].id)
+    }
+    srv.inventories[ai].items.clear()
+    srv.inventories[ai].equipped_item_id = .None
+    srv.gameplay.weight[ai] = 0.0f32
+    srv.actors.mode[ai] = MODE_NONE
+    for ri in 0..removed_ids.len() {
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, removed_ids[ri], false))
+    }
+    srv.total_cluster_uploads += 1u64
+    .Ok(move out_path)
+}
+
+priv fn utc_now_secs() -> f64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    (now.ns / 1_000_000_000i64).to_f64()
+}
+
+/// Atomically claims and hydrates a survivor from the shared cluster directory onto peer `pi`.
+pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, steam_id: u64) -> SurvivorClaimOutcome needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
+        return .AlreadyClaimedOrMissing
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .AlreadyClaimedOrMissing }
+    let seq = srv.cluster_claim_seq
+    srv.cluster_claim_seq += 1u64
+    let outcome = cluster_claim_survivor(srv.cluster_cfg, steam_id, seq)
+    match outcome {
+        .Claimed { record } => {
+            srv.actors.health[ai] = record.health
+            srv.actors.max_health[ai] = record.max_health
+            srv.actors.stamina[ai] = record.stamina
+            srv.actors.max_stamina[ai] = record.max_stamina
+            srv.actors.mode[ai] = MODE_WALKING
+            srv.gameplay.base_level[ai] = record.base_level
+            srv.gameplay.extra_level[ai] = record.extra_level
+            srv.gameplay.xp[ai] = record.xp
+            srv.gameplay.food[ai] = record.food
+            srv.gameplay.max_food[ai] = record.max_food
+            srv.gameplay.water[ai] = record.water
+            srv.gameplay.max_water[ai] = record.max_water
+            srv.gameplay.max_weight[ai] = record.max_weight
+            srv.gameplay.melee_damage_mult[ai] = record.melee_damage_mult
+            srv.inventories[ai].max_weight = record.max_weight
+            srv.inventories[ai].unlocked_engrams = record.unlocked_engrams.clone()
+            restore_inventory_from_cluster(mut srv.inventories[ai], record.items, srv.world_time_secs(), utc_now_secs())
+            srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+            srv.peers[pi].profile_xp = record.xp
+            if ai < srv.metadata.len() {
+                srv.metadata[ai].player_name = record.player_name.clone()
+                srv.metadata[ai].tribe_name = record.tribe_name.clone()
+                srv.metadata[ai].steam_id = record.steam_id
+            }
+            let ig = srv.peers[pi].inv_comp_guid
+            for ki in 0..srv.inventories[ai].items.len() {
+                // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
+                if srv.peers[pi].blood_compat && srv.inventories[ai].items[ki].is_engram { continue }
+                let eq = srv.inventories[ai].items[ki].equipped
+                let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[ai], ki, ClientAddItemOptions { equip_item: eq, show_hud: true })
+                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+            }
+            srv.total_cluster_downloads += 1u64
+            .Claimed { record: move record }
+        }
+        other => other
+    }
+}
+
+/// Uploads a tamed dino owned by peer `pi` into the shared cluster directory atomically,
+/// despawning the local dino on success so zero duplication can occur!
+pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u64) -> Result<(u32, u32), str> needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
+        return .Err("cluster transfer disabled")
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .Err("peer has no player") }
+    if dino_idx >= srv.actors.len() || dino_idx >= srv.gameplay.len() || dino_idx >= srv.inventories.len() {
+        return .Err("invalid dino")
+    }
+    if srv.actors.kind[dino_idx] == KIND_PLAYER || srv.gameplay.is_tamed[dino_idx] == 0u8 || srv.gameplay.is_dead[dino_idx] != 0u8 {
+        return .Err("dino must be alive and tamed")
+    }
+    if srv.gameplay.targeting_team[dino_idx] != srv.gameplay.targeting_team[ai] {
+        return .Err("dino belongs to another tribe")
+    }
+    if srv.gameplay.rider_actor_idx[dino_idx] >= 0i32 {
+        return .Err("dismount dino before uploading")
+    }
+    let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
+        srv.metadata[ai].steam_id
+    } else {
+        srv.peers[pi].handshake.steam_id
+    }
+    let id1 = srv.gameplay.dino_id1[dino_idx]
+    let id2 = srv.gameplay.dino_id2[dino_idx]
+    let cls = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].class_name.clone() } else { "Dodo_Character_BP_C" }
+    let tname = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].tamed_name.clone() } else { "" }
+    let tamer = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].tamer_string.clone() } else { "" }
+    let tribe = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].tribe_name.clone() } else { "" }
+    let rec = DinoTransferRecord {
+        cluster_id: srv.cluster_cfg.cluster_id.clone(),
+        source_server: srv.a2s_state.server_name.clone(),
+        owner_steam_id: steam_id,
+        upload_nonce: srv.tick_count.wrapping_mul(1664525u64) ^ id1.to_u64(),
+        uploaded_at_secs: srv.tick_count / 30u64,
+        dino_id1: id1,
+        dino_id2: id2,
+        species_id: srv.gameplay.species_id[dino_idx],
+        class_name: move cls,
+        tamed_name: move tname,
+        tamer_string: move tamer,
+        tribe_name: move tribe,
+        base_level: srv.gameplay.base_level[dino_idx],
+        extra_level: srv.gameplay.extra_level[dino_idx],
+        xp: srv.gameplay.xp[dino_idx],
+        is_female: srv.gameplay.is_female[dino_idx],
+        is_baby: srv.gameplay.is_baby[dino_idx],
+        baby_age: srv.gameplay.baby_age[dino_idx],
+        health: srv.actors.health[dino_idx],
+        max_health: srv.actors.max_health[dino_idx],
+        stamina: srv.actors.stamina[dino_idx],
+        max_stamina: srv.actors.max_stamina[dino_idx],
+        food: srv.gameplay.food[dino_idx],
+        max_food: srv.gameplay.max_food[dino_idx],
+        max_weight: srv.gameplay.max_weight[dino_idx],
+        melee_damage_mult: srv.gameplay.melee_damage_mult[dino_idx],
+        stat_pts_hp: srv.gameplay.stat_pts_hp[dino_idx],
+        stat_pts_stam: srv.gameplay.stat_pts_stam[dino_idx],
+        stat_pts_food: srv.gameplay.stat_pts_food[dino_idx],
+        stat_pts_weight: srv.gameplay.stat_pts_weight[dino_idx],
+        stat_pts_melee: srv.gameplay.stat_pts_melee[dino_idx],
+        saddle_item_kind: srv.gameplay.saddle_item_kind[dino_idx],
+        saddle_armor: srv.gameplay.saddle_armor[dino_idx],
+        items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_time_secs(), utc_now_secs()),
+    }
+    let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
+        ClusterError { detail } => return .Err(detail)
+    }
+    // Despawn uploaded dino locally so zero dupe exists!
+    srv.gameplay.is_dead[dino_idx] = 1u8
+    srv.gameplay.ai_state[dino_idx] = AI_STATE_DEAD
+    srv.gameplay.saddle_item_kind[dino_idx] = ITEM_NONE
+    srv.gameplay.saddle_armor[dino_idx] = 0.0f32
+    srv.actors.mode[dino_idx] = MODE_NONE
+    srv.inventories[dino_idx].items.clear()
+    srv.total_cluster_uploads += 1u64
+    .Ok((id1, id2))
+}
+
+/// Atomically claims an uploaded dino from the shared cluster directory and spawns it grounded
+/// next to peer `pi` with full stats, wild stat points, saddle & inventory restored!
+pub fn ArkServer.download_dino_from_cluster(
+    mut srv: ArkServer,
+    pi: u64,
+    owner_steam_id: u64,
+    dino_id1: u32,
+    dino_id2: u32,
+) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
+        return .None
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    let seq = srv.cluster_claim_seq
+    srv.cluster_claim_seq += 1u64
+    let outcome = cluster_claim_dino(srv.cluster_cfg, owner_steam_id, dino_id1, dino_id2, seq)
+    let .Claimed { record } = outcome else { return .None }
+
+    let st = srv.species_stats.get_stats(record.species_id)
+    let sx = srv.actors.px[ai] + 180.0f32
+    let sy = srv.actors.py[ai]
+    let gz = srv.collision.ground_z_at(sx, sy, srv.actors.pz[ai] + 300.0f32, srv.actors.floor_z[ai])
+    let new_idx = srv.actors.len()
+    let aid = new_idx.to_u32() + 1u32
+    let is_flyer = record.species_id == SPECIES_PTERO
+    let is_aquatic = record.species_id == SPECIES_MEGA
+    let akind = if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
+    srv.actors.push(WorldActor {
+        actor_id: aid,
+        px: sx,
+        py: sy,
+        pz: gz,
+        vx: 0.0f32,
+        vy: 0.0f32,
+        vz: 0.0f32,
+        ax: 0.0f32,
+        ay: 0.0f32,
+        az: 0.0f32,
+        yaw: srv.actors.yaw[ai],
+        stamina: record.stamina,
+        max_stamina: record.max_stamina,
+        health: record.health,
+        max_health: record.max_health,
+        max_walk_speed: st.walk_speed,
+        floor_z: gz,
+        water_z: -200.0f32,
+        ai_phase: aid,
+        mode: MODE_WALKING,
+        flags: FLAG_NONE,
+        exhausted: 0u8,
+        kind: akind,
+    })
+    let row = make_actor_gameplay_row(st, sx, sy, gz, record.base_level, false, aid)
+    row.is_tamed = 1u8
+    row.ai_state = AI_STATE_TAMED_FOLLOW
+    row.owner_actor_idx = ai.to_i32()
+    row.follow_target_idx = ai.to_i32()
+    row.targeting_team = srv.gameplay.targeting_team[ai]
+    row.taming_team_id = srv.gameplay.targeting_team[ai]
+    row.extra_level = record.extra_level
+    row.xp = record.xp
+    row.food = record.food
+    row.max_food = record.max_food
+    row.max_weight = record.max_weight
+    row.melee_damage_mult = record.melee_damage_mult
+    row.dino_id1 = record.dino_id1
+    row.dino_id2 = record.dino_id2
+    row.is_female = record.is_female
+    row.is_baby = record.is_baby
+    row.baby_age = record.baby_age
+    row.stat_pts_hp = record.stat_pts_hp
+    row.stat_pts_stam = record.stat_pts_stam
+    row.stat_pts_food = record.stat_pts_food
+    row.stat_pts_weight = record.stat_pts_weight
+    row.stat_pts_melee = record.stat_pts_melee
+    row.saddle_item_kind = record.saddle_item_kind
+    row.saddle_armor = record.saddle_armor
+    srv.gameplay.push(row)
+
+    let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ClusterDino_$aid")
+    let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
+    let dinv = ActorInventory.new(new_idx, dig, record.max_weight)
+    restore_inventory_from_cluster(mut dinv, record.items, srv.world_time_secs(), utc_now_secs())
+    if record.saddle_item_kind != ITEM_NONE {
+        for ki in 0..dinv.items.len() {
+            if dinv.items[ki].kind == record.saddle_item_kind && dinv.items[ki].equipped {
+                srv.gameplay.saddle_item_id1[new_idx] = dinv.items[ki].id.item_id1
+                srv.gameplay.saddle_item_id2[new_idx] = dinv.items[ki].id.item_id2
+                break
+            }
+        }
+    }
+    srv.gameplay.weight[new_idx] = dinv.total_weight()
+    srv.inventories.push(move dinv)
+    srv.metadata.push(ActorMetadata {
+        class_name: record.class_name.clone(),
+        player_name: "",
+        tamed_name: record.tamed_name.clone(),
+        tamer_string: record.tamer_string.clone(),
+        tribe_name: if ai < srv.metadata.len() && !srv.metadata[ai].tribe_name.is_empty() { srv.metadata[ai].tribe_name.clone() } else { record.tribe_name.clone() },
+        steam_id: owner_steam_id,
+    })
+    srv.total_cluster_downloads += 1u64
+    .Some(new_idx)
+}

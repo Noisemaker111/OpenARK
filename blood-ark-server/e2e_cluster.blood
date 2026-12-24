@@ -1,0 +1,500 @@
+/// Cluster transfer and world slice end-to-end harnesses.
+namespace blood_ark_server
+
+/// Report from live two-server loopback cross-cluster UDP transfer verification (`run_cluster_transfer_e2e`).
+@derive(Eq, Show)
+pub struct ClusterTransferE2eReport {
+    pub server_a_port: u16
+    pub server_b_port: u16
+    pub cluster_id: str
+    pub survivor_uploaded_ok: bool
+    pub dino_uploaded_ok: bool
+    pub source_cleared_ok: bool
+    pub survivor_claimed_on_b_ok: bool
+    pub dino_claimed_on_b_ok: bool
+    pub replay_survivor_blocked_ok: bool
+    pub replay_dino_blocked_ok: bool
+    pub transferred_items_count: u64
+    pub transferred_cryopods_count: u32
+    pub transferred_dino_saddle_kind: u16
+}
+
+fn connect_cluster_udp_client(
+    cfd: std.os.Fd,
+    mut srv: ArkServer,
+    qfd: std.os.Fd,
+    gfd: std.os.Fd,
+    game_addr: std.sys.SocketAddr,
+    player_name: str,
+    steam_id: str,
+    stock_layout: bool,
+) -> (NetConnection, PackageMapClient, NetGuidCache, NetworkGuid, NetworkGuid, NetworkGuid) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let conn = NetConnection.new_ark_client()
+    let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = stock_layout
+    let ccache = NetGuidCache.new()
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_dino = build_dino_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+    let pc_props = layout_pc.default_values()
+    let char_props = layout_char.default_values()
+    let dino_props = layout_dino.default_values()
+    let pc_guid = NetworkGuid.invalid()
+    let char_guid = NetworkGuid.invalid()
+    let dino_guid = NetworkGuid.invalid()
+    let stage = 1u8
+
+    let pre = build_ark_preconnect(ARK_BUILD_ID)
+    if stock_layout { pre[0x54u64] = 1u8 }
+    let _ = std.sys.Net.send_to(cfd, game_addr, pre.view_of())?
+    let hello = ControlMessage.Hello {
+        is_little_endian: 1u8, client_info: "", remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+        remote_net_version: ARK_ENGINE_NET_VERSION_WIN, project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID,
+    }
+    if stock_layout {
+        // Like probe_join, use the stock silent raw pre-connect on the no-Steam loopback fixture.
+        let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+        let op = conn.flush_net()
+        for oi in 0..op.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())? }
+        stage = 2u8
+    }
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for _ in 0..40 {
+        srv.poll_udp(qfd, gfd, 1u64)
+        for _ in 0..16 {
+            rx.clear()
+            let dinfo_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(dinfo) = dinfo_opt else { break }
+            if dinfo.len == 0u64 { continue }
+            if stage == 1u8 && dinfo.len == 8u64 {
+                let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+                let op = conn.flush_net()
+                for oi in 0..op.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())? }
+                stage = 2u8
+                continue
+            }
+            let rx_pkt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+            let .Some(pkt) = rx_pkt else { continue }
+            for bi in 0..pkt.delivered_bunches.len() {
+                let b = pkt.delivered_bunches[bi].dup()
+                if b.ch_type == CH_TYPE_CONTROL && b.ch_index == CONTROL_CHANNEL_INDEX {
+                    let cms_opt: Option<Vec<ControlMessage>> = try { .Some(decode_control_bunch(b)?) } catch { NetError { .. } => .None }
+                    if cms_opt is .Some(msgs) {
+                        for mi in 0..msgs.len() {
+                            match msgs[mi] {
+                                .Challenge { .. } => {
+                                    if stage == 2u8 {
+                                        let login = ControlMessage.Login {
+                                            client_response: "OK",
+                                            request_url: "TheIsland?Name=$player_name",
+                                            unique_id: .Some(steam_id.clone()),
+                                            flags: 0u8,
+                                        }
+                                        let _ = try { conn.send_bunch(login.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                        let op = conn.flush_net()
+                                        for oi in 0..op.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())? }
+                                        stage = 3u8
+                                    }
+                                }
+                                .Welcome { .. } => {
+                                    if stage == 3u8 {
+                                        let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
+                                        let jn = ControlMessage.Join { join_token: 7777u64 }
+                                        let _ = try { conn.send_bunch(ns.to_bunch(false))?; conn.send_bunch(jn.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                        let op = conn.flush_net()
+                                        for oi in 0..op.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())? }
+                                        stage = 4u8
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                    let dec_pc: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc_guid, false, layout_pc, pc_nc, mv_nc, mut pc_props, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
+                    if dec_pc is .Some(d) {
+                        if d.spawn is .Some(sp) { pc_guid = sp.actor_guid }
+                    }
+                } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                    let empty_s = Vec.new<SubobjectDecodeTarget>()
+                    let dec_ch: Option<DecodedActorBunch> = try { .Some(process_character_channel_bunch(b, char_guid, NetworkGuid.invalid(), NetworkGuid.invalid(), false, layout_char, char_nc, mv_nc, inv_nc, mut char_props, mut empty_s, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
+                    if dec_ch is .Some(d) {
+                        if d.spawn is .Some(sp) { char_guid = sp.actor_guid }
+                    }
+                } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_FIRST_DINO {
+                    let dec_d: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, dino_guid, false, layout_dino, pc_nc, mv_nc, mut dino_props, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
+                    if dec_d is .Some(d) {
+                        if d.spawn is .Some(sp) { dino_guid = sp.actor_guid }
+                    }
+                }
+            }
+        }
+        if stage == 4u8 && pc_guid.is_valid() && char_guid.is_valid() && dino_guid.is_valid() { break }
+        std.sys.Clock.sleep(std.time.millis(1i64))
+    }
+    (move conn, move pm, move ccache, pc_guid, char_guid, dino_guid)
+}
+
+/// Runs a live multi-server localhost UDP cross-cluster transfer test:
+/// - Spins up TWO live `ArkServer` instances (`Server A` and `Server B`) on real OS UDP sockets
+///   sharing `cluster_dir` + `cluster_id`.
+/// - Uploads a leveled survivor (with Bow + Cryopod + Rex Saddle) AND a tamed saddled Rex on
+///   Server A via stock UDP RPCs (`ServerRequestUploadDino`, `ServerRequestUploadCharacter`).
+/// - Claims & spawns both on Server B over UDP (`ServerRequestDownloadCharacter`,
+///   `ServerRequestDownloadDino`), verifying full restoration AND zero-dupe rejection on replay!
+pub fn run_cluster_transfer_e2e(
+    cluster_dir_in: str,
+    cluster_id_in: str,
+) -> ClusterTransferE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let owned_tmp = std.r#test.TempDir.with_prefix("blood_ark_cluster_")?
+    defer {
+        let _ = try { std.r#test.TempDir.close(move owned_tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let cluster_dir = if cluster_dir_in.is_empty() { owned_tmp.path() } else { cluster_dir_in.clone() }
+    let cluster_id = if cluster_id_in.is_empty() { "OpenARKCluster01" } else { cluster_id_in.clone() }
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+
+    // Server A sockets
+    let qa_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move qa_fd)
+    std.sys.Net.set_nonblocking(qa_fd, true)?
+    let ga_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move ga_fd)
+    std.sys.Net.set_nonblocking(ga_fd, true)?
+    let port_a = std.sys.Net.local_port(ga_fd)?
+    let addr_a = std.sys.SocketAddr.V4 { ip: lo, port: port_a }
+
+    // Server B sockets
+    let qb_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move qb_fd)
+    std.sys.Net.set_nonblocking(qb_fd, true)?
+    let gb_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move gb_fd)
+    std.sys.Net.set_nonblocking(gb_fd, true)?
+    let port_b = std.sys.Net.local_port(gb_fd)?
+    let addr_b = std.sys.SocketAddr.V4 { ip: lo, port: port_b }
+
+    // Boot Server A & Server B sharing the exact same `--cluster-dir` & `--cluster-id`
+    let srv_a = ArkServer.new("OpenARK Island A", "TheIsland", port_a, spawn_dino_herd(4u64))
+    srv_a.on_fixture = true
+    srv_a.configure_cluster(cluster_dir, cluster_id, "server_a")
+    let srv_b = ArkServer.new("OpenARK Island B", "TheIsland", port_b, spawn_dino_herd(4u64))
+    srv_b.on_fixture = true
+    srv_b.configure_cluster(cluster_dir, cluster_id, "server_b")
+
+    let steam_str = "76561198000777777"
+    let steam_u64 = 76561198000777777u64
+
+    // Connect UDP client to Server A
+    let cfd_a = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move cfd_a)
+    std.sys.Net.set_nonblocking(cfd_a, true)?
+    let (conn_a, pm_a, cache_a, pc_a, char_a, dino_a) = connect_cluster_udp_client(
+        cfd_a, mut srv_a, qa_fd, ga_fd, addr_a, "ClusterTraveler", steam_str, false,
+    )?
+    let pai_a = srv_a.peers[0].player_actor_idx ?? 0u64
+
+    // Prepare survivor gear + Cryopod + tamed saddled Rex on Server A
+    srv_a.gameplay.extra_level[pai_a] = 44u16
+    srv_a.gameplay.xp[pai_a] = 12345.0f32
+    srv_a.actors.max_health[pai_a] = 350.0f32
+    srv_a.actors.health[pai_a] = 350.0f32
+    let _ = srv_a.inventories[pai_a].add_item(ITEM_BOW, 1u32, 0i32)
+    let _ = srv_a.inventories[pai_a].add_item(ITEM_TRANQ_ARROW, 25u32, 1i32)
+    let _ = srv_a.inventories[pai_a].add_item(ITEM_CRYOPOD, 1u32, 2i32)
+
+    // Configure dino[0] on Server A as player's tamed saddled Rex!
+    let rex_st = srv_a.species_stats.get_stats(SPECIES_REX)
+    srv_a.gameplay.species_id[0] = SPECIES_REX
+    srv_a.gameplay.is_tamed[0] = 1u8
+    srv_a.gameplay.targeting_team[0] = srv_a.gameplay.targeting_team[pai_a]
+    srv_a.gameplay.base_level[0] = 150i32
+    srv_a.gameplay.stat_pts_hp[0] = 38u16
+    srv_a.gameplay.stat_pts_melee[0] = 42u16
+    srv_a.actors.max_health[0] = 9500.0f32
+    srv_a.actors.health[0] = 9500.0f32
+    srv_a.metadata[0].class_name = rex_st.class_name.clone()
+    srv_a.metadata[0].tamed_name = "ClusterRex"
+    srv_a.metadata[0].tamer_string = "ClusterTraveler"
+    srv_a.metadata[0].tribe_name = "Tribe of ClusterTraveler"
+    let (rex_sad_id, _, _) = srv_a.inventories[0].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+    let _ = equip_dino_saddle(mut srv_a.inventories[0], mut srv_a.gameplay, 0u64, rex_sad_id)
+    let rex_id1 = srv_a.gameplay.dino_id1[0]
+    let rex_id2 = srv_a.gameplay.dino_id2[0]
+
+    // Send ServerRequestUploadDino + ServerRequestUploadCharacter over real UDP to Server A!
+    let layout_pc = build_player_controller_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let pc_ch_a = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_a, layout_pc)
+    let _ = try {
+        let (bd, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerRequestUploadDino", encode_server_upload_dino_args(dino_a), mut pm_a, cache_a)?
+        let (bc, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerRequestUploadCharacter", encode_server_upload_character_args(char_a), mut pm_a, cache_a)?
+        conn_a.send_bunch(move bd)?
+        conn_a.send_bunch(move bc)?
+        true
+    } catch { NetError { .. } => false }
+    let op_a = conn_a.flush_net()
+    for oi in 0..op_a.len() { let _ = std.sys.Net.send_to(cfd_a, addr_a, op_a[oi].bytes.view_of())? }
+    srv_a.poll_udp(qa_fd, ga_fd, 2u64)
+
+    let survivor_uploaded_ok = srv_a.total_cluster_uploads >= 2u64 && std.sys.Fs.exists(srv_a.cluster_cfg.survivor_archive_path(steam_u64))?
+    let dino_uploaded_ok = std.sys.Fs.exists(srv_a.cluster_cfg.dino_archive_path(steam_u64, rex_id1, rex_id2))?
+    let source_cleared_ok = srv_a.inventories[pai_a].items.is_empty() && srv_a.actors.mode[pai_a] == MODE_NONE && srv_a.gameplay.is_dead[0] == 1u8
+
+    // Connect UDP client to Server B and claim both survivor + Rex!
+    let cfd_b = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move cfd_b)
+    std.sys.Net.set_nonblocking(cfd_b, true)?
+    let (conn_b, pm_b, cache_b, pc_b, _, _) = connect_cluster_udp_client(
+        cfd_b, mut srv_b, qb_fd, gb_fd, addr_b, "ClusterTraveler", steam_str, false,
+    )?
+    let pai_b = srv_b.peers[0].player_actor_idx ?? 0u64
+    let pre_actors_b = srv_b.actors.len()
+
+    let pc_ch_b = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_b, layout_pc)
+    let _ = try {
+        let (bdl_c, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerRequestDownloadCharacter", encode_server_download_character_args(steam_str), mut pm_b, cache_b)?
+        let (bdl_d, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerRequestDownloadDino", encode_server_download_dino_args(rex_id1, rex_id2), mut pm_b, cache_b)?
+        conn_b.send_bunch(move bdl_c)?
+        conn_b.send_bunch(move bdl_d)?
+        true
+    } catch { NetError { .. } => false }
+    let op_b = conn_b.flush_net()
+    for oi in 0..op_b.len() { let _ = std.sys.Net.send_to(cfd_b, addr_b, op_b[oi].bytes.view_of())? }
+    srv_b.poll_udp(qb_fd, gb_fd, 3u64)
+
+    // What was uploaded: joining also seeds the Specimen Implant and starter engrams.
+    let transferred_items_count = 0u64
+    for it in srv_b.inventories[pai_b].items {
+        if !it.is_engram && it.kind != ITEM_SPECIMEN_IMPLANT { transferred_items_count += 1u64 }
+    }
+    let transferred_cryopods_count = srv_b.inventories[pai_b].count_kind(ITEM_CRYOPOD)
+    let survivor_claimed_on_b_ok = srv_b.gameplay.extra_level[pai_b] == 44u16
+        && f32_abs(srv_b.gameplay.xp[pai_b] - 12345.0f32) < 0.5f32
+        && srv_b.inventories[pai_b].count_kind(ITEM_BOW) == 1u32
+        && transferred_cryopods_count == 1u32
+
+    let dino_claimed_on_b_ok = false
+    let transferred_dino_saddle_kind = ITEM_NONE
+    if srv_b.actors.len() == pre_actors_b + 1u64 {
+        let ni = pre_actors_b
+        transferred_dino_saddle_kind = srv_b.gameplay.saddle_item_kind[ni]
+        dino_claimed_on_b_ok = srv_b.gameplay.species_id[ni] == SPECIES_REX
+            && srv_b.gameplay.is_tamed[ni] != 0u8
+            && srv_b.gameplay.dino_id1[ni] == rex_id1
+            && srv_b.gameplay.dino_id2[ni] == rex_id2
+            && srv_b.gameplay.stat_pts_melee[ni] == 42u16
+            && transferred_dino_saddle_kind == ITEM_REX_SADDLE
+            && srv_b.metadata[ni].tamed_name == "ClusterRex"
+    }
+
+    // Replay / duplicate claim attempts MUST fail with ZERO dupes!
+    let replay_surv = srv_b.download_survivor_from_cluster(0u64, steam_u64)
+    let replay_survivor_blocked_ok = replay_surv == .AlreadyClaimedOrMissing
+    let replay_dino = srv_b.download_dino_from_cluster(0u64, steam_u64, rex_id1, rex_id2)
+    let replay_dino_blocked_ok = replay_dino.is_none() && srv_b.actors.len() == pre_actors_b + 1u64
+
+    ClusterTransferE2eReport {
+        server_a_port: port_a,
+        server_b_port: port_b,
+        cluster_id: move cluster_id,
+        survivor_uploaded_ok,
+        dino_uploaded_ok,
+        source_cleared_ok,
+        survivor_claimed_on_b_ok,
+        dino_claimed_on_b_ok,
+        replay_survivor_blocked_ok,
+        replay_dino_blocked_ok,
+        transferred_items_count,
+        transferred_cryopods_count,
+        transferred_dino_saddle_kind,
+    }
+}
+
+/// Complete Slice 7 live E2E report (riding + saddles + supply drops + breeding + real cooked map assets).
+@derive(Copy, Eq, Show)
+pub struct Slice7WorldE2eReport {
+    pub map_dir_booted: bool
+    pub cooked_crates_loaded: u64
+    pub cooked_eggs_loaded: u64
+    pub saddle_equipped_ok: bool
+    pub mounted_ok: bool
+    pub mounted_move_ok: bool
+    pub mount_attack_kill_ok: bool
+    pub dismounted_ok: bool
+    pub supply_crate_landed_ok: bool
+    pub supply_crate_looted_ok: bool
+    pub egg_laid_ok: bool
+    pub baby_hatched_ok: bool
+}
+
+/// Runs a live localhost UDP E2E verification of Slice 7 riding, supply drops, and dino breeding
+/// (optionally booting from a real read-only cooked `TheIsland` `--map-dir`!).
+pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let gfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let gport = std.sys.Net.local_port(gfd)?
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Slice 7 Island", "TheIsland", gport, spawn_dino_herd(4u64))
+    srv.on_fixture = true
+    let map_booted = false
+    if !map_dir.is_empty() {
+        let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir(map_dir, 2u64, 0u64, 32u64)?) } catch { UmapError { .. } => .None }
+        if mb.is_some() { map_booted = true }
+    }
+    srv.world_events.spawn_interval_secs = 0.0f32
+    srv.world_events.mating_duration_secs = 1.5f32
+    srv.world_events.egg_incubation_secs = 2.0f32
+    srv.world_events.ambient_temp_override = .Some(33.0f32)
+
+    let rex_st = srv.species_stats.get_stats(SPECIES_REX)
+    let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 50_000.0f32, 0.0f32)
+    for idx in 0..2 {
+        srv.actors.px[idx] = 280.0f32 + idx.to_f32() * 90.0f32
+        srv.actors.py[idx] = 0.0f32
+        srv.actors.pz[idx] = gz0
+        srv.actors.floor_z[idx] = gz0
+        srv.actors.mode[idx] = MODE_WALKING
+        srv.actors.kind[idx] = KIND_DINO
+        srv.gameplay.species_id[idx] = SPECIES_REX
+        srv.gameplay.is_tamed[idx] = 1u8
+        srv.gameplay.is_female[idx] = if idx == 0u64 { 1u8 } else { 0u8 }
+        srv.gameplay.stat_pts_hp[idx] = 35u16
+        srv.gameplay.stat_pts_melee[idx] = 40u16
+        srv.metadata[idx].class_name = rex_st.class_name.clone()
+    }
+    // Wild Dodo target at x=430
+    srv.actors.px[2] = 430.0f32
+    srv.actors.py[2] = 0.0f32
+    srv.actors.pz[2] = gz0
+    srv.actors.floor_z[2] = gz0
+    srv.gameplay.species_id[2] = SPECIES_DODO
+    srv.gameplay.is_tamed[2] = 0u8
+    srv.gameplay.targeting_team[2] = TEAM_WILD_HERBIVORE
+    srv.actors.health[2] = 40.0f32
+
+    let cfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let (conn, pm, ccache, pc_guid, char_guid, dino_guid) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "Slice7Rider", "76561198000777001", false,
+    )?
+    let pai = srv.peers[0].player_actor_idx ?? 0u64
+    srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[pai]
+    srv.gameplay.targeting_team[1] = srv.gameplay.targeting_team[pai]
+    srv.gameplay.extra_level[pai] = 60u16
+    let dino_inv_guid = srv.peers[0].dino_inv_guids[0]
+    let dino1_guid = srv.peers[0].dino_guids[1]
+    let move_guid = srv.peers[0].move_comp_guid
+    let (sad_id, _, _) = srv.inventories[pai].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_dino = build_dino_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let dino_nc = build_dino_character_net_cache()
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+
+    // 1. Equip saddle + Mount Rex via ServerRequestMount + Move + Bite + Dismount via ServerClearRider!
+    let _ = try {
+        let (bt, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(dino_inv_guid, sad_id, true, 1i32), mut pm, ccache)?
+        let (bm, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestMount", encode_server_request_mount_args(dino_guid, false), mut pm, ccache)?
+        conn.send_bunch(move bt)?
+        conn.send_bunch(move bm)?
+        true
+    } catch { NetError { .. } => false }
+    let op1 = conn.flush_net()
+    for oi in 0..op1.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op1[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 2u64)
+    let saddle_equipped_ok = srv.gameplay.saddle_item_kind[0] == ITEM_REX_SADDLE
+    let mounted_ok = srv.gameplay.mounted_dino_idx[pai] == 0i32
+
+    let sm = ServerMoveArgs {
+        timestamp: 0.033f32,
+        in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
+        client_loc: Vec3.new(330.0f32, 0.0f32, gz0),
+        compressed_move_flags: FLAG_SPRINT,
+        client_roll: 0u8,
+        view: 0u32,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_WALKING,
+    }
+    let ch_char = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, layout_char)
+    let ch_dino = ActorChannel.new(CH_IDX_FIRST_DINO, dino_guid, layout_dino)
+    let _ = try {
+        let (bmv, _) = ch_char.build_client_rpc_bunch(mv_nc, move_guid, "ServerMove", sm.to_rpc_args(), mut pm, ccache)?
+        let (bfire, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerStartWeaponFire", encode_server_weapon_fire_args(NetworkGuid.invalid()), mut pm, ccache)?
+        let (bdis, _) = ch_dino.build_client_rpc_bunch(dino_nc, dino_guid, "ServerClearRider", encode_server_clear_rider_args(1i32), mut pm, ccache)?
+        let (bm0, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(dino_guid, MULTI_USE_TOGGLE_MATING), mut pm, ccache)?
+        let (bm1, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(dino1_guid, MULTI_USE_TOGGLE_MATING), mut pm, ccache)?
+        conn.send_bunch(move bmv)?
+        conn.send_bunch(move bfire)?
+        conn.send_bunch(move bdis)?
+        conn.send_bunch(move bm0)?
+        conn.send_bunch(move bm1)?
+        true
+    } catch { NetError { .. } => false }
+    let op2 = conn.flush_net()
+    for oi in 0..op2.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op2[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 3u64)
+    let mounted_move_ok = srv.actors.px[0] > 300.0f32
+    let mount_attack_kill_ok = srv.gameplay.is_dead[2] == 1u8 && srv.inventories[0].count_kind(ITEM_RAW_MEAT) > 0u32
+    let dismounted_ok = srv.gameplay.mounted_dino_idx[pai] == -1i32
+
+    // 2. Spawn Supply Drop Beacon + step simulation for descent, mating, egg incubation & baby hatch!
+    let (sci, _, crate_ag, crate_ig) = srv.world_events.spawn_supply_crate(SUPPLY_TIER_WHITE, 350.0f32, 0.0f32, 120.0f32, srv.collision, mut srv.guid_cache)
+    for _ in 0..140 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+    }
+    let supply_crate_landed_ok = srv.world_events.crates[sci].state == SUPPLY_STATE_LANDED
+    let egg_laid_ok = srv.world_events.total_eggs_laid >= 1u64
+    let baby_hatched_ok = srv.world_events.total_babies_hatched >= 1u64
+
+    // Loot the landed Supply Crate over UDP (`ServerMultiUse` + `ServerTransferFromRemoteInventory`)!
+    let loot_id = if !srv.world_events.crates[sci].inventory.items.is_empty() {
+        srv.world_events.crates[sci].inventory.items[0].id
+    } else {
+        ItemNetId.zero()
+    }
+    let pre_loot_n = srv.inventories[pai].items.len()
+    let _ = try {
+        let (bopen, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(crate_ag, 0i32), mut pm, ccache)?
+        let (bloot, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(crate_ig, loot_id, 1i32, -1i32, false), mut pm, ccache)?
+        conn.send_bunch(move bopen)?
+        conn.send_bunch(move bloot)?
+        true
+    } catch { NetError { .. } => false }
+    let op3 = conn.flush_net()
+    for oi in 0..op3.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op3[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 4u64)
+    let supply_crate_looted_ok = srv.inventories[pai].items.len() > pre_loot_n
+
+    Slice7WorldE2eReport {
+        map_dir_booted: map_booted,
+        cooked_crates_loaded: srv.world_events.cooked_crates_loaded,
+        cooked_eggs_loaded: srv.world_events.cooked_eggs_loaded,
+        saddle_equipped_ok,
+        mounted_ok,
+        mounted_move_ok,
+        mount_attack_kill_ok,
+        dismounted_ok,
+        supply_crate_landed_ok,
+        supply_crate_looted_ok,
+        egg_laid_ok,
+        baby_hatched_ok,
+    }
+}

@@ -1,0 +1,169 @@
+/// XP, cave artifacts, explorer notes and the reliable player-controller RPC sender.
+namespace blood_ark_server
+
+/// Awards XP to player `pi`/`ai`, multiplying by both server `xp_mult` and active Explorer Note 2x buff!
+pub fn ArkServer.award_player_xp(mut srv: ArkServer, pi: u64, ai: u64, base_xp: f32) -> f32 {
+    if ai >= srv.gameplay.len() || base_xp <= 0.0f32 {
+        return 0.0f32
+    }
+    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let note_mult = srv.explorer_notes.active_xp_mult(steam_id)
+    let gained = base_xp * srv.multipliers.xp_mult * note_mult
+    srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + gained
+    if pi < srv.peers.len() {
+        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        srv.log_net("[net-xp] pi=$pi +$gained total=${srv.gameplay.xp[ai]}")
+    }
+    gained
+}
+
+/// Executes a Cave Artifact pedestal pickup for peer `pi` and replicates the artifact item.
+pub fn ArkServer.pickup_cave_artifact_for_peer(
+    mut srv: ArkServer,
+    pi: u64,
+    pedestal_idx: u64,
+    check_distance: bool,
+) -> ArtifactPickupOutcome {
+    if pi >= srv.peers.len() {
+        return .Rejected { reason: "unknown peer" }
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else {
+        return .Rejected { reason: "peer has no player actor" }
+    }
+    if ai >= srv.actors.len() || ai >= srv.inventories.len() {
+        return .Rejected { reason: "invalid player actor" }
+    }
+    let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let outcome = srv.cave_artifacts.try_pickup(pedestal_idx, ppos, mut srv.inventories[ai], check_distance)
+    if outcome is .PickedUp { artifact_kind, .. } {
+        srv.total_artifacts_picked_up += 1u64
+        if ai < srv.gameplay.len() {
+            srv.gameplay.weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+        }
+        let ig = srv.peers[pi].inv_comp_guid
+        for ki in 0..srv.inventories[ai].items.len() {
+            if srv.inventories[ai].items[ki].kind == artifact_kind {
+                let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[ai], ki, ClientAddItemOptions { equip_item: false, show_hud: true })
+                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+                break
+            }
+        }
+    }
+    outcome
+}
+
+/// Unlocks an Explorer Note for peer `pi`, granting instant XP + stacking 2x XP boost buff,
+/// and persists immediately to `.arkprofile` if `save_dir` is set.
+pub fn ArkServer.unlock_explorer_note_for_peer(
+    mut srv: ArkServer,
+    pi: u64,
+    note_id: i32,
+) -> Option<ExplorerNoteUnlockOutcome> needs { std.sys.Fs } {
+    if pi >= srv.peers.len() {
+        return .None
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
+        srv.metadata[ai].steam_id
+    } else {
+        srv.peers[pi].handshake.steam_id
+    }
+    let out_opt = srv.explorer_notes.unlock_note(steam_id, note_id, srv.multipliers.xp_mult)
+    if out_opt is .Some(out) {
+        srv.total_explorer_notes_unlocked += 1u64
+        if ai < srv.gameplay.len() {
+            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + out.instant_xp_awarded
+            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        }
+        let pname = srv.peers[pi].handshake.player_name.clone()
+        srv.save_peer_profile(steam_id, pname, srv.peers[pi].profile_xp)
+        return .Some(out)
+    }
+    .None
+}
+
+fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
+    let pc_ch = srv.peers[pi].pc_channel.ch_index
+    let pc_guid = srv.peers[pi].pc_guid
+    let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_pc_client_rpc(
+            pc_ch,
+            pc_guid,
+            srv.pc_net_cache,
+            func_name,
+            args,
+            mut srv.peers[pi].package_map,
+            srv.guid_cache,
+        )?)
+    } catch {
+        NetError { .. } => .None
+    }
+    if res is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) {
+            srv.peers[pi].post_join.client_rpcs_sent += 1u64
+            return true
+        }
+    }
+    false
+}
+
+fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now: u64, force_dirty: bool) {
+    let sim_flags = ReplicationFlags { net_initial: force_dirty, net_owner: false, net_simulated: true, rep_physics: false }
+    if force_dirty {
+        srv.peers[pi].ws_channel.rep_state = RepState.new(srv.layout_ws)
+        srv.peers[pi].gs_channel.rep_state = RepState.new(srv.layout_gs)
+    }
+
+    // 1. WorldSettings (ch 2)
+    let ws_vals = srv.layout_ws.default_values()
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "WorldGravityZ", .Float { v: GRAVITY_Z })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "TimeDilation", .Float { v: 1.0f32 })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "MatineeTimeDilation", .Float { v: 1.0f32 })
+    let ws_spawn = ActorSpawnHeader.dynamic(srv.ws_actor_guid, srv.stock_guids.world_settings_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    if (try {
+        srv.peers[pi].ws_channel.replicate_properties(
+            ws_spawn, Vec.new<NetworkGuid>(), srv.layout_ws, ws_vals, sim_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let was_open = b.open
+        if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 2. DayCycleManager: never spawned. The map keeps its level-placed `DayCycleManager_<Map>`
+    //    with the real sky, sun and temperature curves; time of day rides on the game state.
+
+    // 3. ShooterGameState (ch 4)
+    let gs_vals = srv.layout_gs.default_values()
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "MatchState", .Name { v: .Dynamic { text: "InProgress", number: 0i32 } })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerActors", .Int32 { v: joined_now.to_i32() })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .Float { v: 30.0f32 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: srv.day_number })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayTime", .Float { v: srv.day_time_secs })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NetworkTime", .Double { v: srv.world_time_secs() })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bIsDediServer", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerPVE", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bAllowThirdPersonPlayer", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerCrosshair", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerForceNoHUD", .Bool { v: false })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bMapPlayerLocation", .Bool { v: true })
+    if srv.cluster_cfg.is_enabled() {
+        let _ = srv.layout_gs.set_by_name(mut gs_vals, "ClusterId", .Str { v: srv.cluster_cfg.cluster_id.clone() })
+    }
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerSessionName", .Str { v: srv.a2s_state.server_name.clone() })
+    let gs_spawn = ActorSpawnHeader.dynamic(srv.gs_actor_guid, srv.stock_guids.shooter_game_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    if (try {
+        srv.peers[pi].gs_channel.replicate_properties(
+            gs_spawn, Vec.new<NetworkGuid>(), srv.layout_gs, gs_vals, sim_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let was_open = b.open
+        if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+}

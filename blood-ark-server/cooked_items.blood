@@ -88,7 +88,7 @@ fn item_kind_for_package(package_path: str) -> u16 {
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn read_cooked_package(roots: ArkMapRoots, package_path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+fn read_cooked_package(roots: ArkMapRoots, package_path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     let .Some(disk) = resolve_game_uasset_path(roots, package_path) else { return .None }
     try {
         .Some(std.sys.Fs.read(disk)?)
@@ -98,7 +98,7 @@ priv fn read_cooked_package(roots: ArkMapRoots, package_path: str) -> Option<Vec
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn import_object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+fn import_object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
     if index >= 0i32 { return "" }
     let i = (-index - 1i32).to_u64()
     if i >= pkg.imports.len() { return "" }
@@ -107,7 +107,7 @@ priv fn import_object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str
 
 /// Package path (`/Game/...`) that owns import `index`, found by walking its outers.
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn import_package_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+fn import_package_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
     let cur = index
     for _ in 0..16 {
         if cur >= 0i32 { break }
@@ -121,7 +121,7 @@ priv fn import_package_path(pkg: blood_ark_core.UassetPackage, index: i32) -> st
 
 /// Parent Blueprint package of the generated class in `pkg`, or empty once the parent is native.
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn parent_blueprint_package(pkg: blood_ark_core.UassetPackage) -> str {
+fn parent_blueprint_package(pkg: blood_ark_core.UassetPackage) -> str {
     for i in 0..pkg.exports.len() {
         let ex = pkg.exports[i]
         if ex.super_index >= 0i32 || !pkg.name(ex.object_name).ends_with("_C") { continue }
@@ -132,7 +132,7 @@ priv fn parent_blueprint_package(pkg: blood_ark_core.UassetPackage) -> str {
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn default_object_props(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Option<blood_ark_core.PropertyList> {
+fn default_object_props(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Option<blood_ark_core.PropertyList> {
     for i in 0..pkg.exports.len() {
         let ex = pkg.exports[i]
         if pkg.name(ex.object_name).starts_with("Default__") { return cooked_export_props(pkg, raw, i) }
@@ -141,7 +141,7 @@ priv fn default_object_props(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Op
 }
 
 /// @derived UE4.5 cooked UObject::Serialize tagged properties and export serial bounds
-priv fn cooked_export_props(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> Option<blood_ark_core.PropertyList> {
+fn cooked_export_props(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> Option<blood_ark_core.PropertyList> {
     let ex = pkg.exports[i]
     if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return .None }
     let start = ex.serial_offset.to_u64()
@@ -248,7 +248,7 @@ pub fn read_cooked_container_capacity(roots: ArkMapRoots, class_path: str) -> Op
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn parse_cooked_package(raw: [u8]) -> Option<blood_ark_core.UassetPackage> {
+fn parse_cooked_package(raw: [u8]) -> Option<blood_ark_core.UassetPackage> {
     try {
         .Some(blood_ark_core.parse_uasset(raw)?)
     } catch {
@@ -262,7 +262,7 @@ fn cooked_i32(v: blood_ark_core.PropertyValue) -> Option<i32> {
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn cooked_f32(v: blood_ark_core.PropertyValue) -> Option<f32> {
+fn cooked_f32(v: blood_ark_core.PropertyValue) -> Option<f32> {
     match v { .F32Bits { bits } => .Some(std.f32.from_bits(bits)), _ => .None }
 }
 
@@ -573,7 +573,7 @@ priv fn read_container_replenishments(roots: ArkMapRoots, path: str) -> Vec<Cont
 }
 
 /// @derived UE4.5 FBoolProperty tag value and cooked class-default inheritance
-priv fn read_cooked_class_bool(roots: ArkMapRoots, path: str, prop: str) -> Option<bool> needs { std.sys.Fs } {
+fn read_cooked_class_bool(roots: ArkMapRoots, path: str, prop: str) -> Option<bool> needs { std.sys.Fs } {
     let cur = path.clone()
     for _ in 0..12 {
         let .Some(raw) = read_cooked_package(roots, cur) else { break }

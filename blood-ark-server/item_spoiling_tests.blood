@@ -143,7 +143,7 @@ priv fn play_spoiling_protocol(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, p
     } else { assert false }
 }
 
-priv fn near(a: f64, b: f64) -> bool {
+fn near(a: f64, b: f64) -> bool {
     a > b - 2.0 && a < b + 2.0
 }
 
