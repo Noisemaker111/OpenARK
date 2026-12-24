@@ -414,7 +414,7 @@ typedef struct {
     WGPUBuffer atmo_fog_cb0, atmo_fog_cb1;
     WGPUBuffer fxaa_cb0;
     WGPUBuffer bloom_setup_cb0;
-    WGPUBuffer downsample_cb0[2];
+    WGPUBuffer downsample_cb0[4];
     WGPUBuffer ssao_setup_cb0, ssao_setup_cb1;
     WGPUBuffer ssao_cb0, ssao_cb1;
     WGPUBuffer basepass_ao_cb0;
@@ -425,7 +425,7 @@ typedef struct {
     uint8_t sky_clouds_ready;
     float cloud_col[4];
     float cloud_params[4];
-    float pp_cfg[24];
+    float pp_cfg[48];
     uint8_t pp_cfg_set;
     WGPUTexture lut_3d_tex;
     WGPUTextureView lut_3d_view;
@@ -438,8 +438,6 @@ typedef struct {
     WGPUTextureView gbuf_nrm_view, gbuf_alb_view, gbuf_msk_view, gbuf_dir_view, gbuf_depth_view, hdr_sky_view, light_atten_view;
     WGPUTexture tonemap_tex;
     WGPUTextureView tonemap_view;
-    WGPUTexture bloom_tex[3];
-    WGPUTextureView bloom_view[3];
     WGPUTexture ssao_setup_tex, ssao_tex;
     WGPUTextureView ssao_setup_view, ssao_view;
     WGPUBindGroup def_light_bg;
@@ -450,7 +448,7 @@ typedef struct {
     WGPUBindGroup atmo_fog_bg;
     WGPUBindGroup fxaa_bg;
     WGPUBindGroup bloom_setup_bg;
-    WGPUBindGroup downsample_bg[2];
+    WGPUBindGroup downsample_bg[4];
     WGPUBindGroup ssao_setup_bg;
     WGPUBindGroup ssao_bg;
     WGPUBindGroup basepass_ao_bg;
@@ -522,6 +520,8 @@ typedef struct {
 } HostState;
 
 static HostState g_host;
+static WGPUStringView sv(const char *s);
+#include "wgpu_bloom.h"
 
 static WGPUStringView sv(const char *s) {
     WGPUStringView out = { s, s ? strlen(s) : 0 };
@@ -816,7 +816,7 @@ static void release_render_targets(void) {
     if (g_host.sky_clouds_bg) { g_api.wgpuBindGroupRelease(g_host.sky_clouds_bg); g_host.sky_clouds_bg = NULL; }
     if (g_host.ssao_bg) { g_api.wgpuBindGroupRelease(g_host.ssao_bg); g_host.ssao_bg = NULL; }
     if (g_host.ssao_setup_bg) { g_api.wgpuBindGroupRelease(g_host.ssao_setup_bg); g_host.ssao_setup_bg = NULL; }
-    for (uint32_t i = 0; i < 2u; i++) {
+    for (uint32_t i = 0; i < 4u; i++) {
         if (g_host.downsample_bg[i]) { g_api.wgpuBindGroupRelease(g_host.downsample_bg[i]); g_host.downsample_bg[i] = NULL; }
     }
     if (g_host.bloom_setup_bg) { g_api.wgpuBindGroupRelease(g_host.bloom_setup_bg); g_host.bloom_setup_bg = NULL; }
@@ -832,10 +832,7 @@ static void release_render_targets(void) {
     if (g_host.ssao_tex) { g_api.wgpuTextureRelease(g_host.ssao_tex); g_host.ssao_tex = NULL; }
     if (g_host.ssao_setup_view) { g_api.wgpuTextureViewRelease(g_host.ssao_setup_view); g_host.ssao_setup_view = NULL; }
     if (g_host.ssao_setup_tex) { g_api.wgpuTextureRelease(g_host.ssao_setup_tex); g_host.ssao_setup_tex = NULL; }
-    for (uint32_t i = 0; i < 3u; i++) {
-        if (g_host.bloom_view[i]) { g_api.wgpuTextureViewRelease(g_host.bloom_view[i]); g_host.bloom_view[i] = NULL; }
-        if (g_host.bloom_tex[i]) { g_api.wgpuTextureRelease(g_host.bloom_tex[i]); g_host.bloom_tex[i] = NULL; }
-    }
+    ark_bloom_release_targets();
     if (g_host.tonemap_view) { g_api.wgpuTextureViewRelease(g_host.tonemap_view); g_host.tonemap_view = NULL; }
     if (g_host.tonemap_tex) { g_api.wgpuTextureRelease(g_host.tonemap_tex); g_host.tonemap_tex = NULL; }
     if (g_host.light_atten_view) { g_api.wgpuTextureViewRelease(g_host.light_atten_view); g_host.light_atten_view = NULL; }
@@ -918,21 +915,12 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
     if (!g_host.tonemap_tex) return -82;
     g_host.tonemap_view = g_api.wgpuTextureCreateView(g_host.tonemap_tex, NULL);
 
+    { int32_t brc = ark_bloom_create_targets(width, height); if (brc != 0) return brc; }
     uint32_t hw = (width > 1u) ? (width / 2u) : 1u;
     uint32_t hh = (height > 1u) ? (height / 2u) : 1u;
     WGPUTextureDescriptor btd = WGPU_TEXTURE_DESCRIPTOR_INIT;
     btd.mipLevelCount = 1; btd.sampleCount = 1; btd.dimension = WGPUTextureDimension_2D;
     btd.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
-    btd.format = WGPUTextureFormat_RGBA16Float;
-    uint32_t bw = hw, bh = hh;
-    for (uint32_t i = 0; i < 3u; i++) {
-        btd.size = (WGPUExtent3D){ bw, bh, 1 };
-        g_host.bloom_tex[i] = g_api.wgpuDeviceCreateTexture(g_host.device, &btd);
-        if (!g_host.bloom_tex[i]) return -83;
-        g_host.bloom_view[i] = g_api.wgpuTextureCreateView(g_host.bloom_tex[i], NULL);
-        bw = (bw > 1u) ? (bw / 2u) : 1u;
-        bh = (bh > 1u) ? (bh / 2u) : 1u;
-    }
     btd.size = (WGPUExtent3D){ hw, hh, 1 };
     btd.format = WGPUTextureFormat_RGBA16Float;
     g_host.ssao_setup_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &btd);
@@ -1018,23 +1006,7 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
             g_host.preview_skylight_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &sbgd);
         }
     }
-    if (g_host.tonemap_bgl && g_host.tonemap_cb0 && g_host.tonemap_cb1 && g_host.clamp_sampler && g_host.default_black_view && g_host.default_white_view && g_host.lut_3d_view) {
-        WGPUBindGroupEntry te[10];
-        for (uint32_t i = 0; i < 10u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; te[i] = init; }
-        te[0].binding = 0;  te[0].buffer = g_host.tonemap_cb0; te[0].size = 33u * 16u;
-        te[1].binding = 1;  te[1].buffer = g_host.tonemap_cb1; te[1].size = 16u;
-        te[2].binding = 16; te[2].sampler = g_host.clamp_sampler;
-        te[3].binding = 17; te[3].sampler = g_host.clamp_sampler;
-        te[4].binding = 18; te[4].sampler = g_host.clamp_sampler;
-        te[5].binding = 19; te[5].sampler = g_host.clamp_sampler;
-        te[6].binding = 32; te[6].textureView = g_host.gbuf_dir_view;
-        te[7].binding = 33; te[7].textureView = (g_host.bloom_view[2] && g_host.bloom_setup_pipeline) ? g_host.bloom_view[2] : g_host.default_black_view;
-        te[8].binding = 34; te[8].textureView = g_host.default_white_view;
-        te[9].binding = 35; te[9].textureView = g_host.lut_3d_view;
-        WGPUBindGroupDescriptor tbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-        tbgd.layout = g_host.tonemap_bgl; tbgd.entryCount = 10; tbgd.entries = te;
-        g_host.tonemap_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &tbgd);
-    }
+    rebuild_tonemap_bg();
     if (g_host.fxaa_bgl && g_host.fxaa_cb0 && g_host.clamp_sampler && g_host.tonemap_view) {
         WGPUBindGroupEntry fe[3];
         for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; fe[i] = init; }
@@ -1056,18 +1028,19 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
         g_host.bloom_setup_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bbgd);
     }
     if (g_host.downsample_bgl && g_host.clamp_sampler) {
-        for (uint32_t i = 0; i < 2u; i++) {
-            if (!g_host.downsample_cb0[i] || !g_host.bloom_view[i]) continue;
+        for (uint32_t i = 0; i < 4u; i++) {
+            if (!g_host.downsample_cb0[i] || !g_bloom.mip_view[i]) continue;
             WGPUBindGroupEntry de[3];
             for (uint32_t k = 0; k < 3u; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; de[k] = init; }
             de[0].binding = 0;  de[0].buffer = g_host.downsample_cb0[i]; de[0].size = 16u;
             de[1].binding = 16; de[1].sampler = g_host.clamp_sampler;
-            de[2].binding = 32; de[2].textureView = g_host.bloom_view[i];
+            de[2].binding = 32; de[2].textureView = g_bloom.mip_view[i];
             WGPUBindGroupDescriptor dbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
             dbgd.layout = g_host.downsample_bgl; dbgd.entryCount = 3; dbgd.entries = de;
             g_host.downsample_bg[i] = g_api.wgpuDeviceCreateBindGroup(g_host.device, &dbgd);
         }
     }
+    ark_bloom_create_bind_groups();
     if (g_host.ssao_setup_bgl && g_host.ssao_setup_cb0 && g_host.ssao_setup_cb1 && g_host.clamp_sampler && g_host.nearest_sampler && g_host.default_white_view) {
         WGPUBindGroupEntry sse[6];
         for (uint32_t i = 0; i < 6u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; sse[i] = init; }
@@ -1251,7 +1224,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.ssao_cb0) g_api.wgpuBufferRelease(g_host.ssao_cb0);
     if (g_host.ssao_setup_cb1) g_api.wgpuBufferRelease(g_host.ssao_setup_cb1);
     if (g_host.ssao_setup_cb0) g_api.wgpuBufferRelease(g_host.ssao_setup_cb0);
-    for (uint32_t i = 0; i < 2u; i++) if (g_host.downsample_cb0[i]) g_api.wgpuBufferRelease(g_host.downsample_cb0[i]);
+    for (uint32_t i = 0; i < 4u; i++) if (g_host.downsample_cb0[i]) g_api.wgpuBufferRelease(g_host.downsample_cb0[i]);
     if (g_host.bloom_setup_cb0) g_api.wgpuBufferRelease(g_host.bloom_setup_cb0);
     if (g_host.fxaa_cb0) g_api.wgpuBufferRelease(g_host.fxaa_cb0);
     if (g_host.atmo_fog_cb1) g_api.wgpuBufferRelease(g_host.atmo_fog_cb1);
@@ -2024,7 +1997,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
             "  var o: DxbcIn;\n"
             "  o.pos = vec4<f32>(xy, 0.9999, 1.0);\n"
             "  o.in0 = vec4<f32>(uv, xy);\n"
-            "  o.in1 = vec4<f32>(1.0, 0.0, 0.0, 0.0);\n"
+            "  o.in1 = vec4<f32>(cb0[0u].x, 0.0, 0.0, 0.0);\n"
             "  o.in2 = vec4<f32>(uv, 0.0, 0.0);\n"
             "  o.in3 = vec4<f32>(uv, uv);\n"
             "  return o;\n"
@@ -3093,7 +3066,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     if (g_host.tonemap_shader) {
         WGPUBindGroupLayoutEntry te[10];
         for (uint32_t i = 0; i < 10u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; te[i] = init; te[i].visibility = WGPUShaderStage_Fragment; }
-        te[0].binding = 0;  te[0].buffer.type = WGPUBufferBindingType_Uniform;
+        te[0].binding = 0;  te[0].buffer.type = WGPUBufferBindingType_Uniform; te[0].visibility |= WGPUShaderStage_Vertex;
         te[1].binding = 1;  te[1].buffer.type = WGPUBufferBindingType_Uniform;
         te[2].binding = 16; te[2].sampler.type = WGPUSamplerBindingType_Filtering;
         te[3].binding = 17; te[3].sampler.type = WGPUSamplerBindingType_Filtering;
@@ -3188,7 +3161,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
         drpd.multisample.count = 1; drpd.multisample.mask = 0xFFFFFFFFu; drpd.fragment = &df;
         g_host.downsample_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &drpd);
         WGPUBufferDescriptor db0 = WGPU_BUFFER_DESCRIPTOR_INIT; db0.size = 16u; db0.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-        for (uint32_t i = 0; i < 2u; i++) g_host.downsample_cb0[i] = g_api.wgpuDeviceCreateBuffer(g_host.device, &db0);
+        for (uint32_t i = 0; i < 4u; i++) g_host.downsample_cb0[i] = g_api.wgpuDeviceCreateBuffer(g_host.device, &db0);
     }
     if (g_host.ssao_setup_shader) {
         WGPUBindGroupLayoutEntry sse[6];
@@ -4008,9 +3981,10 @@ int32_t ark_wgpu_set_post_process(
     if (!g_host.device || !g_host.queue) return -1;
     if (pp_bytes && pp_len >= 4u) {
         size_t n_floats = pp_len / 4u;
-        if (n_floats > 24u) n_floats = 24u;
+        if (n_floats > 48u) n_floats = 48u;
         memcpy(g_host.pp_cfg, pp_bytes, n_floats * 4u);
         g_host.pp_cfg_set = 1u;
+        if (n_floats >= 45u) ark_bloom_write(&g_host.pp_cfg[24]);
     }
     if (lut_rgba && lut_w == 256u && lut_h == 16u && lut_len >= (size_t)256u * 16u * 4u && g_host.lut_3d_tex) {
         uint8_t lut3d[16 * 16 * 16 * 4];
@@ -4034,6 +4008,17 @@ int32_t ark_wgpu_set_post_process(
         g_api.wgpuQueueWriteTexture(g_host.queue, &dst, lut3d, sizeof(lut3d), &lay, &ext);
     }
     return 0;
+}
+
+/* BloomDirtMask (Engine/Content/MapTemplates/T_ScreenDirt02_w.uasset). */
+int32_t ark_wgpu_set_bloom_dirt(uint32_t fmt_code, uint32_t width, uint32_t height, const uint8_t *pixels, size_t len) {
+    if (!g_host.device) return -1;
+    if (g_bloom.dirt_view) g_api.wgpuTextureViewRelease(g_bloom.dirt_view);
+    if (g_bloom.dirt_tex) g_api.wgpuTextureRelease(g_bloom.dirt_tex);
+    g_bloom.dirt_tex = NULL; g_bloom.dirt_view = NULL;
+    int32_t rc = create_gpu_texture_2d(fmt_code, width, height, pixels, len, &g_bloom.dirt_tex, &g_bloom.dirt_view);
+    if (rc == 0) rebuild_tonemap_bg();
+    return rc;
 }
 
 /* Uploads Wildcard's real cooked sky cloud texture (`Engine/Content/EngineSky/T_Sky_Clouds_M.uasset`)
@@ -4702,14 +4687,14 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             float bs0[19 * 4]; memset(bs0, 0, sizeof(bs0));
             bs0[0 * 4 + 2]  = 1.0f / (float)g_host.width;
             bs0[0 * 4 + 3]  = 1.0f / (float)g_host.height;
-            bs0[18 * 4 + 0] = (pp_bloom_thr > 0.1f ? pp_bloom_thr + 0.85f : 1.40f); /* BloomThreshold */
+            bs0[18 * 4 + 0] = pp_bloom_thr; /* BloomThreshold */
             bs0[18 * 4 + 1] = expo;  /* EyeAdaptation exposure into vs_bloom_setup_dxbc -> in1.x */
             g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.bloom_setup_cb0, 0, bs0, sizeof(bs0));
         }
         {
             uint32_t sw = (g_host.width > 1u) ? (g_host.width / 2u) : 1u;
             uint32_t sh = (g_host.height > 1u) ? (g_host.height / 2u) : 1u;
-            for (uint32_t di = 0; di < 2u; di++) {
+            for (uint32_t di = 0; di < 4u; di++) {
                 if (g_host.downsample_cb0[di]) {
                     float ds0[4] = { 0.0f, 0.0f, 1.0f / (float)sw, 1.0f / (float)sh };
                     g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.downsample_cb0[di], 0, ds0, sizeof(ds0));
@@ -4867,11 +4852,16 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         tm_cb0[26 * 4 + 0] = (pp_sh_r - 1.0f) * sh_blend;
         tm_cb0[26 * 4 + 1] = (pp_sh_g - 1.0f) * sh_blend;
         tm_cb0[26 * 4 + 2] = (pp_sh_b - 1.0f) * sh_blend;
-        float bloom_int = (g_host.bloom_setup_pipeline && g_host.bloom_setup_bg)
-            ? fmaxf(0.08f, fminf(pp_bloom_int * 0.09f, 0.26f)) : 1.0f;
-        tm_cb0[27 * 4 + 0] = bloom_int; tm_cb0[27 * 4 + 1] = bloom_int; tm_cb0[27 * 4 + 2] = bloom_int;
+        /* ColorScale0 = SceneColorTint, ColorScale1 = BloomIntensity; cb1 = dirt tint * intensity.
+         * EyeAdaptation exposure rides cb0[0].x into vs_tm_dxbc's in1.x. */
+        tm_cb0[0] = expo;
+        for (uint32_t c = 0; c < 3u; c++) {
+            tm_cb0[27 * 4 + c] = 1.0f;
+            tm_cb0[28 * 4 + c] = pp_bloom_int;
+        }
         tm_cb0[32 * 4 + 1] = 1.0f;
-        float tm_cb1[4] = { expo, expo, expo, 1.0f };
+        float dirt = (g_host.pp_cfg_set && g_bloom.dirt_view) ? g_host.pp_cfg[44] : 0.0f;
+        float tm_cb1[4] = { dirt, dirt, dirt, 1.0f };
         if (g_host.tonemap_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb0, 0, tm_cb0, sizeof(tm_cb0));
         if (g_host.tonemap_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb1, 0, tm_cb1, sizeof(tm_cb1));
     }
@@ -5271,33 +5261,8 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         g_api.wgpuRenderPassEncoderRelease(fpass);
     }
 
-    /* Pass 2.9: Real Wildcard UE 4.5 High HDR Bloom (FPostProcessBloomSetupPS -> 2x FPostProcessDownsamplePS1) */
-    if (g_host.bloom_setup_pipeline && g_host.bloom_setup_bg && g_host.bloom_view[0]) {
-        WGPURenderPassColorAttachment bca0 = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-        bca0.view = g_host.bloom_view[0]; bca0.loadOp = WGPULoadOp_Clear; bca0.storeOp = WGPUStoreOp_Store;
-        WGPURenderPassDescriptor brpd0 = WGPU_RENDER_PASS_DESCRIPTOR_INIT; brpd0.colorAttachmentCount = 1; brpd0.colorAttachments = &bca0;
-        WGPURenderPassEncoder bp0 = g_api.wgpuCommandEncoderBeginRenderPass(enc, &brpd0);
-        g_api.wgpuRenderPassEncoderSetPipeline(bp0, g_host.bloom_setup_pipeline);
-        g_api.wgpuRenderPassEncoderSetBindGroup(bp0, 0, g_host.bloom_setup_bg, 0, NULL);
-        g_api.wgpuRenderPassEncoderDraw(bp0, 3, 1, 0, 0);
-        g_api.wgpuRenderPassEncoderEnd(bp0); g_api.wgpuRenderPassEncoderRelease(bp0);
-        fstats.main_draw_calls++;
-
-        if (g_host.downsample_pipeline) {
-            for (uint32_t di = 0; di < 2u; di++) {
-                if (!g_host.downsample_bg[di] || !g_host.bloom_view[di + 1u]) continue;
-                WGPURenderPassColorAttachment dca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-                dca.view = g_host.bloom_view[di + 1u]; dca.loadOp = WGPULoadOp_Clear; dca.storeOp = WGPUStoreOp_Store;
-                WGPURenderPassDescriptor drpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; drpd.colorAttachmentCount = 1; drpd.colorAttachments = &dca;
-                WGPURenderPassEncoder dp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &drpd);
-                g_api.wgpuRenderPassEncoderSetPipeline(dp, g_host.downsample_pipeline);
-                g_api.wgpuRenderPassEncoderSetBindGroup(dp, 0, g_host.downsample_bg[di], 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(dp, 3, 1, 0, 0);
-                g_api.wgpuRenderPassEncoderEnd(dp); g_api.wgpuRenderPassEncoderRelease(dp);
-                fstats.main_draw_calls++;
-            }
-        }
-    }
+    /* Pass 2.9: UE 4.5 High bloom (wgpu_bloom.h) */
+    fstats.main_draw_calls += ark_bloom_encode(enc);
 
     /* Pass 3: Real Wildcard UE 4.5 DXBC FPostProcessTonemapPS0 (t0=gbuf_dir, t1=HDR bloom, t3=16^3 LUT) -> tonemap_view (sRGB + luma.a) */
     int use_fxaa = (g_host.fxaa_pipeline && g_host.fxaa_bg && g_host.tonemap_view) ? 1 : 0;

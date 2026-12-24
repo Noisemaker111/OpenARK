@@ -536,6 +536,22 @@ pub fn build_place_structure_rpc_bunch(
     yaw_deg: f32,
     snapped: bool,
 ) -> ClientBitWriter {
+    build_place_item_rpc_bunch(structure_kind, ue_x, ue_y, ue_z, yaw_deg, snapped, 0u32, 0u32)
+}
+
+/// Same RPC naming the inventory item being placed (`PlaceUsingItemID`); the server consumes it.
+/// Without an item it is the admin `bIsCheat` placement.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure_Implementation (PlaceUsingItemID)
+pub fn build_place_item_rpc_bunch(
+    structure_kind: u16,
+    ue_x: f32,
+    ue_y: f32,
+    ue_z: f32,
+    yaw_deg: f32,
+    snapped: bool,
+    item_id1: u32,
+    item_id2: u32,
+) -> ClientBitWriter {
     let params = ClientBitWriter.new()
     // 0. StructureIndex (Int32)
     let sk = structure_kind.to_i32()
@@ -562,16 +578,18 @@ pub fn build_place_structure_rpc_bunch(
         params.write_u16(yaw_short)
         params.write_bit(false) // roll == 0
     }
-    // 3..8 default params: PlayerViewRotation, AttachToPawn, DinoCharacter, ParentStructure, BoneName, PlaceUsingItemID
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    // 9..11 Bools (no presence bit in FRepLayout::SendPropertiesForRPC): bSnapped, bIsCheat=true, bIsFlipped=false
+    // 3..7 default params: PlayerViewRotation, AttachToPawn, DinoCharacter, ParentStructure, BoneName
+    for _i in 0..5 { params.write_bit(false) }
+    // 8. PlaceUsingItemID (ItemNetId)
+    let has_item = item_id1 != 0u32 || item_id2 != 0u32
+    params.write_bit(has_item)
+    if has_item {
+        params.write_u32(item_id1)
+        params.write_u32(item_id2)
+    }
+    // 9..11 Bools (no presence bit in FRepLayout::SendPropertiesForRPC): bSnapped, bIsCheat, bIsFlipped
     params.write_bit(snapped)
-    params.write_bit(true)
+    params.write_bit(!has_item)
     params.write_bit(false)
     // 12. SnapPointCycle (Int32 = 0 default)
     params.write_bit(false)

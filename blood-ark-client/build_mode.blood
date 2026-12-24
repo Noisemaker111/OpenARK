@@ -1,0 +1,301 @@
+/// Stock build mode for the live window: holding a `PrimalItemStructure_*` hotbar item shows the cooked
+/// mesh where it will land, and LMB places it from that item. Also keeps replicated structures on
+/// screen as they are placed or destroyed.
+namespace blood_ark_client
+
+/// Foundation edge and search radius used by `blood-ark-server/structures.blood`.
+const BUILD_GRID_CM: f32 = 300.0f32
+const BUILD_FOUNDATION_SNAP_CM: f32 = 480.0f32
+const BUILD_WALL_SNAP_CM: f32 = 420.0f32
+/// GPU slots reserved for placed structure kinds; the preview takes the one after them.
+pub const BUILD_STRUCT_SLOTS: u32 = 32u32
+
+/// Placeable structure kind for a replicated inventory class, or 0 when the item is not a structure
+/// (or its mesh is not wired yet).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure (PrimalItemStructure_* item classes)
+pub fn structure_kind_for_item_class(class_name: str) -> u16 {
+    let table: [(str, u16); 15] = [
+        ("PrimalItemStructure_ThatchFloor_C", STRUCT_KIND_THATCH_FOUNDATION),
+        ("PrimalItemStructure_WoodFloor_C", STRUCT_KIND_WOOD_FOUNDATION),
+        ("PrimalItemStructure_StoneFloor_C", STRUCT_KIND_STONE_FOUNDATION),
+        ("PrimalItemStructure_ThatchWall_C", STRUCT_KIND_THATCH_WALL),
+        ("PrimalItemStructure_WoodWall_C", STRUCT_KIND_WOOD_WALL),
+        ("PrimalItemStructure_StoneWall_C", STRUCT_KIND_STONE_WALL),
+        ("PrimalItemStructure_ThatchCeiling_C", STRUCT_KIND_THATCH_CEILING),
+        ("PrimalItemStructure_WoodCeiling_C", STRUCT_KIND_WOOD_CEILING),
+        ("PrimalItemStructure_StoneCeiling_C", STRUCT_KIND_STONE_CEILING),
+        ("PrimalItemStructure_ThatchWallWithDoor_C", STRUCT_KIND_THATCH_DOORFRAME),
+        ("PrimalItemStructure_WoodWallWithDoor_C", STRUCT_KIND_WOOD_DOORFRAME),
+        ("PrimalItemStructure_StoneWallWithDoor_C", STRUCT_KIND_STONE_DOORFRAME),
+        ("PrimalItemStructure_StorageBox_Small_C", STRUCT_KIND_STORAGE_BOX),
+        ("PrimalItemStructure_Campfire_C", STRUCT_KIND_CAMPFIRE),
+        ("PrimalItemStructure_WoodDoor_C", STRUCT_KIND_WOOD_DOOR),
+    ]
+    for i in 0u64..15u64 {
+        let (name, kind): (str, u16) = table[i]
+        // Replicated classes arrive as full paths (`/Game/.../X.X_C`).
+        if class_name == name || class_name.ends_with(".$name") { return kind }
+    }
+    0u16
+}
+
+/// Where a structure would land, in server Unreal units.
+@derive(Copy)
+pub struct BuildPose {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw_deg: f32
+    pub snapped: bool
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (yaw rotation of snap offsets, as blood-ark-server/structures.blood)
+priv fn rotate_cm(lx: f32, ly: f32, yaw_deg: f32) -> (f32, f32) {
+    let r = yaw_deg * (std.f32.PI / 180.0f32)
+    let c = std.f32.cos(r)
+    let s = std.f32.sin(r)
+    (lx * c - ly * s, lx * s + ly * c)
+}
+
+/// Mirrors the server's foundation and wall snapping so the preview shows the accepted spot; the
+/// server still decides.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild; mirrors blood-ark-server/structures.blood, not the stock client snap points
+pub fn snap_build_pose(structs: Map<u32, ReplicatedStructureState>, kind: u16, aim: BuildPose) -> BuildPose {
+    let is_foundation = kind <= STRUCT_KIND_STONE_FOUNDATION
+    let is_wall = (kind >= STRUCT_KIND_THATCH_WALL && kind <= STRUCT_KIND_STONE_WALL)
+        || (kind >= STRUCT_KIND_THATCH_DOORFRAME && kind <= STRUCT_KIND_STONE_DOORFRAME)
+    if !is_foundation && !is_wall { return aim }
+    let reach = if is_foundation { BUILD_FOUNDATION_SNAP_CM } else { BUILD_WALL_SNAP_CM }
+    let best_d2 = reach * reach
+    let found = false
+    let px = 0.0f32; let py = 0.0f32; let pz = 0.0f32; let pyaw = 0.0f32
+    let keys = structs.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = structs.lookup(keys[i]) else { continue }
+        if st.destroyed || st.kind == 0u16 || st.kind > STRUCT_KIND_STONE_FOUNDATION { continue }
+        let dx = st.px - aim.x
+        let dy = st.py - aim.y
+        let d2 = dx * dx + dy * dy
+        if d2 <= best_d2 && (!is_foundation || d2 > 2500.0f32) {
+            best_d2 = d2
+            found = true
+            px = st.px; py = st.py; pz = st.pz; pyaw = st.yaw_deg
+        }
+    }
+    if !found { return aim }
+    let (lx, ly) = rotate_cm(aim.x - px, aim.y - py, -pyaw)
+    let edge: u32 = if std.f32.abs(lx) >= std.f32.abs(ly) {
+        if lx >= 0.0f32 { 0u32 } else { 2u32 }
+    } else {
+        if ly >= 0.0f32 { 1u32 } else { 3u32 }
+    }
+    let span = if is_foundation { BUILD_GRID_CM } else { BUILD_GRID_CM * 0.5f32 }
+    let (ox, oy): (f32, f32) = if edge == 0u32 { (span, 0.0f32) }
+        else if edge == 1u32 { (0.0f32, span) }
+        else if edge == 2u32 { (-span, 0.0f32) }
+        else { (0.0f32, -span) }
+    let (wx, wy) = rotate_cm(ox, oy, pyaw)
+    let yaw = if is_foundation { pyaw } else { pyaw + edge.to_f32() * 90.0f32 }
+    BuildPose { x: px + wx, y: py + wy, z: pz, yaw_deg: yaw, snapped: true }
+}
+
+/// Server Unreal position of the renderer origin, matching how `ServerMove` maps the survivor.
+@derive(Copy)
+pub struct BuildOrigin {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+pub struct BuildMode {
+    /// Structure kind of the held item; 0 = not building.
+    pub kind: u16
+    priv item_id1: u32
+    priv item_id2: u32
+    priv pose: BuildPose
+    priv slot_base: u32
+    priv collider_base: u64
+    priv fire_base: u32
+    priv signature: u64
+    priv ghost_kind: u16
+    priv lib: Map<u16, DecodedStructureAsset>
+}
+
+/// `slot_base` reserves `BUILD_STRUCT_SLOTS + 1` GPU slots; the bases mark where world colliders and
+/// fire lights end before any placed structure.
+/// @derived ShooterGame.exe APrimalStructurePlacer::StartPlacingStructure
+pub fn BuildMode.new(slot_base: u32, collider_base: u64, fire_base: u32) -> BuildMode {
+    BuildMode {
+        kind: 0u16, item_id1: 0u32, item_id2: 0u32,
+        pose: BuildPose { x: 0.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: false },
+        slot_base, collider_base, fire_base, signature: 0u64, ghost_kind: 0u16,
+        lib: Map.new<u16, DecodedStructureAsset>(),
+    }
+}
+
+/// Enters build mode for a structure item, or leaves it for anything else. Returns true when building.
+/// @derived ShooterGame.exe AShooterPlayerController::OnUseItemSlotForStructure / APrimalStructurePlacer::CancelPlacingStructure
+pub fn BuildMode.hold(mut bm: BuildMode, item: Option<ReplicatedInventoryItem>) -> bool {
+    bm.kind = 0u16
+    if item is .Some(it) {
+        bm.kind = structure_kind_for_item_class(it.class_name)
+        bm.item_id1 = it.item_id1
+        bm.item_id2 = it.item_id2
+    }
+    bm.kind != 0u16
+}
+
+/// Sets the pose `ahead_uu` in front of the replicated spawn, for drivers without a camera.
+/// @derived ShooterGame.exe APrimalStructure::TickPlacingStructure (headless stand-in for the camera aim)
+pub fn BuildMode.aim_ahead(mut bm: BuildMode, st: ReplicatedPlayerStatus, ahead_uu: f32) {
+    bm.pose = BuildPose { x: st.spawn_ue_x + ahead_uu, y: st.spawn_ue_y, z: st.spawn_ue_z - 88.0f32, yaw_deg: 0.0f32, snapped: false }
+}
+
+/// Sends the placement for the current preview. Returns true when the RPC left.
+/// @derived ShooterGame.exe APrimalStructurePlacer::ConfirmPlacingStructure
+pub fn BuildMode.place(mut bm: BuildMode, mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    if bm.kind == 0u16 { return false }
+    let p = bm.pose
+    let sent = sess.send_place_item_rpc(bm.kind, p.x, p.y, p.z, p.yaw_deg, p.snapped, bm.item_id1, bm.item_id2)
+    if sent { bm.kind = 0u16 }
+    sent
+}
+
+/// @derived PrimalEarth/Structures cooked StaticMesh of the held structure (load_cooked_structure_library)
+priv fn BuildMode.load_kind(mut bm: BuildMode, dirs: ArkGameDirs, kind: u16, max_tex: u64) needs { std.sys.Fs } {
+    if bm.lib.contains(kind) { return }
+    let want = Vec.new<u16>()
+    want.push(kind)
+    if (try load_cooked_structure_library(dirs, want.view_of(), 0.01f32, max_tex)) is .Ok(one) {
+        let loaded = move one
+        if loaded.remove(kind) is .Some(asset) { bm.lib.insert(kind, move asset) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure replicated actor set
+priv fn structures_signature(structs: Map<u32, ReplicatedStructureState>) -> u64 {
+    let sig = 1u64
+    let keys = structs.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = structs.lookup(keys[i]) else { continue }
+        if st.destroyed || st.kind == 0u16 { continue }
+        sig = sig.wrapping_add((st.actor_guid.to_u64() + 1u64).wrapping_mul(if st.is_door_open { 31u64 } else { 17u64 }))
+    }
+    sig
+}
+
+/// Re-uploads the placed structures whenever the replicated set changes.
+/// @derived ShooterGameServer.pdb APrimalStructure replicated actors
+pub fn BuildMode.sync_placed(
+    mut bm: BuildMode,
+    structs: Map<u32, ReplicatedStructureState>,
+    terrain: DecodedIslandTerrain,
+    origin: BuildOrigin,
+    dirs: ArkGameDirs,
+    max_tex: u64,
+    mut colliders: Vec<WorldColliderBox>,
+    mut env_fx: EnvironmentFx,
+) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+    let sig = structures_signature(structs)
+    if sig == bm.signature { return }
+    bm.signature = sig
+    let pieces = placed_pieces_from_replicated_structures(terrain, structs, origin.x, origin.y, origin.z, 0.01f32)
+    for i in 0..pieces.len() { bm.load_kind(dirs, pieces[i].kind, max_tex) }
+    for s in 0u32..BUILD_STRUCT_SLOTS { let _ = ArkWgpuHost.clear_mesh_slot(bm.slot_base + s) }
+    while colliders.len() > bm.collider_base {
+        let popped = try { let _ = colliders.pop()?; true } catch { std.NotFound { .. } => false }
+        if !popped { break }
+    }
+    env_fx.fire_light_count = bm.fire_base
+    let rep = upload_placed_structures_to_gpu(bm.slot_base, bm.slot_base + BUILD_STRUCT_SLOTS, bm.lib, pieces.view_of(), mut colliders, mut env_fx)
+    write_line("player_structures: placed_instances=${rep.total_instances} unique_meshes=${rep.unique_meshes} replicated=${pieces.len()}")
+}
+
+/// Aims along the view up to 8 m, snaps, and draws the preview (green free, cyan snapped).
+/// @derived ShooterGame.exe APrimalStructure::TickPlacingStructure (8 m ground ray and tint are hand picked)
+pub fn BuildMode.preview(
+    mut bm: BuildMode,
+    structs: Map<u32, ReplicatedStructureState>,
+    eye: math.Vec3,
+    yaw_rad: f32,
+    pitch_rad: f32,
+    terrain: DecodedIslandTerrain,
+    origin: BuildOrigin,
+    dirs: ArkGameDirs,
+    max_tex: u64,
+) needs { std.sys.Fs, ArkWgpuHost } {
+    let ghost_slot = bm.slot_base + BUILD_STRUCT_SLOTS
+    if bm.kind == 0u16 {
+        if bm.ghost_kind != 0u16 {
+            let _ = ArkWgpuHost.clear_mesh_slot(ghost_slot)
+            bm.ghost_kind = 0u16
+        }
+        return
+    }
+    let fx = std.f32.cos(yaw_rad) * std.f32.cos(pitch_rad)
+    let fy = std.f32.sin(pitch_rad)
+    let fz = std.f32.sin(yaw_rad) * std.f32.cos(pitch_rad)
+    let dist = 1.5f32
+    while dist < 8.0f32 {
+        if eye.y + fy * dist <= terrain.sample_y_m(eye.x + fx * dist, eye.z + fz * dist) { break }
+        dist += 0.1f32
+    }
+    let wx = eye.x + fx * dist
+    let wz = eye.z + fz * dist
+    // A foundation's deck is its origin and the rest is skirt, so it rests on the highest ground under it.
+    let ground = terrain.sample_y_m(wx, wz)
+    if bm.kind <= STRUCT_KIND_STONE_FOUNDATION {
+        let half = BUILD_GRID_CM * 0.005f32
+        for c in 0u32..4u32 {
+            let cx = if (c & 1u32) == 0u32 { wx - half } else { wx + half }
+            let cz = if (c & 2u32) == 0u32 { wz - half } else { wz + half }
+            ground = std.f32.max(ground, terrain.sample_y_m(cx, cz))
+        }
+    }
+    let aim = BuildPose {
+        x: origin.x + wx * 100.0f32,
+        y: origin.y + wz * 100.0f32,
+        z: origin.z + ground * 100.0f32,
+        yaw_deg: yaw_rad * (180.0f32 / std.f32.PI),
+        snapped: false,
+    }
+    bm.pose = snap_build_pose(structs, bm.kind, aim)
+    bm.load_kind(dirs, bm.kind, max_tex)
+    let p = bm.pose
+    let piece = PlacedBasePiece {
+        kind: bm.kind,
+        x: (p.x - origin.x) * 0.01f32,
+        y: (p.z - origin.z) * 0.01f32,
+        z: (p.y - origin.y) * 0.01f32,
+        yaw_rad: p.yaw_deg * (std.f32.PI / 180.0f32),
+        scale: 1.0f32,
+        is_lit: false,
+    }
+    let .Some(asset) = bm.lib.get_view(bm.kind) else { return }
+    let tint: (f32, f32, f32) = if p.snapped { (0.45f32, 1.5f32, 1.8f32) } else { (0.55f32, 1.8f32, 0.6f32) }
+    if upload_structure_preview(ghost_slot, asset, piece, tint, bm.ghost_kind != bm.kind) {
+        bm.ghost_kind = bm.kind
+    }
+}
+
+/// `ServerRequestPlaceStructure` from a held inventory item (no cheat flag).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure_Implementation
+pub fn LiveUdpSession.send_place_item_rpc(
+    mut sess: LiveUdpSession,
+    structure_kind: u16,
+    ue_x: f32,
+    ue_y: f32,
+    ue_z: f32,
+    yaw_deg: f32,
+    snapped: bool,
+    item_id1: u32,
+    item_id2: u32,
+) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 { return false }
+    let body = build_place_item_rpc_bunch(structure_kind, ue_x, ue_y, ue_z, yaw_deg, snapped, item_id1, item_id2)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}

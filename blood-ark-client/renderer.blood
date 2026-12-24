@@ -68,6 +68,7 @@ pub extern service ArkWgpuHost {
     fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
     fn set_ocean_fx_tex(kind: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_ocean_fx_tex"
     fn set_post_process(lut_rgba: [u8], lut_w: u32, lut_h: u32, pp_params: [u8]) -> i32 = "ark_wgpu_set_post_process"
+    fn set_bloom_dirt(fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_bloom_dirt"
     fn set_sky_clouds(fmt: u32, width: u32, height: u32, pixels: [u8], cloud_r: f32, cloud_g: f32, cloud_b: f32, cloudiness: f32, edge_sharp: f32) -> i32 = "ark_wgpu_set_sky_clouds"
     fn pool_upload_tex(pool_idx: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_pool_upload_tex"
     fn slot_use_pool_tex(slot: u32, is_normal: u32, pool_idx: u32) -> i32 = "ark_wgpu_slot_use_pool_tex"

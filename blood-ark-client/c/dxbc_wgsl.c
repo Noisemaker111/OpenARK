@@ -289,7 +289,7 @@ int ark_dxbc_find_in_global_cache(
         return -3;
     }
     for (size_t i = 0; i + nlen < fsz; i++) {
-        if (buf[i] == (uint8_t)shader_name[0] && memcmp(buf + i, shader_name, nlen) == 0) {
+        if (buf[i] == (uint8_t)shader_name[0] && memcmp(buf + i, shader_name, nlen) == 0 && !(buf[i + nlen] >= '0' && buf[i + nlen] <= '9')) {
             size_t search_end = i + nlen + 512u;
             if (search_end > fsz) search_end = fsz;
             for (size_t j = i + nlen; j + 32u <= search_end; j++) {

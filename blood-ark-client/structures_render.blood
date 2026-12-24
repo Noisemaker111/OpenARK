@@ -686,6 +686,33 @@ priv fn pack_structure_mat4x3_into(
     b.push_u32_le(1.0f32.to_bits())
 }
 
+/// Draws one tinted placement preview; `new_mesh` also uploads its mesh and textures.
+/// @derived ShooterGame.exe APrimalStructure::TickPlacingStructure (cooked mesh; tint hand picked)
+pub fn upload_structure_preview(
+    slot: u32,
+    asset: DecodedStructureAsset,
+    p: PlacedBasePiece,
+    tint: (f32, f32, f32),
+    new_mesh: bool,
+) -> bool needs { ArkWgpuHost } {
+    if new_mesh {
+        if ArkWgpuHost.upload_mesh_slot(slot, asset.gpu_mesh.vertex_bytes.view_of(), asset.gpu_mesh.index_bytes.view_of(), asset.gpu_mesh.index_count) != 0i32 {
+            return false
+        }
+        if asset.diffuse_tex is .Some(dt) { let _ = upload_raw_texture_to_slot(slot, false, dt) }
+        if asset.normal_tex is .Some(nt) { let _ = upload_raw_texture_to_slot(slot, true, nt) }
+        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, asset.spec.roughness, asset.spec.spec_strength, 1.0f32, 0.0f32)
+        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_WORLD)
+    }
+    let (tr, tg, tb) = tint
+    let inst = std.bytes.Bytes.with_capacity(INSTANCE_MAT4X3_STRIDE_BYTES)
+    pack_structure_mat4x3_into(mut inst, p.x, p.y, p.z, p.scale, p.yaw_rad, tr, tg, tb)
+    let _ = ArkWgpuHost.upload_instances_mat4x3(slot, inst.view_of(), 1u32)
+    let r = 6.0f32
+    let _ = ArkWgpuHost.set_slot_bounds(slot, p.x - r, p.y - r, p.z - r, p.x + r, p.y + r, p.z + r)
+    true
+}
+
 /// Uploads grouped hardware-instanced real cooked `PrimalStructure` batches to `ArkWgpuHost`
 /// starting at `start_slot`, appending walkable/solid `WorldColliderBox`es and warm `FireLight`s.
 pub fn upload_placed_structures_to_gpu(

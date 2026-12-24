@@ -1,0 +1,138 @@
+/// Per-frame player actions in the live window: hotbar selection, build mode entry, and LMB.
+namespace blood_ark_client
+
+/// @derived ShooterGame.exe AShooterPlayerController::OnUseItemSlot; ShooterGameServer.pdb AShooterPlayerController::ServerEquipPawnItem_Implementation
+fn handle_hotbar_and_fire(
+    pst: WindowPollState,
+    underwater_cam: bool,
+    has_weapon_override: bool,
+    dirs: ArkGameDirs,
+    max_tex: u64,
+    inv_ui_on: bool,
+    mut live_sess_opt: Option<LiveUdpSession>,
+    mut umg_inv: UmgInventoryUi,
+    mut umg_hud: UmgHudUi,
+    mut vm_bank_opt: Option<MultiToolViewmodelBank>,
+    mut active_hb_slot: u32,
+    mut inv_ui_dirty: bool,
+    mut prev_lmb_down: bool,
+    mut build: BuildMode,
+) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost } {
+            // Live hotbar slot selection (keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
+            let req_hotbar_opt: Option<u32> = decode_hotbar_key_slot(pst.key_mask)
+            let hotbar_clicked = false
+            if !inv_ui_on && pst.lmb_clicks > 0i32 {
+                let (_, hud_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
+                if hud_act is .SelectHotbarSlot { slot_idx } {
+                    req_hotbar_opt = .Some(slot_idx)
+                    hotbar_clicked = true
+                }
+            }
+            if req_hotbar_opt is .Some(req_slot) {
+                // A structure item opens placement instead of being equipped (stock hotbar behaviour).
+                let held: Option<ReplicatedInventoryItem> = if live_sess_opt is .Some(ls) {
+                    ls.item_at_hotbar_slot(req_slot)
+                } else { .None }
+                if build.kind == 0u16 && build.hold(held) {
+                    write_line("build_mode: holding kind=${build.kind} slot=${req_slot + 1u32}")
+                } else {
+                    let _ = build.hold(.None)
+                }
+                if req_slot != active_hb_slot && build.kind == 0u16 {
+                    active_hb_slot = req_slot
+                    umg_hud.hud_state.active_hotbar_slot = active_hb_slot
+                    umg_hud.hud_state.show_hotbar = !underwater_cam
+                    inv_ui_dirty = true
+                    let eq_class = ""
+                    let eq_sent = false
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            if sess.item_at_hotbar_slot(req_slot) is .Some(rit) {
+                                eq_class = rit.class_name.clone()
+                                eq_sent = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
+                            }
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                        let wkey = if !eq_class.is_empty() {
+                            weapon_key_from_class_name(eq_class)
+                        } else if live_sess_opt.is_none() || has_weapon_override {
+                            hotbar_slot_weapon_name(active_hb_slot) ?? ""
+                        } else {
+                            ""
+                        }
+                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, max_tex)
+                        write_line("hotbar_equip: slot=${active_hb_slot + 1u32} class='$eq_class' weapon='${bank.active_weapon_name}' rpc_sent=$eq_sent")
+                        vm_bank_opt = .Some(move bank)
+                    }
+                }
+            }
+            // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
+            let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
+            if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked && build.kind != 0u16 {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let sent = build.place(mut sess)
+                        write_line("build_place: rpc_sent=$sent")
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+            } else if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked {
+                let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
+                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                    bank.trigger_swing(is_ranged)
+                    write_line("weapon_swing: slot=${active_hb_slot + 1u32} weapon='${bank.active_weapon_name}' ranged=$is_ranged")
+                    vm_bank_opt = .Some(move bank)
+                }
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        if is_ranged {
+                            let _ = sess.send_weapon_fire_rpc()
+                        } else {
+                            let _ = sess.send_harvest_rpc()
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+            }
+            prev_lmb_down = lmb_down
+}
+
+/// Player-only placement proof for `live-rpc-check`: gather, craft a Campfire, hold it in build mode and
+/// place it, then wait for the server to replicate the structure and take the item.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure_Implementation
+fn prove_live_build(mut sess: LiveUdpSession, budget_ns: u64) -> (bool, bool, bool) needs { std.sys.Net, std.sys.Clock } {
+    let end = std.sys.Clock.now() + budget_ns
+    let next_ns = 0u64
+    let have_item = false
+    let placed_sent = false
+    let item_taken = false
+    let build = BuildMode.new(0u32, 0u64, 0u32)
+    let before = sess.structures.len()
+    while std.sys.Clock.now() < end {
+        let _ = sess.poll(64u64)
+        let held: Option<ReplicatedInventoryItem> = for i in 0..sess.rpc_events.inventory_items.len() {
+            let it = sess.rpc_events.inventory_items[i].clone()
+            if structure_kind_for_item_class(it.class_name) != 0u16 && it.quantity > 0u32 { break .Some(it) }
+        } else { .None }
+        if held.is_some() { have_item = true }
+        if !placed_sent && held.is_some() {
+            if build.hold(held) {
+                build.aim_ahead(sess.player_status, 400.0f32)
+                placed_sent = build.place(mut sess)
+            }
+        } else if !have_item && std.sys.Clock.now() >= next_ns {
+            let _ = sess.send_harvest_rpc()
+            let _ = sess.send_craft_item_rpc(CLIENT_ITEM_CAMPFIRE)
+            next_ns = std.sys.Clock.now() + 500_000_000u64
+        }
+        if placed_sent && held.is_none() { item_taken = true }
+        if item_taken && sess.structures.len() > before { break }
+        std.sys.Clock.sleep(std.time.millis(10i64))
+    }
+    (have_item, sess.structures.len() > before, item_taken)
+}

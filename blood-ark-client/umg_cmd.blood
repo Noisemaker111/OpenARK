@@ -262,6 +262,7 @@ priv fn handle_island_ui_input(
     mut active_hb_slot: u32,
     mut hovered_scope: str,
     mut inv_ui_dirty: bool,
+    mut build: BuildMode,
 ) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost, ArkWin32Host } {
     let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
     if i_down && !prev_i_down {
@@ -366,7 +367,16 @@ priv fn handle_island_ui_input(
                         )
                         if slot_idx < cur_ui.items.len() {
                             let it = cur_ui.items[slot_idx]
-                            let sent = if sess.rpc_events.remote_inventory_guid != 0u32 {
+                            let structure: Option<ReplicatedInventoryItem> = for ri in 0..sess.rpc_events.inventory_items.len() {
+                                let rit = sess.rpc_events.inventory_items[ri].clone()
+                                if rit.item_id1 == it.item_id1 && rit.item_id2 == it.item_id2 { break .Some(rit) }
+                            } else { .None }
+                            let sent = if sess.rpc_events.remote_inventory_guid == 0u32 && build.hold(structure) {
+                                // Using a structure item closes the inventory and starts placement.
+                                inv_ui_on = false
+                                let _ = ArkWin32Host.set_cursor_mode(0i32)
+                                false
+                            } else if sess.rpc_events.remote_inventory_guid != 0u32 {
                                 sess.send_transfer_to_remote_rpc(sess.rpc_events.remote_inventory_guid, it.item_id1, it.item_id2, false, it.quantity.to_i32())
                             } else {
                                 sess.send_use_item_rpc(it.item_id1, it.item_id2)

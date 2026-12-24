@@ -765,7 +765,9 @@ priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -
     write_line(
         "LIVE_RPC ${if ok { "OK" } else { "FAIL" }} joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_dinos=${sess.actors.len()} mount_target_guid=$mount_dino_guid harvest_anims=${sess.rpc_events.harvest_anims_received} craft_rpcs=${sess.rpc_events.craft_rpcs_sent} craft_confirmed=$crafted_confirmed items_rx=${sess.rpc_events.items_received} inv_tracked=${sess.rpc_events.inventory_items.len()} xp=${sess.player_status.experience_points} chat_rx=${sess.rpc_events.chat_messages.len()} chat_matched=$chat_matched first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates}",
     )
-    if ok { 0u8 } else { 1u8 }
+    let (got, placed, taken) = prove_live_build(mut sess, timeout_ms * 3u64 * 1_000_000u64)
+    write_line("LIVE_BUILD ${if placed && taken { "OK" } else { "FAIL" }} got_campfire=$got structure_replicated=$placed item_consumed=$taken structures=${sess.structures.len()}")
+    if ok && placed && taken { 0u8 } else { 1u8 }
 }
 
 /// Exhaustive Slice 13 end-to-end live gameplay & networking loopback audit against `blood-ark-server`:
@@ -1067,8 +1069,8 @@ priv struct IslandConfig {
     priv inventory_tab: u32
     priv craft_recipe_idx: u64
     priv hotbar_slot: u32
-    priv place_live_base: bool
     priv verify_live_rpcs: bool
+    priv build_preview: str
     priv has_custom_cam: bool
     priv cam_eye: math.Vec3
     priv cam_target: math.Vec3
@@ -1747,7 +1749,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             match sres {
                 .Ok(sess) => {
                     let wait_end = std.sys.Clock.now() + 3_200_000_000u64
-                    let sent_live_structs = false
                     let harvests_sent = 0u32
                     let next_harvest_ns = 0u64
                     let sent_live_chat = false
@@ -1763,14 +1764,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
-                        if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
-                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_STONE_FOUNDATION, 400.0f32, 400.0f32, 0.0f32, 0.0f32, false)
-                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_STONE_WALL, 400.0f32, 400.0f32, 0.0f32, 0.0f32, true)
-                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_WOOD_DOORFRAME, 400.0f32, 400.0f32, 0.0f32, 90.0f32, true)
-                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_SIMPLE_BED, 400.0f32, 400.0f32, 0.0f32, 0.0f32, true)
-                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_STORAGE_BOX, 460.0f32, 340.0f32, 0.0f32, 0.0f32, true)
-                            sent_live_structs = true
-                        }
                         if want_craft && harvests_sent < want_harvests && std.sys.Clock.now() >= next_harvest_ns && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
                             let _ = sess.send_harvest_rpc()
                             harvests_sent += 1u32
@@ -1795,14 +1788,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                         } else {
                             false
                         }
-                        let structs_ready = !cfg.place_live_base || sess.structures.len() >= 3u64
                         let craft_ready = !want_craft || (sent_live_craft && (has_hotbar_crafted || std.sys.Clock.now() >= craft_sent_ns + 550_000_000u64))
                         let chat_ready = !cfg.verify_live_rpcs || !sess.rpc_events.chat_messages.is_empty()
                         if sess.stage == 4u8
                             && sess.player_status.received_subobject
                             && sess.actors.len() >= 2u64
                             && sess.dino_rep_deltas >= 6u64
-                            && structs_ready
                             && craft_ready
                             && chat_ready
                         {
@@ -1842,18 +1833,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     defer close_opt_session(move live_sess_opt)
 
     // 4B. Render ONLY real live server-replicated `PrimalStructure` actors (zero fake staged beach shack!)
-    let base_pieces = Vec.new<PlacedBasePiece>()
-    let live_struct_count = 0u64
+    let build = BuildMode.new(slot, all_colliders.len(), env_fx.fire_light_count)
+    slot += BUILD_STRUCT_SLOTS + 1u32
     if live_sess_opt is .Some(ls) {
-        if ls.structures.len() > 0u64 {
-            let rep_pieces = placed_pieces_from_replicated_structures(
-                terrain, ls.structures.clone(), cfg.center_ue_x, cfg.center_ue_y, terrain.origin_ue_z, 0.01f32,
-            )
-            live_struct_count = rep_pieces.len()
-            for rpi in 0..rep_pieces.len() {
-                base_pieces.push(rep_pieces[rpi])
-            }
-        }
+        build.sync_placed(
+            ls.structures.clone(), terrain, BuildOrigin { x: cfg.center_ue_x, y: cfg.center_ue_y, z: terrain.origin_ue_z },
+            dirs, cfg.max_tex, mut all_colliders, mut env_fx,
+        )
         // Populate hotbar icons ONLY from real server-replicated hotbar items (slot_index 0..9)
         hotbar_icons_loaded = sync_hud_from_live_session(
             mut umg_hud,
@@ -1868,28 +1854,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
         }
     }
-    let struct_report = UploadedStructuresReport {
-        unique_meshes: 0u32, total_instances: 0u32, total_verts: 0u64, total_tris: 0u64,
-        slots_used: 0u32, fire_lights_added: 0u32, colliders_added: 0u64,
-    }
-    if !base_pieces.is_empty() {
-        let needed_struct_kinds = Vec.new<u16>()
-        for pi in 0..base_pieces.len() {
-            needed_struct_kinds.push(base_pieces[pi].kind)
-        }
-        if (try load_cooked_structure_library(dirs, needed_struct_kinds.view_of(), 0.01f32, cfg.max_tex)) is .Ok(struct_lib) {
-            struct_report = upload_placed_structures_to_gpu(
-                slot, 1020u32, struct_lib, base_pieces.view_of(), mut all_colliders, mut env_fx,
-            )
-            slot += struct_report.slots_used
-            total_verts += struct_report.total_verts
-            total_tris += struct_report.total_tris
-            write_line(
-                "player_structures: unique_meshes=${struct_report.unique_meshes} placed_instances=${struct_report.total_instances} replicated_live=$live_struct_count verts=${struct_report.total_verts} tris=${struct_report.total_tris} fire_lights=${struct_report.fire_lights_added} colliders=${struct_report.colliders_added}",
-            )
-        }
-    }
-
     let live_map_copy: Option<Map<u32, ReplicatedActorState>> = if live_sess_opt is .Some(s) {
         .Some(s.actors.clone())
     } else {
@@ -2109,48 +2073,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
                 inv_ui_dirty = true
             }
-            // Live hotbar slot selection (keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
-            let req_hotbar_opt: Option<u32> = decode_hotbar_key_slot(pst.key_mask)
-            let hotbar_clicked = false
-            if !inv_ui_on && pst.lmb_clicks > 0i32 {
-                let (_, hud_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
-                if hud_act is .SelectHotbarSlot { slot_idx } {
-                    req_hotbar_opt = .Some(slot_idx)
-                    hotbar_clicked = true
-                }
-            }
-            if req_hotbar_opt is .Some(req_slot) {
-                if req_slot != active_hb_slot {
-                    active_hb_slot = req_slot
-                    umg_hud.hud_state.active_hotbar_slot = active_hb_slot
-                    umg_hud.hud_state.show_hotbar = !cfg.underwater_cam
-                    inv_ui_dirty = true
-                    let eq_class = ""
-                    let eq_sent = false
-                    match std.mem.replace(mut live_sess_opt, .None) {
-                        .Some(sess) => {
-                            if sess.item_at_hotbar_slot(req_slot) is .Some(rit) {
-                                eq_class = rit.class_name.clone()
-                                eq_sent = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
-                            }
-                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                        }
-                        .None => {}
-                    }
-                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
-                        let wkey = if !eq_class.is_empty() {
-                            weapon_key_from_class_name(eq_class)
-                        } else if live_sess_opt.is_none() || cfg.has_weapon_override {
-                            hotbar_slot_weapon_name(active_hb_slot) ?? ""
-                        } else {
-                            ""
-                        }
-                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, cfg.max_tex)
-                        write_line("hotbar_equip: slot=${active_hb_slot + 1u32} class='$eq_class' weapon='${bank.active_weapon_name}' rpc_sent=$eq_sent")
-                        vm_bank_opt = .Some(move bank)
-                    }
-                }
-            }
+            handle_hotbar_and_fire(
+                pst, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on,
+                mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
+                mut active_hb_slot, mut inv_ui_dirty, mut prev_lmb_down, mut build,
+            )
+
             // Live E-key mount / safe dismount toggle for Mounted Argentavis (with live server RPC sync)
             let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
             if e_down && !prev_e_down && mounted_argent_opt.is_some() {
@@ -2181,35 +2109,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
             prev_e_down = e_down
 
-            // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
-            let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
-            if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked {
-                let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
-                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
-                    bank.trigger_swing(is_ranged)
-                    write_line("weapon_swing: slot=${active_hb_slot + 1u32} weapon='${bank.active_weapon_name}' ranged=$is_ranged")
-                    vm_bank_opt = .Some(move bank)
-                }
-                match std.mem.replace(mut live_sess_opt, .None) {
-                    .Some(sess) => {
-                        if is_ranged {
-                            let _ = sess.send_weapon_fire_rpc()
-                        } else {
-                            let _ = sess.send_harvest_rpc()
-                        }
-                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                    }
-                    .None => {}
-                }
-            }
-            prev_lmb_down = lmb_down
-
             handle_island_ui_input(
                 pst, surv, eye, active_map_name, dirs, cfg.max_tex, cfg.time_of_day,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
                 mut inv_ui_on, mut prev_i_down, mut prev_f_down, mut prev_c_down, mut prev_tab_down,
                 mut active_remote_struct_guid, mut inv_active_tab, mut sel_recipe, mut sel_inv_slot,
-                mut active_hb_slot, mut hovered_scope, mut inv_ui_dirty,
+                mut active_hb_slot, mut hovered_scope, mut inv_ui_dirty, mut build,
             )
 
             let now_ns = std.sys.Clock.now()
@@ -2418,6 +2323,16 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             } else {
                 surv.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
             }
+            if live_sess_opt is .Some(ls) {
+                let st = ls.player_status
+                let origin = if st.has_spawn_pos {
+                    BuildOrigin { x: st.spawn_ue_x - eye.x * 100.0f32, y: st.spawn_ue_y - eye.z * 100.0f32, z: st.spawn_ue_z - eye.y * 100.0f32 }
+                } else {
+                    BuildOrigin { x: cfg.center_ue_x, y: cfg.center_ue_y, z: terrain.origin_ue_z }
+                }
+                build.sync_placed(ls.structures.clone(), terrain, origin, dirs, cfg.max_tex, mut all_colliders, mut env_fx)
+                build.preview(ls.structures.clone(), cam.position, surv.yaw_rad, surv.pitch_rad, terrain, origin, dirs, cfg.max_tex)
+            }
             if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                 bank.step_swing(dt)
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
@@ -2458,6 +2373,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         umg_hud.hud_state.stats = base_hud_stats
         env_fx.caustic_strength = 2.25f32
         env_fx.underwater_fog_density = 0.024f32
+    }
+    // Headless still of the placement preview a held structure item shows (needs `--ue-pos`).
+    if !cfg.build_preview.is_empty() && build.hold(.Some(ReplicatedInventoryItem {
+        item_id1: 1u32, item_id2: 0u32, archetype_guid: 0u32, quantity: 1u32, slot_index: 0i32, equipped: false, class_name: cfg.build_preview.clone(),
+    })) {
+        build.preview(
+            Map.new<u32, ReplicatedStructureState>(), cam.position, cfg.ue_yaw_deg * (std.f32.PI / 180.0f32), cfg.ue_pitch_deg * (std.f32.PI / 180.0f32),
+            terrain, BuildOrigin { x: terrain.origin_ue_x, y: terrain.origin_ue_y, z: terrain.origin_ue_z }, dirs, cfg.max_tex,
+        )
     }
     let cpu_frustum = Frustum.from_view_proj(cam.view_proj_matrix())
     let cpu_vis_tiles = 0u64
@@ -2563,7 +2487,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} live_raptors=$n_raptors live_dodos=$n_dodos live_structures=$live_struct_count mounted_argents=$n_argents obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} live_raptors=$n_raptors live_dodos=$n_dodos mounted_argents=$n_argents obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -2715,8 +2639,8 @@ pub fn main() -> u8 {
                 inventory_tab: 0u32,
                 craft_recipe_idx: 0u64,
                 hotbar_slot: 99u32,
-                place_live_base: false,
                 verify_live_rpcs: false,
+                build_preview: "",
                 has_custom_cam: false,
                 cam_eye: math.Vec3.new(-22.0f32, 18.5f32, 24.0f32),
                 cam_target: math.Vec3.new(38.0f32, 4.5f32, -42.0f32),
@@ -2824,8 +2748,8 @@ pub fn main() -> u8 {
                         99u32
                     }
                     i += 2u64
-                } else if a == "--place-live-base" {
-                    cfg.place_live_base = true; i += 1u64
+                } else if a == "--build-preview" && i + 1u64 < args.len() {
+                    cfg.build_preview = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--verify-live-rpcs" {
                     cfg.verify_live_rpcs = true; i += 1u64
                 } else if a == "--anim-time" && i + 1u64 < args.len() {
