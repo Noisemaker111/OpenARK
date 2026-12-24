@@ -1461,7 +1461,7 @@ pub fn ArkTribe.new_minimal(
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::LoadTribeData (0x00cf2d30)
-priv fn ArkTribe.tribe_data(t: ArkTribe) -> Option<StrProps> {
+fn ArkTribe.tribe_data(t: ArkTribe) -> Option<StrProps> {
     if t.container.objects.is_empty() {
         return .None
     }

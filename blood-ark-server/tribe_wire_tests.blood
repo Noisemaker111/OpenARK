@@ -1,0 +1,175 @@
+/// Two headless stock-protocol clients: invite, accept, promote, rename, the tribe log and removal,
+/// all with the RPCs a stock client sends.
+namespace blood_ark_server
+
+priv struct TribeClient {
+    priv fd_addr: std.sys.SocketAddr
+    priv conn: NetConnection
+    priv pm: PackageMapClient
+    priv cache: NetGuidCache
+    priv pc: NetworkGuid
+    priv character: NetworkGuid
+    /// The tribe name a `ClientNotifyTribeRequest` offered.
+    priv offered: str
+    priv log: Vec<str>
+}
+
+/// Reads what the server sent: the invite on the character channel and the log on the controller's.
+priv fn read_tribe_bunches(cfd: std.os.Fd, mut c: TribeClient) needs { std.sys.Net, std.sys.Clock } {
+    let pc_nc = build_player_controller_net_cache()
+    add_tribe_log_rpcs(mut pc_nc)
+    let char_nc = build_shooter_character_net_cache()
+    add_tribe_request_rpc(mut char_nc)
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(c.conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_type != CH_TYPE_ACTOR { continue }
+            let decoded: Option<DecodedActorBunch> = if b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                let props = layout_pc.default_values()
+                try { .Some(process_actor_bunch(b, c.pc, false, layout_pc, pc_nc, mv_nc, mut props, mut c.pm, mut c.cache)?) } catch { NetError { .. } => .None }
+            } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                let props = layout_char.default_values()
+                let subs = Vec.new<SubobjectDecodeTarget>()
+                try { .Some(process_character_channel_bunch(b, c.character, NetworkGuid.invalid(), NetworkGuid.invalid(), false, layout_char, char_nc, mv_nc, inv_nc, mut props, mut subs, mut c.pm, mut c.cache)?) } catch { NetError { .. } => .None }
+            } else {
+                .None
+            }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } {
+                    if rpc.function_name == "ClientNotifyTribeRequest" && rpc.args[0] is .Str { v } { c.offered = v.clone() }
+                    if rpc.function_name == "ClientReceiveTribeLog" && rpc.args[0] is .Str { v } { c.log.push(v.clone()) }
+                }
+            }
+        }
+    }
+}
+
+priv fn tribe_exchange(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let out = c.conn.flush_net()
+    for i in 0..out.len() {
+        let _ = try { let _ = std.sys.Net.send_to(cfd, c.fd_addr, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+    }
+    srv.poll_udp(qfd, gfd, 2u64)
+    let _ = srv.flush_peer(0u64, gfd)
+    let _ = srv.flush_peer(1u64, gfd)
+    read_tribe_bunches(cfd, mut c)
+}
+
+/// Sends one RPC on the client's controller, or with `on_player_state` on its player state.
+priv fn tribe_send(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, ps: NetworkGuid, name: str, args: Vec<RepPropValue>) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let on_ps = ps.is_valid()
+    let guid = if on_ps { ps } else { c.pc }
+    let nc = if on_ps { build_player_state_net_cache() } else { build_player_controller_net_cache() }
+    if on_ps { add_tribe_member_rpcs(mut nc) } else { add_tribe_log_rpcs(mut nc) }
+    let ch = ActorChannel.new(
+        if on_ps { CH_IDX_PLAYER_STATE } else { CH_IDX_PLAYER_CONTROLLER },
+        guid,
+        if on_ps { build_player_state_layout() } else { build_player_controller_layout() },
+    )
+    let _ = try {
+        let (b, _) = ch.build_client_rpc_bunch(nc, guid, name, args, mut c.pm, c.cache)?
+        c.conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    tribe_exchange(cfd, mut c, mut srv, qfd, gfd)
+}
+
+priv fn use_on(target: NetworkGuid, index: i32) -> Vec<RepPropValue> {
+    encode_server_multi_use_args(target, index)
+}
+
+priv fn index_arg(index: i32) -> Vec<RepPropValue> {
+    let a = Vec.new<RepPropValue>()
+    a.push(.Int32 { v: index })
+    a
+}
+
+test "a stock invite, accept, promote, rename, tribe log and removal work over UDP and survive a restart" {
+    provide { std.sys.Host } {
+        let ran = try { stock_tribe_round()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn stock_tribe_round() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_tribe_wire_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let dir = "${tmp.path()}"
+    let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let qfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd_a = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd_a)
+    let cfd_b = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd_b)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    std.sys.Net.set_nonblocking(gfd, true)?
+    std.sys.Net.set_nonblocking(cfd_a, true)?
+    std.sys.Net.set_nonblocking(cfd_b, true)?
+    play_stock_tribe(qfd, gfd, cfd_a, cfd_b, std.sys.Net.local_port(gfd)?, dir)?
+}
+
+priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b: std.os.Fd, port: u16, dir: str) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let server = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+    let srv = ArkServer.new("StockTribes", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.save_dir = dir.clone()
+    let (conn_a, pm_a, cache_a, pc_a, char_a, _) = connect_cluster_udp_client(cfd_a, mut srv, qfd, gfd, server, "Alice", "76561198000000911", false)?
+    let (conn_b, pm_b, cache_b, pc_b, char_b, _) = connect_cluster_udp_client(cfd_b, mut srv, qfd, gfd, server, "Bob", "76561198000000912", false)?
+    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>() }
+    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>() }
+    let none = NetworkGuid.invalid()
+    let alice = srv.player_id(0u64)
+    let bob = srv.player_id(1u64)
+    let ps_a = srv.peers[0].ps_guid
+    let ai_b = srv.peers[1].player_actor_idx ?? 0u64
+
+    // Accepting without an invite does nothing.
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_TRIBE_ACCEPT))
+    assert srv.tribes.tribe_id_for_player(bob) == .None
+
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_b, MULTI_USE_TRIBE_INVITE))
+    let tid = srv.tribes.tribe_id_for_player(alice) ?? 0i32
+    assert tid > 0i32 && srv.tribes.tribe_id_for_player(bob) == .None
+    read_tribe_bunches(cfd_b, mut b)
+    assert b.offered == "Tribe of Alice"
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_TRIBE_ACCEPT))
+    assert srv.tribes.tribe_id_for_player(bob) == .Some(tid)
+    assert srv.gameplay.targeting_team[ai_b] == tid
+
+    // A plain member may not rename or remove.
+    let ps_b = srv.peers[1].ps_guid
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, ps_b, "ServerRequestRemovePlayerIndexFromMyTribe", index_arg(0i32))
+    assert srv.tribes.tribe_id_for_player(alice) == .Some(tid)
+
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, ps_a, "ServerRequestPromotePlayerInMyTribe", index_arg(1i32))
+    let name = Vec.new<RepPropValue>()
+    name.push(.Str { v: "Raiders" })
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, ps_a, "ServerRequestRenameTribe", name)
+    let again = TribeManager.new("TheIsland")
+    assert again.load_tribes_from_dir(dir)? == 1u64
+    assert again.tribe_name_for_id(tid) == .Some("Raiders")
+    assert again.tribes[0].members.len() == 2u64 && again.tribes[0].members[1].is_admin
+
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerRequestTribeLog", Vec.new<RepPropValue>())
+    assert a.log.len() == 4u64
+    assert a.log[1].starts_with("Day 1, ") && a.log[1].contains("Bob was added to the Tribe by Alice!")
+    assert a.log[2].contains("Bob was promoted to a Tribe Admin!") && a.log[3].contains("Tribe was renamed to Raiders!")
+
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_b, MULTI_USE_TRIBE_REMOVE))
+    assert srv.tribes.tribe_id_for_player(bob) == .None
+    assert srv.gameplay.targeting_team[ai_b] != tid
+}

@@ -88,7 +88,7 @@ priv fn ArkServer.send_pawn(mut srv: ArkServer, pi: u64, q: u64, actor: u64, slo
 
 /// The joined peer whose survivor has this character GUID, with its actor row.
 /// @derived ShooterGameServer.pdb UWorld::Listen PlayerController per connection
-priv fn ArkServer.survivor_of(srv: ArkServer, char_guid: NetworkGuid) -> Option<(u64, u64)> {
+fn ArkServer.survivor_of(srv: ArkServer, char_guid: NetworkGuid) -> Option<(u64, u64)> {
     for q in 0..srv.peers.len() {
         if srv.peers[q].handshake.state != .Joined || srv.peers[q].char_guid != char_guid { continue }
         let .Some(actor) = srv.peers[q].player_actor_idx else { continue }

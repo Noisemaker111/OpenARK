@@ -171,7 +171,7 @@ test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & at
     assert loaded == 1u64
     assert tm2.tribe_name_for_id(tid) == .Some("RexSquad")
     assert tm2.tribes[0].members.len() == 1u64
-    assert tm2.tribes[0].ark_tribe.tribe_log().len() >= 4u64
+    assert tm2.tribes[0].ark_tribe.tribe_log().len() == 2u64
     }
 }
 

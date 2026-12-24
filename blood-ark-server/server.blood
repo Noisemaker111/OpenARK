@@ -271,6 +271,9 @@ pub fn ArkServer.new(
     let pc_net_cache = build_player_controller_net_cache()
     add_death_rpcs(mut pc_net_cache)
     add_equip_remote_rpc(mut pc_net_cache)
+    add_tribe_log_rpcs(mut pc_net_cache)
+    let ps_net_cache = build_player_state_net_cache()
+    add_tribe_member_rpcs(mut ps_net_cache)
     let dino_net_cache = build_dino_character_net_cache()
     add_riding_rpcs(mut dino_net_cache)
 
@@ -292,6 +295,8 @@ pub fn ArkServer.new(
     let p_vmode = Vec.with_capacity<RpcParamDef>(1u64)
     p_vmode.push(RpcParamDef { name: "newValue", ty: .UInt32 })
     char_net_cache.add_rpc(201u32, "ServerUpdateCurrentVoiceModeAsUInt32", 0x00220CC0u32, move p_vmode)
+
+    add_tribe_request_rpc(mut char_net_cache)
 
     let col = CollisionWorld.build_island_beach_fixture()
     let wb = col.compute_world_bounds()
@@ -347,7 +352,7 @@ pub fn ArkServer.new(
         layout_structure: build_structure_rep_layout(),
         layout_supply_crate: build_supply_crate_rep_layout(),
         pc_net_cache: move pc_net_cache,
-        ps_net_cache: build_player_state_net_cache(),
+        ps_net_cache: move ps_net_cache,
         char_net_cache: move char_net_cache,
         weapon_net_cache: build_shooter_weapon_net_cache(),
         dino_net_cache: move dino_net_cache,

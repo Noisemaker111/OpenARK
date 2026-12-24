@@ -1,0 +1,282 @@
+/// The stock tribe protocol: invite and accept from the radial menu on another survivor, the tribe
+/// manager's member actions, and the tribe log.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 800 invite to tribe
+pub const MULTI_USE_TRIBE_INVITE: i32 = 800i32
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 801 remove from tribe
+pub const MULTI_USE_TRIBE_REMOVE: i32 = 801i32
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 802 accept the invite of the survivor used
+pub const MULTI_USE_TRIBE_ACCEPT: i32 = 802i32
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use index 803 promote to tribe admin
+pub const MULTI_USE_TRIBE_PROMOTE: i32 = 803i32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTribeLog_Implementation (0x00eac1b0) FString::Left 300
+pub const TRIBE_LOG_LINE_CHARS: u64 = 300u64
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerState tribe member RPCs
+pub fn add_tribe_member_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(84u32, "ServerRequestDemotePlayerInMyTribe", 0x00220CC0u32, member_index_param())
+    c.add_rpc(90u32, "ServerRequestPromotePlayerInMyTribe", 0x00220CC0u32, member_index_param())
+    c.add_rpc(92u32, "ServerRequestRemovePlayerIndexFromMyTribe", 0x00220CC0u32, member_index_param())
+    let name = Vec.with_capacity<RpcParamDef>(1u64)
+    name.push(RpcParamDef { name: "ServerRequestRenameTribe", ty: .Str })
+    c.add_rpc(93u32, "ServerRequestRenameTribe", 0x00220CC0u32, move name)
+    c.add_rpc(97u32, "ServerRequestTransferOwnershipInMyTribe", 0x00220CC0u32, member_index_param())
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerState_ServerRequestPromotePlayerInMyTribe PlayerIndexInTribe
+priv fn member_index_param() -> Vec<RpcParamDef> {
+    let p = Vec.with_capacity<RpcParamDef>(1u64)
+    p.push(RpcParamDef { name: "PlayerIndexInTribe", ty: .Int32 })
+    p
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController tribe log RPCs
+pub fn add_tribe_log_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(137u32, "ClientEndReceivingTribeLog", 0x0102_0CC0u32, Vec.new<RpcParamDef>())
+    let line = Vec.with_capacity<RpcParamDef>(1u64)
+    line.push(RpcParamDef { name: "LogString", ty: .Str })
+    c.add_rpc(188u32, "ClientReceiveTribeLog", 0x0102_0CC0u32, move line)
+    c.add_rpc(218u32, "ClientStartReceivingTribeLog", 0x0102_0CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(326u32, "ServerRequestTribeLog", 0x0022_0CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterCharacter ClientNotifyTribeRequest 145
+pub fn add_tribe_request_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(2u64)
+    p.push(RpcParamDef { name: "RequestTribeName", ty: .Str })
+    p.push(RpcParamDef { name: "PlayerCharacter", ty: .Object })
+    c.add_rpc(145u32, "ClientNotifyTribeRequest", 0x0102_0CC0u32, move p)
+}
+
+/// Adds a line to a tribe's log, stamped with the game day and time.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AddToTribeLog (0x00d2f100) "Day N, HH:MM:SS: " prefix
+pub fn ArkServer.add_tribe_log(mut srv: ArkServer, tribe_id: i32, text: str) {
+    let secs = srv.day_time_secs.to_u32()
+    let hh = two_digits(secs / 3600u32)
+    let mm = two_digits((secs / 60u32) % 60u32)
+    let ss = two_digits(secs % 60u32)
+    let _ = srv.tribes.append_log(tribe_id, "Day ${srv.day_number}, $hh:$mm:$ss: $text")
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameState::GetDayTimeString %02d fields
+priv fn two_digits(n: u32) -> str {
+    if n < 10u32 { "0$n" } else { "$n" }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer tribe data saved after every membership change
+priv fn ArkServer.save_tribes_now(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.async_save_enabled { return }
+    let saved = try {
+        let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !saved { srv.log_net("[tribe] could not write the .arktribe file") }
+}
+
+/// Invite, accept, remove and promote picked on another survivor's radial menu: `q` is the peer used.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) SendTribeInviteData, ClientNotifyTribeRequest, ClearTribe, AddToTribe, PromoteToTribeAdmin
+pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index: i32) needs { std.sys.Fs } {
+    if pi == q || q >= srv.peers.len() { return }
+    let me = srv.player_id(pi)
+    let them = srv.player_id(q)
+    let my_name = srv.peers[pi].handshake.player_name.clone()
+    let their_name = srv.peers[q].handshake.player_name.clone()
+    if use_index == MULTI_USE_TRIBE_INVITE {
+        if srv.tribes.tribe_id_for_player(me) is .None {
+            if srv.tribes.create_tribe(me, my_name, "Tribe of $my_name") is .Ok(tid) {
+                srv.sync_peer_tribe_membership(pi, tid, "Tribe of $my_name")
+            }
+        }
+        let .Ok(tid) = srv.tribes.invite_player(me, them) else { return }
+        let tribe_name = srv.tribes.tribe_name_for_id(tid) ?? ""
+        let args = Vec.with_capacity<RepPropValue>(2u64)
+        args.push(.Str { v: move tribe_name })
+        args.push(.Object { v: srv.peers[pi].char_guid })
+        let _ = srv.send_char_rpc(q, "ClientNotifyTribeRequest", args)
+    } else if use_index == MULTI_USE_TRIBE_ACCEPT {
+        let .Some(tid) = srv.tribes.tribe_id_for_player(them) else { return }
+        if srv.tribes.tribe_id_for_player(me) is .Some(_) {
+            srv.not_1to1("tribe-merge", "a survivor already in a tribe cannot join another")
+            return
+        }
+        let .Ok(tname) = srv.tribes.accept_invite(me, my_name, tid) else { return }
+        srv.add_tribe_log(tid, "<RichColor Color=\"0, 1, 1, 1\">$my_name was added to the Tribe by $their_name!</>")
+        srv.sync_peer_tribe_membership(pi, tid, tname)
+    } else if use_index == MULTI_USE_TRIBE_REMOVE {
+        srv.remove_tribe_member(pi, them)
+    } else if use_index == MULTI_USE_TRIBE_PROMOTE {
+        srv.set_tribe_admin(pi, them, true)
+    }
+    srv.save_tribes_now()
+}
+
+/// Puts `target` out of `pi`'s tribe; their property stays with it.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestRemovePlayerIndexFromMyTribe_Implementation (0x00effaf0), ClearTribe log
+priv fn ArkServer.remove_tribe_member(mut srv: ArkServer, pi: u64, target: u32) needs { std.sys.Fs } {
+    let name = srv.tribes.member_name(target)
+    let my_name = srv.peers[pi].handshake.player_name.clone()
+    let .Ok(tid) = srv.tribes.kick_member(srv.player_id(pi), target) else { return }
+    srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 0, 1\">$name was removed from the Tribe by $my_name!</>")
+    if srv.find_peer_by_player_id(target) is .Some(tpi) {
+        let solo_name = "Tribe of ${srv.peers[tpi].handshake.player_name}"
+        srv.sync_peer_tribe_membership(tpi, TEAM_PLAYER_BASE + target.to_i32(), solo_name)
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::PromoteToTribeAdmin (0x00ef8fb0), ServerRequestDemotePlayerInMyTribe_Implementation (0x00f004c0)
+priv fn ArkServer.set_tribe_admin(mut srv: ArkServer, pi: u64, target: u32, admin: bool) {
+    let name = srv.tribes.member_name(target)
+    let .Ok(tid) = srv.tribes.set_admin(srv.player_id(pi), target, admin) else { return }
+    let text = if admin { "$name was promoted to a Tribe Admin!" } else { "$name was demoted from Tribe Admin." }
+    srv.add_tribe_log(tid, text)
+}
+
+/// The tribe manager's buttons, which name a member by their place in the tribe's member list.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestPromotePlayerInMyTribe_Implementation (0x00efff80), ServerRequestRenameTribe_Implementation (0x00efe210), ServerRequestTransferOwnershipInMyTribe_Implementation (0x00f02650)
+pub fn ArkServer.tribe_manager_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
+    let me = srv.player_id(pi)
+    if rpc.function_name == "ServerRequestRenameTribe" {
+        if rpc.args.is_empty() { return }
+        let .Str { v } = rpc.args[0] else { return }
+        let .Ok(tid) = srv.tribes.rename(me, v) else { return }
+        let tname = srv.tribes.tribe_name_for_id(tid) ?? ""
+        for q in 0..srv.peers.len() {
+            if srv.tribes.tribe_id_for_player(srv.player_id(q)) == .Some(tid) { srv.sync_peer_tribe_membership(q, tid, tname.clone()) }
+        }
+        srv.add_tribe_log(tid, "Tribe was renamed to $tname!")
+    } else {
+        if rpc.args.is_empty() { return }
+        let .Int32 { v: index } = rpc.args[0] else { return }
+        let .Some(target) = srv.tribes.member_at(me, index) else { return }
+        if rpc.function_name == "ServerRequestRemovePlayerIndexFromMyTribe" {
+            srv.remove_tribe_member(pi, target)
+        } else if rpc.function_name == "ServerRequestPromotePlayerInMyTribe" {
+            srv.set_tribe_admin(pi, target, true)
+        } else if rpc.function_name == "ServerRequestDemotePlayerInMyTribe" {
+            srv.set_tribe_admin(pi, target, false)
+        } else {
+            let name = srv.tribes.member_name(target)
+            let .Ok(tid) = srv.tribes.transfer_ownership(me, target) else { return }
+            srv.add_tribe_log(tid, "$name is now the Tribe Owner!")
+        }
+    }
+    srv.save_tribes_now()
+}
+
+/// The tribe log, oldest first, between the stock start and end calls.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTribeLog_Implementation (0x00eac1b0)
+pub fn ArkServer.send_tribe_log(mut srv: ArkServer, pi: u64) {
+    let .Some(tid) = srv.tribes.tribe_id_for_player(srv.player_id(pi)) else { return }
+    let .Some(ti) = srv.tribes.find_tribe_idx(tid) else { return }
+    let lines = srv.tribes.tribes[ti].ark_tribe.tribe_log()
+    let _ = srv.send_pc_rpc(pi, "ClientStartReceivingTribeLog", Vec.new<RepPropValue>())
+    for i in 0..lines.len() {
+        let line = lines[i].clone()
+        if line.len() > TRIBE_LOG_LINE_CHARS { line = line[0u64..TRIBE_LOG_LINE_CHARS].clone() }
+        let args = Vec.with_capacity<RepPropValue>(1u64)
+        args.push(.Str { v: move line })
+        let _ = srv.send_pc_rpc(pi, "ClientReceiveTribeLog", args)
+    }
+    let _ = srv.send_pc_rpc(pi, "ClientEndReceivingTribeLog", Vec.new<RepPropValue>())
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::MembersPlayerName
+priv fn TribeManager.member_name(tm: TribeManager, player_id: u32) -> str {
+    for i in 0..tm.tribes.len() {
+        for j in 0..tm.tribes[i].members.len() {
+            if tm.tribes[i].members[j].player_data_id == player_id { return tm.tribes[i].members[j].player_name.clone() }
+        }
+    }
+    ""
+}
+
+/// The player data id at `index` of the member list of `player_id`'s tribe.
+/// @derived ShooterGameServer.pdb FTribeData::MembersPlayerDataID
+priv fn TribeManager.member_at(tm: TribeManager, player_id: u32, index: i32) -> Option<u32> {
+    let .Some(tid) = tm.tribe_id_for_player(player_id) else { return .None }
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return .None }
+    if index < 0i32 || index.to_u64() >= tm.tribes[ti].members.len() { return .None }
+    .Some(tm.tribes[ti].members[index.to_u64()].player_data_id)
+}
+
+/// The tribe `actor` owns, with `target` also in it.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::IsTribeOwner (0x00efbff0)
+priv fn TribeManager.owned_with(tm: TribeManager, actor: u32, target: u32) -> Result<u64, str> {
+    let .Some(tid) = tm.tribe_id_for_player(actor) else { return .Err("not in a tribe") }
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
+    if tm.tribes[ti].owner_player_id != actor { return .Err("only the tribe owner may do this") }
+    if tm.tribe_id_for_player(target) != .Some(tid) { return .Err("target is not a member of this tribe") }
+    .Ok(ti)
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeAdmins
+priv fn TribeManager.set_admin(mut tm: TribeManager, actor: u32, target: u32, admin: bool) -> Result<i32, str> {
+    let .Ok(ti) = tm.owned_with(actor, target) else { return .Err("not allowed") }
+    if target == actor { return .Err("the owner is always an admin") }
+    let admins = Vec.new<u32>()
+    for j in 0..tm.tribes[ti].members.len() {
+        if tm.tribes[ti].members[j].player_data_id == target { tm.tribes[ti].members[j].is_admin = admin }
+        if tm.tribes[ti].members[j].is_admin && tm.tribes[ti].members[j].player_data_id != tm.tribes[ti].owner_player_id {
+            admins.push(tm.tribes[ti].members[j].player_data_id)
+        }
+    }
+    let _ = try {
+        tm.tribes[ti].ark_tribe.set_tribe_data(StrProperty.new_u32_array("TribeAdmins", admins))?
+        true
+    } catch { SaveError { .. } => false }
+    tm.tribes[ti].dirty = true
+    .Ok(tm.tribes[ti].tribe_id)
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::OwnerPlayerDataID
+priv fn TribeManager.transfer_ownership(mut tm: TribeManager, actor: u32, target: u32) -> Result<i32, str> {
+    let .Ok(ti) = tm.owned_with(actor, target) else { return .Err("not allowed") }
+    tm.tribes[ti].owner_player_id = target
+    for j in 0..tm.tribes[ti].members.len() {
+        if tm.tribes[ti].members[j].player_data_id == target { tm.tribes[ti].members[j].is_admin = true }
+    }
+    let _ = try {
+        tm.tribes[ti].ark_tribe.set_tribe_data(StrProperty.new_u32("OwnerPlayerDataID", target))?
+        true
+    } catch { SaveError { .. } => false }
+    tm.tribes[ti].dirty = true
+    .Ok(tm.tribes[ti].tribe_id)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestRenameTribe_Implementation (0x00efe210)
+priv fn TribeManager.rename(mut tm: TribeManager, actor: u32, name: str) -> Result<i32, str> {
+    let .Ok(ti) = tm.owned_with(actor, actor) else { return .Err("not allowed") }
+    let clean = name.trim()
+    if clean.is_empty() { return .Err("a tribe needs a name") }
+    tm.tribes[ti].tribe_name = clean.clone()
+    let _ = try {
+        tm.tribes[ti].ark_tribe.set_tribe_data(StrProperty.new_str("TribeName", clean))?
+        true
+    } catch { SaveError { .. } => false }
+    tm.tribes[ti].dirty = true
+    .Ok(tm.tribes[ti].tribe_id)
+}
+
+/// Replaces one field of the tribe's `TribeData`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveTribeData (0x00cf2120)
+pub fn ArkTribe.set_tribe_data(mut t: ArkTribe, move field: StrProperty) fails { SaveError } {
+    if t.container.objects.is_empty() {
+        fail serr("empty ArkTribe container")
+    }
+    let .Some(td_prop) = t.container.objects[0].properties.find_cloned("TribeData") else {
+        fail serr("TribeData struct not found")
+    }
+    let td = td_prop.as_struct_props()?
+    td.upsert(move field)
+    t.container.objects[0].properties.replace_struct("TribeData", td)?
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::TribeAdmins
+pub fn ArkTribe.admin_ids(t: ArkTribe) -> Vec<u32> {
+    let .Some(td) = t.tribe_data() else { return Vec.new<u32>() }
+    let .Some(prop) = td.find_cloned("TribeAdmins") else { return Vec.new<u32>() }
+    prop.as_u32_array() catch { SaveError { .. } => Vec.new<u32>() }
+}

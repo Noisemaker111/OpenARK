@@ -5,10 +5,9 @@
 ///   `ClientChatMessage` (`ShooterPlayerController` RPC 128, 13-field `FChatMessage` struct)
 ///   routing across Global, Tribe-only, Local (4500 cm radius), and Server Broadcast channels.
 /// - Chat history ring buffer with unread RCON `GetChat` cursor.
-/// - Stock `ServerRequestCreateNewTribe` (`ShooterPlayerState` RPC 83),
-///   `ServerRequestLeaveTribe` (`ShooterPlayerState` RPC 87), and Tribe Invite / Accept / Kick
-///   management via `ServerProcessNetExecCommand` (`NetExecParams`), backed by atomic `.arktribe`
-///   binary persistence (`profile.blood`) and FIFO Tribe Logs (`DEFAULT_MAX_TRIBE_LOGS = 400`).
+/// - Stock `ServerRequestCreateNewTribe` (`ShooterPlayerState` RPC 83) and
+///   `ServerRequestLeaveTribe` (`ShooterPlayerState` RPC 87); invites and member actions are in
+///   `tribe_rpcs.blood`. Backed by atomic `.arktribe` binary persistence (`profile.blood`) and FIFO Tribe Logs (`DEFAULT_MAX_TRIBE_LOGS = 400`).
 namespace blood_ark_server
 
 // ============================================================================
@@ -273,75 +272,6 @@ pub fn parse_create_tribe_args(args: Vec<RepPropValue>) -> Option<str> {
     }
 }
 
-/// Decoded Tribe management command carried via stock `ServerProcessNetExecCommand` (RPC 96).
-@derive(Copy, Eq, Show)
-pub enum TribeNetExecCmd {
-    InvitePlayer { target_player_id: u32 }
-    AcceptInvite { tribe_id: i32 }
-    KickMember { target_player_id: u32 }
-}
-
-priv fn make_tribe_net_exec_args(cmd_name: str, int1: i32) -> Vec<RepPropValue> {
-    let params = Vec.with_capacity<RepPropValue>(10u64)
-    params.push(.Int32 { v: int1 })
-    params.push(.Int32 { v: 0i32 })
-    params.push(.Int32 { v: 0i32 })
-    params.push(.Float { v: 0.0f32 })
-    params.push(.Float { v: 0.0f32 })
-    params.push(.Float { v: 0.0f32 })
-    params.push(.Object { v: NetworkGuid.invalid() })
-    params.push(.Object { v: NetworkGuid.invalid() })
-    params.push(.Object { v: NetworkGuid.invalid() })
-    params.push(.Str { v: "" })
-    let args = Vec.with_capacity<RepPropValue>(3u64)
-    args.push(.Object { v: NetworkGuid.invalid() })
-    args.push(.Name { v: .Dynamic { text: cmd_name.clone(), number: 0i32 } })
-    args.push(.Struct { fields: move params })
-    args
-}
-
-pub fn encode_tribe_invite_args(target_player_id: u32) -> Vec<RepPropValue> {
-    make_tribe_net_exec_args("TribeInvite", target_player_id.to_i32())
-}
-
-pub fn encode_tribe_accept_args(tribe_id: i32) -> Vec<RepPropValue> {
-    make_tribe_net_exec_args("TribeAcceptInvite", tribe_id)
-}
-
-pub fn encode_tribe_kick_args(target_player_id: u32) -> Vec<RepPropValue> {
-    make_tribe_net_exec_args("TribeKickMember", target_player_id.to_i32())
-}
-
-pub fn parse_tribe_net_exec_rpc(args: Vec<RepPropValue>) -> Option<TribeNetExecCmd> {
-    if args.len() < 3u64 { return .None }
-    let cmd_name = match args[1] {
-        .Name { v } => match v {
-            .Dynamic { text, .. } => text.clone()
-            _ => return .None
-        }
-        _ => return .None
-    }
-    let int1 = if args[2] is .Struct { fields } {
-        if !fields.is_empty() {
-            match fields[0] { .Int32 { v } => v, _ => 0i32 }
-        } else {
-            0i32
-        }
-    } else {
-        0i32
-    }
-    if cmd_name == "TribeInvite" {
-        return .Some(.InvitePlayer { target_player_id: int1.to_u32() })
-    }
-    if cmd_name == "TribeAcceptInvite" {
-        return .Some(.AcceptInvite { tribe_id: int1 })
-    }
-    if cmd_name == "TribeKickMember" {
-        return .Some(.KickMember { target_player_id: int1.to_u32() })
-    }
-    .None
-}
-
 // ============================================================================
 // 4. Live Tribe Manager with Atomic `.arktribe` Persistence
 // ============================================================================
@@ -512,13 +442,20 @@ pub fn TribeManager.accept_invite(
     })
     let _ = try {
         tm.tribes[ti].ark_tribe.add_member(player_id, player_name)?
-        tm.tribes[ti].ark_tribe.append_tribe_log_capped("$player_name joined the Tribe!", DEFAULT_MAX_TRIBE_LOGS)?
         true
     } catch {
         SaveError { .. } => false
     }
     tm.tribes[ti].dirty = true
     .Ok(tm.tribes[ti].tribe_name.clone())
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::IsTribeAdmin (0x00efc120)
+priv fn TribeManager.is_admin_in(tm: TribeManager, ti: u64, player_id: u32) -> bool {
+    for m in 0..tm.tribes[ti].members.len() {
+        if tm.tribes[ti].members[m].player_data_id == player_id { return tm.tribes[ti].members[m].is_admin }
+    }
+    false
 }
 
 pub fn TribeManager.kick_member(
@@ -531,8 +468,10 @@ pub fn TribeManager.kick_member(
     }
     let .Some(tid) = tm.tribe_id_for_player(actor_id) else { return .Err("not in a tribe") }
     let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
-    if tm.tribes[ti].owner_player_id != actor_id {
-        return .Err("only tribe owner can kick members")
+    let actor_admin = tm.is_admin_in(ti, actor_id)
+    let target_admin = tm.is_admin_in(ti, target_player_id)
+    if tm.tribes[ti].owner_player_id != actor_id && (!actor_admin || target_admin) {
+        return .Err("only the owner, or an admin removing a non-admin, may remove a member")
     }
     if tm.tribes[ti].owner_player_id == target_player_id {
         return .Err("cannot kick tribe owner")
@@ -559,7 +498,6 @@ pub fn TribeManager.kick_member(
     tm.tribes[ti].members = move kept
     let _ = try {
         let _ = tm.tribes[ti].ark_tribe.remove_member(target_player_id)?
-        tm.tribes[ti].ark_tribe.append_tribe_log_capped("$kicked_name was kicked from the Tribe.", DEFAULT_MAX_TRIBE_LOGS)?
         true
     } catch {
         SaveError { .. } => false
@@ -574,13 +512,10 @@ pub fn TribeManager.leave_tribe(
 ) -> Result<i32, str> {
     let .Some(tid) = tm.tribe_id_for_player(player_id) else { return .Err("not in a tribe") }
     let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
-    let leaving_name = ""
     let kept = Vec.with_capacity<TribeMemberInfo>(tm.tribes[ti].members.len())
     for m in 0..tm.tribes[ti].members.len() {
         let mem = tm.tribes[ti].members[m]
-        if mem.player_data_id == player_id {
-            leaving_name = mem.player_name.clone()
-        } else {
+        if mem.player_data_id != player_id {
             kept.push(TribeMemberInfo {
                 player_data_id: mem.player_data_id,
                 player_name: mem.player_name.clone(),
@@ -595,7 +530,6 @@ pub fn TribeManager.leave_tribe(
     }
     let _ = try {
         let _ = tm.tribes[ti].ark_tribe.remove_member(player_id)?
-        tm.tribes[ti].ark_tribe.append_tribe_log_capped("$leaving_name left the Tribe.", DEFAULT_MAX_TRIBE_LOGS)?
         true
     } catch {
         SaveError { .. } => false
@@ -678,13 +612,14 @@ pub fn TribeManager.load_tribes_from_dir(
         let owner_id = ark_t.owner_player_data_id() ?? 0u32
         let mnames = ark_t.members_player_names()
         let mids = ark_t.members_player_data_ids()
+        let admins = ark_t.admin_ids()
         let members = Vec.with_capacity<TribeMemberInfo>(mids.len())
         for k in 0..mids.len() {
             let mn = if k < mnames.len() { mnames[k].clone() } else { "Member_${mids[k]}" }
             members.push(TribeMemberInfo {
                 player_data_id: mids[k],
                 player_name: move mn,
-                is_admin: mids[k] == owner_id,
+                is_admin: mids[k] == owner_id || admins.contains(mids[k]),
             })
         }
         if tid >= tm.next_tribe_id {

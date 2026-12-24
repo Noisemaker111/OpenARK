@@ -28,10 +28,15 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     } else if rpc.function_name == "ServerRequestLeaveTribe" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
-        if srv.tribes.leave_tribe(my_id) is .Ok(_) {
+        if srv.tribes.leave_tribe(my_id) is .Ok(left) {
+            srv.add_tribe_log(left, "<RichColor Color=\"1, 1, 0, 1\">$my_name was removed from the Tribe!</>")
             let solo_team = TEAM_PLAYER_BASE + my_id.to_i32()
             srv.sync_peer_tribe_membership(pi, solo_team, "Tribe of $my_name")
         }
+    } else if rpc.function_name.ends_with("InMyTribe") || rpc.function_name.ends_with("FromMyTribe") || rpc.function_name == "ServerRequestRenameTribe" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        srv.tribe_manager_rpc(pi, rpc)
     } else {
         srv.not_1to1("rpc-unported:PlayerState::${rpc.function_name}", "received and ignored")
     }

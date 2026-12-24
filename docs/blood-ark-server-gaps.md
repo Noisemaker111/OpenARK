@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 62 dispatched, 276 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 71 dispatched, 267 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -28,7 +28,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (35 RPCs)
+### 1. Dino orders and riding (33 RPCs)
 
 Whistles (follow, stay, move, attack, stance) work for a survivor's own tames (`dino_orders.blood`).
 A client saddles (`ServerEquipToRemoteInventory`), rides, takes off and lands
@@ -42,15 +42,15 @@ root motion, mounted harvest effectiveness (a mount harvests at the hand or hatc
 past the second, ridden projectiles, swimming, partial encumbrance slowdown and platform saddle
 building.
 
-- `APrimalDinoCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestAttack, RequestBraking, RequestToggleFlight, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
+- `APrimalDinoCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 - `AShooterPlayerState`: DinoOrderGroup_AddOrRemoveDinoCharacter, DinoOrderGroup_AddOrRemoveDinoClass, DinoOrderGroup_Clear, DinoOrderGroup_RemoveEntryByIndex, RequestDinoOrderGroups, SetDinoGroupName, SetSelectedDinoOrderGroup
 
-### 2. Inventory, items and repair (41 RPCs)
+### 2. Inventory, items and repair (40 RPCs)
 
 Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Also in this wave: Encumbrance slowing movement, item durability loss, crafting queue clear.
 
-- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, EquipToRemoteInventory, GrindItemInRemoteInventory, InventoryClearCraftQueue, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithItem, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, InventoryClearCraftQueue, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithItem, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
@@ -93,15 +93,18 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`). Missing: yields and node health still come from the built-in table, and foliage with
 no harvesting component is still harvestable on a built-in timer.
 
-### 5. Tribes, alliances and social (20 RPCs)
+### 5. Tribes, alliances and social (14 RPCs)
 
 A lone survivor's team comes from their Steam ID. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
-membership survives a restart (`tribe_ownership.blood`). Invite, accept and kick still use a Blood-only
-command that a stock client never sends; stock invitations are unported. Ranks, promotion, removal,
-rename, alliances, war and the tribe log are missing. Also in this wave: Tribe log entries from kills, tames and demolishes; tribe government options.
+membership survives a restart (`tribe_ownership.blood`). Stock invite, accept, remove and promote
+from the radial menu on another survivor, the tribe manager's remove / promote / demote / rename /
+transfer calls, and the tribe log work over the stock protocol (`tribe_rpcs.blood`). Missing: the
+member list is not sent to the client (`UpdateTribeData`), so a stock tribe manager screen has
+nothing to show; join / leave pop-ups, rank groups, per-rank permissions, merging, alliances, war,
+government options, and log entries for kills, tames and demolishes.
 
-- `AShooterPlayerController`: NotifyEditText, RequestMyTribeOnlineList, RequestTribeLog
-- `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestDemotePlayerInMyTribe, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestPromotePlayerInMyTribe, RequestRemoveAllianceMember, RequestRemovePlayerIndexFromMyTribe, RequestRenameTribe, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, RequestTransferOwnershipInMyTribe, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup
+- `AShooterPlayerController`: NotifyEditText, RequestMyTribeOnlineList
+- `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestRemoveAllianceMember, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup
 
 ### 6. Respawn, travel, transfer and taming list (18 RPCs)
 
