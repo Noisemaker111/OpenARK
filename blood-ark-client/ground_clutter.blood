@@ -402,6 +402,7 @@ priv fn generate_clutter(
                 let wy = ly * CLUTTER_TILE_UU + tile_y
 
                 // The shader reads the info texel holding the point.
+                // Clamp to the tile's 256 texels: FDeferredShadingSceneRenderer::RenderLandscapeInfo.
                 let texel = CLUTTER_TILE_UU / CLUTTER_INFO_TEXELS
                 let px = tile_x + (std.f32.floor(std.f32.clamp(lx, 0.0f32, 0.9999f32) * CLUTTER_INFO_TEXELS) + 0.5f32) * texel
                 let py = tile_y + (std.f32.floor(std.f32.clamp(ly, 0.0f32, 0.9999f32) * CLUTTER_INFO_TEXELS) + 0.5f32) * texel
@@ -427,6 +428,7 @@ priv fn generate_clutter(
                 let size = min_size + r3 * (max_size - min_size)
                 let fade_from = CLUTTER_RADIUS_UU - 1000.0f32
                 if dist > fade_from {
+                    // 1 m fade inside the radius, FGenerateClutterCS::SetParameters shader body.
                     size = size * (1.0f32 - std.f32.clamp((dist - fade_from) * 0.001f32, 0.0f32, 0.999f32))
                 }
                 if size <= 0.04f32 { continue }
