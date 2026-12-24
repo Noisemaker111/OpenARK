@@ -206,6 +206,14 @@ fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
 }
 
+/// @derived UE4 UByteProperty tag naming no enum
+fn ws_set_u8(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: u8) {
+    let none = ws_intern_name_idx(mut save, mut idx, "None")
+    let value = Vec.with_capacity<u8>(1u64)
+    value.push(v)
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "ByteProperty", 0i32, .Byte { enum_name: none }, move value)
+}
+
 fn ws_set_u16(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt16Property", arr_index, .None, ws_bytes_u16(v))
 }
@@ -292,6 +300,7 @@ fn ws_read_i64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.Int { v }) => .Some(v)
         .Some(.UInt { v }) => .Some(v.to_i64())
+        .Some(.Byte { v }) => .Some(v.to_i64())
         _ => .None
     }
 }
@@ -300,6 +309,7 @@ fn ws_read_u64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.UInt { v }) => .Some(v)
         .Some(.Int { v }) => if v >= 0i64 { .Some(v.to_u64()) } else { .None }
+        .Some(.Byte { v }) => .Some(v.to_u64())
         _ => .None
     }
 }
@@ -578,6 +588,7 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_i32(mut save, mut idx, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
         if gp.is_tamed[i] != 0u8 {
             ws_set_i32(mut save, mut idx, obj_idx, "TamedAggressionLevel", 0i32, gp.stance[i].to_u32().to_i32())
+            save_tame_settings(mut save, mut idx, obj_idx, gp, i)
         }
         ws_set_f32(mut save, mut idx, obj_idx, "CurrentTameAffinity", 0i32, gp.taming_affinity[i])
         ws_set_f32(mut save, mut idx, obj_idx, "RequiredTameAffinity", 0i32, gp.required_tame_affinity[i])
@@ -1363,6 +1374,7 @@ pub fn hydrate_full_world_from_save(
         gprow.max_weight = ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight
         gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32) ?? gprow.melee_damage_mult
         gprow.stance = (ws_read_i64(save, obj, "TamedAggressionLevel", 0i32) ?? STANCE_NEUTRAL.to_i64()).to_u8()
+        load_tame_settings(save, obj, mut gprow)
         if !is_player_obj {
             gprow.saddle_item_kind = (ws_read_u64(save, obj, "EquippedSaddleKind", 0i32) ?? 0u64).to_u16()
             gprow.saddle_armor = ws_read_f32(save, obj, "SaddleArmor", 0i32) ?? 0.0f32

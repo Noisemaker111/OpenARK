@@ -115,7 +115,7 @@ pub fn order_move(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64,
 pub fn hears_whistle(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, whistler: u64) -> bool {
     if i >= actors.len() || i == whistler || actors.kind[i] == KIND_PLAYER { return false }
     if gp.is_tamed[i] == 0u8 || gp.targeting_team[i] != gp.targeting_team[whistler] || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 { return false }
-    if gp.rider_actor_idx[i] >= 0i32 { return false }
+    if gp.rider_actor_idx[i] >= 0i32 || (gp.tame_flags[i] & TAME_IGNORE_WHISTLES) != 0u8 { return false }
     let dx = actors.px[i] - actors.px[whistler]
     let dy = actors.py[i] - actors.py[whistler]
     let dz = actors.pz[i] - actors.pz[whistler]

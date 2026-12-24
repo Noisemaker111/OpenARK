@@ -21,6 +21,35 @@ priv fn brood_run(mut srv: ArkServer, ticks: u64) {
     }
 }
 
+/// The `PropertyServerToClients` pushes waiting on the wire, as `name=last value byte`.
+priv fn brood_pushes(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<str> needs { std.sys.Net } {
+    let nc = build_player_controller_net_cache()
+    add_property_multicast_rpc(mut nc)
+    let layout = build_player_controller_layout()
+    let seen = Vec.new<str>()
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, nc, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "PropertyServerToClients" && rpc.args[1] is .Name { v: .Dynamic { text, .. } } && rpc.args[2] is .Array { items } && items[items.len() - 1u64] is .Byte { v } {
+                    seen.push("$text=$v")
+                }
+            }
+        }
+    }
+    seen
+}
+
 /// A tamed adult of `species` beside `at`, owned by the survivor's tribe.
 priv fn brood_tame(mut srv: ArkServer, species: u16, at: Vec3, female: u8, team: i32) -> u64 {
     let i = srv.spawn_wild_dino(species, at, -200.0f32, 20i32, 0.0f32)
@@ -140,6 +169,43 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         let age = srv.gameplay.baby_age[chick]
         assert age > 0.0f32 && age <= 2.0f32 / bird.mature_secs + 0.000001f32
 
+        // The radial menu: the hen's settings, copied to the cock, who is then given up and claimed back.
+        let hen_k = 0u64
+        let cock_k = 0u64
+        for k in 0..srv.peers[0].dino_actor_indices.len() {
+            if srv.peers[0].dino_actor_indices[k] == hen { hen_k = k }
+            if srv.peers[0].dino_actor_indices[k] == cock { cock_k = k }
+        }
+        let hen_guid = srv.peers[0].dino_guids[hen_k]
+        let cock_guid = srv.peers[0].dino_guids[cock_k]
+        srv.actors.px[cock] = srv.actors.px[hen] + 200.0f32
+        srv.actors.py[cock] = srv.actors.py[hen]
+        srv.actors.pz[cock] = srv.actors.pz[hen]
+        brood_drain(cfd, game, mut conn)?
+        srv.peers[0].blood_compat = false // only a stock client is pushed properties
+        let picks = [0x15b09i32, 0x15b05i32, MULTI_USE_DINO_IGNORE_WHISTLES, MULTI_USE_DINO_WANDERING, MULTI_USE_DINO_DISABLE_HARVESTING, MULTI_USE_DINO_COPY_BEHAVIOR]
+        for k in 0..6u64 {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(hen_guid, picks[k]), mut pm, cache)?
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+        }
+        srv.replicate_tick(gfd)
+        let pushed = brood_pushes(cfd, mut conn, pc, mut pm, mut cache)
+        assert pushed.contains("FollowStoppingDistance=1") && pushed.contains("TamedAITargetingRange=3") && pushed.contains("bEnableTamedWandering=1") && pushed.contains("bDisableHarvesting=1")
+        let chosen = TAME_IGNORE_WHISTLES | TAME_WANDERING
+        assert srv.gameplay.tame_flags[cock] == chosen && srv.gameplay.follow_level[cock] == 1u8 && srv.gameplay.targeting_range[cock] == 3u8
+        assert !hears_whistle(srv.actors, srv.gameplay, cock, ai)
+        brood_run(mut srv, 1u64)
+        assert srv.gameplay.ai_state[hen] == AI_STATE_IDLE || srv.gameplay.ai_state[hen] == AI_STATE_WANDER
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(cock_guid, MULTI_USE_DINO_UNCLAIM), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.targeting_team[cock] == UNCLAIMED_TEAM
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(cock_guid, MULTI_USE_DINO_CLAIM), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.targeting_team[cock] == team && srv.gameplay.follow_target_idx[cock] == ai.to_i32()
+
         assert srv.checkpoint_world_atomic()?.is_some()
         let back = ArkServer.new("Brood restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
         // Only what reading saved dinos needs, so the test stays inside its time limit.
@@ -154,6 +220,10 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
             if back.gameplay.is_baby[i] != 0u8 { chicks += 1u64 }
         }
         assert chicks == 1u64
+        let kept: bool = for i in 0..back.actors.len() {
+            if back.gameplay.tame_flags[i] == (chosen | TAME_DISABLE_HARVESTING) && back.gameplay.follow_level[i] == 1u8 && back.gameplay.targeting_range[i] == 3u8 { break true }
+        } else { false }
+        assert kept
         let rows = back.actors.len()
         back.world_events.eggs[pregnancy].incubation_progress = 1.0f32
         brood_run(mut back, 2u64)

@@ -239,6 +239,9 @@ pub struct ActorGameplay {
     /// `FollowStoppingDistance` level, `bPassiveFlee`, and the survivor an attack-target tame assists.
     pub follow_level: u8
     pub passive_flee: u8
+    /// `TAME_*` bits and the `TamedAITargetingRange` level a tame's menu picked.
+    pub tame_flags: u8
+    pub targeting_range: u8
     pub assist_idx: i32
     pub tame_food_count: u32
     pub tame_food_affinity: f32
@@ -344,6 +347,8 @@ pub fn make_actor_gameplay_row(
         stance: STANCE_NEUTRAL,
         follow_level: 0u8,
         passive_flee: 0u8,
+        tame_flags: 0u8,
+        targeting_range: 0u8,
         assist_idx: -1i32,
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,
@@ -851,7 +856,8 @@ pub fn step_ai_and_status_tick(
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        let st = acquire_targets(actors, mut gp, i, tick_num)
+        let acquired = acquire_targets(actors, mut gp, i, tick_num)
+        let st = tame_settings_tick(actors, mut gp, i, acquired)
         let is_boss_or_minion = is_boss_species(gp.species_id[i])
 
         if st == AI_STATE_IDLE {

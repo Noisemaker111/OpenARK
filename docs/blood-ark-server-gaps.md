@@ -61,7 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
    their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of
    a live junction. Turrets take their ammo, damage, fire interval and ranges from cooked data, obey
-   the range, AI and warning settings, and keep them across a reload. Missing: turret aim and fire
+   the range, AI and warning settings, copy them to every friendly turret within 100 m, and keep them across
+   a reload. Missing: turret aim and fire
    are not drawn on clients, turrets do not pull ammo from nearby boxes, no dino class filters,
    no batteries or solar; snapping beyond the client's own uses a 1.5 m server reach.
    Water and farming (`water_farming.blood`): stone and metal intakes, pipes and taps snap like
@@ -127,7 +128,10 @@ stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goe
 `CustomTag` it names (`saddle_items.blood`, rebuilt with `bun blood-ark-server/gen-saddles.ts`). A
 mount carrying more than its weight stat does not move.
 Missing: order groups have not been shown on a stock client, nor read back by a stock server; the
-radial menu's order picks on a dino (only Ride, Dismount and Enable Mating answer `ServerMultiUse`);
+tribe rank pet orders, neuter, baby care and turret mode on a dino's radial menu (ride, dismount,
+mating, follow distance, targeting range, wandering, the other toggles, copy, unclaim and claim
+answer it, `dino_settings.blood`; ignore ally look, collect items and targeting range change nothing
+yet);
 pounce and charge root motion, mounted harvest effectiveness (a mount harvests at the hand or
 hatchet rate), attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown
 and platform saddle building.

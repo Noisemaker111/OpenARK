@@ -6,8 +6,8 @@
 
 - **No stock client has used anything below.** Every proof is a headless client speaking the stock
   protocol to the Blood server.
-- **Turret settings, structure radial menus, cryopods and the dino radial menu's order picks were not
-  touched.**
+- **Structure radial menus and cryopods were not touched.** Auto and heavy turret settings already
+  worked before this climb.
 - **The new saved data has never been read by a stock server.** Order groups, hotbar defaults and
   custom folders use the property names and layouts in the stock debug symbols; no real save holding
   them was available to compare.
@@ -22,6 +22,16 @@
 - Dino order groups and hotbar defaults survive a server restart (survivor profile).
 - Custom inventory folders (saved in the world file), folder-limited transfer all and drop all.
 - Naming a tame from the text box, holstering to bare hands, repeated radial picks, aiming.
+
+## Menu picks (not counted: they arrive on one call the server already handled)
+
+- A tame's menu: follow distance, targeting range, wandering, mating, ignore whistles, ignore ally
+  look, attack conscious only, collect items, disable harvesting, copy to others of the class within
+  100 m, unclaim and claim. Saved with the dino and pushed to stock clients.
+- Ignore ally look, collect items and targeting range are kept and shown but change nothing yet. Tribe
+  rank pet orders, neuter, baby care and turret mode picks are not handled.
+- "Copy settings to all turrets" works; the PIN-filtered variants and the result message do not.
+- Turret settings and other one-byte values in a stock save were read as their defaults. Fixed.
 
 ## The count
 
@@ -45,4 +55,4 @@ passing at each landing.
 
 ## Next
 
-Turret and dino radial menu picks, then the Ark upload/download calls (the biggest missing block).
+The Ark upload/download calls (the biggest missing block).

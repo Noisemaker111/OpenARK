@@ -634,7 +634,7 @@ pub fn perform_mount_attack(
     }
 
     // 4. With nothing alive in reach, bite a corpse for its meat and hide, else harvest the node ahead.
-    if out.targets_hit == 0u32 {
+    if out.targets_hit == 0u32 && (gp.tame_flags[dino_idx] & TAME_DISABLE_HARVESTING) == 0u8 {
         for j in 0..n {
             if j == dino_idx || j == rider_idx || actors.kind[j] == KIND_PLAYER || gp.is_dead[j] == 0u8 || gp.tame_food_count[j] == 0u32 {
                 continue

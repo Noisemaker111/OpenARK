@@ -149,12 +149,32 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         srv.poll_udp(qfd, gfd, polls)
         let _ = srv.step_simulation_tick(0.5f32)
         assert stocked(srv, turret, spec.ammo_kind) == 18u32
+        // "Copy settings to all turrets" leaves a turret beyond 100 m alone.
+        let near = srv.structures.structures[turret].clone()
+        let near_x = near.x
+        srv.structures.structures[turret].turret.ai = 0u8
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, MULTI_USE_TURRET_AI + 2i32), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let other = srv.structures.structures.len()
+        srv.structures.structures.push(near.clone())
+        srv.structures.structures[other].turret.ai = 0u8
+        srv.structures.structures[other].x = near_x + 500.0f32
+        srv.structures.structures.push(near.clone())
+        srv.structures.structures[other + 1u64].turret.ai = 0u8
+        srv.structures.structures[other + 1u64].x = near_x + 10500.0f32
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, MULTI_USE_TURRET_COPY_SETTINGS), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures[other].turret.ai == 2u8 && srv.structures.structures[other + 1u64].turret.ai == 0u8
+        srv.structures.structures[other].destroyed = true
+        srv.structures.structures[other + 1u64].destroyed = true
 
         assert srv.checkpoint_world_atomic()?.is_some()
         let back = ArkServer.new("Power restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
         back.load_cooked_content("")
         let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
-        assert loaded && back.structures.structures.len() == srv.structures.structures.len()
+        assert loaded && back.structures.structures.len() == srv.structures.structures.len() - 2u64
         let kept = back.structures.structures[turret]
         assert kept.turret.ai == 2u8 && kept.turret.range == 2u8 && kept.processor.active
         let _ = back.step_simulation_tick(0.1f32)

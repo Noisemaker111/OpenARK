@@ -15,6 +15,9 @@ pub const WIRE_LINK_CM: f32 = 30.0f32
 pub const MULTI_USE_TURRET_WARNING: i32 = 0x15aaei32
 pub const MULTI_USE_TURRET_RANGE: i32 = 0x15ab1i32
 pub const MULTI_USE_TURRET_AI: i32 = 0x15ab4i32
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse case 0x15aba, LimitTurretsRange
+pub const MULTI_USE_TURRET_COPY_SETTINGS: i32 = 0x15abai32
+pub const TURRET_COPY_RANGE_CM: f32 = 10000.0f32
 
 @derive(Copy, Eq, Show)
 pub struct SnapPoint {
@@ -385,11 +388,35 @@ pub fn ArkServer.device_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGu
         srv.structures.structures[si].turret.range = (use_idx - MULTI_USE_TURRET_RANGE).to_u8()
     } else if srv.devices[k].turret.is_some() && use_idx >= MULTI_USE_TURRET_AI && use_idx < MULTI_USE_TURRET_AI + 6i32 {
         srv.structures.structures[si].turret.ai = (use_idx - MULTI_USE_TURRET_AI).to_u8()
+    } else if srv.devices[k].turret.is_some() && use_idx == MULTI_USE_TURRET_COPY_SETTINGS {
+        srv.copy_turret_settings(si, team, steam)
     } else {
         return false
     }
     srv.structures.rep_revision += 1u64
     true
+}
+
+/// Gives every friendly turret in range this one's targeting, range, warning and on/off state.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::CopySettingsToTurrentsInRange (0x00a43100), AShooterGameState::LimitTurretsRange 10000
+fn ArkServer.copy_turret_settings(mut srv: ArkServer, from: u64, team: i32, steam: u64) {
+    let from_structure = srv.structures.structures[from]
+    let (x, y, z) = (from_structure.x, from_structure.y, from_structure.z)
+    let settings = (from_structure.turret.range, from_structure.turret.ai, from_structure.turret.warning)
+    let active = from_structure.processor.active
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        let k = s.kind.to_u64()
+        if i == from || s.destroyed || k >= srv.devices.len() || srv.devices[k].turret.is_none() || !is_structure_friendly(s, team, steam) { continue }
+        let dx = s.x - x
+        let dy = s.y - y
+        let dz = s.z - z
+        if dx * dx + dy * dy + dz * dz > TURRET_COPY_RANGE_CM * TURRET_COPY_RANGE_CM { continue }
+        srv.structures.structures[i].turret.range = settings.0
+        srv.structures.structures[i].turret.ai = settings.1
+        srv.structures.structures[i].turret.warning = settings.2
+        srv.structures.structures[i].processor.active = active
+    }
 }
 
 /// Only settings the owner changed, or changed back, are written.
@@ -398,9 +425,9 @@ pub fn save_turret_state(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u6
     let fresh = TurretState.new()
     let changed = t.range != fresh.range || t.ai != fresh.ai || t.warning != fresh.warning
     if !changed && ws_find_prop(save, save.objects[obj_idx], "RangeSetting", 0i32).is_none() { return }
-    ws_set_u16(mut save, mut idx, obj_idx, "RangeSetting", 0i32, t.range.to_u16())
-    ws_set_u16(mut save, mut idx, obj_idx, "AISetting", 0i32, t.ai.to_u16())
-    ws_set_u16(mut save, mut idx, obj_idx, "WarningSetting", 0i32, t.warning.to_u16())
+    ws_set_u8(mut save, mut idx, obj_idx, "RangeSetting", t.range)
+    ws_set_u8(mut save, mut idx, obj_idx, "AISetting", t.ai)
+    ws_set_u8(mut save, mut idx, obj_idx, "WarningSetting", t.warning)
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurret SaveGame RangeSetting, AISetting, WarningSetting

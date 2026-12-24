@@ -1,0 +1,308 @@
+/// A tame's radial menu: the picks a stock client sends as `ServerMultiUse` on it (follow
+/// distance, targeting range, wandering and the other toggles, copy to others of its kind, unclaim
+/// and claim), kept on the dino, pushed to clients and saved with it.
+namespace blood_ark_server
+
+/// `APrimalDinoCharacter::TryMultiUse` use indices.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) UseIndex switch
+pub const MULTI_USE_DINO_UNCLAIM: i32 = 0x79i32
+pub const MULTI_USE_DINO_WANDERING: i32 = 0x9ei32
+pub const MULTI_USE_DINO_COLLECT_VICTIM_ITEMS: i32 = 0x9fi32
+pub const MULTI_USE_DINO_IGNORE_WHISTLES: i32 = 0xa8i32
+pub const MULTI_USE_DINO_DISABLE_HARVESTING: i32 = 0x350ai32
+pub const MULTI_USE_DINO_ONLY_CONSCIOUS: i32 = 0x20fe6i32
+pub const MULTI_USE_DINO_IGNORE_ALLY_LOOK: i32 = 0x2851bi32
+pub const MULTI_USE_DINO_CLAIM: i32 = 0x2b3dbi32
+pub const MULTI_USE_DINO_COPY_BEHAVIOR: i32 = 0x15a42i32
+pub const MULTI_USE_DINO_COPY_HARVEST: i32 = 0x15a43i32
+/// Targeting range levels 2, 1, 0, 3 and follow distance levels 4, 3, 0, 1, 2, in pick order.
+pub const MULTI_USE_DINO_TARGETING_FIRST: i32 = 0x15b02i32
+pub const MULTI_USE_DINO_FOLLOW_FIRST: i32 = 0x15b06i32
+
+/// Bits of `ActorGameplay.tame_flags`, one per stock `APrimalDinoCharacter` bool.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse MulticastProperty names
+pub const TAME_WANDERING: u8 = 1u8
+pub const TAME_IGNORE_WHISTLES: u8 = 2u8
+pub const TAME_IGNORE_ALLY_LOOK: u8 = 4u8
+pub const TAME_ONLY_CONSCIOUS: u8 = 8u8
+pub const TAME_COLLECT_VICTIM_ITEMS: u8 = 16u8
+pub const TAME_DISABLE_HARVESTING: u8 = 32u8
+
+/// The team of a tame nobody owns.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UnclaimDino (0x00672960) ChangeActorTeam
+pub const UNCLAIMED_TEAM: i32 = 2000000000i32
+
+/// How close another tame of the class must stand to take copied settings.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CopySettingsToDinosInRange (0x006eaa60)
+const COPY_SETTINGS_RANGE_CM: f32 = 10000.0f32
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse toggle cases
+priv fn tame_flag_of(use_idx: i32) -> u8 {
+    if use_idx == MULTI_USE_DINO_WANDERING { TAME_WANDERING }
+    else if use_idx == MULTI_USE_DINO_IGNORE_WHISTLES { TAME_IGNORE_WHISTLES }
+    else if use_idx == MULTI_USE_DINO_IGNORE_ALLY_LOOK { TAME_IGNORE_ALLY_LOOK }
+    else if use_idx == MULTI_USE_DINO_ONLY_CONSCIOUS { TAME_ONLY_CONSCIOUS }
+    else if use_idx == MULTI_USE_DINO_COLLECT_VICTIM_ITEMS { TAME_COLLECT_VICTIM_ITEMS }
+    else if use_idx == MULTI_USE_DINO_DISABLE_HARVESTING { TAME_DISABLE_HARVESTING }
+    else { 0u8 }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter property names
+priv fn tame_flag_property(bit: u8) -> str {
+    if bit == TAME_WANDERING { "bEnableTamedWandering" }
+    else if bit == TAME_IGNORE_WHISTLES { "bIgnoreAllWhistles" }
+    else if bit == TAME_IGNORE_ALLY_LOOK { "bIgnoreAllyLook" }
+    else if bit == TAME_ONLY_CONSCIOUS { "bOnlyTargetConscious" }
+    else if bit == TAME_COLLECT_VICTIM_ITEMS { "bCollectVictimItems" }
+    else { "bDisableHarvesting" }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse FollowStoppingDistance cases
+priv fn tame_follow_level_of(use_idx: i32) -> Option<u8> {
+    match use_idx - MULTI_USE_DINO_FOLLOW_FIRST {
+        0i32 => .Some(4u8)
+        1i32 => .Some(3u8)
+        2i32 => .Some(0u8)
+        3i32 => .Some(1u8)
+        4i32 => .Some(2u8)
+        _ => .None
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse TamedAITargetingRange cases
+priv fn tame_targeting_range_of(use_idx: i32) -> Option<u8> {
+    match use_idx - MULTI_USE_DINO_TARGETING_FIRST {
+        0i32 => .Some(2u8)
+        1i32 => .Some(1u8)
+        2i32 => .Some(0u8)
+        3i32 => .Some(3u8)
+        _ => .None
+    }
+}
+
+/// One menu pick on a living tame: the owner team's settings, or anyone claiming an unclaimed one.
+/// False when the pick is not one of these.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20)
+pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool {
+    let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
+    if me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { return false }
+    if use_idx == MULTI_USE_DINO_CLAIM {
+        srv.claim_tame(pi, me, di)
+        return true
+    }
+    if srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[me] { return false }
+    let bit = tame_flag_of(use_idx)
+    if bit != 0u8 {
+        srv.set_tame_flag(di, bit, (srv.gameplay.tame_flags[di] & bit) == 0u8)
+    } else if use_idx == MULTI_USE_TOGGLE_MATING {
+        srv.gameplay.mating_enabled[di] = if srv.gameplay.mating_enabled[di] == 0u8 { 1u8 } else { 0u8 }
+    } else if tame_follow_level_of(use_idx) is .Some(level) {
+        srv.gameplay.follow_level[di] = level
+        srv.multicast_tame(di, "FollowStoppingDistance", tame_byte(level))
+    } else if tame_targeting_range_of(use_idx) is .Some(range) {
+        srv.gameplay.targeting_range[di] = range
+        srv.multicast_tame(di, "TamedAITargetingRange", tame_byte(range))
+    } else if use_idx == MULTI_USE_DINO_UNCLAIM {
+        srv.unclaim_tame(pi, di)
+    } else if use_idx == MULTI_USE_DINO_COPY_BEHAVIOR || use_idx == MULTI_USE_DINO_COPY_HARVEST {
+        srv.copy_tame_settings(me, di, use_idx)
+    } else {
+        return false
+    }
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse toggle then MulticastProperty
+fn ArkServer.set_tame_flag(mut srv: ArkServer, di: u64, bit: u8, on: bool) {
+    let flags = srv.gameplay.tame_flags[di]
+    srv.gameplay.tame_flags[di] = if on { flags | bit } else { flags & (255u8 ^ bit) }
+    let state = srv.gameplay.ai_state[di]
+    if bit == TAME_WANDERING && !on && (state == AI_STATE_IDLE || state == AI_STATE_WANDER) {
+        srv.gameplay.ai_state[di] = AI_STATE_TAMED_FOLLOW
+    }
+    srv.multicast_tame(di, tame_flag_property(bit), tame_byte(if on { 1u8 } else { 0u8 }))
+}
+
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) one serialized byte
+priv fn tame_byte(v: u8) -> Vec<RepPropValue> {
+    let out = Vec.with_capacity<RepPropValue>(1u64)
+    out.push(.Byte { v: v })
+    out
+}
+
+/// Pushes a property the opening bunch alone would replicate to everyone who sees the dino.
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
+fn ArkServer.multicast_tame(mut srv: ArkServer, di: u64, name: str, value: Vec<RepPropValue>) {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].blood_compat { continue }
+        let guid: Option<NetworkGuid> = for k in 0..srv.peers[pi].dino_actor_indices.len() {
+            if srv.peers[pi].dino_actor_indices[k] == di && k < srv.peers[pi].dino_guids.len() { break .Some(srv.peers[pi].dino_guids[k]) }
+        } else { .None }
+        let .Some(g) = guid else { continue }
+        // An int32 count of serialized blocks, then the value.
+        let data = Vec.with_capacity<RepPropValue>(8u64)
+        for byte in 0..4u8 { data.push(.Byte { v: if byte == 0u8 { 1u8 } else { 0u8 } }) }
+        for k in 0..value.len() { data.push(value[k].clone()) }
+        let args = Vec.with_capacity<RepPropValue>(3u64)
+        args.push(.Object { v: g })
+        args.push(.Name { v: .Dynamic { text: name.clone(), number: 0i32 } })
+        args.push(.Array { items: move data })
+        if !srv.send_pc_rpc(pi, "PropertyServerToClients", args) {
+            srv.log_net("[net-dino] pi=$pi could not send $name for dino $di")
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoDescriptiveName the tame's own name first
+priv fn ArkServer.tame_log_name(srv: ArkServer, di: u64) -> str {
+    if di >= srv.metadata.len() { return "" }
+    if srv.metadata[di].tamed_name.is_empty() { srv.metadata[di].class_name.clone() } else { srv.metadata[di].tamed_name.clone() }
+}
+
+/// Unclaiming by admins only, and rank groups that prevent it.
+/// @derived ShooterGameServer.pdb FTribeGovernment::TribeGovern_DinoUnclaimAdminOnly, FTribeRankGroup::bPreventUnclaiming
+fn ArkServer.may_unclaim(srv: ArkServer, pi: u64) -> bool {
+    let .Some((_, ti)) = srv.my_tribe(pi) else { return true }
+    if srv.tribes.is_admin_in(ti, srv.player_id(pi)) { return true }
+    if srv.tribes.tribes[ti].ark_tribe.government()[4] != 0i32 { return false }
+    match srv.limiting_rank(pi) {
+        .Some(g) => g.values[RANK_PREVENT_UNCLAIMING] == 0u8
+        .None => true
+    }
+}
+
+/// Gives the tame up: it stops following and anyone may claim it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x79, APrimalDinoCharacter::UnclaimDino
+fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
+    if !srv.may_unclaim(pi) { return }
+    if srv.my_tribe(pi) is .Some((tid, _)) && srv.peers[pi].player_actor_idx is .Some(me) && me < srv.metadata.len() {
+        let who = srv.metadata[me].player_name.clone()
+        let dino = srv.tame_log_name(di)
+        srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 0, 1\">$who unclaimed '$dino'!</>")
+    }
+    srv.gameplay.targeting_team[di] = UNCLAIMED_TEAM
+    srv.gameplay.follow_target_idx[di] = -1i32
+    srv.gameplay.target_actor_idx[di] = -1i32
+    srv.gameplay.aggro[di] = AggroList.empty()
+    srv.gameplay.ai_state[di] = AI_STATE_TAMED_FOLLOW
+    if di < srv.metadata.len() {
+        srv.metadata[di].tamer_string = ""
+        srv.metadata[di].tribe_name = ""
+    }
+}
+
+/// An unclaimed tame joins the claimer's team and follows them.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x2b3db ChangeActorTeam, ServerDinoOrder FollowMe
+fn ArkServer.claim_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
+    if srv.gameplay.targeting_team[di] != UNCLAIMED_TEAM { return }
+    srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[me]
+    order_dino(mut srv.actors, mut srv.gameplay, di, me, ORDER_FOLLOW, -1i32)
+    if di >= srv.metadata.len() || me >= srv.metadata.len() { return }
+    let who = srv.metadata[me].player_name.clone()
+    let tribe = srv.metadata[me].tribe_name.clone()
+    srv.metadata[di].tamer_string = if tribe.is_empty() { who.clone() } else { tribe.clone() }
+    srv.metadata[di].tribe_name = tribe.clone()
+    if srv.my_tribe(pi) is .Some((tid, _)) {
+        let dino = srv.tame_log_name(di)
+        srv.add_tribe_log(tid, "<RichColor Color=\"1, 0, 1, 1\">$who claimed '$dino'!</>")
+    }
+}
+
+/// Copies one tame's behavior or harvest settings to its team's others of the class nearby.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CopySettingsToDinosInRange, CopySettingsToOtherDino_Implementation
+fn ArkServer.copy_tame_settings(mut srv: ArkServer, me: u64, from: u64, use_idx: i32) {
+    if from >= srv.metadata.len() { return }
+    let class = srv.metadata[from].class_name.clone()
+    let flags = srv.gameplay.tame_flags[from]
+    for di in 0..srv.gameplay.len() {
+        if di == from || di >= srv.actors.len() || di >= srv.metadata.len() || srv.actors.kind[di] == KIND_PLAYER { continue }
+        if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { continue }
+        if srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[from] || srv.metadata[di].class_name != class { continue }
+        let dx = srv.actors.px[di] - srv.actors.px[from]
+        let dy = srv.actors.py[di] - srv.actors.py[from]
+        let dz = srv.actors.pz[di] - srv.actors.pz[from]
+        if dx * dx + dy * dy + dz * dz > COPY_SETTINGS_RANGE_CM * COPY_SETTINGS_RANGE_CM { continue }
+        if use_idx == MULTI_USE_DINO_COPY_HARVEST {
+            srv.set_tame_flag(di, TAME_DISABLE_HARVESTING, (flags & TAME_DISABLE_HARVESTING) != 0u8)
+            continue
+        }
+        if srv.gameplay.follow_target_idx[di] != srv.gameplay.follow_target_idx[from] {
+            order_dino(mut srv.actors, mut srv.gameplay, di, me, ORDER_TOGGLE_FOLLOW, -1i32)
+        }
+        let bit = TAME_WANDERING
+        for _ in 0..5u8 {
+            srv.set_tame_flag(di, bit, (flags & bit) != 0u8)
+            bit = bit * 2u8
+        }
+        srv.gameplay.stance[di] = srv.gameplay.stance[from]
+        srv.gameplay.passive_flee[di] = srv.gameplay.passive_flee[from]
+        srv.gameplay.follow_level[di] = srv.gameplay.follow_level[from]
+        srv.gameplay.targeting_range[di] = srv.gameplay.targeting_range[from]
+        let stance = Vec.with_capacity<RepPropValue>(4u64)
+        stance.push(.Byte { v: srv.gameplay.stance[di] })
+        for _ in 0..3u8 { stance.push(.Byte { v: 0u8 }) }
+        srv.multicast_tame(di, "TamedAggressionLevel", stance)
+        srv.multicast_tame(di, "bPassiveFlee", tame_byte(srv.gameplay.passive_flee[di]))
+        srv.multicast_tame(di, "FollowStoppingDistance", tame_byte(srv.gameplay.follow_level[di]))
+        srv.multicast_tame(di, "TamedAITargetingRange", tame_byte(srv.gameplay.targeting_range[di]))
+    }
+}
+
+/// What the settings change about a tame's thinking: one that wanders with nobody to follow roams
+/// from where it stood, and one that only targets the conscious lets a knocked-out enemy go.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination, APrimalDinoCharacter::TamedProcessOrder bOnlyTargetConscious
+pub fn tame_settings_tick(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, st: u8) -> u8 {
+    if gp.is_tamed[i] == 0u8 { return st }
+    let t = gp.target_actor_idx[i]
+    if (gp.tame_flags[i] & TAME_ONLY_CONSCIOUS) != 0u8 && t >= 0i32 && t.to_u64() < gp.len() && gp.unconscious[t.to_u64()] != 0u8 {
+        gp.target_actor_idx[i] = -1i32
+        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+        return AI_STATE_TAMED_FOLLOW
+    }
+    if (gp.tame_flags[i] & TAME_WANDERING) == 0u8 || st != AI_STATE_TAMED_FOLLOW || gp.follow_target_idx[i] >= 0i32 || gp.rider_actor_idx[i] >= 0i32 { return st }
+    gp.home_x[i] = actors.px[i]
+    gp.home_y[i] = actors.py[i]
+    gp.home_z[i] = actors.pz[i]
+    gp.ai_state[i] = AI_STATE_IDLE
+    AI_STATE_IDLE
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps tamed settings
+pub fn ArkServer.set_tame_setting_props(srv: ArkServer, mut vals: Vec<RepPropValue>, i: u64) {
+    if i >= srv.gameplay.len() || srv.gameplay.is_tamed[i] == 0u8 { return }
+    let bit = TAME_WANDERING
+    for _ in 0..6u8 {
+        let _ = srv.layout_dino.set_by_name(mut vals, tame_flag_property(bit), .Bool { v: (srv.gameplay.tame_flags[i] & bit) != 0u8 })
+        bit = bit * 2u8
+    }
+    let _ = srv.layout_dino.set_by_name(mut vals, "bPassiveFlee", .Bool { v: srv.gameplay.passive_flee[i] != 0u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "TamedAggressionLevel", .Int32 { v: srv.gameplay.stance[i].to_u32().to_i32() })
+    let _ = srv.layout_dino.set_by_name(mut vals, "FollowStoppingDistance", .Byte { v: srv.gameplay.follow_level[i] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "TamedAITargetingRange", .Byte { v: srv.gameplay.targeting_range[i] })
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter SaveGame properties
+pub fn save_tame_settings(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, gp: ActorGameplay.SoA, i: u64) {
+    if gp.is_tamed[i] == 0u8 { return }
+    let bit = TAME_WANDERING
+    for _ in 0..6u8 {
+        ws_set_bool(mut save, mut idx, obj_idx, tame_flag_property(bit), 0i32, (gp.tame_flags[i] & bit) != 0u8)
+        bit = bit * 2u8
+    }
+    ws_set_bool(mut save, mut idx, obj_idx, "bPassiveFlee", 0i32, gp.passive_flee[i] != 0u8)
+    ws_set_u8(mut save, mut idx, obj_idx, "FollowStoppingDistance", gp.follow_level[i])
+    ws_set_u8(mut save, mut idx, obj_idx, "TamedAITargetingRange", gp.targeting_range[i])
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter SaveGame properties
+pub fn load_tame_settings(save: ArkSave, obj: SaveObject, mut row: ActorGameplay) {
+    let bit = TAME_WANDERING
+    for _ in 0..6u8 {
+        if (ws_read_bool(save, obj, tame_flag_property(bit), 0i32) ?? false) { row.tame_flags = row.tame_flags | bit }
+        bit = bit * 2u8
+    }
+    row.passive_flee = if (ws_read_bool(save, obj, "bPassiveFlee", 0i32) ?? false) { 1u8 } else { 0u8 }
+    row.follow_level = (ws_read_i64(save, obj, "FollowStoppingDistance", 0i32) ?? 0i64).to_u8()
+    row.targeting_range = (ws_read_i64(save, obj, "TamedAITargetingRange", 0i32) ?? 0i64).to_u8()
+}

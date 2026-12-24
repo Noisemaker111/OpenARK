@@ -155,13 +155,15 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         if !srv.metadata[actor_idx].tamed_name.is_empty() {
             let _ = srv.layout_dino.set_by_name(mut vals, "TamedName", .Str { v: srv.metadata[actor_idx].tamed_name.clone() })
         }
-        if !srv.metadata[actor_idx].tamer_string.is_empty() {
+        let owned = actor_idx < srv.gameplay.len() && srv.gameplay.is_tamed[actor_idx] != 0u8
+        if owned || !srv.metadata[actor_idx].tamer_string.is_empty() {
             let _ = srv.layout_dino.set_by_name(mut vals, "TamerString", .Str { v: srv.metadata[actor_idx].tamer_string.clone() })
         }
-        if !srv.metadata[actor_idx].tribe_name.is_empty() {
+        if owned || !srv.metadata[actor_idx].tribe_name.is_empty() {
             let _ = srv.layout_dino.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
         }
     }
+    srv.set_tame_setting_props(mut vals, actor_idx)
     vals
 }
 
