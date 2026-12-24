@@ -406,6 +406,8 @@ fn upsert_item_save_object(
             ws_set_u32(mut save, mut idx, oi, "ItemQuantity", 0i32, it.quantity)
             ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
             ws_set_f32(mut save, mut idx, oi, "ItemDurability", 0i32, it.durability)
+            ws_set_u32(mut save, mut idx, oi, "WeaponClipAmmo", 0i32, it.clip.rounds.to_u32())
+            ws_set_u32(mut save, mut idx, oi, "BloodClipAmmoKind", 0i32, it.clip.ammo_kind.to_u32())
             ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
@@ -438,6 +440,8 @@ fn upsert_item_save_object(
     ws_set_u32(mut save, mut idx, new_idx, "ItemQuantity", 0i32, it.quantity)
     ws_set_i32(mut save, mut idx, new_idx, "SlotIndex", 0i32, it.slot_index)
     ws_set_f32(mut save, mut idx, new_idx, "ItemDurability", 0i32, it.durability)
+    ws_set_u32(mut save, mut idx, new_idx, "WeaponClipAmmo", 0i32, it.clip.rounds.to_u32())
+    ws_set_u32(mut save, mut idx, new_idx, "BloodClipAmmoKind", 0i32, it.clip.ammo_kind.to_u32())
     ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
@@ -1180,6 +1184,10 @@ fn hydrate_inventory_from_save_object(
             allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
             next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
             last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
+            clip: WeaponClip {
+                rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
+                ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? 0u64).to_u16(),
+            },
         })
         if eq {
             inv.equipped_item_id = .Some(iid)

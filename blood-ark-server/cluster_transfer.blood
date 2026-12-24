@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 2u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 3u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 
@@ -90,6 +90,8 @@ pub struct TransferredItem {
     pub spoil_utc: f64
     /// The item's `LastSpoilingTime` period.
     pub spoil_period: f64
+    /// A weapon's loaded rounds and chosen ammunition (version 3).
+    pub clip: WeaponClip
 }
 
 /// Complete cross-cluster survivor snapshot (profile stats, engrams, inventory & cryopods).
@@ -209,6 +211,8 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         push_len_str(mut b, it.cryo_name)
         b.push_u64_le(it.spoil_utc.to_bits())
         b.push_u64_le(it.spoil_period.to_bits())
+        b.push_u16_le(it.clip.rounds)
+        b.push_u16_le(it.clip.ammo_kind)
     }
 }
 
@@ -270,8 +274,16 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let cryo_name = read_len_str_at(raw, mut pos)?
         let spoil_utc = std.f64.from_bits(read_u64_at(raw, mut pos)?)
         let spoil_period = std.f64.from_bits(read_u64_at(raw, mut pos)?)
+        // Version 2 archives were written before weapons held rounds.
+        let clip = if std.bytes.load_u16_le(raw, 4u64) >= 3u16 {
+            let rounds = read_u16_at(raw, mut pos)?
+            WeaponClip { rounds, ammo_kind: read_u16_at(raw, mut pos)? }
+        } else {
+            WeaponClip.empty()
+        }
         out.push(TransferredItem {
             kind,
+            clip,
             quantity,
             slot_index,
             durability,
@@ -306,7 +318,7 @@ priv fn unwrap_and_verify(raw: [u8], expected_kind: u8) -> u64 fails { ClusterEr
         fail cerr("bad cluster archive magic")
     }
     let ver = std.bytes.load_u16_le(raw, 4u64)
-    if ver != CLUSTER_ARCHIVE_VERSION {
+    if ver != CLUSTER_ARCHIVE_VERSION && ver != 2u16 {
         fail cerr("unsupported cluster archive version $ver")
     }
     let kind = raw[6]
@@ -742,6 +754,7 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory, world_now: f64, utc_n
             cryo_name: if it.kind == ITEM_CRYOPOD { "CryoPoddedDino" } else { "" },
             spoil_utc: if it.last_spoil > 0.0 { utc_now + (it.next_spoil - world_now) } else { 0.0 },
             spoil_period: it.last_spoil,
+            clip: it.clip,
         })
     }
     out
@@ -759,7 +772,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
         if it.is_engram || !it.allow_removal {
             kept.push(InventoryItem {
                 id: it.id, kind: it.kind, quantity: it.quantity, slot_index: it.slot_index,
-                durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint,
+                durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint, clip: it.clip,
                 is_engram: it.is_engram, allow_removal: it.allow_removal,
                 next_spoil: it.next_spoil, last_spoil: it.last_spoil,
             })
@@ -773,6 +786,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
         let (iid, _, _) = inv.add_item_with_stack_cap(ti.kind, ti.quantity, ti.slot_index, 1u32)
         if inv.find_by_id(iid) is .Some(slot) {
             inv.items[slot].durability = ti.durability
+            inv.items[slot].clip = ti.clip
             inv.items[slot].equipped = ti.equipped
             if ti.spoil_period > 0.0 {
                 let left = ti.spoil_utc - utc_now

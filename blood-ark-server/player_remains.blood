@@ -351,7 +351,7 @@ priv fn ArkServer.hand_over_pawn(mut srv: ArkServer, pi: u64) {
 /// Restarts survivor `pi` at `pt`: a new pawn with a new inventory component; engrams, implant,
 /// level and XP carry over, and the corpse stays behind.
 /// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0)
-pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f32) {
+pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f32) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] == 0u8 { return }
     // Deaths that did not come through `kill_player_actor` leave their corpse now.

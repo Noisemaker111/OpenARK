@@ -225,6 +225,7 @@ pub struct ArkServer {
     /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
+    pub ranged: RangedState
     pub respawns: ResourceRespawns
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
@@ -272,6 +273,7 @@ pub fn ArkServer.new(
     add_death_rpcs(mut pc_net_cache)
     add_equip_remote_rpc(mut pc_net_cache)
     add_tribe_log_rpcs(mut pc_net_cache)
+    add_ammo_choice_rpc(mut pc_net_cache)
     let ps_net_cache = build_player_state_net_cache()
     add_tribe_member_rpcs(mut ps_net_cache)
     let dino_net_cache = build_dino_character_net_cache()
@@ -418,6 +420,7 @@ pub fn ArkServer.new(
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
+        ranged: RangedState.new(),
         respawns: ResourceRespawns.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
@@ -759,6 +762,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.hold_crowded_respawns(dt)
     let _ = srv.foliage.step_regrowth(dt)
     srv.step_structure_repairs(dt)
+    srv.step_ranged(dt)
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)

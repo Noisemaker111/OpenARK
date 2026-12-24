@@ -145,7 +145,7 @@ pub const ITEM_CANTEEN: u16 = 90u16
 pub const ITEM_TINTOBERRY: u16 = 91u16
 pub const ITEM_MEDICAL_BREW: u16 = 92u16
 pub const ITEM_PRESERVING_BIN: u16 = 93u16
-pub const MAX_ITEM_KIND: u16 = ITEM_COOKED_SADDLE_LAST
+pub const MAX_ITEM_KIND: u16 = ITEM_RANGED_LAST
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -1086,28 +1086,10 @@ pub fn item_uses_stats(kind: u16) -> bool {
         || kind == ITEM_WOODEN_CLUB
         || kind == ITEM_BOW
         || kind == ITEM_TORCH
-        || kind == ITEM_TEK_RIFLE
+        || kind == ITEM_TEK_RIFLE || is_gun_item(kind)
         || kind == ITEM_TEK_HELMET
         || (kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE)
         || kind == ITEM_TEK_REX_SADDLE
-}
-
-/// One item stack inside an actor's `UPrimalInventoryComponent`.
-@derive(Copy, Eq, Show)
-pub struct InventoryItem {
-    pub id: ItemNetId
-    pub kind: u16
-    pub quantity: u32
-    pub slot_index: i32
-    pub durability: f32
-    pub equipped: bool
-    pub is_blueprint: bool
-    pub is_engram: bool
-    pub allow_removal: bool
-    /// World seconds at which the next unit spoils, and the full period that was applied.
-    /// Both zero until the first refresh of a spoiling stack.
-    pub next_spoil: f64
-    pub last_spoil: f64
 }
 
 /// Complete inventory, hotbar, equipped weapon, and unlocked engrams for one actor (player or dino).
@@ -1212,7 +1194,7 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_engram: true,
         allow_removal: false,
         next_spoil: 0.0,
-        last_spoil: 0.0,
+        last_spoil: 0.0, clip: WeaponClip.empty(),
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1259,7 +1241,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
         next_spoil: 0.0,
-        last_spoil: 0.0,
+        last_spoil: 0.0, clip: WeaponClip.empty(),
     })
     (id, qty, true)
 }
@@ -1306,7 +1288,7 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_engram: false,
             allow_removal: false,
             next_spoil: 0.0,
-            last_spoil: 0.0,
+            last_spoil: 0.0, clip: WeaponClip.empty(),
         })
     }
     // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with

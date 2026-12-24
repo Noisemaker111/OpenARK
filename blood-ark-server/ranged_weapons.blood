@@ -1,0 +1,552 @@
+/// Bows, thrown spears and guns over the stock weapon RPCs: clips, ammunition, durability,
+/// projectiles, hitscan reports and the torpor that follows a tranquilizer.
+namespace blood_ark_server
+
+/// What one survivor's held weapon is doing.
+@derive(Copy, Eq, Show)
+pub struct ShooterState {
+    pub ready_at: f64
+    pub pulled_at: f64
+}
+
+@derive(Copy, Eq, Show)
+pub struct LiveProjectile {
+    pub owner: u64
+    pub profile: u64
+    pub pos: Vec3
+    pub vel: Vec3
+    pub left: f32
+}
+
+@derive(Copy, Eq, Show)
+pub struct PendingTorpor {
+    pub victim: u64
+    pub attacker: u64
+    pub per_sec: f32
+    pub left: f32
+}
+
+pub struct RangedState {
+    pub profiles: Vec<RangedProfile>
+    pub shooters: Map<u64, ShooterState>
+    pub projectiles: Vec<LiveProjectile>
+    pub torpor: Vec<PendingTorpor>
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::LastFireTime, AShooterProjectile actors and timed torpor modifiers, none live at start
+pub fn RangedState.new() -> RangedState {
+    RangedState {
+        profiles: Vec.new<RangedProfile>(),
+        shooters: Map.new<u64, ShooterState>(),
+        projectiles: Vec.new<LiveProjectile>(),
+        torpor: Vec.new<PendingTorpor>(),
+    }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterWeapon ClientSetClipAmmo 35, ClientStartReload 39
+priv fn add_clip_rpcs(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(2u64)
+    p.push(RpcParamDef { name: "Ammo", ty: .Int32 })
+    p.push(RpcParamDef { name: "bIsClip", ty: .Bool })
+    c.add_rpc(35u32, "ClientSetClipAmmo", 0x01020CC0u32, move p)
+    c.add_rpc(39u32, "ClientStartReload", 0x01020CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Instant::ServerNotifyShot_Implementation (0x00f9cf30) Impacts, ShootDirs
+priv fn hit_params(mut p: Vec<RpcParamDef>) {
+    p.push(RpcParamDef { name: "Impacts", ty: .DynamicArray { elem: .HitResult } })
+    p.push(RpcParamDef { name: "ShootDirs", ty: .DynamicArray { elem: .NormalVector } })
+}
+
+/// The net cache of the class behind a held item: the RPC index width depends on it.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterWeapon_Instant (max 60), PrimalWeaponBow (max 63)
+pub fn ranged_weapon_net_cache(kind: u16) -> ClassNetCache {
+    let base = build_shooter_weapon_net_cache()
+    add_clip_rpcs(mut base)
+    if is_gun_item(kind) {
+        base.max_field_index = 60u32
+        let shot = Vec.new<RpcParamDef>()
+        hit_params(mut shot)
+        base.add_rpc(57u32, "ServerNotifyShot", 0x00280CC0u32, move shot)
+        let origin = Vec.new<RpcParamDef>()
+        origin.push(RpcParamDef { name: "Origin", ty: .Vector })
+        hit_params(mut origin)
+        base.add_rpc(58u32, "ServerNotifyShotOrigin", 0x00A80CC0u32, move origin)
+        return base
+    }
+    if kind == ITEM_BOW || kind == ITEM_SPEAR {
+        base.max_field_index = 63u32
+        let ex = Vec.new<RpcParamDef>()
+        ex.push(RpcParamDef { name: "Origin", ty: .Vector })
+        ex.push(RpcParamDef { name: "ShootDir", ty: .NormalVector })
+        ex.push(RpcParamDef { name: "Speed", ty: .Float })
+        ex.push(RpcParamDef { name: "RandomSeed", ty: .Int32 })
+        base.add_rpc(59u32, "ServerFireProjectileEx", 0x00A80CC0u32, move ex)
+        let pull = Vec.new<RpcParamDef>()
+        pull.push(RpcParamDef { name: "bIsPulling", ty: .Bool })
+        base.add_rpc(62u32, "ServerSetPullString", 0x00280CC0u32, move pull)
+        return base
+    }
+    base
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerRequestInventoryUseItemWithItem 310
+pub fn add_ammo_choice_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(4u64)
+    p.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    p.push(RpcParamDef { name: "ItemID1", ty: .Struct { kind: .ItemNetId } })
+    p.push(RpcParamDef { name: "ItemID2", ty: .Struct { kind: .ItemNetId } })
+    p.push(RpcParamDef { name: "AdditionalData", ty: .Int32 })
+    c.add_rpc(310u32, "ServerRequestInventoryUseItemWithItem", 0x00220CC0u32, move p)
+}
+
+/// @derived ShooterGame/Content WeapBow, WeapSpear (PrimalWeaponBow), WeapGun, WeapOneShotRifle (ShooterWeapon_Instant)
+fn is_ranged_kind(kind: u16) -> bool {
+    kind == ITEM_BOW || kind == ITEM_SPEAR || is_gun_item(kind)
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (0x00f4d1b0) counts the owner's ammo item quantity
+priv fn ArkServer.ammo_count(srv: ArkServer, ai: u64, kind: u16) -> u32 {
+    let n = 0u32
+    for i in 0..srv.inventories[ai].items.len() {
+        let it = srv.inventories[ai].items[i]
+        if it.kind == kind && !it.is_engram && !it.is_blueprint { n = n + it.quantity }
+    }
+    n
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedPrimalItem
+priv fn ArkServer.held_slot(srv: ArkServer, ai: u64) -> Option<u64> {
+    if ai >= srv.inventories.len() { return .None }
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return .None }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return .None }
+    if !is_ranged_kind(srv.inventories[ai].items[slot].kind) { return .None }
+    .Some(slot)
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedPrimalItem class
+priv fn ArkServer.held_kind(srv: ArkServer, ai: u64) -> u16 {
+    match srv.held_slot(ai) { .Some(slot) => srv.inventories[ai].items[slot].kind, .None => ITEM_NONE }
+}
+
+/// Index of the cached profile for `weapon_kind` loaded with `ammo_kind`; `None` when unusable.
+/// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate defaults, read once per weapon and ammo
+pub fn ArkServer.ranged_profile(mut srv: ArkServer, weapon_kind: u16, ammo_kind: u16) -> Option<u64> needs { std.sys.Fs } {
+    let key = weapon_kind.to_u32() * 65536u32 + ammo_kind.to_u32()
+    for i in 0..srv.ranged.profiles.len() {
+        if srv.ranged.profiles[i].key == key { return if srv.ranged.profiles[i].usable { .Some(i) } else { .None } }
+    }
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() {
+        srv.not_1to1("ranged-without-content", "no cooked content, so no ranged weapon fires")
+        return .None
+    }
+    let loaded = load_ranged_profile(roots, key, package_of_class_path(item_spec(weapon_kind).blueprint_path), ammo_kind)
+    let usable = loaded.usable
+    if usable {
+        srv.not_1to1("ranged:${loaded.weapon_class}", "no head or weak-point multipliers, arrow speed damage factors, spread or arrow pickup")
+    }
+    srv.ranged.profiles.push(move loaded)
+    if usable { .Some(srv.ranged.profiles.len() - 1u64) } else { .None }
+}
+
+/// The archetype to spawn when the held item is a gun or has other ammunition chosen.
+/// @derived ShooterGame/Content PrimalItemAmmo_* AmmoSupportDragOntoWeaponItemWeaponTemplate spawns that weapon class
+pub fn ArkServer.ranged_archetype(mut srv: ArkServer, pi: u64, weapon_kind: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    let .Some(slot) = srv.held_slot(ai) else { return .None }
+    if srv.inventories[ai].items[slot].kind != weapon_kind { return .None }
+    let ammo = srv.inventories[ai].items[slot].clip.ammo_kind
+    if !is_gun_item(weapon_kind) && ammo == ITEM_NONE { return .None }
+    let .Some(p) = srv.ranged_profile(weapon_kind, ammo) else { return .None }
+    let package = srv.ranged.profiles[p].weapon_package.clone()
+    let class = srv.ranged.profiles[p].weapon_class.clone()
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    .Some(archetype)
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::ClientSetClipAmmo (Ammo, bIsClip)
+priv fn ArkServer.send_clip(mut srv: ArkServer, pi: u64, rounds: u16) {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Int32 { v: rounds.to_i32() })
+    args.push(.Bool { v: true })
+    let _ = srv.send_weapon_rpc(pi, "ClientSetClipAmmo", args)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UpdatedItem sends ClientAddActorItem
+priv fn ArkServer.resend_item(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) {
+    let args = srv.encode_client_add_item_for_peer(pi, srv.peers[pi].inv_comp_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+}
+
+/// Takes `qty` of ammunition `kind` out of the survivor's stacks.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0)
+priv fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
+    let inv_guid = srv.peers[pi].inv_comp_guid
+    let left = qty
+    while left > 0u32 {
+        let found: Option<(ItemNetId, u32)> = for i in 0..srv.inventories[ai].items.len() {
+            let it = srv.inventories[ai].items[i]
+            if it.kind == kind && !it.is_engram && !it.is_blueprint { break .Some((it.id, it.quantity)) }
+        } else { .None }
+        let .Some((id, have)) = found else { break }
+        let take = if have < left { have } else { left }
+        let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(id, take) else { break }
+        left = left - take
+        if rem == 0u32 {
+            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false))
+        } else {
+            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, id, rem.to_i32()))
+        }
+    }
+    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+}
+
+/// Fills the held clip from the inventory.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (0x00f4d1b0), bConsumeAmmoItemOnReload
+pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let .Some(slot) = srv.held_slot(ai) else { return }
+    let item = srv.inventories[ai].items[slot]
+    let .Some(p) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return }
+    let s = srv.ranged.profiles[p].stats
+    let have = srv.ammo_count(ai, s.ammo_kind)
+    let room = if item.clip.rounds >= s.clip_size { 0u32 } else { (s.clip_size - item.clip.rounds).to_u32() }
+    let add = if s.consume_on_reload {
+        if have < room { have } else { room }
+    } else {
+        let fit = if have < s.clip_size.to_u32() { have } else { s.clip_size.to_u32() }
+        if fit > item.clip.rounds.to_u32() { fit - item.clip.rounds.to_u32() } else { 0u32 }
+    }
+    if add > 0u32 {
+        srv.inventories[ai].items[slot].clip.rounds = item.clip.rounds + add.to_u16()
+        if s.consume_on_reload { srv.take_ammo(pi, ai, s.ammo_kind, add) }
+        let now = srv.world_time_secs()
+        let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
+        state.ready_at = now + s.reload_secs.to_f64()
+        srv.ranged.shooters.insert(pi, state)
+        let _ = srv.send_weapon_rpc(pi, "ClientStartReload", Vec.new<RepPropValue>())
+    }
+    let .Some(now_slot) = srv.held_slot(ai) else { return }
+    srv.send_clip(pi, srv.inventories[ai].items[now_slot].clip.rounds)
+}
+
+/// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.
+/// @derived ShooterGameServer.pdb AShooterWeapon::UseAmmo (0x00f4bb60), GetConsumeDurabilityPerShot (0x00f4d110)
+priv fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> needs { std.sys.Fs } {
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return .None }
+    let .Some(slot) = srv.held_slot(ai) else { return .None }
+    let item = srv.inventories[ai].items[slot]
+    let .Some(p) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return .None }
+    let s = srv.ranged.profiles[p].stats
+    let now = srv.world_time_secs()
+    let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
+    if item.clip.rounds == 0u16 || now < state.ready_at { return .None }
+    if item_uses_stats(item.kind) && item.durability <= 0.0f32 { return .None }
+    state.ready_at = now + s.time_between.to_f64()
+    srv.ranged.shooters.insert(pi, state)
+    let rounds = item.clip.rounds - 1u16
+    srv.inventories[ai].items[slot].clip.rounds = rounds
+    if item_uses_stats(item.kind) {
+        srv.inventories[ai].items[slot].durability = std.f32.max(item.durability - s.durability_per_shot, 0.0f32)
+        srv.resend_item(pi, ai, slot)
+    }
+    if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
+    srv.send_clip(pi, rounds)
+    .Some(p)
+}
+
+/// An empty clip reloads by itself; a thrown-away stack leaves the survivor bare-handed.
+/// @derived ShooterGameServer.pdb AShooterWeapon::UseAmmo (0x00f4bb60) reload on an empty clip
+priv fn ArkServer.after_shot(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    if srv.held_slot(ai) is .Some(slot) {
+        if srv.inventories[ai].items[slot].clip.rounds == 0u16 { srv.reload_held_weapon(pi) }
+    } else {
+        srv.inventories[ai].equipped_item_id = .None
+        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetPawnViewLocation (0x00ba2d10)
+priv fn ArkServer.eye_of(srv: ArkServer, ai: u64) -> Vec3 {
+    Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter capsule component, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
+priv fn ArkServer.body_of(srv: ArkServer, j: u64) -> (Vec3, CharacterCollisionShape) {
+    if srv.actors.kind[j] == KIND_PLAYER {
+        let shape = character_collision_shape(srv.character_shapes, 0u16)
+        shape.radius = SURVIVOR_CAPSULE_RADIUS
+        shape.half_height = SURVIVOR_CAPSULE_HALF_HEIGHT
+        return (Vec3.new(srv.actors.px[j], srv.actors.py[j], srv.actors.pz[j]), shape)
+    }
+    (srv.dino_replicated_pos(j), character_collision_shape(srv.character_shapes, srv.gameplay.species_id[j]))
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage rejects friendly fire on the same team
+priv fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
+    if j == ai || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
+    !(srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] && (srv.gameplay.is_tamed[j] != 0u8 || srv.actors.kind[j] == KIND_PLAYER))
+}
+
+/// Damage, torpor and kill credit for one hit on a creature or survivor.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (torpor follows the damage dealt)
+priv fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64) {
+    let s = srv.ranged.profiles[p].stats
+    // Ranged damage does not scale with the melee stat that `apply_damage_and_torpor` applies.
+    let melee = if srv.gameplay.melee_damage_mult[ai] > 0.0f32 { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
+    let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let hit = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, victim, ai.to_i32(), s.damage / melee, s.damage * s.torpor_now / melee, mults)
+    srv.total_weapon_hits += 1u64
+    if !hit.killed && s.torpor_later > 0.0f32 && s.torpor_secs > 0.0f32 {
+        let total = s.damage * s.torpor_later / melee
+        srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
+    }
+    if hit.killed || hit.knocked_out {
+        if hit.killed { srv.gameplay.tame_food_count[victim] = 2u32 }
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].player_actor_idx == .Some(ai) {
+                let _ = srv.award_player_xp(pi, ai, if hit.killed { 12.0f32 } else { 8.0f32 })
+                break
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::AdjustDamage (0x00a6aa10)
+priv fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) {
+    let kind = srv.structures.structures[idx].kind.to_u64()
+    if kind >= srv.structure_profiles.len() { return }
+    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[ai]
+    let damage = 0.0f32
+    if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(srv.ranged.profiles[p].structure, target, friendly) }
+    if damage > 0.0f32 { srv.damage_structure(idx, damage) }
+}
+
+/// Where the segment enters a structure's box, as a share of its length.
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70), stood in by the structure's oriented box
+priv fn ArkServer.structure_on_segment(srv: ArkServer, start: Vec3, delta: Vec3, idx: u64) -> Option<f32> {
+    let st = srv.structures.structures[idx]
+    if st.destroyed { return .None }
+    let spec = structure_spec(st.kind)
+    let c = std.f32.cos(st.yaw * 0.017453292f32)
+    let n = std.f32.sin(st.yaw * 0.017453292f32)
+    let rx = start.x - st.x
+    let ry = start.y - st.y
+    let origin = [rx * c + ry * n, ry * c - rx * n, start.z - st.z]
+    let dir = [delta.x * c + delta.y * n, delta.y * c - delta.x * n, delta.z]
+    let half = [spec.half_x, spec.half_y, spec.half_z]
+    let enter = 0.0f32
+    let exit = 1.0f32
+    for k in 0..3u64 {
+        if dir[k] == 0.0f32 {
+            if origin[k] < -half[k] || origin[k] > half[k] { return .None }
+            continue
+        }
+        let a = (-half[k] - origin[k]) / dir[k]
+        let b = (half[k] - origin[k]) / dir[k]
+        enter = std.f32.max(enter, std.f32.min(a, b))
+        exit = std.f32.min(exit, std.f32.max(a, b))
+        if enter > exit { return .None }
+    }
+    .Some(enter)
+}
+
+/// @derived ShooterGameServer.pdb APrimalWeaponBow::DoFireProjectile (0x00aaecb0), ServerClampProjectileSpeed (0x00aaef50), AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation (0x00fb8cf0)
+priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if args.len() < 3u64 { return }
+    let .Vector { v: origin } = args[0] else { return }
+    let .Vector { v: dir } = args[1] else { return }
+    let .Float { v: speed } = args[2] else { return }
+    let len = std.f32.sqrt(dir.len_sq())
+    if len <= 0.0f32 || !(speed >= 0.0f32) { return }
+    let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
+    let .Some(p) = srv.spend_round(pi, ai) else { return }
+    let s = srv.ranged.profiles[p].stats
+    let drawn = if state.pulled_at < 0.0 || s.pull_secs <= 0.0f32 { 0.0f32 } else { std.f32.min((srv.world_time_secs() - state.pulled_at).to_f32() / s.pull_secs, 1.0f32) }
+    let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)
+    let eye = srv.eye_of(ai)
+    let from = if origin.sub(eye).len_sq() <= s.origin_error * s.origin_error { origin } else { eye }
+    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs })
+    if srv.ranged.shooters.lookup(pi) is .Some(after) {
+        after.pulled_at = -1.0
+        srv.ranged.shooters.insert(pi, after)
+    }
+    srv.after_shot(pi, ai)
+}
+
+/// The client reports what its trace hit; the server checks range, aim, cover and the target.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Instant::ServerNotifyShot_Implementation (0x00f9cf30), ProcessInstantHit_Confirmed (0x00fa5180)
+priv fn ArkServer.notify_shot(mut srv: ArkServer, pi: u64, impacts: RepPropValue, dirs: RepPropValue) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let .Some(p) = srv.spend_round(pi, ai) else { return }
+    let s = srv.ranged.profiles[p].stats
+    if impacts is .Array { items } {
+        if !items.is_empty() && items[0] is .Struct { fields } && fields.len() == 15u64 {
+            if fields[5] is .Vector { v: point } && fields[12] is .Object { v: target } {
+                let eye = srv.eye_of(ai)
+                let ray = point.sub(eye)
+                let dist = std.f32.sqrt(ray.len_sq())
+                let aimed = if dirs is .Array { items: d } {
+                    if !d.is_empty() && d[0] is .Vector { v: dir } { dist > 0.0f32 && dir.dot(ray) / dist >= s.view_dot } else { false }
+                } else { false }
+                if aimed && dist <= s.range { srv.confirm_hit(ai, p, eye, point, target) }
+            }
+        }
+    }
+    srv.after_shot(pi, ai)
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Instant::ProcessInstantHit_Confirmed (0x00fa5180), ClientSideHitLeeway
+priv fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: Vec3, target: NetworkGuid) {
+    let s = srv.ranged.profiles[p].stats
+    if srv.structures.find_by_guid(target) is .Some(idx) {
+        let st = srv.structures.structures[idx]
+        let spec = structure_spec(st.kind)
+        let reach = std.f32.max(spec.half_x, spec.half_y) + spec.half_z + s.leeway
+        if point.sub(Vec3.new(st.x, st.y, st.z)).len_sq() <= reach * reach { srv.ranged_hit_structure(ai, idx, p) }
+        return
+    }
+    let victim: Option<u64> = if srv.survivor_of(target) is .Some((_, actor)) { .Some(actor) } else {
+        let found: Option<u64> = .None
+        for q in 0..srv.peers.len() {
+            for k in 0..srv.peers[q].dino_guids.len() {
+                if srv.peers[q].dino_guids[k] == target && k < srv.peers[q].dino_actor_indices.len() { found = .Some(srv.peers[q].dino_actor_indices[k]) }
+            }
+        }
+        found
+    }
+    let .Some(j) = victim else { return }
+    if j >= srv.actors.len() || !srv.can_be_shot(ai, j) { return }
+    let (center, shape) = srv.body_of(j)
+    let reach = shape.half_height + shape.radius + s.leeway
+    if point.sub(center).len_sq() > reach * reach { return }
+    if srv.collision.raycast(eye, point.sub(eye), 0.98f32).is_some() { return }
+    srv.ranged_hit(ai, j, p)
+}
+
+/// One stock weapon-actor RPC from a survivor holding a bow, spear or gun. False leaves it to the
+/// melee handling.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ServerStartFire, ServerStartReload_Implementation (0x00f4b2b0), APrimalWeaponBow::ServerSetPullString_Implementation (0x00aae5d0)
+pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    if srv.held_slot(ai).is_none() { return false }
+    let name = rpc.function_name
+    if name == "ServerStartReload" {
+        srv.reload_held_weapon(pi)
+    } else if name == "ServerFireProjectileEx" {
+        srv.fire_projectile(pi, rpc.args)
+    } else if name == "ServerNotifyShot" && rpc.args.len() == 2u64 {
+        srv.notify_shot(pi, rpc.args[0].dup(), rpc.args[1].dup())
+    } else if name == "ServerNotifyShotOrigin" && rpc.args.len() == 3u64 {
+        srv.notify_shot(pi, rpc.args[1].dup(), rpc.args[2].dup())
+    } else if (name == "ServerStartFire" && srv.held_kind(ai) == ITEM_SPEAR) || (name == "ServerStopFire" && srv.held_kind(ai) == ITEM_SPEAR) {
+        // A spear's own trigger is its thrust, handled with the other melee weapons.
+        return false
+    } else if name == "ServerStartFire" || name == "ServerSetPullString" {
+        let pulling = name == "ServerStartFire" || (!rpc.args.is_empty() && rpc.args[0] is .Bool { v: true })
+        let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
+        if !pulling { state.pulled_at = -1.0 } else if state.pulled_at < 0.0 { state.pulled_at = srv.world_time_secs() }
+        srv.ranged.shooters.insert(pi, state)
+    } else if name != "ServerStopFire" && name != "ServerStartAltFire" && name != "ServerStopAltFire" {
+        return false
+    }
+    true
+}
+
+/// Dragging ammunition onto a weapon makes it the weapon's ammunition; loaded rounds return.
+/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0)
+pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.inventories.len() || args.len() < 3u64 { return }
+    let .Some(first) = parse_item_net_id(args[1].dup()) else { return }
+    let .Some(second) = parse_item_net_id(args[2].dup()) else { return }
+    let .Some(a) = srv.inventories[ai].find_by_id(first) else { return }
+    let .Some(b) = srv.inventories[ai].find_by_id(second) else { return }
+    let (weapon, ammo) = if is_ranged_kind(srv.inventories[ai].items[a].kind) { (a, b) } else { (b, a) }
+    let item = srv.inventories[ai].items[weapon]
+    let chosen = srv.inventories[ai].items[ammo].kind
+    if !is_ranged_kind(item.kind) || srv.ranged_profile(item.kind, chosen).is_none() { return }
+    let .Some(old) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return }
+    let loaded = srv.ranged.profiles[old].stats
+    if loaded.ammo_kind == chosen { return }
+    srv.inventories[ai].items[weapon].clip = WeaponClip { rounds: 0u16, ammo_kind: chosen }
+    if loaded.consume_on_reload && item.clip.rounds > 0u16 {
+        srv.grant_player_item_and_replicate(pi, ai, loaded.ammo_kind, item.clip.rounds.to_u32())
+    }
+    if srv.inventories[ai].equipped_item_id == .Some(item.id) {
+        let .Some(slot) = srv.inventories[ai].find_by_id(item.id) else { return }
+        let iprop = srv.weapon_item_prop(pi, ai, slot)
+        srv.equip_stock_weapon_kind(pi, item.kind, iprop)
+    }
+}
+
+/// Flies every projectile one tick and pays out torpor still owed.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
+pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
+    let i = 0u64
+    while i < srv.ranged.projectiles.len() {
+        let shot = srv.ranged.projectiles[i]
+        let g = GRAVITY_Z * srv.ranged.profiles[shot.profile].stats.gravity_scale
+        let delta = Vec3.new(shot.vel.x * dt, shot.vel.y * dt, shot.vel.z * dt + 0.5f32 * g * dt * dt)
+        let best_t = match srv.collision.raycast(shot.pos, delta, 1.0f32) { .Some(hit) => hit.t, .None => 2.0f32 }
+        let actor: Option<u64> = .None
+        let structure: Option<u64> = .None
+        for j in 0..srv.actors.len() {
+            if !srv.can_be_shot(shot.owner, j) { continue }
+            let (center, shape) = srv.body_of(j)
+            if melee_capsule_contact(shot.pos, delta, center, shape, 0.0f32) is .Some(t) {
+                if t < best_t { best_t = t; actor = .Some(j) }
+            }
+        }
+        for k in 0..srv.structures.structures.len() {
+            if srv.structure_on_segment(shot.pos, delta, k) is .Some(t) {
+                if t < best_t { best_t = t; actor = .None; structure = .Some(k) }
+            }
+        }
+        if actor is .Some(j) { srv.ranged_hit(shot.owner, j, shot.profile) }
+        if structure is .Some(k) { srv.ranged_hit_structure(shot.owner, k, shot.profile) }
+        if best_t <= 1.0f32 || shot.left <= dt {
+            let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
+            continue
+        }
+        srv.ranged.projectiles[i] = LiveProjectile {
+            owner: shot.owner, profile: shot.profile, pos: shot.pos.add(delta),
+            vel: Vec3.new(shot.vel.x, shot.vel.y, shot.vel.z + g * dt), left: shot.left - dt,
+        }
+        i = i + 1u64
+    }
+    let k = 0u64
+    while k < srv.ranged.torpor.len() {
+        let owed = srv.ranged.torpor[k]
+        let pay = std.f32.min(owed.per_sec * dt, owed.left)
+        if owed.victim < srv.gameplay.len() && srv.gameplay.is_dead[owed.victim] == 0u8 {
+            let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+            let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, owed.victim, owed.attacker.to_i32(), 0.0f32, pay, mults)
+        }
+        if owed.left - pay <= 0.0f32 || owed.victim >= srv.gameplay.len() || srv.gameplay.is_dead[owed.victim] != 0u8 {
+            let _ = srv.ranged.torpor.swap_remove(k) catch { std.NotFound { .. } => break }
+            continue
+        }
+        srv.ranged.torpor[k] = PendingTorpor { victim: owed.victim, attacker: owed.attacker, per_sec: owed.per_sec, left: owed.left - pay }
+        k = k + 1u64
+    }
+}
+
+/// The net cache the held weapon's RPCs are read and written with.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) of the equipped weapon class
+pub fn ArkServer.held_weapon_cache(srv: ArkServer, pi: u64) -> ClassNetCache {
+    let kind = match srv.peers[pi].player_actor_idx { .Some(ai) => srv.held_kind(ai), .None => ITEM_NONE }
+    ranged_weapon_net_cache(kind)
+}
+
+/// A newly held bow, spear or gun shows its clip, loading an empty one.
+/// @derived ShooterGameServer.pdb AShooterWeapon::OnEquipFinished (0x00f41d40), bDontReloadEmptyClipOnEquip
+pub fn ArkServer.ranged_equipped(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let .Some(slot) = srv.held_slot(ai) else { return }
+    srv.ranged.shooters.insert(pi, ShooterState { ready_at: 0.0, pulled_at: -1.0 })
+    let rounds = srv.inventories[ai].items[slot].clip.rounds
+    if rounds == 0u16 { srv.reload_held_weapon(pi) } else { srv.send_clip(pi, rounds) }
+}

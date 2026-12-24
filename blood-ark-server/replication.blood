@@ -746,36 +746,6 @@ pub fn LifetimeCondition.matches(cond: LifetimeCondition, f: ReplicationFlags) -
     }
 }
 
-/// Inner element type for replicated dynamic arrays.
-@derive(Copy, Eq, Show)
-pub enum ArrayElemType {
-    Byte
-    Int32
-    UInt32
-    Float
-    Double
-    Name
-    Str
-    Object
-    VectorQuantizeWhole
-    RotatorShort
-    FlattenedStruct { field_count: u8 }
-    SpawnPointInfo
-}
-
-/// Stock UE 4.5 / ARK RPC struct parameter schemas (1:1 with `games/evolved/ark-server-net/src/stock_layouts.rs`).
-@derive(Copy, Eq, Show)
-pub enum StockStructKind {
-    ViewTargetTransitionParams
-    ItemNetId
-    GuidStruct
-    NetExecParams
-    ChatMessage
-    TribeGovernment
-    ItemNetInfo
-    SpawnPointInfo
-}
-
 /// UE 4.5 replicated property / RPC parameter wire type.
 @derive(Copy, Eq, Show)
 pub enum RepPropType {
@@ -892,24 +862,6 @@ pub fn RepMovement.zero() -> RepMovement {
         rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
         linear_velocity: Vec3.zero(),
         angular_velocity: Vec3.zero(),
-    }
-}
-
-/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
-priv fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
-    match e {
-        .Byte => .Byte
-        .Int32 => .Int32
-        .UInt32 => .UInt32
-        .Float => .Float
-        .Double => .Double
-        .Name => .Name
-        .Str => .Str
-        .Object => .Object
-        .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
-        .RotatorShort => .RotatorShort
-        .FlattenedStruct { .. } => .Byte
-        .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
     }
 }
 

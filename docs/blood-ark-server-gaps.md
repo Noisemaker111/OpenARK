@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 71 dispatched, 267 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 77 dispatched, 261 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -46,41 +46,49 @@ building.
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 - `AShooterPlayerState`: DinoOrderGroup_AddOrRemoveDinoCharacter, DinoOrderGroup_AddOrRemoveDinoClass, DinoOrderGroup_Clear, DinoOrderGroup_RemoveEntryByIndex, RequestDinoOrderGroups, SetDinoGroupName, SetSelectedDinoOrderGroup
 
-### 2. Inventory, items and repair (40 RPCs)
+### 2. Inventory, items and repair (39 RPCs)
 
 Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Also in this wave: Encumbrance slowing movement, item durability loss, crafting queue clear.
 
-- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, InventoryClearCraftQueue, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithItem, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, InventoryClearCraftQueue, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
-### 3. Weapons, ammo and projectiles (49 RPCs)
+### 3. Weapons, ammo and projectiles (44 RPCs)
 
-Ranged combat does not work: no reload, projectile, hit notify, explosives, climbing pick or grapple. Also in this wave: Server-side projectile flight, damage types, armour and durability, turret ammo and targeting.
+The bow (stone and tranquilizer arrows), thrown spear, Simple Pistol and Longneck fire over the stock
+weapon RPCs (`ranged_weapons.blood`): clip, reload, ammunition, durability, server-flown projectiles,
+checked hit reports, torpor from the damage type and the cooked structure adjusters (which make thatch
+and wood immune to arrows and bullets). Clips save with the world and travel between servers. Ammunition
+is chosen by dragging it onto the weapon; the Longneck's tranquilizer dart takes the same path but is
+untested.
+
+Missing: head and weak-point multipliers, arrow-speed damage factors, spread, armour against ranged
+hits, arrow pickup, ballistic-limit checks on the client's launch direction, other guns and bows, the
+Tek rifle (still a stand-in that hits the nearest creature), explosives, turret ammo, climbing pick,
+grapple, and replicating projectiles to other players. No stock client has fired these yet.
 
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType
-- `APrimalWeaponBow`: SetPullString
 - `APrimalWeaponElectronicBinoculars`: SetActivateNightVision
 - `APrimalWeaponGPS`: SetUseCompassInsteadOfGPS, ShowBoth, ShowGPSOnly, ShowMapOnly, ShowNone
 - `AShooterCharacter`: DetachGrapHookCable, FireBallistaProjectile, GiveDefaultWeapon, NetEndClimbingLadder, NotifyBallistaShot, PlayFireBallistaAnimation, ReleaseGrapHookCable, SetBallistaNewRotation, SetBallistaTargeting, SetTargeting, StartSurfaceCameraForPassenger, StopFireBallista, SwitchBallistaAmmo, ToClientsPlayFireBallistaAnimation
-- `AShooterWeapon`: SetColorizeRegion, StartReload, StartSecondaryAction, StopSecondaryAction, ToggleAccessory
+- `AShooterWeapon`: SetColorizeRegion, StartSecondaryAction, StopSecondaryAction, ToggleAccessory
 - `AShooterWeapon_Activated`: ActivateWeapon, CancelActivation, PreFire
 - `AShooterWeapon_ChainSaw`: Hit, ReloadWeapon, StopFireAnim
 - `AShooterWeapon_Climb`: PerformTurn, ReleaseClimbingAnchor, RequestClimbMove, SetClimbingLeftArm
 - `AShooterWeapon_FlameThrower`: BeginShootFX, StopShootFX, TickShootFX
-- `AShooterWeapon_Instant`: NotifyShot, NotifyShotOrigin
 - `AShooterWeapon_InstantCharging`: SetCharging
 - `AShooterWeapon_Placer`: DetonateExplosives
 - `AShooterWeapon_PlacerTransGPS`: AttachToSelf, SetFrequency
-- `AShooterWeapon_Projectile`: FireProjectile, FireProjectileEx
+- `AShooterWeapon_Projectile`: FireProjectile
 
 ### 4. Structures (5 RPCs)
 
 Placement works for a few kinds. Demolish refunds half the cooked cost and drops what rested on the piece
 (one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
 the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino
-swings and projectiles against structures, the "recently damaged" repair lockout, the stock trigger
+swings against structures, the "recently damaged" repair lockout, the stock trigger
 that restarts the decay clock (stood in by the cooked net cull range), damage-type Blueprint
 overrides, pickup checks, elevators, pipes, wires.
 

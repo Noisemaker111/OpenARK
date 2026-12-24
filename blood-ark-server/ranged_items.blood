@@ -1,0 +1,65 @@
+/// Inventory item rows, and the guns and ammunition added for ranged combat.
+namespace blood_ark_server
+
+/// Rounds loaded in a weapon and the ammo item chosen for it (`ITEM_NONE`: the weapon's own).
+@derive(Copy, Eq, Show)
+pub struct WeaponClip {
+    pub rounds: u16
+    pub ammo_kind: u16
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::CurrentAmmoInClip, CurrentAmmoItemTemplate start empty
+pub fn WeaponClip.empty() -> WeaponClip {
+    WeaponClip { rounds: 0u16, ammo_kind: ITEM_NONE }
+}
+
+/// One item stack inside an actor's `UPrimalInventoryComponent`.
+@derive(Copy, Eq, Show)
+pub struct InventoryItem {
+    pub id: ItemNetId
+    pub kind: u16
+    pub quantity: u32
+    pub slot_index: i32
+    pub durability: f32
+    pub equipped: bool
+    pub is_blueprint: bool
+    pub is_engram: bool
+    pub allow_removal: bool
+    /// World seconds at which the next unit spoils, and the full period that was applied.
+    /// Both zero until the first refresh of a spoiling stack.
+    pub next_spoil: f64
+    pub last_spoil: f64
+    pub clip: WeaponClip
+}
+
+pub const ITEM_LONGNECK_RIFLE: u16 = 192u16
+pub const ITEM_SIMPLE_PISTOL: u16 = 193u16
+pub const ITEM_SIMPLE_BULLET: u16 = 194u16
+pub const ITEM_RIFLE_AMMO: u16 = 195u16
+pub const ITEM_TRANQ_DART: u16 = 196u16
+pub const ITEM_RANGED_LAST: u16 = ITEM_TRANQ_DART
+
+/// @derived ShooterGame/Content WeapOneShotRifle, WeapGun parent class /Script/ShooterGame.ShooterWeapon_Instant
+pub fn is_gun_item(kind: u16) -> bool {
+    kind == ITEM_LONGNECK_RIFLE || kind == ITEM_SIMPLE_PISTOL
+}
+
+/// @derived ShooterGame/Content PrimalItem_Weapon*, PrimalItemAmmo_* BaseItemWeight, MaxItemQuantity
+priv fn ranged_spec(kind: u16, move blueprint_path: str, weight_each: f32, max_stack: u32, equippable: bool) -> ItemSpec {
+    ItemSpec {
+        kind, blueprint_path, weight_each, max_stack, equippable, consumable: false, is_ranged: equippable,
+        melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+        engram_level: 0i32, engram_points: 0i32,
+    }
+}
+
+/// @derived ShooterGame/Content PrimalItem_WeaponOneShotRifle, PrimalItem_WeaponGun, PrimalItemAmmo_SimpleBullet, _SimpleRifleBullet, _TranqDart BaseItemWeight, MaxItemQuantity
+pub fn ranged_catalog_spec(kind: u16) -> Option<ItemSpec> {
+    if kind == ITEM_LONGNECK_RIFLE { return .Some(ranged_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponOneShotRifle.PrimalItem_WeaponOneShotRifle_C", 15.0f32, 1u32, true)) }
+    if kind == ITEM_SIMPLE_PISTOL { return .Some(ranged_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponGun.PrimalItem_WeaponGun_C", 5.0f32, 1u32, true)) }
+    if kind == ITEM_SIMPLE_BULLET { return .Some(ranged_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_SimpleBullet.PrimalItemAmmo_SimpleBullet_C", 0.1f32, 100u32, false)) }
+    if kind == ITEM_RIFLE_AMMO { return .Some(ranged_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_SimpleRifleBullet.PrimalItemAmmo_SimpleRifleBullet_C", 0.1f32, 100u32, false)) }
+    if kind == ITEM_TRANQ_DART { return .Some(ranged_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_TranqDart.PrimalItemAmmo_TranqDart_C", 0.2f32, 100u32, false)) }
+    .None
+}

@@ -172,6 +172,7 @@ pub fn ActorInventory.move_stack(
     let (dst_id, _, was_new) = dst.add_item_modded(kind, moved, slot_index, mods)
     if was_new && dst.find_by_id(dst_id) is .Some(to) {
         dst.items[to].durability = item.durability
+        dst.items[to].clip = item.clip
         dst.items[to].next_spoil = item.next_spoil
         dst.items[to].last_spoil = item.last_spoil
     }

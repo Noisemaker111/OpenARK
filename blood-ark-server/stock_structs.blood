@@ -1,6 +1,59 @@
 /// Field order of the stock structs that cross the wire as RPC parameters.
 namespace blood_ark_server
 
+/// Inner element type for replicated dynamic arrays.
+@derive(Copy, Eq, Show)
+pub enum ArrayElemType {
+    Byte
+    Int32
+    UInt32
+    Float
+    Double
+    Name
+    Str
+    Object
+    VectorQuantizeWhole
+    RotatorShort
+    FlattenedStruct { field_count: u8 }
+    SpawnPointInfo
+    NormalVector
+    HitResult
+}
+
+/// Stock UE 4.5 / ARK RPC struct parameter schemas (1:1 with `games/evolved/ark-server-net/src/stock_layouts.rs`).
+@derive(Copy, Eq, Show)
+pub enum StockStructKind {
+    ViewTargetTransitionParams
+    ItemNetId
+    GuidStruct
+    NetExecParams
+    ChatMessage
+    TribeGovernment
+    ItemNetInfo
+    SpawnPointInfo
+    HitResult
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
+    match e {
+        .Byte => .Byte
+        .Int32 => .Int32
+        .UInt32 => .UInt32
+        .Float => .Float
+        .Double => .Double
+        .Name => .Name
+        .Str => .Str
+        .Object => .Object
+        .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
+        .RotatorShort => .RotatorShort
+        .FlattenedStruct { .. } => .Byte
+        .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
+        .NormalVector => .NormalVector
+        .HitResult => .Struct { kind: .HitResult }
+    }
+}
+
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
@@ -73,6 +126,25 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Vector)
             f.push(.Double)
             f.push(.Bool)
+        }
+        .HitResult => {
+            // @derived ShooterGameServer.pdb Z_Construct_UScriptStruct_UEngineTypes_FHitResult (0x02a705c0):
+            // declaration order; `Component` carries CPF_RepSkip and `bVolatileCollision` is not reflected.
+            f.push(.Bool) // bBlockingHit
+            f.push(.Bool) // bStartPenetrating
+            f.push(.Float) // Time
+            f.push(.QuantizeVector { q: .Whole }) // Location
+            f.push(.NormalVector) // Normal
+            f.push(.QuantizeVector { q: .Whole }) // ImpactPoint
+            f.push(.NormalVector) // ImpactNormal
+            f.push(.QuantizeVector { q: .Whole }) // TraceStart
+            f.push(.QuantizeVector { q: .Whole }) // TraceEnd
+            f.push(.Float) // PenetrationDepth
+            f.push(.Int32) // Item
+            f.push(.Object) // PhysMaterial
+            f.push(.Object) // Actor
+            f.push(.Name) // BoneName
+            f.push(.Int32) // FaceIndex
         }
     }
     f

@@ -5,7 +5,7 @@ namespace blood_ark_server
 /// possessed, then updates `AShooterCharacter::CurrentWeapon` (handle 90) so `OnRep_MyPawn` and
 /// `OnRep_CurrentWeapon` both resolve the live character and weapon actors on stock `ShooterGame.exe`.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
-fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) {
+fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if srv.peers[pi].weapon_guid.is_valid() { return }
     // The client now holds fists, so a weapon still marked equipped from the last session must not
     // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
@@ -28,7 +28,7 @@ fn ArkServer.equip_stock_weapon_kind(
     pi: u64,
     weapon_item_kind: u16,
     assoc_item_prop: Option<RepPropValue>,
-) {
+) needs { std.sys.Fs } {
     let .Some(actor_idx) = srv.peers[pi].player_actor_idx else { return }
     let char_guid = srv.peers[pi].char_guid
     if !char_guid.is_valid() { return }
@@ -53,7 +53,7 @@ fn ArkServer.equip_stock_weapon_kind(
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
-    let w_arch = srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
+    let w_arch = srv.ranged_archetype(pi, weapon_item_kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
     let w_label = if weapon_item_kind == ITEM_NONE { "WeapFists_C" } else { "Weap_${item_name(weapon_item_kind)}_C" }
     let wg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${w_label}_${cid}_$swap_seq")
     srv.peers[pi].weapon_guid = wg
@@ -101,6 +101,7 @@ fn ArkServer.equip_stock_weapon_kind(
     } else {
         srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${item_name(weapon_item_kind)} wg=${wg.val} ch=$ch_idx")
     }
+    srv.ranged_equipped(pi)
 }
 
 /// `AShooterWeapon::AssociatedItemNetInfo` for the weapon built from `inventories[ai].items[slot]`.
@@ -373,7 +374,7 @@ fn ArkServer.send_weapon_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: 
         .Some(build_actor_rpc_bunch(
             weap_ch,
             weap_guid,
-            srv.weapon_net_cache,
+            srv.held_weapon_cache(pi),
             weap_guid,
             NetworkGuid.invalid(),
             false,

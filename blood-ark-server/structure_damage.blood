@@ -118,6 +118,12 @@ pub fn load_weapon_damage(roots: ArkMapRoots, weapon_package: str) -> Option<Wea
         .None => 0.0f32
     }
     if type_package.is_empty() || amount <= 0.0f32 { return .None }
+    .Some(damage_of_type(roots, type_package, amount))
+}
+
+/// `amount` of one cooked damage type, with what it multiplies against structures.
+/// @derived ShooterGameServer.pdb UShooterDamageType::TargetClassDamageScalers
+pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> WeaponDamage needs { std.sys.Fs } {
     let damage = Vec.new<ChainLink>()
     push_class_chain(roots, type_package, mut damage)
     let scalers = Vec.new<(str, f32)>()
@@ -140,12 +146,12 @@ pub fn load_weapon_damage(roots: ArkMapRoots, weapon_package: str) -> Option<Wea
             }
         }
     }
-    .Some(WeaponDamage {
+    WeaponDamage {
         amount,
         type_ancestry: cooked_class_ancestry(roots, type_package.clone()),
         no_friendly: read_cooked_class_bool(roots, type_package, "bNoFriendlyDamage") ?? false,
         target_scalers: move scalers,
-    })
+    }
 }
 
 /// Health taken by one swing: every matching target scaler and every matching adjuster multiplies.

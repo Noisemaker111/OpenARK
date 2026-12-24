@@ -427,7 +427,7 @@ fn ArkServer.process_ue_datagram(
                         wg,
                         true,
                         srv.layout_weapon,
-                        srv.weapon_net_cache,
+                        srv.held_weapon_cache(pi),
                         srv.mv_net_cache,
                         mut dummy,
                         mut srv.peers[pi].package_map,
@@ -443,8 +443,8 @@ fn ArkServer.process_ue_datagram(
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 srv.log_net("[net-rpc] pi=$pi Weap::${rpc.function_name}")
-                                if rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire"
-                                    && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
+                                if srv.handle_ranged_weapon_rpc(pi, rpc) { continue }
+                                if rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire" && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
                                     srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
                                 }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {
