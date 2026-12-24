@@ -1884,7 +1884,7 @@ pub fn process_character_channel_bunch(
         .None
     }
 
-    let blocks = Vec.new<ActorBunchBlock>()
+    let (blocks, skipped) = (Vec.new<ActorBunchBlock>(), Vec.new<str>())
     while r.bits_left() >= 2u64 {
         let hdr = if from_client {
             ContentBlockHeader.read_from_client(mut r, buf, actor_guid, pm)?
@@ -1946,8 +1946,7 @@ pub fn process_character_channel_bunch(
                 }
                 if is_inv { inv_net_cache } else { mv_net_cache }
             }
-            let rpc = nc.decode_rpc(mut pr, payload_bytes.view_of(), pm)?
-            blocks.push(.Rpc { target_guid: hdr.target_guid, rpc: move rpc })
+            read_rpc_block(nc, mut pr, payload_bytes.view_of(), pm, hdr.target_guid, mut blocks, mut skipped)
         }
     }
 
@@ -1956,5 +1955,6 @@ pub fn process_character_channel_bunch(
         must_be_mapped_guids: move must_be_mapped_guids,
         spawn,
         blocks: move blocks,
+        skipped: move skipped,
     }
 }

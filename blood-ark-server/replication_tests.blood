@@ -344,3 +344,22 @@ test "all 8 stock UCharacterMovementComponent ServerMove* RPCs and FItemNetInfo:
     }
     assert ok
 }
+
+test "one bunch keeps every call around one the server cannot decode" {
+    let nc = build_player_controller_net_cache()
+    let pm = PackageMapClient.new()
+    let cache = NetGuidCache.new()
+    let w = BitWriter.with_bit_capacity(256u64)
+    w.write_int_wrapped(200u32, nc.max_index())
+    w.write_int_packed(8u32)
+    w.write_int_wrapped(0u32, 256u32)
+    let (_, ack) = nc.encode_rpc("ServerAcknowledgePossession", encode_server_ack_possession_args(NetworkGuid.from_u32(42u32)), mut pm, cache)?
+    w.write_bitwriter(ack)
+    w.write_bitwriter(ack)
+    let blocks = Vec.new<ActorBunchBlock>()
+    let skipped = Vec.new<str>()
+    let pr = BitReader.new(w.buf.len(), w.num_bits)?
+    read_rpc_block(nc, mut pr, w.buf.view_of(), pm, NetworkGuid.from_u32(7u32), mut blocks, mut skipped)
+    assert skipped.len() == 1u64
+    assert blocks.len() == 2u64
+}

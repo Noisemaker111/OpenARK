@@ -98,7 +98,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## Reported from live stock-client runs, not reproduced here
 
-- Two craft requests intermittently produced nothing (also seen with a campfire).
+- Two craft requests intermittently produced nothing (also seen with a campfire). One cause found in
+  code and fixed: a call the server cannot decode took every other call in its bunch with it, and
+  only the first call of a block ran. Not reproduced with a stock client, so it is unconfirmed as
+  the cause seen. A campfire asked for before its engram is learned is still refused without a
+  word to the client (logged as `refused ... engram not learned`).
 - Most wild dinos on a fresh world die within about 40 minutes. Read of the code only: wild dinos take
   no damage from hunger, so starvation is not it.
 

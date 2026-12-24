@@ -261,6 +261,7 @@ fn ArkServer.process_ue_datagram(
             }
             match dec_res {
                 .Ok(dec) => {
+                    srv.report_skipped_rpcs("PlayerController", dec.skipped)
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
                             srv.log_net("[net-rpc] pi=$pi PC::${rpc.function_name} args=${rpc.args.len()}")
@@ -273,28 +274,7 @@ fn ArkServer.process_ue_datagram(
                 }
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == CH_IDX_PLAYER_STATE {
-            let dummy_ps = srv.layout_ps.default_values()
-            let psg = srv.peers[pi].ps_guid
-            let dec_res: Option<DecodedActorBunch> = try {
-                .Some(process_actor_bunch(
-                    bunch,
-                    psg,
-                    true,
-                    srv.layout_ps,
-                    srv.ps_net_cache,
-                    srv.mv_net_cache,
-                    mut dummy_ps,
-                    mut srv.peers[pi].package_map,
-                    mut srv.guid_cache,
-                )?)
-            } catch {
-                NetError { .. } => .None
-            }
-            if dec_res is .Some(dec) {
-                for bk in 0..dec.blocks.len() {
-                    if dec.blocks[bk] is .Rpc { rpc, .. } { srv.handle_ps_rpc(pi, rpc) }
-                }
-            }
+            srv.receive_player_state_bunch(pi, bunch)
         } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == srv.peers[pi].char_channel.ch_index {
             let dummy = srv.layout_char.default_values()
             let empty_subs = Vec.new<SubobjectDecodeTarget>()
@@ -322,6 +302,7 @@ fn ArkServer.process_ue_datagram(
             }
             match dec_res {
                 .Ok(dec) => {
+                    srv.report_skipped_rpcs("ShooterCharacter", dec.skipped)
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
                             let cur_loc = match srv.peers[pi].player_actor_idx {
@@ -438,6 +419,7 @@ fn ArkServer.process_ue_datagram(
                 }
                 match dec_res {
                     .Ok(dec) => {
+                        srv.report_skipped_rpcs("ShooterWeapon", dec.skipped)
                         for bk in 0..dec.blocks.len() {
                             if dec.blocks[bk] is .Rpc { rpc, .. } {
                                 srv.total_gameplay_rpcs += 1u64
@@ -508,33 +490,7 @@ fn ArkServer.process_ue_datagram(
                 }
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && srv.dino_slot_of_channel(pi, bunch.ch_index) != NO_ACTOR {
-            let dslot = srv.dino_slot_of_channel(pi, bunch.ch_index)
-            if dslot < srv.peers[pi].dino_guids.len() {
-                let dummy = srv.layout_dino.default_values()
-                let dg = srv.peers[pi].dino_guids[dslot]
-                let dec_res: Option<DecodedActorBunch> = try {
-                    .Some(process_actor_bunch(
-                        bunch,
-                        dg,
-                        true,
-                        srv.layout_dino,
-                        srv.dino_net_cache,
-                        srv.mv_net_cache,
-                        mut dummy,
-                        mut srv.peers[pi].package_map,
-                        mut srv.guid_cache,
-                    )?)
-                } catch {
-                    NetError { .. } => .None
-                }
-                if dec_res is .Some(dec) {
-                    for bk in 0..dec.blocks.len() {
-                        if dec.blocks[bk] is .Rpc { rpc, .. } {
-                            srv.handle_dino_rpc(pi, dg, rpc)
-                        }
-                    }
-                }
-            }
+            srv.receive_dino_bunch(pi, bunch)
         } else {
             srv.log_net("[net-ue] pi=$pi unhandled bunch ch=${bunch.ch_index} type=${bunch.ch_type} bits=${bunch.num_bits}")
             if bunch.ch_type == CH_TYPE_ACTOR {

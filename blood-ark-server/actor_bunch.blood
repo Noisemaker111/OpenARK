@@ -1,0 +1,116 @@
+/// Decoding what one `UActorChannel` bunch carries: its content blocks and the calls in them.
+namespace blood_ark_server
+
+/// Decoded content block inside an incoming `UActorChannel` bunch.
+@derive(Eq, Show)
+pub enum ActorBunchBlock {
+    Properties { target_guid: NetworkGuid, changed_props: Vec<str> }
+    Rpc { target_guid: NetworkGuid, rpc: DecodedRpc }
+}
+
+/// Complete decoded `UActorChannel` bunch.
+@derive(Eq, Show)
+pub struct DecodedActorBunch {
+    pub exported_guids: Vec<NetworkGuid>
+    pub must_be_mapped_guids: Vec<NetworkGuid>
+    pub spawn: Option<ActorSpawnHeader>
+    pub blocks: Vec<ActorBunchBlock>
+    /// Calls in the bunch that could not be decoded; the calls around them still run.
+    pub skipped: Vec<str>
+}
+
+/// One content block carries any number of fields back to back.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedBunch_Old (0x02506c50)
+pub fn read_rpc_block(
+    nc: ClassNetCache,
+    mut pr: BitReader,
+    buf: [u8],
+    pm: PackageMapClient,
+    target_guid: NetworkGuid,
+    mut blocks: Vec<ActorBunchBlock>,
+    mut skipped: Vec<str>,
+) {
+    while pr.bits_left() > 0u64 {
+        let before = pr.bits_left()
+        let _ = try {
+            blocks.push(.Rpc { target_guid, rpc: nc.decode_rpc(mut pr, buf, pm)? })
+            true
+        } catch {
+            NetError { detail } => {
+                skipped.push(detail)
+                false
+            }
+        }
+        if pr.bits_left() == before { return }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
+fn ArkServer.receive_player_state_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) needs { std.sys.Fs, std.sys.Clock } {
+    let dummy_ps = srv.layout_ps.default_values()
+    let psg = srv.peers[pi].ps_guid
+    let dec_res: Result<DecodedActorBunch, str> = try {
+        .Ok(process_actor_bunch(
+            bunch,
+            psg,
+            true,
+            srv.layout_ps,
+            srv.ps_net_cache,
+            srv.mv_net_cache,
+            mut dummy_ps,
+            mut srv.peers[pi].package_map,
+            mut srv.guid_cache,
+        )?)
+    } catch {
+        NetError { detail } => .Err(detail)
+    }
+    match dec_res {
+        .Ok(dec) => {
+            srv.report_skipped_rpcs("PlayerState", dec.skipped)
+            for bk in 0..dec.blocks.len() {
+                if dec.blocks[bk] is .Rpc { rpc, .. } { srv.handle_ps_rpc(pi, rpc) }
+            }
+        }
+        .Err(detail) => srv.not_1to1("rpc-undecoded:PlayerState", detail)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
+fn ArkServer.receive_dino_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) needs { std.sys.Fs, std.sys.Clock } {
+    let dslot = srv.dino_slot_of_channel(pi, bunch.ch_index)
+    if dslot < srv.peers[pi].dino_guids.len() {
+    let dummy = srv.layout_dino.default_values()
+    let dg = srv.peers[pi].dino_guids[dslot]
+    let dec_res: Result<DecodedActorBunch, str> = try {
+        .Ok(process_actor_bunch(
+            bunch,
+            dg,
+            true,
+            srv.layout_dino,
+            srv.dino_net_cache,
+            srv.mv_net_cache,
+            mut dummy,
+            mut srv.peers[pi].package_map,
+            mut srv.guid_cache,
+        )?)
+    } catch {
+        NetError { detail } => .Err(detail)
+    }
+    match dec_res {
+        .Ok(dec) => {
+            srv.report_skipped_rpcs("Dino", dec.skipped)
+            for bk in 0..dec.blocks.len() {
+                if dec.blocks[bk] is .Rpc { rpc, .. } {
+                    srv.handle_dino_rpc(pi, dg, rpc)
+                }
+            }
+        }
+        .Err(detail) => srv.not_1to1("rpc-undecoded:Dino", detail)
+    }
+}
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
+fn ArkServer.report_skipped_rpcs(mut srv: ArkServer, channel: str, skipped: Vec<str>) {
+    for i in 0..skipped.len() { srv.not_1to1("rpc-undecoded:$channel", skipped[i].clone()) }
+}

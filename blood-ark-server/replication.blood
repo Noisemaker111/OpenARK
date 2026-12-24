@@ -1725,12 +1725,13 @@ pub fn ClassNetCache.decode_rpc(
     pm: PackageMapClient,
 ) -> DecodedRpc fails { NetError } {
     let field_idx = r.read_int_wrapped(buf, c.max_index())?
+    // The parameters are consumed before the lookup, so an unknown call costs only itself.
+    let param_bit_len = r.read_int_packed(buf)?.to_u64()
+    let raw_params = r.read_bits(buf, param_bit_len)?
     let .Some(fi) = c.find_by_index(field_idx) else {
         fail nerr("unknown RPC field_net_index $field_idx in ${c.class_name}")
     }
     let def = c.functions[fi]
-    let param_bit_len = r.read_int_packed(buf)?.to_u64()
-    let raw_params = r.read_bits(buf, param_bit_len)?
     let pr = BitReader.new(raw_params.len(), param_bit_len)?
 
     let args = Vec.with_capacity<RepPropValue>(def.params.len())
@@ -2009,22 +2010,6 @@ priv fn finalize_actor_bunch(
     bunch.has_guids = has_guids
     bunch.has_must_be_mapped_guids = has_mbm
     (move bunch, move all_exported)
-}
-
-/// Decoded content block inside an incoming `UActorChannel` bunch.
-@derive(Eq, Show)
-pub enum ActorBunchBlock {
-    Properties { target_guid: NetworkGuid, changed_props: Vec<str> }
-    Rpc { target_guid: NetworkGuid, rpc: DecodedRpc }
-}
-
-/// Complete decoded `UActorChannel` bunch.
-@derive(Eq, Show)
-pub struct DecodedActorBunch {
-    pub exported_guids: Vec<NetworkGuid>
-    pub must_be_mapped_guids: Vec<NetworkGuid>
-    pub spawn: Option<ActorSpawnHeader>
-    pub blocks: Vec<ActorBunchBlock>
 }
 
 /// Per-connection replication state for one UE 4.5 `UActorChannel`.
@@ -2360,6 +2345,7 @@ pub fn process_actor_bunch_with_subobjects(
     }
 
     let blocks = Vec.new<ActorBunchBlock>()
+    let skipped = Vec.new<str>()
     while r.bits_left() >= 2u64 {
         let hdr = if from_client {
             ContentBlockHeader.read_from_client(mut r, buf, actor_guid, pm)?
@@ -2409,8 +2395,7 @@ pub fn process_actor_bunch_with_subobjects(
             }
         } else {
             let nc = if hdr.is_actor { actor_net_cache } else { sub_net_cache }
-            let rpc = nc.decode_rpc(mut pr, payload_bytes.view_of(), pm)?
-            blocks.push(.Rpc { target_guid: hdr.target_guid, rpc: move rpc })
+            read_rpc_block(nc, mut pr, payload_bytes.view_of(), pm, hdr.target_guid, mut blocks, mut skipped)
         }
     }
 
@@ -2419,6 +2404,7 @@ pub fn process_actor_bunch_with_subobjects(
         must_be_mapped_guids: move must_be_mapped_guids,
         spawn,
         blocks: move blocks,
+        skipped: move skipped,
     }
 }
 
