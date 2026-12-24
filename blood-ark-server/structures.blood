@@ -1633,38 +1633,3 @@ pub fn parse_server_multi_use_args(args: Vec<RepPropValue>) -> Option<(NetworkGu
     let idx = match args[1] { .Int32 { v } => v, _ => return .None }
     .Some((obj, idx))
 }
-
-/// UE 4.5 `FRepLayout` for replicating placed `PrimalStructure` state over UDP ActorChannels.
-pub fn build_structure_rep_layout() -> RepLayout {
-    let l = RepLayout.new("PrimalStructure")
-    l.add(1u16, "bHidden", .Bool, .None)
-    l.add(2u16, "StructureID", .UInt32, .None)
-    l.add(3u16, "StructureKind", .UInt16, .None)
-    l.add(4u16, "Health", .Float, .None)
-    l.add(5u16, "MaxHealth", .Float, .None)
-    l.add(6u16, "TargetingTeam", .Int32, .None)
-    l.add(7u16, "BedID", .Int32, .None)
-    l.add(8u16, "bIsDoorOpen", .Bool, .None)
-    l.add(9u16, "OwnerName", .Str, .None)
-    l.add(10u16, "TribeName", .Str, .None)
-    l.add(11u16, "bTekEnabled", .Bool, .None)
-    l.add(12u16, "bTekPowered", .Bool, .None)
-    l
-}
-
-pub fn build_structure_rep_values(layout: RepLayout, s: PlacedStructure) -> Vec<RepPropValue> {
-    let vals = layout.default_values()
-    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: s.destroyed })
-    let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
-    let _ = layout.set_by_name(mut vals, "StructureKind", .UInt16 { v: s.kind })
-    let _ = layout.set_by_name(mut vals, "Health", .Float { v: s.health })
-    let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: s.max_health })
-    let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: s.owner_tribe_id })
-    let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
-    let _ = layout.set_by_name(mut vals, "bIsDoorOpen", .Bool { v: s.is_door_open })
-    let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: s.owner_name.clone() })
-    let _ = layout.set_by_name(mut vals, "TribeName", .Str { v: s.tribe_name.clone() })
-    let _ = layout.set_by_name(mut vals, "bTekEnabled", .Bool { v: s.tek_enabled })
-    let _ = layout.set_by_name(mut vals, "bTekPowered", .Bool { v: s.tek_powered })
-    vals
-}

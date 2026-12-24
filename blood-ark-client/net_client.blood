@@ -909,6 +909,7 @@ priv fn read_game_state_props(mut r: ClientBitReader, buf: [u8], mut day_time_se
 @derive(Eq, Show)
 pub struct ReplicatedStructureState {
     pub actor_guid: u32
+    pub inv_comp_guid: u32
     pub structure_id: u32
     pub kind: u16
     pub class_name: str
@@ -921,6 +922,7 @@ pub struct ReplicatedStructureState {
     pub tribe_id: i32
     pub bed_id: i32
     pub is_door_open: bool
+    pub is_activated: bool
     pub destroyed: bool
     pub owner_name: str
     pub tribe_name: str
@@ -957,6 +959,12 @@ priv fn read_structure_actor_props(
             st.owner_name = r.read_fstring(buf)?
         } else if h == 10u32 {
             st.tribe_name = r.read_fstring(buf)?
+        } else if h == 11u32 {
+            let _ = r.read_bit(buf)?
+        } else if h == 12u32 {
+            let _ = r.read_bit(buf)?
+        } else if h == 13u32 || h == 46u32 {
+            st.is_activated = r.read_bit(buf)?
         } else {
             break
         }
@@ -1006,8 +1014,10 @@ priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
     else if net_contains_nocase(arch_path, "stonedoor") { 15u16 }
     else if net_contains_nocase(arch_path, "simplebed") || net_contains_nocase(arch_path, "structurebed") { 16u16 }
     else if net_contains_nocase(arch_path, "storagebox") { 17u16 }
-    else if net_contains_nocase(arch_path, "campfire") { 18u16 }
-    else if net_contains_nocase(arch_path, "standingtorch") || net_contains_nocase(arch_path, "torchemplacement") { 19u16 }
+    else if net_contains_nocase(arch_path, "campfire") { 23u16 }
+    else if net_contains_nocase(arch_path, "standingtorch") || net_contains_nocase(arch_path, "torchemplacement") { 26u16 }
+    else if net_contains_nocase(arch_path, "tekgenerator") { 18u16 }
+    else if net_contains_nocase(arch_path, "autoturrettek") || net_contains_nocase(arch_path, "tekturret") { 21u16 }
     else { 0u16 }
 }
 
@@ -1262,17 +1272,25 @@ pub fn ClientNetConn.frame_actor_rpc_packet(
 pub const RPC_PC_CLIENT_SET_VIEW_TARGET: u32 = 75u32
 pub const RPC_PC_CLIENT_ADD_ACTOR_ITEM: u32 = 122u32
 pub const RPC_PC_CLIENT_CHAT_MESSAGE: u32 = 128u32
+pub const RPC_PC_CLIENT_DO_MULTI_USE: u32 = 132u32
+pub const RPC_PC_CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141u32
 pub const RPC_PC_CLIENT_REMOVE_ACTOR_ITEM: u32 = 190u32
+pub const RPC_PC_CLIENT_START_RECEIVING_ACTOR_ITEMS: u32 = 217u32
 pub const RPC_PC_CLIENT_UPDATE_ITEM_QTY: u32 = 228u32
+pub const RPC_PC_SERVER_ACTOR_CLOSE_REMOTE_INVENTORY: u32 = 244u32
+pub const RPC_PC_SERVER_ACTOR_VIEW_REMOTE_INVENTORY: u32 = 245u32
 pub const RPC_PC_SERVER_CRAFT_ITEM: u32 = 259u32
 pub const RPC_PC_SERVER_EQUIP_PAWN_ITEM: u32 = 269u32
 pub const RPC_PC_SERVER_MULTI_USE: u32 = 283u32
+pub const RPC_PC_SERVER_REQUEST_ACTOR_ITEMS: u32 = 299u32
 pub const RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM: u32 = 308u32
 pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
 pub const RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321u32
 pub const RPC_PC_SERVER_SEND_CHAT_MESSAGE: u32 = 333u32
 pub const RPC_PC_SERVER_START_WEAPON_ALT_FIRE: u32 = 342u32
 pub const RPC_PC_SERVER_START_WEAPON_FIRE: u32 = 343u32
+pub const RPC_PC_SERVER_TRANSFER_FROM_REMOTE_INVENTORY: u32 = 352u32
+pub const RPC_PC_SERVER_TRANSFER_TO_REMOTE_INVENTORY: u32 = 354u32
 pub const PC_CLASS_NET_CACHE_MAX_INDEX: u32 = 363u32
 
 pub const RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM: u32 = 146u32
@@ -1286,8 +1304,10 @@ pub const MOV_CLASS_NET_CACHE_MAX_INDEX: u32 = 16u32
 pub const RPC_DINO_SERVER_CLEAR_RIDER: u32 = 214u32
 pub const DINO_CLASS_NET_CACHE_MAX_INDEX: u32 = 243u32
 
+pub const MULTI_USE_ACCESS_INVENTORY: i32 = 0i32
 pub const MULTI_USE_RIDE: i32 = 100i32
 pub const MULTI_USE_DISMOUNT: i32 = 101i32
+pub const MULTI_USE_TOGGLE_CONTAINER: i32 = 600i32
 
 pub const CHAT_MODE_GLOBAL: u8 = 0u8
 pub const CHAT_MODE_LOCAL: u8 = 1u8
@@ -1356,6 +1376,9 @@ pub struct LiveRpcEvents {
     pub view_target_updates: u64
     pub view_target_guid: u32
     pub inventory_items: Vec<ReplicatedInventoryItem>
+    pub remote_inventory_guid: u32
+    pub remote_inventory_items: Vec<ReplicatedInventoryItem>
+    pub remote_sync_count: u64
     pub chat_messages: Vec<ReceivedChatMessage>
 }
 
@@ -1377,6 +1400,9 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         view_target_updates: 0u64,
         view_target_guid: 0u32,
         inventory_items: Vec.new<ReplicatedInventoryItem>(),
+        remote_inventory_guid: 0u32,
+        remote_inventory_items: Vec.new<ReplicatedInventoryItem>(),
+        remote_sync_count: 0u64,
         chat_messages: Vec.new<ReceivedChatMessage>(),
     }
 }
@@ -1434,876 +1460,6 @@ priv fn remove_replicated_inventory_item(
     false
 }
 
-priv fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWriter) -> ClientBitWriter {
-    let rpc = ClientBitWriter.new()
-    rpc.write_int_wrapped(field_idx, max_idx)
-    rpc.write_int_packed(params.num_bits.to_u32())
-    rpc.write_bits(params.buf.view_of(), params.num_bits)
-
-    let body = ClientBitWriter.new()
-    body.write_bit(false) // has_rep_layout = false (RPC block)
-    body.write_bit(true)  // is_actor = true (root actor)
-    body.write_int_packed(rpc.num_bits.to_u32())
-    body.write_bits(rpc.buf.view_of(), rpc.num_bits)
-    body
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerCraftItem` (RPC 259)
-/// targeting `inv_comp_guid` (or `0` to default to the survivor's own `PrimalInventory1`) with
-/// `ItemNetId { item_id1: recipe_item_kind, item_id2: 0 }`.
-pub fn build_server_craft_item_rpc_bunch(inv_comp_guid: u32, recipe_item_kind: u16) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. InventoryComp: Object
-    params.write_bit(inv_comp_guid != 0u32)
-    if inv_comp_guid != 0u32 {
-        params.write_u32(inv_comp_guid)
-    }
-    // 1. ItemId: Struct(ItemNetId { item_id1: u32, item_id2: u32 })
-    let rk = recipe_item_kind.to_u32()
-    params.write_bit(rk != 0u32)
-    if rk != 0u32 {
-        params.write_u32(rk)
-        params.write_u32(0u32)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_CRAFT_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerEquipPawnItem` (RPC 269)
-/// with `ItemNetId { item_id1, item_id2 }`.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerEquipPawnItem_Implementation (0x00e56aa0)
-pub fn build_server_equip_pawn_item_rpc_bunch(item_id1: u32, item_id2: u32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    let has_id = item_id1 != 0u32 || item_id2 != 0u32
-    params.write_bit(has_id)
-    if has_id {
-        params.write_u32(item_id1)
-        params.write_u32(item_id2)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_EQUIP_PAWN_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerRequestInventoryUseItem` (RPC 308)
-/// targeting `inv_comp_guid` (or `0` to default to the survivor's own `PrimalInventory1`) with
-/// `ItemNetId { item_id1, item_id2 }`.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventoryUseItem_Implementation (0x00e56fc0)
-pub fn build_server_use_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(inv_comp_guid != 0u32)
-    if inv_comp_guid != 0u32 {
-        params.write_u32(inv_comp_guid)
-    }
-    let has_id = item_id1 != 0u32 || item_id2 != 0u32
-    params.write_bit(has_id)
-    if has_id {
-        params.write_u32(item_id1)
-        params.write_u32(item_id2)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerRequestRespawnAtPoint` (RPC 321)
-/// matching `stock_layouts.blood` (`SpawnPointID: Int32`, `spawnRegionIndex: Int32`).
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
-pub fn build_server_request_respawn_at_point_rpc_bunch(spawn_point_id: i32, spawn_region_index: i32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(spawn_point_id != 0i32)
-    if spawn_point_id != 0i32 {
-        params.write_i32(spawn_point_id)
-    }
-    params.write_bit(spawn_region_index != 0i32)
-    if spawn_region_index != 0i32 {
-        params.write_i32(spawn_region_index)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
-/// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
-pub fn build_harvest_alt_fire_rpc_bunch() -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(false) // weapon: Object = default invalid NetGUID
-    wrap_actor_rpc_block(RPC_PC_SERVER_START_WEAPON_ALT_FIRE, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponFire` (RPC 343)
-/// for Tek Rifle / primary weapon fire & hit replication on `blood-ark-server`.
-pub fn build_weapon_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(weapon_guid != 0u32)
-    if weapon_guid != 0u32 {
-        params.write_u32(weapon_guid)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_START_WEAPON_FIRE, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-priv fn write_packed_vec3_hundredth_c(mut w: ClientBitWriter, vx: f32, vy: f32, vz: f32) {
-    let scale = 1000.0f32
-    let max_bits = 31u32
-    let fx = if std.f32.is_finite(vx) { vx } else { 0.0f32 }
-    let fy = if std.f32.is_finite(vy) { vy } else { 0.0f32 }
-    let fz = if std.f32.is_finite(vz) { vz } else { 0.0f32 }
-    let sx = std.f32.round(fx * scale).to_i64()
-    let sy = std.f32.round(fy * scale).to_i64()
-    let sz = std.f32.round(fz * scale).to_i64()
-
-    let ax = if sx < 0i64 { (-sx).to_u64() } else { sx.to_u64() }
-    let ay = if sy < 0i64 { (-sy).to_u64() } else { sy.to_u64() }
-    let az = if sz < 0i64 { (-sz).to_u64() } else { sz.to_u64() }
-    let max_abs = if ax > ay { ax } else { ay }
-    if az > max_abs { max_abs = az }
-
-    let needed = if max_abs == 0u64 {
-        1u32
-    } else {
-        (64u64 - std.u64.leading_zeros(max_abs)).to_u32()
-    }
-    let bits = if needed < 1u32 { 1u32 } else if needed > 30u32 { 30u32 } else { needed }
-    w.write_int_wrapped(bits - 1u32, max_bits)
-
-    let bias = 1i64 << bits.to_i64()
-    let max_val = 1u64 << (bits.to_u64() + 1u64)
-    let max_u32 = (max_val & 0xFFFF_FFFFu64).to_u32()
-    let comps: [i64; 3] = [sx, sy, sz]
-    for ci in 0u64..3u64 {
-        let shifted = comps[ci] + bias
-        let clamped = if shifted < 0i64 {
-            0u32
-        } else if shifted.to_u64() >= max_val {
-            max_u32 - 1u32
-        } else {
-            shifted.to_u32()
-        }
-        w.write_int_wrapped(clamped, max_u32)
-    }
-}
-
-/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMove` (RPC 8)
-/// targeting subobject `move_comp_guid` on `CLIENT_CH_SHOOTER_CHARACTER` (ch 7).
-pub fn build_server_move_rpc_bunch(
-    move_comp_guid: u32,
-    timestamp: f32,
-    accel_x: f32,
-    accel_y: f32,
-    accel_z: f32,
-    loc_x: f32,
-    loc_y: f32,
-    loc_z: f32,
-    move_flags: u8,
-    view_packed: u32,
-    move_mode: u8,
-) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. TimeStamp: Float
-    params.write_bit(timestamp != 0.0f32)
-    if timestamp != 0.0f32 { params.write_f32(timestamp) }
-    // 1. InAccel: QuantizeVector(Hundredth)
-    let has_accel = accel_x != 0.0f32 || accel_y != 0.0f32 || accel_z != 0.0f32
-    params.write_bit(has_accel)
-    if has_accel { write_packed_vec3_hundredth_c(mut params, accel_x, accel_y, accel_z) }
-    // 2. ClientLoc: QuantizeVector(Hundredth)
-    let has_loc = loc_x != 0.0f32 || loc_y != 0.0f32 || loc_z != 0.0f32
-    params.write_bit(has_loc)
-    if has_loc { write_packed_vec3_hundredth_c(mut params, loc_x, loc_y, loc_z) }
-    // 3. CompressedMoveFlags: Byte
-    params.write_bit(move_flags != 0u8)
-    if move_flags != 0u8 { params.write_u8(move_flags) }
-    // 4. ClientRoll: Byte = 0
-    params.write_bit(false)
-    // 5. View: UInt32
-    params.write_bit(view_packed != 0u32)
-    if view_packed != 0u32 { params.write_u32(view_packed) }
-    // 6. ClientMovementBase: Object = invalid
-    params.write_bit(false)
-    // 7. ClientBaseBoneName: Name = default
-    params.write_bit(false)
-    // 8. ClientMovementMode: Byte
-    params.write_bit(move_mode != 0u8)
-    if move_mode != 0u8 { params.write_u8(move_mode) }
-
-    let rpc = ClientBitWriter.new()
-    rpc.write_int_wrapped(RPC_MOV_SERVER_MOVE, MOV_CLASS_NET_CACHE_MAX_INDEX)
-    rpc.write_int_packed(params.num_bits.to_u32())
-    rpc.write_bits(params.buf.view_of(), params.num_bits)
-
-    let body = ClientBitWriter.new()
-    body.write_bit(false) // has_rep_layout = false (RPC)
-    body.write_bit(false) // is_actor = false (CharMoveComp subobject)
-    body.write_u32(move_comp_guid)
-    body.write_int_packed(rpc.num_bits.to_u32())
-    body.write_bits(rpc.buf.view_of(), rpc.num_bits)
-    body
-}
-
-/// Decodes Server -> Client `UCharacterMovementComponent` RPCs (`ClientAckGoodMove` = 2,
-/// `ClientAdjustPosition` = 3) delivered on `CLIENT_CH_SHOOTER_CHARACTER` subobject blocks.
-pub fn decode_movement_subobject_rpc_block(
-    mut pr: ClientBitReader,
-    pbuf: [u8],
-    mut events: LiveRpcEvents,
-) -> u64 fails { ClientNetError } {
-    let field_idx = pr.read_int_wrapped(pbuf, MOV_CLASS_NET_CACHE_MAX_INDEX)?
-    let param_bits = pr.read_int_packed(pbuf)?.to_u64()
-    if param_bits > pr.bits_left() { return 0u64 }
-    let param_bytes = pr.read_bits(pbuf, param_bits)?
-    let ar = ClientBitReader.new(param_bits)
-    let abuf = param_bytes.view_of()
-
-    if field_idx == RPC_MOV_CLIENT_ACK_GOOD_MOVE {
-        let ts = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? { ar.read_f32(abuf)? } else { 0.0f32 }
-        events.move_acks_received += 1u64
-        events.last_ack_timestamp = ts
-        return 1u64
-    }
-    if field_idx == RPC_MOV_CLIENT_ADJUST_POSITION {
-        let ts = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? { ar.read_f32(abuf)? } else { 0.0f32 }
-        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            events.last_adjust_x = ar.read_f32(abuf)?
-            events.last_adjust_y = ar.read_f32(abuf)?
-            events.last_adjust_z = ar.read_f32(abuf)?
-        }
-        events.move_adjusts_received += 1u64
-        events.last_ack_timestamp = ts
-        return 1u64
-    }
-    0u64
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerMultiUse` / `ServerRequestMount`
-/// (RPC 283) for mounting (`use_index = 100`) or dismounting (`use_index = 101`) a replicated dino.
-pub fn build_server_multi_use_rpc_bunch(for_object_guid: u32, use_index: i32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. ForObject: Object
-    params.write_bit(for_object_guid != 0u32)
-    if for_object_guid != 0u32 {
-        params.write_u32(for_object_guid)
-    }
-    // 1. UseIndex: Int32
-    params.write_bit(use_index != 0i32)
-    if use_index != 0i32 {
-        params.write_i32(use_index)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_MULTI_USE, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `PrimalDinoCharacter::ServerClearRider` (RPC 214) on the dino's
-/// actor channel to dismount cleanly from a mounted dino.
-pub fn build_clear_rider_rpc_bunch(override_exit_side: i32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(override_exit_side != 0i32)
-    if override_exit_side != 0i32 {
-        params.write_i32(override_exit_side)
-    }
-    wrap_actor_rpc_block(RPC_DINO_SERVER_CLEAR_RIDER, DINO_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerSendChatMessage` (RPC 333)
-/// for Global (`0`), Local (`1`), or Tribe (`2`) chat round-trip against `blood-ark-server`.
-pub fn build_send_chat_message_rpc_bunch(message: str, send_mode: u8) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. ChatMessage: Str
-    params.write_bit(!message.is_empty())
-    if !message.is_empty() {
-        params.write_fstring(message)
-    }
-    // 1. SendMode: Enum { max_value: 6 } -> 3 bits matching `blood-ark-server` `enum_bits(6)`
-    params.write_bit(send_mode != 0u8)
-    if send_mode != 0u8 {
-        params.write_u64_bits(send_mode.to_u64(), 3u64)
-    }
-    wrap_actor_rpc_block(RPC_PC_SERVER_SEND_CHAT_MESSAGE, PC_CLASS_NET_CACHE_MAX_INDEX, params)
-}
-
-/// Decodes one Server -> Client RPC block received on `CLIENT_CH_PLAYER_CONTROLLER` (ch 5) or
-/// `CLIENT_CH_SHOOTER_CHARACTER` (ch 7) into `events` (harvest anim, item grants/qty updates, view target, chat).
-pub fn decode_server_client_rpc_block_with_cache(
-    ch_index: u32,
-    mut pr: ClientBitReader,
-    pbuf: [u8],
-    guid_cache: ClientNetGuidCache,
-    mut events: LiveRpcEvents,
-) -> u64 fails { ClientNetError } {
-    if ch_index == CLIENT_CH_SHOOTER_CHARACTER {
-        let field_idx = pr.read_int_wrapped(pbuf, CHAR_CLASS_NET_CACHE_MAX_INDEX)?
-        let _param_bits = pr.read_int_packed(pbuf)?
-        if field_idx == RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM {
-            events.harvest_anims_received += 1u64
-            return 1u64
-        }
-        return 0u64
-    }
-    if ch_index != CLIENT_CH_PLAYER_CONTROLLER {
-        return 0u64
-    }
-    let field_idx = pr.read_int_wrapped(pbuf, PC_CLASS_NET_CACHE_MAX_INDEX)?
-    let param_bits = pr.read_int_packed(pbuf)?.to_u64()
-    if param_bits > pr.bits_left() { return 0u64 }
-    let param_bytes = pr.read_bits(pbuf, param_bits)?
-    let ar = ClientBitReader.new(param_bits)
-    let abuf = param_bytes.view_of()
-
-    if field_idx == RPC_PC_CLIENT_ADD_ACTOR_ITEM {
-        events.items_received += 1u64
-        // Decode ForInventoryComp (Object), ItemInfo (Struct ItemNetInfo), bEquipItem (Bool), bShowHud (Bool)
-        let _inv_guid = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            read_object_ref_depth_c(mut ar, abuf, 0u32)?
-        } else {
-            0u32
-        }
-        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            let arch = read_object_ref_depth_c(mut ar, abuf, 0u32)?
-            let id1 = ar.read_u32(abuf)?
-            let id2 = ar.read_u32(abuf)?
-            let qty = ar.read_u32(abuf)?
-            let slot_idx = ar.read_i32(abuf)?
-            let _rating = ar.read_i32(abuf)?
-            let eq = if ar.bits_left() >= 1u64 { ar.read_bit(abuf)? } else { false }
-            let cname = guid_cache.full_path(arch)
-            upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, arch, qty, slot_idx, eq, cname)
-        }
-        return 1u64
-    }
-    if field_idx == RPC_PC_CLIENT_UPDATE_ITEM_QTY {
-        events.items_received += 1u64
-        events.item_qty_updates += 1u64
-        let _inv_guid = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            read_object_ref_depth_c(mut ar, abuf, 0u32)?
-        } else {
-            0u32
-        }
-        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            let id1 = ar.read_u32(abuf)?
-            let id2 = ar.read_u32(abuf)?
-            let qty_i32 = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-                ar.read_i32(abuf)?
-            } else {
-                0i32
-            }
-            let qty = if qty_i32 > 0i32 { qty_i32.to_u32() } else { 0u32 }
-            upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, 0u32, qty, -1i32, false, "")
-        }
-        return 1u64
-    }
-    if field_idx == RPC_PC_CLIENT_REMOVE_ACTOR_ITEM {
-        let _inv_guid = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            read_object_ref_depth_c(mut ar, abuf, 0u32)?
-        } else {
-            0u32
-        }
-        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
-            let id1 = ar.read_u32(abuf)?
-            let id2 = ar.read_u32(abuf)?
-            let _ = remove_replicated_inventory_item(mut events.inventory_items, id1, id2)
-            events.item_qty_updates += 1u64
-        }
-        return 1u64
-    }
-    if field_idx == RPC_PC_CLIENT_SET_VIEW_TARGET {
-        let has_vt = ar.read_bit(abuf)?
-        let vt_guid = if has_vt { read_object_ref_depth_c(mut ar, abuf, 0u32)? } else { 0u32 }
-        events.view_target_guid = vt_guid
-        events.view_target_updates += 1u64
-        return 1u64
-    }
-    if field_idx == RPC_PC_CLIENT_CHAT_MESSAGE {
-        let has_chat = ar.read_bit(abuf)?
-        if has_chat {
-            let sender_name = ar.read_fstring(abuf)?
-            let _steam_name = ar.read_fstring(abuf)?
-            let tribe_name = ar.read_fstring(abuf)?
-            let _sender_id = ar.read_u32(abuf)?
-            let message = ar.read_fstring(abuf)?
-            let _sender_icon = ar.read_fstring(abuf)?
-            let _sender_team = ar.read_i32(abuf)?
-            let _ts_bits = ar.read_u64_bits(abuf, 64u64)?
-            let send_mode = ar.read_u64_bits(abuf, 3u64)?.to_u8()
-            let _color_rgba = ar.read_u32(abuf)?
-            let _chat_type = ar.read_u64_bits(abuf, 3u64)?
-            let _sender_obj = read_object_ref_depth_c(mut ar, abuf, 0u32)?
-            let _chat_tag = ar.read_fstring(abuf)?
-            events.chat_messages.push(ReceivedChatMessage {
-                sender_name: move sender_name,
-                sender_tribe_name: move tribe_name,
-                message: move message,
-                send_mode,
-            })
-            return 1u64
-        }
-    }
-    0u64
-}
-
-/// Encodes a wire-exact Client -> Server `ShooterPlayerController::ServerRequestPlaceStructure`
-/// (`FieldNetIndex = 314`) `UActorChannel` content block targeting the PlayerController root actor.
-pub fn build_place_structure_rpc_bunch(
-    structure_kind: u16,
-    ue_x: f32,
-    ue_y: f32,
-    ue_z: f32,
-    yaw_deg: f32,
-    snapped: bool,
-) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. StructureIndex (Int32)
-    let sk = structure_kind.to_i32()
-    params.write_bit(sk != 0i32)
-    if sk != 0i32 {
-        params.write_i32(sk)
-    }
-    // 1. BuildLocation (Vector: raw 3x f32)
-    let has_loc = ue_x != 0.0f32 || ue_y != 0.0f32 || ue_z != 0.0f32
-    params.write_bit(has_loc)
-    if has_loc {
-        params.write_f32(ue_x)
-        params.write_f32(ue_y)
-        params.write_f32(ue_z)
-    }
-    // 2. BuildRotation (RotatorShort)
-    let yaw_norm = yaw_deg - std.f32.floor(yaw_deg / 360.0f32) * 360.0f32
-    let yaw_short = ((yaw_norm * (65536.0f32 / 360.0f32)).to_i32() & 0xFFFFi32).to_u16()
-    let has_rot = yaw_short != 0u16
-    params.write_bit(has_rot)
-    if has_rot {
-        params.write_bit(false) // pitch == 0
-        params.write_bit(true)  // yaw != 0
-        params.write_u16(yaw_short)
-        params.write_bit(false) // roll == 0
-    }
-    // 3..8 default params: PlayerViewRotation, AttachToPawn, DinoCharacter, ParentStructure, BoneName, PlaceUsingItemID
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    params.write_bit(false)
-    // 9..11 Bools (no presence bit in FRepLayout::SendPropertiesForRPC): bSnapped, bIsCheat=true, bIsFlipped=false
-    params.write_bit(snapped)
-    params.write_bit(true)
-    params.write_bit(false)
-    // 12. SnapPointCycle (Int32 = 0 default)
-    params.write_bit(false)
-
-    let rpc = ClientBitWriter.new()
-    rpc.write_int_wrapped(RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE, PC_CLASS_NET_CACHE_MAX_INDEX)
-    rpc.write_int_packed(params.num_bits.to_u32())
-    rpc.write_bits(params.buf.view_of(), params.num_bits)
-
-    let body = ClientBitWriter.new()
-    body.write_bit(false) // has_rep_layout = false (RPC block)
-    body.write_bit(true)  // is_actor = true (PlayerController root actor)
-    body.write_int_packed(rpc.num_bits.to_u32())
-    body.write_bits(rpc.buf.view_of(), rpc.num_bits)
-    body
-}
-
-pub fn build_nmt_hello_payload() -> ClientBitWriter {
-    let w = ClientBitWriter.new()
-    w.write_u8(NMT_OP_HELLO)
-    w.write_u8(1u8) // is_little_endian
-    w.write_fstring("")
-    w.write_i32(ARK_NET_MIN_VER)
-    w.write_i32(ARK_NET_WIN_VER)
-    // ARK ProjectID GUID (0xB98903CA, 0x42E70895, 0x52924ABB, 0x552F3FA1)
-    w.write_u32(0xB989_03CAu32)
-    w.write_u32(0x42E7_0895u32)
-    w.write_u32(0x5292_4ABBu32)
-    w.write_u32(0x552F_3FA1u32)
-    w.write_u32(ARK_NET_BUILD_ID)
-    w
-}
-
-pub fn build_nmt_login_payload(player_name: str, steam_id: str) -> ClientBitWriter {
-    let w = ClientBitWriter.new()
-    w.write_u8(NMT_OP_LOGIN)
-    w.write_fstring("OK")
-    w.write_fstring("TheIsland?Name=$player_name")
-    w.write_unique_net_id(.Some(steam_id.clone()))
-    w.write_u8(0u8)
-    w
-}
-
-pub fn build_nmt_netspeed_payload(speed: i32) -> ClientBitWriter {
-    let w = ClientBitWriter.new()
-    w.write_u8(NMT_OP_NETSPEED)
-    w.write_i32(speed)
-    w
-}
-
-pub fn build_nmt_join_payload(join_token: u64) -> ClientBitWriter {
-    let w = ClientBitWriter.new()
-    w.write_u8(NMT_OP_JOIN)
-    w.write_u64(join_token)
-    w
-}
-
-/// Parses an incoming UE 4.5 UDP datagram from `blood-ark-server` into delivered bunches and queues its ACK.
-pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -> Vec<ClientBunch> fails { ClientNetError } {
-    let r = ClientBitReader.from_packet(raw)?
-    let raw_pid = r.read_int_wrapped(raw, NET_MAX_PACKET_ID)?.to_i32()
-    conn.pending_acks.push(raw_pid)
-    let max_pbits = (NET_MAX_PACKET_BYTES * 8u64).to_u32()
-    let out = Vec.new<ClientBunch>()
-
-    while !r.at_end() {
-        let is_ack = r.read_bit(raw)?
-        if is_ack {
-            let _ack_id = r.read_int_wrapped(raw, NET_MAX_PACKET_ID)?
-        } else {
-            let control = r.read_bit(raw)?
-            let open = false
-            let close = false
-            if control {
-                open = r.read_bit(raw)?
-                close = r.read_bit(raw)?
-                if close {
-                    let _ = r.read_bit(raw)?
-                }
-            }
-            let reliable = r.read_bit(raw)?
-            let ch_index = r.read_int_wrapped(raw, NET_MAX_CHANNELS)?
-            let has_guids = r.read_bit(raw)?
-            let has_must_map = r.read_bit(raw)?
-            let partial = r.read_bit(raw)?
-            let partial_initial = false
-            let partial_final = false
-            if reliable || partial {
-                let _seq = r.read_int_wrapped(raw, NET_MAX_CH_SEQ)?
-                if partial {
-                    partial_initial = r.read_bit(raw)?
-                    partial_final = r.read_bit(raw)?
-                }
-            }
-            let ch_type = if reliable || open {
-                r.read_int_wrapped(raw, NET_CHTYPE_MAX)?
-            } else {
-                NET_CH_ACTOR
-            }
-            let num_bits = r.read_int_wrapped(raw, max_pbits)?.to_u64()
-            let data = r.read_bits(raw, num_bits)?
-            if !partial {
-                out.push(ClientBunch {
-                    ch_index,
-                    ch_type,
-                    open,
-                    close,
-                    has_guids,
-                    has_must_be_mapped_guids: has_must_map,
-                    num_bits,
-                    data: move data,
-                })
-            } else if partial_initial {
-                let bw = ClientBitWriter.new()
-                bw.write_bits(data.view_of(), num_bits)
-                if partial_final {
-                    out.push(ClientBunch {
-                        ch_index,
-                        ch_type,
-                        open,
-                        close,
-                        has_guids,
-                        has_must_be_mapped_guids: has_must_map,
-                        num_bits: bw.num_bits,
-                        data: move bw.buf,
-                    })
-                } else {
-                    conn.partials.insert(ch_index, ClientPartialAssembly {
-                        ch_index,
-                        ch_type,
-                        open,
-                        has_guids,
-                        has_must_be_mapped_guids: has_must_map,
-                        bits: move bw,
-                    })
-                }
-            } else {
-                if conn.partials.remove(ch_index) is .Some(asm) {
-                    asm.bits.write_bits(data.view_of(), num_bits)
-                    if partial_final {
-                        out.push(ClientBunch {
-                            ch_index: asm.ch_index,
-                            ch_type: asm.ch_type,
-                            open: asm.open,
-                            close,
-                            has_guids: asm.has_guids,
-                            has_must_be_mapped_guids: asm.has_must_be_mapped_guids,
-                            num_bits: asm.bits.num_bits,
-                            data: move asm.bits.buf,
-                        })
-                    } else {
-                        conn.partials.insert(ch_index, move asm)
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-pub fn decode_client_control_bunch(b: ClientBunch) -> Vec<ClientControlMsg> fails { ClientNetError } {
-    let r = ClientBitReader.new(b.num_bits)
-    let out = Vec.new<ClientControlMsg>()
-    while r.bits_left() >= 8u64 {
-        let op = r.read_u8(b.data.view_of())?
-        if op == NMT_OP_CHALLENGE {
-            let neg = r.read_i32(b.data.view_of())?
-            let chal = r.read_fstring(b.data.view_of())?
-            out.push(.Challenge { negotiated_ver: neg, challenge: move chal })
-        } else if op == NMT_OP_WELCOME {
-            let level = r.read_fstring(b.data.view_of())?
-            let game = r.read_fstring(b.data.view_of())?
-            out.push(.Welcome { level_name: move level, game_name: move game })
-        } else if op == NMT_OP_ACTIVE_EVENT {
-            let ev = r.read_fstring(b.data.view_of())?
-            out.push(.ActiveEvent { event_name: move ev })
-        } else if op == NMT_OP_FAILURE {
-            let err_s = r.read_fstring(b.data.view_of())?
-            out.push(.Failure { error_msg: move err_s })
-        } else {
-            out.push(.Other { opcode: op })
-            break
-        }
-    }
-    out
-}
-
-pub fn decode_client_actor_rep_bunch(b: ClientBunch) -> Vec<ReplicatedActorState> fails { ClientNetError } {
-    let r = ClientBitReader.new(b.num_bits)
-    let buf = b.data.view_of()
-    let count = r.read_int_packed(buf)?.to_u64()
-    let out = Vec.with_capacity<ReplicatedActorState>(count)
-    for _ in 0..count {
-        let actor_id = r.read_int_packed(buf)?
-        let comp_rot = r.read_bit(buf)?
-        let rep_phys = false
-        let comp_pitch = false
-        if !comp_rot {
-            let _sleep = r.read_bit(buf)?
-            rep_phys = r.read_bit(buf)?
-        } else {
-            comp_pitch = r.read_bit(buf)?
-        }
-        let (px, py, pz) = read_packed_vec3_c(mut r, buf, 20u32)?
-        let yaw_deg = if !comp_rot {
-            if r.read_bit(buf)? { let _ = r.read_u16(buf)? }
-            let y = if r.read_bit(buf)? {
-                r.read_u16(buf)?.to_f32() * (360.0f32 / 65536.0f32)
-            } else {
-                0.0f32
-            }
-            if r.read_bit(buf)? { let _ = r.read_u16(buf)? }
-            y
-        } else {
-            let yb = r.read_u8(buf)?.to_i8()
-            if comp_pitch { let _ = r.read_u8(buf)? }
-            yb.to_f32() * (180.0f32 / 127.0f32)
-        }
-        let vel_hq = r.read_bit(buf)?
-        let vel_bits = if vel_hq { 20u32 } else { 11u32 }
-        let (vx, vy, vz) = read_packed_vec3_c(mut r, buf, vel_bits)?
-        if rep_phys {
-            let (_, _, _) = read_packed_vec3_c(mut r, buf, 20u32)?
-        }
-        out.push(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz, species_kind: 0u8, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32 })
-    }
-    out
-}
-
-/// Summary returned by `join_blood_ark_server_udp`.
-@derive(Eq, Show)
-pub struct LiveJoinSummary {
-    pub a2s_server_name: str
-    pub a2s_map_name: str
-    pub a2s_players: u8
-    pub welcome_level: str
-    pub welcome_game: str
-    pub rep_packets: u64
-    pub rep_actors: u64
-    pub joined: bool
-}
-
-/// Connects over real OS UDP sockets to a running `blood-ark-server` (or compatible UE 4.5 raw-UDP server):
-/// 1. Optional Steam `A2S_INFO` query on `query_addr`
-/// 2. ARK 156-byte pre-connect handshake -> 8-byte ack
-/// 3. UE 4.5 Control Channel `NMT_Hello` -> `NMT_Challenge` -> `NMT_Login` -> `NMT_Welcome` -> `NMT_Netspeed` + `NMT_Join`
-/// 4. Receives and decodes live replicated `FRepMovement` actor updates.
-pub fn join_blood_ark_server_udp(
-    game_addr: std.sys.SocketAddr,
-    query_addr: Option<std.sys.SocketAddr>,
-    player_name: str,
-    steam_id: str,
-    timeout_ms: u64,
-) -> LiveJoinSummary needs { std.sys.Net, std.sys.Clock } fails { ClientNetError } {
-    let bind_addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 }
-    let fd = std.sys.bind_udp(bind_addr) catch {
-        std.sys.IoError { .. } => fail cerr("failed to bind client UDP socket")
-    }
-    defer std.sys.Net.close_quiet(move fd)
-    try {
-        std.sys.Net.set_nonblocking(fd, true)?
-    } catch {
-        std.sys.IoError { .. } => fail cerr("failed to set non-blocking UDP mode")
-    }
-
-    let rx = std.bytes.Bytes.with_capacity(2048u64)
-    let a2s_name = ""
-    let a2s_map = ""
-    let a2s_players = 0u8
-
-    // Step 1: Optional A2S_INFO query
-    if query_addr is .Some(qa) {
-        let qpkt = build_client_a2s_info_query()
-        let _ = std.sys.Net.send_to(fd, qa, qpkt.view_of()) catch {
-            std.sys.IoError { .. } => 0u64
-        }
-        for _ in 0..40 {
-            rx.clear()
-            let got: Option<std.sys.DatagramInfo> = try {
-                .Some(std.sys.Net.recv_from(fd, mut rx, 2048u64)?)
-            } catch {
-                std.sys.IoError { .. } => .None
-            }
-            if got is .Some(_) {
-                if parse_client_a2s_info(rx.view_of()) is .Some(info) {
-                    a2s_name = info.server_name
-                    a2s_map = info.map_name
-                    a2s_players = info.players
-                    break
-                }
-            }
-            std.sys.Clock.sleep(std.time.millis(5i64))
-        }
-    }
-
-    // Step 2: ARK 156-byte pre-connect
-    let pre = build_client_ark_preconnect(ARK_NET_BUILD_ID)
-    try {
-        let _ = std.sys.Net.send_to(fd, game_addr, pre.view_of())?
-    } catch {
-        std.sys.IoError { .. } => fail cerr("failed to send ARK pre-connect packet")
-    }
-
-    let conn = ClientNetConn.new()
-    let guid_cache = ClientNetGuidCache.new()
-    let channel_actors = Map.new<u32, u32>()
-    let player_status = ReplicatedPlayerStatus.default_empty()
-    let actors = Map.new<u32, ReplicatedActorState>()
-    let structures = Map.new<u32, ReplicatedStructureState>()
-    let server_day_time: Option<f32> = .None
-    let stage = 1u8 // 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
-    let welcome_level = ""
-    let welcome_game = ""
-    let rep_packets = 0u64
-    let rep_actors = 0u64
-    let deadline = std.sys.Clock.now() + timeout_ms * 1_000_000u64
-
-    while std.sys.Clock.now() < deadline {
-        rx.clear()
-        let got: Option<std.sys.DatagramInfo> = try {
-            .Some(std.sys.Net.recv_from(fd, mut rx, 2048u64)?)
-        } catch {
-            std.sys.IoError { .. } => .None
-        }
-        let .Some(dinfo) = got else {
-            if conn.frame_ack_packet() is .Some(apkt) {
-                let _ = std.sys.Net.send_to(fd, game_addr, apkt.view_of()) catch {
-                    std.sys.IoError { .. } => 0u64
-                }
-            }
-            if stage == 4u8 && rep_packets >= 4u64 && player_status.received_subobject {
-                break
-            }
-            std.sys.Clock.sleep(std.time.millis(5i64))
-            continue
-        }
-        if dinfo.len == 0u64 {
-            continue
-        }
-
-        if stage == 1u8 && dinfo.len == 8u64 {
-            let pkt = conn.frame_control_packet(true, build_nmt_hello_payload())
-            let _ = std.sys.Net.send_to(fd, game_addr, pkt.view_of()) catch {
-                std.sys.IoError { .. } => 0u64
-            }
-            stage = 2u8
-            continue
-        }
-
-        let bunches: Option<Vec<ClientBunch>> = try {
-            .Some(conn.receive_server_packet(rx.view_of())?)
-        } catch {
-            ClientNetError { .. } => .None
-        }
-        let .Some(bs) = bunches else { continue }
-        for bi in 0..bs.len() {
-            let b = bs[bi]
-            if b.ch_index == 0u32 && b.ch_type == NET_CH_CONTROL {
-                let msgs_opt: Option<Vec<ClientControlMsg>> = try {
-                    .Some(decode_client_control_bunch(b)?)
-                } catch {
-                    ClientNetError { .. } => .None
-                }
-                let .Some(msgs) = msgs_opt else { continue }
-                for mi in 0..msgs.len() {
-                    match msgs[mi] {
-                        .Challenge { .. } => {
-                            if stage == 2u8 {
-                                let lpkt = conn.frame_control_packet(false, build_nmt_login_payload(player_name, steam_id))
-                                let _ = std.sys.Net.send_to(fd, game_addr, lpkt.view_of()) catch {
-                                    std.sys.IoError { .. } => 0u64
-                                }
-                                stage = 3u8
-                            }
-                        }
-                        .Welcome { level_name, game_name } => {
-                            if stage == 3u8 {
-                                welcome_level = level_name.clone()
-                                welcome_game = game_name.clone()
-                                let npkt = conn.frame_control_packet(false, build_nmt_netspeed_payload(60_000i32))
-                                let jpkt = conn.frame_control_packet(false, build_nmt_join_payload(42u64))
-                                let _ = std.sys.Net.send_to(fd, game_addr, npkt.view_of()) catch {
-                                    std.sys.IoError { .. } => 0u64
-                                }
-                                let _ = std.sys.Net.send_to(fd, game_addr, jpkt.view_of()) catch {
-                                    std.sys.IoError { .. } => 0u64
-                                }
-                                stage = 4u8
-                            }
-                        }
-                        .Failure { error_msg } => fail cerr("server rejected login: $error_msg")
-                        _ => {}
-                    }
-                }
-            } else if b.ch_type == NET_CH_ACTOR {
-                let ac_res = try decode_actor_channel_bunch_with_structures_into(
-                    b,
-                    mut guid_cache,
-                    mut channel_actors,
-                    mut player_status,
-                    mut actors,
-                    mut structures,
-                    mut server_day_time,
-                )
-                if ac_res is .Ok((spawns, sub_props, dino_upd, struct_upd)) {
-                    rep_packets += 1u64
-                    rep_actors += spawns + sub_props + dino_upd + struct_upd
-                }
-            }
-        }
-        if stage == 4u8 && rep_packets >= 8u64 && player_status.received_subobject {
-            break
-        }
-    }
-
-    LiveJoinSummary {
-        a2s_server_name: move a2s_name,
-        a2s_map_name: move a2s_map,
-        a2s_players,
-        welcome_level: move welcome_level,
-        welcome_game: move welcome_game,
-        rep_packets,
-        rep_actors,
-        joined: stage == 4u8,
-    }
-}
 
 // ============================================================================
 // 4. Persistent Non-Blocking Live UDP Session (for `--window --connect` & Headless Sync)
@@ -2390,6 +1546,7 @@ pub fn decode_actor_channel_bunch_full_into(
                 is_structure_ch = true
                 structures.insert(ag, ReplicatedStructureState {
                     actor_guid: ag,
+                    inv_comp_guid: 0u32,
                     structure_id: 0u32,
                     kind: inferred_kind,
                     class_name: arch_path.clone(),
@@ -2402,6 +1559,7 @@ pub fn decode_actor_channel_bunch_full_into(
                     tribe_id: 0i32,
                     bed_id: 0i32,
                     is_door_open: false,
+                    is_activated: false,
                     destroyed: false,
                     owner_name: "",
                     tribe_name: "",
@@ -2490,11 +1648,21 @@ pub fn decode_actor_channel_bunch_full_into(
                     sub_props += 1u64
                 }
             }
+        } else if (is_structure_ch || structures.contains(actor_guid)) && !is_actor {
+            // Capture the structure's replicated `PrimalInventoryComponent` subobject NetGUID
+            if target_guid != 0u32 {
+                if structures.lookup(actor_guid) is .Some(cur_st) {
+                    cur_st.inv_comp_guid = target_guid
+                    structures.insert(actor_guid, move cur_st)
+                    struct_updates += 1u64
+                }
+            }
         } else if (is_structure_ch || structures.contains(actor_guid)) && is_actor {
             let cur_st = match structures.lookup(actor_guid) {
                 .Some(existing) => existing
                 .None => ReplicatedStructureState {
                     actor_guid,
+                    inv_comp_guid: 0u32,
                     structure_id: 0u32,
                     kind: 0u16,
                     class_name: "",
@@ -2507,6 +1675,7 @@ pub fn decode_actor_channel_bunch_full_into(
                     tribe_id: 0i32,
                     bed_id: 0i32,
                     is_door_open: false,
+                    is_activated: false,
                     destroyed: false,
                     owner_name: "",
                     tribe_name: "",
@@ -2863,6 +2032,113 @@ pub fn LiveUdpSession.send_server_move_rpc(
     } else {
         false
     }
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerRequestActorItems` (RPC 299)
+/// to pull live remote container items (`forInventory`, `bInventoryItems=true`, `bIsFirstSpawn=false`).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems
+pub fn build_server_request_actor_items_rpc_bunch(for_inv_guid: u32, inv_items: bool, is_first_spawn: bool) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    // 0. forInventory: Object (FNetworkGUID)
+    params.write_bit(for_inv_guid != 0u32)
+    if for_inv_guid != 0u32 {
+        params.write_u32(for_inv_guid)
+    }
+    // 1. bInventoryItems: Bool
+    params.write_bit(inv_items)
+    // 2. bIsFirstSpawn: Bool
+    params.write_bit(is_first_spawn)
+    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_ACTOR_ITEMS, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// Sends live `ServerActorViewRemoteInventory` (RPC 245) + `ServerRequestActorItems` (RPC 299) and binds
+/// `rpc_events.remote_inventory_guid` so subsequent `ClientAddActorItem`/`ClientUpdateItemQuantity` updates
+/// route straight into `rpc_events.remote_inventory_items`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorViewRemoteInventory
+pub fn LiveUdpSession.send_view_remote_inventory_rpc(mut sess: LiveUdpSession, remote_inv_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || remote_inv_guid == 0u32 { return false }
+    sess.rpc_events.remote_inventory_guid = remote_inv_guid
+    sess.rpc_events.remote_inventory_items.clear()
+    let body = build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, false)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    let req_body = build_server_request_actor_items_rpc_bunch(remote_inv_guid, true, false)
+    let req_pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, req_body)
+    let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, req_pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Sends live `ServerActorCloseRemoteInventory` (RPC 244) and clears active remote inventory view.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorCloseRemoteInventory
+pub fn LiveUdpSession.send_close_remote_inventory_rpc(mut sess: LiveUdpSession, remote_inv_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || remote_inv_guid == 0u32 { return false }
+    let body = build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, true)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    if sess.rpc_events.remote_inventory_guid == remote_inv_guid {
+        sess.rpc_events.remote_inventory_guid = 0u32
+    }
+    sent > 0u64
+}
+
+/// Sends live `ServerTransferToRemoteInventory` (RPC 354) to move an item stack from player inventory
+/// into a replicated container (Campfire, StorageBox, Forge, unconscious dino).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferToRemoteInventory_Implementation
+pub fn LiveUdpSession.send_transfer_to_remote_rpc(
+    mut sess: LiveUdpSession,
+    remote_inv_guid: u32,
+    item_id1: u32,
+    item_id2: u32,
+    equip_item: bool,
+    requested_qty: i32,
+) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || remote_inv_guid == 0u32 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    let body = build_server_transfer_to_remote_rpc_bunch(remote_inv_guid, item_id1, item_id2, equip_item, requested_qty)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Sends live `ServerTransferFromRemoteInventory` (RPC 352) to move an item stack from a replicated
+/// container back into the survivor's inventory.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferFromRemoteInventory_Implementation
+pub fn LiveUdpSession.send_transfer_from_remote_rpc(
+    mut sess: LiveUdpSession,
+    remote_inv_guid: u32,
+    item_id1: u32,
+    item_id2: u32,
+    requested_qty: i32,
+    to_slot_index: i32,
+    equip_item: bool,
+) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || remote_inv_guid == 0u32 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    let body = build_server_transfer_from_remote_rpc_bunch(remote_inv_guid, item_id1, item_id2, requested_qty, to_slot_index, equip_item)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Sends live `ServerMultiUse` (RPC 283) with `MULTI_USE_TOGGLE_CONTAINER = 600` to ignite or
+/// extinguish a replicated fuel container (Campfire, Forge, Cooking Pot, Standing Torch).
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320)
+pub fn LiveUdpSession.send_toggle_container_rpc(mut sess: LiveUdpSession, structure_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || structure_guid == 0u32 { return false }
+    let body = build_server_multi_use_rpc_bunch(structure_guid, MULTI_USE_TOGGLE_CONTAINER)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
 }
 
 /// Sends a live reliable `ServerMultiUse` / `ServerRequestMount` (RPC 283, `MULTI_USE_RIDE = 100`)

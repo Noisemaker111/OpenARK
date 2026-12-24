@@ -122,7 +122,7 @@ pub fn slice_cache_file_path(
     let cx = std.f32.round(center_ue_x / 1000.0f32).to_i32()
     let cy = std.f32.round(center_ue_y / 1000.0f32).to_i32()
     let r = std.f32.round(radius_uu / 1000.0f32).to_i32()
-    let fname = "slice_v6_${map_name.lower()}_${cx}_${cy}_r${r}_t${max_tex}.bin"
+    let fname = "slice_v12_${map_name.lower()}_${cx}_${cy}_r${r}_t${max_tex}.bin"
     std.path.join(cache_dir, fname)
 }
 
@@ -290,9 +290,9 @@ pub fn try_load_slice_cache_to_gpu(
     let .Some(raw) = raw_opt else { return .None }
     let d = raw.view_of()
     if d.len() < 64u64 { return .None }
-    // Magic "OSLC0006" (verbatim decoded world slice + 2.5m-precision near heightfield + real MIC PBR)
+    // Magic "OSLC0012" (verbatim decoded world slice + zero shallow cove flora + matte emerald foliage + 1.35km horizon)
     if d[0] != 79u8 || d[1] != 83u8 || d[2] != 76u8 || d[3] != 67u8
-        || d[4] != 48u8 || d[5] != 48u8 || d[6] != 48u8 || d[7] != 54u8
+        || d[4] != 48u8 || d[5] != 48u8 || d[6] != 49u8 || d[7] != 50u8
     {
         return .None
     }
@@ -313,7 +313,7 @@ pub fn try_load_slice_cache_to_gpu(
     let .Some(splat_h) = read_u32_at(d, mut pos) else { return .None }
     let .Some((sp_s, sp_e)) = read_slice_at(d, mut pos) else { return .None }
     let _ = ArkWgpuHost.set_landscape_splatmap(splat_w, splat_h, d[sp_s..sp_e])
-    let _ = ArkWgpuHost.set_landscape_params(sea_y_m, 0.52f32, 0.036f32, 1.05f32)
+    let _ = ArkWgpuHost.set_landscape_params(sea_y_m, 0.52f32, 0.036f32, 1.38f32)
 
     let .Some(pbr_cnt) = read_u32_at(d, mut pos) else { return .None }
     for _ in 0..pbr_cnt {
@@ -413,7 +413,7 @@ pub fn try_load_slice_cache_to_gpu(
         let .Some((vs, ve)) = read_slice_at(d, mut pos) else { return .None }
         let .Some((is0, ie0)) = read_slice_at(d, mut pos) else { return .None }
         let .Some((ms0, me0)) = read_slice_at(d, mut pos) else { return .None }
-        if slot < 1880u32 && idx_cnt > 0u32 && inst_cnt > 0u32 {
+        if slot < 3600u32 && idx_cnt > 0u32 && inst_cnt > 0u32 {
             if ArkWgpuHost.upload_mesh_slot(slot, d[vs..ve], d[is0..ie0], idx_cnt) == 0i32 {
                 let _ = ArkWgpuHost.upload_instances_mat4x3(slot, d[ms0..me0], inst_cnt)
                 let _ = ArkWgpuHost.set_slot_bounds(slot, min_x, min_y, min_z, max_x, max_y, max_z)
@@ -481,7 +481,7 @@ pub fn decode_upload_and_cache_world_slice(
 
     let out_buf = std.bytes.Bytes.with_capacity(if write_cache { 4_194_304u64 } else { 64u64 })
     if write_cache {
-        out_buf.push_str("OSLC0006")
+        out_buf.push_str("OSLC0012")
         out_buf.push_u64_le(cache_fp)
         out_buf.push_u32_le(if bc_ok { 1u32 } else { 0u32 })
         push_f32_le(mut out_buf, terrain.origin_ue_x)
@@ -495,7 +495,7 @@ pub fn decode_upload_and_cache_world_slice(
     }
 
     let _ = ArkWgpuHost.set_landscape_splatmap(vista.splatmap_w, vista.splatmap_h, terrain.splatmap_rgba.view_of())
-    let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.52f32, 0.036f32, 1.05f32)
+    let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.52f32, 0.036f32, 1.38f32)
 
     let layer_specs: [(str, str); 4] = [
         ("PrimalEarth/Environment/Landscape/Beach/beach_sands_01_d_new.uasset", "PrimalEarth/Environment/Landscape/Beach/beach_sands_01_n.uasset"),
@@ -616,7 +616,7 @@ pub fn decode_upload_and_cache_world_slice(
     let prop_buf = std.bytes.Bytes.with_capacity(if write_cache { 2_097_152u64 } else { 16u64 })
     let prop_batches = 0u64
     let prop_instances = 0u64
-    let max_prop_slots = 1880u32
+    let max_prop_slots = 3600u32
     let total_subs = umap_rels.len() + far_umap_rels.len()
     for ui in 0..total_subs {
         if slot >= max_prop_slots { break }
@@ -627,17 +627,15 @@ pub fn decode_upload_and_cache_world_slice(
         if !exists { continue }
         // NOTE: In ARK TheIsland, *_near_wip.umap holds rocks/bushes/ground props while *_far_wip.umap
         // holds ALL tall trees (BigPalm, Ceiba, Kapok, Redwood) & large cliffs (they are disjoint, not duplicates!).
-        // Keep full near-to-horizon trees up to 620m while landscape LOD0-3 tiles span the full 1.05km horizon.
-        let far_prop_cap = if horizon_radius_uu < 62000.0f32 { horizon_radius_uu } else { 62000.0f32 }
-        let scan_r = if is_far_pass { far_prop_cap } else { prop_radius_uu }
+        // Stream full far-horizon forests across horizon_radius_uu + 300m (1.35km) and near sublevels across prop_radius_uu
         let is_underwater_sub = contains_nocase(rel, "underwater_")
-        let max_m = if is_far_pass { 22u64 } else if is_underwater_sub { 14u64 } else if ui < 2u64 { 64u64 } else { 40u64 }
-        let max_inst = if is_far_pass { 800u64 } else if is_underwater_sub { 240u64 } else { 1800u64 }
-        let props_res = try load_seekfree_umap_instanced_props_validated(
+        let scan_r = if is_far_pass { horizon_radius_uu + 30000.0f32 } else { prop_radius_uu }
+        let max_m = if is_far_pass { 48u64 } else if is_underwater_sub { 14u64 } else if ui < 2u64 { 64u64 } else { 40u64 }
+        let max_inst = if is_far_pass { 3200u64 } else if is_underwater_sub { 240u64 } else { 1800u64 }
+        if (try load_seekfree_umap_instanced_props_validated(
             up, dirs.content_root, center_ue_x, center_ue_y, scan_r,
             terrain.origin_ue_z, 0.01f32, max_tex, max_m, max_inst, terrain,
-        )
-        if props_res is .Ok(wp) {
+        )) is .Ok(wp) {
             for bi in 0..wp.batches.len() {
                 if slot >= max_prop_slots { break }
                 let b = wp.batches[bi]

@@ -466,3 +466,64 @@ test "ClientRemoveActorItem RPC 190 removes matching item from live inventory" {
     assert ev.inventory_items[0].item_id2 == 2u32
     assert ev.inventory_items[0].class_name == "Mejoberry"
 }
+
+test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode accurately" {
+    // 1. ServerActorViewRemoteInventory (245) & ServerActorCloseRemoteInventory (244)
+    let v_b = build_server_view_remote_inventory_rpc_bunch(901u32, false)
+    let vr = ClientBitReader.new(v_b.num_bits)
+    let vb = v_b.buf.view_of()
+    assert !vr.read_bit(vb)? && vr.read_bit(vb)?
+    let _ = vr.read_int_packed(vb)?
+    assert vr.read_int_wrapped(vb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_ACTOR_VIEW_REMOTE_INVENTORY
+    let _ = vr.read_int_packed(vb)?
+    assert vr.read_bit(vb)? && vr.read_u32(vb)? == 901u32
+
+    let c_b = build_server_view_remote_inventory_rpc_bunch(901u32, true)
+    let cr = ClientBitReader.new(c_b.num_bits)
+    let cb = c_b.buf.view_of()
+    assert !cr.read_bit(cb)? && cr.read_bit(cb)?
+    let _ = cr.read_int_packed(cb)?
+    assert cr.read_int_wrapped(cb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_ACTOR_CLOSE_REMOTE_INVENTORY
+
+    // 2. ServerRequestActorItems (299)
+    let rq_b = build_server_request_actor_items_rpc_bunch(901u32, true, false)
+    let rqr = ClientBitReader.new(rq_b.num_bits)
+    let rqb = rq_b.buf.view_of()
+    assert !rqr.read_bit(rqb)? && rqr.read_bit(rqb)?
+    let _ = rqr.read_int_packed(rqb)?
+    assert rqr.read_int_wrapped(rqb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_REQUEST_ACTOR_ITEMS
+
+    // 3. ServerTransferToRemoteInventory (354) & ServerTransferFromRemoteInventory (352)
+    let t_b = build_server_transfer_to_remote_rpc_bunch(901u32, 7u32, 42u32, false, 5i32)
+    let tr = ClientBitReader.new(t_b.num_bits)
+    let tb = t_b.buf.view_of()
+    assert !tr.read_bit(tb)? && tr.read_bit(tb)?
+    let _ = tr.read_int_packed(tb)?
+    assert tr.read_int_wrapped(tb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_TRANSFER_TO_REMOTE_INVENTORY
+
+    let f_b = build_server_transfer_from_remote_rpc_bunch(901u32, 7u32, 42u32, 2i32, -1i32, false)
+    let fr = ClientBitReader.new(f_b.num_bits)
+    let fb = f_b.buf.view_of()
+    assert !fr.read_bit(fb)? && fr.read_bit(fb)?
+    let _ = fr.read_int_packed(fb)?
+    assert fr.read_int_wrapped(fb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_TRANSFER_FROM_REMOTE_INVENTORY
+
+    // 4. Route ClientUpdateItemQuantity & ClientRemoveActorItem into remote_inventory_items when inv_guid matches
+    let ev = LiveRpcEvents.empty()
+    ev.remote_inventory_guid = 901u32
+    upsert_replicated_inventory_item(mut ev.remote_inventory_items, 7u32, 42u32, 200u32, 1u32, -1i32, false, "PrimalItemConsumable_CookedMeat_C")
+    let qp = ClientBitWriter.new()
+    qp.write_bit(true); qp.write_u32(901u32)
+    qp.write_bit(true); qp.write_u32(7u32); qp.write_u32(42u32)
+    qp.write_bit(true); qp.write_i32(3i32)
+    let qrpc = ClientBitWriter.new()
+    qrpc.write_int_wrapped(RPC_PC_CLIENT_UPDATE_ITEM_QTY, PC_CLASS_NET_CACHE_MAX_INDEX)
+    qrpc.write_int_packed(qp.num_bits.to_u32())
+    qrpc.write_bits(qp.buf.view_of(), qp.num_bits)
+    let qr = ClientBitReader.new(qrpc.num_bits)
+    let gc = ClientNetGuidCache.new()
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut qr, qrpc.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.remote_inventory_items.len() == 1u64
+    assert ev.remote_inventory_items[0].quantity == 3u32
+    assert ev.inventory_items.is_empty()
+}

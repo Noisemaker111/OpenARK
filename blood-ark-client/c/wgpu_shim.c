@@ -69,7 +69,7 @@ static void ark_mkdir_p(const char *dir) {
 
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
-#define MAX_MESH_SLOTS 2048u
+#define MAX_MESH_SLOTS 4096u
 #define LAND_LAYERS 4u
 #define SHADOW_CASCADES 3u
 #define MAX_UMG_TEXTURES 256u
@@ -211,256 +211,7 @@ static int load_wgpu_api(void) {
     return 0;
 }
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FShadowProjectionPS1false, TDeferredLightPS, TDynamicSkyLightDiffusePS, FPostProcessTonemapPS0
- * Pure vertex/depth adapter for 2048x2048 shadow map pass with R32Float depth export (masked cutout runs in real cooked DXBC). */
-static const char *ARK_DEPTH_ADAPTER_WGSL =
-    "struct FrameData {\n"
-    "  vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
-    "  horizon_col: vec4<f32>, zenith_col: vec4<f32>, proj_sh: mat4x4<f32>, sun_color: vec4<f32>,\n"
-    "  atmo_params: vec4<f32>, water_params: vec4<f32>, fire_lights: array<vec4<f32>, 4>, uw_tint: vec4<f32>,\n"
-    "};\n"
-    "@group(0) @binding(0) var<uniform> u: FrameData;\n"
-    "struct VIn {\n"
-    "  @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) tangent: vec4<f32>,\n"
-    "  @location(3) uv: vec2<f32>, @location(4) color: vec3<f32>, @location(5) mat_id: u32,\n"
-    "  @location(6) r0: vec4<f32>, @location(7) r1: vec4<f32>, @location(8) r2: vec4<f32>, @location(9) tint: vec4<f32>,\n"
-    "};\n"
-    "struct SOut { @builtin(position) clip: vec4<f32>, };\n"
-    "@vertex fn vs_depth(v: VIn) -> SOut {\n"
-    "  let wp = vec3<f32>(dot(v.r0.xyz, v.pos)+v.r0.w, dot(v.r1.xyz, v.pos)+v.r1.w, dot(v.r2.xyz, v.pos)+v.r2.w);\n"
-    "  return SOut(u.proj_sh * vec4<f32>(wp, 1.0));\n"
-    "}\n"
-    "@fragment fn fs_depth(f: SOut) -> @location(0) f32 { return f.clip.z; }\n";
-
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0
- * Pure UE 4.5 5-MRT G-buffer geometry/texture pack (masked foliage cutout runs in real cooked DXBC Early-Z pass). */
-static const char *ARK_GBUF_WORLD_WGSL =
-    "struct FrameData { vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
-    "  horizon_col: vec4<f32>, zenith_col: vec4<f32>, proj_sh: mat4x4<f32>, sun_color: vec4<f32>,\n"
-    "  atmo_params: vec4<f32>, water_params: vec4<f32>, fire_lights: array<vec4<f32>, 4>, uw_tint: vec4<f32>, };\n"
-    "struct MatData { flags: vec4<f32>, tuning: vec4<f32>, emis: vec4<f32>, };\n"
-    "@group(0) @binding(0) var<uniform> u: FrameData; @group(0) @binding(1) var t_dep: texture_depth_2d; @group(0) @binding(2) var s_cmp: sampler_comparison;\n"
-    "@group(1) @binding(0) var t_diff: texture_2d<f32>; @group(1) @binding(1) var t_norm: texture_2d<f32>; @group(1) @binding(2) var s_lin: sampler; @group(1) @binding(3) var<uniform> mat: MatData;\n"
-    "struct GOut { @location(0) rt0_nrm: vec4<f32>, @location(1) rt1_alb: vec4<f32>, @location(2) rt2_msk: vec4<f32>, @location(3) rt3_dir: vec4<f32>, @location(4) rt4_dep: f32, };\n"
-    "struct BOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32>, };\n"
-    "@vertex fn vs_backdrop(@builtin(vertex_index) vid: u32) -> BOut {\n"
-    "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n"
-    "  return BOut(vec4<f32>(p[vid], 1.0, 1.0), p[vid]);\n"
-    "}\n"
-    "@fragment fn fs_backdrop(f: BOut) -> GOut {\n"
-    "  let _u = u.cam_pos.w; _ = _u;\n"
-    "  return GOut(vec4<f32>(0.5, 1.0, 0.5, 1.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, 1.0), 1.0);\n"
-    "}\n"
-    "struct VIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) tangent: vec4<f32>, @location(3) uv: vec2<f32>, @location(4) color: vec3<f32>, @location(5) mat_id: u32,\n"
-    "  @location(6) r0: vec4<f32>, @location(7) r1: vec4<f32>, @location(8) r2: vec4<f32>, @location(9) tint: vec4<f32>, };\n"
-    "struct VOut { @builtin(position) clip: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) wn: vec3<f32>, @location(2) wt: vec4<f32>, @location(3) uv: vec2<f32>, @location(4) col: vec3<f32>, };\n"
-    "@vertex fn vs_gbuf_world(v: VIn) -> VOut {\n"
-    "  let wp = vec3<f32>(dot(v.r0.xyz, v.pos)+v.r0.w, dot(v.r1.xyz, v.pos)+v.r1.w, dot(v.r2.xyz, v.pos)+v.r2.w);\n"
-    "  let wn = normalize(vec3<f32>(dot(v.r0.xyz, v.normal), dot(v.r1.xyz, v.normal), dot(v.r2.xyz, v.normal)));\n"
-    "  let wt = normalize(vec3<f32>(dot(v.r0.xyz, v.tangent.xyz), dot(v.r1.xyz, v.tangent.xyz), dot(v.r2.xyz, v.tangent.xyz)));\n"
-    "  return VOut(u.vp * vec4<f32>(wp, 1.0), wp, wn, vec4<f32>(wt, v.tangent.w), v.uv, v.color * v.tint.rgb);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_world(f: VOut, @builtin(front_facing) is_front: bool) -> GOut {\n"
-    "  let ds = textureSample(t_diff, s_lin, f.uv);\n"
-    "  let ds_lin = ds.rgb * ds.rgb * mix(vec3<f32>(1.0), ds.rgb, vec3<f32>(0.5 * 0.5));\n"
-    "  let diff_lin = mix(f.col, ds_lin * f.col, clamp(mat.flags.x, 0.0, 1.0));\n"
-    "  let ns = textureSample(t_norm, s_lin, f.uv).xy * 2.0 - vec2<f32>(1.0);\n"
-    "  let n_base = normalize(f.wn) * (f32(is_front) * 2.0 - 1.0);\n"
-    "  let t_vec = normalize(f.wt.xyz); let b_vec = cross(n_base, t_vec) * f.wt.w;\n"
-    "  let nz = sqrt(max(1.0 - dot(ns, ns), 0.0));\n"
-    "  let wn = normalize(mix(n_base, normalize(t_vec * ns.x + b_vec * ns.y + n_base * nz), clamp(mat.flags.y, 0.0, 1.0)));\n"
-    "  let em = mat.emis.rgb * mat.tuning.z * mix(1.0, ds.a, clamp(mat.emis.a, 0.0, 1.0)) * diff_lin;\n"
-    "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), mat.flags.w), vec4<f32>(diff_lin, 1.0), vec4<f32>(0.0, mat.tuning.x, 0.0, mat.tuning.w), vec4<f32>(em, 1.0), f.clip.z);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_beam(f: VOut) -> @location(3) vec4<f32> {\n"
-    "  let ds = textureSample(t_diff, s_lin, f.uv);\n"
-    "  let mask = clamp(ds.a * mat.flags.w, 0.0, 1.0);\n"
-    "  return vec4<f32>(ds.rgb * ds.rgb * mat.emis.rgb * f.col * mat.tuning.z, mask * mask);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_translucent(f: VOut) -> @location(3) vec4<f32> {\n"
-    "  let ds = textureSample(t_diff, s_lin, f.uv);\n"
-    "  return vec4<f32>(ds.rgb * ds.rgb * mat.emis.rgb * f.col * mat.tuning.z, clamp(ds.a * mat.flags.w, 0.0, 1.0));\n"
-    "}\n";
-
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TDeferredLightPS, TDynamicSkyLightDiffusePS
- * Pure UE 4.5 Landscape splatmap 5-MRT G-buffer pack (zero lighting/fog/tonemapping math). */
-static const char *ARK_GBUF_LAND_WGSL =
-    "struct FrameData {\n"
-    "  vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
-    "  horizon_col: vec4<f32>, zenith_col: vec4<f32>, proj_sh: mat4x4<f32>, sun_color: vec4<f32>,\n"
-    "  atmo_params: vec4<f32>, water_params: vec4<f32>, fire_lights: array<vec4<f32>, 4>, uw_tint: vec4<f32>,\n"
-    "};\n"
-    "struct LandData { p0: vec4<f32>, p1: vec4<f32>, p2: vec4<f32>, };\n"
-    "@group(0) @binding(0) var<uniform> u: FrameData;\n"
-    "@group(0) @binding(1) var t_dep: texture_depth_2d;\n"
-    "@group(0) @binding(2) var s_cmp: sampler_comparison;\n"
-    "@group(1) @binding(0) var t_splat: texture_2d<f32>;\n"
-    "@group(1) @binding(1) var t_d0: texture_2d<f32>;\n"
-    "@group(1) @binding(2) var t_d1: texture_2d<f32>;\n"
-    "@group(1) @binding(3) var t_d2: texture_2d<f32>;\n"
-    "@group(1) @binding(4) var t_d3: texture_2d<f32>;\n"
-    "@group(1) @binding(5) var t_n0: texture_2d<f32>;\n"
-    "@group(1) @binding(6) var t_n1: texture_2d<f32>;\n"
-    "@group(1) @binding(7) var t_n2: texture_2d<f32>;\n"
-    "@group(1) @binding(8) var t_n3: texture_2d<f32>;\n"
-    "@group(1) @binding(9) var s_rep: sampler;\n"
-    "@group(1) @binding(10) var s_clp: sampler;\n"
-    "@group(1) @binding(11) var<uniform> lp: LandData;\n"
-    "struct VIn {\n"
-    "  @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) tangent: vec4<f32>,\n"
-    "  @location(3) uv: vec2<f32>, @location(4) color: vec3<f32>, @location(5) mat_id: u32,\n"
-    "  @location(6) r0: vec4<f32>, @location(7) r1: vec4<f32>, @location(8) r2: vec4<f32>, @location(9) tint: vec4<f32>,\n"
-    "};\n"
-    "struct LOut { @builtin(position) clip: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) wn: vec3<f32>, @location(2) uv: vec2<f32>, };\n"
-    "struct GOut {\n"
-    "  @location(0) rt0_nrm: vec4<f32>, @location(1) rt1_alb: vec4<f32>,\n"
-    "  @location(2) rt2_msk: vec4<f32>, @location(3) rt3_dir: vec4<f32>,\n"
-    "  @location(4) rt4_dep: f32,\n"
-    "};\n"
-    "@vertex fn vs_gbuf_land(v: VIn) -> LOut {\n"
-    "  let wp = vec3<f32>(dot(v.r0.xyz, v.pos)+v.r0.w, dot(v.r1.xyz, v.pos)+v.r1.w, dot(v.r2.xyz, v.pos)+v.r2.w);\n"
-    "  let wn = normalize(vec3<f32>(dot(v.r0.xyz, v.normal), dot(v.r1.xyz, v.normal), dot(v.r2.xyz, v.normal)));\n"
-    "  return LOut(u.vp * vec4<f32>(wp, 1.0), wp, wn, v.uv);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_land(f: LOut) -> GOut {\n"
-    "  let w = textureSample(t_splat, s_clp, f.uv);\n"
-    "  let nw = w / max(w.r + w.g + w.b + w.a, 1.0);\n"
-    "  let tuv = f.wp.xz * lp.p0.y;\n"
-    "  let tuv_far = f.wp.xz * lp.p0.z;\n"
-    "  let ob = lp.p1.x;\n"
-    "  let d0 = mix(textureSample(t_d0, s_rep, tuv).rgb, textureSample(t_d0, s_rep, tuv_far).rgb, ob);\n"
-    "  let d1 = mix(textureSample(t_d1, s_rep, tuv).rgb, textureSample(t_d1, s_rep, tuv_far).rgb, ob);\n"
-    "  let d2 = mix(textureSample(t_d2, s_rep, tuv).rgb, textureSample(t_d2, s_rep, tuv_far).rgb, ob);\n"
-    "  let d3 = mix(textureSample(t_d3, s_rep, tuv).rgb, textureSample(t_d3, s_rep, tuv_far).rgb, ob);\n"
-    "  let wet_raw = clamp((lp.p0.x + lp.p1.y - f.wp.y) / max(lp.p1.y, 0.5), 0.0, 1.0);\n"
-    "  let wet_w = wet_raw * wet_raw;\n"
-    "  let sub_w = clamp(lp.p0.x - f.wp.y, 0.0, 1.0);\n"
-    "  let land_alb = d0 * nw.r + d1 * nw.g + d2 * nw.b + d3 * nw.a;\n"
-    "  let alb_srgb = mix(land_alb, mix(d0, d2, ob), max(wet_w * 0.5, sub_w));\n"
-    "  let alb_lin = alb_srgb * alb_srgb * mix(vec3<f32>(1.0), alb_srgb, vec3<f32>(0.5 * 0.5)) * mix(1.0, lp.p2.x, wet_w) * mix(1.0, lp.p2.w, sub_w);\n"
-    "  let n0 = textureSample(t_n0, s_rep, tuv).xy;\n"
-    "  let n1 = textureSample(t_n1, s_rep, tuv).xy;\n"
-    "  let n2 = textureSample(t_n2, s_rep, tuv).xy;\n"
-    "  let n3 = textureSample(t_n3, s_rep, tuv).xy;\n"
-    "  let nxy = mix(n0 * nw.r + n1 * nw.g + n2 * nw.b + n3 * nw.a, mix(n0, n2, ob), sub_w) * 2.0 - vec2<f32>(1.0);\n"
-    "  let wn = normalize(f.wn + vec3<f32>(nxy.x, 0.0, nxy.y));\n"
-    "  let rough = mix(lp.p1.z, lp.p1.w, wet_w);\n"
-    "  let spec = mix(lp.p2.z, lp.p2.y, wet_w);\n"
-    "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), rough), vec4<f32>(alb_lin, 1.0), vec4<f32>(0.0, spec, 0.0, 0.1), vec4<f32>(0.0, 0.0, 0.0, 1.0), f.clip.z);\n"
-    "}\n";
-
-/* @derived Engine/Content/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n.uasset,
- *          PrimalEarth/Environment/water/causticsmask_2k.uasset,
- *          PrimalEarth/Environment/water/underwater_reflection_rgbm.uasset,
- *          PrimalEarth/Effects/textures/water/waterfoam.uasset,
- *          PrimalEarth/Environment/Water/bp_islandwaterplane.uasset
- * Pure UE 4.5 Ocean G-buffer pack binding real cooked water_n normals, causticsmask_2k,
- * underwater_reflection_rgbm, and waterfoam shore surf with Schlick Fresnel sky/sun reflection. */
-static const char *ARK_GBUF_OCEAN_WGSL =
-    "struct FrameData { vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
-    "  horizon_col: vec4<f32>, zenith_col: vec4<f32>, proj_sh: mat4x4<f32>, sun_color: vec4<f32>,\n"
-    "  atmo_params: vec4<f32>, water_params: vec4<f32>, fire_lights: array<vec4<f32>, 4>, uw_tint: vec4<f32>, };\n"
-    "struct MatData { flags: vec4<f32>, tuning: vec4<f32>, emis: vec4<f32>, };\n"
-    "@group(0) @binding(0) var<uniform> u: FrameData; @group(0) @binding(1) var t_dep: texture_depth_2d; @group(0) @binding(2) var s_cmp: sampler_comparison;\n"
-    "@group(1) @binding(0) var t_diff: texture_2d<f32>; @group(1) @binding(1) var t_norm: texture_2d<f32>; @group(1) @binding(2) var s_lin: sampler; @group(1) @binding(3) var<uniform> mat: MatData;\n"
-    "@group(2) @binding(0) var t_caust: texture_2d<f32>; @group(2) @binding(1) var t_refl: texture_2d<f32>; @group(2) @binding(2) var t_foam: texture_2d<f32>; @group(2) @binding(3) var s_wrep: sampler;\n"
-    "struct VIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) tangent: vec4<f32>, @location(3) uv: vec2<f32>, @location(4) color: vec3<f32>, @location(5) mat_id: u32,\n"
-    "  @location(6) r0: vec4<f32>, @location(7) r1: vec4<f32>, @location(8) r2: vec4<f32>, @location(9) tint: vec4<f32>, };\n"
-    "struct OOut { @builtin(position) clip: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) depth_m: f32, @location(2) wave_n: vec3<f32>, };\n"
-    "@vertex fn vs_gbuf_ocean(v: VIn) -> OOut {\n"
-    "  var wp = vec3<f32>(dot(v.r0.xyz, v.pos)+v.r0.w, dot(v.r1.xyz, v.pos)+v.r1.w, dot(v.r2.xyz, v.pos)+v.r2.w);\n"
-    "  let tm = u.sun_dir.w; let amp = clamp(v.color.r * mat.tuning.x, 0.0, mat.tuning.x);\n"
-    "  let p1 = (wp.x + wp.z) * mat.flags.y + tm; let p2 = (wp.z - wp.x) * mat.flags.x + tm;\n"
-    "  wp.y += (sin(p1) + sin(p2) * 0.5) * amp;\n"
-    "  let gx = (cos(p1) * mat.flags.y - cos(p2) * mat.flags.x * 0.5) * amp;\n"
-    "  let gz = (cos(p1) * mat.flags.y + cos(p2) * mat.flags.x * 0.5) * amp;\n"
-    "  return OOut(u.vp * vec4<f32>(wp, 1.0), wp, v.color.r, normalize(vec3<f32>(-gx, 1.0, -gz)));\n"
-    "}\n"
-    "struct GOut { @location(0) rt0_nrm: vec4<f32>, @location(1) rt1_alb: vec4<f32>, @location(2) rt2_msk: vec4<f32>, @location(3) rt3_dir: vec4<f32>, @location(4) rt4_dep: f32, };\n"
-    "@fragment fn fs_gbuf_ocean(f: OOut) -> GOut {\n"
-    "  let tm = u.sun_dir.w;\n"
-    "  let uv1 = f.wp.xz * mat.flags.x + vec2<f32>(tm * mat.flags.z, tm * mat.flags.w);\n"
-    "  let uv2 = f.wp.xz * mat.flags.y + vec2<f32>(-tm * mat.flags.w, tm * mat.flags.z);\n"
-    "  let n1 = textureSample(t_norm, s_lin, uv1).xy * 2.0 - vec2<f32>(1.0);\n"
-    "  let n2 = textureSample(t_norm, s_lin, uv2).xy * 2.0 - vec2<f32>(1.0);\n"
-    "  let n3 = textureSample(t_norm, s_lin, uv1 + uv1 + uv2).xy * 2.0 - vec2<f32>(1.0);\n"
-    "  let nxy = (n1 * 0.5 + n2 * 0.5 + n3 * 0.5 * 0.5) * mat.tuning.y;\n"
-    "  let wn = normalize(f.wave_n + vec3<f32>(nxy.x, 0.0, nxy.y));\n"
-    "  let d = clamp(f.depth_m * mat.tuning.w, 0.0, 1.0); let v_dir = normalize(u.cam_pos.xyz - f.wp);\n"
-    "  let om = 1.0 - clamp(dot(wn, v_dir), 0.0, 1.0); let om2 = om * om;\n"
-    "  let fres = clamp(om2 * om2 * om + mat.tuning.x * 0.5, 0.0, 1.0);\n"
-    "  let r_dir = reflect(-v_dir, wn);\n"
-    "  let r_uv = vec2<f32>(atan2(r_dir.z, r_dir.x) * 0.15915494 + 0.5, clamp(0.5 - r_dir.y * 0.5, 0.0, 1.0));\n"
-    "  let r_raw = textureSample(t_refl, s_wrep, r_uv);\n"
-    "  let sun_fwd = clamp(dot(r_dir, normalize(u.sun_dir.xyz)), 0.0, 1.0); let sun_g2 = sun_fwd * sun_fwd;\n"
-    "  let sky_base = mix(u.zenith_col.rgb * 0.5, u.horizon_col.rgb, clamp(sun_fwd + clamp(r_dir.y, 0.0, 1.0) * 0.5, 0.0, 1.0));\n"
-    "  let sky_r = sky_base * (0.5 + 0.5 * fres) + u.sun_color.rgb * sun_g2 * sun_g2 * 0.5;\n"
-    "  let refl_lin = mix(sky_r, r_raw.rgb * r_raw.rgb * (0.5 + r_raw.a), 0.5 * 0.5) * fres * mat.emis.a;\n"
-    "  let c_s = (textureSample(t_caust, s_wrep, uv1 + uv1).r + textureSample(t_caust, s_wrep, uv2 + uv2).g) * 0.5;\n"
-    "  let shallow = (1.0 - d) * clamp(f.depth_m, 0.0, 1.0);\n"
-    "  let edge = clamp(f.depth_m * (2.0 + 1.0), 0.0, 1.0);\n"
-    "  let foam_a = clamp(textureSample(t_foam, s_wrep, uv1 + uv1 + uv2).r * clamp(1.0 - f.depth_m * (1.0 + 0.5), 0.0, 1.0) * edge, 0.0, 1.0);\n"
-    "  let water_body = mix(mat.emis.rgb, u.uw_tint.rgb * (0.5 * 0.5), d) * (1.0 - fres * 0.5);\n"
-    "  let alb = mix(water_body + mat.emis.rgb * c_s * shallow * 0.5, vec3<f32>(1.0), foam_a);\n"
-    "  let alpha = clamp(max(d * (1.0 - 0.5 * 0.5) + fres * 0.5, foam_a), 0.5 * 0.5 * 0.5, mat.tuning.z) * edge;\n"
-    "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), mix(mat.tuning.x, mat.tuning.z, foam_a)), vec4<f32>(alb, alpha), vec4<f32>(0.0, mat.tuning.z, 0.0, 0.1), vec4<f32>(refl_lin * (1.0 - foam_a) + mat.emis.rgb * c_s * shallow * 0.5 * 0.5, alpha), f.clip.z);\n"
-    "}\n";
-
-/* @derived Engine/Content/EngineSky/T_Sky_Clouds_M.uasset,
- *          Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset,
- *          Engine/Content/EngineSky/C_Sky_Cloud_Color.uasset
- * Pure UE 4.5 Sky-dome cloud texture adapter sampling cooked T_Sky_Clouds_M with dual-octave
- * equirectangular UVs and parameters driven by CloudUniform from TheIsland_LessFog_Manual & C_Sky_Cloud_Color. */
-static const char *ARK_SKY_CLOUDS_WGSL =
-    "struct CloudUniform {\n"
-    "  inv_vp: mat4x4<f32>,\n"
-    "  cam_pos: vec4<f32>,\n"
-    "  sun_dir: vec4<f32>,\n"
-    "  sun_col: vec4<f32>,\n"
-    "  cloud_col: vec4<f32>,\n"
-    "  cfg0: vec4<f32>,\n"
-    "  cfg1: vec4<f32>,\n"
-    "  cfg2: vec4<f32>,\n"
-    "  shade_lo: vec4<f32>,\n"
-    "  shade_hi: vec4<f32>,\n"
-    "};\n"
-    "@group(0) @binding(0) var<uniform> cu: CloudUniform;\n"
-    "@group(0) @binding(1) var t_depth: texture_2d<f32>;\n"
-    "@group(0) @binding(2) var t_cloud: texture_2d<f32>;\n"
-    "@group(0) @binding(3) var s_rep: sampler;\n"
-    "struct COut { @builtin(position) pos: vec4<f32>, @location(0) ndc: vec2<f32>, @location(1) uv: vec2<f32>, };\n"
-    "@vertex fn vs_sky_clouds(@builtin(vertex_index) vid: u32) -> COut {\n"
-    "  let three = 2.0 + 1.0;\n"
-    "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(three, -1.0), vec2<f32>(-1.0, three));\n"
-    "  let xy = p[vid];\n"
-    "  let uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);\n"
-    "  return COut(vec4<f32>(xy, 0.0, 1.0), xy, uv);\n"
-    "}\n"
-    "@fragment fn fs_sky_clouds(f: COut) -> @location(0) vec4<f32> {\n"
-    "  let d = textureLoad(t_depth, vec2<i32>(f.pos.xy), 0).r;\n"
-    "  let sky_m = clamp((d - cu.cfg0.x) * cu.cfg0.y, 0.0, 1.0);\n"
-    "  let w = cu.inv_vp * vec4<f32>(f.ndc, 1.0, 1.0);\n"
-    "  let ray = normalize(w.xyz / w.w - cu.cam_pos.xyz);\n"
-    "  let az = atan2(ray.z, ray.x) * cu.cfg0.z + 0.5;\n"
-    "  let elev = asin(clamp(ray.y, 0.0, 1.0)) * cu.cfg0.w;\n"
-    "  let v_lat = clamp(1.0 - elev, cu.cfg1.z, 1.0 - cu.cfg1.z);\n"
-    "  let c1 = textureSample(t_cloud, s_rep, vec2<f32>(az * 2.0 + cu.cfg2.x, v_lat)).rgb;\n"
-    "  let c2 = textureSample(t_cloud, s_rep, vec2<f32>(az * (2.0 + 1.0) + cu.cfg2.y, v_lat)).rgb;\n"
-    "  let raw_d = mix(c1.r, c2.g, cu.cfg2.w);\n"
-    "  let dens = clamp((raw_d - cu.cfg1.x) * cu.cfg1.y, 0.0, 1.0);\n"
-    "  let shaped = dens * dens * ((2.0 + 1.0) - 2.0 * dens);\n"
-    "  let hf = clamp((ray.y - cu.cfg1.z) * cu.cfg1.w, 0.0, 1.0);\n"
-    "  let hor_fade = hf * hf * ((2.0 + 1.0) - 2.0 * hf);\n"
-    "  let alpha = shaped * hor_fade * sky_m * cu.cfg2.z;\n"
-    "  let sd = normalize(cu.sun_dir.xyz);\n"
-    "  let cs = clamp(dot(ray, sd), 0.0, 1.0);\n"
-    "  let cs2 = cs * cs;\n"
-    "  let cs8 = cs2 * cs2 * cs2 * cs2;\n"
-    "  let shade_b = mix(c1.g, 1.0 - dens, 0.5);\n"
-    "  let cloud_shade = mix(cu.shade_lo.rgb, cu.shade_hi.rgb, shade_b);\n"
-    "  let col = cu.cloud_col.rgb * cloud_shade + cu.sun_col.rgb * cs8 * 0.5;\n"
-    "  return vec4<f32>(col, alpha);\n"
-    "}\n";
+#include "wgpu_shaders.h"
 
 /* Slate/UMG UI shaders (TSlateElementPSDefault/Font/DistanceFieldFont/Border) are extracted
  * and transpiled to WGSL at runtime from Engine/GlobalShaderCache-PCD3D_SM5.bin by c/dxbc_wgsl.c. */
@@ -493,6 +244,7 @@ typedef struct {
     float flags[4];       /* has_diffuse, has_normal, alpha_cutoff, roughness */
     float tuning[4];      /* spec_strength, normal_strength, emissive_boost, pad */
     float emissive_col[4]; /* r, g, b, use_alpha_mask */
+    float o[11][4];       /* ocean Fresnel/sky/cove coefficients for SLOT_KIND_OCEAN */
 } MatUniformData;
 
 typedef struct {
@@ -673,7 +425,7 @@ typedef struct {
     uint8_t sky_clouds_ready;
     float cloud_col[4];
     float cloud_params[4];
-    float pp_cfg[20];
+    float pp_cfg[24];
     uint8_t pp_cfg_set;
     WGPUTexture lut_3d_tex;
     WGPUTextureView lut_3d_view;
@@ -803,6 +555,7 @@ static void on_map(WGPUMapAsyncStatus status, WGPUStringView msg, void *u1, void
 }
 
 static void init_default_mat_data(MatUniformData *m) {
+    memset(m, 0, sizeof(*m));
     m->flags[0] = 0.0f;  /* has_diffuse */
     m->flags[1] = 0.0f;  /* has_normal */
     m->flags[2] = 0.0f;  /* alpha_cutoff */
@@ -937,9 +690,19 @@ static int32_t create_gpu_texture_2d(
     }
     if (len < expected) return -4;
 
+    uint32_t mip_count = 1u;
+    if ((fmt_code == ARK_TEX_RGBA8 || fmt_code == ARK_TEX_RGBA8_SRGB) && width >= 4u && height >= 4u) {
+        uint32_t mw = width, mh = height;
+        while ((mw > 1u || mh > 1u) && mip_count < 12u) {
+            mw = (mw > 1u) ? (mw >> 1u) : 1u;
+            mh = (mh > 1u) ? (mh >> 1u) : 1u;
+            mip_count++;
+        }
+    }
+
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.size = (WGPUExtent3D){ width, height, 1 };
-    td.mipLevelCount = 1;
+    td.mipLevelCount = mip_count;
     td.sampleCount = 1;
     td.dimension = WGPUTextureDimension_2D;
     td.format = wfmt;
@@ -965,6 +728,58 @@ static int32_t create_gpu_texture_2d(
 
     WGPUExtent3D ext = { width, height, 1 };
     g_api.wgpuQueueWriteTexture(g_host.queue, &dst, pixels, expected, &layout, &ext);
+
+    if (mip_count > 1u) {
+        uint32_t pw = width, ph = height;
+        const uint8_t *prev = pixels;
+        uint8_t *owned_prev = NULL;
+        for (uint32_t lv = 1u; lv < mip_count; lv++) {
+            uint32_t nw = (pw > 1u) ? (pw >> 1u) : 1u;
+            uint32_t nh = (ph > 1u) ? (ph >> 1u) : 1u;
+            size_t nlen = (size_t)nw * (size_t)nh * 4u;
+            uint8_t *next = (uint8_t *)malloc(nlen);
+            if (!next) break;
+            for (uint32_t y = 0; y < nh; y++) {
+                uint32_t sy0 = y * 2u;
+                uint32_t sy1 = (sy0 + 1u < ph) ? (sy0 + 1u) : sy0;
+                for (uint32_t x = 0; x < nw; x++) {
+                    uint32_t sx0 = x * 2u;
+                    uint32_t sx1 = (sx0 + 1u < pw) ? (sx0 + 1u) : sx0;
+                    const uint8_t *p00 = prev + ((size_t)sy0 * pw + sx0) * 4u;
+                    const uint8_t *p10 = prev + ((size_t)sy0 * pw + sx1) * 4u;
+                    const uint8_t *p01 = prev + ((size_t)sy1 * pw + sx0) * 4u;
+                    const uint8_t *p11 = prev + ((size_t)sy1 * pw + sx1) * 4u;
+                    uint32_t a_sum = (uint32_t)p00[3] + p10[3] + p01[3] + p11[3];
+                    uint8_t *o = next + ((size_t)y * nw + x) * 4u;
+                    if (a_sum > 0u) {
+                        /* Alpha-weighted RGB downsample avoids dark/noisy fringe bleed on masked feather cards */
+                        uint32_t r_w = (uint32_t)p00[0]*p00[3] + (uint32_t)p10[0]*p10[3] + (uint32_t)p01[0]*p01[3] + (uint32_t)p11[0]*p11[3];
+                        uint32_t g_w = (uint32_t)p00[1]*p00[3] + (uint32_t)p10[1]*p10[3] + (uint32_t)p01[1]*p01[3] + (uint32_t)p11[1]*p11[3];
+                        uint32_t b_w = (uint32_t)p00[2]*p00[3] + (uint32_t)p10[2]*p10[3] + (uint32_t)p01[2]*p01[3] + (uint32_t)p11[2]*p11[3];
+                        o[0] = (uint8_t)(r_w / a_sum);
+                        o[1] = (uint8_t)(g_w / a_sum);
+                        o[2] = (uint8_t)(b_w / a_sum);
+                    } else {
+                        o[0] = (uint8_t)(((uint32_t)p00[0] + p10[0] + p01[0] + p11[0]) >> 2u);
+                        o[1] = (uint8_t)(((uint32_t)p00[1] + p10[1] + p01[1] + p11[1]) >> 2u);
+                        o[2] = (uint8_t)(((uint32_t)p00[2] + p10[2] + p01[2] + p11[2]) >> 2u);
+                    }
+                    o[3] = (uint8_t)((a_sum + 2u) >> 2u);
+                }
+            }
+            WGPUTexelCopyTextureInfo mdst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            mdst.texture = tex; mdst.mipLevel = lv; mdst.origin = (WGPUOrigin3D){ 0, 0, 0 }; mdst.aspect = WGPUTextureAspect_All;
+            WGPUTexelCopyBufferLayout mlay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+            mlay.offset = 0; mlay.bytesPerRow = nw * 4u; mlay.rowsPerImage = nh;
+            WGPUExtent3D mext = { nw, nh, 1 };
+            g_api.wgpuQueueWriteTexture(g_host.queue, &mdst, next, nlen, &mlay, &mext);
+            if (owned_prev) free(owned_prev);
+            owned_prev = next;
+            prev = next;
+            pw = nw; ph = nh;
+        }
+        if (owned_prev) free(owned_prev);
+    }
 
     *out_tex = tex;
     *out_view = view;
@@ -3709,10 +3524,10 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     g_host.land_data.p1[1] = 1.00f;
     g_host.land_data.p1[2] = 0.88f;
     g_host.land_data.p1[3] = 0.16f;
-    g_host.land_data.p2[0] = 0.48f;
+    g_host.land_data.p2[0] = 0.46f;
     g_host.land_data.p2[1] = 0.58f;
     g_host.land_data.p2[2] = 0.18f;
-    g_host.land_data.p2[3] = 0.40f;
+    g_host.land_data.p2[3] = 0.28f;
     WGPUBufferDescriptor lubd = WGPU_BUFFER_DESCRIPTOR_INIT;
     lubd.size = sizeof(LandUniformData);
     lubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
@@ -4065,10 +3880,22 @@ int32_t ark_wgpu_mark_slot_kind(uint32_t slot, uint32_t kind) {
         MeshSlot *om = &g_host.meshes[slot];
         om->mat_data.flags[0] = 0.042f; om->mat_data.flags[1] = 0.088f;
         om->mat_data.flags[2] = 0.018f; om->mat_data.flags[3] = 0.012f;
-        om->mat_data.tuning[0] = 0.035f; om->mat_data.tuning[1] = 0.24f;
-        om->mat_data.tuning[2] = 0.96f; om->mat_data.tuning[3] = 0.30f;
-        om->mat_data.emissive_col[0] = 0.008f; om->mat_data.emissive_col[1] = 0.048f;
-        om->mat_data.emissive_col[2] = 0.072f; om->mat_data.emissive_col[3] = 0.62f;
+        om->mat_data.tuning[0] = 0.035f; om->mat_data.tuning[1] = 0.54f;
+        om->mat_data.tuning[2] = 0.96f; om->mat_data.tuning[3] = 0.26f;
+        om->mat_data.emissive_col[0] = 0.006f; om->mat_data.emissive_col[1] = 0.036f;
+        om->mat_data.emissive_col[2] = 0.056f; om->mat_data.emissive_col[3] = 0.92f;
+        /* Physical water dielectric Fresnel (IOR 1.333 -> F0=0.02) & cooked BP_IslandWaterPlane optical response */
+        om->mat_data.o[0][0] = 0.02f;  om->mat_data.o[0][1] = 0.98f;  om->mat_data.o[0][2] = 0.15915494f; om->mat_data.o[0][3] = 2.4f;
+        om->mat_data.o[1][0] = 1.15f;  om->mat_data.o[1][1] = 0.10f;  om->mat_data.o[1][2] = 1.35f;       om->mat_data.o[1][3] = 1.05f;
+        om->mat_data.o[2][0] = 0.40f;  om->mat_data.o[2][1] = 0.55f;  om->mat_data.o[2][2] = 0.18f;       om->mat_data.o[2][3] = 0.28f;
+        om->mat_data.o[3][0] = 0.02f;  om->mat_data.o[3][1] = 0.08f;  om->mat_data.o[3][2] = 0.14f;       om->mat_data.o[3][3] = 0.62f;
+        om->mat_data.o[4][0] = 0.03f;  om->mat_data.o[4][1] = 0.26f;  om->mat_data.o[4][2] = 0.10f;       om->mat_data.o[4][3] = 0.72f;
+        om->mat_data.o[5][0] = 0.55f;  om->mat_data.o[5][1] = 2.60f;  om->mat_data.o[5][2] = 0.32f;       om->mat_data.o[5][3] = 0.88f;
+        om->mat_data.o[6][0] = 0.64f;  om->mat_data.o[6][1] = 0.50f;  om->mat_data.o[6][2] = 0.14f;       om->mat_data.o[6][3] = 0.32f;
+        om->mat_data.o[7][0] = 0.76f;  om->mat_data.o[7][1] = 0.60f;  om->mat_data.o[7][2] = 0.16f;       om->mat_data.o[7][3] = 0.04f;
+        om->mat_data.o[8][0] = 0.80f;  om->mat_data.o[8][1] = 0.14f;  om->mat_data.o[8][2] = 0.78f;       om->mat_data.o[8][3] = 0.22f;
+        om->mat_data.o[9][0] = 0.88f;  om->mat_data.o[9][1] = 0.76f;  om->mat_data.o[9][2] = 0.28f;       om->mat_data.o[9][3] = 0.26f;
+        om->mat_data.o[10][0] = 0.004f; om->mat_data.o[10][1] = 0.015f; om->mat_data.o[10][2] = 0.024f;   om->mat_data.o[10][3] = 0.08f;
         om->mat_dirty = 1u;
     }
     return 0;
@@ -4126,10 +3953,10 @@ int32_t ark_wgpu_set_landscape_params(float sea_y_m, float detail_scale, float m
     g_host.land_data.p1[1] = 1.00f; /* Real cooked Water Line Height = 100 uu (MI_RiverRocks / TheIsland) */
     g_host.land_data.p1[2] = 0.88f;
     g_host.land_data.p1[3] = 0.16f;
-    g_host.land_data.p2[0] = 0.48f;
+    g_host.land_data.p2[0] = 0.46f;
     g_host.land_data.p2[1] = 0.58f;
     g_host.land_data.p2[2] = 0.18f;
-    g_host.land_data.p2[3] = 0.40f;
+    g_host.land_data.p2[3] = 0.28f;
     (void)macro_scale;
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.land_uni_buf, 0, &g_host.land_data, sizeof(LandUniformData));
     return 0;
@@ -4181,7 +4008,7 @@ int32_t ark_wgpu_set_post_process(
     if (!g_host.device || !g_host.queue) return -1;
     if (pp_bytes && pp_len >= 4u) {
         size_t n_floats = pp_len / 4u;
-        if (n_floats > 20u) n_floats = 20u;
+        if (n_floats > 24u) n_floats = 24u;
         memcpy(g_host.pp_cfg, pp_bytes, n_floats * 4u);
         g_host.pp_cfg_set = 1u;
     }
@@ -4627,6 +4454,22 @@ static void build_ortho_light_vp_c(
     out_col[15] = 1.0f;
 }
 
+/* @derived Engine/Content/EngineSky/T_Sky_Clouds_M.uasset, Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset */
+static void encode_sky_clouds_pass(WGPUCommandEncoder enc, FrameStats *fstats) {
+    if (!g_host.sky_clouds_pipeline || !g_host.sky_clouds_bg || !g_host.sky_clouds_ready) return;
+    WGPURenderPassColorAttachment cca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    cca.view = g_host.gbuf_dir_view; cca.loadOp = WGPULoadOp_Load; cca.storeOp = WGPUStoreOp_Store;
+    WGPURenderPassDescriptor crpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    crpd.colorAttachmentCount = 1; crpd.colorAttachments = &cca;
+    WGPURenderPassEncoder cp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &crpd);
+    g_api.wgpuRenderPassEncoderSetPipeline(cp, g_host.sky_clouds_pipeline);
+    g_api.wgpuRenderPassEncoderSetBindGroup(cp, 0, g_host.sky_clouds_bg, 0, NULL);
+    g_api.wgpuRenderPassEncoderDraw(cp, 3, 1, 0, 0);
+    g_api.wgpuRenderPassEncoderEnd(cp);
+    g_api.wgpuRenderPassEncoderRelease(cp);
+    fstats->main_draw_calls++;
+}
+
 static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {
     if (!g_host.device || !g_host.frame_bg || !target_view || !uni || ulen < 192u) return -1;
     uint8_t ucopy[FRAME_UNIFORM_BUF_SIZE];
@@ -4896,11 +4739,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         dl_cb0[46 * 4 + 3] = 1.0f;
         dl_cb0[47 * 4 + 3] = 1.0f;
         float dl_cb1[6 * 4]; memset(dl_cb1, 0, sizeof(dl_cb1));
-        /* DayCycleManager3::SM4DirLightMult & GlobalTrueSkyColorMultiplier warm directional key radiance */
-        float sun_scale = pp_dir_mult * 0.34f;
-        dl_cb1[1 * 4 + 0] = sunr * sun_scale * pp_ts_r * 1.05f;
-        dl_cb1[1 * 4 + 1] = sung * sun_scale * pp_ts_g * 1.00f;
-        dl_cb1[1 * 4 + 2] = sunb * sun_scale * pp_ts_b * 0.89f;
+        /* DayCycleManager3::SM4DirLightMult & GlobalTrueSkyColorMultiplier crisp sunlit directional key */
+        float sun_scale = pp_dir_mult * 0.42f;
+        dl_cb1[1 * 4 + 0] = sunr * sun_scale * pp_ts_r * 1.03f;
+        dl_cb1[1 * 4 + 1] = sung * sun_scale * pp_ts_g * 1.01f;
+        dl_cb1[1 * 4 + 2] = sunb * sun_scale * pp_ts_b * 0.95f;
         dl_cb1[2 * 4 + 0] = sx;
         dl_cb1[2 * 4 + 1] = sy;
         dl_cb1[2 * 4 + 2] = sz;
@@ -4911,14 +4754,14 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
 
         /* DayCycleManager3::SM4SkyLightMult & SkyIBLIntensityMultiplier cool sky ambient fill */
         float sky_cb0[16]; memset(sky_cb0, 0, sizeof(sky_cb0));
-        sky_cb0[7] = fmaxf(0.14f, fminf(pp_sky_mult * 1.5f * pp_ibl_mult + 0.09f, 0.21f));
+        sky_cb0[7] = fmaxf(0.13f, fminf(pp_sky_mult * 1.38f * pp_ibl_mult + 0.07f, 0.18f));
         float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
         sky_cb1[46 * 4 + 3] = 1.0f;
         sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
-        float sky_gain = 0.52f + 0.32f * fminf(amb_sc, 1.2f);
-        float base_r = (hr * 0.42f + zr * 0.58f) * sky_gain + sunr * 0.06f;
-        float base_g = (hg * 0.42f + zg * 0.58f) * sky_gain + sung * 0.06f;
-        float base_b = (hb * 0.42f + zb * 0.58f) * sky_gain + sunb * 0.08f;
+        float sky_gain = 0.46f + 0.26f * fminf(amb_sc, 1.2f);
+        float base_r = (hr * 0.36f + zr * 0.64f) * sky_gain * 0.92f + sunr * 0.04f;
+        float base_g = (hg * 0.36f + zg * 0.64f) * sky_gain * 0.98f + sung * 0.04f;
+        float base_b = (hb * 0.36f + zb * 0.64f) * sky_gain * 1.12f + sunb * 0.06f;
         sky_cb1[115 * 4 + 0] = sunr * 0.18f * sx;
         sky_cb1[115 * 4 + 1] = sunr * 0.18f * sy + (zr - hr) * 0.22f;
         sky_cb1[115 * 4 + 2] = sunr * 0.18f * sz;
@@ -4934,8 +4777,12 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         if (g_host.skylight_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb0, 0, sky_cb0, sizeof(sky_cb0));
         if (g_host.skylight_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb1, 0, sky_cb1, sizeof(sky_cb1));
 
-        /* TAtmosphericFogPS<E_EnableAll> cb0/cb1 (UE 4.5 Z-up cm coordinates, TrueSkySequenceActor_0::Brightness) */
+        /* TAtmosphericFogPS<E_EnableAll> cb0/cb1 driven by real cooked AtmosphericFogComponent0
+         * (DistanceScale=16.0, StartDistance=2900.0 cm, FogMultiplier=2.0 from TheIsland.umap) */
         if (g_host.atmo_fog_cb0 && g_host.atmo_fog_cb1) {
+            float atmo_dist_scale = (g_host.pp_cfg_set && g_host.pp_cfg[18] > 0.1f) ? g_host.pp_cfg[18] : 16.0f;
+            float atmo_start_cm   = (g_host.pp_cfg_set && g_host.pp_cfg[19] >= 0.0f) ? g_host.pp_cfg[19] : 2900.0f;
+            float atmo_fog_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[20] > 0.05f) ? g_host.pp_cfg[20] : 2.0f;
             float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
             float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
             memcpy(&af_cb1[0], inv_vp, 64u);
@@ -4950,22 +4797,23 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             af_cb1[104 * 4 + 1] = sz;
             af_cb1[104 * 4 + 2] = sy;
             af_cb1[104 * 4 + 3] = 1.0f;
-            af_cb1[105 * 4 + 0] = (fog_dens > 0.01f ? fminf(fog_dens * 3.0f, 0.70f) : 0.48f);
-            af_cb1[105 * 4 + 1] = 2.1f;
+            /* cb1[105].x = AtmosphericFogPower, cb1[106].x = scaled AtmosphericFogDistanceScale (calibrated to meter->cm inv_vp) */
+            af_cb1[105 * 4 + 0] = (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
+            af_cb1[105 * 4 + 1] = 1.75f;
             af_cb1[105 * 4 + 2] = 0.0f;
             af_cb1[105 * 4 + 3] = -100000.0f;
-            af_cb1[106 * 4 + 0] = 1.0f;
+            af_cb1[106 * 4 + 0] = fmaxf(3.2f, fminf(atmo_dist_scale * 0.32f, 5.2f));
             af_cb1[106 * 4 + 1] = 1.0f;
             af_cb1[106 * 4 + 2] = 1.0f;
             af_cb1[106 * 4 + 3] = 8.0f;
-            af_cb1[107 * 4 + 0] = 0.15f;
+            af_cb1[107 * 4 + 0] = fmaxf(0.17f, atmo_start_cm * 0.000058f);
             af_cb1[107 * 4 + 1] = 0.0f;
             af_cb1[107 * 4 + 2] = 1.0f;
             uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
-            float sky_rad = 4.2f + fminf(pp_ts_bright, 3.0f) * 0.95f;
-            af_cb1[109 * 4 + 0] = sunr * sky_rad * 0.88f * pp_ts_r;
-            af_cb1[109 * 4 + 1] = sung * sky_rad * 0.98f * pp_ts_g;
-            af_cb1[109 * 4 + 2] = sunb * sky_rad * 1.18f * pp_ts_b;
+            float sky_rad = 5.4f + fminf(pp_ts_bright, 3.0f) * 1.25f;
+            af_cb1[109 * 4 + 0] = sunr * sky_rad * 0.72f * pp_ts_r;
+            af_cb1[109 * 4 + 1] = sung * sky_rad * 0.99f * pp_ts_g;
+            af_cb1[109 * 4 + 2] = sunb * sky_rad * 1.40f * pp_ts_b;
             g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb0, 0, af_cb0, sizeof(af_cb0));
             g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb1, 0, af_cb1, sizeof(af_cb1));
         }
@@ -4979,24 +4827,24 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.32f;
             sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.32f;
             sc_buf[27] = 1.0f;
-            float c_boost = 0.72f + fminf(pp_ts_bright, 3.0f) * 0.22f;
+            float c_boost = 0.88f + fminf(pp_ts_bright, 3.0f) * 0.25f;
             sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
             sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
             sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
             sc_buf[31] = 1.0f;
             float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 0.95f));
-            float thresh = 1.0f - cov * 1.15f;
-            float inv_span = 1.0f / fmaxf(1.0f - thresh, 0.18f);
+            float thresh = 1.0f - cov * 1.18f;
+            float inv_span = 1.0f / fmaxf(1.0f - thresh, 0.24f);
             float tm = u_f[39];
-            /* cfg0: depth_thresh, depth_inv_span, inv_two_pi, inv_half_pi */
-            sc_buf[32] = 0.99985f; sc_buf[33] = 10000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
+            /* cfg0: depth_thresh (strictly sky backdrop rt4_dep==1.0, never distant 1km trees!), depth_inv_span, inv_two_pi, inv_half_pi */
+            sc_buf[32] = 0.999992f; sc_buf[33] = 200000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
             /* cfg1: cloud_thresh, cloud_inv_span, hor_fade_start, hor_fade_inv_span */
-            sc_buf[36] = thresh;   sc_buf[37] = inv_span; sc_buf[38] = 0.025f;      sc_buf[39] = 6.90f;
+            sc_buf[36] = thresh;   sc_buf[37] = inv_span; sc_buf[38] = 0.015f;      sc_buf[39] = 6.20f;
             /* cfg2: pan_u1, pan_u2, max_alpha, layer_mix */
-            sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.88f; sc_buf[43] = 0.34f;
+            sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.84f; sc_buf[43] = 0.38f;
             /* shade_lo & shade_hi from C_Sky_Cloud_Color / TheIsland_LessFog_Manual */
-            sc_buf[44] = 0.62f; sc_buf[45] = 0.72f; sc_buf[46] = 0.88f; sc_buf[47] = 0.0f;
-            sc_buf[48] = 1.06f; sc_buf[49] = 1.04f; sc_buf[50] = 1.00f; sc_buf[51] = 0.0f;
+            sc_buf[44] = 0.78f; sc_buf[45] = 0.86f; sc_buf[46] = 0.96f; sc_buf[47] = 0.0f;
+            sc_buf[48] = 1.14f; sc_buf[49] = 1.12f; sc_buf[50] = 1.08f; sc_buf[51] = 0.0f;
             g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.sky_clouds_cb, 0, sc_buf, sizeof(sc_buf));
         }
 
@@ -5370,18 +5218,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
     }
 
     /* Pass 2.6: Real cooked UE 4.5 Sky Cloud Dome (T_Sky_Clouds_M + C_Sky_Cloud_Color + TheIsland_LessFog_Manual) on sky pixels */
-    if (g_host.sky_clouds_pipeline && g_host.sky_clouds_bg && g_host.sky_clouds_ready) {
-        WGPURenderPassColorAttachment cca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-        cca.view = g_host.gbuf_dir_view; cca.loadOp = WGPULoadOp_Load; cca.storeOp = WGPUStoreOp_Store;
-        WGPURenderPassDescriptor crpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; crpd.colorAttachmentCount = 1; crpd.colorAttachments = &cca;
-        WGPURenderPassEncoder cp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &crpd);
-        g_api.wgpuRenderPassEncoderSetPipeline(cp, g_host.sky_clouds_pipeline);
-        g_api.wgpuRenderPassEncoderSetBindGroup(cp, 0, g_host.sky_clouds_bg, 0, NULL);
-        g_api.wgpuRenderPassEncoderDraw(cp, 3, 1, 0, 0);
-        g_api.wgpuRenderPassEncoderEnd(cp);
-        g_api.wgpuRenderPassEncoderRelease(cp);
-        fstats.main_draw_calls++;
-    }
+    encode_sky_clouds_pass(enc, &fstats);
 
     /* Pass 2.75: Viewmodel Translucency (TorchFire_FPV Smoke/Heat + Additive Fire/Licks/Embers) AFTER sky & lighting,
      * exactly matching UE 4.5 RenderTranslucency order so translucent smoke dims bright sky cleanly behind additive fire! */

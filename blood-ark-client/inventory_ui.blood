@@ -108,6 +108,15 @@ pub struct InventoryUiState {
     pub search_text: str
     pub craft_rpcs_sent: u64
     pub items_replicated_count: u64
+    pub remote_open: bool
+    pub remote_title: str
+    pub remote_owner: str
+    pub remote_is_active: bool
+    pub remote_health: f32
+    pub remote_max_health: f32
+    pub remote_max_slots: u32
+    pub remote_items: Vec<InventoryGridItem>
+    pub selected_remote_idx: Option<u64>
 }
 
 /// Action dispatched by generic UMG mouse click/double-click hit-testing (`umg_hit_test`).
@@ -123,6 +132,9 @@ pub enum InventoryUiAction {
     CraftItem { recipe_item_kind: u16 }
     SelectHotbarSlot { slot_idx: u32 }
     UpgradeStat { stat_idx: u32 }
+    SelectRemoteSlot { slot_idx: u64 }
+    TransferFromRemote { slot_idx: u64 }
+    ToggleRemoteContainer
 }
 
 /// Decodes one real cooked `PrimalItem*.uasset` CDO to extract `DescriptiveNameBase`, `ItemIcon`,
@@ -242,26 +254,12 @@ priv fn resolve_replicated_item_meta(cname: str) -> Option<(str, str, f32, i32)>
     .None
 }
 
-/// Builds an honest `InventoryUiState` strictly from live replicated `blood-ark-server` UDP status
-/// and `ClientAddActorItem` / `ClientUpdateItemQuantity` (`UPrimalInventoryComponent`) events.
-/// @derived UPrimalInventoryComponent::ClientAddActorItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
-pub fn build_inventory_ui_state(
-    survivor_name: str,
-    map_name: str,
-    server_connected: bool,
-    status: ReplicatedPlayerStatus,
-    rpc_events: LiveRpcEvents,
-    recipes: [CraftingRecipeEntry],
-    active_tab: u32,
-    selected_recipe_idx: u64,
-    selected_item_idx: Option<u64>,
-    hovered_scope: str,
-    time_of_day_hours: f32,
-) -> InventoryUiState {
+/// Converts a slice of live server-replicated `ReplicatedInventoryItem` records into displayable `InventoryGridItem` tiles.
+/// @derived UPrimalInventoryComponent::InventoryItems (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn build_grid_items_from_replicated(src: [ReplicatedInventoryItem]) -> Vec<InventoryGridItem> {
     let items: Vec<InventoryGridItem> = Vec.new<InventoryGridItem>()
-
-    for ri in 0..rpc_events.inventory_items.len() {
-        let rep = rpc_events.inventory_items[ri]
+    for ri in 0..src.len() {
+        let rep = src[ri]
         if rep.quantity == 0u32 { continue }
         if resolve_replicated_item_meta(rep.class_name) is .Some((label, ivpath, unit_w, eq_slot)) {
             let found = for ei in 0..items.len() {
@@ -294,6 +292,27 @@ pub fn build_inventory_ui_state(
             }
         }
     }
+    items
+}
+
+/// Builds an honest `InventoryUiState` strictly from live replicated `blood-ark-server` UDP status
+/// and `ClientAddActorItem` / `ClientUpdateItemQuantity` (`UPrimalInventoryComponent`) events.
+/// @derived UPrimalInventoryComponent::ClientAddActorItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn build_inventory_ui_state(
+    survivor_name: str,
+    map_name: str,
+    server_connected: bool,
+    status: ReplicatedPlayerStatus,
+    rpc_events: LiveRpcEvents,
+    recipes: [CraftingRecipeEntry],
+    active_tab: u32,
+    selected_recipe_idx: u64,
+    selected_item_idx: Option<u64>,
+    hovered_scope: str,
+    time_of_day_hours: f32,
+) -> InventoryUiState {
+    let items = build_grid_items_from_replicated(rpc_events.inventory_items.view_of())
+    let remote_items = build_grid_items_from_replicated(rpc_events.remote_inventory_items.view_of())
 
     let rec_vec = Vec.with_capacity<CraftingRecipeEntry>(recipes.len())
     for i in 0..recipes.len() {
@@ -318,7 +337,41 @@ pub fn build_inventory_ui_state(
         search_text: "",
         craft_rpcs_sent: rpc_events.craft_rpcs_sent,
         items_replicated_count: rpc_events.items_received,
+        remote_open: false,
+        remote_title: "",
+        remote_owner: "",
+        remote_is_active: false,
+        remote_health: 100.0f32,
+        remote_max_health: 100.0f32,
+        remote_max_slots: 24u32,
+        remote_items: move remote_items,
+        selected_remote_idx: .None,
     }
+}
+
+/// Attaches a live replicated remote container (`APrimalStructureItemContainer` such as Campfire) to
+/// `InventoryUiState`, activating Wildcard's real cooked `RemoteInventoryPanel` + `StructureStatsPanel_C`.
+/// @derived UUI_Inventory / UStatsPanelWidget_Structure (ShooterGame.pdb)
+pub fn InventoryUiState.with_remote_container(
+    st_in: InventoryUiState,
+    title: str,
+    owner: str,
+    is_active: bool,
+    health: f32,
+    max_health: f32,
+    max_slots: u32,
+    selected_remote_idx: Option<u64>,
+) -> InventoryUiState {
+    let st = st_in.clone()
+    st.remote_open = true
+    st.remote_title = title.clone()
+    st.remote_owner = owner.clone()
+    st.remote_is_active = is_active
+    st.remote_health = health
+    st.remote_max_health = if max_health > 0.0f32 { max_health } else { 100.0f32 }
+    st.remote_max_slots = if max_slots > 0u32 { max_slots } else { 24u32 }
+    st.selected_remote_idx = selected_remote_idx
+    st
 }
 
 // ---------------------------------------------------------------------------
@@ -943,8 +996,69 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
         }
     }
 
-    // 3. InventoryMenu2_C -> Center Panel (`StatsPanel` -> `PlayerStatsPanel` / `CharacterStatsPanel_C`)
-    inv_set_vis(mut doc, "statspanel/remotestatsbutton", .Collapsed)
+    // 3. InventoryMenu2_C -> Center Panel (`StatsPanel` -> `PlayerStatsPanel` or `StructureStatsPanel_C`)
+    if state.remote_open {
+        inv_set_vis(mut doc, "statspanel/remotestatsbutton", .Visible)
+        if doc.find_node_by_suffix("statspanel/statsswitcher") is .Some(sw_id) {
+            if doc.nodes[sw_id].children.len() > 1u64 {
+                doc.nodes[sw_id].active_widget_index = 1i32
+            }
+        }
+        // Bind Wildcard's real cooked StructureStatsPanel_C widgets (verified in Base_ExtraResourcesContainer_4)
+        inv_set_text(mut doc, "structurestatspanel/structurenamelabel", state.remote_title)
+        inv_set_text(mut doc, "structurestatspanel/ownerlabel", "Owner: ${state.remote_owner}")
+        let desc = if state.remote_is_active {
+            "Fire Lit - Cooking Raw Meat into Cooked Meat"
+        } else {
+            "Unlit - Add Wood or Thatch fuel and select Light Fire"
+        }
+        inv_set_text(mut doc, "structurestatspanel/descriptiontextlabel", desc)
+        inv_set_vis(mut doc, "structurestatspanel/equipmentdatalist", .Collapsed)
+        inv_set_vis(mut doc, "structurestatspanel/disabledequipment", .Collapsed)
+        let r_max_hp = if state.remote_max_health > 0.0f32 { state.remote_max_health } else { 100.0f32 }
+        let r_hp_pct = std.f32.clamp(state.remote_health / r_max_hp, 0.0f32, 1.0f32)
+        if doc.find_node_by_suffix("structurestatspanel/healthstatwidget") is .Some(hid) {
+            if doc.find_in_subtree(hid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "HEALTH" }
+            if doc.find_in_subtree(hid, "StatBar") is .Some(bid) { doc.nodes[bid].percent = r_hp_pct }
+            if doc.find_in_subtree(hid, "StatValueBlock") is .Some(vid) {
+                doc.nodes[vid].text = "${fmt_one_dec(state.remote_health)} / ${fmt_one_dec(r_max_hp)}"
+            }
+        }
+        let r_slots_max = if state.remote_max_slots > 0u32 { state.remote_max_slots } else { 24u32 }
+        let r_slot_pct = std.f32.clamp(state.remote_items.len().to_f32() / r_slots_max.to_f32(), 0.0f32, 1.0f32)
+        if doc.find_node_by_suffix("structurestatspanel/storagestatwidget") is .Some(stid) {
+            if doc.find_in_subtree(stid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "ITEMS" }
+            if doc.find_in_subtree(stid, "StatBar") is .Some(bid) { doc.nodes[bid].percent = r_slot_pct }
+            if doc.find_in_subtree(stid, "StatValueBlock") is .Some(vid) {
+                doc.nodes[vid].text = "${state.remote_items.len()} / $r_slots_max"
+            }
+        }
+        let r_wt = 0.0f32
+        for ri in 0..state.remote_items.len() { r_wt += state.remote_items[ri].weight }
+        if doc.find_node_by_suffix("structurestatspanel/weightstatwidget") is .Some(wtid) {
+            if doc.find_in_subtree(wtid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "WEIGHT" }
+            if doc.find_in_subtree(wtid, "StatBar") is .Some(bid) { doc.nodes[bid].percent = std.f32.clamp(r_wt / 100.0f32, 0.0f32, 1.0f32) }
+            if doc.find_in_subtree(wtid, "StatValueBlock") is .Some(vid) { doc.nodes[vid].text = fmt_one_dec(r_wt) }
+        }
+        inv_set_vis(mut doc, "structurestatspanel/multiusebutton1", .Visible)
+        inv_tag_action(mut doc, "structurestatspanel/multiusebutton1", "toggle_remote_container")
+        if doc.find_node_by_suffix("structurestatspanel/multiuselabel1") is .Some(ml_id) {
+            doc.nodes[ml_id].text = if state.remote_is_active { "TURN OFF" } else { "LIGHT FIRE" }
+            doc.nodes[ml_id].use_foreground_color = false
+            doc.nodes[ml_id].color_and_opacity = UmgColor.rgba(0.82f32, 0.97f32, 1.0f32, 1.0f32)
+            doc.nodes[ml_id].has_color_and_opacity = true
+        }
+        inv_set_vis(mut doc, "structurestatspanel/multiusebutton2", .Collapsed)
+        inv_set_vis(mut doc, "structurestatspanel/multiusebutton3", .Collapsed)
+        inv_set_vis(mut doc, "structurestatspanel/multiusebutton4", .Collapsed)
+        inv_set_vis(mut doc, "structurestatspanel/multiusebutton5", .Collapsed)
+        inv_set_vis(mut doc, "structurestatspanel/multiusebutton6", .Collapsed)
+    } else {
+        inv_set_vis(mut doc, "statspanel/remotestatsbutton", .Collapsed)
+        if doc.find_node_by_suffix("statspanel/statsswitcher") is .Some(sw_id) {
+            doc.nodes[sw_id].active_widget_index = 0i32
+        }
+    }
     inv_set_vis(mut doc, "playerstatspanel/horizontalbox_226", .Collapsed) // Aquatica Pressure
     inv_set_vis(mut doc, "playerstatspanel/image_111", .Collapsed)
     inv_set_vis(mut doc, "playerstatspanel/horizontalbox_913", .Collapsed) // ScorchedEarth Wind
@@ -1029,9 +1143,46 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     inv_bind_stat_widget(mut doc, "fortitudestat", 9u32, 0.0f32, "0.0", true, has_pts)
     inv_bind_stat_widget(mut doc, "torpiditystat", 10u32, 0.0f32, "0.0 / ${fmt_one_dec(mt)}", false, false)
 
-    // 4. Right Panel (`WidgetSwitcherRight` -> `CharacterViewPanel_C` active index 0)
+    // 4. Right Panel (`WidgetSwitcherRight`: index 0 = `CharacterViewPanel_C`, index 1 = `RemoteInventoryPanel`)
     if doc.find_node_by_suffix("widgetswitcherright") is .Some(id) {
-        doc.nodes[id].active_widget_index = 0i32
+        doc.nodes[id].active_widget_index = if state.remote_open { 1i32 } else { 0i32 }
+    }
+    if state.remote_open {
+        inv_set_vis(mut doc, "remoteinventorypanel/creaturesbutton", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/receivingitemslabel", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/showengramsbox", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/showunlearnedengramsbox", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/craftingqueueheader", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/craftingqueueslots", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/craftingbutton", .Collapsed)
+        inv_set_vis(mut doc, "remoteinventorypanel/craftingenabledeffect", .Hidden)
+        inv_set_vis(mut doc, "remoteinventorypanel/inventoryenabledeffect", .Visible)
+        if doc.find_node_by_suffix("remoteinventorypanel/tabbgswitcher") is .Some(id) {
+            doc.nodes[id].active_widget_index = 0i32
+        }
+        if doc.find_node_by_suffix("remoteinventorypanel/datalistswitcher") is .Some(id) {
+            doc.nodes[id].active_widget_index = 0i32
+        }
+        if doc.find_node_by_suffix("remoteinventorypanel/inventorytablabel") is .Some(id) {
+            doc.nodes[id].text = if !state.remote_title.is_empty() { state.remote_title.clone() } else { "INVENTORY" }
+            doc.nodes[id].use_foreground_color = false
+            doc.nodes[id].color_and_opacity = tab_active_col
+            doc.nodes[id].has_color_and_opacity = true
+        }
+        if doc.find_node_by_suffix("remoteinventorypanel/inventorydatalist") is .Some(rdl_id) {
+            for si in 0..state.remote_items.len() {
+                let it = state.remote_items[si]
+                let top = if it.quantity > 1u32 { "x${it.quantity}" } else { "" }
+                let wtxt = fmt_one_dec(it.weight)
+                let sel = state.selected_remote_idx == .Some(si)
+                let _ = inv_append_primal_item_tile(mut doc, rdl_id, PrimalItemTileSpec {
+                    tile_name: "RemoteSlot_$si", action_tag: "remote_slot:$si",
+                    icon_vpath: it.icon_vpath.clone(), bg_vpath: "",
+                    top_text: move top, weight_text: move wtxt,
+                    equipped: it.equipped, durability: it.durability_pct, selected: sel,
+                })
+            }
+        }
     }
     // Hide duplicate QuickActionSlotPanelOLD & bottom QuickSlotDataList (bottom 10-slot hotbar already renders in HUD pass)
     inv_set_vis(mut doc, "quickactionslotpanelold", .Collapsed)
@@ -1162,6 +1313,19 @@ pub fn UmgInventoryUi.hit_test_pointer(
         }).to_u32()
         return (move scope, .SelectHotbarSlot { slot_idx: sidx })
     }
+    if tag == "toggle_remote_container" {
+        return (move scope, .ToggleRemoteContainer)
+    }
+    if tag.starts_with("remote_slot:") {
+        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 {
+            return (move scope, .TransferFromRemote { slot_idx: idx })
+        }
+        return (move scope, .SelectRemoteSlot { slot_idx: idx })
+    }
     if tag.starts_with("upgrade_stat:") {
         let sidx = (std.num.parse_u64(tag[13u64..tag.len()]) catch {
             std.Malformed { .. } => 0u64
@@ -1254,7 +1418,7 @@ pub fn UmgInventoryUi.sync_gpu_ui(
         )
     }
     let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
-    sync_survivor_preview_viewport(ui.preview_mesh, preview_rect, inv_enabled && batch_count > 0u64)
+    sync_survivor_preview_viewport(ui.preview_mesh, preview_rect, inv_enabled && !inv_state.remote_open && batch_count > 0u64)
 
     UmgInventoryUploadStats {
         widget_count

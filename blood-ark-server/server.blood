@@ -4217,15 +4217,13 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             )
             srv.total_weapon_hits += 1u64
             if hit.killed || hit.knocked_out {
-                let xp_gain = if hit.killed { 12.0f32 } else { 8.0f32 }
-                srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + xp_gain * eff_mults.xp_mult
+                if hit.killed { srv.gameplay.tame_food_count[vi] = 2u32 }
+                srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + (if hit.killed { 12.0f32 } else { 8.0f32 }) * eff_mults.xp_mult
                 srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
             }
         } else {
-            // Harvest resources: query real indexed InstancedFoliageActor / HISM nodes first!
-            let px = srv.actors.px[ai]
-            let py = srv.actors.py[ai]
-            let pz = srv.actors.pz[ai]
+            if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
+            let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
             let reach = wspec.range_cm + 140.0f32
             if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {
                 let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
@@ -5642,26 +5640,7 @@ priv fn ArkServer.process_ue_datagram(
                                             false
                                         }
                                         let harvested_corpse = if !hit_dino {
-                                            for di in 0..srv.actors.len() {
-                                                if di == ai || srv.actors.kind[di] == KIND_PLAYER { continue }
-                                                if di >= srv.gameplay.len() || srv.gameplay.is_dead[di] == 0u8 { continue }
-                                                if srv.gameplay.tame_food_count[di] == 0u32 { continue }
-                                                let ddx = srv.actors.px[di] - srv.actors.px[ai]
-                                                let ddy = srv.actors.py[di] - srv.actors.py[ai]
-                                                if ddx * ddx + ddy * ddy <= 360.0f32 * 360.0f32 {
-                                                    srv.gameplay.tame_food_count[di] = srv.gameplay.tame_food_count[di] - 1u32
-                                                    srv.not_1to1("handwritten-corpse-yields", "meat/hide per swing is a fixed table, not the cooked harvest component")
-                                                    let meat_qty = if weap_sp.kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
-                                                    let hide_qty = if weap_sp.kind == ITEM_STONE_HATCHET { 5u32 } else if weap_sp.kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
-                                                    srv.grant_player_item_and_replicate(pi, ai, ITEM_RAW_MEAT, meat_qty)
-                                                    srv.grant_player_item_and_replicate(pi, ai, ITEM_HIDE, hide_qty)
-                                                    let _ = srv.award_player_xp(pi, ai, 5.0f32)
-                                                    srv.log_net("[net-combat] pi=$pi corpse_harvest actor=$di RawMeatx$meat_qty Hidex$hide_qty rem=${srv.gameplay.tame_food_count[di]}")
-                                                    break true
-                                                }
-                                            } else {
-                                                false
-                                            }
+                                            srv.try_harvest_nearby_corpse(pi, ai, weap_sp.kind)
                                         } else {
                                             false
                                         }

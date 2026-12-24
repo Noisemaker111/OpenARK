@@ -1,0 +1,480 @@
+/// Standalone cooked UMG `UWidgetBlueprint` renderer (`render-umg` CLI subcommand).
+/// Extracted from `main.blood` for fast incremental compilation.
+namespace blood_ark_client
+
+
+/// Fast standalone (<2s) UMG UI renderer: decodes and renders any cooked UE 4.5 `UWidgetBlueprint`
+/// (default `hub` = Wildcard's `Hub_C` + `InventoryMenu2_C` + 3D `UI_PreviewWidget` survivor,
+/// `crafting` = Hub_C on the Crafting tab, or any `.uasset` path relative to `ShooterGame/Content/`)
+/// directly into a 1080p PNG with zero terrain, zero world streaming, and zero server boot.
+/// @derived FSlateRHIRenderer / UWidgetBlueprint / UUI_Hub (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn cmd_render_umg(
+    target: str,
+    out_path: str,
+    width: u32,
+    height: u32,
+    ark_dir: Option<str>,
+    hover_xy: Option<(f32, f32)>,
+    show_hud: bool,
+    show_preview: bool,
+    dump_filter: str,
+    dark_bg: bool,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
+    let t0 = std.sys.Clock.now()
+    let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
+        return 2u8
+    }
+    let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
+        write_line("error: GpuBookkeeper init failed for ${width}x${height}")
+        return 2u8
+    }
+    let init_rc = ArkWgpuHost.init(width, height)
+    if init_rc != 0i32 {
+        write_line("error: ark_wgpu_init failed with code $init_rc")
+        return 3u8
+    }
+    defer {
+        let _ = ArkWgpuHost.shutdown()
+    }
+    let _ = ArkWgpuHost.clear_all_meshes()
+
+    let t_load0 = std.sys.Clock.now()
+    let lo = target.lower()
+    let widget_count = 0u64
+    let quad_count = 0u64
+    let batch_count = 0u64
+    let hit_count = 0u64
+    let hovered_report = ""
+
+    if lo == "hub" || lo == "inventory" || lo == "crafting" || lo.is_empty() {
+        let umg_inv = UmgInventoryUi.load(dirs)
+        let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+        umg_hud.hud_state.show_status_bars = show_hud
+        umg_hud.hud_state.show_hotbar = show_hud
+        if show_preview {
+            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 0u32, 0.35f32, 1024u64)
+        }
+        let tab = if lo == "crafting" { 1u32 } else { 0u32 }
+        let ui_st = build_inventory_ui_state(
+            "Survivor", "TheIsland", false,
+            ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
+            tab, 0u64, .None, "", 16.0f32,
+        )
+        let stats = umg_inv.sync_gpu_ui(umg_hud, show_hud, ui_st, true, width, height)
+        if hover_xy is .Some((hx, hy)) {
+            let (hscope, _) = umg_inv.hit_test_pointer(hx, hy, 0i32)
+            hovered_report = hscope.clone()
+            if !hscope.is_empty() {
+                let ui_st2 = build_inventory_ui_state(
+                    "Survivor", "TheIsland", false,
+                    ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
+                    tab, 0u64, .None, hscope, 16.0f32,
+                )
+                stats = umg_inv.sync_gpu_ui(umg_hud, show_hud, ui_st2, true, width, height)
+            }
+        }
+        widget_count = stats.widget_count
+        quad_count = stats.quad_count
+        batch_count = stats.batch_count
+        hit_count = stats.hit_count
+        if umg_inv.last_preview_rect is .Some(pr) {
+            write_line("umg_preview_rect: x=${pr.x} y=${pr.y} w=${pr.w} h=${pr.h} mesh_loaded=${umg_inv.preview_mesh.loaded}")
+        }
+        if !dump_filter.is_empty() && umg_inv.base_doc is .Some(bdoc) {
+            let bbound = bind_real_ark_inventory_tree(bdoc, ui_st)
+            let dlo = dump_filter.lower()
+            for ni in 0..bbound.nodes.len() {
+                let nd = bbound.nodes[ni]
+                if dlo == "*" || nd.scope_path.contains(dlo) || nd.name.lower().contains(dlo) || nd.class_name.lower().contains(dlo) {
+                    let pid = match nd.parent_id { .Some(p) => "${p}", .None => "-" }
+                    let bt = nd.brush.tint
+                    let ct = nd.color_and_opacity
+                    let cht = nd.child_tint
+                    let bm = nd.brush.margin
+                    let cp = nd.content_padding
+                    write_line(
+                        "dump_node[${nd.id} p=$pid]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} text='${nd.text}' hint='${nd.hint_text}' disp='${nd.display_string}' op=${nd.render_opacity} rs=(${nd.render_sx},${nd.render_sy}) font='${nd.font.font_path}' font_sz=${nd.font.size} font_sc=${nd.font.draw_scalar} has_fsc=${nd.font.has_draw_scalar} pad=(${cp.left},${cp.top},${cp.right},${cp.bottom}) brush='${nd.brush.resource_name}' pres=${nd.brush.present} draw=${nd.brush.draw_as} m=(${bm.left},${bm.top},${bm.right},${bm.bottom}) bt=(${bt.r},${bt.g},${bt.b},${bt.a}) has_bt=${nd.brush.has_tint} ct=(${ct.r},${ct.g},${ct.b},${ct.a}) has_ct=${nd.has_color_and_opacity} ch=(${cht.r},${cht.g},${cht.b},${cht.a}) fill='${nd.fill_brush.resource_name}' dis_br='${nd.brush_disabled.resource_name}' dis_ct=(${nd.disabled_child_tint.r},${nd.disabled_child_tint.g},${nd.disabled_child_tint.b},${nd.disabled_child_tint.a})",
+                    )
+                }
+            }
+        }
+    } else if lo == "hud" || lo == "playerhud" || lo == "statusbars" {
+        let bank = UmgAssetBank.new()
+        let umg_hud = UmgHudUi.load(dirs, mut bank)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
+        let quads = Vec.new<UmgDrawQuad>()
+        widget_count = umg_hud.emit_quads(width, height, 0i32, dirs.content_root, mut bank, mut quads)
+        if !dump_filter.is_empty() && umg_hud.base_doc is .Some(hdoc) {
+            let bound = bind_real_ark_hud_tree(hdoc, umg_hud.hud_state)
+            let dlo = dump_filter.lower()
+            for ni in 0..bound.nodes.len() {
+                let nd = bound.nodes[ni]
+                if dlo == "*" || nd.scope_path.contains(dlo) || nd.name.lower().contains(dlo) || nd.class_name.lower().contains(dlo) {
+                    let cht = nd.child_tint
+                    let ct = nd.color_and_opacity
+                    write_line(
+                        "dump_hud[${nd.id}]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} op=${nd.render_opacity} ch=(${cht.r},${cht.g},${cht.b},${cht.a}) ct=(${ct.r},${ct.g},${ct.b},${ct.a}) pct=${nd.percent} rs=(${nd.render_sx},${nd.render_sy}) rt=(${nd.render_tx},${nd.render_ty}) rp=(${nd.render_pivot_x},${nd.render_pivot_y}) brush='${nd.brush.resource_name}' bt=(${nd.brush.tint.r},${nd.brush.tint.g},${nd.brush.tint.b},${nd.brush.tint.a}) fill='${nd.fill_brush.resource_name}' ft=(${nd.fill_brush.tint.r},${nd.fill_brush.tint.g},${nd.fill_brush.tint.b},${nd.fill_brush.tint.a}) fp='${nd.fill_brush.resource_path}'",
+                    )
+                }
+            }
+        }
+        quad_count = quads.len()
+        hit_count = 0u64
+        let batches = umg_build_gpu_batches(mut quads, width, height)
+        batch_count = batches.len()
+        let _ = bank.sync_gpu_textures()
+        let _ = ArkWgpuHost.umg_clear_batches()
+        for bi in 0..batches.len() {
+            let b = batches[bi]
+            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+        }
+        let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
+    } else {
+        // Standalone arbitrary cooked UWidgetBlueprint `.uasset` (relative to Content/ or absolute path)
+        let target_exists = std.sys.Fs.exists(target) catch { std.sys.IoError { .. } => false }
+        let asset_path = if target_exists {
+            target.clone()
+        } else {
+            let rel = if target.ends_with(".uasset") { target.clone() } else { "${target}.uasset" }
+            std.path.join(dirs.content_root, rel)
+        }
+        let raw = std.sys.Fs.read(asset_path) catch {
+            std.sys.IoError { .. } => {
+                write_line("error: could not read UWidgetBlueprint '$asset_path'")
+                return 4u8
+            }
+        }
+        let doc = decode_umg_blueprint(raw.view_of(), target) catch {
+            Ue4Error { detail } => {
+                write_line("error: decode_umg_blueprint failed for '$asset_path': $detail")
+                return 5u8
+            }
+        }
+        let bank = UmgAssetBank.new()
+        umg_preload_fonts(doc, dirs.content_root, mut bank)
+        let quads = Vec.new<UmgDrawQuad>()
+        let rects = Map.new<str, UmgRect>()
+        let hits = Vec.new<UmgHitEntry>()
+        let ui_scale = umg_dpi_scale_for_viewport(width, height)
+        let vp = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+        if doc.root_id is .Some(rid) {
+            umg_layout_and_emit_with_hits(
+                doc, rid, vp, UmgColor.white(), 0i32, ui_scale,
+                dirs.content_root, mut bank, mut quads, mut rects, mut hits, 0u32,
+            )
+        }
+        widget_count = doc.nodes.len()
+        quad_count = quads.len()
+        hit_count = hits.len()
+        let batches = umg_build_gpu_batches(mut quads, width, height)
+        batch_count = batches.len()
+        let _ = bank.sync_gpu_textures()
+        let _ = ArkWgpuHost.umg_clear_batches()
+        for bi in 0..batches.len() {
+            let b = batches[bi]
+            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+        }
+        let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
+    }
+    let t_load1 = std.sys.Clock.now()
+
+    let cam = Camera.look_at(
+        math.Vec3.new(0.0f32, 1.8f32, 4.0f32),
+        math.Vec3.new(0.0f32, 1.2f32, 0.0f32),
+        width, height, 0.78f32, 200.0f32,
+    )
+    let sky = if dark_bg {
+        // Dark neutral jungle-shadow backdrop so translucent glass panels & 0.55-alpha HUD icons
+        // are judged accurately without bright daylight sky bleed-through.
+        let s = SkyParams.from_time_of_day(2.0f32, 0.0f32)
+        s.horizon_r = 0.012f32; s.horizon_g = 0.020f32; s.horizon_b = 0.018f32
+        s.zenith_r = 0.006f32; s.zenith_g = 0.012f32; s.zenith_b = 0.014f32
+        s.sun_r = 0.0f32; s.sun_g = 0.0f32; s.sun_b = 0.0f32
+        s.mie_strength = 0.0f32; s.rayleigh_strength = 0.0f32
+        s.fog_density = 0.0f32; s.exposure = 1.0f32
+        s.ambient_scale = 0.0f32
+        s
+    } else {
+        SkyParams.from_time_of_day(14.5f32, 0.35f32)
+    }
+    let env_fx = EnvironmentFx.none()
+    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+
+    let aligned_bpr = bk.readback_layout.aligned_bpr()
+    let bgra_len = aligned_bpr * height.to_u64()
+    let bgra_buf = Vec.filled(bgra_len, 0u8)
+    let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { return 6u8 }
+    let t_ren0 = std.sys.Clock.now()
+    let ren_rc = ArkWgpuHost.render_frame(uni_buf.view_of(), mut bgra_buf.items.slice_mut(0u64, bgra_len), aligned_bpr.to_u32())
+    let t_ren1 = std.sys.Clock.now()
+    let _ = bk.complete_frame(fence0)
+    if ren_rc != 0i32 {
+        write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
+        return 6u8
+    }
+    let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), width, height) else { return 8u8 }
+    let .Ok(png_bytes) = try image.png_encode(img) else { return 9u8 }
+    let saved = try {
+        std.sys.Fs.write(out_path, png_bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !saved {
+        write_line("error: failed writing PNG to $out_path")
+        return 10u8
+    }
+    let t_end = std.sys.Clock.now()
+    write_line(
+        "render_umg: target='$target' resolution=${width}x${height} widgets=$widget_count quads=$quad_count batches=$batch_count hits=$hit_count hovered='$hovered_report' load_ms=${ns_to_ms(t_load1 - t_load0)} render_ms=${ns_to_ms(t_ren1 - t_ren0)} total_ms=${ns_to_ms(t_end - t0)} out='$out_path'",
+    )
+    0u8
+}
+
+/// Handles interactive `I` (self inventory), `F` (nearest replicated remote container),
+/// `Tab`/`C` crafting keys, and cooked UMG Hub/RemoteInventory pointer actions in `--window` mode.
+/// @derived UUI_Hub / UUI_Inventory / AShooterPlayerController::ServerActorViewRemoteInventory (ShooterGame.pdb)
+priv fn handle_island_ui_input(
+    pst: WindowPollState,
+    surv: SurvivorController,
+    eye: math.Vec3,
+    active_map_name: str,
+    dirs: ArkGameDirs,
+    max_tex: u64,
+    time_of_day: f32,
+    mut live_sess_opt: Option<LiveUdpSession>,
+    mut umg_inv: UmgInventoryUi,
+    mut umg_hud: UmgHudUi,
+    mut vm_bank_opt: Option<MultiToolViewmodelBank>,
+    mut inv_ui_on: bool,
+    mut prev_i_down: bool,
+    mut prev_f_down: bool,
+    mut prev_c_down: bool,
+    mut prev_tab_down: bool,
+    mut active_remote_struct_guid: u32,
+    mut inv_active_tab: u32,
+    mut sel_recipe: u64,
+    mut sel_inv_slot: Option<u64>,
+    mut active_hb_slot: u32,
+    mut hovered_scope: str,
+    mut inv_ui_dirty: bool,
+) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost, ArkWin32Host } {
+    let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
+    if i_down && !prev_i_down {
+        inv_ui_on = !inv_ui_on
+        if !inv_ui_on && active_remote_struct_guid != 0u32 {
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    if sess.rpc_events.remote_inventory_guid != 0u32 {
+                        let _ = sess.send_close_remote_inventory_rpc(sess.rpc_events.remote_inventory_guid)
+                    }
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+            active_remote_struct_guid = 0u32
+        }
+        let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
+        write_line("ui_toggle: inv_ui=$inv_ui_on tab=$inv_active_tab")
+        inv_ui_dirty = true
+    }
+    prev_i_down = i_down
+
+    let f_down = (pst.key_mask & WIN_KEY_F) != 0u32
+    if f_down && !prev_f_down {
+        if inv_ui_on && active_remote_struct_guid != 0u32 {
+            inv_ui_on = false
+            active_remote_struct_guid = 0u32
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    if sess.rpc_events.remote_inventory_guid != 0u32 {
+                        let _ = sess.send_close_remote_inventory_rpc(sess.rpc_events.remote_inventory_guid)
+                    }
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+            let _ = ArkWin32Host.set_cursor_mode(0i32)
+            write_line("ui_toggle: close_remote_inventory")
+            inv_ui_dirty = true
+        } else {
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    let p_ue_x = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+                    let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                    let best_ag = 0u32; let best_ig = 0u32; let best_d2 = 1_440_000.0f32
+                    let sks = sess.structures.keys_view()
+                    for si in 0..sks.len() {
+                        let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+                        if st.destroyed || st.inv_comp_guid == 0u32 { continue }
+                        let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
+                        let d2 = ddx * ddx + ddy * ddy
+                        if d2 < best_d2 { best_d2 = d2; best_ag = st.actor_guid; best_ig = st.inv_comp_guid }
+                    }
+                    if best_ag != 0u32 && best_ig != 0u32 {
+                        let sent = sess.send_view_remote_inventory_rpc(best_ig)
+                        active_remote_struct_guid = best_ag
+                        inv_ui_on = true; inv_active_tab = 0u32
+                        let _ = ArkWin32Host.set_cursor_mode(1i32)
+                        write_line("ui_toggle: open_remote_inventory struct_guid=$best_ag inv_guid=$best_ig rpc_sent=$sent")
+                        inv_ui_dirty = true
+                    }
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+        }
+    }
+    prev_f_down = f_down
+
+    if inv_ui_on {
+        let (new_hover, ui_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
+        if new_hover != hovered_scope { hovered_scope = move new_hover; inv_ui_dirty = true }
+        match ui_act {
+            .CloseHub => {
+                inv_ui_on = false
+                if active_remote_struct_guid != 0u32 {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            if sess.rpc_events.remote_inventory_guid != 0u32 {
+                                let _ = sess.send_close_remote_inventory_rpc(sess.rpc_events.remote_inventory_guid)
+                            }
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                    active_remote_struct_guid = 0u32
+                }
+                let _ = ArkWin32Host.set_cursor_mode(0i32)
+                write_line("ui_action: close_hub")
+                inv_ui_dirty = true
+            }
+            .SwitchTab { tab } => { inv_active_tab = tab; write_line("ui_action: switch_tab=$tab"); inv_ui_dirty = true }
+            .SelectInventorySlot { slot_idx } => { sel_inv_slot = .Some(slot_idx); write_line("ui_action: select_inv_slot=$slot_idx"); inv_ui_dirty = true }
+            .UseInventorySlot { slot_idx } => {
+                sel_inv_slot = .Some(slot_idx)
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let cur_ui = build_inventory_ui_state(
+                            sess.player_name, active_map_name, sess.stage == 4u8,
+                            sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                            inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
+                        )
+                        if slot_idx < cur_ui.items.len() {
+                            let it = cur_ui.items[slot_idx]
+                            let sent = if sess.rpc_events.remote_inventory_guid != 0u32 {
+                                sess.send_transfer_to_remote_rpc(sess.rpc_events.remote_inventory_guid, it.item_id1, it.item_id2, false, it.quantity.to_i32())
+                            } else {
+                                sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                            }
+                            write_line("ui_action: use_inv_slot=$slot_idx name='${it.name}' id=${it.item_id1}:${it.item_id2} qty=${it.quantity} rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .SelectCraftingSlot { recipe_idx } => { sel_recipe = recipe_idx; write_line("ui_action: select_craft_slot=$recipe_idx"); inv_ui_dirty = true }
+            .CraftItem { recipe_item_kind } => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let sent = sess.send_craft_item_rpc(recipe_item_kind)
+                        write_line("ui_action: craft_item kind=$recipe_item_kind rpc_sent=$sent")
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .SelectHotbarSlot { slot_idx } => {
+                active_hb_slot = slot_idx
+                umg_hud.hud_state.active_hotbar_slot = active_hb_slot
+                let eq_class = ""
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        if sess.item_at_hotbar_slot(slot_idx) is .Some(rit) {
+                            eq_class = rit.class_name.clone()
+                            let _ = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                    let wkey = if !eq_class.is_empty() { weapon_key_from_class_name(eq_class) } else { "" }
+                    let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, max_tex)
+                    vm_bank_opt = .Some(move bank)
+                }
+                inv_ui_dirty = true
+            }
+            .SelectRemoteSlot { slot_idx } => { write_line("ui_action: select_remote_slot=$slot_idx"); inv_ui_dirty = true }
+            .TransferFromRemote { slot_idx } => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let cur_ui = build_inventory_ui_state(
+                            sess.player_name, active_map_name, sess.stage == 4u8,
+                            sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                            inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
+                        )
+                        if slot_idx < cur_ui.remote_items.len() && sess.rpc_events.remote_inventory_guid != 0u32 {
+                            let rit = cur_ui.remote_items[slot_idx]
+                            let _ = sess.send_transfer_from_remote_rpc(sess.rpc_events.remote_inventory_guid, rit.item_id1, rit.item_id2, rit.quantity.to_i32(), -1i32, false)
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .ToggleRemoteContainer => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let target_ag = active_remote_struct_guid
+                        if target_ag == 0u32 && sess.rpc_events.remote_inventory_guid != 0u32 {
+                            let sks = sess.structures.keys_view()
+                            for si in 0..sks.len() {
+                                let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+                                if st.inv_comp_guid == sess.rpc_events.remote_inventory_guid { target_ag = st.actor_guid; break }
+                            }
+                        }
+                        if target_ag != 0u32 { let _ = sess.send_toggle_container_rpc(target_ag) }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .UpgradeStat { .. } | .None => {}
+        }
+        if (pst.key_mask & WIN_KEY_RMB) != 0u32 && pst.mouse_dx != 0i32 {
+            umg_inv.preview_mesh.yaw_rad += pst.mouse_dx.to_f32() * 0.012f32
+            inv_ui_dirty = true
+        }
+    }
+
+    let tab_down = (pst.key_mask & WIN_KEY_TAB) != 0u32
+    if inv_ui_on && tab_down && !prev_tab_down {
+        if !umg_inv.recipes.is_empty() { sel_recipe = (sel_recipe + 1u64) % umg_inv.recipes.len() }
+        inv_ui_dirty = true
+    }
+    prev_tab_down = tab_down
+
+    let c_down = (pst.key_mask & WIN_KEY_C) != 0u32
+    if inv_ui_on && c_down && !prev_c_down && !umg_inv.recipes.is_empty() {
+        let rk = umg_inv.recipes[sel_recipe % umg_inv.recipes.len()].recipe_item_kind
+        match std.mem.replace(mut live_sess_opt, .None) {
+            .Some(sess) => {
+                let _ = sess.send_craft_item_rpc(rk)
+                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+            }
+            .None => {}
+        }
+        inv_ui_dirty = true
+    }
+    prev_c_down = c_down
+}

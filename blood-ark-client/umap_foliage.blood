@@ -1,0 +1,1080 @@
+/// Hardware-instanced world props, foliage elevation validation, and installed ARK map/sublevel discovery.
+/// Extracted from `umap_world.blood` for fast incremental compilation.
+namespace blood_ark_client
+
+/// Converts a UE 4.5 Z-up affine transform into a 64-byte renderer Y-up `mat3x4 + tint` GPU hardware instance:
+/// Local GPU vertex `v = (u_x, u_z, u_y)` maps to exact renderer world `(wx, wy, wz)` matching `tf.apply_point`.
+/// @derived ShooterGame.pdb FInstancedStaticMeshInstanceData::Transform
+pub fn push_ue_affine_gpu_instance(
+    mut out: std.bytes.Bytes,
+    tf: UeAffineTransform,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    tr: f32,
+    tg: f32,
+    tb: f32,
+) {
+    let s = world_scale
+    // row0 -> wx = (xx*s)*vx + (zx*s)*vy + (yx*s)*vz + (tx - cx)*s
+    out.push_u32_le((tf.xx * s).to_bits())
+    out.push_u32_le((tf.zx * s).to_bits())
+    out.push_u32_le((tf.yx * s).to_bits())
+    out.push_u32_le(((tf.tx - center_ue_x) * s).to_bits())
+    // row1 -> wy = (xz*s)*vx + (zz*s)*vy + (yz*s)*vz + (tz - oz)*s
+    out.push_u32_le((tf.xz * s).to_bits())
+    out.push_u32_le((tf.zz * s).to_bits())
+    out.push_u32_le((tf.yz * s).to_bits())
+    out.push_u32_le(((tf.tz - origin_ue_z) * s).to_bits())
+    // row2 -> wz = (xy*s)*vx + (zy*s)*vy + (yy*s)*vz + (ty - cy)*s
+    out.push_u32_le((tf.xy * s).to_bits())
+    out.push_u32_le((tf.zy * s).to_bits())
+    out.push_u32_le((tf.yy * s).to_bits())
+    out.push_u32_le(((tf.ty - center_ue_y) * s).to_bits())
+    // tint_rgba
+    out.push_u32_le(tr.to_bits())
+    out.push_u32_le(tg.to_bits())
+    out.push_u32_le(tb.to_bits())
+    out.push_u32_le(1.0f32.to_bits())
+}
+
+/// One spatially-clustered, hardware-instanced world prop draw batch (1 GPU mesh + N 64B `mat4x3` instances + world AABB).
+pub struct InstancedPropBatch {
+    pub mesh_name: str
+    pub gpu_mesh: GpuMeshBuffer
+    pub instance_mat4x3_bytes: Vec<u8>
+    pub instance_count: u32
+    pub diffuse_tex: Option<DecodedRawTexture>
+    pub normal_tex: Option<DecodedRawTexture>
+    pub alpha_cutoff: f32
+    pub roughness: f32
+    pub specular: f32
+    pub min_x: f32
+    pub min_y: f32
+    pub min_z: f32
+    pub max_x: f32
+    pub max_y: f32
+    pub max_z: f32
+}
+
+/// Returns true when `name` refers to genuine aquatic/underwater flora (kelp, coral, seaweed,
+/// sea anemones, river aquatics, etc.) that legitimately belong beneath ocean sea level.
+/// @derived ShooterGame.pdb UInstancedFoliageActor / UFoliageType_InstancedStaticMesh
+pub fn is_aquatic_foliage_mesh(name: str) -> bool {
+    contains_nocase(name, "kelp")
+        || contains_nocase(name, "coral")
+        || contains_nocase(name, "seaweed")
+        || contains_nocase(name, "anemone")
+        || contains_nocase(name, "algae")
+        || contains_nocase(name, "seagrass")
+        || contains_nocase(name, "underwater")
+        || contains_nocase(name, "sponge")
+        || contains_nocase(name, "barnacle")
+        || contains_nocase(name, "pearl")
+        || contains_nocase(name, "myrio")
+        || contains_nocase(name, "ludwigia")
+        || contains_nocase(name, "amazonsword")
+}
+
+/// Returns true when `name` refers to terrestrial vegetation (palms, jungle trees, ferns, bushes,
+/// shrubs, vines, etc.) that must grow strictly on dry land above sea level.
+/// @derived ShooterGame.pdb UInstancedFoliageActor / UFoliageType_InstancedStaticMesh
+pub fn is_land_foliage_mesh(name: str) -> bool {
+    if is_aquatic_foliage_mesh(name) {
+        return false
+    }
+    contains_nocase(name, "palm")
+        || contains_nocase(name, "plant")
+        || contains_nocase(name, "banana")
+        || contains_nocase(name, "tree")
+        || contains_nocase(name, "ceiba")
+        || contains_nocase(name, "higeron")
+        || contains_nocase(name, "dividivi")
+        || contains_nocase(name, "frond")
+        || contains_nocase(name, "vine")
+        || contains_nocase(name, "leaf")
+        || contains_nocase(name, "fern")
+        || contains_nocase(name, "bush")
+        || contains_nocase(name, "bamboo")
+        || contains_nocase(name, "zamia")
+        || contains_nocase(name, "shrub")
+        || contains_nocase(name, "cycad")
+        || contains_nocase(name, "coconut")
+        || contains_nocase(name, "pine")
+        || contains_nocase(name, "foliage")
+        || contains_nocase(name, "flora")
+        || contains_nocase(name, "agave")
+        || contains_nocase(name, "aloe")
+        || contains_nocase(name, "drift")
+        || contains_nocase(name, "stump")
+        || contains_nocase(name, "log")
+        || contains_nocase(name, "root")
+        || contains_nocase(name, "branch")
+        || contains_nocase(name, "trunk")
+        || contains_nocase(name, "dead")
+        || contains_nocase(name, "wood")
+        || contains_nocase(name, "mangrove")
+        || contains_nocase(name, "grass")
+        || contains_nocase(name, "reed")
+        || contains_nocase(name, "cattail")
+        || contains_nocase(name, "sedge")
+        || contains_nocase(name, "rush")
+        || contains_nocase(name, "clutter")
+        || contains_nocase(name, "groundcover")
+        || contains_nocase(name, "weed")
+        || contains_nocase(name, "meadow")
+        || contains_nocase(name, "clover")
+}
+
+/// Returns true for low-lying groundcover / reeds / bushes that must never emerge through shallow water.
+/// @derived UFoliageType_InstancedStaticMesh (Maps/TheIslandSubMaps/e2_near_wip.umap)
+@budget(max_heap_allocs: 0)
+priv fn is_low_groundcover_mesh(name: str) -> bool {
+    contains_nocase(name, "grass")
+        || contains_nocase(name, "reed")
+        || contains_nocase(name, "cattail")
+        || contains_nocase(name, "sedge")
+        || contains_nocase(name, "rush")
+        || contains_nocase(name, "clutter")
+        || contains_nocase(name, "groundcover")
+        || contains_nocase(name, "weed")
+        || contains_nocase(name, "meadow")
+        || contains_nocase(name, "clover")
+        || contains_nocase(name, "fern")
+        || contains_nocase(name, "bush")
+        || contains_nocase(name, "shrub")
+        || contains_nocase(name, "plant")
+}
+
+/// Validates a placed `.umap` prop/foliage instance against ocean sea level (`sea_y_m`) and
+/// decoded terrain elevation (`terrain_y_m`), rejecting terrestrial trees/palms/bushes/grass standing
+/// in ocean water AND shallow-cove aquatic flora whose blades would poke above the water surface!
+/// @derived ShooterGame.pdb AInstancedFoliageActor / UFoliageType_InstancedStaticMesh
+@budget(max_heap_allocs: 0)
+pub fn should_keep_foliage_instance(
+    mesh_name: str,
+    inst_y_m: f32,
+    terrain_y_m: f32,
+    sea_y_m: f32,
+) -> bool {
+    if is_aquatic_foliage_mesh(mesh_name) {
+        // Aquatic plants (AmazonSword, Ludwigia, Kelp, Seagrass) belong in genuinely submerged water,
+        // never sticking upright out of shallow beach coves above the water surface!
+        return terrain_y_m <= sea_y_m - 1.65f32 && inst_y_m <= sea_y_m - 1.45f32
+    }
+    if !is_land_foliage_mesh(mesh_name) {
+        return true
+    }
+    if is_low_groundcover_mesh(mesh_name) {
+        // Keep terrestrial grass/reeds/ferns/bushes strictly on dry land above the wet shoreline
+        return terrain_y_m >= sea_y_m + 0.18f32 && inst_y_m >= sea_y_m + 0.12f32
+    }
+    // Swamp wetland trees (Mangrove, PondCypress) naturally grow in shallow swamp water in d2_far_wip
+    if contains_nocase(mesh_name, "mangrove") || contains_nocase(mesh_name, "cypress") {
+        return inst_y_m >= sea_y_m - 2.5f32
+    }
+    // Keep genuine shoreline palms & driftwood while filtering genuinely submerged trees
+    terrain_y_m >= sea_y_m - 0.12f32 && inst_y_m >= sea_y_m - 0.12f32
+}
+
+/// Hardware-instanced world props + solid colliders streamed from one SeekFree `.umap` sublevel.
+pub struct DecodedInstancedWorldProps {
+    pub batches: Vec<InstancedPropBatch>
+    pub colliders: Vec<WorldColliderBox>
+    pub total_instances: u64
+    pub static_actor_count: u64
+    pub hism_instance_count: u64
+    pub unique_mesh_count: u64
+    pub culled_underwater_foliage: u64
+}
+
+/// Packs cooked `FStaticMeshLODResources` vertices into GPU Y-up vertex buffer layout.
+/// @derived ShooterGame.pdb FStaticMeshLODResources::Serialize
+priv fn pack_local_static_mesh_vertices(
+    lod: StaticMeshLod,
+    tint_r: f32,
+    tint_g: f32,
+    tint_b: f32,
+) -> (Vec<u8>, f32) {
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    let max_r2 = 0.0f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        let r2 = v.px * v.px + v.py * v.py + v.pz * v.pz
+        if r2 > max_r2 { max_r2 = r2 }
+        // Local UE4 (px, py, pz) -> local renderer Y-up (px, pz, py); reflection negates bitangent sign
+        let (nx, ny, nz) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let (tx, ty, tz) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, v.px, v.pz, v.py, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, tint_r, tint_g, tint_b, MAT_TEXTURED_REAL)
+    }
+    (std.bytes.Bytes.into_vec(move vb), std.f32.sqrt(max_r2))
+}
+
+/// Computes maximum axis scale factor of a UE 4.5 `FMatrix` affine transform.
+/// @derived ShooterGame.pdb FMatrix::GetScaleVector
+priv fn transform_max_scale(tf: UeAffineTransform) -> f32 {
+    let sx = std.f32.sqrt(tf.xx * tf.xx + tf.xy * tf.xy + tf.xz * tf.xz)
+    let sy = std.f32.sqrt(tf.yx * tf.yx + tf.yy * tf.yy + tf.yz * tf.yz)
+    let sz = std.f32.sqrt(tf.zx * tf.zx + tf.zy * tf.zy + tf.zz * tf.zz)
+    let m1 = if sx > sy { sx } else { sy }
+    if sz > m1 { sz } else { m1 }
+}
+
+/// Selects the appropriate cooked `FStaticMeshLODResources` index for a spatial prop cluster distance.
+/// @derived ShooterGame.pdb UHierarchicalInstancedStaticMeshComponent::GetStaticMeshLOD
+priv fn select_prop_cluster_lod(
+    lods: [StaticMeshLod],
+    mat_bboard: [bool],
+    cluster_dist_m: f32,
+    is_foliage: bool,
+) -> u64 {
+    if lods.len() <= 1u64 { return 0u64 }
+    // Keep near foliage on LOD0/LOD1; use LOD2 for rocks >160m and distant horizon trees >220m;
+    // use coarsest real 3D non-billboard LOD for far-horizon ridges (>340m) so 1.35km forests stay dense & fast!
+    let want = if is_foliage && cluster_dist_m > 340.0f32 && lods.len() > 3u64 {
+        lods.len() - 1u64
+    } else if lods.len() > 2u64 && ((!is_foliage && cluster_dist_m > 160.0f32) || (is_foliage && cluster_dist_m > 220.0f32)) {
+        2u64
+    } else if cluster_dist_m > 55.0f32 {
+        1u64
+    } else {
+        0u64
+    }
+    // Never pick a degenerate billboard-only LOD (< 24 non-billboard tris) when a real 3D LOD exists
+    let idx = want
+    while idx > 0u64 {
+        let l = lods[idx]
+        if !l.vertices.is_empty() && l.indices.len() >= 72u64 && !l.sections.is_empty() {
+            let valid_tris = 0u32
+            for si in 0..l.sections.len() {
+                let sec = l.sections[si]
+                let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
+                let mslot = if midx < mat_bboard.len() { midx } else if !mat_bboard.is_empty() { 0u64 } else { 9999u64 }
+                if mslot < mat_bboard.len() && mat_bboard[mslot] { continue }
+                valid_tris += sec.num_triangles
+            }
+            if valid_tris >= 24u32 {
+                return idx
+            }
+        }
+        idx -= 1u64
+    }
+    0u64
+}
+
+/// Streams real placed `StaticMeshActor`s and `HierarchicalInstancedStaticMeshComponent` trees/palms/rocks
+/// within `radius_uu` of `(center_ue_x, center_ue_y)` using **true GPU hardware instancing** (`mat4x3` 64B
+/// per instance, 1x vertex buffer per mesh!), real cooked multi-LOD StaticMesh selection (`lods[0/1/2]`),
+/// and 3x3 spatial clustering for tight camera & shadow frustum culling.
+/// @derived ShooterGame.pdb UHierarchicalInstancedStaticMeshComponent::Serialize
+pub fn load_seekfree_umap_instanced_props(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    let empty_m1 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    let empty_m2 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    let no_terrain = DecodedIslandTerrain {
+        mesh: move empty_m1,
+        ocean_mesh: move empty_m2,
+        splatmap_rgba: Vec.new<u8>(),
+        component_count: 0u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: -1.0e9f32,
+        world_scale: 0.01f32,
+        grid_w: 0u64,
+        grid_h: 0u64,
+        grid_min_x_m: 0.0f32,
+        grid_min_z_m: 0.0f32,
+        grid_step_m: 1.0f32,
+        grid_step_z_m: 1.0f32,
+        heights_m: Vec.new<f32>(),
+        min_ue_z: 0.0f32,
+        max_ue_z: 0.0f32,
+    }
+    load_seekfree_umap_instanced_props_validated(
+        umap_path, content_root, center_ue_x, center_ue_y, radius_uu,
+        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, no_terrain,
+    )?
+}
+
+/// Terrain-aware variant of `load_seekfree_umap_instanced_props` that validates terrestrial foliage
+/// (palms, trees, ferns, bushes) against decoded `landscapesublevel.umap` height vs ocean sea level
+/// so land foliage never clips underwater while preserving genuine aquatic flora & submerged rocks.
+/// @derived ShooterGame.pdb UHierarchicalInstancedStaticMeshComponent::Serialize
+pub fn load_seekfree_umap_instanced_props_validated(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+    terrain: DecodedIslandTerrain,
+) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    load_seekfree_umap_instanced_props_ring(
+        umap_path, content_root, center_ue_x, center_ue_y, 0.0f32, radius_uu,
+        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, terrain,
+    )?
+}
+
+/// Collects all `StaticMeshComponent` and `HierarchicalInstancedStaticMeshComponent` placements
+/// inside `[min_radius_uu, radius_uu]` from a SeekFree `.umap` package handle.
+/// @derived ULevelStreaming / UHierarchicalInstancedStaticMeshComponent (ShooterGame.pdb)
+priv fn collect_umap_placements_in_ring(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    min_radius_uu: f32,
+    radius_uu: f32,
+    max_instances_per_mesh: u64,
+) -> (Vec<RawPlacement>, u64, u64) needs { std.sys.Fs } {
+    let placements = Vec.new<RawPlacement>()
+    let min_r2 = min_radius_uu * min_radius_uu
+    let r2 = radius_uu * radius_uu
+    let static_actor_count = 0u64
+    let hism_instance_count = 0u64
+
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        let cls = pkg.class_of(ex)
+        if cls == "StaticMeshComponent" {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(buf) = buf_opt else { continue }
+            if parse_smc_placement(pkg, buf.view_of()) is .Some(pl) {
+                let dx = pl.tf.tx - center_ue_x
+                let dy = pl.tf.ty - center_ue_y
+                let d2 = dx * dx + dy * dy
+                if d2 >= min_r2 && d2 <= r2 {
+                    placements.push(pl)
+                    static_actor_count += 1u64
+                }
+            }
+        } else if cls == "HierarchicalInstancedStaticMeshComponent" && ex.serial_size <= 32_000_000u64 {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(buf) = buf_opt else { continue }
+            let before = placements.len()
+            let _ = parse_hism_placements(
+                pkg, buf.view_of(), center_ue_x, center_ue_y, radius_uu, max_instances_per_mesh, mut placements,
+            )
+            if min_r2 > 0.0f32 {
+                let write_i = before
+                for ri in before..placements.len() {
+                    let pl = placements[ri]
+                    let dx = pl.tf.tx - center_ue_x
+                    let dy = pl.tf.ty - center_ue_y
+                    if dx * dx + dy * dy >= min_r2 {
+                        if write_i != ri { placements[write_i] = pl }
+                        write_i += 1u64
+                    }
+                }
+                while placements.len() > write_i {
+                    let ok_pop = try { let _ = placements.pop()?; true } catch { std.NotFound { .. } => false }
+                    if !ok_pop { break }
+                }
+            }
+            hism_instance_count += placements.len() - before
+        }
+    }
+    (move placements, static_actor_count, hism_instance_count)
+}
+
+/// Annulus variant of `load_seekfree_umap_instanced_props_validated` restricting placements to
+/// `[min_radius_uu, radius_uu]` so distant `*_far_wip.umap` horizon forests never double-draw
+/// trees already loaded inside the near sublevels.
+/// @derived ULevelStreaming / UHierarchicalInstancedStaticMeshComponent (ShooterGame.pdb)
+pub fn load_seekfree_umap_instanced_props_ring(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    min_radius_uu: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+    terrain: DecodedIslandTerrain,
+) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(umap_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let (placements, static_actor_count, hism_instance_count) = collect_umap_placements_in_ring(
+        fd, pkg, center_ue_x, center_ue_y, min_radius_uu, radius_uu, max_instances_per_mesh,
+    )
+
+    // Collect unique StaticMesh export indices along with their instance counts, prioritizing rich meshes
+    let unique_sm = Vec.new<u64>()
+    let unique_cnt = Vec.new<u64>()
+    for i in 0..placements.len() {
+        let sidx = placements[i].sm_export_idx
+        let found_at: Option<u64> = for j in 0..unique_sm.len() {
+            if unique_sm[j] == sidx { break .Some(j) }
+        } else {
+            .None
+        }
+        match found_at {
+            .Some(idx) => { unique_cnt[idx] += 1u64 }
+            .None => {
+                unique_sm.push(sidx)
+                unique_cnt.push(1u64)
+            }
+        }
+    }
+
+    // Sort indices by descending instance count (capped to max_unique_meshes) so large forests & ruins always upload first
+    let order = Vec.with_capacity<u64>(unique_sm.len())
+    for i in 0..unique_sm.len() { order.push(i) }
+    // Simple selection of top max_unique_meshes
+    let take_n = if unique_sm.len() < max_unique_meshes { unique_sm.len() } else { max_unique_meshes }
+    for a in 0..take_n {
+        let best = a
+        for b in (a + 1u64)..order.len() {
+            if unique_cnt[order[b]] > unique_cnt[order[best]] {
+                best = b
+            }
+        }
+        if best != a {
+            let tmp = order[a]
+            order[a] = order[best]
+            order[best] = tmp
+        }
+    }
+
+    let batches = Vec.new<InstancedPropBatch>()
+    let colliders = Vec.new<WorldColliderBox>()
+    let total_instances = 0u64
+    let unique_mesh_count = 0u64
+    let culled_underwater_foliage = 0u64
+
+    for oi in 0..take_n {
+        let sidx = unique_sm[order[oi]]
+        let sm_ex = pkg.exports[sidx]
+        let sm_bytes = std.sys.Fs.read_exact_at(fd, sm_ex.serial_offset, sm_ex.serial_size) catch {
+            std.sys.IoError { .. } => continue
+        }
+        let sm_res = try decode_static_mesh_export_slice(pkg, sm_ex, sm_bytes.view_of())
+        let .Ok(sm) = sm_res else { continue }
+        if sm.lods.is_empty() || sm.lods[0].vertices.is_empty() || sm.lods[0].indices.is_empty() {
+            continue
+        }
+        let lod0 = sm.lods[0]
+        let mat_refs = parse_static_mesh_mat_refs(pkg, sm_bytes.view_of())
+        let emit_collider = is_solid_collider_mesh(sm.object_name)
+        let validate_water_foliage = is_land_foliage_mesh(sm.object_name) || is_aquatic_foliage_mesh(sm.object_name)
+
+        // Gather all placements for this StaticMesh (up to max_instances_per_mesh), enforcing
+        // elevation validation on both terrestrial foliage and shallow-cove aquatic flora!
+        let mesh_tfs = Vec.new<UeAffineTransform>()
+        let span_min_x = 1.0e9f32; let span_max_x = -1.0e9f32
+        let span_min_z = 1.0e9f32; let span_max_z = -1.0e9f32
+        let t_step_z = if terrain.grid_step_z_m > 1.0e-5f32 { terrain.grid_step_z_m } else { terrain.grid_step_m }
+        let t_max_x_m = terrain.grid_min_x_m + (if terrain.grid_w > 1u64 { (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m } else { 0.0f32 })
+        let t_max_z_m = terrain.grid_min_z_m + (if terrain.grid_h > 1u64 { (terrain.grid_h - 1u64).to_f32() * t_step_z } else { 0.0f32 })
+        for pi in 0..placements.len() {
+            if placements[pi].sm_export_idx != sidx { continue }
+            if mesh_tfs.len() >= max_instances_per_mesh { break }
+            let tf = placements[pi].tf
+            let wx = (tf.tx - center_ue_x) * world_scale
+            let wy = (tf.tz - origin_ue_z) * world_scale
+            let wz = (tf.ty - center_ue_y) * world_scale
+            if validate_water_foliage && terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
+                let in_terrain_bounds = wx >= terrain.grid_min_x_m && wx <= t_max_x_m
+                    && wz >= terrain.grid_min_z_m && wz <= t_max_z_m
+                let ty = if in_terrain_bounds { terrain.sample_y_m(wx, wz) } else { wy }
+                if !should_keep_foliage_instance(sm.object_name, wy, ty, terrain.sea_y_m) {
+                    culled_underwater_foliage += 1u64
+                    continue
+                }
+            }
+            if wx < span_min_x { span_min_x = wx }
+            if wx > span_max_x { span_max_x = wx }
+            if wz < span_min_z { span_min_z = wz }
+            if wz > span_max_z { span_max_z = wz }
+            mesh_tfs.push(tf)
+        }
+        if mesh_tfs.is_empty() { continue }
+
+        let (local_vb_white, local_radius_uu) = pack_local_static_mesh_vertices(lod0, 1.0f32, 1.0f32, 1.0f32)
+        let local_r_m = if local_radius_uu * world_scale > 1.0f32 { local_radius_uu * world_scale } else { 1.0f32 }
+
+        // Extract solid colliders for nearby solid props (within 180m of focus)
+        if emit_collider {
+            for ti in 0..mesh_tfs.len() {
+                let tf = mesh_tfs[ti]
+                let wx = (tf.tx - center_ue_x) * world_scale
+                let wz = (tf.ty - center_ue_y) * world_scale
+                if wx * wx + wz * wz > 180.0f32 * 180.0f32 { continue }
+                let bx0 = 1.0e9f32; let by0 = 1.0e9f32; let bz0 = 1.0e9f32
+                let bx1 = -1.0e9f32; let by1 = -1.0e9f32; let bz1 = -1.0e9f32
+                for vi in 0..lod0.vertices.len() {
+                    let v = lod0.vertices[vi]
+                    let (ux, uy, uz) = tf.apply_point(v.px, v.py, v.pz)
+                    let px = (ux - center_ue_x) * world_scale
+                    let py = (uz - origin_ue_z) * world_scale
+                    let pz = (uy - center_ue_y) * world_scale
+                    if px < bx0 { bx0 = px }
+                    if px > bx1 { bx1 = px }
+                    if py < by0 { by0 = py }
+                    if py > by1 { by1 = py }
+                    if pz < bz0 { bz0 = pz }
+                    if pz > bz1 { bz1 = pz }
+                }
+                if bx1 > bx0 + 0.15f32 && bz1 > bz0 + 0.15f32 && by1 > by0 + 0.15f32 {
+                    colliders.push(WorldColliderBox {
+                        min_x: bx0, min_y: by0, min_z: bz0,
+                        max_x: bx1, max_y: by1, max_z: bz1,
+                        walkable_top: (by1 - by0) <= 3.5f32,
+                    })
+                }
+            }
+        }
+
+        // Split wide-spread HISM sets into 4x4 (16), 3x3 (9), or 2x2 (4) spatial clusters for tight camera, LOD & shadow frustum culling
+        let span_x = span_max_x - span_min_x
+        let span_z = span_max_z - span_min_z
+        let grid_dim = if mesh_tfs.len() >= 120u64 && (span_x > 420.0f32 || span_z > 420.0f32) {
+            4u64
+        } else if mesh_tfs.len() >= 96u64 && (span_x > 300.0f32 || span_z > 300.0f32) {
+            3u64
+        } else if mesh_tfs.len() >= 20u64 && (span_x > 160.0f32 || span_z > 160.0f32) {
+            2u64
+        } else {
+            1u64
+        }
+        let n_clusters = grid_dim * grid_dim
+        let cell_dx = if span_x > 1.0f32 { span_x / grid_dim.to_f32() } else { 1.0f32 }
+        let cell_dz = if span_z > 1.0f32 { span_z / grid_dim.to_f32() } else { 1.0f32 }
+
+        // Pre-resolve MIC textures & cooked PBR scalar/vector parameters once per unique material index
+        let mat_diff = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
+        let mat_norm = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
+        let mat_bboard = Vec.with_capacity<bool>(mat_refs.len())
+        let mat_rough = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_spec = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_tr = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_tg = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_tb = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_foliage = Vec.with_capacity<bool>(mat_refs.len())
+        for mi_r in 0..mat_refs.len() {
+            let mm = resolve_mic_material(fd, pkg, file_size, content_root, mat_refs[mi_r], max_tex)
+            mat_diff.push(move mm.diff_tex)
+            mat_norm.push(move mm.norm_tex)
+            mat_bboard.push(mm.is_billboard)
+            mat_rough.push(mm.roughness)
+            mat_spec.push(mm.specular)
+            mat_tr.push(mm.diffuse_mult[0])
+            mat_tg.push(mm.diffuse_mult[1])
+            mat_tb.push(mm.diffuse_mult[2])
+            mat_foliage.push(mm.is_foliage_mat)
+        }
+        let is_foliage_mesh = contains_nocase(sm.object_name, "palm")
+            || contains_nocase(sm.object_name, "plant")
+            || contains_nocase(sm.object_name, "banana")
+            || contains_nocase(sm.object_name, "tree")
+            || contains_nocase(sm.object_name, "ceiba")
+            || contains_nocase(sm.object_name, "higeron")
+            || contains_nocase(sm.object_name, "dividivi")
+            || contains_nocase(sm.object_name, "kapok")
+            || contains_nocase(sm.object_name, "redwood")
+            || contains_nocase(sm.object_name, "baobab")
+            || contains_nocase(sm.object_name, "olive")
+            || contains_nocase(sm.object_name, "acacia")
+            || contains_nocase(sm.object_name, "oak")
+            || contains_nocase(sm.object_name, "mangrove")
+            || contains_nocase(sm.object_name, "cypress")
+            || contains_nocase(sm.object_name, "banyan")
+            || contains_nocase(sm.object_name, "pine")
+            || contains_nocase(sm.object_name, "spruce")
+            || contains_nocase(sm.object_name, "cedar")
+            || contains_nocase(sm.object_name, "frond")
+            || contains_nocase(sm.object_name, "vine")
+            || contains_nocase(sm.object_name, "leaf")
+            || contains_nocase(sm.object_name, "leaves")
+            || contains_nocase(sm.object_name, "fern")
+            || contains_nocase(sm.object_name, "bush")
+            || contains_nocase(sm.object_name, "grass")
+
+        // Pre-pack vertex buffers for all available real StaticMesh LODs
+        let lod_vbs = Vec.with_capacity<Vec<u8>>(sm.lods.len())
+        for li_p in 0..sm.lods.len() {
+            if li_p == 0u64 {
+                lod_vbs.push(local_vb_white.clone())
+            } else {
+                let (lvb, _) = pack_local_static_mesh_vertices(sm.lods[li_p], 1.0f32, 1.0f32, 1.0f32)
+                lod_vbs.push(move lvb)
+            }
+        }
+
+        let mesh_emitted = false
+        for ci in 0..n_clusters {
+            // Gather this spatial cluster's instances and compute cluster nearest distance & world AABB
+            let cluster_tfs = Vec.new<UeAffineTransform>()
+            let c_min_dist2 = 1.0e18f32
+            let b_min_x = 1.0e9f32; let b_min_y = 1.0e9f32; let b_min_z = 1.0e9f32
+            let b_max_x = -1.0e9f32; let b_max_y = -1.0e9f32; let b_max_z = -1.0e9f32
+            for ti in 0..mesh_tfs.len() {
+                let tf = mesh_tfs[ti]
+                let wx = (tf.tx - center_ue_x) * world_scale
+                let wy = (tf.tz - origin_ue_z) * world_scale
+                let wz = (tf.ty - center_ue_y) * world_scale
+                if grid_dim > 1u64 {
+                    let gx_i = ((wx - span_min_x) / cell_dx).to_i32()
+                    let gz_i = ((wz - span_min_z) / cell_dz).to_i32()
+                    let gx = if gx_i < 0i32 { 0u64 } else if gx_i.to_u64() >= grid_dim { grid_dim - 1u64 } else { gx_i.to_u64() }
+                    let gz = if gz_i < 0i32 { 0u64 } else if gz_i.to_u64() >= grid_dim { grid_dim - 1u64 } else { gz_i.to_u64() }
+                    if gz * grid_dim + gx != ci { continue }
+                }
+                let d2 = wx * wx + wz * wz
+                if d2 < c_min_dist2 { c_min_dist2 = d2 }
+                let rad = local_r_m * transform_max_scale(tf)
+                if wx - rad < b_min_x { b_min_x = wx - rad }
+                if wx + rad > b_max_x { b_max_x = wx + rad }
+                if wy - rad < b_min_y { b_min_y = wy - rad }
+                if wy + rad > b_max_y { b_max_y = wy + rad }
+                if wz - rad < b_min_z { b_min_z = wz - rad }
+                if wz + rad > b_max_z { b_max_z = wz + rad }
+                cluster_tfs.push(tf)
+            }
+            if cluster_tfs.is_empty() { continue }
+
+            let cluster_dist = std.f32.sqrt(c_min_dist2)
+            // Authentic UE4 HISM CullDistance: cull tiny grass/pebbles beyond 70m and small bushes/ferns
+            // beyond 135m while keeping all towering jungle trees, palms, cliffs, boulders & ruins visible!
+            if local_r_m < 1.2f32 && cluster_dist > 70.0f32 {
+                continue
+            }
+            if local_r_m < 3.2f32 && cluster_dist > 135.0f32 {
+                continue
+            }
+            let lod_idx = select_prop_cluster_lod(sm.lods.view_of(), mat_bboard.view_of(), cluster_dist, is_foliage_mesh)
+            let use_lod = sm.lods[lod_idx]
+            let use_vb = lod_vbs[lod_idx]
+            let sec_count = use_lod.sections.len()
+            if sec_count == 0u64 { continue }
+
+            for si in 0..sec_count {
+                let sec = use_lod.sections[si]
+                let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
+                let mslot = if midx < mat_bboard.len() { midx } else if !mat_bboard.is_empty() { 0u64 } else { 9999u64 }
+                if mslot < mat_bboard.len() && mat_bboard[mslot] { continue }
+                if is_foliage_mesh && sec_count >= 2u64 && sec.num_triangles <= 64u32 {
+                    continue
+                }
+
+                let s_start = sec.first_index.to_u64()
+                let s_end = s_start + sec.num_triangles.to_u64() * 3u64
+                let ib = std.bytes.Bytes.with_capacity(sec.num_triangles.to_u64() * 12u64)
+                let idx_count = 0u32
+                let k = s_start
+                while k < s_end && k < use_lod.indices.len() {
+                    ib.push_u32_le(use_lod.indices[k])
+                    idx_count += 1u32
+                    k += 1u64
+                }
+                if idx_count == 0u32 { continue }
+
+                let diff_copy: Option<DecodedRawTexture> = if mslot < mat_diff.len() {
+                    match mat_diff[mslot] { .Some(dt) => .Some(dt.clone()), .None => .None }
+                } else { .None }
+                let norm_copy: Option<DecodedRawTexture> = if mslot < mat_norm.len() {
+                    match mat_norm[mslot] { .Some(nt) => .Some(nt.clone()), .None => .None }
+                } else { .None }
+
+                let is_foliage_sec = is_foliage_mesh || (mslot < mat_foliage.len() && mat_foliage[mslot])
+                let has_diff = diff_copy.is_some()
+                // Never draw an untextured opaque canopy proxy/card on foliage meshes (prevents white/grey cones)
+                if is_foliage_sec && !has_diff { continue }
+                let alpha_cut = match diff_copy {
+                    .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_sec { 0.44f32 } else { 0.0f32 }
+                    .None => 0.0f32
+                }
+                let mic_tr = if mslot < mat_tr.len() { mat_tr[mslot] } else { 1.0f32 }
+                let mic_tg = if mslot < mat_tg.len() { mat_tg[mslot] } else { 1.0f32 }
+                let mic_tb = if mslot < mat_tb.len() { mat_tb[mslot] } else { 1.0f32 }
+                let tint_r = if has_diff { mic_tr } else { 0.94f32 * mic_tr }
+                let tint_g = if has_diff { mic_tg } else { 0.93f32 * mic_tg }
+                let tint_b = if has_diff { mic_tb } else { 0.90f32 * mic_tb }
+                let batch_rough = if mslot < mat_rough.len() { mat_rough[mslot] } else { 0.68f32 }
+                let batch_spec = if mslot < mat_spec.len() { mat_spec[mslot] } else { 0.28f32 }
+
+                let ibuf = std.bytes.Bytes.with_capacity(cluster_tfs.len() * INSTANCE_MAT4X3_STRIDE_BYTES)
+                for ti in 0..cluster_tfs.len() {
+                    push_ue_affine_gpu_instance(mut ibuf, cluster_tfs[ti], center_ue_x, center_ue_y, origin_ue_z, world_scale, tint_r, tint_g, tint_b)
+                }
+
+                batches.push(InstancedPropBatch {
+                    mesh_name: if grid_dim > 1u64 { "${sm.object_name}[L$lod_idx/s$si/c$ci]" } else { "${sm.object_name}[L$lod_idx/s$si]" },
+                    gpu_mesh: GpuMeshBuffer {
+                        vertex_bytes: use_vb.clone(),
+                        index_bytes: std.bytes.Bytes.into_vec(move ib),
+                        vertex_count: use_lod.vertices.len().to_u32(),
+                        index_count: idx_count,
+                    },
+                    instance_mat4x3_bytes: std.bytes.Bytes.into_vec(move ibuf),
+                    instance_count: cluster_tfs.len().to_u32(),
+                    diffuse_tex: move diff_copy,
+                    normal_tex: move norm_copy,
+                    alpha_cutoff: alpha_cut,
+                    roughness: batch_rough,
+                    specular: batch_spec,
+                    min_x: b_min_x,
+                    min_y: b_min_y,
+                    min_z: b_min_z,
+                    max_x: b_max_x,
+                    max_y: b_max_y,
+                    max_z: b_max_z,
+                })
+                mesh_emitted = true
+            }
+        }
+        if mesh_emitted {
+            total_instances += mesh_tfs.len()
+            unique_mesh_count += 1u64
+        }
+    }
+
+    DecodedInstancedWorldProps {
+        batches: move batches,
+        colliders: move colliders,
+        total_instances,
+        static_actor_count,
+        hism_instance_count,
+        unique_mesh_count,
+        culled_underwater_foliage,
+    }
+}
+
+// ============================================================================
+// Multi-Map Auto-Discovery (`--map <MapName>` across installed ARK maps)
+// ============================================================================
+
+/// One auto-discovered cooked ARK map installed under `ShooterGame/Content/Maps` or
+/// `ShooterGame/SeekFreeContent/Maps` (e.g. `TheIsland`, `Aquatica`, `ScorchedEarth`, `Ragnarok`).
+@derive(Eq, Show)
+pub struct DiscoveredArkMap {
+    pub name: str
+    pub dir_name: str
+    pub landscape_umap_path: str
+    pub sublevel_umap_rels: Vec<str>
+    pub has_landscape_sublevel: bool
+}
+
+/// Lowercases an ASCII map/package name for case-insensitive UE4 `FPackageName` lookup.
+/// @derived ShooterGame.pdb FPackageName::LongPackageNameToFilename
+priv fn ascii_lower_str(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65u8 && ch <= 90u8 {
+            b.push_byte(ch + 32u8)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Normalizes a map directory or `.umap` filename into a canonical ARK map name
+/// (e.g. `"theislandsubmaps"` -> `"TheIsland"`, `"ScorchedEarth_P.umap"` -> `"ScorchedEarth"`).
+/// @derived ShooterGame.pdb UWorld::GetMapName / FPackageName::GetShortName
+pub fn normalize_ark_map_name(raw_name: str) -> str {
+    let base = raw_name.trim()
+    let lo = ascii_lower_str(base)
+    if lo == "theislandsubmaps" || lo == "theisland" || lo == "theisland_p" {
+        return "TheIsland"
+    }
+    if lo.ends_with(".umap") && base.len() > 5u64 {
+        base = base[0u64..(base.len() - 5u64)].clone()
+        lo = ascii_lower_str(base)
+    }
+    if lo.ends_with("submaps") && base.len() > 7u64 {
+        base = base[0u64..(base.len() - 7u64)].clone()
+        lo = ascii_lower_str(base)
+    }
+    if lo.ends_with("_p") && base.len() > 2u64 {
+        base = base[0u64..(base.len() - 2u64)].clone()
+    }
+    base
+}
+
+/// Safely enumerates a cooked `Maps/` directory without aborting on missing optional DLC folders.
+/// @derived ShooterGame.pdb FPackageName::FindPackagesInDirectory
+priv fn list_dir_entries_safe(dir_path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    std.sys.Fs.list(dir_path) catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
+}
+
+/// Auto-discovers all cooked ARK maps installed under `dirs.content_root/Maps` and
+/// `dirs.seekfree_root/Maps`, locating each map's `landscapesublevel` (or primary `.umap`)
+/// and streaming sublevel `.umap`s cleanly without hardcoding TheIsland-only paths.
+/// @derived ShooterGame.pdb FPackageName::FindPackagesInDirectory / UWorld::StreamingLevels
+pub fn discover_installed_ark_maps(dirs: ArkGameDirs) -> Vec<DiscoveredArkMap> needs { std.sys.Fs } {
+    let folder_names = Vec.new<str>()
+    let seen_lower = Map.new<str, bool>()
+
+    let content_maps = std.path.join(dirs.content_root, "Maps")
+    let seekfree_maps = std.path.join(dirs.seekfree_root, "Maps")
+    let roots: [str; 2] = [content_maps.clone(), seekfree_maps.clone()]
+    for ri in 0u64..2u64 {
+        let entries = list_dir_entries_safe(roots[ri])
+        for ei in 0..entries.len() {
+            let e = entries[ei]
+            if e.kind == std.sys.FileKind.Dir {
+                let lo = ascii_lower_str(e.name)
+                if !seen_lower.contains(lo) {
+                    seen_lower.insert(move lo, true)
+                    folder_names.push(e.name.clone())
+                }
+            }
+        }
+    }
+
+    let out = Vec.new<DiscoveredArkMap>()
+    for fi in 0..folder_names.len() {
+        let dname = folder_names[fi]
+        let c_dir = std.path.join(content_maps, dname)
+        let sf_dir = std.path.join(seekfree_maps, dname)
+
+        let ls_path = ""
+        let has_ls = false
+        let fallback_umap = ""
+        let map_display_name = normalize_ark_map_name(dname)
+
+        // 1. Scan Content/Maps/<dname> first for full-res landscapesublevel.umap or *landscape*.umap
+        let c_entries = list_dir_entries_safe(c_dir)
+        for ci in 0..c_entries.len() {
+            let ce = c_entries[ci]
+            if ce.kind != std.sys.FileKind.File { continue }
+            let lo = ascii_lower_str(ce.name)
+            if !lo.ends_with(".umap") { continue }
+            let full = std.path.join(c_dir, ce.name)
+            if lo == "landscapesublevel.umap" {
+                ls_path = move full
+                has_ls = true
+                break
+            } else if lo.contains("landscape") && ls_path.is_empty() {
+                ls_path = move full
+                has_ls = true
+            } else if fallback_umap.is_empty() && !lo.contains("mainmenu") {
+                fallback_umap = move full
+            }
+        }
+
+        // 2. Scan SeekFreeContent/Maps/<dname> for sublevels + fallback landscape/primary umap
+        let sub_rels = Vec.new<str>()
+        let sf_entries = list_dir_entries_safe(sf_dir)
+        for si in 0..sf_entries.len() {
+            let se = sf_entries[si]
+            if se.kind != std.sys.FileKind.File { continue }
+            let lo = ascii_lower_str(se.name)
+            if !lo.ends_with(".umap") { continue }
+            let full = std.path.join(sf_dir, se.name)
+            if lo == "landscapesublevel.umap" || lo.contains("landscape") {
+                if ls_path.is_empty() {
+                    ls_path = move full
+                    has_ls = true
+                }
+                continue
+            }
+            if fallback_umap.is_empty() && !lo.contains("bossarena") && !lo.contains("cave") {
+                fallback_umap = full.clone()
+                if ascii_lower_str(dname) == "abyss" && lo == "aquatica.umap" {
+                    map_display_name = "Aquatica"
+                }
+            }
+            if !lo.contains("bossarena") && !lo.contains("vfx") {
+                sub_rels.push("Maps/$dname/${se.name}")
+            }
+        }
+
+        if ls_path.is_empty() && !fallback_umap.is_empty() {
+            ls_path = move fallback_umap
+        }
+        if !ls_path.is_empty() {
+            out.push(DiscoveredArkMap {
+                name: move map_display_name,
+                dir_name: dname.clone(),
+                landscape_umap_path: move ls_path,
+                sublevel_umap_rels: move sub_rels,
+                has_landscape_sublevel: has_ls,
+            })
+        }
+    }
+    out
+}
+
+/// Resolves `--map <map_name>` against all cooked maps installed in `dirs` (case-insensitive match
+/// on canonical map name, directory name, or `.umap` basename; defaults to `TheIsland`).
+/// @derived ShooterGame.pdb UEngine::LoadMap / FPackageName::SearchForPackageOnDisk
+pub fn resolve_ark_map(dirs: ArkGameDirs, map_name: str) -> Option<DiscoveredArkMap> needs { std.sys.Fs } {
+    let want = ascii_lower_str(normalize_ark_map_name(if map_name.is_empty() { "TheIsland" } else { map_name }))
+    let want_raw = ascii_lower_str(map_name.trim())
+    let maps = discover_installed_ark_maps(dirs)
+    for i in 0..maps.len() {
+        let m = maps[i]
+        let mn = ascii_lower_str(m.name)
+        let dn = ascii_lower_str(m.dir_name)
+        if mn == want || dn == want || mn == want_raw || dn == want_raw {
+            return .Some(m.clone())
+        }
+        let lp = ascii_lower_str(m.landscape_umap_path)
+        if !want_raw.is_empty() && lp.contains(want_raw) {
+            return .Some(m.clone())
+        }
+    }
+    .None
+}
+
+/// Maps any UE4 world coordinate `(center_ue_x, center_ue_y)` and streaming `radius_uu` onto
+/// TheIsland's exact 5x5 SeekFree sublevel grid (`[a..e][1..5]`, 128,000 uu per cell covering
+/// `[-320000..+320000]`), ordered nearest-cell-first so any world slice streams the exact local
+/// sublevels instead of hardcoded SE tiles.
+/// @derived ULevelStreaming (SeekFreeContent/Maps/TheIslandSubMaps/TheIsland.umap)
+pub fn select_theisland_sublevels_for_area(
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    include_far: bool,
+) -> Vec<str> {
+    let row_letters: [str; 5] = ["a", "b", "c", "d", "e"]
+    let col_digits: [str; 5] = ["1", "2", "3", "4", "5"]
+    let min_x = center_ue_x - radius_uu
+    let max_x = center_ue_x + radius_uu
+    let min_y = center_ue_y - radius_uu
+    let max_y = center_ue_y + radius_uu
+
+    let c_row = Vec.new<u64>()
+    let c_col = Vec.new<u64>()
+    let c_d2 = Vec.new<f32>()
+    for r in 0u64..5u64 {
+        let cell_y0 = -320000.0f32 + r.to_f32() * 128000.0f32
+        let cell_y1 = cell_y0 + 128000.0f32
+        if max_y < cell_y0 || min_y > cell_y1 { continue }
+        let cy = (cell_y0 + cell_y1) * 0.5f32
+        for c in 0u64..5u64 {
+            let cell_x0 = -320000.0f32 + c.to_f32() * 128000.0f32
+            let cell_x1 = cell_x0 + 128000.0f32
+            if max_x < cell_x0 || min_x > cell_x1 { continue }
+            let cx = (cell_x0 + cell_x1) * 0.5f32
+            let dx = cx - center_ue_x
+            let dy = cy - center_ue_y
+            c_row.push(r)
+            c_col.push(c)
+            c_d2.push(dx * dx + dy * dy)
+        }
+    }
+    // Always include at least the clamped home cell even for out-of-bounds coordinates
+    if c_row.is_empty() {
+        let rr = std.f32.floor((center_ue_y + 320000.0f32) / 128000.0f32).to_i32()
+        let cc = std.f32.floor((center_ue_x + 320000.0f32) / 128000.0f32).to_i32()
+        let r_cl = if rr < 0i32 { 0u64 } else if rr > 4i32 { 4u64 } else { rr.to_u64() }
+        let c_cl = if cc < 0i32 { 0u64 } else if cc > 4i32 { 4u64 } else { cc.to_u64() }
+        c_row.push(r_cl); c_col.push(c_cl); c_d2.push(0.0f32)
+    }
+    // Sort overlapping cells nearest-first
+    let n = c_row.len()
+    for a in 0..n {
+        let best = a
+        for b in (a + 1u64)..n {
+            if c_d2[b] < c_d2[best] { best = b }
+        }
+        if best != a {
+            let tr = c_row[a]; c_row[a] = c_row[best]; c_row[best] = tr
+            let tc = c_col[a]; c_col[a] = c_col[best]; c_col[best] = tc
+            let td = c_d2[a];  c_d2[a] = c_d2[best];   c_d2[best] = td
+        }
+    }
+    let out = Vec.new<str>()
+    for i in 0..n {
+        let rl = row_letters[c_row[i]]
+        let cd = col_digits[c_col[i]]
+        out.push("Maps/TheIslandSubMaps/${rl}${cd}_near_wip.umap")
+        if include_far {
+            out.push("Maps/TheIslandSubMaps/${rl}${cd}_far_wip.umap")
+        }
+    }
+    out
+}
+
+/// Selects real cooked coastal `underwater_{north,south,east,west}_01..03.umap` sublevels whose
+/// real cooked `StaticMeshComponent` world bounds overlap `(center_ue_x, center_ue_y) +/- radius_uu`
+/// (rescuing coastal sea-stack rock formations such as `Rock_Formation_03_G0` on every Island shore).
+/// @derived ULevelStreaming (SeekFreeContent/Maps/TheIslandSubMaps/underwater_*.umap)
+pub fn select_theisland_coastal_sublevels(
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+) -> Vec<str> {
+    let margin = radius_uu + 15000.0f32
+    let min_x = center_ue_x - margin
+    let max_x = center_ue_x + margin
+    let min_y = center_ue_y - margin
+    let max_y = center_ue_y + margin
+    let entries: [(str, f32, f32, f32, f32); 12] = [
+        ("Maps/TheIslandSubMaps/underwater_south_01.umap",   33366.0f32,  255523.0f32,  231618.0f32,  338445.0f32),
+        ("Maps/TheIslandSubMaps/underwater_south_02.umap", -142408.0f32,   -3925.0f32,  237237.0f32,  335752.0f32),
+        ("Maps/TheIslandSubMaps/underwater_south_03.umap", -331671.0f32, -168505.0f32,  284298.0f32,  333557.0f32),
+        ("Maps/TheIslandSubMaps/underwater_north_01.umap", -315182.0f32, -135680.0f32, -336540.0f32, -262770.0f32),
+        ("Maps/TheIslandSubMaps/underwater_north_02.umap", -117600.0f32,   77470.0f32, -338680.0f32, -276505.0f32),
+        ("Maps/TheIslandSubMaps/underwater_north_03.umap",  102090.0f32,  335131.0f32, -336069.0f32, -217855.0f32),
+        ("Maps/TheIslandSubMaps/underwater_east_01.umap",   205307.0f32,  349378.0f32, -309381.0f32,  -94437.0f32),
+        ("Maps/TheIslandSubMaps/underwater_east_02.umap",   283860.0f32,  355259.0f32,  -64011.0f32,  133746.0f32),
+        ("Maps/TheIslandSubMaps/underwater_east_03.umap",   277359.0f32,  343069.0f32,  165608.0f32,  311637.0f32),
+        ("Maps/TheIslandSubMaps/underwater_west_01.umap",  -335450.0f32, -285620.0f32,  111260.0f32,  300120.0f32),
+        ("Maps/TheIslandSubMaps/underwater_west_02.umap",  -331590.0f32,      -2.0f32,  -36950.0f32,   90040.0f32),
+        ("Maps/TheIslandSubMaps/underwater_west_03.umap",  -328400.0f32, -278660.0f32, -278900.0f32,  -67030.0f32),
+    ]
+    let out = Vec.new<str>()
+    for i in 0u64..12u64 {
+        let (rel, bx0, bx1, by0, by1) = entries[i]
+        if max_x >= bx0 && min_x <= bx1 && max_y >= by0 && min_y <= by1 {
+            out.push(rel.clone())
+        }
+    }
+    out
+}
+
+/// Selects distant `*_far_wip.umap` forest/cliff horizon sublevels covering `horizon_radius_uu`
+/// ordered nearest-first so distant island ridges and peninsulas carry real cooked forest canopies.
+/// @derived ULevelStreaming (SeekFreeContent/Maps/TheIslandSubMaps/TheIsland.umap)
+pub fn select_theisland_far_horizon_sublevels(
+    center_ue_x: f32,
+    center_ue_y: f32,
+    horizon_radius_uu: f32,
+) -> Vec<str> {
+    let all = select_theisland_sublevels_for_area(center_ue_x, center_ue_y, horizon_radius_uu, true)
+    let out = Vec.new<str>()
+    for i in 0..all.len() {
+        if all[i].ends_with("_far_wip.umap") {
+            out.push(all[i].clone())
+        }
+    }
+    out
+}
+

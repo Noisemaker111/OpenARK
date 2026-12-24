@@ -1,0 +1,641 @@
+/// UMG 2D Slate quad types, 9-slice/tiling/SDF font quad emitters, and GPU batch builder.
+/// Extracted from `umg_ui.blood` for fast incremental compilation.
+namespace blood_ark_client
+
+
+// ---------------------------------------------------------------------------
+// Quad & Batch Builder (Painter's Order + 9-Slice + Tiling + Cooked UFont SDF)
+// ---------------------------------------------------------------------------
+
+/// One ordered 2D UI draw quad carrying its exact `FSlateRect` hardware scissor clip rect,
+/// `FSlateShader` mode (`0=default`, `1=SDF font`, `2=bitmap font`, `3=Border tiled`, `4=PanelBackgroundAnimation`),
+/// and exact shader parameters.
+/// @derived FSlateDrawElement::MakeBox @ 0x142396e40 (ShooterGame.pdb)
+pub struct UmgDrawQuad {
+    pub z_order: i32
+    pub seq: u64
+    pub tex_slot: u32
+    pub shader_kind: u32
+    pub mode: f32
+    pub sdf_edge: f32
+    pub p2: f32
+    pub p3: f32
+    pub x0: f32
+    pub y0: f32
+    pub x1: f32
+    pub y1: f32
+    pub u0: f32
+    pub v0: f32
+    pub u1: f32
+    pub v1: f32
+    pub r: f32
+    pub g: f32
+    pub b: f32
+    pub a: f32
+    pub clip_x0: f32
+    pub clip_y0: f32
+    pub clip_x1: f32
+    pub clip_y1: f32
+}
+
+/// Packed GPU draw batch sharing one cooked texture slot, shader pipeline, and hardware scissor rect.
+/// @derived FSlateBatchData / FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (ShooterGame.pdb)
+pub struct UmgGpuBatch {
+    pub tex_slot: u32
+    pub shader_kind: u32
+    pub clip_x: u32
+    pub clip_y: u32
+    pub clip_w: u32
+    pub clip_h: u32
+    pub vertices: Vec<u8>
+    pub indices: Vec<u8>
+    pub index_count: u32
+}
+
+/// Appends one `UmgDrawQuad` in screen pixel coordinates with exact `FSlateRect` clip rect and
+/// exact UE 4.5 `FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650` display-gamma handling:
+///   - Standard Slate box/border/image (`shader_kind == 0`, `mode == 0.0`/`3.0`/`3.5`): `FSlateElementPS::SetDisplayGamma(1/2.2)`
+///     converts linear `FLinearColor` vertex tint to display sRGB (`pow(rgb, 1/2.2)`).
+///   - Font glyphs (`mode == 1.0`/`2.0`, `GetFontElementPixelShader`) and `FCanvas::DrawTile` (`mode == 0.5` raw pass-through):
+///     sRGB-authored `FSlateColor` / `FCanvas` color passed directly with zero gamma lift (`ToFColor(false)`).
+///   - `PanelBackgroundAnimation` (`shader_kind == 1`): raw linear `v1` consumed by the 55-instruction pixel shader.
+/// @derived FSlateDrawElement::MakeBox @ 0x142396e40, FSlateElementBatcher::AddBoxElement @ 0x142399190, FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650, FLinearColor::ToFColor @ 0x142232040 (ShooterGame.pdb)
+pub fn umg_push_quad_clipped(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    tex_slot: u32,
+    shader_kind: u32,
+    mode: f32,
+    sdf_edge: f32,
+    p2: f32,
+    p3: f32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    tint_linear: UmgColor,
+    clip: UmgRect,
+) {
+    if x1 <= x0 || y1 <= y0 || tint_linear.a <= 0.002f32 {
+        return
+    }
+    if clip.w <= 0.5f32 || clip.h <= 0.5f32 {
+        return
+    }
+    let cx0 = clip.x
+    let cy0 = clip.y
+    let cx1 = clip.x + clip.w
+    let cy1 = clip.y + clip.h
+    // Cull quads completely outside the active FSlateRect clipping rect
+    if x1 <= cx0 || x0 >= cx1 || y1 <= cy0 || y0 >= cy1 {
+        return
+    }
+    let seq = quads.len()
+    let apply_display_gamma = shader_kind == 0u32 && (mode < 0.25f32 || mode >= 2.75f32)
+    let actual_mode = if mode > 0.25f32 && mode < 0.75f32 { 0.0f32 } else { mode }
+    // Dispatch directly to Wildcard's real TSlateElementPS* DXBC permutation (0=Default, 1=PanelBG, 2=SDF, 3=Font, 4=Border)
+    let actual_shader_kind = if shader_kind == 1u32 {
+        1u32
+    } else if actual_mode > 2.5f32 {
+        4u32
+    } else if actual_mode > 1.5f32 {
+        3u32
+    } else if actual_mode > 0.5f32 {
+        2u32
+    } else {
+        shader_kind
+    }
+    let (cr, cg, cb) = if apply_display_gamma {
+        (umg_linear_to_srgb(tint_linear.r), umg_linear_to_srgb(tint_linear.g), umg_linear_to_srgb(tint_linear.b))
+    } else {
+        (std.f32.clamp(tint_linear.r, 0.0f32, 1.0f32), std.f32.clamp(tint_linear.g, 0.0f32, 1.0f32), std.f32.clamp(tint_linear.b, 0.0f32, 1.0f32))
+    }
+    quads.push(UmgDrawQuad {
+        z_order
+        seq
+        tex_slot
+        shader_kind: actual_shader_kind
+        mode: actual_mode
+        sdf_edge
+        p2
+        p3
+        x0
+        y0
+        x1
+        y1
+        u0
+        v0
+        u1
+        v1
+        r: cr
+        g: cg
+        b: cb
+        a: std.f32.clamp(tint_linear.a, 0.0f32, 1.0f32)
+        clip_x0: cx0
+        clip_y0: cy0
+        clip_x1: cx1
+        clip_y1: cy1
+    })
+}
+
+/// Returns whether a decoded `FSlateBrush` references Wildcard's real cooked `PanelBackgroundAnimation` UI material.
+/// @derived UMaterial PanelBackgroundAnimation (PrimalEarth/UI/PanelBackgroundAnimation.uasset)
+pub fn umg_is_panel_bg_material(brush: UmgBrush) -> bool {
+    let rn = umg_ascii_lower(brush.resource_name)
+    let rp = umg_ascii_lower(brush.resource_path)
+    rn == "panelbackgroundanimation" || rp.ends_with("panelbackgroundanimation")
+}
+
+/// Emits 1 quad (`Image`/`Tiled`/`PanelBackgroundAnimation`), 8 edge-tiled perimeter quads (`Border` via
+/// exact `FSlateElementBatcher::AddBorderElement @ 0x1423a3650`), or 9 pixel-snapped 9-slice quads
+/// (`Box` via exact `FSlateElementBatcher::AddBoxElement @ 0x142399190`) for a real cooked `FSlateBrush`.
+/// @derived FSlateElementBatcher::AddBoxElement @ 0x142399190, FSlateElementBatcher::AddBorderElement @ 0x1423a3650 (ShooterGame.pdb)
+pub fn umg_emit_brush_quads_clipped(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    brush: UmgBrush,
+    tex_slot: u32,
+    tex_w: f32,
+    tex_h: f32,
+    ui_scale: f32,
+    tint_linear: UmgColor,
+    clip: UmgRect,
+) {
+    if brush.draw_as == .None || rect.w <= 0.5f32 || rect.h <= 0.5f32 || tint_linear.a <= 0.002f32 {
+        return
+    }
+
+    // Real cooked PanelBackgroundAnimation UI material shader (TSlateMaterialShaderPSDefaultfalse DXBC)
+    if umg_is_panel_bg_material(brush) {
+        let sx0 = umg_snap_px(rect.x)
+        let sy0 = umg_snap_px(rect.y)
+        let sx1 = umg_snap_px(rect.x + rect.w)
+        let sy1 = umg_snap_px(rect.y + rect.h)
+        umg_push_quad_clipped(
+            mut quads, z_order, tex_slot, 1u32, 4.0f32, 0.0f32, 1.0f32, 1.0f32,
+            sx0, sy0, sx1, sy1, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip,
+        )
+        return
+    }
+
+    let has_margin = brush.margin.left > 0.0f32 || brush.margin.top > 0.0f32 || brush.margin.right > 0.0f32 || brush.margin.bottom > 0.0f32
+
+    // Exact UE 4.5 FSlateElementBatcher::AddBorderElement @ 0x1423a3650:
+    //   Uses 1:1 texel margins (InverseScale * TexSize * Scale = TexSize!), omits center quad,
+    //   and tiles the 4 straight edge strips seamlessly inside [StartU..EndU, StartV..EndV].
+    if brush.draw_as == .Border {
+        if tex_w < 4.0f32 && tex_h < 4.0f32 {
+            let bl = std.f32.clamp(if brush.margin.left > 0.0f32 { brush.margin.left } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let br = std.f32.clamp(if brush.margin.right > 0.0f32 { brush.margin.right } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let bt = std.f32.clamp(if brush.margin.top > 0.0f32 { brush.margin.top } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let bb = std.f32.clamp(if brush.margin.bottom > 0.0f32 { brush.margin.bottom } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let x0 = umg_snap_px(rect.x); let x3 = umg_snap_px(rect.x + rect.w)
+            let y0 = umg_snap_px(rect.y); let y3 = umg_snap_px(rect.y + rect.h)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x3, y0 + bt, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y3 - bb, x3, y3, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y0 + bt, x0 + bl, y3 - bb, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x3 - br, y0 + bt, x3, y3 - bb, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            return
+        }
+        let ml = if brush.margin.left > 0.0f32 { brush.margin.left } else { 0.0f32 }
+        let mt = if brush.margin.top > 0.0f32 { brush.margin.top } else { 0.0f32 }
+        let mr = if brush.margin.right > 0.0f32 { brush.margin.right } else { 0.0f32 }
+        let mb = if brush.margin.bottom > 0.0f32 { brush.margin.bottom } else { 0.0f32 }
+        let lx = ml * tex_w
+        let rx = rect.w - mr * tex_w
+        let ty = mt * tex_h
+        let by = rect.h - mb * tex_h
+        let (x1_loc, x2_loc) = if rx < lx { (rect.w * 0.5f32, rect.w * 0.5f32) } else { (lx, rx) }
+        let (y1_loc, y2_loc) = if by < ty { (rect.h * 0.5f32, rect.h * 0.5f32) } else { (ty, by) }
+
+        let u_start = if ml > 0.0f32 { ml } else { 0.0f32 }
+        let u_end = if mr > 0.0f32 { 1.0f32 - mr } else { 1.0f32 }
+        let v_start = if mt > 0.0f32 { mt } else { 0.0f32 }
+        let v_end = if mb > 0.0f32 { 1.0f32 - mb } else { 1.0f32 }
+        let mid_u_px = (1.0f32 - (mr + ml)) * tex_w
+        let mid_v_px = (1.0f32 - (mb + mt)) * tex_h
+        let tile_x = if mid_u_px > 0.5f32 { std.f32.max(1.0f32, (x2_loc - x1_loc) / mid_u_px) } else { 1.0f32 }
+        let tile_y = if mid_v_px > 0.5f32 { std.f32.max(1.0f32, (y2_loc - y1_loc) / mid_v_px) } else { 1.0f32 }
+
+        let xs: [f32; 4] = [umg_snap_px(rect.x), umg_snap_px(rect.x + x1_loc), umg_snap_px(rect.x + x2_loc), umg_snap_px(rect.x + rect.w)]
+        let ys: [f32; 4] = [umg_snap_px(rect.y), umg_snap_px(rect.y + y1_loc), umg_snap_px(rect.y + y2_loc), umg_snap_px(rect.y + rect.h)]
+        let us: [f32; 4] = [0.0f32, u_start, u_end, 1.0f32]
+        let vs: [f32; 4] = [0.0f32, v_start, v_end, 1.0f32]
+
+        for row in 0..3u64 {
+            for col in 0..3u64 {
+                if row == 1u64 && col == 1u64 { continue }
+                let is_h_edge = col == 1u64 && tile_x > 1.01f32 && u_end > u_start + 0.001f32
+                let is_v_edge = row == 1u64 && tile_y > 1.01f32 && v_end > v_start + 0.001f32
+                if is_h_edge {
+                    // Horizontal tiled border strip: shader wraps U in [u_start..u_end]
+                    umg_push_quad_clipped(
+                        mut quads, z_order, tex_slot, 0u32, 3.0f32, u_start, u_end, 0.0f32,
+                        xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                        0.0f32, vs[row], tile_x, vs[row + 1u64], tint_linear, clip,
+                    )
+                } else if is_v_edge {
+                    // Vertical tiled border strip: shader wraps V in [v_start..v_end]
+                    umg_push_quad_clipped(
+                        mut quads, z_order, tex_slot, 0u32, 3.5f32, v_start, v_end, 0.0f32,
+                        xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                        us[col], 0.0f32, us[col + 1u64], tile_y, tint_linear, clip,
+                    )
+                } else {
+                    umg_push_quad_clipped(
+                        mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                        xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                        us[col], vs[row], us[col + 1u64], vs[row + 1u64], tint_linear, clip,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // Exact UE 4.5 FSlateElementBatcher::AddBoxElement @ 0x142399190:
+    //   Margin in local Slate units = Margin * ActualTextureSize, transformed by Geometry.Scale (ui_scale),
+    //   collapsing to 0.5 * Size when Left + Right > Width (or Top + Bottom > Height), with pixel snapping.
+    if brush.draw_as == .Box && has_margin && tex_w >= 4.0f32 && tex_h >= 4.0f32 {
+        let ml = if brush.margin.left > 0.0f32 { brush.margin.left } else { 0.0f32 }
+        let mr = if brush.margin.right > 0.0f32 { brush.margin.right } else { 0.0f32 }
+        let mt = if brush.margin.top > 0.0f32 { brush.margin.top } else { 0.0f32 }
+        let mb = if brush.margin.bottom > 0.0f32 { brush.margin.bottom } else { 0.0f32 }
+
+        let u_l = if ml > 0.0f32 { ml } else { 0.0f32 }
+        let u_r = if mr > 0.0f32 { 1.0f32 - mr } else { 1.0f32 }
+        let v_t = if mt > 0.0f32 { mt } else { 0.0f32 }
+        let v_b = if mb > 0.0f32 { 1.0f32 - mb } else { 1.0f32 }
+
+        let lx = tex_w * ml * ui_scale
+        let rx = rect.w - tex_w * mr * ui_scale
+        let ty = tex_h * mt * ui_scale
+        let by = rect.h - tex_h * mb * ui_scale
+        let (x1_loc, x2_loc) = if rx < lx { (rect.w * 0.5f32, rect.w * 0.5f32) } else { (lx, rx) }
+        let (y1_loc, y2_loc) = if by < ty { (rect.h * 0.5f32, rect.h * 0.5f32) } else { (ty, by) }
+
+        let xs: [f32; 4] = [umg_snap_px(rect.x), umg_snap_px(rect.x + x1_loc), umg_snap_px(rect.x + x2_loc), umg_snap_px(rect.x + rect.w)]
+        let ys: [f32; 4] = [umg_snap_px(rect.y), umg_snap_px(rect.y + y1_loc), umg_snap_px(rect.y + y2_loc), umg_snap_px(rect.y + rect.h)]
+        let us: [f32; 4] = [0.0f32, u_l, u_r, 1.0f32]
+        let vs: [f32; 4] = [0.0f32, v_t, v_b, 1.0f32]
+
+        for row in 0..3u64 {
+            for col in 0..3u64 {
+                umg_push_quad_clipped(
+                    mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                    xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                    us[col], vs[row], us[col + 1u64], vs[row + 1u64], tint_linear, clip,
+                )
+            }
+        }
+        return
+    }
+
+    // Standard single quad with exact UE 4.5 Tiling (LocalSize / TextureSize)
+    let tile_ref_w = if tex_w >= 4.0f32 { tex_w * ui_scale } else if brush.image_w > 1.0f32 { brush.image_w * ui_scale } else { 1.0f32 }
+    let tile_ref_h = if tex_h >= 4.0f32 { tex_h * ui_scale } else if brush.image_h > 1.0f32 { brush.image_h * ui_scale } else { 1.0f32 }
+    let u1 = match brush.tiling {
+        .Horizontal | .Both => if tile_ref_w > 1.0f32 { rect.w / tile_ref_w } else { 1.0f32 }
+        .NoTile | .Vertical => 1.0f32
+    }
+    let v1 = match brush.tiling {
+        .Vertical | .Both => if tile_ref_h > 1.0f32 { rect.h / tile_ref_h } else { 1.0f32 }
+        .NoTile | .Horizontal => 1.0f32
+    }
+    umg_push_quad_clipped(
+        mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+        umg_snap_px(rect.x), umg_snap_px(rect.y), umg_snap_px(rect.x + rect.w), umg_snap_px(rect.y + rect.h),
+        0.0f32, 0.0f32, u1, v1, tint_linear, clip,
+    )
+}
+
+/// Layout & drop-shadow options for `umg_emit_text_quads`.
+/// @derived FTextBlockStyle (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy)
+pub struct UmgTextStyleOpts {
+    pub justify: UmgTextJustify
+    pub center_vertically: bool
+    pub auto_wrap: bool
+    pub line_height_pct: f32
+    pub has_shadow: bool
+    pub shadow_off_x: f32
+    pub shadow_off_y: f32
+    pub shadow_color: UmgColor
+}
+
+/// Exact UE 4.5 `SEditableText::OnPaint` (`ShooterGame.pdb`) `HintText` color computation.
+/// Stock UE 4.5 casts `FColor` bytes (`0..255`) straight into `FLinearColor` floats without `/ 255`,
+/// so `FLinearColor::ToFColor` clamps any non-zero RGB channel to `1.0`, turning cyan `SearchTextBox`
+/// `ForegroundColor` `(0.188, 0.776, 1.0)` into neutral white `(1.0, 1.0, 1.0)` at `0.35` alpha.
+/// @derived SEditableText::OnPaint (ShooterGame.pdb)
+pub fn umg_editable_hint_color(col_base: UmgColor) -> UmgColor {
+    let rb = std.f32.round(std.f32.clamp(col_base.r, 0.0f32, 1.0f32) * 255.0f32)
+    let gb = std.f32.round(std.f32.clamp(col_base.g, 0.0f32, 1.0f32) * 255.0f32)
+    let bb = std.f32.round(std.f32.clamp(col_base.b, 0.0f32, 1.0f32) * 255.0f32)
+    UmgColor.rgba(
+        if rb > 0.0f32 { 1.0f32 } else { 0.0f32 },
+        if gb > 0.0f32 { 1.0f32 } else { 0.0f32 },
+        if bb > 0.0f32 { 1.0f32 } else { 0.0f32 },
+        col_base.a * 0.35f32,
+    )
+}
+
+/// Measures the actual rendered vertical glyph ink span `(min_top, max_bot)` in pixels for a single line
+/// using each `FFontCharacter`'s `VerticalOffset` and `VSize` so `CenterVertically` centers the visible glyphs
+/// cleanly inside stat bars instead of shifting down by unused accent/descender headroom.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
+priv fn umg_measure_text_visual_vbounds(font: UmgFont, line: str, scale: f32) -> (f32, f32) {
+    let found = false
+    let min_top = 0.0f32
+    let max_bot = 0.0f32
+    for ci in 0..line.len() {
+        let code = line.byte(ci).to_u32()
+        if code <= 32u32 { continue }
+        if font.glyph_for_char(code) is .Some(g) {
+            if g.v_size > 0i32 {
+                let top = g.vertical_offset.to_f32() * scale
+                let bot = (g.vertical_offset + g.v_size).to_f32() * scale
+                if !found {
+                    min_top = top
+                    max_bot = bot
+                    found = true
+                } else {
+                    if top < min_top { min_top = top }
+                    if bot > max_bot { max_bot = bot }
+                }
+            }
+        }
+    }
+    if found {
+        (min_top, max_bot)
+    } else {
+        (0.0f32, font.native_line_height() * scale)
+    }
+}
+
+/// Emits cooked `UFont` glyph quads (distance-field or alpha-bitmap) clipped to `clip`.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
+pub fn umg_emit_text_quads_clipped(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    text: str,
+    font: UmgFont,
+    font_idx: u64,
+    bank: UmgAssetBank,
+    scale: f32,
+    color_linear: UmgColor,
+    opts: UmgTextStyleOpts,
+    clip: UmgRect,
+) {
+    if text.is_empty() || font.pages.is_empty() || color_linear.a <= 0.002f32 {
+        return
+    }
+    if clip.w <= 0.5f32 || clip.h <= 0.5f32 {
+        return
+    }
+    let lines = umg_wrap_text_lines(font, text, scale, rect.w, opts.auto_wrap)
+    if lines.is_empty() {
+        return
+    }
+    let line_h = font.native_line_height() * scale
+    let step_y = line_h * (if opts.line_height_pct > 0.2f32 { opts.line_height_pct } else { 1.0f32 })
+    let total_h = line_h + (lines.len() - 1u64).to_f32() * step_y
+    let start_y = if opts.center_vertically && lines.len() == 1u64 {
+        let (vtop, vbot) = umg_measure_text_visual_vbounds(font, lines[0], scale)
+        rect.y + (rect.h - (vbot - vtop)) * 0.5f32 - vtop
+    } else if opts.center_vertically && rect.h > total_h {
+        rect.y + (rect.h - total_h) * 0.5f32
+    } else {
+        rect.y
+    }
+    let mode = if font.is_distance_field { 1.0f32 } else { 2.0f32 }
+
+    for li in 0..lines.len() {
+        let line = lines[li]
+        let lw = umg_measure_text_line_px(font, line, scale)
+        let lx = match opts.justify {
+            .Left => rect.x
+            .Center => rect.x + (rect.w - lw) * 0.5f32
+            .Right => rect.x + (rect.w - lw)
+        }
+        let ly = start_y + li.to_f32() * step_y
+
+        let pass_count = if opts.has_shadow { 2u64 } else { 1u64 }
+        for pass in 0..pass_count {
+            let is_sh = opts.has_shadow && pass == 0u64
+            let ox = if is_sh { opts.shadow_off_x } else { 0.0f32 }
+            let oy = if is_sh { opts.shadow_off_y } else { 0.0f32 }
+            let col = if is_sh {
+                UmgColor.rgba(opts.shadow_color.r, opts.shadow_color.g, opts.shadow_color.b, opts.shadow_color.a * color_linear.a)
+            } else {
+                color_linear
+            }
+            let cx = lx
+            for ci in 0..line.len() {
+                let code = line.byte(ci).to_u32()
+                if font.glyph_for_char(code) is .Some(g) {
+                    let adv = font.char_advance_texels(g) * scale
+                    if code > 32u32 && g.u_size > 0i32 && g.v_size > 0i32 {
+                        let page_i = g.texture_index.to_u64()
+                        if page_i < font.pages.len() {
+                            let pkey = "${font_idx}:${page_i}"
+                            if bank.font_page_slots.lookup(pkey) is .Some(slot) {
+                                let pw = font.pages[page_i].width.to_f32()
+                                let ph = font.pages[page_i].height.to_f32()
+                                if pw > 0.0f32 && ph > 0.0f32 {
+                                    let pad_u = if font.is_distance_field && font.x_padding > 0i32 {
+                                        std.f32.min(font.x_padding.to_f32() * 0.45f32, 2.0f32)
+                                    } else {
+                                        0.0f32
+                                    }
+                                    let pad_v = if font.is_distance_field && font.y_padding > 0i32 {
+                                        std.f32.min(font.y_padding.to_f32() * 0.45f32, 2.0f32)
+                                    } else {
+                                        0.0f32
+                                    }
+                                    let u0 = (g.start_u.to_f32() - pad_u) / pw
+                                    let v0 = (g.start_v.to_f32() - pad_v) / ph
+                                    let u1 = ((g.start_u + g.u_size).to_f32() + pad_u) / pw
+                                    let v1 = ((g.start_v + g.v_size).to_f32() + pad_v) / ph
+                                    let gx0 = cx + ox - pad_u * scale
+                                    let gy0 = ly + oy + (g.vertical_offset.to_f32() - pad_v) * scale
+                                    let gx1 = cx + ox + (g.u_size.to_f32() + pad_u) * scale
+                                    let gy1 = ly + oy + ((g.vertical_offset + g.v_size).to_f32() + pad_v) * scale
+                                    umg_push_quad_clipped(
+                                        mut quads, z_order, slot, 0u32, mode, 0.5f32, 0.0f32, 0.0f32,
+                                        gx0, gy0, gx1, gy1, u0, v0, u1, v1, col, clip,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    cx += adv
+                } else if code == 32u32 {
+                    cx += 8.0f32 * scale
+                }
+            }
+        }
+    }
+}
+
+/// Unclipped convenience wrapper around `umg_emit_text_quads_clipped`.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
+pub fn umg_emit_text_quads(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    text: str,
+    font: UmgFont,
+    font_idx: u64,
+    bank: UmgAssetBank,
+    scale: f32,
+    color_linear: UmgColor,
+    opts: UmgTextStyleOpts,
+) {
+    let huge = UmgRect.new(-100000.0f32, -100000.0f32, 200000.0f32, 200000.0f32)
+    umg_emit_text_quads_clipped(mut quads, z_order, rect, text, font, font_idx, bank, scale, color_linear, opts, huge)
+}
+
+/// @derived FSlateVertex serialization (ShooterGame.pdb)
+priv fn umg_push_f32_le(mut b: std.bytes.Bytes, v: f32) {
+    b.push_u32_le(v.to_bits())
+}
+
+/// Clamps a quad's floating-point `FSlateRect` clip rectangle into integer GPU scissor `(x, y, w, h)` within `(width, height)`.
+/// @derived FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (ShooterGame.pdb)
+priv fn umg_clamp_scissor_rect(q: UmgDrawQuad, width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let fw = width.to_f32()
+    let fh = height.to_f32()
+    let x0 = std.f32.clamp(q.clip_x0, 0.0f32, fw)
+    let y0 = std.f32.clamp(q.clip_y0, 0.0f32, fh)
+    let x1 = std.f32.clamp(q.clip_x1, 0.0f32, fw)
+    let y1 = std.f32.clamp(q.clip_y1, 0.0f32, fh)
+    let ix0 = x0.to_u32()
+    let iy0 = y0.to_u32()
+    let ix1 = (x1 + 0.999f32).to_u32()
+    let iy1 = (y1 + 0.999f32).to_u32()
+    let cx1 = if ix1 > width { width } else { ix1 }
+    let cy1 = if iy1 > height { height } else { iy1 }
+    let sw = if cx1 > ix0 { cx1 - ix0 } else { 0u32 }
+    let sh = if cy1 > iy0 { cy1 - iy0 } else { 0u32 }
+    (ix0, iy0, sw, sh)
+}
+
+/// Sorts UI quads by `(z_order, seq)` and coalesces consecutive quads sharing `(tex_slot, shader_kind, scissor_rect)` into GPU batches.
+/// @derived FSlateBatchData::CreateRenderBatches / FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (ShooterGame.pdb)
+pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u32) -> Vec<UmgGpuBatch> {
+    if quads.is_empty() || width == 0u32 || height == 0u32 {
+        return []
+    }
+    quads.sort_by { a, b =>
+        if a.z_order < b.z_order {
+            Ordering.Less
+        } else if a.z_order > b.z_order {
+            Ordering.Greater
+        } else if a.seq < b.seq {
+            Ordering.Less
+        } else if a.seq > b.seq {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+
+    let inv_w = 2.0f32 / width.to_f32()
+    let inv_h = 2.0f32 / height.to_f32()
+    let batches = Vec.new<UmgGpuBatch>()
+
+    let cur_slot = 0u32
+    let cur_shader = 0u32
+    let cur_cx = 0u32
+    let cur_cy = 0u32
+    let cur_cw = 0u32
+    let cur_ch = 0u32
+    let vbuf = std.bytes.Bytes.with_capacity(2048u64)
+    let ibuf = std.bytes.Bytes.with_capacity(512u64)
+    let vcount = 0u32
+    let icount = 0u32
+
+    for i in 0..quads.len() {
+        let q = quads[i]
+        let (sx, sy, sw, sh) = umg_clamp_scissor_rect(q, width, height)
+        if sw == 0u32 || sh == 0u32 { continue }
+        let same_batch = icount > 0u32 && q.tex_slot == cur_slot && q.shader_kind == cur_shader && sx == cur_cx && sy == cur_cy && sw == cur_cw && sh == cur_ch
+        if icount > 0u32 && !same_batch {
+            batches.push(UmgGpuBatch {
+                tex_slot: cur_slot
+                shader_kind: cur_shader
+                clip_x: cur_cx
+                clip_y: cur_cy
+                clip_w: cur_cw
+                clip_h: cur_ch
+                vertices: std.bytes.Bytes.into_vec(move vbuf)
+                indices: std.bytes.Bytes.into_vec(move ibuf)
+                index_count: icount
+            })
+            vbuf = std.bytes.Bytes.with_capacity(2048u64)
+            ibuf = std.bytes.Bytes.with_capacity(512u64)
+            vcount = 0u32
+            icount = 0u32
+        }
+        if icount == 0u32 {
+            cur_slot = q.tex_slot
+            cur_shader = q.shader_kind
+            cur_cx = sx
+            cur_cy = sy
+            cur_cw = sw
+            cur_ch = sh
+        }
+        let ndc_x0 = q.x0 * inv_w - 1.0f32
+        let ndc_x1 = q.x1 * inv_w - 1.0f32
+        let ndc_y0 = 1.0f32 - q.y0 * inv_h
+        let ndc_y1 = 1.0f32 - q.y1 * inv_h
+
+        let xs: [f32; 4] = [ndc_x0, ndc_x1, ndc_x1, ndc_x0]
+        let ys: [f32; 4] = [ndc_y0, ndc_y0, ndc_y1, ndc_y1]
+        let us: [f32; 4] = [q.u0, q.u1, q.u1, q.u0]
+        let vs: [f32; 4] = [q.v0, q.v0, q.v1, q.v1]
+        for vi in 0..4u64 {
+            umg_push_f32_le(mut vbuf, xs[vi])
+            umg_push_f32_le(mut vbuf, ys[vi])
+            umg_push_f32_le(mut vbuf, us[vi])
+            umg_push_f32_le(mut vbuf, vs[vi])
+            umg_push_f32_le(mut vbuf, q.r)
+            umg_push_f32_le(mut vbuf, q.g)
+            umg_push_f32_le(mut vbuf, q.b)
+            umg_push_f32_le(mut vbuf, q.a)
+            umg_push_f32_le(mut vbuf, q.mode)
+            umg_push_f32_le(mut vbuf, q.sdf_edge)
+            umg_push_f32_le(mut vbuf, q.p2)
+            umg_push_f32_le(mut vbuf, q.p3)
+        }
+        ibuf.push_u32_le(vcount)
+        ibuf.push_u32_le(vcount + 1u32)
+        ibuf.push_u32_le(vcount + 2u32)
+        ibuf.push_u32_le(vcount)
+        ibuf.push_u32_le(vcount + 2u32)
+        ibuf.push_u32_le(vcount + 3u32)
+        vcount += 4u32
+        icount += 6u32
+    }
+    if icount > 0u32 {
+        batches.push(UmgGpuBatch {
+            tex_slot: cur_slot
+            shader_kind: cur_shader
+            clip_x: cur_cx
+            clip_y: cur_cy
+            clip_w: cur_cw
+            clip_h: cur_ch
+            vertices: std.bytes.Bytes.into_vec(move vbuf)
+            indices: std.bytes.Bytes.into_vec(move ibuf)
+            index_count: icount
+        })
+    }
+    batches
+}

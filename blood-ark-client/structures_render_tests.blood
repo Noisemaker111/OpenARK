@@ -75,22 +75,22 @@ test "placed_pieces_from_replicated_structures filters destroyed and swings open
     let terrain = make_flat_test_terrain(0.0f32, 1.5f32)
     let rep = Map.new<u32, ReplicatedStructureState>()
     rep.insert(100u32, ReplicatedStructureState {
-        actor_guid: 100u32, structure_id: 1u32, kind: STRUCT_KIND_STONE_FOUNDATION,
+        actor_guid: 100u32, inv_comp_guid: 0u32, structure_id: 1u32, kind: STRUCT_KIND_STONE_FOUNDATION,
         class_name: "StoneFloor_C", px: 300.0f32, py: 600.0f32, pz: 150.0f32, yaw_deg: 90.0f32,
         health: 15000.0f32, max_health: 15000.0f32, tribe_id: 1i32, bed_id: 0i32,
-        is_door_open: false, destroyed: false, owner_name: "Survivor", tribe_name: "Alpha",
+        is_door_open: false, is_activated: false, destroyed: false, owner_name: "Survivor", tribe_name: "Alpha",
     })
     rep.insert(102u32, ReplicatedStructureState {
-        actor_guid: 102u32, structure_id: 2u32, kind: STRUCT_KIND_WOOD_DOOR,
+        actor_guid: 102u32, inv_comp_guid: 0u32, structure_id: 2u32, kind: STRUCT_KIND_WOOD_DOOR,
         class_name: "WoodDoor_C", px: 300.0f32, py: 750.0f32, pz: 150.0f32, yaw_deg: 0.0f32,
         health: 6250.0f32, max_health: 6250.0f32, tribe_id: 1i32, bed_id: 0i32,
-        is_door_open: true, destroyed: false, owner_name: "Survivor", tribe_name: "Alpha",
+        is_door_open: true, is_activated: false, destroyed: false, owner_name: "Survivor", tribe_name: "Alpha",
     })
     rep.insert(104u32, ReplicatedStructureState {
-        actor_guid: 104u32, structure_id: 3u32, kind: STRUCT_KIND_STONE_WALL,
+        actor_guid: 104u32, inv_comp_guid: 0u32, structure_id: 3u32, kind: STRUCT_KIND_STONE_WALL,
         class_name: "StoneWall_C", px: 0.0f32, py: 0.0f32, pz: 150.0f32, yaw_deg: 0.0f32,
         health: 0.0f32, max_health: 10000.0f32, tribe_id: 1i32, bed_id: 0i32,
-        is_door_open: false, destroyed: true, owner_name: "Survivor", tribe_name: "Alpha",
+        is_door_open: false, is_activated: false, destroyed: true, owner_name: "Survivor", tribe_name: "Alpha",
     })
 
     let out = placed_pieces_from_replicated_structures(terrain, rep, 0.0f32, 0.0f32, 0.0f32, 0.01f32)

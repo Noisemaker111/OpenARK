@@ -205,9 +205,13 @@ test "shoreline foliage validation culls underwater palms/bushes while keeping d
     assert should_keep_foliage_instance("SM_Underwater_Kelp_01", sea_y - 6.0f32, sea_y - 6.2f32, sea_y)
     assert should_keep_foliage_instance("SM_CoralReef_Brain", sea_y - 4.5f32, sea_y - 4.5f32, sea_y)
     assert should_keep_foliage_instance("SM_CoastalBoulder_03", sea_y - 2.0f32, sea_y - 2.2f32, sea_y)
-    // Terrestrial beach grass stays strictly on dry sand above the wet shoreline
+    // Terrestrial beach grass & cattails stay strictly on dry sand above the wet shoreline
     assert !should_keep_foliage_instance("Grass01_sm", sea_y + 0.02f32, sea_y + 0.05f32, sea_y)
     assert should_keep_foliage_instance("Grass01_sm", sea_y + 0.35f32, sea_y + 0.40f32, sea_y)
+    assert !should_keep_foliage_instance("Cattail_Cluster", sea_y - 0.05f32, sea_y - 0.10f32, sea_y)
+    // Aquatic flora in shallow 30cm beach coves would poke above the water surface and must be culled
+    assert !should_keep_foliage_instance("AmazonSword", sea_y - 0.35f32, sea_y - 0.40f32, sea_y)
+    assert should_keep_foliage_instance("AmazonSword", sea_y - 2.5f32, sea_y - 2.6f32, sea_y)
 }
 
 test "terrain LOD3 horizon tier and coastal/far sublevel selectors cover Footpaw shoreline and distant ridges" {

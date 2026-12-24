@@ -559,6 +559,8 @@ pub struct MapSkySettings {
     pub sun_ref_pitch_deg: f32
     pub sun_ref_yaw_deg: f32
     pub has_sun_ref_rot: bool
+    pub atmo_distance_scale: f32
+    pub atmo_start_distance: f32
 }
 
 /// Returns neutral unit `MapSkySettings` when no `.umap` is available.
@@ -599,6 +601,8 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         sun_ref_pitch_deg: -58.0f32,
         sun_ref_yaw_deg: -180.0f32,
         has_sun_ref_rot: false,
+        atmo_distance_scale: 1.0f32,
+        atmo_start_distance: 15000.0f32,
     }
 }
 
@@ -720,6 +724,12 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
                     } else if is_atmo && str_eq_nocase(pname, "FogMultiplier") && psz >= 4i32 {
                         out.fog_multiplier = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
                         out.loaded = true
+                    } else if is_atmo && str_eq_nocase(pname, "DistanceScale") && psz >= 4i32 {
+                        out.atmo_distance_scale = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_atmo && str_eq_nocase(pname, "StartDistance") && psz >= 4i32 {
+                        out.atmo_start_distance = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
                     } else if is_dir && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
                         out.sun_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
                         out.loaded = true
@@ -824,9 +834,9 @@ pub fn upload_ark_post_process_and_clouds(
     content_root: str,
     max_tex: u64,
 ) needs { std.sys.Fs, ArkWgpuHost } {
-    // Pack 18 f32 real cooked PostProcess / DayCycleManager3 / TrueSky parameters
-    let pp = Vec.filled(72u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 72u64)
+    // Pack 24 f32 real cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog parameters
+    let pp = Vec.filled(96u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 96u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -845,6 +855,12 @@ pub fn upload_ark_post_process_and_clouds(
     write_f32_le(mut ps, 60u64, ms.truesky_mul_b)
     write_f32_le(mut ps, 64u64, ms.ao_intensity)
     write_f32_le(mut ps, 68u64, ms.sky_ibl_mult)
+    write_f32_le(mut ps, 72u64, ms.atmo_distance_scale)
+    write_f32_le(mut ps, 76u64, ms.atmo_start_distance)
+    write_f32_le(mut ps, 80u64, ms.fog_multiplier)
+    write_f32_le(mut ps, 84u64, ms.scatter_r)
+    write_f32_le(mut ps, 88u64, ms.scatter_g)
+    write_f32_le(mut ps, 92u64, ms.scatter_b)
 
     let lut_rgba = Vec.new<u8>()
     let lut_w = 0u32
