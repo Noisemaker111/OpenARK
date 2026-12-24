@@ -53,14 +53,6 @@ pub struct FriendRecord {
     pub removed_by: Option<str>,
 }
 
-@derive(Eq, Show, sql.Row)
-pub struct SessionRecord {
-    pub token: str,
-    pub name: str,
-    pub role: str,
-    pub created_at: i64,
-}
-
 @derive(Eq, Show, std.Json, sql.Row)
 pub struct MapRecord {
     pub map: str,
@@ -411,6 +403,13 @@ pub fn upsert_map(rec: MapRecord) needs { sql.Db } fails { StoreError } {
     }
 }
 
+pub fn delete_map(map_name: str) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec("DELETE FROM maps WHERE map = ?", [sql.text(map_name)])) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
 pub fn list_maps() -> Vec<MapRecord> needs { sql.Db } fails { StoreError } {
     match (try sql.query_as<MapRecord>(
         "SELECT map, title, state, enabled, rcon_host, rcon_port, rcon_password, ram_mb, cpu_percent, uptime_s
@@ -469,16 +468,6 @@ pub fn delete_setting(key: str) needs { sql.Db } fails { StoreError } {
         [sql.text(key)],
     )) {
         .Ok(_) => (),
-        .Err(e) => fail map_sql_err(e),
-    }
-}
-
-pub fn lookup_session(token: str) -> Option<SessionRecord> needs { sql.Db } fails { StoreError } {
-    match (try sql.query_opt<SessionRecord>(
-        "SELECT token, name, role, created_at FROM sessions WHERE token = ?",
-        [sql.text(token)],
-    )) {
-        .Ok(v) => v,
         .Err(e) => fail map_sql_err(e),
     }
 }

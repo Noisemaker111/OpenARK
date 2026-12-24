@@ -1,0 +1,307 @@
+namespace openark_panel
+
+// The `Accept: text/plain` form of each command's result: what `ark <words>` prints.
+
+priv fn spaces(n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for _ in 0u64..n {
+        out.push_byte(32u8)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn chars_of(s: str) -> u64 {
+    let n = 0u64
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b < 128u8 || b >= 192u8 {
+            n += 1u64
+        }
+    }
+    n
+}
+
+priv fn left(s: str, width: u64) -> str {
+    let n = chars_of(s)
+    if n >= width { s.clone() } else { "$s${spaces(width - n)}" }
+}
+
+priv fn right(s: str, width: u64) -> str {
+    let n = chars_of(s)
+    if n >= width { s.clone() } else { "${spaces(width - n)}$s" }
+}
+
+/// `value` with 0 or 1 decimals.
+priv fn fixed(value: f64, one_decimal: bool) -> str {
+    let negative = value < 0.0
+    let magnitude = if negative { 0.0 - value } else { value }
+    let sign = if negative { "-" } else { "" }
+    if one_decimal {
+        let scaled = (magnitude * 10.0 + 0.5).to_u64()
+        "$sign${std.text.show(scaled / 10u64)}.${std.text.show(scaled % 10u64)}"
+    } else {
+        "$sign${std.text.show((magnitude + 0.5).to_u64())}"
+    }
+}
+
+priv fn number(v: std.json.Value, key: str) -> f64 { vget(v, key).as_f64() ?? 0.0 }
+
+priv fn whole(v: std.json.Value, key: str) -> i64 { vget(v, key).as_i64() ?? 0i64 }
+
+priv fn text_of(v: std.json.Value, key: str) -> str { vstr(v, key) ?? "" }
+
+priv fn scalar(v: std.json.Value) -> Option<str> {
+    if v.is_null() {
+        return .Some("-")
+    }
+    if v.as_bool() is .Some(b) {
+        return .Some(if b { "yes" } else { "no" })
+    }
+    if v.as_str() is .Some(s) {
+        return .Some(s.clone())
+    }
+    if v.is_number() {
+        return .Some(v.encode())
+    }
+    if (v.is_array() && vitems(v).is_empty()) || (v.is_object() && vkeys(v).is_empty()) {
+        return .Some("(none)")
+    }
+    .None
+}
+
+priv fn render(v: std.json.Value, depth: u64, mut out: str) {
+    let pad = spaces(depth * 2u64)
+    if v.is_object() {
+        let keys = vkeys(v)
+        for i in 0u64..keys.len() {
+            let value = vget(v, keys[i])
+            match scalar(value) {
+                .Some(s) => out.push("$pad${keys[i]}: $s\n"),
+                .None => {
+                    out.push("$pad${keys[i]}:\n")
+                    render(value, depth + 1u64, mut out)
+                }
+            }
+        }
+    } else if v.is_array() {
+        let items = vitems(v)
+        for i in 0u64..items.len() {
+            match scalar(items[i]) {
+                .Some(s) => out.push("$pad- $s\n"),
+                .None => {
+                    out.push("$pad-\n")
+                    render(items[i], depth + 1u64, mut out)
+                }
+            }
+        }
+    } else {
+        out.push("$pad${scalar(v) ?? ""}\n")
+    }
+}
+
+priv fn trim_end(s: str) -> str {
+    let end = loop (i: u64 = s.len()) {
+        if i == 0u64 || (s.byte(i - 1u64) != 10u8 && s.byte(i - 1u64) != 32u8 && s.byte(i - 1u64) != 13u8) {
+            break i
+        }
+        continue(i - 1u64)
+    }
+    s[0u64..end].clone()
+}
+
+priv fn generic_text(v: std.json.Value) -> str {
+    let out: str = ""
+    render(v, 0u64, mut out)
+    trim_end(out)
+}
+
+priv fn status_text(s: std.json.Value) -> str {
+    let join = vget(s, "join")
+    let password = text_of(join, "password")
+    let out: str = "${vstr(join, "name") ?? "ARK"}  ·  join password ${if password.is_empty() { "(none)" } else { password }}\n\n"
+    let maps = vitems(vget(s, "maps"))
+    let back_at_boot: Vec<str> = []
+    let stays_down: Vec<str> = []
+    for i in 0u64..maps.len() {
+        let m = maps[i]
+        let stats = vget(m, "stats")
+        let detail: str = ""
+        if !stats.is_null() {
+            let up = whole(stats, "uptime_s")
+            let minutes = (up % 3600i64) / 60i64
+            detail = "${std.text.show(vitems(vget(m, "players")).len())} on   ${right(fixed(number(stats, "ram_mb") / 1024.0, true), 4u64)} GB   CPU ${right(fixed(number(stats, "cpu_percent"), false), 3u64)}%   up ${std.text.show(up / 3600i64)}h${if minutes < 10i64 { "0" } else { "" }}${std.text.show(minutes)}m"
+        }
+        out.push("  ${left(text_of(m, "title"), 16u64)} ${left(text_of(m, "state"), 9u64)} $detail\n")
+        if text_of(m, "state") == "stopped" {
+            if vbool(m, "enabled") ?? false {
+                back_at_boot.push(text_of(m, "map"))
+            } else {
+                stays_down.push(text_of(m, "map"))
+            }
+        }
+    }
+    if !back_at_boot.is_empty() {
+        out.push("\n  NOT RUNNING: ${std.text.join(back_at_boot, ", ")} (enabled: back at next boot; bring up now with `ark start <map>`)\n")
+    }
+    if !stays_down.is_empty() {
+        out.push("\n  NOT RUNNING AND NOT ENABLED: ${std.text.join(stays_down, ", ")} (will NOT return after a reboot; fix: `ark start <map>`, or as root `systemctl enable ark-map@<map>`)\n")
+    }
+    let jobs = vitems(vget(s, "jobs"))
+    for i in 0u64..jobs.len() {
+        if vbool(jobs[i], "running") ?? false {
+            out.push("\n  working: ${text_of(jobs[i], "name")} (by ${text_of(jobs[i], "by")})\n")
+        }
+    }
+    trim_end(out)
+}
+
+priv fn players_text(v: std.json.Value) -> str {
+    let out: str = ""
+    let maps = vitems(vget(v, "maps"))
+    for i in 0u64..maps.len() {
+        let players = vitems(vget(maps[i], "players"))
+        out.push("${text_of(maps[i], "title")} (${std.text.show(players.len())})\n")
+        for k in 0u64..players.len() {
+            let p = players[k]
+            out.push(trim_end("  ${left(text_of(p, "name"), 24u64)} ${left(text_of(p, "id"), 18u64)} ${left(text_of(p, "client"), 12u64)} ${text_of(p, "client_dir")}"))
+            out.push("\n")
+        }
+    }
+    trim_end(out)
+}
+
+priv fn replies_text(v: std.json.Value) -> str {
+    let replies = vitems(vget(v, "replies"))
+    let lines: Vec<str> = []
+    for i in 0u64..replies.len() {
+        lines.push("[${text_of(replies[i], "map")}] ${trim_end(text_of(replies[i], "reply"))}")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn backups_text(v: std.json.Value) -> str {
+    let backups = vitems(vget(v, "backups"))
+    let lines: Vec<str> = []
+    for i in 0u64..backups.len() {
+        lines.push("  ${left(text_of(backups[i], "name"), 48u64)} ${right(fixed(number(backups[i], "size_mb"), false), 6u64)} MB")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn settings_text(v: std.json.Value) -> str {
+    let out: str = ""
+    if vhas(v, "setting") {
+        let setting = vget(v, "setting")
+        out.push("${text_of(setting, "key")} (${text_of(setting, "scope")}): ${vstr(setting, "from") ?? "default"} -> ${vstr(setting, "to") ?? "default"}\n")
+    }
+    let changes = vstr_items(vget(v, "changes"))
+    for i in 0u64..changes.len() {
+        out.push("  change: ${changes[i]}\n")
+    }
+    let reasons = vstr_items(vget(v, "restart_reasons"))
+    if !reasons.is_empty() {
+        out.push("  needs a handover: ${std.text.join(reasons, ", ")}\n")
+    }
+    out.push(text_of(v, "note"))
+    trim_end(out)
+}
+
+priv fn dinos_text(d: std.json.Value) -> str {
+    let show_all = vbool(d, "show_all") ?? false
+    let total = whole(d, "total_wild")
+    let title = vstr(d, "title") ?? text_of(d, "map")
+    let out: str = "$title — ${std.text.show(total)} wild dinos (${std.text.show(whole(d, "species_count"))} species)  ·  scanned in ${fixed(number(d, "scan_ms"), true)} ms\n"
+    out.push("  Levels:     avg ${fixed(number(d, "avg_level"), true)}  (min ${std.text.show(whole(d, "min_level"))}, max ${std.text.show(whole(d, "max_level"))}, ${std.text.show(whole(d, "level_120_plus"))} at 120+)\n")
+    out.push("  Aggressive: ${fixed(number(d, "aggressive_pct"), true)}% (${std.text.show(whole(d, "aggressive_count"))} of ${std.text.show(total)})\n")
+    let tracked = whole(d, "tracking_s")
+    let window = if tracked < 60i64 { "${std.text.show(tracked)}s tracked" } else { "${std.text.show(tracked / 60i64)}m tracked" }
+    out.push("  Zones:      ${std.text.show(whole(d, "zones_enabled"))} active, ${std.text.show(whole(d, "zones_below_normal"))} below normal  ·  last 5m: +${std.text.show(whole(d, "spawns_5m"))} / -${std.text.show(whole(d, "deaths_5m"))}  ·  10m: +${std.text.show(whole(d, "spawns_10m"))} / -${std.text.show(whole(d, "deaths_10m"))} ($window)\n\n")
+    let species = vitems(vget(d, "species"))
+    let limit = if show_all || species.len() < 30u64 { species.len() } else { 30u64 }
+    out.push("  ${left("Species", 26u64)} ${right("Count", 5u64)}  ${right("Avg", 5u64)}  ${right("Min-Max", 9u64)}  ${right("120+", 4u64)}  ${right("Aggro", 6u64)}\n")
+    for i in 0u64..limit {
+        let s = species[i]
+        let range = "${std.text.show(whole(s, "min_level"))}-${std.text.show(whole(s, "max_level"))}"
+        out.push("  ${left(text_of(s, "species"), 26u64)} ${right(std.text.show(whole(s, "count")), 5u64)}  ${right(fixed(number(s, "avg_level"), true), 5u64)}  ${right(range, 9u64)}  ${right(std.text.show(whole(s, "level_120_plus")), 4u64)}  ${right(fixed(number(s, "aggressive_pct"), false), 5u64)}%\n")
+    }
+    if species.len() > limit {
+        out.push("  … ${std.text.show(species.len() - limit)} more species (pass --all to show all)\n")
+    }
+    let zones = vitems(vget(d, "zones"))
+    let notable: Vec<std.json.Value> = []
+    for i in 0u64..zones.len() {
+        let z = zones[i]
+        if !(vbool(z, "enabled") ?? false) {
+            continue
+        }
+        let recent = (vbool(z, "below_normal") ?? false) || whole(z, "spawns_5m") > 0i64 || whole(z, "deaths_5m") > 0i64
+        if show_all || (recent && notable.len() < 40u64) {
+            notable.push(z.clone())
+        }
+    }
+    out.push("\n  Spawn zones (${if show_all { "all active" } else { "below normal or with recent spawns/deaths" }}):\n")
+    if notable.is_empty() {
+        out.push("    none below normal and no spawns/deaths recorded yet\n")
+    } else {
+        out.push("  ${left("Zone", 36u64)} ${left("Type", 20u64)} ${right("Cur/Des", 9u64)}  ${right("Fill", 5u64)}  ${right("5m +/-", 9u64)}  ${right("Fails", 5u64)}\n")
+        for i in 0u64..notable.len() {
+            let z = notable[i]
+            let current = "${std.text.show(whole(z, "current"))}/${std.text.show(whole(z, "desired"))}"
+            let recent = "+${std.text.show(whole(z, "spawns_5m"))}/-${std.text.show(whole(z, "deaths_5m"))}"
+            let flag = if vbool(z, "below_normal") ?? false { " !" } else { "" }
+            out.push("  ${left(text_of(z, "name"), 36u64)} ${left(text_of(z, "container"), 20u64)} ${right(current, 9u64)}  ${right(fixed(number(z, "fill_pct"), false), 4u64)}%  ${right(recent, 9u64)}  ${right(std.text.show(whole(z, "num_spawn_failures")), 5u64)}$flag\n")
+        }
+    }
+    trim_end(out)
+}
+
+priv fn friends_text(v: std.json.Value) -> str {
+    let lines: Vec<str> = []
+    if vstr(v, "damaged_error") is .Some(err) {
+        lines.push("WARNING: friends list is unreadable ($err); password fallback active.")
+    }
+    lines.push("${std.text.show(whole(v, "allowed_count"))} allowed, ${std.text.show(whole(v, "removed_count"))} removed")
+    let entries = vitems(vget(v, "entries"))
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        lines.push("  ${left(text_of(e, "name"), 24u64)} ${left(text_of(e, "steam_id"), 18u64)} ${text_of(e, "status")}")
+    }
+    std.text.join(lines, "\n")
+}
+
+pub fn render_text(command: str, out: std.json.Value) -> str {
+    if command == "status" {
+        return status_text(out)
+    }
+    if command == "players" {
+        return players_text(out)
+    }
+    if command == "save" {
+        return (vstr(out, "reply") ?? "saved").trim()
+    }
+    if command == "say" {
+        return "sent"
+    }
+    if command == "run" || command.starts_with("player ") {
+        return replies_text(out)
+    }
+    if command == "backups" {
+        return backups_text(out)
+    }
+    if command == "logs" && vhas(out, "lines") {
+        return std.text.join(vstr_items(vget(out, "lines")), "\n")
+    }
+    if command == "settings set" || command == "settings put" || command == "settings undo" || command == "mods add" || command == "mods remove" || command == "settings propose" {
+        return settings_text(out)
+    }
+    if command == "dinos" {
+        return dinos_text(out)
+    }
+    if command == "friends list" {
+        return friends_text(out)
+    }
+    if vhas(out, "output") && vhas(out, "code") {
+        return trim_end(vstr(out, "output") ?? "")
+    }
+    generic_text(out)
+}

@@ -1,0 +1,629 @@
+namespace openark_panel
+
+// Long operations (start, stop, restart, update, backup, restore). A job answers at once with
+// `{ok, job}`, runs on a job task, and `job wait` follows its log. Starting and restarting a map
+// go through `ark handover <map>`, the same tool that builds the server's files; stopping and
+// backing up are done here.
+
+pub struct JobView {
+    pub id: u64,
+    pub name: str,
+    pub by: str,
+    pub map: Option<str> = .None,
+    pub running: bool = true,
+    pub ok: bool = false,
+    pub log: Vec<str> = [],
+}
+
+pub struct JobTable {
+    pub next: u64 = 0u64,
+    pub jobs: Vec<JobView> = [],
+}
+
+pub shareable service JobBoard {
+    /// Registers a job, refusing while a cluster-wide job or one on the same map still runs.
+    fn begin(name: str, by: str, map: Option<str>) -> u64 fails { CmdFail }
+    fn add_line(id: u64, line: str)
+    fn finish(id: u64, ok: bool)
+    fn snapshot() -> Vec<JobView>
+}
+
+pub layer JobBoardMem: JobBoard {
+    let table: std.sync.Mutex<JobTable> = std.sync.Mutex.new<JobTable>(JobTable {})
+
+    fn begin(name: str, by: str, map: Option<str>) -> u64 fails { CmdFail } {
+        let (id, busy) = table.with { mut t =>
+            for i in 0u64..t.jobs.len() {
+                let cur = t.jobs[i]
+                let overlaps = match (cur.map, map) {
+                    (.Some(a), .Some(b)) => a == b,
+                    _ => true,
+                }
+                if cur.running && overlaps {
+                    return (0u64, "${cur.name} is still running (started by ${cur.by})")
+                }
+            }
+            t.next += 1u64
+            t.jobs.push(JobView { id: t.next, name: name.clone(), by: by.clone(), map: map.clone() })
+            // Keep the running ones and the last few finished.
+            while t.jobs.len() > 8u64 {
+                let done = for i in 0u64..t.jobs.len() {
+                    if !t.jobs[i].running {
+                        break Option.Some(i)
+                    }
+                } else {
+                    Option<u64>.None
+                }
+                let .Some(at) = done else { break }
+                let kept: Vec<JobView> = []
+                for i in 0u64..t.jobs.len() {
+                    if i != at {
+                        kept.push(t.jobs[i].clone())
+                    }
+                }
+                t.jobs = kept
+            }
+            (t.next, "")
+        }
+        if !busy.is_empty() {
+            fail cmd_fail(409u16, busy)
+        }
+        id
+    }
+
+    fn add_line(id: u64, line: str) {
+        table.with { mut t =>
+            for i in 0u64..t.jobs.len() {
+                if t.jobs[i].id == id {
+                    let job = t.jobs[i].clone()
+                    job.log.push(line.clone())
+                    if job.log.len() > 400u64 {
+                        job.log = job.log.slice(job.log.len() - 400u64, job.log.len())
+                    }
+                    t.jobs[i] = job
+                }
+            }
+        }
+    }
+
+    fn finish(id: u64, ok: bool) {
+        table.with { mut t =>
+            for i in 0u64..t.jobs.len() {
+                if t.jobs[i].id == id {
+                    let job = t.jobs[i].clone()
+                    job.running = false
+                    job.ok = ok
+                    t.jobs[i] = job
+                }
+            }
+        }
+    }
+
+    fn snapshot() -> Vec<JobView> {
+        table.with { mut t => t.jobs.clone() }
+    }
+}
+
+pub fn job_json(job: JobView, from: u64) -> std.json.Value {
+    let start = if from < job.log.len() { from } else { job.log.len() }
+    jobj([
+        ("id", juint(job.id)),
+        ("name", jstr(job.name)),
+        ("by", jstr(job.by)),
+        ("map", jopt(job.map.clone())),
+        ("running", jbool(job.running)),
+        ("ok", if job.running { jnull() } else { jbool(job.ok) }),
+        ("log", jstrs(job.log.slice(start, job.log.len()))),
+        ("shown", juint(job.log.len())),
+    ])
+}
+
+/// What one job does: `kind` is `start`, `stop`, `restart`, `update`, `backup` or `restore`;
+/// `maps` the maps it covers (empty with `all` = whatever runs), `arg` a backup reason or name.
+pub struct JobSpec {
+    pub id: u64,
+    pub kind: str,
+    pub maps: Vec<str> = [],
+    pub all: bool = false,
+    pub arg: str = "",
+    pub cluster: Cluster,
+}
+
+/// Tells one job task to finish; the panel sends one per task as it stops.
+pub fn shutdown_job() -> JobSpec { JobSpec { id: 0u64, kind: "shutdown", cluster: cluster_from_doc("", jobj([])) } }
+
+pub shareable service JobRunner {
+    fn submit(move spec: JobSpec)
+}
+
+/// Runs a job before `submit` returns (tests and the mock host).
+pub layer JobRunnerInline: JobRunner needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec, JobBoard } {
+    fn submit(move spec: JobSpec) {
+        run_job(move spec)
+    }
+}
+
+/// Hands jobs to the job tasks, so a request never waits for one.
+pub layer JobRunnerQueue(sink: std.sync.Sink<JobSpec>): JobRunner needs { JobBoard } {
+    fn submit(move spec: JobSpec) {
+        let id = spec.id
+        if sink.send(move spec) is .Err(_) {
+            JobBoard.add_line(id, "failed: the panel is shutting down")
+            JobBoard.finish(id, false)
+        }
+    }
+}
+
+/// One job task: runs queued jobs until the queue closes.
+pub fn run_job_worker(queue: std.sync.Channel<JobSpec>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec, JobBoard } {
+    loop {
+        let next = try queue.recv()
+        match next {
+            .Ok(spec) => {
+                if spec.kind == "shutdown" {
+                    break
+                }
+                run_job(move spec)
+            }
+            .Err(_) => break,
+        }
+    }
+}
+
+pub struct ToolResult {
+    pub code: i64,
+    pub stdout: str,
+    pub stderr: str,
+}
+
+/// Runs a program to its end; `code` -1 means it could not start or ran past `timeout_s`.
+pub fn run_tool(program: str, args: Vec<str>, timeout_s: u64) -> ToolResult needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: timeout_s * 1_000_000_000u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return ToolResult { code: -1i64, stdout: "", stderr: "could not run $program" },
+    }
+    let code: i64 = match out.status {
+        std.sys.Exit.Code { code } => code.to_i64(),
+        _ => -1i64,
+    }
+    ToolResult { code: code, stdout: out.stdout.clone(), stderr: out.stderr.clone() }
+}
+
+pub fn unit_is_active(map: str) -> bool needs { std.sys.Process } {
+    let unit = map_unit_name(map)
+    if !validate_unit_name(unit) {
+        return false
+    }
+    run_tool("systemctl", ["is-active", "--quiet", unit], 10u64).code == 0i64
+}
+
+pub fn running_maps(c: Cluster) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = []
+    for i in 0u64..c.maps.len() {
+        if unit_is_active(c.maps[i].map) {
+            out.push(c.maps[i].map.clone())
+        }
+    }
+    out
+}
+
+pub fn map_rcon(c: Cluster, map: str, command: str) -> str needs { RconExec } fails { CmdFail } {
+    let .Some(m) = cl_map(c, map) else { fail cmd_fail(404u16, "no cluster map called '$map'") }
+    let reply = RconExec.exec(m.rcon_host, m.rcon_port, m.rcon_password, command) catch {
+        e => fail cmd_fail(502u16, "${m.title}: RCON ${std.text.show(e)}"),
+    }
+    reply
+}
+
+priv fn say_lines(id: u64, text: str) needs { JobBoard } {
+    let lines = text.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        if !line.is_empty() {
+            JobBoard.add_line(id, line)
+        }
+    }
+}
+
+/// Runs a tool, puts what it printed in the job log, and fails the job unless it succeeds.
+priv fn run_logged(id: u64, program: str, args: Vec<str>, timeout_s: u64) needs { std.sys.Process, JobBoard } fails { CmdFail } {
+    let r = run_tool(program, args, timeout_s)
+    say_lines(id, r.stdout)
+    say_lines(id, r.stderr)
+    if r.code != 0i64 {
+        fail cmd_fail(500u16, "$program exited with ${std.text.show(r.code)}")
+    }
+}
+
+priv fn systemctl(args: Vec<str>) needs { std.sys.Process } fails { CmdFail } {
+    let r = run_tool("systemctl", args, 120u64)
+    if r.code != 0i64 {
+        fail cmd_fail(500u16, "systemctl ${std.text.join(args, " ")}: ${r.stderr.trim()}")
+    }
+}
+
+/// `ark handover <map>`: starts a stopped map, or moves a running one to a fresh process while
+/// its players stay on.
+priv fn handover(id: u64, c: Cluster, map: str) needs { std.sys.Process, JobBoard } fails { CmdFail } {
+    let config = panel_json_path(c.ark_dir)
+    let ark = std.path.join(c.ark_dir, "bin/ark")
+    run_logged(id, "env", ["ARK_CONFIG=$config", ark, "handover", map.clone(), "--wait-players", "120"], 3600u64)?
+}
+
+priv fn start_map(id: u64, c: Cluster, map: str) needs { std.sys.Fs, std.sys.Process, JobBoard } fails { CmdFail } {
+    if unit_is_active(map) {
+        JobBoard.add_line(id, "$map: already running")
+        return
+    }
+    let installed = std.sys.Fs.exists(cl_server_exe(c)) catch { std.sys.IoError { .. } => false }
+    if !installed {
+        fail cmd_fail(500u16, "the server isn't installed yet; run Update first")
+    }
+    JobBoard.add_line(id, "$map: starting; loading the map takes one to three minutes")
+    handover(id, c, map)?
+}
+
+priv fn file_u64(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let text = read_opt_text(path) ?? ""
+    let parts = text.trim().split("\n")
+    if parts.is_empty() {
+        return .None
+    }
+    let n = std.num.parse_u64(parts[0u64].trim()) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if n == 0u64 { .None } else { .Some(n) }
+}
+
+priv fn process_alive(pid: u64) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists("/proc/${std.text.show(pid)}/status") catch { std.sys.IoError { .. } => false }
+}
+
+/// Saves and stops one map: SaveWorld, `DoExit` with the stop marker (so the supervisor does not
+/// call it a crash), then the unit. A map that does not answer RCON is killed: it is loading or
+/// hung, and either way has nothing new to save.
+priv fn stop_map(id: u64, c: Cluster, map: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec, JobBoard } fails { CmdFail } {
+    if !unit_is_active(map) {
+        return
+    }
+    let unit = map_unit_name(map)
+    match (try map_rcon(c, map, "SaveWorld")) {
+        .Ok(reply) => JobBoard.add_line(id, "$map: SaveWorld: ${reply.trim()}"),
+        .Err(e) => {
+            JobBoard.add_line(id, "$map: not answering RCON (${e.message}); ending it")
+            let _ = run_tool("systemctl", ["kill", "--signal=SIGKILL", unit.clone()], 60u64)
+            systemctl(["stop", unit.clone()])?
+            JobBoard.add_line(id, "$map: stopped")
+            return
+        }
+    }
+    let child = file_u64(std.path.join(cl_map_dir(c, map), "child.pid"))
+    let pid: Option<u64> = match child {
+        .Some(p) => .Some(p),
+        .None => {
+            let shown = run_tool("systemctl", ["show", "-p", "MainPID", "--value", unit.clone()], 30u64)
+            let n = std.num.parse_u64(shown.stdout.trim()) catch { std.Malformed { .. } | std.Overflow { .. } => 0u64 }
+            if n == 0u64 { .None } else { .Some(n) }
+        }
+    }
+    write_text_atomic(std.path.join(cl_map_dir(c, map), "stop-requested"), "stop\n") catch {
+        _ => JobBoard.add_line(id, "$map: could not write the stop marker"),
+    }
+    let _ = try map_rcon(c, map, "DoExit")
+    if pid is .Some(p) {
+        let waited = loop (i: u64 = 0u64) {
+            if !process_alive(p) {
+                break true
+            }
+            if i >= 120u64 {
+                break false
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: 500_000_000i64 })
+            continue(i + 1u64)
+        }
+        if !waited {
+            JobBoard.add_line(id, "$map: didn't exit in 60 s; stopping the unit")
+        }
+    }
+    systemctl(["stop", unit.clone()])?
+    JobBoard.add_line(id, "$map: stopped")
+}
+
+priv fn save_running(id: u64, c: Cluster, maps: Vec<str>) needs { RconExec, JobBoard } {
+    for i in 0u64..maps.len() {
+        match (try map_rcon(c, maps[i], "SaveWorld")) {
+            .Ok(reply) => JobBoard.add_line(id, "${maps[i]}: SaveWorld: ${reply.trim()}"),
+            .Err(e) => JobBoard.add_line(id, "${maps[i]}: SaveWorld failed: ${e.message}"),
+        }
+    }
+}
+
+priv fn save_folders(c: Cluster) -> Vec<str> {
+    let official = official_map_list()
+    let out: Vec<str> = []
+    for i in 0u64..official.len() {
+        let (m, _) = official[i]
+        out.push(m.clone())
+    }
+    let custom = vitems(vget(c.doc, "custom_maps"))
+    for i in 0u64..custom.len() {
+        let m = vstr(custom[i], "map") ?? ""
+        if !m.is_empty() {
+            out.push(m)
+        }
+    }
+    out
+}
+
+priv fn is_dir_under(root: str, rel: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.list(std.path.join(root, rel))) is .Ok(_)
+}
+
+priv fn is_file_under(root: str, rel: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(std.path.join(root, rel)) catch { std.sys.IoError { .. } => false }
+}
+
+/// The folder (relative to the ARK directory) holding a map's newest world save.
+priv fn map_save_folder(c: Cluster, map: str) -> Option<str> needs { std.sys.Fs } {
+    let candidates: Vec<str> = ["server/ShooterGame/Saved/SavedArks", "server/ShooterGame/Saved/$map"]
+    let best: Option<str> = .None
+    let best_time = 0i64
+    for i in 0u64..candidates.len() {
+        match (try std.sys.Fs.stat(std.path.join(c.ark_dir, "${candidates[i]}/$map.ark"))) {
+            .Ok(st) => {
+                let t = st.modified.ns
+                if best.is_none() || t > best_time {
+                    best = .Some(candidates[i].clone())
+                    best_time = t
+                }
+            }
+            .Err(_) => (),
+        }
+    }
+    best
+}
+
+/// Everything a cluster backup holds, relative to the ARK directory.
+priv fn backup_rel_paths(c: Cluster) -> Vec<str> needs { std.sys.Fs } {
+    let parts: std.Set<str> = Set.new()
+    let folders = save_folders(c)
+    for i in 0u64..folders.len() {
+        let map = folders[i]
+        if map_save_folder(c, map) is .Some(dir) {
+            let main = "$map.ark"
+            let entries = match (try std.sys.Fs.list(std.path.join(c.ark_dir, dir))) {
+                .Ok(v) => v,
+                .Err(_) => [],
+            }
+            for k in 0u64..entries.len() {
+                let n = entries[k].name
+                if (n == main || n.ends_with(".arkprofile") || n.ends_with(".arktribe") || n.ends_with(".tribebak")) && !is_dir_under(c.ark_dir, "$dir/$n") {
+                    let _ = parts.insert("$dir/$n")
+                }
+            }
+        }
+        if is_dir_under(c.ark_dir, "maps/$map/SavedArks") {
+            let _ = parts.insert("maps/$map/SavedArks")
+        }
+        if is_file_under(c.ark_dir, "maps/$map/live-mods.txt") {
+            let _ = parts.insert("maps/$map/live-mods.txt")
+        }
+        if is_dir_under(c.ark_dir, "server/ShooterGame/Saved/$map/Config") {
+            let _ = parts.insert("server/ShooterGame/Saved/$map/Config")
+        }
+    }
+    if is_dir_under(c.ark_dir, "server/ShooterGame/Saved/Config") {
+        let _ = parts.insert("server/ShooterGame/Saved/Config")
+    }
+    if is_dir_under(c.ark_dir, "cluster") {
+        let _ = parts.insert("cluster")
+    }
+    if is_file_under(c.ark_dir, "panel.json") {
+        let _ = parts.insert("panel.json")
+    }
+    let out: Vec<str> = []
+    let items = parts.items_view()
+    for i in 0u64..items.len() {
+        out.push(items[i].clone())
+    }
+    out.sort()
+    out
+}
+
+/// Backup archives, newest first (their names start with the time).
+pub fn list_backup_names(ark_dir: str) -> Vec<str> needs { std.sys.Fs } {
+    if ark_dir.is_empty() {
+        return []
+    }
+    let entries = match (try std.sys.Fs.list(std.path.join(ark_dir, "backups"))) {
+        .Ok(v) => v,
+        .Err(_) => return [],
+    }
+    let names: Vec<str> = []
+    for i in 0u64..entries.len() {
+        if entries[i].name.ends_with(".tar.gz") {
+            names.push(entries[i].name.clone())
+        }
+    }
+    names.sort_by { a, b =>
+        if a > b {
+            Ordering.Less
+        } else if a < b {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+    names
+}
+
+priv fn protected_backup(name: str) -> bool {
+    let reasons: Vec<str> = ["pre-mod", "pre-restore", "before-restore", "manual"]
+    for i in 0u64..reasons.len() {
+        if name.contains("-${reasons[i]}-") || name.ends_with("-${reasons[i]}.tar.gz") {
+            return true
+        }
+    }
+    false
+}
+
+/// Which backups to delete: keeps 10 automatic ones (stop, restart, update), 25 protected ones
+/// (manual, pre-change) and 25 of everything else.
+pub fn backups_to_prune(newest_first: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let auto = 0u64
+    let protected = 0u64
+    let other = 0u64
+    for i in 0u64..newest_first.len() {
+        let name = newest_first[i]
+        if protected_backup(name) {
+            protected += 1u64
+            if protected > 25u64 {
+                out.push(name.clone())
+            }
+            continue
+        }
+        if name.contains("-stop-") || name.contains("-restart-") || name.ends_with("-restart.tar.gz") || name.ends_with("-stop-all.tar.gz") || name.ends_with("-update.tar.gz") {
+            auto += 1u64
+            if auto > 10u64 {
+                out.push(name.clone())
+                continue
+            }
+        }
+        other += 1u64
+        if other > 25u64 {
+            out.push(name.clone())
+        }
+    }
+    out
+}
+
+priv fn take_backup(id: u64, c: Cluster, reason: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, JobBoard } fails { CmdFail } {
+    let parts = backup_rel_paths(c)
+    if parts.is_empty() {
+        JobBoard.add_line(id, "no saved world yet; nothing to back up")
+        return
+    }
+    let dir = cl_backups_dir(c)
+    std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not create $dir") }
+    let name = "saves-${format_backup_stamp(now_unix_s())}-$reason.tar.gz"
+    let args: Vec<str> = ["-czf", std.path.join(dir, name), "-C", c.ark_dir.clone()]
+    for i in 0u64..parts.len() {
+        args.push(parts[i].clone())
+    }
+    let r = run_tool("tar", args, 1800u64)
+    say_lines(id, r.stderr)
+    // GNU tar exits 1 when a file changed while it was read; the archive is still complete.
+    if r.code != 0i64 && !(r.code == 1i64 && r.stderr.contains("file changed as we read it")) {
+        fail cmd_fail(500u16, "tar exited with ${std.text.show(r.code)}")
+    }
+    JobBoard.add_line(id, "backed up to $name")
+    let prune = backups_to_prune(list_backup_names(c.ark_dir))
+    for i in 0u64..prune.len() {
+        std.sys.Fs.remove(std.path.join(dir, prune[i])) catch { std.sys.IoError { .. } => () }
+    }
+}
+
+priv fn remove_if_there(path: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove_tree(path) catch { std.sys.IoError { .. } => () }
+}
+
+priv fn restore_backup_job(id: u64, c: Cluster, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec, JobBoard } fails { CmdFail } {
+    let file = std.path.join(cl_backups_dir(c), name)
+    let there = std.sys.Fs.exists(file) catch { std.sys.IoError { .. } => false }
+    if !valid_backup_name(name) || !there {
+        fail cmd_fail(404u16, "no such backup")
+    }
+    // Read the archive before touching anything: a damaged one must not cost the live worlds.
+    let listing = run_tool("tar", ["-tzf", file.clone()], 1800u64)
+    if listing.code != 0i64 {
+        fail cmd_fail(500u16, "$name does not read as a backup: ${listing.stderr.trim()}")
+    }
+    let entries = listing.stdout.lines()
+    let new_layout = for i in 0u64..entries.len() {
+        let e = entries[i].trim()
+        let clean = if e.starts_with("./") { e[2u64..e.len()].clone() } else { e.clone() }
+        if clean.starts_with("server/") || clean.starts_with("maps/") {
+            break true
+        }
+    } else {
+        false
+    }
+    let was = running_maps(c)
+    for i in 0u64..was.len() {
+        stop_map(id, c, was[i])?
+    }
+    take_backup(id, c, "before-restore")?
+    let saved = cl_saved_dir(c)
+    let folders = save_folders(c)
+    for i in 0u64..folders.len() {
+        remove_if_there(std.path.join(saved, folders[i]))
+        remove_if_there(std.path.join(saved, "SavedArks/${folders[i]}.ark"))
+    }
+    remove_if_there(std.path.join(c.ark_dir, "cluster"))
+    if new_layout {
+        // Everything unpacks where it came from; panel.json stays out so a restore never
+        // overwrites the panel's own settings.
+        run_logged(id, "tar", ["-xzf", file.clone(), "-C", c.ark_dir.clone(), "--exclude=panel.json"], 1800u64)?
+    } else {
+        // Older full-cluster archives: worlds unpack into Saved/, cluster into the ARK directory.
+        run_logged(id, "tar", ["-xzf", file.clone(), "-C", saved.clone(), "--exclude=cluster"], 1800u64)?
+        let _ = try run_logged(id, "tar", ["-xzf", file.clone(), "-C", c.ark_dir.clone(), "cluster"], 1800u64)
+    }
+    JobBoard.add_line(id, "restored $name")
+    for i in 0u64..was.len() {
+        start_map(id, c, was[i])?
+    }
+}
+
+priv fn job_steps(spec: JobSpec) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec, JobBoard } fails { CmdFail } {
+    let id = spec.id
+    let c = spec.cluster
+    if spec.kind == "start" {
+        for i in 0u64..spec.maps.len() {
+            start_map(id, c, spec.maps[i])?
+        }
+    } else if spec.kind == "stop" {
+        let maps = if spec.all { running_maps(c) } else { spec.maps.clone() }
+        for i in 0u64..maps.len() {
+            stop_map(id, c, maps[i])?
+        }
+        let reason = if spec.all { "stop-all" } else { "stop-${spec.maps[0u64]}" }
+        take_backup(id, c, reason)?
+    } else if spec.kind == "restart" {
+        let maps = if spec.all { running_maps(c) } else { spec.maps.clone() }
+        for i in 0u64..maps.len() {
+            handover(id, c, maps[i])?
+        }
+    } else if spec.kind == "update" {
+        let was = running_maps(c)
+        save_running(id, c, was)
+        take_backup(id, c, "update")?
+        let dir = cl_server_dir(c)
+        std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not create $dir") }
+        run_logged(id, cl_steamcmd(c), ["+force_install_dir", dir, "+login", "anonymous", "+app_update", "376030", "validate", "+quit"], 7200u64)?
+        for i in 0u64..was.len() {
+            handover(id, c, was[i])?
+        }
+    } else if spec.kind == "backup" {
+        save_running(id, c, running_maps(c))
+        take_backup(id, c, spec.arg)?
+    } else if spec.kind == "restore" {
+        restore_backup_job(id, c, spec.arg)?
+    }
+}
+
+pub fn run_job(move spec: JobSpec) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec, JobBoard } {
+    match (try job_steps(spec)) {
+        .Ok(_) => JobBoard.finish(spec.id, true),
+        .Err(e) => {
+            JobBoard.add_line(spec.id, "failed: ${e.message}")
+            JobBoard.finish(spec.id, false)
+        }
+    }
+}

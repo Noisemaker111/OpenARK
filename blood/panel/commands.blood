@@ -1,0 +1,425 @@
+namespace openark_panel
+
+// The server's command table: one row per owner action. It drives `GET /api/v1`, the routing
+// of `POST /api/v1/<words>`, the role checks, argument validation and the text the CLI prints.
+// The website's `/api/...` routes are adapters onto the same rows (`cmd_routes.blood`).
+
+pub struct CmdFail {
+    pub status: u16,
+    pub message: str,
+}
+
+pub fn cmd_fail(status: u16, message: str) -> CmdFail { CmdFail { status: status, message: message.clone() } }
+
+/// `kind` is `flag`, `text`, `number`, `json`, `positional`, `optional`, `words` or `rest`.
+pub struct ArgSpec {
+    pub name: str,
+    pub kind: str,
+    pub help: str,
+}
+
+/// `runs` says where a row executes: `db` needs the panel's database and answers on the request
+/// thread; `work` only needs files, processes and RCON, so it runs on a worker; `process` spawns
+/// `ark <words> <argv>`; `terminal` cannot run over HTTP. `need` is `view`, `moderate`, `manage`
+/// or `own`.
+pub struct CmdSpec {
+    pub name: str,
+    pub need: str,
+    pub runs: str,
+    pub job: bool,
+    pub summary: str,
+    pub args: Vec<ArgSpec>,
+}
+
+priv fn arg(kind: str, name: str, help: str) -> ArgSpec { ArgSpec { name: name.clone(), kind: kind.clone(), help: help.clone() } }
+
+priv fn row(name: str, need: str, runs: str, summary: str, move args: Vec<ArgSpec>) -> CmdSpec {
+    CmdSpec { name: name.clone(), need: need.clone(), runs: runs.clone(), job: false, summary: summary.clone(), args: args }
+}
+
+priv fn job_row(name: str, need: str, summary: str, move args: Vec<ArgSpec>) -> CmdSpec {
+    CmdSpec { name: name.clone(), need: need.clone(), runs: "work", job: true, summary: summary.clone(), args: args }
+}
+
+priv fn rest_args() -> ArgSpec { arg("rest", "args", "more words and flags, as `ark <command> --help` shows them") }
+
+priv fn map_or_all() -> Vec<ArgSpec> { [arg("words", "map", "map name (loose: island, gen2, The Island...) or `all`")] }
+
+priv fn player_args() -> Vec<ArgSpec> {
+    [arg("positional", "steam-id", "the player's Steam id"), arg("text", "map", "kick on this map only (default: every running map)")]
+}
+
+priv fn mod_args() -> Vec<ArgSpec> {
+    [arg("positional", "id", "Steam Workshop mod id"), arg("flag", "dry-run", "show the plan; change nothing")]
+}
+
+priv fn role_arg() -> ArgSpec { arg("positional", "role", "Helper, Manager or Owner") }
+
+priv fn servers_arg() -> ArgSpec { arg("json", "servers", "JSON list of server ids (\"ark\" is the ARK cluster); leave out for all of them") }
+
+priv fn id_arg() -> Vec<ArgSpec> { [arg("positional", "id", "the person's id (see `ark people`)")] }
+
+priv fn backup_name_arg() -> Vec<ArgSpec> { [arg("positional", "name", "backup file name (see `ark backups`)")] }
+
+priv fn cluster_rows(mut t: Vec<CmdSpec>) {
+    t.push(row("status", "view", "db", "the cluster at a glance: maps, players, RAM/CPU, join password, running jobs", []))
+    t.push(row("players", "view", "db", "who is on, per map, with each player's OpenARK client version (owners also see its game folder)", []))
+    t.push(row("client-feed", "own", "work", "move the client payload feed (what maps want, what old loaders fetch) to the latest OpenARK release now", []))
+    t.push(job_row("start", "manage", "start a map, or every cluster map with `all`", map_or_all()))
+    t.push(job_row("stop", "manage", "save and stop a map (then back it up), or every running map with `all`", map_or_all()))
+    t.push(job_row("restart", "manage", "hand a map over to a fresh server process (players stay), or every running map with `running`/`all`", [arg("words", "map", "map name, or `running` / `all`")]))
+    t.push(row("save", "manage", "work", "save a map's world now", [arg("words", "map", "map name")]))
+    t.push(row("say", "moderate", "work", "message everyone on every running map", [arg("words", "message", "the message")]))
+    t.push(row("run", "own", "work", "admin command (RCON) with its real output on a map, testmap or `all` running maps", [arg("positional", "map", "map, testmap name or `all`"), arg("words", "command", "the admin command")]))
+    t.push(row("player kick", "moderate", "work", "kick a player by Steam id", player_args()))
+    t.push(row("player ban", "manage", "work", "ban a player by Steam id on every running map", player_args()))
+    t.push(row("player unban", "manage", "work", "unban a player by Steam id on every running map", player_args()))
+    t.push(row("dinos", "view", "work", "wild dino census of a map (species, levels, aggression, spawn zones)", [
+        arg("words", "map", "map name"),
+        arg("flag", "cached", "use the last census instead of a fresh scan"),
+        arg("flag", "all", "list every species and active zone in the text output"),
+    ]))
+    t.push(row("logs", "view", "work", "recent server log lines (one map/testmap, or every running map + activity + live changes)", [arg("optional", "map", "map or testmap name"), arg("number", "lines", "lines per log (default 60)")]))
+    t.push(row("logs follow", "own", "terminal", "follow a map's or testmap's server log (terminal only)", [arg("positional", "map", "map or testmap name")]))
+    t.push(row("job wait", "view", "work", "wait (up to --timeout-s, default 50 s) for a job to end; returns its log from line --since", [
+        arg("positional", "id", "job id a job command returned"),
+        arg("number", "since", "first log line to return (lines already shown)"),
+        arg("number", "timeout-s", "longest wait in seconds (default 50, max 300)"),
+    ]))
+}
+
+priv fn settings_rows(mut t: Vec<CmdSpec>) {
+    t.push(row("settings get", "view", "work", "every setting (the Settings page), or one setting's cluster value, per-map overrides and default", [arg("optional", "name", "setting name (TamingSpeedMultiplier) or full file|section|name key")]))
+    t.push(row("settings set", "manage", "work", "set one setting for the cluster or one map (--map), live on running maps; `default` clears it", [
+        arg("positional", "name", "setting name (TamingSpeedMultiplier) or full file|section|name key"),
+        arg("positional", "value", "new value, or `default` to clear"),
+        arg("text", "map", "set it for this map only (a per-map override)"),
+        arg("flag", "dry-run", "show what would change and whether it applies live; change nothing"),
+    ]))
+    t.push(row("settings put", "manage", "work", "apply a Settings patch as the website's Save does (game, settings, map_settings, maps, mods, admins, extra_ini...)", [
+        arg("json", "patch", "JSON object with the fields to change, as `settings get` shows them"),
+        arg("flag", "dry-run", "show what would change; change nothing"),
+    ]))
+    t.push(row("settings history", "view", "work", "recent server settings changes with who changed what and undo state", [arg("number", "limit", "max entries to return (default 30)")]))
+    t.push(row("settings undo", "manage", "work", "revert a previous settings change live (defaults to the most recent non-undone change)", [arg("text", "id", "history entry id to undo (defaults to latest)"), arg("flag", "dry-run", "preview the undo patch without applying")]))
+    t.push(row("settings propose", "manage", "work", "translate a plain-words server setting request into a catalog-validated preview (never auto-applies)", [arg("positional", "request", "what you want to change in plain words"), arg("text", "map", "optional map scope for reading current values")]))
+    t.push(row("mods status", "view", "work", "the cluster mod list and what each running map has mounted", []))
+    t.push(row("mods add", "manage", "work", "add a Workshop mod to the cluster (running maps load it at their next restart)", mod_args()))
+    t.push(row("mods remove", "manage", "work", "remove a Workshop mod from the cluster (running maps drop it at their next restart)", mod_args()))
+    t.push(row("workshop search", "view", "work", "search the ARK Steam Workshop by name", [arg("words", "query", "search words")]))
+    t.push(row("workshop info", "view", "work", "Steam Workshop details for mod ids", [arg("rest", "ids", "Workshop mod ids")]))
+    t.push(row("template save", "manage", "work", "save a custom settings template (replaces one with the same name)", [
+        arg("positional", "name", "template name"),
+        arg("text", "note", "one-line note"),
+        arg("json", "settings", "JSON object of file|section|name keys to values"),
+    ]))
+    t.push(row("template delete", "own", "work", "delete a custom settings template", [arg("positional", "id", "template id (tpl-...)")]))
+}
+
+priv fn process_rows(mut t: Vec<CmdSpec>) {
+    t.push(row("restore-map", "own", "process", "fast one-map save restore (~15 s, other maps untouched)", [arg("positional", "map", "map name"), arg("optional", "backup", "latest (default) or a backup file name")]))
+    t.push(job_row("update", "manage", "update the server files (saves, backs up, then hands running maps over)", []))
+    t.push(row("boot-mods", "own", "terminal", "each supervised map's boot mods against the mods it runs live; --watch hands over the ones a live add left behind, as the website does (terminal only)", [arg("flag", "watch", "hand over maps that are due"), arg("flag", "until-handover", "with --watch: stop after the first handover"), rest_args()]))
+    t.push(row("env", "own", "process", "sub-second local snapshot (live maps, hashes, testmaps, Wine maps, payload)", [arg("flag", "json", "raw JSON")]))
+    t.push(row("wait", "own", "process", "wait on a map's log/journal events (no sleeps; fails on a crash)", [
+        arg("positional", "map", "map or testmap name"),
+        arg("positional", "until", "ready, stopped or players"),
+        arg("number", "count", "players: at least this many"),
+        arg("flag", "empty", "players: until nobody is on"),
+    ]))
+    t.push(row("diag-reports", "own", "process", "opt-in client diagnostics + this server's crash/restart reports (--since 24h|7d, --crash, --limit N, --json)", [rest_args()]))
+    t.push(row("testmap up", "own", "process", "start an isolated test server (own unit, ports, save, log, owner lock)", [arg("positional", "name", "testmap name"), rest_args()]))
+    t.push(row("testmap down", "own", "process", "stop a testmap (--purge deletes its files)", [arg("positional", "name", "testmap name"), rest_args()]))
+    t.push(row("testmap list", "own", "process", "every testmap and who holds it", [rest_args()]))
+    t.push(row("testmap status", "own", "process", "one testmap's state (--json)", [arg("positional", "name", "testmap name"), rest_args()]))
+    t.push(row("testmap hold", "own", "terminal", "a testmap that stays up while this command's input stays open (terminal only)", [arg("positional", "name", "testmap name"), rest_args()]))
+    t.push(row("staging", "own", "process", "the resident staging map: up, status or refresh", [arg("positional", "action", "up, status or refresh"), rest_args()]))
+    t.push(row("stage", "own", "process", "verify a change on a staging copy of a map's save with a client connected", [arg("positional", "kind", "livemods, arkfix, mod, spawns or all"), rest_args()]))
+    t.push(row("promote", "own", "process", "roll a staging-passed change out (empty-map canary first, then every other map)", [arg("positional", "kind", "livemods, arkfix, mod, spawns or all"), rest_args()]))
+    t.push(row("reload-check", "own", "process", "reload both server libraries on a prod-gate testmap with arkswarm bots on; fails on a disconnect or a server-packet gap past the budget", [arg("positional", "testmap", "a --prod-gate --supervised testmap"), rest_args()]))
+    t.push(row("release", "own", "process", "atomic release of panel + every map + client payload (prepare, start, execute, status, watch, rollback)", [arg("positional", "action", "prepare, start, execute, status, watch or rollback"), rest_args()]))
+    t.push(row("rollback", "own", "process", "roll the website back, or a map to its last known-good state", [arg("positional", "target", "web or a map name"), rest_args()]))
+    t.push(row("gate state", "view", "work", "staging passes, blocked hashes, known-good builds and circuit breakers as JSON (`ark gate` prints it as text)", []))
+    t.push(row("gate", "own", "process", "staging passes, blocked hashes and the live-change log (status, log [N], unblock <sha256>, reset-breaker <map>)", [rest_args()]))
+    t.push(row("vigil", "own", "process", "Vigil read-only anti-cheat CLI (status, players, inspect, label, watch...)", [rest_args()]))
+    t.push(row("save-census", "own", "process", "what a world save holds; with two saves, every class whose count differs", [rest_args()]))
+}
+
+priv fn access_rows(mut t: Vec<CmdSpec>) {
+    t.push(row("access set", "own", "db", "Google sign-in lists (owners, friends) and the password-login switch", [
+        arg("json", "owner-emails", "JSON list of owner Gmail addresses"),
+        arg("json", "friend-emails", "JSON list of friend Gmail addresses"),
+        arg("json", "allow-password-login", "true or false"),
+    ]))
+    t.push(row("password", "own", "db", "change the owner or friend website password (signs out everyone using the old one)", [arg("positional", "who", "owner or friend"), arg("positional", "password", "the new password (8+ characters)")]))
+    t.push(row("friends list", "own", "db", "list cluster friends (owner only)", []))
+    t.push(row("friends add", "own", "db", "add a friend ahead of time by SteamID64, profile URL, or vanity name (owner only)", [arg("positional", "player", "SteamID64, Steam profile URL, or Steam vanity name"), arg("text", "name", "optional display name override")]))
+    t.push(row("friends remove", "own", "db", "remove a friend so they stay blocked even with a saved password until allowed again (owner only)", [arg("positional", "steam-id", "the friend's 17-digit SteamID64")]))
+    t.push(row("friends allow", "own", "db", "allow a previously removed friend back onto the cluster (owner only)", [arg("positional", "steam-id", "the friend's 17-digit SteamID64")]))
+    t.push(row("people", "view", "db", "who may manage the servers, and as what", []))
+    t.push(row("people add", "own", "db", "add a person by name or email and get their one-use invite link", [arg("positional", "who", "name or email"), role_arg(), arg("optional", "email", "their Google email"), servers_arg()]))
+    t.push(row("people set", "own", "db", "change what a person may do", [arg("positional", "id", "the person's id (see `ark people`)"), role_arg(), servers_arg()]))
+    t.push(row("people remove", "own", "db", "take a person off the list; they are signed out at once", id_arg()))
+    t.push(row("people link", "own", "db", "make a new invite link for a person (the old one stops working)", id_arg()))
+}
+
+/// Every row, in `ark help` order.
+pub fn command_table() -> Vec<CmdSpec> {
+    let t: Vec<CmdSpec> = []
+    cluster_rows(mut t)
+    settings_rows(mut t)
+    t.push(job_row("backup", "manage", "save every running map and back up every world now", [arg("optional", "reason", "backup reason in the file name (default manual, e.g. offsite)")]))
+    t.push(row("backups", "view", "work", "list world backups", []))
+    t.push(job_row("backup restore", "own", "restore every world from a cluster backup (stops the maps)", backup_name_arg()))
+    t.push(row("backup delete", "own", "work", "delete a backup file", backup_name_arg()))
+    process_rows(mut t)
+    access_rows(mut t)
+    t
+}
+
+pub fn find_command(name: str) -> Option<CmdSpec> {
+    let t = command_table()
+    for i in 0u64..t.len() {
+        if t[i].name == name {
+            return .Some(t[i].clone())
+        }
+    }
+    .None
+}
+
+/// Positions of the maps' rows that run as a job but answer on their own words.
+pub fn command_path(name: str) -> str { "/api/v1/${name.replace(" ", "/")}" }
+
+/// The lowest role that may run a row.
+pub fn least_role_name(need: str) -> str {
+    if need == "own" { "Owner" } else if need == "manage" { "Manager" } else { "Helper" }
+}
+
+priv fn need_rank(need: str) -> u8 {
+    if need == "own" { 3u8 } else if need == "manage" { 2u8 } else { 1u8 }
+}
+
+/// Whether someone of `rank` (Helper 1, Manager 2, Owner 3) may run `spec`. A friend from the old
+/// list keeps the two things above a Manager they already had.
+pub fn command_allowed(spec: CmdSpec, rank: u8, kept_friend: bool, friends_can_use_console: bool) -> bool {
+    if kept_friend && ((spec.name == "run" && friends_can_use_console) || spec.name == "template delete") {
+        return true
+    }
+    rank >= need_rank(spec.need)
+}
+
+pub fn forbidden_message(spec: CmdSpec) -> str { "you need to be ${least_role_name(spec.need)} to do that (`${spec.name}`)" }
+
+priv fn arg_key(a: ArgSpec) -> str { a.name.replace("-", "_") }
+
+priv fn is_bare(kind: str) -> bool { kind == "positional" || kind == "optional" || kind == "words" || kind == "rest" }
+
+priv fn cli_form(a: ArgSpec) -> str {
+    if a.kind == "flag" {
+        "[--${a.name}]"
+    } else if a.kind == "text" || a.kind == "json" {
+        "[--${a.name} <${a.name}>]"
+    } else if a.kind == "number" {
+        "[--${a.name} <N>]"
+    } else if a.kind == "positional" {
+        "<${a.name}>"
+    } else if a.kind == "optional" {
+        "[<${a.name}>]"
+    } else if a.kind == "words" {
+        "<${a.name}...>"
+    } else {
+        "[${a.name}...]"
+    }
+}
+
+priv fn input_schema(args: Vec<ArgSpec>) -> std.json.Value {
+    let props = std.json.object()
+    let required: Vec<str> = []
+    for i in 0u64..args.len() {
+        let a = args[i]
+        let p: Vec<(str, std.json.Value)> = []
+        if a.kind == "flag" {
+            p.push(("type", jstr("boolean")))
+        } else if a.kind == "number" {
+            p.push(("type", jstr("integer")))
+            p.push(("minimum", juint(0u64)))
+        } else if a.kind == "rest" {
+            p.push(("type", jstr("array")))
+            p.push(("items", jobj([("type", jstr("string"))])))
+        } else if a.kind != "json" {
+            p.push(("type", jstr("string")))
+        }
+        p.push(("description", jstr(a.help)))
+        props.push(arg_key(a), jobj(p))
+        if a.kind == "positional" || a.kind == "words" {
+            required.push(arg_key(a))
+        }
+    }
+    jobj([("type", jstr("object")), ("properties", props.finish()), ("required", jstrs(required)), ("additionalProperties", jbool(false))])
+}
+
+priv fn describe_command(spec: CmdSpec) -> std.json.Value {
+    let usage = "ark ${spec.name}"
+    let args: Vec<std.json.Value> = []
+    for i in 0u64..spec.args.len() {
+        let a = spec.args[i]
+        usage.push(" ")
+        usage.push(cli_form(a))
+        args.push(jobj([("name", jstr(a.name)), ("key", jstr(arg_key(a))), ("kind", jstr(a.kind)), ("help", jstr(a.help))]))
+    }
+    jobj([
+        ("name", jstr(spec.name)),
+        ("path", jstr(command_path(spec.name))),
+        ("mcp", jstr(spec.name.replace(" ", "_").replace("-", "_"))),
+        ("summary", jstr(spec.summary)),
+        ("usage", jstr(usage)),
+        ("access", jstr(if spec.need == "own" { "owner" } else if spec.need == "manage" { "manager" } else { "helper" })),
+        ("job", jbool(spec.job)),
+        ("runs", jstr(if spec.runs == "process" || spec.runs == "terminal" { "process" } else { "panel" })),
+        ("remote", jbool(spec.runs != "terminal")),
+        ("args", jlist(args)),
+        ("inputSchema", input_schema(spec.args)),
+    ])
+}
+
+/// What `GET /api/v1` answers.
+pub fn command_table_json() -> std.json.Value {
+    let t = command_table()
+    let rows: Vec<std.json.Value> = []
+    for i in 0u64..t.len() {
+        rows.push(describe_command(t[i]))
+    }
+    jobj([("version", juint(1u64)), ("commands", jlist(rows))])
+}
+
+priv fn bad_args(spec: CmdSpec, why: str) -> CmdFail { cmd_fail(400u16, "${spec.name}: invalid arguments ($why)") }
+
+/// Arguments a row cannot run without, beyond its positional words.
+priv fn also_required(name: str, key: str) -> bool {
+    (name == "settings put" && key == "patch") || (name == "template save" && key == "settings") || (name == "workshop info" && key == "ids")
+}
+
+/// Checks a panel row's JSON arguments against its spec (unknown names, missing words, types).
+/// A `null` value counts as left out.
+pub fn check_args(spec: CmdSpec, args: std.json.Value) fails { CmdFail } {
+    if !args.is_object() {
+        fail bad_args(spec, "expected a JSON object")
+    }
+    let keys = vkeys(args)
+    for i in 0u64..keys.len() {
+        let known = for j in 0u64..spec.args.len() {
+            if arg_key(spec.args[j]) == keys[i] {
+                break true
+            }
+        } else {
+            false
+        }
+        if !known {
+            fail bad_args(spec, "unknown field `${keys[i]}`")
+        }
+    }
+    for j in 0u64..spec.args.len() {
+        let a = spec.args[j]
+        let key = arg_key(a)
+        let v = vget(args, key)
+        if v.is_null() {
+            if a.kind == "positional" || a.kind == "words" || also_required(spec.name, key) {
+                fail bad_args(spec, "missing field `$key`")
+            }
+            continue
+        }
+        let ok = if a.kind == "flag" {
+            v.is_bool()
+        } else if a.kind == "number" {
+            v.as_u64().is_some()
+        } else if a.kind == "rest" {
+            v.is_array()
+        } else if a.kind == "json" || (spec.name == "job wait" && key == "id") {
+            true
+        } else {
+            v.is_str()
+        }
+        if !ok {
+            fail bad_args(spec, "wrong type for `$key`")
+        }
+    }
+}
+
+priv fn argv_text(v: std.json.Value) -> str { v.as_str() ?? v.encode() }
+
+priv fn split_words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let spaced = s.replace("\t", " ").replace("\n", " ").replace("\r", " ")
+    let parts = spaced.split(" ")
+    for i in 0u64..parts.len() {
+        if !parts[i].is_empty() {
+            out.push(parts[i].clone())
+        }
+    }
+    out
+}
+
+/// A process row's argument vector: the leading bare words, then the flags, then the free tail.
+pub fn render_argv(spec: CmdSpec, args: std.json.Value) -> Vec<str> fails { CmdFail } {
+    let body = if args.is_null() { jobj([]) } else { args.clone() }
+    if !body.is_object() {
+        fail cmd_fail(400u16, "arguments must be a JSON object")
+    }
+    let keys = vkeys(body)
+    for i in 0u64..keys.len() {
+        let known = for j in 0u64..spec.args.len() {
+            if arg_key(spec.args[j]) == keys[i] {
+                break true
+            }
+        } else {
+            false
+        }
+        if !known {
+            fail cmd_fail(400u16, "Unknown argument: ${keys[i]}")
+        }
+    }
+    let words: Vec<str> = []
+    let flags: Vec<str> = []
+    let tail: Vec<str> = []
+    for j in 0u64..spec.args.len() {
+        let a = spec.args[j]
+        let key = arg_key(a)
+        let v = vget(body, key)
+        if v.is_null() {
+            if a.kind == "positional" || a.kind == "words" {
+                fail cmd_fail(400u16, "Missing <${a.name}>")
+            }
+            continue
+        }
+        if a.kind == "flag" {
+            let .Some(on) = v.as_bool() else { fail cmd_fail(400u16, "$key must be true or false") }
+            if on {
+                flags.push("--${a.name}")
+            }
+        } else if !is_bare(a.kind) {
+            flags.push("--${a.name}")
+            flags.push(if a.kind == "json" { v.encode() } else { argv_text(v) })
+        } else if a.kind == "positional" || a.kind == "optional" {
+            words.push(argv_text(v))
+        } else if v.is_array() {
+            let items = vitems(v)
+            for k in 0u64..items.len() {
+                tail.push(argv_text(items[k]))
+            }
+        } else if v.as_str() is .Some(t) {
+            let parts = split_words(t)
+            for k in 0u64..parts.len() {
+                tail.push(parts[k].clone())
+            }
+        } else {
+            fail cmd_fail(400u16, "$key must be a list of words")
+        }
+    }
+    for i in 0u64..flags.len() {
+        words.push(flags[i].clone())
+    }
+    for i in 0u64..tail.len() {
+        words.push(tail[i].clone())
+    }
+    words
+}

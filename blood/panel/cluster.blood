@@ -1,0 +1,529 @@
+namespace openark_panel
+
+// The cluster as the map servers know it: `<ark_dir>/panel.json`, the same file `ark supervise`
+// and `ark handover` build every server's ini files and launch script from. The panel reads it
+// for maps, RCON and settings, and writes settings, mods, maps and templates back into it,
+// keeping members it does not know. Where no panel.json exists (tests, a fresh box) the same
+// shape is built from the panel's database.
+
+pub struct ClusterMap {
+    pub map: str,
+    pub title: str,
+    pub mod_id: Option<str> = .None,
+    pub index: u64 = 0u64,
+    pub rcon_host: str = "127.0.0.1",
+    pub rcon_port: u16 = 32330u16,
+    pub rcon_password: str = "",
+}
+
+pub struct Cluster {
+    pub ark_dir: str,
+    pub doc: std.json.Value,
+    pub maps: Vec<ClusterMap>,
+}
+
+priv fn official_maps() -> Vec<(str, str)> {
+    [
+        ("TheIsland", "The Island"),
+        ("TheCenter", "The Center"),
+        ("ScorchedEarth_P", "Scorched Earth"),
+        ("Ragnarok", "Ragnarok"),
+        ("Aberration_P", "Aberration"),
+        ("Extinction", "Extinction"),
+        ("Valguero_P", "Valguero"),
+        ("Genesis", "Genesis Part 1"),
+        ("CrystalIsles", "Crystal Isles"),
+        ("Gen2", "Genesis Part 2"),
+        ("LostIsland", "Lost Island"),
+        ("Fjordur", "Fjordur"),
+    ]
+}
+
+pub fn official_map_list() -> Vec<(str, str)> { official_maps() }
+
+pub fn default_map_names() -> Vec<str> { ["TheIsland", "Ragnarok", "Aberration_P", "Extinction", "Genesis", "Gen2"] }
+
+pub fn cl_game(c: Cluster) -> std.json.Value { vget(c.doc, "game") }
+
+pub fn cl_game_str(c: Cluster, key: str) -> str { vstr(cl_game(c), key) ?? "" }
+
+pub fn cl_game_u64(c: Cluster, key: str, fallback: u64) -> u64 { vu64(cl_game(c), key) ?? fallback }
+
+/// The catalog settings someone set, `file|section|name` to value.
+pub fn cl_settings(c: Cluster) -> std.json.Value {
+    let s = vget(c.doc, "settings")
+    if s.is_object() { s } else { jobj([]) }
+}
+
+pub fn cl_map_settings(c: Cluster) -> std.json.Value {
+    let s = vget(c.doc, "map_settings")
+    if s.is_object() { s } else { jobj([]) }
+}
+
+pub fn cl_mods(c: Cluster) -> Vec<str> { vstr_items(vget(c.doc, "mods")) }
+
+pub fn cl_admins(c: Cluster) -> Vec<str> { vstr_items(vget(c.doc, "admins")) }
+
+pub fn cl_bool(c: Cluster, key: str, fallback: bool) -> bool { vbool(c.doc, key) ?? fallback }
+
+/// The steamcmd the update job runs.
+pub fn cl_steamcmd(c: Cluster) -> str { vstr(c.doc, "steamcmd") ?? std.path.join(c.ark_dir, "steamcmd/steamcmd.sh") }
+
+pub fn cl_server_dir(c: Cluster) -> str { std.path.join(c.ark_dir, "server") }
+
+pub fn cl_server_exe(c: Cluster) -> str { std.path.join(c.ark_dir, "server/ShooterGame/Binaries/Linux/ShooterGameServer") }
+
+pub fn cl_saved_dir(c: Cluster) -> str { std.path.join(c.ark_dir, "server/ShooterGame/Saved") }
+
+pub fn cl_map_dir(c: Cluster, map: str) -> str { std.path.join(c.ark_dir, "maps/$map") }
+
+pub fn cl_server_log(c: Cluster, map: str) -> str { std.path.join(c.ark_dir, "server/ShooterGame/Saved/Logs/$map.log") }
+
+pub fn cl_backups_dir(c: Cluster) -> str { std.path.join(c.ark_dir, "backups") }
+
+/// Where the gate keeps its staging passes and live-change log.
+pub fn cl_gate_dir(c: Cluster) -> str { std.path.join(c.ark_dir, "gate") }
+
+pub fn cl_map(c: Cluster, map: str) -> Option<ClusterMap> {
+    for i in 0u64..c.maps.len() {
+        if c.maps[i].map == map {
+            return .Some(c.maps[i].clone())
+        }
+    }
+    .None
+}
+
+pub fn cl_title(c: Cluster, map: str) -> str {
+    match cl_map(c, map) {
+        .Some(m) => m.title,
+        .None => map.clone(),
+    }
+}
+
+priv fn loose_name(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..name.len() {
+        let b = name.byte(i)
+        if b == 32u8 || b == 95u8 || b == 45u8 {
+            continue
+        }
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// The cluster map a loose name means (island, gen2, "The Island", TheIsland).
+pub fn cl_resolve_map(c: Cluster, name: str) -> ClusterMap fails { CmdFail } {
+    let want = loose_name(name)
+    for i in 0u64..c.maps.len() {
+        if loose_name(c.maps[i].map) == want || loose_name(c.maps[i].title) == want {
+            return c.maps[i].clone()
+        }
+    }
+    let hits: Vec<ClusterMap> = []
+    for i in 0u64..c.maps.len() {
+        if !want.is_empty() && (loose_name(c.maps[i].map).contains(want) || loose_name(c.maps[i].title).contains(want)) {
+            hits.push(c.maps[i].clone())
+        }
+    }
+    if hits.len() == 1u64 {
+        return hits[0u64].clone()
+    }
+    if hits.is_empty() {
+        fail cmd_fail(404u16, "no cluster map called '$name'")
+    }
+    let titles: Vec<str> = []
+    for i in 0u64..hits.len() {
+        titles.push(hits[i].title.clone())
+    }
+    fail cmd_fail(404u16, "'$name' could be ${std.text.join(titles, " or ")}")
+}
+
+priv fn to_port(n: u64) -> u16 { if n == 0u64 || n > 65535u64 { 27020u16 } else { n.to_u16() } }
+
+/// The maps panel.json lists: official ones in cluster order, then custom ones.
+priv fn maps_from_doc(doc: std.json.Value) -> Vec<ClusterMap> {
+    let game = vget(doc, "game")
+    let base = vu64(game, "rcon_port") ?? 32330u64
+    let password = vstr(game, "admin_password") ?? ""
+    let listed = if vhas(doc, "maps") { vstr_items(vget(doc, "maps")) } else { default_map_names() }
+    let official = official_maps()
+    let out: Vec<ClusterMap> = []
+    for i in 0u64..official.len() {
+        let (m, title) = official[i]
+        if listed.contains(m) {
+            out.push(ClusterMap { map: m.clone(), title: title.clone(), index: i, rcon_port: to_port(base + i), rcon_password: password.clone() })
+        }
+    }
+    let custom = vitems(vget(doc, "custom_maps"))
+    for i in 0u64..custom.len() {
+        let name = vstr(custom[i], "map") ?? ""
+        if name.is_empty() {
+            continue
+        }
+        let index = official.len() + i
+        out.push(ClusterMap {
+            map: name.clone(),
+            title: vstr(custom[i], "title") ?? name,
+            mod_id: vstr(custom[i], "mod_id"),
+            index: index,
+            rcon_port: to_port(base + index),
+            rcon_password: password.clone(),
+        })
+    }
+    out
+}
+
+pub fn cluster_from_doc(ark_dir: str, doc: std.json.Value) -> Cluster { Cluster { ark_dir: ark_dir.clone(), doc: doc.clone(), maps: maps_from_doc(doc) } }
+
+pub fn panel_json_path(ark_dir: str) -> str { std.path.join(ark_dir, "panel.json") }
+
+/// panel.json as written, `.None` when there is none.
+pub fn read_cluster_file(ark_dir: str) -> Option<Cluster> needs { std.sys.Fs } fails { CmdFail } {
+    if ark_dir.is_empty() {
+        return .None
+    }
+    let path = panel_json_path(ark_dir)
+    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+    if !there {
+        return .None
+    }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => fail cmd_fail(500u16, "could not read panel.json"),
+    }
+    let doc = jparse(text)
+    if !doc.is_object() {
+        fail cmd_fail(500u16, "panel.json is not a JSON object")
+    }
+    .Some(cluster_from_doc(ark_dir, doc))
+}
+
+priv fn db_str(key: str, fallback: str) -> str needs { sql.Db } fails { CmdFail } {
+    let v = get_config(key) catch { _ => fail cmd_fail(500u16, "database read failed") }
+    v ?? fallback
+}
+
+priv fn db_u64(key: str, fallback: u64) -> u64 needs { sql.Db } fails { CmdFail } {
+    let raw = db_str(key, "")?
+    std.num.parse_u64(raw) catch { std.Malformed { .. } | std.Overflow { .. } => fallback }
+}
+
+/// The same shape built from the database, with each map's own RCON endpoint.
+priv fn cluster_from_db(ark_dir: str) -> Cluster needs { sql.Db } fails { CmdFail } {
+    let rows = list_maps() catch { _ => fail cmd_fail(500u16, "database read failed") }
+    let entries = list_settings() catch { _ => fail cmd_fail(500u16, "database read failed") }
+    let settings = std.json.object()
+    for i in 0u64..entries.len() {
+        let (file, section, name) = parse_setting_key(entries[i].key)
+        settings.push("$file|$section|$name", jstr(entries[i].value))
+    }
+    let names: Vec<str> = []
+    let maps: Vec<ClusterMap> = []
+    let official = official_maps()
+    for i in 0u64..rows.len() {
+        let m = rows[i]
+        let index = for k in 0u64..official.len() {
+            let (n, _) = official[k]
+            if n == m.map {
+                break k
+            }
+        } else {
+            official.len() + i
+        }
+        names.push(m.map.clone())
+        maps.push(ClusterMap {
+            map: m.map.clone(),
+            title: m.title.clone(),
+            index: index,
+            rcon_host: m.rcon_host.clone(),
+            rcon_port: to_port(if m.rcon_port < 0i64 { 0u64 } else { m.rcon_port.to_u64() }),
+            rcon_password: m.rcon_password.clone(),
+        })
+    }
+    let auto = db_str(CFG_AUTO_ENGRAMS, "")?
+    let doc = jobj([
+        ("public_host", jstr(db_str(CFG_PUBLIC_HOST, "ark.local")?)),
+        ("cluster_id", jstr(db_str(CFG_CLUSTER_ID, "openark-cluster")?)),
+        ("game", jobj([
+            ("session_name", jstr(db_str(CFG_CLUSTER_NAME, "OpenARK")?)),
+            ("server_password", jstr(db_str(CFG_SERVER_PASSWORD, "")?)),
+            ("admin_password", jstr(db_str(CFG_ADMIN_PASSWORD, "")?)),
+            ("max_players", juint(10u64)),
+            ("port", juint(db_u64(CFG_GAME_PORT, 7777u64)?)),
+            ("query_port", juint(db_u64(CFG_QUERY_PORT, 27015u64)?)),
+            ("rcon_port", juint(32330u64)),
+            ("low_tick_when_empty", jbool(false)),
+            ("tick_rate", juint(db_u64(CFG_TICK_RATE, 120u64)?)),
+            ("extra_args", jstr(db_str(CFG_EXTRA_ARGS, "")?)),
+        ])),
+        ("roles_on", jbool(db_str(CFG_ROLES_ON, "0")? == "1")),
+        ("friends_can_use_console", jbool(db_str(CFG_FRIENDS_CAN_USE_CONSOLE, "0")? == "1")),
+        ("maps", jstrs(names)),
+        ("custom_maps", jlist([])),
+        ("mods", jparse(db_str(CFG_MODS_JSON, "[]")?)),
+        ("admins", jparse(db_str(CFG_ADMINS_JSON, "[]")?)),
+        ("hide_vanilla_reusable_engrams", jbool(db_str(CFG_HIDE_REUSABLE_ENGRAMS, "1")? == "1")),
+        ("hide_vanilla_splus_engrams", jbool(db_str(CFG_HIDE_SPLUS_ENGRAMS, "1")? == "1")),
+        ("auto_engrams", if auto.is_empty() { jnull() } else { jstr(auto) }),
+        ("settings", settings.finish()),
+        ("map_settings", jobj([])),
+        ("templates", jlist([])),
+        ("extra_ini", jobj([])),
+    ])
+    Cluster { ark_dir: ark_dir.clone(), doc: doc, maps: maps }
+}
+
+pub fn load_cluster(ark_dir: str) -> Cluster needs { sql.Db, std.sys.Fs } fails { CmdFail } {
+    match read_cluster_file(ark_dir)? {
+        .Some(c) => c,
+        .None => cluster_from_db(ark_dir)?,
+    }
+}
+
+pub fn save_cluster(c: Cluster) needs { std.sys.Fs } fails { CmdFail } {
+    if c.ark_dir.is_empty() {
+        fail cmd_fail(500u16, "no ARK directory is configured")
+    }
+    let text = c.doc.encode()
+    let pretty = std.json.format_pretty(text) catch { std.json.Bad { .. } => text.clone() }
+    write_text_atomic(panel_json_path(c.ark_dir), pretty) catch {
+        _ => fail cmd_fail(500u16, "could not write panel.json"),
+    }
+}
+
+/// Copies what the rest of the panel reads from its database (join card, dynamic config,
+/// telemetry token, map list) out of the cluster document after a change.
+pub fn sync_db_from_cluster(c: Cluster) needs { sql.Db } fails { StoreError } {
+    set_config(CFG_CLUSTER_NAME, cl_game_str(c, "session_name"))?
+    set_config(CFG_SERVER_PASSWORD, cl_game_str(c, "server_password"))?
+    set_config(CFG_ADMIN_PASSWORD, cl_game_str(c, "admin_password"))?
+    set_config(CFG_EXTRA_ARGS, cl_game_str(c, "extra_args"))?
+    set_config(CFG_GAME_PORT, std.text.show(cl_game_u64(c, "port", 7777u64)))?
+    set_config(CFG_QUERY_PORT, std.text.show(cl_game_u64(c, "query_port", 27015u64)))?
+    set_config(CFG_TICK_RATE, std.text.show(cl_game_u64(c, "tick_rate", 120u64)))?
+    set_config(CFG_FRIENDS_CAN_USE_CONSOLE, if cl_bool(c, "friends_can_use_console", false) { "1" } else { "0" })?
+    set_config(CFG_MODS_JSON, jstrs(cl_mods(c)).encode())?
+    set_config(CFG_ADMINS_JSON, jstrs(cl_admins(c)).encode())?
+    set_config(CFG_HIDE_REUSABLE_ENGRAMS, if cl_bool(c, "hide_vanilla_reusable_engrams", true) { "1" } else { "0" })?
+    set_config(CFG_HIDE_SPLUS_ENGRAMS, if cl_bool(c, "hide_vanilla_splus_engrams", true) { "1" } else { "0" })?
+    set_config(CFG_AUTO_ENGRAMS, vstr(c.doc, "auto_engrams") ?? "")?
+    let settings = cl_settings(c)
+    let keys = vkeys(settings)
+    let old = list_settings()?
+    for i in 0u64..old.len() {
+        if !keys.contains(old[i].key) {
+            delete_setting(old[i].key)?
+        }
+    }
+    for i in 0u64..keys.len() {
+        set_setting(keys[i], vstr(settings, keys[i]) ?? "")?
+    }
+    let rows = list_maps()?
+    let kept: Vec<str> = []
+    for i in 0u64..c.maps.len() {
+        let m = c.maps[i]
+        kept.push(m.map.clone())
+        let state = for k in 0u64..rows.len() {
+            if rows[k].map == m.map {
+                break rows[k].state.clone()
+            }
+        } else {
+            "stopped"
+        }
+        let prior = find_map(m.map)?
+        upsert_map(MapRecord {
+            map: m.map.clone(),
+            title: m.title.clone(),
+            state: state,
+            enabled: match prior { .Some(p) => p.enabled, .None => 1i64 },
+            rcon_host: m.rcon_host.clone(),
+            rcon_port: m.rcon_port.to_i64(),
+            rcon_password: m.rcon_password.clone(),
+            ram_mb: 0i64,
+            cpu_percent: 0i64,
+            uptime_s: 0i64,
+        })?
+    }
+    for i in 0u64..rows.len() {
+        if !kept.contains(rows[i].map) {
+            delete_map(rows[i].map)?
+        }
+    }
+}
+
+priv fn catalog_items() -> Vec<std.json.Value> { vitems(jparse(SETTINGS_CATALOG_JSON)) }
+
+/// Every setting the Settings page shows (the panel's own are left out).
+pub fn visible_catalog() -> Vec<std.json.Value> {
+    let all = catalog_items()
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..all.len() {
+        if (vstr(all[i], "topic") ?? "") != "Panel" {
+            out.push(all[i].clone())
+        }
+    }
+    out
+}
+
+pub fn catalog_key(item: std.json.Value) -> str { "${vstr(item, "file") ?? ""}|${vstr(item, "section") ?? ""}|${vstr(item, "name") ?? ""}" }
+
+pub fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn setting_name_of(key: str) -> str {
+    let parts = key.split("|")
+    if parts.is_empty() { key.clone() } else { parts[parts.len() - 1u64].clone() }
+}
+
+/// Whether the catalog says a setting cannot change on a running map.
+pub fn setting_needs_restart(key: str) -> bool {
+    let name = lower_ascii(setting_name_of(key))
+    let all = catalog_items()
+    for i in 0u64..all.len() {
+        if lower_ascii(vstr(all[i], "name") ?? "") == name {
+            let mode = vstr(all[i], "apply_mode") ?? ""
+            return mode == "restart" || mode.is_empty()
+        }
+    }
+    true
+}
+
+/// A map's settings: the cluster's with its overrides layered on (a blank override removes).
+pub fn effective_settings(c: Cluster, map: str) -> Vec<(str, str)> {
+    let cluster = cl_settings(c)
+    let over = vget(cl_map_settings(c), map)
+    let out: Vec<(str, str)> = []
+    let keys = vkeys(cluster)
+    for i in 0u64..keys.len() {
+        if !vhas(over, keys[i]) {
+            out.push((keys[i].clone(), vstr(cluster, keys[i]) ?? ""))
+        }
+    }
+    let over_keys = vkeys(over)
+    for i in 0u64..over_keys.len() {
+        let v = vstr(over, over_keys[i]) ?? ""
+        if !v.trim().is_empty() {
+            out.push((over_keys[i].clone(), v))
+        }
+    }
+    out
+}
+
+priv fn mentions(haystack_lower: str, class: str) -> bool { haystack_lower.contains(lower_ascii(class)) }
+
+/// Vanilla engrams hidden because an active mod replaces them, unless the owner's own Game.ini
+/// lines already name them.
+priv fn hidden_engrams(c: Cluster) -> Vec<str> {
+    let mods = cl_mods(c)
+    let groups: Vec<str> = []
+    if cl_bool(c, "hide_vanilla_reusable_engrams", true) && mods.contains(LETHALS_REUSABLES_MOD_ID) {
+        groups.push(HIDDEN_BY_REUSABLES.clone())
+    }
+    if cl_bool(c, "hide_vanilla_splus_engrams", true) && mods.contains(SPLUS_MOD_ID) {
+        groups.push(HIDDEN_BY_SPLUS_VANILLA.clone())
+        groups.push(HIDDEN_BY_SPLUS_INTEGRATED.clone())
+    }
+    let extra = lower_ascii(vstr(vget(c.doc, "extra_ini"), INI_GAME) ?? "")
+    let out: Vec<str> = []
+    let seen: std.Set<str> = Set.new()
+    for g in 0u64..groups.len() {
+        let classes = groups[g].split(" ")
+        for i in 0u64..classes.len() {
+            let cls = classes[i]
+            if !cls.is_empty() && !mentions(extra, cls) && seen.insert(cls.clone()) {
+                out.push(cls.clone())
+            }
+        }
+    }
+    out
+}
+
+/// `live-settings.kv` for one map: every hot-reloadable catalog scalar (its set value, else its
+/// default, so clearing a setting reverts it live), per-level stat indexes, hidden engrams and the
+/// auto-engram mode. Restart-only settings are never written.
+pub fn live_settings_text(c: Cluster, map: str) -> str {
+    let eff = effective_settings(c, map)
+    let values: std.Map<str, str> = Map.new()
+    for i in 0u64..eff.len() {
+        let (k, v) = eff[i]
+        values.insert(k.clone(), v.clone())
+    }
+    let out = std.bytes.Bytes.with_capacity(4096u64)
+    let seen: std.Set<str> = Set.new()
+    let all = catalog_items()
+    for i in 0u64..all.len() {
+        let item = all[i]
+        let mode = vstr(item, "apply_mode") ?? "restart"
+        let kind = vstr(item, "kind") ?? ""
+        if mode == "restart" || (kind != "number" && kind != "int" && kind != "bool") {
+            continue
+        }
+        let name = vstr(item, "name") ?? ""
+        let explicit = values.lookup(catalog_key(item))
+        if lower_ascii(name) == "overrideofficialdifficulty" {
+            if explicit is .Some(v) {
+                let n = std.num.parse_f64(v) catch { std.Malformed { .. } => 0.0 }
+                if n > 0.0 && seen.insert(lower_ascii(name)) {
+                    out.push_str("$name=$v\n")
+                }
+            }
+            continue
+        }
+        let value: str = match explicit {
+            .Some(v) => v,
+            .None => vstr(item, "default") ?? "",
+        }
+        if (explicit.is_some() || !value.is_empty()) && seen.insert(lower_ascii(name)) {
+            out.push_str("$name=$value\n")
+        }
+    }
+    for i in 0u64..eff.len() {
+        let (k, v) = eff[i]
+        let name = setting_name_of(k)
+        if lower_ascii(name).starts_with("perlevelstatsmultiplier_") && !v.trim().is_empty() && seen.insert(lower_ascii(name)) {
+            out.push_str("$name=${v.trim()}\n")
+        }
+    }
+    let hidden = hidden_engrams(c)
+    out.push_str("$LIVE_HIDDEN_ENGRAMS_KEY=${if hidden.is_empty() { "none" } else { std.text.join(hidden, ",") }}\n")
+    let mode = (vstr(c.doc, "auto_engrams") ?? "").trim()
+    if !mode.is_empty() {
+        out.push_str("$LIVE_AUTO_ENGRAMS_KEY=$mode\n")
+    }
+    if vbool(c.doc, "auto_engrams_include_tek") is .Some(tek) {
+        out.push_str("$LIVE_AUTO_ENGRAMS_TEK_KEY=${if tek { "true" } else { "false" }}\n")
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// A testmap from `<ark_dir>/testmaps/registry.json`, reachable over RCON like a cluster map.
+pub struct TestMap {
+    pub name: str,
+    pub log_file: str,
+    pub rcon_port: u16,
+    pub rcon_password: str,
+}
+
+pub fn find_testmap(ark_dir: str, name: str) -> Option<TestMap> needs { std.sys.Fs } {
+    if ark_dir.is_empty() {
+        return .None
+    }
+    let raw = read_opt_text(std.path.join(ark_dir, "testmaps/registry.json")) ?? ""
+    let maps = vget(jparse(raw), "maps")
+    let entry = vget(maps, name)
+    if !entry.is_object() {
+        return .None
+    }
+    .Some(TestMap {
+        name: vstr(entry, "name") ?? name,
+        log_file: vstr(entry, "log_file") ?? "$name.log",
+        rcon_port: to_port(vu64(entry, "rcon_port") ?? 0u64),
+        rcon_password: vstr(entry, "admin_password") ?? "",
+    })
+}

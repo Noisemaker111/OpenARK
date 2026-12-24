@@ -1,0 +1,641 @@
+namespace openark_panel
+
+// Commands that need files, processes, RCON and the clock but not the panel's database, so they
+// run on a worker and never stall the request loop.
+
+/// The person a command runs for, resolved from the live people list when the request arrived.
+pub struct Who {
+    pub name: str,
+    /// `Owner`, `Manager` or `Helper` on this server.
+    pub role: str,
+    pub rank: u8,
+    pub kept_friend: bool = false,
+    pub friends_console: bool = false,
+    pub owns_all: bool = false,
+    pub google_enabled: bool = false,
+    /// Sign-in emails from the panel database, for the Settings and Access pages.
+    pub owner_emails: Vec<str> = [],
+    pub friend_emails: Vec<str> = [],
+}
+
+pub shareable service AuditTrail {
+    /// Appends to `<ark_dir>/audit.log` now and queues the row for the panel database.
+    fn record(who: Who, action: str)
+    fn drain() -> Vec<AuditRow>
+    /// Notes that panel.json changed, so the panel database is brought up to date.
+    fn cluster_changed()
+    fn take_cluster_changed() -> bool
+}
+
+pub layer AuditTrailMem(ark_dir: str): AuditTrail needs { std.sys.Fs, std.sys.Clock } {
+    let queue: std.sync.Mutex<Vec<AuditRow>> = std.sync.Mutex.new<Vec<AuditRow>>(Vec.new())
+    let changed: std.sync.Mutex<bool> = std.sync.Mutex.new<bool>(false)
+
+    fn record(who: Who, action: str) {
+        let now = now_unix_s()
+        let role = lower_ascii(who.role)
+        let line = action.replace("\r", " ").replace("\n", " ")
+        if !ark_dir.is_empty() {
+            append_line(std.path.join(ark_dir, "audit.log"), "${format_backup_stamp(now)}\t${who.name}\t$role\t$line")
+        }
+        queue.with { mut q =>
+            q.push(AuditRow { at: now, actor: who.name.clone(), role: role.clone(), action: line.clone() })
+        }
+    }
+
+    fn drain() -> Vec<AuditRow> {
+        queue.with { mut q => std.mem.take(mut q) }
+    }
+
+    fn cluster_changed() {
+        changed.with { mut c => c = true }
+    }
+
+    fn take_cluster_changed() -> bool {
+        changed.with { mut c => std.mem.replace(mut c, false) }
+    }
+}
+
+/// Appends one line to a log file; a log that cannot be written never fails the command.
+pub fn append_line(path: str, line: str) needs { std.sys.Fs } {
+    if (try std.path.parent(path)) is .Ok(dir) {
+        std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => () }
+    }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Append) catch { std.sys.IoError { .. } => return }
+    let bytes = std.bytes.of_str("$line\n")
+    std.sys.Fs.write_all(fd, bytes.view_of()) catch { std.sys.IoError { .. } => () }
+    std.sys.Fs.close(move fd) catch { std.sys.IoError { .. } => () }
+}
+
+/// The last `lines` lines of a file (at most the final 4 MiB of it is read).
+pub fn tail_lines(path: str, lines: u64) -> Vec<str> needs { std.sys.Fs } {
+    let st = match (try std.sys.Fs.stat(path)) {
+        .Ok(v) => v,
+        .Err(_) => return [],
+    }
+    let window = 4_194_304u64
+    let from = if st.len > window { st.len - window } else { 0u64 }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => return [] }
+    let buf = std.bytes.Bytes.with_capacity(st.len - from)
+    let at = from
+    while at < st.len {
+        let got = std.sys.Fs.read_at(fd, at, st.len - at, mut buf) catch { std.sys.IoError { .. } => 0u64 }
+        if got == 0u64 {
+            break
+        }
+        at += got
+    }
+    std.sys.Fs.close(move fd) catch { std.sys.IoError { .. } => () }
+    let text = std.text.from_utf8_lossy(buf.view_of())
+    let all = text.lines()
+    let start = if all.len() > lines { all.len() - lines } else { 0u64 }
+    all.slice(start, all.len())
+}
+
+priv fn testmap_reply(tm: TestMap, command: str) -> str needs { RconExec } fails { CmdFail } {
+    let reply = RconExec.exec("127.0.0.1", tm.rcon_port, tm.rcon_password, command) catch {
+        e => fail cmd_fail(502u16, "${tm.name}: RCON ${std.text.show(e)}"),
+    }
+    reply
+}
+
+/// Runs one admin command on a map, or on every running map, with each one's reply.
+priv fn on_maps(c: Cluster, map: Option<str>, command: str) -> std.json.Value needs { std.sys.Process, RconExec } fails { CmdFail } {
+    let targets: Vec<str> = match map {
+        .Some(m) => [cl_resolve_map(c, m)?.map],
+        .None => running_maps(c),
+    }
+    if targets.is_empty() {
+        fail cmd_fail(502u16, "no map is running")
+    }
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..targets.len() {
+        let reply = match (try map_rcon(c, targets[i], command)) {
+            .Ok(r) => r,
+            .Err(e) => "(${e.message})",
+        }
+        out.push(jobj([("map", jstr(cl_title(c, targets[i]))), ("reply", jstr(reply))]))
+    }
+    jlist(out)
+}
+
+priv fn one_line(s: str) -> str { s.trim().replace("\r", " ").replace("\n", " ") }
+
+priv fn player_action(c: Cluster, who: Who, args: std.json.Value, what: str, rcon: str) -> std.json.Value needs { std.sys.Process, RconExec, AuditTrail } fails { CmdFail } {
+    let id = vstr(args, "steam_id") ?? ""
+    if !valid_mod_id(id) {
+        fail cmd_fail(400u16, "not a Steam id")
+    }
+    let map = vstr(args, "map")
+    AuditTrail.record(who, "$what $id on ${map ?? "every running map"}")
+    let target: Option<str> = if what == "kick" { map } else { Option<str>.None }
+    jobj([("replies", on_maps(c, target, "$rcon $id")?)])
+}
+
+priv fn start_job(c: Cluster, who: Who, kind: str, name: str, map: Option<str>, move maps: Vec<str>, all: bool, arg: str) -> std.json.Value needs { JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let id = JobBoard.begin(name, who.name, map)?
+    AuditTrail.record(who, name)
+    JobRunner.submit(JobSpec { id: id, kind: kind.clone(), maps: maps, all: all, arg: arg.clone(), cluster: c.clone() })
+    jobj([("ok", jbool(true)), ("job", juint(id))])
+}
+
+priv fn lifecycle(c: Cluster, who: Who, verb: str, target: str) -> std.json.Value needs { JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    if verb == "restart" && (target == "running" || target == "all") {
+        return start_job(c, who, "restart", "handover the running maps", .None, [], true, "")?
+    }
+    if target == "all" && verb == "start" {
+        let maps: Vec<str> = []
+        for i in 0u64..c.maps.len() {
+            maps.push(c.maps[i].map.clone())
+        }
+        return start_job(c, who, "start", "start every map", .None, maps, false, "")?
+    }
+    if target == "all" && verb == "stop" {
+        return start_job(c, who, "stop", "stop every map", .None, [], true, "")?
+    }
+    let m = cl_resolve_map(c, target)?
+    let label = if verb == "restart" { "handover ${m.title}" } else { "$verb ${m.title}" }
+    start_job(c, who, verb, label, .Some(m.map.clone()), [m.map.clone()], false, "")?
+}
+
+priv fn logs_cmd(c: Cluster, args: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { CmdFail } {
+    let n = vu64(args, "lines") ?? 60u64
+    let lines = if n < 1u64 { 1u64 } else if n > 5000u64 { 5000u64 } else { n }
+    if vstr(args, "map") is .Some(name) {
+        let (title, path) = match find_testmap(c.ark_dir, name) {
+            .Some(tm) => (tm.name.clone(), std.path.join(cl_saved_dir(c), "Logs/${tm.log_file}")),
+            .None => {
+                let m = cl_resolve_map(c, name)?
+                (m.title.clone(), cl_server_log(c, m.map))
+            }
+        }
+        return jobj([("map", jstr(title)), ("lines", jstrs(tail_lines(path, lines)))])
+    }
+    let server: Vec<std.json.Value> = []
+    let running = running_maps(c)
+    for i in 0u64..running.len() {
+        server.push(jobj([("map", jstr(cl_title(c, running[i]))), ("lines", jstrs(tail_lines(cl_server_log(c, running[i]), lines)))]))
+    }
+    jobj([
+        ("server", jlist(server)),
+        ("activity", jstrs(tail_lines(std.path.join(c.ark_dir, "audit.log"), 100u64))),
+        ("live_changes", jlist(live_changes(c, 100u64))),
+    ])
+}
+
+/// The newest gate live changes first.
+pub fn live_changes(c: Cluster, limit: u64) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    let raw = tail_lines(std.path.join(cl_gate_dir(c), "live-changes.jsonl"), limit)
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..raw.len() {
+        let row = jparse(raw[raw.len() - 1u64 - i])
+        if row.is_object() {
+            out.push(row)
+        }
+    }
+    out
+}
+
+priv fn kv_record(raw: str, key: str) -> str {
+    let lines = raw.lines()
+    for i in 0u64..lines.len() {
+        let prefix = "$key="
+        if lines[i].starts_with(prefix) {
+            return lines[i][prefix.len()..lines[i].len()].clone().trim()
+        }
+    }
+    ""
+}
+
+priv fn record_number(raw: str, key: str) -> u64 {
+    std.num.parse_u64(kv_record(raw, key)) catch { std.Malformed { .. } | std.Overflow { .. } => 0u64 }
+}
+
+priv fn record_files(dir: str, suffix: str) -> Vec<str> needs { std.sys.Fs } {
+    let entries = match (try std.sys.Fs.list(dir)) {
+        .Ok(v) => v,
+        .Err(_) => return [],
+    }
+    let out: Vec<str> = []
+    for i in 0u64..entries.len() {
+        if entries[i].name.ends_with(suffix) {
+            if read_opt_text(std.path.join(dir, entries[i].name)) is .Some(raw) {
+                out.push(raw)
+            }
+        }
+    }
+    out
+}
+
+priv fn newest_first(move rows: Vec<(u64, std.json.Value)>) -> Vec<std.json.Value> {
+    rows.sort_by { a, b =>
+        let (at, _) = a
+        let (bt, _) = b
+        if at > bt {
+            Ordering.Less
+        } else if at < bt {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..rows.len() {
+        let (_, v) = rows[i]
+        out.push(v.clone())
+    }
+    out
+}
+
+priv fn json_file(path: str) -> std.json.Value needs { std.sys.Fs } {
+    match read_opt_text(path) {
+        .Some(raw) => jparse(raw),
+        .None => jnull(),
+    }
+}
+
+/// Staging passes, blocked builds, the live-change log, per-map alerts and release pointers.
+priv fn gate_state(c: Cluster) -> std.json.Value needs { std.sys.Fs } {
+    let gate = cl_gate_dir(c)
+    let passes: Vec<(u64, std.json.Value)> = []
+    let raw_passes = record_files(std.path.join(gate, "passes"), ".pass")
+    for i in 0u64..raw_passes.len() {
+        let r = raw_passes[i]
+        let at = record_number(r, "passed_at")
+        let mod_id = kv_record(r, "mod_id")
+        passes.push((at, jobj([
+            ("kind", jstr(kv_record(r, "kind"))),
+            ("map", jstr(kv_record(r, "map"))),
+            ("hash", jstr(kv_record(r, "hash"))),
+            ("mod_id", if mod_id.is_empty() { jnull() } else { jstr(mod_id) }),
+            ("client_connected", jbool(kv_record(r, "client_connected") == "true")),
+            ("save_copied", jbool(kv_record(r, "save_copied") == "true")),
+            ("testmap", jstr(kv_record(r, "testmap"))),
+            ("passed_at", juint(at)),
+            ("by", jstr(kv_record(r, "by"))),
+            ("detail", jstr(kv_record(r, "detail"))),
+            ("client_kind", jstr(kv_record(r, "client_kind"))),
+        ])))
+    }
+    let blocked: Vec<(u64, std.json.Value)> = []
+    let raw_blocked = record_files(std.path.join(gate, "blocked"), ".block")
+    for i in 0u64..raw_blocked.len() {
+        let r = raw_blocked[i]
+        let at = record_number(r, "blocked_at")
+        let reason = kv_record(r, "reason")
+        blocked.push((at, jobj([
+            ("kind", jstr(kv_record(r, "kind"))),
+            ("hash", jstr(kv_record(r, "hash"))),
+            ("map", jstr(kv_record(r, "map"))),
+            ("reason", jstr(if reason.is_empty() { "blocked after crash" } else { reason })),
+            ("blocked_at", juint(at)),
+            ("crash_uptime_s", juint(record_number(r, "crash_uptime_s"))),
+        ])))
+    }
+    let alerts: Vec<std.json.Value> = []
+    for i in 0u64..c.maps.len() {
+        let dir = cl_map_dir(c, c.maps[i].map)
+        let refusal = json_file(std.path.join(dir, "gate-refusal.json"))
+        let rollback = json_file(std.path.join(dir, "last-rollback.json"))
+        let breaker = json_file(std.path.join(dir, "crash-breaker.json"))
+        if !refusal.is_null() || !rollback.is_null() || !breaker.is_null() {
+            alerts.push(jobj([
+                ("map", jstr(c.maps[i].map)),
+                ("title", jstr(c.maps[i].title)),
+                ("refusal", refusal),
+                ("last_rollback", rollback),
+                ("crash_breaker", breaker),
+            ]))
+        }
+    }
+    let releases = std.path.join(c.ark_dir, "releases")
+    let previous_web = std.sys.Fs.exists(std.path.join(releases, "ark.prev")) catch { std.sys.IoError { .. } => false }
+    jobj([
+        ("passes", jlist(newest_first(passes))),
+        ("blocked", jlist(newest_first(blocked))),
+        ("live_changes", jlist(live_changes(c, 100u64))),
+        ("alerts", jlist(alerts)),
+        ("live_release", json_file(std.path.join(releases, "live.json"))),
+        ("web_release", jobj([
+            ("current", json_file(std.path.join(releases, "current.json"))),
+            ("previous", json_file(std.path.join(releases, "prev.json"))),
+            ("prev_available", jbool(previous_web)),
+        ])),
+    ])
+}
+
+priv fn mtime_ns(path: str) -> Option<i64> needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(st) => .Some(st.modified.ns),
+        .Err(_) => .None,
+    }
+}
+
+/// Asks a running map for its wild-dino census and waits up to 4 s for a new one.
+priv fn dinos(c: Cluster, args: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { CmdFail } {
+    let m = cl_resolve_map(c, vstr(args, "map") ?? "")?
+    if !unit_is_active(m.map) {
+        fail cmd_fail(400u16, "${m.title} is stopped — start it to read its wild dino census.")
+    }
+    let dir = cl_map_dir(c, m.map)
+    let census = std.path.join(dir, "dino-census.json")
+    let request = std.path.join(dir, "dino-census.req")
+    let before = mtime_ns(census)
+    let fresh = match before {
+        .Some(t) => now_unix_s() - t / 1_000_000_000i64 <= 5i64,
+        .None => false,
+    }
+    let stale = false
+    let cached = vbool(args, "cached") ?? false
+    if !cached || !fresh {
+        write_text_atomic(request, "${std.text.show(now_unix_s())}\n") catch {
+            _ => fail cmd_fail(500u16, "could not ask ${m.title} for a census"),
+        }
+        let updated = loop (i: u64 = 0u64) {
+            let changed = match (before, mtime_ns(census)) {
+                (.Some(a), .Some(b)) => a != b,
+                (.None, .Some(_)) => true,
+                _ => false,
+            }
+            if changed {
+                break true
+            }
+            if i >= 40u64 {
+                break false
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000i64 })
+            continue(i + 1u64)
+        }
+        if !updated {
+            std.sys.Fs.remove(request) catch { std.sys.IoError { .. } => () }
+            if before.is_none() {
+                fail cmd_fail(400u16, "${m.title} did not write a wild dino census yet — wait a moment after deploy or check server logs.")
+            }
+            stale = true
+        }
+    }
+    let data = json_file(census)
+    if !data.is_object() {
+        fail cmd_fail(400u16, "couldn't read dino census for ${m.title}")
+    }
+    let out = if vhas(data, "map") { data.clone() } else { vset(data, "map", jstr(m.map)) }
+    let titled = if vhas(out, "title") { out } else { vset(out, "title", jstr(m.title)) }
+    let marked = vset(titled, "stale", jbool(stale))
+    if vbool(args, "all") ?? false { vset(marked, "show_all", jbool(true)) } else { marked }
+}
+
+/// Follows a job: returns when it ends, when new lines arrive (with `since`), or at the deadline.
+priv fn job_wait(args: std.json.Value) -> std.json.Value needs { JobBoard, std.sys.Clock } fails { CmdFail } {
+    let raw = vget(args, "id")
+    let text = raw.as_str() ?? raw.encode()
+    let id = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => fail cmd_fail(400u16, "bad job id $text") }
+    let since = vu64(args, "since")
+    let asked = vu64(args, "timeout_s") ?? 50u64
+    let limit = if asked > 300u64 { 300u64 } else { asked }
+    let deadline = std.sys.Clock.now() + limit * 1_000_000_000u64
+    loop {
+        let jobs = JobBoard.snapshot()
+        let found = for i in 0u64..jobs.len() {
+            if jobs[i].id == id {
+                break Option.Some(jobs[i].clone())
+            }
+        } else {
+            Option<JobView>.None
+        }
+        let .Some(job) = found else {
+            fail cmd_fail(404u16, "job ${std.text.show(id)} is gone (website restarted?); check the map with `ark status`")
+        }
+        let new_lines = match since {
+            .Some(n) => job.log.len() > n,
+            .None => false,
+        }
+        if !job.running || new_lines || std.sys.Clock.now() >= deadline {
+            return job_json(job, since ?? 0u64)
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000i64 })
+    }
+}
+
+priv fn backups_list(c: Cluster) -> std.json.Value needs { std.sys.Fs } {
+    let names = list_backup_names(c.ark_dir)
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..names.len() {
+        let size = match (try std.sys.Fs.stat(std.path.join(cl_backups_dir(c), names[i]))) {
+            .Ok(st) => st.len,
+            .Err(_) => 0u64,
+        }
+        out.push(jobj([("name", jstr(names[i])), ("size_mb", jfloat(size.to_f64() / 1048576.0))]))
+    }
+    jobj([("backups", jlist(out))])
+}
+
+priv fn checked_backup(args: std.json.Value) -> str fails { CmdFail } {
+    let name = vstr(args, "name") ?? ""
+    if !valid_backup_name(name) {
+        fail cmd_fail(400u16, "no such backup")
+    }
+    name
+}
+
+priv fn curl_text(args: Vec<str>) -> str needs { std.sys.Process } fails { CmdFail } {
+    let r = run_tool("curl", args, 130u64)
+    if r.code != 0i64 {
+        fail cmd_fail(502u16, "curl: ${r.stderr.trim()}")
+    }
+    r.stdout
+}
+
+/// Steam's public details for Workshop ids (up to 100).
+pub fn workshop_details(ids: Vec<str>) -> std.json.Value needs { std.sys.Process } fails { CmdFail } {
+    let wanted: Vec<str> = []
+    for i in 0u64..ids.len() {
+        if valid_mod_id(ids[i]) && wanted.len() < 100u64 {
+            wanted.push(ids[i].clone())
+        }
+    }
+    if wanted.is_empty() {
+        return jlist([])
+    }
+    let args: Vec<str> = ["-sS", "-m", "15", "--data", "itemcount=${std.text.show(wanted.len())}"]
+    for i in 0u64..wanted.len() {
+        args.push("--data")
+        args.push("publishedfileids[${std.text.show(i)}]=${wanted[i]}")
+    }
+    args.push("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/")
+    let details = vitems(vget(vget(jparse(curl_text(args)?), "response"), "publishedfiledetails"))
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..details.len() {
+        let d = details[i]
+        let size = vget(d, "file_size")
+        let bytes: Option<u64> = match size.as_u64() {
+            .Some(n) => Option.Some(n),
+            .None => match size.as_str() {
+                .Some(t) => Option.Some(std.num.parse_u64(t) catch { std.Malformed { .. } | std.Overflow { .. } => 0u64 }),
+                .None => Option<u64>.None,
+            },
+        }
+        out.push(jobj([
+            ("id", vget(d, "publishedfileid")),
+            ("title", vget(d, "title")),
+            ("preview", vget(d, "preview_url")),
+            ("app", vget(d, "consumer_app_id")),
+            ("size_mb", match bytes { .Some(n) => juint(n / 1_048_576u64), .None => jnull() }),
+            ("updated", vget(d, "time_updated")),
+            ("subscribers", vget(d, "lifetime_subscriptions")),
+            ("found", jbool((vu64(d, "result") ?? 0u64) == 1u64)),
+        ]))
+    }
+    jlist(out)
+}
+
+pub fn workshop_search_ids(page: str, limit: u64) -> Vec<str> {
+    let parts = page.split("filedetails/?id=")
+    let out: Vec<str> = []
+    for i in 1u64..parts.len() {
+        let part = parts[i]
+        let end = loop (k: u64 = 0u64) {
+            if k >= part.len() || part.byte(k) < 48u8 || part.byte(k) > 57u8 {
+                break k
+            }
+            continue(k + 1u64)
+        }
+        let id = part[0u64..end].clone()
+        if valid_mod_id(id) && !out.contains(id) {
+            out.push(id)
+            if out.len() >= limit {
+                break
+            }
+        }
+    }
+    out
+}
+
+priv fn workshop_search(query: str) -> std.json.Value needs { std.sys.Process } fails { CmdFail } {
+    let kept = std.bytes.Bytes.new()
+    for i in 0u64..query.len() {
+        let b = query.byte(i)
+        if (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 32u8 {
+            if kept.len() < 80u64 {
+                kept.push_byte(if b == 32u8 { 43u8 } else { b })
+            }
+        }
+    }
+    let q = kept.to_str() catch { std.Malformed { .. } => "" }
+    if q.replace("+", "").is_empty() {
+        return jlist([])
+    }
+    let page = curl_text(["-sSL", "-m", "15", "https://steamcommunity.com/workshop/browse/?appid=346110&browsesort=textsearch&section=readytouseitems&searchtext=$q"])?
+    workshop_details(workshop_search_ids(page, 12u64))?
+}
+
+/// Runs `ark <words> <argv>`, the tool the old panel ran for these, and returns what it printed.
+priv fn process_command(c: Cluster, who: Who, spec: CmdSpec, args: std.json.Value) -> std.json.Value needs { std.sys.Process, AuditTrail } fails { CmdFail } {
+    let argv = render_argv(spec, args)?
+    AuditTrail.record(who, "ark ${spec.name} ${std.text.join(argv, " ")}".trim())
+    let full: Vec<str> = ["ARK_CONFIG=${panel_json_path(c.ark_dir)}", std.path.join(c.ark_dir, "bin/ark")]
+    let words = spec.name.split(" ")
+    for i in 0u64..words.len() {
+        full.push(words[i].clone())
+    }
+    for i in 0u64..argv.len() {
+        full.push(argv[i].clone())
+    }
+    let r = run_tool("env", full, 1800u64)
+    let text = "${r.stdout}${r.stderr}"
+    let code = std.text.show(r.code)
+    if r.code != 0i64 {
+        fail cmd_fail(422u16, "${text.trim()}\n(`ark ${spec.name}` exited with $code)")
+    }
+    jobj([("ok", jbool(true)), ("code", jint(r.code)), ("output", jstr(text))])
+}
+
+/// Every `work` and `process` row. `args` already passed [[check_args]].
+pub fn run_work_command(spec: CmdSpec, args: std.json.Value, who: Who, c: Cluster) -> std.json.Value needs { std.sys.Fs, PanelEnv, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let name = spec.name
+    if spec.runs == "terminal" {
+        fail cmd_fail(400u16, "`ark $name` needs a terminal; run it on the box")
+    }
+    if spec.runs == "process" {
+        return process_command(c, who, spec, args)?
+    }
+    if name == "start" || name == "stop" || name == "restart" {
+        return lifecycle(c, who, name, vstr(args, "map") ?? "")?
+    }
+    if name == "save" {
+        let m = cl_resolve_map(c, vstr(args, "map") ?? "")?
+        AuditTrail.record(who, "save ${m.title}")
+        return jobj([("reply", jstr(map_rcon(c, m.map, "SaveWorld")?))])
+    }
+    if name == "say" {
+        let message = one_line(vstr(args, "message") ?? "")
+        AuditTrail.record(who, "broadcast: $message")
+        return jobj([("replies", on_maps(c, .None, "Broadcast $message (${who.name})")?)])
+    }
+    if name == "run" {
+        let target = vstr(args, "map") ?? ""
+        let command = one_line(vstr(args, "command") ?? "")
+        AuditTrail.record(who, "console ($target): $command")
+        if find_testmap(c.ark_dir, target) is .Some(tm) {
+            let reply = testmap_reply(tm, command)?
+            return jobj([("replies", jlist([jobj([("map", jstr(tm.name)), ("reply", jstr(reply))])]))])
+        }
+        let map: Option<str> = if target == "all" { Option<str>.None } else { Option.Some(target.clone()) }
+        return jobj([("replies", on_maps(c, map, command)?)])
+    }
+    if name == "player kick" {
+        return player_action(c, who, args, "kick", "KickPlayer")?
+    }
+    if name == "player ban" {
+        return player_action(c, who, args, "ban", "BanPlayer")?
+    }
+    if name == "player unban" {
+        return player_action(c, who, args, "unban", "UnbanPlayer")?
+    }
+    if name == "dinos" {
+        return dinos(c, args)?
+    }
+    if name == "logs" {
+        return logs_cmd(c, args)?
+    }
+    if name == "job wait" {
+        return job_wait(args)?
+    }
+    if name == "update" {
+        return start_job(c, who, "update", "update", .None, [], true, "")?
+    }
+    if name == "backup" {
+        let reason = vstr(args, "reason") ?? "manual"
+        if !valid_backup_reason(reason) {
+            fail cmd_fail(400u16, "backup reason may only contain letters, numbers, '-', '_' and '.'")
+        }
+        return start_job(c, who, "backup", "backup", .None, [], true, reason)?
+    }
+    if name == "backups" {
+        return backups_list(c)
+    }
+    if name == "backup restore" {
+        let file = checked_backup(args)?
+        return start_job(c, who, "restore", "restore $file", .None, [], true, file)?
+    }
+    if name == "backup delete" {
+        let file = checked_backup(args)?
+        AuditTrail.record(who, "delete backup $file")
+        std.sys.Fs.remove(std.path.join(cl_backups_dir(c), file)) catch {
+            std.sys.IoError { .. } => fail cmd_fail(404u16, "no such backup"),
+        }
+        return jobj([("ok", jbool(true))])
+    }
+    if name == "gate state" {
+        return gate_state(c)
+    }
+    if name == "workshop search" {
+        return jobj([("items", workshop_search(vstr(args, "query") ?? "")?)])
+    }
+    if name == "workshop info" {
+        return jobj([("items", workshop_details(vstr_items(vget(args, "ids")))?)])
+    }
+    if name == "client-feed" {
+        return client_feed(c)?
+    }
+    run_settings_command(spec, args, who, c)?
+}

@@ -1,0 +1,165 @@
+namespace openark_panel
+
+// `client-feed`: moves `<ark_dir>/client`'s signed payload to the latest public OpenARK release,
+// verifying the Ed25519 signature and the DLL's size and SHA-256 before anything is renamed in.
+
+priv const RELEASES: str = "https://github.com/Noisemaker111/OpenARK/releases"
+priv const RELEASE_PUBKEY_HEX: str = "b8a1f590202cc78369a8e33567d8833cf53f3534cc045b7f266e6181d2103a96"
+
+pub struct PayloadManifest {
+    pub version: u64,
+    pub sha256: str,
+    pub size: u64,
+    pub abi: u64,
+    pub min_loader: u64,
+    pub built_at: u64,
+    pub note: str,
+    pub sig: str,
+}
+
+priv fn hex_value(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 {
+        return .Some(b - 48u8)
+    }
+    if b >= 97u8 && b <= 102u8 {
+        return .Some(b - 87u8)
+    }
+    if b >= 65u8 && b <= 70u8 {
+        return .Some(b - 55u8)
+    }
+    .None
+}
+
+priv fn hex_bytes(text: str, len: u64) -> Option<Vec<u8>> {
+    let t = text.trim()
+    if t.len() != len * 2u64 {
+        return .None
+    }
+    let out: Vec<u8> = []
+    for i in 0u64..len {
+        let .Some(hi) = hex_value(t.byte(i * 2u64)) else { return .None }
+        let .Some(lo) = hex_value(t.byte(i * 2u64 + 1u64)) else { return .None }
+        out.push(hi * 16u8 + lo)
+    }
+    .Some(out)
+}
+
+pub fn parse_manifest(raw: str) -> Option<PayloadManifest> {
+    let v = jparse(raw)
+    let .Some(version) = vu64(v, "version") else { return .None }
+    let .Some(sha) = vstr(v, "sha256") else { return .None }
+    let .Some(size) = vu64(v, "size") else { return .None }
+    let .Some(abi) = vu64(v, "abi") else { return .None }
+    let .Some(sig) = vstr(v, "sig") else { return .None }
+    .Some(PayloadManifest {
+        version: version,
+        sha256: lower_ascii(sha.trim()),
+        size: size,
+        abi: abi,
+        min_loader: vu64(v, "min_loader") ?? 1u64,
+        built_at: vu64(v, "built_at") ?? 0u64,
+        note: vstr(v, "note") ?? "",
+        sig: lower_ascii(sig.trim()),
+    })
+}
+
+/// The exact bytes the release owner signs (`ark_contracts::release::SigningChallenge`).
+pub fn signing_text(m: PayloadManifest) -> str {
+    let note = m.note.replace("\r", " ").replace("\n", " ").trim()
+    "ark-render-payload-v1\nversion=${std.text.show(m.version)}\nsha256=${m.sha256}\nsize=${std.text.show(m.size)}\nabi=${std.text.show(m.abi)}\nmin_loader=${std.text.show(m.min_loader)}\nbuilt_at=${std.text.show(m.built_at)}\nnote=$note\n"
+}
+
+/// Refuses a manifest whose ABI this loader can't run, whose size or hash differ from the DLL's,
+/// or whose signature does not verify under `pubkey_hex`.
+pub fn verify_payload(m: PayloadManifest, dll: [u8], pubkey_hex: str) fails { CmdFail } {
+    if m.version == 0u64 {
+        fail cmd_fail(502u16, "client manifest has no version")
+    }
+    if m.abi != 1u64 || m.min_loader > 1u64 {
+        fail cmd_fail(502u16, "client manifest needs a newer loader")
+    }
+    if m.size == 0u64 || m.size != dll.len() {
+        fail cmd_fail(502u16, "client manifest size does not match the DLL")
+    }
+    if hex_lower_32(std.crypto.sha256(dll)) != m.sha256 {
+        fail cmd_fail(502u16, "client manifest sha256 does not match the DLL")
+    }
+    let .Some(key_bytes) = hex_bytes(pubkey_hex, 32u64) else { fail cmd_fail(502u16, "bad signing public key") }
+    let .Some(sig) = hex_bytes(m.sig, 64u64) else { fail cmd_fail(502u16, "bad manifest signature hex") }
+    let key: [u8; 32] = [0u8; 32]
+    for i in 0u64..32u64 {
+        key[i] = key_bytes[i]
+    }
+    let message = std.bytes.of_str(signing_text(m))
+    if std.crypto.ed25519_verify_bytes(key, message.view_of(), sig.view_of()) != std.crypto.SignatureCheck.Valid {
+        fail cmd_fail(502u16, "Ed25519 signature verification FAILED for client payload manifest")
+    }
+}
+
+priv fn fetch(args: Vec<str>) -> str needs { std.sys.Process } fails { CmdFail } {
+    let r = run_tool("curl", args, 130u64)
+    if r.code != 0i64 {
+        fail cmd_fail(502u16, "release download failed: ${r.stderr.trim()}")
+    }
+    r.stdout
+}
+
+priv fn put_bytes(path: str, bytes: [u8]) needs { std.sys.Fs } fails { CmdFail } {
+    std.sys.Fs.write_atomic(path, bytes) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not write $path") }
+}
+
+priv fn signing_key_hex(client_dir: str) -> str needs { std.sys.Fs } {
+    match read_opt_text(std.path.join(client_dir, "loader.json")) {
+        .Some(raw) => match vstr(jparse(raw), "pubkey") {
+            .Some(hex) => if hex.trim().is_empty() { RELEASE_PUBKEY_HEX } else { hex },
+            .None => RELEASE_PUBKEY_HEX,
+        },
+        .None => RELEASE_PUBKEY_HEX,
+    }
+}
+
+/// Publishes a verified payload where maps and old loaders look for it.
+pub fn publish_payload(client_dir: str, manifest_json: str, dll_path: str) -> u64 needs { std.sys.Fs } fails { CmdFail } {
+    let dll = std.sys.Fs.read(dll_path) catch { std.sys.IoError { .. } => fail cmd_fail(502u16, "the downloaded DLL is missing") }
+    let .Some(m) = parse_manifest(manifest_json) else { fail cmd_fail(502u16, "release manifest is incomplete") }
+    verify_payload(m, dll.view_of(), signing_key_hex(client_dir))?
+    let dir = std.path.join(client_dir, "payloads")
+    std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not create $dir") }
+    let v = std.text.show(m.version)
+    put_bytes(std.path.join(dir, "v$v.dll"), dll.view_of())?
+    let gz = std.compress.gzip.compress(dll.view_of())
+    put_bytes(std.path.join(dir, "v$v.dll.gz"), gz.view_of())?
+    let text = std.bytes.of_str(manifest_json)
+    put_bytes(std.path.join(dir, "v$v.json"), text.view_of())?
+    put_bytes(std.path.join(client_dir, "payload-latest.json"), text.view_of())?
+    m.version
+}
+
+pub fn client_feed(c: Cluster) -> std.json.Value needs { std.sys.Fs, std.sys.Process } fails { CmdFail } {
+    let client_dir = std.path.join(c.ark_dir, "client")
+    let effective = fetch(["-sSfL", "-m", "30", "-o", "/dev/null", "-w", "%{url_effective}", "$RELEASES/latest"])?.trim()
+    let parts = effective.split("/tag/")
+    let tag = if parts.len() < 2u64 { "" } else { parts[parts.len() - 1u64].clone() }
+    if tag.is_empty() || tag.len() > 64u64 || tag.contains("/") || tag.contains("..") {
+        fail cmd_fail(502u16, "no release tag in redirect $effective")
+    }
+    let manifest = fetch(["-sSfL", "-m", "120", "-H", "Cache-Control: no-cache", "$RELEASES/download/$tag/ark-payload.manifest.json"])?
+    let .Some(m) = parse_manifest(manifest) else { fail cmd_fail(502u16, "release manifest has no version") }
+    let feed = match read_opt_text(std.path.join(client_dir, "payload-latest.json")) {
+        .Some(raw) => vu64(jparse(raw), "version") ?? 0u64,
+        .None => 0u64,
+    }
+    if m.version <= feed {
+        return jobj([("published", jbool(false)), ("feed", juint(feed)), ("release", juint(m.version))])
+    }
+    std.sys.Fs.make_dir_all(client_dir) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not create $client_dir") }
+    let tmp = std.path.join(client_dir, ".feed-v${std.text.show(m.version)}.dll")
+    let _ = fetch(["-sSfL", "-m", "120", "-o", tmp.clone(), "$RELEASES/download/$tag/ark-payload.dll"])?
+    let published = try publish_payload(client_dir, manifest, tmp)
+    std.sys.Fs.remove(tmp) catch { std.sys.IoError { .. } => () }
+    let to = match published {
+        .Ok(v) => v,
+        .Err(e) => fail cmd_fail(e.status, e.message),
+    }
+    jobj([("published", jbool(true)), ("from", juint(feed)), ("feed", juint(to))])
+}

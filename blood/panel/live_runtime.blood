@@ -378,11 +378,13 @@ pub layer PanelExchange(
     shared: std.sync.Shared<std.sync.Mutex<StatusCacheState>>,
     heartbeat_ms: u64,
     max_clients: u64,
-): http.Exchange needs { http.App, sql.Db, PanelPaths, std.sys.Clock } {
+    google_enabled: bool,
+): http.Exchange needs { http.App, sql.Db, PanelPaths, StatusCache, RconExec, JobBoard, JobRunner, AuditTrail, PanelEnv, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random } {
     let table: std.sync.Mutex<SseClientsTable> = std.sync.Mutex.new<SseClientsTable>(SseClientsTable {})
 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         http.App.routes(mut b)?
+        register_command_routes(mut b)?
     }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -437,6 +439,14 @@ pub layer PanelExchange(
                 .Err(_) => http.ResponseHead.sse(),
             }
             return http.Outcome.Pull { head: move head, flight: http.FlightId.new(conn_key) }
+        }
+        let path = request_path(req)
+        if is_command_request(req.method(), path) {
+            // Worker-plan routes land here only when no worker lane is provided (mock mode, tests).
+            if is_reactor_command(req.method(), path) {
+                return http.Outcome.Reply(serve_reactor_command(req, google_enabled))
+            }
+            return http.Outcome.Reply(serve_general_command(req, google_enabled))
         }
         http.Outcome.Reply(http.App.handle(mut req))
     }

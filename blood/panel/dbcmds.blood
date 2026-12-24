@@ -1,0 +1,504 @@
+namespace openark_panel
+
+// Commands whose data lives in the panel database: players, access, friends and people.
+
+priv fn store_fail(e: StoreError) -> CmdFail {
+    let out = map_store_err(e.clone())
+    cmd_fail(http.Status.status(out), panel_error_message(out))
+}
+
+priv fn people_fail(e: PeopleError) -> CmdFail {
+    let out = map_people_err(e.clone())
+    cmd_fail(http.Status.status(out), panel_error_message(out))
+}
+
+pub fn panel_error_message(e: PanelError) -> str {
+    match e {
+        PanelError.Unauthorized => "sign in first",
+        PanelError.Forbidden { message }
+        | PanelError.BadRequest { message }
+        | PanelError.NotFound { message }
+        | PanelError.BadGateway { message }
+        | PanelError.Internal { message } => message.clone(),
+    }
+}
+
+priv fn client_label(version: u64) -> str {
+    if version < 1000u64 {
+        "old v${std.text.show(version)}"
+    } else {
+        let major = version / 1_000_000u64
+        let minor = (version / 1000u64) % 1000u64
+        "v${std.text.show(major)}.${std.text.show(minor)}.${std.text.show(version % 1000u64)}"
+    }
+}
+
+/// Each online player with the OpenARK client its map reported (`live-mods.json`, by name).
+pub fn players_with_clients(players: Vec<RconPlayer>, receipt: std.json.Value, owner: bool) -> Vec<std.json.Value> {
+    let known = vitems(vget(receipt, "players"))
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..players.len() {
+        let p = players[i]
+        let found = for k in 0u64..known.len() {
+            if (vstr(known[k], "name") ?? "") == p.name {
+                break Option.Some(known[k].clone())
+            }
+        } else {
+            Option<std.json.Value>.None
+        }
+        let rec = found ?? jnull()
+        let client = match (vu64(rec, "payload_version"), vstr(rec, "status")) {
+            (.Some(v), _) => client_label(v),
+            (.None, .Some(s)) => if s == "no DLL" { "no OpenARK" } else { "OpenARK, no version" },
+            (.None, .None) => "",
+        }
+        let id = if p.id.is_empty() { p.steam_id.clone() } else { p.id.clone() }
+        let row = jobj([("name", jstr(p.name)), ("id", jstr(id)), ("steam_id", jstr(p.steam_id)), ("client", jstr(client))])
+        if owner {
+            if vstr(rec, "client_dir") is .Some(dir) {
+                row = vset(row, "client_dir", jstr(dir))
+            }
+        }
+        out.push(row)
+    }
+    out
+}
+
+priv struct LiveMapPlayers {
+    map: str,
+    title: str,
+    state: str,
+    players: Vec<RconPlayer>,
+}
+
+priv fn live_players() -> Vec<LiveMapPlayers> needs { sql.Db, StatusCache } fails { CmdFail } {
+    let maps = match (try list_maps()) {
+        .Ok(v) => v,
+        .Err(e) => fail store_fail(e),
+    }
+    let out: Vec<LiveMapPlayers> = []
+    for i in 0u64..maps.len() {
+        let m = maps[i]
+        let port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+        let polled = StatusCache.read_map_poll(m.map, map_unit_name(m.map), m.rcon_host, port, m.rcon_password)
+        out.push(LiveMapPlayers { map: m.map.clone(), title: m.title.clone(), state: polled.state, players: polled.players })
+    }
+    out
+}
+
+pub fn players_command(who: Who) -> std.json.Value needs { sql.Db, StatusCache, PanelPaths, std.sys.Fs } fails { CmdFail } {
+    let ark_dir = PanelPaths.ark_dir()
+    let maps = live_players()?
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..maps.len() {
+        let m = maps[i]
+        if m.state != "online" {
+            continue
+        }
+        let receipt = if ark_dir.is_empty() { jnull() } else { jparse(read_opt_text(std.path.join(ark_dir, "maps/${m.map}/live-mods.json")) ?? "") }
+        out.push(jobj([("map", jstr(m.map)), ("title", jstr(m.title)), ("players", jlist(players_with_clients(m.players.clone(), receipt, who.rank >= 3u8)))]))
+    }
+    jobj([("maps", jlist(out))])
+}
+
+priv fn friend_json(e: FriendRecord) -> std.json.Value {
+    jparse(std.json.encode(e))
+}
+
+priv fn friend_before(a: FriendRecord, b: FriendRecord) -> std.Ordering {
+    let ra: u8 = if a.status == STATUS_ALLOWED { 0u8 } else { 1u8 }
+    let rb: u8 = if b.status == STATUS_ALLOWED { 0u8 } else { 1u8 }
+    if ra != rb {
+        return if ra < rb { std.Ordering.Less } else { std.Ordering.Greater }
+    }
+    let pa = a.last_played_at ?? 0i64
+    let pb = b.last_played_at ?? 0i64
+    if pa != pb {
+        return if pa > pb { std.Ordering.Less } else { std.Ordering.Greater }
+    }
+    if a.added_at != b.added_at {
+        return if a.added_at > b.added_at { std.Ordering.Less } else { std.Ordering.Greater }
+    }
+    lower_ascii(a.name).cmp(lower_ascii(b.name))
+}
+
+pub fn friends_list_command() -> std.json.Value needs { sql.Db, StatusCache } fails { CmdFail } {
+    let damaged = (try get_config(CFG_FRIENDS_DAMAGED)) is .Ok(.Some("1"))
+    let password = match (try get_config(CFG_SERVER_PASSWORD)) {
+        .Ok(v) => v ?? "",
+        .Err(e) => fail store_fail(e),
+    }
+    let entries: Vec<FriendRecord> = if damaged {
+        []
+    } else {
+        match (try list_friends()) {
+            .Ok(v) => v,
+            .Err(e) => fail store_fail(e),
+        }
+    }
+    entries.sort_by(friend_before)
+    let rows: Vec<std.json.Value> = []
+    let allowed = 0u64
+    for i in 0u64..entries.len() {
+        if entries[i].status == STATUS_ALLOWED {
+            allowed += 1u64
+        }
+        rows.push(friend_json(entries[i]))
+    }
+    let online: Vec<std.json.Value> = []
+    let maps = live_players()?
+    for i in 0u64..maps.len() {
+        let m = maps[i]
+        for k in 0u64..m.players.len() {
+            let p = m.players[k]
+            let id = if p.id.is_empty() { p.steam_id.clone() } else { p.id.clone() }
+            online.push(jobj([("name", jstr(p.name)), ("id", jstr(id)), ("map", jstr(m.title))]))
+        }
+    }
+    let total = entries.len()
+    jobj([
+        ("ok", jbool(true)),
+        ("entries", jlist(rows)),
+        ("allowed_count", juint(allowed)),
+        ("removed_count", juint(total - allowed)),
+        ("damaged", jbool(damaged)),
+        ("damaged_error", if damaged { jstr("the friends list could not be read") } else { jnull() }),
+        ("server_password_set", jbool(!password.is_empty())),
+        ("server_password", jstr(password)),
+        ("online_players", jlist(online)),
+    ])
+}
+
+priv fn export_friends() needs { sql.Db, PanelPaths, std.sys.Fs } fails { CmdFail } {
+    if PanelPaths.friends_json_path() is .Some(target) {
+        if !target.is_empty() {
+            match (try export_friends_json_atomic(target)) {
+                .Ok(_) => (),
+                .Err(e) => fail store_fail(e),
+            }
+        }
+    }
+}
+
+priv fn audit_db(who: Who, action: str) needs { sql.Db, std.sys.Clock } fails { CmdFail } {
+    match (try record_audit(who.name, lower_ascii(who.role), action, now_unix_s())) {
+        .Ok(_) => (),
+        .Err(e) => fail store_fail(e),
+    }
+}
+
+/// The SteamID64 inside a bare id or a `steamcommunity.com/profiles/<id>` address.
+pub fn extract_steam64(text: str) -> Option<str> {
+    let s = text.trim()
+    let marker = "steamcommunity.com/profiles/"
+    let at = lower_ascii(s).find(marker) catch { std.NotFound { .. } => std.u64.MAX }
+    let from = if at == std.u64.MAX { 0u64 } else { at + marker.len() }
+    let end = loop (k: u64 = from) {
+        if k >= s.len() || s.byte(k) < 48u8 || s.byte(k) > 57u8 {
+            break k
+        }
+        continue(k + 1u64)
+    }
+    if end - from != 17u64 {
+        return .None
+    }
+    if at == std.u64.MAX && (end != s.len() || !s.starts_with("7656")) {
+        return .None
+    }
+    .Some(s[from..end].clone())
+}
+
+priv fn between(text: str, start: str, end: str) -> str {
+    let parts = text.split(start)
+    if parts.len() < 2u64 {
+        return ""
+    }
+    let rest = parts[1u64].split(end)
+    if rest.is_empty() { "" } else { rest[0u64].clone().replace("<![CDATA[", "").replace("]]>", "").trim() }
+}
+
+/// `(steam_id, display_name)` from a public profile's XML, or `.None`.
+priv fn steam_profile(url: str) -> Option<(str, str)> needs { std.sys.Process } {
+    let r = run_tool("curl", ["-sSL", "-m", "10", "--fail", url.clone()], 15u64)
+    if r.code != 0i64 {
+        return .None
+    }
+    let id = between(r.stdout, "<steamID64>", "</steamID64>")
+    if id.is_empty() {
+        return .None
+    }
+    .Some((id, between(r.stdout, "<steamID>", "</steamID>")))
+}
+
+priv fn resolve_player(input: str, name: str) -> (u64, str) needs { std.sys.Process } fails { CmdFail } {
+    let s = input.trim()
+    if s.is_empty() {
+        fail cmd_fail(400u16, "Enter a SteamID64, Steam profile URL, or Steam vanity name.")
+    }
+    let id_text: str = ""
+    let resolved = name.clone()
+    if extract_steam64(s) is .Some(id) {
+        if resolved.is_empty() {
+            if steam_profile("https://steamcommunity.com/profiles/$id/?xml=1") is .Some(found) {
+                let (_, n) = found
+                resolved = sanitize_name(n)
+            }
+        }
+        id_text = id
+    } else {
+        let marker = "steamcommunity.com/id/"
+        let at = lower_ascii(s).find(marker) catch { std.NotFound { .. } => std.u64.MAX }
+        let vanity = if at != std.u64.MAX {
+            let rest = s[at + marker.len()..s.len()].clone()
+            let end = loop (k: u64 = 0u64) {
+                if k >= rest.len() || rest.byte(k) == 47u8 || rest.byte(k) == 63u8 || rest.byte(k) == 35u8 {
+                    break k
+                }
+                continue(k + 1u64)
+            }
+            rest[0u64..end].clone().trim()
+        } else if !s.contains(" ") && !s.contains("/") && s.len() <= 40u64 {
+            s.clone()
+        } else {
+            fail cmd_fail(400u16, "Could not parse Steam ID or profile URL.")
+        }
+        let plain = for k in 0u64..vanity.len() {
+            let b = vanity.byte(k)
+            if !((b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8 || b == 45u8) {
+                break false
+            }
+        } else {
+            !vanity.is_empty()
+        }
+        if !plain {
+            fail cmd_fail(400u16, "Invalid Steam vanity name.")
+        }
+        let .Some(found) = steam_profile("https://steamcommunity.com/id/$vanity/?xml=1") else {
+            fail cmd_fail(400u16, "Could not find Steam profile '$vanity'. Try pasting their 17-digit SteamID64.")
+        }
+        let (id, n) = found
+        id_text = id.clone()
+        if resolved.is_empty() {
+            resolved = sanitize_name(n)
+        }
+    }
+    let steam_id = match (try parse_steam64(id_text)) {
+        .Ok(v) => v,
+        .Err(_) => fail cmd_fail(400u16, "Enter a valid 17-digit SteamID64."),
+    }
+    (steam_id, resolved)
+}
+
+pub fn friends_change_command(name: str, args: std.json.Value, who: Who) -> std.json.Value needs { sql.Db, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CmdFail } {
+    let now = now_unix_s()
+    let entry = if name == "friends add" {
+        let (steam_id, display) = resolve_player(vstr(args, "player") ?? "", sanitize_name(vstr(args, "name") ?? ""))?
+        match (try upsert_allowed_friend(steam_id, display, who.name, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail store_fail(e),
+        }
+    } else {
+        let steam_id = match (try parse_steam64(vstr(args, "steam_id") ?? vstr(args, "steam-id") ?? "")) {
+            .Ok(v) => v,
+            .Err(_) => fail cmd_fail(400u16, "Enter a valid 17-digit SteamID64."),
+        }
+        if name == "friends remove" {
+            match (try remove_friend(steam_id, who.name, now)) {
+                .Ok(v) => v,
+                .Err(e) => fail store_fail(e),
+            }
+        } else {
+            match (try allow_friend_again(steam_id, who.name, now)) {
+                .Ok(v) => v,
+                .Err(e) => fail store_fail(e),
+            }
+        }
+    }
+    export_friends()?
+    audit_db(who, name)?
+    jobj([("ok", jbool(true)), ("entry", friend_json(entry))])
+}
+
+priv fn server_list(args: std.json.Value) -> Option<Vec<str>> {
+    if vget(args, "servers").is_array() { .Some(vstr_items(vget(args, "servers"))) } else { Option<Vec<str>>.None }
+}
+
+pub fn people_command(name: str, args: std.json.Value, caller: ResolvedCaller) -> std.json.Value needs { sql.Db, std.sys.Clock, std.sys.Random } fails { CmdFail } {
+    if name == "people" {
+        let list = match (try build_people_list_resp(caller)) {
+            .Ok(v) => v,
+            .Err(e) => fail cmd_fail(http.Status.status(e), panel_error_message(e)),
+        }
+        return jparse(std.json.encode(list))
+    }
+    let now = now_unix_s()
+    if name == "people add" {
+        let email = vstr(args, "email")
+        let (person, token) = match (try people_add_record(vstr(args, "who") ?? "", email, vstr(args, "role") ?? "", server_list(args), caller.name, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail people_fail(e),
+        }
+        return jobj([("ok", jbool(true)), ("id", jstr(person.id)), ("name", jstr(person.name)), ("invite", jstr("/invite/$token"))])
+    }
+    let id = vstr(args, "id") ?? ""
+    if name == "people set" {
+        let _ = match (try people_set_record(id, vstr(args, "role") ?? "", server_list(args), caller.name, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail people_fail(e),
+        }
+        return jobj([("ok", jbool(true))])
+    }
+    if name == "people remove" {
+        let _ = match (try people_remove_record(id, caller.name, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail people_fail(e),
+        }
+        return jobj([("ok", jbool(true))])
+    }
+    let (_, token, expires) = match (try people_relink_record(id, caller.name, now)) {
+        .Ok(v) => v,
+        .Err(e) => fail people_fail(e),
+    }
+    jobj([("ok", jbool(true)), ("invite", jstr("/invite/$token")), ("expires_at", jint(expires))])
+}
+
+/// Emails of all-server Owners and Managers: the two Google sign-in lists.
+pub fn access_emails() -> (Vec<str>, Vec<str>) needs { sql.Db } fails { CmdFail } {
+    let people = match (try list_people_records()) {
+        .Ok(v) => v,
+        .Err(e) => fail people_fail(e),
+    }
+    let owners: Vec<str> = []
+    let friends: Vec<str> = []
+    for i in 0u64..people.len() {
+        let p = people[i]
+        if p.email is .Some(email) {
+            if has_cluster_role(p.grants, ROLE_CANON_OWNER) {
+                owners.push(email.clone())
+            }
+            if has_cluster_role(p.grants, ROLE_CANON_MANAGER) {
+                friends.push(email.clone())
+            }
+        }
+    }
+    (owners, friends)
+}
+
+priv fn has_cluster_role(grants: Vec<Grant>, role: str) -> bool {
+    for i in 0u64..grants.len() {
+        if grants[i].server.is_none() && role_rank(grants[i].role) == role_rank(role) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn email_list(args: std.json.Value, key: str, current: Vec<str>) -> Vec<str> fails { CmdFail } {
+    let v = vget(args, key)
+    if v.is_null() {
+        return current.clone()
+    }
+    if !v.is_array() {
+        fail cmd_fail(400u16, "access set: invalid arguments ($key must be a JSON list)")
+    }
+    let out: Vec<str> = []
+    let items = vstr_items(v)
+    for i in 0u64..items.len() {
+        let email = lower_ascii(items[i].trim())
+        if !email.is_empty() && !out.contains(email) {
+            out.push(email)
+        }
+    }
+    out
+}
+
+/// Replaces the owner and friend sign-in lists, keeping everyone who was added by hand.
+pub fn access_set_command(args: std.json.Value, caller: ResolvedCaller, who: Who) -> std.json.Value needs { sql.Db, std.sys.Clock } fails { CmdFail } {
+    if vbool(args, "allow_password_login") == .Some(true) {
+        fail cmd_fail(400u16, "this panel signs people in with Google or invite links only; password login is not available")
+    }
+    let (old_owners, old_friends) = access_emails()?
+    let owners = email_list(args, "owner_emails", old_owners.clone())?
+    let friends = email_list(args, "friend_emails", old_friends.clone())?
+    if caller.email is .Some(mine) {
+        let me = lower_ascii(mine)
+        if !owners.contains(me) {
+            owners.push(me)
+        }
+    }
+    if owners.is_empty() {
+        fail cmd_fail(400u16, "someone has to stay Owner of every server")
+    }
+    let listed: Vec<str> = []
+    for i in 0u64..old_owners.len() {
+        listed.push(lower_ascii(old_owners[i]))
+    }
+    for i in 0u64..old_friends.len() {
+        listed.push(lower_ascii(old_friends[i]))
+    }
+    let people = match (try list_people_records()) {
+        .Ok(v) => v,
+        .Err(e) => fail people_fail(e),
+    }
+    let done: std.Set<str> = Set.new()
+    for i in 0u64..people.len() {
+        let p = people[i]
+        let email = lower_ascii(p.email.clone() ?? "")
+        let role = if owners.contains(email) { ROLE_CANON_OWNER } else if friends.contains(email) { ROLE_CANON_MANAGER } else { "" }
+        if !role.is_empty() {
+            let _ = done.insert(email.clone())
+            match (try upsert_person_record(PersonRecord {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                email: p.email.clone(),
+                grants: [Grant { server: .None, role: role }],
+                invite_hash: p.invite_hash.clone(),
+                invite_expires: p.invite_expires,
+                added_by: p.added_by.clone(),
+                added_at: p.added_at,
+            })) {
+                .Ok(_) => (),
+                .Err(e) => fail people_fail(e),
+            }
+        } else if !email.is_empty() && listed.contains(email) {
+            match (try sql.exec("DELETE FROM people WHERE id = ?", [sql.text(p.id)])) {
+                .Ok(_) => (),
+                .Err(e) => fail cmd_fail(500u16, std.text.show(e)),
+            }
+            match (try delete_sessions_for_person(p.id, p.email.clone())) {
+                .Ok(_) => (),
+                .Err(e) => fail store_fail(e),
+            }
+        }
+    }
+    let wanted: Vec<(str, str)> = []
+    for i in 0u64..owners.len() {
+        wanted.push((owners[i].clone(), ROLE_CANON_OWNER))
+    }
+    for i in 0u64..friends.len() {
+        wanted.push((friends[i].clone(), ROLE_CANON_MANAGER))
+    }
+    for i in 0u64..wanted.len() {
+        let (email, role) = wanted[i]
+        if !done.insert(email.clone()) {
+            continue
+        }
+        let name = email.split("@")
+        match (try upsert_person_record(PersonRecord {
+            id: token_hash(email)[0u64..16u64].clone(),
+            name: name[0u64].clone(),
+            email: .Some(email.clone()),
+            grants: [Grant { server: .None, role: role.clone() }],
+            invite_hash: .None,
+            invite_expires: .None,
+            added_by: "",
+            added_at: 0i64,
+        })) {
+            .Ok(_) => (),
+            .Err(e) => fail people_fail(e),
+        }
+    }
+    let (now_owners, now_friends) = access_emails()?
+    audit_db(who, "updated access list (${std.text.show(now_owners.len())} owners, ${std.text.show(now_friends.len())} friends)")?
+    jobj([("ok", jbool(true))])
+}

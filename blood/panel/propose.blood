@@ -1,0 +1,425 @@
+namespace openark_panel
+
+// `settings propose`: an AI turns a plain-words request into setting names and values, which are
+// then checked against the catalog. Nothing is applied. The server's own AI access comes from
+// `<ark_dir>/ai-settings.json` (or `OPENARK_AI_*`, or gcloud credentials), capped per UTC day in
+// `<ark_dir>/ai-usage.json`.
+
+priv const AI_DAILY_LIMIT: u64 = 50
+
+/// The environment variables the panel reads while serving, snapshotted at startup so worker
+/// tasks can see them.
+pub shareable service PanelEnv {
+    fn var(name: str) -> Option<str>
+}
+
+pub layer PanelEnvVars(vars: Vec<(str, str)>): PanelEnv {
+    fn var(name: str) -> Option<str> {
+        for i in 0u64..vars.len() {
+            let (key, value) = vars[i]
+            if key == name {
+                return .Some(value.clone())
+            }
+        }
+        .None
+    }
+}
+
+/// The names `settings propose` looks at.
+pub const PANEL_ENV_NAMES: str = "OPENARK_AI_URL OPENARK_AI_TOKEN OPENARK_AI_MODEL OPENARK_AI_DAILY_LIMIT GOOGLE_APPLICATION_CREDENTIALS GCP_VERTEX_PROJECT HOME"
+
+pub fn panel_env_snapshot() -> Vec<(str, str)> needs { std.sys.Env } {
+    let names = PANEL_ENV_NAMES.split(" ")
+    let out: Vec<(str, str)> = []
+    for i in 0u64..names.len() {
+        if std.sys.Env.var(names[i]) is .Some(value) {
+            out.push((names[i].clone(), value))
+        }
+    }
+    out
+}
+
+priv struct AiConfig {
+    mode: str,
+    url: str,
+    token: str,
+    model: str,
+    vertex_project: str,
+    adc_path: str,
+    daily_limit: u64,
+}
+
+priv fn ai_config(c: Cluster) -> Option<AiConfig> needs { std.sys.Fs, PanelEnv } {
+    let file = jparse(read_opt_text(std.path.join(c.ark_dir, "ai-settings.json")) ?? "")
+    if vstr(file, "mode") is .Some(mode) {
+        return .Some(AiConfig {
+            mode: mode,
+            url: vstr(file, "url") ?? "",
+            token: vstr(file, "token") ?? "",
+            model: vstr(file, "model") ?? "",
+            vertex_project: vstr(file, "vertex_project") ?? "",
+            adc_path: vstr(file, "adc_path") ?? "",
+            daily_limit: vu64(file, "daily_limit") ?? AI_DAILY_LIMIT,
+        })
+    }
+    let url = PanelEnv.var("OPENARK_AI_URL") ?? ""
+    if !url.trim().is_empty() {
+        let limit = std.num.parse_u64(PanelEnv.var("OPENARK_AI_DAILY_LIMIT") ?? "") catch {
+            std.Malformed { .. } => AI_DAILY_LIMIT,
+            std.Overflow { .. } => AI_DAILY_LIMIT,
+        }
+        return .Some(AiConfig {
+            mode: "openai_compat",
+            url: url,
+            token: PanelEnv.var("OPENARK_AI_TOKEN") ?? "",
+            model: PanelEnv.var("OPENARK_AI_MODEL") ?? "gemini-2.5-flash",
+            vertex_project: "",
+            adc_path: "",
+            daily_limit: limit,
+        })
+    }
+    let adc = PanelEnv.var("GOOGLE_APPLICATION_CREDENTIALS") ?? "${PanelEnv.var("HOME") ?? ""}/.config/gcloud/application_default_credentials.json"
+    if std.sys.Fs.exists(adc) catch { std.sys.IoError { .. } => false } {
+        return .Some(AiConfig {
+            mode: "vertex_adc",
+            url: "",
+            token: "",
+            model: PanelEnv.var("OPENARK_AI_MODEL") ?? "google/gemini-helium",
+            vertex_project: PanelEnv.var("GCP_VERTEX_PROJECT") ?? "noisemaker-compute",
+            adc_path: adc,
+            daily_limit: AI_DAILY_LIMIT,
+        })
+    }
+    .None
+}
+
+/// Takes one request from today's allowance: the number left, or `.None` when it is used up.
+priv fn consume_quota(c: Cluster, limit: u64) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
+    let day = now_unix_s() / 86400i64
+    let path = std.path.join(c.ark_dir, "ai-usage.json")
+    let state = jparse(read_opt_text(path) ?? "")
+    let used = if (vget(state, "utc_day").as_i64() ?? -1i64) == day { vu64(state, "used") ?? 0u64 } else { 0u64 }
+    if used >= limit {
+        return .None
+    }
+    let next = used + 1u64
+    let _ = try write_text_atomic(path, jobj([("utc_day", jint(day)), ("used", juint(next))]).encode())
+    .Some(limit - next)
+}
+
+/// A curl config value inside double quotes.
+priv fn curl_quote(v: str) -> str { v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "") }
+
+/// Runs curl with its secrets in a config file, never in the argument list.
+priv fn curl_config(c: Cluster, config: str, timeout_s: u64) -> ToolResult needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    let tail = random_token_hex(8u64) catch { _ => "tmp" }
+    let path = std.path.join(c.ark_dir, ".ai-curl-$tail")
+    let _ = try write_text_atomic(path, config)
+    let r = run_tool("curl", ["-sS", "-m", std.text.show(timeout_s), "-K", path.clone()], timeout_s + 5u64)
+    let _ = try std.sys.Fs.remove(path)
+    r
+}
+
+priv fn call_ai(c: Cluster, ai: AiConfig, system: str, request: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { CmdFail } {
+    let url = ai.url.clone()
+    let token = ai.token.clone()
+    if ai.mode == "vertex_adc" {
+        let adc = jparse(read_opt_text(ai.adc_path) ?? "")
+        let (.Some(client_id), .Some(client_secret), .Some(refresh)) = (vstr(adc, "client_id"), vstr(adc, "client_secret"), vstr(adc, "refresh_token")) else {
+            fail cmd_fail(502u16, "Vertex ADC missing refresh_token fields")
+        }
+        let form = "request = \"POST\"\nurl = \"https://oauth2.googleapis.com/token\"\ndata-urlencode = \"grant_type=refresh_token\"\ndata-urlencode = \"client_id=${curl_quote(client_id)}\"\ndata-urlencode = \"client_secret=${curl_quote(client_secret)}\"\ndata-urlencode = \"refresh_token=${curl_quote(refresh)}\"\n"
+        let r = curl_config(c, form, 15u64)
+        let .Some(access) = vstr(jparse(r.stdout), "access_token") else { fail cmd_fail(502u16, "oauth refresh returned no access_token") }
+        token = access
+        if url.is_empty() {
+            let project = if ai.vertex_project.is_empty() { "noisemaker-compute" } else { ai.vertex_project.clone() }
+            url = "https://aiplatform.googleapis.com/v1/projects/$project/locations/global/endpoints/openapi/chat/completions"
+        }
+    } else if url.is_empty() {
+        fail cmd_fail(502u16, "AI endpoint URL is empty")
+    }
+    let body = jobj([
+        ("model", jstr(if ai.model.is_empty() { "google/gemini-helium" } else { ai.model.clone() })),
+        ("temperature", jfloat(0.1)),
+        ("max_tokens", juint(900u64)),
+        ("messages", jlist([
+            jobj([("role", jstr("system")), ("content", jstr(system))]),
+            jobj([("role", jstr("user")), ("content", jstr(request))]),
+        ])),
+    ]).encode()
+    let config = "url = \"${curl_quote(url)}\"\nrequest = \"POST\"\nheader = \"Content-Type: application/json\"\ndata-binary = \"${curl_quote(body)}\"\nwrite-out = \"\\n%{http_code}\"\n"
+    if !token.is_empty() {
+        config = "${config}header = \"Authorization: Bearer ${curl_quote(token)}\"\n"
+    }
+    let r = curl_config(c, config, 30u64)
+    if r.code != 0i64 {
+        fail cmd_fail(502u16, "curl: ${r.stderr.trim()}")
+    }
+    let lines = r.stdout.split("\n")
+    let status = if lines.is_empty() { "" } else { lines[lines.len() - 1u64].clone() }
+    let text = if lines.len() > 1u64 { std.text.join(lines.slice(0u64, lines.len() - 1u64), "\n") } else { "" }
+    if !status.starts_with("2") {
+        let preview = if text.len() > 200u64 { text[0u64..text.floor_char_boundary(200u64)].clone() } else { text.clone() }
+        fail cmd_fail(502u16, "AI service HTTP $status: $preview")
+    }
+    let choices = vitems(vget(jparse(text), "choices"))
+    if !choices.is_empty() {
+        if vstr(vget(choices[0u64], "message"), "content") is .Some(content) {
+            return content
+        }
+    }
+    fail cmd_fail(502u16, "AI returned empty content")
+}
+
+priv fn extract_json(text: str) -> Option<std.json.Value> {
+    let start = text.find("{") catch { NotFound => return .None }
+    let end = loop (i: u64 = text.len()) {
+        if i == 0u64 || text.byte(i - 1u64) == 125u8 {
+            break i
+        }
+        continue(i - 1u64)
+    }
+    if end <= start {
+        return .None
+    }
+    let v = jparse(text[start..end].clone())
+    if v.is_object() { .Some(v) } else { .None }
+}
+
+/// A non-negative number written with at most four decimals.
+priv fn format_num(n: f64) -> str {
+    let scaled = (n * 10000.0 + 0.5).to_u64()
+    let whole = scaled / 10000u64
+    let frac = scaled % 10000u64
+    if frac == 0u64 {
+        return std.text.show(whole)
+    }
+    let digits = std.text.show(10000u64 + frac)[1u64..5u64].clone()
+    let end = loop (i: u64 = 4u64) {
+        if digits.byte(i - 1u64) != 48u8 {
+            break i
+        }
+        continue(i - 1u64)
+    }
+    "${std.text.show(whole)}.${digits[0u64..end].clone()}"
+}
+
+priv fn clipped(s: str, limit: u64) -> str {
+    let t = s.trim()
+    if t.len() <= limit { t.clone() } else { t[0u64..t.floor_char_boundary(limit)].clone() }
+}
+
+priv fn guard(message: str) -> CmdFail { cmd_fail(422u16, "Proposal rejected by catalog guard: $message") }
+
+priv fn normalized_value(entry: std.json.Value, raw: str) -> str fails { CmdFail } {
+    let name = vstr(entry, "name") ?? ""
+    let kind = vstr(entry, "kind") ?? ""
+    if kind == "bool" {
+        let t = lower_ascii(raw)
+        if t == "true" || t == "1" || t == "on" || t == "yes" {
+            return "True"
+        }
+        if t == "false" || t == "0" || t == "off" || t == "no" {
+            return "False"
+        }
+        fail guard("`$name` requires True or False, got `$raw`")
+    }
+    let what = if kind == "int" { "an integer" } else { "a number" }
+    let n = std.num.parse_f64(raw) catch { std.Malformed { .. } => fail guard("`$name` requires $what, got `$raw`") }
+    if kind == "int" {
+        if !(n > -0.5 && n <= 1000000.0) {
+            fail guard("`$name` value $raw is out of safe range")
+        }
+        return std.text.show((n + 0.5).to_u64())
+    }
+    if !(n >= 0.0 && n <= 100000.0) {
+        fail guard("`$name` value `$raw` is out of safe range")
+    }
+    let lower = lower_ascii(name)
+    if lower == "maxfallspeedmultiplier" && n <= 0.0 {
+        fail guard("MaxFallSpeedMultiplier must be > 0 (0 divides by zero in TakeFallingDamage)")
+    }
+    if lower == "resourcesrespawnperiodmultiplier" && n < 0.05 {
+        fail guard("ResourcesRespawnPeriodMultiplier below 0.05 is unsafe for server load")
+    }
+    format_num(n)
+}
+
+priv fn scalar_text(v: std.json.Value) -> str {
+    if v.as_str() is .Some(s) {
+        return s.trim()
+    }
+    if v.as_bool() is .Some(b) {
+        return if b { "True" } else { "False" }
+    }
+    if v.is_number() { v.encode() } else { "" }
+}
+
+/// Checks the model's plan against the catalog; only names and scalar values come from it.
+priv fn validate_proposal(raw: std.json.Value, current: std.Map<str, str>) -> std.json.Value fails { CmdFail } {
+    let kind = (vstr(raw, "kind") ?? "").trim()
+    let reply = clipped(vstr(raw, "reply") ?? "", 400u64)
+    if kind == "answer" || kind == "refuse" {
+        return jobj([
+            ("kind", jstr(kind)),
+            ("reply", jstr(if reply.is_empty() { "That request cannot be done with server settings." } else { reply })),
+            ("changes", jlist([])),
+            ("notes", jlist([])),
+        ])
+    }
+    if kind != "propose" && kind != "settings" {
+        fail guard("unknown proposal kind `$kind`")
+    }
+    if !vget(raw, "changes").is_array() {
+        fail guard("model returned propose without changes array")
+    }
+    let items = vitems(vget(raw, "changes"))
+    if items.is_empty() {
+        fail guard("model proposed zero settings")
+    }
+    if items.len() > 8u64 {
+        fail guard("model proposed more than 8 settings at once")
+    }
+    let catalog = visible_catalog()
+    let changes: Vec<std.json.Value> = []
+    let notes: Vec<str> = []
+    let seen: std.Set<str> = Set.new()
+    for i in 0u64..items.len() {
+        let raw_name = (vstr(items[i], "name") ?? "").trim()
+        let raw_value = scalar_text(vget(items[i], "value"))
+        let want = lower_ascii(raw_name)
+        if want == "structurepreventresourceradiusmultiplier" {
+            notes.push("Switched StructurePreventResourceRadiusMultiplier (restart-only) to ResourceNoReplenishRadiusStructures (applies live with the exact same math).")
+            want = "resourcenoreplenishradiusstructures"
+        }
+        let found = for k in 0u64..catalog.len() {
+            if lower_ascii(vstr(catalog[k], "name") ?? "") == want {
+                break Option.Some(catalog[k].clone())
+            }
+        } else {
+            Option<std.json.Value>.None
+        }
+        let .Some(entry) = found else { fail guard("unknown setting `$raw_name` rejected") }
+        let name = vstr(entry, "name") ?? ""
+        if !seen.insert(lower_ascii(name)) {
+            continue
+        }
+        let entry_kind = vstr(entry, "kind") ?? ""
+        if entry_kind != "number" && entry_kind != "int" && entry_kind != "bool" {
+            fail guard("`$name` is a $entry_kind setting and cannot be proposed directly")
+        }
+        let to = normalized_value(entry, raw_value)?
+        let key = catalog_key(entry)
+        let fallback = vstr(entry, "default") ?? ""
+        let from = current.lookup(key) ?? ""
+        changes.push(jobj([
+            ("key", jstr(key)),
+            ("name", jstr(name)),
+            ("from", jstr(if from.is_empty() { fallback.clone() } else { from })),
+            ("to", jstr(to)),
+            ("default", jstr(fallback)),
+            ("apply_mode", jstr(vstr(entry, "apply_mode") ?? "")),
+            ("verified", jbool(vbool(entry, "verified") ?? false)),
+            ("visual_group", jstr(vstr(entry, "visual_group") ?? "none")),
+            ("reason", jstr(clipped(vstr(items[i], "reason") ?? "", 160u64))),
+        ]))
+    }
+    if changes.is_empty() {
+        fail guard("no valid setting changes remained after validation")
+    }
+    jobj([
+        ("kind", jstr("propose")),
+        ("reply", jstr(if reply.is_empty() { "Here is the proposed setting change — check the visual preview before applying." } else { reply })),
+        ("changes", jlist(changes)),
+        ("notes", jstrs(notes)),
+    ])
+}
+
+priv const AI_PROMPT: str = r#"You translate an ARK: Survival Evolved server owner's plain-English request into exact setting changes from the VERIFIED catalog below.
+Output ONLY one JSON object (no markdown, no prose):
+- To propose changes: {"kind":"propose","changes":[{"name":"<ExactCatalogName>","value":"<scalar>","reason":"<short reason>"}],"reply":"<1 plain sentence>"}
+- To answer a question without changing settings: {"kind":"answer","reply":"<short plain answer>"}
+- If impossible with server settings, unsafe/destructive, or asks for something ARK settings cannot do: {"kind":"refuse","reply":"<plain explanation why>"}
+CRITICAL SERVER TRUTHS (never get these backwards!):
+1. MaxFallSpeedMultiplier: HIGHER = SAFER falls (taller safe drops, less damage). LOWER = MORE fall damage from shorter drops! Above 3.54 = 0 fall damage from any height. Never set <= 0.
+2. ResourceNoReplenishRadiusStructures: LOWER = closer regrowth to bases (default 1.0 = 50 m for trees/rocks; 0.25 = 12.5 m). ALWAYS use this live setting instead of restart-only StructurePreventResourceRadiusMultiplier.
+3. ResourceNoReplenishRadiusPlayers: LOWER = resources regrow closer while a player is nearby (default 1.0 = 90 m). Pair with ResourceNoReplenishRadiusStructures when asked for trees/rocks near base.
+4. ResourcesRespawnPeriodMultiplier: LOWER = FASTER regrowth (0.25 = 4x faster; trees 17-29m instead of 67-117m).
+5. PlayerResistanceMultiplier / DinoResistanceMultiplier / TamedDinoResistanceMultiplier / StructureResistanceMultiplier: LOWER = LESS damage taken (0.5 = half damage).
+6. DayTimeSpeedScale / NightTimeSpeedScale / DayCycleSpeedScale: LOWER = LONGER duration, HIGHER = SHORTER duration.
+7. BabyCuddleIntervalMultiplier / MatingIntervalMultiplier: LOWER = FASTER/SOONER.
+Only pick names from this verified list. Do not invent numbers or drawings in reply (the UI calculates them from formulas).
+CATALOG:
+"#
+
+priv fn system_prompt(current: std.Map<str, str>) -> str {
+    let catalog = visible_catalog()
+    let lines: Vec<str> = []
+    for i in 0u64..catalog.len() {
+        let entry = catalog[i]
+        if !(vbool(entry, "verified") ?? false) {
+            continue
+        }
+        let fallback = vstr(entry, "default") ?? ""
+        let cur = current.lookup(catalog_key(entry)) ?? ""
+        lines.push("${vstr(entry, "name") ?? ""} | ${vstr(entry, "kind") ?? ""} | cur=${if cur.is_empty() { fallback.clone() } else { cur }} | def=$fallback | mode=${vstr(entry, "apply_mode") ?? ""} | dir=${vstr(entry, "direction") ?? "value"} | ${vstr(entry, "summary") ?? ""}")
+    }
+    "$AI_PROMPT${std.text.join(lines, "\n")}"
+}
+
+priv fn unavailable(kind: str, reply: str, remaining: u64, limit: u64) -> std.json.Value {
+    jobj([
+        ("ok", jbool(true)),
+        ("ai_available", jbool(false)),
+        ("kind", jstr(kind)),
+        ("reply", jstr(reply)),
+        ("changes", jlist([])),
+        ("notes", jlist([])),
+        ("remaining_today", juint(remaining)),
+        ("daily_limit", juint(limit)),
+    ])
+}
+
+pub fn settings_propose(c: Cluster, args: std.json.Value) -> std.json.Value needs { std.sys.Fs, PanelEnv, std.sys.Process, std.sys.Clock, std.sys.Random } fails { CmdFail } {
+    let request = (vstr(args, "request") ?? "").trim()
+    if request.is_empty() {
+        fail cmd_fail(400u16, "Tell me what you want to change first.")
+    }
+    if request.len() > 600u64 {
+        fail cmd_fail(400u16, "Request is too long (max 600 characters).")
+    }
+    let .Some(ai) = ai_config(c) else {
+        return unavailable("unavailable", "The plain-words AI helper isn't connected on this server yet — all sliders, presets, and visualizers still work directly.", 0u64, AI_DAILY_LIMIT)
+    }
+    let .Some(remaining) = consume_quota(c, ai.daily_limit) else {
+        let limit = std.text.show(ai.daily_limit)
+        return unavailable("quota", "Daily AI limit reached ($limit/$limit). All sliders, presets, and visualizers still work directly.", 0u64, ai.daily_limit)
+    }
+    let map = vstr(args, "map") ?? ""
+    let current: std.Map<str, str> = Map.new()
+    let pairs = effective_settings(c, if map == "cluster" { "" } else { map })
+    for i in 0u64..pairs.len() {
+        let (k, v) = pairs[i]
+        current.insert(k.clone(), v.clone())
+    }
+    let prompt = system_prompt(current)
+    let answer = match (try call_ai(c, ai, prompt, request)) {
+        .Ok(text) => text,
+        .Err(e) => return unavailable("unavailable", "AI helper is temporarily unreachable (${e.message}). Sliders and visual previews still work.", remaining, ai.daily_limit),
+    }
+    let .Some(plan) = extract_json(answer) else {
+        fail cmd_fail(502u16, "AI returned an unreadable response; try rephrasing or use the sliders.")
+    }
+    let checked = validate_proposal(plan, current)?
+    jobj([
+        ("ok", jbool(true)),
+        ("ai_available", jbool(true)),
+        ("kind", vget(checked, "kind")),
+        ("reply", vget(checked, "reply")),
+        ("changes", vget(checked, "changes")),
+        ("notes", vget(checked, "notes")),
+        ("remaining_today", juint(remaining)),
+        ("daily_limit", juint(ai.daily_limit)),
+    ])
+}

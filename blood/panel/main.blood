@@ -169,6 +169,8 @@ priv fn serve_panel_bound(
     hb_ms: u64,
     max_sse: u64,
 ) -> u8 needs { sql.Db, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Random, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let google_enabled = oauth_cfg.is_some()
+    let env_vars = panel_env_snapshot()
     let tick_ms: u64 = if hb_ms < 1000u64 { hb_ms / 2u64 } else { 1000u64 }
     let (srv, handle) = http.BoundServer.bind(http.ServerConfig {
         port: port,
@@ -186,9 +188,13 @@ priv fn serve_panel_bound(
             HostOpsDbMock,
             StatusCacheDirectWithBus(shared_cache, handle),
             OAuthClientCurl(oauth_cfg),
+            JobBoardMem,
+            AuditTrailMem(ark_dir),
+            PanelEnvVars(env_vars),
+            JobRunnerInline,
             PanelApiLive,
             PanelApi.App,
-            PanelExchange(shared_cache, hb_ms, max_sse),
+            PanelExchange(shared_cache, hb_ms, max_sse, google_enabled),
             http.Ticker.None,
             http.SseHub.None,
             http.WorkerLane.None,
@@ -208,6 +214,9 @@ priv fn serve_panel_bound(
     let nudge_rx: std.sync.Channel<u8> = std.sync.Channel.new<u8>(1u64)
     let nudge_tx: std.sync.Sink<u8> = nudge_rx.sink()
 
+    let jobs_rx: std.sync.Channel<JobSpec> = std.sync.Channel.new<JobSpec>(16u64)
+    let jobs_tx: std.sync.Sink<JobSpec> = jobs_rx.sink()
+
     provide { PollProbeLive } {
         // Prime cache synchronously once before accepting requests so the very first /api/status is < 1 ms.
         let _ = poll_status_once(shared_cache)
@@ -224,21 +233,69 @@ priv fn serve_panel_bound(
                 HostOpsLive,
                 StatusCacheLive(shared_cache, nudge_tx, handle),
                 OAuthClientCurl(oauth_cfg),
+                JobBoardMem,
+                AuditTrailMem(ark_dir),
+                PanelEnvVars(env_vars),
+                JobRunnerQueue(jobs_tx),
                 PanelApiLive,
                 PanelApi.App,
-                PanelExchange(shared_cache, hb_ms, max_sse),
+                PanelExchange(shared_cache, hb_ms, max_sse, google_enabled),
                 http.Ticker.None,
                 http.SseHub.None,
-                http.WorkerLane.None,
+                CommandWorker(db_path, google_enabled),
                 http.PipeLane.None,
             } {
-                run_bound_server(move srv, watcher, port, db_path, static_dir)
+                serve_with_workers(move srv, watcher, port, db_path, static_dir, jobs_rx, jobs_tx)
             }
             std.sync.Sink.release<u8>(move nudge_tx)
             let _ = std.tasks.Task.join<(), std.tasks.NoError>(move poller)
             std.sync.Channel.release<u8>(move nudge_rx)
+            std.sync.Sink.release<JobSpec>(move jobs_tx)
+            std.sync.Channel.release<JobSpec>(move jobs_rx)
             rc
         }
+    }
+}
+
+/// Serves with blocking commands and jobs on their own tasks.
+priv fn serve_with_workers(
+    move srv: http.BoundServer,
+    watcher: std.sys.SignalWatcher,
+    port: u16,
+    db_path: str,
+    static_dir: str,
+    jobs_rx: std.sync.Channel<JobSpec>,
+    jobs_tx: std.sync.Sink<JobSpec>,
+) -> u8 needs { http.Exchange, http.Ticker, http.SseHub, http.WorkerHandler, http.PipeLane, JobBoard, RconExec, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
+    let most = http.WorkerPool.max_workers()
+    let config: http.WorkerConfig = http.WorkerConfig {
+        offload: http.OffloadOptions { max_in_flight: 32u64 },
+        workers: if most < 4u64 { most } else { 4u64 },
+    }
+    let pool = http.WorkerPool.new(config) catch {
+        e => {
+            // Serve anyway; commands then run on the request thread.
+            std.sys.Stdio.eprintln("command workers failed to start: ${std.text.show(e)}")
+            return provide { http.WorkerLane.None } {
+                run_bound_server(move srv, watcher, port, db_path, static_dir)
+            }
+        }
+    }
+    defer pool.release()
+    scope {
+        let serving = fork { pool.run() }
+        let first = fork { run_job_worker(jobs_rx) }
+        let second = fork { run_job_worker(jobs_rx) }
+        let rc: u8 = provide { http.WorkerLane.FromPool(pool) } {
+            run_bound_server(move srv, watcher, port, db_path, static_dir)
+        }
+        pool.close()
+        let _ = std.tasks.Task.join<(), std.tasks.NoError>(move serving)
+        let _ = jobs_tx.send(shutdown_job())
+        let _ = jobs_tx.send(shutdown_job())
+        let _ = std.tasks.Task.join<(), std.tasks.NoError>(move first)
+        let _ = std.tasks.Task.join<(), std.tasks.NoError>(move second)
+        rc
     }
 }
 

@@ -1,0 +1,1109 @@
+namespace openark_panel
+
+// Settings, mods and templates. Every write goes into panel.json (what `ark handover` builds the
+// servers from), then hot-reloadable values go to each running map's `live-settings.kv`.
+
+priv fn owner(who: Who) -> bool { who.rank >= 3u8 }
+
+priv fn bad(message: str) -> CmdFail { cmd_fail(400u16, message) }
+
+priv fn forbid(message: str) -> CmdFail { cmd_fail(403u16, message) }
+
+priv fn known_keys() -> std.Set<str> {
+    let catalog = visible_catalog()
+    let out: std.Set<str> = Set.new()
+    for i in 0u64..catalog.len() {
+        let _ = out.insert(catalog_key(catalog[i]))
+    }
+    out
+}
+
+priv fn game_defaults() -> Vec<(str, std.json.Value)> {
+    [
+        ("session_name", jstr("ARK")),
+        ("server_password", jstr("")),
+        ("admin_password", jstr("")),
+        ("max_players", juint(10u64)),
+        ("port", juint(7777u64)),
+        ("query_port", juint(27015u64)),
+        ("rcon_port", juint(32330u64)),
+        ("low_tick_when_empty", jbool(false)),
+        ("tick_rate", juint(120u64)),
+        ("extra_args", jstr("")),
+    ]
+}
+
+/// The `game` block with every field present.
+priv fn full_game(c: Cluster) -> std.json.Value {
+    let game = cl_game(c)
+    let out = if game.is_object() { game.clone() } else { jobj([]) }
+    let defaults = game_defaults()
+    for i in 0u64..defaults.len() {
+        let (k, v) = defaults[i]
+        if !vhas(out, k) {
+            out = vset(out, k, v)
+        }
+    }
+    out
+}
+
+priv fn templates(c: Cluster) -> Vec<std.json.Value> { vitems(vget(c.doc, "templates")) }
+
+priv fn custom_maps(c: Cluster) -> Vec<std.json.Value> { vitems(vget(c.doc, "custom_maps")) }
+
+priv fn extra_ini(c: Cluster) -> std.json.Value {
+    let e = vget(c.doc, "extra_ini")
+    if e.is_object() { e } else { jobj([]) }
+}
+
+/// Everything the Settings page shows; owner-only fields are null for everyone else.
+priv fn settings_view(c: Cluster, who: Who) -> std.json.Value needs { std.sys.Fs } {
+    let game = full_game(c)
+    if !owner(who) {
+        game = vset(game, "admin_password", jnull())
+        if !who.kept_friend {
+            game = vset(game, "server_password", jnull())
+        }
+        game = vset(game, "extra_args", jnull())
+    }
+    let official = official_map_list()
+    let maps: Vec<std.json.Value> = []
+    for i in 0u64..official.len() {
+        let (map, title) = official[i]
+        let installed = std.sys.Fs.exists(std.path.join(c.ark_dir, "server/ShooterGame/Content/Maps/$map.umap")) catch { std.sys.IoError { .. } => false }
+        let nested = std.sys.Fs.exists(std.path.join(c.ark_dir, "server/ShooterGame/Content/Mods/$map")) catch { std.sys.IoError { .. } => false }
+        let dlc_dir = map.replace("_P", "")
+        let dlc = std.sys.Fs.exists(std.path.join(c.ark_dir, "server/ShooterGame/Content/Maps/$dlc_dir")) catch { std.sys.IoError { .. } => false }
+        let server = std.sys.Fs.exists(cl_server_exe(c)) catch { std.sys.IoError { .. } => false }
+        let on = for k in 0u64..c.maps.len() {
+            if c.maps[k].map == map {
+                break true
+            }
+        } else {
+            false
+        }
+        maps.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("installed", jbool(installed || nested || dlc || (server && map == "TheIsland"))), ("on", jbool(on))]))
+    }
+    jobj([
+        ("game", game),
+        ("friends_can_use_console", jbool(cl_bool(c, "friends_can_use_console", false))),
+        ("google_enabled", jbool(who.google_enabled)),
+        ("allow_password_login", jbool(false)),
+        ("owner_emails", if owner(who) { jstrs(who.owner_emails) } else { jnull() }),
+        ("friend_emails", if owner(who) { jstrs(who.friend_emails) } else { jnull() }),
+        ("templates", jlist(templates(c))),
+        ("official_maps", jlist(maps)),
+        ("custom_maps", jlist(custom_maps(c))),
+        ("mods", jstrs(cl_mods(c))),
+        ("hide_vanilla_reusable_engrams", jbool(cl_bool(c, "hide_vanilla_reusable_engrams", true))),
+        ("admins", jstrs(cl_admins(c))),
+        ("settings", cl_settings(c)),
+        ("map_settings", cl_map_settings(c)),
+        ("extra_ini", if owner(who) { extra_ini(c) } else { jnull() }),
+        ("catalog", jlist(visible_catalog())),
+    ])
+}
+
+priv fn resolve_setting(name: str) -> (str, std.json.Value) fails { CmdFail } {
+    let all = visible_catalog()
+    let want = lower_ascii(name)
+    let hits: Vec<std.json.Value> = []
+    for i in 0u64..all.len() {
+        if lower_ascii(catalog_key(all[i])) == want || lower_ascii(vstr(all[i], "name") ?? "") == want {
+            hits.push(all[i].clone())
+        }
+    }
+    if hits.len() == 1u64 {
+        return (catalog_key(hits[0u64]), hits[0u64].clone())
+    }
+    if hits.is_empty() {
+        let near: Vec<str> = []
+        for i in 0u64..all.len() {
+            let n = vstr(all[i], "name") ?? ""
+            if near.len() < 8u64 && lower_ascii(n).contains(want) {
+                near.push(n)
+            }
+        }
+        if near.is_empty() {
+            fail bad("no setting called $name")
+        }
+        fail bad("no setting called $name; did you mean ${std.text.join(near, ", ")}?")
+    }
+    let keys: Vec<str> = []
+    for i in 0u64..hits.len() {
+        keys.push(catalog_key(hits[i]))
+    }
+    fail bad("$name is in more than one file; use the full key: ${std.text.join(keys, " or ")}")
+}
+
+/// The stored text for `value`, checked against the setting's kind; `.None` = back to default.
+priv fn setting_value(entry: std.json.Value, value: str) -> Option<str> fails { CmdFail } {
+    let v = value.trim()
+    if v.is_empty() || lower_ascii(v) == "default" {
+        return .None
+    }
+    let name = vstr(entry, "name") ?? ""
+    let kind = vstr(entry, "kind") ?? "text"
+    if kind == "number" {
+        let _ = std.num.parse_f64(v) catch { std.Malformed { .. } => fail bad("$name needs a number, got '$v'") }
+        return .Some(v)
+    }
+    if kind == "bool" {
+        let t = lower_ascii(v)
+        if t == "true" || t == "1" || t == "on" || t == "yes" {
+            return .Some("True")
+        }
+        if t == "false" || t == "0" || t == "off" || t == "no" {
+            return .Some("False")
+        }
+        fail bad("$name needs True or False, got '$v'")
+    }
+    .Some(v)
+}
+
+priv fn has_any(v: str, chars: str) -> bool {
+    for i in 0u64..v.len() {
+        let b = v.byte(i)
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+        for k in 0u64..chars.len() {
+            if chars.byte(k) == b {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn plain_text(what: str, v: str, allow_empty: bool) fails { CmdFail } {
+    if v.is_empty() && !allow_empty {
+        fail bad("$what can't be empty")
+    }
+    if has_any(v, "?\"'\\$`=") {
+        fail bad("$what can't contain ? \" ' \\ $ ` = or control characters")
+    }
+}
+
+/// The same limits `ark` enforces before it will build a server from a config.
+priv fn check_cluster(c: Cluster) fails { CmdFail } {
+    let session = cl_game_str(c, "session_name")
+    let join = cl_game_str(c, "server_password")
+    let admin = cl_game_str(c, "admin_password")
+    plain_text("Server name", session, false)?
+    plain_text("Join password", join, true)?
+    plain_text("Admin password", admin, false)?
+    if join.contains(" ") || admin.contains(" ") {
+        fail bad("Passwords can't contain spaces")
+    }
+    let players = cl_game_u64(c, "max_players", 10u64)
+    if players < 1u64 || players > 255u64 {
+        fail bad("Max players must be 1 to 255")
+    }
+    let tick = cl_game_u64(c, "tick_rate", 120u64)
+    if tick < 10u64 || tick > 120u64 {
+        fail bad("Ticks per second must be 10 to 120 (the server's own limits)")
+    }
+    if has_any(cl_game_str(c, "extra_args"), "\"'\\$`;&|<>*?[()") {
+        fail bad("Extra switches can only be plain -Words")
+    }
+    let settings = cl_settings(c)
+    let keys = vkeys(settings)
+    for i in 0u64..keys.len() {
+        if has_any(vstr(settings, keys[i]) ?? "", "?'\\") {
+            fail bad("${setting_name_of(keys[i])}: can't contain ? ' \\ or line breaks")
+        }
+    }
+    let ids = cl_mods(c)
+    let custom = custom_maps(c)
+    for i in 0u64..custom.len() {
+        ids.push(vstr(custom[i], "mod_id") ?? "")
+    }
+    let admins = cl_admins(c)
+    for i in 0u64..admins.len() {
+        ids.push(admins[i].clone())
+    }
+    for i in 0u64..ids.len() {
+        if !valid_mod_id(ids[i]) {
+            fail bad("${ids[i]} isn't a Steam id (digits only)")
+        }
+    }
+    for i in 0u64..custom.len() {
+        let map = vstr(custom[i], "map") ?? ""
+        let plain = for k in 0u64..map.len() {
+            let b = map.byte(k)
+            if !((b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8) {
+                break false
+            }
+        } else {
+            !map.is_empty()
+        }
+        if !plain {
+            fail bad("$map: a map name is letters, digits and _ only")
+        }
+        plain_text("Custom map title", vstr(custom[i], "title") ?? "", false)?
+    }
+    let listed = vstr_items(vget(c.doc, "maps"))
+    let official = official_map_list()
+    for i in 0u64..listed.len() {
+        let known = for k in 0u64..official.len() {
+            let (m, _) = official[k]
+            if m == listed[i] {
+                break true
+            }
+        } else {
+            false
+        }
+        if !known {
+            fail bad("${listed[i]} isn't an official map")
+        }
+    }
+}
+
+/// Settings that point the server at a web address it obeys (one lists the in-game admins).
+priv fn owner_only_values(c: Cluster) -> str {
+    let out: Vec<str> = []
+    let settings = cl_settings(c)
+    let keys = vkeys(settings)
+    for i in 0u64..keys.len() {
+        let name = lower_ascii(setting_name_of(keys[i]))
+        if name.ends_with("url") || name == "updateallowedcheatersinterval" {
+            out.push("${keys[i]}=${vstr(settings, keys[i]) ?? ""}")
+        }
+    }
+    let maps = cl_map_settings(c)
+    let names = vkeys(maps)
+    for m in 0u64..names.len() {
+        let per = vget(maps, names[m])
+        let per_keys = vkeys(per)
+        for i in 0u64..per_keys.len() {
+            let name = lower_ascii(setting_name_of(per_keys[i]))
+            if name.ends_with("url") || name == "updateallowedcheatersinterval" {
+                out.push("${names[m]}|${per_keys[i]}=${vstr(per, per_keys[i]) ?? ""}")
+            }
+        }
+    }
+    out.sort()
+    std.text.join(out, "\n")
+}
+
+priv fn apply_keys(move into: std.json.Value, patch: std.json.Value, known: std.Set<str>) -> std.json.Value fails { CmdFail } {
+    let keys = vkeys(patch)
+    let out = into
+    for i in 0u64..keys.len() {
+        if !known.contains(keys[i]) {
+            fail bad("unknown setting ${keys[i]}")
+        }
+        let value = (vstr(patch, keys[i]) ?? "").trim()
+        out = if value.is_empty() { vremove(out, keys[i]) } else { vset(out, keys[i], jstr(value)) }
+    }
+    out
+}
+
+/// The cluster document with a Settings patch applied (nothing is written).
+priv fn patched(c: Cluster, patch: std.json.Value, who: Who) -> Cluster fails { CmdFail } {
+    let doc = c.doc.clone()
+    let new_game = vget(patch, "game")
+    if new_game.is_object() {
+        let game = full_game(c)
+        let keys = vkeys(new_game)
+        for i in 0u64..keys.len() {
+            let k = keys[i]
+            let value = vget(new_game, k)
+            if !owner(who) && k == "server_password" {
+                // Only an Owner changes the join password; blank or unchanged leaves it as is.
+                if value.as_str() is .Some(v) {
+                    if !v.is_empty() && v != cl_game_str(c, "server_password") {
+                        fail forbid("only an Owner can change the join password")
+                    }
+                }
+                continue
+            }
+            if !owner(who) && (k == "admin_password" || k == "extra_args" || k.ends_with("port")) {
+                continue
+            }
+            if value.is_null() || !vhas(game, k) {
+                continue
+            }
+            let current = vget(game, k)
+            let same_type = (current.is_str() && value.is_str()) || (current.is_bool() && value.is_bool()) || (current.is_number() && value.as_u64().is_some())
+            if !same_type {
+                fail bad("game.$k has the wrong type")
+            }
+            if (k == "port" || k == "query_port" || k == "rcon_port") && (value.as_u64() ?? 0u64) > 65535u64 {
+                fail bad("game.$k is not a port")
+            }
+            game = vset(game, k, value)
+        }
+        doc = vset(doc, "game", game)
+    }
+    let known = known_keys()
+    let new_settings = vget(patch, "settings")
+    if new_settings.is_object() {
+        doc = vset(doc, "settings", apply_keys(cl_settings(c), new_settings, known)?)
+    }
+    let new_maps = vget(patch, "map_settings")
+    if new_maps.is_object() {
+        let all = cl_map_settings(c)
+        let names = vkeys(new_maps)
+        for i in 0u64..names.len() {
+            let per = vget(new_maps, names[i])
+            if cl_map(c, names[i]).is_none() || !per.is_object() {
+                continue
+            }
+            let current = vget(all, names[i])
+            let merged = apply_keys(if current.is_object() { current.clone() } else { jobj([]) }, per, known)?
+            all = if vkeys(merged).is_empty() { vremove(all, names[i]) } else { vset(all, names[i], merged) }
+        }
+        doc = vset(doc, "map_settings", all)
+    }
+    if vget(patch, "maps").is_array() {
+        doc = vset(doc, "maps", jstrs(vstr_items(vget(patch, "maps"))))
+    }
+    if vget(patch, "mods").is_array() {
+        doc = vset(doc, "mods", jstrs(vstr_items(vget(patch, "mods"))))
+    }
+    if vbool(patch, "hide_vanilla_reusable_engrams") is .Some(b) {
+        doc = vset(doc, "hide_vanilla_reusable_engrams", jbool(b))
+    }
+    if vget(patch, "admins").is_array() {
+        let admins = vstr_items(vget(patch, "admins"))
+        if !owner(who) && jstrs(admins) != jstrs(cl_admins(c)) {
+            fail forbid("only an Owner can change who is an in-game admin")
+        }
+        doc = vset(doc, "admins", jstrs(admins))
+    }
+    let new_custom = vget(patch, "custom_maps")
+    if !new_custom.is_null() {
+        if !new_custom.is_array() {
+            fail bad("custom_maps must be a list")
+        }
+        let items = vitems(new_custom)
+        for i in 0u64..items.len() {
+            if vstr(items[i], "map").is_none() || vstr(items[i], "title").is_none() || vstr(items[i], "mod_id").is_none() {
+                fail bad("each custom map needs map, title and mod_id")
+            }
+        }
+        doc = vset(doc, "custom_maps", new_custom)
+    }
+    let new_extra = vget(patch, "extra_ini")
+    if new_extra.is_object() {
+        if !owner(who) {
+            fail forbid("only the owner can edit raw ini lines")
+        }
+        let extra = extra_ini(c)
+        let files: Vec<str> = [INI_GUS, INI_GAME]
+        for i in 0u64..files.len() {
+            if vstr(new_extra, files[i]) is .Some(t) {
+                let text = t.replace("\r", "")
+                extra = if text.trim().is_empty() { vremove(extra, files[i]) } else { vset(extra, files[i], jstr(text)) }
+            }
+        }
+        doc = vset(doc, "extra_ini", extra)
+    }
+    if owner(who) && vbool(patch, "friends_can_use_console") is .Some(b) {
+        doc = vset(doc, "friends_can_use_console", jbool(b))
+    }
+    cluster_from_doc(c.ark_dir, doc)
+}
+
+/// Every setting that differs, cluster-wide then per map: (key, scope, from, to).
+priv fn setting_diffs(old: Cluster, new: Cluster) -> Vec<(str, str, str, str)> {
+    let out: Vec<(str, str, str, str)> = []
+    push_diffs(mut out, "cluster", cl_settings(old), cl_settings(new))
+    let a = cl_map_settings(old)
+    let b = cl_map_settings(new)
+    let maps = vkeys(a)
+    let more = vkeys(b)
+    for i in 0u64..more.len() {
+        if !maps.contains(more[i]) {
+            maps.push(more[i].clone())
+        }
+    }
+    maps.sort()
+    for i in 0u64..maps.len() {
+        push_diffs(mut out, maps[i], vget(a, maps[i]), vget(b, maps[i]))
+    }
+    out
+}
+
+priv fn push_diffs(mut out: Vec<(str, str, str, str)>, scope: str, a: std.json.Value, b: std.json.Value) {
+    let keys = vkeys(a)
+    let more = vkeys(b)
+    for i in 0u64..more.len() {
+        if !keys.contains(more[i]) {
+            keys.push(more[i].clone())
+        }
+    }
+    keys.sort()
+    for i in 0u64..keys.len() {
+        let from = vstr(a, keys[i]) ?? ""
+        let to = vstr(b, keys[i]) ?? ""
+        if from != to {
+            out.push((keys[i].clone(), scope.clone(), from, to))
+        }
+    }
+}
+
+priv fn or_default(v: str) -> str { if v.is_empty() { "default" } else { v.clone() } }
+
+priv fn change_lines(old: Cluster, new: Cluster) -> Vec<str> {
+    let out: Vec<str> = []
+    let a = full_game(old)
+    let b = full_game(new)
+    let keys = vkeys(b)
+    for i in 0u64..keys.len() {
+        let k = keys[i]
+        if vget(a, k) != vget(b, k) {
+            if k.contains("password") {
+                out.push(k.replace("_", " "))
+            } else {
+                out.push("$k ${vget(a, k).encode()} → ${vget(b, k).encode()}")
+            }
+        }
+    }
+    let diffs = setting_diffs(old, new)
+    let overrides = false
+    for i in 0u64..diffs.len() {
+        let (key, scope, from, to) = diffs[i]
+        if scope == "cluster" {
+            out.push("${setting_name_of(key)} ${or_default(from)} → ${or_default(to)}")
+        } else {
+            overrides = true
+        }
+    }
+    let lists: Vec<(str, str)> = [("maps", "maps"), ("custom maps", "custom_maps"), ("mods", "mods")]
+    for i in 0u64..lists.len() {
+        let (label, key) = lists[i]
+        let before = vget(old.doc, key)
+        let after = vget(new.doc, key)
+        if before != after {
+            out.push("$label ${before.encode()} → ${after.encode()}")
+        }
+    }
+    if cl_bool(old, "hide_vanilla_reusable_engrams", true) != cl_bool(new, "hide_vanilla_reusable_engrams", true) {
+        out.push("hide vanilla reusable engrams")
+    }
+    if overrides {
+        out.push("map overrides")
+    }
+    if jstrs(cl_admins(old)) != jstrs(cl_admins(new)) {
+        out.push("in-game admins")
+    }
+    if extra_ini(old) != extra_ini(new) {
+        out.push("raw ini lines")
+    }
+    if cl_bool(old, "friends_can_use_console", false) != cl_bool(new, "friends_can_use_console", false) {
+        out.push("friends can use console")
+    }
+    out
+}
+
+priv fn restart_reasons(old: Cluster, new: Cluster) -> Vec<str> {
+    let out: Vec<str> = []
+    if full_game(old) != full_game(new) {
+        out.push("server basics (name/password/ports/tick rate)")
+    }
+    if vget(old.doc, "mods") != vget(new.doc, "mods") {
+        out.push("mods list")
+    }
+    if cl_bool(old, "hide_vanilla_reusable_engrams", true) != cl_bool(new, "hide_vanilla_reusable_engrams", true) && cl_mods(new).contains(LETHALS_REUSABLES_MOD_ID) {
+        out.push("hide vanilla reusable engrams (Game.ini)")
+    }
+    if vget(old.doc, "maps") != vget(new.doc, "maps") || vget(old.doc, "custom_maps") != vget(new.doc, "custom_maps") {
+        out.push("cluster map list")
+    }
+    if extra_ini(old) != extra_ini(new) {
+        out.push("raw ini lines")
+    }
+    let diffs = setting_diffs(old, new)
+    for i in 0u64..diffs.len() {
+        let (key, scope, _, _) = diffs[i]
+        if setting_needs_restart(key) {
+            out.push(if scope == "cluster" { setting_name_of(key) } else { "$scope:${setting_name_of(key)}" })
+        }
+    }
+    out
+}
+
+priv fn difficulty_changed(old: Cluster, new: Cluster) -> bool {
+    let diffs = setting_diffs(old, new)
+    for i in 0u64..diffs.len() {
+        let (key, _, _, _) = diffs[i]
+        let name = lower_ascii(setting_name_of(key))
+        if name == "difficultyoffset" || name == "overrideofficialdifficulty" {
+            return true
+        }
+    }
+    false
+}
+
+priv fn player_count(c: Cluster, map: str) -> u64 needs { RconExec } {
+    match (try map_rcon(c, map, "ListPlayers")) {
+        .Ok(reply) => rcon_parse_players(reply).len(),
+        .Err(_) => 0u64,
+    }
+}
+
+priv fn record_live_change(c: Cluster, who: str, map: str, kind: str, what: str, result: str, detail: str) needs { std.sys.Fs, std.sys.Clock } {
+    let now = now_unix_s()
+    let stamp = format_backup_stamp(now)
+    let row = jobj([
+        ("ts", jstr(stamp)),
+        ("ts_unix", jint(now)),
+        ("who", jstr(who)),
+        ("map", jstr(map)),
+        ("kind", jstr(kind)),
+        ("what", jstr(what)),
+        ("hash", jstr("")),
+        ("result", jstr(result)),
+        ("detail", jstr(detail)),
+    ])
+    append_line(std.path.join(cl_gate_dir(c), "live-changes.jsonl"), row.encode())
+    append_line(std.path.join(c.ark_dir, "audit.log"), "$stamp\t$who\tgate\t[$map] $what -> $result ($detail)")
+}
+
+priv fn applied_count(path: str, before: str) -> Option<u64> needs { std.sys.Fs } {
+    let .Some(now) = read_opt_text(path) else { return .None }
+    if now == before {
+        return .None
+    }
+    let v = jparse(now)
+    if !v.is_object() {
+        return .None
+    }
+    .Some(vu64(v, "count") ?? 0u64)
+}
+
+/// Writes `live-settings.kv` on each running map (empty maps first, saving populated ones) and
+/// asks it to reload; waits up to 2 s for the map to report what it applied.
+priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, RconExec } {
+    let active = running_maps(c)
+    let order: Vec<(str, u64)> = []
+    for i in 0u64..active.len() {
+        if player_count(c, active[i]) == 0u64 {
+            order.push((active[i].clone(), 0u64))
+        }
+    }
+    for i in 0u64..active.len() {
+        let n = player_count(c, active[i])
+        if n > 0u64 {
+            order.push((active[i].clone(), n))
+        }
+    }
+    let results: Vec<std.json.Value> = []
+    let hot = 0u64
+    let dynamic = 0u64
+    for i in 0u64..order.len() {
+        let (map, players) = order[i]
+        let title = cl_title(c, map)
+        let save_note: str = "empty"
+        if players > 0u64 {
+            match (try map_rcon(c, map, "SaveWorld")) {
+                .Ok(_) => save_note = "saved (${std.text.show(players)} on)",
+                .Err(e) => {
+                    record_live_change(c, by, map, "live_settings", "apply live settings", "refused", e.message)
+                    results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("dynamic_config_ok", jbool(false)), ("hot_reload_active", jbool(false))]))
+                    continue
+                }
+            }
+        }
+        let dir = cl_map_dir(c, map)
+        let retro = std.path.join(dir, "live-retro.json")
+        let applied = std.path.join(dir, "live-applied.json")
+        let retro_before = read_opt_text(retro) ?? ""
+        let applied_before = read_opt_text(applied) ?? ""
+        if (try write_text_atomic(std.path.join(dir, "live-settings.kv"), live_settings_text(c, map))) is .Err(_) {
+            record_live_change(c, by, map, "live_settings", "apply live settings", "refused", "could not write live-settings.kv")
+            results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("dynamic_config_ok", jbool(false)), ("hot_reload_active", jbool(false))]))
+            continue
+        }
+        let dyn_ok = (try map_rcon(c, map, "ForceUpdateDynamicConfig")) is .Ok(_)
+        let count = loop (k: u64 = 0u64) {
+            let found = match applied_count(retro, retro_before) {
+                .Some(n) => Option.Some(n),
+                .None => applied_count(applied, applied_before),
+            }
+            if found.is_some() || k >= 20u64 {
+                break found
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000i64 })
+            continue(k + 1u64)
+        }
+        if count.is_some() {
+            hot += 1u64
+        }
+        if dyn_ok {
+            dynamic += 1u64
+        }
+        let n = count ?? 0u64
+        record_live_change(c, by, map, "live_settings", "apply live settings", if players > 0u64 { "saved_and_applied" } else { "applied" }, "$save_note; live_applied=${std.text.show(n)}, hot_reload=${if count.is_some() { "true" } else { "false" }}")
+        results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(n)), ("dynamic_config_ok", jbool(dyn_ok)), ("hot_reload_active", jbool(count.is_some()))]))
+    }
+    let note = if results.is_empty() {
+        "Saved. Maps will use these settings when started."
+    } else if !reasons.is_empty() {
+        "Saved. Restart running maps to apply: ${std.text.join(reasons, ", ")}."
+    } else if hot > 0u64 {
+        "Applied live on ${std.text.show(results.len())} running map(s) — no restart needed."
+    } else if dynamic > 0u64 {
+        "Saved and triggered live dynamic config. One handover activates full instant hot-reload for all remaining settings."
+    } else {
+        "Saved. Running maps will pick up changes after one handover (to load live hot-reload)."
+    }
+    jobj([
+        ("live", jobj([("maps", jlist(results)), ("restart_reasons", jstrs(reasons)), ("difficulty_changed", jbool(difficulty))])),
+        ("note", jstr(note)),
+        ("maps", jlist(results)),
+    ])
+}
+
+priv fn history_path(c: Cluster) -> str { std.path.join(c.ark_dir, "settings-history.jsonl") }
+
+priv fn record_history(c: Cluster, who: str, maps: Vec<str>, diffs: Vec<(str, str, str, str)>, note: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if diffs.is_empty() {
+        return .None
+    }
+    let changes: Vec<std.json.Value> = []
+    let scopes: std.Set<str> = Set.new()
+    let scope_name: str = "cluster"
+    for i in 0u64..diffs.len() {
+        let (key, scope, from, to) = diffs[i]
+        let _ = scopes.insert(scope.clone())
+        scope_name = scope
+        changes.push(jobj([("key", jstr(key)), ("name", jstr(setting_name_of(key))), ("scope", jstr(scope_name)), ("from", jstr(from)), ("to", jstr(to))]))
+    }
+    if scopes.len() > 1u64 {
+        scope_name = "mixed"
+    }
+    let now = now_unix_s()
+    let tail = random_token_hex(2u64) catch { _ => "0000" }
+    let id = "chg-${std.text.show(now)}-$tail"
+    let row = jobj([
+        ("id", jstr(id)),
+        ("ts", jint(now)),
+        ("who", jstr(who)),
+        ("scope", jstr(scope_name)),
+        ("maps", jstrs(maps)),
+        ("changes", jlist(changes)),
+        ("note", jstr(note)),
+        ("undone_at", jnull()),
+        ("undone_by", jnull()),
+    ])
+    append_line(history_path(c), row.encode())
+    .Some(id)
+}
+
+/// Recorded changes, newest first, with undo markers applied.
+priv fn history_list(c: Cluster, limit: u64) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    let lines = (read_opt_text(history_path(c)) ?? "").lines()
+    let entries: Vec<std.json.Value> = []
+    let undone: std.Map<str, std.json.Value> = Map.new()
+    for i in 0u64..lines.len() {
+        let row = jparse(lines[i].trim())
+        if vstr(row, "undo_of") is .Some(id) {
+            undone.insert(id, row.clone())
+        } else if vstr(row, "id").is_some() {
+            entries.push(row)
+        }
+    }
+    let out: Vec<std.json.Value> = []
+    for i in 0u64..entries.len() {
+        if limit > 0u64 && out.len() >= limit {
+            break
+        }
+        let e = entries[entries.len() - 1u64 - i].clone()
+        if undone.lookup(vstr(e, "id") ?? "") is .Some(marker) {
+            out.push(vset(vset(e, "undone_at", vget(marker, "undone_at")), "undone_by", vget(marker, "undone_by")))
+        } else {
+            out.push(e)
+        }
+    }
+    out
+}
+
+/// Applies a Settings patch (the website's Save, `settings set/put/undo`, `mods add/remove`).
+priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Who) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {
+    let new = patched(c, patch, who)?
+    if !owner(who) && owner_only_values(new) != owner_only_values(c) {
+        fail forbid("only an Owner can change the server's download addresses")
+    }
+    check_cluster(new)?
+    let changes = change_lines(c, new)
+    if changes.is_empty() {
+        return jobj([("ok", jbool(true)), ("dry_run", jbool(dry_run)), ("changes", jstrs(changes)), ("note", jstr("Nothing changed."))])
+    }
+    let reasons = restart_reasons(c, new)
+    let difficulty = difficulty_changed(c, new)
+    if dry_run {
+        let running = running_maps(new)
+        let note = if running.is_empty() {
+            "Dry run, nothing saved. No map runs: maps would use this when started."
+        } else if reasons.is_empty() {
+            "Dry run, nothing saved. Would apply live on ${std.text.show(running.len())} running map(s), no restart."
+        } else {
+            "Dry run, nothing saved. Running maps would need a handover for: ${std.text.join(reasons, ", ")}."
+        }
+        return jobj([
+            ("ok", jbool(true)),
+            ("dry_run", jbool(true)),
+            ("changes", jstrs(changes)),
+            ("running_maps", jstrs(running)),
+            ("live", jbool(reasons.is_empty())),
+            ("restart_reasons", jstrs(reasons)),
+            ("difficulty_changed", jbool(difficulty)),
+            ("mods", jobj([("mount_live", jlist([])), ("mount_maps", jlist([])), ("remove_live", jlist([])), ("remove_maps", jlist([]))])),
+            ("note", jstr(note)),
+        ])
+    }
+    save_cluster(new)?
+    AuditTrail.cluster_changed()
+    AuditTrail.record(who, "changed ${std.text.join(changes, "; ")}")
+    let applied = apply_live(new, who.name, reasons, difficulty)
+    let note = vstr(applied, "note") ?? ""
+    let maps: Vec<str> = []
+    let rows = vitems(vget(applied, "maps"))
+    for i in 0u64..rows.len() {
+        maps.push(vstr(rows[i], "map") ?? "")
+    }
+    let history = record_history(new, who.name, maps, setting_diffs(c, new), note)
+    jobj([("ok", jbool(true)), ("changes", jstrs(changes)), ("note", jstr(note)), ("live", vget(applied, "live")), ("history_id", jopt(history))])
+}
+
+priv fn settings_get(c: Cluster, args: std.json.Value, who: Who) -> std.json.Value needs { std.sys.Fs } fails { CmdFail } {
+    let .Some(name) = vstr(args, "name") else { return settings_view(c, who) }
+    let (key, entry) = resolve_setting(name)?
+    let per = cl_map_settings(c)
+    let maps = std.json.object()
+    let names = vkeys(per)
+    names.sort()
+    for i in 0u64..names.len() {
+        let v = vget(vget(per, names[i]), key)
+        if !v.is_null() {
+            maps.push(names[i], v)
+        }
+    }
+    jobj([
+        ("key", jstr(key)),
+        ("kind", vget(entry, "kind")),
+        ("default", vget(entry, "default")),
+        ("apply_mode", vget(entry, "apply_mode")),
+        ("cluster", vget(cl_settings(c), key)),
+        ("maps", maps.finish()),
+    ])
+}
+
+priv fn settings_set(c: Cluster, args: std.json.Value, who: Who) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {
+    let (key, entry) = resolve_setting(vstr(args, "name") ?? "")?
+    let value = setting_value(entry, vstr(args, "value") ?? "")?
+    let kv = jobj([(key.clone(), jstr(value.clone() ?? ""))])
+    let scope: str = "cluster"
+    let before = vstr(cl_settings(c), key)
+    let patch = jobj([("settings", kv.clone())])
+    if vstr(args, "map") is .Some(name) {
+        let m = cl_resolve_map(c, name)?
+        scope = m.map.clone()
+        before = vstr(vget(cl_map_settings(c), m.map), key)
+        patch = jobj([("map_settings", jobj([(scope.clone(), kv.clone())]))])
+    }
+    let out = apply_settings(c, patch, vbool(args, "dry_run") ?? false, who)?
+    vset(out, "setting", jobj([("key", jstr(key)), ("scope", jstr(scope)), ("from", jopt(before)), ("to", jopt(value)), ("apply_mode", vget(entry, "apply_mode"))]))
+}
+
+priv fn settings_undo(c: Cluster, args: std.json.Value, who: Who) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {
+    let entries = history_list(c, 200u64)
+    let want = (vstr(args, "id") ?? "").trim()
+    let found = for i in 0u64..entries.len() {
+        if want.is_empty() && vget(entries[i], "undone_at").is_null() {
+            break Option.Some(entries[i].clone())
+        }
+        if !want.is_empty() && (vstr(entries[i], "id") ?? "") == want {
+            break Option.Some(entries[i].clone())
+        }
+    } else {
+        Option<std.json.Value>.None
+    }
+    let .Some(target) = found else {
+        fail bad(if want.is_empty() { "no settings change available to undo" } else { "history entry `$want` not found" })
+    }
+    let id = vstr(target, "id") ?? ""
+    if !vget(target, "undone_at").is_null() {
+        fail bad("change `$id` was already undone")
+    }
+    let cluster = jobj([])
+    let by_map = jobj([])
+    let changes = vitems(vget(target, "changes"))
+    for i in 0u64..changes.len() {
+        let key = vstr(changes[i], "key") ?? ""
+        let scope = vstr(changes[i], "scope") ?? "cluster"
+        let from = vget(changes[i], "from")
+        if scope == "cluster" {
+            cluster = vset(cluster, key, from)
+        } else {
+            let per = vget(by_map, scope)
+            by_map = vset(by_map, scope, vset(if per.is_object() { per.clone() } else { jobj([]) }, key, from))
+        }
+    }
+    let patch = jobj([("settings", cluster), ("map_settings", by_map)])
+    let dry = vbool(args, "dry_run") ?? false
+    let out = apply_settings(c, patch, dry, who)?
+    if !dry {
+        append_line(history_path(c), jobj([("undo_of", jstr(id)), ("undone_at", jint(now_unix_s())), ("undone_by", jstr(who.name))]).encode())
+    }
+    vset(out, "undone_id", jstr(id))
+}
+
+priv fn edit_mods(c: Cluster, args: std.json.Value, who: Who, add: bool) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {
+    let id = vstr(args, "id") ?? ""
+    if !valid_mod_id(id) {
+        fail bad("$id is not a Workshop id")
+    }
+    let mods = cl_mods(c)
+    let had = mods.contains(id)
+    if add == had {
+        let note = if add { "mod $id is already on" } else { "mod $id is not on" }
+        return jobj([("ok", jbool(true)), ("note", jstr(note)), ("changes", jlist([]))])
+    }
+    let next: Vec<str> = []
+    for i in 0u64..mods.len() {
+        if mods[i] != id {
+            next.push(mods[i].clone())
+        }
+    }
+    if add {
+        next.push(id)
+    }
+    apply_settings(c, jobj([("mods", jstrs(next))]), vbool(args, "dry_run") ?? false, who)?
+}
+
+/// Mod ids a map's launch script started it with.
+priv fn started_with(script: str) -> Vec<str> {
+    let parts = script.split("GameModIds=")
+    if parts.len() < 2u64 {
+        return []
+    }
+    let part = parts[1u64]
+    let end = loop (k: u64 = 0u64) {
+        if k >= part.len() || (part.byte(k) != 44u8 && (part.byte(k) < 48u8 || part.byte(k) > 57u8)) {
+            break k
+        }
+        continue(k + 1u64)
+    }
+    let out: Vec<str> = []
+    let ids = part[0u64..end].clone().split(",")
+    for i in 0u64..ids.len() {
+        if valid_mod_id(ids[i]) {
+            out.push(ids[i].clone())
+        }
+    }
+    out
+}
+
+priv fn modified_s(path: str) -> Option<i64> needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(st) => .Some(st.modified.ns / 1_000_000_000i64),
+        .Err(_) => .None,
+    }
+}
+
+priv fn mods_status(c: Cluster) -> std.json.Value needs { std.sys.Fs, std.sys.Process } {
+    let wanted = cl_mods(c)
+    let details = match (try workshop_details(wanted)) {
+        .Ok(v) => vitems(v),
+        .Err(_) => [],
+    }
+    let updated: std.Map<str, i64> = Map.new()
+    for i in 0u64..details.len() {
+        let id = vstr(details[i], "id") ?? ""
+        if vget(details[i], "updated").as_i64() is .Some(at) {
+            updated.insert(id, at)
+        }
+    }
+    let running = running_maps(c)
+    let maps: Vec<std.json.Value> = []
+    for i in 0u64..c.maps.len() {
+        let m = c.maps[i]
+        let is_running = running.contains(m.map)
+        let dir = cl_map_dir(c, m.map)
+        let started: Option<i64> = if is_running { modified_s(std.path.join(dir, "child.pid")) } else { Option<i64>.None }
+        let loaded: Vec<str> = []
+        let live = jnull()
+        if is_running {
+            let receipt = std.path.join(dir, "live-mods.json")
+            let current = match (modified_s(receipt), started) {
+                (.Some(at), .Some(s)) => at + 2i64 >= s,
+                (.Some(_), .None) => true,
+                _ => false,
+            }
+            if current {
+                live = jparse(read_opt_text(receipt) ?? "")
+            }
+            loaded = if live.is_object() && vget(live, "mods").is_array() {
+                vstr_items(vget(live, "mods"))
+            } else {
+                started_with(read_opt_text(std.path.join(dir, "start.sh")) ?? "")
+            }
+        }
+        let phase = vstr(live, "phase") ?? ""
+        let busy = phase == "server downloading" || phase == "players downloading" || phase == "mounting" || phase == "disabling"
+        let restart = jnull()
+        if is_running && !busy {
+            let missing = for k in 0u64..wanted.len() {
+                if !loaded.contains(wanted[k]) {
+                    break true
+                }
+            } else {
+                false
+            }
+            let extra = for k in 0u64..loaded.len() {
+                if !wanted.contains(loaded[k]) {
+                    break true
+                }
+            } else {
+                false
+            }
+            if missing || extra {
+                restart = jstr("its mod list changed")
+            } else if started is .Some(s) {
+                let stale = 0u64
+                for k in 0u64..loaded.len() {
+                    if updated.lookup(loaded[k]) is .Some(at) {
+                        if at > s {
+                            stale += 1u64
+                        }
+                    }
+                }
+                if stale == 1u64 {
+                    restart = jstr("a mod has a newer version on Steam")
+                } else if stale > 1u64 {
+                    restart = jstr("${std.text.show(stale)} mods have newer versions on Steam")
+                }
+            }
+        }
+        maps.push(jobj([
+            ("map", jstr(m.map)),
+            ("title", jstr(m.title)),
+            ("running", jbool(is_running)),
+            ("started", match started { .Some(s) => jint(s), .None => jnull() }),
+            ("loaded", jstrs(loaded)),
+            ("wanted", jstrs(wanted)),
+            ("restart", restart),
+            ("live", live),
+        ]))
+    }
+    let mods: Vec<std.json.Value> = []
+    for i in 0u64..wanted.len() {
+        let id = wanted[i]
+        let copy = modified_s(std.path.join(c.ark_dir, "server/ShooterGame/Content/Mods/$id.mod"))
+        mods.push(jobj([
+            ("id", jstr(id)),
+            ("server_copy", match copy { .Some(s) => jint(s), .None => jnull() }),
+            ("updated", match updated.lookup(id) { .Some(s) => jint(s), .None => jnull() }),
+        ]))
+    }
+    let violations: Vec<std.json.Value> = []
+    let replaced = check_always_ours_mods(wanted)
+    for i in 0u64..replaced.len() {
+        violations.push(jobj([("mod_id", jstr(replaced[i].mod_id)), ("workshop_name", jstr(replaced[i].workshop_name)), ("replaced_by", jstr(replaced[i].replaced_by))]))
+    }
+    jobj([("mods", jlist(mods)), ("maps", jlist(maps)), ("always_ours_violations", jlist(violations))])
+}
+
+priv fn printable(s: str, limit: u64) -> str {
+    let t = s.trim().replace("\r", "").replace("\n", " ").replace("\t", " ")
+    if t.len() <= limit { t } else { t[0u64..t.floor_char_boundary(limit)].clone() }
+}
+
+priv fn template_save(c: Cluster, args: std.json.Value, who: Who) -> std.json.Value needs { std.sys.Fs, std.sys.Random, AuditTrail } fails { CmdFail } {
+    let name = printable(vstr(args, "name") ?? "", 48u64)
+    if name.is_empty() {
+        fail bad("template name can't be empty")
+    }
+    let note = printable(vstr(args, "note") ?? "", 160u64)
+    let given = vget(args, "settings")
+    if !given.is_object() {
+        fail bad("template save: invalid arguments (settings must be an object)")
+    }
+    let known = known_keys()
+    let cleaned = jobj([])
+    let keys = vkeys(given)
+    for i in 0u64..keys.len() {
+        let value = (vstr(given, keys[i]) ?? "").trim()
+        if known.contains(keys[i]) && !value.is_empty() {
+            cleaned = vset(cleaned, keys[i], jstr(value))
+        }
+    }
+    let token = random_token_hex(3u64) catch { _ => fail cmd_fail(500u16, "no randomness available") }
+    let id = "tpl-$token"
+    let kept: Vec<std.json.Value> = []
+    let all = templates(c)
+    for i in 0u64..all.len() {
+        if lower_ascii(vstr(all[i], "name") ?? "") != lower_ascii(name) {
+            kept.push(all[i].clone())
+        }
+    }
+    kept.push(jobj([("id", jstr(id)), ("name", jstr(name)), ("note", jstr(note)), ("settings", cleaned)]))
+    save_cluster(cluster_from_doc(c.ark_dir, vset(c.doc, "templates", jlist(kept))))?
+    AuditTrail.record(who, "saved custom template \"$name\"")
+    jobj([("ok", jbool(true)), ("id", jstr(id))])
+}
+
+priv fn template_delete(c: Cluster, args: std.json.Value, who: Who) -> std.json.Value needs { std.sys.Fs, AuditTrail } fails { CmdFail } {
+    let id = vstr(args, "id") ?? ""
+    let all = templates(c)
+    let kept: Vec<std.json.Value> = []
+    for i in 0u64..all.len() {
+        if (vstr(all[i], "id") ?? "") != id {
+            kept.push(all[i].clone())
+        }
+    }
+    if kept.len() == all.len() {
+        fail cmd_fail(404u16, "template not found")
+    }
+    save_cluster(cluster_from_doc(c.ark_dir, vset(c.doc, "templates", jlist(kept))))?
+    AuditTrail.record(who, "deleted custom template $id")
+    jobj([("ok", jbool(true))])
+}
+
+pub fn run_settings_command(spec: CmdSpec, args: std.json.Value, who: Who, c: Cluster) -> std.json.Value needs { std.sys.Fs, PanelEnv, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {
+    let name = spec.name
+    if name == "settings get" {
+        return settings_get(c, args, who)?
+    }
+    if name == "settings set" {
+        return settings_set(c, args, who)?
+    }
+    if name == "settings put" {
+        let patch = vget(args, "patch")
+        if !patch.is_object() {
+            fail bad("--patch must be a JSON object")
+        }
+        return apply_settings(c, patch, vbool(args, "dry_run") ?? false, who)?
+    }
+    if name == "settings history" {
+        let asked = vu64(args, "limit") ?? 30u64
+        return jobj([("ok", jbool(true)), ("entries", jlist(history_list(c, if asked > 200u64 { 200u64 } else { asked })))])
+    }
+    if name == "settings undo" {
+        return settings_undo(c, args, who)?
+    }
+    if name == "settings propose" {
+        return settings_propose(c, args)?
+    }
+    if name == "mods status" {
+        return mods_status(c)
+    }
+    if name == "mods add" {
+        return edit_mods(c, args, who, true)?
+    }
+    if name == "mods remove" {
+        return edit_mods(c, args, who, false)?
+    }
+    if name == "template save" {
+        return template_save(c, args, who)?
+    }
+    if name == "template delete" {
+        return template_delete(c, args, who)?
+    }
+    fail cmd_fail(404u16, "no command `$name`")
+}

@@ -1,0 +1,140 @@
+namespace openark_panel
+
+// Small builders and readers over [[std.json.Value]], the shape every command takes its
+// arguments in and answers with (member order and number text are kept as written).
+
+pub fn jnull() -> std.json.Value { std.json.Value.Null }
+
+pub fn jbool(b: bool) -> std.json.Value { std.json.Value.Bool { value: b } }
+
+pub fn jstr(s: str) -> std.json.Value { std.json.Value.Str { value: s.clone() } }
+
+pub fn jint(n: i64) -> std.json.Value { std.json.Value.from_i64(n) }
+
+pub fn juint(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+pub fn jfloat(n: f64) -> std.json.Value { std.json.Value.from_f64(n) }
+
+pub fn jopt(s: Option<str>) -> std.json.Value {
+    match s {
+        .Some(v) => jstr(v),
+        .None => jnull(),
+    }
+}
+
+pub fn jlist(items: Vec<std.json.Value>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for i in 0u64..items.len() {
+        out.push(items[i].clone())
+    }
+    std.json.Value.List { items: out }
+}
+
+pub fn jstrs(items: Vec<str>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for i in 0u64..items.len() {
+        out.push(jstr(items[i]))
+    }
+    std.json.Value.List { items: out }
+}
+
+pub fn jobj(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for i in 0u64..pairs.len() {
+        let (k, v) = pairs[i]
+        o.push(k, v)
+    }
+    o.finish()
+}
+
+/// Object member names in the order written (`[]` for anything but an object).
+pub fn vkeys(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is std.json.Value.Object { keys, .. } {
+        for i in 0u64..keys.len() {
+            out.push(keys.get(i).clone())
+        }
+    }
+    out
+}
+
+/// The member `key`, or `null` when it is missing.
+pub fn vget(v: std.json.Value, key: str) -> std.json.Value {
+    if v.get_view(key) is .Some(found) {
+        return found.to_owned()
+    }
+    jnull()
+}
+
+pub fn vhas(v: std.json.Value, key: str) -> bool { v.get_view(key).is_some() }
+
+/// A string member.
+pub fn vstr(v: std.json.Value, key: str) -> Option<str> { vget(v, key).as_str() }
+
+pub fn vbool(v: std.json.Value, key: str) -> Option<bool> { vget(v, key).as_bool() }
+
+pub fn vu64(v: std.json.Value, key: str) -> Option<u64> { vget(v, key).as_u64() }
+
+/// The elements of a list (`[]` for anything else).
+pub fn vitems(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is std.json.Value.List { items } {
+        for i in 0u64..items.len() {
+            out.push(items.get(i).clone())
+        }
+    }
+    out
+}
+
+/// The string elements of a list, trimmed, blanks dropped.
+pub fn vstr_items(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let items = vitems(v)
+    for i in 0u64..items.len() {
+        if items[i].as_str() is .Some(s) {
+            let t = s.trim()
+            if !t.is_empty() {
+                out.push(t)
+            }
+        }
+    }
+    out
+}
+
+/// `v` as an object with `key` set to `val` (appended when new, replaced in place when not).
+pub fn vset(v: std.json.Value, key: str, val: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    let found = false
+    let keys = vkeys(v)
+    for i in 0u64..keys.len() {
+        if keys[i] == key {
+            if !found {
+                o.push(key, val)
+                found = true
+            }
+        } else {
+            o.push(keys[i], vget(v, keys[i]))
+        }
+    }
+    if !found {
+        o.push(key, val)
+    }
+    o.finish()
+}
+
+/// `v` without `key`.
+pub fn vremove(v: std.json.Value, key: str) -> std.json.Value {
+    let o = std.json.object()
+    let keys = vkeys(v)
+    for i in 0u64..keys.len() {
+        if keys[i] != key {
+            o.push(keys[i], vget(v, keys[i]))
+        }
+    }
+    o.finish()
+}
+
+/// Parses JSON text, `null` when it is not valid.
+pub fn jparse(text: str) -> std.json.Value {
+    std.json.decode<std.json.Value>(text) catch { std.json.Bad { .. } => jnull() }
+}

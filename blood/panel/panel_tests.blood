@@ -126,6 +126,37 @@ priv fn repeat_str(chunk: str, times: u64) -> str {
     }
 }
 
+priv struct CmdReply {
+    status: u16,
+    text: str,
+    body: std.json.Value,
+}
+
+/// One request through the real exchange. `who` is a session token, `bearer` for the CLI token,
+/// `nocsrf:<token>` for a cookie without the `X-Ark-Panel` header, or empty when signed out.
+priv fn send(server: http.TestServer, method: http.Method, path: str, who: str, body: str) -> CmdReply needs { http.Exchange } {
+    let req = http.TestReq.new(method, path)
+    if who == "bearer" {
+        req = req.bearer(TEST_API_TOKEN).header("X-Ark-Actor", "openark-cli")
+    } else if who.starts_with("nocsrf:") {
+        req = req.header("Cookie", "ark_session=${who["nocsrf:".len()..who.len()]}")
+    } else if who.is_empty() {
+        req = req.header("X-Ark-Panel", "1")
+    } else {
+        req = req.header("Cookie", "ark_session=$who").header("X-Ark-Panel", "1")
+    }
+    if !body.is_empty() {
+        req = req.body_json(body)
+    }
+    let res = server.call(req)
+    let text = std.text.from_utf8_lossy(res.body.view_of())
+    CmdReply { status: res.status, body: jparse(text), text: text }
+}
+
+priv fn game_field(reply: CmdReply, key: str) -> std.json.Value { vget(vget(reply.body, "game"), key) }
+
+priv fn first_entry_status(reply: CmdReply) -> str { vstr(vget(reply.body, "entry"), "status") ?? "" }
+
 priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { StoreError, std.sys.IoError } {
     let now = now_unix_s()
     seed_defaults("TestCluster", "SecretJoinPW", TEST_SALT)?
@@ -190,17 +221,26 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
         provide { sql.sqlite.Memory } {
             seed_test_cluster()?
 
+            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
             provide {
                 PanelPathsVal("/dist", "/srv/ark", .Some("/srv/ark/friends.json"), TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
+                std.sys.Process.Test,
+                AuditTrailMem("/srv/ark"),
+                PanelEnvVars([]),
+                JobRunnerInline,
                 PanelApiLive,
                 PanelApi.App,
+                PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
                     let c = PanelApi.Client { base: "http://local" }
+                    let server = http.TestServer.new()?
 
                     // 1. Public health + SPA routes + traversal protection
                     let h = c.health()?
@@ -240,14 +280,11 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert (try c.me(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
                     assert (try c.status(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
                     assert (try c.status(.Some("bogus-token"), .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
-                    assert (try c.settings_get(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
-                    assert (try c.settings_put(.None, .None, .Some("1"), .None, SettingsPatchReq { session_name: .Some("Hack") }))
-                        is .Err(http.ClientError.Response { status: 401u16, .. })
-                    assert (try c.map_action(.None, .None, .Some("1"), .None, "TheIsland", "save", MapActionReq {}))
-                        is .Err(http.ClientError.Response { status: 401u16, .. })
-                    assert (try c.friends_list(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
-                    assert (try c.friends_add(.None, .None, .Some("1"), .None, FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
-                        is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert send(server, .Get, "/api/settings", "", "").status == 401u16
+                    assert send(server, .Put, "/api/settings", "", "{\"game\":{\"session_name\":\"Hack\"}}").status == 401u16
+                    assert send(server, .Post, "/api/map/TheIsland/save", "", "").status == 401u16
+                    assert send(server, .Get, "/api/friends", "", "").status == 401u16
+                    assert send(server, .Post, "/api/friends/add", "", "{\"player\":\"76561198000000101\"}").status == 401u16
 
                     // 3. GET /api/status role boundaries: owner sees join password; kept_friend, friend, helper see blanked password
                     let st_owner = c.status(.Some("owner-tok"), .None, .None)?
@@ -278,145 +315,87 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert st_helper.join.password == ""
 
                     // 4. GET /api/settings password visibility boundaries
-                    let set_owner = c.settings_get(.Some("owner-tok"), .None, .None)?
-                    assert set_owner.game.server_password == .Some("SecretJoinPW")
-                    assert set_owner.game.admin_password == .Some("AdminSecretPW")
-                    assert set_owner.game.extra_args == .Some("-NoBattlEye")
+                    let set_owner = send(server, .Get, "/api/settings", "owner-tok", "")
+                    assert set_owner.status == 200u16
+                    assert game_field(set_owner, "server_password").as_str() == .Some("SecretJoinPW")
+                    assert !game_field(set_owner, "admin_password").is_null()
+                    let admin_before = game_field(set_owner, "admin_password").as_str() ?? ""
 
-                    let set_kept = c.settings_get(.Some("kept-tok"), .None, .None)?
-                    assert set_kept.game.server_password == .Some("SecretJoinPW")
-                    assert set_kept.game.admin_password == .None
-                    assert set_kept.game.extra_args == .None
+                    let set_kept = send(server, .Get, "/api/settings", "kept-tok", "")
+                    assert game_field(set_kept, "server_password").as_str() == .Some("SecretJoinPW")
+                    assert game_field(set_kept, "admin_password").is_null()
+                    assert game_field(set_kept, "extra_args").is_null()
 
-                    let set_friend = c.settings_get(.Some("friend-tok"), .None, .None)?
-                    assert set_friend.game.server_password == .None
-                    assert set_friend.game.admin_password == .None
+                    for tok in ["friend-tok", "helper-tok"] {
+                        let view = send(server, .Get, "/api/settings", tok.clone(), "")
+                        assert game_field(view, "server_password").is_null()
+                        assert game_field(view, "admin_password").is_null()
+                        assert vget(view.body, "owner_emails").is_null()
+                    }
 
-                    let set_helper = c.settings_get(.Some("helper-tok"), .None, .None)?
-                    assert set_helper.game.server_password == .None
-                    assert set_helper.game.admin_password == .None
+                    // 5. REGRESSION #31: kept_friend and friend CANNOT overwrite server_password
+                    assert send(server, .Put, "/api/settings", "kept-tok", "{\"game\":{\"session_name\":\"ShouldNotApply\",\"server_password\":\"HijackedPW\"}}").status == 403u16
+                    assert send(server, .Put, "/api/settings", "friend-tok", "{\"game\":{\"server_password\":\"FriendHijackPW\"}}").status == 403u16
+                    assert send(server, .Put, "/api/settings", "helper-tok", "{\"game\":{\"session_name\":\"HelperEdit\"}}").status == 403u16
+                    // A non-owner's admin password is left alone, as the old panel did.
+                    assert send(server, .Put, "/api/settings", "kept-tok", "{\"game\":{\"admin_password\":\"HijackedAdmin\"}}").status == 200u16
 
-                    // 5. REGRESSION #31: kept_friend and friend CANNOT overwrite server_password (must 403 and keep DB intact!)
-                    assert (try c.settings_put(
-                        .Some("kept-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq {
-                            session_name: .Some("ShouldNotApply"),
-                            server_password: .Some("HijackedPW"),
-                        },
-                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    let verify = send(server, .Get, "/api/settings", "owner-tok", "")
+                    assert game_field(verify, "server_password").as_str() == .Some("SecretJoinPW")
+                    assert game_field(verify, "session_name").as_str() == .Some("TestCluster")
+                    assert game_field(verify, "admin_password").as_str() == .Some(admin_before)
 
-                    assert (try c.settings_put(
-                        .Some("friend-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq { server_password: .Some("FriendHijackPW") },
-                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    let kept_same = send(server, .Put, "/api/settings", "kept-tok", "{\"game\":{\"server_password\":\"SecretJoinPW\"},\"settings\":{\"GameUserSettings.ini|ServerSettings|TamingSpeedMultiplier\":\"5\"}}")
+                    assert kept_same.status == 200u16
+                    let kept_blank = send(server, .Put, "/api/settings", "kept-tok", "{\"game\":{\"server_password\":\"\"},\"settings\":{\"GameUserSettings.ini|ServerSettings|HarvestAmountMultiplier\":\"3\"}}")
+                    assert kept_blank.status == 200u16
+                    assert game_field(send(server, .Get, "/api/settings", "owner-tok", ""), "server_password").as_str() == .Some("SecretJoinPW")
 
-                    assert (try c.settings_put(
-                        .Some("kept-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq { admin_password: .Some("HijackedAdmin") },
-                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert send(server, .Put, "/api/settings", "owner-tok", "{\"game\":{\"server_password\":\"RotatedOwnerPW\"}}").status == 200u16
+                    assert game_field(send(server, .Get, "/api/settings", "owner-tok", ""), "server_password").as_str() == .Some("RotatedOwnerPW")
+                    assert c.status(.Some("owner-tok"), .None, .None)?.join.password == "RotatedOwnerPW"
+                    assert send(server, .Put, "/api/settings", "owner-tok", "{\"game\":{\"server_password\":\"SecretJoinPW\"}}").status == 200u16
 
-                    assert (try c.settings_put(
-                        .Some("helper-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq { session_name: .Some("HelperEdit") },
-                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    // 6. Map buttons, console and broadcast, with their role gates
+                    let save_owner = send(server, .Post, "/api/map/TheIsland/save", "owner-tok", "")
+                    assert save_owner.status == 200u16
+                    assert (vstr(save_owner.body, "reply") ?? "").contains("World Saved")
+                    assert send(server, .Post, "/api/map/TheIsland/save", "friend-tok", "").status == 200u16
+                    assert send(server, .Post, "/api/map/TheIsland/save", "helper-tok", "").status == 403u16
 
-                    let verify_pw = c.settings_get(.Some("owner-tok"), .None, .None)?
-                    assert verify_pw.game.server_password == .Some("SecretJoinPW")
-                    assert verify_pw.game.session_name == "TestCluster"
+                    let who_is_on = send(server, .Post, "/api/v1/players", "helper-tok", "")
+                    assert who_is_on.status == 200u16
+                    assert who_is_on.text.contains("Alice")
 
-                    let put_kept_same = c.settings_put(
-                        .Some("kept-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq {
-                            server_password: .Some("SecretJoinPW"),
-                            settings: .Some([SettingEntry { key: "TamingSpeedMultiplier", value: "5" }]),
-                        },
-                    )?
-                    assert put_kept_same.ok
-                    assert put_kept_same.server_password_set
+                    let said = send(server, .Post, "/api/broadcast", "helper-tok", "{\"text\":\"Server saving soon\"}")
+                    assert said.status == 200u16
+                    assert said.text.contains("Broadcast Server saving soon (ModHelper)")
 
-                    let put_kept_blank = c.settings_put(
-                        .Some("kept-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq {
-                            server_password: .Some(""),
-                            settings: .Some([SettingEntry { key: "HarvestAmountMultiplier", value: "3" }]),
-                        },
-                    )?
-                    assert put_kept_blank.ok
-                    assert c.settings_get(.Some("owner-tok"), .None, .None)?.game.server_password == .Some("SecretJoinPW")
+                    let ran = send(server, .Post, "/api/console", "owner-tok", "{\"text\":\"DestroyWildDinos\",\"map\":\"TheIsland\"}")
+                    assert ran.status == 200u16
+                    assert ran.text.contains("OK: DestroyWildDinos")
+                    for tok in ["kept-tok", "friend-tok", "helper-tok"] {
+                        assert send(server, .Post, "/api/console", tok.clone(), "{\"text\":\"DestroyWildDinos\",\"map\":\"TheIsland\"}").status == 403u16
+                    }
 
-                    let put_owner = c.settings_put(
-                        .Some("owner-tok"), .None, .Some("1"), .None,
-                        SettingsPatchReq { server_password: .Some("RotatedOwnerPW") },
-                    )?
-                    assert put_owner.ok
-                    assert c.settings_get(.Some("owner-tok"), .None, .None)?.game.server_password == .Some("RotatedOwnerPW")
-
-                    let _ = c.settings_put(.Some("owner-tok"), .None, .Some("1"), .None, SettingsPatchReq { server_password: .Some("SecretJoinPW") })?
-
-                    // 6. POST /api/map/{map}/{action} RCON & HostOps endpoints + role gates
-                    let save_owner = c.map_action(.Some("owner-tok"), .None, .Some("1"), .None, "TheIsland", "save", MapActionReq {})?
-                    assert save_owner.ok
-                    assert save_owner.command == "SaveWorld"
-                    assert save_owner.reply.contains("World Saved")
-
-                    let save_friend = c.map_action(.Some("friend-tok"), .None, .Some("1"), .None, "TheIsland", "save", MapActionReq {})?
-                    assert save_friend.ok
-                    assert (try c.map_action(.Some("helper-tok"), .None, .Some("1"), .None, "TheIsland", "save", MapActionReq {}))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-
-                    let pl_helper = c.map_action(.Some("helper-tok"), .None, .Some("1"), .None, "TheIsland", "players", MapActionReq {})?
-                    assert pl_helper.ok
-                    assert pl_helper.players.len() == 2u64
-                    assert pl_helper.players[0u64].name == "Alice"
-
-                    let bc_helper = c.map_action(
-                        .Some("helper-tok"), .None, .Some("1"), .None,
-                        "TheIsland",
-                        "broadcast",
-                        MapActionReq { message: .Some("Server saving soon") },
-                    )?
-                    assert bc_helper.ok
-                    assert bc_helper.command == "Broadcast Server saving soon (ModHelper)"
-
-                    let rcon_owner = c.map_action(
-                        .Some("owner-tok"), .None, .Some("1"), .None,
-                        "TheIsland",
-                        "rcon",
-                        MapActionReq { command: .Some("DestroyWildDinos") },
-                    )?
-                    assert rcon_owner.ok
-                    assert rcon_owner.reply == "OK: DestroyWildDinos"
-
-                    assert (try c.map_action(.Some("kept-tok"), .None, .Some("1"), .None, "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.map_action(.Some("friend-tok"), .None, .Some("1"), .None, "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.map_action(.Some("helper-tok"), .None, .Some("1"), .None, "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-
-                    let stop_ok = c.map_action(.Some("kept-tok"), .None, .Some("1"), .None, "TheIsland", "stop", MapActionReq {})?
-                    assert stop_ok.ok
-                    assert stop_ok.command == "systemctl stop ark-map@TheIsland.service"
-                    assert c.status(.Some("owner-tok"), .None, .None)?.maps[1u64].state == "stopped"
-                    let start_ok = c.map_action(.Some("kept-tok"), .None, .Some("1"), .None, "TheIsland", "start", MapActionReq {})?
-                    assert start_ok.ok
-                    assert start_ok.command == "systemctl start ark-map@TheIsland.service"
-                    assert c.status(.Some("owner-tok"), .None, .None)?.maps[1u64].state == "online"
-                    assert (try c.map_action(.Some("owner-tok"), .None, .Some("1"), .None, "NoSuchMap", "save", MapActionReq {}))
-                        is .Err(http.ClientError.Response { status: 404u16, .. })
-                    assert (try c.map_action(.Some("owner-tok"), .None, .Some("1"), .None, "TheIsland", "nuke", MapActionReq {}))
-                        is .Err(http.ClientError.Response { status: 404u16, .. })
+                    let stopped = send(server, .Post, "/api/map/TheIsland/stop", "kept-tok", "")
+                    assert stopped.status == 200u16 && vu64(stopped.body, "job").is_some()
+                    let started = send(server, .Post, "/api/map/TheIsland/start", "kept-tok", "")
+                    assert started.status == 200u16 && vu64(started.body, "job").is_some()
+                    let jobs = c.status(.Some("owner-tok"), .None, .None)?.jobs
+                    assert jobs.len() == 2u64 && jobs[0u64].name == "stop The Island" && !jobs[0u64].running
+                    assert send(server, .Post, "/api/map/NoSuchMap/save", "owner-tok", "").status == 404u16
+                    assert send(server, .Post, "/api/map/TheIsland/nuke", "owner-tok", "").status == 404u16
 
                     // 7. Friends endpoints: owner-only + atomic friends.json export hook
-                    assert (try c.friends_list(.Some("kept-tok"), .None, .None)) is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.friends_list(.Some("friend-tok"), .None, .None)) is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.friends_list(.Some("helper-tok"), .None, .None)) is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.friends_add(.Some("kept-tok"), .None, .Some("1"), .None, FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
+                    for tok in ["kept-tok", "friend-tok", "helper-tok"] {
+                        assert send(server, .Get, "/api/friends", tok.clone(), "").status == 403u16
+                    }
+                    assert send(server, .Post, "/api/friends/add", "kept-tok", "{\"player\":\"76561198000000101\",\"name\":\"Alice\"}").status == 403u16
 
-                    let added = c.friends_add(.Some("owner-tok"), .None, .Some("1"), .None, FriendsAddReq { player: "76561198000000101", name: .Some("Alice") })?
-                    assert added.ok
-                    assert added.entry.status == STATUS_ALLOWED
+                    let added = send(server, .Post, "/api/friends/add", "owner-tok", "{\"player\":\"76561198000000101\",\"name\":\"Alice\"}")
+                    assert added.status == 200u16
+                    assert first_entry_status(added) == STATUS_ALLOWED
 
                     let exported1 = std.sys.Fs.read_text("/srv/ark/friends.json")?
                     assert exported1.contains("\"version\": 1")
@@ -435,14 +414,14 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert (try c.friends_check(FriendsCheckReq { token: "76561198000000101" }))
                         is .Err(http.ClientError.Response { status: 400u16, .. })
 
-                    let rem = c.friends_remove(.Some("owner-tok"), .None, .Some("1"), .None, FriendIdReq { steam_id: "76561198000000101" })?
-                    assert rem.entry.status == STATUS_REMOVED
+                    let rem = send(server, .Post, "/api/friends/remove", "owner-tok", "{\"steam_id\":\"76561198000000101\"}")
+                    assert first_entry_status(rem) == STATUS_REMOVED
                     assert c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?.body.status == CHECK_REMOVED
                     let exported2 = std.sys.Fs.read_text("/srv/ark/friends.json")?
                     assert exported2.contains("\"status\":\"removed\"")
 
-                    let reallow = c.friends_allow(.Some("owner-tok"), .None, .Some("1"), .None, FriendIdReq { steam_id: "76561198000000101" })?
-                    assert reallow.entry.status == STATUS_ALLOWED
+                    let reallow = send(server, .Post, "/api/friends/allow", "owner-tok", "{\"steam_id\":\"76561198000000101\"}")
+                    assert first_entry_status(reallow) == STATUS_ALLOWED
                     assert c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?.body.status == CHECK_ALLOWED
                     let exported3 = std.sys.Fs.read_text("/srv/ark/friends.json")?
                     assert exported3.contains("\"status\":\"allowed\"")
@@ -450,9 +429,9 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     set_config(CFG_FRIENDS_DAMAGED, "1")?
                     assert (try c.friends_check(FriendsCheckReq { token: alice_tok.clone() }))
                         is .Err(http.ClientError.Response { status: 503u16, .. })
-                    let list_bad = c.friends_list(.Some("owner-tok"), .None, .None)?
-                    assert list_bad.damaged
-                    assert list_bad.entries.len() == 0u64
+                    let list_bad = send(server, .Get, "/api/friends", "owner-tok", "")
+                    assert vbool(list_bad.body, "damaged") == .Some(true)
+                    assert vitems(vget(list_bad.body, "entries")).is_empty()
 
                     set_config(CFG_FRIENDS_DAMAGED, "0")?
                     set_config(CFG_SERVER_PASSWORD, "")?
@@ -541,17 +520,26 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
             create_full_session("s-removed", "Ghost", ROLE_OWNER, now, .Some("ghost@example.com"), .Some("deleted-id"))?
             create_full_session("s-legacy-friend", "LegacyFriend", ROLE_FRIEND, now, .None, .None)?
 
+            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
             provide {
                 PanelPathsVal("/dist", "", .None, ""),
                 RconExecMock,
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
+                std.sys.Process.Test,
+                AuditTrailMem("/srv/ark"),
+                PanelEnvVars([]),
+                JobRunnerInline,
                 PanelApiLive,
                 PanelApi.App,
+                PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
                     let c = PanelApi.Client { base: "http://local" }
+                    let server = http.TestServer.new()?
 
                     assert (try c.people_list(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
                     assert (try c.invites_list(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
@@ -576,13 +564,15 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
                     let me_helper = c.me(.Some("s-helper"), .None, .None)?
                     assert !me_helper.manage && !me_helper.owner && me_helper.ark
 
-                    let mgr_list = c.v1_people_list(.Some("s-manager"), .None, .None)?
-                    assert !mgr_list.can_change
-                    assert mgr_list.people.len() == 5u64
-                    for i in 0u64..mgr_list.people.len() {
-                        assert mgr_list.people[i].email is .None
-                        assert mgr_list.people[i].invite_pending is .None
-                        assert mgr_list.people[i].added_by is .None
+                    let mgr_list = send(server, .Post, "/api/v1/people", "s-manager", "")
+                    assert mgr_list.status == 200u16
+                    assert vbool(mgr_list.body, "can_change") == .Some(false)
+                    let listed = vitems(vget(mgr_list.body, "people"))
+                    assert listed.len() == 5u64
+                    for i in 0u64..listed.len() {
+                        assert vget(listed[i], "email").is_null()
+                        assert vget(listed[i], "invite_pending").is_null()
+                        assert vget(listed[i], "added_by").is_null()
                     }
                     for tok in ["s-manager", "s-kept", "s-helper", "s-legacy-friend"] {
                         assert (try c.people_add(.Some(tok.clone()), .None, .Some("1"), .None, PersonAddReq { who: "X", role: "Helper" }))
@@ -600,14 +590,13 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
                     assert (try c.people_update(.Some("s-owner"), .None, .Some("1"), .None, "owner", PersonUpdateReq { role: "Manager" }))
                         is .Err(http.ClientError.Response { status: 400u16, .. })
 
-                    let added = c.v1_people_add(
-                        .Some("s-owner"), .None, .Some("1"), .None,
-                        PersonAddReq { who: "Spicy", role: "Helper", servers: .Some(["ark"]) },
-                    )?
-                    assert added.ok
-                    assert added.name == "Spicy"
-                    assert added.invite.starts_with("/invite/")
-                    let spicy_token = added.invite[8u64..added.invite.len()].clone()
+                    let made = send(server, .Post, "/api/v1/people/add", "s-owner", "{\"who\":\"Spicy\",\"role\":\"Helper\",\"servers\":[\"ark\"]}")
+                    assert made.status == 200u16
+                    assert vstr(made.body, "name") == .Some("Spicy")
+                    let invite = vstr(made.body, "invite") ?? ""
+                    assert invite.starts_with("/invite/")
+                    let spicy_id = vstr(made.body, "id") ?? ""
+                    let spicy_token = invite[8u64..invite.len()].clone()
 
                     let invs = c.invites_list(.Some("s-owner"), .None, .None)?
                     assert invs.ok
@@ -638,18 +627,17 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
                     assert bad_tok.status == 403u16
 
                     assert c.status(.Some(spicy_sess.clone()), .None, .None)?.ok
-                    assert (try c.map_action(.Some(spicy_sess.clone()), .None, .Some("1"), .None, "TheIsland", "save", MapActionReq {}))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert send(server, .Post, "/api/map/TheIsland/save", spicy_sess.clone(), "").status == 403u16
 
                     let upd = c.people_update(
                         .Some("s-owner"), .None, .Some("1"), .None,
-                        added.id,
+                        spicy_id.clone(),
                         PersonUpdateReq { role: "Manager", servers: .Some(["ark"]) },
                     )?
                     assert upd.ok
-                    assert c.map_action(.Some(spicy_sess.clone()), .None, .Some("1"), .None, "TheIsland", "save", MapActionReq {})?.ok
+                    assert send(server, .Post, "/api/map/TheIsland/save", spicy_sess.clone(), "").status == 200u16
 
-                    let del = c.people_delete(.Some("s-owner"), .None, .Some("1"), .None, added.id)?
+                    let del = c.people_delete(.Some("s-owner"), .None, .Some("1"), .None, spicy_id)?
                     assert del.ok
                     assert (try c.status(.Some(spicy_sess), .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
 
@@ -727,6 +715,7 @@ test "Google OAuth2/PKCE flow, RFC 7636 challenge, state/TTL/replay checks, invi
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.Some(mock_cfg)),
+                JobBoardMem,
                 PanelApiLive,
                 PanelApi.App,
             } {
@@ -934,6 +923,7 @@ test "HostOps Linux /proc + cgroup + systemctl + live-servers parsers and PanelA
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
                 PanelApiLive,
                 PanelApi.App,
             } {
@@ -977,17 +967,26 @@ test "Phase 4: /icons, /maps-art, gzip negotiation, X-Ark-Panel CSRF, and .token
             std.sys.write_text("/srv/ark/maps-art/TheIsland_topdown.webp", "WEBP-TILE-DATA")?
             std.sys.write_text("/srv/ark/maps-art/meta.json", repeat_str("{\"tile\":1,\"map\":\"TheIsland\"}\n", 60u64))?
 
+            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
             provide {
                 PanelPathsVal("/dist", "/srv/ark", .Some("/srv/ark/friends.json"), TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
+                std.sys.Process.Test,
+                AuditTrailMem("/srv/ark"),
+                PanelEnvVars([]),
+                JobRunnerInline,
                 PanelApiLive,
                 PanelApi.App,
+                PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
                     let c = PanelApi.Client { base: "http://local" }
+                    let server = http.TestServer.new()?
 
                     // 1. Gzip on /assets/big.js when Accept-Encoding: gzip, plain when gzip;q=0
                     let gz_js = c.spa_asset("big.js", .Some("gzip, deflate"))?
@@ -1024,27 +1023,18 @@ test "Phase 4: /icons, /maps-art, gzip negotiation, X-Ark-Panel CSRF, and .token
                     assert (try c.serve_map_art("shell.sh", .None)) is .Err(http.ClientError.Response { status: 404u16, .. })
 
                     // 3. X-Ark-Panel CSRF gate: browser cookie mutations WITHOUT X-Ark-Panel must 403!
-                    assert (try c.settings_put(.Some("owner-tok"), .None, .None, .None, SettingsPatchReq { session_name: .Some("NoCsrf") }))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.friends_add(.Some("owner-tok"), .None, .None, .None, FriendsAddReq { player: "76561198000000101" }))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-                    assert (try c.map_action(.Some("owner-tok"), .None, .None, .None, "TheIsland", "save", MapActionReq {}))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert send(server, .Put, "/api/settings", "nocsrf:owner-tok", "{\"game\":{\"session_name\":\"NoCsrf\"}}").status == 403u16
+                    assert send(server, .Post, "/api/friends/add", "nocsrf:owner-tok", "{\"player\":\"76561198000000101\"}").status == 403u16
+                    assert send(server, .Post, "/api/map/TheIsland/save", "nocsrf:owner-tok", "").status == 403u16
+                    assert send(server, .Post, "/api/v1/save", "nocsrf:owner-tok", "{\"map\":\"TheIsland\"}").status == 403u16
 
                     // 4. .token Bearer auth (`ark` CLI): succeeds WITHOUT cookie and WITHOUT X-Ark-Panel, logs X-Ark-Actor
                     let bearer_hdr: Option<str> = .Some("Bearer $TEST_API_TOKEN")
                     let cli_me = c.me(.None, bearer_hdr, .Some("openark-cli"))?
                     assert cli_me.owner && cli_me.own && cli_me.name == "openark-cli"
 
-                    let cli_put = c.settings_put(
-                        .None,
-                        bearer_hdr,
-                        .None,
-                        .Some("openark-cli"),
-                        SettingsPatchReq { session_name: .Some("CliUpdatedCluster") },
-                    )?
-                    assert cli_put.ok
-                    assert c.settings_get(.None, bearer_hdr, .None)?.game.session_name == "CliUpdatedCluster"
+                    assert send(server, .Put, "/api/settings", "bearer", "{\"game\":{\"session_name\":\"CliUpdatedCluster\"}}").status == 200u16
+                    assert game_field(send(server, .Get, "/api/settings", "bearer", ""), "session_name").as_str() == .Some("CliUpdatedCluster")
 
                     let audits = c.audit_list(.None, bearer_hdr, .None)?.entries
                     assert !audits.is_empty()
@@ -1076,113 +1066,105 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                 "[/script/shootergame.shootergamemode]\nBabyMatureSpeedMultiplier=10.0\nCustomOverride=StayPut\n\n[CustomModSection]\nFlag=1\n",
             )?
 
+            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
             provide {
                 PanelPathsVal("/dist", "/srv/ark", .None, TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
+                std.sys.Process.Test,
+                AuditTrailMem("/srv/ark"),
+                PanelEnvVars([]),
+                JobRunnerInline,
                 PanelApiLive,
                 PanelApi.App,
+                PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
                     let c = PanelApi.Client { base: "http://local" }
-                    let bearer: Option<str> = .Some("Bearer $TEST_API_TOKEN")
+                    let server = http.TestServer.new()?
 
-                    // 1. PUT /api/settings writes INIs, Engine.ini, live-settings.kv, and invokes ForceUpdateDynamicConfig on active maps
-                    let put_res = c.settings_put(
-                        .None,
-                        bearer,
-                        .None,
-                        .None,
-                        SettingsPatchReq {
-                            tick_rate: .Some(90u64),
-                            mods: .Some(["731604991", "1967741708"]),
-                            auto_engrams: .Some("level"),
-                            auto_engrams_include_tek: .Some(false),
-                            settings: .Some([
-                                SettingEntry { key: "GameUserSettings.ini|ServerSettings|XPMultiplier", value: "3.0" },
-                                SettingEntry { key: "GameUserSettings.ini|ServerSettings|TamingSpeedMultiplier", value: "15.0" },
-                                SettingEntry { key: "GameUserSettings.ini|ServerSettings|serverPVE", value: "True" },
-                                SettingEntry { key: "Game.ini|/script/shootergame.shootergamemode|BabyMatureSpeedMultiplier", value: "50.0" },
-                                SettingEntry { key: "Game.ini|/script/shootergame.shootergamemode|PerLevelStatsMultiplier_Player[7]", value: "3.0" },
-                            ]),
-                        },
-                    )?
-                    assert put_res.ok
-                    assert put_res.live.len() == 2u64
-                    // Sorted: Ragnarok (stopped -> dyn false), TheIsland (online -> ForceUpdateDynamicConfig ok!)
-                    assert put_res.live[0u64].map == "Ragnarok" && put_res.live[0u64].ini_written && !put_res.live[0u64].dynamic_config_ok
-                    assert put_res.live[1u64].map == "TheIsland" && put_res.live[1u64].ini_written && put_res.live[1u64].live_kv_written && put_res.live[1u64].dynamic_config_ok
+                    let patch = "{\"game\":{\"tick_rate\":90},\"mods\":[\"731604991\",\"1967741708\"],\"settings\":{\"GameUserSettings.ini|ServerSettings|XPMultiplier\":\"3.0\",\"GameUserSettings.ini|ServerSettings|TamingSpeedMultiplier\":\"15.0\",\"GameUserSettings.ini|ServerSettings|serverPVE\":\"True\",\"Game.ini|/script/shootergame.shootergamemode|PerLevelStatsMultiplier_Player[7]\":\"3.0\"}}"
 
-                    // Verify GameUserSettings.ini preserved [StructuresPlus], [AwesomeSpyGlass], and UnrelatedKey
-                    let gus = std.sys.Fs.read_text("$ini_dir/GameUserSettings.ini")?
-                    assert gus.contains("XPMultiplier=3.0")
-                    assert gus.contains("TamingSpeedMultiplier=15.0")
-                    assert gus.contains("UnrelatedKey=KeepMe")
-                    assert gus.contains("[StructuresPlus]") && gus.contains("NoFoundationsRequired=True")
-                    assert gus.contains("[AwesomeSpyGlass]") && gus.contains("AllowGPS=True")
+                    // 1. A dry run writes nothing
+                    let preview = send(server, .Post, "/api/v1/settings/put", "bearer", "{\"patch\":$patch,\"dry_run\":true}")
+                    assert preview.status == 200u16 && vbool(preview.body, "dry_run") == .Some(true)
+                    assert !std.sys.Fs.exists("/srv/ark/panel.json")?
 
-                    // Verify Game.ini preserved [CustomModSection], updated BabyMatureSpeedMultiplier, and wrote [ModInstaller]
-                    let game_ini = std.sys.Fs.read_text("$ini_dir/Game.ini")?
-                    assert game_ini.contains("BabyMatureSpeedMultiplier=50.0")
-                    assert game_ini.contains("CustomOverride=StayPut")
-                    assert game_ini.contains("[CustomModSection]") && game_ini.contains("Flag=1")
-                    assert game_ini.contains("[ModInstaller]") && game_ini.contains("ModIDS=731604991") && game_ini.contains("ModIDS=1967741708")
-
-                    // Verify Engine.ini has connect timeouts and updated tick rate
-                    let eng = std.sys.Fs.read_text("$ini_dir/Engine.ini")?
-                    assert eng.contains("NetServerMaxTickRate=90")
-                    assert eng.contains("InitialConnectTimeout=1800.0")
-                    assert eng.contains("ConnectionTimeout=1800.0")
-
-                    // Verify live-settings.kv excludes restart-only serverPVE, includes hot scalars + PerLevelStatsMultiplier + OpenARK keys
+                    // 2. Save writes panel.json and live-settings.kv; the INIs belong to `ark` at start
+                    let put = send(server, .Put, "/api/settings", "bearer", patch.clone())
+                    assert put.status == 200u16
+                    assert !vstr_items(vget(put.body, "changes")).is_empty()
+                    assert vitems(vget(vget(put.body, "live"), "maps")).len() == 2u64
+                    let saved = std.sys.Fs.read_text("/srv/ark/panel.json")?
+                    assert saved.contains("TamingSpeedMultiplier") && saved.contains("15.0") && saved.contains("731604991")
                     let kv = std.sys.Fs.read_text("/srv/ark/maps/TheIsland/live-settings.kv")?
                     assert kv.contains("XPMultiplier=3.0")
                     assert kv.contains("TamingSpeedMultiplier=15.0")
                     assert kv.contains("PerLevelStatsMultiplier_Player[7]=3.0")
                     assert !kv.contains("serverPVE=")
                     assert kv.contains("OpenARKHiddenEngrams=") && kv.contains("EngramEntry_Bola_C")
-                    assert kv.contains("OpenARKAutoEngrams=level")
-                    assert kv.contains("OpenARKAutoEngramsIncludeTek=false")
+                    assert std.sys.Fs.read_text("$ini_dir/GameUserSettings.ini")?.contains("UnrelatedKey=KeepMe")
 
-                    // 2. /internal/dynamic-config serves loopback INI and rejects X-Forwarded-For with 403
                     let dyn_ini = c.internal_dynamic_config(.None)?
                     assert dyn_ini.status == 200u16
                     assert dyn_ini.body.contains("TamingSpeedMultiplier=15.0")
-                    assert dyn_ini.body.contains("XPMultiplier=3.0")
                     assert (try c.internal_dynamic_config(.Some("203.0.113.10"))) is .Err(http.ClientError.Response { status: 403u16, .. })
 
-                    // 3. Mods status + add/remove + always_ours_violations for Workshop 1428596566
-                    let add_m = c.mods_add(.None, bearer, .None, .None, ModIdReq { id: "1428596566" })?
-                    assert add_m.ok && add_m.mods.contains("1428596566")
-                    let ms1 = c.mods_status(.None, bearer, .None)?
-                    assert ms1.ok && ms1.always_ours_violations.len() == 1u64
-                    assert ms1.always_ours_violations[0u64].mod_id == "1428596566"
+                    // 3. Named get/set, history and undo
+                    let set = send(server, .Post, "/api/v1/settings/set", "friend-tok", "{\"name\":\"XPMultiplier\",\"value\":\"4\"}")
+                    assert set.status == 200u16 && vstr(vget(set.body, "setting"), "to") == .Some("4")
+                    let one = send(server, .Post, "/api/v1/settings/get", "helper-tok", "{\"name\":\"XPMultiplier\"}")
+                    assert vstr(one.body, "cluster") == .Some("4")
+                    let history = send(server, .Get, "/api/settings/history?limit=5", "helper-tok", "")
+                    assert history.status == 200u16 && vitems(vget(history.body, "entries")).len() == 2u64
+                    let undone = send(server, .Post, "/api/settings/undo", "friend-tok", "{}")
+                    assert undone.status == 200u16
+                    assert vstr(send(server, .Post, "/api/v1/settings/get", "helper-tok", "{\"name\":\"XPMultiplier\"}").body, "cluster") == .Some("3.0")
+                    assert send(server, .Post, "/api/v1/settings/set", "helper-tok", "{\"name\":\"XPMultiplier\",\"value\":\"9\"}").status == 403u16
+                    assert send(server, .Post, "/api/v1/settings/set", "bearer", "{\"name\":\"NoSuchSetting\",\"value\":\"9\"}").status == 400u16
 
-                    let rem_m = c.mods_remove(.None, bearer, .None, .None, ModIdReq { id: "1428596566" })?
-                    assert rem_m.ok && !rem_m.mods.contains("1428596566")
-                    let ms2 = c.mods_status(.None, bearer, .None)?
-                    assert ms2.always_ours_violations.is_empty()
+                    // 4. Mods add/remove/status
+                    let add = send(server, .Post, "/api/v1/mods/add", "bearer", "{\"id\":\"1428596566\"}")
+                    assert add.status == 200u16
+                    let status1 = send(server, .Get, "/api/mods/status", "bearer", "")
+                    assert vitems(vget(status1.body, "always_ours_violations")).len() == 1u64
+                    assert send(server, .Post, "/api/v1/mods/remove", "bearer", "{\"id\":\"1428596566\"}").status == 200u16
+                    let status2 = send(server, .Get, "/api/mods/status", "bearer", "")
+                    assert vitems(vget(status2.body, "always_ours_violations")).is_empty()
 
-                    // 4. Backups: create (Manager/Owner), list, delete/restore (Owner-only + traversal rejection)
-                    let bk = c.cluster_backup(.Some("friend-tok"), .None, .Some("1"), .None, BackupCreateReq { reason: .Some("manual") })?
-                    assert bk.ok && bk.name.ends_with("-manual.tar.gz")
-                    let blist = c.backups_list(.Some("helper-tok"), .None, .None)?
-                    assert blist.ok && blist.backups.len() == 1u64
-                    assert blist.backups[0u64].name == bk.name
+                    // 5. Templates
+                    let tpl = send(server, .Post, "/api/templates", "friend-tok", "{\"name\":\"Fast\",\"settings\":{\"GameUserSettings.ini|ServerSettings|XPMultiplier\":\"7\"}}")
+                    assert tpl.status == 200u16
+                    let tpl_id = vstr(tpl.body, "id") ?? ""
+                    // Deleting is Owner-only, except for a friend kept from the old list.
+                    assert send(server, .Post, "/api/templates/$tpl_id/delete", "friend-tok", "").status == 403u16
+                    assert send(server, .Post, "/api/templates/$tpl_id/delete", "kept-tok", "").status == 200u16
+                    assert send(server, .Post, "/api/templates/$tpl_id/delete", "kept-tok", "").status == 404u16
 
-                    // Non-owner cannot delete or restore a backup (403)
-                    assert (try c.backup_action(.Some("friend-tok"), .None, .Some("1"), .None, bk.name, "delete"))
-                        is .Err(http.ClientError.Response { status: 403u16, .. })
-                    // Traversal backup name rejected with 400
-                    assert (try c.backup_action(.None, bearer, .None, .None, "..evil.tar.gz", "delete"))
-                        is .Err(http.ClientError.Response { status: 400u16, .. })
-                    let rst = c.backup_action(.None, bearer, .None, .None, bk.name, "restore")?
-                    assert rst.ok && rst.detail.contains("restored")
-                    let del = c.backup_action(.None, bearer, .None, .None, bk.name, "delete")?
-                    assert del.ok
-                    assert c.backups_list(.None, bearer, .None)?.backups.is_empty()
+                    // 6. Backups: start, list, Owner-only delete, traversal rejection
+                    let bk = send(server, .Post, "/api/cluster/backup", "friend-tok", "")
+                    assert bk.status == 200u16 && vu64(bk.body, "job").is_some()
+                    std.sys.Fs.make_dir_all("/srv/ark/backups")?
+                    std.sys.write_text("/srv/ark/backups/20251218-000000-manual.tar.gz", "archive")?
+                    let listed = send(server, .Get, "/api/backups", "helper-tok", "")
+                    assert vitems(vget(listed.body, "backups")).len() == 1u64
+                    let name = "20251218-000000-manual.tar.gz"
+                    assert send(server, .Post, "/api/backups/$name/delete", "friend-tok", "").status == 403u16
+                    assert send(server, .Post, "/api/backups/..evil.tar.gz/delete", "bearer", "").status == 400u16
+                    assert send(server, .Post, "/api/backups/$name/delete", "bearer", "").status == 200u16
+                    assert vitems(vget(send(server, .Get, "/api/backups", "bearer", "").body, "backups")).is_empty()
+
+                    // 7. Logs, gate, unknown command, bad body, text output
+                    assert send(server, .Get, "/api/logs", "helper-tok", "").status == 200u16
+                    assert send(server, .Get, "/api/gate", "helper-tok", "").status == 200u16
+                    let missing = send(server, .Post, "/api/v1/nope", "bearer", "")
+                    assert missing.status == 404u16 && missing.text.contains("no command `nope`")
+                    assert send(server, .Post, "/api/v1/save", "bearer", "not json").status == 400u16
+                    assert send(server, .Post, "/api/v1/wait", "friend-tok", "{}").status == 403u16
                 }
             }
         }
@@ -1250,6 +1232,7 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
                 PanelApiLive,
                 PanelApi.App,
             } {
@@ -1520,21 +1503,28 @@ test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
         }
 
         provide { sql.sqlite.Open("/panel-test.db", .{}) } {
+            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
             provide {
                 PanelPathsVal("/dist", "", .None, ""),
                 RconExecMock,
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
+                std.sys.Process.Test,
+                AuditTrailMem("/srv/ark"),
+                PanelEnvVars([]),
+                JobRunnerInline,
                 PanelApiLive,
                 PanelApi.App,
+                PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
-                    let list = c.friends_list(.Some("owner-mem"), .None, .None)?
-                    assert list.allowed_count == 1u64
-                    assert list.entries.len() == 1u64
-                    assert list.entries[0u64].name == "AliceMem"
+                    let server = http.TestServer.new()?
+                    let list = send(server, .Get, "/api/friends", "owner-mem", "")
+                    assert vu64(list.body, "allowed_count") == .Some(1u64)
+                    assert list.text.contains("AliceMem")
                 }
             }
         }
@@ -1682,6 +1672,7 @@ test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth,
                 HostOpsDbMock,
                 StatusCacheDirect,
                 OAuthClientMock(.None),
+                JobBoardMem,
                 PanelApiLive,
                 PanelApi.App,
             } {
@@ -1979,9 +1970,16 @@ test "Persistent multi-client SSE stream pushes heartbeats, live status updates 
                     HostOpsDbMock,
                     StatusCacheLive(cache, nudge_tx, handle),
                     OAuthClientMock(.None),
+                    JobBoardMem,
+                    std.sys.Process.Test,
+                    std.sys.MemFs,
+                    std.sys.Random.Live,
+                    AuditTrailMem(""),
+                    PanelEnvVars([]),
+                    JobRunnerInline,
                     PanelApiLive,
                     PanelApi.App,
-                    PanelExchange(cache, 120u64, 2u64),
+                    PanelExchange(cache, 120u64, 2u64, false),
                     http.Ticker.None,
                     http.SseHub.None,
                     http.WorkerLane.None,
@@ -2026,32 +2024,46 @@ test "v1 CLI table/status/players/backup and hub overview parity" {
                     uptime_s: 3600i64,
                 })?
                 std.sys.Fs.make_dir_all("/ark/backups")?
+                let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+                defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
                 provide {
                     PanelPathsVal("/dist", "/ark", .None, TEST_API_TOKEN),
                     RconExecMock,
                     HostOpsDbMock,
                     StatusCacheDirect,
                     OAuthClientMock(.None),
+                    JobBoardMem,
+                    std.sys.Process.Test,
+                    AuditTrailMem("/ark"),
+                    PanelEnvVars([]),
+                    JobRunnerInline,
                     PanelApiLive,
+                    PanelApi.App,
+                    PanelExchange(cache, 120u64, 2u64, false),
                 } {
-                    let auth: Option<str> = .Some("Bearer $TEST_API_TOKEN")
-                    let hub = PanelApi.hub_overview(.None, auth, .None)?
+                    let hub = PanelApi.hub_overview(.None, .Some("Bearer $TEST_API_TOKEN"), .None)?
                     assert !hub.enabled && hub.servers.is_empty()
 
-                    let tbl = PanelApi.v1_table(.None, auth, .None)?
-                    assert tbl.body.contains("\"/api/v1/status\"")
-                    assert tbl.body.contains("\"/api/v1/players\"")
-                    assert tbl.body.contains("\"/api/v1/backup\"")
+                    let server = http.TestServer.new()?
+                    let table = send(server, .Get, "/api/v1", "bearer", "")
+                    assert table.status == 200u16
+                    for path in ["/api/v1/status", "/api/v1/players", "/api/v1/backup", "/api/v1/backups", "/api/v1/logs", "/api/v1/start", "/api/v1/stop", "/api/v1/restart", "/api/v1/save"] {
+                        assert table.text.contains("\"$path\"")
+                    }
+                    let rows = vitems(vget(table.body, "commands"))
+                    for i in 0u64..rows.len() {
+                        let path = vstr(rows[i], "path") ?? ""
+                        assert send(server, .Post, path.clone(), "", "").status == 401u16
+                    }
 
-                    let st = PanelApi.v1_status(.None, auth, .None)?
-                    assert st.ok && st.maps.len() == 1u64 && st.maps[0u64].map == "TheIsland"
-
-                    let pl = PanelApi.v1_players(.None, auth, .None)?
-                    assert pl.maps.len() == 1u64 && pl.maps[0u64].map == "TheIsland"
-
-                    let bk = PanelApi.v1_backup(.None, auth, .None, .None, BackupCreateReq { reason: .Some("offsite") })?
-                    assert bk.ok && bk.name.ends_with("-offsite.tar.gz")
-                    assert bk.detail.contains("backed up to ${bk.name}")
+                    let st = send(server, .Post, "/api/v1/status", "bearer", "")
+                    assert st.status == 200u16 && vitems(vget(st.body, "maps")).len() == 1u64
+                    let pl = send(server, .Post, "/api/v1/players", "bearer", "")
+                    assert vitems(vget(pl.body, "maps")).len() == 1u64
+                    let bk = send(server, .Post, "/api/v1/backup", "bearer", "{\"reason\":\"offsite\"}")
+                    assert bk.status == 200u16 && vu64(bk.body, "job").is_some()
+                    let waited = send(server, .Post, "/api/v1/job/wait", "bearer", "{\"id\":\"1\"}")
+                    assert waited.status == 200u16 && vbool(waited.body, "running") == .Some(false)
                 }
             }
         }

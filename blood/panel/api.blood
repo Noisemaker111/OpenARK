@@ -1,6 +1,6 @@
 namespace openark_panel
 
-pub service PanelPaths {
+pub shareable service PanelPaths {
     fn static_dist_dir() -> str
     fn ark_dir() -> str
     fn friends_json_path() -> Option<str>
@@ -119,109 +119,6 @@ pub struct HubOverviewResp {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct V1MapPlayersItem {
-    pub map: str,
-    pub title: str,
-    pub players: Vec<RconPlayer> = [],
-}
-
-@derive(Eq, Show, std.Json)
-pub struct V1PlayersResp {
-    pub maps: Vec<V1MapPlayersItem>,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct GameSettingsView {
-    pub session_name: str,
-    pub public_host: str,
-    pub query_port: u64,
-    pub tick_rate: u64,
-    pub server_password: Option<str>,
-    pub admin_password: Option<str>,
-    pub extra_args: Option<str>,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct SettingsViewResp {
-    pub ok: bool,
-    pub game: GameSettingsView,
-    pub roles_on: bool,
-    pub friends_can_use_console: bool,
-    pub mods: Vec<str>,
-    pub hide_vanilla_reusable_engrams: bool,
-    pub hide_vanilla_splus_engrams: bool,
-    pub auto_engrams: Option<str>,
-    pub settings: Vec<SettingEntry>,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct SettingsPatchReq {
-    pub session_name: Option<str> = .None,
-    pub public_host: Option<str> = .None,
-    pub query_port: Option<u64> = .None,
-    pub tick_rate: Option<u64> = .None,
-    pub server_password: Option<str> = .None,
-    pub admin_password: Option<str> = .None,
-    pub extra_args: Option<str> = .None,
-    pub roles_on: Option<bool> = .None,
-    pub friends_can_use_console: Option<bool> = .None,
-    pub mods: Option<Vec<str>> = .None,
-    pub hide_vanilla_reusable_engrams: Option<bool> = .None,
-    pub hide_vanilla_splus_engrams: Option<bool> = .None,
-    pub auto_engrams: Option<str> = .None,
-    pub auto_engrams_include_tek: Option<bool> = .None,
-    pub settings: Option<Vec<SettingEntry>> = .None,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct SettingsPutResp {
-    pub ok: bool,
-    pub changes: Vec<str>,
-    pub server_password_set: bool,
-    pub live: Vec<MapLiveApplyItem>,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct ModIdReq {
-    pub id: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct ModMutationResp {
-    pub ok: bool,
-    pub mods: Vec<str>,
-    pub note: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct BackupCreateReq {
-    pub reason: Option<str> = .None,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct BackupActionResp {
-    pub ok: bool,
-    pub name: str,
-    pub detail: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct MapActionReq {
-    pub command: Option<str> = .None,
-    pub message: Option<str> = .None,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct MapActionResp {
-    pub ok: bool,
-    pub map: str,
-    pub action: str,
-    pub command: str,
-    pub reply: str,
-    pub players: Vec<RconPlayer>,
-}
-
-@derive(Eq, Show, std.Json)
 pub struct FriendsCheckReq {
     pub token: str,
 }
@@ -229,34 +126,6 @@ pub struct FriendsCheckReq {
 @derive(Eq, Show, std.Json)
 pub struct FriendsCheckResp {
     pub status: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct FriendsListResp {
-    pub ok: bool,
-    pub entries: Vec<FriendRecord>,
-    pub allowed_count: u64,
-    pub removed_count: u64,
-    pub damaged: bool,
-    pub server_password_set: bool,
-    pub server_password: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct FriendsAddReq {
-    pub player: str,
-    pub name: Option<str> = .None,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct FriendIdReq {
-    pub steam_id: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct FriendMutationResp {
-    pub ok: bool,
-    pub entry: FriendRecord,
 }
 
 // --- People & Invites (Ask 113 parity) ---
@@ -281,13 +150,6 @@ pub struct PersonAddResp {
     pub id: str,
     pub name: str,
     pub invite: str,
-}
-
-@derive(Eq, Show, std.Json)
-pub struct PersonSetReq {
-    pub id: str,
-    pub role: str,
-    pub servers: Option<Vec<str>> = .None,
 }
 
 @derive(Eq, Show, std.Json)
@@ -471,26 +333,6 @@ pub service PanelApi {
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn hub_overview(session: Option<str>, auth: Option<str>, actor: Option<str>) -> HubOverviewResp fails { PanelError }
 
-    @http.get(path: "/api/v1", summary: "CLI and MCP v1 command table")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn v1_table(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError }
-
-    @http.post(path: "/api/v1/status", summary: "CLI/MCP v1 cluster status")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn v1_status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> StatusResp fails { PanelError }
-
-    @http.post(path: "/api/v1/players", summary: "CLI/MCP v1 online players per map")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn v1_players(session: Option<str>, auth: Option<str>, actor: Option<str>) -> V1PlayersResp fails { PanelError }
-
-    @http.post(path: "/api/v1/backup", summary: "CLI/MCP v1 save running maps and create cluster backup")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn v1_backup(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: BackupCreateReq) -> BackupActionResp fails { PanelError }
-
     @http.get(path: "/api/events", summary: "Server-Sent Events stream for SPA refresh and live-truth notifications")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
@@ -505,51 +347,7 @@ pub service PanelApi {
     @http.headers(accept_encoding: "Accept-Encoding")
     fn map_atlas(map: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/api/settings", summary: "Cluster settings view (role-filtered passwords)")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn settings_get(session: Option<str>, auth: Option<str>, actor: Option<str>) -> SettingsViewResp fails { PanelError }
-
-    @http.put(path: "/api/settings", summary: "Apply cluster settings patch, write INIs + live-settings.kv atomically, trigger ForceUpdateDynamicConfig")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn settings_put(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError }
-
-    @http.post(path: "/api/map/{map}/{action}", summary: "Run a map lifecycle or RCON action (save, players, broadcast, rcon, start, stop, restart)")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn map_action(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError }
-
     // --- Mods & Backups APIs ---
-    @http.get(path: "/api/mods/status", summary: "Cluster mod list, per-map mounted state, and always-ours violations")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn mods_status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ModsStatusResp fails { PanelError }
-
-    @http.post(path: "/api/mods/add", summary: "Add a Workshop mod ID to the cluster and write Game.ini + live-mods.txt")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn mods_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: ModIdReq) -> ModMutationResp fails { PanelError }
-
-    @http.post(path: "/api/mods/remove", summary: "Remove a Workshop mod ID from the cluster and write Game.ini + live-mods.txt")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn mods_remove(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: ModIdReq) -> ModMutationResp fails { PanelError }
-
-    @http.get(path: "/api/backups", summary: "List world backups in ark_dir/backups")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn backups_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> BackupsListResp fails { PanelError }
-
-    @http.post(path: "/api/cluster/backup", summary: "Save running maps and create a cluster backup archive")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn cluster_backup(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: BackupCreateReq) -> BackupActionResp fails { PanelError }
-
-    @http.post(path: "/api/backups/{name}/{action}", summary: "Owner-only backup restore or delete")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn backup_action(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, name: str, action: str) -> BackupActionResp fails { PanelError }
 
     // --- Client Payload Feed, Loader DLL, Status & Diagnostics Ingest ---
     @http.get(path: "/api/client/info", summary: "Client loader DLL metadata, latest payload feed, and reported players")
@@ -619,31 +417,6 @@ pub service PanelApi {
     @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
     fn invites_create(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
 
-    @http.post(path: "/api/v1/people", summary: "SPA alias: list people with access")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn v1_people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError }
-
-    @http.post(path: "/api/v1/people/add", summary: "SPA alias: add person and get one-use invite link")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn v1_people_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
-
-    @http.post(path: "/api/v1/people/set", summary: "SPA alias: update person grants")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn v1_people_set(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonSetReq) -> OkResp fails { PanelError }
-
-    @http.post(path: "/api/v1/people/remove", summary: "SPA alias: remove person and end their sessions")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn v1_people_remove(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> OkResp fails { PanelError }
-
-    @http.post(path: "/api/v1/people/link", summary: "SPA alias: issue fresh one-use invite link")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn v1_people_link(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
-
     @http.get(path: "/api/audit", summary: "Owner-only audit log entries")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
@@ -653,25 +426,6 @@ pub service PanelApi {
     @http.post(path: "/api/friends/check", public: true, summary: "Blinded SHA-256 pre-join friends check (zero PII)")
     fn friends_check(req: FriendsCheckReq) -> http.With<FriendsCheckResp> fails { PanelError }
 
-    @http.get(path: "/api/friends", summary: "Owner-only friends list backed by bsqlite")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
-    fn friends_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> FriendsListResp fails { PanelError }
-
-    @http.post(path: "/api/friends/add", summary: "Owner-only add friend by SteamID64 (exports friends.json atomically)")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn friends_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError }
-
-    @http.post(path: "/api/friends/remove", summary: "Owner-only remove friend (stays blocked even with saved password)")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn friends_remove(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
-
-    @http.post(path: "/api/friends/allow", summary: "Owner-only allow previously removed friend again")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
-    fn friends_allow(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
 }
 
 priv fn map_store_err(move e: StoreError) -> PanelError {
@@ -774,34 +528,6 @@ priv fn require_ark_caller(
     (caller, ark_role)
 }
 
-priv fn require_ark_owner(
-    session_cookie: Option<str>,
-    auth_header: Option<str>,
-    x_ark_panel: Option<str>,
-    actor_header: Option<str>,
-    changing: bool,
-) -> ResolvedCaller needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
-    let (caller, ark_role) = require_ark_caller(session_cookie, auth_header, x_ark_panel, actor_header, changing)?
-    if role_rank(ark_role) < 3u8 {
-        fail PanelError.Forbidden { message: "only an Owner can do that" }
-    }
-    caller
-}
-
-priv fn require_ark_manager(
-    session_cookie: Option<str>,
-    auth_header: Option<str>,
-    x_ark_panel: Option<str>,
-    actor_header: Option<str>,
-    changing: bool,
-) -> (ResolvedCaller, str) needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
-    let (caller, ark_role) = require_ark_caller(session_cookie, auth_header, x_ark_panel, actor_header, changing)?
-    if role_rank(ark_role) < 2u8 {
-        fail PanelError.Forbidden { message: "you need Manager or Owner access to do that" }
-    }
-    (caller, ark_role)
-}
-
 priv fn require_owns_everything(
     session_cookie: Option<str>,
     auth_header: Option<str>,
@@ -854,22 +580,6 @@ priv fn build_me_resp(caller: ResolvedCaller) -> MeResp needs { sql.Db } fails {
     }
 }
 
-priv fn sanitize_single_line(raw: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(raw.len())
-    for i in 0u64..raw.len() {
-        let b = raw.byte(i)
-        if b == 13u8 || b == 10u8 {
-            out.push_byte(32u8)
-        } else {
-            out.push_byte(b)
-        }
-    }
-    match (try out.to_str()) {
-        .Ok(s) => s.trim(),
-        .Err(_) => raw.trim(),
-    }
-}
-
 priv fn session_cookie_header(token: str) -> str {
     "ark_session=$token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${std.text.show(SESSION_TTL_SECS)}"
 }
@@ -917,17 +627,6 @@ priv fn serve_media_dir_file(subdir: str, file: str, accept_encoding: Option<str
     http.With.ok(raw)
         .with_header("Content-Type", mime)
         .with_header("Cache-Control", "public, max-age=604800")
-}
-
-priv fn sync_friends_json_hook() needs { sql.Db, PanelPaths, std.sys.Fs } fails { PanelError } {
-    if PanelPaths.friends_json_path() is .Some(target) {
-        if !target.is_empty() {
-            match (try export_friends_json_atomic(target)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-        }
-    }
 }
 
 priv fn build_people_list_resp(caller: ResolvedCaller) -> PeopleListResp needs { sql.Db, std.sys.Clock } fails { PanelError } {
@@ -1074,7 +773,7 @@ priv fn do_logout(session: Option<str>) -> http.With<OkResp> needs { sql.Db, std
         .with_header("Set-Cookie", clear_cookie_header("ark_session"))
 }
 
-priv fn valid_backup_reason(reason: str) -> bool {
+pub fn valid_backup_reason(reason: str) -> bool {
     if reason.is_empty() || reason.len() > 48u64 {
         return false
     }
@@ -1093,7 +792,7 @@ priv fn valid_backup_reason(reason: str) -> bool {
     true
 }
 
-priv fn format_backup_stamp(now_unix: i64) -> str {
+pub fn format_backup_stamp(now_unix: i64) -> str {
     let iso = format_utc_iso(now_unix)
     // "YYYY-MM-DDTHH:MM:SSZ" -> "YYYYMMDD-HHMMSS"
     let out = std.bytes.Bytes.with_capacity(16u64)
@@ -1109,6 +808,16 @@ priv fn format_backup_stamp(now_unix: i64) -> str {
         .Ok(s) => s,
         .Err(_) => "00000000-000000",
     }
+}
+
+priv fn job_items() -> Vec<JobStatusItem> needs { JobBoard } {
+    let jobs = JobBoard.snapshot()
+    let out: Vec<JobStatusItem> = []
+    for i in 0u64..jobs.len() {
+        let j = jobs[i]
+        out.push(JobStatusItem { id: j.id, name: j.name.clone(), by: j.by.clone(), map: j.map.clone(), running: j.running, ok: j.running || j.ok, log: j.log.clone() })
+    }
+    out
 }
 
 priv fn map_official_port_index(map: str) -> Option<u64> {
@@ -1127,7 +836,7 @@ priv fn map_official_port_index(map: str) -> Option<u64> {
     .None
 }
 
-priv fn build_status_resp(caller: ResolvedCaller) -> StatusResp needs { sql.Db, StatusCache, PanelPaths, std.sys.Fs } fails { PanelError } {
+priv fn build_status_resp(caller: ResolvedCaller) -> StatusResp needs { sql.Db, StatusCache, PanelPaths, std.sys.Fs, JobBoard } fails { PanelError } {
     let me_info = build_me_resp(caller)?
     let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
     let host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
@@ -1213,56 +922,12 @@ priv fn build_status_resp(caller: ResolvedCaller) -> StatusResp needs { sql.Db, 
             password_set: !pw.is_empty(),
             password: if me_info.owner { pw } else { "" },
         },
-        jobs: [],
+        jobs: job_items(),
         friends_count: count,
     }
 }
 
-priv fn do_cluster_backup(
-    session: Option<str>,
-    auth: Option<str>,
-    x_ark_panel: Option<str>,
-    actor: Option<str>,
-    req: BackupCreateReq,
-) -> BackupActionResp needs { sql.Db, RconExec, HostOps, PanelPaths, std.sys.Clock } fails { PanelError } {
-    let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
-    let reason = (req.reason ?? "manual").trim()
-    if !valid_backup_reason(reason) {
-        fail PanelError.BadRequest { message: "backup reason may only contain letters, numbers, '-', '_' and '.'" }
-    }
-    let db_maps = match (try list_maps()) {
-        .Ok(v) => v,
-        .Err(e) => fail map_store_err(move e),
-    }
-    let saved_maps: u64 = 0u64
-    for i in 0u64..db_maps.len() {
-        let m = db_maps[i]
-        let hst = HostOps.map_status(m.map, map_unit_name(m.map))
-        if hst.active {
-            let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
-            if (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) is .Ok(_) {
-                saved_maps += 1u64
-            }
-        }
-    }
-    let now = now_unix_s()
-    let stamp = format_backup_stamp(now)
-    let name = match (try HostOps.create_backup(PanelPaths.ark_dir(), reason, stamp)) {
-        .Ok(n) => n,
-        .Err(e) => fail PanelError.Internal { message: std.text.show(e) },
-    }
-    match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "backed up to $name", now)) {
-        .Ok(_) => (),
-        .Err(e) => fail map_store_err(move e),
-    }
-    BackupActionResp { ok: true, name: name.clone(), detail: "backed up to $name (${std.text.show(saved_maps)} map(s) saved)" }
-}
-
-priv const V1_COMMAND_TABLE_JSON: str = """
-{"commands":[{"access":"friend","args":[],"inputSchema":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"job":false,"mcp":"status","name":"status","path":"/api/v1/status","remote":true,"runs":"panel","summary":"the cluster at a glance: maps, players, RAM/CPU, join password","usage":"ark status"},{"access":"friend","args":[],"inputSchema":{"additionalProperties":false,"properties":{},"required":[],"type":"object"},"job":false,"mcp":"players","name":"players","path":"/api/v1/players","remote":true,"runs":"panel","summary":"who is on, per map","usage":"ark players"},{"access":"manage","args":[{"help":"backup reason in the file name (default manual, e.g. offsite)","key":"reason","kind":"optional","name":"reason"}],"inputSchema":{"additionalProperties":false,"properties":{"reason":{"description":"backup reason in the file name (default manual, e.g. offsite)","type":"string"}},"required":[],"type":"object"},"job":false,"mcp":"backup","name":"backup","path":"/api/v1/backup","remote":true,"runs":"panel","summary":"save every running map and back up every world now","usage":"ark backup [<reason>]"}],"version":1}
-"""
-
-pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache, OAuthClient, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache, OAuthClient, PanelPaths, JobBoard, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     fn spa_root(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
         serve_spa_index(accept_encoding)?
     }
@@ -1571,49 +1236,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
         HubOverviewResp { enabled: false, servers: [] }
     }
 
-    fn v1_table(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError } {
-        let _ = require_signed_in_auth(session, auth, .None, actor, false)?
-        http.With.ok(V1_COMMAND_TABLE_JSON.clone())
-            .with_header("Content-Type", "application/json")
-            .with_header("Cache-Control", "no-store")
-    }
-
-    fn v1_status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> StatusResp fails { PanelError } {
-        let (caller, _) = require_ark_caller(session, auth, .None, actor, false)?
-        build_status_resp(caller)?
-    }
-
-    fn v1_players(session: Option<str>, auth: Option<str>, actor: Option<str>) -> V1PlayersResp fails { PanelError } {
-        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
-        let raw_maps = match (try list_maps()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let out: Vec<V1MapPlayersItem> = []
-        for i in 0u64..raw_maps.len() {
-            let m = raw_maps[i]
-            let unit = map_unit_name(m.map)
-            let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
-            let polled = StatusCache.read_map_poll(m.map, unit, m.rcon_host, rcon_port, m.rcon_password)
-            out.push(V1MapPlayersItem {
-                map: m.map.clone(),
-                title: m.title.clone(),
-                players: polled.players,
-            })
-        }
-        V1PlayersResp { maps: out }
-    }
-
-    fn v1_backup(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: BackupCreateReq,
-    ) -> BackupActionResp fails { PanelError } {
-        do_cluster_backup(session, auth, x_ark_panel, actor, req)?
-    }
-
     fn events_stream(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError } {
         let caller = require_signed_in_auth(session, auth, .None, actor, false)?
         let ark_dir = PanelPaths.ark_dir()
@@ -1675,723 +1297,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
         gzip_bytes_response(accept_encoding, "application/json", "no-cache", move enriched)
     }
 
-    fn settings_get(session: Option<str>, auth: Option<str>, actor: Option<str>) -> SettingsViewResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_caller(session, auth, .None, actor, false)?
-        let roles_on = get_cfg_bool(CFG_ROLES_ON)?
-        let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
-        let owner = role_rank(ark_role) >= 3u8
-        let kept = caller.kept_friend
-
-        let session_name = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
-        let public_host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
-        let qport_s = get_cfg_str(CFG_QUERY_PORT, "27015")?
-        let qport = std.num.parse_u64(qport_s) catch {
-            std.Malformed { .. } => 27015u64,
-            std.Overflow { .. } => 27015u64,
-        }
-        let tick_s = get_cfg_str(CFG_TICK_RATE, "120")?
-        let tick_rate = std.num.parse_u64(tick_s) catch {
-            std.Malformed { .. } => 120u64,
-            std.Overflow { .. } => 120u64,
-        }
-        let server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
-        let admin_pw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
-        let extra_args = get_cfg_str(CFG_EXTRA_ARGS, "")?
-        let hide_reusable = get_cfg_str(CFG_HIDE_REUSABLE_ENGRAMS, "1")? == "1"
-        let hide_splus = get_cfg_str(CFG_HIDE_SPLUS_ENGRAMS, "1")? == "1"
-        let auto_engrams = match (try get_config(CFG_AUTO_ENGRAMS)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let mods = match (try load_cluster_mods()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let settings = match (try list_settings()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-
-        let visible_server_pw: Option<str> = if owner || kept { .Some(server_pw) } else { .None }
-        let visible_admin_pw: Option<str> = if owner { .Some(admin_pw) } else { .None }
-        let visible_extra_args: Option<str> = if owner { .Some(extra_args) } else { .None }
-
-        SettingsViewResp {
-            ok: true,
-            game: GameSettingsView {
-                session_name: session_name,
-                public_host: public_host,
-                query_port: qport,
-                tick_rate: tick_rate,
-                server_password: visible_server_pw,
-                admin_password: visible_admin_pw,
-                extra_args: visible_extra_args,
-            },
-            roles_on: roles_on,
-            friends_can_use_console: friends_console,
-            mods: mods,
-            hide_vanilla_reusable_engrams: hide_reusable,
-            hide_vanilla_splus_engrams: hide_splus,
-            auto_engrams: auto_engrams,
-            settings: settings,
-        }
-    }
-
-    fn settings_put(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: SettingsPatchReq,
-    ) -> SettingsPutResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
-        let owner = role_rank(ark_role) >= 3u8
-
-        let cur_server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
-        let cur_admin_pw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
-        let cur_extra_args = get_cfg_str(CFG_EXTRA_ARGS, "")?
-        let cur_cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
-        let cur_host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
-        let cur_qport = get_cfg_str(CFG_QUERY_PORT, "27015")?
-        let cur_tick = get_cfg_str(CFG_TICK_RATE, "120")?
-        let cur_roles_on = get_cfg_bool(CFG_ROLES_ON)?
-        let cur_friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
-
-        // STRICT #31 GUARD: validate ALL owner-only boundaries BEFORE mutating anything!
-        if !owner {
-            if req.server_password is .Some(new_pw) {
-                if !new_pw.is_empty() && new_pw != cur_server_pw {
-                    fail PanelError.Forbidden { message: "only an Owner can change the join password" }
-                }
-            }
-            if req.admin_password is .Some(new_apw) {
-                if !new_apw.is_empty() && new_apw != cur_admin_pw {
-                    fail PanelError.Forbidden { message: "only an Owner can change the admin password" }
-                }
-            }
-            if req.extra_args is .Some(new_ea) {
-                if !new_ea.is_empty() && new_ea != cur_extra_args {
-                    fail PanelError.Forbidden { message: "only an Owner can change extra launch args" }
-                }
-            }
-            if req.roles_on is .Some(new_ro) {
-                if new_ro != cur_roles_on {
-                    fail PanelError.Forbidden { message: "only an Owner can change role enforcement" }
-                }
-            }
-            if req.friends_can_use_console is .Some(new_fc) {
-                if new_fc != cur_friends_console {
-                    fail PanelError.Forbidden { message: "only an Owner can change console access" }
-                }
-            }
-        }
-
-        if req.mods is .Some(new_mods) {
-            for i in 0u64..new_mods.len() {
-                if !valid_mod_id(new_mods[i]) {
-                    fail PanelError.BadRequest { message: "invalid Workshop mod id: ${new_mods[i]}" }
-                }
-            }
-        }
-
-        let changes: Vec<str> = []
-
-        if owner {
-            if req.server_password is .Some(new_pw) {
-                if new_pw != cur_server_pw {
-                    match (try set_config(CFG_SERVER_PASSWORD, new_pw)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                    changes.push("server password")
-                }
-            }
-            if req.admin_password is .Some(new_apw) {
-                if new_apw != cur_admin_pw {
-                    match (try set_config(CFG_ADMIN_PASSWORD, new_apw)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                    changes.push("admin password")
-                }
-            }
-            if req.extra_args is .Some(new_ea) {
-                if new_ea != cur_extra_args {
-                    match (try set_config(CFG_EXTRA_ARGS, new_ea)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                    changes.push("extra args")
-                }
-            }
-            if req.roles_on is .Some(new_ro) {
-                if new_ro != cur_roles_on {
-                    match (try set_config(CFG_ROLES_ON, if new_ro { "1" } else { "0" })) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                    changes.push("roles_on")
-                }
-            }
-            if req.friends_can_use_console is .Some(new_fc) {
-                if new_fc != cur_friends_console {
-                    match (try set_config(CFG_FRIENDS_CAN_USE_CONSOLE, if new_fc { "1" } else { "0" })) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                    changes.push("friends_can_use_console")
-                }
-            }
-        }
-
-        if req.session_name is .Some(sn) {
-            let clean = sanitize_name(sn)
-            if clean.is_empty() {
-                fail PanelError.BadRequest { message: "session_name cannot be empty" }
-            }
-            if clean != cur_cluster {
-                match (try set_config(CFG_CLUSTER_NAME, clean)) {
-                    .Ok(_) => (),
-                    .Err(e) => fail map_store_err(move e),
-                }
-                changes.push("session_name")
-            }
-        }
-
-        if req.public_host is .Some(ph) {
-            let clean = sanitize_name(ph)
-            if !clean.is_empty() && clean != cur_host {
-                match (try set_config(CFG_PUBLIC_HOST, clean)) {
-                    .Ok(_) => (),
-                    .Err(e) => fail map_store_err(move e),
-                }
-                changes.push("public_host")
-            }
-        }
-
-        if req.query_port is .Some(qp) {
-            if !owner {
-                let qp_str = std.text.show(qp)
-                if qp_str != cur_qport {
-                    fail PanelError.Forbidden { message: "only an Owner can change ports" }
-                }
-            } else {
-                if qp == 0u64 || qp > 65535u64 {
-                    fail PanelError.BadRequest { message: "query_port must be 1..=65535" }
-                }
-                let qp_str = std.text.show(qp)
-                if qp_str != cur_qport {
-                    match (try set_config(CFG_QUERY_PORT, qp_str)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                    changes.push("query_port")
-                }
-            }
-        }
-
-        if req.tick_rate is .Some(tr) {
-            if tr < 10u64 || tr > 120u64 {
-                fail PanelError.BadRequest { message: "tick_rate must be 10..=120" }
-            }
-            let tr_str = std.text.show(tr)
-            if tr_str != cur_tick {
-                match (try set_config(CFG_TICK_RATE, tr_str)) {
-                    .Ok(_) => (),
-                    .Err(e) => fail map_store_err(move e),
-                }
-                changes.push("tick_rate")
-            }
-        }
-
-        if req.mods is .Some(new_mods) {
-            match (try save_cluster_mods(new_mods)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            changes.push("mods")
-        }
-
-        if req.hide_vanilla_reusable_engrams is .Some(hr) {
-            match (try set_config(CFG_HIDE_REUSABLE_ENGRAMS, if hr { "1" } else { "0" })) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            changes.push("hide_vanilla_reusable_engrams")
-        }
-
-        if req.hide_vanilla_splus_engrams is .Some(hs) {
-            match (try set_config(CFG_HIDE_SPLUS_ENGRAMS, if hs { "1" } else { "0" })) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            changes.push("hide_vanilla_splus_engrams")
-        }
-
-        if req.auto_engrams is .Some(ae) {
-            match (try set_config(CFG_AUTO_ENGRAMS, ae.trim())) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            changes.push("auto_engrams")
-        }
-
-        if req.auto_engrams_include_tek is .Some(tek) {
-            match (try set_config(CFG_AUTO_ENGRAMS_INCLUDE_TEK, if tek { "1" } else { "0" })) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            changes.push("auto_engrams_include_tek")
-        }
-
-        if req.settings is .Some(entries) {
-            for i in 0u64..entries.len() {
-                let kv = entries[i]
-                let k = kv.key.trim()
-                if k.is_empty() {
-                    fail PanelError.BadRequest { message: "setting key cannot be empty" }
-                }
-                let v = kv.value.trim()
-                if v.is_empty() {
-                    match (try delete_setting(k)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                } else {
-                    match (try set_setting(k, v)) {
-                        .Ok(_) => (),
-                        .Err(e) => fail map_store_err(move e),
-                    }
-                }
-                changes.push("setting:$k")
-            }
-        }
-
-        let live: Vec<MapLiveApplyItem> = if !changes.is_empty() {
-            let now = now_unix_s()
-            match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "changed ${std.text.join(changes, ", ")}", now)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            let applied = match (try apply_cluster_settings_live(PanelPaths.ark_dir())) {
-                .Ok(items) => items,
-                .Err(e) => fail map_store_err(move e),
-            }
-            StatusCache.notify_event("settings")
-            StatusCache.nudge_poller()
-            applied
-        } else {
-            []
-        }
-
-        let final_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
-        SettingsPutResp {
-            ok: true,
-            changes: changes,
-            server_password_set: !final_pw.is_empty(),
-            live: live,
-        }
-    }
-
-    fn map_action(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        map: str,
-        action: str,
-        req: MapActionReq,
-    ) -> MapActionResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_caller(session, auth, x_ark_panel, actor, true)?
-        let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
-        let owner = role_rank(ark_role) >= 3u8
-        let manage = role_rank(ark_role) >= 2u8
-        let kept = caller.kept_friend
-
-        if action == "save" || action == "start" || action == "stop" || action == "restart" {
-            if !manage {
-                fail PanelError.Forbidden { message: "you need Manager or Owner access for map $action" }
-            }
-        } else if action == "rcon" {
-            if !(owner || (friends_console && kept)) {
-                fail PanelError.Forbidden { message: "only an Owner can run raw RCON console commands" }
-            }
-        } else if action == "players" || action == "broadcast" {
-            ()
-        } else {
-            fail PanelError.NotFound { message: "unknown map action: $action" }
-        }
-
-        let found = match (try find_map(map)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let .Some(m) = found else {
-            fail PanelError.NotFound { message: "map not found: $map" }
-        }
-
-        let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
-        let unit = map_unit_name(m.map)
-
-        if action == "save" {
-            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
-                .Ok(r) => r,
-                .Err(e) => fail PanelError.BadGateway { message: "RCON SaveWorld failed: ${std.text.show(e)}" },
-            }
-            return MapActionResp {
-                ok: true,
-                map: m.map,
-                action: "save",
-                command: "SaveWorld",
-                reply: reply,
-                players: [],
-            }
-        }
-
-        if action == "players" {
-            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "ListPlayers")) {
-                .Ok(r) => r,
-                .Err(e) => fail PanelError.BadGateway { message: "RCON ListPlayers failed: ${std.text.show(e)}" },
-            }
-            let players = rcon_parse_players(reply)
-            return MapActionResp {
-                ok: true,
-                map: m.map,
-                action: "players",
-                command: "ListPlayers",
-                reply: reply,
-                players: players,
-            }
-        }
-
-        if action == "broadcast" {
-            let raw_msg = req.message ?? ""
-            let clean_msg = sanitize_single_line(raw_msg)
-            if clean_msg.is_empty() {
-                fail PanelError.BadRequest { message: "broadcast message cannot be empty" }
-            }
-            let cmd = "Broadcast $clean_msg (${caller.name})"
-            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, cmd)) {
-                .Ok(r) => r,
-                .Err(e) => fail PanelError.BadGateway { message: "RCON Broadcast failed: ${std.text.show(e)}" },
-            }
-            return MapActionResp {
-                ok: true,
-                map: m.map,
-                action: "broadcast",
-                command: cmd,
-                reply: reply,
-                players: [],
-            }
-        }
-
-        if action == "rcon" {
-            let raw_cmd = req.command ?? ""
-            let clean_cmd = sanitize_single_line(raw_cmd)
-            if clean_cmd.is_empty() {
-                fail PanelError.BadRequest { message: "rcon command cannot be empty" }
-            }
-            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, clean_cmd)) {
-                .Ok(r) => r,
-                .Err(e) => fail PanelError.BadGateway { message: "RCON command failed: ${std.text.show(e)}" },
-            }
-            return MapActionResp {
-                ok: true,
-                map: m.map,
-                action: "rcon",
-                command: clean_cmd,
-                reply: reply,
-                players: [],
-            }
-        }
-
-        if action == "stop" {
-            let hst = HostOps.map_status(m.map, unit)
-            let save_note: str = if hst.active {
-                match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
-                    .Ok(r) => "SaveWorld: $r; ",
-                    .Err(_) => "RCON unavailable; ",
-                }
-            } else {
-                ""
-            }
-            let unit_reply = match (try HostOps.unit_action(unit, "stop")) {
-                .Ok(r) => r,
-                .Err(e) => fail PanelError.BadGateway { message: "systemctl stop failed: ${std.text.show(e)}" },
-            }
-            match (try set_map_state(m.map, "stopped")) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            StatusCache.notify_event("status")
-            StatusCache.nudge_poller()
-            return MapActionResp {
-                ok: true,
-                map: m.map,
-                action: "stop",
-                command: "systemctl stop $unit",
-                reply: "$save_note$unit_reply",
-                players: [],
-            }
-        }
-
-        if action == "restart" {
-            let hst = HostOps.map_status(m.map, unit)
-            let save_note: str = if hst.active {
-                match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
-                    .Ok(r) => "SaveWorld: $r; ",
-                    .Err(_) => "RCON unavailable; ",
-                }
-            } else {
-                ""
-            }
-            let unit_reply = match (try HostOps.unit_action(unit, "restart")) {
-                .Ok(r) => r,
-                .Err(e) => fail PanelError.BadGateway { message: "systemctl restart failed: ${std.text.show(e)}" },
-            }
-            match (try set_map_state(m.map, "online")) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            StatusCache.notify_event("status")
-            StatusCache.nudge_poller()
-            return MapActionResp {
-                ok: true,
-                map: m.map,
-                action: "restart",
-                command: "systemctl restart $unit",
-                reply: "$save_note$unit_reply",
-                players: [],
-            }
-        }
-
-        let unit_reply = match (try HostOps.unit_action(unit, "start")) {
-            .Ok(r) => r,
-            .Err(e) => fail PanelError.BadGateway { message: "systemctl start failed: ${std.text.show(e)}" },
-        }
-        match (try set_map_state(m.map, "online")) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        StatusCache.notify_event("status")
-        StatusCache.nudge_poller()
-        MapActionResp {
-            ok: true,
-            map: m.map,
-            action: "start",
-            command: "systemctl start $unit",
-            reply: unit_reply,
-            players: [],
-        }
-    }
-
     // --- Mods & Backups handlers ---
-
-    fn mods_status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ModsStatusResp fails { PanelError } {
-        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
-        let wanted = match (try load_cluster_mods()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let ark_dir = PanelPaths.ark_dir()
-        let mod_items: Vec<ModItemStatus> = []
-        for i in 0u64..wanted.len() {
-            let id = wanted[i]
-            let installed = if ark_dir.is_empty() {
-                false
-            } else {
-                std.sys.Fs.exists(std.path.join(ark_dir, "server/ShooterGame/Content/Mods/$id.mod")) catch {
-                    std.sys.IoError { .. } => false,
-                }
-            }
-            mod_items.push(ModItemStatus { id: id.clone(), installed: installed })
-        }
-        let db_maps = match (try list_maps()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let map_items: Vec<MapModStatus> = []
-        for i in 0u64..db_maps.len() {
-            let m = db_maps[i]
-            let hst = StatusCache.read_host_status(m.map, map_unit_name(m.map))
-            let loaded = if hst.active { read_map_loaded_mods(ark_dir, m.map) } else { [] }
-            map_items.push(MapModStatus {
-                map: m.map.clone(),
-                title: m.title.clone(),
-                running: hst.active,
-                loaded: loaded.clone(),
-                wanted: wanted.clone(),
-                in_sync: !hst.active || loaded == wanted,
-            })
-        }
-        ModsStatusResp {
-            ok: true,
-            mods: mod_items,
-            maps: map_items,
-            always_ours_violations: check_always_ours_mods(wanted),
-        }
-    }
-
-    fn mods_add(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: ModIdReq,
-    ) -> ModMutationResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
-        let id = req.id.trim()
-        if !valid_mod_id(id) {
-            fail PanelError.BadRequest { message: "$id is not a Workshop id" }
-        }
-        let mods = match (try load_cluster_mods()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        if mods.contains(id) {
-            return ModMutationResp { ok: true, mods: mods, note: "mod $id is already on" }
-        }
-        mods.push(id.clone())
-        match (try save_cluster_mods(mods.clone())) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        let ark_dir = PanelPaths.ark_dir()
-        let db_maps = match (try list_maps()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        for i in 0u64..db_maps.len() {
-            match (try write_live_mods_txt_atomic(ark_dir, db_maps[i].map, mods)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-        }
-        match (try apply_cluster_settings_live(ark_dir)) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        let now = now_unix_s()
-        match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "added mod $id", now)) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        StatusCache.notify_event("settings")
-        StatusCache.nudge_poller()
-        ModMutationResp { ok: true, mods: mods, note: "added mod $id" }
-    }
-
-    fn mods_remove(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: ModIdReq,
-    ) -> ModMutationResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
-        let id = req.id.trim()
-        if !valid_mod_id(id) {
-            fail PanelError.BadRequest { message: "$id is not a Workshop id" }
-        }
-        let mods = match (try load_cluster_mods()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        if !mods.contains(id) {
-            return ModMutationResp { ok: true, mods: mods, note: "mod $id is not on" }
-        }
-        let next: Vec<str> = []
-        for i in 0u64..mods.len() {
-            if mods[i] != id {
-                next.push(mods[i].clone())
-            }
-        }
-        match (try save_cluster_mods(next)) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        let ark_dir = PanelPaths.ark_dir()
-        let db_maps = match (try list_maps()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        for i in 0u64..db_maps.len() {
-            match (try write_live_mods_txt_atomic(ark_dir, db_maps[i].map, next)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-        }
-        match (try apply_cluster_settings_live(ark_dir)) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        let now = now_unix_s()
-        match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "removed mod $id", now)) {
-            .Ok(_) => (),
-            .Err(e) => fail map_store_err(move e),
-        }
-        StatusCache.notify_event("settings")
-        StatusCache.nudge_poller()
-        ModMutationResp { ok: true, mods: next, note: "removed mod $id" }
-    }
-
-    fn backups_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> BackupsListResp fails { PanelError } {
-        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
-        BackupsListResp {
-            ok: true,
-            backups: list_backups_in_dir(PanelPaths.ark_dir()),
-        }
-    }
-
-    fn cluster_backup(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: BackupCreateReq,
-    ) -> BackupActionResp fails { PanelError } {
-        do_cluster_backup(session, auth, x_ark_panel, actor, req)?
-    }
-
-    fn backup_action(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        name: str,
-        action: str,
-    ) -> BackupActionResp fails { PanelError } {
-        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
-        if !valid_backup_name(name) {
-            fail PanelError.BadRequest { message: "no such backup" }
-        }
-        let ark_dir = PanelPaths.ark_dir()
-        let now = now_unix_s()
-        if action == "delete" {
-            let path = std.path.join(std.path.join(ark_dir, "backups"), name)
-            match (try std.sys.Fs.remove(path)) {
-                .Ok(_) => (),
-                .Err(_) => fail PanelError.NotFound { message: "no such backup" },
-            }
-            match (try record_audit(owner.name, "owner", "delete backup $name", now)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            return BackupActionResp { ok: true, name: name.clone(), detail: "deleted" }
-        }
-        if action == "restore" {
-            let detail = match (try HostOps.restore_backup(ark_dir, name)) {
-                .Ok(d) => d,
-                .Err(e) => fail PanelError.BadRequest { message: std.text.show(e) },
-            }
-            match (try record_audit(owner.name, "owner", "restore $name", now)) {
-                .Ok(_) => (),
-                .Err(e) => fail map_store_err(move e),
-            }
-            return BackupActionResp { ok: true, name: name.clone(), detail: detail }
-        }
-        fail PanelError.NotFound { message: "unknown backup action: $action" }
-    }
 
     // --- Client Payload Feed, Loader DLL, Status & Diagnostics handlers ---
 
@@ -2564,51 +1470,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
         do_people_relink(session, auth, x_ark_panel, actor, req.id)?
     }
 
-    fn v1_people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError } {
-        let (caller, _) = require_ark_caller(session, auth, .None, actor, false)?
-        build_people_list_resp(caller)?
-    }
-
-    fn v1_people_add(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: PersonAddReq,
-    ) -> PersonAddResp fails { PanelError } {
-        do_people_add(session, auth, x_ark_panel, actor, req)?
-    }
-
-    fn v1_people_set(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: PersonSetReq,
-    ) -> OkResp fails { PanelError } {
-        do_people_set(session, auth, x_ark_panel, actor, req.id, req.role, req.servers)?
-    }
-
-    fn v1_people_remove(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: PersonIdReq,
-    ) -> OkResp fails { PanelError } {
-        do_people_remove(session, auth, x_ark_panel, actor, req.id)?
-    }
-
-    fn v1_people_link(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: PersonIdReq,
-    ) -> InviteLinkResp fails { PanelError } {
-        do_people_relink(session, auth, x_ark_panel, actor, req.id)?
-    }
-
     fn audit_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> AuditListResp fails { PanelError } {
         let _ = require_owns_everything(session, auth, .None, actor, false)?
         let entries = match (try list_audit_entries(50i64)) {
@@ -2633,99 +1494,4 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
         http.With.new(code, FriendsCheckResp { status: status }).with_header("Cache-Control", "no-store")
     }
 
-    fn friends_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> FriendsListResp fails { PanelError } {
-        let _ = require_ark_owner(session, auth, .None, actor, false)?
-        let damaged = get_cfg_bool(CFG_FRIENDS_DAMAGED)?
-        let pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
-        let entries: Vec<FriendRecord> = if damaged {
-            []
-        } else {
-            match (try list_friends()) {
-                .Ok(v) => v,
-                .Err(e) => fail map_store_err(move e),
-            }
-        }
-        let allowed_count: u64 = 0u64
-        let removed_count: u64 = 0u64
-        for i in 0u64..entries.len() {
-            if entries[i].status == STATUS_ALLOWED {
-                allowed_count += 1u64
-            } else {
-                removed_count += 1u64
-            }
-        }
-        FriendsListResp {
-            ok: true,
-            entries: entries,
-            allowed_count: allowed_count,
-            removed_count: removed_count,
-            damaged: damaged,
-            server_password_set: !pw.is_empty(),
-            server_password: pw,
-        }
-    }
-
-    fn friends_add(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: FriendsAddReq,
-    ) -> FriendMutationResp fails { PanelError } {
-        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
-        let sid = match (try parse_steam64(req.player)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let name = req.name ?? ""
-        let now = now_unix_s()
-        let entry = match (try upsert_allowed_friend(sid, name, owner.name, now)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        sync_friends_json_hook()?
-        FriendMutationResp { ok: true, entry: entry }
-    }
-
-    fn friends_remove(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: FriendIdReq,
-    ) -> FriendMutationResp fails { PanelError } {
-        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
-        let sid = match (try parse_steam64(req.steam_id)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let now = now_unix_s()
-        let entry = match (try remove_friend(sid, owner.name, now)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        sync_friends_json_hook()?
-        FriendMutationResp { ok: true, entry: entry }
-    }
-
-    fn friends_allow(
-        session: Option<str>,
-        auth: Option<str>,
-        x_ark_panel: Option<str>,
-        actor: Option<str>,
-        req: FriendIdReq,
-    ) -> FriendMutationResp fails { PanelError } {
-        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
-        let sid = match (try parse_steam64(req.steam_id)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let now = now_unix_s()
-        let entry = match (try allow_friend_again(sid, owner.name, now)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        sync_friends_json_hook()?
-        FriendMutationResp { ok: true, entry: entry }
-    }
 }

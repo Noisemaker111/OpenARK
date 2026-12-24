@@ -1,0 +1,511 @@
+namespace openark_panel
+
+// HTTP front end of the command table.
+//
+// - `GET  /api/v1`          the table: names, paths, arg specs, input schemas.
+// - `POST /api/v1/<words>`  one command; the body is its JSON arguments (may be empty).
+//   `Accept: text/plain` answers with text.
+// - The website's buttons are adapters onto the same commands.
+//
+// Commands that read the live status cache answer on the reactor; the rest may block, so they run
+// on worker tasks with their own database connection.
+
+pub const COMMAND_ROUTE_BASE: u32 = 100000
+
+priv struct Adapter {
+    method: http.Method,
+    pattern: str,
+    command: str,
+}
+
+priv fn adapter(method: http.Method, pattern: str, command: str) -> Adapter {
+    Adapter { method: method, pattern: pattern.clone(), command: command.clone() }
+}
+
+/// Website routes; an empty command means the URL picks it.
+priv fn adapters() -> Vec<Adapter> {
+    [
+        adapter(http.Method.Post, "/api/map/{map}/{action}", ""),
+        adapter(http.Method.Post, "/api/cluster/{action}", ""),
+        adapter(http.Method.Post, "/api/console", "run"),
+        adapter(http.Method.Post, "/api/broadcast", "say"),
+        adapter(http.Method.Post, "/api/player/{action}", ""),
+        adapter(http.Method.Get, "/api/map/{map}/dinos", "dinos"),
+        adapter(http.Method.Post, "/api/workshop", "workshop info"),
+        adapter(http.Method.Get, "/api/workshop/search", "workshop search"),
+        adapter(http.Method.Get, "/api/mods/status", "mods status"),
+        adapter(http.Method.Get, "/api/settings", "settings get"),
+        adapter(http.Method.Put, "/api/settings", "settings put"),
+        adapter(http.Method.Get, "/api/settings/history", "settings history"),
+        adapter(http.Method.Post, "/api/settings/undo", "settings undo"),
+        adapter(http.Method.Post, "/api/settings/propose", "settings propose"),
+        adapter(http.Method.Post, "/api/access", "access set"),
+        adapter(http.Method.Post, "/api/templates", "template save"),
+        adapter(http.Method.Post, "/api/templates/{id}/delete", "template delete"),
+        adapter(http.Method.Get, "/api/backups", "backups"),
+        adapter(http.Method.Post, "/api/backups/{name}/{action}", ""),
+        adapter(http.Method.Get, "/api/logs", "logs"),
+        adapter(http.Method.Get, "/api/gate", "gate state"),
+        adapter(http.Method.Post, "/api/passwords", "password"),
+        adapter(http.Method.Get, "/api/friends", "friends list"),
+        adapter(http.Method.Post, "/api/friends/add", "friends add"),
+        adapter(http.Method.Post, "/api/friends/remove", "friends remove"),
+        adapter(http.Method.Post, "/api/friends/allow", "friends allow"),
+    ]
+}
+
+priv fn answers_on_reactor(command: str) -> bool {
+    command == "status" || command == "players" || command == "friends list"
+}
+
+priv fn plan_for(command: str) -> http.BodyPlan {
+    if answers_on_reactor(command) { http.BodyPlan.Buffer {} } else { http.BodyPlan.Worker {} }
+}
+
+pub fn register_command_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    let id = COMMAND_ROUTE_BASE
+    b.add_with_plan(http.Method.Get, "/api/v1", id, http.BodyPlan.Buffer {})?
+    id += 1u32
+    let table = command_table()
+    for i in 0u64..table.len() {
+        b.add_with_plan(http.Method.Post, command_path(table[i].name), id, plan_for(table[i].name))?
+        id += 1u32
+    }
+    b.add_with_plan(http.Method.Post, "/api/v1/*command", id, http.BodyPlan.Buffer {})?
+    id += 1u32
+    let sites = adapters()
+    for i in 0u64..sites.len() {
+        b.add_with_plan(sites[i].method, sites[i].pattern, id, plan_for(sites[i].command))?
+        id += 1u32
+    }
+}
+
+priv fn segments(path: str) -> Vec<str> {
+    let parts = path.split("/")
+    let out: Vec<str> = []
+    for i in 1u64..parts.len() {
+        out.push(parts[i].clone())
+    }
+    out
+}
+
+/// True when `path` fits `pattern` (`{x}` matches one non-empty segment).
+priv fn fits(pattern: str, path: str) -> bool {
+    let want = segments(pattern)
+    let have = segments(path)
+    if want.len() != have.len() {
+        return false
+    }
+    for i in 0u64..want.len() {
+        if want[i].starts_with("{") {
+            if have[i].is_empty() {
+                return false
+            }
+        } else if want[i] != have[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_adapter(method: http.Method, path: str) -> Option<Adapter> {
+    let sites = adapters()
+    for i in 0u64..sites.len() {
+        if sites[i].method == method && fits(sites[i].pattern, path) {
+            return .Some(sites[i].clone())
+        }
+    }
+    .None
+}
+
+pub fn request_path(req: http.Request) -> str { std.text.from_utf8_lossy(req.path()) }
+
+/// Whether this module, not the typed API, answers the request.
+pub fn is_command_request(method: http.Method, path: str) -> bool {
+    if path == "/api/v1" {
+        return method == http.Method.Get
+    }
+    if path.starts_with("/api/v1/") {
+        return method == http.Method.Post
+    }
+    find_adapter(method, path).is_some()
+}
+
+/// Whether the request answers from the live status cache.
+pub fn is_reactor_command(method: http.Method, path: str) -> bool {
+    if path.starts_with("/api/v1/") {
+        return answers_on_reactor(path["/api/v1/".len()..path.len()].clone().replace("/", " "))
+    }
+    match find_adapter(method, path) {
+        .Some(a) => answers_on_reactor(a.command),
+        .None => false,
+    }
+}
+
+priv fn hex_digit(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 {
+        return .Some(b - 48u8)
+    }
+    let low = if b >= 65u8 && b <= 70u8 { b + 32u8 } else { b }
+    if low >= 97u8 && low <= 102u8 { .Some(low - 87u8) } else { Option<u8>.None }
+}
+
+priv fn url_decode(text: str, plus_is_space: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 37u8 && i + 2u64 < text.len() {
+            let hi = hex_digit(text.byte(i + 1u64))
+            let lo = hex_digit(text.byte(i + 2u64))
+            if hi.is_some() && lo.is_some() {
+                out.push_byte((hi ?? 0u8) * 16u8 + (lo ?? 0u8))
+                i += 3u64
+                continue
+            }
+        }
+        out.push_byte(if plus_is_space && b == 43u8 { 32u8 } else { b })
+        i += 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn query_value(req: http.Request, key: str) -> Option<str> {
+    let pairs = std.text.from_utf8_lossy(req.query()).split("&")
+    for i in 0u64..pairs.len() {
+        let pair = pairs[i].split("=")
+        if !pair.is_empty() && url_decode(pair[0u64], true) == key {
+            return .Some(if pair.len() > 1u64 { url_decode(pair[1u64], true) } else { "" })
+        }
+    }
+    .None
+}
+
+priv fn body_json(req: http.Request) -> std.json.Value fails { CmdFail } {
+    let text = std.text.from_utf8_lossy(req.body_bytes()).trim()
+    if text.is_empty() {
+        return jobj([])
+    }
+    match (try std.json.decode<std.json.Value>(text)) {
+        .Ok(v) => v,
+        .Err(e) => fail cmd_fail(400u16, "the body must be the JSON arguments (${std.text.show(e)})"),
+    }
+}
+
+priv fn unknown_action() -> CmdFail { cmd_fail(404u16, "unknown action") }
+
+/// The command a request names and its arguments.
+priv fn command_of(req: http.Request, method: http.Method, path: str) -> (str, std.json.Value) fails { CmdFail } {
+    if path.starts_with("/api/v1/") {
+        let words = path["/api/v1/".len()..path.len()].clone()
+        let parts = words.split("/")
+        let kept: Vec<str> = []
+        for i in 0u64..parts.len() {
+            if !parts[i].is_empty() {
+                kept.push(parts[i].clone())
+            }
+        }
+        let name = std.text.join(kept, " ")
+        if find_command(name).is_none() {
+            fail cmd_fail(404u16, "no command `$name`; GET /api/v1 lists them")
+        }
+        return (name, body_json(req)?)
+    }
+    let .Some(site) = find_adapter(method, path) else { fail unknown_action() }
+    let parts = segments(path)
+    let command = site.command.clone()
+    if site.pattern == "/api/map/{map}/{action}" {
+        let action = parts[3u64].clone()
+        if action != "start" && action != "stop" && action != "restart" && action != "save" {
+            fail unknown_action()
+        }
+        return (action, jobj([("map", jstr(url_decode(parts[2u64], false)))]))
+    }
+    if site.pattern == "/api/cluster/{action}" {
+        let action = parts[2u64].clone()
+        if action == "start-all" {
+            return ("start", jobj([("map", jstr("all"))]))
+        }
+        if action == "stop-all" {
+            return ("stop", jobj([("map", jstr("all"))]))
+        }
+        if action == "restart-running" {
+            return ("restart", jobj([("map", jstr("running"))]))
+        }
+        if action == "update" || action == "backup" {
+            return (action, jobj([]))
+        }
+        fail unknown_action()
+    }
+    if site.pattern == "/api/player/{action}" {
+        let action = parts[2u64].clone()
+        if action != "kick" && action != "ban" && action != "unban" {
+            fail unknown_action()
+        }
+        let body = body_json(req)?
+        return ("player $action", jobj([("steam_id", vget(body, "text")), ("map", vget(body, "map"))]))
+    }
+    if site.pattern == "/api/backups/{name}/{action}" {
+        let action = parts[3u64].clone()
+        if action != "restore" && action != "delete" {
+            fail unknown_action()
+        }
+        return ("backup $action", jobj([("name", jstr(url_decode(parts[2u64], false)))]))
+    }
+    if command == "run" {
+        let body = body_json(req)?
+        let map = if vget(body, "map").is_null() { jstr("all") } else { vget(body, "map") }
+        return (command, jobj([("map", map), ("command", vget(body, "text"))]))
+    }
+    if command == "say" {
+        return (command, jobj([("message", vget(body_json(req)?, "text"))]))
+    }
+    if command == "dinos" {
+        let refresh = query_value(req, "refresh") ?? "0"
+        return (command, jobj([("map", jstr(url_decode(parts[2u64], false))), ("cached", jbool(refresh == "0" || refresh.is_empty()))]))
+    }
+    if command == "workshop info" {
+        return (command, jobj([("ids", body_json(req)?)]))
+    }
+    if command == "workshop search" {
+        return (command, jobj([("query", jstr(query_value(req, "q") ?? ""))]))
+    }
+    if command == "settings put" {
+        return (command, jobj([("patch", body_json(req)?)]))
+    }
+    if command == "settings history" {
+        let limit = std.num.parse_u64(query_value(req, "limit") ?? "30") catch {
+            std.Malformed { .. } => 30u64,
+            std.Overflow { .. } => 30u64,
+        }
+        return (command, jobj([("limit", juint(limit))]))
+    }
+    if command == "template delete" {
+        return (command, jobj([("id", jstr(url_decode(parts[2u64], false)))]))
+    }
+    if method == http.Method.Get {
+        return (command, jobj([]))
+    }
+    (command, body_json(req)?)
+}
+
+pub fn json_response(status: u16, value: std.json.Value) -> http.Response {
+    http.Response.text(status, value.encode())
+        .with_content_type("application/json")
+        .with_header("Cache-Control", "no-store")
+}
+
+pub fn error_response(status: u16, message: str) -> http.Response {
+    json_response(status, jobj([("error", jstr(message))]))
+}
+
+priv struct Signed {
+    who: Who,
+    caller: ResolvedCaller,
+}
+
+priv fn sign_in(req: http.Request, changing: bool, google_enabled: bool) -> Signed needs { sql.Db, PanelPaths, std.sys.Clock } fails { CmdFail } {
+    let session = extract_request_cookie(req.header("Cookie"), "ark_session")
+    let pair = match (try require_ark_caller(session, req.header("Authorization"), req.header("X-Ark-Panel"), req.header("X-Ark-Actor"), changing)) {
+        .Ok(v) => v,
+        .Err(e) => fail cmd_fail(http.Status.status(e), panel_error_message(e)),
+    }
+    let (caller, role) = pair
+    let (owners, friends) = access_emails()?
+    let console = (try get_config(CFG_FRIENDS_CAN_USE_CONSOLE)) is .Ok(.Some("1"))
+    let who = Who {
+        name: caller.name.clone(),
+        role: role.clone(),
+        rank: role_rank(role),
+        kept_friend: caller.kept_friend,
+        friends_console: console,
+        owns_all: caller.owns_all,
+        google_enabled: google_enabled,
+        owner_emails: owners,
+        friend_emails: friends,
+    }
+    Signed { who: who, caller: caller }
+}
+
+priv struct Ready {
+    spec: CmdSpec,
+    args: std.json.Value,
+    who: Who,
+    caller: ResolvedCaller,
+}
+
+priv enum Prepared {
+    Done { response: http.Response },
+    Run { ready: Ready },
+}
+
+/// Signs the caller in, finds the command, reads its arguments and checks the role.
+priv fn prepare(req: http.Request, google_enabled: bool) -> Prepared needs { sql.Db, PanelPaths, std.sys.Clock } fails { CmdFail } {
+    let method = req.method()
+    let path = request_path(req)
+    if method == http.Method.Get && path == "/api/v1" {
+        let session = extract_request_cookie(req.header("Cookie"), "ark_session")
+        match (try require_signed_in_auth(session, req.header("Authorization"), .None, req.header("X-Ark-Actor"), false)) {
+            .Ok(_) => (),
+            .Err(e) => fail cmd_fail(http.Status.status(e), panel_error_message(e)),
+        }
+        return Prepared.Done { response: json_response(200u16, command_table_json()) }
+    }
+    let (name, args) = command_of(req, method, path)?
+    let .Some(spec) = find_command(name) else { fail unknown_action() }
+    let signed = sign_in(req, method != http.Method.Get, google_enabled)?
+    let who = signed.who
+    if !command_allowed(spec, who.rank, who.kept_friend, who.friends_console) {
+        fail cmd_fail(403u16, forbidden_message(spec))
+    }
+    if (spec.name == "access set" || spec.name.starts_with("people ")) && !who.owns_all {
+        fail cmd_fail(403u16, "only an Owner of every server can change who has access")
+    }
+    check_args(spec, args)?
+    Prepared.Run { ready: Ready { spec: spec, args: args.clone(), who: who.clone(), caller: signed.caller.clone() } }
+}
+
+/// Replaces server passwords wherever they appear.
+priv fn hide_value(v: std.json.Value, secrets: Vec<str>) -> std.json.Value {
+    if v.as_str() is .Some(s) {
+        let out = s.clone()
+        for i in 0u64..secrets.len() {
+            if secrets[i].len() >= 4u64 && out.contains(secrets[i]) {
+                out = out.replace(secrets[i], "(hidden)")
+            }
+        }
+        return jstr(out)
+    }
+    if v.is_array() {
+        let items = vitems(v)
+        let out: Vec<std.json.Value> = []
+        for i in 0u64..items.len() {
+            out.push(hide_value(items[i], secrets))
+        }
+        return jlist(out)
+    }
+    if v.is_object() {
+        let keys = vkeys(v)
+        let out = std.json.object()
+        for i in 0u64..keys.len() {
+            out.push(keys[i], hide_value(vget(v, keys[i]), secrets))
+        }
+        return out.finish()
+    }
+    v.clone()
+}
+
+/// Turns a command's result into the reply, blanking passwords for anyone but an Owner.
+priv fn reply(req: http.Request, ready: Ready, result: std.json.Value) -> http.Response needs { sql.Db } {
+    let out = result.clone()
+    if ready.who.rank < 3u8 {
+        let secrets: Vec<str> = []
+        if (try get_config(CFG_ADMIN_PASSWORD)) is .Ok(.Some(admin)) {
+            secrets.push(admin)
+        }
+        if !ready.who.kept_friend {
+            if (try get_config(CFG_SERVER_PASSWORD)) is .Ok(.Some(join)) {
+                secrets.push(join)
+            }
+        }
+        out = hide_value(out, secrets)
+    }
+    if (req.header("Accept") ?? "").starts_with("text/plain") {
+        return http.Response.text(200u16, render_text(ready.spec.name, out))
+            .with_content_type("text/plain; charset=utf-8")
+            .with_header("Cache-Control", "no-store")
+    }
+    json_response(200u16, out)
+}
+
+priv fn reactor_result(ready: Ready) -> std.json.Value needs { sql.Db, StatusCache, PanelPaths, std.sys.Fs, JobBoard } fails { CmdFail } {
+    let name = ready.spec.name
+    if name == "players" {
+        return players_command(ready.who)?
+    }
+    if name == "friends list" {
+        return friends_list_command()?
+    }
+    let status = match (try build_status_resp(ready.caller.clone())) {
+        .Ok(v) => v,
+        .Err(e) => fail cmd_fail(http.Status.status(e), panel_error_message(e)),
+    }
+    jparse(std.json.encode(status))
+}
+
+/// `status`, `players` and `friends list`.
+pub fn serve_reactor_command(req: http.Request, google_enabled: bool) -> http.Response needs { sql.Db, StatusCache, PanelPaths, std.sys.Fs, std.sys.Clock, JobBoard } {
+    try {
+        match prepare(req, google_enabled)? {
+            Prepared.Done { response } => response.clone(),
+            Prepared.Run { ready } => reply(req, ready, reactor_result(ready)?),
+        }
+    } catch {
+        CmdFail { status, message } => error_response(status, message),
+    }
+}
+
+/// Writes queued audit rows and, after a settings change, brings the database in step with panel.json.
+priv fn settle() needs { sql.Db, PanelPaths, std.sys.Fs, AuditTrail } {
+    let rows = AuditTrail.drain()
+    for i in 0u64..rows.len() {
+        let _ = try record_audit(rows[i].actor, rows[i].role, rows[i].action, rows[i].at)
+    }
+    if AuditTrail.take_cluster_changed() {
+        if (try load_cluster(PanelPaths.ark_dir())) is .Ok(cluster) {
+            let _ = try sync_db_from_cluster(cluster)
+        }
+    }
+}
+
+priv fn general_result(ready: Ready) -> std.json.Value needs { sql.Db, PanelPaths, std.sys.Fs, PanelEnv, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let name = ready.spec.name
+    if name == "people" || name.starts_with("people ") {
+        return people_command(name, ready.args, ready.caller)?
+    }
+    if name == "access set" {
+        return access_set_command(ready.args, ready.caller, ready.who)?
+    }
+    if name == "password" {
+        fail cmd_fail(400u16, "this panel signs people in with Google or invite links only; there is no password to change")
+    }
+    if name == "friends add" || name == "friends remove" || name == "friends allow" {
+        return friends_change_command(name, ready.args, ready.who)?
+    }
+    let cluster = load_cluster(PanelPaths.ark_dir())?
+    run_work_command(ready.spec, ready.args, ready.who, cluster)?
+}
+
+/// Every other command.
+pub fn serve_general_command(req: http.Request, google_enabled: bool) -> http.Response needs { sql.Db, PanelPaths, std.sys.Fs, PanelEnv, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } {
+    try {
+        match prepare(req, google_enabled)? {
+            Prepared.Done { response } => response.clone(),
+            Prepared.Run { ready } => {
+                let result = try general_result(ready)
+                settle()
+                match result {
+                    .Ok(out) => reply(req, ready, out),
+                    .Err(e) => error_response(e.status, e.message),
+                }
+            }
+        }
+    } catch {
+        CmdFail { status, message } => error_response(status, message),
+    }
+}
+
+/// Runs blocking commands off the reactor, each on its own database connection.
+pub layer CommandWorker(db_path: str, google_enabled: bool): http.WorkerHandler needs { PanelPaths, std.sys.Fs, PanelEnv, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let opened = try {
+            provide { sql.sqlite.Open(db_path, .{}) } {
+                serve_general_command(req, google_enabled)
+            }
+        }
+        match opened {
+            .Ok(response) => http.Outcome.Reply(response),
+            .Err(e) => http.Outcome.Reply(error_response(500u16, "database unavailable: ${std.text.show(e)}")),
+        }
+    }
+}
