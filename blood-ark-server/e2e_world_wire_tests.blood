@@ -34,6 +34,8 @@ priv struct WireClient {
     priv remains_closes: u64
     /// Updates that told this client an open pawn is dead.
     priv dead_updates: u64
+    /// The last `ClientReceiveSpawnPoints`: (bed id, class path, usable).
+    priv beds: Vec<(i32, str, bool)>
 }
 
 /// Which placed structure the server has open on channel `ch`; a closed one keeps its number.
@@ -128,6 +130,31 @@ priv fn read_remains(b: Bunch, srv: ArkServer, mut w: WireClient) {
     if dec.spawn is .Some(sp) && b.open { w.remains.push(w.cache.full_path(sp.archetype_guid) ?? "?") }
 }
 
+priv fn read_player_state(b: Bunch, mut w: WireClient) {
+    let layout = build_player_state_layout()
+    let props = layout.default_values()
+    let nc = build_player_state_net_cache()
+    let decoded: Option<DecodedActorBunch> = try {
+        .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout, nc, nc, mut props, mut w.pm, mut w.cache)?)
+    } catch { NetError { .. } => .None }
+    let .Some(dec) = decoded else { return }
+    for j in 0..dec.blocks.len() {
+        if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientReceiveSpawnPoints" {
+            w.beds.clear()
+            if rpc.args[0] is .Array { items } {
+                for i in 0..items.len() {
+                    if items[i] is .Struct { fields } {
+                        let id = if fields[0] is .Int32 { v } { v } else { 0i32 }
+                        let class = if fields[3] is .Object { v } { w.cache.full_path(v) ?? "?" } else { "?" }
+                        let usable = if fields[6] is .Bool { v } { v } else { false }
+                        w.beds.push((id, move class, usable))
+                    }
+                }
+            }
+        }
+    }
+}
+
 priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, dt: f32) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     w.step += 1u64
     let _ = srv.step_simulation_tick(dt)
@@ -162,6 +189,7 @@ priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: s
                 if b.open { read_pawn(b, srv, mut w) }
                 continue
             }
+            if ch == CH_IDX_PLAYER_STATE { read_player_state(b, mut w) }
             if foliage_channel(srv, w.peer, ch) {
                 read_foliage(b, srv, mut w)
                 continue
@@ -288,7 +316,7 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
         dino_props: build_dino_character_layout().default_values(),
         health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: 0u64, peer: 0u64,
         foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(), pc_rpcs: Vec.new<str>(),
-        remains: Vec.new<str>(), remains_closes: 0u64, dead_updates: 0u64,
+        remains: Vec.new<str>(), remains_closes: 0u64, dead_updates: 0u64, beds: Vec.new<(i32, str, bool)>(),
     }
     for _ in 0..WIRE_STRUCTURE_SLOTS { w.health.push(-1.0f32); w.closed.push(false) }
     let ai = srv.peers[0].player_actor_idx ?? 0u64
@@ -396,7 +424,7 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
         dino_props: build_dino_character_layout().default_values(),
         health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: w.step, peer: 1u64,
         foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(), pc_rpcs: Vec.new<str>(),
-        remains: Vec.new<str>(), remains_closes: 0u64, dead_updates: 0u64,
+        remains: Vec.new<str>(), remains_closes: 0u64, dead_updates: 0u64, beds: Vec.new<(i32, str, bool)>(),
     }
     let second = srv.peers[1].player_actor_idx ?? 0u64
     assert srv.peers[1].view.foliage.is_empty() && srv.peers[1].view.pawns.is_empty()
@@ -452,6 +480,28 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     let _ = srv.inventories[ai].add_item(ITEM_WOOD, 40u32, -1i32)
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 3u64)
 
+    // A sleeping bag placed over the wire is on the respawn screen's list.
+    let (bag_item, _, _) = srv.inventories[ai].add_item(ITEM_SLEEPING_BAG, 1u32, -1i32)
+    let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let none = NetworkGuid.invalid()
+    let place = ServerRequestPlaceStructureArgs {
+        structure_index: 0i32, build_location: Vec3.new(srv.actors.px[ai], srv.actors.py[ai] + 200.0f32, srv.actors.pz[ai]), build_rotation: rot, player_view_rotation: rot,
+        attach_to_pawn: none, dino_character: none, parent_structure: none, place_using_item_id: bag_item,
+        snapped: false, is_cheat: false, is_flipped: false, snap_point_cycle: 0i32,
+    }
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerRequestPlaceStructure", place.to_rpc_args())?
+    let bed = srv.structures.structures.len() - 1u64
+    assert srv.structures.structures[bed].kind == STRUCT_SLEEPING_BAG
+    let bed_id = srv.structures.structures[bed].bed_id
+    let bed_x = srv.structures.structures[bed].x
+    let ask = Vec.with_capacity<RepPropValue>(2u64)
+    ask.push(.Int32 { v: 0i32 })
+    ask.push(.Object { v: none })
+    let ps = ActorChannel.new(CH_IDX_PLAYER_STATE, srv.peers[0].ps_guid, build_player_state_layout())
+    send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ps, build_player_state_net_cache(), srv.peers[0].ps_guid, "ServerRequestMySpawnPoints", ask, mut w.pm, w.cache)?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
+    assert w.beds.len() == 1u64 && w.beds[0].0 == bed_id && w.beds[0].1.contains("SleepingBag") && w.beds[0].2
+
     // Death: told once, the spawn screen on asking.
     assert !w.pc_rpcs.contains("ClientNotifyPlayerDeath")
     let old_pawn = srv.peers[0].char_guid
@@ -464,9 +514,11 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     // Respawn: a new pawn on a new channel; the old one stays behind as the corpse.
     let spawns = w.pawns.len()
     let restarts = count_named(w.pc_rpcs, "ClientRestart")
-    let respawn = ServerRequestRespawnAtPointArgs { spawn_point_id: 0i32, spawn_region_index: 1i32 }.to_rpc_args()
+    let respawn = ServerRequestRespawnAtPointArgs { spawn_point_id: bed_id, spawn_region_index: 0i32 }.to_rpc_args()
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerRequestRespawnAtPoint", respawn)?
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
+    // A sleeping bag is used up.
+    assert srv.actors.px[ai] == bed_x && srv.structures.structures[bed].destroyed
     assert srv.gameplay.is_dead[ai] == 0u8 && srv.actors.health[ai] > 0.0f32
     assert srv.peers[0].char_guid != old_pawn && srv.peers[0].char_channel.ch_index != CH_IDX_SHOOTER_CHARACTER
     assert w.pawns.len() == spawns + 1u64 && w.pawns[spawns].contains("PlayerPawnTest_Male")

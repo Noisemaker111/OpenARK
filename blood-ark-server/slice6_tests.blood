@@ -254,10 +254,10 @@ test "structures: 300cm snapping, terrain grounding, solid wall/open door collis
         .Placed { bed_id, .. } => { assert bed_id > 0i32; bed_id }
         .Rejected { .. } => { assert false; return }
     }
-    assert sw.request_bed_respawn(bed_id, tribe_b, 76561198000002u64, 10.0f32) is .Denied { .. }
-    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 10.0f32) is .Allowed { .. }
-    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 20.0f32) is .Denied { .. } // cooldown!
-    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 400.0f32) is .Allowed { .. } // after cooldown!
+    assert sw.request_bed_respawn(bed_id, tribe_b, 76561198000002u64, 10.0) is .Denied { .. }
+    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 10.0) is .Allowed { .. }
+    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 20.0) is .Denied { .. } // cooldown!
+    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 400.0) is .Allowed { .. } // after cooldown!
 }
 
 test "atomic .ark v9 save & reload preserves structures, storage box items, beds & death bags with zero loss" {
@@ -344,7 +344,7 @@ test "atomic .ark v9 save & reload preserves structures, storage box items, beds
     }
 
     // Verify reloaded Simple Bed still works for Tribe 5001 & reloaded Storage Box holds Wood(42)+Stone(19)
-    assert srv2.structures.request_bed_respawn(saved_bed_id, 5001i32, 76561198000999u64, 5.0f32) is .Allowed { .. }
+    assert srv2.structures.request_bed_respawn(saved_bed_id, 5001i32, 76561198000999u64, 5.0) is .Allowed { .. }
     let found_box_wood = 0u32
     let found_box_stone = 0u32
     for i in 0..srv2.structures.structures.len() {

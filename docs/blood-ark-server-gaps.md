@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 61 dispatched, 277 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 62 dispatched, 276 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -92,7 +92,7 @@ Ranks, promotion, removal, rename, alliances, war and the tribe log are missing.
 - `AShooterPlayerController`: NotifyEditText, RequestMyTribeOnlineList, RequestTribeLog
 - `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestDemotePlayerInMyTribe, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestPromotePlayerInMyTribe, RequestRemoveAllianceMember, RequestRemovePlayerIndexFromMyTribe, RequestRenameTribe, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, RequestTransferOwnershipInMyTribe, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup
 
-### 6. Respawn, travel, transfer and taming list (19 RPCs)
+### 6. Respawn, travel, transfer and taming list (18 RPCs)
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
@@ -100,11 +100,14 @@ real client. Respawn gives the player a new pawn and leaves the old one as a loo
 cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
 save and restart (`player_remains.blood`). Missing: corpse harvesting and ragdoll, a corpse or cache
 for a survivor killed while logged out, and weapons or armour shown on the corpse.
+Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their cooked cooldown
+(300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
+interval after PvP deaths, bed renaming and ownership transfer.
 
-Spawn point list, fast travel, the Ark data upload/download screens and the taming list are stock client screens that get no answer. Also in this wave: ArkTribute item and dino upload protocol (today transfers use our own command).
+Fast travel, the Ark data upload/download screens and the taming list are stock client screens that get no answer. Also in this wave: ArkTribute item and dino upload protocol (today transfers use our own command).
 
 - `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, LoadUploadedDinos, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, RequestFastTravelToPoint, RequestRemoveDinoFromTamingListByID, RequestTamingInfoList, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk, UploadDino
-- `AShooterPlayerState`: RequestCreateNewPlayer, RequestMySpawnPoints, RequestSpawnPointsForDownloadedCharacters
+- `AShooterPlayerState`: RequestCreateNewPlayer, RequestSpawnPointsForDownloadedCharacters
 
 ### 7. Everything else (16 RPCs)
 

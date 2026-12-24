@@ -145,7 +145,7 @@ pub const ITEM_CANTEEN: u16 = 90u16
 pub const ITEM_TINTOBERRY: u16 = 91u16
 pub const ITEM_MEDICAL_BREW: u16 = 92u16
 pub const ITEM_PRESERVING_BIN: u16 = 93u16
-pub const MAX_ITEM_KIND: u16 = ITEM_PRESERVING_BIN
+pub const MAX_ITEM_KIND: u16 = ITEM_SLEEPING_BAG
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -596,15 +596,7 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             engram_level: 24i32, engram_points: 4i32,
         }
     }
-    if kind == ITEM_SIMPLE_BED {
-        return ItemSpec {
-            kind, blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Bed_Simple.PrimalItemStructure_Bed_Simple_C",
-            weight_each: 4.0f32, max_stack: 3u32, equippable: false, consumable: false, is_ranged: false,
-            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
-            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
-            engram_level: 7i32, engram_points: 8i32,
-        }
-    }
+    if kind == ITEM_SIMPLE_BED || kind == ITEM_SLEEPING_BAG { return bed_item_spec(kind) }
     if kind == ITEM_PARA_SADDLE {
         return ItemSpec {
             kind, blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_ParaSaddle.PrimalItemArmor_ParaSaddle_C",

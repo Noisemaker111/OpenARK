@@ -20,7 +20,7 @@ pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x282C47F3u32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0xBC84DF49u32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x286A8470u32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x7352BA2Bu32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
 pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xB64537E5u32
@@ -72,7 +72,6 @@ pub const HANDLE_STATUS_CURRENT_HEALTH: u16 = 34u16
 pub const HANDLE_INV_B_IS_ACTIVE: u16 = 1u16
 pub const HANDLE_INV_B_REPLICATES: u16 = 2u16
 pub const HANDLE_INV_MAX_INVENTORY_WEIGHT: u16 = 3u16
-
 /// Static UE 4.5 `NetGUID` outer-chain registry (`Package -> Class -> Default__<Class>` CDO
 /// archetypes) matching `games/evolved/ark-server-net/src/stock_layouts.rs::StockNetGuidRegistry`.
 @derive(Eq, Show)
@@ -782,7 +781,7 @@ pub fn build_player_state_layout() -> RepLayout {
     l
 }
 
-/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterPlayerState` (FieldsBase=40, MaxIndex=106, Checksum=0xBC84DF49).
+/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterPlayerState` (FieldsBase=40, MaxIndex=106, Checksum=0x286A8470).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_state_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerState", 40u32, 106u32)
@@ -795,6 +794,7 @@ pub fn build_player_state_net_cache() -> ClassNetCache {
     c.add_rpc(83u32, "ServerRequestCreateNewTribe", 0x00220CC0u32, move p_83)
     c.add_rpc(85u32, "ServerRequestDinoOrderGroups", 0x00220CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(87u32, "ServerRequestLeaveTribe", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    add_spawn_point_rpcs(mut c)
     c
 }
 

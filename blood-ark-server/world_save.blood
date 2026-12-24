@@ -189,7 +189,7 @@ fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
 }
 
 /// @derived UE4 FDoubleProperty save tag and little-endian value
-priv fn ws_set_f64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: f64) {
+fn ws_set_f64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: f64) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", 0i32, .None, ws_bytes_u64(std.f64.to_bits(v)))
 }
 
@@ -276,7 +276,7 @@ fn ws_read_f32(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::InventoryRefreshCheckItem (0x0081ad10) NextSpoilingTime / LastSpoilingTime DoubleProperty
-priv fn ws_read_f64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<f64> {
+fn ws_read_f64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<f64> {
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.Float { v }) => .Some(v)
         _ => .None
@@ -962,6 +962,7 @@ pub fn sync_structures_into_save_indexed(
             ws_set_i32(mut save, mut idx, obj_idx, "BedID", 0i32, s.bed_id)
             if !s.bed_name.is_empty() {
                 ws_set_str(mut save, mut idx, obj_idx, "BedName", 0i32, s.bed_name.clone())
+                ws_set_f64(mut save, mut idx, obj_idx, "NextAllowedUseTime", s.next_bed_use_time)
             }
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
@@ -1087,7 +1088,7 @@ pub fn hydrate_structures_from_save(
             parent_structure_id: (ws_read_u64(save, obj, "ParentStructureID", 0i32) ?? 0u64).to_u32(),
             bed_id,
             bed_name: ws_read_str(save, obj, "BedName", 0i32) ?? "",
-            next_bed_use_time: 0.0f32,
+            next_bed_use_time: ws_read_f64(save, obj, "NextAllowedUseTime", 0i32) ?? 0.0,
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             is_door_open: ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false,
             destroyed: false,

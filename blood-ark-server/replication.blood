@@ -760,6 +760,7 @@ pub enum ArrayElemType {
     VectorQuantizeWhole
     RotatorShort
     FlattenedStruct { field_count: u8 }
+    SpawnPointInfo
 }
 
 /// Stock UE 4.5 / ARK RPC struct parameter schemas (1:1 with `games/evolved/ark-server-net/src/stock_layouts.rs`).
@@ -772,6 +773,7 @@ pub enum StockStructKind {
     ChatMessage
     TribeGovernment
     ItemNetInfo
+    SpawnPointInfo
 }
 
 /// UE 4.5 replicated property / RPC parameter wire type.
@@ -907,73 +909,8 @@ priv fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
         .RotatorShort => .RotatorShort
         .FlattenedStruct { .. } => .Byte
+        .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
     }
-}
-
-/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
-pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
-    let f = Vec.new<RepPropType>()
-    match k {
-        .ViewTargetTransitionParams => {
-            f.push(.Float)
-            f.push(.Enum { max_value: 6u32 })
-            f.push(.Float)
-            f.push(.Bool)
-        }
-        .ItemNetId => {
-            f.push(.UInt32)
-            f.push(.UInt32)
-        }
-        .GuidStruct => {
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Int32)
-        }
-        .NetExecParams => {
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Float)
-            f.push(.Float)
-            f.push(.Float)
-            f.push(.Object)
-            f.push(.Object)
-            f.push(.Object)
-            f.push(.Str)
-        }
-        .ChatMessage => {
-            f.push(.Str)
-            f.push(.Str)
-            f.push(.Str)
-            f.push(.UInt32)
-            f.push(.Str)
-            f.push(.Str)
-            f.push(.Int32)
-            f.push(.Double)
-            f.push(.Enum { max_value: 6u32 })
-            f.push(.UInt32)
-            f.push(.Enum { max_value: 7u32 })
-            f.push(.Object)
-            f.push(.Str)
-        }
-        .TribeGovernment => {
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Int32)
-            f.push(.Int32)
-        }
-        .ItemNetInfo => {
-            f.push(.Object)
-            f.push(.UInt32)
-            f.push(.UInt32)
-            f.push(.UInt32)
-            f.push(.Int32)
-            f.push(.Int32)
-        }
-    }
-    f
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)

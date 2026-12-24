@@ -292,37 +292,7 @@ fn ArkServer.process_ue_datagram(
             }
             if dec_res is .Some(dec) {
                 for bk in 0..dec.blocks.len() {
-                    if dec.blocks[bk] is .Rpc { rpc, .. } {
-                        srv.log_net("[net-rpc] pi=$pi PS::${rpc.function_name}")
-                        if rpc.function_name == "ServerRequestApplyEngramPoints" {
-                            srv.total_gameplay_rpcs += 1u64
-                            srv.peers[pi].gameplay_rpcs_handled += 1u64
-                            srv.learn_engram(pi, rpc)
-                            continue
-                        }
-                        if rpc.function_name != "ServerRequestCreateNewTribe" && rpc.function_name != "ServerRequestLeaveTribe" {
-                            srv.not_1to1("rpc-unported:PlayerState::${rpc.function_name}", "received and ignored")
-                        }
-                        let my_id = srv.peers[pi].handshake.client_id.to_u32()
-                        let my_name = srv.peers[pi].handshake.player_name.clone()
-                        if rpc.function_name == "ServerRequestCreateNewTribe" {
-                            srv.total_gameplay_rpcs += 1u64
-                            srv.peers[pi].gameplay_rpcs_handled += 1u64
-                            if parse_create_tribe_args(rpc.args) is .Some(tname) {
-                                if srv.tribes.create_tribe(my_id, my_name, tname) is .Ok(tid) {
-                                    let final_name = srv.tribes.tribe_name_for_id(tid) ?? tname
-                                    srv.sync_peer_tribe_membership(pi, tid, final_name)
-                                }
-                            }
-                        } else if rpc.function_name == "ServerRequestLeaveTribe" {
-                            srv.total_gameplay_rpcs += 1u64
-                            srv.peers[pi].gameplay_rpcs_handled += 1u64
-                            if srv.tribes.leave_tribe(my_id) is .Ok(_) {
-                                let solo_team = TEAM_PLAYER_BASE + my_id.to_i32()
-                                srv.sync_peer_tribe_membership(pi, solo_team, "Tribe of $my_name")
-                            }
-                        }
-                    }
+                    if dec.blocks[bk] is .Rpc { rpc, .. } { srv.handle_ps_rpc(pi, rpc) }
                 }
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == srv.peers[pi].char_channel.ch_index {

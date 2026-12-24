@@ -1,0 +1,38 @@
+/// RPCs a client sends on its `ShooterPlayerState`: engrams, tribes and the respawn screen's beds.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch dispatch on AShooterPlayerState
+fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
+    srv.log_net("[net-rpc] pi=$pi PS::${rpc.function_name}")
+    if rpc.function_name == "ServerRequestApplyEngramPoints" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        srv.learn_engram(pi, rpc)
+        return
+    }
+    if rpc.function_name == "ServerRequestMySpawnPoints" {
+        srv.send_spawn_points(pi)
+        return
+    }
+    let my_id = srv.peers[pi].handshake.client_id.to_u32()
+    let my_name = srv.peers[pi].handshake.player_name.clone()
+    if rpc.function_name == "ServerRequestCreateNewTribe" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        if parse_create_tribe_args(rpc.args) is .Some(tname) {
+            if srv.tribes.create_tribe(my_id, my_name, tname) is .Ok(tid) {
+                let final_name = srv.tribes.tribe_name_for_id(tid) ?? tname
+                srv.sync_peer_tribe_membership(pi, tid, final_name)
+            }
+        }
+    } else if rpc.function_name == "ServerRequestLeaveTribe" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        if srv.tribes.leave_tribe(my_id) is .Ok(_) {
+            let solo_team = TEAM_PLAYER_BASE + my_id.to_i32()
+            srv.sync_peer_tribe_membership(pi, solo_team, "Tribe of $my_name")
+        }
+    } else {
+        srv.not_1to1("rpc-unported:PlayerState::${rpc.function_name}", "received and ignored")
+    }
+}

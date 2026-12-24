@@ -1,0 +1,141 @@
+/// Simple Beds and Hide Sleeping Bags: the respawn screen's list, cooldowns and single-use bags.
+namespace blood_ark_server
+
+pub const ITEM_SLEEPING_BAG: u16 = 94u16
+pub const STRUCT_SLEEPING_BAG: u16 = 27u16
+
+/// Cooked `UseCooldownTime`, and `bDestroyAfterRespawnUse` for the sleeping bag.
+/// @derived ShooterGame/Content/PrimalEarth/Structures/SimpleBed.uasset, SleepingBag.uasset
+pub const SIMPLE_BED_COOLDOWN_SECS: f64 = 300.0
+pub const SLEEPING_BAG_COOLDOWN_SECS: f64 = 180.0
+
+/// Field indices among `ShooterPlayerState`'s net fields (name order after the parent's 40).
+/// @derived ShooterGameServer.pdb AShooterPlayerState NetFields, Z_Construct_UFunction_AShooterPlayerState_ClientReceiveSpawnPoints
+pub const FIELD_CLIENT_RECEIVE_SPAWN_POINTS: u32 = 48u32
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerState_ServerRequestMySpawnPoints
+pub const FIELD_SERVER_REQUEST_MY_SPAWN_POINTS: u32 = 88u32
+
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Bed_Simple.uasset, PrimalItemStructure_SleepingBag_Hide.uasset, Engrams/EngramEntry_HideSleepingBag.uasset
+pub fn bed_item_spec(kind: u16) -> ItemSpec {
+    let bag = kind == ITEM_SLEEPING_BAG
+    ItemSpec {
+        kind,
+        blueprint_path: if bag {
+            "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_SleepingBag_Hide.PrimalItemStructure_SleepingBag_Hide_C"
+        } else {
+            "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Bed_Simple.PrimalItemStructure_Bed_Simple_C"
+        },
+        weight_each: if bag { 10.0f32 } else { 4.0f32 }, max_stack: 3u32, equippable: false, consumable: false, is_ranged: false,
+        melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+        engram_level: if bag { 4i32 } else { 7i32 }, engram_points: if bag { 3i32 } else { 8i32 },
+    }
+}
+
+/// @derived ShooterGame/Content/PrimalEarth/Structures/SimpleBed.uasset, SleepingBag.uasset PlacementTraceScale
+pub fn bed_structure_spec(kind: u16) -> StructureSpec {
+    if kind == STRUCT_SLEEPING_BAG {
+        return StructureSpec {
+            kind, item_kind: ITEM_SLEEPING_BAG, category: STRUCT_CAT_BED, tier: 1u8,
+            class_name: "SleepingBag_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/SleepingBag.SleepingBag_C",
+            max_health: 100.0f32, half_x: 75.0f32, half_y: 35.0f32, half_z: 37.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
+    StructureSpec {
+        kind, item_kind: ITEM_SIMPLE_BED, category: STRUCT_CAT_BED, tier: 2u8,
+        class_name: "SimpleBed_C",
+        blueprint_path: "/Game/PrimalEarth/Structures/SimpleBed.SimpleBed_C",
+        max_health: 1500.0f32, half_x: 90.0f32, half_y: 50.0f32, half_z: 30.0f32,
+        is_walkable_surface: false, blocks_movement: false,
+    }
+}
+
+/// Validates and uses a bed for respawn (`SpawnPointID > 0`); a sleeping bag is gone afterwards.
+/// @derived ShooterGameServer.pdb APrimalStructureBed::SpawnedPlayerFor_Implementation (0x00989bd0)
+pub fn StructureWorld.request_bed_respawn(
+    mut sw: StructureWorld,
+    bed_id: i32,
+    player_tribe_id: i32,
+    player_steam_id: u64,
+    now_secs: f64,
+) -> BedRespawnOutcome {
+    if bed_id <= 0i32 {
+        return .Denied { reason: "invalid bed id" }
+    }
+    for i in 0..sw.structures.len() {
+        if sw.structures[i].destroyed || sw.structures[i].bed_id != bed_id {
+            continue
+        }
+        if !is_structure_friendly(sw.structures[i], player_tribe_id, player_steam_id) {
+            return .Denied { reason: "bed belongs to another tribe" }
+        }
+        if now_secs < sw.structures[i].next_bed_use_time {
+            return .Denied { reason: "bed on respawn cooldown" }
+        }
+        let bag = sw.structures[i].kind == STRUCT_SLEEPING_BAG
+        sw.structures[i].next_bed_use_time = now_secs + if bag { SLEEPING_BAG_COOLDOWN_SECS } else { SIMPLE_BED_COOLDOWN_SECS }
+        if bag {
+            sw.structures[i].destroyed = true
+            sw.rep_revision += 1u64
+        }
+        let loc = Vec3.new(sw.structures[i].x, sw.structures[i].y, sw.structures[i].z + 50.0f32)
+        return .Allowed {
+            bed_id,
+            structure_id: sw.structures[i].structure_id,
+            loc,
+            yaw: sw.structures[i].yaw,
+        }
+    }
+    .Denied { reason: "bed not found" }
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerState_ServerRequestMySpawnPoints, ClientReceiveSpawnPoints FunctionFlags
+pub fn add_spawn_point_rpcs(mut c: ClassNetCache) {
+    let ask = Vec.with_capacity<RpcParamDef>(2u64)
+    ask.push(RpcParamDef { name: "IncludeSecondary", ty: .Int32 })
+    ask.push(RpcParamDef { name: "FilterClass", ty: .ClassRef })
+    c.add_rpc(FIELD_SERVER_REQUEST_MY_SPAWN_POINTS, "ServerRequestMySpawnPoints", 0x0022_0CC0u32, move ask)
+    let list = Vec.with_capacity<RpcParamDef>(1u64)
+    list.push(RpcParamDef { name: "SpawnPointsInfos", ty: .DynamicArray { elem: .SpawnPointInfo } })
+    c.add_rpc(FIELD_CLIENT_RECEIVE_SPAWN_POINTS, "ClientReceiveSpawnPoints", 0x0102_0CC0u32, move list)
+}
+
+/// Sends survivor `pi` every bed their tribe owns, with when each can next be used.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestMySpawnPoints_Implementation (0x00f02930) APrimalStructureBed::GetSpawnPointInfo (0x0098a770)
+pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64) {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() { return }
+    let team = srv.gameplay.targeting_team[ai]
+    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
+    let now = srv.world_time_secs()
+    let beds = Vec.new<RepPropValue>()
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].destroyed || srv.structures.structures[i].bed_id <= 0i32 { continue }
+        if !is_structure_friendly(srv.structures.structures[i], team, steam_id) { continue }
+        let st = srv.structures.structures[i]
+        let fields = Vec.with_capacity<RepPropValue>(7u64)
+        fields.push(.Int32 { v: st.bed_id })
+        fields.push(.Str { v: st.bed_name.clone() })
+        fields.push(.Object { v: NetworkGuid.invalid() })
+        fields.push(.Object { v: srv.struct_guids.guid_for(st.kind) })
+        fields.push(.Vector { v: Vec3.new(st.x, st.y, st.z) })
+        fields.push(.Double { v: st.next_bed_use_time })
+        fields.push(.Bool { v: now >= st.next_bed_use_time })
+        beds.push(.Struct { fields: move fields })
+    }
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Array { items: move beds })
+    let ch = srv.peers[pi].ps_channel.ch_index
+    let guid = srv.peers[pi].ps_guid
+    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_actor_rpc_bunch(
+            ch, guid, srv.ps_net_cache, guid, NetworkGuid.invalid(), false, "ClientReceiveSpawnPoints", args,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?)
+    } catch { NetError { .. } => .None }
+    if built is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}

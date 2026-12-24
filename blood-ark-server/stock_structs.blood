@@ -1,0 +1,79 @@
+/// Field order of the stock structs that cross the wire as RPC parameters.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
+    let f = Vec.new<RepPropType>()
+    match k {
+        .ViewTargetTransitionParams => {
+            f.push(.Float)
+            f.push(.Enum { max_value: 6u32 })
+            f.push(.Float)
+            f.push(.Bool)
+        }
+        .ItemNetId => {
+            f.push(.UInt32)
+            f.push(.UInt32)
+        }
+        .GuidStruct => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+        }
+        .NetExecParams => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Float)
+            f.push(.Float)
+            f.push(.Float)
+            f.push(.Object)
+            f.push(.Object)
+            f.push(.Object)
+            f.push(.Str)
+        }
+        .ChatMessage => {
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.UInt32)
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.Int32)
+            f.push(.Double)
+            f.push(.Enum { max_value: 6u32 })
+            f.push(.UInt32)
+            f.push(.Enum { max_value: 7u32 })
+            f.push(.Object)
+            f.push(.Str)
+        }
+        .TribeGovernment => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+        }
+        .ItemNetInfo => {
+            f.push(.Object)
+            f.push(.UInt32)
+            f.push(.UInt32)
+            f.push(.UInt32)
+            f.push(.Int32)
+            f.push(.Int32)
+        }
+        .SpawnPointInfo => {
+            // FSpawnPointInfo: SpawnPointID, BedName, SpawnPointVolume, SpawnPointActorClass,
+            // AtLocation, NextAllowedUseTime, bAllowedUse.
+            f.push(.Int32)
+            f.push(.Str)
+            f.push(.Object)
+            f.push(.Object)
+            f.push(.Vector)
+            f.push(.Double)
+            f.push(.Bool)
+        }
+    }
+    f
+}
