@@ -2923,11 +2923,21 @@ pub fn UmgAssetBank.get_or_load_font(
         bank.next_gpu_slot += 1u32
         let ptex = font.pages[pi]
         let pkey = "${fi}:${pi}"
+        // UE4 TSlateElementPSFont / TSlateElementPSDistanceFieldFont DXBC sample coverage from .w (alpha).
+        // Mirror PF_G8 luminance into .a when the decoded atlas is opaque grayscale.
+        let prgba = ptex.rgba.clone()
+        let pcnt = prgba.len() / 4u64
+        for ppi in 0u64..pcnt {
+            let po = ppi * 4u64
+            if prgba[po + 3u64] == 255u8 && prgba[po] == prgba[po + 1u64] && prgba[po] == prgba[po + 2u64] {
+                prgba[po + 3u64] = prgba[po]
+            }
+        }
         bank.textures.push(UmgLoadedTex {
             path: "${font.virtual_path}#page$pi"
             width: ptex.width.to_u32()
             height: ptex.height.to_u32()
-            rgba: ptex.rgba.clone()
+            rgba: move prgba
             repeat_uv: false
             gpu_slot: slot
             uploaded: false
@@ -3548,6 +3558,18 @@ pub fn umg_push_quad_clipped(
     let seq = quads.len()
     let apply_display_gamma = shader_kind == 0u32 && (mode < 0.25f32 || mode >= 2.75f32)
     let actual_mode = if mode > 0.25f32 && mode < 0.75f32 { 0.0f32 } else { mode }
+    // Dispatch directly to Wildcard's real TSlateElementPS* DXBC permutation (0=Default, 1=PanelBG, 2=SDF, 3=Font, 4=Border)
+    let actual_shader_kind = if shader_kind == 1u32 {
+        1u32
+    } else if actual_mode > 2.5f32 {
+        4u32
+    } else if actual_mode > 1.5f32 {
+        3u32
+    } else if actual_mode > 0.5f32 {
+        2u32
+    } else {
+        shader_kind
+    }
     let (cr, cg, cb) = if apply_display_gamma {
         (umg_linear_to_srgb(tint_linear.r), umg_linear_to_srgb(tint_linear.g), umg_linear_to_srgb(tint_linear.b))
     } else {
@@ -3557,7 +3579,7 @@ pub fn umg_push_quad_clipped(
         z_order
         seq
         tex_slot
-        shader_kind
+        shader_kind: actual_shader_kind
         mode: actual_mode
         sdf_edge
         p2

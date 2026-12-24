@@ -56,13 +56,13 @@ Package {
             "ark_process_peak_rss_bytes",
         ]
         linux: Link {
-            c_sources: ["c/wgpu_shim.c", "c/win32_window.c", "c/vorbis_shim.c"]
+            c_sources: ["c/wgpu_shim.c", "c/dxbc_wgsl.c", "c/win32_window.c", "c/vorbis_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
             libs: ["dl", "m"]
         }
         windows: Link {
-            c_sources: ["c/wgpu_shim.c", "c/win32_window.c", "c/vorbis_shim.c"]
+            c_sources: ["c/wgpu_shim.c", "c/dxbc_wgsl.c", "c/win32_window.c", "c/vorbis_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-O2"]
             libs: ["user32"]

@@ -107,9 +107,9 @@ pub fn parse_dino_color_set_uasset(raw: [u8]) -> Vec<Vec<str>> {
     regions
 }
 
-/// Parses `Default__PrimalGameData_BP_C::ColorDefinitions` from SeekFree `primalgamedata_bp.uasset`
+/// Parses `Default__COREMEDIA_PrimalGameData_BP_C::ColorDefinitions` from SeekFree `primalgamedata_bp`
 /// via header-only open + targeted `read_exact_at` I/O. Returns a map of lowercase color name -> sRGB `(r, g, b)`.
-/// @derived UPrimalGameData::ColorDefinitions (SeekFreeContent/PrimalEarth/CoreBlueprints/primalgamedata_bp.uasset)
+/// @derived UPrimalGameData::ColorDefinitions (SeekFree primalgamedata_bp -> Default__COREMEDIA_PrimalGameData_BP_C)
 pub fn load_pgd_color_definitions(seekfree_root: str) -> Map<str, (f32, f32, f32)> needs { std.sys.Fs } {
     let out = Map.new<str, (f32, f32, f32)>()
     if seekfree_root.is_empty() { return out }

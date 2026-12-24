@@ -20,12 +20,12 @@ static uint8_t g_logged_land_wgsl = 0u;
 static uint8_t g_logged_ocean_wgsl = 0u;
 static uint8_t g_logged_beam_wgsl = 0u;
 static uint8_t g_logged_flame_wgsl = 0u;
-static uint8_t g_logged_umg_wgsl = 0u;
 static uint8_t g_logged_fallback_glow = 0u;
 #include <string.h>
 #include <math.h>
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
+#include "dxbc_wgsl.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -1161,160 +1161,11 @@ static const char *ARK_OCEAN_WGSL =
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), alpha);\n"
     "}\n";
 
-/* Real cooked UE 4.5 UMG + UFont Distance-Field / Bitmap 2D GPU UI shader.
- * Vertex colors are already sRGB-encoded ONCE by FLinearColor::ToFColor(true) @ 0x142232040
- * (zero double-gamma!). Supports exact AddBorderElement @ 0x1423a3650 edge tiling (mode 3.0/3.5).
- * @derived FSlateElementPS / FLinearColor::ToFColor @ 0x142232040 / AddBorderElement @ 0x1423a3650 (ShooterGame.pdb) */
-static const char *ARK_UMG_UI_WGSL =
-    "@group(0) @binding(0) var ui_tex: texture_2d<f32>;\n"
-    "@group(0) @binding(1) var ui_samp: sampler;\n"
-    "struct UiVIn {\n"
-    "  @location(0) pos_uv: vec4<f32>,\n"
-    "  @location(1) color: vec4<f32>,\n"
-    "  @location(2) params: vec4<f32>,\n"
-    "};\n"
-    "struct UiVOut {\n"
-    "  @builtin(position) clip: vec4<f32>,\n"
-    "  @location(0) uv: vec2<f32>,\n"
-    "  @location(1) color: vec4<f32>,\n"
-    "  @location(2) params: vec4<f32>,\n"
-    "};\n"
-    "@vertex fn vs_umg_ui(v: UiVIn) -> UiVOut {\n"
-    "  var o: UiVOut;\n"
-    "  o.clip = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
-    "  o.uv = v.pos_uv.zw;\n"
-    "  o.color = v.color;\n"
-    "  o.params = v.params;\n"
-    "  return o;\n"
-    "}\n"
-    "@fragment fn fs_umg_ui(in: UiVOut) -> @location(0) vec4<f32> {\n"
-    "  let mode = in.params.x;\n"
-    "  var samp_uv = in.uv;\n"
-    "  if (mode > 3.25) {\n"
-    "    samp_uv = vec2<f32>(in.uv.x, mix(in.params.y, in.params.z, fract(in.uv.y)));\n"
-    "  } else if (mode > 2.5) {\n"
-    "    samp_uv = vec2<f32>(mix(in.params.y, in.params.z, fract(in.uv.x)), in.uv.y);\n"
-    "  }\n"
-    "  let t = textureSample(ui_tex, ui_samp, samp_uv);\n"
-    "  let fw_r = fwidth(t.r);\n"
-    "  let tint = in.color.rgb;\n"
-    "  if (mode > 2.5) {\n"
-    "    let a = t.a * in.color.a;\n"
-    "    if (a < 0.004) { discard; }\n"
-    "    return vec4<f32>(t.rgb * tint, a);\n"
-    "  }\n"
-    "  if (mode > 1.5) {\n"
-    "    let a = t.r * in.color.a;\n"
-    "    if (a < 0.004) { discard; }\n"
-    "    return vec4<f32>(tint, a);\n"
-    "  }\n"
-    "  if (mode > 0.5) {\n"
-    "    let d = t.r;\n"
-    "    let edge = clamp(in.params.y, 0.25, 0.75);\n"
-    "    let w = clamp(fw_r * 0.85, 0.015, 0.22);\n"
-    "    let cov = smoothstep(edge - w, edge + w, d);\n"
-    "    let a = cov * in.color.a;\n"
-    "    if (a < 0.004) { discard; }\n"
-    "    return vec4<f32>(tint, a);\n"
-    "  }\n"
-    "  let a = t.a * in.color.a;\n"
-    "  if (a < 0.004) { discard; }\n"
-    "  return vec4<f32>(t.rgb * tint, a);\n"
-    "}\n";
+/* Slate/UMG UI shaders (TSlateElementPSDefault/Font/DistanceFieldFont/Border) are extracted
+ * and transpiled to WGSL at runtime from Engine/GlobalShaderCache-PCD3D_SM5.bin by c/dxbc_wgsl.c. */
 
-/* Real cooked PanelBackgroundAnimation.uasset UI Material Shader (TSlateMaterialShaderPSDefaultfalse ps_5_0 DXBC).
- * Binds Wildcard's 3 cooked textures:
- *   t0 = PrimalEarth/UI/Inventory/Textures/FullBgAnim/Big_Background (sRGB)
- *   t1 = PrimalEarth/UI/Inventory/Textures/FullBgAnim/T_UI_PackedNoise (linear)
- *   t2 = PrimalEarth/UI/Inventory/Textures/FullBgAnim/T_UI_HexPack (linear)
- * Exact cb2[0..5] constants extracted from FMaterialUniformExpressionSet.
- * @derived TSlateMaterialShaderPSDefaultfalse (PrimalEarth/UI/PanelBackgroundAnimation.uasset) */
-static const char *ARK_UMG_PANEL_BG_WGSL =
-    "struct PanelBgUniform {\n"
-    "  time_params: vec4<f32>,\n"
-    "};\n"
-    "@group(0) @binding(0) var t0_bg: texture_2d<f32>;\n"
-    "@group(0) @binding(1) var t1_noise: texture_2d<f32>;\n"
-    "@group(0) @binding(2) var t2_hex: texture_2d<f32>;\n"
-    "@group(0) @binding(3) var s_rep: sampler;\n"
-    "@group(0) @binding(4) var<uniform> pba: PanelBgUniform;\n"
-    "struct UiVIn {\n"
-    "  @location(0) pos_uv: vec4<f32>,\n"
-    "  @location(1) color: vec4<f32>,\n"
-    "  @location(2) params: vec4<f32>,\n"
-    "};\n"
-    "struct UiVOut {\n"
-    "  @builtin(position) clip: vec4<f32>,\n"
-    "  @location(0) uv: vec2<f32>,\n"
-    "  @location(1) color: vec4<f32>,\n"
-    "  @location(2) params: vec4<f32>,\n"
-    "};\n"
-    "@vertex fn vs_umg_panel_bg(v: UiVIn) -> UiVOut {\n"
-    "  var o: UiVOut;\n"
-    "  o.clip = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
-    "  o.uv = v.pos_uv.zw;\n"
-    "  o.color = v.color;\n"
-    "  o.params = v.params;\n"
-    "  return o;\n"
-    "}\n"
-    "@fragment fn fs_umg_panel_bg(in: UiVOut) -> @location(0) vec4<f32> {\n"
-    "  let t = pba.time_params.x;\n"
-    "  let time_scale = 0.05;\n"
-    "  let radius = 10.0;\n"
-    "  let density = 0.5;\n"
-    "  let waves_amount = 10.0;\n"
-    "  let crush_exp = 10.0;\n"
-    "  let noise_tiling = 1.0;\n"
-    "  let hex_flux_speed = 0.05;\n"
-    "  let opacity_add = 0.60;\n"
-    "  let max_opacity = 0.67;\n"
-    "  let min_opacity = 0.12;\n"
-    "  let uv_tiling = vec2<f32>(0.33, 1.0);\n"
-    "  let highlight_col = vec3<f32>(0.0, 0.6476, 1.0);\n"
-    "  let selection_col = vec3<f32>(0.0, 0.0, 0.0);\n"
-    "\n"
-    "  let uv = in.uv * in.params.zw;\n"
-    "  let ang = t * time_scale * 0.25;\n"
-    "  let sa = sin(ang);\n"
-    "  let ca = cos(ang);\n"
-    "  let c_uv = uv - vec2<f32>(0.5, 0.5);\n"
-    "  let rot_uv = vec2<f32>(ca * c_uv.x - sa * c_uv.y, sa * c_uv.x + ca * c_uv.y) + vec2<f32>(0.5, 0.5);\n"
-    "  let n_rot = textureSample(t1_noise, s_rep, rot_uv).a;\n"
-    "\n"
-    "  let rad_p = uv + vec2<f32>(n_rot * 2.0 - 0.5, n_rot * 2.0 - 0.5);\n"
-    "  let dist = length(rad_p);\n"
-    "  let falloff = 1.0 - dist / radius;\n"
-    "  let d_sq = (falloff * density) * (falloff * density);\n"
-    "  let exp_term = exp2(d_sq * 1.442695);\n"
-    "  let radial_raw = (1.0 - 1.0 / exp_term) * waves_amount;\n"
-    "  let radial_valid = select(0.0, radial_raw, falloff >= 0.0 && abs(falloff) > 0.00001);\n"
-    "  let wave_phase = (radial_valid - t * time_scale) * 6.283185;\n"
-    "  let wave_s = max(abs(sin(wave_phase)), 0.000001);\n"
-    "  let wave = min(pow(wave_s, crush_exp) * 2.0, 1.0);\n"
-    "\n"
-    "  let tiled_uv = uv * uv_tiling;\n"
-    "  let hex_raw = textureSample(t2_hex, s_rep, tiled_uv);\n"
-    "  let hex_lin = pow(max(hex_raw.rgb, vec3<f32>(0.0)), vec3<f32>(2.2));\n"
-    "  let bg_srgb = textureSample(t0_bg, s_rep, tiled_uv).rgb;\n"
-    "  let bg_lin = pow(max(bg_srgb, vec3<f32>(0.0)), vec3<f32>(2.2));\n"
-    "\n"
-    "  let hex_w = hex_lin.r + hex_lin.g * 0.666667 + hex_lin.b * 0.333333;\n"
-    "  let scroll_uv = uv * noise_tiling + vec2<f32>(0.0, t * 0.10);\n"
-    "  let n_scroll = pow(max(textureSample(t1_noise, s_rep, scroll_uv).g, 0.0), 2.2);\n"
-    "  let glow = hex_w * wave * 15.0 * n_scroll;\n"
-    "  let glow_op = min(glow, 1.0);\n"
-    "\n"
-    "  let col_lin = bg_lin + highlight_col * glow + selection_col;\n"
-    "  let flux_uv = vec2<f32>(hex_raw.a, hex_raw.a + t * hex_flux_speed);\n"
-    "  let n_flux = pow(max(textureSample(t1_noise, s_rep, flux_uv).g, 0.0), 2.2);\n"
-    "  let op = clamp(min(max(n_flux + opacity_add + glow_op, min_opacity), max_opacity), 0.0, 1.0);\n"
-    "\n"
-    "  let out_lin = col_lin * in.color.rgb;\n"
-    "  let out_a = op * in.color.a;\n"
-    "  if (out_a < 0.004) { discard; }\n"
-    "  let out_srgb = pow(max(out_lin, vec3<f32>(0.0)), vec3<f32>(0.45454544));\n"
-    "  return vec4<f32>(out_srgb, out_a);\n"
-    "}\n";
+/* PanelBackgroundAnimation.uasset UI material shader (TSlateMaterialShaderPSDefaultfalse ps_5_0 DXBC)
+ * is extracted and transpiled to WGSL at runtime by c/dxbc_wgsl.c. */
 
 typedef struct {
     WGPUTexture tex;
@@ -1397,6 +1248,9 @@ typedef struct {
     WGPUShaderModule land_shader;
     WGPUShaderModule ocean_shader;
     WGPUShaderModule umg_shader;
+    WGPUShaderModule umg_sdf_shader;
+    WGPUShaderModule umg_font_shader;
+    WGPUShaderModule umg_border_shader;
     WGPUShaderModule umg_panel_bg_shader;
     WGPUBindGroupLayout shadow_frame_bgl;
     WGPUBindGroupLayout frame_bgl;
@@ -1419,7 +1273,11 @@ typedef struct {
     WGPURenderPipeline beam_pipeline;
     WGPURenderPipeline flame_pipeline;
     WGPURenderPipeline umg_pipeline;
+    WGPURenderPipeline umg_sdf_pipeline;
+    WGPURenderPipeline umg_font_pipeline;
+    WGPURenderPipeline umg_border_pipeline;
     WGPURenderPipeline umg_panel_bg_pipeline;
+    WGPUBuffer umg_cb0_buf;
     WGPUBuffer uniform_buf;
     WGPUBuffer identity_inst_buf;
     WGPUBuffer readback_buf;
@@ -1453,9 +1311,12 @@ typedef struct {
     /* Real cooked PanelBackgroundAnimation material shader resources (Big_Background, T_UI_PackedNoise, T_UI_HexPack) */
     WGPUTexture umg_pba_tex[3];
     WGPUTextureView umg_pba_view[3];
-    WGPUBuffer umg_pba_uni_buf;
+    WGPUBuffer umg_pba_cb0;
+    WGPUBuffer umg_pba_cb1;
+    WGPUBuffer umg_pba_cb2;
     WGPUBindGroup umg_pba_bg;
     uint8_t umg_pba_ready;
+    uint8_t umg_pba_dxbc_loaded;
     /* Real cooked 3D Survivor CharacterViewPanel preview viewport resources */
     WGPUBuffer preview_uniform_buf;
     WGPUBindGroup preview_frame_bg;
@@ -1781,8 +1642,11 @@ int32_t ark_wgpu_shutdown(void) {
         if (g_host.umg_batches[i].ibo) g_api.wgpuBufferRelease(g_host.umg_batches[i].ibo);
         if (g_host.umg_batches[i].vbo) g_api.wgpuBufferRelease(g_host.umg_batches[i].vbo);
     }
+    if (g_host.umg_cb0_buf) g_api.wgpuBufferRelease(g_host.umg_cb0_buf);
     if (g_host.umg_pba_bg) g_api.wgpuBindGroupRelease(g_host.umg_pba_bg);
-    if (g_host.umg_pba_uni_buf) g_api.wgpuBufferRelease(g_host.umg_pba_uni_buf);
+    if (g_host.umg_pba_cb0) g_api.wgpuBufferRelease(g_host.umg_pba_cb0);
+    if (g_host.umg_pba_cb1) g_api.wgpuBufferRelease(g_host.umg_pba_cb1);
+    if (g_host.umg_pba_cb2) g_api.wgpuBufferRelease(g_host.umg_pba_cb2);
     for (uint32_t i = 0; i < 3u; i++) {
         if (g_host.umg_pba_view[i]) g_api.wgpuTextureViewRelease(g_host.umg_pba_view[i]);
         if (g_host.umg_pba_tex[i]) g_api.wgpuTextureRelease(g_host.umg_pba_tex[i]);
@@ -1815,6 +1679,9 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.identity_inst_buf) g_api.wgpuBufferRelease(g_host.identity_inst_buf);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
     if (g_host.umg_panel_bg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_panel_bg_pipeline);
+    if (g_host.umg_border_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_border_pipeline);
+    if (g_host.umg_font_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_font_pipeline);
+    if (g_host.umg_sdf_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_sdf_pipeline);
     if (g_host.umg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_pipeline);
     if (g_host.beam_pipeline) g_api.wgpuRenderPipelineRelease(g_host.beam_pipeline);
     if (g_host.flame_pipeline) g_api.wgpuRenderPipelineRelease(g_host.flame_pipeline);
@@ -1837,6 +1704,9 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.frame_bgl);
     if (g_host.shadow_frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.shadow_frame_bgl);
     if (g_host.umg_panel_bg_shader) g_api.wgpuShaderModuleRelease(g_host.umg_panel_bg_shader);
+    if (g_host.umg_border_shader) g_api.wgpuShaderModuleRelease(g_host.umg_border_shader);
+    if (g_host.umg_font_shader) g_api.wgpuShaderModuleRelease(g_host.umg_font_shader);
+    if (g_host.umg_sdf_shader) g_api.wgpuShaderModuleRelease(g_host.umg_sdf_shader);
     if (g_host.umg_shader) g_api.wgpuShaderModuleRelease(g_host.umg_shader);
     if (g_host.ocean_shader) g_api.wgpuShaderModuleRelease(g_host.ocean_shader);
     if (g_host.land_shader) g_api.wgpuShaderModuleRelease(g_host.land_shader);
@@ -1935,19 +1805,132 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.ocean_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &osmd);
     if (!g_host.ocean_shader) return -52;
 
-    WGPUShaderSourceWGSL uwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    uwgsl.code = sv(ARK_UMG_UI_WGSL);
-    WGPUShaderModuleDescriptor usmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-    usmd.nextInChain = &uwgsl.chain;
-    g_host.umg_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &usmd);
-    if (!g_host.umg_shader) return -54;
+    /* Transpile Wildcard's 4 real cooked TSlateElementPS* DXBC shaders from GlobalShaderCache-PCD3D_SM5.bin */
+    static const char *slate_vs_adapter =
+        "struct UiVIn {\n"
+        "  @location(0) pos_uv: vec4<f32>,\n"
+        "  @location(1) color: vec4<f32>,\n"
+        "  @location(2) params: vec4<f32>,\n"
+        "};\n"
+        "@vertex fn vs_umg_ui(v: UiVIn) -> DxbcIn {\n"
+        "  var o: DxbcIn;\n"
+        "  o.in0 = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
+        "  o.in1 = v.color;\n"
+        "  o.in2 = vec4<f32>(v.pos_uv.zw, select(vec2<f32>(1.0, 1.0), v.params.zw, v.params.x > 2.5));\n"
+        "  o.in3 = vec4<f32>(0.0, 0.0, 0.0, 0.0);\n"
+        "  o.in4 = vec4<f32>(1.0, 0.0, 0.0, 1.0);\n"
+        "  return o;\n"
+        "}\n";
+    g_host.umg_shader = NULL;
+    g_host.umg_sdf_shader = NULL;
+    g_host.umg_font_shader = NULL;
+    g_host.umg_border_shader = NULL;
+    {
+        char ark_root[1024];
+        if (ark_dxbc_find_ark_root(ark_root, sizeof(ark_root)) == 0) {
+            char gsc_path[1280];
+            snprintf(gsc_path, sizeof(gsc_path), "%s/Engine/GlobalShaderCache-PCD3D_SM5.bin", ark_root);
+            const char *slate_names[4] = {
+                "TSlateElementPSDefaultfalsetruefalsefalse",
+                "TSlateElementPSDistanceFieldFontfalsetruetruetrue",
+                "TSlateElementPSFontfalsetruefalsefalse",
+                "TSlateElementPSBorderfalsetruefalsefalse"
+            };
+            WGPUShaderModule *slate_mods[4] = {
+                &g_host.umg_shader,
+                &g_host.umg_sdf_shader,
+                &g_host.umg_font_shader,
+                &g_host.umg_border_shader
+            };
+            for (int si = 0; si < 4; si++) {
+                uint8_t *dx = NULL; size_t dx_len = 0;
+                if (ark_dxbc_find_in_global_cache(gsc_path, slate_names[si], &dx, &dx_len) == 0) {
+                    ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm));
+                    bm.entry_name = "fs_umg_ui";
+                    char *ps_wgsl = NULL; ArkDxbcInfo info; char err[256] = {0};
+                    if (ark_dxbc_to_wgsl(dx, dx_len, &bm, &ps_wgsl, &info, err, sizeof(err)) == 0) {
+                        size_t tot = strlen(ps_wgsl) + strlen(slate_vs_adapter) + 2u;
+                        char *comb = (char *)malloc(tot);
+                        if (comb) {
+                            snprintf(comb, tot, "%s\n%s", ps_wgsl, slate_vs_adapter);
+                            WGPUShaderSourceWGSL uwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+                            uwgsl.code = sv(comb);
+                            WGPUShaderModuleDescriptor usmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+                            usmd.nextInChain = &uwgsl.chain;
+                            *slate_mods[si] = g_api.wgpuDeviceCreateShaderModule(g_host.device, &usmd);
+                            free(comb);
+                            if (*slate_mods[si]) {
+                                fprintf(stderr, "[DXBC->WGSL] loaded %s (%zuB DXBC, %u SM5 ops)\n",
+                                    slate_names[si], dx_len, info.num_instrs);
+                            }
+                        }
+                        free(ps_wgsl);
+                    } else {
+                        fprintf(stderr, "[DXBC->WGSL] %s transpile failed: %s\n", slate_names[si], err);
+                    }
+                    free(dx);
+                }
+            }
+        }
+    }
 
-    WGPUShaderSourceWGSL pwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    pwgsl.code = sv(ARK_UMG_PANEL_BG_WGSL);
-    WGPUShaderModuleDescriptor psmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-    psmd.nextInChain = &pwgsl.chain;
-    g_host.umg_panel_bg_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &psmd);
-    if (!g_host.umg_panel_bg_shader) return -55;
+    /* Transpile PanelBackgroundAnimation.uasset TSlateMaterialShaderPSDefaultfalse DXBC at runtime */
+    g_host.umg_panel_bg_shader = NULL;
+    g_host.umg_pba_dxbc_loaded = 0u;
+    {
+        char ark_root[1024];
+        if (ark_dxbc_find_ark_root(ark_root, sizeof(ark_root)) == 0) {
+            char pba_path[1280];
+            snprintf(pba_path, sizeof(pba_path), "%s/ShooterGame/Content/PrimalEarth/UI/PanelBackgroundAnimation.uasset", ark_root);
+            uint8_t *dx = NULL;
+            size_t dx_len = 0;
+            if (ark_dxbc_find_in_uasset(pba_path, 0, 3u, 3u, 0u, 0u, 0u, &dx, &dx_len) == 0) {
+                ArkDxbcBindMap bm;
+                memset(&bm, 0, sizeof(bm));
+                bm.entry_name = "fs_umg_panel_bg";
+                char *ps_wgsl = NULL;
+                ArkDxbcInfo info;
+                char err[256] = {0};
+                if (ark_dxbc_to_wgsl(dx, dx_len, &bm, &ps_wgsl, &info, err, sizeof(err)) == 0) {
+                    static const char *vs_adapter =
+                        "struct UiVIn {\n"
+                        "  @location(0) pos_uv: vec4<f32>,\n"
+                        "  @location(1) color: vec4<f32>,\n"
+                        "  @location(2) params: vec4<f32>,\n"
+                        "};\n"
+                        "@vertex fn vs_umg_panel_bg(v: UiVIn) -> DxbcIn {\n"
+                        "  var o: DxbcIn;\n"
+                        "  o.in0 = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
+                        "  o.in1 = v.color;\n"
+                        "  o.in2 = vec4<f32>(v.pos_uv.zw, v.params.zw);\n"
+                        "  o.in3 = vec4<f32>(0.0, 0.0, 0.0, 0.0);\n"
+                        "  o.in4 = vec4<f32>(1.0, 0.0, 0.0, 1.0);\n"
+                        "  return o;\n"
+                        "}\n";
+                    size_t tot_len = strlen(ps_wgsl) + strlen(vs_adapter) + 2u;
+                    char *combined = (char *)malloc(tot_len);
+                    if (combined) {
+                        snprintf(combined, tot_len, "%s\n%s", ps_wgsl, vs_adapter);
+                        WGPUShaderSourceWGSL pwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+                        pwgsl.code = sv(combined);
+                        WGPUShaderModuleDescriptor psmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+                        psmd.nextInChain = &pwgsl.chain;
+                        g_host.umg_panel_bg_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &psmd);
+                        free(combined);
+                        if (g_host.umg_panel_bg_shader) {
+                            g_host.umg_pba_dxbc_loaded = 1u;
+                            fprintf(stderr, "[DXBC->WGSL] loaded PanelBackgroundAnimation.uasset (%zuB DXBC, %u SM5 ops, cb=0x%x t=0x%x s=0x%x)\n",
+                                dx_len, info.num_instrs, info.cb_mask, info.tex_mask, info.samp_mask);
+                        }
+                    }
+                    free(ps_wgsl);
+                } else {
+                    fprintf(stderr, "[DXBC->WGSL] PanelBackgroundAnimation transpile failed: %s\n", err);
+                }
+                free(dx);
+            }
+        }
+    }
 
     /* Shadow pass @group(0): uniform buffer ONLY (shadow_tex is the depth attachment!) */
     WGPUBindGroupLayoutEntry sh_frame_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
@@ -2031,24 +2014,33 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.land_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &land_bgld);
 
     /* Real cooked UMG + UFont SDF 2D UI @group(0): ui_tex + ui_samp */
-    WGPUBindGroupLayoutEntry umg_entries[2] = {
+    /* Real cooked TSlateElementPS* DXBC @group(0): cb0(0), s0(16), t0(32) */
+    WGPUBindGroupLayoutEntry umg_entries[3] = {
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
     };
     umg_entries[0].binding = 0;
     umg_entries[0].visibility = WGPUShaderStage_Fragment;
-    umg_entries[0].texture.sampleType = WGPUTextureSampleType_Float;
-    umg_entries[0].texture.viewDimension = WGPUTextureViewDimension_2D;
-    umg_entries[1].binding = 1;
+    umg_entries[0].buffer.type = WGPUBufferBindingType_Uniform;
+    umg_entries[1].binding = 16;
     umg_entries[1].visibility = WGPUShaderStage_Fragment;
     umg_entries[1].sampler.type = WGPUSamplerBindingType_Filtering;
+    umg_entries[2].binding = 32;
+    umg_entries[2].visibility = WGPUShaderStage_Fragment;
+    umg_entries[2].texture.sampleType = WGPUTextureSampleType_Float;
+    umg_entries[2].texture.viewDimension = WGPUTextureViewDimension_2D;
     WGPUBindGroupLayoutDescriptor umg_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    umg_bgld.entryCount = 2;
+    umg_bgld.entryCount = 3;
     umg_bgld.entries = umg_entries;
     g_host.umg_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &umg_bgld);
 
-    /* Real cooked PanelBackgroundAnimation UI material shader @group(0): t0, t1, t2, s_rep, uniform */
-    WGPUBindGroupLayoutEntry pba_entries[5] = {
+    /* Real cooked PanelBackgroundAnimation DXBC @group(0): cb0(0), cb1(1), cb2(2), s0..s2(16..18), t0..t2(32..34) */
+    WGPUBindGroupLayoutEntry pba_entries[9] = {
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
@@ -2058,17 +2050,21 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     for (uint32_t pi = 0; pi < 3u; pi++) {
         pba_entries[pi].binding = pi;
         pba_entries[pi].visibility = WGPUShaderStage_Fragment;
-        pba_entries[pi].texture.sampleType = WGPUTextureSampleType_Float;
-        pba_entries[pi].texture.viewDimension = WGPUTextureViewDimension_2D;
+        pba_entries[pi].buffer.type = WGPUBufferBindingType_Uniform;
     }
-    pba_entries[3].binding = 3;
-    pba_entries[3].visibility = WGPUShaderStage_Fragment;
-    pba_entries[3].sampler.type = WGPUSamplerBindingType_Filtering;
-    pba_entries[4].binding = 4;
-    pba_entries[4].visibility = WGPUShaderStage_Fragment;
-    pba_entries[4].buffer.type = WGPUBufferBindingType_Uniform;
+    for (uint32_t pi = 0; pi < 3u; pi++) {
+        pba_entries[3u + pi].binding = 16u + pi;
+        pba_entries[3u + pi].visibility = WGPUShaderStage_Fragment;
+        pba_entries[3u + pi].sampler.type = WGPUSamplerBindingType_Filtering;
+    }
+    for (uint32_t pi = 0; pi < 3u; pi++) {
+        pba_entries[6u + pi].binding = 32u + pi;
+        pba_entries[6u + pi].visibility = WGPUShaderStage_Fragment;
+        pba_entries[6u + pi].texture.sampleType = WGPUTextureSampleType_Float;
+        pba_entries[6u + pi].texture.viewDimension = WGPUTextureViewDimension_2D;
+    }
     WGPUBindGroupLayoutDescriptor pba_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    pba_bgld.entryCount = 5;
+    pba_bgld.entryCount = 9;
     pba_bgld.entries = pba_entries;
     g_host.umg_panel_bg_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &pba_bgld);
 
@@ -2362,52 +2358,69 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     umg_vbl.attributeCount = 3;
     umg_vbl.attributes = umg_attrs;
 
-    WGPUFragmentState umg_frag = WGPU_FRAGMENT_STATE_INIT;
-    umg_frag.module = g_host.umg_shader;
-    umg_frag.entryPoint = sv("fs_umg_ui");
-    umg_frag.targetCount = 1;
-    umg_frag.targets = &ct_alpha;
+    WGPUBufferDescriptor ucb0d = WGPU_BUFFER_DESCRIPTOR_INIT;
+    ucb0d.size = 32u;
+    ucb0d.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    g_host.umg_cb0_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ucb0d);
+    if (g_host.umg_cb0_buf) {
+        /* cb0[0].x = 1.0 (display gamma already applied in umg_ui.blood); cb0[1] = border UV rect */
+        float ucb0_init[8] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f };
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.umg_cb0_buf, 0, ucb0_init, sizeof(ucb0_init));
+    }
 
-    WGPURenderPipelineDescriptor umg_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    umg_rpd.layout = g_host.umg_pipe_layout;
-    umg_rpd.vertex.module = g_host.umg_shader;
-    umg_rpd.vertex.entryPoint = sv("vs_umg_ui");
-    umg_rpd.vertex.bufferCount = 1;
-    umg_rpd.vertex.buffers = &umg_vbl;
-    umg_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-    umg_rpd.primitive.frontFace = WGPUFrontFace_CCW;
-    umg_rpd.primitive.cullMode = WGPUCullMode_None;
-    umg_rpd.depthStencil = &sky_depth;
-    umg_rpd.multisample.count = 1;
-    umg_rpd.multisample.mask = 0xFFFFFFFFu;
-    umg_rpd.fragment = &umg_frag;
-    g_host.umg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &umg_rpd);
-    if (!g_host.umg_pipeline) return -65;
-    ark_report_handwritten_once(&g_logged_umg_wgsl, "wgpu_umg_shader",
-        "hand-written WGSL UMG/UFont SDF UI shader (not compiled UE4 Slate shader)");
+    WGPUShaderModule s_mods[4] = { g_host.umg_shader, g_host.umg_sdf_shader, g_host.umg_font_shader, g_host.umg_border_shader };
+    WGPURenderPipeline *s_pipes[4] = { &g_host.umg_pipeline, &g_host.umg_sdf_pipeline, &g_host.umg_font_pipeline, &g_host.umg_border_pipeline };
+    for (int si = 0; si < 4; si++) {
+        *s_pipes[si] = NULL;
+        if (!s_mods[si]) continue;
+        WGPUFragmentState umg_frag = WGPU_FRAGMENT_STATE_INIT;
+        umg_frag.module = s_mods[si];
+        umg_frag.entryPoint = sv("fs_umg_ui");
+        umg_frag.targetCount = 1;
+        umg_frag.targets = &ct_alpha;
 
-    /* 6B. Real cooked PanelBackgroundAnimation UI Material Shader pipeline */
-    WGPUFragmentState pba_frag = WGPU_FRAGMENT_STATE_INIT;
-    pba_frag.module = g_host.umg_panel_bg_shader;
-    pba_frag.entryPoint = sv("fs_umg_panel_bg");
-    pba_frag.targetCount = 1;
-    pba_frag.targets = &ct_alpha;
+        WGPURenderPipelineDescriptor umg_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        umg_rpd.layout = g_host.umg_pipe_layout;
+        umg_rpd.vertex.module = s_mods[si];
+        umg_rpd.vertex.entryPoint = sv("vs_umg_ui");
+        umg_rpd.vertex.bufferCount = 1;
+        umg_rpd.vertex.buffers = &umg_vbl;
+        umg_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+        umg_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+        umg_rpd.primitive.cullMode = WGPUCullMode_None;
+        umg_rpd.depthStencil = &sky_depth;
+        umg_rpd.multisample.count = 1;
+        umg_rpd.multisample.mask = 0xFFFFFFFFu;
+        umg_rpd.fragment = &umg_frag;
+        *s_pipes[si] = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &umg_rpd);
+        if (!*s_pipes[si]) return -65 - si;
+    }
 
-    WGPURenderPipelineDescriptor pba_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    pba_rpd.layout = g_host.umg_panel_bg_pipe_layout;
-    pba_rpd.vertex.module = g_host.umg_panel_bg_shader;
-    pba_rpd.vertex.entryPoint = sv("vs_umg_panel_bg");
-    pba_rpd.vertex.bufferCount = 1;
-    pba_rpd.vertex.buffers = &umg_vbl;
-    pba_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-    pba_rpd.primitive.frontFace = WGPUFrontFace_CCW;
-    pba_rpd.primitive.cullMode = WGPUCullMode_None;
-    pba_rpd.depthStencil = &sky_depth;
-    pba_rpd.multisample.count = 1;
-    pba_rpd.multisample.mask = 0xFFFFFFFFu;
-    pba_rpd.fragment = &pba_frag;
-    g_host.umg_panel_bg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &pba_rpd);
-    if (!g_host.umg_panel_bg_pipeline) return -66;
+    /* 6B. Real cooked PanelBackgroundAnimation UI Material Shader pipeline (from runtime DXBC->WGSL) */
+    g_host.umg_panel_bg_pipeline = NULL;
+    if (g_host.umg_panel_bg_shader) {
+        WGPUFragmentState pba_frag = WGPU_FRAGMENT_STATE_INIT;
+        pba_frag.module = g_host.umg_panel_bg_shader;
+        pba_frag.entryPoint = sv("fs_umg_panel_bg");
+        pba_frag.targetCount = 1;
+        pba_frag.targets = &ct_alpha;
+
+        WGPURenderPipelineDescriptor pba_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        pba_rpd.layout = g_host.umg_panel_bg_pipe_layout;
+        pba_rpd.vertex.module = g_host.umg_panel_bg_shader;
+        pba_rpd.vertex.entryPoint = sv("vs_umg_panel_bg");
+        pba_rpd.vertex.bufferCount = 1;
+        pba_rpd.vertex.buffers = &umg_vbl;
+        pba_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+        pba_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+        pba_rpd.primitive.cullMode = WGPUCullMode_None;
+        pba_rpd.depthStencil = &sky_depth;
+        pba_rpd.multisample.count = 1;
+        pba_rpd.multisample.mask = 0xFFFFFFFFu;
+        pba_rpd.fragment = &pba_frag;
+        g_host.umg_panel_bg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &pba_rpd);
+        if (!g_host.umg_panel_bg_pipeline) return -66;
+    }
 
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
     ubd.size = FRAME_UNIFORM_BUF_SIZE;
@@ -2856,17 +2869,22 @@ int32_t ark_wgpu_umg_upload_tex(uint32_t slot, uint32_t width, uint32_t height, 
     s->tex = tex;
     s->view = view;
 
-    WGPUBindGroupEntry bges[2] = {
+    WGPUBindGroupEntry bges[3] = {
+        WGPU_BIND_GROUP_ENTRY_INIT,
         WGPU_BIND_GROUP_ENTRY_INIT,
         WGPU_BIND_GROUP_ENTRY_INIT,
     };
     bges[0].binding = 0;
-    bges[0].textureView = s->view;
-    bges[1].binding = 1;
+    bges[0].buffer = g_host.umg_cb0_buf;
+    bges[0].offset = 0;
+    bges[0].size = 32u;
+    bges[1].binding = 16;
     bges[1].sampler = repeat_uv ? g_host.linear_sampler : g_host.clamp_sampler;
+    bges[2].binding = 32;
+    bges[2].textureView = s->view;
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     bgd.layout = g_host.umg_bgl;
-    bgd.entryCount = 2;
+    bgd.entryCount = 3;
     bgd.entries = bges;
     s->bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     if (!s->bg) {
@@ -2901,35 +2919,58 @@ int32_t ark_wgpu_umg_set_panel_bg_textures(
         g_host.umg_pba_view[i] = view;
     }
 
-    if (!g_host.umg_pba_uni_buf) {
-        WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
-        ubd.size = 16;
-        ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-        g_host.umg_pba_uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
-        if (!g_host.umg_pba_uni_buf) return -3;
+    if (!g_host.umg_pba_cb0) {
+        WGPUBufferDescriptor ubd0 = WGPU_BUFFER_DESCRIPTOR_INIT;
+        ubd0.size = 48u; ubd0.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        g_host.umg_pba_cb0 = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd0);
+        WGPUBufferDescriptor ubd1 = WGPU_BUFFER_DESCRIPTOR_INIT;
+        ubd1.size = 848u; ubd1.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        g_host.umg_pba_cb1 = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd1);
+        WGPUBufferDescriptor ubd2 = WGPU_BUFFER_DESCRIPTOR_INIT;
+        ubd2.size = 96u; ubd2.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        g_host.umg_pba_cb2 = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd2);
+        if (!g_host.umg_pba_cb0 || !g_host.umg_pba_cb1 || !g_host.umg_pba_cb2) return -3;
     }
-    float tp[4] = { time_sec, 0.0f, 0.0f, 0.0f };
-    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.umg_pba_uni_buf, 0, tp, sizeof(tp));
+    float cb0_data[12] = { 0.0f };
+    cb0_data[8] = 0.45454544f; /* cb0[2].x: linear -> sRGB gamma inverse */
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.umg_pba_cb0, 0, cb0_data, sizeof(cb0_data));
+
+    float cb1_data[212] = { 0.0f };
+    cb1_data[52u * 4u + 2u] = time_sec; /* cb1[52].z: UE4 View.RealTime */
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.umg_pba_cb1, 0, cb1_data, sizeof(cb1_data));
+
+    /* cb2[0..5] exact FMaterialUniformExpressionSet constants from PanelBackgroundAnimation.uasset */
+    float cb2_data[24] = {
+        0.0f,  0.0f,    0.0f,  0.0f,  /* cb2[0]: selection_col */
+        0.33f, 1.0f,    0.0f,  0.0f,  /* cb2[1]: uv_tiling */
+        0.0f,  0.6476f, 1.0f,  0.0f,  /* cb2[2]: highlight_col */
+        0.05f, 10.0f,   0.5f,  10.0f, /* cb2[3]: time_scale, radius, density, waves_amount */
+        10.0f, 1.0f,    0.05f, 0.60f, /* cb2[4]: crush_exp, noise_tiling, hex_flux_speed, opacity_add */
+        0.67f, 0.12f,   0.0f,  0.0f   /* cb2[5]: max_opacity, min_opacity */
+    };
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.umg_pba_cb2, 0, cb2_data, sizeof(cb2_data));
 
     if (g_host.umg_pba_bg) {
         g_api.wgpuBindGroupRelease(g_host.umg_pba_bg);
         g_host.umg_pba_bg = NULL;
     }
-    WGPUBindGroupEntry bges[5] = {
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
+    WGPUBindGroupEntry bges[9] = {
+        WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
     };
-    bges[0].binding = 0; bges[0].textureView = g_host.umg_pba_view[0];
-    bges[1].binding = 1; bges[1].textureView = g_host.umg_pba_view[1];
-    bges[2].binding = 2; bges[2].textureView = g_host.umg_pba_view[2];
-    bges[3].binding = 3; bges[3].sampler = g_host.linear_sampler;
-    bges[4].binding = 4; bges[4].buffer = g_host.umg_pba_uni_buf; bges[4].offset = 0; bges[4].size = 16;
+    bges[0].binding = 0;  bges[0].buffer = g_host.umg_pba_cb0; bges[0].offset = 0; bges[0].size = 48u;
+    bges[1].binding = 1;  bges[1].buffer = g_host.umg_pba_cb1; bges[1].offset = 0; bges[1].size = 848u;
+    bges[2].binding = 2;  bges[2].buffer = g_host.umg_pba_cb2; bges[2].offset = 0; bges[2].size = 96u;
+    bges[3].binding = 16; bges[3].sampler = g_host.linear_sampler;
+    bges[4].binding = 17; bges[4].sampler = g_host.linear_sampler;
+    bges[5].binding = 18; bges[5].sampler = g_host.linear_sampler;
+    bges[6].binding = 32; bges[6].textureView = g_host.umg_pba_view[0];
+    bges[7].binding = 33; bges[7].textureView = g_host.umg_pba_view[1];
+    bges[8].binding = 34; bges[8].textureView = g_host.umg_pba_view[2];
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     bgd.layout = g_host.umg_panel_bg_bgl;
-    bgd.entryCount = 5;
+    bgd.entryCount = 9;
     bgd.entries = bges;
     g_host.umg_pba_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     if (!g_host.umg_pba_bg) return -4;
@@ -3043,16 +3084,27 @@ static void draw_umg_ui_batches(WGPURenderPassEncoder pass, FrameStats *fstats) 
         if (sy + sh > g_host.height) sh = g_host.height - sy;
         if (sw == 0 || sh == 0) continue;
 
-        uint32_t want_pba = (b->shader_kind == 1u && g_host.umg_pba_ready && g_host.umg_panel_bg_pipeline && g_host.umg_pba_bg) ? 1u : 0u;
-        if (want_pba != cur_pipe) {
-            g_api.wgpuRenderPassEncoderSetPipeline(pass, want_pba ? g_host.umg_panel_bg_pipeline : g_host.umg_pipeline);
-            cur_pipe = want_pba;
+        uint32_t want_pipe = 0u;
+        WGPURenderPipeline p_use = g_host.umg_pipeline;
+        if (b->shader_kind == 1u && g_host.umg_pba_ready && g_host.umg_panel_bg_pipeline && g_host.umg_pba_bg) {
+            want_pipe = 1u; p_use = g_host.umg_panel_bg_pipeline;
+        } else if (b->shader_kind == 2u && g_host.umg_sdf_pipeline) {
+            want_pipe = 2u; p_use = g_host.umg_sdf_pipeline;
+        } else if (b->shader_kind == 3u && g_host.umg_font_pipeline) {
+            want_pipe = 3u; p_use = g_host.umg_font_pipeline;
+        } else if (b->shader_kind == 4u && g_host.umg_border_pipeline) {
+            want_pipe = 4u; p_use = g_host.umg_border_pipeline;
+        }
+        if (!p_use) continue;
+        if (want_pipe != cur_pipe) {
+            g_api.wgpuRenderPassEncoderSetPipeline(pass, p_use);
+            cur_pipe = want_pipe;
         }
         if (sx != cur_sx || sy != cur_sy || sw != cur_sw || sh != cur_sh) {
             g_api.wgpuRenderPassEncoderSetScissorRect(pass, sx, sy, sw, sh);
             cur_sx = sx; cur_sy = sy; cur_sw = sw; cur_sh = sh;
         }
-        if (want_pba) {
+        if (want_pipe == 1u) {
             g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.umg_pba_bg, 0, NULL);
         } else {
             UmgTexSlot *t = &g_host.umg_textures[b->tex_slot];
