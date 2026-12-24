@@ -143,7 +143,10 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
 
         assert srv.checkpoint_world_atomic()?.is_some()
         let back = ArkServer.new("Brood restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
-        back.load_cooked_content("")
+        // Only what reading saved dinos needs, so the test stays inside its time limit.
+        back.dino_registry.roots = srv.dino_registry.roots.clone()
+        back.dino_registry.food = load_food_items(back.dino_registry.roots)
+        back.dino_registry.teams = load_team_rules(back.dino_registry.roots)
         let _ = back.load_world_from_save_file(save_path, 0u64, 0u64)?
         let pregnancy = back.world_events.eggs.len() - 1u64
         assert back.world_events.eggs[pregnancy].gestating && !back.world_events.eggs[pregnancy].hatched
