@@ -5,7 +5,7 @@ namespace blood_ark_server
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
-    if srv.handle_inventory_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) { return }
+    if srv.handle_inventory_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } { srv.clear_craft_queue_of(pi, v) }
@@ -505,12 +505,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // 4. Beach / bush / rock / foliage hand-harvesting (`E` / `ServerMultiUse`)!
             srv.harvest_beach_or_foliage_for_peer(pi, ai, ITEM_NONE)
         }
-        return
-    }
-    if rpc.function_name == "ServerRequestTribeLog" {
-        srv.total_gameplay_rpcs += 1u64
-        srv.peers[pi].gameplay_rpcs_handled += 1u64
-        srv.send_tribe_log(pi)
         return
     }
     if rpc.function_name == "ServerSendChatMessage" {

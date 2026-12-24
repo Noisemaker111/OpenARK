@@ -15,6 +15,7 @@ priv struct TribeClient {
     priv log: Vec<str>
     /// The client's `PlayerState` properties, as replicated.
     priv state: Vec<RepPropValue>
+    priv online: str
 }
 
 /// Reads what the server sent: the invite on the character channel and the log on the controller's.
@@ -56,6 +57,9 @@ priv fn read_tribe_bunches(cfd: std.os.Fd, mut c: TribeClient) needs { std.sys.N
                 if dec.blocks[j] is .Rpc { rpc, .. } {
                     if rpc.function_name == "ClientNotifyTribeRequest" && rpc.args[0] is .Str { v } { c.offered = v.clone() }
                     if rpc.function_name == "ClientReceiveTribeLog" && rpc.args[0] is .Str { v } { c.log.push(v.clone()) }
+                    if rpc.function_name == "ClientReceiveMyTribeOnlineList" && rpc.args[0] is .Array { items } {
+                        for k in 0..items.len() { if items[k] is .UInt32 { v } { c.online = "${c.online}$v;" } }
+                    }
                 }
             }
         }
@@ -136,8 +140,8 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     srv.save_dir = dir.clone()
     let (conn_a, pm_a, cache_a, pc_a, char_a, _) = connect_cluster_udp_client(cfd_a, mut srv, qfd, gfd, server, "Alice", "76561198000000911", false)?
     let (conn_b, pm_b, cache_b, pc_b, char_b, _) = connect_cluster_udp_client(cfd_b, mut srv, qfd, gfd, server, "Bob", "76561198000000912", false)?
-    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>(), ps: srv.peers[0].ps_guid, state: build_player_state_layout().default_values() }
-    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>(), ps: srv.peers[1].ps_guid, state: build_player_state_layout().default_values() }
+    let a = TribeClient { fd_addr: server, conn: move conn_a, pm: move pm_a, cache: move cache_a, pc: pc_a, character: char_a, offered: "", log: Vec.new<str>(), online: "", ps: srv.peers[0].ps_guid, state: build_player_state_layout().default_values() }
+    let b = TribeClient { fd_addr: server, conn: move conn_b, pm: move pm_b, cache: move cache_b, pc: pc_b, character: char_b, offered: "", log: Vec.new<str>(), online: "", ps: srv.peers[1].ps_guid, state: build_player_state_layout().default_values() }
     let none = NetworkGuid.invalid()
     let alice = srv.player_id(0u64)
     let bob = srv.player_id(1u64)
@@ -175,6 +179,11 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     assert a.log.len() == 4u64
     assert a.log[1].starts_with("Day 1, ") && a.log[1].contains("Bob was added to the Tribe by Alice!")
     assert a.log[2].contains("Bob was promoted to a Tribe Admin!") && a.log[3].contains("Tribe was renamed to Raiders!")
+
+    // The online list names both connected members, and a second ask inside five seconds is ignored.
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerRequestMyTribeOnlineList", Vec.new<RepPropValue>())
+    tribe_send(cfd_a, mut a, mut srv, qfd, gfd, none, "ServerRequestMyTribeOnlineList", Vec.new<RepPropValue>())
+    assert a.online == "$alice;$bob;"
 
     // Both tribe manager screens hold the member list, ids, admins and the new name.
     read_tribe_bunches(cfd_b, mut b)

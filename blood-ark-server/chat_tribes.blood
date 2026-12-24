@@ -305,6 +305,8 @@ pub struct TribeManager {
     pub next_tribe_id: i32
     pub map_name: str
     pub total_saves: u64
+    /// When each player data id last got the online list.
+    pub online_asked_ms: Map<u32, u64>
 }
 
 pub fn TribeManager.new(map_name: str) -> TribeManager {
@@ -314,6 +316,7 @@ pub fn TribeManager.new(map_name: str) -> TribeManager {
         next_tribe_id: MIN_VALID_TRIBE_ID + 1i32,
         map_name: map_name.clone(),
         total_saves: 0u64,
+        online_asked_ms: Map.new<u32, u64>(),
     }
 }
 

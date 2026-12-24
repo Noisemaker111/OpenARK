@@ -39,6 +39,10 @@ pub fn add_tribe_log_rpcs(mut c: ClassNetCache) {
     c.add_rpc(188u32, "ClientReceiveTribeLog", 0x0102_0CC0u32, move line)
     c.add_rpc(218u32, "ClientStartReceivingTribeLog", 0x0102_0CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(326u32, "ServerRequestTribeLog", 0x0022_0CC0u32, Vec.new<RpcParamDef>())
+    let online = Vec.with_capacity<RpcParamDef>(1u64)
+    online.push(RpcParamDef { name: "OnlinePlayerIDs", ty: .DynamicArray { elem: .UInt32 } })
+    c.add_rpc(184u32, "ClientReceiveMyTribeOnlineList", 0x0102_0CC0u32, move online)
+    c.add_rpc(313u32, "ServerRequestMyTribeOnlineList", 0x0022_0CC0u32, Vec.new<RpcParamDef>())
 }
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterCharacter ClientNotifyTribeRequest 145
@@ -342,4 +346,35 @@ pub fn ArkTribe.admin_ids(t: ArkTribe) -> Vec<u32> {
     let .Some(td) = t.tribe_data() else { return Vec.new<u32>() }
     let .Some(prop) = td.find_cloned("TribeAdmins") else { return Vec.new<u32>() }
     prop.as_u32_array() catch { SaveError { .. } => Vec.new<u32>() }
+}
+
+/// Which of the asker's tribe members are connected, at most once every five seconds. A survivor
+/// in no tribe gets no answer.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestMyTribeOnlineList_Implementation (0x00ebe790)
+pub fn ArkServer.send_tribe_online_list(mut srv: ArkServer, pi: u64) {
+    let me = srv.player_id(pi)
+    let .Some(tid) = srv.tribes.tribe_id_for_player(me) else { return }
+    let asked: Option<u64> = try { .Some(srv.tribes.online_asked_ms.get(me)?) } catch { std.NotFound { .. } => .None }
+    if asked is .Some(at) && srv.last_now_ms < at + 5_000u64 { return }
+    let _ = srv.tribes.online_asked_ms.insert(me, srv.last_now_ms)
+    let online = Vec.new<RepPropValue>()
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].player_actor_idx.is_none() { continue }
+        let id = srv.player_id(q)
+        if srv.tribes.tribe_id_for_player(id) == .Some(tid) { online.push(.UInt32 { v: id }) }
+    }
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Array { items: move online })
+    let _ = srv.send_pc_rpc(pi, "ClientReceiveMyTribeOnlineList", args)
+}
+
+/// The controller's tribe requests. False when `rpc` is not one.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTribeLog_Implementation (0x00eac1b0), ServerRequestMyTribeOnlineList_Implementation (0x00ebe790)
+pub fn ArkServer.handle_tribe_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    let log = rpc.function_name == "ServerRequestTribeLog"
+    if !log && !(rpc.function_name == "ServerRequestMyTribeOnlineList") { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if log { srv.send_tribe_log(pi) } else { srv.send_tribe_online_list(pi) }
+    true
 }
