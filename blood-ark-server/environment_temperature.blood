@@ -216,20 +216,31 @@ pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
             heat += g.hyperthermal
         }
     }
+    let (warm, cool) = srv.structure_insulation(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
+    cold += warm
+    heat += cool
+    let hardy = if ai < srv.gameplay.len() { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) * FORTITUDE_INSULATION } else { 0.0f32 }
+    ((cold + hardy) * INSULATION_MULTIPLIER, (heat + hardy) * INSULATION_MULTIPLIER)
+}
+
+/// Cold and heat insulation the powered or burning structures give a spot.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature InsulationRange falloff, ADroppedItemEgg::CalcInsulation
+pub fn ArkServer.structure_insulation(srv: ArkServer, at: Vec3) -> (f32, f32) {
+    let cold = 0.0f32
+    let heat = 0.0f32
     for i in 0..srv.structures.structures.len() {
         let s = srv.structures.structures[i]
         let k = s.kind.to_u64()
         if s.destroyed || !s.processor.active || k >= srv.devices.len() { continue }
         let range = srv.devices[k].insulation_range
         if !(range > 0.0f32) { continue }
-        let away = Vec3.new(s.x - srv.actors.px[ai], s.y - srv.actors.py[ai], s.z - srv.actors.pz[ai])
+        let away = Vec3.new(s.x - at.x, s.y - at.y, s.z - at.z)
         let share = 1.0f32 - std.f32.sqrt(away.len_sq()) / range
         if share <= 0.0f32 { continue }
         cold += srv.devices[k].hypo_insulation * share
         heat += srv.devices[k].hyper_insulation * share
     }
-    let hardy = if ai < srv.gameplay.len() { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) * FORTITUDE_INSULATION } else { 0.0f32 }
-    ((cold + hardy) * INSULATION_MULTIPLIER, (heat + hardy) * INSULATION_MULTIPLIER)
+    (cold, heat)
 }
 
 /// Each survivor's air temperature, its cost past what their insulation covers, and drinking.

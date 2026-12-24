@@ -149,7 +149,7 @@ priv fn chain_vec3(chain: Vec<ChainLink>, prop: str) -> Vec3 {
 }
 
 /// @derived UE4.5 UBoolProperty class default object inheritance
-priv fn chain_flag(chain: Vec<ChainLink>, prop: str) -> bool {
+fn chain_flag(chain: Vec<ChainLink>, prop: str) -> bool {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]

@@ -1,0 +1,167 @@
+/// Breeding for classes outside the built-in fourteen, driven by a headless stock-protocol client:
+/// an Argentavis egg from mating to a fed baby, and a dire wolf pregnancy, across a `.ark` restart.
+namespace blood_ark_server
+
+priv fn brood_drain(cfd: std.os.Fd, game: std.sys.SocketAddr, mut conn: NetConnection) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let _ = try { let _ = conn.received_packet(rx.view_of())?; true } catch { NetError { .. } => false }
+    }
+    let out = conn.flush_net()
+    for i in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game, out[i].bytes.view_of())? }
+}
+
+priv fn brood_run(mut srv: ArkServer, ticks: u64) {
+    for _ in 0u64..ticks {
+        srv.tick_count += 1u64
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    }
+}
+
+/// A tamed adult of `species` beside `at`, owned by the survivor's tribe.
+priv fn brood_tame(mut srv: ArkServer, species: u16, at: Vec3, female: u8, team: i32) -> u64 {
+    let i = srv.spawn_wild_dino(species, at, -200.0f32, 20i32, 0.0f32)
+    srv.gameplay.is_tamed[i] = 1u8
+    srv.gameplay.targeting_team[i] = team
+    srv.gameplay.taming_team_id[i] = team
+    srv.gameplay.is_female[i] = female
+    srv.gameplay.ai_state[i] = AI_STATE_TAMED_FOLLOW
+    srv.gameplay.follow_target_idx[i] = -1i32
+    i
+}
+
+test "over UDP mating is switched on, an Argentavis egg warms to a baby that eats, and a dire wolf carries a pup across a restart" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_brood")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Brood parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.world_events.spawn_interval_secs = 0.0f32
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+
+        // Cooked times: Rex 5 h, Dodo 50 min, a dire wolf's pregnancy a little over 4 h.
+        let .Some(rex) = srv.breeding[SPECIES_REX.to_u64()] else { assert false; return }
+        let .Some(dodo) = srv.breeding[SPECIES_DODO.to_u64()] else { assert false; return }
+        assert std.f32.abs(rex.incubation_secs - 18000.0f32) < 5.0f32 && rex.egg_min_temp == 32.0f32 && rex.egg_max_temp == 34.0f32
+        assert std.f32.abs(dodo.incubation_secs - 3000.0f32) < 2.0f32
+        let argent = srv.ensure_dino_species("Argent_Character_BP_C") ?? 0u16
+        let wolf = srv.ensure_dino_species("Direwolf_Character_BP_C") ?? 0u16
+        let .Some(bird) = srv.breeding[argent.to_u64()] else { assert false; return }
+        let .Some(pack) = srv.breeding[wolf.to_u64()] else { assert false; return }
+        assert !bird.gestates && pack.gestates
+        assert std.f32.abs(pack.incubation_secs - 15157.9f32) < 5.0f32
+
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Keeper", "76561198000000783", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let team = srv.gameplay.targeting_team[ai]
+        let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        srv.actors.px[0] = home.x + 500000.0f32
+        let hen = brood_tame(mut srv, argent, Vec3.new(home.x + 300.0f32, home.y, home.z), 1u8, team)
+        let cock = brood_tame(mut srv, argent, Vec3.new(home.x + 450.0f32, home.y, home.z), 0u8, team)
+        let polls = 1u64
+        for _ in 0..40 {
+            polls += 1u64
+            brood_run(mut srv, 1u64)
+            srv.poll_udp(qfd, gfd, polls)
+            srv.replicate_tick(gfd)
+            brood_drain(cfd, game, mut conn)?
+        }
+        srv.world_events.mating_duration_secs = .Some(1.0f32)
+        for k in 0..srv.peers[0].dino_actor_indices.len() {
+            let d = srv.peers[0].dino_actor_indices[k]
+            if d != hen && d != cock { continue }
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(srv.peers[0].dino_guids[k], MULTI_USE_TOGGLE_MATING), mut pm, cache)?
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+        }
+        assert srv.gameplay.mating_enabled[hen] == 1u8 && srv.gameplay.mating_enabled[cock] == 1u8
+
+        // Too cold: the egg loses health at its cooked rate and does not develop.
+        srv.world_events.ambient_temp_override = .Some(bird.egg_min_temp - 10.0f32)
+        brood_run(mut srv, 90u64)
+        assert srv.world_events.eggs.len() == 1u64
+        assert std.f32.abs(srv.world_events.eggs[0].incubation_duration_secs - bird.incubation_secs) < 1.0f32
+        assert srv.world_events.eggs[0].incubation_progress == 0.0f32
+        let chilled = srv.world_events.eggs[0].egg_health
+        brood_run(mut srv, 300u64)
+        assert std.f32.abs(chilled - srv.world_events.eggs[0].egg_health - 10.0f32 * bird.egg_loss_per_sec) < 0.05f32
+        // Warm: it develops at the cooked pace.
+        srv.world_events.ambient_temp_override = .Some((bird.egg_min_temp + bird.egg_max_temp) * 0.5f32)
+        brood_run(mut srv, 300u64)
+        assert std.f32.abs(srv.world_events.eggs[0].incubation_progress - 10.0f32 / bird.incubation_secs) < 0.0002f32
+
+        // A wolf pair conceives; the pregnancy follows the mother.
+        let dam = brood_tame(mut srv, wolf, Vec3.new(home.x - 300.0f32, home.y, home.z), 1u8, team)
+        let sire = brood_tame(mut srv, wolf, Vec3.new(home.x - 450.0f32, home.y, home.z), 0u8, team)
+        srv.gameplay.mating_enabled[dam] = 1u8
+        srv.gameplay.mating_enabled[sire] = 1u8
+        brood_run(mut srv, 90u64)
+        assert srv.world_events.eggs.len() == 2u64 && srv.world_events.eggs[1].gestating
+        srv.actors.px[dam] = home.x - 2000.0f32
+        brood_run(mut srv, 1u64)
+        assert std.f32.abs(srv.world_events.eggs[1].x - srv.actors.px[dam]) < 50.0f32
+
+        srv.world_events.eggs[0].incubation_progress = 1.0f32
+        brood_run(mut srv, 2u64)
+        assert srv.world_events.eggs[0].hatched
+        let chick = srv.actors.len() - 1u64
+        assert srv.gameplay.is_baby[chick] == 1u8 && srv.gameplay.is_tamed[chick] == 1u8 && srv.gameplay.species_id[chick] == argent
+        assert std.f32.abs(srv.actors.health[chick] - 0.1f32 * srv.actors.max_health[chick]) < 1.0f32
+        // Hungry and unfed it starves; meat in its inventory is eaten.
+        srv.gameplay.food[chick] = 0.0f32
+        let weak = srv.actors.health[chick]
+        brood_run(mut srv, 15u64)
+        assert srv.actors.health[chick] < weak
+        let .Some(rules) = srv.dino_rules[argent.to_u64()] else { assert false; return }
+        let meat = rules.foods[0].kind
+        let _ = srv.inventories[chick].add_item(meat, 5u32, -1i32)
+        brood_run(mut srv, 31u64)
+        assert srv.inventories[chick].count_kind(meat) < 5u32 && srv.gameplay.food[chick] > 0.0f32
+        let age = srv.gameplay.baby_age[chick]
+        assert age > 0.0f32 && age <= 2.0f32 / bird.mature_secs + 0.000001f32
+
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Brood restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        let _ = back.load_world_from_save_file(save_path, 0u64, 0u64)?
+        let pregnancy = back.world_events.eggs.len() - 1u64
+        assert back.world_events.eggs[pregnancy].gestating && !back.world_events.eggs[pregnancy].hatched
+        let chicks = 0u64
+        for i in 0..back.actors.len() {
+            if back.gameplay.is_baby[i] != 0u8 { chicks += 1u64 }
+        }
+        assert chicks == 1u64
+        let rows = back.actors.len()
+        back.world_events.eggs[pregnancy].incubation_progress = 1.0f32
+        brood_run(mut back, 2u64)
+        assert back.actors.len() == rows + 1u64 && back.gameplay.is_baby[rows] == 1u8
+        assert back.metadata[rows].class_name == "Direwolf_Character_BP_C"
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+        SaveError { .. } => false
+    }
+    assert played
+    }
+}

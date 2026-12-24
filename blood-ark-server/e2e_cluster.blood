@@ -335,7 +335,7 @@ pub struct Slice7WorldE2eReport {
 
 /// Runs a live localhost UDP E2E verification of Slice 7 riding, supply drops, and dino breeding
 /// (optionally booting from a real read-only cooked `TheIsland` `--map-dir`!).
-pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
     let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
     let qfd = std.sys.bind_udp(bind_zero)?
@@ -355,9 +355,10 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
         if mb.is_some() { map_booted = true }
     }
     srv.world_events.spawn_interval_secs = 0.0f32
-    srv.world_events.mating_duration_secs = 1.5f32
-    srv.world_events.egg_incubation_secs = 2.0f32
+    srv.world_events.mating_duration_secs = .Some(1.5f32)
+    srv.world_events.egg_incubation_secs = .Some(2.0f32)
     srv.world_events.ambient_temp_override = .Some(33.0f32)
+    srv.load_breeding_facts(find_ark_content_roots(""), SPECIES_REX, species_asset(SPECIES_REX).bp_package)
 
     let rex_st = srv.species_stats.get_stats(SPECIES_REX)
     let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 50_000.0f32, 0.0f32)

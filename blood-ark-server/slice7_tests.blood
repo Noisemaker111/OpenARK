@@ -352,9 +352,10 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     let srv1 = ArkServer.new("OpenARK Slice 7 Breed", "TheIsland", 17777u16, spawn_dino_herd(2u64))
     srv1.attach_world_save(save_path, .Some(move base), 0u64)
     srv1.world_events.spawn_interval_secs = 0.0f32
-    srv1.world_events.mating_duration_secs = 2.0f32
-    srv1.world_events.egg_incubation_secs = 4.0f32
-    srv1.world_events.baby_maturation_secs = 6.0f32
+    srv1.load_breeding_facts(find_ark_content_roots(""), SPECIES_REX, species_asset(SPECIES_REX).bp_package)
+    srv1.world_events.mating_duration_secs = .Some(2.0f32)
+    srv1.world_events.egg_incubation_secs = .Some(4.0f32)
+    srv1.world_events.baby_maturation_secs = .Some(6.0f32)
 
     // Configure actors[0] (Female Rex) & actors[1] (Male Rex) as tamed same-tribe breeding pair!
     let rex_st = srv1.species_stats.get_stats(SPECIES_REX)
@@ -458,8 +459,9 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
 
     // 4. Finish incubation on reloaded srv2 -> baby Rex hatches with inherited stats & tribe ownership!
     srv2.world_events.spawn_interval_secs = 0.0f32
+    srv2.load_breeding_facts(find_ark_content_roots(""), SPECIES_REX, species_asset(SPECIES_REX).bp_package)
     srv2.world_events.ambient_temp_override = .Some(33.0f32)
-    srv2.world_events.baby_maturation_secs = 2.0f32
+    srv2.world_events.baby_maturation_secs = .Some(2.0f32)
     let before_hatch = srv2.actors.len()
     for _ in 0..100 {
         let _ = srv2.step_simulation_tick(FIXED_DT_30HZ)

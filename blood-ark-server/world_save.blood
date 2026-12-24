@@ -769,6 +769,7 @@ pub fn sync_world_events_into_save_indexed(
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bEggHatched", 0i32, e.hatched)
         ws_set_bool(mut save, mut idx, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
+        ws_set_bool(mut save, mut idx, obj_idx, "bEggGestation", 0i32, e.gestating)
         let inh_arr = Vec.with_capacity<u16>(6u64)
         inh_arr.push(e.inherited.hp_pts)
         inh_arr.push(e.inherited.stam_pts)
@@ -848,7 +849,6 @@ pub fn hydrate_world_events_from_save(
                 melee_pts: if inh_arr.len() > 4u64 { inh_arr[4] } else { 0u16 },
                 mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 },
             }
-            let (def_lo, def_hi) = stock_egg_temp_range(sp_id)
             ev.eggs.push(FertilizedEggActor {
                 egg_id: eid,
                 species_id: sp_id,
@@ -857,10 +857,10 @@ pub fn hydrate_world_events_from_save(
                 y: loc.y,
                 z: loc.z,
                 incubation_progress: ws_read_f32(save, obj, "IncubationProgress", 0i32) ?? 0.0f32,
-                incubation_duration_secs: ws_read_f32(save, obj, "IncubationDuration", 0i32) ?? DEFAULT_EGG_INCUBATION_SECS,
+                incubation_duration_secs: ws_read_f32(save, obj, "IncubationDuration", 0i32) ?? 0.0f32,
                 egg_health: ws_read_f32(save, obj, "EggHealth", 0i32) ?? 100.0f32,
-                min_temp_c: ws_read_f32(save, obj, "MinTempC", 0i32) ?? def_lo,
-                max_temp_c: ws_read_f32(save, obj, "MaxTempC", 0i32) ?? def_hi,
+                min_temp_c: ws_read_f32(save, obj, "MinTempC", 0i32) ?? 0.0f32,
+                max_temp_c: ws_read_f32(save, obj, "MaxTempC", 0i32) ?? 0.0f32,
                 inherited: inh,
                 mother_dino_id1: (ws_read_u64(save, obj, "MotherDinoID1", 0i32) ?? 0u64).to_u32(),
                 father_dino_id1: (ws_read_u64(save, obj, "FatherDinoID1", 0i32) ?? 0u64).to_u32(),
@@ -870,6 +870,7 @@ pub fn hydrate_world_events_from_save(
                 tribe_name: ws_read_str(save, obj, "TribeName", 0i32) ?? "",
                 hatched: false,
                 spoiled: false,
+                gestating: ws_read_bool(save, obj, "bEggGestation", 0i32) ?? false,
                 save_object_index: oi.to_i64(),
             })
             eggs_loaded += 1u64

@@ -18,8 +18,7 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    sea-creature classes whose Blueprints do not load, and reuse of decomposed dinos' rows.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
-   a class with no cooked Blueprint stays in the save and is not shown. Mating and eggs still exist
-   only for the 14 built-in species.
+   a class with no cooked Blueprint stays in the save and is not shown.
 
 Actor relevancy: dinos, structures and other survivors inside their cooked net cull distance are
 replicated, nearest first, and dropped after stock's 5 s relevancy timeout (`relevancy.blood`,
@@ -57,7 +56,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    cooked phases, bear the cooked fruit up to the cap, wither without supply and keep it all across
    a reload. Missing: rain, greenhouses, watering a plot by hand, water tanks, Plant Species X,
    crop phase and water amount on the client, compost bins (no way to make fertilizer yet).
-5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
+5. **Breeding** (`breeding.blood`): any class with cooked breeding data mates, then lays an egg or
+   carries its young (live birth). Eggs hatch in their cooked time inside their cooked temperatures,
+   shifted by campfires and air conditioners, and lose health outside them; babies eat 25.5 times
+   as fast from their own inventory, starve when it is empty and grow up in their cooked time; tames
+   eat accepted food from their inventory. Missing: imprinting and cuddles, mutations beyond the
+   existing roll, egg items you can pick up and carry, normal (unfertilized) eggs, baby size and
+   food-rate tapering with age, the client's incubation and growth bars.
 
 ## RPC waves, in order
 

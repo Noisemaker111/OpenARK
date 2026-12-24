@@ -38,10 +38,6 @@ pub const SUPPLY_DROP_LIFETIME_SECS: f32 = 300.0f32
 pub const DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS: f32 = 120.0f32
 
 pub const MATING_RANGE_CM: f32 = 800.0f32
-pub const DEFAULT_MATING_DURATION_SECS: f32 = 15.0f32
-pub const DEFAULT_MATING_COOLDOWN_SECS: f32 = 300.0f32
-pub const DEFAULT_EGG_INCUBATION_SECS: f32 = 30.0f32
-pub const DEFAULT_BABY_MATURATION_SECS: f32 = 120.0f32
 
 @derive(Eq, Show)
 pub struct SupplyTierSpec {
@@ -116,17 +112,6 @@ pub fn egg_blueprint_path_for_species(species_id: u16) -> str {
     else if species_id == SPECIES_REX { "${base}.PrimalItemConsumable_Egg_Rex_Fertilized_C" }
     else if species_id == SPECIES_PTERO { "${base}.PrimalItemConsumable_Egg_Ptero_Fertilized_C" }
     else { "${base}.PrimalItemConsumable_Egg_Dodo_Fertilized_C" }
-}
-
-pub fn stock_egg_temp_range(species_id: u16) -> (f32, f32) {
-    if species_id == SPECIES_DODO { (22.0f32, 30.0f32) }
-    else if species_id == SPECIES_PARASAUR { (24.0f32, 28.0f32) }
-    else if species_id == SPECIES_TRIKE { (26.0f32, 30.0f32) }
-    else if species_id == SPECIES_RAPTOR { (20.0f32, 28.0f32) }
-    else if species_id == SPECIES_CARNO { (26.0f32, 32.0f32) }
-    else if species_id == SPECIES_REX { (32.0f32, 34.0f32) }
-    else if species_id == SPECIES_PTERO { (29.0f32, 32.0f32) }
-    else { (22.0f32, 30.0f32) }
 }
 
 /// Static NetGUID registry for all 6 cooked `SupplyCrate_Level*` beacons and 7 fertilized egg classes.
@@ -216,6 +201,8 @@ pub struct FertilizedEggActor {
     pub tribe_name: str
     pub hatched: bool
     pub spoiled: bool
+    /// A pregnancy that follows its mother instead of an egg on the ground.
+    pub gestating: bool
     pub save_object_index: i64
 }
 
@@ -229,14 +216,17 @@ pub struct WorldEventsState {
     pub max_active_crates: u64
     pub rng_state: u64
     pub ambient_temp_override: Option<f32>
-    pub mating_duration_secs: f32
-    pub mating_cooldown_secs: f32
-    pub egg_incubation_secs: f32
-    pub baby_maturation_secs: f32
+    /// Overrides the cooked time when set.
+    pub mating_duration_secs: Option<f32>
+    /// Overrides the cooked time when set.
+    pub mating_cooldown_secs: Option<f32>
+    /// Overrides the cooked time when set.
+    pub egg_incubation_secs: Option<f32>
+    /// Overrides the cooked time when set.
+    pub baby_maturation_secs: Option<f32>
     pub cooked_crates_loaded: u64
     pub cooked_eggs_loaded: u64
     pub tier_min_levels: Vec<i32>
-    pub egg_temp_ranges: Map<u16, (f32, f32)>
     pub total_crates_spawned: u64
     pub total_crates_looted: u64
     pub total_crates_expired: u64
@@ -250,10 +240,6 @@ pub fn WorldEventsState.new() -> WorldEventsState {
     for t in 0u8..=5u8 {
         min_lvls.push(supply_tier_spec(t).min_level)
     }
-    let etemps = Map.new<u16, (f32, f32)>()
-    for sp in 1u16..=7u16 {
-        etemps.insert(sp, stock_egg_temp_range(sp))
-    }
     WorldEventsState {
         crates: Vec.new<SupplyCrate>(),
         eggs: Vec.new<FertilizedEggActor>(),
@@ -264,14 +250,13 @@ pub fn WorldEventsState.new() -> WorldEventsState {
         max_active_crates: 4u64,
         rng_state: 0x0A2C_5071_BEEF_1337u64,
         ambient_temp_override: .None,
-        mating_duration_secs: DEFAULT_MATING_DURATION_SECS,
-        mating_cooldown_secs: DEFAULT_MATING_COOLDOWN_SECS,
-        egg_incubation_secs: DEFAULT_EGG_INCUBATION_SECS,
-        baby_maturation_secs: DEFAULT_BABY_MATURATION_SECS,
+        mating_duration_secs: .None,
+        mating_cooldown_secs: .None,
+        egg_incubation_secs: .None,
+        baby_maturation_secs: .None,
         cooked_crates_loaded: 0u64,
         cooked_eggs_loaded: 0u64,
         tier_min_levels: move min_lvls,
-        egg_temp_ranges: move etemps,
         total_crates_spawned: 0u64,
         total_crates_looted: 0u64,
         total_crates_expired: 0u64,
@@ -281,7 +266,7 @@ pub fn WorldEventsState.new() -> WorldEventsState {
     }
 }
 
-priv fn we_next_rand(mut st: u64) -> u64 {
+fn we_next_rand(mut st: u64) -> u64 {
     let x = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
     st = x
     x
@@ -334,55 +319,6 @@ priv fn we_read_cooked_cdo_int(raw: [u8], target_prop: str) -> Option<i32> {
     .None
 }
 
-priv fn we_read_cooked_cdo_f32_pair(raw: [u8], prop_a: str, prop_b: str) -> (Option<f32>, Option<f32>) {
-    let hdr_opt: Option<UmapHeader> = try { .Some(parse_umap_header(raw)?) } catch { UmapError { .. } => .None }
-    let .Some(hdr) = hdr_opt else { return (.None, .None) }
-    let out_a: Option<f32> = .None
-    let out_b: Option<f32> = .None
-    for ei in 0..hdr.exports.len() {
-        let exp = hdr.exports[ei]
-        let exp_name = hdr.resolve_name(exp.object_name)
-        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
-        if !is_cdo || exp.serial_offset < 0i64 || exp.serial_size <= 8i64 { continue }
-        let start = exp.serial_offset.to_u64()
-        let end = start + exp.serial_size.to_u64()
-        if end > raw.len() { continue }
-        let pos = start
-        loop () {
-            if pos + 8u64 > end { break }
-            let n_idx = std.bytes.load_i32_le(raw, pos)
-            let pname = if n_idx >= 0i32 && n_idx.to_u64() < hdr.names.len() { hdr.names[n_idx.to_u64()].clone() } else { "" }
-            pos += 8u64
-            if pname == "None" || pname.is_empty() { break }
-            if pos + 16u64 > end { break }
-            let t_idx = std.bytes.load_i32_le(raw, pos)
-            let tname = if t_idx >= 0i32 && t_idx.to_u64() < hdr.names.len() { hdr.names[t_idx.to_u64()].clone() } else { "" }
-            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
-            pos += 16u64
-            if psize < 0i32 { break }
-            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
-                if pos + 8u64 > end { break }
-                pos += 8u64
-            } else if tname == "BoolProperty" {
-                if pos + 1u64 > end { break }
-                pos += 1u64
-            }
-            let usz = psize.to_u64()
-            if pos + usz > end { break }
-            if tname == "FloatProperty" && usz == 4u64 {
-                let fv = std.f32.from_bits(std.bytes.load_u32_le(raw, pos))
-                if std.f32.is_finite(fv) {
-                    if pname == prop_a { out_a = .Some(fv) }
-                    else if pname == prop_b { out_b = .Some(fv) }
-                }
-            }
-            pos += usz
-            continue()
-        }
-    }
-    (out_a, out_b)
-}
-
 /// Loads real cooked `SupplyCrate_Level*.uasset` and `PrimalItemConsumable_Egg_*_Fertilized.uasset`
 /// CDO properties when `--map-dir` points to a real read-only ARK install!
 pub fn WorldEventsState.load_cooked_from_map_dir(mut ev: WorldEventsState, map_dir: str) -> (u64, u64) needs { std.sys.Fs } {
@@ -412,10 +348,6 @@ pub fn WorldEventsState.load_cooked_from_map_dir(mut ev: WorldEventsState, map_d
         let .Some(raw) = raw_opt else { continue }
         let hdr = parse_umap_header(raw.view_of()) catch { UmapError { .. } => continue }
         if !hdr.names.is_empty() {
-            let (lo_opt, hi_opt) = we_read_cooked_cdo_f32_pair(raw.view_of(), "EggMinTemperature", "EggMaxTemperature")
-            if lo_opt is .Some(lo) && hi_opt is .Some(hi) && hi > lo {
-                ev.egg_temp_ranges.insert(sp_id, (lo, hi))
-            }
             eggs_ok += 1u64
             ev.cooked_eggs_loaded += 1u64
         }
@@ -669,290 +601,3 @@ pub fn roll_inherited_dino_stats(
     InheritedDinoStats { hp_pts: hp, stam_pts: st, food_pts: fd, weight_pts: wt, melee_pts: ml, mutations: muts }
 }
 
-/// Evaluates ambient temperature (°C) at `(x, y)` including diurnal cycle + nearby Campfires (+8°C each).
-pub fn compute_ambient_temp_c(
-    ev: WorldEventsState,
-    sw: StructureWorld,
-    x: f32,
-    y: f32,
-    day_time_secs: f32,
-) -> f32 {
-    if ev.ambient_temp_override is .Some(ov) {
-        return ov
-    }
-    // Smooth diurnal Island curve: 21°C midnight -> 27°C noon
-    let phase = (day_time_secs / 86400.0f32) * 2.0f32 * std.f32.PI
-    let base = 24.0f32 - 3.0f32 * std.f32.cos(phase)
-    // Add +8°C per nearby placed Campfire / warm structure (or Storage/Bed indoor shelter +2°C)
-    let heat = 0.0f32
-    let r2 = 600.0f32 * 600.0f32
-    for i in 0..sw.structures.len() {
-        let s = sw.structures[i]
-        if s.destroyed { continue }
-        let dx = s.x - x
-        let dy = s.y - y
-        if dx * dx + dy * dy <= r2 {
-            let sp = structure_spec(s.kind)
-            if sp.category == STRUCT_CAT_CEILING {
-                heat = heat + 2.0f32
-            }
-        }
-    }
-    base + heat
-}
-
-@derive(Copy, Eq, Show)
-pub struct BreedingTickCounters {
-    pub mating_pairs_active: u32
-    pub eggs_laid: u32
-    pub eggs_incubating: u32
-    pub eggs_paused_temp: u32
-    pub babies_hatched: u32
-    pub babies_matured: u32
-}
-
-/// Runs one breeding, egg incubation, and baby maturation tick:
-/// - Pairs adjacent opposite-sex tamed tribe dinos with `mating_enabled == 1` -> lays fertilized egg
-/// - Temperature-checks grounded fertilized eggs -> incubates or pauses/decays health
-/// - Hatches completed eggs into live baby dinos with inherited stat rolls + tribe ownership
-/// - Matures `is_baby == 1` dinos smoothly from `baby_age 0.0 -> 1.0`!
-pub fn step_breeding_and_eggs(
-    mut ev: WorldEventsState,
-    mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-    mut inventories: Vec<ActorInventory>,
-    mut metadata: Vec<ActorMetadata>,
-    species_stats: SpeciesStatTable,
-    col: CollisionWorld,
-    sw: StructureWorld,
-    mut guid_cache: NetGuidCache,
-    now_secs: f32,
-    day_time_secs: f32,
-    dt: f32,
-) -> BreedingTickCounters {
-    let cnt = BreedingTickCounters {
-        mating_pairs_active: 0u32,
-        eggs_laid: 0u32,
-        eggs_incubating: 0u32,
-        eggs_paused_temp: 0u32,
-        babies_hatched: 0u32,
-        babies_matured: 0u32,
-    }
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
-    let mrange2 = MATING_RANGE_CM * MATING_RANGE_CM
-
-    // 1. Advance mating between tamed adult opposite-sex same-species same-tribe dinos
-    for f in 0..n {
-        if actors.kind[f] == KIND_PLAYER || gp.is_tamed[f] == 0u8 || gp.is_dead[f] != 0u8 || gp.unconscious[f] != 0u8 {
-            continue
-        }
-        if gp.is_female[f] == 0u8 || gp.mating_enabled[f] == 0u8 || gp.is_baby[f] != 0u8 || gp.rider_actor_idx[f] >= 0i32 {
-            continue
-        }
-        // Eggs, incubation temperatures and hatch data exist only for the built-in species.
-        if gp.species_id[f] > DINO_SPECIES_LAST { continue }
-        if gp.next_allowed_mating_time[f] > now_secs {
-            continue
-        }
-        // Find an eligible nearby male of same species & same tribe
-        let mate_idx: Option<u64> = for m in 0..n {
-            if m == f || actors.kind[m] == KIND_PLAYER || gp.is_tamed[m] == 0u8 || gp.is_dead[m] != 0u8 || gp.unconscious[m] != 0u8 {
-                continue
-            }
-            if gp.is_female[m] != 0u8 || gp.mating_enabled[m] == 0u8 || gp.is_baby[m] != 0u8 || gp.rider_actor_idx[m] >= 0i32 {
-                continue
-            }
-            if gp.species_id[m] != gp.species_id[f] || gp.targeting_team[m] != gp.targeting_team[f] {
-                continue
-            }
-            let dx = actors.px[m] - actors.px[f]
-            let dy = actors.py[m] - actors.py[f]
-            if dx * dx + dy * dy <= mrange2 {
-                break .Some(m)
-            }
-        } else {
-            .None
-        }
-        if mate_idx is .Some(m) {
-            cnt.mating_pairs_active += 1u32
-            let dur = if ev.mating_duration_secs > 0.1f32 { ev.mating_duration_secs } else { DEFAULT_MATING_DURATION_SECS }
-            let next_prog = gp.mating_progress[f] + dt / dur
-            if next_prog >= 1.0f32 {
-                gp.mating_progress[f] = 0.0f32
-                gp.next_allowed_mating_time[f] = now_secs + ev.mating_cooldown_secs
-                let sp_id = gp.species_id[f]
-                let (min_t, max_t) = ev.egg_temp_ranges.lookup(sp_id) ?? stock_egg_temp_range(sp_id)
-                let seed = we_next_rand(mut ev.rng_state)
-                let inh = roll_inherited_dino_stats(
-                    gp.stat_pts_hp[f], gp.stat_pts_stam[f], gp.stat_pts_food[f], gp.stat_pts_weight[f], gp.stat_pts_melee[f],
-                    gp.stat_pts_hp[m], gp.stat_pts_stam[m], gp.stat_pts_food[m], gp.stat_pts_weight[m], gp.stat_pts_melee[m],
-                    mut seed,
-                )
-                let eid = ev.next_egg_id
-                ev.next_egg_id += 1u32
-                let ex = actors.px[f]
-                let ey = actors.py[f]
-                let ez = col.ground_z_at(ex, ey, actors.pz[f] + 150.0f32, actors.floor_z[f]) + 15.0f32
-                let eg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${sp_id}_$eid")
-                let owner_nm = if f < metadata.len() { metadata[f].tamer_string.clone() } else { "Survivor" }
-                let tribe_nm = if f < metadata.len() { metadata[f].tribe_name.clone() } else { "" }
-                let owner_sid = if gp.owner_actor_idx[f] >= 0i32 && gp.owner_actor_idx[f].to_u64() < metadata.len() {
-                    metadata[gp.owner_actor_idx[f].to_u64()].steam_id
-                } else {
-                    0u64
-                }
-                ev.eggs.push(FertilizedEggActor {
-                    egg_id: eid,
-                    species_id: sp_id,
-                    actor_guid: eg,
-                    x: ex,
-                    y: ey,
-                    z: ez,
-                    incubation_progress: 0.0f32,
-                    incubation_duration_secs: ev.egg_incubation_secs,
-                    egg_health: 100.0f32,
-                    min_temp_c: min_t,
-                    max_temp_c: max_t,
-                    inherited: inh,
-                    mother_dino_id1: gp.dino_id1[f],
-                    father_dino_id1: gp.dino_id1[m],
-                    owner_tribe_id: gp.targeting_team[f],
-                    owner_steam_id: owner_sid,
-                    owner_name: move owner_nm,
-                    tribe_name: move tribe_nm,
-                    hatched: false,
-                    spoiled: false,
-                    save_object_index: -1i64,
-                })
-                ev.total_eggs_laid += 1u64
-                ev.rep_revision += 1u64
-                cnt.eggs_laid += 1u32
-            } else {
-                gp.mating_progress[f] = next_prog
-            }
-        }
-    }
-
-    // 2. Temperature-checked egg incubation & baby dino hatching!
-    for ei in 0..ev.eggs.len() {
-        if ev.eggs[ei].hatched || ev.eggs[ei].spoiled {
-            continue
-        }
-        let temp_c = compute_ambient_temp_c(ev, sw, ev.eggs[ei].x, ev.eggs[ei].y, day_time_secs)
-        let lo = ev.eggs[ei].min_temp_c
-        let hi = ev.eggs[ei].max_temp_c
-        if temp_c >= lo && temp_c <= hi {
-            cnt.eggs_incubating += 1u32
-            let dur = if ev.eggs[ei].incubation_duration_secs > 0.1f32 { ev.eggs[ei].incubation_duration_secs } else { DEFAULT_EGG_INCUBATION_SECS }
-            let next_p = ev.eggs[ei].incubation_progress + dt / dur
-            if next_p >= 1.0f32 {
-                ev.eggs[ei].incubation_progress = 1.0f32
-                ev.eggs[ei].hatched = true
-                // Hatch baby dino with inherited stat rolls + tribe ownership!
-                let egg = ev.eggs[ei]
-                let st = species_stats.get_stats(egg.species_id)
-                let new_idx = actors.len()
-                let aid = new_idx.to_u32() + 1u32
-                let inh = egg.inherited
-                let baby_base_lvl = 1i32 + (inh.hp_pts + inh.stam_pts + inh.food_pts + inh.weight_pts + inh.melee_pts).to_i32()
-                let max_hp = st.max_health + inh.hp_pts.to_f32() * st.health_per_level_wild
-                let max_stam = st.max_stamina * (1.0f32 + inh.stam_pts.to_f32() * 0.1f32)
-                let max_food = st.max_food * (1.0f32 + inh.food_pts.to_f32() * 0.1f32)
-                let max_weight = st.max_weight * (1.0f32 + inh.weight_pts.to_f32() * 0.04f32)
-                let melee_mult = 1.0f32 + inh.melee_pts.to_f32() * 0.05f32
-                let gz = col.ground_z_at(egg.x, egg.y, egg.z + 150.0f32, egg.z)
-                let is_flyer = egg.species_id == SPECIES_PTERO
-                let is_aquatic = egg.species_id == SPECIES_MEGA
-                let akind = if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
-                actors.push(WorldActor {
-                    actor_id: aid,
-                    px: egg.x,
-                    py: egg.y,
-                    pz: gz,
-                    vx: 0.0f32,
-                    vy: 0.0f32,
-                    vz: 0.0f32,
-                    ax: 0.0f32,
-                    ay: 0.0f32,
-                    az: 0.0f32,
-                    yaw: 0.0f32,
-                    stamina: max_stam,
-                    max_stamina: max_stam,
-                    health: max_hp * 0.25f32,
-                    max_health: max_hp,
-                    max_walk_speed: st.walk_speed * 0.65f32,
-                    floor_z: gz,
-                    water_z: -200.0f32,
-                    ai_phase: aid,
-                    mode: MODE_WALKING,
-                    flags: FLAG_NONE,
-                    exhausted: 0u8,
-                    kind: akind,
-                })
-                let row = make_actor_gameplay_row(st, egg.x, egg.y, gz, baby_base_lvl, false, aid)
-                row.is_tamed = 1u8
-                row.is_baby = 1u8
-                row.baby_age = 0.0f32
-                row.ai_state = AI_STATE_IDLE
-                row.targeting_team = egg.owner_tribe_id
-                row.taming_team_id = egg.owner_tribe_id
-                row.food = max_food * 0.5f32
-                row.max_food = max_food
-                row.max_weight = max_weight
-                row.melee_damage_mult = melee_mult
-                row.stat_pts_hp = inh.hp_pts
-                row.stat_pts_stam = inh.stam_pts
-                row.stat_pts_food = inh.food_pts
-                row.stat_pts_weight = inh.weight_pts
-                row.stat_pts_melee = inh.melee_pts
-                gp.push(row)
-                let d_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "BabyDino_${aid}")
-                let d_inv_guid = guid_cache.get_or_assign_dynamic(d_guid, "PrimalInventory1")
-                inventories.push(ActorInventory.new(new_idx, d_inv_guid, max_weight))
-                metadata.push(ActorMetadata {
-                    class_name: st.class_name.clone(),
-                    player_name: "",
-                    tamed_name: "Baby_${st.class_name}",
-                    tamer_string: egg.owner_name.clone(),
-                    tribe_name: egg.tribe_name.clone(),
-                    steam_id: egg.owner_steam_id,
-                })
-                ev.total_babies_hatched += 1u64
-                ev.rep_revision += 1u64
-                cnt.babies_hatched += 1u32
-            } else {
-                ev.eggs[ei].incubation_progress = next_p
-            }
-        } else {
-            // Outside valid temperature window: pause incubation & slowly decay egg health
-            cnt.eggs_paused_temp += 1u32
-            let nhp = ev.eggs[ei].egg_health - 2.0f32 * dt
-            if nhp <= 0.0f32 {
-                ev.eggs[ei].egg_health = 0.0f32
-                ev.eggs[ei].spoiled = true
-                ev.rep_revision += 1u64
-            } else {
-                ev.eggs[ei].egg_health = nhp
-            }
-        }
-    }
-
-    // 3. Mature active baby dinos (`baby_age` 0.0 -> 1.0)
-    let total_n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
-    let mat_dur = if ev.baby_maturation_secs > 0.1f32 { ev.baby_maturation_secs } else { DEFAULT_BABY_MATURATION_SECS }
-    for i in 0..total_n {
-        if gp.is_baby[i] != 0u8 && gp.is_dead[i] == 0u8 {
-            let next_age = gp.baby_age[i] + dt / mat_dur
-            if next_age >= 1.0f32 {
-                gp.baby_age[i] = 1.0f32
-                gp.is_baby[i] = 0u8
-                let st = species_stats.get_stats(gp.species_id[i])
-                actors.max_walk_speed[i] = st.walk_speed
-                cnt.babies_matured += 1u32
-            } else {
-                gp.baby_age[i] = next_age
-            }
-        }
-    }
-    cnt
-}

@@ -230,6 +230,7 @@ pub struct ArkServer {
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
+    pub breeding: Vec<Option<BreedingFacts>>
     pub wild: WildSpawner
     pub respawns: ResourceRespawns
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
@@ -430,6 +431,7 @@ pub fn ArkServer.new(
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),
+        breeding: Vec.new<Option<BreedingFacts>>(),
         climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>() },
         respawns: ResourceRespawns.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
@@ -804,28 +806,13 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.total_tek_turret_shots += tek_cnt.turret_shots_fired.to_u64()
     }
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
-    let now_secs = srv.tick_count.to_f32() * FIXED_DT_30HZ
     srv.day_time_secs = srv.day_time_secs + dt * 20.0f32
     if srv.day_time_secs >= 86400.0f32 {
         srv.day_time_secs = srv.day_time_secs - 86400.0f32
         srv.day_number += 1i32
     }
-    let day_time_secs = srv.day_time_secs
     srv.world_events.step_supply_crates(srv.collision, dt, mut srv.guid_cache)
-    let _ = step_breeding_and_eggs(
-        mut srv.world_events,
-        mut srv.actors,
-        mut srv.gameplay,
-        mut srv.inventories,
-        mut srv.metadata,
-        srv.species_stats,
-        srv.collision,
-        srv.structures,
-        mut srv.guid_cache,
-        now_secs,
-        day_time_secs,
-        dt,
-    )
+    srv.step_breeding(dt)
     // Tick active Obelisk Boss Arena encounter (phases, minions, victory Element/Tek rewards & return)
     let boss_ev = step_boss_arena_tick(
         mut srv.boss_arena,

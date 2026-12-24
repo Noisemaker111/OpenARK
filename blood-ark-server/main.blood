@@ -1388,7 +1388,7 @@ priv fn cmd_e2e_cluster(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock
     }
 }
 
-priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let map_dir = ""
     let i = 1u64
     while i < args.len() {
