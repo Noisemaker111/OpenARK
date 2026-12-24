@@ -119,7 +119,7 @@ const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
     path: `${item}.${item.split("/").pop()}_C`,
     weight: Number(value(text, "BaseItemWeight") ?? 0),
     stack: Number(value(text, "MaxItemQuantity") ?? 1),
-    slot, family, armor: 0, durability: family ? stat(text, 2) : 0, hypo: 0, hyper: 0,
+    slot, family, armor: 0, durability: family && value(text, "bUseItemDurability") !== "false" ? stat(text, 2) : 0, hypo: 0, hyper: 0,
   };
 };
 for (const [stem, kind] of stationStructures) {
@@ -142,7 +142,7 @@ for (const [stem, kind] of stationStructures) {
 }
 // Thrown and placed explosives: the grenade is a `ShooterWeapon_Projectile`, C4's detonator a placer.
 const weapons = "/Game/PrimalEarth/CoreBlueprints/Weapons";
-rows.push(await itemRow(`${weapons}/PrimalItem_WeaponC4`));
+rows.push(await itemRow(`${weapons}/PrimalItem_WeaponC4`, 255, 4));
 rows.push(await itemRow(`${weapons}/PrimalItem_WeaponGrenade`, 255, 2));
 
 const first = 197;

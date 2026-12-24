@@ -1,0 +1,81 @@
+/// Explosions, C4's remote detonator, and a thrown grenade's bounce.
+namespace blood_ark_server
+
+/// @derived ShooterGame/Content PrimalItem_WeaponC4 WeaponTemplate WeapC4 (ShooterWeapon_Placer)
+pub fn is_detonator_item(kind: u16) -> bool {
+    match cooked_gear(kind) { .Some(g) => g.family == 4u8, .None => false }
+}
+
+/// `ShooterWeapon_Placer` adds one net function to the weapon's.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterWeapon_Placer ServerDetonateExplosives 56
+pub fn placer_weapon_net_cache() -> ClassNetCache {
+    let c = build_shooter_weapon_net_cache()
+    c.max_field_index = 57u32
+    c.add_rpc(56u32, "ServerDetonateExplosives", 0x00280CC0u32, Vec.new<RpcParamDef>())
+    c
+}
+
+/// Damage without falloff to everyone and every structure a blast at `at` reaches.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0): ApplyRadialDamageIgnoreDamageActors(ExplosionDamage, ExplosionRadius, DamageType), no falloff
+fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage) {
+    let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
+    for j in 0..srv.actors.len() {
+        if j != ai && !srv.can_be_shot(ai, j) { continue }
+        if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
+        let (center, shape) = srv.body_of(j)
+        let reach = radius + shape.radius
+        let ray = center.sub(at)
+        if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() { continue }
+        let dealt = if armor.physical { armor_reduce(mut srv.gameplay, j, amount * scale) } else { amount * scale }
+        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, j, ai.to_i32(), dealt, 0.0f32)
+        if j != ai { srv.total_weapon_hits += 1u64 }
+        if hit.killed && j != ai { srv.credit_hit(ai, j, true) }
+    }
+    for k in 0..srv.structures.structures.len() {
+        let st = srv.structures.structures[k]
+        if st.destroyed || Vec3.new(st.x, st.y, st.z).sub(at).len_sq() > radius * radius { continue }
+        let kind = st.kind.to_u64()
+        if kind >= srv.structure_profiles.len() { continue }
+        let friendly = st.owner_tribe_id == srv.gameplay.targeting_team[ai]
+        let damage = 0.0f32
+        if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(structure, target, friendly) }
+        if damage > 0.0f32 { srv.damage_structure(k, damage) }
+    }
+}
+
+priv fn is_charge(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_EXPLOSIVE } else { false }
+}
+
+/// Sets off every charge the survivor's tribe has placed.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Placer::ServerDetonateExplosives, APrimalStructureExplosive ExplosionDamage, ExplosionRadius, ExplosionDamageType
+pub fn ArkServer.detonate_charges(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    let team = srv.gameplay.targeting_team[ai]
+    let armed = Vec.new<u64>()
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if !s.destroyed && s.owner_tribe_id == team && is_charge(s.kind) { armed.push(i) }
+    }
+    let roots = srv.dino_registry.roots.clone()
+    for n in 0..armed.len() {
+        let i = armed[n]
+        if srv.structures.structures[i].destroyed { continue }
+        let package = package_of_class_path(structure_spec(srv.structures.structures[i].kind).blueprint_path)
+        let damage_type = read_cooked_class_reference(roots, package.clone(), "ExplosionDamageType")
+        let amount = read_cooked_class_f32(roots, package.clone(), "ExplosionDamage")
+        let radius = read_cooked_class_f32(roots, package, "ExplosionRadius")
+        if damage_type.is_empty() || amount.is_none() || radius.is_none() {
+            srv.not_1to1("c4-unread", "the cooked charge was not read: it cannot detonate")
+            return
+        }
+        let at = Vec3.new(srv.structures.structures[i].x, srv.structures.structures[i].y, srv.structures.structures[i].z + 5.0f32)
+        let left = srv.structures.structures[i].health
+        srv.damage_structure(i, left)
+        let armor = load_armor_facts(roots, damage_type.clone())
+        let structure = damage_of_type(roots, damage_type, amount ?? 0.0f32)
+        srv.blast(ai, at, amount ?? 0.0f32, radius ?? 0.0f32, armor, structure)
+    }
+}

@@ -69,6 +69,10 @@ pub struct PeerView {
     pub players: Vec<ActorChannel>
     pub foliage: Vec<FoliageChannel>
     pub remains: Vec<SeenRemains>
+    /// Weapons in other hands and projectiles in flight.
+    pub observed: Vec<SeenActor>
+    /// Archetype of this client's own held weapon, which observers spawn.
+    pub weapon_archetype: NetworkGuid
     /// The client has been told its survivor is dead.
     pub death_told: bool
 }
@@ -84,6 +88,8 @@ pub fn PeerView.new() -> PeerView {
         players: Vec.new<ActorChannel>(),
         foliage: Vec.new<FoliageChannel>(),
         remains: Vec.new<SeenRemains>(),
+        observed: Vec.new<SeenActor>(),
+        weapon_archetype: NetworkGuid.invalid(),
         death_told: false,
     }
 }

@@ -1,0 +1,170 @@
+/// A thrown grenade and remote C4, with a second headless stock-protocol client watching over
+/// loopback UDP.
+namespace blood_ark_server
+
+/// Channels this client was told to open (`opened`) or close since the last read.
+priv fn watch(cfd: std.os.Fd, mut conn: NetConnection, mut opened: Vec<u32>, mut closed: Vec<u32>) needs { std.sys.Net, std.sys.Clock } {
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            if pkt.delivered_bunches[i].open { opened.push(pkt.delivered_bunches[i].ch_index) }
+            if pkt.delivered_bunches[i].close { closed.push(pkt.delivered_bunches[i].ch_index) }
+        }
+    }
+}
+
+priv fn seen_channel(srv: ArkServer, guid: NetworkGuid) -> Option<u32> {
+    for k in 0..srv.peers[1].view.observed.len() {
+        if srv.peers[1].view.observed[k].guid == guid { return .Some(srv.peers[1].view.observed[k].ch.ch_index) }
+    }
+    .None
+}
+
+test "over UDP a second client sees the thrower's grenade fly and vanish, and a C4 remote brings down placed charges' target" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        let watcher = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move watcher)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        std.sys.Net.set_nonblocking(watcher, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Explosives parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Thrower", "76561198000000901", false)?
+        let (conn_b, _, _, _, _, _) = connect_cluster_udp_client(watcher, mut srv, qfd, gfd, game, "Watcher", "76561198000000902", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let bi = srv.peers[1].player_actor_idx ?? 0u64
+        let inv_guid = srv.peers[0].inv_comp_guid
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        srv.actors.px[0] = home.x + 100000.0f32
+        srv.actors.px[bi] = home.x
+        srv.actors.py[bi] = home.y + 3000.0f32
+        srv.actors.pz[bi] = home.z
+        let opened = Vec.new<u32>()
+        let closed = Vec.new<u32>()
+        let polls = 10u64
+
+        let grenade: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            if cooked_gear(k) is .Some(g) && g.blueprint_path.contains("PrimalItem_WeaponGrenade") { break k }
+        } else { ITEM_NONE }
+        let (stack, _, _) = srv.inventories[ai].add_item(grenade, 3u32, -1i32)
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(inv_guid, stack), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].count_kind(grenade) == 3u32
+        let _ = srv.step_simulation_tick(0.1f32)
+        srv.tick_count += 90u64
+
+        // Lobbed up and forward: one grenade leaves the stack, and the watcher gets its actor and
+        // the thrower's held weapon.
+        let aim = Vec3.new(0.8f32, 0.0f32, 0.6f32)
+        let args = Vec.new<RepPropValue>()
+        args.push(.Vector { v: Vec3.new(home.x, home.y, home.z + 64.0f32) })
+        args.push(.Vector { v: aim })
+        args.push(.Float { v: 600.0f32 })
+        args.push(.Int32 { v: 3i32 })
+        let _ = try { send_weapon(mut srv, mut conn, mut pm, cache, grenade, "ServerFireProjectileEx", args)?; true } catch { NetError { .. } => false }
+        send_ranged(cfd, game, mut conn)
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.ranged.projectiles.len() == 1u64
+        assert srv.inventories[ai].count_kind(grenade) == 2u32
+        watch(watcher, mut conn_b, mut opened, mut closed)
+        opened.clear()
+        for _ in 0..3 { let _ = srv.step_simulation_tick(0.1f32) }
+        srv.replicate_tick(gfd)
+        watch(watcher, mut conn_b, mut opened, mut closed)
+        let flying = srv.ranged.projectiles[0].guid
+        let .Some(shot_ch) = seen_channel(srv, flying) else { assert false; return }
+        assert opened.contains(shot_ch)
+        assert seen_channel(srv, srv.peers[0].weapon_guid).is_some()
+        assert seen_channel(srv, srv.peers[0].weapon_guid) != .Some(shot_ch)
+
+        // It bounces off the wall it was lobbed at, then goes off 5 s after the throw with a dodo beside it.
+        for _ in 0..36 { let _ = srv.step_simulation_tick(0.1f32) }
+        assert srv.ranged.projectiles.len() == 1u64
+        assert std.f32.abs(srv.ranged.projectiles[0].vel.x) < 300.0f32
+        srv.actors.max_health[0] = 1000.0f32
+        srv.actors.health[0] = 1000.0f32
+        for _ in 0..15 {
+            if !srv.ranged.projectiles.is_empty() {
+                let near = srv.ranged.projectiles[0].pos
+                srv.actors.px[0] = near.x - 200.0f32
+                srv.actors.py[0] = near.y
+                srv.actors.pz[0] = near.z + 20.0f32
+            }
+            let _ = srv.step_simulation_tick(0.1f32)
+        }
+        assert srv.ranged.projectiles.is_empty()
+        assert std.f32.abs(1000.0f32 - srv.actors.health[0] - 175.0f32) < 1.0f32
+        srv.replicate_tick(gfd)
+        watch(watcher, mut conn_b, mut opened, mut closed)
+        assert seen_channel(srv, flying).is_none() && closed.contains(shot_ch)
+
+        // C4: the charge is placed through the stock placement RPC and fired from the remote.
+        srv.actors.px[0] = home.x + 100000.0f32
+        let charge_kind: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+            if cooked_station(k) is .Some(st) && st.role == ROLE_EXPLOSIVE { break k }
+        } else { STRUCT_NONE }
+        let wall_at = Vec3.new(home.x - 600.0f32, home.y, home.z)
+        let wall = PlaceStructureRequest {
+            kind: STRUCT_WOOD_FOUNDATION, build_location: wall_at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 424242i32, owner_steam_id: 5u64,
+        }
+        assert srv.structures.place_structure(wall, "Enemy", "Enemies", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        let (charge_item, _, _) = srv.inventories[ai].add_item(structure_spec(charge_kind).item_kind, 1u32, -1i32)
+        let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+        let place = ServerRequestPlaceStructureArgs {
+            structure_index: 0i32, build_location: Vec3.new(srv.structures.structures[0].x + 100.0f32, srv.structures.structures[0].y, srv.structures.structures[0].z + 60.0f32),
+            build_rotation: rot, player_view_rotation: rot, attach_to_pawn: NetworkGuid.invalid(), dino_character: NetworkGuid.invalid(),
+            parent_structure: NetworkGuid.invalid(), place_using_item_id: charge_item, snapped: false, is_cheat: false, is_flipped: false, snap_point_cycle: 0i32,
+        }
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestPlaceStructure", place.to_rpc_args(), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures.len() == 2u64 && srv.structures.structures[1].kind == charge_kind
+
+        let remote: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            if is_detonator_item(k) { break k }
+        } else { ITEM_NONE }
+        let (remote_id, _, _) = srv.inventories[ai].add_item(remote, 1u32, -1i32)
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(inv_guid, remote_id), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let wall_health = srv.structures.structures[0].health
+        let _ = try {
+            let guid = srv.peers[0].weapon_guid
+            let weapon = ActorChannel.new(srv.peers[0].weapon_channel.ch_index, guid, build_shooter_weapon_layout())
+            let (bunch, _) = weapon.build_client_rpc_bunch(placer_weapon_net_cache(), guid, "ServerDetonateExplosives", Vec.new<RepPropValue>(), mut pm, cache)?
+            conn.send_bunch(move bunch)?
+            true
+        } catch { NetError { .. } => false }
+        send_ranged(cfd, game, mut conn)
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.structures.structures[1].destroyed
+        assert srv.structures.structures[0].health < wall_health
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

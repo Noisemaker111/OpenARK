@@ -1096,7 +1096,9 @@ pub fn StructureWorld.place_structure(
     }
 
     // 3. Tribe enemy exclusion check & duplicate slot overlap check
-    if sw.has_enemy_structure_nearby(final_x, final_y, req.owner_tribe_id, req.owner_steam_id) {
+    // A charge is for enemy walls, so enemy structures nearby do not refuse it.
+    let charge = if cooked_station(req.kind) is .Some(c) { c.role == ROLE_EXPLOSIVE } else { false }
+    if !charge && sw.has_enemy_structure_nearby(final_x, final_y, req.owner_tribe_id, req.owner_steam_id) {
         return .Rejected { reason: "too close to enemy tribe structure" }
     }
     if sw.has_slot_overlap(spec.category, final_x, final_y, final_z) {

@@ -1,0 +1,126 @@
+/// What clients see of weapons in other hands and of projectiles in flight: an actor channel per
+/// thing while it is in range, closed when it lands or leaves.
+namespace blood_ark_server
+
+/// One weapon or projectile a client has open.
+pub struct SeenActor {
+    pub guid: NetworkGuid
+    pub ch: ActorChannel
+    /// Velocity last sent, so only a bounce sends movement again.
+    pub vel: Vec3
+}
+
+/// An actor a client should have open now.
+@derive(Copy)
+priv struct Wanted {
+    guid: NetworkGuid
+    archetype: NetworkGuid
+    pawn: NetworkGuid
+    at: Vec3
+    vel: Vec3
+    team: i32
+    weapon: bool
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) AActor handles of AShooterProjectile
+pub fn build_projectile_layout() -> RepLayout {
+    let l = RepLayout.new("ShooterProjectile")
+    add_stock_actor_base_1_to_16(mut l)
+    l
+}
+
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570), AShooterWeapon::IsNetRelevantFor follows its pawn
+priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wanted> {
+    let out = Vec.new<Wanted>()
+    for i in 0..srv.ranged.projectiles.len() {
+        let shot = srv.ranged.projectiles[i]
+        if !srv.in_net_range(viewer, shot.pos.x, shot.pos.y, shot.pos.z, NET_CULL_DIST_SQ) { continue }
+        let pawn: NetworkGuid = for q in 0..srv.peers.len() {
+            if srv.peers[q].player_actor_idx == .Some(shot.owner) { break srv.peers[q].char_guid }
+        } else { NetworkGuid.invalid() }
+        let team = if shot.owner < srv.gameplay.len() { srv.gameplay.targeting_team[shot.owner] } else { 0i32 }
+        out.push(Wanted { guid: shot.guid, archetype: shot.archetype, pawn, at: shot.pos, vel: shot.vel, team, weapon: false })
+    }
+    for q in 0..srv.peers.len() {
+        if q == pi || !srv.peers[q].weapon_guid.is_valid() || !srv.peers[q].view.weapon_archetype.is_valid() { continue }
+        let .Some(actor) = srv.peers[q].player_actor_idx else { continue }
+        let shown = for k in 0..srv.peers[pi].view.pawns.len() {
+            if srv.peers[pi].view.pawns[k].char_guid == srv.peers[q].char_guid { break true }
+        } else { false }
+        if !shown || actor >= srv.gameplay.len() { continue }
+        out.push(Wanted {
+            guid: srv.peers[q].weapon_guid, archetype: srv.peers[q].view.weapon_archetype, pawn: srv.peers[q].char_guid,
+            at: Vec3.new(srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor]), vel: Vec3.zero(),
+            team: srv.gameplay.targeting_team[actor], weapon: true,
+        })
+    }
+    out
+}
+
+/// Spawns, or re-sends the movement of, one observed actor as a simulated proxy.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, AActor::GetLifetimeReplicatedProps
+priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wanted) {
+    let layout = if want.weapon { srv.layout_weapon.clone() } else { build_projectile_layout() }
+    let opening = !srv.peers[pi].view.observed[slot].ch.opened
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: want.team })
+    let _ = layout.set_by_name(mut vals, "Instigator", .Object { v: want.pawn })
+    if want.weapon {
+        let _ = layout.set_by_name(mut vals, "Owner", .Object { v: want.pawn })
+        let _ = layout.set_by_name(mut vals, "MyPawn", .Object { v: want.pawn })
+    } else {
+        let movement = RepMovement.zero()
+        movement.location = want.at
+        movement.linear_velocity = want.vel
+        let _ = layout.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+        let _ = layout.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: movement })
+    }
+    let spawn = ActorSpawnHeader.dynamic(want.guid, want.archetype, want.at, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    spawn.velocity = .Some(want.vel)
+    let flags = ReplicationFlags { net_initial: opening, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        srv.peers[pi].view.observed[slot].ch.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) && opening { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+    srv.peers[pi].view.observed[slot].vel = want.vel
+}
+
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
+    let wanted = srv.wanted_actors(pi, viewer)
+    for k in 0..srv.peers[pi].view.observed.len() {
+        let guid = srv.peers[pi].view.observed[k].guid
+        if !guid.is_valid() { continue }
+        let kept = for i in 0..wanted.len() { if wanted[i].guid == guid { break true } } else { false }
+        if kept { continue }
+        let close = srv.peers[pi].view.observed[k].ch.build_close_bunch(false)
+        let ch = close.ch_index
+        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        srv.peers[pi].view.observed[k].guid = NetworkGuid.invalid()
+    }
+    for i in 0..wanted.len() {
+        let want = wanted[i]
+        let slot = 0u64
+        while slot < srv.peers[pi].view.observed.len() && srv.peers[pi].view.observed[slot].guid != want.guid { slot += 1u64 }
+        if slot < srv.peers[pi].view.observed.len() {
+            // A projectile's client simulates it; only a bounce or rest changes what it needs.
+            let turned = want.vel.sub(srv.peers[pi].view.observed[slot].vel).len_sq() > 250000.0f32
+                || (want.vel.len_sq() == 0.0f32 && srv.peers[pi].view.observed[slot].vel.len_sq() > 0.0f32)
+            if !want.weapon && turned { srv.send_observed(pi, slot, want) }
+            continue
+        }
+        slot = 0u64
+        while slot < srv.peers[pi].view.observed.len() && srv.peers[pi].view.observed[slot].guid.is_valid() { slot += 1u64 }
+        let layout = if want.weapon { srv.layout_weapon.clone() } else { build_projectile_layout() }
+        let seen = SeenActor { guid: want.guid, ch: ActorChannel.new(srv.take_channel(pi), want.guid, layout), vel: want.vel }
+        if slot == srv.peers[pi].view.observed.len() { srv.peers[pi].view.observed.push(move seen) } else { srv.peers[pi].view.observed[slot] = move seen }
+        srv.send_observed(pi, slot, want)
+    }
+}

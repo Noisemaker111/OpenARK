@@ -16,6 +16,9 @@ pub struct LiveProjectile {
     pub pos: Vec3
     pub vel: Vec3
     pub left: f32
+    /// The replicated actor clients see in flight.
+    pub guid: NetworkGuid
+    pub archetype: NetworkGuid
 }
 
 @derive(Copy, Eq, Show)
@@ -31,6 +34,7 @@ pub struct RangedState {
     pub shooters: Map<u64, ShooterState>
     pub projectiles: Vec<LiveProjectile>
     pub torpor: Vec<PendingTorpor>
+    pub launched: u64
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::LastFireTime, AShooterProjectile actors and timed torpor modifiers, none live at start
@@ -40,6 +44,7 @@ pub fn RangedState.new() -> RangedState {
         shooters: Map.new<u64, ShooterState>(),
         projectiles: Vec.new<LiveProjectile>(),
         torpor: Vec.new<PendingTorpor>(),
+        launched: 0u64,
     }
 }
 
@@ -307,7 +312,7 @@ fn ArkServer.body_of(srv: ArkServer, j: u64) -> (Vec3, CharacterCollisionShape) 
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage rejects friendly fire on the same team
-priv fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
+fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
     if j == ai || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
     !(srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] && (srv.gameplay.is_tamed[j] != 0u8 || srv.actors.kind[j] == KIND_PLAYER))
 }
@@ -333,7 +338,7 @@ priv fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, d
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::Die, AShooterPlayerState experience for kills and knockouts
-priv fn ArkServer.credit_hit(mut srv: ArkServer, ai: u64, victim: u64, killed: bool) {
+fn ArkServer.credit_hit(mut srv: ArkServer, ai: u64, victim: u64, killed: bool) {
     if killed { srv.gameplay.tame_food_count[victim] = 2u32 }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx == .Some(ai) {
@@ -399,7 +404,12 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)
     let eye = srv.eye_of(ai)
     let from = if origin.sub(eye).len_sq() <= s.origin_error * s.origin_error { origin } else { eye }
-    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs })
+    let package = srv.ranged.profiles[p].projectile_package.clone()
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.ranged.launched += 1u64
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
+    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype })
     if srv.ranged.shooters.lookup(pi) is .Some(after) {
         after.pulled_at = -1.0
         srv.ranged.shooters.insert(pi, after)
@@ -472,8 +482,12 @@ priv fn bone_name(name: NetName) -> str {
 /// @derived ShooterGameServer.pdb AShooterWeapon::ServerStartFire, ServerStartReload_Implementation (0x00f4b2b0), APrimalWeaponBow::ServerSetPullString_Implementation (0x00aae5d0)
 pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
-    if srv.held_slot(ai).is_none() { return false }
     let name = rpc.function_name
+    if name == "ServerDetonateExplosives" && srv.holds_detonator(ai) {
+        srv.detonate_charges(pi)
+        return true
+    }
+    if srv.held_slot(ai).is_none() { return false }
     if name == "ServerStartReload" {
         srv.reload_held_weapon(pi)
     } else if name == "ServerFireProjectile" || name == "ServerFireProjectileEx" {
@@ -523,35 +537,11 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
     }
 }
 
-/// Full explosion damage to everyone and every structure inside the radius that the blast can
-/// reach, the shooter included.
-/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0): ApplyRadialDamageIgnoreDamageActors(ExplosionDamage, ExplosionRadius, DamageType), no falloff
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
 priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
     let s = srv.ranged.profiles[p].stats
-    let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
-    let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
-    for j in 0..srv.actors.len() {
-        if j != ai && !srv.can_be_shot(ai, j) { continue }
-        if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
-        let (center, shape) = srv.body_of(j)
-        let reach = s.blast_radius + shape.radius
-        let ray = center.sub(at)
-        if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() { continue }
-        let dealt = if s.blast_armor.physical { armor_reduce(mut srv.gameplay, j, s.blast_damage * scale) } else { s.blast_damage * scale }
-        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, j, ai.to_i32(), dealt, 0.0f32)
-        if j != ai { srv.total_weapon_hits += 1u64 }
-        if hit.killed && j != ai { srv.credit_hit(ai, j, true) }
-    }
-    for k in 0..srv.structures.structures.len() {
-        let st = srv.structures.structures[k]
-        if st.destroyed || Vec3.new(st.x, st.y, st.z).sub(at).len_sq() > s.blast_radius * s.blast_radius { continue }
-        let kind = st.kind.to_u64()
-        if kind >= srv.structure_profiles.len() { continue }
-        let friendly = st.owner_tribe_id == srv.gameplay.targeting_team[ai]
-        let damage = 0.0f32
-        if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(srv.ranged.profiles[p].blast_structure, target, friendly) }
-        if damage > 0.0f32 { srv.damage_structure(k, damage) }
-    }
+    let structure = srv.ranged.profiles[p].blast_structure.clone()
+    srv.blast(ai, at, s.blast_damage, s.blast_radius, s.blast_armor, structure)
 }
 
 /// Flies every projectile one tick and pays out torpor still owed.
@@ -560,13 +550,18 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
     let i = 0u64
     while i < srv.ranged.projectiles.len() {
         let shot = srv.ranged.projectiles[i]
-        let g = GRAVITY_Z * srv.ranged.profiles[shot.profile].stats.gravity_scale
+        let resting = shot.vel.len_sq() == 0.0f32 && srv.ranged.profiles[shot.profile].stats.bounciness > 0.0f32
+        let g = if resting { 0.0f32 } else { GRAVITY_Z * srv.ranged.profiles[shot.profile].stats.gravity_scale }
         let delta = Vec3.new(shot.vel.x * dt, shot.vel.y * dt, shot.vel.z * dt + 0.5f32 * g * dt * dt)
-        let best_t = match srv.collision.raycast(shot.pos, delta, 1.0f32) { .Some(hit) => hit.t, .None => 2.0f32 }
+        let s = srv.ranged.profiles[shot.profile].stats
+        let normal = Vec3.zero()
+        let best_t = 2.0f32
+        if srv.collision.raycast(shot.pos, delta, 1.0f32) is .Some(hit) { best_t = hit.t; normal = hit.normal }
         let actor: Option<u64> = .None
         let structure: Option<u64> = .None
         for j in 0..srv.actors.len() {
-            if !srv.can_be_shot(shot.owner, j) { continue }
+            // A grenade carries no impact damage and passes survivors and creatures.
+            if s.bounciness > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
             let (center, shape) = srv.body_of(j)
             if melee_capsule_contact(shot.pos, delta, center, shape, 0.0f32) is .Some(t) {
                 if t < best_t { best_t = t; actor = .Some(j) }
@@ -574,7 +569,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         }
         for k in 0..srv.structures.structures.len() {
             if srv.structure_on_segment(shot.pos, delta, k) is .Some(t) {
-                if t < best_t { best_t = t; actor = .None; structure = .Some(k) }
+                if t < best_t { best_t = t; actor = .None; structure = .Some(k); normal = Vec3.zero() }
             }
         }
         if actor is .Some(j) && srv.gameplay.is_dead[j] == 0u8 {
@@ -583,8 +578,13 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
             srv.ranged_hit(shot.owner, j, shot.profile, dealt)
         }
         if structure is .Some(k) { srv.ranged_hit_structure(shot.owner, k, shot.profile) }
+        if s.bounciness > 0.0f32 && best_t <= 1.0f32 && shot.left > dt {
+            let (pos, vel) = bounce_off(shot, delta, best_t, normal, g * dt, s.bounciness)
+            srv.ranged.projectiles[i] = LiveProjectile { owner: shot.owner, profile: shot.profile, pos, vel, left: shot.left - dt, guid: shot.guid, archetype: shot.archetype }
+            i = i + 1u64
+            continue
+        }
         if best_t <= 1.0f32 || shot.left <= dt {
-            let s = srv.ranged.profiles[shot.profile].stats
             if s.blast_radius > 0.0f32 && (best_t <= 1.0f32 || s.explodes_on_expiry) {
                 let at = shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32))
                 srv.explode(shot.owner, shot.profile, at)
@@ -595,6 +595,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         srv.ranged.projectiles[i] = LiveProjectile {
             owner: shot.owner, profile: shot.profile, pos: shot.pos.add(delta),
             vel: Vec3.new(shot.vel.x, shot.vel.y, shot.vel.z + g * dt), left: shot.left - dt,
+            guid: shot.guid, archetype: shot.archetype,
         }
         i = i + 1u64
     }
@@ -615,10 +616,39 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
     }
 }
 
+/// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedPrimalItem of the C4 remote
+priv fn ArkServer.holds_detonator(srv: ArkServer, ai: u64) -> bool {
+    if ai >= srv.inventories.len() { return false }
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return false }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return false }
+    is_detonator_item(srv.inventories[ai].items[slot].kind)
+}
+
+/// Where a bouncing projectile is and how fast after meeting a surface; a slow one comes to rest.
+/// @derived UE4.5 UProjectileMovementComponent::ComputeBounceResult, BounceVelocityStopSimulatingThreshold
+priv fn bounce_off(shot: LiveProjectile, delta: Vec3, t: f32, normal: Vec3, fall: f32, bounciness: f32) -> (Vec3, Vec3) {
+    let v = Vec3.new(shot.vel.x, shot.vel.y, shot.vel.z + fall)
+    let n = if normal.len_sq() > 0.0f32 { normal } else {
+        let len = std.f32.sqrt(v.len_sq())
+        if len > 0.0f32 { v.scale(-1.0f32 / len) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    }
+    // The surface's normal may be given from either side; push back the way it came.
+    if v.dot(n) > 0.0f32 { n = n.scale(-1.0f32) }
+    let into = n.scale(v.dot(n))
+    // Native UProjectileMovementComponent Friction 0.2 slows the part along the surface.
+    let out = v.sub(into).scale(0.8f32).sub(into.scale(bounciness))
+    let at = shot.pos.add(delta.scale(std.f32.max(t, 0.0f32))).add(n.scale(1.0f32))
+    if out.len_sq() < 2500.0f32 || (n.z > 0.7f32 && std.f32.abs(out.z) < std.f32.abs(fall) * 2.0f32 && out.len_sq() < 40000.0f32) {
+        return (at, Vec3.zero())
+    }
+    (at, out)
+}
+
 /// The net cache the held weapon's RPCs are read and written with.
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) of the equipped weapon class
 pub fn ArkServer.held_weapon_cache(srv: ArkServer, pi: u64) -> ClassNetCache {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return ranged_weapon_net_cache(ITEM_NONE) }
+    if srv.holds_detonator(ai) { return placer_weapon_net_cache() }
     let .Some(slot) = srv.held_slot(ai) else { return ranged_weapon_net_cache(ITEM_NONE) }
     let item = srv.inventories[ai].items[slot]
     let key = item.kind.to_u32() * 65536u32 + item.clip.ammo_kind.to_u32()

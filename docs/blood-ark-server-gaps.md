@@ -90,8 +90,11 @@ what it absorbed. `BoneDamageAdjusters` of the hit class multiply gun hits (head
 Missing: bone hits for arrows and other server-flown projectiles and for melee (they use total
 armor), spread, arrow-speed damage factors, shotgun pellets past the first, ballistic-limit checks on
 the client's launch direction, arrow pickup, melee weapons past the hand-written ones, thrown
-grenades and C4 detonation, Tek and ballista turrets past the hand-written Tek one, climbing pick,
-grapple, shields, and replicating projectiles to other players. Dino saddles keep the older `100 / (100 + 4 * armor)`
+Tek and ballista turrets past the hand-written Tek one, climbing pick, grapple and shields.
+Grenades bounce and explode on their cooked fuse, C4 is placed and set off from its remote, and every
+client in range gets an actor for each projectile in flight and for other survivors' held weapons
+(`explosives.blood`, `observer_replication.blood`). Missing: explosion, muzzle and fire effects for
+observers, C4 stuck to dinos or following a wall's surface, grenade fuse cooking. Dino saddles keep the older `100 / (100 + 4 * armor)`
 formula. No stock client has fired or worn these yet.
 
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType

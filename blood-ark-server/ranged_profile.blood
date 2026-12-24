@@ -36,6 +36,8 @@ pub struct RangedStats {
     pub blast_radius: f32
     pub blast_armor: ArmorFacts
     pub explodes_on_expiry: bool
+    /// Speed kept off a surface; zero for a projectile that stops on impact.
+    pub bounciness: f32
 }
 
 pub struct RangedProfile {
@@ -47,6 +49,7 @@ pub struct RangedProfile {
     pub blast_structure: WeaponDamage
     pub weapon_package: str
     pub weapon_class: str
+    pub projectile_package: str
     /// Set when the ammunition picks another weapon class (tranquilizer arrows and darts).
     pub variant: bool
     /// How the client fires this weapon class: 1 reports traced hits, 2 launches a projectile, 3 draws one.
@@ -65,11 +68,13 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
             life_secs: 0.0f32, origin_error: 0.0f32, armor: ArmorFacts.native(),
             full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
+            bounciness: 0.0f32,
         },
         structure: WeaponDamage { amount: 0.0f32, type_ancestry: Vec.new<str>(), no_friendly: false, target_scalers: Vec.new<(str, f32)>() },
         blast_structure: WeaponDamage { amount: 0.0f32, type_ancestry: Vec.new<str>(), no_friendly: false, target_scalers: Vec.new<(str, f32)>() },
         weapon_package: "",
         weapon_class: "",
+        projectile_package: "",
         variant: false,
         family: 0u8,
     }
@@ -243,6 +248,8 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     s.durability_per_shot = member_f32(weapon, "WeaponConfig", "ItemDurabilityToConsumePerShot", 1.0f32)
     s.consume_on_reload = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoItemOnReload") ?? true
     s.consume_on_use = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoOnUseAmmo") ?? false
+    // A thrown weapon is its own ammunition: the throw spends it, loading it only readies it.
+    if ammo == weapon_kind && s.consume_on_use { s.consume_on_reload = false }
     let projectile = chain_object(weapon, "ProjectileClass")
     s.full_reload_single = member_bool(weapon, "WeaponConfig", "bFullReloadFromSingleItem")
     out.family = if projectile.is_empty() { 1u8 } else if is_bow_item(weapon_kind) { 3u8 } else { 2u8 }
@@ -263,6 +270,11 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
         s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
         s.explodes_on_expiry = read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnLifeTimeEnd") ?? false
+        out.projectile_package = projectile.clone()
+        if s.explodes_on_expiry && !(read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnImpact") ?? true) {
+            // Native UProjectileMovementComponent Bounciness is 0.6.
+            s.bounciness = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "Bounciness") ?? 0.6f32
+        }
         blast_type = member_object(body, "WeaponConfig", "DamageType")
         type_package = member_object(body, "WeaponConfig", "DirectDamageType")
         if type_package.is_empty() { type_package = member_object(body, "WeaponConfig", "DamageType") }
@@ -275,7 +287,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.origin_error = chain_f32(weapon, "ServerMaxProjectileOriginError", 0i32, 0.0f32)
         s.gravity_scale = read_cooked_subobject_f32(roots, projectile, "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
     }
-    if type_package.is_empty() || s.damage <= 0.0f32 || s.clip_size == 0u16 { return none }
+    if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) || s.clip_size == 0u16 { return none }
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())
     out.stats = s

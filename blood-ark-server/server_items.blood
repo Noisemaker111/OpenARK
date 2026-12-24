@@ -54,6 +54,7 @@ fn ArkServer.equip_stock_weapon_kind(
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
     let w_arch = srv.ranged_archetype(pi, weapon_item_kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
+    srv.peers[pi].view.weapon_archetype = w_arch
     let w_label = if weapon_item_kind == ITEM_NONE { "WeapFists_C" } else { "Weap_${item_name(weapon_item_kind)}_C" }
     let wg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${w_label}_${cid}_$swap_seq")
     srv.peers[pi].weapon_guid = wg
