@@ -638,16 +638,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 let _ = srv.trigger_boss_summon(pi, BossSummonRequest { obelisk_id: ob_id, boss_kind: bk, difficulty: diff }, false)
                 return
             }
-            if use_idx == MULTI_USE_DEMOLISH {
-                srv.demolish_structure(pi, ai, for_obj)
-                return
-            }
-            // 3b. Structures Plus (`--mods 731604991`) pickup structure back into inventory!
-            if use_idx == MULTI_USE_PICKUP_STRUCTURE {
-                if srv.structures.pickup_structure(for_obj, team, steam_id) is .Some(picked_item) {
-                    srv.total_structures_picked_up += 1u64
-                    srv.grant_player_item_and_replicate(pi, ai, picked_item, 1u32)
-                }
+            if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE {
+                srv.take_down_structure(pi, ai, for_obj, use_idx)
                 return
             }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {

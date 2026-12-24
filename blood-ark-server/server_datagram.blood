@@ -408,16 +408,8 @@ fn ArkServer.process_ue_datagram(
                                         }
                                     }
                                 }
-                            } else if srv.handle_order_rpc(pi, rpc.clone()) {
+                            } else if srv.handle_stance_rpc(pi, rpc.clone()) {
                                 continue
-                            } else if rpc.function_name == "ServerSetRunning" {
-                                srv.total_gameplay_rpcs += 1u64
-                                srv.peers[pi].gameplay_rpcs_handled += 1u64
-                                if parse_char_server_set_running_args(rpc.args) is .Some(is_run) {
-                                    if srv.peers[pi].player_actor_idx is .Some(ai) {
-                                        srv.actors.flags[ai] = if is_run { FLAG_SPRINT } else { FLAG_NONE }
-                                    }
-                                }
                             } else if rpc.function_name == "ServerCheckDrinkingWater" {
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
