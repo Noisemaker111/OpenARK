@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 77 dispatched, 261 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 78 dispatched, 260 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -30,9 +30,10 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    structure rows come from `bun blood-ark-server/gen-gear.ts`). Every craft is queued and takes its
    cooked `BlueprintTimeToCraft`; ingredients are consumed on completion and the queue survives an
    `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
-   and biome volumes; worn armor, campfires and air conditioners insulate; hypothermia and
+   and biome volumes; worn armor, fortitude, campfires and air conditioners insulate; hypothermia and
    hyperthermia cost health plus food or water; swimming refills water
-   (`environment_temperature.blood`). Missing: weather, indoor shelter and fortitude insulation,
+   (`environment_temperature.blood`). Missing: weather, wall and ceiling shelter insulation (The Island's cooked items give it only on
+   Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box, other maps' climates,
    drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
    SCUBA and other breathing buffs, encumbrance, stamina costs,
@@ -72,11 +73,12 @@ building.
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 - `AShooterPlayerState`: DinoOrderGroup_AddOrRemoveDinoCharacter, DinoOrderGroup_AddOrRemoveDinoClass, DinoOrderGroup_Clear, DinoOrderGroup_RemoveEntryByIndex, RequestDinoOrderGroups, SetDinoGroupName, SetSelectedDinoOrderGroup
 
-### 2. Inventory, items and repair (39 RPCs)
+### 2. Inventory, items and repair (38 RPCs)
 
-Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Also in this wave: Encumbrance slowing movement, item durability loss, cancelling queued crafts.
+Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday actions. Cancelling a craft queue works (stock keeps the unit in hand). Also in this wave: Encumbrance
+slowing movement, item durability loss.
 
-- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, InventoryClearCraftQueue, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RepairItem, RequestDropAllItems, RequestInventorySwapItems, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoteDropAllItems, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, RequestSetPin, SelectedCustomItemAction, TransferAllFromRemoteInventory, TransferAllToRemoteInventory, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem

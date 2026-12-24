@@ -1,0 +1,172 @@
+/// Fortitude and air-conditioner insulation against the cooked climate, the heavy auto turret and
+/// craft-queue cancel, over a headless stock-protocol client, then reloaded from the `.ark`.
+namespace blood_ark_server
+
+priv fn gap_place(mut srv: ArkServer, ai: u64, class_name: str, at: Vec3) -> u64 {
+    let kind: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+        if cooked_station(k) is .Some(st) && st.class_name == class_name { break k }
+    } else { STRUCT_NONE }
+    let req = PlaceStructureRequest {
+        kind, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+    }
+    assert srv.structures.place_structure(req, "Ember", "Tribe of Ember", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let si = srv.structures.structures.len() - 1u64
+    srv.snap_wiring(si)
+    si
+}
+
+test "over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_gaps")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Gap parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000780", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let polls = 1u64
+        srv.actors.px[0] = srv.actors.px[ai] + 100000.0f32
+
+        // Stand in the hottest air the cooked volumes have at midday.
+        let noon = 86400.0f32 * 5.814904f32 / 10.3f32
+        let hot_at = Vec3.zero()
+        let hottest = 0.0f32
+        for i in 0..srv.climate.volumes.len() {
+            let v = srv.climate.volumes[i]
+            let mid = v.center.add(v.lo.add(v.hi).scale(0.5f32))
+            let t = srv.climate.temperature_at(mid, noon)
+            if t > hottest { hottest = t; hot_at = mid }
+        }
+        assert hottest > HYPERTHERMIA_DEGREES + 3.0f32
+        srv.actors.px[ai] = hot_at.x
+        srv.actors.py[ai] = hot_at.y
+        srv.actors.pz[ai] = hot_at.z
+        // The middle of that volume box can be under the sea plane, where a generator will not light.
+        srv.collision.has_water_plane = false
+        srv.day_time_secs = noon
+        srv.actors.health[ai] = 100.0f32
+        let water = srv.gameplay.water[ai]
+        srv.step_body_temperature(10.0f32)
+        let above = hottest - HYPERTHERMIA_DEGREES
+        assert std.f32.abs(100.0f32 - srv.actors.health[ai] - 10.0f32 * (0.025f32 + 0.001f32 * above)) < 0.01f32
+        assert water - srv.gameplay.water[ai] > 0.3f32
+
+        // Two Fortitude level-ups over the stock RPC: 2 points each, 2 insulation a point, times 1.125.
+        let status = srv.peers[0].inv_comp_guid
+        for _ in 0..2 {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestLevelUp", encode_server_request_level_up_args(status, 10u8), mut pm, cache)?
+        }
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.fortitude[ai] == 4.0f32
+        let (cold, heat) = srv.insulation(ai)
+        assert std.f32.abs(cold - 9.0f32) < 0.01f32 && std.f32.abs(heat - 9.0f32) < 0.01f32
+
+        // A generator, cable, junction and air conditioner beside the survivor: powered, it insulates.
+        let gen = gap_place(mut srv, ai, "ElectricGenerator_C", Vec3.new(hot_at.x + 150.0f32, hot_at.y, hot_at.z))
+        let gx = srv.structures.structures[gen].x
+        let _ = gap_place(mut srv, ai, "ElectricCableStraight_C", Vec3.new(gx - 200.0f32, hot_at.y, hot_at.z))
+        let _ = gap_place(mut srv, ai, "ElectricCableStraight_C", Vec3.new(gx - 480.0f32, hot_at.y, hot_at.z))
+        let _ = gap_place(mut srv, ai, "ElectricJunction_C", Vec3.new(gx - 620.0f32, hot_at.y, hot_at.z))
+        let ac = gap_place(mut srv, ai, "AirConditioner_C", Vec3.new(hot_at.x, hot_at.y, hot_at.z))
+        let (gas, _, _) = srv.inventories[ai].add_item(ITEM_GASOLINE, 2u32, -1i32)
+        let gen_inv = srv.structures.structures[gen].inv_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(gen_inv, gas, false, 0i32), mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(srv.structures.structures[gen].actor_guid, MULTI_USE_TOGGLE_CONTAINER), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        srv.step_power_grid(0.1f32)
+        assert srv.structures.structures[ac].processor.active
+        let (_, cooled) = srv.insulation(ai)
+        // Cooked 120 hyperthermal insulation at no distance, times 1.125, over the fortitude.
+        assert std.f32.abs(cooled - heat - 135.0f32) < 1.0f32
+        let hp = srv.actors.health[ai]
+        srv.step_body_temperature(10.0f32)
+        let still = hottest - HYPERTHERMIA_DEGREES - 0.06f32 * cooled
+        let harm = if still > 0.0f32 { 10.0f32 * (0.025f32 + 0.001f32 * still) } else { 0.0f32 }
+        assert still < above - 8.0f32 && std.f32.abs(hp - srv.actors.health[ai] - harm) < 0.01f32
+
+        // A heavy turret takes its own cooked ammunition and damage.
+        let turret = gap_place(mut srv, ai, "StructureTurretBaseBP_Heavy_C", Vec3.new(gx - 700.0f32, hot_at.y + 300.0f32, hot_at.z))
+        let .Some(spec) = srv.devices[srv.structures.structures[turret].kind.to_u64()].turret else { assert false; return }
+        assert spec.damage > 100.0f32 && spec.bullets > 1u32
+        let (ammo, _, _) = srv.inventories[ai].add_item(spec.ammo_kind, spec.bullets * 2u32, -1i32)
+        let turret_inv = srv.structures.structures[turret].inv_guid
+        let turret_guid = srv.structures.structures[turret].actor_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(turret_inv, ammo, false, 0i32), mut pm, cache)?
+        for use_idx in [MULTI_USE_TOGGLE_CONTAINER, MULTI_USE_TURRET_AI + 3i32] {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, use_idx), mut pm, cache)?
+        }
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        srv.actors.px[0] = srv.structures.structures[turret].x
+        srv.actors.py[0] = srv.structures.structures[turret].y + 900.0f32
+        srv.actors.pz[0] = hot_at.z
+        srv.actors.max_health[0] = 5000.0f32
+        srv.actors.health[0] = 5000.0f32
+        srv.step_power_grid(0.1f32)
+        let left = if srv.structures.structures[turret].inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) } else { 0u32 }
+        assert left == spec.bullets
+        assert std.f32.abs(5000.0f32 - srv.actors.health[0] - spec.damage) < 0.5f32
+        srv.actors.px[0] = hot_at.x + 100000.0f32
+
+        // Three queued crafts, then the stock cancel: the one in hand stays, nothing is charged for the rest.
+        let want = ITEM_STONE_PICK
+        let .Some(ri) = srv.recipes.index_of(want) else { assert false; return }
+        let _ = srv.inventories[ai].unlock_engram(want)
+        for k in 0..srv.recipes.recipes[ri].ingredients.len() {
+            let ing = srv.recipes.recipes[ri].ingredients[k]
+            let _ = srv.inventories[ai].add_item(ing.kind, ing.qty * 3u32, -1i32)
+        }
+        let first = srv.recipes.recipes[ri].ingredients[0]
+        let stocked = srv.inventories[ai].count_kind(first.kind)
+        let own = srv.peers[0].inv_comp_guid
+        for _ in 0..3 {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", encode_server_craft_item_args(own, ItemNetId { item_id1: want.to_u32(), item_id2: 0u32 }), mut pm, cache)?
+        }
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].craft_queue.len() == 1u64 && srv.inventories[ai].craft_queue[0].count == 3u16
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerInventoryClearCraftQueue", [RepPropValue.Object { v: own }], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].craft_queue.len() == 1u64 && srv.inventories[ai].craft_queue[0].count == 1u16
+        let made = srv.total_items_crafted
+        srv.step_craft_queues(600.0)
+        assert srv.total_items_crafted == made + 1u64 && srv.inventories[ai].craft_queue.is_empty()
+        assert stocked - srv.inventories[ai].count_kind(first.kind) == first.qty
+
+        // Fortitude is part of the saved survivor.
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Gap restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded
+        let kept: bool = for i in 0..back.gameplay.len() {
+            if back.gameplay.fortitude[i] == 4.0f32 { break true }
+        } else { false }
+        assert kept
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

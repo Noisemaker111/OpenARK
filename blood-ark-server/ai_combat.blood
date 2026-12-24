@@ -210,6 +210,8 @@ pub struct ActorGameplay {
     pub melee_damage_mult: f32
     pub base_melee_damage: f32
     pub speed_mult: f32
+    /// Fortitude status value: each point also insulates against heat and cold.
+    pub fortitude: f32
     pub aggro_range: f32
     pub attack_range: f32
     pub follow_stop_dist: f32
@@ -309,6 +311,7 @@ pub fn make_actor_gameplay_row(
         melee_damage_mult: 1.0f32,
         base_melee_damage: st.base_melee_damage,
         speed_mult: 1.0f32,
+        fortitude: 0.0f32,
         aggro_range: st.aggro_range,
         attack_range: st.attack_range,
         follow_stop_dist: DEFAULT_FOLLOW_STOP_DIST_CM,

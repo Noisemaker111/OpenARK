@@ -4,6 +4,8 @@ namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) insulation multiplier
 const INSULATION_MULTIPLIER: f32 = 1.125f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) Fortitude status value times 2
+const FORTITUDE_INSULATION: f32 = 2.0f32
 /// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP InsulationHypothermiaOffsetScaler and InsulationHyperthermiaOffsetScaler
 const INSULATION_DEGREES_PER_POINT: f32 = 0.06f32
 /// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP CharacterStatusStateThresholds Hyperthermia 37, Hypothermia 7
@@ -194,11 +196,13 @@ fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sy
     if srv.climate.curve.is_empty() || srv.climate.volumes.is_empty() {
         srv.not_1to1("climate", "the cooked day cycle or biome volumes were not read: no temperature")
     } else {
-        srv.not_1to1("climate-partial", "no weather, indoor shelter or fortitude; biome volumes are boxed")
+        srv.not_1to1("climate-partial", "no weather; biome volumes are boxed")
     }
 }
 
-/// Cold and heat insulation from worn armor and the warm or cool structures around `at`.
+/// Cold and heat insulation from worn armor, fortitude and the warm or cool structures around the
+/// survivor. Stock also adds the insulation stat of walls and ceilings around them, which The
+/// Island's cooked items set only on Tek pieces, none of which can be placed here yet.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) item sum, InsulationRange falloff
 pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
     let cold = 0.0f32
@@ -224,7 +228,8 @@ pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
         cold += srv.devices[k].hypo_insulation * share
         heat += srv.devices[k].hyper_insulation * share
     }
-    (cold * INSULATION_MULTIPLIER, heat * INSULATION_MULTIPLIER)
+    let hardy = if ai < srv.gameplay.len() { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) * FORTITUDE_INSULATION } else { 0.0f32 }
+    ((cold + hardy) * INSULATION_MULTIPLIER, (heat + hardy) * INSULATION_MULTIPLIER)
 }
 
 /// Each survivor's air temperature, its cost past what their insulation covers, and drinking.

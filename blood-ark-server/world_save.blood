@@ -564,6 +564,7 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 3i32, gp.max_oxygen[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 4i32, gp.max_food[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 5i32, gp.max_water[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 10i32, gp.fortitude[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 7i32, gp.max_weight[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MeleeDamageMultiplier", 0i32, gp.melee_damage_mult[i])
         ws_set_bool(mut save, mut idx, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
@@ -1335,6 +1336,7 @@ pub fn hydrate_full_world_from_save(
         gprow.max_oxygen = ws_read_f32(save, obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen
         gprow.max_food = ws_read_f32(save, obj, "MaxStatusValues", 4i32) ?? gprow.max_food
         gprow.max_water = ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water
+        gprow.fortitude = ws_read_f32(save, obj, "MaxStatusValues", 10i32) ?? gprow.fortitude
         gprow.max_weight = ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight
         gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32) ?? gprow.melee_damage_mult
         gprow.stance = (ws_read_i64(save, obj, "TamedAggressionLevel", 0i32) ?? STANCE_NEUTRAL.to_i64()).to_u8()

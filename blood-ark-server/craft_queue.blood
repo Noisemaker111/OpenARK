@@ -191,3 +191,39 @@ pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
         for k in 0..done.len() { srv.finish_craft(done[k].clone(), .None, .Some(si)) }
     }
 }
+
+/// @derived FClassNetCache ShooterPlayerController field 275 ServerInventoryClearCraftQueue(InventoryComp)
+pub fn add_craft_queue_rpcs(mut c: ClassNetCache) {
+    let params = Vec.with_capacity<RpcParamDef>(1u64)
+    params.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    c.add_rpc(275u32, "ServerInventoryClearCraftQueue", 0x00220CC0u32, move params)
+}
+
+/// Stock drops every queued entry behind the one being made and leaves that one a single unit.
+/// Nothing was consumed for them, so nothing is owed back.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ClearCraftQueue (0x0077a410) bForceClearActiveCraftRepair=false
+pub fn ActorInventory.clear_craft_queue(mut inv: ActorInventory) {
+    if inv.craft_queue.is_empty() { return }
+    let head = inv.craft_queue[0]
+    inv.craft_queue.clear()
+    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter })
+}
+
+/// The survivor's own inventory, or a structure's or tame's they may use.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerInventoryClearCraftQueue_Implementation (0x00e57af0)
+pub fn ArkServer.clear_craft_queue_of(mut srv: ArkServer, pi: u64, inv_guid: NetworkGuid) {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if inv_guid == srv.peers[pi].inv_comp_guid {
+        if ai < srv.inventories.len() { srv.inventories[ai].clear_craft_queue() }
+        return
+    }
+    if srv.inventory_access(ai, inv_guid) != .Some(true) { return }
+    if srv.structures.find_storage_by_inv_guid(inv_guid) is .Some(si) {
+        if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+            inv.clear_craft_queue()
+            srv.structures.structures[si].inventory = .Some(move inv)
+        }
+    } else if srv.find_inventory_actor_by_guid(inv_guid) is .Some(target) {
+        if target < srv.inventories.len() { srv.inventories[target].clear_craft_queue() }
+    }
+}
