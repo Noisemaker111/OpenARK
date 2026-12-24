@@ -126,7 +126,7 @@ export function defaultWin64(): string {
       return join(dir, "ShooterGame", "Binaries", "Win64");
     } catch {}
   }
-  return join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", "ARK (Stream)", "ShooterGame", "Binaries", "Win64");
+  return join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", "rig-1", "ARK (Stream)", "ShooterGame", "Binaries", "Win64");
 }
 
 function selfTest(): number {

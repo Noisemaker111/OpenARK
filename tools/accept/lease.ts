@@ -141,8 +141,9 @@ export interface RigLease {
   release(): void;
 }
 
-export function defaultRigHome(): string {
-  return process.env.OPENARK_ACCEPT_RIG || join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept");
+/** OPENARK_ACCEPT_RIG, else the Dev Drive folder when someone made one, else %LOCALAPPDATA%\OpenARK-accept. */
+export function defaultRigHome(env: Record<string, string | undefined> = process.env, devDrive = "V:\\OpenARK-accept"): string {
+  return env.OPENARK_ACCEPT_RIG || (process.platform === "win32" && existsSync(devDrive) ? devDrive : join(env.LOCALAPPDATA ?? "", "OpenARK-accept"));
 }
 
 export function slotPaths(slot: RigSlotName, home: string = defaultRigHome()): SlotPaths {

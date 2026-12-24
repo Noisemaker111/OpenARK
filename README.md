@@ -76,6 +76,7 @@ Synthetic self-written fixtures are only for unit-level codec regression tests. 
 - Desktop app headless verification (no game launch): `openark-blood-ui --version`, `--status`, `--dry-run-launch`, `--screenshot-all <out_dir>`
 - Drive the desktop app like a user, no window: `OpenARK.exe --drive tree|state|act <click:<label|#id>|key:<name>|type:<text>|tree|state>... [--page p] [--live]` (nothing is launched or written; work it would have started comes back as `effects`)
 - Drive the hidden-desktop rig game like a player, never with server cheats: `bun tools/accept/rig.ts drive --owner <who> tree|state|ui|act <step>...` — real keys (`key:F`), inventory transfer, `level:` / `learn:` / `craft:`, `hotbar-assign:` and `place:`; run it with no step for the list
+- Rig slots are thin overlays of the Tiny folder (hardlinks; junctions when the rig is on another drive), in `OPENARK_ACCEPT_RIG`, else `V:\OpenARK-accept` if that folder exists, else `%LOCALAPPDATA%\OpenARK-accept`. `prepare`/`install` prune day-old dumps and logs and fail a slot holding over 2 GiB of its own files; the shared stream cache starts empty and is dropped past 8 GiB
 
 ## What OpenARK does
 

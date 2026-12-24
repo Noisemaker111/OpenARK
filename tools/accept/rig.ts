@@ -13,9 +13,10 @@
 //
 // Isolation & lease rules (Stage 73):
 // - Slots: %LOCALAPPDATA%\OpenARK-accept\rig-1 and rig-2 (OPENARK_ACCEPT_RIG moves it). Each slot has its own
-//   ARK (Stream) copy, appdata, saves, logs, payload, loader, rig.json and lease.json. Both slots share the
-//   read-only stream cache copy (%LOCALAPPDATA%\OpenARK-accept\stream-cache) by directory junction (or hardlink);
-//   Jon's Tiny is only ever read.
+//   ARK (Stream) overlay, appdata, saves, logs, payload, loader, rig.json and lease.json. Game content is hardlinked
+//   from Jon's Tiny (junctioned when the rig is on another volume, e.g. V:\OpenARK-accept), never copied; a slot with
+//   over 2 GiB of its own files fails `prepare`/`install`. Both slots share one stream cache (<rig>\stream-cache) that
+//   fills on demand and is dropped past 8 GiB. Jon's Tiny is only ever read.
 // - Lease: every launch (`up`), stage (`install`/`stagePair`) and stop (`down`) requires an active, unexpired
 //   RigLease from `acquire(owner, ttl)` (default 30 min, max 2 h — no forever-hold API exists). A dead pid or
 //   expired lease is taken over and logged. A second caller gets `held by <owner> (<branch>) since <t>, free at <t>`
@@ -70,6 +71,7 @@ import {
   type SlotPaths,
   type StagePairInput,
 } from "./lease.ts";
+import { assertThinSlot, pruneRigHome, pruneSlot, removeTree, syncOverlay } from "./overlay.ts";
 import { assertJoinable, ensureSlotIdentity, goldbergSteamId, testmapJoin } from "./identity.ts";
 import { clearSession, readSession } from "./session.ts";
 import {
@@ -169,10 +171,6 @@ export function jonTiny(): string {
   return dir;
 }
 
-/** Files in Jon's Tiny that are his session, not the install: never copied. */
-const SKIP_DIRS = ["Logs", "SavedArksLocal", "ark-stream-cache", "Crashes", "Webcache"];
-const SKIP_FILES = ["ark-render.log", "ark-render-diag.jsonl", "crash-breadcrumb.txt", "swap-now.txt", "ark-join-now.txt", "run-v*.dll", "*.dmp", "*.crashstack"];
-
 /** Settings that keep the rig light and silent next to Jon's game. */
 export const RIG_SETTINGS: Record<string, string> = {
   MasterAudioVolume: "0.000000",
@@ -224,51 +222,29 @@ export function setIni(text: string, values: Record<string, string>): string {
   return lines.join("\r\n");
 }
 
-function robocopy(src: string, dst: string, extra: string[]): void {
-  const p = Bun.spawnSync(["robocopy", src, dst, "/E", "/NFL", "/NDL", "/NJH", "/NP", "/R:1", "/W:1", ...extra], { stdout: "pipe", stderr: "pipe" });
-  // robocopy: 0-7 = success (bits: copied, extra, mismatched); 8+ = a copy failed.
-  if ((p.exitCode ?? 16) >= 8) throw new Error(`robocopy ${src} -> ${dst} failed (${p.exitCode}):\n${p.stdout.toString().slice(-1500)}`);
-}
-
-/** Populate `<rigHome>/stream-cache` once from Jon's Tiny (or legacy rig cache), index first then `.bin`. */
-function ensureSharedStreamCache(srcTiny: string, home: string, refresh: boolean): string | null {
-  const dst = sharedStreamCache(home);
-  const legacyCache = join(home, "ARK (Stream)", "ShooterGame", "Binaries", "Win64", "ark-stream-cache");
-  const jonCache = join(srcTiny, "ShooterGame", "Binaries", "Win64", "ark-stream-cache");
-  const src = !refresh && existsSync(legacyCache) && existsSync(join(legacyCache, "ark-stream-l2.idx"))
-    ? legacyCache
-    : jonCache;
-  if (!existsSync(src)) return null;
-  if (refresh || !existsSync(dst) || !readdirSync(dst).length) {
-    mkdirSync(dst, { recursive: true });
-    // Index first, data after: the data file only grows, so every block the copied index names is in the copied data.
-    const names = readdirSync(src).sort((a, b) => Number(a.endsWith(".bin")) - Number(b.endsWith(".bin")));
-    for (const n of names) {
-      const from = join(src, n);
-      if (statSync(from).isDirectory()) robocopy(from, join(dst, n), []);
-      else copyFileSync(from, join(dst, n));
-    }
-    say(`shared stream cache ready (${names.length} entries -> ${dst})`);
-  }
-  return dst;
-}
-
-/** Prepare one rig slot (`rig-1` or `rig-2`), linking the shared read-only stream cache by junction/hardlink. */
-export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?: string; home?: string } = {}): SlotPaths {
+/**
+ * Prepare one rig slot (`rig-1` or `rig-2`) as a thin overlay of Jon's Tiny (see overlay.ts), with one shared stream
+ * cache that fills on demand (Jon's cache has no size limit and is never copied). `homeIdle`: no rig ARK runs in any
+ * slot, so shared leftovers may be pruned. Fails when the slot still holds real content.
+ */
+export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?: string; home?: string; homeIdle?: boolean; hardlinks?: boolean } = {}): SlotPaths {
   const home = opts.home ?? rigHome;
   const src = opts.srcTiny ?? jonTiny();
-  if (src.toLowerCase().startsWith(home.toLowerCase())) throw new Error("Jon's Tiny folder points into the rig; refusing to copy onto itself");
+  if (src.toLowerCase().startsWith(home.toLowerCase())) throw new Error("Jon's Tiny folder points into the rig; refusing to overlay onto itself");
   const sp = slotPaths(slot, home);
   mkdirSync(sp.home, { recursive: true });
-  if (refresh || !existsSync(join(sp.win64, "ShooterGame.exe"))) {
-    say(`[${slot}] copy install ${src} -> ${sp.dir}`);
-    robocopy(src, sp.dir, ["/XD", ...SKIP_DIRS, "/XF", ...SKIP_FILES]);
-  }
-  const shared = ensureSharedStreamCache(src, home, refresh);
-  if (shared) {
-    const linked = linkStreamCache(shared, join(sp.win64, "ark-stream-cache"));
-    say(`[${slot}] stream cache linked (${linked.mode} -> ${shared})`);
-  }
+  if (opts.homeIdle ?? true) pruneRigHome(home);
+  pruneSlot(sp.dir, sp.appData);
+  // --refresh also forgets content the player no longer has (an unsubscribed mod's last link counts as the slot's own).
+  if (refresh) for (const d of ["ShooterGame/Content", "Engine/Content"]) removeTree(join(sp.dir, d));
+  const o = syncOverlay(src, sp.dir, { refresh, hardlinks: opts.hardlinks });
+  say(`[${slot}] overlay of ${src}: ${o.linked} linked, ${o.junctioned} junctioned, ${o.copied} copied, ${(o.reclaimed / 2 ** 30).toFixed(1)} GiB of old copies reclaimed`);
+  const shared = sharedStreamCache(home);
+  mkdirSync(shared, { recursive: true });
+  // Never empty: checkouts from before the thin overlay copy the player's whole cache into an empty one.
+  writeFileSync(join(shared, "README.txt"), "Shared rig stream cache. Fills on demand; safe to delete.\n");
+  const linked = linkStreamCache(shared, join(sp.win64, "ark-stream-cache"));
+  say(`[${slot}] stream cache linked (${linked.mode} -> ${shared})`);
   ensureSlotIdentity(slot, { home, srcTiny: src, log: say });
   const cfg = join(sp.dir, "ShooterGame", "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
   mkdirSync(join(cfg, ".."), { recursive: true });
@@ -280,15 +256,19 @@ export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?
   // Saved server passwords (DPAPI, this Windows user): the rig joins Jon's passworded cluster like his app does. Copied, never written back.
   const pw = join(LOCAL, "OpenARK", "server-passwords.dpapi");
   if (existsSync(pw)) copyFileSync(pw, join(app, "server-passwords.dpapi"));
-  say(`[${slot}] rig ready: ${sp.dir}`);
+  const real = assertThinSlot(sp.home);
+  say(`[${slot}] rig ready: ${sp.dir} (${(real / 2 ** 20).toFixed(0)} MiB of its own)`);
   return sp;
 }
 
 /** Prepare one slot (when specified) or both rig slots (`rig-1` and `rig-2`). */
 export function prepare(refresh = false, slot?: RigSlotName): void {
   const src = jonTiny();
-  const targets = slot ? [slot] : RIG_SLOTS;
-  for (const s of targets) prepareSlot(s, refresh, { srcTiny: src });
+  const running = rigPids();
+  for (const s of slot ? [slot] : RIG_SLOTS) {
+    if (running.has(s)) say(`[${s}] ARK is running in this slot; left as it is`);
+    else prepareSlot(s, refresh, { srcTiny: src, homeIdle: running.size === 0 });
+  }
 }
 
 function resolveSlotPaths(slotOrLease: RigSlotName | RigLease = "rig-1"): SlotPaths {
@@ -347,7 +327,7 @@ export function refCheckout(ref: string): { dir: string; sha: string } {
 export function install(lease: RigLease, opts: { ref?: string } = {}): Built {
   lease.assertValid();
   if (rigPid(lease.slot)) down(lease);
-  ensureSlotIdentity(lease.slot, { home: rigHome, log: say });
+  prepareSlot(lease.slot, false, { home: dirname(lease.paths.home), homeIdle: rigPids().size === 0 });
   say(`[${lease.slot}] build OpenARK.exe (installer, fast)`);
   sh(["cargo.exe", "build", "-q", "--profile", "fast", "--bin", "ark-patcher", "--target-dir", ACCEPT_TARGET], { cwd: join(root, "installer"), timeoutS: 600 });
   mkdirSync(dirname(slotExe(lease.slot)), { recursive: true });

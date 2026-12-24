@@ -30,7 +30,8 @@ describe("Goldberg rig slots join only offpc testmaps", () => {
     expect(joinRefusal("TheIsland", rows, id)).toContain("a server name is a live map");
   });
 
-  test("only a slot with a forced Goldberg Steam ID is checked", () => {
+  // On the game host itself its address is loopback, which reads as a local clone; rigs only run on the PC.
+  test.skipIf(GAME_HOST === "127.0.0.1")("only a slot with a forced Goldberg Steam ID is checked", () => {
     const dir = mkdtempSync(join(tmpdir(), "rig-gb-"));
     try {
       const live = ["game", "join", `${GAME_HOST}:27015`];

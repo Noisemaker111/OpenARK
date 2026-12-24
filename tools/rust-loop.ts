@@ -391,7 +391,7 @@ export function detectContentDir(
   }
   const tiny = readTinyFolder();
   if (tiny) candidates.push(join(tiny, "ShooterGame", "Content"));
-  if (local) candidates.push(join(local, "OpenARK-accept", "ARK (Stream)", "ShooterGame", "Content"));
+  if (local) candidates.push(join(local, "OpenARK-accept", "rig-1", "ARK (Stream)", "ShooterGame", "Content"));
   for (const c of candidates) if (exists(c)) return c;
   return null;
 }
