@@ -858,9 +858,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                         srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
                         srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
                     }
-                    let char_guid = srv.peers[pi].char_guid
-                    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
-                    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
+                    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(srv.peers[pi].char_guid, ViewTargetTransitionParams.instant()))
+                    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(srv.peers[pi].char_guid))
                 }
             }
         }
