@@ -571,6 +571,7 @@ pub fn run_hygiene_check_with(
     let drift_counts: Map<str, u64> = Map.new()
     let total_drift_literals: u64 = 0u64
     let fstring_files: u64 = 0u64
+    let panel_secret_files: u64 = 0u64
 
     // Single pass over repo files for md, rails, heuristics, drift, and fstring checks.
     for idx in 0u64..all_files.len() {
@@ -589,7 +590,8 @@ pub fn run_hygiene_check_with(
         let need_heur = is_heuristics_scoped_path(rel)
         let need_drift = is_drift_scoped_path(rel)
         let need_fstr = rel.ends_with(".rs") && fstring_root_match(rel) && !rel.starts_with(FSTRING_HOME) && rel != FSTRING_SERVER_HOME
-        if !(need_rails || need_heur || need_drift || need_fstr) {
+        let need_panel_secret = rel.starts_with("blood/panel/") && rel.ends_with(".blood") && !rel.ends_with("_tests.blood")
+        if !(need_rails || need_heur || need_drift || need_fstr || need_panel_secret) {
             continue
         }
         let abs = std.path.join(root, rel)
@@ -652,6 +654,17 @@ pub fn run_hygiene_check_with(
                 let detail = "$rel:$ln: hand-built FString over Rust memory"
                 checks.push(HygieneCheck { id: "fstring:$rel:$ln", ok: false, detail: detail.clone() })
                 violations.push("fstring:$rel:$ln: $detail")
+            }
+        }
+
+        if need_panel_secret {
+            panel_secret_files += 1u64
+            let hits = find_panel_hardcoded_secrets(text)?
+            for k in 0u64..hits.len() {
+                let (ln, reason) = hits[k]
+                let detail = "$rel:$ln: $reason; generate random credentials via std.sys.Random or read from env/DB"
+                checks.push(HygieneCheck { id: "panel-secret:$rel:$ln", ok: false, detail: detail.clone() })
+                violations.push("panel-secret:$rel:$ln: $detail")
             }
         }
     }
@@ -838,12 +851,61 @@ pub fn run_hygiene_check_with(
         }
     }
 
+    // 11. No hardcoded default passwords, RCON passwords, or fixed salts in production blood/panel/*.blood
+    checks.push(HygieneCheck {
+        id: "panel-secret:scan",
+        ok: true,
+        detail: "$panel_secret_files production blood/panel/*.blood files free of hardcoded default secrets",
+    })
+
     HygieneReport {
         ok: violations.is_empty(),
         files_scanned: files_scanned,
         checks: checks,
         violations: violations,
     }
+}
+
+priv fn strip_blood_line_comment(raw: str) -> str {
+    match (try raw.find("//")) {
+        .Ok(pos) => raw[0u64..pos].clone(),
+        .Err(_) => raw.clone(),
+    }
+}
+
+/// Detects hardcoded default passwords, RCON passwords, or static salts in non-test `blood/panel/*.blood`.
+pub fn find_panel_hardcoded_secrets(text: str) -> Vec<(u64, str)> fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    let rcon_re = regex.Matcher.compile(r#"\brcon_password\s*:\s*"[^"]+""#, opts)?
+    let cfg_re = regex.Matcher.compile(r#"\bset_config\(\s*(CFG_ADMIN_PASSWORD|CFG_SERVER_PASSWORD|CFG_FRIENDS_SALT)\s*,\s*"[^"]+""#, opts)?
+    let seed_re = regex.Matcher.compile(r#"\bseed_defaults\([^)]*"[^"]+"\s*,\s*"[^"]+""#, opts)?
+    let banned = ["\"ClusterSecretPW\"", "\"AdminSecretPW\"", "\"0123456789abcdef\""]
+    let lines = text.lines()
+    let hits: Vec<(u64, str)> = []
+    for i in 0u64..lines.len() {
+        let raw = lines[i]
+        if raw.trim().starts_with("//") {
+            continue
+        }
+        let code = strip_blood_line_comment(raw)
+        let bytes: [u8] = code
+        let ln = i + 1u64
+        for j in 0u64..banned.len() {
+            if code.contains(banned[j]) {
+                hits.push((ln, "hardcoded default secret literal ${banned[j]}"))
+            }
+        }
+        if rcon_re.find_bytes_at(bytes, 0u64).is_some() {
+            hits.push((ln, "hardcoded non-empty string literal in rcon_password"))
+        }
+        if cfg_re.find_bytes_at(bytes, 0u64).is_some() {
+            hits.push((ln, "hardcoded non-empty literal passed to set_config secret key"))
+        }
+        if seed_re.find_bytes_at(bytes, 0u64).is_some() {
+            hits.push((ln, "hardcoded secret literal passed to seed_defaults()"))
+        }
+    }
+    hits
 }
 
 // ---------- `hygiene-check --rules <path>` (parity with tools/openark-hygiene-rules.ts) ----------

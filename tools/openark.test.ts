@@ -725,6 +725,31 @@ describe("hygiene-check", () => {
     });
   });
 
+  test("hardcoded default passwords or salts in production blood/panel/*.blood fail hygiene-check; tests and random/empty code pass", () => {
+    withHygieneFixture((root) => {
+      writeRel(root, "blood/panel/main.blood", 'let m = MapRecord { rcon_password: "SomeHardcodedPW" }\n');
+      writeRel(root, "blood/panel/friends.blood", 'set_config(CFG_ADMIN_PASSWORD, "AdminSecretPW")?\n');
+      writeRel(root, "blood/panel/boot.blood", 'seed_defaults("Cluster", "JoinPW", "AdminPW", "0123456789abcdef")?\n');
+    }, (root) => {
+      const bad = checkHygiene(root);
+      expect(bad.ok).toBe(false);
+      const v = bad.violations.join("\n");
+      expect(v).toContain("panel-secret:blood/panel/main.blood:1");
+      expect(v).toContain("panel-secret:blood/panel/friends.blood:1");
+      expect(v).toContain("panel-secret:blood/panel/boot.blood:1");
+    });
+
+    withHygieneFixture((root) => {
+      writeRel(root, "blood/panel/main.blood", 'let m = MapRecord { rcon_password: "" }\n');
+      writeRel(root, "blood/panel/friends.blood", 'set_config(CFG_ADMIN_PASSWORD, admin_password)?\n');
+      writeRel(root, "blood/panel/panel_tests.blood", 'seed_defaults("Test", "JoinPW", "AdminPW", "0123456789abcdef")?\n');
+    }, (root) => {
+      const ok = checkHygiene(root);
+      expect(ok.ok).toBe(true);
+      expect(ok.checks.find((c) => c.id === "panel-secret:scan")?.ok).toBe(true);
+    });
+  });
+
   test("CLI --json on the real repo passes; --help works; --bogus fails", () => {
     const cwd = fileURLToPath(new URL("../", import.meta.url));
     const script = fileURLToPath(new URL("openark.ts", import.meta.url));

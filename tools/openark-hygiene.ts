@@ -46,6 +46,49 @@ export const HYGIENE_HEURISTICS_BASELINE_FILE = "tools/hygiene-heuristics-baseli
 export const HYGIENE_DRIFT_BASELINE_FILE = "tools/hygiene-drift-baseline.json";
 const DRIFT_FIX = "Name the stock function the value comes from in a comment beside it (find it with openark pdb server src <Class::Function>), or delete the invented rule. openark rust-loop drift <file> lists each value";
 const HEURISTICS_SRC_ROOT = "games/evolved/ark-server/src";
+const PANEL_BLOOD_ROOT = "blood/panel";
+const PANEL_SECRET_FIX = "Generate fresh random credentials via std.sys.Random or read from env/DB; never commit fixed default passwords, RCON passwords, or salts in blood/panel/*.blood";
+const BANNED_PANEL_SECRETS = ["ClusterSecretPW", "AdminSecretPW", "0123456789abcdef"] as const;
+
+export interface PanelSecretHit {
+  line: number;
+  detail: string;
+}
+
+/** Detect hardcoded default passwords, RCON passwords, or static salts in non-test blood/panel/*.blood files. */
+export function findPanelHardcodedSecrets(text: string): PanelSecretHit[] {
+  const hits: PanelSecretHit[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!;
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("//")) continue;
+    const code = raw.replace(/\/\/.*$/, "");
+    for (const banned of BANNED_PANEL_SECRETS) {
+      if (code.includes(`"${banned}"`)) {
+        hits.push({ line: i + 1, detail: `hardcoded default secret literal "${banned}"` });
+      }
+    }
+    if (/\brcon_password\s*:\s*"[^"]+"/.test(code)) {
+      hits.push({ line: i + 1, detail: "hardcoded non-empty string literal in rcon_password" });
+    }
+    const cfgMatch = /\bset_config\(\s*(CFG_ADMIN_PASSWORD|CFG_SERVER_PASSWORD|CFG_FRIENDS_SALT)\s*,\s*"([^"]+)"/.exec(code);
+    if (cfgMatch) {
+      hits.push({ line: i + 1, detail: `hardcoded non-empty literal passed to set_config(${cfgMatch[1]}, ...)` });
+    }
+    const seedMatch = /\bseed_defaults\(([^)]*)\)/.exec(code);
+    if (seedMatch) {
+      const args = seedMatch[1]!.split(",").map((s) => s.trim());
+      for (const idx of [1, 2, 3]) {
+        const arg = args[idx];
+        if (arg && /^"[^"]+"$/.test(arg)) {
+          hits.push({ line: i + 1, detail: `hardcoded secret literal in seed_defaults() argument ${idx + 1}` });
+        }
+      }
+    }
+  }
+  return hits;
+}
 export type HeuristicsBaseline = Record<string, number>;
 
 export type RailPatternName = "transmute" | "ptr_cast" | "validity_literal";
@@ -497,6 +540,23 @@ export function checkHygiene(root: string, opts: {
     const dist = checkPanelDistFreshness(panelEngineDir);
     add("panel-dist", dist.ok, dist.ok ? `panel static/dist fresh (${dist.mode})` : dist.message);
   }
+
+  // 9. No hardcoded default passwords, RCON passwords, or fixed salts in production blood/panel/*.blood.
+  const panelBloodAbs = path.join(root, PANEL_BLOOD_ROOT);
+  let panelBloodFiles = 0;
+  if (exists(panelBloodAbs)) {
+    for (const f of walk(panelBloodAbs)) {
+      const r = rel(f);
+      if (!r.endsWith(".blood") || r.endsWith("_tests.blood")) continue;
+      let text = "";
+      try { text = readFile(f); } catch { continue; }
+      panelBloodFiles++;
+      for (const hit of findPanelHardcodedSecrets(text)) {
+        add(`panel-secret:${r}:${hit.line}`, false, `${r}:${hit.line}: ${hit.detail}; ${PANEL_SECRET_FIX}`);
+      }
+    }
+  }
+  add("panel-secret:scan", true, `${panelBloodFiles} production blood/panel/*.blood files free of hardcoded default secrets`);
 
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
   return { ok: violations.length === 0, checks, violations };

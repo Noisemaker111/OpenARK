@@ -47,17 +47,19 @@ test "hygiene-check full parity passes on clean virtual OpenARK repo under MemFs
         let report = run_hygiene_check("/repo")?
         assert report.ok
         assert report.violations.len() == 0u64
-        assert report.checks.len() == 11u64
+        assert report.checks.len() == 12u64
     }
 }
 
-test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heuristics, drift, fstring, capability-map, have-map, and stale panel-dist" {
+test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heuristics, drift, fstring, capability-map, have-map, panel-dist, and panel hardcoded secrets" {
     provide { std.sys.MemFs, std.sys.Process.Test } {
         seed_valid_maps_repo("/bad")?
         std.sys.write_text("/bad/README.md", "# OpenARK\nDeleted legacy renderer\n\n## What OpenARK does\n\n| Side | Task | How | Code |\n|---|---|---|---|\n| Both | Bad | `openark nonexistent-verb` | `missing/file.rs` |\n")?
         std.sys.write_text("/bad/STATE.md", "forbidden diary\n")?
         std.sys.write_text("/bad/ark-render/crates/ark-render/src/slop.rs", "let a = transmute(x);\nlet f = FString { data: ptr, len: 1 };\n")?
         std.sys.write_text("/bad/games/evolved/ark-server/src/ai.rs", "fn bad(s: &str) -> bool { let _k = 42.5f32; s.contains(\"Rex\") }\n")?
+        std.sys.Fs.make_dir_all("/bad/blood/panel")?
+        std.sys.write_text("/bad/blood/panel/main.blood", "let m = MapRecord { rcon_password: \"AdminSecretPW\" }\n")?
         std.sys.write_text(
             "/bad/tools/have-map.json",
             "{\"domains\":[{\"id\":\"broken\",\"title\":\"Broken\",\"summary\":\"Bad ref\",\"keywords\":[\"k\"],\"startWith\":[\"openark fake-cmd\"],\"crates\":[\"ghost-crate\"],\"paths\":[\"no/such/path.rs\"]}]}",
@@ -74,9 +76,9 @@ test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heurist
         ]
         let report = run_hygiene_check_with("/bad", .Some(fake_added))?
         assert !report.ok
-        // Must catch all 10 failure categories:
-        // root-docs-only, doc-drift, offset-lint, rails, heuristics, drift, fstring, capability-map, have-map, panel-dist
-        assert report.violations.len() >= 10u64
+        // Must catch all 11 failure categories:
+        // root-docs-only, doc-drift, offset-lint, rails, heuristics, drift, fstring, capability-map, have-map, panel-dist, panel-secret
+        assert report.violations.len() >= 11u64
     }
 }
 

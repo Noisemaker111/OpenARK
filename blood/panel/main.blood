@@ -12,6 +12,7 @@ priv fn usage() needs { std.sys.Stdio } {
     write_line("openark-panel (Blood Phase 4)")
     write_line("  openark-panel serve [port] [db_path] [owner_session_token] [static_dir] [friends_json_path]")
     write_line("    env: OPENARK_ARK_DIR=<dir>  OPENARK_API_TOKEN=<tok>  OPENARK_GOOGLE_OAUTH_JSON=<path>  OPENARK_LIVE_SERVERS_CONFIG=<path>  OPENARK_HOST_MODE=live|mock")
+    write_line("    bootstrap env (fresh DB only): OPENARK_CLUSTER_NAME=<name>  OPENARK_SERVER_PASSWORD=<pw>  OPENARK_ADMIN_PASSWORD=<pw>  OPENARK_FRIENDS_SALT=<hex16..64>")
     write_line("  openark-panel migrate <legacy_ark_dir> <db_path>")
     write_line("  openark-panel check-token <salt> <steam_id>")
     write_line("  openark-panel rcon <ipv4> <port> <password> <command>")
@@ -67,8 +68,8 @@ priv fn load_api_token(ark_dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
     ""
 }
 
-priv fn seed_maps_from_config_or_default() needs { sql.Db, HostOps, std.sys.Env, std.sys.Stdio } {
-    if std.sys.Env.var("OPENARK_LIVE_SERVERS_CONFIG") is .Some(cfg_path) {
+pub fn seed_maps_from_config_or_default(allow_mock_sample: bool) needs { sql.Db, HostOps, PanelEnv, std.sys.Stdio } {
+    if PanelEnv.var("OPENARK_LIVE_SERVERS_CONFIG") is .Some(cfg_path) {
         if !cfg_path.trim().is_empty() {
             match (try HostOps.load_live_servers(cfg_path)) {
                 .Ok(specs) => {
@@ -96,6 +97,9 @@ priv fn seed_maps_from_config_or_default() needs { sql.Db, HostOps, std.sys.Env,
             }
         }
     }
+    if !allow_mock_sample {
+        return
+    }
     let existing_maps = match (try list_maps()) {
         .Ok(m) => m,
         .Err(_) => [],
@@ -108,7 +112,7 @@ priv fn seed_maps_from_config_or_default() needs { sql.Db, HostOps, std.sys.Env,
             enabled: 1i64,
             rcon_host: "127.0.0.1",
             rcon_port: 27020i64,
-            rcon_password: "AdminSecretPW",
+            rcon_password: "",
             ram_mb: 3200i64,
             cpu_percent: 12i64,
             uptime_s: 3600i64,
@@ -179,6 +183,7 @@ priv fn serve_panel_bound(
     })?
     defer handle.release()
 
+    let bootstrap_env = bootstrap_env_snapshot()
     if host_mode == "mock" {
         let shared_cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
         defer std.sync.Shared.release_mutex<StatusCacheState>(move shared_cache)
@@ -200,13 +205,15 @@ priv fn serve_panel_bound(
             http.WorkerLane.None,
             http.PipeLane.None,
         } {
-            seed_maps_from_config_or_default()
+            provide { PanelEnvVars(bootstrap_env) } {
+                seed_maps_from_config_or_default(true)
+            }
             run_bound_server(move srv, watcher, port, db_path, static_dir)
         }
     }
 
-    provide { HostOpsLive } {
-        seed_maps_from_config_or_default()
+    provide { HostOpsLive, PanelEnvVars(bootstrap_env) } {
+        seed_maps_from_config_or_default(false)
     }
     let targets = load_poll_targets_from_db()
     let shared_cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state(move targets))
@@ -445,8 +452,17 @@ pub fn main() -> u8 {
 
             let exit_code: u8 = match (try {
                 provide { sql.sqlite.Open(db_path, .{}) } {
-                    match (try seed_defaults("OpenARK Cluster", "ClusterSecretPW", "0123456789abcdef")) {
-                        .Ok(_) => (),
+                    let boot_env = bootstrap_env_snapshot()
+                    match (try {
+                        provide { PanelEnvVars(boot_env) } {
+                            seed_bootstrap_defaults()?
+                        }
+                    }) {
+                        .Ok(report) => {
+                            if report.generated_server_password || report.generated_admin_password || report.generated_friends_salt {
+                                std.sys.Stdio.eprintln("initialized fresh panel DB ($db_path) with randomly generated cluster credentials (view/change as Owner in panel or set OPENARK_SERVER_PASSWORD / OPENARK_ADMIN_PASSWORD / OPENARK_FRIENDS_SALT before init)")
+                            }
+                        }
                         .Err(e) => {
                             std.sys.Stdio.eprintln("init failed: ${std.text.show(e)}")
                             return 1u8

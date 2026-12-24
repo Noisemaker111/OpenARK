@@ -316,7 +316,87 @@ pub fn get_config(key: str) -> Option<str> needs { sql.Db } fails { StoreError }
     }
 }
 
-pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs { sql.Db } fails { StoreError } {
+@derive(Copy, Eq, Show)
+pub struct BootstrapSeedReport {
+    pub generated_server_password: bool,
+    pub generated_admin_password: bool,
+    pub generated_friends_salt: bool,
+}
+
+/// Captures only the environment variables used during one-time DB bootstrap so credentials
+/// are never retained in long-lived worker snapshots.
+pub fn bootstrap_env_snapshot() -> Vec<(str, str)> needs { std.sys.Env } {
+    let names = [
+        "OPENARK_CLUSTER_NAME",
+        "OPENARK_SERVER_PASSWORD",
+        "OPENARK_ADMIN_PASSWORD",
+        "OPENARK_FRIENDS_SALT",
+        "OPENARK_LIVE_SERVERS_CONFIG",
+    ]
+    let out: Vec<(str, str)> = []
+    for i in 0u64..names.len() {
+        if std.sys.Env.var(names[i]) is .Some(value) {
+            out.push((names[i].clone(), value))
+        }
+    }
+    out
+}
+
+/// Seeds missing cluster config on a fresh DB without hardcoded secrets.
+/// Reads `OPENARK_CLUSTER_NAME`, `OPENARK_SERVER_PASSWORD`, `OPENARK_ADMIN_PASSWORD`,
+/// and `OPENARK_FRIENDS_SALT` from `PanelEnv` when set; otherwise generates high-entropy
+/// random hex values via `std.sys.Random` only for keys not already present in SQLite.
+pub fn seed_bootstrap_defaults() -> BootstrapSeedReport needs { sql.Db, PanelEnv, std.sys.Random } fails { StoreError } {
+    init_schema()?
+    let cluster_name = match PanelEnv.var("OPENARK_CLUSTER_NAME") {
+        .Some(v) if !v.trim().is_empty() => v.trim(),
+        _ => "OpenARK Cluster",
+    }
+    let gen_server = false
+    let server_pw = if get_config(CFG_SERVER_PASSWORD)? is .Some(existing) {
+        existing
+    } else {
+        match PanelEnv.var("OPENARK_SERVER_PASSWORD") {
+            .Some(v) => v.trim(),
+            .None => {
+                gen_server = true
+                random_token_hex(12u64)?
+            }
+        }
+    }
+    let gen_admin = false
+    let admin_pw = if get_config(CFG_ADMIN_PASSWORD)? is .Some(existing) {
+        existing
+    } else {
+        match PanelEnv.var("OPENARK_ADMIN_PASSWORD") {
+            .Some(v) if !v.trim().is_empty() => v.trim(),
+            _ => {
+                gen_admin = true
+                random_token_hex(16u64)?
+            }
+        }
+    }
+    let gen_salt = false
+    let salt = if get_config(CFG_FRIENDS_SALT)? is .Some(existing) {
+        existing
+    } else {
+        match PanelEnv.var("OPENARK_FRIENDS_SALT") {
+            .Some(v) if valid_salt(v.trim()) => v.trim(),
+            _ => {
+                gen_salt = true
+                random_token_hex(16u64)?
+            }
+        }
+    }
+    seed_defaults(cluster_name, server_pw, admin_pw, salt)?
+    BootstrapSeedReport {
+        generated_server_password: gen_server,
+        generated_admin_password: gen_admin,
+        generated_friends_salt: gen_salt,
+    }
+}
+
+pub fn seed_defaults(cluster_name: str, server_password: str, admin_password: str, salt: str) needs { sql.Db } fails { StoreError } {
     init_schema()?
     if get_config(CFG_CLUSTER_NAME)? is .None {
         set_config(CFG_CLUSTER_NAME, cluster_name)?
@@ -328,7 +408,7 @@ pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs {
         set_config(CFG_SERVER_PASSWORD, server_password)?
     }
     if get_config(CFG_ADMIN_PASSWORD)? is .None {
-        set_config(CFG_ADMIN_PASSWORD, "AdminSecretPW")?
+        set_config(CFG_ADMIN_PASSWORD, admin_password)?
     }
     if get_config(CFG_EXTRA_ARGS)? is .None {
         set_config(CFG_EXTRA_ARGS, "-NoBattlEye")?

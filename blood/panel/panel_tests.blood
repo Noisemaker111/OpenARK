@@ -159,7 +159,7 @@ priv fn first_entry_status(reply: CmdReply) -> str { vstr(vget(reply.body, "entr
 
 priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { StoreError, std.sys.IoError } {
     let now = now_unix_s()
-    seed_defaults("TestCluster", "SecretJoinPW", TEST_SALT)?
+    seed_defaults("TestCluster", "SecretJoinPW", "TestAdminPW", TEST_SALT)?
     create_full_session("owner-tok", "Jon", ROLE_OWNER, now, .None, .None)?
     create_full_session("kept-tok", "OldPal", ROLE_KEPT_FRIEND, now, .None, .None)?
     create_full_session("friend-tok", "NewFriend", ROLE_FRIEND, now, .None, .None)?
@@ -447,7 +447,7 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         provide { sql.sqlite.Memory } {
             let now = now_unix_s()
-            seed_defaults("Ask113Cluster", "ClusterPW", TEST_SALT)?
+            seed_defaults("Ask113Cluster", "ClusterPW", "TestAdminPW", TEST_SALT)?
             upsert_map(MapRecord {
                 map: "TheIsland",
                 title: "The Island",
@@ -696,7 +696,7 @@ test "Google OAuth2/PKCE flow, RFC 7636 challenge, state/TTL/replay checks, invi
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         provide { sql.sqlite.Memory } {
             let now = now_unix_s()
-            seed_defaults("OAuthCluster", "JoinPW", TEST_SALT)?
+            seed_defaults("OAuthCluster", "JoinPW", "TestAdminPW", TEST_SALT)?
             upsert_person_record(PersonRecord {
                 id: "owner",
                 name: "Jon",
@@ -1239,7 +1239,7 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                 provide { http.Call.Loopback } {
                     let c = PanelApi.Client { base: "http://local" }
                     let bearer: Option<str> = .Some("Bearer $TEST_API_TOKEN")
-                    let rep_tok = telemetry_token("cluster-xyz", "AdminSecretPW")
+                    let rep_tok = telemetry_token("cluster-xyz", "TestAdminPW")
 
                     // 1. Client feed & precompressed .dll.gz fast path + on-the-fly fallback
                     let latest = c.client_payload_latest(.None)?
@@ -1497,7 +1497,7 @@ test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         provide { sql.sqlite.Open("/panel-test.db", .{}) } {
-            seed_defaults("MemFsCluster", "JoinPW", TEST_SALT)?
+            seed_defaults("MemFsCluster", "JoinPW", "TestAdminPW", TEST_SALT)?
             create_full_session("owner-mem", "Owner", ROLE_OWNER, now_unix_s(), .None, .None)?
             let _ = upsert_allowed_friend(ALICE_ID, "AliceMem", "Owner", now_unix_s())?
         }
@@ -1638,7 +1638,7 @@ test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth,
         std.sys.write_text("/shadow/maps/TheIsland/map-atlas.json", "{\"version\":2,\"dinos\":[]}")?
 
         provide { sql.sqlite.Open(":memory:", .{}) } {
-            seed_defaults("ShadowCluster", "JoinPW", "0123456789abcdef")?
+            seed_defaults("ShadowCluster", "JoinPW", "TestAdminPW", "0123456789abcdef")?
             set_config(CFG_PUBLIC_HOST, "play.shadow.test")?
             set_config(CFG_GAME_PORT, "7777")?
             set_config(CFG_QUERY_PORT, "27015")?
@@ -1846,7 +1846,7 @@ test "Persistent multi-client SSE stream pushes heartbeats, live status updates 
     } {
         provide { sql.sqlite.Memory } {
             let now = now_unix_s()
-            seed_defaults("SseCluster", "JoinPW", TEST_SALT)?
+            seed_defaults("SseCluster", "JoinPW", "TestAdminPW", TEST_SALT)?
             upsert_map(MapRecord {
                 map: "TheIsland",
                 title: "The Island",
@@ -2010,7 +2010,7 @@ test "v1 CLI table/status/players/backup and hub overview parity" {
     provide { std.sys.Host } {
         provide { std.sys.MemFs } {
             provide { sql.sqlite.Open("/v1-parity.db", .{}) } {
-                seed_defaults("Noisemakerjon", "JoinPW", "0123456789abcdef")?
+                seed_defaults("Noisemakerjon", "JoinPW", "TestAdminPW", "0123456789abcdef")?
                 upsert_map(MapRecord {
                     map: "TheIsland",
                     title: "The Island",
@@ -2066,6 +2066,94 @@ test "v1 CLI table/status/players/backup and hub overview parity" {
                     assert waited.status == 200u16 && vbool(waited.body, "running") == .Some(false)
                 }
             }
+        }
+    }
+}
+
+test "bootstrap defaults generate unique random secrets on fresh DB, respect env overrides, and never seed hardcoded RCON passwords" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live, std.sys.Stdio.Null } {
+        let first_server = ""
+        let first_admin = ""
+        let first_salt = ""
+
+        provide { sql.sqlite.Memory } {
+            let r1 = provide { PanelEnvVars([]) } {
+                seed_bootstrap_defaults()?
+            }
+            assert r1.generated_server_password
+            assert r1.generated_admin_password
+            assert r1.generated_friends_salt
+
+            let spw = get_config(CFG_SERVER_PASSWORD)? ?? ""
+            let apw = get_config(CFG_ADMIN_PASSWORD)? ?? ""
+            let salt = get_config(CFG_FRIENDS_SALT)? ?? ""
+            assert spw.len() == 24u64
+            assert apw.len() == 32u64
+            assert valid_salt(salt)
+            assert spw != "ClusterSecretPW" && spw != "AdminSecretPW"
+            assert apw != "AdminSecretPW" && apw != "ClusterSecretPW"
+            assert salt != "0123456789abcdef"
+            assert spw != apw
+            first_server = spw.clone()
+            first_admin = apw.clone()
+            first_salt = salt.clone()
+
+            // Re-running bootstrap on an initialized DB preserves existing secrets untouched.
+            let r2 = provide { PanelEnvVars([]) } {
+                seed_bootstrap_defaults()?
+            }
+            assert !r2.generated_server_password
+            assert !r2.generated_admin_password
+            assert !r2.generated_friends_salt
+            assert get_config(CFG_SERVER_PASSWORD)? == .Some(first_server.clone())
+            assert get_config(CFG_ADMIN_PASSWORD)? == .Some(first_admin.clone())
+            assert get_config(CFG_FRIENDS_SALT)? == .Some(first_salt.clone())
+
+            // Live map seeding without config inserts no fake sample server row.
+            provide { HostOpsDbMock, PanelEnvVars([]) } {
+                seed_maps_from_config_or_default(false)
+            }
+            assert list_maps()?.is_empty()
+
+            // Mock sample seeding inserts a sample row with an empty RCON password, never a fixed secret.
+            provide { HostOpsDbMock, PanelEnvVars([]) } {
+                seed_maps_from_config_or_default(true)
+            }
+            let mock_maps = list_maps()?
+            assert mock_maps.len() == 1u64
+            assert mock_maps[0u64].rcon_password == ""
+        }
+
+        // A second fresh DB generates distinct random credentials.
+        provide { sql.sqlite.Memory } {
+            let r3 = provide { PanelEnvVars([]) } {
+                seed_bootstrap_defaults()?
+            }
+            assert r3.generated_server_password && r3.generated_admin_password && r3.generated_friends_salt
+            assert get_config(CFG_SERVER_PASSWORD)? != .Some(first_server)
+            assert get_config(CFG_ADMIN_PASSWORD)? != .Some(first_admin)
+            assert get_config(CFG_FRIENDS_SALT)? != .Some(first_salt)
+        }
+
+        // Explicit env vars override generated values (including empty server password for open servers).
+        provide { sql.sqlite.Memory } {
+            let r4 = provide {
+                PanelEnvVars([
+                    ("OPENARK_CLUSTER_NAME", "EnvCluster"),
+                    ("OPENARK_SERVER_PASSWORD", ""),
+                    ("OPENARK_ADMIN_PASSWORD", "EnvProvidedAdminValue"),
+                    ("OPENARK_FRIENDS_SALT", "fedcba9876543210"),
+                ])
+            } {
+                seed_bootstrap_defaults()?
+            }
+            assert !r4.generated_server_password
+            assert !r4.generated_admin_password
+            assert !r4.generated_friends_salt
+            assert get_config(CFG_CLUSTER_NAME)? == .Some("EnvCluster")
+            assert get_config(CFG_SERVER_PASSWORD)? == .Some("")
+            assert get_config(CFG_ADMIN_PASSWORD)? == .Some("EnvProvidedAdminValue")
+            assert get_config(CFG_FRIENDS_SALT)? == .Some("fedcba9876543210")
         }
     }
 }
