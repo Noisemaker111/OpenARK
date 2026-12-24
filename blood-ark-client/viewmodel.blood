@@ -1458,8 +1458,9 @@ priv fn find_seekfree_raw_texture(
 }
 
 /// Applies cooked diffuse/normal/emissive textures from a `WeaponAssetDescriptor` onto GPU `slot`.
-/// Reads real 3D weapon textures from SeekFree `meshbundle.uasset` when `seekfree_diff_export` is set
-/// (e.g. `Torch_colorize_d`, `Torch_colorize_m`, `torch_N` — never the 2D HUD icon!).
+/// Tries full-resolution standalone `Content/` `.uasset` mips first (2048x2048 on High) and falls
+/// back to SeekFree `meshbundle.uasset` when an `ARK (Stream)` install has not materialized the
+/// standalone texture file on disk (never substituting a 2D HUD icon for a 3D UV map).
 /// @derived UMaterialInstanceConstant PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_d.uasset
 pub fn apply_weapon_descriptor_textures(
     slot: u32,
@@ -1469,8 +1470,71 @@ pub fn apply_weapon_descriptor_textures(
     max_tex: u64,
 ) needs { std.sys.Fs, ArkWgpuHost } {
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
-    let uploaded_sf = false
-    if !desc.seekfree_diff_export.is_empty() && !seekfree_root.is_empty() {
+    let uploaded_diff = false
+    let uploaded_norm = false
+    if !desc.diff_rel.is_empty() {
+        let dpath = std.path.join(content_root, desc.diff_rel)
+        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+        if db_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dtex) {
+                if !desc.mask_rel.is_empty() {
+                    let mpath = std.path.join(content_root, desc.mask_rel)
+                    let mb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
+                    let uploaded_masked = false
+                    if mb_opt is .Some(mb) {
+                        if (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mtex) {
+                            let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
+                            let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
+                            if desc.has_emissive_mask {
+                                let tek_pal = load_tek_rifle_mic_palette(content_root)
+                                let de_rgba = compose_tek_rifle_de_rgba(
+                                    dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
+                                    mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                                    tek_pal.view_of(),
+                                )
+                                let _ = ArkWgpuHost.set_slot_diffuse(
+                                    slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), de_rgba.view_of(),
+                                )
+                                uploaded_masked = true
+                            } else {
+                                let torch_pal = load_torch_mic_palette(content_root)
+                                let tinted = if torch_pal.len() >= 6u64 {
+                                    apply_ark_colorize_mask(
+                                        dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
+                                        mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                                        torch_pal.view_of(),
+                                    )
+                                } else {
+                                    d_rgba
+                                }
+                                let _ = ArkWgpuHost.set_slot_diffuse(
+                                    slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
+                                )
+                                uploaded_masked = true
+                            }
+                        }
+                    }
+                    if !uploaded_masked {
+                        let _ = upload_raw_texture_to_slot(slot, false, dtex)
+                    }
+                } else {
+                    let _ = upload_raw_texture_to_slot(slot, false, dtex)
+                }
+                uploaded_diff = true
+            }
+        }
+    }
+    if !desc.norm_rel.is_empty() {
+        let npath = std.path.join(content_root, desc.norm_rel)
+        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+        if nb_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(ntex) {
+                let _ = upload_raw_texture_to_slot(slot, true, ntex)
+                uploaded_norm = true
+            }
+        }
+    }
+    if (!uploaded_diff || !uploaded_norm) && !desc.seekfree_diff_export.is_empty() && !seekfree_root.is_empty() {
         let mb_path = std.path.join(seekfree_root, MESH_BUNDLE_REL)
         let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
             .Some(open_umap_header(mb_path)?)
@@ -1480,77 +1544,37 @@ pub fn apply_weapon_descriptor_textures(
         match move opened {
             .Some((fd, pkg, file_size)) => {
                 defer std.sys.Fs.close_quiet(move fd)
-                if find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_diff_export, max_tex) is .Some(dtex) {
-                    let m_opt = find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_mask_export, max_tex)
-                    if m_opt is .Some(mtex) {
-                        let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
-                        let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
-                        let torch_pal = load_torch_mic_palette(content_root)
-                        let tinted = if torch_pal.len() >= 6u64 {
-                            apply_ark_colorize_mask(
-                                dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
-                                mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
-                                torch_pal.view_of(),
+                if !uploaded_diff {
+                    if find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_diff_export, max_tex) is .Some(dtex) {
+                        let m_opt = find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_mask_export, max_tex)
+                        if m_opt is .Some(mtex) {
+                            let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
+                            let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
+                            let torch_pal = load_torch_mic_palette(content_root)
+                            let tinted = if torch_pal.len() >= 6u64 {
+                                apply_ark_colorize_mask(
+                                    dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
+                                    mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                                    torch_pal.view_of(),
+                                )
+                            } else {
+                                d_rgba
+                            }
+                            let _ = ArkWgpuHost.set_slot_diffuse(
+                                slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
                             )
                         } else {
-                            d_rgba
+                            let _ = upload_raw_texture_to_slot(slot, false, dtex)
                         }
-                        let _ = ArkWgpuHost.set_slot_diffuse(
-                            slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
-                        )
-                    } else {
-                        let _ = upload_raw_texture_to_slot(slot, false, dtex)
                     }
-                    uploaded_sf = true
                 }
-                if find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_norm_export, max_tex) is .Some(ntex) {
-                    let _ = upload_raw_texture_to_slot(slot, true, ntex)
+                if !uploaded_norm {
+                    if find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_norm_export, max_tex) is .Some(ntex) {
+                        let _ = upload_raw_texture_to_slot(slot, true, ntex)
+                    }
                 }
             }
             .None => {}
-        }
-    }
-    if !uploaded_sf && !desc.diff_rel.is_empty() {
-        let dpath = std.path.join(content_root, desc.diff_rel)
-        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
-        if db_opt is .Some(db) {
-            if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dtex) {
-                if desc.has_emissive_mask && !desc.mask_rel.is_empty() {
-                    let mpath = std.path.join(content_root, desc.mask_rel)
-                    let mb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
-                    let uploaded_de = false
-                    if mb_opt is .Some(mb) {
-                        if (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mtex) {
-                            let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
-                            let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
-                            let tek_pal = load_tek_rifle_mic_palette(content_root)
-                            let de_rgba = compose_tek_rifle_de_rgba(
-                                dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
-                                mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
-                                tek_pal.view_of(),
-                            )
-                            let _ = ArkWgpuHost.set_slot_diffuse(
-                                slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), de_rgba.view_of(),
-                            )
-                            uploaded_de = true
-                        }
-                    }
-                    if !uploaded_de {
-                        let _ = upload_raw_texture_to_slot(slot, false, dtex)
-                    }
-                } else {
-                    let _ = upload_raw_texture_to_slot(slot, false, dtex)
-                }
-            }
-        }
-    }
-    if !uploaded_sf && !desc.norm_rel.is_empty() {
-        let npath = std.path.join(content_root, desc.norm_rel)
-        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
-        if nb_opt is .Some(nb) {
-            if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(ntex) {
-                let _ = upload_raw_texture_to_slot(slot, true, ntex)
-            }
         }
     }
     let rough = if desc.has_emissive_mask { 0.28f32 } else if desc.is_metallic { 0.36f32 } else if desc.has_flame_fx { 0.72f32 } else { 0.62f32 }

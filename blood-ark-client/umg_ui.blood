@@ -3057,10 +3057,11 @@ priv fn umg_decode_texture2d_export_fd(
                     }
                     let .Some((w, h)) = dims_ok else { break }
                     if chosen.is_none() && w <= max_dim && h <= max_dim {
+                        let is_separate_file = (flags & 0x80u32) != 0u32
                         if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
                             let rgba = decode_texture_pixels(fmt, data[inline_start..inline_start + size], w, h)
                             chosen = .Some(TextureMip { width: w, height: h, rgba: move rgba })
-                        } else {
+                        } else if !is_separate_file {
                             let abs_i64 = pkg.bulk_data_start.to_i64() + offset_i64
                             if abs_i64 >= 0i64 && abs_i64.to_u64() + size <= file_size {
                                 let ext_opt: Option<Vec<u8>> = try {
@@ -3160,7 +3161,9 @@ priv fn umg_bind_seekfree_brush_tex(
             let _ = bank.register_decoded_texture(vkey, mip, repeat_uv)
         }
     }
-    brush.resource_path = move vkey
+    if bank.tex_index.contains(lookup_key) {
+        brush.resource_path = move vkey
+    }
 }
 
 /// Recursively decodes a widget node and all nested child `UUserWidget` blueprints (`*_C`) from a SeekFree bundle.

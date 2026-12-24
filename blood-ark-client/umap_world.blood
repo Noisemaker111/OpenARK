@@ -296,6 +296,9 @@ priv fn contains_nocase(haystack: str, needle: str) -> bool {
 /// into one of 4 canonical PBR splat channels:
 /// 0 = Beach Sand, 1 = Jungle Grass, 2 = Dirt / Jungle Floor, 3 = Cliff / Rock.
 pub fn classify_landscape_layer(layer_name: str) -> u8 {
+    if contains_nocase(layer_name, "underwater") || contains_nocase(layer_name, "coral") {
+        return SPLAT_LAYER_SAND
+    }
     if contains_nocase(layer_name, "grass") {
         return SPLAT_LAYER_GRASS
     }
@@ -305,7 +308,6 @@ pub fn classify_landscape_layer(layer_name: str) -> u8 {
         || contains_nocase(layer_name, "pebble")
         || contains_nocase(layer_name, "forest")
         || contains_nocase(layer_name, "twigs")
-        || contains_nocase(layer_name, "coral")
     {
         return SPLAT_LAYER_DIRT
     }
@@ -1171,11 +1173,9 @@ priv fn parse_hism_placements(
         continue()
     }
     let .Some(sidx) = sm_idx else { return 0u64 }
-    // Skip tiny ground-cover grass/pebble clusters if mesh name starts with Grass/DryGrass/SmallRock
-    let mname = pkg.exports[sidx].object_name
-    if mname.starts_with("Grass") || mname.starts_with("DryGrass") || mname.starts_with("SM_RockGravel") {
-        return 0u64
-    }
+    // High-preset [GroundClutterQuality@2] (r.GroundClutterQuality=0.75): stream real Grass, DryGrass,
+    // ferns, bushes, and beach gravel HISM clutter instead of skipping them!
+    let _mname = pkg.exports[sidx].object_name
     // UObject GUID flag (4B) + optional 16B GUID
     let gflag = r.u32(d) catch { Ue4Error { .. } => return 0u64 }
     if gflag != 0u32 { r.skip(16u64) catch { Ue4Error { .. } => return 0u64 } }
@@ -2200,8 +2200,8 @@ pub fn load_island_multitile_vista(
         }
     }
 
-    // Full-vista depth-aware Ocean mesh (161x161 interior + 4500m horizon ring)
-    let oc_n = 161u64
+    // Full-vista depth-aware Ocean mesh (257x257 interior + 4500m horizon ring)
+    let oc_n = 257u64
     let oc_dx = (max_x_m - min_x_m) / (oc_n - 1u64).to_f32()
     let oc_dz = (max_z_m - min_z_m) / (oc_n - 1u64).to_f32()
     let ovb = std.bytes.Bytes.with_capacity((oc_n * oc_n + 8u64) * GPU_VERTEX_STRIDE)
@@ -2217,7 +2217,7 @@ pub fn load_island_multitile_vista(
             let iz = if gz_f < 0.0f32 { 0u64 } else if gz_f.to_u64() >= grid_h { grid_h - 1u64 } else { gz_f.to_u64() }
             let bed_y = heights_m[iz * grid_w + ix]
             let depth_m = sea_y_m - bed_y
-            let clamped_d = if depth_m < -2.0f32 { -2.0f32 } else { depth_m }
+            let clamped_d = if depth_m < 0.0f32 { 0.0f32 } else { depth_m }
             push_gpu_vertex(mut ovb, wx, sea_y_m, wz, 0.0f32, 1.0f32, 0.0f32, ou, ov, clamped_d, 0.0f32, 0.0f32, MAT_OCEAN)
         }
     }
@@ -2572,7 +2572,7 @@ pub fn load_seekfree_umap_instanced_props_validated(
                     static_actor_count += 1u64
                 }
             }
-        } else if cls == "HierarchicalInstancedStaticMeshComponent" && ex.serial_size <= 8_000_000u64 {
+        } else if cls == "HierarchicalInstancedStaticMeshComponent" && ex.serial_size <= 32_000_000u64 {
             let buf_opt: Option<Vec<u8>> = try {
                 .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
             } catch {

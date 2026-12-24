@@ -1223,7 +1223,7 @@ priv fn upload_dino_herd_instances(
         // (`ShooterGame/Content/Maps/TheIslandSubMaps/landscapesublevel.umap` origin `terrain.origin_ue_x/y`, `world_scale = 0.01`).
         let dx_uu = st.px - terrain.origin_ue_x
         let dy_uu = st.py - terrain.origin_ue_y
-        let in_streamed_patch = std.f32.abs(dx_uu) <= 54000.0f32 && std.f32.abs(dy_uu) <= 54000.0f32
+        let in_streamed_patch = std.f32.abs(dx_uu) <= 78000.0f32 && std.f32.abs(dy_uu) <= 78000.0f32
         let wx = if in_streamed_patch { dx_uu * terrain.world_scale } else { st.px * terrain.world_scale }
         let wz = if in_streamed_patch { dy_uu * terrain.world_scale } else { st.py * terrain.world_scale }
         let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
@@ -1381,11 +1381,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         vista.splatmap_h,
         terrain.splatmap_rgba.view_of(),
     )
-    let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.18f32, 0.036f32, 1.05f32)
+    let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.52f32, 0.036f32, 1.05f32)
     let layer_specs: [(str, str); 4] = [
         ("PrimalEarth/Environment/Landscape/Beach/beach_sands_01_d_new.uasset", "PrimalEarth/Environment/Landscape/Beach/beach_sands_01_n.uasset"),
         ("PrimalEarth/Environment/Landscape/Shared/grass01_d.uasset",           "PrimalEarth/Environment/Landscape/Shared/grass01_n.uasset"),
-        ("PrimalEarth/Environment/Landscape/Jungle/ground_leaves01_d.uasset",   "PrimalEarth/Environment/Landscape/Jungle/ground_leaves01_n.uasset"),
+        ("PrimalEarth/Environment/Landscape/Beach/SandsDirt/sandsdirt_d_new.uasset", "PrimalEarth/Environment/Landscape/Beach/SandsDirt/sandsdirt_n.uasset"),
         ("PrimalEarth/Environment/Landscape/Shared/cliffs_01_d.uasset",         "PrimalEarth/Environment/Landscape/Shared/cliffs_01_n.uasset"),
     ]
     let land_tex_loaded = 0u32
@@ -1475,16 +1475,16 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    let max_prop_slots = 920u32
+    let max_prop_slots = 1880u32
     for ui in 0..umap_rels.len() {
         if slot >= max_prop_slots { break }
         let up = std.path.join(dirs.seekfree_root, umap_rels[ui])
         if !umap_fs_exists(up) { continue }
-        // Near primary sublevels get higher mesh budget; neighboring sublevels stream rich forest/cliff HISM
-        let max_meshes_here = if ui < 2u64 { 38u64 } else { 22u64 }
+        // High preset (`[FoliageQuality@2]`, `[ViewDistanceQuality@2]`): stream full dense foliage, ground clutter, rocks, and distant cliffs
+        let max_meshes_here = if ui < 2u64 { 96u64 } else { 56u64 }
         let props_res = try load_seekfree_umap_instanced_props_validated(
             up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu,
-            terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 1200u64, terrain,
+            terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 4500u64, terrain,
         )
         if props_res is .Ok(wp) {
             sublevels_loaded += 1u64
@@ -1882,7 +1882,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             if st.is_dead || st.health <= 0.0f32 { continue }
             let dx_uu = st.px - terrain.origin_ue_x
             let dy_uu = st.py - terrain.origin_ue_y
-            let in_p = std.f32.abs(dx_uu) <= 54000.0f32 && std.f32.abs(dy_uu) <= 54000.0f32
+            let in_p = std.f32.abs(dx_uu) <= 78000.0f32 && std.f32.abs(dy_uu) <= 78000.0f32
             let wx = if in_p { dx_uu * terrain.world_scale } else { st.px * terrain.world_scale }
             let wz = if in_p { dy_uu * terrain.world_scale } else { st.py * terrain.world_scale }
             let ty = terrain.sample_y_m(wx, wz)
@@ -2956,21 +2956,24 @@ pub fn main() -> u8 {
                 width: 1920u32,
                 height: 1080u32,
                 bench_frames: 60u64,
-                max_tex: 1024u64,
+                max_tex: 2048u64,
                 ark_dir: .None,
                 map_name: "TheIsland",
                 has_custom_umaps: false,
-                // Real TheIsland South-East coastline & valley (straddling e5/e4/d5/d4 across 5x5 = 25 landscape tiles!)
+                // Real TheIsland South-East coastline & valley (High preset: full e5/e4/d5/d4 near + far sublevels!)
                 center_ue_x: 232325.0f32,
                 center_ue_y: 226260.0f32,
-                radius_uu: 54000.0f32,
-                prop_radius_uu: 54000.0f32,
+                radius_uu: 78000.0f32,
+                prop_radius_uu: 78000.0f32,
                 near_umap_rel: "Maps/TheIslandSubMaps/e5_near_wip.umap",
                 far_umap_rel: "Maps/TheIslandSubMaps/e5_far_wip.umap",
                 extra_umaps: [
                     "Maps/TheIslandSubMaps/e4_near_wip.umap",
+                    "Maps/TheIslandSubMaps/e4_far_wip.umap",
                     "Maps/TheIslandSubMaps/d5_near_wip.umap",
+                    "Maps/TheIslandSubMaps/d5_far_wip.umap",
                     "Maps/TheIslandSubMaps/d4_near_wip.umap",
+                    "Maps/TheIslandSubMaps/d4_far_wip.umap",
                 ],
                 anim_time: 0.42f32,
                 swing_phase: 0.0f32,

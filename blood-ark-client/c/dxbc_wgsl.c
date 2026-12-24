@@ -496,6 +496,7 @@ enum {
     OP_DCL_INPUT_PS = 98, OP_DCL_INPUT_PS_SGV = 99, OP_DCL_INPUT_PS_SIV = 100,
     OP_DCL_OUTPUT = 101, OP_DCL_OUTPUT_SGV = 102, OP_DCL_OUTPUT_SIV = 103,
     OP_DCL_TEMPS = 104, OP_DCL_INDEXABLE_TEMP = 105, OP_DCL_GLOBAL_FLAGS = 106,
+    OP_GATHER4 = 109,
     OP_DERIV_RTX_COARSE = 122, OP_DERIV_RTX_FINE = 123,
     OP_DERIV_RTY_COARSE = 124, OP_DERIV_RTY_FINE = 125,
     OP_RCP = 129
@@ -1031,8 +1032,20 @@ int ark_dxbc_to_wgsl(
         int sat = ((tok >> 13) & 1u) != 0u;
         uint32_t at = 1;
         uint32_t ext = (tok >> 31) & 1u;
+        int has_tex_off = 0;
+        int tex_off_u = 0, tex_off_v = 0;
         while (ext && at < ilen) {
             uint32_t e = toks[pos + at++];
+            if ((e & 0x3fu) == 1u) {
+                /* D3D10_SB_EXTENDED_OPCODE_SAMPLE_CONTROLS: 4-bit signed immediate texel offsets in [12:9] (U), [16:13] (V) */
+                int u4 = (int)((e >> 9) & 0xfu); if (u4 >= 8) u4 -= 16;
+                int v4 = (int)((e >> 13) & 0xfu); if (v4 >= 8) v4 -= 16;
+                if (u4 != 0 || v4 != 0) {
+                    has_tex_off = 1;
+                    tex_off_u = u4;
+                    tex_off_v = v4;
+                }
+            }
             ext = (e >> 31) & 1u;
         }
         DecOp ops[8];
@@ -1441,6 +1454,21 @@ int ark_dxbc_to_wgsl(
                 emit_tex_sample_args(&sb, &ops[1], dim);
                 sb_printf(&sb, ")%s", sw);
             }
+            emit_assign_close_dst(&sb, &ops[0], sat, m);
+        } else if (op == OP_GATHER4 && nops >= 4u) {
+            uint8_t m = dst_mask_of(&ops[0]);
+            uint32_t tslot = ops[2].idx[0].imm;
+            uint32_t sslot = ops[3].idx[0].imm;
+            uint32_t comp = (ops[3].swiz[0] < 4u) ? ops[3].swiz[0] : 0u;
+            char sw[8];
+            fmt_swiz_for_mask(&ops[2], m, sw);
+            emit_assign_open(&sb, &ops[0], sat, m);
+            sb_printf(&sb, "textureGather(%u, t%u, s%u, ", comp, tslot, sslot);
+            emit_tex_sample_args(&sb, &ops[1], 2u);
+            if (has_tex_off) {
+                sb_printf(&sb, ", vec2<i32>(%d, %d)", tex_off_u, tex_off_v);
+            }
+            sb_printf(&sb, ")%s", sw);
             emit_assign_close_dst(&sb, &ops[0], sat, m);
         } else if (op == OP_LD && nops >= 3u) {
             uint8_t m = dst_mask_of(&ops[0]);
