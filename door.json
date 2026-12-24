@@ -153,6 +153,16 @@
         "XDG_DATA_HOME": "{tmp}/xdg-data"
       },
       "run": "bun test --timeout 30000 {tests}"
+    },
+    {
+      "name": "blood test (server)",
+      "files": "blood-ark-server/**",
+      "run": "node \"$HOME/door/.bin/door.mjs\" blood-test {files}"
+    },
+    {
+      "name": "blood test (cli)",
+      "when": "blood/cli/**",
+      "run": "blood pkg fetch && blood test blood/cli"
     }
   ],
   "leak": {

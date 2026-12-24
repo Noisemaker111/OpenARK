@@ -348,3 +348,16 @@ test "have tokenizer, scorer, and worktree setup kache detection work under MemF
         assert ks.configured
     }
 }
+
+test "a delegated bun script cannot be handed the same work twice" {
+    // `pdb server src` with no index.tsv once ran tools/openark.ts, which ran this CLI again,
+    // which ran tools/openark.ts again: hundreds of processes on the Linux host.
+    let args: Vec<str> = ["pdb", "server", "src", "UWorld::Tick"]
+    let first = delegation_chain("", "tools/openark.ts", args)
+    assert first == .Some("tools/openark.ts pdb server src UWorld::Tick")
+    assert delegation_chain(first ?? "", "tools/openark.ts", args) == .None
+    // A different hop is allowed, and the earlier one is still remembered through it.
+    let second = delegation_chain(first ?? "", "tools/mod.ts", ["dev"])
+    assert second.is_some()
+    assert delegation_chain(second ?? "", "tools/openark.ts", args) == .None
+}

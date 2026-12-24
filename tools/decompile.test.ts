@@ -136,3 +136,12 @@ describe("openark decompile", () => {
     expect(decompileFromProject(tmp, "ShooterGameServer.exe", "foo", "server")).toBeUndefined();
   });
 });
+
+test("the `src` verb openark-cli hands off to answers by itself, even with no decompile at all", () => {
+  const engine = mkdtempSync(join(tmpdir(), "no-engine-"));
+  const p = Bun.spawnSync([process.execPath, join(ROOT, "tools", "decompile.ts"), "src", "server", "UWorld::Tick"], {
+    env: { ...process.env, OPENARK_ENGINE: engine }, stdout: "pipe", stderr: "pipe", timeout: 20_000,
+  });
+  expect(String(p.stderr)).toContain("no server decompile at");
+  expect(p.exitCode).toBe(1);
+});

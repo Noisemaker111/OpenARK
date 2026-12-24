@@ -802,7 +802,32 @@ pub fn run_ssh_inherit(remote_cmd: str) -> Option<u8> needs { std.sys.Env, std.s
     run_proc_inherit("ssh", argv, "", .None)
 }
 
+/// The Bun scripts this process tree was delegated to, one `script args` per line. The children
+/// inherit it, so a script that calls back into this CLI cannot be handed the same work twice.
+pub const DELEGATED_ENV: str = "OPENARK_DELEGATED"
+
+/// The chain after delegating to `script_rel script_args`, or `.None` when that exact hop is
+/// already in `prior`: running it again would spawn processes without end.
+pub fn delegation_chain(prior: str, script_rel: str, script_args: Vec<str>) -> Option<str> {
+    let hop = "$script_rel ${std.text.join(script_args, " ")}"
+    if prior.is_empty() {
+        return .Some(hop)
+    }
+    let hops = prior.split("\n")
+    for i in 0u64..hops.len() {
+        if hops[i] == hop {
+            return .None
+        }
+    }
+    .Some("$prior\n$hop")
+}
+
 pub fn run_bun_script(root: str, script_rel: str, script_args: Vec<str>, cwd: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let prior = std.sys.Env.var(DELEGATED_ENV) ?? ""
+    let .Some(chain) = delegation_chain(prior, script_rel, script_args) else {
+        std.sys.Stdio.eprintln("delegation loop: bun $script_rel ${std.text.join(script_args, " ")} came back to openark-cli; stopping (chain: ${prior.replace("\n", " -> ")})")
+        return 1u8
+    }
     let script = std.path.join(root, script_rel)
     if !hygiene_exists(script) {
         std.sys.Stdio.eprintln("script missing: $script")
@@ -814,7 +839,10 @@ pub fn run_bun_script(root: str, script_rel: str, script_args: Vec<str>, cwd: st
         argv.push(script_args[i].clone())
     }
     let caller = caller_cwd()
-    let env = env_with_override("OPENARK_CALLER_CWD", caller)
+    let overrides: Map<str, str> = Map.new()
+    overrides.insert("OPENARK_CALLER_CWD", caller)
+    overrides.insert(DELEGATED_ENV.clone(), move chain)
+    let env = env_with_map(overrides)
     match run_proc_inherit(bun_bin, argv, cwd, .Some(env)) {
         .Some(c) => c,
         .None => {

@@ -428,7 +428,10 @@ async function main(args: string[]): Promise<number> {
     return resume(rest[0]!, rest[1] === "--smoke");
   if (verb === "gen") return gen(rest[0] ?? "server");
   if (verb === "where") return where();
-  console.error("usage: openark decompile gen [server|client] | resume <client|server> [--smoke] | range <target> <first> <stop> | collect <target> <result-dir> <first> <stop> <total> | audit <client|server> | retry <client|server> | where");
+  // The reader openark-cli hands `pdb <target> src` to when it has no index.tsv. It must stay a leaf.
+  if (verb === "src" && rest.length >= 2 && (rest[0] === "client" || rest[0] === "server"))
+    return printSource(rest[0], rest.slice(1).join(" "));
+  console.error("usage: openark decompile gen [server|client] | resume <client|server> [--smoke] | range <target> <first> <stop> | collect <target> <result-dir> <first> <stop> <total> | audit <client|server> | retry <client|server> | src <client|server> <function> | where");
   return 2;
 }
 

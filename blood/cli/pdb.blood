@@ -426,8 +426,10 @@ priv fn cmd_pdb_src(root: str, target: str, query: str) -> u8 needs { std.sys.En
     let dir = std.path.join(eng, "decompile/$target")
     let index_path = std.path.join(dir, "index.tsv")
     if !hygiene_exists(index_path) {
-        // Fall back to TS `openark-pdb.ts` if checkpoint/Ghidra project fallback is needed.
-        return run_bun_script(root, "tools/openark.ts", ["pdb", target.clone(), "src", query.clone()], root)
+        // Checkpoints and the kept Ghidra project are read by tools/decompile.ts, which never
+        // calls this CLI back. `tools/openark.ts pdb` does, so naming it here forks forever.
+        std.sys.Stdio.eprintln("pdb $target src: no index.tsv in $dir; asking tools/decompile.ts for checkpoints or the kept Ghidra project")
+        return run_bun_script(root, "tools/decompile.ts", ["src", target.clone(), query.clone()], root)
     }
     let raw = std.sys.Fs.read_text(index_path) catch {
         std.sys.IoError { .. } => {
