@@ -7,19 +7,19 @@ pub const HOST_REFLECT_SDK: str = "/srv/ark/sdk/linux-reflect-sdk.json"
 pub fn pdb_usage() -> str {
     let lines: Vec<str> = [
         "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
-        "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (binary-decompile when installed, else Ghidra)",
+        "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (native binary-decompile, zero Java)",
         "           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
         "  sym      function+offset for each RVA (crash frames)",
         "           e.g. openark pdb client sym 0x22a45f8",
-        "  disasm   disassembly with calls/strings named",
-        "           e.g. openark pdb payload disasm 0xa860 1 --lines 20",
-        "  fields   class layout: fields, offsets, sizes, virtuals",
+        "  disasm   disassembly with calls/strings named (native binary-decompile)",
+        "           e.g. openark pdb client disasm AActor::SetOwner --lines 20",
+        "  fields   class layout: fields, offsets, sizes, inheritance (native binary-decompile)",
         "           e.g. openark pdb client fields APrimalDinoCharacter --match Health",
-        "  symbols  symbol names containing text (binary-decompile, else like search)",
+        "  symbols  symbol names containing text (native binary-decompile)",
         "           e.g. openark pdb server symbols SetOwner --limit 20",
-        "  struct   a type as C++ with byte offsets (binary-decompile, else like fields)",
+        "  struct   a type as C++ with byte offsets (native binary-decompile)",
         "           e.g. openark pdb server struct FVector",
-        "  search   FUNCTION names matching text (--class C: only C::...); fields: use fields, globals: xrefs",
+        "  search   symbol/function names matching text (--class C: only C::..., native binary-decompile)",
         "           e.g. openark pdb client search Emote --class AShooterPlayerController",
         "  callers  who calls a function (+ vtable slots it fills)",
         "           e.g. openark pdb server callers AShooterGameMode::SaveWorld",
@@ -43,7 +43,7 @@ pub fn pdb_usage() -> str {
         "           e.g. openark pdb server-linux classes --match TrueSky",
         "  prologue first bytes at a Linux address or function, as a Rust &[u8] const for a hook",
         "           e.g. openark pdb server-linux prologue UNetDriver::TickFlush --len 16",
-        "openark pdb where     which pdbscan, PDB and image each target resolves to",
+        "openark pdb where     which binary-decompile, runtime-hook, pdbscan, PDB and image each target resolves to",
         "--out <file> writes the output to a file instead of the terminal.",
         "`server` = the Windows ShooterGameServer.pdb (PE RVAs, MSVC layout). Linux code needs `server-linux`.",
     ]
@@ -277,6 +277,8 @@ priv fn plan_pdb(root: str, target: str) -> PdbPlan needs { std.sys.Env, std.sys
 }
 
 priv fn print_pdb_where(root: str, wants_json: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let bd_bin = find_binary_decompile()
+    let rh_bin = find_runtime_hook()
     let targets: Vec<str> = ["client", "server", "payload"]
     let rows: Vec<PdbPlan> = []
     for i in 0u64..targets.len() {
@@ -293,20 +295,32 @@ priv fn print_pdb_where(root: str, wants_json: bool) -> u8 needs { std.sys.Env, 
             out.push_str(",\"pdb\":"); push_json_str(mut out, r.pdb)
             out.push_str(",\"image\":")
             match r.image { .Some(img) => push_json_str(mut out, img), .None => out.push_str("null") }
+            out.push_str(",\"binary_decompile\":")
+            match bd_bin { .Some(b) => push_json_str(mut out, b), .None => out.push_str("null") }
             out.push_str(",\"problem\":")
             match r.problem { .Some(p) => push_json_str(mut out, p), .None => out.push_str("null") }
             out.push_byte(125u8)
         }
         out.push_str(",{\"target\":\"server-linux\",\"where\":\"host\",\"pdb\":")
         push_json_str(mut out, "$VPS_PDBSCAN ($LINUX_ELF)")
-        out.push_str(",\"image\":null,\"problem\":null}]")
+        out.push_str(",\"image\":null,\"binary_decompile\":null,\"problem\":null}]")
         let raw = out.to_str() catch { std.Malformed { .. } => "[]" }
         write_line(std.json.format_pretty_with(raw, std.json.PrettyOptions { indent: 1u64 }) catch { std.json.Bad { .. } => raw })
         return 0u8
     }
+    let bd_label = match bd_bin { .Some(b) => b.clone(), .None => "not installed" }
+    let rh_label = match rh_bin { .Some(b) => b.clone(), .None => "not installed" }
+    write_line("${pad_right("decompiler", 13u64)} binary-decompile ($bd_label)")
+    write_line("${pad_right("runtime-hook", 13u64)} runtime-hook ($rh_label)")
     for i in 0u64..rows.len() {
         let r = rows[i]
-        let via = if r.where_loc == "host" { "on the game host via openark vps cmd" } else { "pdbscan ${r.pdbscan_bin}" }
+        let via = if r.where_loc == "host" {
+            "on the game host via openark vps cmd"
+        } else if bd_bin.is_some() && r.image.is_some() {
+            "binary-decompile; fallback pdbscan ${r.pdbscan_bin}"
+        } else {
+            "pdbscan ${r.pdbscan_bin}"
+        }
         let img_str = match r.image { .Some(img) => " + ${basename(img)}", .None => "" }
         let prob_str = match r.problem { .Some(p) => "\n              ${p.replace("\n", "\n              ")}", .None => "" }
         write_line("${pad_right(r.target, 13u64)} ${r.pdb}$img_str  ($via)$prob_str")
@@ -844,25 +858,391 @@ priv fn run_pdb_linux(root: str, rest: Vec<str>, wants_json: bool) -> u8 needs {
     0u8
 }
 
-/// The checkout whose tools/pdb-fast.ts answers: `root`, a folder above it, else the main one.
-/// None keeps the paths below, as does a machine without binary-decompile.
-priv fn fast_root(root: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    if (std.sys.Env.var("OPENARK_BINARY_DECOMPILE") ?? "") == "off" || find_on_path("binary-decompile").is_none() {
+/// Resolves `binary-decompile` (respecting OPENARK_BINARY_DECOMPILE=off|<path>).
+pub fn find_binary_decompile() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("OPENARK_BINARY_DECOMPILE") is .Some(v) {
+        let trimmed = v.trim()
+        if trimmed == "off" { return .None }
+        if !trimmed.is_empty() { return .Some(trimmed) }
+    }
+    if find_on_path("binary-decompile") is .Some(p) {
+        return .Some(p)
+    }
+    let home = home_dir()
+    if !home.is_empty() {
+        let cand = std.path.join(home, ".local/bin/binary-decompile${std.os.EXE_SUFFIX}")
+        if hygiene_exists(cand) { return .Some(cand) }
+    }
+    .None
+}
+
+/// Resolves `runtime-hook` (respecting OPENARK_RUNTIME_HOOK=<path>).
+pub fn find_runtime_hook() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("OPENARK_RUNTIME_HOOK") is .Some(v) {
+        let trimmed = v.trim()
+        if !trimmed.is_empty() { return .Some(trimmed) }
+    }
+    if find_on_path("runtime-hook") is .Some(p) {
+        return .Some(p)
+    }
+    let home = home_dir()
+    if !home.is_empty() {
+        let cand = std.path.join(home, ".local/bin/runtime-hook${std.os.EXE_SUFFIX}")
+        if hygiene_exists(cand) { return .Some(cand) }
+    }
+    .None
+}
+
+pub struct FastImage {
+    pub exe: str,
+    pub pdb: str,
+}
+
+/// Finds the matching exe/dll + pdb pair for `client`, `server`, or `payload`.
+priv fn resolve_fast_image(root: str, target: str) -> Option<FastImage> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if target == "payload" {
+        let main_dir = main_checkout(root)
+        let found = local_pdb("payload", PdbSearchDirs { repo: root.clone(), main_dir: main_dir, ark_dir: "" })
+        let .Some(pdb) = found.pdb else { return .None }
+        let .Some(exe) = image_for_pdb(pdb) else { return .None }
+        return .Some(FastImage { exe: exe, pdb: pdb })
+    }
+    let stem = if target == "client" { "ShooterGame" } else if target == "server" { "ShooterGameServer" } else { return .None }
+    let dirs: Vec<str> = []
+    if std.sys.Env.var("ARK_DIR") is .Some(d) {
+        if !d.is_empty() { dirs.push(d) }
+    }
+    let ark_dir = resolve_ark_dir()
+    if !ark_dir.is_empty() { dirs.push(ark_dir) }
+    let home = home_dir()
+    if !home.is_empty() { dirs.push(std.path.join(home, ".openark/ase-dev/ARK")) }
+    dirs.push("/srv/ark/server")
+    for i in 0u64..dirs.len() {
+        let base = std.path.join(dirs[i], "ShooterGame/Binaries/Win64/$stem")
+        let exe = "$base.exe"
+        let pdb = "$base.pdb"
+        if hygiene_exists(exe) && hygiene_exists(pdb) {
+            return .Some(FastImage { exe: exe, pdb: pdb })
+        }
+    }
+    .None
+}
+
+pub struct FastCandidate {
+    pub address: str,
+    pub line: str,
+}
+
+/// Parses `  0x<address>  <name>` candidate lines from binary-decompile stderr.
+pub fn parse_fast_candidates(err: str) -> Vec<FastCandidate> {
+    let out: Vec<FastCandidate> = []
+    let lines = err.split("\n")
+    for i in 0u64..lines.len() {
+        let raw = strip_cr(lines[i])
+        if raw.is_empty() || (raw.byte(0u64) != 32u8 && raw.byte(0u64) != 9u8) {
+            continue
+        }
+        let trimmed = raw.trim()
+        if !(trimmed.starts_with("0x") || trimmed.starts_with("0X")) {
+            continue
+        }
+        let sp: u64 = 0u64
+        while sp < trimmed.len() && trimmed.byte(sp) != 32u8 && trimmed.byte(sp) != 9u8 {
+            sp += 1u64
+        }
+        if sp <= 2u64 || sp >= trimmed.len() {
+            continue
+        }
+        let addr = trimmed[0u64..sp].clone()
+        if parse_hex_u64(addr).is_none() {
+            continue
+        }
+        let name = trimmed[sp..trimmed.len()].clone().trim()
+        if name.is_empty() {
+            continue
+        }
+        out.push(FastCandidate { address: addr.clone(), line: "$addr  $name" })
+    }
+    out
+}
+
+pub struct FastQuerySpec {
+    pub argv: Vec<str>,
+    pub match_filter: Option<str> = .None,
+    pub keep_struct_headers: bool = false,
+    pub post_limit: Option<u64> = .None,
+}
+
+/// Maps `openark pdb <target> <verb> <args...>` to `binary-decompile` argv.
+/// Returns `.None` when the request uses pdbscan-only flags (e.g. `--context`, multi-fn disasm).
+pub fn build_fast_query(verb: str, rest: Vec<str>, exe: str, pdb: str, wants_json: bool) -> Option<FastQuerySpec> {
+    if verb != "struct" && verb != "fields" && verb != "symbols" && verb != "search" && verb != "disasm" {
         return .None
     }
-    let dir = resolve_path_from(caller_cwd(), root)
-    for _ in 0u64..8u64 {
-        if hygiene_exists(std.path.join(dir, "tools/pdb-fast.ts")) {
-            return .Some(dir)
+    let pos: Vec<str> = []
+    let limit_opt: Option<u64> = .None
+    let match_opt: Option<str> = .None
+    let class_opt: Option<str> = .None
+    let i: u64 = 1u64
+    while i < rest.len() {
+        let a = rest[i]
+        if (a == "--out") && i + 1u64 < rest.len() {
+            i += 2u64
+            continue
         }
-        let up = path_parent(dir)
-        if up.is_empty() || up == dir {
-            break
+        if a.starts_with("--out=") {
+            i += 1u64
+            continue
         }
-        dir = up
+        if (a == "--limit" || a == "--lines" || a == "--count") && i + 1u64 < rest.len() {
+            let is_sym = verb == "symbols" || verb == "search"
+            let is_dis = verb == "disasm"
+            if (is_sym && a == "--limit") || (is_dis && (a == "--lines" || a == "--count")) {
+                let .Some(n) = parse_u64_opt(rest[i + 1u64]) else { return .None }
+                limit_opt = .Some(n)
+                i += 2u64
+                continue
+            }
+            return .None
+        }
+        if a == "--match" && (verb == "struct" || verb == "fields") && !wants_json && i + 1u64 < rest.len() {
+            match_opt = .Some(rest[i + 1u64].clone())
+            i += 2u64
+            continue
+        }
+        if a == "--class" && (verb == "symbols" || verb == "search") && !wants_json && i + 1u64 < rest.len() {
+            class_opt = .Some(rest[i + 1u64].clone())
+            i += 2u64
+            continue
+        }
+        if a.starts_with("--") {
+            return .None
+        }
+        pos.push(a.clone())
+        i += 1u64
     }
-    let main = std.path.join(home_dir(), "Projects/OpenARK")
-    if hygiene_exists(std.path.join(main, "tools/pdb-fast.ts")) { .Some(main) } else { .None }
+    if pos.len() != 1u64 {
+        return .None
+    }
+    let what = pos[0u64].clone()
+    if verb == "struct" || verb == "fields" {
+        let argv: Vec<str> = ["struct", pdb.clone(), what]
+        if wants_json { argv.push("--json") }
+        return .Some(FastQuerySpec { argv: argv, match_filter: match_opt, keep_struct_headers: true })
+    }
+    if verb == "symbols" || verb == "search" {
+        if class_opt is .Some(cls) {
+            let argv: Vec<str> = ["symbols", pdb.clone(), "--filter", "$cls::"]
+            return .Some(FastQuerySpec { argv: argv, match_filter: .Some(what), keep_struct_headers: false, post_limit: limit_opt })
+        }
+        let argv: Vec<str> = ["symbols", pdb.clone(), "--filter", what]
+        if limit_opt is .Some(n) {
+            argv.push("--limit")
+            argv.push("$n")
+        }
+        if wants_json { argv.push("--json") }
+        return .Some(FastQuerySpec { argv: argv })
+    }
+    // disasm
+    let argv: Vec<str> = ["disasm", exe.clone(), "--pdb", pdb.clone(), what]
+    if limit_opt is .Some(n) {
+        argv.push("--count")
+        argv.push("$n")
+    }
+    if wants_json { argv.push("--json") }
+    .Some(FastQuerySpec { argv: argv })
+}
+
+/// Applies case-insensitive line filtering (preserving struct headers when requested) and optional cap.
+pub fn filter_fast_lines(text: str, needle: Option<str>, keep_struct_headers: bool, post_limit: Option<u64>) -> str {
+    if needle.is_none() && post_limit.is_none() {
+        return text.clone()
+    }
+    let want = match needle { .Some(n) => to_lower_ascii(n), .None => "" }
+    let lines = text.split("\n")
+    let out: Vec<str> = []
+    let kept: u64 = 0u64
+    for i in 0u64..lines.len() {
+        let l = strip_cr(lines[i])
+        if l.is_empty() { continue }
+        let is_hdr = keep_struct_headers && (l.starts_with("class ") || l.starts_with("struct ") || l.starts_with("union ") || l.starts_with("enum ") || l.starts_with("  // "))
+        if is_hdr {
+            out.push(l)
+            continue
+        }
+        if !want.is_empty() && !to_lower_ascii(l).contains(want) {
+            continue
+        }
+        if post_limit is .Some(cap) {
+            if kept >= cap { break }
+        }
+        out.push(l)
+        kept += 1u64
+    }
+    if out.is_empty() { "" } else { "${std.text.join(out, "\n")}\n" }
+}
+
+priv fn split_out_flag(args: Vec<str>) -> (Vec<str>, Option<str>) {
+    let rest: Vec<str> = []
+    let out_file: Option<str> = .None
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--out" && i + 1u64 < args.len() {
+            out_file = .Some(args[i + 1u64].clone())
+            i += 2u64
+            continue
+        }
+        if a.starts_with("--out=") {
+            out_file = .Some(a[6u64..a.len()].clone())
+            i += 1u64
+            continue
+        }
+        rest.push(a.clone())
+        i += 1u64
+    }
+    (rest, out_file)
+}
+
+priv fn emit_pdb_output(text: str, out_file: Option<str>, target: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if out_file is .Some(out_p) {
+        let target_out = resolve_path_from(caller_cwd(), out_p)
+        if (try std.sys.write_text(target_out, text)) is .Err(e) {
+            std.sys.Stdio.eprintln("pdb $target: failed writing $out_p: ${std.text.show(e)}")
+            return 1u8
+        }
+        let non_empty: u64 = 0u64
+        let ls = text.lines()
+        for k in 0u64..ls.len() {
+            if !ls[k].is_empty() { non_empty += 1u64 }
+        }
+        write_line("wrote $non_empty lines to $out_p")
+        return 0u8
+    }
+    match (try std.sys.Stdio.write_out(text)) {
+        .Ok(_) => 0u8,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("stdout write failed: ${std.text.show(e)}")
+            1u8
+        }
+    }
+}
+
+priv fn fast_timeout_ns() -> u64 needs { std.sys.Env } {
+    let secs = match std.sys.Env.var("OPENARK_BINARY_DECOMPILE_LIMIT_S") {
+        .Some(v) => parse_u64_opt(v.trim()) ?? 60u64,
+        .None => 60u64,
+    }
+    let clamped = if secs == 0u64 { 60u64 } else { secs }
+    clamped * 1_000_000_000u64
+}
+
+/// Decompiles `query` directly through native `binary-decompile` (zero Java, zero Bun).
+pub fn try_decompile_snippet(root: str, target: str, query: str) -> Option<Vec<str>> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(bin) = find_binary_decompile() else { return .None }
+    let .Some(img) = resolve_fast_image(root, target) else { return .None }
+    let .Some((0u8, out, _)) = run_proc_capture(bin, ["decompile", img.exe, "--pdb", img.pdb, query.clone()], "", fast_timeout_ns()) else {
+        return .None
+    }
+    let raw_lines = out.trim().split("\n")
+    let max_lines: u64 = 120u64
+    let take = if raw_lines.len() < max_lines { raw_lines.len() } else { max_lines }
+    let snip: Vec<str> = []
+    for i in 0u64..take {
+        snip.push(strip_cr(raw_lines[i]))
+    }
+    if snip.is_empty() { .None } else { .Some(move snip) }
+}
+
+priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, wants_json: bool) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(bin) = find_binary_decompile() else { return .None }
+    let .Some(img) = resolve_fast_image(root, target) else { return .None }
+    if target == "server" && !wants_json {
+        print_port_header(root, query)
+    }
+    let timer = std.time.Timer.start()
+    let timeout_ns = fast_timeout_ns()
+    let base_args: Vec<str> = ["decompile", img.exe.clone(), "--pdb", img.pdb.clone()]
+    if wants_json { base_args.push("--json") }
+    let argv1 = base_args.clone()
+    argv1.push(query.clone())
+    let .Some((code1, out1, err1)) = run_proc_capture(bin.clone(), argv1, "", timeout_ns) else {
+        return .None
+    }
+    let code = code1
+    let out = out1
+    let err = err1.trim()
+    if code != 0u8 {
+        let listed = err.contains("no symbol named") || (err.contains("names ") && err.contains(" addresses"))
+        if listed {
+            let near = parse_fast_candidates(err)
+            if !near.is_empty() && near.len() <= 3u64 {
+                let argv2 = base_args.clone()
+                for k in 0u64..near.len() { argv2.push(near[k].address.clone()) }
+                if run_proc_capture(bin.clone(), argv2, "", timeout_ns) is .Some((c2, o2, e2)) {
+                    code = c2
+                    out = o2
+                    err = e2.trim()
+                }
+            } else if !near.is_empty() {
+                let ls: Vec<str> = []
+                for k in 0u64..near.len() { ls.push(near[k].line.clone()) }
+                return .Some(emit_pdb_output("${std.text.join(ls, "\n")}\n", out_file, target))
+            } else {
+                std.sys.Stdio.eprintln("no function matches \"$query\" (openark pdb $target search $query lists symbols)")
+                return .Some(1u8)
+            }
+        }
+    }
+    if code != 0u8 {
+        std.sys.Stdio.eprintln("binary-decompile: $err\ntrying fallback path")
+        return .None
+    }
+    let ms = timer.elapsed_ms()
+    let text = if wants_json {
+        "${out.trim()}\n"
+    } else {
+        "// decompiled from ${img.exe} by binary-decompile in $ms ms\n${out.trim()}\n"
+    }
+    .Some(emit_pdb_output(text, out_file, target))
+}
+
+priv fn try_fast_query(root: str, target: str, rest: Vec<str>, out_file: Option<str>, wants_json: bool) -> Option<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if rest.is_empty() { return .None }
+    let .Some(bin) = find_binary_decompile() else { return .None }
+    let .Some(img) = resolve_fast_image(root, target) else { return .None }
+    let .Some(spec) = build_fast_query(rest[0u64], rest, img.exe, img.pdb, wants_json) else { return .None }
+    let .Some((code, out, err)) = run_proc_capture(bin, spec.argv, "", fast_timeout_ns()) else {
+        return .None
+    }
+    if code != 0u8 {
+        let trimmed_err = err.trim()
+        if (rest[0u64] == "symbols" || rest[0u64] == "search") && trimmed_err.contains("no symbol name contains") {
+            let q = if rest.len() > 1u64 { rest[1u64].clone() } else { "" }
+            if !wants_json {
+                write_line("# pdb: ${img.pdb}  (binary-decompile, Windows $target: PE RVAs, MSVC layout)")
+            }
+            return .Some(emit_pdb_output("${empty_search_hint(target, q)}\n", out_file, target))
+        }
+        std.sys.Stdio.eprintln("${if trimmed_err.is_empty() { "binary-decompile exited $code" } else { trimmed_err }}\ntrying pdbscan")
+        return .None
+    }
+    if !wants_json {
+        write_line("# pdb: ${img.pdb}  (binary-decompile, Windows $target: PE RVAs, MSVC layout)")
+    }
+    let filtered = filter_fast_lines(out, spec.match_filter, spec.keep_struct_headers, spec.post_limit)
+    .Some(emit_pdb_output(filtered, out_file, target))
+}
+
+/// Pass-through to native Blood `runtime-hook` (zero V8/Frida).
+pub fn cmd_hook(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(bin) = find_runtime_hook() else {
+        std.sys.Stdio.eprintln("openark hook: runtime-hook is not installed (install from https://github.com/Noisemaker111/runtime-hook into ~/.local/bin)")
+        return 1u8
+    }
+    let pass: Vec<str> = []
+    for i in 1u64..args.len() { pass.push(args[i].clone()) }
+    run_proc_inherit(bin, pass, "", .None) ?? 1u8
 }
 
 pub fn cmd_pdb(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -901,28 +1281,27 @@ pub fn cmd_pdb(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys
     if target == "server-linux" {
         return run_pdb_linux(root, rest, wants_json)
     }
-    let verb = if rest.is_empty() { "" } else { rest[0u64].clone() }
-    if target != "payload" && (verb == "src" || verb == "symbols" || verb == "struct" || verb == "disasm") {
-        if fast_root(root) is .Some(dir) {
-            let script_args: Vec<str> = []
-            for k in 0u64..clean.len() { script_args.push(clean[k].clone()) }
-            if wants_json { script_args.push("--json") }
-            return run_bun_script(dir, "tools/pdb-fast.ts", script_args, dir)
-        }
-    }
-    if rest.len() > 0u64 && rest[0u64] == "src" {
-        if target == "payload" {
-            std.sys.Stdio.eprintln("pdb payload src: only client and server are decompiled")
-            return 2u8
-        }
-        if rest.len() < 2u64 {
+    let (rest_no_out, out_file) = split_out_flag(rest)
+    if rest_no_out.len() > 0u64 && rest_no_out[0u64] == "src" {
+        if rest_no_out.len() < 2u64 {
             std.sys.Stdio.eprintln("pdb $target src: name a function")
             write_line(pdb_usage())
             return 2u8
         }
         let q_parts: Vec<str> = []
-        for k in 1u64..rest.len() { q_parts.push(rest[k].clone()) }
-        return cmd_pdb_src(root, target, std.text.join(q_parts, " "))
+        for k in 1u64..rest_no_out.len() { q_parts.push(rest_no_out[k].clone()) }
+        let query = std.text.join(q_parts, " ")
+        if try_fast_src(root, target, query.clone(), out_file.clone(), wants_json) is .Some(rc) {
+            return rc
+        }
+        if target == "payload" {
+            std.sys.Stdio.eprintln("pdb payload src: binary-decompile unavailable and only client/server have static dumps")
+            return 2u8
+        }
+        return cmd_pdb_src(root, target, query)
+    }
+    if try_fast_query(root, target, rest_no_out, out_file.clone(), wants_json) is .Some(rc) {
+        return rc
     }
     let parsed = parse_pdbscan_args(rest)
     if parsed.args.is_empty() {

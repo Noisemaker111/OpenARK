@@ -829,11 +829,13 @@ pub fn lookup_engine(
             }
         }
         if target_opt is .Some(exact) {
-            if exact.decompile_file is .Some(dfile) {
+            let prefer_target = if exact.win_server.is_some() { "server" } else { "client" }
+            if try_decompile_snippet(root, prefer_target, exact.name) is .Some(live_snip) {
+                source_snippet = .Some(move live_snip)
+            } else if exact.decompile_file is .Some(dfile) {
                 if exact.decompile_start is .Some(dstart) {
                     if dstart > 0u64 {
-                        let sub = if exact.win_server.is_some() { "server" } else { "client" }
-                        let full_path = std.path.join(engine, "decompile/$sub/$dfile")
+                        let full_path = std.path.join(engine, "decompile/$prefer_target/$dfile")
                         if read_text_opt(full_path) is .Some(raw) {
                             let all_lines = raw.split("\n")
                             let dlines = exact.decompile_lines ?? 80u64
@@ -849,6 +851,8 @@ pub fn lookup_engine(
                     }
                 }
             }
+        } else if try_decompile_snippet(root, "client", query) is .Some(live_snip) {
+            source_snippet = .Some(move live_snip)
         }
     }
 

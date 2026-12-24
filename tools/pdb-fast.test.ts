@@ -69,9 +69,10 @@ describe.skipIf(process.platform === "win32")("binary-decompile fast path", () =
   });
 });
 
-test("options only pdbscan understands stay with pdbscan", () => {
+test("options only pdbscan understands stay with pdbscan while fields/search route to binary-decompile", () => {
   const image = { exe: "e", pdb: "p" };
   expect(fastArgs("disasm", ["0xa860", "1", "--lines"], image)).toBeUndefined();
   expect(fastArgs("struct", ["FVector", "--match", "X"], image)).toBeUndefined();
-  expect(fastArgs("fields", ["FVector"], image)).toBeUndefined();
+  expect(fastArgs("fields", ["FVector"], image)).toEqual(["struct", "p", "FVector"]);
+  expect(fastArgs("search", ["SetOwner", "--limit", "5"], image)).toEqual(["symbols", "p", "--filter", "SetOwner", "--limit", "5"]);
 });

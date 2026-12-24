@@ -94,6 +94,7 @@
       "startWith": [
         "openark lookup",
         "openark pdb",
+        "openark hook",
         "openark sdk",
         "openark map",
         "openark decompile",
@@ -136,7 +137,7 @@
         "ark-render/tools/vps/rust-engine.ts"
       ],
       "reuseBeforeBuilding": [
-        "Start any UE4 class/method/field lookup with `openark lookup <Class|Class::Method|field> [--src]` (<150 ms); use `openark pdb` for disasm/xrefs/vtable/linux-fields and `openark sdk build/dump-linux` to refresh the reflect JSON cache.",
+        "Start any UE4 class/method/field lookup with `openark lookup <Class|Class::Method|field> [--src]` (<150 ms) or `openark pdb <client|server> <src|struct|fields|symbols|search|disasm>` (routes natively through pure-Blood `binary-decompile`, zero Java); use `openark hook` (pure-Blood `runtime-hook`, zero V8/Frida) for live process function hooking and memory inspection.",
         "Check `openark-engine/portmap/notes/` and `openark-engine/ports/` before porting a stock function; never hardcode hex offsets.",
         "Run `openark rust-loop plan` for parity scores and `openark difftest <port>` for live or replay stock-vs-Rust function checks."
       ]

@@ -35,10 +35,10 @@ type WinTarget = Exclude<PdbTarget, "server-linux">;
 export const PDB_VERBS: Record<string, { pdbscan: string; what: string; example: string }> = {
   sym: { pdbscan: "sym", what: "function+offset for each RVA (crash frames)", example: "openark pdb client sym 0x22a45f8" },
   disasm: { pdbscan: "disasm", what: "disassembly with calls/strings named", example: "openark pdb payload disasm 0xa860 1 --lines 20" },
-  fields: { pdbscan: "class", what: "class layout: fields, offsets, sizes, virtuals", example: "openark pdb client fields APrimalDinoCharacter --match Health" },
-  symbols: { pdbscan: "find", what: "symbol names containing text (binary-decompile, else like search)", example: "openark pdb server symbols SetOwner --limit 20" },
-  struct: { pdbscan: "class", what: "a type as C++ with byte offsets (binary-decompile, else like fields)", example: "openark pdb server struct FVector" },
-  search: { pdbscan: "find", what: "FUNCTION names matching text (--class C: only C::...); fields: use fields, globals: xrefs", example: "openark pdb client search Emote --class AShooterPlayerController" },
+  fields: { pdbscan: "class", what: "class layout: fields, offsets, sizes, inheritance (native binary-decompile)", example: "openark pdb client fields APrimalDinoCharacter --match Health" },
+  symbols: { pdbscan: "find", what: "symbol names containing text (native binary-decompile)", example: "openark pdb server symbols SetOwner --limit 20" },
+  struct: { pdbscan: "class", what: "a type as C++ with byte offsets (native binary-decompile)", example: "openark pdb server struct FVector" },
+  search: { pdbscan: "find", what: "symbol/function names matching text (--class C: only C::..., native binary-decompile)", example: "openark pdb client search Emote --class AShooterPlayerController" },
   callers: { pdbscan: "callers", what: "who calls a function (+ vtable slots it fills)", example: "openark pdb server callers AShooterGameMode::SaveWorld" },
   calls: { pdbscan: "calls", what: "what a function calls, by name", example: "openark pdb client calls APrimalDinoCharacter::SetSleeping" },
   xrefs: { pdbscan: "xrefs", what: "every call/jump/read/write/lea of a function or data global (code + data)", example: "openark pdb client xrefs GIsServer" },
@@ -188,15 +188,21 @@ export function emptySearchHint(target: PdbTarget, text: string): string {
 }
 
 function printWhere(json: boolean): number {
+  const bd = Bun.which("binary-decompile") ?? null;
+  const rh = Bun.which("runtime-hook") ?? null;
   const rows = (["client", "server", "payload"] as const).map((t) => planPdb(t, []));
   if (json) {
-    const out = rows.map(({ target, where, pdb, image, problem }) => ({ target, where, pdb, image, problem: problem ?? null }));
-    out.push({ target: "server-linux" as never, where: "host", pdb: `${VPS_PDBSCAN} (${LINUX_ELF})`, image: null, problem: null });
+    const out = rows.map(({ target, where, pdb, image, problem }) => ({ target, where, pdb, image, binary_decompile: bd, problem: problem ?? null }));
+    out.push({ target: "server-linux" as never, where: "host", pdb: `${VPS_PDBSCAN} (${LINUX_ELF})`, image: null, binary_decompile: null, problem: null });
     console.log(JSON.stringify(out, null, 1));
     return 0;
   }
+  console.log(`${"decompiler".padEnd(13)} binary-decompile (${bd ?? "not installed"})`);
+  console.log(`${"runtime-hook".padEnd(13)} runtime-hook (${rh ?? "not installed"})`);
   for (const r of rows) {
-    const via = r.where === "host" ? "on the game host via openark vps cmd" : `pdbscan ${r.argv[0]}`;
+    const via = r.where === "host"
+      ? "on the game host via openark vps cmd"
+      : bd && r.image ? `binary-decompile; fallback pdbscan ${r.argv[0]}` : `pdbscan ${r.argv[0]}`;
     console.log(`${r.target.padEnd(13)} ${r.pdb}${r.image ? ` + ${path.basename(r.image)}` : ""}  (${via})${r.problem ? `\n              ${r.problem.replace(/\n/g, "\n              ")}` : ""}`);
   }
   console.log(`${"server-linux".padEnd(13)} ${LINUX_ELF} via ${VPS_PDBSCAN} on the game host; fields from ${HOST_REFLECT_SDK}`);

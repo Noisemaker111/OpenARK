@@ -80,19 +80,19 @@ export function fastSource(target: FastTarget, query: string, out?: string): num
   return 0;
 }
 
-/** The binary-decompile arguments for `symbols`, `struct` and `disasm`, or undefined when the request
- *  uses something only pdbscan understands (`--match`, `--class`, a match count, ...). */
+/** The binary-decompile arguments for `symbols`/`search`, `struct`/`fields` and `disasm`, or undefined when the request
+ *  uses something only pdbscan understands (`--context`, a multi-function disasm count, ...). */
 export function fastArgs(verb: string, args: string[], image: { exe: string; pdb: string }): string[] | undefined {
   const [what, flag, n, ...more] = args;
   if (!what || what.startsWith("--") || more.length) return;
   const limit = (name: string, as: string) => flag === undefined ? [] : flag === name && /^\d+$/.test(n ?? "") ? [as, n!] : undefined;
-  if (verb === "struct") return flag === undefined ? ["struct", image.pdb, what] : undefined;
-  if (verb === "symbols") {
+  if (verb === "struct" || verb === "fields") return flag === undefined ? ["struct", image.pdb, what] : undefined;
+  if (verb === "symbols" || verb === "search") {
     const tail = limit("--limit", "--limit");
     return tail && ["symbols", image.pdb, "--filter", what, ...tail];
   }
   if (verb === "disasm") {
-    const tail = limit("--lines", "--count");
+    const tail = flag === "--count" ? limit("--count", "--count") : limit("--lines", "--count");
     return tail && ["disasm", image.exe, "--pdb", image.pdb, what, ...tail];
   }
 }

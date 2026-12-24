@@ -278,6 +278,39 @@ test "pdb arg mapping, headers, ELF offset, rust bytes, and ssh quoting match TS
     assert sh_quote("a'b") == "'a'\\''b'"
     assert strip_msys_prefix("C:/Program Files/Git/srv/ark/bin") == "/srv/ark/bin"
     assert base64_encode("hello") == "aGVsbG8="
+
+    // Direct native binary-decompile routing for struct/fields/symbols/search/disasm.
+    let fq1 = build_fast_query("fields", ["fields", "AActor", "--match", "Health"], "e.exe", "e.pdb", false)
+    assert fq1 is .Some(_)
+    if fq1 is .Some(s1) {
+        assert s1.argv == ["struct", "e.pdb", "AActor"]
+        assert s1.match_filter == .Some("Health")
+        assert s1.keep_struct_headers
+    }
+    let fq2 = build_fast_query("search", ["search", "Emote", "--class", "AShooterPlayerController", "--limit", "5"], "e.exe", "e.pdb", false)
+    assert fq2 is .Some(_)
+    if fq2 is .Some(s2) {
+        assert s2.argv == ["symbols", "e.pdb", "--filter", "AShooterPlayerController::"]
+        assert s2.match_filter == .Some("Emote")
+        assert s2.post_limit == .Some(5u64)
+    }
+    let fq3 = build_fast_query("disasm", ["disasm", "AActor::SetOwner", "--lines", "15"], "e.exe", "e.pdb", false)
+    assert fq3 is .Some(_)
+    if fq3 is .Some(s3) {
+        assert s3.argv == ["disasm", "e.exe", "--pdb", "e.pdb", "AActor::SetOwner", "--count", "15"]
+    }
+    // pdbscan-only multi-function disasm stays with pdbscan.
+    assert build_fast_query("disasm", ["disasm", "0xa860", "1", "--lines", "20"], "e.exe", "e.pdb", false).is_none()
+
+    let struct_out = "class AActor  // size 0x478\n  // fields of AActor\n  0x028 +0x8 Owner;\n  0x030 +0x4 Health;\n"
+    let filtered = filter_fast_lines(struct_out, .Some("health"), true, .None)
+    assert filtered.contains("class AActor")
+    assert filtered.contains("Health;")
+    assert !filtered.contains("Owner;")
+
+    let cands = parse_fast_candidates("binary-decompile: no symbol named `Tickle`; close matches:\n  0x00000010  A::Tickle\n  0x00000020  B::Tickle\n")
+    assert cands.len() == 2u64
+    assert cands[0u64].address == "0x00000010"
 }
 
 test "server command matching, arg parser, and help text match server-mcp.ts" {

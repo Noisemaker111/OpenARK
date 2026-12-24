@@ -483,7 +483,8 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "maps-check": { blurb: "validate README capability-map, tools/have-map.json, and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
   "stock-drift": { blurb: "ratchet uncited float literals in server/movement gameplay code against tools/hygiene-drift-baseline.json", usage: "openark stock-drift [path...] [--json]" },
-  pdb: { blurb: "pdbscan for client|server|payload: sym, disasm, fields, search (finds pdbscan, ARK_DIR and the payload dll itself)", usage: "openark pdb <client|server|payload> <sym|disasm|fields|search> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
+  pdb: { blurb: "native binary-decompile (zero Java) + pdbscan fallback for client|server|payload: src, struct, fields, symbols, search, disasm, sym, xrefs", usage: "openark pdb <client|server|payload> <src|struct|fields|symbols|search|disasm|sym|xrefs> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
+  hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -1007,7 +1008,7 @@ export async function main(argv: string[]): Promise<number> {
   if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
-  if (cmd !== "handoff" && cmd !== "pdb") {
+  if (cmd !== "handoff" && cmd !== "pdb" && cmd !== "hook") {
     for (const arg of rest) {
       if (!arg.startsWith("--") || arg === "--json") continue;
       const max = /^--max=[1-9]\d*$/.test(arg) && internalFlags[cmd]?.includes("--max");
@@ -1021,6 +1022,15 @@ export async function main(argv: string[]): Promise<number> {
   if (cmd === "pdb") {
     const pdbCode = await execBloodCli(["pdb", "--root", repoRoot, ...rest], process.cwd());
     if (pdbCode !== null) return pdbCode;
+  } else if (cmd === "hook") {
+    const hookCode = await execBloodCli(["hook", ...rest], process.cwd());
+    if (hookCode !== null) return hookCode;
+    const rhBin = process.env.OPENARK_RUNTIME_HOOK || Bun.which("runtime-hook") || path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "runtime-hook.exe" : "runtime-hook");
+    if (!existsSync(rhBin)) {
+      return commandError("openark hook: runtime-hook is not installed (install from https://github.com/Noisemaker111/runtime-hook into ~/.local/bin)", json, 1);
+    }
+    const proc = Bun.spawnSync([rhBin, ...rest], { stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+    return proc.exitCode ?? 1;
   } else {
     const inv = buildNativeInvocation(cmd, rest, { repoRoot, cwd: process.cwd() });
     if (inv) {
