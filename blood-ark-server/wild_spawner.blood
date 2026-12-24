@@ -197,7 +197,7 @@ priv fn class_names(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.
 }
 
 /// @derived cooked UNPCSpawnEntriesContainer::NPCSpawnEntries and NPCSpawnLimits
-priv fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer needs { std.sys.Fs } {
+fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut chain)
     let out = SpawnContainer { package: package.clone(), entries: Vec.new<SpawnEntry>(), limits: Vec.new<(str, f32)>() }

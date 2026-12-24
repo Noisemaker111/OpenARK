@@ -26,17 +26,11 @@ priv fn spawn_drain(cfd: std.os.Fd, game: std.sys.SocketAddr, mut conn: NetConne
     for i in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game, out[i].bytes.view_of())? }
 }
 
-/// A box zone over flat ground, filled from the cooked beach table.
+/// A box zone over flat ground, filled from the cooked generic land table.
 priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { std.sys.Fs } {
-    let container = 0u64
-    let found = false
-    for c in 0..srv.wild.containers.len() {
-        if srv.wild.containers[c].package.ends_with("DinoSpawnEntriesBeach") {
-            container = c
-            found = true
-        }
-    }
-    assert found
+    // Only the table under test is read, not the island's 888 managers.
+    let container = srv.wild.containers.len()
+    srv.wild.containers.push(read_spawn_container(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/Spawners/DinoSpawnEntries_Generic"))
     srv.load_table_species(container)
     let h = 3000.0f32
     let hull = Vec.new<(f32, f32)>()
@@ -60,6 +54,7 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
         only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })
     srv.wild.started_tick = srv.tick_count
+    srv.wild.enabled = true
 }
 
 test "the island's cooked zone managers load with their tables, volumes and desired numbers" {
@@ -103,7 +98,6 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         let srv = ArkServer.new("Wild parity", "TheIsland", port, spawn_dino_herd(1u64))
         srv.on_fixture = true
         srv.load_cooked_content("")
-        srv.load_spawn_zones()
         let (conn, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Hunter", "76561198000000781", false)?
         let ai = srv.peers[0].player_actor_idx ?? 0u64
         let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
@@ -196,7 +190,6 @@ test "spawned wild dinos are saved, and the restarted server counts them instead
         let save_path = "${tmp.path()}/TheIsland.ark"
         let srv = ArkServer.new("Wild save", "TheIsland", 7777u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
-        srv.load_spawn_zones()
         srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
         let center = Vec3.new(400000.0f32, 0.0f32, 0.0f32)
         spawn_flat_ground(mut srv, Vec3.new(center.x - 40000.0f32, -40000.0f32, -100.0f32))
@@ -206,7 +199,10 @@ test "spawned wild dinos are saved, and the restarted server counts them instead
         assert srv.zone_population(srv.wild, 0u64).len() == 6u64
         assert srv.checkpoint_world_atomic()?.is_some()
         let again = ArkServer.new("Wild restart", "TheIsland", 7777u16, spawn_dino_herd(1u64))
-        again.load_cooked_content("")
+        // Only what reading a saved dino needs, so the test stays inside its time limit.
+        again.dino_registry.roots = srv.dino_registry.roots.clone()
+        again.dino_registry.food = load_food_items(again.dino_registry.roots)
+        again.dino_registry.teams = load_team_rules(again.dino_registry.roots)
         let _ = again.load_world_from_save_file(save_path, 0u64, 0u64)?
         again.collision = srv.collision
         again.wild = std.mem.replace(mut srv.wild, WildSpawner.off())
