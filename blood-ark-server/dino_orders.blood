@@ -126,6 +126,7 @@ pub fn hears_whistle(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, whis
 /// `ServerDinoOrder`. False when `rpc` is not one.
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache PrimalCharacter fields 104-118
 pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if srv.handle_pawn_pref_rpc(pi, rpc) { return true }
     let name = rpc.function_name.clone()
     if name == "ServerSetRunning" {
         srv.total_gameplay_rpcs += 1u64

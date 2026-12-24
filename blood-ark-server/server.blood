@@ -115,6 +115,8 @@ pub struct ArkServer {
     pub chat_history: ChatHistory
     pub tribes: TribeManager
     pub order_groups: OrderGroupBook
+    /// Actor indices of survivors aiming.
+    pub aiming: Set<u64>
     pub boss_arena: BossArenaState
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
@@ -306,9 +308,7 @@ pub fn ArkServer.new(
     let p_voice = Vec.with_capacity<RpcParamDef>(1u64)
     p_voice.push(RpcParamDef { name: "IsActive", ty: .Bool })
     char_net_cache.add_rpc(193u32, "ServerSetIsVoiceActive", 0x00220CC0u32, move p_voice)
-    let p_targ = Vec.with_capacity<RpcParamDef>(1u64)
-    p_targ.push(RpcParamDef { name: "bNewTargeting", ty: .Bool })
-    char_net_cache.add_rpc(194u32, "ServerSetTargeting", 0x00280CC0u32, move p_targ)
+    add_aim_rpc(mut char_net_cache)
     let p_view = Vec.with_capacity<RpcParamDef>(1u64)
     p_view.push(RpcParamDef { name: "bIsViewing", ty: .Bool })
     char_net_cache.add_rpc(195u32, "ServerSetViewingInventory", 0x00220CC0u32, move p_view)
@@ -317,6 +317,7 @@ pub fn ArkServer.new(
     char_net_cache.add_rpc(201u32, "ServerUpdateCurrentVoiceModeAsUInt32", 0x00220CC0u32, move p_vmode)
 
     add_tribe_request_rpc(mut char_net_cache)
+    add_player_pref_rpcs(mut pc_net_cache, mut ps_net_cache, mut char_net_cache)
 
     let col = CollisionWorld.build_island_beach_fixture()
     let wb = col.compute_world_bounds()
@@ -339,6 +340,7 @@ pub fn ArkServer.new(
         chat_history: ChatHistory.new(),
         tribes: TribeManager.new(map_name),
         order_groups: OrderGroupBook.new(),
+        aiming: Set.new<u64>(),
         boss_arena: move boss_arena,
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),

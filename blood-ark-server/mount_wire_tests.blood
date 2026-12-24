@@ -135,7 +135,20 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     srv.replicate_tick(gfd)
     assert read_first_group(cfd, mut conn, ps, mut pm, mut ccache) == "Hunters classes=1 dinos=1 selected=1"
 
-    // A restarted server reads the groups back from the survivor's profile.
+    let (_, pick_seen, _) = ccache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick", "PrimalItem_WeaponStonePick_C", Guid.zero())
+    let (_, pick, _) = srv.guid_cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick", "PrimalItem_WeaponStonePick_C", Guid.zero())
+    assert pick_seen.val != 0u32
+    let prefs_nc = build_player_state_net_cache()
+    add_player_pref_rpcs(mut build_player_controller_net_cache(), mut prefs_nc, mut build_shooter_character_net_cache())
+    let _ = try {
+        let (a, _) = ps_ch.build_client_rpc_bunch(prefs_nc, ps, "ServerSetDefaultItemSlotClass", [RepPropValue.Int32 { v: 2i32 }, .Object { v: pick }, .Bool { v: true }], mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 3u64)
+
+    // A restarted server reads the groups and the hotbar back from the survivor's profile.
     let _ = srv.flush_pending_profile_saves()
     let again = ArkServer.new("OpenARK Flight UDP", "TheIsland", gport, spawn_dino_herd(1u64))
     again.on_fixture = true
@@ -146,6 +159,9 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     let (conn2, pm2, ccache2, _, _, _) = connect_cluster_udp_client(
         cfd2, mut again, qfd, gfd, game_addr, "Flyer", "76561198000777777", false,
     ) catch { std.sys.IoError { .. } => { assert false; return } }
+    let hotbar = again.order_groups.survivors[0].clone()
+    assert hotbar.slot_classes[2] == "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick" && hotbar.slot_engrams[2]
+    assert hotbar.slot_classes[0].is_empty() && !hotbar.slot_engrams[0]
     let ps2 = again.peers[0].ps_guid
     let ps_ch2 = ActorChannel.new(CH_IDX_PLAYER_STATE, ps2, build_player_state_layout())
     let _ = try {

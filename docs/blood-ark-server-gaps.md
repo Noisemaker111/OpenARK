@@ -1,8 +1,8 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 126 dispatched, 212 not.**
-"Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
+Blood server compares in its dispatch. **338 stock server RPCs, 135 dispatched, 203 not.**
+"Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
 Rank is a judgement of how much each blocks normal play, not a measurement.
@@ -111,7 +111,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (13 RPCs)
+### 1. Dino orders and riding (11 RPCs)
 
 Whistles work on foot and from the saddle (`dino_orders.blood`): follow, stay, move, attack my
 target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock's five levels) and
@@ -135,7 +135,7 @@ and platform saddle building.
 - `APrimalDinoCharacter`: FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
-### 2. Inventory, items and repair (26 RPCs)
+### 2. Inventory, items and repair (24 RPCs)
 
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
@@ -151,7 +151,9 @@ grinder XP and sound are not sent.
 Dropping one item from a box, and picking a dropped item up, work (`ground_items.blood`): it lies on
 the ground for its cooked lifespan or stock's 120 s. Dropped items are not saved across a restart,
 and their replication layout has not been checked against a stock client.
-Custom folders (create, fill, move between, delete) are saved with the inventory in the `.ark`, listed
+The hotbar's default items are saved in the survivor's profile, the holster key leaves bare hands,
+aiming is shown to other players (it does not yet slow movement), and a repeated radial pick works
+(`player_prefs.blood`). Custom folders (create, fill, move between, delete) are saved with the inventory in the `.ark`, listed
 when an inventory is opened, and limit transfer all and drop all (`custom_folders.blood`,
 `custom_folder_save.blood`). The text box also names a tame of your tribe within reach (24
 characters). Missing: folders on the Ark data screen's inventory, text on items and signs, the bad
@@ -159,11 +161,10 @@ word filter, use-on-item, structure repair of items at stations derived from the
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
 - `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DropAllNotReadyForUploadItems, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
-- `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
-### 3. Weapons, ammo and projectiles (44 RPCs)
+### 3. Weapons, ammo and projectiles (40 RPCs)
 
 Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
 Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
@@ -189,16 +190,14 @@ formula. No stock client has fired or worn these yet.
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType
 - `APrimalWeaponElectronicBinoculars`: SetActivateNightVision
 - `APrimalWeaponGPS`: SetUseCompassInsteadOfGPS, ShowBoth, ShowGPSOnly, ShowMapOnly, ShowNone
-- `AShooterCharacter`: DetachGrapHookCable, FireBallistaProjectile, GiveDefaultWeapon, NetEndClimbingLadder, NotifyBallistaShot, PlayFireBallistaAnimation, ReleaseGrapHookCable, SetBallistaNewRotation, SetBallistaTargeting, SetTargeting, StartSurfaceCameraForPassenger, StopFireBallista, SwitchBallistaAmmo, ToClientsPlayFireBallistaAnimation
+- `AShooterCharacter`: DetachGrapHookCable, FireBallistaProjectile, NetEndClimbingLadder, NotifyBallistaShot, PlayFireBallistaAnimation, ReleaseGrapHookCable, SetBallistaNewRotation, SetBallistaTargeting, StartSurfaceCameraForPassenger, StopFireBallista, SwitchBallistaAmmo, ToClientsPlayFireBallistaAnimation
 - `AShooterWeapon`: SetColorizeRegion, StartSecondaryAction, StopSecondaryAction, ToggleAccessory
 - `AShooterWeapon_Activated`: ActivateWeapon, CancelActivation, PreFire
 - `AShooterWeapon_ChainSaw`: Hit, ReloadWeapon, StopFireAnim
 - `AShooterWeapon_Climb`: PerformTurn, ReleaseClimbingAnchor, RequestClimbMove, SetClimbingLeftArm
 - `AShooterWeapon_FlameThrower`: BeginShootFX, StopShootFX, TickShootFX
 - `AShooterWeapon_InstantCharging`: SetCharging
-- `AShooterWeapon_Placer`: DetonateExplosives
 - `AShooterWeapon_PlacerTransGPS`: AttachToSelf, SetFrequency
-- `AShooterWeapon_Projectile`: FireProjectile
 
 ### 4. Structures (5 RPCs)
 
@@ -254,7 +253,7 @@ up. No stock client has sent it yet. The Ark data upload/download screens and th
 - `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, LoadUploadedDinos, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, RequestRemoveDinoFromTamingListByID, RequestTamingInfoList, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk, UploadDino
 - `AShooterPlayerState`: RequestCreateNewPlayer, RequestSpawnPointsForDownloadedCharacters
 
-### 7. Everything else (16 RPCs)
+### 7. Everything else (15 RPCs)
 
 Character verbs and movement extras.
 
@@ -262,7 +261,7 @@ Character verbs and movement extras.
 - `APrimalBuff_Grappled`: _SetGrappleState, _SuggestTetherLength, _SuggestTetherLengths, _SyncOwnerInputs
 - `APrimalCharacter`: CaptureDermis, RequestDrag, TryPoop
 - `APrimalWheeledVehicleCharacter`: Honk
-- `AShooterPlayerController`: DataSetRPC, GetOriginalHairColor, RemovePassenger, RepeatMultiUse, UnbanPlayer
+- `AShooterPlayerController`: DataSetRPC, GetOriginalHairColor, RemovePassenger, UnbanPlayer
 - `UCharacterMovementComponent`: JumpOutOfWater
 - `UWheeledVehicleMovementComponent`: UpdateState
 
@@ -271,4 +270,5 @@ Character verbs and movement extras.
 `/srv/ark/bin/pdbscan server find _Implementation`, keep the `::Server*` names, and subtract the names the
 `blood-ark-server` dispatch compares (`function_name == "Server..."`, the list in `inventory_rpcs.blood`, the `ServerCall*` names in `dino_orders.blood` and the order
 group names in `dino_order_groups.blood`, the tribe governance names in `tribe_governance.blood` and the folder
-names in `custom_folders.blood`).
+names in `custom_folders.blood`). A name two classes share counts only for the class whose call is
+handled.

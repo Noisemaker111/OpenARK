@@ -13,6 +13,7 @@ fn ArkServer.seen_pawn_props(srv: ArkServer, q: u64, actor: u64) -> Vec<RepPropV
     let _ = srv.layout_char.set_by_name(mut vals, "Instigator", .Object { v: srv.peers[q].char_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerState", .Object { v: srv.peers[q].ps_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "bIsConnected", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut vals, "bIsTargeting", .Bool { v: srv.aiming.contains(actor) })
     if actor < srv.gameplay.len() {
         let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor] })
     }

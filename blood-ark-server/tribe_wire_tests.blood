@@ -54,7 +54,7 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     assert tid > 0i32 && srv.tribes.tribe_id_for_player(bob) == .None
     read_tribe_bunches(cfd_b, mut b)
     assert b.offered == "Tribe of Alice"
-    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerMultiUse", use_on(char_a, MULTI_USE_TRIBE_ACCEPT))
+    tribe_send(cfd_b, mut b, mut srv, qfd, gfd, none, "ServerRepeatMultiUse", use_on(char_a, MULTI_USE_TRIBE_ACCEPT))
     assert srv.tribes.tribe_id_for_player(bob) == .Some(tid)
     assert srv.gameplay.targeting_team[ai_b] == tid
 
@@ -302,6 +302,7 @@ fn tribe_send(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, qfd: std.o
         add_tribe_governance_rpcs(mut nc)
     } else {
         add_tribe_log_rpcs(mut nc)
+        add_player_pref_rpcs(mut nc, mut build_player_state_net_cache(), mut build_shooter_character_net_cache())
     }
     let ch = ActorChannel.new(
         if on_ps { CH_IDX_PLAYER_STATE } else { CH_IDX_PLAYER_CONTROLLER },

@@ -3,6 +3,8 @@
 namespace blood_ark_server
 
 pub const ORDER_GROUPS: u64 = 10u64
+/// @derived ShooterGameServer.pdb AShooterPlayerState::DefaultItemSlotClasses[10]
+pub const ITEM_SLOTS: u64 = 10u64
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerDinoOrderGroup_AddOrRemoveDinoCharacter_Implementation DinoOrderIDs.Num < 0x32
 pub const ORDER_GROUP_DINOS: u64 = 50u64
 
@@ -21,6 +23,9 @@ pub struct SurvivorOrderGroups {
     /// 0 orders everyone; 1 to 10 orders that group.
     pub selected: i32
     pub groups: Vec<DinoOrderGroup>
+    /// The hotbar's default item classes (package paths) and whether each is an engram.
+    pub slot_classes: Vec<str>
+    pub slot_engrams: Vec<bool>
 }
 
 pub struct OrderGroupBook {
@@ -44,7 +49,13 @@ fn OrderGroupBook.slot(mut b: OrderGroupBook, player_id: u32) -> u64 {
     for _ in 0..ORDER_GROUPS {
         groups.push(DinoOrderGroup { name: "", classes: Vec.new<str>(), ids1: Vec.new<u32>(), ids2: Vec.new<u32>(), dino_names: Vec.new<str>() })
     }
-    b.survivors.push(SurvivorOrderGroups { player_id, selected: 0i32, groups })
+    let slot_classes = Vec.new<str>()
+    let slot_engrams = Vec.new<bool>()
+    for _ in 0..ITEM_SLOTS {
+        slot_classes.push("")
+        slot_engrams.push(false)
+    }
+    b.survivors.push(SurvivorOrderGroups { player_id, selected: 0i32, groups, slot_classes, slot_engrams })
     b.survivors.len() - 1u64
 }
 
@@ -105,7 +116,7 @@ fn ArkServer.class_package(srv: ArkServer, value: RepPropValue) -> Option<str> {
 
 /// The class GUID a client resolves to the group entry `package`.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
-priv fn ArkServer.group_class_guid(mut srv: ArkServer, package: str) -> NetworkGuid {
+fn ArkServer.group_class_guid(mut srv: ArkServer, package: str) -> NetworkGuid {
     let zero = Guid.zero()
     let parts = package.split(".")
     if parts.len() == 2u64 {
@@ -202,6 +213,7 @@ fn ArkServer.refresh_order_group(mut srv: ArkServer, pi: u64, s: u64, g: u64) {
 /// The player state's order group calls. False when `rpc` is not one.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerDinoOrderGroup_AddOrRemoveDinoCharacter_Implementation, _AddOrRemoveDinoClass, _Clear, _RemoveEntryByIndex, ServerRequestDinoOrderGroups, ServerSetDinoGroupName, ServerSetSelectedDinoOrderGroup
 pub fn ArkServer.handle_order_group_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    if srv.handle_item_slot_rpc(pi, rpc) { return true }
     let name = rpc.function_name.clone()
     if !name.starts_with("ServerDinoOrderGroup_") && name != "ServerRequestDinoOrderGroups" && name != "ServerSetDinoGroupName" && name != "ServerSetSelectedDinoOrderGroup" { return false }
     srv.total_gameplay_rpcs += 1u64
@@ -303,7 +315,7 @@ pub fn ArkServer.send_order_groups(mut srv: ArkServer, pi: u64) {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::SaveToFile (0x008720d0): the groups live in the survivor's profile
-priv fn ArkServer.queue_profile_save(mut srv: ArkServer, pi: u64) {
+fn ArkServer.queue_profile_save(mut srv: ArkServer, pi: u64) {
     if srv.peers[pi].player_actor_idx is .Some(ai) { srv.pending_profile_saves.push(ai) }
 }
 

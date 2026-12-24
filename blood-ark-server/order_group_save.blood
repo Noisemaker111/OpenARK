@@ -1,4 +1,4 @@
-/// Dino order groups in the survivor's `.arkprofile`, where stock keeps them.
+/// Dino order groups and hotbar defaults in the survivor's `.arkprofile`, where stock keeps them.
 namespace blood_ark_server
 
 /// A class value in a saved property: type 1 and the object's full name.
@@ -24,9 +24,7 @@ priv fn order_group_props(g: DinoOrderGroup) -> StrProps {
     out.upsert(StrProperty.new_str("DinoOrderGroupName", g.name.clone()))
     let names = Vec.new<str>()
     for i in 0..g.classes.len() { names.push(order_class_full_name(g.classes[i])) }
-    let classes = StrProperty.new_object_path_array("DinoOrderClasses", names)
-    classes.tag = .Array { inner_type: ArkStr.from_str("ClassProperty") }
-    out.upsert(move classes)
+    out.upsert(StrProperty.new_object_path_array("DinoOrderClasses", names))
     let ids = Vec.new<StrProps>()
     for i in 0..g.ids1.len() {
         let one = StrProps.empty()
@@ -61,6 +59,36 @@ priv fn order_group_from_props(p: StrProps) -> DinoOrderGroup fails { SaveError 
     g
 }
 
+/// One class reference: type 1 and the full name, or type 0 and no object.
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem, UObjectPropertyBase::GetID (ObjectProperty)
+priv fn class_property(name: str, index: i32, package: str) -> StrProperty {
+    let value = Vec.new<u8>()
+    let tail: Vec<u8> = if package.is_empty() {
+        [0u8, 0u8, 0u8, 0u8, 255u8, 255u8, 255u8, 255u8]
+    } else {
+        StrProperty.new_object_path_array(name, [order_class_full_name(package)]).value
+    }
+    // A one-element array's value is a count followed by exactly the scalar form.
+    for i in (if package.is_empty() { 0u64 } else { 4u64 })..tail.len() { value.push(tail[i]) }
+    let p = StrProperty.new_byte(name, index, 0u8)
+    p.ty = ArkStr.from_str("ObjectProperty")
+    p.tag = .None
+    p.size = value.len().to_i32()
+    p.value = move value
+    p
+}
+
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem
+priv fn class_property_package(p: StrProperty) -> str fails { SaveError } {
+    if p.value.len() < 4u64 || p.value[0] != 1u8 { return "" }
+    let one: Vec<u8> = [1u8, 0u8, 0u8, 0u8]
+    for i in 0..p.value.len() { one.push(p.value[i]) }
+    let list = StrProperty.new_i32_array(p.name_str(), Vec.new<i32>())
+    list.value = move one
+    let names = list.as_object_ref_array()?
+    if names.len() == 1u64 { order_class_entry(names[0]) } else { "" }
+}
+
 /// Writes the survivor's ten groups and the selected one into `MyPersistentCharacterStats`.
 /// A survivor who never touched them leaves the profile as it is.
 /// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStats::DinoOrderGroups[10], CurrentlySelectedDinoOrderGroup, UPrimalPlayerData::ApplyToPlayerState (0x00873540)
@@ -78,6 +106,11 @@ pub fn ArkServer.store_order_groups(srv: ArkServer, player_id: u32, mut prof: Ar
             st.upsert(move group)
         }
         st.upsert(StrProperty.new_i32("CurrentlySelectedDinoOrderGroup", srv.order_groups.survivors[s].selected))
+        for i in 0..ITEM_SLOTS {
+            let engram = if srv.order_groups.survivors[s].slot_engrams[i] { 1u8 } else { 0u8 }
+            st.upsert(class_property("PlayerState_DefaultItemSlotClasses", i.to_i32(), srv.order_groups.survivors[s].slot_classes[i]))
+            st.upsert(StrProperty.new_byte("PlayerState_DefaultItemSlotEngrams", i.to_i32(), engram))
+        }
         md.replace_struct("MyPersistentCharacterStats", st)?
         prof.container.objects[0].properties.replace_struct("MyData", md)?
         return
@@ -104,6 +137,14 @@ priv fn ArkServer.read_order_groups(mut srv: ArkServer, player_id: u32, prof: Ar
     let s = srv.order_groups.slot(player_id)
     srv.order_groups.survivors[s].selected = selected.as_i32() ?? 0i32
     for i in 0..st.props.len() {
+        let slot = st.props[i].index
+        if slot >= 0i32 && slot.to_u64() < ITEM_SLOTS {
+            if st.props[i].name.eq_ignore_ascii_case("PlayerState_DefaultItemSlotClasses") {
+                srv.order_groups.survivors[s].slot_classes[slot.to_u64()] = class_property_package(st.props[i])?
+            } else if st.props[i].name.eq_ignore_ascii_case("PlayerState_DefaultItemSlotEngrams") {
+                srv.order_groups.survivors[s].slot_engrams[slot.to_u64()] = (st.props[i].as_u8() ?? 0u8) != 0u8
+            }
+        }
         if !st.props[i].name.eq_ignore_ascii_case("DinoOrderGroups") { continue }
         let at = st.props[i].index
         if at < 0i32 || at.to_u64() >= ORDER_GROUPS { continue }

@@ -265,7 +265,7 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         let srv = ArkServer.new("Folder parity", "TheIsland", port, spawn_dino_herd(1u64))
         srv.on_fixture = true
         srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
-        let (conn, pm, cache, pc, _, dino) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000782", false)?
+        let (conn, pm, cache, pc, pawn, dino) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000782", false)?
         let ai = srv.peers[0].player_actor_idx ?? 0u64
         let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
         let nc = build_player_controller_net_cache()
@@ -301,13 +301,25 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "rocks" }, .Int32 { v: 1i32 }], mut pm, cache)?
 
+        // Aiming is kept on the pawn, and the holster call leaves bare hands.
+        let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
+        assert srv.inventories[ai].equip_item(hatchet) is .Some(_)
+        let pawn_nc = build_shooter_character_net_cache()
+        add_player_pref_rpcs(mut build_player_controller_net_cache(), mut build_player_state_net_cache(), mut pawn_nc)
+        add_aim_rpc(mut pawn_nc)
+        let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
+        send_slice9_pc_rpc(cfd, mut conn, game, mut pawn_ch, pawn_nc, pawn, "ServerSetTargeting", [RepPropValue.Bool { v: true }], mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut pawn_ch, pawn_nc, pawn, "ServerGiveDefaultWeapon", Vec.new<RepPropValue>(), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 5u64)
+        assert srv.aiming.contains(ai) && srv.inventories[ai].equipped_item_id.is_none()
+
         // The text box on a tame of the tribe names it.
         srv.gameplay.is_tamed[0] = 1u8
         srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
         srv.actors.px[0] = srv.actors.px[ai] + 200.0f32
         srv.actors.py[0] = srv.actors.py[ai]
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args("Pebble the unstoppable dodo", NetworkGuid.invalid(), dino), mut pm, cache)?
-        srv.poll_udp(qfd, gfd, 5u64)
+        srv.poll_udp(qfd, gfd, 6u64)
         assert srv.metadata[0].tamed_name == "Pebble the unstoppable d"
 
         assert srv.checkpoint_world_atomic()?.is_some()

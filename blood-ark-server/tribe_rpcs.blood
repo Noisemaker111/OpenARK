@@ -163,7 +163,7 @@ pub fn ArkServer.tribe_manager_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
             srv.set_tribe_admin(pi, target, true)
         } else if rpc.function_name == "ServerRequestDemotePlayerInMyTribe" {
             srv.set_tribe_admin(pi, target, false)
-        } else {
+        } else if rpc.function_name == "ServerRequestTransferOwnershipInMyTribe" {
             let name = srv.tribes.member_name(target)
             let .Ok(tid) = srv.tribes.transfer_ownership(me, target) else { return }
             srv.add_tribe_log(tid, "$name is now the Tribe Owner!")
@@ -225,6 +225,7 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
     }
     // Start from what the client already has so only the tribe properties differ.
     let vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+    srv.set_item_slot_props(pi, mut vals)
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeName", .Str { v: move tribe_name })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.OwnerPlayerDataID", .UInt32 { v: owner })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeId", .Int32 { v: tribe_id })

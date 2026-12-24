@@ -362,7 +362,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         }
         return
     }
-    if rpc.function_name == "ServerMultiUse" {
+    if rpc.function_name == "ServerMultiUse" || rpc.function_name == "ServerRepeatMultiUse" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_server_multi_use_args(rpc.args) is .Some((for_obj, use_idx)) {
