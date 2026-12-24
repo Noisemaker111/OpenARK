@@ -67,16 +67,8 @@ priv fn drive_stat(name: str) -> Option<u8> {
     .None
 }
 
-priv fn drive_say(s: str) needs { std.sys.Stdio } {
-    let line = "$s\n"
-    try {
-        std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
-    } catch {
-        std.sys.IoError { .. } => std.sys.Stdio.eprintln("stdout write failed")
-    }
-}
-
 /// Sends one reliable RPC block on an actor channel.
+/// @derived ShooterGame.exe UActorChannel (one reliable actor-channel bunch)
 priv fn LiveUdpSession.send_drive_rpc(mut sess: LiveUdpSession, channel: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 { return false }
     let pkt = sess.conn.frame_actor_rpc_packet(channel, body)
@@ -87,6 +79,7 @@ priv fn LiveUdpSession.send_drive_rpc(mut sess: LiveUdpSession, channel: u32, bo
 }
 
 /// Total held of one item class (`PrimalItemResource_Stone_C`).
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetItemTemplateQuantity
 priv fn LiveUdpSession.held_of(sess: LiveUdpSession, asset: str) -> u32 {
     let total = 0u32
     for i in 0..sess.rpc_events.inventory_items.len() {
@@ -97,6 +90,7 @@ priv fn LiveUdpSession.held_of(sess: LiveUdpSession, asset: str) -> u32 {
     total
 }
 
+/// @derived ShooterGame.exe UNetDriver::TickDispatch
 priv fn LiveUdpSession.pump(mut sess: LiveUdpSession, ns: u64) needs { std.sys.Net, std.sys.Clock } {
     let end = std.sys.Clock.now() + ns
     while std.sys.Clock.now() < end {
@@ -106,6 +100,7 @@ priv fn LiveUdpSession.pump(mut sess: LiveUdpSession, ns: u64) needs { std.sys.N
 }
 
 /// The class name after the last `.`, without `PrimalItem..._` prefixes or `_C`.
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetItemTemplateQuantity (items are matched by class)
 priv fn drive_item_label(class_name: str) -> str {
     let start = 0u64
     for i in 0u64..class_name.len() {
@@ -114,6 +109,7 @@ priv fn drive_item_label(class_name: str) -> str {
     class_name[start..class_name.len()].clone()
 }
 
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetItemAtSlot
 priv fn drive_state_line(sess: LiveUdpSession, build: BuildMode) -> str {
     let items = ""
     for i in 0..sess.rpc_events.inventory_items.len() {
@@ -127,6 +123,7 @@ priv fn drive_state_line(sess: LiveUdpSession, build: BuildMode) -> str {
 }
 
 /// Waits for the survivor, its status and its inventory to replicate.
+/// @derived ShooterGame.exe APlayerController::ClientRestart
 priv fn drive_wait_pawn(mut sess: LiveUdpSession) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     let end = std.sys.Clock.now() + DRIVE_WAIT_NS
     while std.sys.Clock.now() < end {
@@ -140,6 +137,7 @@ priv fn drive_wait_pawn(mut sess: LiveUdpSession) -> Result<(), str> needs { std
 }
 
 /// Swings until every `Resource=qty` is held.
+/// @derived ShooterGame.exe AShooterPlayerController::ServerStartWeaponAltFire
 priv fn drive_gather(mut sess: LiveUdpSession, wants: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     let parts = wants.split(",")
     let end = std.sys.Clock.now() + DRIVE_WAIT_NS * 4u64
@@ -162,6 +160,7 @@ priv fn drive_gather(mut sess: LiveUdpSession, wants: str) -> Result<(), str> ne
 }
 
 /// Buys one level. The server refuses it without the XP.
+/// @derived ShooterGame.exe AShooterPlayerController::ServerRequestLevelUp
 priv fn drive_level(mut sess: LiveUdpSession, stat: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     let .Some(value) = drive_stat(stat) else { return .Err("no stat named $stat") }
     let before = sess.player_status.extra_level
@@ -176,6 +175,7 @@ priv fn drive_level(mut sess: LiveUdpSession, stat: str) -> Result<(), str> need
     .Err("the server did not grant the level (xp=${sess.player_status.experience_points})")
 }
 
+/// @derived ShooterGame.exe AShooterPlayerState::ServerRequestApplyEngramPoints
 priv fn drive_learn(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
     let before = sess.rpc_events.engrams_unlocked
@@ -190,6 +190,7 @@ priv fn drive_learn(mut sess: LiveUdpSession, name: str) -> Result<(), str> need
     .Err("no unlock notice: level, points, prerequisites or already learned")
 }
 
+/// @derived ShooterGame.exe UPrimalInventoryComponent::ServerCraftItem
 priv fn drive_craft(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
     let asset = drive_item_label(engram.class_path)
@@ -205,6 +206,7 @@ priv fn drive_craft(mut sess: LiveUdpSession, name: str) -> Result<(), str> need
 }
 
 /// Presses a hotbar key: a structure item starts placement, anything else is equipped.
+/// @derived ShooterGame.exe AShooterPlayerController::OnUseItemSlot
 priv fn drive_hotbar(mut sess: LiveUdpSession, mut build: BuildMode, key: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     let slot = try { std.num.parse_u64(key)? } catch {
         std.Malformed { .. } => return .Err("hotbar wants a slot 0-9")
@@ -219,6 +221,7 @@ priv fn drive_hotbar(mut sess: LiveUdpSession, mut build: BuildMode, key: str) -
 }
 
 /// Hotbar slot holding an item class, or -1.
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetItemAtSlot
 priv fn drive_slot_of(sess: LiveUdpSession, asset: str) -> i32 {
     for i in 0..sess.rpc_events.inventory_items.len() {
         if sess.rpc_events.inventory_items[i].class_name.ends_with(".${asset}_C") && sess.rpc_events.inventory_items[i].slot_index >= 0i32 {
@@ -229,6 +232,7 @@ priv fn drive_slot_of(sess: LiveUdpSession, asset: str) -> i32 {
 }
 
 /// LMB with a structure held: waits for the structure to replicate and the item to leave.
+/// @derived ShooterGame.exe APrimalStructurePlacer::ConfirmPlacingStructure
 priv fn drive_place(mut sess: LiveUdpSession, mut build: BuildMode) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
     if build.kind == 0u16 { return .Err("nothing is being placed; press a hotbar key first") }
     let held = build.held_item()
@@ -246,6 +250,7 @@ priv fn drive_place(mut sess: LiveUdpSession, mut build: BuildMode) -> Result<()
 }
 
 /// Replicated structures of one kind.
+/// @derived ShooterGame.exe APrimalStructure::PlacedStructure
 priv fn LiveUdpSession.structures_of(sess: LiveUdpSession, kind: u16) -> u64 {
     let keys = sess.structures.keys_view()
     let n = 0u64
@@ -256,6 +261,7 @@ priv fn LiveUdpSession.structures_of(sess: LiveUdpSession, kind: u16) -> u64 {
     n
 }
 
+/// @derived ShooterGame.exe UPrimalItem::GetItemQuantity
 priv fn LiveUdpSession.quantity_of(sess: LiveUdpSession, id: (u32, u32)) -> u32 {
     let (a, b) = id
     for i in 0..sess.rpc_events.inventory_items.len() {
@@ -266,6 +272,7 @@ priv fn LiveUdpSession.quantity_of(sess: LiveUdpSession, id: (u32, u32)) -> u32 
     0u32
 }
 
+/// @derived ShooterGame.exe AShooterPlayerController::SetupInputComponent (one player input)
 priv fn drive_step(mut sess: LiveUdpSession, mut build: BuildMode, step: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let colon = for i in 0u64..step.len() {
         if step.byte(i) == 58u8 { break i }
@@ -284,20 +291,21 @@ priv fn drive_step(mut sess: LiveUdpSession, mut build: BuildMode, step: str) ->
     if head == "hotbar" { return drive_hotbar(mut sess, mut build, rest) }
     if head == "place" { return drive_place(mut sess, mut build) }
     if head == "state" {
-        drive_say(drive_state_line(sess, build))
+        write_line(drive_state_line(sess, build))
         return .Ok(())
     }
     .Err("unknown step")
 }
 
 /// Runs steps in order, printing one `ACT` line each; stops at the first failure.
+/// @derived ShooterGame.exe AShooterPlayerController::SetupInputComponent (player inputs in order)
 priv fn drive_run(mut sess: LiveUdpSession, mut build: BuildMode, steps: [str]) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     for i in 0..steps.len() {
         match drive_step(mut sess, mut build, steps[i]) {
-            .Ok(_) => drive_say("ACT ${steps[i]} OK")
+            .Ok(_) => write_line("ACT ${steps[i]} OK")
             .Err(why) => {
-                drive_say("ACT ${steps[i]} FAIL: $why")
-                drive_say(drive_state_line(sess, build))
+                write_line("ACT ${steps[i]} FAIL: $why")
+                write_line(drive_state_line(sess, build))
                 return false
             }
         }
@@ -324,11 +332,12 @@ fn prove_live_build(mut sess: LiveUdpSession) -> (bool, bool, bool) needs { std.
 }
 
 /// `drive` and `live-rpc-check`; `.None` for every other command.
+/// @derived ShooterGame.exe AShooterPlayerController::SetupInputComponent (the headless stand-in for player input)
 fn dispatch_player_cmd(cmd: str, args: [str]) -> Option<u8> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let check = cmd == "live-rpc-check"
     if !check && cmd != "drive" { return .None }
     if args.len() < 2u64 {
-        drive_say(if check { "usage: blood-ark-client live-rpc-check <ip:game_port> [--name Survivor] [--timeout MS]" } else { DRIVE_USAGE })
+        write_line(if check { "usage: blood-ark-client live-rpc-check <ip:game_port> [--name Survivor] [--timeout MS]" } else { DRIVE_USAGE })
         return .Some(2u8)
     }
     let player_name = "BloodSurvivor"
@@ -353,23 +362,23 @@ fn dispatch_player_cmd(cmd: str, args: [str]) -> Option<u8> needs { std.sys.Net,
     if check { return .Some(cmd_live_rpc_check(args[1], player_name, timeout_ms)) }
     let verb = if rest.is_empty() { "" } else { rest[0].clone() }
     if verb != "state" && (verb != "act" || rest.len() < 2u64) {
-        drive_say(DRIVE_USAGE)
+        write_line(DRIVE_USAGE)
         return .Some(2u8)
     }
     let addr = std.sys.SocketAddr.parse(args[1]) catch {
         std.Malformed { .. } => {
-            drive_say("error: invalid ip:port '${args[1]}'")
+            write_line("error: invalid ip:port '${args[1]}'")
             return .Some(2u8)
         }
     }
     let sres = try LiveUdpSession.connect(addr, player_name, "76561198000000998")
     let .Ok(sess) = sres else {
-        drive_say("error: could not open a session to ${args[1]}")
+        write_line("error: could not open a session to ${args[1]}")
         return .Some(1u8)
     }
     defer sess.close()
     if drive_wait_pawn(mut sess) is .Err(why) {
-        drive_say("ACT wait:pawn FAIL: $why")
+        write_line("ACT wait:pawn FAIL: $why")
         return .Some(1u8)
     }
     let build = BuildMode.new(0u32, 0u64, 0u32)

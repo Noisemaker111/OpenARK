@@ -10,7 +10,7 @@
 ///   self-check
 namespace blood_ark_client
 
-priv fn write_line(s: str) needs { std.sys.Stdio } {
+fn write_line(s: str) needs { std.sys.Stdio } {
     let line = "$s\n"
     try {
         std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
