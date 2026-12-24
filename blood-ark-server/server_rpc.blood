@@ -416,8 +416,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
             }
         } else {
-            if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
-            if !is_alt && !wspec.is_ranged && srv.swing_at_structure(pi, ai, wspec.kind) { return }
+            if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) || (!is_alt && !wspec.is_ranged && srv.swing_at_structure(pi, ai, wspec.kind)) { return }
             let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
             let reach = wspec.range_cm + 140.0f32
             if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {

@@ -190,27 +190,6 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
     }
 }
 
-/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
-pub fn StockNetGuidRegistry.add_dino(mut reg: StockNetGuidRegistry, mut cache: NetGuidCache, species_id: u16, package: str, class_name: str, inventory_package: str, inventory_class: str) {
-    let z = Guid.zero()
-    let (_, _, archetype) = cache.register_class_and_archetype(package, class_name, z)
-    let (_, inventory, _) = cache.register_class_and_archetype(inventory_package, "${inventory_class}_C", z)
-    reg.loaded_dinos.insert(species_id, (archetype, inventory))
-}
-
-/// The dino's cooked CDO; invalid for a species nothing was loaded for.
-/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
-pub fn StockNetGuidRegistry.dino_archetype(reg: StockNetGuidRegistry, species_id: u16) -> NetworkGuid {
-    if species_id >= DINO_SPECIES_FIRST && species_id <= DINO_SPECIES_LAST { return reg.bp_dino_archetypes[(species_id - DINO_SPECIES_FIRST).to_u64()] }
-    match reg.loaded_dinos.lookup(species_id) { .Some(g) => g.0, .None => NetworkGuid.invalid() }
-}
-
-/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
-pub fn StockNetGuidRegistry.dino_inventory_class(reg: StockNetGuidRegistry, species_id: u16) -> NetworkGuid {
-    if species_id >= DINO_SPECIES_FIRST && species_id <= DINO_SPECIES_LAST { return reg.bp_dino_inventory_classes[(species_id - DINO_SPECIES_FIRST).to_u64()] }
-    match reg.loaded_dinos.lookup(species_id) { .Some(g) => g.1, .None => NetworkGuid.invalid() }
-}
-
 /// Resolves the stock cooked `AShooterWeapon` CDO archetype NetGUID for a survivor item kind.
 /// @derived ShooterGameServer.pdb AShooterCharacter::GiveWeapon (0x00b71200)
 pub fn StockNetGuidRegistry.weapon_archetype_for_item_kind(reg: StockNetGuidRegistry, kind: u16) -> NetworkGuid {
