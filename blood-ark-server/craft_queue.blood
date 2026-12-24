@@ -175,6 +175,7 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
 }
 
 /// Runs every actor and station queue. A station only works while switched on.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
     for ai in 0..srv.inventories.len() {
         if srv.inventories[ai].craft_queue.is_empty() { continue }

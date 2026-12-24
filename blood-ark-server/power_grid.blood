@@ -154,15 +154,18 @@ fn ArkServer.load_device_specs(mut srv: ArkServer, roots: ArkMapRoots) needs { s
     }
 }
 
+/// @derived ShooterGame/Content PrimalEarth/Structures/Electric ElectricGenerator, ElectricJunction, ElectricCable* classes
 priv fn is_generator(kind: u16) -> bool {
     if cooked_station(kind) is .Some(st) { st.role == ROLE_GENERATOR } else { false }
 }
 
 /// Generators, cables and junctions carry the current.
+/// @derived ShooterGame/Content PrimalEarth/Structures/Electric ElectricGenerator, ElectricJunction, ElectricCable* classes
 priv fn is_wire(kind: u16) -> bool {
     if cooked_station(kind) is .Some(st) { st.role == ROLE_GENERATOR || st.role == ROLE_JUNCTION || st.role == ROLE_CABLE } else { false }
 }
 
+/// @derived UE4.5 FTransform of a cooked SnapPoints PointLocOffset
 priv fn ArkServer.snap_world(srv: ArkServer, si: u64, at: Vec3) -> Vec3 {
     let s = srv.structures.structures[si]
     let (x, y) = rotate_xy_yaw(at.x, at.y, s.yaw)
@@ -191,6 +194,7 @@ priv fn ArkServer.snap_gap(srv: ArkServer, a: u64, b: u64) -> Option<(f32, Vec3)
 }
 
 /// Moves a newly placed generator, cable or junction onto the nearest friendly snap point.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild snap points
 pub fn ArkServer.snap_wiring(mut srv: ArkServer, si: u64) {
     if si >= srv.structures.structures.len() || !is_wire(srv.structures.structures[si].kind) { return }
     let team = srv.structures.structures[si].owner_tribe_id
@@ -260,6 +264,7 @@ pub fn ArkServer.step_power_grid(mut srv: ArkServer, dt: f32) {
     }
 }
 
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget ridden dinos
 priv fn ArkServer.is_ridden(srv: ArkServer, j: u64) -> bool {
     for p in 0..srv.peers.len() {
         if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] == j.to_i32() { return true }
