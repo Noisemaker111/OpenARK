@@ -1236,6 +1236,12 @@ priv fn try_fast_query(root: str, target: str, rest: Vec<str>, out_file: Option<
 
 /// Pass-through to native Blood `runtime-hook` (zero V8/Frida).
 pub fn cmd_hook(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.len() > 1u64 && args[1u64] == "server" {
+        let rest: Vec<str> = []
+        for i in 2u64..args.len() { rest.push(args[i].clone()) }
+        return cmd_hook_server(rest)
+    }
+    if args.len() < 2u64 || args[1u64] == "--help" || args[1u64] == "help" { write_line(hook_server_usage()) }
     let .Some(bin) = find_runtime_hook() else {
         std.sys.Stdio.eprintln("openark hook: runtime-hook is not installed (install from https://github.com/Noisemaker111/runtime-hook into ~/.local/bin)")
         return 1u8

@@ -484,7 +484,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
   "stock-drift": { blurb: "ratchet uncited float literals in server/movement gameplay code against tools/hygiene-drift-baseline.json", usage: "openark stock-drift [path...] [--json]" },
   pdb: { blurb: "native binary-decompile (zero Java) + pdbscan fallback for client|server|payload: src, struct, fields, symbols, search, disasm, sym, xrefs", usage: "openark pdb <client|server|payload> <src|struct|fields|symbols|search|disasm|sym|xrefs> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
-  hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
+  hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook server [Class::Method...] [--seconds N] | <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {

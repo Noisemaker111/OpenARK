@@ -1,0 +1,172 @@
+/// `openark hook server`: runtime-hook on a disposable Linux ShooterGameServer.
+///
+/// The server is a private copy (binary and map file copied, content linked read-only) inside a
+/// container with no network and its own process namespace: it cannot reach, or be reached by,
+/// the live maps, and nothing here can attach to them.
+namespace openark_cli
+
+priv const SERVER_ROOT: str = "/srv/ark/server"
+priv const SERVER_MAP_FILE: str = "/srv/ark/ShooterGameServer.map"
+priv const HOOK_IMAGE: str = "ubuntu:24.04"
+priv const READY_LINE: str = "has successfully started|Full Startup|Fatal error"
+/// Where RPCs leave and arrive, and the replication tick around them.
+priv const DEFAULT_HOOKS: str = "UWorld::Tick UNetDriver::TickFlush UNetDriver::ServerReplicateActors UNetDriver::InternalProcessRemoteFunction UActorChannel::ReplicateActor UObject::ProcessEvent AShooterPlayerController::ServerSendChatMessage_Implementation AShooterPlayerController::ServerGlobalCommand_Implementation AShooterPlayerController::ServerTransferToRemoteInventory_Implementation"
+
+/// The private copy. Arguments: server root, work directory, map file, runtime-hook.
+priv const STAGE_SH: str = """
+set -eu
+S=$$1 W=$$2 D=$$2/game
+mkdir -p "$$D/ShooterGame/Binaries/Linux" "$$D/ShooterGame/Saved" "$$W/rh"
+for f in "$$S"/*; do [ "$${f##*/}" = ShooterGame ] || ln -sfn "$$f" "$$D/$${f##*/}"; done
+for f in "$$S"/ShooterGame/*; do case $${f##*/} in Binaries|Saved) ;; *) ln -sfn "$$f" "$$D/ShooterGame/$${f##*/}";; esac; done
+for f in "$$S"/ShooterGame/Binaries/*; do [ "$${f##*/}" = Linux ] || ln -sfn "$$f" "$$D/ShooterGame/Binaries/$${f##*/}"; done
+for f in "$$S"/ShooterGame/Binaries/Linux/*; do [ -d "$$f" ] || cp -f "$$f" "$$D/ShooterGame/Binaries/Linux/"; done
+cp -f "$$3" "$$D/ShooterGame/Binaries/Linux/ShooterGameServer.map"
+cp -f "$$4" "$$W/rh/runtime-hook"
+cp -f "$$("$$4" lib)" "$$W/rh/libruntime_hook.so"
+"""
+
+/// The strong pdbscan match for one name. Arguments: pdbscan, name.
+priv const MATCH_SH: str = """
+"$$1" server linux "$$2" | awk -v want="$$2" '
+  /^Win / { exact = ($$0 ~ ("  " want "([ \\t]|$$)")) }
+  exact && $$1 == "#1" { split($$0, s, "score="); if (s[2] + 0 >= 50) { print $$3; exit } }'
+"""
+
+/// Boot, capture, count. Arguments: work, script line, map, seconds, image, server root, ready line.
+priv const RUN_SH: str = """
+set -eu
+W=$$1
+printf '%s\\n' "$$2" > "$$W/script.jsonl"
+log="$$W/game/ShooterGame/Saved/Logs/ShooterGame.log"
+mkdir -p "$${log%/*}"; : > "$$log"
+docker run -d --name openark-hook-server --network none --user "$$(id -u):$$(id -g)" \\
+  -v "$$6":"$$6":ro -v "$$W":"$$W" -w "$$W/game/ShooterGame/Binaries/Linux" -e HOME="$$W" \\
+  -e LD_PRELOAD="$$W/rh/libruntime_hook.so" -e RUNTIME_HOOK_SCRIPT="$$W/script.jsonl" \\
+  -e RUNTIME_HOOK_OUT="$$W/trace.jsonl" -e RUNTIME_HOOK_PROGRAM=ShooterGameServer \\
+  "$$5" ./ShooterGameServer "$$3?listen?SessionName=openark-hook?MaxPlayers=2" -server -log -forcelogflush -NoBattlEye -NOSTEAM >/dev/null
+trap 'docker rm -f openark-hook-server >/dev/null' EXIT
+line=$$(timeout 300 sh -c 'tail -n +1 -F "$$1" | grep -m1 -E "$$2"' sh "$$log" "$$7") || { echo "the server did not start within 5 minutes:" >&2; tail -20 "$$log" >&2; exit 1; }
+case $$line in *"Fatal error"*) tail -30 "$$log" >&2; exit 1;; esac
+if timeout "$$4" docker wait openark-hook-server >/dev/null; then echo "the server exited during the capture:" >&2; tail -30 "$$log" >&2; exit 1; fi
+docker exec openark-hook-server "$$W/rh/runtime-hook" list 1 > "$$W/summary.json"
+"""
+
+/// The table, and a failure when a hook did not take. Arguments: work, trace.
+priv const REPORT_SH: str = """
+set -eu
+jq -r '"calls\\treported\\tdropped\\ttarget", (.hooks[] | [.calls, .events, .dropped, .name] | @tsv)' "$$1/summary.json"
+head -1 "$$2" | jq -r 'if .ok then empty else (.hooks[] | select(.error) | "REFUSED " + .target + ": " + .error) end'
+head -1 "$$2" | jq -e '.ok' >/dev/null
+"""
+
+pub fn hook_server_usage() -> str {
+    "openark hook server [Class::Method|0xADDR ...] [--map TheIsland] [--seconds 60] [--limit 3] [--cap EXPR]... [--out FILE]\n  Boots a disposable ShooterGameServer (no network, live maps untouched) with runtime-hook installed from\n  the first instruction, and writes one JSON line per call. Without targets: the RPC and replication set.\n  --limit reports the first N calls of each target; the summary counts all. Default --cap: this=arg0:ptr a=arg1:ptr.\n  Nothing connects to it, so player RPCs are hooked but not called."
+}
+
+priv fn sh(script: str, args: Vec<str>, timeout_ns: u64) -> (u8, str, str) needs { std.sys.Process } {
+    let all: Vec<str> = ["-c", script.clone(), "sh"]
+    for i in 0u64..args.len() { all.push(args[i].clone()) }
+    run_proc_capture("sh", all, "", timeout_ns) ?? (255u8, "", "cannot run sh")
+}
+
+/// The map file names part of the server. For the rest, pdbscan's match of the Windows symbol
+/// against the Linux image, taken only when it is strong; the address is added to the copy's map.
+priv fn linux_address(work: str, name: str) -> Option<str> needs { std.sys.Process } {
+    let (found, _, _) = sh("grep -qF \" $$1\" \"$$2\"", [name.clone(), SERVER_MAP_FILE], 30_000_000_000u64)
+    if found == 0u8 || name.starts_with("0x") { return .Some(name.clone()) }
+    let (_, out, _) = sh(MATCH_SH, [VPS_PDBSCAN, name.clone()], 120_000_000_000u64)
+    let address = out.trim()
+    if !address.starts_with("0x") { return .None }
+    let _ = sh("printf '%s 0 %s\\n' \"$${1#0x}\" \"$$2\" >> \"$$3\"", [address.clone(), name.clone(), "$work/game/ShooterGame/Binaries/Linux/ShooterGameServer.map"], 10_000_000_000u64)
+    .Some(address)
+}
+
+pub fn cmd_hook_server(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let map = "TheIsland"
+    let seconds = "60"
+    let limit = "3"
+    let out_file = ""
+    let caps: Vec<str> = []
+    let targets: Vec<str> = []
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--help" || a == "-h" {
+            write_line(hook_server_usage())
+            return 0u8
+        }
+        if a == "--map" || a == "--seconds" || a == "--limit" || a == "--cap" || a == "--out" {
+            if i + 1u64 >= args.len() {
+                std.sys.Stdio.eprintln("openark hook server: $a needs a value")
+                return 2u8
+            }
+            let v = args[i + 1u64].clone()
+            if a == "--map" { map = v } else if a == "--seconds" { seconds = v } else if a == "--limit" { limit = v } else if a == "--out" { out_file = v } else { caps.push(v) }
+            i += 2u64
+            continue
+        }
+        if a.starts_with("--") {
+            std.sys.Stdio.eprintln("openark hook server: unknown option $a\n${hook_server_usage()}")
+            return 2u8
+        }
+        targets.push(a)
+        i += 1u64
+    }
+    if !hygiene_exists("$SERVER_ROOT/ShooterGame/Binaries/Linux/ShooterGameServer") {
+        std.sys.Stdio.eprintln("openark hook server: runs on the game host; $SERVER_ROOT is not here")
+        return 1u8
+    }
+    if targets.is_empty() { targets = DEFAULT_HOOKS.split(" ") }
+    if caps.is_empty() { caps = ["this=arg0:ptr", "a=arg1:ptr"] }
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    let work = std.path.join(home, ".cache/openark/hook-server")
+    let hook = find_runtime_hook() ?? std.path.join(home, ".local/bin/runtime-hook")
+    let (staged, _, stage_why) = sh(STAGE_SH, [SERVER_ROOT, work.clone(), SERVER_MAP_FILE, hook], 300_000_000_000u64)
+    if staged != 0u8 {
+        std.sys.Stdio.eprintln("openark hook server: cannot stage the server (is another capture running?): $stage_why")
+        return 1u8
+    }
+
+    let script = std.bytes.Bytes.new()
+    script.push_str("{\"cmd\":\"hook\",\"limit\":$limit,\"targets\":[")
+    let hooked: u64 = 0u64
+    for k in 0u64..targets.len() {
+        let name = targets[k].clone()
+        let .Some(_) = linux_address(work, name) else {
+            std.sys.Stdio.eprintln("openark hook server: no Linux address for $name (not in $SERVER_MAP_FILE and pdbscan has no strong match; try `openark pdb server-linux sym $name`)")
+            return 1u8
+        }
+        if hooked > 0u64 { script.push_byte(44u8) }
+        push_json_str(mut script, name)
+        hooked += 1u64
+    }
+    script.push_str("],\"cap\":")
+    push_json_str_array(mut script, caps)
+    script.push_str("}")
+    let script_text = script.to_str() catch { std.Malformed { .. } => "" }
+
+    write_line("openark hook server: booting $map with ${targets.len()} hooks, then capturing for $seconds s")
+    let (code, _, err) = sh(RUN_SH, [work.clone(), script_text, map.clone(), seconds.clone(), HOOK_IMAGE, SERVER_ROOT, READY_LINE], 600_000_000_000u64)
+    if code != 0u8 {
+        std.sys.Stdio.eprintln("openark hook server: $err")
+        return 1u8
+    }
+    let trace = std.path.join(work, "trace.jsonl")
+    if !out_file.is_empty() {
+        let (copied, _, why) = sh("cp \"$$1\" \"$$2\"", [trace.clone(), out_file.clone()], 60_000_000_000u64)
+        if copied != 0u8 {
+            std.sys.Stdio.eprintln("openark hook server: $why")
+            return 1u8
+        }
+        trace = out_file
+    }
+    let (bad, table, why) = sh(REPORT_SH, [work.clone(), trace.clone()], 60_000_000_000u64)
+    write_line(table.trim())
+    write_line("trace: $trace")
+    if bad != 0u8 {
+        std.sys.Stdio.eprintln("openark hook server: not every hook took $why")
+        return 1u8
+    }
+    0u8
+}
