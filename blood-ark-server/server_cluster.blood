@@ -72,6 +72,7 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
     .Ok(move out_path)
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130) FPlatformTime::SimpleUTCTimeSeconds
 priv fn utc_now_secs() -> f64 needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     (now.ns / 1_000_000_000i64).to_f64()

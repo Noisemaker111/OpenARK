@@ -79,6 +79,7 @@ priv struct ChainLink {
 }
 
 /// Appends the class defaults of `path` and every parent, most derived first.
+/// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 priv fn push_class_chain(roots: ArkMapRoots, path: str, mut out: Vec<ChainLink>) needs { std.sys.Fs } {
     let cur = path.clone()
     for _ in 0..12 {
@@ -93,6 +94,7 @@ priv fn push_class_chain(roots: ArkMapRoots, path: str, mut out: Vec<ChainLink>)
 }
 
 /// The dino's own status component: templates on the class chain first, then that component's class.
+/// @derived cooked CharacterStatusComponent template export on the class chain of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset
 priv fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys.Fs } {
     let out = Vec.new<ChainLink>()
     let cur = dino.clone()
@@ -117,6 +119,7 @@ priv fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { st
     out
 }
 
+/// @derived UE4.5 tagged property inheritance: the most derived class default wins, per ArrayIndex
 priv fn chain_value(chain: Vec<ChainLink>, prop: str, index: i32) -> Option<(u64, blood_ark_core.PropertyValue)> {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
@@ -127,11 +130,13 @@ priv fn chain_value(chain: Vec<ChainLink>, prop: str, index: i32) -> Option<(u64
     .None
 }
 
+/// @derived UE4.5 FFloatProperty cooked default, else the native constructor value passed in
 priv fn chain_f32(chain: Vec<ChainLink>, prop: str, index: i32, native: f32) -> f32 {
     let .Some((_, v)) = chain_value(chain, prop, index) else { return native }
     cooked_f32(v) ?? native
 }
 
+/// @derived UE4.5 FObjectProperty import reference (APrimalDinoCharacter::DinoSettingsClass)
 priv fn chain_object(chain: Vec<ChainLink>, prop: str) -> str {
     let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return "" }
     match v { .Object { index } => import_package_path(chain[c].pkg, index), _ => "" }
@@ -146,6 +151,7 @@ priv struct FoodRule {
     affinity_override: f32
 }
 
+/// @derived cooked TArray<FDinoFoodEffectivenessMultipliers> of PrimalEarth/Dinos/BaseBPs/DinoSettings_Herbivore.uasset
 priv fn read_food_rules(chain: Vec<ChainLink>, prop: str) -> Vec<FoodRule> {
     let out = Vec.new<FoodRule>()
     let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return out }
@@ -228,6 +234,7 @@ pub fn load_food_items(roots: ArkMapRoots) -> Vec<FoodItemFacts> needs { std.sys
     out
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetFoodItemEffectivenessMultipliersIndex (0x006370d0)
 priv fn matching_rule(rules: Vec<FoodRule>, item: FoodItemFacts) -> Option<u64> {
     for i in 0..rules.len() {
         if (item.category_flags & rules[i].category) != 0i32 { return .Some(i) }
