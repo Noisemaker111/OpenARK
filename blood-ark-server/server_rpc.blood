@@ -29,10 +29,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 ITEM_NONE
             }
             srv.note_recipe_gap(recipe_kind)
-            let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-            if srv.inventories[target_ai].queue_craft(srv.recipes, recipe_kind, crafter) is .Err(why) {
-                srv.log_net("[net-craft] pi=$pi refused ${item_name(recipe_kind)}: $why")
-            }
+            srv.queue_player_craft(pi, ai, target_ai, recipe_kind)
         }
         return
     }
