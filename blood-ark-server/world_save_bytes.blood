@@ -1,36 +1,42 @@
 /// Little-endian `.ark` property payload encoders used by the world checkpoint.
 namespace blood_ark_server
 
+/// @derived ShooterGameServer.pdb FSaveObjectWriter (0x002d3030) little-endian FArchive property payload of an .ark save
 fn ws_bytes_i32(v: i32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     b.push_u32_le(v.to_u32())
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// @derived ShooterGameServer.pdb FSaveObjectWriter (0x002d3030) little-endian FArchive property payload of an .ark save
 fn ws_bytes_u32(v: u32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     b.push_u32_le(v)
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// @derived ShooterGameServer.pdb FSaveObjectWriter (0x002d3030) little-endian FArchive property payload of an .ark save
 fn ws_bytes_u16(v: u16) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(2u64)
     b.push_u16_le(v)
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// @derived ShooterGameServer.pdb FSaveObjectWriter (0x002d3030) little-endian FArchive property payload of an .ark save
 fn ws_bytes_u64(v: u64) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(8u64)
     b.push_u64_le(v)
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// @derived ShooterGameServer.pdb FSaveObjectWriter (0x002d3030) little-endian FArchive property payload of an .ark save
 fn ws_bytes_f32(v: f32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     b.push_u32_le(v.to_bits())
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// @derived ShooterGameServer.pdb FSaveObjectWriter (0x002d3030) FArchive FString payload: i32 length with terminator, then bytes
 fn ws_bytes_fstring(s: str) -> Vec<u8> {
     let a = ArkStr.from_str(s)
     match a {

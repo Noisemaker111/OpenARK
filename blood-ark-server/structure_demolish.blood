@@ -81,6 +81,7 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
     }
 }
 
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PlayDying (0x009c1810)
 priv fn ArkServer.spill_structure_inventory(mut srv: ArkServer, idx: u64) {
     let s = srv.structures.structures[idx]
     let pos = Vec3.new(s.x, s.y, s.z)

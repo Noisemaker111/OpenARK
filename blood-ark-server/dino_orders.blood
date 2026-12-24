@@ -135,6 +135,7 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     true
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
 fn ArkServer.order_actor_arg(srv: ArkServer, pi: u64, rpc: DecodedRpc, k: u64) -> Option<u64> {
     if k >= rpc.args.len() { return .None }
     let .Object { v: guid } = rpc.args[k] else { return .None }

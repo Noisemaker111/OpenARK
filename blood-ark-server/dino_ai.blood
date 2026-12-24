@@ -30,6 +30,7 @@ pub struct DinoAi {
 }
 
 /// The row value before cooked content is applied: the species table stays in charge.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), APrimalCharacter::APrimalCharacter
 pub fn DinoAi.unread() -> DinoAi {
     DinoAi {
         cooked: false,
@@ -50,10 +51,12 @@ pub fn DinoAi.unread() -> DinoAi {
     }
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) cooked FTeamNameDefinition::TeamNameList
 pub fn DinoAi.hunts_team(a: DinoAi, team: i32) -> bool {
     team > 0i32 && team < 64i32 && (a.hunts & (1u64 << team.to_u32())) != 0u64
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) cooked HasEnemyTree (PrimalEarth/CoreAI/DinoFlee_BT.uasset)
 pub fn DinoAi.temperament(a: DinoAi) -> u8 {
     if a.flees { TEMPER_PASSIVE_FLEE } else if a.hunts_players || a.hunts != 0u64 { TEMPER_AGGRESSIVE } else { TEMPER_NEUTRAL }
 }
@@ -222,6 +225,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     }
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::ShouldForceFlee (0x005c9d80)
 priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, attacker: i32) {
     let hurt = gp.ai[i].flee_health > 0.0f32 && actors.health[i] < actors.max_health[i] * gp.ai[i].flee_health
     if gp.temperament[i] == TEMPER_PASSIVE_FLEE || hurt {
@@ -233,6 +237,7 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
     }
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70)
 pub fn engage(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
     gp.target_actor_idx[i] = target

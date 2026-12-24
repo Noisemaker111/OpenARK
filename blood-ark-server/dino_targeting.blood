@@ -108,6 +108,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
     st
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBossDino (cooked boss Blueprints under PrimalEarth/Dinos)
 pub fn is_boss_species(species_id: u16) -> bool {
     species_id == SPECIES_BROODMOTHER || species_id == SPECIES_MEGAPITHECUS
         || species_id == SPECIES_ARANEOMORPHUS || species_id == SPECIES_GIGANTOPITHECUS
