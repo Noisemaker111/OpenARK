@@ -360,8 +360,23 @@ pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f3
     let _ = srv.kill_player_actor(ai)
     srv.close_weapon(pi)
     srv.hand_over_pawn(pi)
+    srv.actors.health[ai] = srv.actors.max_health[ai]
+    srv.actors.stamina[ai] = srv.actors.max_stamina[ai]
+    srv.gameplay.is_dead[ai] = 0u8
+    srv.gameplay.unconscious[ai] = 0u8
+    srv.gameplay.torpor[ai] = 0.0f32
+    srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
+    srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
+    srv.gameplay.ai_state[ai] = AI_STATE_IDLE
+    srv.possess_new_pawn(pi, ai, pt, yaw)
+}
+
+/// Gives peer `pi`, whose old pawn channel is already dealt with, a new pawn standing at `pt`.
+/// @derived ShooterGameServer.pdb APlayerController::ServerRestartPlayer, AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0)
+priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec3, yaw: f32) needs { std.sys.Fs } {
     let cid = srv.peers[pi].handshake.client_id
     let life = srv.structures.next_bag_id
+    srv.structures.next_bag_id += 1u32
     let char_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_${cid}_$life")
     srv.peers[pi].char_guid = char_guid
     srv.peers[pi].char_channel.actor_guid = char_guid
@@ -379,15 +394,7 @@ pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f3
     srv.actors.vz[ai] = 0.0f32
     srv.actors.yaw[ai] = yaw
     srv.actors.floor_z[ai] = pt.z
-    srv.actors.health[ai] = srv.actors.max_health[ai]
-    srv.actors.stamina[ai] = srv.actors.max_stamina[ai]
     srv.actors.mode[ai] = MODE_WALKING
-    srv.gameplay.is_dead[ai] = 0u8
-    srv.gameplay.unconscious[ai] = 0u8
-    srv.gameplay.torpor[ai] = 0.0f32
-    srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
-    srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
-    srv.gameplay.ai_state[ai] = AI_STATE_IDLE
     srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
 
     srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
@@ -395,6 +402,68 @@ pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f3
     let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
     let _ = srv.send_pc_rpc(pi, "ClientSetCameraMode", encode_client_set_camera_mode_args("FirstPerson"))
     srv.equip_stock_fists(pi)
+}
+
+/// Destroys peer `pi`'s pawn on every client that has it, leaving no body.
+/// @derived ShooterGameServer.pdb AShooterCharacter::Destroyed (0x00b05b70), UActorChannel::Close
+priv fn ArkServer.destroy_pawn(mut srv: ArkServer, pi: u64) {
+    let old = srv.peers[pi].char_guid
+    for q in 0..srv.peers.len() {
+        for k in 0..srv.peers[q].view.pawns.len() {
+            if srv.peers[q].view.pawns[k].char_guid != old { continue }
+            let ch = std.mem.replace(mut srv.peers[q].view.pawns[k].ch, ActorChannel.new(0u32, NetworkGuid.invalid(), srv.layout_char))
+            let gone = ch.build_close_bunch(false)
+            srv.peers[q].view.free_channels.push(gone.ch_index)
+            let _ = srv.queue_peer_bunch(q, move gone, Vec.new<NetworkGuid>())
+            srv.peers[q].view.pawns[k].char_guid = NetworkGuid.invalid()
+        }
+    }
+    let next = ActorChannel.new(srv.take_channel(pi), NetworkGuid.invalid(), srv.layout_char)
+    let own = std.mem.replace(mut srv.peers[pi].char_channel, move next)
+    let gone = own.build_close_bunch(false)
+    srv.peers[pi].view.free_channels.push(gone.ch_index)
+    let _ = srv.queue_peer_bunch(pi, move gone, Vec.new<NetworkGuid>())
+}
+
+/// `ServerRequestFastTravelToPoint`: from one of the tribe's beds to another. What the survivor
+/// carries is left behind in an item cache; health, food, water, level and engrams come along.
+/// The destination waits its cooldown, and a sleeping bag is used up. False when not that call.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestFastTravelToPoint_Implementation (0x00e6dc90) DropInventoryDeposit, ServerRestartPlayer
+pub fn ArkServer.handle_travel_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name != "ServerRequestFastTravelToPoint" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if rpc.args.len() < 2u64 { return true }
+    let from = match rpc.args[0] { .Int32 { v } => v, _ => return true }
+    let to = match rpc.args[1] { .Int32 { v } => v, _ => return true }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || ai >= srv.metadata.len() || from == to { return true }
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
+    let team = srv.gameplay.targeting_team[ai]
+    let steam_id = srv.metadata[ai].steam_id
+    let at_bed = for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        if !s.destroyed && from > 0i32 && s.bed_id == from && is_structure_friendly(s, team, steam_id) { break true }
+    } else { false }
+    if !at_bed { return true }
+    let .Allowed { loc, yaw, .. } = srv.structures.request_bed_respawn(to, team, steam_id, srv.world_time_secs()) else { return true }
+    let here = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let name = srv.metadata[ai].player_name.clone()
+    if srv.structures.spawn_death_bag(here, srv.collision, steam_id, team, name, mut srv.inventories[ai], mut srv.guid_cache) is .Some(_) {
+        srv.total_death_bags_dropped += 1u64
+    }
+    srv.close_weapon(pi)
+    srv.destroy_pawn(pi)
+    srv.possess_new_pawn(pi, ai, loc, yaw)
+    true
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerController_ServerRequestFastTravelToPoint (0x015b5130) fromSpawnPointID, spawnPointID
+pub fn add_travel_rpcs(mut c: ClassNetCache) {
+    let ids = Vec.with_capacity<RpcParamDef>(2u64)
+    ids.push(RpcParamDef { name: "fromSpawnPointID", ty: .Int32 })
+    ids.push(RpcParamDef { name: "SpawnPointID", ty: .Int32 })
+    c.add_rpc(306u32, "ServerRequestFastTravelToPoint", 0x0022_0CC0u32, move ids)
 }
 
 /// The dead pawn's weapon actor goes with it.

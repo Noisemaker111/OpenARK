@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 88 dispatched, 250 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 89 dispatched, 249 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -95,6 +95,12 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    base quality and stats), additional item sets, random points inside a volume, dinos guarding cave
    crates, event crates, other maps, and a check that a stock client draws them (the crate
    replication layout is this server's own).
+
+## Reported from live stock-client runs, not reproduced here
+
+- Two craft requests intermittently produced nothing (also seen with a campfire).
+- Most wild dinos on a fresh world die within about 40 minutes. Read of the code only: wild dinos take
+  no damage from hunger, so starvation is not it.
 
 ## RPC waves, in order
 
@@ -209,7 +215,7 @@ government options, and log entries for kills, tames and demolishes.
 - `AShooterPlayerController`: NotifyEditText, RequestMyTribeOnlineList
 - `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestRemoveAllianceMember, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup
 
-### 6. Respawn, travel, transfer and taming list (18 RPCs)
+### 6. Respawn, travel, transfer and taming list (17 RPCs)
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
@@ -221,9 +227,11 @@ Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their 
 (300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
 interval after PvP deaths, bed renaming and ownership transfer.
 
-Fast travel, the Ark data upload/download screens and the taming list are stock client screens that get no answer. Also in this wave: ArkTribute item and dino upload protocol (today transfers use our own command).
+Fast travel between two of the tribe's beds works (`player_remains.blood`): what you carry is left in
+an item cache, vitals, level and engrams come along, and the destination cools down or the bag is used
+up. No stock client has sent it yet. The Ark data upload/download screens and the taming list are stock client screens that get no answer. Also in this wave: ArkTribute item and dino upload protocol (today transfers use our own command).
 
-- `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, LoadUploadedDinos, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, RequestFastTravelToPoint, RequestRemoveDinoFromTamingListByID, RequestTamingInfoList, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk, UploadDino
+- `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, LoadUploadedDinos, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, RequestRemoveDinoFromTamingListByID, RequestTamingInfoList, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk, UploadDino
 - `AShooterPlayerState`: RequestCreateNewPlayer, RequestSpawnPointsForDownloadedCharacters
 
 ### 7. Everything else (16 RPCs)

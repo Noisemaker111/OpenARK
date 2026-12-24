@@ -14,7 +14,7 @@ This table is the live status; update it here. Ranked gaps: [server](docs/blood-
 | --- | --- |
 | **A player can use today** | The public download, [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest): `OpenARK.exe` for stock ARK. The cluster web panel is live |
 | **Works in headless or local tests only** | The Blood desktop app (`v0.4.6-blood`, not released), the Blood server, and the Blood client joining that server on loopback |
-| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 250 of 338 stock server calls |
+| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 249 of 338 stock server calls |
 
 ## The 3 Core Pillars (Goal vs. Current Status)
 
@@ -67,7 +67,7 @@ The Blood server's stock structure replication reports occupied stacks separatel
 
 Fuel containers read fuel priorities, burn times, byproducts, and default blueprints from cooked structure and inventory classes. The same processor cooks supported Campfire and Cooking Pot recipes, smelts supported Refining Forge recipes, updates open stock inventories, and checkpoints active fuel and recipe timers. Cooking Pot recipes can match filled water-container subclasses and exchange them for their cooked empty counterparts. Recipes that depend on unported ingredients, connected pipes, or Blueprint hooks still need support.
 
-On The Island, rain, heat waves and cold fronts run from the cooked level script and matinees. Rain waters crop plots under open sky, greenhouse walls and roofs speed their growth, and eggs indoors keep warmer. Stock clients are told when it rains (checked with the headless stock-protocol client, not yet with `ShooterGame.exe`).
+A survivor can fast travel between two of the tribe's beds; what they carry stays behind in an item cache. On The Island, rain, heat waves and cold fronts run from the cooked level script and matinees. Rain waters crop plots under open sky, greenhouse walls and roofs speed their growth, and eggs indoors keep warmer. Stock clients are told when it rains (checked with the headless stock-protocol client, not yet with `ShooterGame.exe`).
 
 Food spoils on cooked timers (`SpoilingTime`, `SpoilingItem`) with each inventory's cooked multipliers; the Preserving Bin lights itself on sparkpowder and keeps food ten times longer. Survivors can split and merge stacks, timers travel with a transferred stack and persist in `.ark`, and loading a save resumes its world clock. Spoil deadlines travel with cluster uploads, so food keeps spoiling while uploaded. Knocked-out dinos tame by the cooked rules of their own Blueprint chain (food table, affinity and level scaling, effectiveness, torpor recovery, hunger while asleep); waking wild loses the tame. Not yet: the Feeding Trough and Refrigerator are not placeable, and encumbrance does not slow movement.
 

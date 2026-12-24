@@ -59,3 +59,63 @@ priv fn die_save_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Cloc
     back.structures.step_decay(DEATH_BAG_LIFETIME_SECS)
     assert back.structures.death_bags[0].consumed
 }
+
+test "over UDP a survivor fast travels bed to bed, leaving their items and no body" {
+    provide { std.sys.Host } {
+        let ran = try { fast_travel_round()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn fast_travel_round() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let qfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    std.sys.Net.set_nonblocking(gfd, true)?
+    std.sys.Net.set_nonblocking(cfd, true)?
+    fast_travel_play(qfd, gfd, cfd, std.sys.Net.local_port(gfd)?)?
+}
+
+priv fn fast_travel_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let game = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+    let srv = ArkServer.new("Travel", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Walker", "76561198000000902", true)?
+    let ai = srv.peers[0].player_actor_idx ?? 0u64
+    let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let ids = [0i32, 0i32]
+    for n in 0..2u64 {
+        let req = PlaceStructureRequest {
+            kind: STRUCT_SIMPLE_BED, build_location: Vec3.new(home.x + 5000.0f32 * n.to_f32(), home.y + 600.0f32, home.z), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+        }
+        assert srv.structures.place_structure(req, "Walker", "Tribe of Walker", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        ids[n] = srv.structures.structures[n].bed_id
+    }
+    let far_x = srv.structures.structures[1].x
+    let _ = srv.inventories[ai].add_item(ITEM_WOOD, 7u32, -1i32)
+    srv.actors.health[ai] = 37.0f32
+    let old_pawn = srv.peers[0].char_guid
+    let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+    let nc = build_player_controller_net_cache()
+    // There, back, and there again: the last is refused while the far bed cools down.
+    for round in 0..3u64 {
+        let args = Vec.with_capacity<RepPropValue>(2u64)
+        args.push(.Int32 { v: ids[round % 2u64] })
+        args.push(.Int32 { v: ids[(round + 1u64) % 2u64] })
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestFastTravelToPoint", args, mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 100u64 + round)
+        if round == 0u64 {
+            assert srv.actors.px[ai] == far_x && srv.actors.health[ai] < 40.0f32 && srv.peers[0].char_guid != old_pawn
+            assert srv.structures.death_bags.len() == 1u64 && srv.structures.death_bags[0].body_secs == 0.0f32
+            assert srv.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) == 7u32 && srv.inventories[ai].count_kind(ITEM_WOOD) == 0u32
+        }
+    }
+    assert std.f32.abs(srv.actors.px[ai] - home.x) < 1.0f32
+}
