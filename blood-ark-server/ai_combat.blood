@@ -393,7 +393,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_MEGA,
-        class_name: "Mega_Character_BP_C",
+        class_name: "Megalodon_Character_BP_C",
         status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Mega",
         temperament: TEMPER_AGGRESSIVE,
         max_health: 600.0f32,
@@ -1751,7 +1751,7 @@ pub fn step_world_tick_grounded_ai(
 
     for i in 0..n {
         if actors.mode[i] == MODE_NONE || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 {
-            if actors.mode[i] == MODE_WALKING {
+            if actors.mode[i] == MODE_WALKING && actors.kind[i] != KIND_PLAYER {
                 let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 40.0f32, actors.floor_z[i])
                 actors.floor_z[i] = gz
                 actors.pz[i] = gz
@@ -1762,6 +1762,11 @@ pub fn step_world_tick_grounded_ai(
         }
         // Mounted dinos & their riders are driven authoritatively by `step_mounted_move` on ServerMove.
         if gp.rider_actor_idx[i] >= 0i32 || gp.mounted_dino_idx[i] >= 0i32 {
+            continue
+        }
+        // Survivors move only on their client's `ServerMove`, and their height is the capsule
+        // centre: integrating them here would sink them to foot level between moves.
+        if actors.kind[i] == KIND_PLAYER {
             continue
         }
 

@@ -1,0 +1,55 @@
+/// Corpse decomposition: how long a dead character lies there and when it is removed.
+///
+/// `APrimalCharacter::PlayDying` sets `CorpseDestructionTime` to the world time plus
+/// `GetCorpseLifespan()`; stock clients draw "Decomposes In" from the difference.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+namespace blood_ark_server
+
+/// Native constructor defaults, used when no cooked Blueprint overrides them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter (0x004b4440) APrimalDinoCharacter::APrimalDinoCharacter (0x005ce5a0)
+pub const STOCK_CORPSE_LIFESPAN: f32 = 300.0f32
+pub const STOCK_TAMED_CORPSE_LIFESPAN: f32 = 1800.0f32
+
+/// Cooked `CorpseLifespan` / `TamedCorpseLifespan` per species, indexed by `species_id`
+/// (0 is the survivor).
+@derive(Eq, Show)
+pub struct CorpseLifespans {
+    pub wild: Vec<f32>
+    pub tamed: Vec<f32>
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn CorpseLifespans.stock() -> CorpseLifespans {
+    let wild = Vec.new<f32>()
+    let tamed = Vec.new<f32>()
+    for _ in 0u16..=DINO_SPECIES_LAST {
+        wild.push(STOCK_CORPSE_LIFESPAN)
+        tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
+    }
+    CorpseLifespans { wild: move wild, tamed: move tamed }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn load_corpse_lifespans(roots: ArkMapRoots) -> CorpseLifespans needs { std.sys.Fs } {
+    let out = CorpseLifespans.stock()
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
+        let pkg = species_asset(species).bp_package
+        let i = species.to_u64()
+        out.wild[i] = read_cooked_class_f32(roots, pkg, "CorpseLifespan") ?? STOCK_CORPSE_LIFESPAN
+        out.tamed[i] = read_cooked_class_f32(roots, pkg, "TamedCorpseLifespan") ?? STOCK_TAMED_CORPSE_LIFESPAN
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn CorpseLifespans.of(spans: CorpseLifespans, species_id: u16, is_tamed: bool) -> f32 {
+    let i = if species_id <= DINO_SPECIES_LAST { species_id.to_u64() } else { 0u64 }
+    if is_tamed { spans.tamed[i] } else { spans.wild[i] }
+}
+
+/// One body waiting to decompose; `destroy_at` is in server world seconds.
+@derive(Eq, Show)
+pub struct Corpse {
+    pub actor_idx: u64
+    pub destroy_at: f64
+}

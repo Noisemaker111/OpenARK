@@ -561,7 +561,6 @@ pub fn execute_rcon_command(
         }
         let qty = (rcon_parse_u64(tokens[1]) ?? 1u64).to_u32()
         let clamped_qty = if qty == 0u32 { 1u32 } else if qty > 10_000u32 { 10_000u32 } else { qty }
-        let sp = item_spec(kind)
         let given_to = 0u64
         for pi in 0..srv.peers.len() {
             if srv.peers[pi].handshake.state != .Joined { continue }
@@ -570,7 +569,7 @@ pub fn execute_rcon_command(
                 given_to += 1u64
             }
         }
-        return "Gave ${clamped_qty}x ${sp.name} to $given_to player(s)"
+        return "Gave ${clamped_qty}x ${item_name(kind)} to $given_to player(s)"
     }
 
     if verb == "summon" {

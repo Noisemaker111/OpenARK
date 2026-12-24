@@ -716,6 +716,9 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory) -> Vec<TransferredIte
     let out = Vec.with_capacity<TransferredItem>(inv.items.len())
     for i in 0..inv.items.len() {
         let it = inv.items[i]
+        // Engrams travel as `unlocked_engrams` and the Specimen Implant never leaves its owner:
+        // uploading either would hand the next server a real item.
+        if it.is_engram || !it.allow_removal { continue }
         out.push(TransferredItem {
             kind: it.kind,
             quantity: it.quantity,
@@ -732,7 +735,19 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory) -> Vec<TransferredIte
 
 /// Restores `TransferredItem`s into an `ActorInventory`, preserving slots, durability & equipped flags.
 pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<TransferredItem>) {
-    inv.items.clear()
+    // What never travels (engram entries, the Specimen Implant) stays where it is.
+    let kept = Vec.with_capacity<InventoryItem>(inv.items.len())
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if it.is_engram || !it.allow_removal {
+            kept.push(InventoryItem {
+                id: it.id, kind: it.kind, quantity: it.quantity, slot_index: it.slot_index,
+                durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint,
+                is_engram: it.is_engram, allow_removal: it.allow_removal,
+            })
+        }
+    }
+    inv.items = move kept
     inv.equipped_item_id = .None
     for i in 0..items.len() {
         let ti = items[i]

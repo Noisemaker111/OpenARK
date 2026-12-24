@@ -3025,10 +3025,13 @@ pub fn CollisionWorld.resolve_stock_character_move(
     let adjusted = false
     let res_x = to_center.x
     let res_y = to_center.y
+    // A capsule resting exactly on a floor mesh starts the sweep in contact with it and cannot
+    // move. UE keeps the walking capsule up to `MAX_FLOOR_DIST` (2.4 cm) above the floor.
+    let clear_half_height = half_height - 2.4f32
 
     if horiz.len_sq() > 1.0e-6f32 {
         let start = Vec3 { x: from_center.x, y: from_center.y, z: from_center.z }
-        if w.static_bvh.sweep_capsule(start, horiz, radius, half_height, 1.0f32) is .Some(hit) {
+        if w.static_bvh.sweep_capsule(start, horiz, radius, clear_half_height, 1.0f32) is .Some(hit) {
             if hit.normal.z < 0.707f32 {
                 adjusted = true
                 let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
@@ -3042,7 +3045,7 @@ pub fn CollisionWorld.resolve_stock_character_move(
                 let slide_start = Vec3 { x: stop_x, y: stop_y, z: from_center.z }
                 let slide_delta = Vec3 { x: slide_x, y: slide_y, z: 0.0f32 }
                 if slide_delta.len_sq() > 1.0e-6f32 {
-                    if w.static_bvh.sweep_capsule(slide_start, slide_delta, radius, half_height, 1.0f32) is .Some(sh) {
+                    if w.static_bvh.sweep_capsule(slide_start, slide_delta, radius, clear_half_height, 1.0f32) is .Some(sh) {
                         let st = if sh.t > 0.02f32 { sh.t - 0.02f32 } else { 0.0f32 }
                         res_x = stop_x + slide_x * st
                         res_y = stop_y + slide_y * st

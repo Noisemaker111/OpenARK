@@ -358,6 +358,16 @@ pub enum PostJoinRpcAction {
     RespawnPlayer { spawn_point_id: i32, spawn_region_index: i32 }
 }
 
+/// Whether `dispatch_post_join_pc_rpc` handles `name`; anything else is an unported RPC.
+/// @derived ShooterGameServer.pdb UActorChannel::ProcessBunch (0x024fc1d0) RPC dispatch on AShooterPlayerController
+pub fn is_post_join_pc_rpc(name: str) -> bool {
+    name == "ServerNotifyLoadedWorld" || name == "ServerAcknowledgePossession"
+        || name == "ServerReceivedPlayerControllerAck" || name == "ServerUpdateLevelVisibility"
+        || name == "ServerVerifyViewTarget" || name == "ServerCheckClientPossession"
+        || name == "ServerShortTimeout" || name == "ServerUpdateCamera"
+        || name == "ServerRequestActorItems" || name == "ServerRequestRespawnAtPoint"
+}
+
 /// Processes one inbound Client -> Server `AShooterPlayerController` RPC, updating `st` and
 /// returning the follow-up server action required by stock `ShooterGame.exe`.
 /// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)

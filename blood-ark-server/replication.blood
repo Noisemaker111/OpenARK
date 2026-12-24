@@ -2487,8 +2487,9 @@ pub fn process_actor_bunch_with_subobjects(
                     )?
                     blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
                 } else {
-                    let changed = layout.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
-                    blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+                    // A subobject nobody asked for has its own layout: decoding it with the
+                    // actor's would corrupt the actor's properties.
+                    blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: Vec.new<str>() })
                 }
             }
         } else {

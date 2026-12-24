@@ -1,0 +1,43 @@
+/// Cooked Blueprint packages behind each ported species: the dino class the client spawns and the
+/// tamed inventory component its `TamedInventoryComponentTemplate` names (inherited from the parent
+/// Blueprint when the species does not override it). `protocol_tests.blood` checks every entry
+/// against the cooked content.
+namespace blood_ark_server
+
+pub const DINO_SPECIES_FIRST: u16 = 1u16
+pub const DINO_SPECIES_LAST: u16 = 14u16
+
+@derive(Eq, Show)
+pub struct SpeciesAsset {
+    pub bp_package: str
+    pub class_name: str
+    pub inventory_class: str
+}
+
+/// @derived cooked class defaults of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset and its siblings
+priv fn species_asset_of(folder: str, blueprint: str, inventory: str) -> SpeciesAsset {
+    SpeciesAsset {
+        bp_package: "/Game/PrimalEarth/Dinos/$folder/$blueprint",
+        class_name: "${blueprint}_C",
+        inventory_class: "DinoTamedInventoryComponent_$inventory",
+    }
+}
+
+/// Asset row for a ported dino species; anything else resolves to the Dodo.
+/// @derived cooked class defaults of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset and its siblings
+pub fn species_asset(species_id: u16) -> SpeciesAsset {
+    if species_id == SPECIES_PARASAUR { species_asset_of("Para", "Para_Character_BP", "Para") }
+    else if species_id == SPECIES_TRIKE { species_asset_of("Trike", "Trike_Character_BP", "Trike") }
+    else if species_id == SPECIES_RAPTOR { species_asset_of("Raptor", "Raptor_Character_BP", "Raptor") }
+    else if species_id == SPECIES_CARNO { species_asset_of("Carno", "Carno_Character_BP", "Carno") }
+    else if species_id == SPECIES_REX { species_asset_of("Rex", "Rex_Character_BP", "Rex") }
+    else if species_id == SPECIES_PTERO { species_asset_of("Ptero", "Ptero_Character_BP", "Ptero") }
+    else if species_id == SPECIES_MEGA { species_asset_of("Megalodon", "Megalodon_Character_BP", "Mega") }
+    else if species_id == SPECIES_BROODMOTHER { species_asset_of("Spider-Large", "SpiderL_Character_BP", "Dragon") }
+    else if species_id == SPECIES_MEGAPITHECUS { species_asset_of("Gorilla", "Gorilla_Character_BP", "Dragon") }
+    else if species_id == SPECIES_ARANEOMORPHUS { species_asset_of("Spider-Small", "SpiderS_Character_BP", "Scorpion") }
+    else if species_id == SPECIES_GIGANTOPITHECUS { species_asset_of("Bigfoot", "Bigfoot_Character_BP", "BP_Bigfoot") }
+    else if species_id == SPECIES_COEL { species_asset_of("Coelacanth", "Coel_Character_BP", "BP_Base") }
+    else if species_id == SPECIES_MOSA { species_asset_of("Mosasaurus", "Mosa_Character_BP", "Plesio") }
+    else { species_asset_of("Dodo", "Dodo_Character_BP", "Dodo") }
+}

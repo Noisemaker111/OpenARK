@@ -633,6 +633,7 @@ pub fn craft_in_tek_replicator(
     player_inv: ActorInventory,
     tribe_id: i32,
     steam_id: u64,
+    book: RecipeBook,
     recipe_kind: u16,
 ) -> Result<CraftResult, str> {
     if rep_idx >= sw.structures.len() || sw.structures[rep_idx].destroyed {
@@ -653,7 +654,7 @@ pub fn craft_in_tek_replicator(
     let inv_opt = std.mem.take(mut sw.structures[rep_idx].inventory)
     let res: Result<CraftResult, str> = if inv_opt is .Some(sinv) {
         let _ = sinv.unlock_engram(recipe_kind)
-        let out: Result<CraftResult, str> = match sinv.craft_kind(recipe_kind) {
+        let out: Result<CraftResult, str> = match sinv.craft_kind(book, recipe_kind) {
             .Some(cr) => .Ok(move cr)
             .None => .Err("insufficient crafting ingredients in Tek Replicator")
         }

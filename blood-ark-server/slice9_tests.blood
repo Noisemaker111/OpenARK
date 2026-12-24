@@ -138,140 +138,149 @@ test "tek power network: Element fuel burn, configurable radius & power loss on 
 }
 
 test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC wire codec" {
-    let col = CollisionWorld.build_island_beach_fixture()
-    let gc = NetGuidCache.new()
-    let sw = StructureWorld.new()
-    let actors = spawn_dino_herd(4u64)
-    let gp = build_gameplay_soa_for_actors(actors, SpeciesStatTable.stock())
-    let invs = Vec.new<ActorInventory>()
-    for i in 0..4 {
-        invs.push(ActorInventory.new(i, NetworkGuid.invalid(), 500.0f32))
-    }
-    let mults = GameplayMultipliers.stock()
-    let team = 1005i32
-    let steam = 76561198000000055u64
-
-    // Actor 0 = Player Alice, Actor 1 = Tamed Rex on Pad A, Actor 2 = Wild Dino near Turret, Actor 3 = Enemy Player
-    actors.kind[0] = KIND_PLAYER
-    actors.px[0] = 200.0f32
-    actors.py[0] = 0.0f32
-    actors.pz[0] = 0.0f32
-    gp.targeting_team[0] = team
-    let _ = invs[0].unlock_engram(ITEM_TEK_RIFLE)
-    let (pocket_pod, _, _) = invs[0].add_item(ITEM_CRYOPOD, 1u32, 0i32)
-
-    gp.is_tamed[1] = 1u8
-    gp.targeting_team[1] = team
-    actors.px[1] = 350.0f32
-    actors.py[1] = 100.0f32
-    actors.pz[1] = 0.0f32
-
-    gp.is_tamed[2] = 0u8
-    gp.targeting_team[2] = TEAM_WILD_CARNIVORE
-    actors.px[2] = 800.0f32
-    actors.py[2] = 600.0f32
-    actors.pz[2] = 0.0f32
-    actors.health[2] = 100.0f32
-    actors.max_health[2] = 100.0f32
-
-    actors.kind[3] = KIND_PLAYER
-    gp.targeting_team[3] = 2002i32
-    actors.px[3] = 900.0f32
-    actors.py[3] = 600.0f32
-    actors.pz[3] = 0.0f32
-    actors.health[3] = 100.0f32
-    actors.max_health[3] = 100.0f32
-
-    // Place TekGenerator, Teleporter A, Teleporter B (far away + Generator B), TekReplicator, AutoTurretTek, Cryofridge
-    let p_gen = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(0.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-    let p_pad_a = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(200.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-    let p_rep = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_REPLICATOR, build_location: Vec3.new(-300.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-    let p_tur = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_AUTO_TURRET_TEK, build_location: Vec3.new(600.0f32, 600.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-    let p_fr = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_CRYOFRIDGE, build_location: Vec3.new(0.0f32, -300.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-    let p_gen_b = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(10_000.0f32, 5_000.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-    let p_pad_b = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(10_300.0f32, 5_000.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
-    }, "Alice", "Alpha", col, mut gc)
-
-    let (gi, gg) = match p_gen { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-    let (_, pag) = match p_pad_a { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-    let (ri, _) = match p_rep { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-    let (ti, tg) = match p_tur { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-    let (fi, _) = match p_fr { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-    let (gbi, gbg) = match p_gen_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-    let (_, pbg) = match p_pad_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
-
-    let _ = tek_add_item_to_structure(mut sw, gi, ITEM_ELEMENT, 5u32, 0.0f32)
-    let _ = tek_add_item_to_structure(mut sw, gbi, ITEM_ELEMENT, 5u32, 0.0f32)
-    let _ = tek_add_item_to_structure(mut sw, ri, ITEM_ELEMENT, 25u32, 0.0f32)
-    let _ = tek_add_item_to_structure(mut sw, ri, ITEM_STONE, 40u32, 0.0f32)
-    let _ = tek_add_item_to_structure(mut sw, ti, ITEM_ELEMENT, 1u32, 0.0f32)
-    let fr_pod = tek_add_item_to_structure(mut sw, fi, ITEM_CRYOPOD, 1u32, 75.0f32)
-
-    // Power on generators + enable turret in PLAYERS_ONLY mode first (ignores wild dino #2, kills enemy player #3!)
-    assert tek_toggle_structure(mut sw, gg, team, steam, true).is_ok()
-    assert tek_toggle_structure(mut sw, gbg, team, steam, true).is_ok()
-    assert tek_configure_turret(mut sw, tg, team, steam, TURRET_TARGET_PLAYERS_ONLY, TEK_TURRET_RANGE_MED_CM).is_ok()
-    assert tek_toggle_structure(mut sw, tg, team, steam, true).is_ok()
-    let c_tur = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 0.5f32)
-    assert c_tur.turret_shots_fired == 1u32
-    assert gp.is_dead[3] != 0u8
-    assert gp.is_dead[2] == 0u8 // wild dino spared in PLAYERS_ONLY mode!
-
-    // Switch turret to WILD_ONLY -> cools down (0.45s <= 0.5s) and kills wild dino #2 in one shot!
-    assert tek_configure_turret(mut sw, tg, team, steam, TURRET_TARGET_WILD_ONLY, TEK_TURRET_RANGE_MED_CM).is_ok()
-    let c_tur2 = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 0.5f32)
-    assert c_tur2.turret_shots_fired == 1u32 && gp.is_dead[2] != 0u8
-
-    // Craft TekRifle in powered TekReplicator
-    assert craft_in_tek_replicator(mut sw, ri, invs[0], team, steam, ITEM_TEK_RIFLE).is_ok()
-    // Enemy tribe cannot craft in Alice's TekReplicator
-    assert craft_in_tek_replicator(mut sw, ri, invs[0], 2002i32, 999u64, ITEM_TEK_RIFLE).is_err()
-
-    // Cryofridge pauses & recharges vs unpowered pocket Cryopod decay
-    let _ = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 7200.0f32)
-    let fr_dur = match sw.structures[fi].inventory {
-        .Some(inv) => match inv.find_by_id(fr_pod) { .Some(sl) => inv.items[sl].durability, .None => 0.0f32 }
-        .None => 0.0f32
-    }
-    let pk_dur = match invs[0].find_by_id(pocket_pod) { .Some(sl) => invs[0].items[sl].durability, .None => 100.0f32 }
-    assert fr_dur > 75.0f32 && pk_dur < 100.0f32
-
-    // Teleport Alice + Tamed Rex from Pad A to Pad B
-    let tp_res = execute_tek_teleport(sw, pag, pbg, 0u64, team, steam, mut actors, mut gp, col)
-    match tp_res {
-        .Ok(rep) => {
-            assert rep.players_teleported == 1u64
-            assert rep.dinos_teleported == 1u64
-            assert f32_abs(actors.px[0] - 10_300.0f32) < 500.0f32
-            assert f32_abs(actors.px[1] - 10_300.0f32) < 500.0f32
+    provide { std.sys.Host } {
+        let col = CollisionWorld.build_island_beach_fixture()
+        let gc = NetGuidCache.new()
+        let sw = StructureWorld.new()
+        let actors = spawn_dino_herd(4u64)
+        let gp = build_gameplay_soa_for_actors(actors, SpeciesStatTable.stock())
+        let invs = Vec.new<ActorInventory>()
+        for i in 0..4 {
+            invs.push(ActorInventory.new(i, NetworkGuid.invalid(), 500.0f32))
         }
-        .Err(_) => { assert false; return }
-    }
+        let mults = GameplayMultipliers.stock()
+        let team = 1005i32
+        let steam = 76561198000000055u64
 
-    // Wire codec round-trip for TekNetExecCommand
-    let cmd = TekNetExecCommand.Teleport { src_pad_guid: pag, dst_pad_guid: pbg }
-    let dec = parse_tek_net_exec_rpc(encode_tek_net_exec_args(cmd))
-    assert dec == .Some(cmd)
+        // Actor 0 = Player Alice, Actor 1 = Tamed Rex on Pad A, Actor 2 = Wild Dino near Turret, Actor 3 = Enemy Player
+        actors.kind[0] = KIND_PLAYER
+        actors.px[0] = 200.0f32
+        actors.py[0] = 0.0f32
+        actors.pz[0] = 0.0f32
+        gp.targeting_team[0] = team
+        let _ = invs[0].unlock_engram(ITEM_TEK_RIFLE)
+        let (pocket_pod, _, _) = invs[0].add_item(ITEM_CRYOPOD, 1u32, 0i32)
+
+        gp.is_tamed[1] = 1u8
+        gp.targeting_team[1] = team
+        actors.px[1] = 350.0f32
+        actors.py[1] = 100.0f32
+        actors.pz[1] = 0.0f32
+
+        gp.is_tamed[2] = 0u8
+        gp.targeting_team[2] = TEAM_WILD_CARNIVORE
+        actors.px[2] = 800.0f32
+        actors.py[2] = 600.0f32
+        actors.pz[2] = 0.0f32
+        actors.health[2] = 100.0f32
+        actors.max_health[2] = 100.0f32
+
+        actors.kind[3] = KIND_PLAYER
+        gp.targeting_team[3] = 2002i32
+        actors.px[3] = 900.0f32
+        actors.py[3] = 600.0f32
+        actors.pz[3] = 0.0f32
+        actors.health[3] = 100.0f32
+        actors.max_health[3] = 100.0f32
+
+        // Place TekGenerator, Teleporter A, Teleporter B (far away + Generator B), TekReplicator, AutoTurretTek, Cryofridge
+        let p_gen = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(0.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+        let p_pad_a = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(200.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+        let p_rep = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_TEK_REPLICATOR, build_location: Vec3.new(-300.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+        let p_tur = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_AUTO_TURRET_TEK, build_location: Vec3.new(600.0f32, 600.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+        let p_fr = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_CRYOFRIDGE, build_location: Vec3.new(0.0f32, -300.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+        let p_gen_b = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(10_000.0f32, 5_000.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+        let p_pad_b = sw.place_structure(PlaceStructureRequest {
+            kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(10_300.0f32, 5_000.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }, "Alice", "Alpha", col, mut gc)
+
+        let (gi, gg) = match p_gen { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+        let (_, pag) = match p_pad_a { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+        let (ri, _) = match p_rep { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+        let (ti, tg) = match p_tur { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+        let (fi, _) = match p_fr { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+        let (gbi, gbg) = match p_gen_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+        let (_, pbg) = match p_pad_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => { assert false; return } }
+
+        let _ = tek_add_item_to_structure(mut sw, gi, ITEM_ELEMENT, 5u32, 0.0f32)
+        let _ = tek_add_item_to_structure(mut sw, gbi, ITEM_ELEMENT, 5u32, 0.0f32)
+        let _ = tek_add_item_to_structure(mut sw, ri, ITEM_ELEMENT, 25u32, 0.0f32)
+        let _ = tek_add_item_to_structure(mut sw, ri, ITEM_STONE, 40u32, 0.0f32)
+        let _ = tek_add_item_to_structure(mut sw, ti, ITEM_ELEMENT, 1u32, 0.0f32)
+        let fr_pod = tek_add_item_to_structure(mut sw, fi, ITEM_CRYOPOD, 1u32, 75.0f32)
+
+        // Power on generators + enable turret in PLAYERS_ONLY mode first (ignores wild dino #2, kills enemy player #3!)
+        assert tek_toggle_structure(mut sw, gg, team, steam, true).is_ok()
+        assert tek_toggle_structure(mut sw, gbg, team, steam, true).is_ok()
+        assert tek_configure_turret(mut sw, tg, team, steam, TURRET_TARGET_PLAYERS_ONLY, TEK_TURRET_RANGE_MED_CM).is_ok()
+        assert tek_toggle_structure(mut sw, tg, team, steam, true).is_ok()
+        let c_tur = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 0.5f32)
+        assert c_tur.turret_shots_fired == 1u32
+        assert gp.is_dead[3] != 0u8
+        assert gp.is_dead[2] == 0u8 // wild dino spared in PLAYERS_ONLY mode!
+
+        // Switch turret to WILD_ONLY -> cools down (0.45s <= 0.5s) and kills wild dino #2 in one shot!
+        assert tek_configure_turret(mut sw, tg, team, steam, TURRET_TARGET_WILD_ONLY, TEK_TURRET_RANGE_MED_CM).is_ok()
+        let c_tur2 = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 0.5f32)
+        assert c_tur2.turret_shots_fired == 1u32 && gp.is_dead[2] != 0u8
+
+        // Craft TekRifle in powered TekReplicator, stocked with exactly its cooked ingredients
+        let book = load_recipe_book(find_ark_content_roots(""))
+        let .Some(rifle) = book.index_of(ITEM_TEK_RIFLE) else { assert false; return }
+        for i in 0..book.recipes[rifle].ingredients.len() {
+            let ing_kind = book.recipes[rifle].ingredients[i].kind
+            let ing_qty = book.recipes[rifle].ingredients[i].qty
+            let _ = tek_add_item_to_structure(mut sw, ri, ing_kind, ing_qty, 0.0f32)
+        }
+        assert craft_in_tek_replicator(mut sw, ri, invs[0], team, steam, book, ITEM_TEK_RIFLE).is_ok()
+        // Enemy tribe cannot craft in Alice's TekReplicator
+        assert craft_in_tek_replicator(mut sw, ri, invs[0], 2002i32, 999u64, book, ITEM_TEK_RIFLE).is_err()
+
+        // Cryofridge pauses & recharges vs unpowered pocket Cryopod decay
+        let _ = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 7200.0f32)
+        let fr_dur = match sw.structures[fi].inventory {
+            .Some(inv) => match inv.find_by_id(fr_pod) { .Some(sl) => inv.items[sl].durability, .None => 0.0f32 }
+            .None => 0.0f32
+        }
+        let pk_dur = match invs[0].find_by_id(pocket_pod) { .Some(sl) => invs[0].items[sl].durability, .None => 100.0f32 }
+        assert fr_dur > 75.0f32 && pk_dur < 100.0f32
+
+        // Teleport Alice + Tamed Rex from Pad A to Pad B
+        let tp_res = execute_tek_teleport(sw, pag, pbg, 0u64, team, steam, mut actors, mut gp, col)
+        match tp_res {
+            .Ok(rep) => {
+                assert rep.players_teleported == 1u64
+                assert rep.dinos_teleported == 1u64
+                assert f32_abs(actors.px[0] - 10_300.0f32) < 500.0f32
+                assert f32_abs(actors.px[1] - 10_300.0f32) < 500.0f32
+            }
+            .Err(_) => { assert false; return }
+        }
+
+        // Wire codec round-trip for TekNetExecCommand
+        let cmd = TekNetExecCommand.Teleport { src_pad_guid: pag, dst_pad_guid: pbg }
+        let dec = parse_tek_net_exec_rpc(encode_tek_net_exec_args(cmd))
+        assert dec == .Some(cmd)
+    }
 }
 
 test "slice9 live E2E: Tek Tier power/replicator/teleporter/turret/cryofridge + RCON SaveWorld + .ark v9 reload" {

@@ -450,8 +450,8 @@ priv fn upsert_item_save_object(
             return oi.to_i32()
         }
     }
-    let sp = item_spec(it.kind)
-    let cls_ref = ws_intern_name_idx(mut save, mut idx, if sp.name.is_empty() { "PrimalItem" } else { "PrimalItem_${sp.name}_C" })
+    let cls = item_class_name(it.kind)
+    let cls_ref = ws_intern_name_idx(mut save, mut idx, if cls.is_empty() { "PrimalItem" } else { cls })
     let new_idx = save.objects.len()
     let obj_names = Vec.with_capacity<NameRef>(1u64)
     obj_names.push(NameRef { index: cls_ref.index, instance: new_idx.to_i32() + 1i32 })
@@ -595,6 +595,10 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_f32(mut save, mut idx, obj_idx, "MeleeDamageMultiplier", 0i32, gp.melee_damage_mult[i])
         ws_set_bool(mut save, mut idx, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
+        if actors.kind[i] != KIND_PLAYER && actors.mode[i] == MODE_NONE && gp.is_dead[i] != 0u8 {
+            // Decomposed or uploaded: this body must not come back on the next boot.
+            ws_set_bool(mut save, mut idx, obj_idx, "bCorpseDecomposed", 0i32, true)
+        }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
         ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, gp.targeting_team[i])
         ws_set_i32(mut save, mut idx, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
@@ -1354,6 +1358,9 @@ pub fn hydrate_full_world_from_save(
         let id2_opt = ws_read_u64(save, obj, "DinoID2", 0i32)
         let is_dino_obj = id1_opt.is_some() && id2_opt.is_some()
         if !is_player_obj && !is_dino_obj {
+            continue
+        }
+        if ws_read_bool(save, obj, "bCorpseDecomposed", 0i32) ?? false {
             continue
         }
 

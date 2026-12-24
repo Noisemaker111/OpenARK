@@ -1,0 +1,56 @@
+/// Loud tally of every non-stock path the server takes (`[NOT-1:1]`).
+///
+/// Anything that is not the real stock behaviour, a compatibility shim, a hand-written value or an
+/// unported RPC, is counted here. The first hit of each key is printed to the server log and every
+/// key with its count is printed again at shutdown, so no shortcut stays silent.
+namespace blood_ark_server
+
+pub const NOT11_TAG: str = "[NOT-1:1][HANDWRITTEN]"
+
+@derive(Eq, Show)
+pub struct ShortcutTally {
+    pub keys: Vec<str>
+    pub details: Vec<str>
+    pub counts: Vec<u64>
+}
+
+pub fn ShortcutTally.new() -> ShortcutTally {
+    ShortcutTally { keys: Vec.new<str>(), details: Vec.new<str>(), counts: Vec.new<u64>() }
+}
+
+/// Counts one use of the shortcut `key`; true the first time it is seen.
+pub fn ShortcutTally.record(mut tally: ShortcutTally, key: str, detail: str) -> bool {
+    for i in 0..tally.keys.len() {
+        if tally.keys[i] == key {
+            tally.counts[i] = tally.counts[i] + 1u64
+            return false
+        }
+    }
+    tally.keys.push(key.clone())
+    tally.details.push(detail.clone())
+    tally.counts.push(1u64)
+    true
+}
+
+pub fn ShortcutTally.count_of(tally: ShortcutTally, key: str) -> u64 {
+    for i in 0..tally.keys.len() {
+        if tally.keys[i] == key { return tally.counts[i] }
+    }
+    0u64
+}
+
+pub fn ShortcutTally.total(tally: ShortcutTally) -> u64 {
+    let n = 0u64
+    for i in 0..tally.counts.len() { n += tally.counts[i] }
+    n
+}
+
+/// Shutdown summary: one header line, then one line per shortcut.
+pub fn ShortcutTally.summary(tally: ShortcutTally) -> Vec<str> {
+    let out = Vec.with_capacity<str>(tally.keys.len() + 1u64)
+    out.push("$NOT11_TAG tally: ${tally.total()} non-stock events across ${tally.keys.len()} shortcuts")
+    for i in 0..tally.keys.len() {
+        out.push("$NOT11_TAG   ${tally.keys[i]} x${tally.counts[i]} (${tally.details[i]})")
+    }
+    out
+}

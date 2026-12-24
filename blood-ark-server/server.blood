@@ -665,7 +665,10 @@ pub const MAX_REPLICATED_CRATES_PER_PEER: u64 = 6u64
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
     pub preconnect_ok: bool
-    pub is_stock_client: bool
+    /// Set only for `blood-ark-client`'s zero-HMAC raw-UDP preconnect. Every peer gets the stock
+    /// wire stream; this flag selects the three `[NOT-1:1]` shims the client still needs (preconnect
+    /// ack, compact `FItemNetInfo`, compact structure `FRepLayout`).
+    pub blood_compat: bool
     pub conn: NetConnection
     pub handshake: HandshakeDriver
     pub package_map: PackageMapClient
@@ -679,13 +682,11 @@ pub struct PeerSession {
     pub status_comp_guid: NetworkGuid
     pub inv_comp_guid: NetworkGuid
     pub ws_channel: ActorChannel
-    pub dcm_channel: ActorChannel
     pub gs_channel: ActorChannel
     pub pc_channel: ActorChannel
     pub ps_channel: ActorChannel
     pub char_channel: ActorChannel
     pub weapon_channel: ActorChannel
-    pub foliage_channel: ActorChannel
     pub status_rep_state: RepState
     pub inv_rep_state: RepState
     pub move_rep_state: RepState
@@ -699,7 +700,6 @@ pub struct PeerSession {
     pub crate_channels: Vec<ActorChannel>
     pub crate_indices: Vec<u64>
     pub crate_guids: Vec<NetworkGuid>
-    pub last_foliage_rev: u64
     pub last_structure_rev: u64
     pub last_events_rev: u64
     pub post_join: PostJoinRpcState
@@ -748,15 +748,15 @@ pub struct ArkServer {
     pub collision: CollisionWorld
     pub world_bounds: Aabb
     pub map_boot: Option<MapBootSummary>
+    /// Survivors stand on `CollisionWorld.build_island_beach_fixture()` around the origin (tests
+    /// and benches) instead of at the real Island beach coordinates a client renders.
+    pub on_fixture: bool
     pub bp_runtime: ServerBpRuntime
     pub guid_cache: NetGuidCache
     pub stock_guids: StockNetGuidRegistry
     pub ws_actor_guid: NetworkGuid
-    pub dcm_actor_guid: NetworkGuid
     pub gs_actor_guid: NetworkGuid
-    pub foliage_actor_guid: NetworkGuid
     pub layout_ws: RepLayout
-    pub layout_dcm: RepLayout
     pub layout_gs: RepLayout
     pub layout_pc: RepLayout
     pub layout_ps: RepLayout
@@ -767,7 +767,6 @@ pub struct ArkServer {
     pub layout_player_status: RepLayout
     pub layout_inv: RepLayout
     pub layout_move: RepLayout
-    pub layout_foliage: RepLayout
     pub layout_structure: RepLayout
     pub layout_supply_crate: RepLayout
     pub pc_net_cache: ClassNetCache
@@ -831,6 +830,12 @@ pub struct ArkServer {
     pub total_artifacts_picked_up: u64
     pub total_explorer_notes_unlocked: u64
     pub total_structures_picked_up: u64
+    /// Crafting recipes read from cooked `PrimalItem*.uasset`; empty until `load_cooked_content`.
+    pub recipes: RecipeBook
+    pub corpse_lifespans: CorpseLifespans
+    pub corpses: Vec<Corpse>
+    /// Every `[NOT-1:1]` shortcut taken so far.
+    pub shortcuts: ShortcutTally
 }
 
 pub fn ArkServer.new(
@@ -847,9 +852,7 @@ pub fn ArkServer.new(
     let boss_arena = BossArenaState.new(mut guid_cache)
     let cave_artifacts = CaveArtifactState.new(mut guid_cache)
     let ws_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "WorldSettings_0")
-    let dcm_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DayCycleManager_0")
     let gs_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterGameState_0")
-    let foliage_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "InstancedFoliageActor_0")
 
     let species_stats = SpeciesStatTable.stock()
     let gameplay = build_gameplay_soa_for_actors(actors, species_stats)
@@ -919,15 +922,13 @@ pub fn ArkServer.new(
         collision: move col,
         world_bounds: wb,
         map_boot: .None,
+        on_fixture: false,
         bp_runtime: ServerBpRuntime.new(true),
         guid_cache: move guid_cache,
         stock_guids,
         ws_actor_guid,
-        dcm_actor_guid,
         gs_actor_guid,
-        foliage_actor_guid,
         layout_ws: build_world_settings_layout(),
-        layout_dcm: build_day_cycle_manager_layout(),
         layout_gs: build_game_state_layout(),
         layout_pc: build_player_controller_layout(),
         layout_ps: build_player_state_layout(),
@@ -938,7 +939,6 @@ pub fn ArkServer.new(
         layout_player_status: build_player_status_component_layout(),
         layout_inv: build_inventory_component_layout(),
         layout_move: build_character_movement_layout(),
-        layout_foliage: build_foliage_state_layout(),
         layout_structure: build_structure_rep_layout(),
         layout_supply_crate: build_supply_crate_rep_layout(),
         pc_net_cache: move pc_net_cache,
@@ -998,6 +998,10 @@ pub fn ArkServer.new(
         total_chat_messages: 0u64,
         total_boss_victories: 0u64,
         total_tek_teleports: 0u64,
+        recipes: RecipeBook.empty(),
+        corpse_lifespans: CorpseLifespans.stock(),
+        corpses: Vec.new<Corpse>(),
+        shortcuts: ShortcutTally.new(),
         total_tek_turret_shots: 0u64,
         total_artifacts_picked_up: 0u64,
         total_explorer_notes_unlocked: 0u64,
@@ -1054,7 +1058,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
     srv.peers.push(PeerSession {
         addr,
         preconnect_ok: false,
-        is_stock_client: false,
+        blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
         package_map: PackageMapClient.new(),
@@ -1068,13 +1072,11 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         status_comp_guid: NetworkGuid.invalid(),
         inv_comp_guid: NetworkGuid.invalid(),
         ws_channel: ActorChannel.new(CH_IDX_WORLD_SETTINGS, srv.ws_actor_guid, srv.layout_ws),
-        dcm_channel: ActorChannel.new(CH_IDX_DAY_CYCLE, srv.dcm_actor_guid, srv.layout_dcm),
         gs_channel: ActorChannel.new(CH_IDX_GAME_STATE, srv.gs_actor_guid, srv.layout_gs),
         pc_channel: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, NetworkGuid.invalid(), srv.layout_pc),
         ps_channel: ActorChannel.new(CH_IDX_PLAYER_STATE, NetworkGuid.invalid(), srv.layout_ps),
         char_channel: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, NetworkGuid.invalid(), srv.layout_char),
         weapon_channel: ActorChannel.new(CH_IDX_PLAYER_WEAPON, NetworkGuid.invalid(), srv.layout_weapon),
-        foliage_channel: ActorChannel.new(CH_IDX_FOLIAGE_MANAGER, srv.foliage_actor_guid, srv.layout_foliage),
         status_rep_state: RepState.new(srv.layout_player_status),
         inv_rep_state: RepState.new(srv.layout_inv),
         move_rep_state: RepState.new(srv.layout_move),
@@ -1088,7 +1090,6 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         crate_channels: Vec.new<ActorChannel>(),
         crate_indices: Vec.new<u64>(),
         crate_guids: Vec.new<NetworkGuid>(),
-        last_foliage_rev: 0u64,
         last_structure_rev: 0u64,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
@@ -1104,6 +1105,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         harvest_press_seq: 0u32,
         last_harvest_tick: 0u64,
     })
+    srv.peers[idx].package_map.use_stock_item_net_info = true
     idx
 }
 
@@ -1143,6 +1145,9 @@ priv fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: Netw
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
+    if srv.corpse_destroy_at(actor_idx) is .Some(at) {
+        let _ = srv.layout_char.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
+    }
     if actor_idx < srv.metadata.len() && !srv.metadata[actor_idx].tribe_name.is_empty() {
         let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
     }
@@ -1179,18 +1184,18 @@ priv fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> Ne
 /// The server keeps a walking dino's `pz` on the ground; stock places an actor by its capsule
 /// centre, and stock peers currently see every dino as a Dodo (`CapsuleHalfHeight` 55).
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
-priv fn ArkServer.dino_replicated_pos(srv: ArkServer, i: u64, is_stock: bool) -> Vec3 {
-    let lift = if is_stock && srv.actors.mode[i] == MODE_WALKING { 55.0f32 } else { 0.0f32 }
+priv fn ArkServer.dino_replicated_pos(srv: ArkServer, i: u64) -> Vec3 {
+    let lift = if srv.actors.mode[i] == MODE_WALKING { 55.0f32 } else { 0.0f32 }
     Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + lift)
 }
 
-priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64, is_stock: bool) -> Vec<RepPropValue> {
+priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValue> {
     let vals = srv.layout_dino.default_values()
     let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let movement = actor_rep_movement(srv.actors, actor_idx)
-    movement.location = srv.dino_replicated_pos(actor_idx, is_stock)
+    movement.location = srv.dino_replicated_pos(actor_idx)
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
@@ -1213,6 +1218,9 @@ priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64, is_stock: boo
         let _ = srv.layout_dino.set_by_name(mut vals, "NextAllowedMatingTime", .Double { v: srv.gameplay.next_allowed_mating_time[actor_idx].to_f64() })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsBaby", .Bool { v: srv.gameplay.is_baby[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "BabyAge", .Float { v: srv.gameplay.baby_age[actor_idx] })
+        if srv.corpse_destroy_at(actor_idx) is .Some(at) {
+            let _ = srv.layout_dino.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
+        }
         if srv.gameplay.rider_actor_idx[actor_idx] >= 0i32 {
             let rg = srv.peer_char_guid_for_actor(srv.gameplay.rider_actor_idx[actor_idx].to_u64())
             if rg.is_valid() {
@@ -1255,6 +1263,140 @@ priv fn ArkServer.queue_peer_bunch(mut srv: ArkServer, pi: u64, move bunch: Bunc
     ok
 }
 
+/// Component NetGUIDs the way the client learns them: from the subobject blocks themselves.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateSubobject (0x024fe580)
+fn subobject_guid_named(dec: DecodedActorBunch, cache: NetGuidCache, name: str) -> Option<NetworkGuid> {
+    for bk in 0..dec.blocks.len() {
+        if dec.blocks[bk] is .Properties { target_guid, .. } {
+            if cache.get_cloned(target_guid) is .Some(ent) {
+                if ent.path_name == name { return .Some(target_guid) }
+            }
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateSubobject (0x024fe580)
+fn first_subobject_guid(dec: DecodedActorBunch, actor_guid: NetworkGuid) -> Option<NetworkGuid> {
+    for bk in 0..dec.blocks.len() {
+        if dec.blocks[bk] is .Properties { target_guid, .. } {
+            if target_guid != actor_guid { return .Some(target_guid) }
+        }
+    }
+    .None
+}
+
+/// Counts a non-stock path and prints it the first time it is taken, verbose logging or not.
+pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
+    if srv.shortcuts.record(key, detail) {
+        srv.net_log.push("$NOT11_TAG $key: $detail")
+    }
+}
+
+/// Reads crafting recipes and corpse lifespans from the read-only cooked content found through
+/// `map_dir`, `ARK_DIR` or the usual install locations.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements and APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
+    let roots = find_ark_content_roots(map_dir)
+    srv.recipes = load_recipe_book(roots)
+    srv.corpse_lifespans = load_corpse_lifespans(roots)
+    if !srv.recipes.is_loaded() {
+        srv.not_1to1("cooked-content-missing", "no cooked PrimalEarth content found: crafting is disabled and corpse timers use native defaults")
+    }
+}
+
+priv fn ArkServer.note_foliage_depleted(mut srv: ArkServer) {
+    srv.total_foliage_depletions += 1u64
+    srv.not_1to1("foliage-depletion-unreplicated", "the stock InstancedFoliageActor path is unported, so clients keep showing harvested foliage")
+}
+
+/// Flags a craft request the cooked data cannot satisfy.
+priv fn ArkServer.note_recipe_gap(mut srv: ArkServer, kind: u16) {
+    if kind == ITEM_NONE { return }
+    let name = item_name(kind)
+    let .Some(ri) = srv.recipes.index_of(kind) else {
+        srv.not_1to1("recipe-unread:$name", "no cooked recipe loaded, so it cannot be crafted")
+        return
+    }
+    for i in 0..srv.recipes.recipes[ri].ingredients.len() {
+        if srv.recipes.recipes[ri].ingredients[i].kind == ITEM_NONE {
+            let cls = srv.recipes.recipes[ri].ingredients[i].class_name.clone()
+            srv.not_1to1("recipe-unported-ingredient:$name", "needs $cls, which the item catalog does not have")
+        }
+    }
+}
+
+/// TheIsland served without `--map-dir`: survivors are at real Island coordinates, but there is no
+/// geometry there to check movement against.
+/// @derived ShooterGameServer.pdb AShooterGameMode::ChoosePlayerStart_Implementation (0x00ce3f40), stood in by a fixed beach spot tallied [NOT-1:1]
+priv fn ArkServer.spawns_on_unbooted_island(srv: ArkServer) -> bool {
+    srv.map_boot.is_none() && !srv.on_fixture && srv.a2s_state.map_name == "TheIsland"
+}
+
+/// World time stock clients see in `ShooterGameState.NetworkTime`.
+/// @derived ShooterGameServer.pdb UWorld::GetTimeSeconds (0x0274fd30)
+pub fn ArkServer.world_time_secs(srv: ArkServer) -> f64 {
+    srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn ArkServer.corpse_destroy_at(srv: ArkServer, actor_idx: u64) -> Option<f64> {
+    for i in 0..srv.corpses.len() {
+        if srv.corpses[i].actor_idx == actor_idx { return .Some(srv.corpses[i].destroy_at) }
+    }
+    .None
+}
+
+/// Starts a decomposition timer for every new body, forgets revived survivors, and removes dino
+/// bodies whose time is up.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0) then AActor::Destroy (0x02470cb0)
+priv fn ArkServer.step_corpses(mut srv: ArkServer) {
+    let now = srv.world_time_secs()
+    let kept = Vec.with_capacity<Corpse>(srv.corpses.len())
+    for i in 0..srv.corpses.len() {
+        let c = srv.corpses[i]
+        let ai = c.actor_idx
+        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE { continue }
+        if srv.actors.kind[ai] != KIND_PLAYER && now >= c.destroy_at {
+            srv.remove_dino_body(ai)
+            continue
+        }
+        kept.push(Corpse { actor_idx: ai, destroy_at: c.destroy_at })
+    }
+    srv.corpses = move kept
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for ai in 0..n {
+        if srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE || srv.corpse_destroy_at(ai).is_some() {
+            continue
+        }
+        let is_player = srv.actors.kind[ai] == KIND_PLAYER
+        let species = if is_player { SPECIES_PLAYER } else { srv.gameplay.species_id[ai] }
+        let span = srv.corpse_lifespans.of(species, !is_player && srv.gameplay.is_tamed[ai] != 0u8)
+        srv.corpses.push(Corpse { actor_idx: ai, destroy_at: now + span.to_f64() })
+    }
+}
+
+/// Takes a decomposed dino out of the world; closing its channel destroys it on every client.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Destroyed (0x00684410)
+priv fn ArkServer.remove_dino_body(mut srv: ArkServer, ai: u64) {
+    for pi in 0..srv.peers.len() {
+        for di in 0..srv.peers[pi].dino_channels.len() {
+            if srv.peers[pi].dino_actor_indices[di] != ai { continue }
+            if srv.peers[pi].dino_channels[di].opened && !srv.peers[pi].dino_channels[di].dormant {
+                let close = srv.peers[pi].dino_channels[di].build_close_bunch(true)
+                let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+            }
+        }
+    }
+    srv.actors.mode[ai] = MODE_NONE
+    srv.gameplay.tame_food_count[ai] = 0u32
+    if ai < srv.inventories.len() {
+        srv.inventories[ai].items.clear()
+        srv.inventories[ai].equipped_item_id = .None
+    }
+    srv.log_net("[net-corpse] actor=$ai decomposed")
+}
+
 /// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 priv fn ArkServer.log_net(mut srv: ArkServer, msg: str) {
     if srv.verbose_net && srv.net_log.len() < 4096u64 {
@@ -1271,7 +1413,7 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi] = PeerSession {
         addr: paddr,
         preconnect_ok: false,
-        is_stock_client: true,
+        blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
         package_map: PackageMapClient.new(),
@@ -1285,13 +1427,11 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         status_comp_guid: NetworkGuid.invalid(),
         inv_comp_guid: NetworkGuid.invalid(),
         ws_channel: ActorChannel.new(CH_IDX_WORLD_SETTINGS, srv.ws_actor_guid, srv.layout_ws),
-        dcm_channel: ActorChannel.new(CH_IDX_DAY_CYCLE, srv.dcm_actor_guid, srv.layout_dcm),
         gs_channel: ActorChannel.new(CH_IDX_GAME_STATE, srv.gs_actor_guid, srv.layout_gs),
         pc_channel: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, NetworkGuid.invalid(), srv.layout_pc),
         ps_channel: ActorChannel.new(CH_IDX_PLAYER_STATE, NetworkGuid.invalid(), srv.layout_ps),
         char_channel: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, NetworkGuid.invalid(), srv.layout_char),
         weapon_channel: ActorChannel.new(CH_IDX_PLAYER_WEAPON, NetworkGuid.invalid(), srv.layout_weapon),
-        foliage_channel: ActorChannel.new(CH_IDX_FOLIAGE_MANAGER, srv.foliage_actor_guid, srv.layout_foliage),
         status_rep_state: RepState.new(srv.layout_player_status),
         inv_rep_state: RepState.new(srv.layout_inv),
         move_rep_state: RepState.new(srv.layout_move),
@@ -1305,7 +1445,6 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         crate_channels: Vec.new<ActorChannel>(),
         crate_indices: Vec.new<u64>(),
         crate_guids: Vec.new<NetworkGuid>(),
-        last_foliage_rev: 0u64,
         last_structure_rev: 0u64,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
@@ -1633,8 +1772,8 @@ pub fn ArkServer.pickup_cave_artifact_for_peer(
         let ig = srv.peers[pi].inv_comp_guid
         for ki in 0..srv.inventories[ai].items.len() {
             if srv.inventories[ai].items[ki].kind == artifact_kind {
-                let info = srv.inventories[ai].to_item_net_info(ki, srv.item_guids)
-                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[ai], ki, ClientAddItemOptions { equip_item: false, show_hud: true })
+                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                 break
             }
         }
@@ -1701,7 +1840,6 @@ priv fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined
     let sim_flags = ReplicationFlags { net_initial: force_dirty, net_owner: false, net_simulated: true, rep_physics: false }
     if force_dirty {
         srv.peers[pi].ws_channel.rep_state = RepState.new(srv.layout_ws)
-        srv.peers[pi].dcm_channel.rep_state = RepState.new(srv.layout_dcm)
         srv.peers[pi].gs_channel.rep_state = RepState.new(srv.layout_gs)
     }
 
@@ -1723,23 +1861,8 @@ priv fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined
         if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 
-    // 2. DayCycleManager (ch 3) — skip dynamic spawn for stock `ShooterGame.exe` so the map keeps
-    //    its real level-placed `DayCycleManager_<Map>` with sky/sun/temperature curves.
-    if !srv.peers[pi].is_stock_client {
-        let dcm_vals = srv.layout_dcm.default_values()
-        let _ = srv.layout_dcm.set_by_name(mut dcm_vals, "Role", .Byte { v: 3u8 })
-        let _ = srv.layout_dcm.set_by_name(mut dcm_vals, "RemoteRole", .Byte { v: 1u8 })
-        let dcm_spawn = ActorSpawnHeader.dynamic(srv.dcm_actor_guid, srv.stock_guids.day_cycle_manager_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
-        if (try {
-            srv.peers[pi].dcm_channel.replicate_properties(
-                dcm_spawn, Vec.new<NetworkGuid>(), srv.layout_dcm, dcm_vals, sim_flags,
-                mut srv.peers[pi].package_map, srv.guid_cache,
-            )?
-        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-            let was_open = b.open
-            if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
-        }
-    }
+    // 2. DayCycleManager: never spawned. The map keeps its level-placed `DayCycleManager_<Map>`
+    //    with the real sky, sun and temperature curves; time of day rides on the game state.
 
     // 3. ShooterGameState (ch 4)
     let gs_vals = srv.layout_gs.default_values()
@@ -2022,7 +2145,9 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
 
     let removed_ids = Vec.with_capacity<ItemNetId>(srv.inventories[ai].items.len())
     for ki in 0..srv.inventories[ai].items.len() {
-        removed_ids.push(srv.inventories[ai].items[ki].id)
+        if srv.inventories[ai].items[ki].drops_on_death() {
+            removed_ids.push(srv.inventories[ai].items[ki].id)
+        }
     }
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
@@ -2084,6 +2209,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, dt, srv.tick_count, srv.multipliers)
+    srv.step_corpses()
     // Tick harvestable foliage regrowth (only visits depleted nodes: O(depleted), 0 allocs!)
     let _ = srv.foliage.step_regrowth(dt)
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
@@ -2141,7 +2267,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     )
     if boss_ev.victory_now {
         srv.total_boss_victories += 1u64
-        let trophy_nm = if boss_ev.victory_trophy_kind != ITEM_NONE { item_spec(boss_ev.victory_trophy_kind).name } else { "Trophy" }
+        let trophy_nm = if boss_ev.victory_trophy_kind != ITEM_NONE { item_name(boss_ev.victory_trophy_kind) } else { "Trophy" }
         let _ = srv.tribes.append_log(boss_ev.victory_tribe_id, "Defeated ${boss_ev.victory_boss_name} (+${boss_ev.victory_element} Element, $trophy_nm)!")
         for vi in 0..boss_ev.victory_player_indices.len() {
             let pai = boss_ev.victory_player_indices[vi]
@@ -2152,8 +2278,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                     for ki in 0..srv.inventories[pai].items.len() {
                         let ik = srv.inventories[pai].items[ki].kind
                         if ik == ITEM_ELEMENT || (boss_ev.victory_trophy_kind != ITEM_NONE && ik == boss_ev.victory_trophy_kind) {
-                            let info = srv.inventories[pai].to_item_net_info(ki, srv.item_guids)
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                            let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[pai], ki, ClientAddItemOptions { equip_item: false, show_hud: true })
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                         }
                     }
                     for te in 0..boss_ev.victory_tek_engrams.len() {
@@ -2168,7 +2294,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     // Drop grounded DeathBags for any player who just died in combat with items on them
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx is .Some(ai) {
-            if ai < n && ai < srv.inventories.len() && srv.gameplay.is_dead[ai] != 0u8 && !srv.inventories[ai].items.is_empty() {
+            if ai < n && ai < srv.inventories.len() && srv.gameplay.is_dead[ai] != 0u8 && srv.inventories[ai].has_droppable_items() {
                 if srv.kill_player_actor(ai) is .Some(_) {
                     srv.log_net("[net-death] pi=$pi actor=$ai dropped a death bag")
                 }
@@ -2287,11 +2413,9 @@ priv fn ArkServer.spawn_initial_channels(
     srv.replicate_world_singletons(pi, joined_now, false)
 
     // 4. ShooterPlayerController (ch 5)
-    let is_stock = srv.peers[pi].is_stock_client
     let target_team = if actor_idx < srv.gameplay.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
-    let pc_archetype = if is_stock { srv.stock_guids.bp_player_controller_archetype } else { srv.stock_guids.shooter_player_controller_archetype }
-    let char_archetype = if is_stock { srv.stock_guids.bp_player_pawn_archetype } else { srv.stock_guids.shooter_character_archetype }
-    let dino_archetype = if is_stock { srv.stock_guids.bp_dino_archetype } else { srv.stock_guids.primal_dino_character_archetype }
+    let pc_archetype = srv.stock_guids.bp_player_controller_archetype
+    let char_archetype = srv.stock_guids.bp_player_pawn_archetype
 
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
@@ -2332,16 +2456,6 @@ priv fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedCurrentTorpor", .Float { v: 0.0f32 })
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
     let char_spawn = ActorSpawnHeader.dynamic(char_guid, char_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
-    let mbm = if is_stock {
-        Vec.new<NetworkGuid>()
-    } else {
-        let m = Vec.with_capacity<NetworkGuid>(3u64)
-        m.push(move_comp_guid)
-        m.push(status_comp_guid)
-        m.push(inv_comp_guid)
-        m
-    }
-
     if actor_idx < srv.inventories.len() {
         srv.inventories[actor_idx].inv_guid = inv_comp_guid
     }
@@ -2387,7 +2501,7 @@ priv fn ArkServer.spawn_initial_channels(
     })
     if (try {
         srv.peers[pi].char_channel.replicate_properties_and_subobjects(
-            char_spawn, mbm, srv.layout_char, char_vals, mut sub_entries, owner_flags,
+            char_spawn, Vec.new<NetworkGuid>(), srv.layout_char, char_vals, mut sub_entries, owner_flags,
             mut srv.peers[pi].package_map, srv.guid_cache,
         )?
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
@@ -2434,12 +2548,9 @@ priv fn ArkServer.spawn_initial_channels(
     let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", encode_client_send_folder_data_args(inv_comp_guid))
-    // For real stock `ShooterGame.exe`, defer `ClientSetHUD` / `ClientSetHUDAndInitUIScenes` until
-    // `ServerNotifyLoadedWorld` so `AShooterHUD::InitUIScenes` runs after the final map `UWorld`
-    // viewport is laid out (otherwise `bInitializedUIScenes` latches true on an uninitialized HUD).
-    if !is_stock {
-        let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(srv.stock_guids.shooter_hud_class))
-    }
+    // `ClientSetHUD` / `ClientSetHUDAndInitUIScenes` wait for `ServerNotifyLoadedWorld`, so
+    // `AShooterHUD::InitUIScenes` runs after the final map `UWorld` viewport is laid out (otherwise
+    // `bInitializedUIScenes` latches true on an uninitialized HUD).
 
     // 8. Nearby dinos (ch 8..11) — attach each dino's `PrimalInventory1` NetGUID so players can
     //    transfer berries/meat/narcotics into unconscious dinos for live taming!
@@ -2448,51 +2559,47 @@ priv fn ArkServer.spawn_initial_channels(
         if dino_count >= NEARBY_DINO_CHANNELS {
             break
         }
-        if srv.actors.kind[ai] == KIND_PLAYER {
+        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE {
             continue
         }
+        let species = if ai < srv.gameplay.len() { srv.gameplay.species_id[ai] } else { SPECIES_DODO }
+        let asset = species_asset(species)
+        if ai < srv.metadata.len() && !srv.metadata[ai].class_name.is_empty() && srv.metadata[ai].class_name != asset.class_name {
+            srv.not_1to1("species-substituted:${srv.metadata[ai].class_name}", "spawned to clients as ${asset.class_name}")
+        }
         let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
-        let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "DinoTamedInventoryComponent_Dodo_C_1")
+        let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")
         if ai < srv.inventories.len() {
             srv.inventories[ai].inv_guid = d_inv_guid
         }
         let ch_idx = CH_IDX_FIRST_DINO + dino_count.to_u32()
         let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
-        let d_vals = srv.build_dino_props(ai, is_stock)
+        let d_vals = srv.build_dino_props(ai)
         let d_spawn = ActorSpawnHeader.dynamic(
             d_guid,
-            dino_archetype,
-            srv.dino_replicated_pos(ai, is_stock),
+            srv.stock_guids.dino_archetype(species),
+            srv.dino_replicated_pos(ai),
             Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
         )
-        let d_mbm = if is_stock {
-            Vec.new<NetworkGuid>()
-        } else {
-            let m = Vec.with_capacity<NetworkGuid>(1u64)
-            m.push(d_inv_guid)
-            m
-        }
-        // Stock creates the wild Dodo's inventory from this subobject block, which is what lets the
-        // player open an unconscious Dodo and feed it.
+        // Stock creates the dino's inventory from this subobject block, which is what lets the
+        // player open an unconscious dino and feed it.
         let d_subs = Vec.new<SubobjectRepEntry>()
-        if is_stock {
-            let inv_layout = build_inventory_component_layout()
-            let inv_vals = inv_layout.default_values()
-            let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
-            let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
-            let shadow = RepState.new(inv_layout)
-            d_subs.push(SubobjectRepEntry {
-                guid: d_inv_guid,
-                class_guid: srv.stock_guids.bp_dodo_inventory_class,
-                stably_named: false,
-                layout: move inv_layout,
-                live_values: move inv_vals,
-                rep_state: move shadow,
-            })
-        }
+        let inv_layout = build_inventory_component_layout()
+        let inv_vals = inv_layout.default_values()
+        let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+        let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+        let shadow = RepState.new(inv_layout)
+        d_subs.push(SubobjectRepEntry {
+            guid: d_inv_guid,
+            class_guid: srv.stock_guids.dino_inventory_class(species),
+            stably_named: false,
+            layout: move inv_layout,
+            live_values: move inv_vals,
+            rep_state: move shadow,
+        })
         if (try {
             d_ch.replicate_properties_and_subobjects(
-                d_spawn, d_mbm, srv.layout_dino, d_vals, mut d_subs, sim_flags,
+                d_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, d_vals, mut d_subs, sim_flags,
                 mut srv.peers[pi].package_map, srv.guid_cache,
             )?
         } catch { NetError { .. } => .None }) is .Some((b, ex)) {
@@ -2650,9 +2757,11 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
             }
             let ig = srv.peers[pi].inv_comp_guid
             for ki in 0..srv.inventories[ai].items.len() {
-                let info = srv.inventories[ai].to_item_net_info(ki, srv.item_guids)
+                // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
+                if srv.peers[pi].blood_compat && srv.inventories[ai].items[ki].is_engram { continue }
                 let eq = srv.inventories[ai].items[ki].equipped
-                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: eq, show_hud: true }))
+                let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[ai], ki, ClientAddItemOptions { equip_item: eq, show_hud: true })
+                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
             }
             srv.total_cluster_downloads += 1u64
             .Claimed { record: move record }
@@ -2892,7 +3001,7 @@ priv fn ArkServer.equip_stock_weapon_kind(
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
     let w_arch = srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
-    let w_label = if weapon_item_kind == ITEM_NONE { "WeapFists_C" } else { "Weap_${item_spec(weapon_item_kind).name}_C" }
+    let w_label = if weapon_item_kind == ITEM_NONE { "WeapFists_C" } else { "Weap_${item_name(weapon_item_kind)}_C" }
     let wg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${w_label}_${cid}_$swap_seq")
     srv.peers[pi].weapon_guid = wg
     srv.peers[pi].weapon_channel = ActorChannel.new(ch_idx, wg, srv.layout_weapon)
@@ -2937,8 +3046,17 @@ priv fn ArkServer.equip_stock_weapon_kind(
     if weapon_item_kind == ITEM_NONE {
         srv.log_net("[net-rpc] pi=$pi equip_stock_fists wg=${wg.val} ch=$ch_idx")
     } else {
-        srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${item_spec(weapon_item_kind).name} wg=${wg.val} ch=$ch_idx")
+        srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${item_name(weapon_item_kind)} wg=${wg.val} ch=$ch_idx")
     }
+}
+
+/// `AShooterWeapon::AssociatedItemNetInfo` for the weapon built from `inventories[ai].items[slot]`.
+priv fn ArkServer.weapon_item_prop(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) -> Option<RepPropValue> {
+    if srv.peers[pi].blood_compat {
+        srv.not_1to1("shim:compact-item-net-info", "blood-ark-client reads the 6-field FItemNetInfo, so its weapon carries no AssociatedItemNetInfo")
+        return .None
+    }
+    .Some(srv.inventories[ai].to_stock_item_net_info_prop(slot, srv.item_guids))
 }
 
 /// Encodes `ClientAddActorItem` RPC arguments for peer `pi`, using exact PDB
@@ -2952,7 +3070,7 @@ priv fn ArkServer.encode_client_add_item_for_peer(
     slot: u64,
     opts: ClientAddItemOptions,
 ) -> Vec<RepPropValue> {
-    if pi < srv.peers.len() && srv.peers[pi].is_stock_client {
+    if pi < srv.peers.len() && !srv.peers[pi].blood_compat {
         let args = Vec.with_capacity<RepPropValue>(4u64)
         args.push(.Object { v: inv_guid })
         args.push(inv.to_stock_item_net_info_prop_for(slot, srv.item_guids, srv.peers[pi].handshake.player_name.clone()))
@@ -2974,9 +3092,8 @@ priv fn ArkServer.sync_peer_inventory_items(
     target_inv: NetworkGuid,
     equipped_only: bool,
 ) {
-    let is_stock = pi < srv.peers.len() && srv.peers[pi].is_stock_client
-    let fence_eq = if is_stock { equipped_only } else { false }
-    let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(target_inv, fence_eq))
+    let compat = pi < srv.peers.len() && srv.peers[pi].blood_compat
+    let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
     let inv_owner = srv.find_inventory_actor_by_guid(target_inv)
     let owner_idx_opt: Option<u64> = match inv_owner {
         .Some(idx) => .Some(idx)
@@ -2988,36 +3105,30 @@ priv fn ArkServer.sync_peer_inventory_items(
             let count = srv.inventories[oai].items.len()
             for ki in 0..count {
                 let it = srv.inventories[oai].items[ki]
-                if is_stock {
-                    // For stock Survivor inventory, held weapons stay in InventoryItems (hotbar/bag);
-                    // only worn armor slots belong in EquippedItems.
-                    let in_equipped_list = it.equipped && !item_spec(it.kind).equippable
-                    if in_equipped_list != equipped_only { continue }
-                    let add_args = srv.encode_client_add_item_for_peer(
-                        pi,
-                        target_inv,
-                        srv.inventories[oai],
-                        ki,
-                        ClientAddItemOptions { equip_item: equipped_only, show_hud: false },
-                    )
-                    if srv.send_pc_rpc(pi, "ClientAddActorItem", add_args) {
-                        sent_n += 1u64
-                    }
-                } else {
-                    let info = srv.inventories[oai].to_item_net_info(ki, srv.item_guids)
-                    let eq = it.equipped
-                    if srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(target_inv, info, ClientAddItemOptions { equip_item: eq, show_hud: false })) {
-                        sent_n += 1u64
-                    }
+                // Held weapons stay in InventoryItems (hotbar/bag); only worn armor slots belong
+                // in EquippedItems.
+                let in_equipped_list = it.equipped && !item_spec(it.kind).equippable
+                if in_equipped_list != equipped_only { continue }
+                // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
+                if compat && it.is_engram { continue }
+                let add_args = srv.encode_client_add_item_for_peer(
+                    pi,
+                    target_inv,
+                    srv.inventories[oai],
+                    ki,
+                    ClientAddItemOptions { equip_item: equipped_only, show_hud: false },
+                )
+                if srv.send_pc_rpc(pi, "ClientAddActorItem", add_args) {
+                    sent_n += 1u64
                 }
             }
         }
     }
-    if is_stock && !equipped_only {
+    if !equipped_only {
         let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", encode_client_send_folder_data_args(target_inv))
     }
-    let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(target_inv, fence_eq))
-    srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$fence_eq sent=$sent_n")
+    let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
+    srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$equipped_only sent=$sent_n")
 }
 
 /// Harvests a nearby cooked foliage node (or South Beach ground stone/bush/driftwood) for peer
@@ -3049,12 +3160,14 @@ priv fn ArkServer.harvest_beach_or_foliage_for_peer(
                 harvested_any = true
             }
             let _ = srv.award_player_xp(pi, ai, ho.xp_gained)
-            srv.log_net("[net-harvest] pi=$pi foliage_node=$ni item1=${item_spec(ho.item1_kind).name}x${ho.item1_qty} item2=${item_spec(ho.item2_kind).name}x${ho.item2_qty}")
+            if ho.depleted_now { srv.note_foliage_depleted() }
+            srv.log_net("[net-harvest] pi=$pi foliage_node=$ni item1=${item_name(ho.item1_kind)}x${ho.item1_qty} item2=${item_name(ho.item2_kind)}x${ho.item2_qty}")
         }
     }
     if !harvested_any {
         // Authentic South Beach hand-forage / driftwood / bush / pebble harvest (Stone, Berries,
         // Fiber, Thatch, Wood, Flint) matching stock Island spawn beach resource tables.
+        srv.not_1to1("handwritten-beach-forage", "no harvestable node in reach: items come from a fixed rotation, not ARK resource tables")
         let seq = srv.peers[pi].harvest_press_seq
         srv.peers[pi].harvest_press_seq = seq + 1u32
         srv.total_harvests += 1u64
@@ -3379,15 +3492,16 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         } else {
                             ITEM_NONE
                         }
+                        srv.note_recipe_gap(recipe_kind)
                         if recipe_kind != ITEM_NONE && ai < srv.inventories.len() {
-                            if craft_in_tek_replicator(mut srv.structures, si, srv.inventories[ai], team, steam_id, recipe_kind) is .Ok(cr) {
+                            if craft_in_tek_replicator(mut srv.structures, si, srv.inventories[ai], team, steam_id, srv.recipes, recipe_kind) is .Ok(cr) {
                                 srv.total_items_crafted += 1u64
                                 srv.sync_item_deltas_to_peer(pi, req_inv, cr.consumed_deltas)
                                 if cr.was_new_stack {
                                     if srv.structures.structures[si].inventory is .Some(sinv) {
                                         if sinv.find_by_id(cr.crafted_id) is .Some(slot) {
-                                            let info = sinv.to_item_net_info(slot, srv.item_guids)
-                                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(req_inv, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                                            let add_args = srv.encode_client_add_item_for_peer(pi, req_inv, sinv, slot, ClientAddItemOptions { equip_item: false, show_hud: true })
+                                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                                         }
                                     }
                                 } else {
@@ -3416,7 +3530,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             } else {
                 ITEM_NONE
             }
-            if srv.inventories[target_ai].craft_kind_modded(recipe_kind, srv.workshop_mods) is .Some(cr) {
+            srv.note_recipe_gap(recipe_kind)
+            if srv.inventories[target_ai].craft_kind_modded(srv.recipes, recipe_kind, srv.workshop_mods) is .Some(cr) {
                 srv.total_items_crafted += 1u64
                 srv.sync_item_deltas_to_peer(pi, inv_guid, cr.consumed_deltas)
                 if cr.was_new_stack {
@@ -3430,14 +3545,14 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                             ClientAddItemOptions { equip_item: false, show_hud: true },
                         )
                         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
-                        if srv.peers[pi].is_stock_client && slot_idx >= 0i32 {
+                        if slot_idx >= 0i32 {
                             let _ = srv.send_inv_rpc(pi, "NetAddItemToSlot", encode_inv_net_add_item_to_slot_args(cr.crafted_id, slot_idx, false))
                         }
-                        srv.log_net("[net-craft] pi=$pi crafted=${item_spec(recipe_kind).name} id=${cr.crafted_id.item_id1}:${cr.crafted_id.item_id2} slot=$slot_idx")
+                        srv.log_net("[net-craft] pi=$pi crafted=${item_name(recipe_kind)} id=${cr.crafted_id.item_id1}:${cr.crafted_id.item_id2} slot=$slot_idx")
                     }
                 } else {
                     let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, cr.crafted_id, cr.crafted_qty.to_i32()))
-                    srv.log_net("[net-craft] pi=$pi crafted=${item_spec(recipe_kind).name} qty=${cr.crafted_qty}")
+                    srv.log_net("[net-craft] pi=$pi crafted=${item_name(recipe_kind)} qty=${cr.crafted_qty}")
                 }
                 if target_ai < srv.gameplay.len() {
                     let _ = srv.award_player_xp(pi, target_ai, cr.xp_gained)
@@ -3455,14 +3570,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             if ai >= srv.inventories.len() { return }
             if srv.inventories[ai].equip_item(item_id) is .Some(eq_kind) {
                 if srv.inventories[ai].find_by_id(item_id) is .Some(slot) {
-                    if srv.peers[pi].is_stock_client {
-                        let iprop = srv.inventories[ai].to_stock_item_net_info_prop(slot, srv.item_guids)
-                        srv.equip_stock_weapon_kind(pi, eq_kind, .Some(move iprop))
-                    } else {
-                        let info = srv.inventories[ai].to_item_net_info(slot, srv.item_guids)
-                        let inv_guid = srv.peers[pi].inv_comp_guid
-                        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(inv_guid, info, ClientAddItemOptions { equip_item: true, show_hud: false }))
-                    }
+                    let iprop = srv.weapon_item_prop(pi, ai, slot)
+                    srv.equip_stock_weapon_kind(pi, eq_kind, iprop)
                 }
             }
         }
@@ -3488,14 +3597,10 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                             item_ref.equipped = false
                         }
                         srv.inventories[target_ai].equipped_item_id = .None
-                        if srv.peers[pi].is_stock_client {
-                            srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
-                        }
+                        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
                     } else if srv.inventories[target_ai].equip_item(item_id) is .Some(eq_kind) {
-                        if srv.peers[pi].is_stock_client {
-                            let iprop = srv.inventories[target_ai].to_stock_item_net_info_prop(slot, srv.item_guids)
-                            srv.equip_stock_weapon_kind(pi, eq_kind, .Some(move iprop))
-                        }
+                        let iprop = srv.weapon_item_prop(pi, target_ai, slot)
+                        srv.equip_stock_weapon_kind(pi, eq_kind, iprop)
                     }
                     return
                 }
@@ -3594,8 +3699,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     }
                     if dst_new {
                         if srv.inventories[dst_ai].find_by_id(dst_id) is .Some(slot) {
-                            let info = srv.inventories[dst_ai].to_item_net_info(slot, srv.item_guids)
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(remote_inv_guid, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                            let add_args = srv.encode_client_add_item_for_peer(pi, remote_inv_guid, srv.inventories[dst_ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                         }
                     } else {
                         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(remote_inv_guid, dst_id, dst_qty.to_i32()))
@@ -3618,8 +3723,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         let (dst_id, dst_qty, dst_new) = sinv.add_item(kind, moved, -1i32)
                         if dst_new {
                             if sinv.find_by_id(dst_id) is .Some(slot) {
-                                let info = sinv.to_item_net_info(slot, srv.item_guids)
-                                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(remote_inv_guid, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                                let add_args = srv.encode_client_add_item_for_peer(pi, remote_inv_guid, sinv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+                                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                             }
                         } else {
                             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(remote_inv_guid, dst_id, dst_qty.to_i32()))
@@ -3652,8 +3757,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     }
                     if dst_new {
                         if srv.inventories[ai].find_by_id(dst_id) is .Some(slot) {
-                            let info = srv.inventories[ai].to_item_net_info(slot, srv.item_guids)
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dst_guid, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                            let add_args = srv.encode_client_add_item_for_peer(pi, dst_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                         }
                     } else {
                         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dst_guid, dst_id, dst_qty.to_i32()))
@@ -3675,8 +3780,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         }
                         if dst_new {
                             if srv.inventories[ai].find_by_id(dst_id) is .Some(slot) {
-                                let info = srv.inventories[ai].to_item_net_info(slot, srv.item_guids)
-                                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dst_guid, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                                let add_args = srv.encode_client_add_item_for_peer(pi, dst_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+                                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                             }
                         } else {
                             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dst_guid, dst_id, dst_qty.to_i32()))
@@ -3698,8 +3803,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     }
                     if dst_new {
                         if srv.inventories[ai].find_by_id(dst_id) is .Some(slot) {
-                            let info = srv.inventories[ai].to_item_net_info(slot, srv.item_guids)
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dst_guid, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                            let add_args = srv.encode_client_add_item_for_peer(pi, dst_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                         }
                     } else {
                         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dst_guid, dst_id, dst_qty.to_i32()))
@@ -3719,8 +3824,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     }
                     if dst_new {
                         if srv.inventories[ai].find_by_id(dst_id) is .Some(slot) {
-                            let info = srv.inventories[ai].to_item_net_info(slot, srv.item_guids)
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dst_guid, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                            let add_args = srv.encode_client_add_item_for_peer(pi, dst_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: true })
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                         }
                     } else {
                         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dst_guid, dst_id, dst_qty.to_i32()))
@@ -3759,7 +3864,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 }
                 if mout.harvested_node {
                     srv.total_harvests += 1u64
-                    if mout.foliage_depleted { srv.total_foliage_depletions += 1u64 }
+                    if mout.foliage_depleted { srv.note_foliage_depleted() }
                 }
                 if di < srv.inventories.len() {
                     let dig = srv.inventories[di].inv_guid
@@ -3768,8 +3873,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         if dig.is_valid() {
                             if is_new {
                                 if srv.inventories[di].find_by_id(iid) is .Some(sl) {
-                                    let info = srv.inventories[di].to_item_net_info(sl, srv.item_guids)
-                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                                    let add_args = srv.encode_client_add_item_for_peer(pi, dig, srv.inventories[di], sl, ClientAddItemOptions { equip_item: false, show_hud: true })
+                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                                 }
                             } else {
                                 let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dig, iid, nq.to_i32()))
@@ -3781,8 +3886,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         if dig.is_valid() {
                             if is_new {
                                 if srv.inventories[di].find_by_id(iid) is .Some(sl) {
-                                    let info = srv.inventories[di].to_item_net_info(sl, srv.item_guids)
-                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                                    let add_args = srv.encode_client_add_item_for_peer(pi, dig, srv.inventories[di], sl, ClientAddItemOptions { equip_item: false, show_hud: true })
+                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                                 }
                             } else {
                                 let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dig, iid, nq.to_i32()))
@@ -3794,8 +3899,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         if dig.is_valid() {
                             if is_new {
                                 if srv.inventories[di].find_by_id(iid) is .Some(sl) {
-                                    let info = srv.inventories[di].to_item_net_info(sl, srv.item_guids)
-                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(dig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                                    let add_args = srv.encode_client_add_item_for_peer(pi, dig, srv.inventories[di], sl, ClientAddItemOptions { equip_item: false, show_hud: true })
+                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                                 }
                             } else {
                                 let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dig, iid, nq.to_i32()))
@@ -3873,7 +3978,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 if srv.foliage.harvest_node(node_idx, wspec.kind, eff_mults.harvest_mult) is .Some(hout) {
                     srv.total_harvests += 1u64
                     if hout.depleted_now {
-                        srv.total_foliage_depletions += 1u64
+                        srv.note_foliage_depleted()
                     }
                     let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
                     if hout.item1_kind != ITEM_NONE && hout.item1_qty > 0u32 {
@@ -4019,8 +4124,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
                     let cnt = srv.world_events.crates[ci].inventory.items.len()
                     for ki in 0..cnt {
-                        let info = srv.world_events.crates[ci].inventory.to_item_net_info(ki, srv.item_guids)
-                        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                        let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.world_events.crates[ci].inventory, ki, ClientAddItemOptions { equip_item: false, show_hud: false })
+                        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                     }
                     let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
                 }
@@ -4056,8 +4161,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
                     if srv.structures.structures[si].inventory is .Some(sinv) {
                         for ki in 0..sinv.items.len() {
-                            let info = sinv.to_item_net_info(ki, srv.item_guids)
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: false }))
+                            let add_args = srv.encode_client_add_item_for_peer(pi, ig, sinv, ki, ClientAddItemOptions { equip_item: false, show_hud: false })
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                         }
                     }
                     let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
@@ -4194,8 +4299,11 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
     // 2. Stock post-join & spawn RPCs
     srv.total_post_join_rpcs += 1u64
     let is_ack_poss = rpc.function_name == "ServerAcknowledgePossession"
+    if !is_post_join_pc_rpc(rpc.function_name) {
+        srv.not_1to1("rpc-unported:PlayerController::${rpc.function_name}", "received and ignored")
+    }
     let action = dispatch_post_join_pc_rpc(mut srv.peers[pi].post_join, rpc)
-    if is_ack_poss && srv.peers[pi].is_stock_client && !srv.peers[pi].post_join.hud_init_sent {
+    if is_ack_poss && !srv.peers[pi].post_join.hud_init_sent {
         srv.log_net("[net-rpc] pi=$pi ServerAcknowledgePossession -> InitStockHUD")
         let hud_cls = srv.stock_guids.bp_shooter_hud_class
         let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(hud_cls))
@@ -4210,7 +4318,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             let joined_now = srv.joined_count()
             srv.replicate_world_singletons(pi, joined_now, true)
             let char_guid = srv.peers[pi].char_guid
-            let hud_cls = if srv.peers[pi].is_stock_client { srv.stock_guids.bp_shooter_hud_class } else { srv.stock_guids.shooter_hud_class }
+            let hud_cls = srv.stock_guids.bp_shooter_hud_class
             let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
             let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(hud_cls))
             let _ = srv.send_pc_rpc(pi, "ClientSetHUDAndInitUIScenes", encode_client_set_hud_args(hud_cls))
@@ -4304,36 +4412,56 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
             req
         }
 
-        let (rp, blk) = if srv.peers[pi].is_stock_client {
-            if srv.map_boot.is_some() {
-                let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
-                    from,
-                    target,
-                    34.0f32,
-                    88.0f32,
-                    srv.actors.floor_z[ai],
-                )
-                srv.actors.floor_z[ai] = gz
-                if swim_wz is .Some(wz) {
-                    srv.actors.water_z[ai] = wz
-                    srv.actors.mode[ai] = MODE_SWIMMING
-                } else {
-                    if srv.collision.has_water_plane {
-                        srv.actors.water_z[ai] = srv.collision.ocean_water_z
-                    }
-                    srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
-                }
-                (auth_c, adj)
-            } else {
-                srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
-                (target, false)
-            }
+        // One resolver for every client, in capsule-centre space (what stock `ServerMove` sends).
+        // The beach spawn without a booted map has no geometry to test against, so the client's
+        // position is trusted there.
+        let has_geometry = !srv.spawns_on_unbooted_island()
+        let moved = target
+        let adjusted = false
+        let swimming_wz: Option<f32> = .None
+        if has_geometry {
+            let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
+                from,
+                target,
+                34.0f32,
+                88.0f32,
+                srv.actors.floor_z[ai],
+            )
+            srv.actors.floor_z[ai] = gz
+            moved = auth_c
+            adjusted = adj
+            swimming_wz = swim_wz
         } else {
-            let (rp_s, blk_s) = resolve_move_with_structures(srv.collision, srv.structures, from, target, 34.0f32, 62.0f32)
-            srv.actors.floor_z[ai] = rp_s.z
-            srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
-            (rp_s, blk_s)
+            srv.not_1to1("unvalidated-movement", "no booted map: ServerMove is trusted apart from placed structures; serve with --map-dir")
         }
+        // Placed structures work in feet space: step up onto foundations, stop at walls.
+        let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
+        let feet = Vec3.new(moved.x, moved.y, moved.z - 88.0f32)
+        if srv.structures.surface_z_at(feet.x, feet.y, feet.z + 90.0f32) is .Some(sz) {
+            if sz > feet.z {
+                feet = Vec3.new(feet.x, feet.y, sz)
+                moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
+                adjusted = true
+            }
+        }
+        if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) {
+            let revert_z = match srv.structures.surface_z_at(feet_from.x, feet_from.y, feet_from.z + 90.0f32) {
+                .Some(sz) => if sz > feet_from.z { sz + 88.0f32 } else { from.z }
+                .None => from.z
+            }
+            moved = Vec3.new(from.x, from.y, revert_z)
+            adjusted = true
+        }
+        if swimming_wz is .Some(wz) {
+            srv.actors.water_z[ai] = wz
+            srv.actors.mode[ai] = MODE_SWIMMING
+        } else {
+            if has_geometry && srv.collision.has_water_plane {
+                srv.actors.water_z[ai] = srv.collision.ocean_water_z
+            }
+            srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
+        }
+        let (rp, blk) = (moved, adjusted)
         auth_pos = rp
         blocked = blk
         auth_vel = auth_pos.sub(from).scale(30.0f32)
@@ -4353,7 +4481,7 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
     srv.total_server_moves += 1u64
 
     let err_sq = auth_pos.sub(mv.client_loc).len_sq()
-    let err_thresh = if srv.peers[pi].is_stock_client { 64.0f32 } else { 16.0f32 }
+    let err_thresh = 64.0f32
     let needs_adjust = blocked || err_sq > err_thresh
     let char_ch_idx = srv.peers[pi].char_channel.ch_index
     let char_guid = srv.peers[pi].char_guid
@@ -4616,7 +4744,7 @@ pub fn ArkServer.poll_udp_ms(
                     if reconnected {
                         srv.reset_peer_session(pi)
                     }
-                    srv.peers[pi].is_stock_client = true
+                    srv.peers[pi].blood_compat = false
                     srv.peers[pi].package_map.use_stock_item_net_info = true
                     if client_steam_id != 0u64 {
                         srv.peers[pi].handshake.steam_id = client_steam_id
@@ -4654,8 +4782,6 @@ pub fn ArkServer.poll_udp_ms(
                     srv.log_net("[net-sns] warn seq=$wire_seq $w")
                 }
                 let pi = srv.find_or_create_peer(info.addr)
-                srv.peers[pi].is_stock_client = true
-                srv.peers[pi].package_map.use_stock_item_net_info = true
                 if srv.peers[pi].handshake.steam_id == 0u64 {
                     let sns_sid = srv.sns.peer_steam_id(info.addr)
                     if sns_sid != 0u64 {
@@ -4707,13 +4833,12 @@ priv fn ArkServer.process_ue_datagram(
         if build_ok {
             srv.peers[pi].preconnect_ok = true
             srv.peers[pi].conn.using_per_packet_tiny_token = pre.tiny_token != 0u32
-            if pre.has_hmac || pre.tiny_token != 0u32 {
-                srv.peers[pi].is_stock_client = true
-                srv.peers[pi].package_map.use_stock_item_net_info = true
-            }
             // Stock `ShooterGame.exe` sends HMAC/TinyToken and expects silent preconnect
             // acceptance; zero-HMAC Blood clients wait for the 8-byte `"OK36"` ack.
             if !pre.has_hmac && pre.tiny_token == 0u32 {
+                srv.peers[pi].blood_compat = true
+                srv.peers[pi].package_map.use_stock_item_net_info = false
+                srv.not_1to1("shim:blood-client-raw-udp", "blood-ark-client joins over zero-HMAC raw UDP with an 8-byte OK36 ack instead of SteamNetworkingSockets")
                 let ack = std.bytes.Bytes.with_capacity(8u64)
                 ack.push_u32_le(0x3633_4B4Fu32)
                 ack.push_u32_le(pre.build_id)
@@ -4788,7 +4913,7 @@ priv fn ArkServer.process_ue_datagram(
                             srv.peers[pi].conn.current_net_speed = floor_speed
                         }
                         .SpawnPlayer { steam_id, player_name, .. } => {
-                            srv.log_net("[net-join] pi=$pi SpawnPlayer name=$player_name sid=$steam_id stock=${srv.peers[pi].is_stock_client}")
+                            srv.log_net("[net-join] pi=$pi SpawnPlayer name=$player_name sid=$steam_id blood_compat=${srv.peers[pi].blood_compat}")
                             // Reuse saved player actor hydrated from `.ark` save if one matches!
                             let existing_idx: Option<u64> = for si in 0..srv.actors.len() {
                                 if srv.actors.kind[si] == KIND_PLAYER && si < srv.metadata.len() {
@@ -4802,25 +4927,24 @@ priv fn ArkServer.process_ue_datagram(
                             let p_idx = if existing_idx is .Some(si) {
                                 si
                             } else {
-                                let use_island_beach = srv.map_boot.is_some() || (srv.peers[pi].is_stock_client && srv.a2s_state.map_name == "TheIsland")
-                                let is_stock_island = srv.peers[pi].is_stock_client && srv.a2s_state.map_name == "TheIsland"
-                                let spawn_x = if is_stock_island {
+                                let on_island = srv.a2s_state.map_name == "TheIsland" && !srv.on_fixture
+                                let use_island_beach = on_island || srv.map_boot.is_some()
+                                let spawn_x = if on_island {
                                     65_745.0f32 + cur_joined.to_f32() * 120.0f32
                                 } else if srv.map_boot.is_some() {
                                     -40_000.0f32 + cur_joined.to_f32() * 120.0f32
-                                } else if use_island_beach {
-                                    65_745.0f32 + cur_joined.to_f32() * 120.0f32
                                 } else {
                                     240.0f32 + cur_joined.to_f32() * 30.0f32
                                 }
-                                let spawn_y = if is_stock_island {
+                                let spawn_y = if on_island {
                                     249_266.0f32
                                 } else if srv.map_boot.is_some() {
                                     225_000.0f32
-                                } else if use_island_beach {
-                                    249_266.0f32
                                 } else {
                                     0.0f32
+                                }
+                                if use_island_beach {
+                                    srv.not_1to1("fixed-spawn-point", "survivors wake at a fixed beach spot, not a stock spawn-region point")
                                 }
                                 let trace_z = if srv.map_boot.is_some() { 50_000.0f32 } else { 300.0f32 }
                                 let fallback_z = if use_island_beach { -14_150.0f32 } else { 0.0f32 }
@@ -4831,7 +4955,7 @@ priv fn ArkServer.process_ue_datagram(
                                 } else {
                                     srv.collision.ground_z_at(spawn_x, spawn_y, trace_z, fallback_z)
                                 }
-                                let spawn_z = if use_island_beach { gz + 88.0f32 } else { gz }
+                                let spawn_z = gz + 88.0f32
                                 let spawn_wz = if srv.map_boot.is_some() {
                                     srv.collision.water_z_at(spawn_x, spawn_y, gz) ?? -14_350.0f32
                                 } else if use_island_beach {
@@ -4870,7 +4994,10 @@ priv fn ArkServer.process_ue_datagram(
                                 srv.gameplay.push(make_actor_gameplay_row(pst, spawn_x, spawn_y, spawn_z, 1i32, true, aid))
                                 srv.inventories.push(ActorInventory.new(new_idx, NetworkGuid.invalid(), pst.max_weight))
                                 srv.metadata.push(ActorMetadata.player(player_name, steam_id, "Tribe of $player_name"))
-                                if use_island_beach && cur_joined == 0u64 { srv.stage_beach_dodos(spawn_x, spawn_y, gz) }
+                                if use_island_beach && cur_joined == 0u64 {
+                                    srv.not_1to1("staged-dodos", "Dodos are placed beside the first survivor instead of spawning from the map's NPC zones")
+                                    srv.stage_beach_dodos(spawn_x, spawn_y, gz)
+                                }
                                 new_idx
                             }
                             srv.peers[pi].player_actor_idx = .Some(p_idx)
@@ -4886,7 +5013,11 @@ priv fn ArkServer.process_ue_datagram(
                                 srv.actors.health[p_idx] = srv.actors.max_health[p_idx]
                                 srv.log_net("[net-join] pi=$pi revived dead survivor actor=$p_idx")
                             }
-                            if srv.peers[pi].is_stock_client && p_idx < srv.inventories.len() {
+                            srv.not_1to1("handwritten-item-stats", "item weights, stacks and damage come from a hand-written catalog, not cooked PrimalItem defaults")
+                            if srv.species_stats.uassets_loaded == 0u64 {
+                                srv.not_1to1("handwritten-species-stats", "no cooked status components loaded; serve with --map-dir")
+                            }
+                            if p_idx < srv.inventories.len() {
                                 srv.inventories[p_idx].seed_stock_survivor_defaults()
                             }
                             if p_idx < srv.gameplay.len() {
@@ -4950,7 +5081,7 @@ priv fn ArkServer.process_ue_datagram(
                     }
                 }
                 .Err(detail) => {
-                    srv.log_net("[net-rpc] pi=$pi PC decode_err=$detail")
+                    srv.not_1to1("rpc-undecoded:PlayerController", detail)
                 }
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == CH_IDX_PLAYER_STATE {
@@ -4975,6 +5106,9 @@ priv fn ArkServer.process_ue_datagram(
                 for bk in 0..dec.blocks.len() {
                     if dec.blocks[bk] is .Rpc { rpc, .. } {
                         srv.log_net("[net-rpc] pi=$pi PS::${rpc.function_name}")
+                        if rpc.function_name != "ServerRequestCreateNewTribe" && rpc.function_name != "ServerRequestLeaveTribe" {
+                            srv.not_1to1("rpc-unported:PlayerState::${rpc.function_name}", "received and ignored")
+                        }
                         let my_id = srv.peers[pi].handshake.client_id.to_u32()
                         let my_name = srv.peers[pi].handshake.player_name.clone()
                         if rpc.function_name == "ServerRequestCreateNewTribe" {
@@ -5098,13 +5232,13 @@ priv fn ArkServer.process_ue_datagram(
                                 } else { false }
                                 srv.log_net("[net-rpc] pi=$pi Char::ServerSetViewingInventory viewing=$viewing")
                             } else {
-                                srv.log_net("[net-rpc] pi=$pi Char::${rpc.function_name}")
+                                srv.not_1to1("rpc-unported:ShooterCharacter::${rpc.function_name}", "received and ignored")
                             }
                         }
                     }
                 }
                 .Err(detail) => {
-                    srv.log_net("[net-rpc] pi=$pi Char decode_err=$detail")
+                    srv.not_1to1("rpc-undecoded:ShooterCharacter", detail)
                 }
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && srv.peers[pi].weapon_guid.is_valid() && bunch.ch_index == srv.peers[pi].weapon_channel.ch_index {
@@ -5133,6 +5267,10 @@ priv fn ArkServer.process_ue_datagram(
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 srv.log_net("[net-rpc] pi=$pi Weap::${rpc.function_name}")
+                                if rpc.function_name != "ServerStartFire" && rpc.function_name != "ServerStartAltFire"
+                                    && rpc.function_name != "ServerStopFire" && rpc.function_name != "ServerStopAltFire" {
+                                    srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
+                                }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {
                                     let _ = srv.send_weapon_rpc(pi, "ClientSimulateWeaponFire", Vec.new<RepPropValue>())
                                     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() {
@@ -5182,6 +5320,7 @@ priv fn ArkServer.process_ue_datagram(
                                                 let ddy = srv.actors.py[di] - srv.actors.py[ai]
                                                 if ddx * ddx + ddy * ddy <= 360.0f32 * 360.0f32 {
                                                     srv.gameplay.tame_food_count[di] = srv.gameplay.tame_food_count[di] - 1u32
+                                                    srv.not_1to1("handwritten-corpse-yields", "meat/hide per swing is a fixed table, not the cooked harvest component")
                                                     let meat_qty = if weap_sp.kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
                                                     let hide_qty = if weap_sp.kind == ITEM_STONE_HATCHET { 5u32 } else if weap_sp.kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
                                                     srv.grant_player_item_and_replicate(pi, ai, ITEM_RAW_MEAT, meat_qty)
@@ -5207,7 +5346,7 @@ priv fn ArkServer.process_ue_datagram(
                         }
                     }
                     .Err(detail) => {
-                        srv.log_net("[net-rpc] pi=$pi Weap decode_err=$detail")
+                        srv.not_1to1("rpc-undecoded:ShooterWeapon", detail)
                     }
                 }
             }
@@ -5251,6 +5390,9 @@ priv fn ArkServer.process_ue_datagram(
             }
         } else {
             srv.log_net("[net-ue] pi=$pi unhandled bunch ch=${bunch.ch_index} type=${bunch.ch_type} bits=${bunch.num_bits}")
+            if bunch.ch_type == CH_TYPE_ACTOR {
+                srv.not_1to1("unhandled-actor-channel:${bunch.ch_index}", "client bunch dropped")
+            }
         }
     }
 
@@ -5286,15 +5428,18 @@ priv fn ArkServer.process_ue_datagram(
 /// component; Blood clients keep the compact layout.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
 priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, sim_flags: ReplicationFlags) {
-    let is_stock = srv.peers[pi].is_stock_client
+    let compat = srv.peers[pi].blood_compat
+    if compat && max_s > 0u64 {
+        srv.not_1to1("shim:compact-structure-replayout", "blood-ark-client reads a 10-handle structure layout, not the APrimalStructure table")
+    }
     while srv.peers[pi].structure_channels.len() < max_s {
         let si = srv.peers[pi].structure_channels.len()
         let st = srv.structures.structures[si]
         let ch_idx = CH_IDX_FIRST_STRUCTURE + si.to_u32()
-        let layout = if is_stock {
-            build_stock_structure_layout(structure_category_has_inventory(structure_spec(st.kind).category))
-        } else {
+        let layout = if compat {
             build_structure_rep_layout()
+        } else {
+            build_stock_structure_layout(structure_category_has_inventory(structure_spec(st.kind).category))
         }
         srv.peers[pi].structure_channels.push(ActorChannel.new(ch_idx, st.actor_guid, layout))
         srv.peers[pi].structure_indices.push(si)
@@ -5303,7 +5448,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, 
     for k in 0..srv.peers[pi].structure_channels.len() {
         let si = srv.peers[pi].structure_indices[k]
         let st = srv.structures.structures[si]
-        if is_stock && st.destroyed {
+        if !compat && st.destroyed {
             // Stock destroys a picked-up structure when its channel closes.
             if srv.peers[pi].structure_channels[k].opened && !srv.peers[pi].structure_channels[k].dormant {
                 let close = srv.peers[pi].structure_channels[k].build_close_bunch(true)
@@ -5312,13 +5457,13 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, 
             continue
         }
         let container = structure_category_has_inventory(structure_spec(st.kind).category)
-        let layout = if is_stock { build_stock_structure_layout(container) } else { build_structure_rep_layout() }
-        let svals = if is_stock {
-            build_stock_structure_values(layout, st)
-        } else {
+        let layout = if compat { build_structure_rep_layout() } else { build_stock_structure_layout(container) }
+        let svals = if compat {
             build_structure_rep_values(layout, st)
+        } else {
+            build_stock_structure_values(layout, st)
         }
-        let archetype = if is_stock { srv.struct_guids.archetype_for(st.kind) } else { srv.struct_guids.guid_for(st.kind) }
+        let archetype = srv.struct_guids.archetype_for(st.kind)
         let sspawn = ActorSpawnHeader.dynamic(
             st.actor_guid,
             archetype,
@@ -5327,7 +5472,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, 
         )
         // The first bunch also names the inventory component, so stock can open it.
         let subs = Vec.new<SubobjectRepEntry>()
-        if is_stock && container && !srv.peers[pi].structure_channels[k].opened {
+        if container && !srv.peers[pi].structure_channels[k].opened {
             let inv_layout = build_inventory_component_layout()
             let inv_vals = inv_layout.default_values()
             let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
@@ -5351,7 +5496,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, 
             let was_open = b.open
             if srv.queue_peer_bunch(pi, move b, ex) && was_open {
                 srv.peers[pi].actor_spawns_sent += 1u64
-                srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${CH_IDX_FIRST_STRUCTURE + si.to_u32()} stock=$is_stock")
+                srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${CH_IDX_FIRST_STRUCTURE + si.to_u32()} compat=$compat")
             }
         }
     }
@@ -5459,7 +5604,8 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 if di != rr_di && !force_net {
                     continue
                 }
-                let dvals = srv.build_dino_props(ai, srv.peers[pi].is_stock_client)
+                if srv.actors.mode[ai] == MODE_NONE { continue }
+                let dvals = srv.build_dino_props(ai)
                 let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
                 if (try {
                     srv.peers[pi].dino_channels[di].replicate_properties(
@@ -5470,25 +5616,6 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                     let _ = srv.queue_peer_bunch(pi, move b, ex)
                 }
             }
-        }
-        // 3. Replicate harvestable foliage depletion & regrowth deltas (`CH_IDX_FOLIAGE_MANAGER`, Blood clients only)
-        if !srv.peers[pi].is_stock_client && srv.peers[pi].last_foliage_rev != srv.foliage.rep_revision {
-            let fvals = srv.foliage.build_rep_values(srv.layout_foliage)
-            let fspawn = ActorSpawnHeader.dynamic(
-                srv.foliage_actor_guid,
-                srv.stock_guids.world_settings_archetype,
-                Vec3.zero(),
-                Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
-            )
-            if (try {
-                srv.peers[pi].foliage_channel.replicate_properties(
-                    fspawn, Vec.new<NetworkGuid>(), srv.layout_foliage, fvals, sim_flags,
-                    mut srv.peers[pi].package_map, srv.guid_cache,
-                )?
-            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-                let _ = srv.queue_peer_bunch(pi, move b, ex)
-            }
-            srv.peers[pi].last_foliage_rev = srv.foliage.rep_revision
         }
         // 4. Replicate placed `PrimalStructure` deltas (`CH_IDX_FIRST_STRUCTURE + k`)
         let max_s = if srv.structures.structures.len() < MAX_REPLICATED_STRUCTURES_PER_PEER {
@@ -5663,6 +5790,7 @@ pub fn run_localhost_udp_e2e(
     let tmp_path = tmp_dir.path()
     let actors = spawn_dino_herd(actor_count)
     let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", game_port, move actors)
+    srv.on_fixture = true
     srv.save_dir = tmp_path.clone()
 
     let layout_ws = build_world_settings_layout()
@@ -5806,10 +5934,11 @@ pub fn run_localhost_udp_e2e(
             // Once spawned with a valid ShooterCharacter + CharMoveComp, send ServerMove RPCs!
             if clients[ci].stage == 4u8 && clients[ci].move_comp_guid.is_valid() && clients[ci].moves_sent < 12u64 {
                 let mstep = clients[ci].moves_sent
-                // Walk across stone foundation (x=340..780, deliberately requesting z=100 to verify z=180 snap),
+                // Walk across stone foundation (x=340..780, deliberately requesting a capsule centre
+                // 80 cm too low to verify the snap to top z=180 + 88 half-height),
                 // then step onto beach terrain and walk into the blocking stone wall at x=1200!
                 let target_x = 340.0f32 + mstep.to_f32() * 110.0f32
-                let target_z = if mstep < 4u64 { 100.0f32 } else { 180.0f32 }
+                let target_z = if mstep < 4u64 { 188.0f32 } else { 268.0f32 }
                 let sm = ServerMoveArgs {
                     timestamp: (step + 1u64).to_f32() * FIXED_DT_30HZ,
                     in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
@@ -5959,11 +6088,11 @@ pub fn run_localhost_udp_e2e(
                                     clients[ci].pc_guid = sp.actor_guid
                                 } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
                                     clients[ci].char_guid = sp.actor_guid
-                                    if !dec.must_be_mapped_guids.is_empty() {
-                                        clients[ci].move_comp_guid = dec.must_be_mapped_guids[0]
+                                    if subobject_guid_named(dec, clients[ci].guid_cache, "CharMoveComp") is .Some(g) {
+                                        clients[ci].move_comp_guid = g
                                     }
-                                    if dec.must_be_mapped_guids.len() >= 3u64 {
-                                        clients[ci].inv_comp_guid = dec.must_be_mapped_guids[2]
+                                    if subobject_guid_named(dec, clients[ci].guid_cache, "PrimalInventory1") is .Some(g) {
+                                        clients[ci].inv_comp_guid = g
                                     }
                                 }
                             }
@@ -5974,7 +6103,7 @@ pub fn run_localhost_udp_e2e(
                                         if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
                                             if layout_char.get_by_name(clients[ci].char_props, "ReplicatedMovement") is .Some(.RepMovement { v: rm }) {
                                                 clients[ci].last_auth_pos = rm.location
-                                                if rm.location.x >= 200.0f32 && rm.location.x <= 800.0f32 && f32_abs(rm.location.z - 180.0f32) < 2.0f32 {
+                                                if rm.location.x >= 200.0f32 && rm.location.x <= 800.0f32 && f32_abs(rm.location.z - 268.0f32) < 2.0f32 {
                                                     clients[ci].saw_foundation_z = true
                                                 }
                                                 if rm.location.x >= 1000.0f32 && rm.location.x < 1180.0f32 {
@@ -5990,7 +6119,7 @@ pub fn run_localhost_udp_e2e(
                                             clients[ci].adjusts_received += 1u64
                                             if parse_client_adjust_position_args(rpc.args) is .Some(pa) {
                                                 clients[ci].last_auth_pos = pa.new_loc
-                                                if pa.new_loc.x >= 200.0f32 && pa.new_loc.x <= 800.0f32 && f32_abs(pa.new_loc.z - 180.0f32) < 2.0f32 {
+                                                if pa.new_loc.x >= 200.0f32 && pa.new_loc.x <= 800.0f32 && f32_abs(pa.new_loc.z - 268.0f32) < 2.0f32 {
                                                     clients[ci].saw_foundation_z = true
                                                 }
                                                 if pa.new_loc.x >= 1000.0f32 && pa.new_loc.x < 1180.0f32 {
@@ -6019,7 +6148,8 @@ pub fn run_localhost_udp_e2e(
 
         // Timed server 30 Hz tick WITH live terrain + BVH collision!
         let t0 = std.sys.Clock.now()
-        step_world_tick_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, srv.tick_count)
+        // The same tick `serve` runs.
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
         let t1 = std.sys.Clock.now()
         let tick_ns = t1 - t0
         if tick_ns < min_tick_ns { min_tick_ns = tick_ns }
@@ -6370,14 +6500,16 @@ priv fn drain_survival_client(
                             cl.pc_guid = sp.actor_guid
                         } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
                             cl.char_guid = sp.actor_guid
-                            if dec.must_be_mapped_guids.len() >= 3u64 {
-                                cl.move_comp_guid = dec.must_be_mapped_guids[0]
-                                cl.inv_comp_guid = dec.must_be_mapped_guids[2]
+                            if subobject_guid_named(dec, cl.guid_cache, "CharMoveComp") is .Some(g) {
+                                cl.move_comp_guid = g
+                            }
+                            if subobject_guid_named(dec, cl.guid_cache, "PrimalInventory1") is .Some(g) {
+                                cl.inv_comp_guid = g
                             }
                         } else if b.ch_index == CH_IDX_FIRST_DINO {
                             cl.dino_guid = sp.actor_guid
-                            if !dec.must_be_mapped_guids.is_empty() {
-                                cl.dino_inv_guid = dec.must_be_mapped_guids[0]
+                            if first_subobject_guid(dec, cl.dino_guid) is .Some(g) {
+                                cl.dino_inv_guid = g
                             }
                         }
                     }
@@ -6481,6 +6613,8 @@ pub fn run_survival_loop_e2e(
     let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: game_port }
 
     let srv = ArkServer.new("OpenARK Slice 5 Island", "TheIsland", game_port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content(map_dir)
     let map_booted = false
     let umaps_loaded = 0u64
     let bvh_tris = 0u64
@@ -6622,7 +6756,15 @@ pub fn run_survival_loop_e2e(
                 send_survival_pc_rpc(cfd, mut cl, game_addr, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))?
                 phase = 1u8
             } else if phase == 1u8 && cl.items_received.len() >= 5u64 {
-                // Step 2: Craft WoodenClub (`item_id1 = ITEM_WOODEN_CLUB`)!
+                // Step 2: Craft WoodenClub (`item_id1 = ITEM_WOODEN_CLUB`)! One forage does not
+                // reach the cooked recipe, so top the survivor up to it first.
+                if srv.peers[0].player_actor_idx is .Some(pai) && srv.recipes.index_of(ITEM_WOODEN_CLUB) is .Some(club) {
+                    for i in 0..srv.recipes.recipes[club].ingredients.len() {
+                        let ing_kind = srv.recipes.recipes[club].ingredients[i].kind
+                        let ing_qty = srv.recipes.recipes[club].ingredients[i].qty
+                        let _ = srv.inventories[pai].add_item(ing_kind, ing_qty, -1i32)
+                    }
+                }
                 let craft_req = ItemNetId { item_id1: ITEM_WOODEN_CLUB.to_u32(), item_id2: 0u32 }
                 send_survival_pc_rpc(cfd, mut cl, game_addr, layout_pc, pc_nc, "ServerCraftItem", encode_server_craft_item_args(cl.inv_comp_guid, craft_req))?
                 phase = 2u8
@@ -6957,8 +7099,10 @@ pub fn run_cluster_transfer_e2e(
 
     // Boot Server A & Server B sharing the exact same `--cluster-dir` & `--cluster-id`
     let srv_a = ArkServer.new("OpenARK Island A", "TheIsland", port_a, spawn_dino_herd(4u64))
+    srv_a.on_fixture = true
     srv_a.configure_cluster(cluster_dir, cluster_id, "server_a")
     let srv_b = ArkServer.new("OpenARK Island B", "TheIsland", port_b, spawn_dino_herd(4u64))
+    srv_b.on_fixture = true
     srv_b.configure_cluster(cluster_dir, cluster_id, "server_b")
 
     let steam_str = "76561198000777777"
@@ -7042,7 +7186,11 @@ pub fn run_cluster_transfer_e2e(
     for oi in 0..op_b.len() { let _ = std.sys.Net.send_to(cfd_b, addr_b, op_b[oi].bytes.view_of())? }
     srv_b.poll_udp(qb_fd, gb_fd, 3u64)
 
-    let transferred_items_count = srv_b.inventories[pai_b].items.len()
+    // What was uploaded: joining also seeds the Specimen Implant and starter engrams.
+    let transferred_items_count = 0u64
+    for it in srv_b.inventories[pai_b].items {
+        if !it.is_engram && it.kind != ITEM_SPECIMEN_IMPLANT { transferred_items_count += 1u64 }
+    }
     let transferred_cryopods_count = srv_b.inventories[pai_b].count_kind(ITEM_CRYOPOD)
     let survivor_claimed_on_b_ok = srv_b.gameplay.extra_level[pai_b] == 44u16
         && f32_abs(srv_b.gameplay.xp[pai_b] - 12345.0f32) < 0.5f32
@@ -7118,6 +7266,7 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
     let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
 
     let srv = ArkServer.new("OpenARK Slice 7 Island", "TheIsland", gport, spawn_dino_herd(4u64))
+    srv.on_fixture = true
     let map_booted = false
     if !map_dir.is_empty() {
         let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir(map_dir, 2u64, 0u64, 32u64)?) } catch { UmapError { .. } => .None }
@@ -7410,6 +7559,7 @@ pub fn run_slice8_rcon_chat_boss_e2e(
     defer rcon.close()
 
     let srv = ArkServer.new("OpenARK Slice 8 Island", "TheIsland", gport, spawn_dino_herd(6u64))
+    srv.on_fixture = true
     srv.save_dir = save_dir.clone()
     srv.dynamic_config_path = dyn_cfg.clone()
     srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
@@ -7750,6 +7900,8 @@ pub fn run_slice9_tek_multimap_e2e(
 
     let eff_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
     let srv = ArkServer.new("OpenARK Slice9 Tek", eff_map, gport, spawn_dino_herd(3u64))
+    srv.on_fixture = true
+    srv.load_cooked_content(map_dir)
     srv.save_dir = tmp.path()
     srv.attach_world_save(save_path, .Some(create_empty_ark_save(eff_map)), 0u64)
     let map_booted = false
@@ -7829,7 +7981,13 @@ pub fn run_slice9_tek_multimap_e2e(
     let _ = tek_add_item_to_structure(mut srv.structures, gen_a_idx, ITEM_ELEMENT, 5u32, 0.0f32)
     let _ = tek_add_item_to_structure(mut srv.structures, gen_b_idx, ITEM_ELEMENT, 3u32, 0.0f32)
     let _ = tek_add_item_to_structure(mut srv.structures, rep_idx, ITEM_ELEMENT, 30u32, 0.0f32)
-    let _ = tek_add_item_to_structure(mut srv.structures, rep_idx, ITEM_STONE, 50u32, 0.0f32)
+    if srv.recipes.index_of(ITEM_TEK_RIFLE) is .Some(rifle) {
+        for i in 0..srv.recipes.recipes[rifle].ingredients.len() {
+            let ing_kind = srv.recipes.recipes[rifle].ingredients[i].kind
+            let ing_qty = srv.recipes.recipes[rifle].ingredients[i].qty
+            let _ = tek_add_item_to_structure(mut srv.structures, rep_idx, ing_kind, ing_qty, 0.0f32)
+        }
+    }
     let _ = tek_add_item_to_structure(mut srv.structures, tur_idx, ITEM_ELEMENT, 2u32, 0.0f32)
     let fridge_pod_id = tek_add_item_to_structure(mut srv.structures, fridge_idx, ITEM_CRYOPOD, 1u32, 80.0f32)
 
@@ -8011,6 +8169,7 @@ pub fn run_slice10_e2e(
 
     let actors = spawn_dino_herd(8u64)
     let srv = ArkServer.new("OpenARK Slice10 Modded", "TheIsland", gport, move actors)
+    srv.on_fixture = true
     srv.set_max_players(70u64)
     srv.save_dir = tmp.path()
 
@@ -8448,6 +8607,7 @@ pub fn run_slice12_boss_arena_e2e(
     let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
 
     let srv = ArkServer.new("OpenARK Slice 12 Boss Arena", "TheIsland", gport, spawn_dino_herd(4u64))
+    srv.on_fixture = true
     srv.save_dir = save_dir.clone()
     srv.boss_arena.return_delay_secs = 0.05f32
     let map_booted = false

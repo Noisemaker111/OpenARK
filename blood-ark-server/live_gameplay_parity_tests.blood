@@ -122,146 +122,149 @@ test "cooked terrain water queries and zero-alloc resolve_stock_character_move v
 }
 
 test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity & crafting" {
-    let cache = NetGuidCache.new()
-    let reg = SurvivalItemGuidRegistry.register_all(mut cache)
-    let inv = ActorInventory.new(1u64, NetworkGuid { val: 621u32 }, 100.0f32)
-    inv.seed_stock_survivor_defaults()
+    provide { std.sys.Host } {
+        let cache = NetGuidCache.new()
+        let reg = SurvivalItemGuidRegistry.register_all(mut cache)
+        let inv = ActorInventory.new(1u64, NetworkGuid { val: 621u32 }, 100.0f32)
+        inv.seed_stock_survivor_defaults()
 
-    // Specimen Implant + 5 starter engrams (StonePick, Torch, StoneHatchet, Spear, Campfire)
-    assert inv.items.len() == 6u64
-    assert inv.items[0].kind == ITEM_SPECIMEN_IMPLANT
-    assert inv.items[0].quantity == 1u32
-    assert !inv.items[0].allow_removal
-    assert !inv.items[0].is_engram
-    assert inv.total_weight() == 0.0f32
+        // Specimen Implant + 5 starter engrams (StonePick, Torch, StoneHatchet, Spear, Campfire)
+        assert inv.items.len() == 6u64
+        assert inv.items[0].kind == ITEM_SPECIMEN_IMPLANT
+        assert inv.items[0].quantity == 1u32
+        assert !inv.items[0].allow_removal
+        assert !inv.items[0].is_engram
+        assert inv.total_weight() == 0.01f32
 
-    // Verify cooked bUseItemStats CDO table (Spear inherits PrimalItemWeaponGenericNoStats -> false)
-    assert item_uses_stats(ITEM_STONE_PICK)
-    assert item_uses_stats(ITEM_TORCH)
-    assert item_uses_stats(ITEM_STONE_HATCHET)
-    assert !item_uses_stats(ITEM_SPECIMEN_IMPLANT)
-    assert !item_uses_stats(ITEM_SPEAR)
-    assert !item_uses_stats(ITEM_CAMPFIRE)
-    assert !item_uses_stats(ITEM_STONE)
+        // Verify cooked bUseItemStats CDO table (Spear inherits PrimalItemWeaponGenericNoStats -> false)
+        assert item_uses_stats(ITEM_STONE_PICK)
+        assert item_uses_stats(ITEM_TORCH)
+        assert item_uses_stats(ITEM_STONE_HATCHET)
+        assert !item_uses_stats(ITEM_SPECIMEN_IMPLANT)
+        assert !item_uses_stats(ITEM_SPEAR)
+        assert !item_uses_stats(ITEM_CAMPFIRE)
+        assert !item_uses_stats(ITEM_STONE)
 
-    // Roundtrip StockItemNetInfo through exact PDB FItemNetInfo::NetSerialize + InitFromNetInfo (+1/-1)
-    let spm = PackageMapClient.new()
-    spm.use_stock_item_net_info = true
-    let cpm = PackageMapClient.new()
-    cpm.use_stock_item_net_info = true
+        // Roundtrip StockItemNetInfo through exact PDB FItemNetInfo::NetSerialize + InitFromNetInfo (+1/-1)
+        let spm = PackageMapClient.new()
+        spm.use_stock_item_net_info = true
+        let cpm = PackageMapClient.new()
+        cpm.use_stock_item_net_info = true
 
-    // Case A: Specimen Implant (qty=1 -> wire 0, slot=-1 -> wire 0, allow_removal=false, use_stats=false, InitData custom data)
-    let imp_info = StockItemNetInfo {
-        item_archetype: reg.guid_for(ITEM_SPECIMEN_IMPLANT),
-        item_id1: 100u32,
-        item_id2: 1u32,
-        item_quantity: 1u32,
-        custom_item_id: 0i32,
-        slot_index: -1i32,
-        creation_time: 0.0,
-        custom_item_name: "",
-        custom_item_description: "",
-        is_blueprint: false,
-        is_engram: false,
-        allow_removal_from_inventory: false,
-        hide_from_inventory_display: false,
-        durability: 0.0f32,
-        default_durability: 0.0f32,
-        item_rating: 0.0f32,
-        item_quality_index: 0u8,
-        use_item_stats: false,
-        item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
-        has_init_data: true,
-        init_gender: "Male",
-        init_sample_id: "100",
-        init_player_name: "Survivor",
-    }
-    let bw_imp = BitWriter.new()
-    imp_info.write_to(mut bw_imp, mut spm, cache)
-    let br_imp = BitReader.new(bw_imp.buf.len(), bw_imp.num_bits) catch {
-        NetError { .. } => { assert false; return }
-    }
-    let dec_imp = StockItemNetInfo.read_from(mut br_imp, bw_imp.buf.view_of(), cpm, false, 0.0f32) catch {
-        NetError { .. } => { assert false; return }
-    }
-    assert br_imp.at_end()
-    assert dec_imp.item_archetype == imp_info.item_archetype
-    assert dec_imp.item_quantity == 1u32
-    assert dec_imp.slot_index == -1i32
-    assert !dec_imp.allow_removal_from_inventory
-    assert dec_imp.has_init_data
-    assert dec_imp.init_gender == "Male"
-    assert dec_imp.init_sample_id == "100"
-    assert dec_imp.init_player_name == "Survivor"
+        // Case A: Specimen Implant (qty=1 -> wire 0, slot=-1 -> wire 0, allow_removal=false, use_stats=false, InitData custom data)
+        let imp_info = StockItemNetInfo {
+            item_archetype: reg.guid_for(ITEM_SPECIMEN_IMPLANT),
+            item_id1: 100u32,
+            item_id2: 1u32,
+            item_quantity: 1u32,
+            custom_item_id: 0i32,
+            slot_index: -1i32,
+            creation_time: 0.0,
+            custom_item_name: "",
+            custom_item_description: "",
+            is_blueprint: false,
+            is_engram: false,
+            allow_removal_from_inventory: false,
+            hide_from_inventory_display: false,
+            durability: 0.0f32,
+            default_durability: 0.0f32,
+            item_rating: 0.0f32,
+            item_quality_index: 0u8,
+            use_item_stats: false,
+            item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+            has_init_data: true,
+            init_gender: "Male",
+            init_sample_id: "100",
+            init_player_name: "Survivor",
+        }
+        let bw_imp = BitWriter.new()
+        imp_info.write_to(mut bw_imp, mut spm, cache)
+        let br_imp = BitReader.new(bw_imp.buf.len(), bw_imp.num_bits) catch {
+            NetError { .. } => { assert false; return }
+        }
+        let dec_imp = StockItemNetInfo.read_from(mut br_imp, bw_imp.buf.view_of(), cpm, false, 0.0f32) catch {
+            NetError { .. } => { assert false; return }
+        }
+        assert br_imp.at_end()
+        assert dec_imp.item_archetype == imp_info.item_archetype
+        assert dec_imp.item_quantity == 1u32
+        assert dec_imp.slot_index == -1i32
+        assert !dec_imp.allow_removal_from_inventory
+        assert dec_imp.has_init_data
+        assert dec_imp.init_gender == "Male"
+        assert dec_imp.init_sample_id == "100"
+        assert dec_imp.init_player_name == "Survivor"
 
-    // Case B: Crafted Stone Pick in hotbar slot 0 (slot=0 -> wire 1, durability=40, use_stats=true)
-    let pick_info = StockItemNetInfo {
-        item_archetype: reg.guid_for(ITEM_STONE_PICK),
-        item_id1: 100u32,
-        item_id2: 14u32,
-        item_quantity: 1u32,
-        custom_item_id: 0i32,
-        slot_index: 0i32,
-        creation_time: 0.0,
-        custom_item_name: "",
-        custom_item_description: "",
-        is_blueprint: false,
-        is_engram: false,
-        allow_removal_from_inventory: true,
-        hide_from_inventory_display: false,
-        durability: 40.0f32,
-        default_durability: -1.0f32,
-        item_rating: 0.0f32,
-        item_quality_index: 0u8,
-        use_item_stats: true,
-        item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
-        has_init_data: false,
-        init_gender: "",
-        init_sample_id: "",
-        init_player_name: "",
-    }
-    let bw_pick = BitWriter.new()
-    pick_info.write_to(mut bw_pick, mut spm, cache)
-    let br_pick = BitReader.new(bw_pick.buf.len(), bw_pick.num_bits) catch {
-        NetError { .. } => { assert false; return }
-    }
-    let dec_pick = StockItemNetInfo.read_from(mut br_pick, bw_pick.buf.view_of(), cpm, true, -1.0f32) catch {
-        NetError { .. } => { assert false; return }
-    }
-    assert br_pick.at_end()
-    assert dec_pick.item_quantity == 1u32
-    assert dec_pick.slot_index == 0i32
-    assert dec_pick.durability == 40.0f32
-    assert dec_pick.allow_removal_from_inventory
+        // Case B: Crafted Stone Pick in hotbar slot 0 (slot=0 -> wire 1, durability=40, use_stats=true)
+        let pick_info = StockItemNetInfo {
+            item_archetype: reg.guid_for(ITEM_STONE_PICK),
+            item_id1: 100u32,
+            item_id2: 14u32,
+            item_quantity: 1u32,
+            custom_item_id: 0i32,
+            slot_index: 0i32,
+            creation_time: 0.0,
+            custom_item_name: "",
+            custom_item_description: "",
+            is_blueprint: false,
+            is_engram: false,
+            allow_removal_from_inventory: true,
+            hide_from_inventory_display: false,
+            durability: 40.0f32,
+            default_durability: -1.0f32,
+            item_rating: 0.0f32,
+            item_quality_index: 0u8,
+            use_item_stats: true,
+            item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+            has_init_data: false,
+            init_gender: "",
+            init_sample_id: "",
+            init_player_name: "",
+        }
+        let bw_pick = BitWriter.new()
+        pick_info.write_to(mut bw_pick, mut spm, cache)
+        let br_pick = BitReader.new(bw_pick.buf.len(), bw_pick.num_bits) catch {
+            NetError { .. } => { assert false; return }
+        }
+        let dec_pick = StockItemNetInfo.read_from(mut br_pick, bw_pick.buf.view_of(), cpm, true, -1.0f32) catch {
+            NetError { .. } => { assert false; return }
+        }
+        assert br_pick.at_end()
+        assert dec_pick.item_quantity == 1u32
+        assert dec_pick.slot_index == 0i32
+        assert dec_pick.durability == 40.0f32
+        assert dec_pick.allow_removal_from_inventory
 
-    // Case C: Harvested Stone stack (qty=4 -> SerializeIntPacked(3))
-    let stone_info = StockItemNetInfo.basic(reg.guid_for(ITEM_STONE), 100u32, 7u32, 4u32, -1i32)
-    let bw_st = BitWriter.new()
-    stone_info.write_to(mut bw_st, mut spm, cache)
-    let br_st = BitReader.new(bw_st.buf.len(), bw_st.num_bits) catch {
-        NetError { .. } => { assert false; return }
-    }
-    let dec_st = StockItemNetInfo.read_from(mut br_st, bw_st.buf.view_of(), cpm, false, 0.0f32) catch {
-        NetError { .. } => { assert false; return }
-    }
-    assert br_st.at_end()
-    assert dec_st.item_quantity == 4u32
-    assert dec_st.slot_index == -1i32
+        // Case C: Harvested Stone stack (qty=4 -> SerializeIntPacked(3))
+        let stone_info = StockItemNetInfo.basic(reg.guid_for(ITEM_STONE), 100u32, 7u32, 4u32, -1i32)
+        let bw_st = BitWriter.new()
+        stone_info.write_to(mut bw_st, mut spm, cache)
+        let br_st = BitReader.new(bw_st.buf.len(), bw_st.num_bits) catch {
+            NetError { .. } => { assert false; return }
+        }
+        let dec_st = StockItemNetInfo.read_from(mut br_st, bw_st.buf.view_of(), cpm, false, 0.0f32) catch {
+            NetError { .. } => { assert false; return }
+        }
+        assert br_st.at_end()
+        assert dec_st.item_quantity == 4u32
+        assert dec_st.slot_index == -1i32
 
-    // Harvest ingredients & craft Stone Pick + Torch, verifying auto-hotbar slots 0 & 1
-    let _ = inv.add_item(ITEM_STONE, 4u32, -1i32)
-    let _ = inv.add_item(ITEM_THATCH, 10u32, -1i32)
-    let _ = inv.add_item(ITEM_WOOD, 3u32, -1i32)
-    let _ = inv.add_item(ITEM_FLINT, 2u32, -1i32)
-    assert inv.find_free_hotbar_slot() == 0i32
-    assert inv.craft_kind(ITEM_STONE_PICK).is_some()
-    assert inv.find_free_hotbar_slot() == 1i32
-    assert inv.craft_kind(ITEM_TORCH).is_some()
-    assert inv.find_free_hotbar_slot() == 2i32
-    assert inv.count_kind(ITEM_STONE) == 2u32
-    assert inv.count_kind(ITEM_THATCH) == 0u32
-    assert inv.count_kind(ITEM_WOOD) == 1u32
-    assert inv.count_kind(ITEM_FLINT) == 1u32
+        // Harvest ingredients & craft Stone Pick + Torch, verifying auto-hotbar slots 0 & 1
+        let _ = inv.add_item(ITEM_STONE, 4u32, -1i32)
+        let _ = inv.add_item(ITEM_THATCH, 10u32, -1i32)
+        let _ = inv.add_item(ITEM_WOOD, 3u32, -1i32)
+        let _ = inv.add_item(ITEM_FLINT, 2u32, -1i32)
+        assert inv.find_free_hotbar_slot() == 0i32
+        let book = load_recipe_book(find_ark_content_roots(""))
+        assert inv.craft_kind(book, ITEM_STONE_PICK).is_some()
+        assert inv.find_free_hotbar_slot() == 1i32
+        assert inv.craft_kind(book, ITEM_TORCH).is_some()
+        assert inv.find_free_hotbar_slot() == 2i32
+        assert inv.count_kind(ITEM_STONE) == 2u32
+        assert inv.count_kind(ITEM_THATCH) == 0u32
+        assert inv.count_kind(ITEM_WOOD) == 1u32
+        assert inv.count_kind(ITEM_FLINT) == 1u32
+    }
 }
 
 priv fn make_test_steam_ticket_hex(steam_id: u64, app_id: u32) -> str fails { std.Malformed } {

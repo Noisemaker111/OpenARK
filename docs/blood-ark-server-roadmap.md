@@ -137,7 +137,19 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
   - Fixed: wild Dodos sat half-sunk for stock players (they are now placed by capsule centre). Fists hit for their item spec's 8 damage, not a hard-coded 12.
   - Fixed: the staged beach Dodos kept their generated species' stats, including a torpor drain six times a Dodo's, so a knocked-out Dodo woke after about 20 seconds.
   - Verified live in stock: killing a wild Dodo and harvesting `RawMeat` + `Hide` from the corpse; punching one unconscious (stock ragdoll and `(Unconscious)` tag); and taming it on Mejoberries (stock reads `Tamed By: <survivor>`). That run held the Dodos still and placed the berries in the unconscious Dodo server-side.
-  - Not yet verified in stock: feeding through the stock inventory screen (`rig.ts drive` can now press F and deposit as a player; not yet re-run against this server), chasing down a Dodo that flees, and a tamed Dodo surviving a restart. The stock corpse tag reads `Decomposes In: 0:00`.
+  - Not yet verified in stock: feeding through the stock inventory screen (`rig.ts drive` can now press F and deposit as a player; not yet re-run against this server), chasing down a Dodo that flees, a tamed Dodo surviving a restart (proved in the server's own tests only), and everything in the "one wire protocol" list below.
+
+### One wire protocol for every client (2026-12-24, server tests only)
+
+`blood-ark-server` no longer picks a protocol by client. Every peer gets the stock stream: Blueprint PlayerController, pawn, HUD and per-species dino archetypes, per-species inventory subobjects, the Specimen Implant and starter engrams, the level's own `DayCycleManager`, the stock item-list sequence, one capsule-centre movement resolver with the same 64 cm² correction threshold, and one spawn rule.
+
+- **Three shims remain for `blood-ark-client`**, chosen only by its zero-HMAC preconnect and logged as `[NOT-1:1]`: the 8-byte `OK36` preconnect ack over raw UDP, the 6-field `FItemNetInfo` (engram entries are withheld and its weapon carries no `AssociatedItemNetInfo`), and the 10-handle structure layout.
+- **`[NOT-1:1][HANDWRITTEN]` telemetry:** every other non-stock path (unported or undecodable RPCs, hand-written forage, corpse yields, item stats, fixed spawn point, staged Dodos, unvalidated movement without `--map-dir`, unreplicated foliage depletion, unreadable or unported recipes) prints once when first taken and again in a tally at shutdown.
+- **Crafting recipes are read from cooked `PrimalItem*.uasset`** `BaseCraftingResourceRequirements` (54 recipes; the Campfire needs its stock 2 Wood). There is no hand-written fallback: without cooked content, crafting is off. Fifteen invented structure class paths and four item paths now name real cooked assets.
+- **Item weights and stack sizes now match the cooked `PrimalItem` assets** (many were wrong: Thatch stacks to 200, the Bow weighs 7), item names come from the cooked class names, and saves write real item classes. Combat, food, taming and engram numbers are still hand-entered.
+- **Corpses** get `CorpseDestructionTime` from the cooked `CorpseLifespan` / `TamedCorpseLifespan` (300 s wild, 1800 s tamed by native default); wild and tamed dino bodies are removed when it passes and stay gone after a restart.
+- Fixed along the way: survivors were snapped to foot height between movement packets; a capsule resting exactly on a floor mesh could not move; a dead survivor holding only the implant shed an empty death bag every tick; a cluster upload turned engram entries into real items.
+- **Still to do:** `blood-ark-client` needs SteamNetworkingSockets, the stock item and structure layouts, and `CurrentWeapon` for equip state; the stock `InstancedFoliageActor` depletion path is unported; the stock `ShooterGame.exe` pass on Windows has not been run against this change.
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness

@@ -603,6 +603,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         srv.handshake_cfg.steam_auth_mode = steam_auth_mode
         srv.handshake_cfg.no_steam_auth = steam_auth_mode == .LoopbackNoAuth
         srv.set_max_players(max_players)
+        srv.load_cooked_content(map_dir)
+        write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone()
             let tribes_loaded = try { srv.tribes.load_tribes_from_dir(save_dir)? } catch { std.sys.IoError { .. } => 0u64 }
@@ -794,6 +796,10 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
         write_line("STOP map=${srv.a2s_state.map_name} ticks=${srv.tick_count} peers=${srv.peers.len()} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} tek_shots=${srv.total_tek_turret_shots} cluster_up=${srv.total_cluster_uploads} cluster_dn=${srv.total_cluster_downloads} saves=${srv.total_world_saves} async_saves=${srv.async_saves_completed} coalesced=${srv.async_saves_coalesced} last_snap_us=${srv.last_snapshot_us} last_bg_save_ms=${srv.last_async_save_ms} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_p99=${fmt_fixed4(p99_ms)} mspt_max=${fmt_fixed4(max_ms)} rss_steady_mib=${fmt_fixed2(rss_steady_mib)} rss_peak_mib=${fmt_fixed2(rss_peak_mib)}")
+        let shortcut_lines = srv.shortcuts.summary()
+        for li in 0..shortcut_lines.len() {
+            write_line(shortcut_lines[li])
+        }
         .Ok(0u8)
     } catch {
         std.sys.IoError { .. } => .Err("failed to bind UDP sockets")

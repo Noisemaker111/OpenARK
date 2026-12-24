@@ -374,6 +374,7 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
     let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
 
     let srv = ArkServer.new("OpenARK Slice 6 UDP E2E", "TheIsland", gport, spawn_dino_herd(8u64))
+    srv.on_fixture = true
     // Seed a real-style foliage tree node right next to spawn (x=280, y=0)
     let fcomp = srv.guid_cache.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
     let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
@@ -390,19 +391,16 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
     let ccache = NetGuidCache.new()
     let layout_pc = build_player_controller_layout()
     let layout_char = build_shooter_character_layout()
-    let layout_fol = build_foliage_state_layout()
     let pc_nc = build_player_controller_net_cache()
     let char_nc = build_shooter_character_net_cache()
     let mv_nc = build_character_movement_net_cache()
     let inv_nc = build_inventory_component_net_cache()
     let pc_props = layout_pc.default_values()
     let char_props = layout_char.default_values()
-    let fol_props = layout_fol.default_values()
     let pc_guid = NetworkGuid.invalid()
     let char_guid = NetworkGuid.invalid()
     let move_guid = NetworkGuid.invalid()
     let inv_guid = NetworkGuid.invalid()
-    let fol_guid = NetworkGuid.invalid()
     let stage = 1u8
 
     // Connect client over real localhost UDP
@@ -515,8 +513,9 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
     assert srv.total_foliage_depletions == 1u64
     assert srv.inventories[pai].count_kind(ITEM_WOOD) >= 20u32
 
-    // Drain foliage replication bunch on client and confirm DepletedNodeIds == [1]!
-    let saw_depleted_rep = false
+    // The Blood-only foliage channel is gone: stock carries depletion on the level's
+    // InstancedFoliageActor, which is unported and says so.
+    assert srv.shortcuts.count_of("foliage-depletion-unreplicated") >= 1u64
     for _ in 0..16 {
         rx.clear()
         let dinfo_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
@@ -526,17 +525,9 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
         let .Some(pkt) = rx_pkt else { continue }
         for bi in 0..pkt.delivered_bunches.len() {
             let b = pkt.delivered_bunches[bi].dup()
-            if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_FOLIAGE_MANAGER {
-                let dec_fol: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, fol_guid, false, layout_fol, pc_nc, mv_nc, mut fol_props, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
-                if dec_fol is .Some(d) {
-                    if d.spawn is .Some(sp) { fol_guid = sp.actor_guid }
-                    let dep = read_replicated_depleted_foliage_ids(layout_fol, fol_props)
-                    if dep.len() == 1u64 && dep[0] == 1u32 { saw_depleted_rep = true }
-                }
-            }
+            assert !(b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_FOLIAGE_MANAGER)
         }
     }
-    assert saw_depleted_rep
 
     // 2. Place Wood Foundation + Simple Bed at (-1800, 0) via ServerRequestPlaceStructure (RPC 314) over UDP!
     let place_fnd = ServerRequestPlaceStructureArgs {
@@ -583,7 +574,11 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
     let drop = srv.kill_player_actor(pai)
     assert drop.is_some()
     assert srv.gameplay.is_dead[pai] == 1u8
-    assert srv.inventories[pai].items.is_empty()
+    assert !srv.inventories[pai].has_droppable_items()
+    assert srv.inventories[pai].count_kind(ITEM_SPECIMEN_IMPLANT) == 1u32
+    assert srv.structures.death_bags.len() == 1u64
+    // A dead survivor holding only the implant and engrams must not shed an empty bag every tick.
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
     assert srv.structures.death_bags.len() == 1u64
     assert srv.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) >= 20u32
 

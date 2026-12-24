@@ -345,13 +345,8 @@ priv fn bench_drain_client(
                 } catch { NetError { .. } => .None }
                 if dec is .Some(d) {
                     if d.spawn is .Some(sp) { cl.char_guid = sp.actor_guid }
-                    for gi in 0..d.must_be_mapped_guids.len() {
-                        let g = d.must_be_mapped_guids[gi]
-                        if cl.guid_cache.get_cloned(g) is .Some(ent) {
-                            if ent.path_name == "CharMoveComp" { cl.move_comp_guid = g }
-                            if ent.path_name == "PrimalInventory1" { cl.inv_comp_guid = g }
-                        }
-                    }
+                    if subobject_guid_named(d, cl.guid_cache, "CharMoveComp") is .Some(g) { cl.move_comp_guid = g }
+                    if subobject_guid_named(d, cl.guid_cache, "PrimalInventory1") is .Some(g) { cl.inv_comp_guid = g }
                 }
             } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_FOLIAGE_MANAGER {
                 let dec: Option<DecodedActorBunch> = try {
@@ -401,6 +396,7 @@ pub fn run_island_stress_bench(
     let t_boot0 = std.sys.Clock.now()
     let herd = spawn_dino_herd(num_dinos)
     let srv = ArkServer.new("OpenARK Blood Island Bench", "TheIsland", game_port, move herd)
+    srv.on_fixture = true
     let map_booted = false
     let umaps_loaded = 0u64
     let hf_tiles = 0u64

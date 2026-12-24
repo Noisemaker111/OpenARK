@@ -138,7 +138,8 @@ test "live localhost UDP end-to-end: A2S + 3 client joins + ActorChannel spawns 
         assert rep.actor_count == 1003u64
         assert rep.ticks_executed == 30u64
         assert rep.clients_joined == 3u64
-        assert rep.actor_spawns_decoded >= 30u64
+        // WorldSettings, GameState, PC, pawn, PlayerState + 4 dinos per client; no DayCycleManager.
+        assert rep.actor_spawns_decoded >= 27u64
         assert rep.post_join_rpcs_handled >= 18u64
         assert rep.client_spawn_rpcs_received >= 24u64
         assert rep.hud_init_rpcs_received >= 3u64

@@ -1,0 +1,432 @@
+/// One wire protocol for every client, the `[NOT-1:1]` tally, cooked recipes and asset paths,
+/// corpse decomposition and a tamed Dodo's restart.
+namespace blood_ark_server
+
+/// What one client was sent while joining.
+priv struct ProbeSeen {
+    priv actors: Vec<str>
+    priv hud_classes: Vec<str>
+    priv items: Vec<str>
+    priv corpse_time: f64
+}
+
+/// Joins over loopback UDP either as `blood-ark-client` (zero-HMAC preconnect, compact items) or
+/// the way a stock client is classified (HMAC preconnect, stock `FItemNetInfo`), then possesses
+/// the pawn and asks for its inventory.
+priv fn probe_join(
+    mut srv: ArkServer,
+    qfd: std.os.Fd,
+    gfd: std.os.Fd,
+    game_addr: std.sys.SocketAddr,
+    cfd: std.os.Fd,
+    stock: bool,
+    player_name: str,
+    steam_id: str,
+) -> ProbeSeen needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let conn = NetConnection.new_ark_client()
+    let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = stock
+    let cache = NetGuidCache.new()
+    let layout_pc = build_player_controller_layout()
+    let layout_dino = build_dino_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let pc_props = layout_pc.default_values()
+    let dino_props = layout_dino.default_values()
+    let seen = ProbeSeen { actors: Vec.new<str>(), hud_classes: Vec.new<str>(), items: Vec.new<str>(), corpse_time: 0.0 }
+    let pc_guid = NetworkGuid.invalid()
+    let char_guid = NetworkGuid.invalid()
+    let inv_guid = NetworkGuid.invalid()
+    let stage = 1u8
+
+    let pre = build_ark_preconnect(ARK_BUILD_ID)
+    if stock { pre[0x54u64] = 1u8 }
+    let _ = std.sys.Net.send_to(cfd, game_addr, pre.view_of())?
+    let hello = ControlMessage.Hello {
+        is_little_endian: 1u8,
+        client_info: "",
+        remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+        remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+        project_id: ark_project_id(),
+        ark_build_id: ARK_BUILD_ID,
+    }
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    let possessed = false
+    for round in 0..60 {
+        srv.poll_udp(qfd, gfd, 1u64)
+        if stock && stage == 1u8 && round == 2 {
+            // Stock preconnect is accepted silently.
+            let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+            stage = 2u8
+        }
+        for _ in 0..32 {
+            rx.clear()
+            let dinfo_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(dinfo) = dinfo_opt else { break }
+            if dinfo.len == 0u64 { continue }
+            if stage == 1u8 && dinfo.len == 8u64 {
+                let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+                stage = 2u8
+                continue
+            }
+            let rx_pkt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+            let .Some(pkt) = rx_pkt else { continue }
+            for bi in 0..pkt.delivered_bunches.len() {
+                let b = pkt.delivered_bunches[bi].dup()
+                if b.ch_type == CH_TYPE_CONTROL && b.ch_index == CONTROL_CHANNEL_INDEX {
+                    let cms: Option<Vec<ControlMessage>> = try { .Some(decode_control_bunch(b)?) } catch { NetError { .. } => .None }
+                    let .Some(msgs) = cms else { continue }
+                    for mi in 0..msgs.len() {
+                        match msgs[mi] {
+                            .Challenge { .. } => {
+                                let login = ControlMessage.Login {
+                                    client_response: "OK",
+                                    request_url: "TheIsland?Name=$player_name",
+                                    unique_id: .Some(steam_id.clone()),
+                                    flags: 0u8,
+                                }
+                                let _ = try { conn.send_bunch(login.to_bunch(false))?; true } catch { NetError { .. } => false }
+                            }
+                            .Welcome { .. } => {
+                                let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
+                                let jn = ControlMessage.Join { join_token: 7777u64 }
+                                let _ = try { conn.send_bunch(ns.to_bunch(false))?; conn.send_bunch(jn.to_bunch(false))?; true } catch { NetError { .. } => false }
+                            }
+                            _ => {}
+                        }
+                    }
+                } else if b.ch_type == CH_TYPE_ACTOR {
+                    let is_dino = b.ch_index >= CH_IDX_FIRST_DINO && b.ch_index < CH_IDX_FIRST_DINO + NEARBY_DINO_CHANNELS.to_u32()
+                    let is_pc = b.ch_index == CH_IDX_PLAYER_CONTROLLER
+                    let opened = b.open
+                    let ch = b.ch_index
+                    let dec: Option<DecodedActorBunch> = try {
+                        .Some(if is_dino {
+                            process_actor_bunch(b, NetworkGuid.invalid(), false, layout_dino, pc_nc, mv_nc, mut dino_props, mut pm, mut cache)?
+                        } else {
+                            process_actor_bunch(b, pc_guid, false, layout_pc, pc_nc, mv_nc, mut pc_props, mut pm, mut cache)?
+                        })
+                    } catch { NetError { .. } => .None }
+                    let .Some(d) = dec else { continue }
+                    if opened && d.spawn is .Some(sp) {
+                        let arch = cache.full_path(sp.archetype_guid) ?? "?"
+                        seen.actors.push("$ch $arch")
+                        if is_pc { pc_guid = sp.actor_guid }
+                        if ch == CH_IDX_SHOOTER_CHARACTER {
+                            char_guid = sp.actor_guid
+                            if subobject_guid_named(d, cache, "PrimalInventory1") is .Some(g) { inv_guid = g }
+                        }
+                    }
+                    if is_dino && ch == CH_IDX_FIRST_DINO && layout_dino.get_by_name(dino_props, "CorpseDestructionTime") is .Some(.Double { v }) {
+                        seen.corpse_time = v
+                    }
+                    if !is_pc { continue }
+                    for bk in 0..d.blocks.len() {
+                        if d.blocks[bk] is .Rpc { rpc, .. } {
+                            if rpc.function_name == "ClientSetHUD" && !rpc.args.is_empty() {
+                                if rpc.args[0] is .Object { v } { seen.hud_classes.push(cache.full_path(v) ?? "?") }
+                            }
+                            if rpc.function_name == "ClientAddActorItem" && rpc.args.len() > 1u64 {
+                                if rpc.args[1] is .Struct { fields } && !fields.is_empty() {
+                                    if fields[0] is .Object { v } { seen.items.push(cache.full_path(v) ?? "?") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !possessed && pc_guid.is_valid() && char_guid.is_valid() && inv_guid.is_valid() {
+            let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+            let items_args = ServerRequestActorItemsArgs { for_inventory: inv_guid, inventory_items: true, is_first_spawn: true }.to_rpc_args()
+            let _ = try {
+                let (ack, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerAcknowledgePossession", encode_server_ack_possession_args(char_guid), mut pm, cache)?
+                let (req, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestActorItems", items_args, mut pm, cache)?
+                conn.send_bunch(move ack)?
+                conn.send_bunch(move req)?
+                true
+            } catch { NetError { .. } => false }
+            possessed = true
+        }
+        srv.replicate_tick(gfd)
+        let out = conn.flush_net()
+        for oi in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game_addr, out[oi].bytes.view_of())? }
+        std.sys.Clock.sleep(std.time.millis(1i64))
+    }
+    seen
+}
+
+priv fn probe_has(rows: Vec<str>, needle: str) -> bool {
+    for i in 0..rows.len() {
+        if rows[i].contains(needle) { return true }
+    }
+    false
+}
+
+/// A server on the fixture with one dead wild Dodo and one living one.
+priv fn probe_server(name: str, gport: u16) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
+    let srv = ArkServer.new(name, "TheIsland", gport, spawn_dino_herd(2u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    srv.gameplay.is_dead[0] = 1u8
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    srv
+}
+
+test "stock and blood-ark-client peers get the same actors, HUD and Specimen Implant" {
+    provide { std.sys.Host } {
+        let ok = try {
+            let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+            let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+            let qfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move qfd)
+            std.sys.Net.set_nonblocking(qfd, true)?
+            let gfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move gfd)
+            std.sys.Net.set_nonblocking(gfd, true)?
+            let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: std.sys.Net.local_port(gfd)? }
+            let c1 = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move c1)
+            std.sys.Net.set_nonblocking(c1, true)?
+            let c2 = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move c2)
+            std.sys.Net.set_nonblocking(c2, true)?
+
+            let srv = probe_server("OneWire", std.sys.Net.local_port(gfd)?)
+            let stock = probe_join(mut srv, qfd, gfd, game_addr, c1, true, "Stock", "76561198000000111")?
+            assert srv.shortcuts.count_of("shim:blood-client-raw-udp") == 0u64
+            assert srv.shortcuts.count_of("shim:compact-item-net-info") == 0u64
+            let blood = probe_join(mut srv, qfd, gfd, game_addr, c2, false, "Blood", "76561198000000222")?
+            assert srv.shortcuts.count_of("shim:blood-client-raw-udp") == 1u64
+
+            // WorldSettings, GameState, PC, pawn, PlayerState and the Dodos.
+            assert stock.actors.len() >= 7u64
+            assert stock.actors.len() == blood.actors.len()
+            for i in 0..stock.actors.len() {
+                assert probe_has(blood.actors, stock.actors[i])
+            }
+            assert probe_has(stock.actors, "PlayerControllerBlueprint")
+            assert probe_has(stock.actors, "PlayerPawnTest_Male")
+            assert probe_has(stock.actors, "Dodo_Character_BP")
+            assert !probe_has(stock.actors, "DayCycleManager")
+            assert probe_has(stock.hud_classes, "ShooterHudBP")
+            assert probe_has(blood.hud_classes, "ShooterHudBP")
+            assert probe_has(stock.items, "StartingNote")
+            assert probe_has(blood.items, "StartingNote")
+            // The dead Dodo's "Decomposes In" has a real end time on both.
+            assert stock.corpse_time > 250.0
+            assert blood.corpse_time == stock.corpse_time
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        assert ok
+    }
+}
+
+test "crafting recipes come from the cooked PrimalItem assets" {
+    provide { std.sys.Host } {
+        let book = load_recipe_book(find_ark_content_roots(""))
+        assert book.is_loaded()
+        let .Some(fire) = book.index_of(ITEM_CAMPFIRE) else { assert false; return }
+        let want = [(ITEM_THATCH, 12u32), (ITEM_FLINT, 1u32), (ITEM_STONE, 16u32), (ITEM_WOOD, 2u32)]
+        assert book.recipes[fire].ingredients.len() == 4u64
+        for w in 0..want.len() {
+            let (kind, qty) = want[w]
+            let found = for i in 0..book.recipes[fire].ingredients.len() {
+                if book.recipes[fire].ingredients[i].kind == kind && book.recipes[fire].ingredients[i].qty == qty { break true }
+            } else {
+                false
+            }
+            assert found
+        }
+    }
+}
+
+priv fn asset_exists(roots: ArkMapRoots, class_or_package: str) -> bool needs { std.sys.Fs } {
+    let dot = class_or_package.find(".") catch { std.NotFound { .. } => class_or_package.len() }
+    read_cooked_package(roots, class_or_package[0u64..dot].clone()).is_some()
+}
+
+test "item weights and stack sizes match the cooked PrimalItem assets" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let weights = 0u32
+        let stacks = 0u32
+        for k in 1u16..=MAX_ITEM_KIND {
+            let spec = item_spec(k)
+            let path = spec.blueprint_path
+            let dot = path.find(".") catch { std.NotFound { .. } => path.len() }
+            let package_path = path[0u64..dot].clone()
+            if read_cooked_class_f32(roots, package_path, "BaseItemWeight") is .Some(w) {
+                assert spec.weight_each == w
+                weights = weights + 1u32
+            }
+            if read_cooked_class_i32(roots, package_path, "MaxItemQuantity") is .Some(n) {
+                assert spec.max_stack.to_i32() == n
+                stacks = stacks + 1u32
+            }
+        }
+        assert weights >= 60u32 && stacks >= 40u32
+    }
+}
+
+test "every item, structure and dino class path the server replicates exists in cooked content" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        assert !roots.content_root.is_empty()
+        for k in 1u16..=MAX_ITEM_KIND {
+            let path = item_spec(k).blueprint_path
+            if !path.is_empty() { assert asset_exists(roots, path) }
+        }
+        for k in 1u16..=MAX_STRUCT_KIND {
+            let path = structure_spec(k).blueprint_path
+            if !path.is_empty() { assert asset_exists(roots, path) }
+        }
+        for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
+            let asset = species_asset(species)
+            assert asset_exists(roots, "/Game/PrimalEarth/CoreBlueprints/Inventories/${asset.inventory_class}")
+            // The nearest Blueprint in the chain that names a tamed inventory wins.
+            let cur = asset.bp_package.clone()
+            let matched = false
+            for _ in 0..8 {
+                let .Some(raw) = read_cooked_package(roots, cur) else { break }
+                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let named = for i in 0..pkg.imports.len() {
+                    let name = import_object_name(pkg, -(i.to_i32()) - 1i32)
+                    if name.starts_with("DinoTamedInventoryComponent_") { break Option.Some(name) }
+                } else {
+                    .None
+                }
+                if named is .Some(name) {
+                    matched = name == "${asset.inventory_class}_C"
+                    break
+                }
+                cur = parent_blueprint_package(pkg)
+            }
+            assert matched
+        }
+    }
+}
+
+test "a body decomposes on the stock timer and does not come back after a restart" {
+    provide { std.sys.Host } {
+        let ok = try {
+            let tmp = std.r#test.TempDir.with_prefix("blood_ark_corpse_")?
+            defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+            let save_path = "${tmp.path()}/Corpse.ark"
+            let srv = probe_server("Corpses", 0u16)
+            srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+            assert srv.corpse_destroy_at(0u64) == .Some(300.0)
+            assert srv.corpse_destroy_at(1u64).is_none()
+            srv.gameplay.is_tamed[1] = 1u8
+            srv.gameplay.is_dead[1] = 1u8
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            assert srv.corpse_destroy_at(1u64) == .Some(1800.0)
+
+            srv.tick_count = 301u64 * 30u64
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            assert srv.actors.mode[0] == MODE_NONE
+            assert srv.actors.mode[1] != MODE_NONE
+            let _ = srv.save_world_sync()?
+            let next = ArkServer.new("Corpses2", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+            let loaded = try { next.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+            assert loaded
+            assert next.actors.len() == 1u64
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        assert ok
+    }
+}
+
+test "a Dodo tamed through knock-out and feeding survives save and restart" {
+    provide { std.sys.Host } {
+        let ok = try {
+            let tmp = std.r#test.TempDir.with_prefix("blood_ark_tame_")?
+            defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+            let save_path = "${tmp.path()}/Tame.ark"
+            let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+            let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+            let qfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move qfd)
+            std.sys.Net.set_nonblocking(qfd, true)?
+            let gfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move gfd)
+            std.sys.Net.set_nonblocking(gfd, true)?
+            let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: std.sys.Net.local_port(gfd)? }
+            let cfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move cfd)
+            std.sys.Net.set_nonblocking(cfd, true)?
+
+            let srv = ArkServer.new("TameSave", "TheIsland", std.sys.Net.local_port(gfd)?, spawn_dino_herd(1u64))
+            srv.on_fixture = true
+            srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+            let _ = probe_join(mut srv, qfd, gfd, game_addr, cfd, false, "Tamer", "76561198000000333")?
+            let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
+            assert srv.gameplay.species_id[0] == SPECIES_DODO
+            let knocked = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, pai.to_i32(), 1.0f32, 1000.0f32, srv.multipliers)
+            assert knocked.knocked_out
+            srv.gameplay.required_tame_affinity[0] = 60.0f32
+            srv.gameplay.food[0] = srv.gameplay.max_food[0] - 300.0f32
+            let _ = srv.inventories[0].add_item(ITEM_MEJOBERRY, 40u32, 0i32)
+            for _ in 0..3000 {
+                if srv.gameplay.is_tamed[0] != 0u8 { break }
+                let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+                srv.tick_count += 1u64
+            }
+            assert srv.gameplay.is_tamed[0] == 1u8
+            srv.metadata[0].tamed_name = "Pebble"
+            let team = srv.gameplay.targeting_team[0]
+            assert team == srv.gameplay.targeting_team[pai]
+            let tamer = srv.metadata[0].tamer_string.clone()
+            assert !tamer.is_empty()
+            let hp = srv.actors.health[0]
+            let berries = srv.inventories[0].count_kind(ITEM_MEJOBERRY)
+            let _ = srv.save_world_sync()?
+
+            let next = ArkServer.new("TameReload", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+            let loaded = try { next.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+            assert loaded
+            let dodo = for i in 0..next.actors.len() {
+                if next.actors.kind[i] != KIND_PLAYER { break Option.Some(i) }
+            } else {
+                .None
+            }
+            let .Some(d) = dodo else { assert false; return }
+            assert next.gameplay.species_id[d] == SPECIES_DODO
+            assert next.gameplay.is_tamed[d] == 1u8
+            assert next.gameplay.is_dead[d] == 0u8
+            assert next.gameplay.targeting_team[d] == team
+            assert next.metadata[d].tamed_name == "Pebble"
+            assert next.metadata[d].tamer_string == tamer
+            assert f32_abs(next.actors.health[d] - hp) < 0.01f32
+            assert next.inventories[d].count_kind(ITEM_MEJOBERRY) == berries
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        assert ok
+    }
+}
+
+test "the NOT-1:1 tally prints each shortcut once and counts every use" {
+    let tally = ShortcutTally.new()
+    assert tally.record("rpc-unported:X", "ignored")
+    assert !tally.record("rpc-unported:X", "ignored")
+    assert tally.record("shim:y", "why")
+    assert tally.total() == 3u64
+    let lines = tally.summary()
+    assert lines.len() == 3u64
+    assert lines[0].starts_with("[NOT-1:1][HANDWRITTEN] tally: 3")
+    assert lines[1].contains("rpc-unported:X x2")
+}
+
+test "a survivor standing exactly on a floor mesh can still walk" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let from = Vec3.new(400.0f32, 0.0f32, 268.0f32)
+    let (moved, _, _, adjusted) = col.resolve_stock_character_move(from, Vec3.new(500.0f32, 0.0f32, 268.0f32), 34.0f32, 88.0f32, 180.0f32)
+    assert !adjusted
+    assert f32_abs(moved.x - 500.0f32) < 0.01f32
+}

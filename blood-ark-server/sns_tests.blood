@@ -171,7 +171,7 @@ test "stock v361.7 Blueprint NetGUIDs, ShooterWeapon layout, and live gameplay R
     assert reg.bp_player_controller_archetype.is_static()
     assert reg.bp_player_pawn_archetype.is_static()
     assert reg.bp_shooter_hud_class.is_static()
-    assert reg.bp_dino_archetype.is_static()
+    assert reg.dino_archetype(SPECIES_DODO).is_static()
     assert reg.bp_weap_fists_archetype.is_static()
 
     let wl = build_shooter_weapon_layout()

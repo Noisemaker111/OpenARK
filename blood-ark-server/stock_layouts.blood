@@ -103,8 +103,9 @@ pub struct StockNetGuidRegistry {
     pub bp_player_controller_archetype: NetworkGuid
     pub bp_player_pawn_archetype: NetworkGuid
     pub bp_shooter_hud_class: NetworkGuid
-    pub bp_dino_archetype: NetworkGuid
-    pub bp_dodo_inventory_class: NetworkGuid
+    /// Per species, indexed by `species_id - DINO_SPECIES_FIRST`.
+    pub bp_dino_archetypes: Vec<NetworkGuid>
+    pub bp_dino_inventory_classes: Vec<NetworkGuid>
     pub bp_weap_fists_archetype: NetworkGuid
     pub bp_weap_stone_pick_archetype: NetworkGuid
     pub bp_weap_torch_archetype: NetworkGuid
@@ -131,8 +132,15 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
     let (_, _, bp_player_controller_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint", "PlayerControllerBlueprint_C", z)
     let (_, _, bp_player_pawn_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male", "PlayerPawnTest_Male_C", z)
     let (_, bp_shooter_hud_class, _) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/ShooterHudBP", "ShooterHudBP_C", z)
-    let (_, _, bp_dino_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP", "Dodo_Character_BP_C", z)
-    let (_, bp_dodo_inventory_class, _) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Inventories/DinoTamedInventoryComponent_Dodo", "DinoTamedInventoryComponent_Dodo_C", z)
+    let bp_dino_archetypes = Vec.new<NetworkGuid>()
+    let bp_dino_inventory_classes = Vec.new<NetworkGuid>()
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
+        let asset = species_asset(species)
+        let (_, _, archetype) = cache.register_class_and_archetype(asset.bp_package, asset.class_name, z)
+        let (_, inventory, _) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Inventories/${asset.inventory_class}", "${asset.inventory_class}_C", z)
+        bp_dino_archetypes.push(archetype)
+        bp_dino_inventory_classes.push(inventory)
+    }
     let (_, _, bp_weap_fists_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapFists", "WeapFists_C", z)
     let (_, _, bp_weap_stone_pick_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick", "WeapStonePick_C", z)
     let (_, _, bp_weap_torch_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapTorch", "WeapTorch_C", z)
@@ -167,8 +175,8 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
         bp_player_controller_archetype,
         bp_player_pawn_archetype,
         bp_shooter_hud_class,
-        bp_dino_archetype,
-        bp_dodo_inventory_class,
+        bp_dino_archetypes: move bp_dino_archetypes,
+        bp_dino_inventory_classes: move bp_dino_inventory_classes,
         bp_weap_fists_archetype,
         bp_weap_stone_pick_archetype,
         bp_weap_torch_archetype,
@@ -177,6 +185,21 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
         bp_weap_club_archetype,
         bp_weap_bow_archetype,
     }
+}
+
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
+fn dino_species_slot(species_id: u16) -> u64 {
+    if species_id >= DINO_SPECIES_FIRST && species_id <= DINO_SPECIES_LAST { (species_id - DINO_SPECIES_FIRST).to_u64() } else { 0u64 }
+}
+
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
+pub fn StockNetGuidRegistry.dino_archetype(reg: StockNetGuidRegistry, species_id: u16) -> NetworkGuid {
+    reg.bp_dino_archetypes[dino_species_slot(species_id)]
+}
+
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
+pub fn StockNetGuidRegistry.dino_inventory_class(reg: StockNetGuidRegistry, species_id: u16) -> NetworkGuid {
+    reg.bp_dino_inventory_classes[dino_species_slot(species_id)]
 }
 
 /// Resolves the stock cooked `AShooterWeapon` CDO archetype NetGUID for a survivor item kind.

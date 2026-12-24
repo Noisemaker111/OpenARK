@@ -473,6 +473,7 @@ test "end-to-end UDP: equip saddle, mount Rex via ServerRequestMount, move, bite
     let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
 
     let srv = ArkServer.new("OpenARK Slice 7 Ride UDP", "TheIsland", gport, spawn_dino_herd(4u64))
+    srv.on_fixture = true
     // Configure dino[0] as a tamed Rex near beach spawn (280, 0) & dino[1] as wild Dodo target at (420, 0)
     let rex_st = srv.species_stats.get_stats(SPECIES_REX)
     let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)

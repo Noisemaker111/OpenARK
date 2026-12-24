@@ -1,0 +1,282 @@
+/// Cooked class-default values the server reads straight from read-only ARK content: crafting
+/// recipes from `PrimalItem*.uasset` and corpse lifespans from dino Blueprints.
+///
+/// Cooked defaults only store what differs from the parent class, so every lookup walks the
+/// Blueprint super-class chain and ends at the native constructor default.
+namespace blood_ark_server
+
+/// Native `UPrimalItem` constructor defaults, used when no Blueprint in the chain overrides them.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0)
+pub const STOCK_BASE_CRAFTING_XP: f32 = 2.0f32
+pub const STOCK_CRAFTING_GIVE_ITEM_COUNT: u32 = 1u32
+
+/// One `FCraftingResourceRequirement`. `kind` is `ITEM_NONE` when the resource class is not in the
+/// server's item catalog, which makes the recipe uncraftable until that item is ported.
+@derive(Eq, Show)
+pub struct CookedIngredient {
+    pub kind: u16
+    pub class_name: str
+    pub qty: u32
+}
+
+@derive(Eq, Show)
+pub struct CookedRecipe {
+    pub kind: u16
+    pub ingredients: Vec<CookedIngredient>
+    pub output_qty: u32
+    pub craft_xp: f32
+}
+
+@derive(Eq, Show)
+pub struct RecipeBook {
+    pub recipes: Vec<CookedRecipe>
+    /// `ShooterGame/Content` the book was read from; empty while nothing has been loaded.
+    pub content_root: str
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn RecipeBook.empty() -> RecipeBook {
+    RecipeBook { recipes: Vec.new<CookedRecipe>(), content_root: "" }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn RecipeBook.is_loaded(book: RecipeBook) -> bool {
+    !book.content_root.is_empty()
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn RecipeBook.index_of(book: RecipeBook, kind: u16) -> Option<u64> {
+    for i in 0..book.recipes.len() {
+        if book.recipes[i].kind == kind { return .Some(i) }
+    }
+    .None
+}
+
+/// Every content root worth trying, in order: the `--map-dir` given to `serve`, `ARK_DIR`, then
+/// the usual dedicated-server and Steam install locations.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset install layout
+pub fn find_ark_content_roots(map_dir: str) -> ArkMapRoots needs { std.sys.Env, std.sys.Fs } {
+    let candidates = Vec.new<str>()
+    if !map_dir.is_empty() { candidates.push(map_dir.clone()) }
+    if std.sys.Env.var("ARK_DIR") is .Some(d) { candidates.push(d) }
+    candidates.push("/srv/ark/server")
+    candidates.push("C:/Program Files (x86)/Steam/steamapps/common/ARK")
+    for i in 0..candidates.len() {
+        let roots = resolve_ark_map_roots(candidates[i])
+        if !roots.content_root.is_empty() { return roots }
+    }
+    ArkMapRoots.empty()
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn package_of_class_path(class_path: str) -> str {
+    let dot = class_path.find(".") catch { std.NotFound { .. } => class_path.len() }
+    class_path[0u64..dot].clone()
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn item_kind_for_package(package_path: str) -> u16 {
+    let want = ascii_lower_str(package_path)
+    for k in 1u16..=MAX_ITEM_KIND {
+        if ascii_lower_str(package_of_class_path(item_spec(k).blueprint_path)) == want { return k }
+    }
+    ITEM_NONE
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn read_cooked_package(roots: ArkMapRoots, package_path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let .Some(disk) = resolve_game_uasset_path(roots, package_path) else { return .None }
+    try {
+        .Some(std.sys.Fs.read(disk)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn import_object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+    if index >= 0i32 { return "" }
+    let i = (-index - 1i32).to_u64()
+    if i >= pkg.imports.len() { return "" }
+    pkg.name(pkg.imports[i].object_name)
+}
+
+/// Package path (`/Game/...`) that owns import `index`, found by walking its outers.
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn import_package_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+    let cur = index
+    for _ in 0..16 {
+        if cur >= 0i32 { break }
+        let i = (-cur - 1i32).to_u64()
+        if i >= pkg.imports.len() { break }
+        if pkg.imports[i].outer == 0i32 { return pkg.name(pkg.imports[i].object_name) }
+        cur = pkg.imports[i].outer
+    }
+    ""
+}
+
+/// Parent Blueprint package of the generated class in `pkg`, or empty once the parent is native.
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn parent_blueprint_package(pkg: blood_ark_core.UassetPackage) -> str {
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if ex.super_index >= 0i32 || !pkg.name(ex.object_name).ends_with("_C") { continue }
+        let path = import_package_path(pkg, ex.super_index)
+        if path.starts_with("/Game/") { return path }
+    }
+    ""
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn default_object_props(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Option<blood_ark_core.PropertyList> {
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if !pkg.name(ex.object_name).starts_with("Default__") || ex.serial_offset < 0i64 || ex.serial_size <= 0i64 {
+            continue
+        }
+        let start = ex.serial_offset.to_u64()
+        let end = start + ex.serial_size.to_u64()
+        if end > raw.len() { continue }
+        let body: Option<blood_ark_core.ExportBody> = try {
+            .Some(pkg.read_body(raw[start..end], ex.class_index, ex.object_flags)?)
+        } catch {
+            blood_ark_core.UassetError { .. } => .None
+        }
+        let .Some(b) = body else { return .None }
+        return b.props
+    }
+    .None
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn parse_cooked_package(raw: [u8]) -> Option<blood_ark_core.UassetPackage> {
+    try {
+        .Some(blood_ark_core.parse_uasset(raw)?)
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn cooked_i32(v: blood_ark_core.PropertyValue) -> Option<i32> {
+    match v { .I32 { v: n } => .Some(n), _ => .None }
+}
+
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+priv fn cooked_f32(v: blood_ark_core.PropertyValue) -> Option<f32> {
+    match v { .F32Bits { bits } => .Some(std.f32.from_bits(bits)), _ => .None }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+priv fn read_ingredients(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<CookedIngredient> {
+    let out = Vec.new<CookedIngredient>()
+    if v is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props } {
+                let amount = 0.0f32
+                let class_index = 0i32
+                for j in 0..props.props.len() {
+                    let p = props.props[j]
+                    let name = pkg.name(p.name)
+                    if name == "BaseResourceRequirement" {
+                        amount = cooked_f32(p.value) ?? 0.0f32
+                    } else if name == "ResourceItemType" {
+                        if p.value is .Object { index } { class_index = index }
+                    }
+                }
+                if amount <= 0.0f32 || class_index == 0i32 { continue }
+                out.push(CookedIngredient {
+                    kind: item_kind_for_package(import_package_path(pkg, class_index)),
+                    class_name: import_object_name(pkg, class_index),
+                    qty: std.f32.floor(amount + 0.5f32).to_u32(),
+                })
+            }
+        }
+    }
+    out
+}
+
+/// Reads one item Blueprint's effective crafting recipe. `.None` when the cooked asset is missing.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe> needs { std.sys.Fs } {
+    let package_path = package_of_class_path(item_spec(kind).blueprint_path)
+    let ingredients: Option<Vec<CookedIngredient>> = .None
+    let output: Option<i32> = .None
+    let xp: Option<f32> = .None
+    let found_asset = false
+    for _ in 0..12 {
+        if package_path.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, package_path) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        found_asset = true
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                let name = pkg.name(p.name)
+                if name == "BaseCraftingResourceRequirements" && ingredients.is_none() {
+                    ingredients = .Some(read_ingredients(pkg, p.value))
+                } else if name == "CraftingGiveItemCount" && output.is_none() {
+                    output = cooked_i32(p.value)
+                } else if name == "BaseCraftingXP" && xp.is_none() {
+                    xp = cooked_f32(p.value)
+                }
+            }
+        }
+        package_path = parent_blueprint_package(pkg)
+    }
+    if !found_asset { return .None }
+    let out_qty = match output {
+        .Some(n) => if n > 0i32 { n.to_u32() } else { STOCK_CRAFTING_GIVE_ITEM_COUNT }
+        .None => STOCK_CRAFTING_GIVE_ITEM_COUNT
+    }
+    .Some(CookedRecipe {
+        kind,
+        ingredients: ingredients ?? Vec.new<CookedIngredient>(),
+        output_qty: out_qty,
+        craft_xp: xp ?? STOCK_BASE_CRAFTING_XP,
+    })
+}
+
+/// Loads the recipe of every catalog item that has one.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn load_recipe_book(roots: ArkMapRoots) -> RecipeBook needs { std.sys.Fs } {
+    let book = RecipeBook.empty()
+    for k in 1u16..=MAX_ITEM_KIND {
+        if read_cooked_recipe(roots, k) is .Some(r) {
+            if !r.ingredients.is_empty() { book.recipes.push(move r) }
+        }
+    }
+    if !book.recipes.is_empty() { book.content_root = roots.content_root.clone() }
+    book
+}
+
+/// Effective default of `prop` on a cooked Blueprint, or `.None` when nothing in the chain
+/// overrides the native default.
+/// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
+pub fn read_cooked_class_value(roots: ArkMapRoots, package_path: str, prop: str) -> Option<blood_ark_core.PropertyValue> needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            for i in 0..props.props.len() {
+                if pkg.name(props.props[i].name) == prop { return .Some(props.props[i].value.clone()) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    .None
+}
+
+/// @derived FFloatProperty cooked default
+pub fn read_cooked_class_f32(roots: ArkMapRoots, package_path: str, prop: str) -> Option<f32> needs { std.sys.Fs } {
+    let .Some(v) = read_cooked_class_value(roots, package_path, prop) else { return .None }
+    cooked_f32(v)
+}
+
+/// @derived FIntProperty cooked default
+pub fn read_cooked_class_i32(roots: ArkMapRoots, package_path: str, prop: str) -> Option<i32> needs { std.sys.Fs } {
+    let .Some(v) = read_cooked_class_value(roots, package_path, prop) else { return .None }
+    cooked_i32(v)
+}
