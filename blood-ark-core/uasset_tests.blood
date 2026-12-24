@@ -7,6 +7,16 @@ priv fn build_synthetic_package(
     bodies: Vec<Vec<u8>>,
     gap_len: u64,
 ) -> Vec<u8> {
+    build_package_with_names(ue4_ver, bodies, gap_len, [])
+}
+
+/// Same package with `extra` names appended from index 6, for property streams that need them.
+priv fn build_package_with_names(
+    ue4_ver: i32,
+    bodies: Vec<Vec<u8>>,
+    gap_len: u64,
+    extra: Vec<str>,
+) -> Vec<u8> {
     let names: Vec<ArkStr> = [
         ArkStr.from_str("/Script/CoreUObject"),
         ArkStr.from_str("Class"),
@@ -15,6 +25,9 @@ priv fn build_synthetic_package(
         ArkStr.from_str("Default__PrimalGameData_BP"),
         ArkStr.from_str("None"),
     ]
+    for i in 0..extra.len() {
+        names.push(ArkStr.from_str(extra[i]))
+    }
     let n0 = NameRef { index: 0i32, instance: 0i32 }
     let n1 = NameRef { index: 1i32, instance: 0i32 }
     let n2 = NameRef { index: 2i32, instance: 0i32 }
@@ -504,4 +517,44 @@ test "mod sidecars parse openark-blood-studio 123456789.mod, mod.info, and modme
     assert parsed_dm.content_path == "../../../ShooterGame/Content/Mods/123456789"
     assert parsed_dm.meta.len() == 5u64
     assert parsed_dm.meta[4].value == "4F50454E41524B424C4F4F4430303031"
+}
+
+priv fn name_at(index: i32) -> NameRef {
+    NameRef { index, instance: 0i32 }
+}
+
+priv fn floats_of(values: [f32]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for i in 0..values.len() {
+        b.push_u32_le(values[i].to_bits())
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// A class-default export with `FPVRelativeLocation`, an `FText` and a `SkeletalMesh` reference.
+priv fn dump_fixture() -> Vec<u8> {
+    let extra: Vec<str> = [
+        "FPVRelativeLocation", "StructProperty", "Vector", "DisplayName", "TextProperty", "Mesh", "ObjectProperty",
+    ]
+    let end = name_at(5i32)
+    let b = std.bytes.Bytes.new()
+    let location = floats_of([5.0f32, 0.0f32, -2.5f32])
+    write_property_tag(mut b, name_at(6i32), name_at(7i32), 12i32, 0i32, .Struct { struct_name: name_at(8i32) })
+    b.push_bytes(location.view_of())
+    let text = std.bytes.Bytes.new()
+    text.push_u32_le(0u32)
+    text.push_byte(0u8)
+    text.push_u32_le(0u32)
+    text.push_u32_le(0u32)
+    text.push_u32_le(5u32)
+    text.push_str("Pick")
+    text.push_byte(0u8)
+    write_property_tag(mut b, name_at(9i32), name_at(10i32), text.len().to_i32(), 0i32, .None)
+    b.push_bytes(text.view_of())
+    write_property_tag(mut b, name_at(11i32), name_at(12i32), 4i32, 0i32, .None)
+    b.push_u32_le(0xFFFF_FFFEu32)
+    b.push_u32_le(end.index.to_u32())
+    b.push_u32_le(0u32)
+    b.push_u32_le(0u32) // no object GUID
+    build_package_with_names(405i32, [std.bytes.Bytes.into_vec(move b)], 0u64, extra)
 }

@@ -6,9 +6,11 @@
       "summary": "Create, pack, inspect, cook, and read/write UE4.5-ARK .uasset/.umap/.mod packages without the Dev Kit.",
       "keywords": [
         "pack", "packing", "uasset", "umap", "mod", "dotmod", "cook", "devkit", "dev-kit",
-        "primalgamedata", "blueprint", "engram", "remap", "item", "package", "archive", "cdo", "tagged"
+        "primalgamedata", "blueprint", "engram", "remap", "item", "package", "archive", "cdo", "tagged",
+        "asset", "dump", "property", "properties", "socket", "bone", "material", "color", "widget"
       ],
       "startWith": [
+        "openark asset dump",
         "openark mod pack new",
         "openark mod pack build",
         "openark mod pack test",
@@ -29,6 +31,7 @@
         "tools/sim/uasset-props.ts"
       ],
       "reuseBeforeBuilding": [
+        "Read any cooked value (class defaults, component transforms, sockets, bones, material parameters, dino colours, widget slots) with `openark asset dump <file|/Game/path|Name> [--filter x] [--inherit]` (`blood-ark-core/dump.blood`) before writing a constant.",
         "Build/pack data-only mods (.uasset/.mod/mod.info/modmeta.info) with `openark mod pack` (wraps `ark-render/tools/mod/mod.ts` + `uasset.ts`, ~10 ms, no Dev Kit).",
         "In Rust, parse and round-trip cooked .uasset/.umap files with `games/evolved/ark-package` + `games/evolved/ue-archive` (byte-exact v404 mods + v405 stock).",
         "In TS read-only simulators (taming, supply crates, SuperStruct inheritance), reuse `tools/sim/uasset-props.ts`."

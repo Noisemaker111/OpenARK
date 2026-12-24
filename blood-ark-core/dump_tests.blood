@@ -1,0 +1,66 @@
+/// `dump_asset` rendering, filtering and parent-default merging on synthetic packages.
+namespace blood_ark_core
+
+priv fn has_line(lines: [str], want: str) -> bool {
+    for i in 0..lines.len() {
+        if lines[i] == want {
+            return true
+        }
+    }
+    false
+}
+
+priv fn fixture_dump() -> AssetDump fails { UassetError } {
+    let file = dump_fixture()
+    dump_asset(file.view_of())?
+}
+
+test "dump_asset prints typed struct, text and object values and filters by property line" {
+    let d = fixture_dump()?
+    let lines = d.text_lines("")
+    assert has_line(lines.view_of(), "  FPVRelativeLocation = Vector(X=5.0, Y=0.0, Z=-2.5)")
+    assert has_line(lines.view_of(), "  DisplayName = \"Pick\"")
+    let only = d.text_lines("fpvrelative")
+    assert has_line(only.view_of(), "  FPVRelativeLocation = Vector(X=5.0, Y=0.0, Z=-2.5)")
+    assert !has_line(only.view_of(), "  DisplayName = \"Pick\"")
+    let json = d.to_json("a.uasset", "fpvrelative")
+    assert json.contains("\"value\":{\"X\":5.0,\"Y\":0.0,\"Z\":-2.5}")
+    assert !json.contains("DisplayName")
+}
+
+test "merge_parent adds only the class defaults the child does not override" {
+    let child = fixture_dump()?
+    let parent = fixture_dump()?
+    child.exports[0u64].is_default = true
+    parent.exports[0u64].is_default = true
+    parent.exports[0u64].props[0u64].name = "EquipTime"
+    let before = child.exports.len()
+    child.merge_parent(parent, "/Game/Base")
+    assert child.exports.len() == before + 1u64
+    let added = child.exports[before]
+    assert added.from == "/Game/Base"
+    assert added.props.len() == 1u64
+    assert added.props[0u64].name == "EquipTime"
+}
+
+test "undecoded bytes list floats and keep hex only when a word is not a plausible float" {
+    let vector = floats_of([1.0f32, 2.0f32, 3.0f32])
+    assert inline_value(raw_value(vector.view_of())) == .Some("raw[12] f32(1.0, 2.0, 3.0)")
+    let shader: Vec<u8> = [0x44u8, 0x58u8, 0x42u8]
+    assert inline_value(raw_value(shader.view_of())) == .Some("raw[3] 445842")
+}
+
+test "dxbc_blobs counts containers by their declared size" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("..DXBC")
+    for _ in 0..20u64 {
+        b.push_byte(0u8)
+    }
+    b.push_u32_le(40u32)
+    for _ in 0..12u64 {
+        b.push_byte(0u8)
+    }
+    let found = dxbc_blobs(b.view_of())
+    assert found.count == 1u64
+    assert found.bytes == 40u64
+}

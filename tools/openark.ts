@@ -467,6 +467,7 @@ export const REGISTRY: Delegation[] = [
 
 const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   commands: { blurb: "list commands and their engine targets", usage: "openark commands [--json]" },
+  asset: { blurb: "dump a cooked .uasset/.umap: every tagged value, bones, material params, references (native Blood, read-only)", usage: "openark asset dump <file.uasset|/Game/Path|Name>... [--filter <substr>] [--inherit] [--json] [--content <dir>]" },
   pack: { blurb: "one-screen brief pack: git + symbols + artifacts for a crate", usage: "openark pack <crate|path> [--engine=ase] [--json]" },
   handoff: { blurb: "list/read ephemeral handoff docs (%TEMP%/opencode/openark-handoffs; quick same-repo jobs use concise inline prompts)", usage: handoffUsage },
   symbols: { blurb: "pub fn/struct/enum/const map for .rs files", usage: "openark symbols <path...> [--max=N] [--json]" },
@@ -897,6 +898,11 @@ export async function main(argv: string[]): Promise<number> {
   }
   const cmd = command === "sym" ? "symbols" : command === "art" ? "artifacts" : command;
   const repoRoot = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
+  if (cmd === "asset") {
+    const code = await execBloodCli(["asset", ...args], process.cwd());
+    if (code !== null) return code;
+    return commandError("asset needs the native openark-cli (from the repo root: blood build openark_cli.main -o ~/.local/bin/openark-cli)", wantsJson(args));
+  }
   if (cmd === "status") {
     const code = await execBloodCli(["status", repoRoot, ...args], repoRoot);
     if (code !== null) return code;

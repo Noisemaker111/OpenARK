@@ -1,0 +1,35 @@
+namespace openark_cli
+
+test "content_relative accepts object paths, class references and plain relative paths" {
+    assert content_relative("/Game/PrimalEarth/Weapons/WeapTorch") == "PrimalEarth/Weapons/WeapTorch"
+    assert content_relative("Texture2D'/Game/A.B/C.C'") == "A.B/C"
+    assert content_relative("/Game/A/WeapTorch.WeapTorch_C") == "A/WeapTorch"
+    assert content_relative("A/WeapTorch.uasset") == "A/WeapTorch.uasset"
+}
+
+test "parse_asset_args reads flags and rejects unknown ones" {
+    let args: Vec<str> = ["dump", "WeapTorch", "--filter", "FPV", "--inherit", "--json"]
+    let .Some(got) = parse_asset_args(args.view_of()) else { assert false; return }
+    assert got.targets == ["WeapTorch"]
+    assert got.filter == "FPV"
+    assert got.inherit && got.json
+    let bad: Vec<str> = ["dump", "x", "--nope"]
+    assert parse_asset_args(bad.view_of()).is_none()
+    let bare: Vec<str> = ["dump"]
+    assert parse_asset_args(bare.view_of()).is_none()
+}
+
+test "resolve_asset finds object paths and bare names under the content root" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/c/A/B")?
+        std.sys.Fs.make_dir_all("/c/Mods/1")?
+        std.sys.write_text("/c/A/B/WeapTorch.uasset", "x")?
+        std.sys.write_text("/c/A/Map.umap", "x")?
+        std.sys.write_text("/c/Mods/1/weaptorch.uasset", "x")?
+        assert resolve_asset("/Game/A/B/WeapTorch.WeapTorch_C", "/c") == ["/c/A/B/WeapTorch.uasset"]
+        assert resolve_asset("A/Map", "/c") == ["/c/A/Map.umap"]
+        assert resolve_asset("Map", "/c") == ["/c/A/Map.umap"]
+        assert resolve_asset("WeapTorch", "/c").len() == 2u64
+        assert resolve_asset("/Game/A/Missing", "/c").is_empty()
+    }
+}

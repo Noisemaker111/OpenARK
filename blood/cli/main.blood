@@ -27,6 +27,7 @@ priv fn usage() needs { std.sys.Stdio } {
     write_line("  openark-cli server [help|<words...> [args] [--json]|mcp|token-sync]")
     write_line("  openark-cli setup-worktree [--repo <dir>] [--check] [--json]")
     write_line("  openark-cli mod-pack <input_dir> <output.zip>")
+    write_line("  openark-cli asset dump <file.uasset|/Game/Path|Name>... [--filter <substr>] [--inherit] [--json] [--content <dir>]")
 }
 
 priv fn parse_max_flag(arg: str, fallback: u64) -> u64 {
@@ -548,6 +549,9 @@ pub fn main() -> u8 {
         }
         if cmd == "setup-worktree" {
             return cmd_setup_worktree(args)
+        }
+        if cmd == "asset" {
+            return cmd_asset(args)
         }
         if cmd == "mod-pack" {
             if args.len() < 3u64 {

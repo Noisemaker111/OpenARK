@@ -1,0 +1,283 @@
+/// `openark asset dump`: resolve a cooked asset by file path, `/Game/...` object path or bare name
+/// (read-only) and print what `blood_ark_core` decodes from it.
+namespace openark_cli
+
+@derive(Eq, Show)
+pub struct AssetDumpArgs {
+    pub targets: Vec<str>
+    pub filter: str
+    pub content: str
+    pub json: bool
+    pub inherit: bool
+}
+
+pub const ASSET_USAGE: str = "usage: openark asset dump <file.uasset|/Game/Path|Name>... [--filter <substr>] [--inherit] [--json] [--content <ShooterGame/Content>]"
+
+/// Parses the words after `asset`; `None` means the command line is not a valid `dump`.
+pub fn parse_asset_args(args: [str]) -> Option<AssetDumpArgs> {
+    if args.is_empty() || args[0u64] != "dump" {
+        return .None
+    }
+    let out = AssetDumpArgs { targets: [], filter: "", content: "", json: false, inherit: false }
+    let i = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            out.json = true
+        } else if a == "--inherit" {
+            out.inherit = true
+        } else if (a == "--filter" || a == "--content") && i + 1u64 < args.len() {
+            i += 1u64
+            if a == "--filter" {
+                out.filter = args[i].clone()
+            } else {
+                out.content = args[i].clone()
+            }
+        } else if a.starts_with("--filter=") {
+            out.filter = a[9u64..a.len()].clone()
+        } else if a.starts_with("--content=") {
+            out.content = a[10u64..a.len()].clone()
+        } else if a.starts_with("--") {
+            return .None
+        } else {
+            out.targets.push(a.clone())
+        }
+        i += 1u64
+    }
+    if out.targets.is_empty() {
+        return .None
+    }
+    .Some(move out)
+}
+
+/// The cooked `Content` directory: `--content`, `ARK_CONTENT`, `ARK_DIR`, then known installs.
+priv fn content_root(flag: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    if !flag.is_empty() {
+        return flag.clone()
+    }
+    if std.sys.Env.var("ARK_CONTENT") is .Some(dir) {
+        return dir.clone()
+    }
+    if std.sys.Env.var("ARK_DIR") is .Some(dir) {
+        return std.path.join(dir, "ShooterGame/Content")
+    }
+    let installs = [
+        "/srv/ark/server/ShooterGame/Content",
+        "C:/Program Files (x86)/Steam/steamapps/common/ARK/ShooterGame/Content",
+    ]
+    for i in 0..installs.len() {
+        if hygiene_exists(installs[i]) {
+            return installs[i].clone()
+        }
+    }
+    ""
+}
+
+/// `Texture2D'/Game/A/B.B'` or `/Game/A/B.B_C` to `A/B`; other input comes back unchanged.
+pub fn content_relative(target: str) -> str {
+    let s = target.clone()
+    if s.ends_with("'") {
+        // UE's `Class'/Game/...'` reference form.
+        let parts = s.split("'")
+        if parts.len() == 3u64 {
+            s = parts[1u64].clone()
+        }
+    }
+    if !s.starts_with("/Game/") {
+        return s
+    }
+    let rel = s[6u64..s.len()].clone()
+    let slash = 0u64
+    for i in 0..rel.len() {
+        if rel.byte(i) == '/' {
+            slash = i + 1u64
+        }
+    }
+    for i in slash..rel.len() {
+        if rel.byte(i) == '.' {
+            return rel[0u64..i].clone()
+        }
+    }
+    rel
+}
+
+priv fn package_file(base: str) -> Option<str> needs { std.sys.Fs } {
+    let exts = [".uasset", ".umap"]
+    for i in 0..exts.len() {
+        let p = "$base${exts[i]}"
+        if hygiene_exists(p) {
+            return .Some(move p)
+        }
+    }
+    .None
+}
+
+priv fn find_by_name(dir: str, want: str, depth: u64, mut found: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let path = std.path.join(dir, e.name)
+        if e.kind is .Dir {
+            if depth < 16u64 {
+                find_by_name(path, want, depth + 1u64, mut found)
+            }
+        } else if ascii_lower(e.name) == want {
+            found.push(move path)
+        }
+    }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Every package file `target` names, under the caller's directory or the content root.
+pub fn resolve_asset(target: str, root: str) -> Vec<str> needs { std.sys.Fs } {
+    if (target.ends_with(".uasset") || target.ends_with(".umap")) && hygiene_exists(target) {
+        return [target.clone()]
+    }
+    if root.is_empty() {
+        return []
+    }
+    let rel = content_relative(target)
+    if rel.contains("/") {
+        let base = std.path.join(root, rel)
+        if (rel.ends_with(".uasset") || rel.ends_with(".umap")) && hygiene_exists(base) {
+            return [move base]
+        }
+        return match package_file(base) {
+            .Some(p) => [p.clone()]
+            .None => []
+        }
+    }
+    if package_file(std.path.join(root, rel)) is .Some(p) {
+        return [p.clone()]
+    }
+    let lower = ascii_lower(rel)
+    let found = Vec.new<str>()
+    if lower.ends_with(".uasset") || lower.ends_with(".umap") {
+        find_by_name(root, lower, 0u64, mut found)
+    } else {
+        find_by_name(root, "$lower.uasset", 0u64, mut found)
+        if found.is_empty() {
+            find_by_name(root, "$lower.umap", 0u64, mut found)
+        }
+    }
+    found.sort()
+    found
+}
+
+priv fn load_dump(path: str) -> Result<blood_ark_core.AssetDump, str> needs { std.sys.Fs } {
+    let data = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => return .Err("could not read $path")
+    }
+    try {
+        .Ok(blood_ark_core.dump_asset(data.view_of())?)
+    } catch {
+        blood_ark_core.UassetError { detail } => .Err("$path: $detail")
+    }
+}
+
+/// Merges in every Blueprint ancestor found under `root`, nearest first.
+priv fn merge_ancestors(mut d: blood_ark_core.AssetDump, root: str, mut notes: Vec<str>) needs { std.sys.Fs } {
+    let next = d.parent_package()
+    for _ in 0..32u64 {
+        let .Some(package) = next else { return }
+        let files = resolve_asset(package, root)
+        if files.is_empty() {
+            notes.push("parent $package not found under $root")
+            return
+        }
+        match load_dump(files[0u64]) {
+            .Ok(parent) => {
+                d.merge_parent(parent, package)
+                next = parent.parent_package()
+            }
+            .Err(e) => {
+                notes.push(e.clone())
+                return
+            }
+        }
+    }
+}
+
+priv const GAME_DATA: str = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+
+/// Colour sets name their colours; the RGB values live in the game data Blueprint chain.
+priv fn add_colors(mut d: blood_ark_core.AssetDump, root: str, mut notes: Vec<str>) needs { std.sys.Fs } {
+    if d.color_names().is_empty() {
+        return
+    }
+    let files = resolve_asset(GAME_DATA, root)
+    if files.is_empty() {
+        notes.push("colour values not resolved: $GAME_DATA not found under $root")
+        return
+    }
+    match load_dump(files[0u64]) {
+        .Ok(found) => {
+            let game_data = found.clone()
+            merge_ancestors(mut game_data, root, mut notes)
+            d.resolve_colors(game_data, GAME_DATA)
+        }
+        .Err(e) => notes.push(e.clone())
+    }
+}
+
+priv fn cmd_asset(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let words = args.slice(1u64, args.len())
+    let .Some(opts) = parse_asset_args(words.view_of()) else {
+        std.sys.Stdio.eprintln(ASSET_USAGE)
+        return 2u8
+    }
+    let root = content_root(opts.content)
+    let status = 0u8
+    for i in 0..opts.targets.len() {
+        let target = opts.targets[i]
+        let files = resolve_asset(target, root)
+        if files.len() != 1u64 {
+            if files.is_empty() {
+                std.sys.Stdio.eprintln("asset not found: $target (content root: $root)")
+            } else {
+                std.sys.Stdio.eprintln("$target is ambiguous, pass one of:")
+                for k in 0..files.len() {
+                    std.sys.Stdio.eprintln("  ${files[k]}")
+                }
+            }
+            status = 1u8
+            continue
+        }
+        let path = files[0u64].clone()
+        match load_dump(path) {
+            .Ok(found) => {
+                let d = found.clone()
+                let notes = Vec.new<str>()
+                if opts.inherit {
+                    merge_ancestors(mut d, root, mut notes)
+                }
+                add_colors(mut d, root, mut notes)
+                for k in 0..notes.len() {
+                    std.sys.Stdio.eprintln(notes[k])
+                }
+                if opts.json {
+                    write_line(d.to_json(path, opts.filter))
+                } else {
+                    let lines = d.text_lines(opts.filter)
+                    let report = "$path\n${std.text.join(lines, "\n")}"
+                    write_line(report)
+                }
+            }
+            .Err(e) => {
+                std.sys.Stdio.eprintln(e)
+                status = 1u8
+            }
+        }
+    }
+    status
+}
