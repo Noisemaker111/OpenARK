@@ -53,7 +53,7 @@ From a checkout on another machine the same loop is `blood-t3 <pkg> -- test`. On
 
 The Blood server's stock structure replication reports occupied stacks separately from slot capacity. It reads `MaxInventoryItems` from each structure's cooked inventory template and its Blueprint parents. The headless server tests use read-only cooked assets via `ARK_DIR`.
 
-Fuel containers read fuel priorities, burn times, byproducts, and default blueprints from cooked structure and inventory classes. The same processor cooks supported recipes in a Campfire and smelts supported recipes in a Refining Forge, updates open stock inventories, and checkpoints active fuel and recipe timers. Recipes with unported ingredient classes or water-container rules still need support.
+Fuel containers read fuel priorities, burn times, byproducts, and default blueprints from cooked structure and inventory classes. The same processor cooks supported Campfire and Cooking Pot recipes, smelts supported Refining Forge recipes, updates open stock inventories, and checkpoints active fuel and recipe timers. Cooking Pot recipes can match filled water-container subclasses and exchange them for their cooked empty counterparts. Recipes that depend on unported ingredients, connected pipes, or Blueprint hooks still need support.
 
 Survivor melee checks the forward view ray, then a swept sphere, against cooked dino capsules and the loaded world collision. Walking wild and tamed dinos use cooked capsule dimensions and movement settings to resolve obstacles in the loaded static collision BVH. The headless tests check the melee geometry and sweep real cooked rock collision.
 

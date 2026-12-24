@@ -3883,7 +3883,29 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
                 if it.is_engram { return }
-                let sp = item_spec(it.kind)
+            let sp = item_spec(it.kind)
+                if target_ai == ai {
+                    for k in 0..srv.container_processors.len() {
+                        let .Some(processor) = srv.container_processors[k] else { continue }
+                        let water: Option<f32> = for j in 0..processor.replenishments.len() {
+                            let r = processor.replenishments[j]
+                            if r.kind == it.kind && r.refill_in_water { break .Some(r.max_durability) }
+                        } else { .None }
+                        if water is .Some(filled) {
+                            let pz = srv.actors.pz[ai]
+                            let feet = pz - SURVIVOR_CAPSULE_HALF_HEIGHT
+                            if srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], feet) is .Some(surface) {
+                                if feet < surface {
+                                    srv.inventories[ai].items[slot].durability = filled
+                                    let opts = ClientAddItemOptions { equip_item: false, show_hud: false }
+                                    let args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], slot, opts)
+                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+                                }
+                            }
+                            return
+                        }
+                    }
+                }
                 if sp.equippable {
                     // Stock `UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem` toggles
                     // equip/unequip on weapons/tools (`Stone Pick`, `Torch`, etc.) without consuming!
@@ -4026,6 +4048,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         let (dst_id, dst_qty, dst_new) = sinv.add_item(kind, moved, -1i32)
                         if dst_new {
                             if sinv.find_by_id(dst_id) is .Some(slot) {
+                                sinv.items[slot].durability = item.durability
                                 let add_args = srv.encode_client_add_item_for_peer(pi, remote_inv_guid, sinv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
                                 let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                             }
@@ -4075,6 +4098,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 if !is_structure_friendly(srv.structures.structures[si], team, steam_id) { return }
                 let inv_opt = std.mem.take(mut srv.structures.structures[si].inventory)
                 if inv_opt is .Some(sinv) {
+                    let item_durability = if sinv.find_by_id(item_id) is .Some(slot) { sinv.items[slot].durability } else { 0.0f32 }
                     if sinv.remove_by_id(item_id, q) is .Some((kind, rem, moved)) {
                         if rem == 0u32 { srv.structures.rep_revision += 1u64 }
                         let (dst_id, dst_qty, dst_new) = srv.inventories[ai].add_item(kind, moved, to_slot)
@@ -4086,6 +4110,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         }
                         if dst_new {
                             if srv.inventories[ai].find_by_id(dst_id) is .Some(slot) {
+                                srv.inventories[ai].items[slot].durability = item_durability
                                 let add_args = srv.encode_client_add_item_for_peer(pi, dst_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
                                 let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
                             }

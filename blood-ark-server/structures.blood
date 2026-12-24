@@ -481,12 +481,54 @@ pub fn PlacedStructure.toggle_processor(mut s: PlacedStructure, spec: ContainerP
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::CheckAutoCraftBlueprint (0x00816860), UPrimalItem::MeetBlueprintCraftingRequirements
-priv fn container_inputs_available(inv: ActorInventory, recipe: CookedRecipe) -> bool {
+priv fn container_inputs_available(inv: ActorInventory, spec: ContainerProcessor, recipe: CookedRecipe) -> bool {
     for i in 0..recipe.ingredients.len() {
         let ing = recipe.ingredients[i]
-        if ing.kind == ITEM_NONE || inv.count_kind(ing.kind) < ing.qty { return false }
+        let qty = if ing.kind != ITEM_NONE { inv.count_kind(ing.kind) } else { 0u32 }
+        if qty >= ing.qty { continue }
+        if !ing.exact_class {
+            for j in 0..spec.replenishments.len() {
+                let r = spec.replenishments[j]
+                if !r.classes.contains(ing.package_path) { continue }
+                for k in 0..inv.items.len() {
+                    let item = inv.items[k]
+                    if item.kind == r.kind && !item.is_blueprint && item.durability >= r.min_durability {
+                        qty = qty.saturating_add(item.quantity)
+                    }
+                }
+            }
+        }
+        if qty < ing.qty { return false }
     }
     true
+}
+
+/// @derived cooked UPrimalInventoryComponent::ItemCraftingConsumptionReplenishments, UPrimalInventoryComponent::IncrementItemTemplateQuantity
+priv fn consume_container_ingredient(mut inv: ActorInventory, spec: ContainerProcessor, ing: CookedIngredient) -> bool {
+    let available = if ing.kind != ITEM_NONE { inv.count_kind(ing.kind) } else { 0u32 }
+    let exact = if available < ing.qty { available } else { ing.qty }
+    if exact > 0u32 { let _ = inv.consume_kind(ing.kind, exact) }
+    let remaining = ing.qty - exact
+    if remaining == 0u32 { return true }
+    if ing.exact_class { return false }
+    for i in 0..spec.replenishments.len() {
+        let r = spec.replenishments[i]
+        if !r.classes.contains(ing.package_path) { continue }
+        while remaining > 0u32 {
+            let slot: Option<u64> = for j in 0..inv.items.len() {
+                let it = inv.items[j]
+                if it.kind == r.kind && !it.is_blueprint && it.durability >= r.min_durability { break .Some(j) }
+            } else { .None }
+            let .Some(j) = slot else { break }
+            let id = inv.items[j].id
+            let _ = inv.remove_by_id(id, 1u32)
+            let (new_id, _, _) = inv.add_item(r.replacement, 1u32, -1i32)
+            if inv.find_by_id(new_id) is .Some(at) { inv.items[at].durability = r.empty_durability }
+            remaining -= 1u32
+        }
+        if remaining == 0u32 { return true }
+    }
+    false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
@@ -536,7 +578,7 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
             let ri = spec.recipe_indices[i]
             let r = book.recipes[ri]
             if s.processor.recipe != ITEM_NONE && s.processor.recipe != r.kind { continue }
-            if container_inputs_available(inv, r) { recipe = .Some(ri); break }
+            if container_inputs_available(inv, spec, r) { recipe = .Some(ri); break }
         }
         if recipe.is_none() && s.processor.recipe != ITEM_NONE {
             s.processor.recipe = ITEM_NONE
@@ -558,8 +600,7 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
                 let ok = true
                 for i in 0..r.ingredients.len() {
                     let ing = r.ingredients[i]
-                    if replacement.count_kind(ing.kind) < ing.qty { ok = false; break }
-                    let _ = replacement.consume_kind(ing.kind, ing.qty)
+                    if !consume_container_ingredient(mut replacement, spec, ing) { ok = false; break }
                 }
                 if ok && replacement.container_can_add(spec.capacity, r.kind, r.output_qty) {
                     let _ = replacement.add_item(r.kind, r.output_qty, -1i32)

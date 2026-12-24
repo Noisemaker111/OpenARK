@@ -139,7 +139,12 @@ pub const ITEM_RAW_PRIME_MEAT: u16 = 84u16
 pub const ITEM_COOKED_PRIME_MEAT: u16 = 85u16
 pub const ITEM_FORGE: u16 = 86u16
 pub const ITEM_COOKING_POT: u16 = 87u16
-pub const MAX_ITEM_KIND: u16 = ITEM_COOKING_POT
+pub const ITEM_WATERSKIN: u16 = 88u16
+pub const ITEM_WATER_JAR: u16 = 89u16
+pub const ITEM_CANTEEN: u16 = 90u16
+pub const ITEM_TINTOBERRY: u16 = 91u16
+pub const ITEM_MEDICAL_BREW: u16 = 92u16
+pub const MAX_ITEM_KIND: u16 = ITEM_MEDICAL_BREW
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -273,6 +278,16 @@ pub fn item_spec(kind: u16) -> ItemSpec {
     }
     if kind == ITEM_FORGE { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Forge.PrimalItemStructure_Forge_C", 4.0f32, 100u32) }
     if kind == ITEM_COOKING_POT { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CookingPot.PrimalItemStructure_CookingPot_C", 4.0f32, 100u32) }
+    if kind == ITEM_WATERSKIN { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_WaterskinCraftable.PrimalItemConsumable_WaterskinCraftable_C", 0.3f32, 1u32) }
+    if kind == ITEM_WATER_JAR { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_WaterJarCraftable.PrimalItemConsumable_WaterJarCraftable_C", 5.0f32, 1u32) }
+    if kind == ITEM_CANTEEN { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CanteenCraftable.PrimalItemConsumable_CanteenCraftable_C", 2.0f32, 1u32) }
+    if kind == ITEM_TINTOBERRY {
+        let spec = stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Tintoberry.PrimalItemConsumable_Berry_Tintoberry_C", 0.1f32, 100u32)
+        spec.consumable = true
+        spec.food_restore = 1.5f32
+        return spec
+    }
+    if kind == ITEM_MEDICAL_BREW { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_HealSoup.PrimalItemConsumable_HealSoup_C", 0.1f32, 100u32) }
     if kind == ITEM_THATCH {
         return ItemSpec {
             kind, blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Thatch.PrimalItemResource_Thatch_C",
@@ -1501,7 +1516,9 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     if it.is_engram { flags = flags | 2u32 }
     if it.allow_removal { flags = flags | 32u32 }
     if use_stats { flags = flags | 65536u32 }
-    let dur = if !it.is_engram && use_stats {
+    let dur = if !it.is_engram && it.durability > 0.0f32 {
+        it.durability
+    } else if !it.is_engram && use_stats {
         if it.durability > 0.0f32 { it.durability } else { 40.0f32 }
     } else {
         0.0f32

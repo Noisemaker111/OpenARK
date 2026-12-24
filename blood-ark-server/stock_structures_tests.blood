@@ -144,6 +144,55 @@ test "stock UDP container placement, inventory transfer and light resume cooking
     }
 }
 
+test "cooked Cooking Pot recipe accepts filled water subclasses and returns the cooked replacement" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let recipes = load_recipe_book(roots)
+        let path = structure_spec(STRUCT_COOKING_POT).blueprint_path
+        let defaults = read_cooked_container_blueprints(roots, path)
+        let .Some(spec) = read_container_processor(roots, path, recipes, 12i32, defaults) else { assert false; return }
+        let .Some(ri) = recipes.index_of(ITEM_MEDICAL_BREW) else { assert false; return }
+        assert spec.recipe_indices.contains(ri)
+        assert spec.replenishments.len() == 3u64
+        let cache = NetGuidCache.new()
+        let sw = StructureWorld.new()
+        let req = PlaceStructureRequest {
+            kind: STRUCT_COOKING_POT, build_location: Vec3.new(600.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+        }
+        assert sw.place_structure(req, "Cooking Pot test", "", CollisionWorld.build_island_beach_fixture(), mut cache) is .Placed { .. }
+        let .Some(inv) = std.mem.take(mut sw.structures[0].inventory) else { assert false; return }
+        let duration = recipes.recipes[ri].seconds.to_f64()
+        let _ = inv.add_item(ITEM_ANGLER_GEL, 1u32, -1i32)
+        for i in 0..recipes.recipes[ri].ingredients.len() {
+            let item = recipes.recipes[ri].ingredients[i]
+            if item.kind != ITEM_NONE { let _ = inv.add_item(item.kind, item.qty, -1i32) }
+        }
+        let water = spec.replenishments[1]
+        assert water.kind == ITEM_WATER_JAR && water.max_durability == 200.0f32
+        let (id, _, _) = inv.add_item(water.kind, 1u32, -1i32)
+        let .Some(at) = inv.find_by_id(id) else { assert false; return }
+        inv.items[at].durability = water.empty_durability
+        sw.structures[0].inventory = .Some(move inv)
+        assert sw.structures[0].toggle_processor(spec, false)
+        let _ = sw.structures[0].step_processor(spec, recipes, duration, false)
+        let .Some(unfilled) = std.mem.take(mut sw.structures[0].inventory) else { assert false; return }
+        assert unfilled.count_kind(ITEM_MEDICAL_BREW) == 0u32
+        let .Some(slot) = unfilled.find_by_id(id) else { assert false; return }
+        unfilled.items[slot].durability = water.max_durability
+        sw.structures[0].inventory = .Some(move unfilled)
+        let _ = sw.structures[0].step_processor(spec, recipes, duration, false)
+        let .Some(cooked) = sw.structures[0].inventory else { assert false; return }
+        assert cooked.count_kind(ITEM_MEDICAL_BREW) == 1u32
+        assert cooked.count_kind(ITEM_NARCOTIC) == 0u32 && cooked.count_kind(ITEM_TINTOBERRY) == 0u32
+        assert cooked.count_kind(water.replacement) == 1u32
+        for i in 0..cooked.items.len() {
+            if cooked.items[i].kind == water.replacement { assert cooked.items[i].durability == water.empty_durability }
+        }
+    }
+}
+
 priv fn check_container_survival_protocol() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("blood_container_")?
     defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }

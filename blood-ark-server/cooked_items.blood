@@ -17,6 +17,8 @@ pub struct CookedIngredient {
     pub kind: u16
     pub class_name: str
     pub qty: u32
+    pub package_path: str
+    pub exact_class: bool
 }
 
 @derive(Eq, Show)
@@ -272,6 +274,7 @@ priv fn read_ingredients(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.Pr
             if items[i] is .Struct { props } {
                 let amount = 0.0f32
                 let class_index = 0i32
+                let exact_class = false
                 for j in 0..props.props.len() {
                     let p = props.props[j]
                     let name = pkg.name(p.name)
@@ -279,6 +282,8 @@ priv fn read_ingredients(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.Pr
                         amount = cooked_f32(p.value) ?? 0.0f32
                     } else if name == "ResourceItemType" {
                         if p.value is .Object { index } { class_index = index }
+                    } else if name == "bCraftingRequireExactResourceType" && p.tag is .Bool { value } {
+                        exact_class = value != 0u8
                     }
                 }
                 if amount <= 0.0f32 || class_index == 0i32 { continue }
@@ -286,6 +291,7 @@ priv fn read_ingredients(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.Pr
                     kind: item_kind_for_package(import_package_path(pkg, class_index)),
                     class_name: import_object_name(pkg, class_index),
                     qty: std.f32.floor(amount + 0.5f32).to_u32(),
+                    package_path: import_package_path(pkg, class_index), exact_class,
                 })
             }
         }
@@ -401,6 +407,118 @@ pub struct ContainerProcessor {
     pub activation_cooldown: f64
     pub disable_underwater: bool
     pub activation_distance: f32
+    pub replenishments: Vec<ContainerReplenishment>,
+}
+
+@derive(Eq, Show)
+pub struct ContainerReplenishment {
+    pub kind: u16,
+    pub replacement: u16,
+    pub classes: Vec<str>,
+    pub min_durability: f32,
+    pub empty_durability: f32,
+    pub max_durability: f32,
+    pub refill_in_water: bool,
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10), UPrimalItem constructor durability stat default
+priv fn read_cooked_max_durability(roots: ArkMapRoots, package_path: str) -> f32 needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(p) {
+            for i in 0..p.props.len() {
+                let stat = p.props[i]
+                if stat.array_index != 2i32 || pkg.name(stat.name) != "ItemStatInfos" { continue }
+                if stat.value is .Struct { props } {
+                    for j in 0..props.props.len() {
+                        let v = props.props[j]
+                        if pkg.name(v.name) == "InitialValueConstant" { return cooked_f32(v.value) ?? 100.0f32 }
+                    }
+                }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    100.0f32
+}
+
+/// @derived cooked UPrimalInventoryComponent::FItemCraftingConsumptionReplenishment and UStruct::IsChildOf
+priv fn read_container_replenishments(roots: ArkMapRoots, path: str) -> Vec<ContainerReplenishment> needs { std.sys.Fs } {
+    let out = Vec.new<ContainerReplenishment>()
+    let .Some((tpl, tpl_props, inventory)) = cooked_inventory_template(roots, path) else { return out }
+    let cur = inventory
+    for depth in 0..=12 {
+        let row: Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>)> = if depth == 0 {
+            .Some((tpl.clone(), tpl_props.clone()))
+        } else {
+            let .Some(raw) = read_cooked_package(roots, cur) else { break }
+            let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+            cur = parent_blueprint_package(pkg)
+            let props = default_object_props(pkg, raw.view_of())
+            .Some((move pkg, move props))
+        }
+        if row is .Some((pkg, .Some(p))) {
+            for i in 0..p.props.len() {
+                let prop = p.props[i]
+                if pkg.name(prop.name) != "ItemCraftingConsumptionReplenishments" { continue }
+                let .Array { items } = prop.value else { continue }
+                for j in 0..items.len() {
+                    let .Struct { props } = items[j] else { continue }
+                    let source = Vec.new<Option<str>>()
+                    let dest = Vec.new<Option<str>>()
+                    merge_cooked_item_refs(pkg, props, "ItemResourceClasses", mut source)
+                    merge_cooked_item_refs(pkg, props, "ToReplaceWithClass", mut dest)
+                    if dest.is_empty() { continue }
+                    let .Some(dest_class) = dest[0] else { continue }
+                    let replacement = item_kind_for_package(package_of_class_path(dest_class))
+                    if replacement == ITEM_NONE { continue }
+                    for n in 0..source.len() {
+                        let .Some(src) = source[n] else { continue }
+                        let c = package_of_class_path(src)
+                        let kind = item_kind_for_package(c)
+                        if kind == ITEM_NONE { continue }
+                        let classes = Vec.new<str>()
+                        let base = c.clone()
+                        for _ in 0..12 {
+                            classes.push(base.clone())
+                            let .Some(base_raw) = read_cooked_package(roots, base) else { break }
+                            let .Some(base_pkg) = parse_cooked_package(base_raw.view_of()) else { break }
+                            base = parent_blueprint_package(base_pkg)
+                            if base.is_empty() { break }
+                        }
+                        let max_value = read_cooked_max_durability(roots, c)
+                        let min_frac = read_cooked_class_f32(roots, c, "MinDurabilityForCraftingResource") ?? 0.0f32
+                        let empty = read_cooked_class_f32(roots, package_of_class_path(dest_class), "NewItemDurabilityOverride") ?? 0.0f32
+                        let refill = read_cooked_class_bool(roots, c, "bUseInWaterRestoreDurability") ?? false
+                        out.push(ContainerReplenishment { kind, replacement, classes: move classes, min_durability: min_frac * max_value, empty_durability: empty, max_durability: max_value, refill_in_water: refill })
+                    }
+                }
+                return out
+            }
+        }
+        if cur.is_empty() { break }
+    }
+    out
+}
+
+/// @derived UE4.5 FBoolProperty tag value and cooked class-default inheritance
+priv fn read_cooked_class_bool(roots: ArkMapRoots, path: str, prop: str) -> Option<bool> needs { std.sys.Fs } {
+    let cur = path.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(p) {
+            for i in 0..p.props.len() {
+                if pkg.name(p.props[i].name) == prop && p.props[i].tag is .Bool { value } { return .Some(value != 0u8) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    .None
 }
 
 @derive(Eq, Show)
@@ -550,5 +668,6 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
         // Native APrimalStructureItemContainer::APrimalStructureItemContainer default.
         activation_cooldown: (cooldown ?? 0.4f32).to_f64(), disable_underwater: underwater ?? false,
         activation_distance: distance ?? 0.0f32,
+        replenishments: read_container_replenishments(roots, class_path),
     })
 }
