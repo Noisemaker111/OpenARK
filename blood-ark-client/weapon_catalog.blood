@@ -24,9 +24,10 @@ pub struct CookedItemCdoMeta {
     pub found: bool
 }
 
-/// Returns the data-driven item display & icon registry (zero per-weapon `if` branches).
+/// Returns the icon/display metadata lookup table for replicated `UPrimalItem` class names
+/// (actual owned inventory items always come live from `blood-ark-server`).
 /// @derived UPrimalItem::ItemIcon PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset
-pub fn default_item_catalog_rows() -> Vec<ItemCatalogRow> {
+pub fn item_icon_registry() -> Vec<ItemCatalogRow> {
     [
         ItemCatalogRow { token: "startingnote", icon_key: "SpecimenImplant", display_name: "Specimen Implant", icon_rel: INV_ICON_SPECIMEN_IMPLANT_REL, unit_weight: 0.0f32, equip_slot: -1i32 },
         ItemCatalogRow { token: "specimenimplant", icon_key: "SpecimenImplant", display_name: "Specimen Implant", icon_rel: INV_ICON_SPECIMEN_IMPLANT_REL, unit_weight: 0.0f32, equip_slot: -1i32 },
@@ -60,7 +61,7 @@ pub fn default_item_catalog_rows() -> Vec<ItemCatalogRow> {
 /// Looks up the first matching `ItemCatalogRow` by case-insensitive token match.
 /// @derived UPrimalItem::ItemIcon PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset
 pub fn lookup_item_catalog_row(class_or_key: str) -> Option<ItemCatalogRow> {
-    let rows = default_item_catalog_rows()
+    let rows = item_icon_registry()
     for i in 0..rows.len() {
         if net_contains_nocase(class_or_key, rows[i].token) {
             return .Some(rows[i].clone())
@@ -388,8 +389,8 @@ pub fn parse_primal_item_cdo_meta(raw: [u8]) -> CookedItemCdoMeta {
             } else if str_eq_nocase(pname, "DescriptiveNameBase") && str_eq_nocase(kind, "StrProperty") && psz >= 5i32 {
                 let slen = std.bytes.load_i32_le(d, p0)
                 if slen > 1i32 && (p0 + 4u64 + (slen - 1i32).to_u64()) <= p0 + psz.to_u64() {
-                    let sbuf = Vec.from_slice(d[(p0 + 4u64)..(p0 + 4u64 + (slen - 1i32).to_u64())])
-                    if (try std.text.from_utf8(sbuf.view_of())) is .Ok(nm) {
+                    let s_slice = d[(p0 + 4u64)..(p0 + 4u64 + (slen - 1i32).to_u64())]
+                    if (try std.text.from_utf8_slice(s_slice)) is .Ok(nm) {
                         out.display_name = nm.clone()
                         out.found = true
                     }

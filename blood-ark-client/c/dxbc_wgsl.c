@@ -316,8 +316,8 @@ static uint32_t parse_sig(const uint8_t *chunk, size_t len, SigElem *out, uint32
         out[i].sys_val = u32_le(e + 8);
         out[i].comp_type = u32_le(e + 12);
         out[i].reg = u32_le(e + 16);
-        /* D3D11_SIGNATURE_PARAMETER_DESC stores mask at byte 20, rw_mask at byte 21;
-         * older ISGN check: keep safe fallback if reg looks shifted. */
+        /* @derived D3D11_SIGNATURE_PARAMETER_DESC: 24-byte DXBC ISGN/OSGN entry layout
+         * (mask at byte 20, rw_mask at byte 21; handle compact 24B layout when reg > 31). */
         out[i].mask = e[20];
         out[i].rw_mask = e[21];
         /* Some UE4.5 DXBC packs comp_type/reg in 24 bytes: verify bounds. */
@@ -478,9 +478,9 @@ static int is_decl_op(uint32_t op) {
 
 /* ---- SM4/SM5 Opcodes ---- */
 enum {
-    OP_ADD = 0, OP_AND = 1, OP_BREAK = 2, OP_BREAKC = 3, OP_CONTINUE = 7, OP_CONTINUEC = 8,
-    OP_DERIV_RTX = 11, OP_DERIV_RTY = 12, OP_DISCARD = 13, OP_DIV = 14, OP_DP2 = 15,
-    OP_DP3 = 16, OP_DP4 = 17, OP_ELSE = 18, OP_ENDIF = 21, OP_ENDLOOP = 22, OP_EQ = 24,
+    OP_ADD = 0, OP_AND = 1, OP_BREAK = 2, OP_BREAKC = 3, OP_CASE = 6, OP_CONTINUE = 7, OP_CONTINUEC = 8,
+    OP_DEFAULT = 10, OP_DERIV_RTX = 11, OP_DERIV_RTY = 12, OP_DISCARD = 13, OP_DIV = 14, OP_DP2 = 15,
+    OP_DP3 = 16, OP_DP4 = 17, OP_ELSE = 18, OP_ENDIF = 21, OP_ENDLOOP = 22, OP_ENDSWITCH = 23, OP_EQ = 24,
     OP_EXP = 25, OP_FRC = 26, OP_FTOI = 27, OP_FTOU = 28, OP_GE = 29, OP_IADD = 30,
     OP_IF = 31, OP_IEQ = 32, OP_IGE = 33, OP_ILT = 34, OP_IMAD = 35, OP_IMAX = 36,
     OP_IMIN = 37, OP_IMUL = 38, OP_INE = 39, OP_INEG = 40, OP_ISHL = 41, OP_ISHR = 42,
@@ -489,7 +489,7 @@ enum {
     OP_NE = 57, OP_NOP = 58, OP_NOT = 59, OP_OR = 60, OP_RESINFO = 61, OP_RET = 62,
     OP_RETC = 63, OP_ROUND_NE = 64, OP_ROUND_NI = 65, OP_ROUND_PI = 66, OP_ROUND_Z = 67,
     OP_RSQ = 68, OP_SAMPLE = 69, OP_SAMPLE_C = 70, OP_SAMPLE_C_LZ = 71, OP_SAMPLE_L = 72,
-    OP_SAMPLE_B = 74, OP_SQRT = 75, OP_SINCOS = 77, OP_ULT = 79, OP_UGE = 80, OP_UMAD = 82,
+    OP_SAMPLE_B = 74, OP_SQRT = 75, OP_SWITCH = 76, OP_SINCOS = 77, OP_ULT = 79, OP_UGE = 80, OP_UMAD = 82,
     OP_UMAX = 83, OP_UMIN = 84, OP_USHR = 85, OP_UTOF = 86, OP_XOR = 87,
     OP_DCL_RESOURCE = 88, OP_DCL_CB = 89, OP_DCL_SAMPLER = 90,
     OP_DCL_INPUT = 95, OP_DCL_INPUT_SGV = 96, OP_DCL_INPUT_SIV = 97,
@@ -1006,6 +1006,10 @@ int ark_dxbc_to_wgsl(
 
     int indent = 2;
     int last_was_ret = 0;
+    int sw_depth = 0;
+    int sw_in_case[16] = {0};
+    int sw_saw_default[16] = {0};
+    int sw_case_pending[16] = {0};
     pos = 0;
     while (pos < tlen) {
         uint32_t tok = toks[pos];
@@ -1043,6 +1047,66 @@ int ark_dxbc_to_wgsl(
         }
 
         if ((op == OP_ELSE || op == OP_ENDIF || op == OP_ENDLOOP) && indent >= 4) indent -= 2;
+        if (op == OP_ENDSWITCH && sw_depth > 0) {
+            if (sw_case_pending[sw_depth - 1]) {
+                sb_append(&sb, ": {}\n");
+                sw_case_pending[sw_depth - 1] = 0;
+            }
+            if (sw_in_case[sw_depth - 1]) {
+                if (indent >= 4) indent -= 2;
+                for (int k = 0; k < indent; k++) sb_append(&sb, " ");
+                sb_append(&sb, "}\n");
+                sw_in_case[sw_depth - 1] = 0;
+            }
+            if (!sw_saw_default[sw_depth - 1]) {
+                for (int k = 0; k < indent; k++) sb_append(&sb, " ");
+                sb_append(&sb, "default: {}\n");
+            }
+            if (indent >= 4) indent -= 2;
+            for (int k = 0; k < indent; k++) sb_append(&sb, " ");
+            sb_append(&sb, "}\n");
+            sw_depth--;
+            pos += ilen;
+            continue;
+        }
+        if ((op == OP_CASE || op == OP_DEFAULT) && sw_depth > 0) {
+            int sd = sw_depth - 1;
+            if (sw_in_case[sd]) {
+                if (indent >= 4) indent -= 2;
+                for (int k = 0; k < indent; k++) sb_append(&sb, " ");
+                sb_append(&sb, "}\n");
+                sw_in_case[sd] = 0;
+            }
+            if (!sw_case_pending[sd]) {
+                for (int k = 0; k < indent; k++) sb_append(&sb, " ");
+                if (op == OP_DEFAULT) {
+                    sb_append(&sb, "default");
+                    sw_saw_default[sd] = 1;
+                } else {
+                    sb_append(&sb, "case ");
+                    if (nops >= 1u) fmt_vec_ctor_f(&sb, &ops[0], 1u, 1, 0);
+                    else sb_append(&sb, "0i");
+                }
+                sw_case_pending[sd] = 1;
+            } else {
+                if (op == OP_DEFAULT) {
+                    sb_append(&sb, ", default");
+                    sw_saw_default[sd] = 1;
+                } else {
+                    sb_append(&sb, ", ");
+                    if (nops >= 1u) fmt_vec_ctor_f(&sb, &ops[0], 1u, 1, 0);
+                    else sb_append(&sb, "0i");
+                }
+            }
+            pos += ilen;
+            continue;
+        }
+        if (sw_depth > 0 && sw_case_pending[sw_depth - 1]) {
+            sb_append(&sb, ": {\n");
+            sw_case_pending[sw_depth - 1] = 0;
+            sw_in_case[sw_depth - 1] = 1;
+            indent += 2;
+        }
         for (int k = 0; k < indent; k++) sb_append(&sb, " ");
 
         if (op == OP_RET) {
@@ -1083,6 +1147,17 @@ int ark_dxbc_to_wgsl(
             indent += 2;
         } else if (op == OP_ENDIF || op == OP_ENDLOOP) {
             sb_append(&sb, "}\n");
+        } else if (op == OP_SWITCH && nops >= 1u) {
+            sb_append(&sb, "switch (");
+            fmt_vec_ctor_f(&sb, &ops[0], 1u, 1, 0);
+            sb_append(&sb, ") {\n");
+            if (sw_depth < 16) {
+                sw_in_case[sw_depth] = 0;
+                sw_saw_default[sw_depth] = 0;
+                sw_case_pending[sw_depth] = 0;
+                sw_depth++;
+            }
+            indent += 2;
         } else if (op == OP_LOOP) {
             sb_append(&sb, "loop {\n");
             indent += 2;

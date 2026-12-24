@@ -1422,6 +1422,16 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     // Upload full-vista depth-aware Ocean water mesh at true TheIsland sea level
     if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
+    // Bind real cooked UE4 water_n.uasset normal map for deferred ocean wave specular & sky Fresnel
+    let eng_sg = std.path.parent(dirs.content_root) ?? ""
+    let eng_root = std.path.parent(eng_sg) ?? ""
+    let wn_path = std.path.join(eng_root, "Engine/Content/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n.uasset")
+    let wn_bytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(wn_path)?) } catch { std.sys.IoError { .. } => .None }
+    if wn_bytes is .Some(wb) {
+        if (try decode_texture2d_raw(wb.view_of(), cfg.max_tex)) is .Ok(wntex) {
+            let _ = upload_raw_texture_to_slot(slot, true, wntex)
+        }
+    }
     slot += 1u32
 
     // 2. Stream REAL placed StaticMeshActors & HISM trees/palms/rocks across MULTIPLE SeekFree .umap sublevels

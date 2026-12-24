@@ -384,3 +384,20 @@ pub fn load_tek_rifle_mic_palette(content_root: str) -> Vec<(f32, f32, f32)> nee
     let c5 = m.lookup("color5") ?? (0.0f32, 0.5f32, 1.0f32)
     [c0, c1, c2, c3, c4, c5]
 }
+
+/// Loads the 6-region default Torch colorization palette directly from
+/// `PrimalEarth/WeaponTorch/materials/hud_torch_colorize_mic.uasset`.
+/// @derived UMaterialInstanceConstant PrimalEarth/WeaponTorch/materials/hud_torch_colorize_mic.uasset
+pub fn load_torch_mic_palette(content_root: str) -> Vec<(f32, f32, f32)> needs { std.sys.Fs } {
+    let p = std.path.join(content_root, "PrimalEarth/WeaponTorch/materials/hud_torch_colorize_mic.uasset")
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return [] }
+    let m = read_mic_vector_params(raw.view_of())
+    let c0 = m.lookup("color0") ?? (0.5f32, 0.5f32, 0.5f32)
+    let c1 = m.lookup("color1") ?? c0
+    let c2 = m.lookup("color2") ?? c1
+    let c3 = m.lookup("color3") ?? c2
+    let c4 = m.lookup("color4") ?? c0
+    let c5 = m.lookup("color5") ?? c4
+    [c0, c1, c2, c3, c4, c5]
+}

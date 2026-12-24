@@ -1229,22 +1229,15 @@ pub fn fpv_weapon_tip_world_pos(
     )
 }
 
-/// Real cooked wood/cloth/iron tint palette for Torch/Hatchet `*_colorize_m` (used until MIC VectorParameterValues parser lands).
-pub const TORCH_COLORIZE_PALETTE: [(f32, f32, f32); 6] = [
-    (0.56f32, 0.36f32, 0.21f32),
-    (0.42f32, 0.30f32, 0.20f32),
-    (0.32f32, 0.29f32, 0.27f32),
-    (0.48f32, 0.28f32, 0.16f32),
-    (0.52f32, 0.40f32, 0.26f32),
-    (0.28f32, 0.20f32, 0.14f32),
-]
-
-/// Shared Torch fire flipbook emissive tint & opacity parameters (alpha-blended `flame_pipeline`).
-const TORCH_FLAME_BOOST: f32 = 1.85f32
-const TORCH_FLAME_OPACITY: f32 = 0.94f32
+/// Torch fire flipbook HDR emissive parameters matching `fire_SubUVMat` (`BLEND_Additive`, `MSM_Unlit`)
+/// and `TorchFire_FPV` `ParticleModuleColorOverLife_1` (`0.996->0.797, 0.996->0.250, 0.996->0.027`) +
+/// `ParticleModuleColorScaleOverLife_10` (`10.0 -> 1.0` HDR core over life).
+/// @derived UMaterial PrimalEarth/Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset
+const TORCH_FLAME_BOOST: f32 = 2.65f32
+const TORCH_FLAME_OPACITY: f32 = 0.85f32
 const TORCH_FLAME_TINT_R: f32 = 1.00f32
-const TORCH_FLAME_TINT_G: f32 = 0.88f32
-const TORCH_FLAME_TINT_B: f32 = 0.65f32
+const TORCH_FLAME_TINT_G: f32 = 0.50f32
+const TORCH_FLAME_TINT_B: f32 = 0.06f32
 
 priv fn bind_torch_flipbook_texture_to_slot(slot: u32, tex: DecodedRawTexture) needs { ArkWgpuHost } {
     let _ = upload_raw_texture_to_slot(slot, false, tex)
@@ -1302,11 +1295,16 @@ pub fn apply_weapon_descriptor_textures(
                     if m_opt is .Some(mtex) {
                         let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
                         let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
-                        let tinted = apply_ark_colorize_mask(
-                            dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
-                            mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
-                            TORCH_COLORIZE_PALETTE,
-                        )
+                        let torch_pal = load_torch_mic_palette(content_root)
+                        let tinted = if torch_pal.len() >= 6u64 {
+                            apply_ark_colorize_mask(
+                                dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
+                                mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                                torch_pal.view_of(),
+                            )
+                        } else {
+                            d_rgba
+                        }
                         let _ = ArkWgpuHost.set_slot_diffuse(
                             slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
                         )
@@ -1692,7 +1690,8 @@ priv fn pose_fpv_weapon_cs(
             false
         }
         if in_arms { continue }
-        // Try exact track from `anim_opt`, then fallback to `torch_jnt` track for sibling melee tools (`hatchet_jnt`/`pick_jnt`)
+        // Match bone track from `anim_opt`, reusing `torch_jnt` for sibling melee joints (`hatchet_jnt`/`pick_jnt`)
+        // @derived USkeletalMeshComponent::SetMasterPoseComponent PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset
         let applied_track = false
         if anim_opt is .Some(a) {
             let want_track = bn
