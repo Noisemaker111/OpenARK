@@ -130,7 +130,7 @@ struct CookedProp {
 }
 
 /// @derived UE4.5 cooked package summary (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
-priv fn open_game_data(path: str) -> Option<GameDataFile> needs { std.sys.Fs } {
+fn open_game_data(path: str) -> Option<GameDataFile> needs { std.sys.Fs } {
     let fd = std.sys.Fs.open(path, .Read) catch { std.sys.IoError { .. } => return .None }
     defer std.sys.Fs.close_quiet(move fd)
     let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
@@ -172,7 +172,7 @@ fn open_package(mut pk: Packages, roots: ArkMapRoots, package_path: str) -> Opti
 
 /// Tagged properties of export `ei` (0-based).
 /// @derived UE4.5 cooked package export serialization (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
-priv fn export_props(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.PropertyList> needs { std.sys.Fs } {
+fn export_props(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.PropertyList> needs { std.sys.Fs } {
     if ei >= pk.files[file].pkg.exports.len() { return .None }
     let ex = pk.files[file].pkg.exports[ei]
     if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return .None }
@@ -190,7 +190,7 @@ priv fn export_props(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.
 
 /// `/Game/...` package that owns object `index` (export > 0, import < 0).
 /// @derived UE4.5 cooked package import/export tables (forced exports of a seek-free package)
-priv fn object_package(pk: Packages, file: u64, index: i32) -> str {
+fn object_package(pk: Packages, file: u64, index: i32) -> str {
     let cur = index
     for _ in 0..16 {
         if cur > 0i32 {

@@ -439,7 +439,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + hout.xp_gained * eff_mults.xp_mult
                     srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
                 }
-            } else {
+            } else if !srv.foliage.emptied_within(px, py, pz, reach) {
                 // Ground forage fallback when standing on open beach / fixture with no foliage node in reach
                 srv.total_harvests += 1u64
                 let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
@@ -638,7 +638,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 let _ = srv.trigger_boss_summon(pi, BossSummonRequest { obelisk_id: ob_id, boss_kind: bk, difficulty: diff }, false)
                 return
             }
-            if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE {
+            if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE || use_idx == MULTI_USE_REPAIR {
                 srv.take_down_structure(pi, ai, for_obj, use_idx)
                 return
             }

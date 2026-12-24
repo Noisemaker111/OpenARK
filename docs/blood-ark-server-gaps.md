@@ -76,6 +76,12 @@ overrides, pickup checks, elevators, pipes, wires.
 - `AShooterCharacter`: SeatingStructureAction
 - `AShooterPlayerController`: PermaAttachConfirmationResult, ReleaseSeatingStructure, RequestStructuresPlacedOnFloor
 
+A harvested resource node waits the replenish time of its own cooked harvesting component, stays away
+while a survivor or structure is inside the cooked distance, and the wait survives a restart
+(`resource_respawn.blood`). Missing: clients are not told a node is gone or back (instanced foliage
+replication is unported), yields and node health still come from the built-in table, and foliage with
+no harvesting component is still harvestable on a built-in timer.
+
 ### 5. Tribes, alliances and social (20 RPCs)
 
 Ranks, promotion, removal, rename, alliances, war and the tribe log are missing. Also in this wave: Tribe log entries from kills, tames and demolishes; ownership rules.

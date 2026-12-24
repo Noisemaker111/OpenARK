@@ -69,6 +69,7 @@ pub struct WorldSnapshot {
     pub metadata: Vec<ActorMetadata>
     pub structures: Vec<PlacedStructure>
     pub death_bags: Vec<DeathBag>
+    pub depleted_nodes: Vec<DepletedNode>
     pub crates: Vec<SupplyCrate>
     pub eggs: Vec<FertilizedEggActor>
     pub profiles: Vec<PendingProfileWrite>
@@ -414,6 +415,7 @@ pub fn capture_world_snapshot(
         metadata: move meta,
         structures: move structs,
         death_bags: move bags,
+        depleted_nodes: srv.foliage.depleted_nodes(),
         crates: move crates,
         eggs: move eggs,
         profiles: move profiles,
@@ -599,6 +601,7 @@ pub fn run_async_save_worker_loop(
                         mut structs,
                         mut bags,
                     )
+                    sync_depleted_nodes_into_save(mut base_save, mut patch_idx, snap.depleted_nodes)
                     let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save_indexed(
                         mut base_save,
                         mut patch_idx,

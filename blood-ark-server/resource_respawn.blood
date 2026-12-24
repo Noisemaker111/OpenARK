@@ -1,0 +1,244 @@
+/// When a harvested resource node comes back: the harvesting component its foliage component
+/// names (`AttachedComponentClass` in the map package) gives the replenish window and how far
+/// players and structures hold it off.
+///
+/// Not read from stock yet, so not built: stock clients are not told a node is gone or back (the
+/// InstancedFoliageActor replication is unported), and yields still come from the built-in table.
+namespace blood_ark_server
+
+pub const RESPAWN_RETRY_SECS: f32 = 1.0f32
+
+/// Cooked `UPrimalHarvestingComponent` replenish defaults.
+@derive(Copy, Eq, Show)
+pub struct HarvestRespawn {
+    pub replenishes: bool
+    pub min_secs: f32
+    pub max_secs: f32
+    pub player_distance: f32
+    pub structure_distance: f32
+}
+
+/// A node waiting to come back, as the world save keeps it.
+@derive(Copy, Eq, Show)
+pub struct DepletedNode {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub remaining: f32
+}
+
+/// Rules found so far, per foliage component, and the hold-off distances of waiting nodes.
+pub struct ResourceRespawns {
+    pub roots: ArkMapRoots
+    pub by_component: Map<u32, Option<HarvestRespawn>>
+    pub holds: Map<u32, HarvestRespawn>
+}
+
+pub fn ResourceRespawns.empty() -> ResourceRespawns {
+    ResourceRespawns { roots: ArkMapRoots.empty(), by_component: Map.new<u32, Option<HarvestRespawn>>(), holds: Map.new<u32, HarvestRespawn>() }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::UPrimalHarvestingComponent (ShouldReplenish false)
+pub fn load_harvest_respawn(roots: ArkMapRoots, component_class_package: str) -> Option<HarvestRespawn> needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, component_class_package, mut chain)
+    if chain.is_empty() { return .None }
+    let replenishes = read_cooked_class_bool(roots, component_class_package, "ShouldReplenish") ?? false
+    .Some(HarvestRespawn {
+        replenishes,
+        min_secs: chain_f32(chain, "BaseMinTimeAfterDepletionReplenishing", 0i32, 0.0f32),
+        max_secs: chain_f32(chain, "BaseMaxTimeAfterDepletionReplenishing", 0i32, 0.0f32),
+        player_distance: chain_f32(chain, "MinPlayerDistanceReplenishing", 0i32, 0.0f32),
+        structure_distance: chain_f32(chain, "MinStructureDistanceReplenishing", 0i32, 0.0f32),
+    })
+}
+
+/// The `.umap` of a map package, under the content roots or a sublevel folder.
+/// @derived UE4.5 FPackageName::GetMapPackageExtension (Content/Maps/TheIslandSubMaps/*.umap)
+fn open_map_data(roots: ArkMapRoots, map_package: str) -> Option<GameDataFile> needs { std.sys.Fs } {
+    if !map_package.starts_with("/Game/") { return .None }
+    let rel = map_package[6u64..map_package.len()].clone()
+    for base in [roots.seekfree_root.clone(), roots.content_root.clone()] {
+        if base.is_empty() { continue }
+        if open_game_data(std.path.join(base, "$rel.umap")) is .Some(data) { return .Some(move data) }
+    }
+    let parts = rel.split("/")
+    let stem = parts[parts.len() - 1u64].clone()
+    for i in 0..roots.submaps_dirs.len() {
+        if open_game_data(std.path.join(roots.submaps_dirs[i].clone(), "$stem.umap")) is .Some(data) { return .Some(move data) }
+    }
+    .None
+}
+
+/// Package of the harvesting component class on map export `names` (leaf first, package last).
+/// @derived UE4.5 cooked map export UInstancedStaticMeshComponent::AttachedComponentClass (Maps/TheIslandSubMaps/B2_Near_WIP.umap)
+fn harvest_class_of(roots: ArkMapRoots, names: Vec<str>) -> str needs { std.sys.Fs } {
+    if names.len() < 2u64 { return "" }
+    let map_package = names[names.len() - 1u64].clone()
+    let .Some(data) = open_map_data(roots, map_package) else { return "" }
+    let files = Vec.new<GameDataFile>()
+    files.push(move data)
+    let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
+    for i in 0..pk.files[0].pkg.exports.len() {
+        if pk.files[0].pkg.name(pk.files[0].pkg.exports[i].object_name) != names[0] { continue }
+        let outer = pk.files[0].pkg.exports[i].outer
+        if names.len() > 2u64 && (outer <= 0i32 || pk.files[0].pkg.name(pk.files[0].pkg.exports[(outer - 1i32).to_u64()].object_name) != names[1]) { continue }
+        let .Some(props) = export_props(pk, 0u64, i) else { continue }
+        for p in 0..props.props.len() {
+            if pk.files[0].pkg.name(props.props[p].name) != "AttachedComponentClass" { continue }
+            if props.props[p].value is .Object { index } { return object_package(pk, 0u64, index) }
+        }
+    }
+    ""
+}
+
+/// Outer names of a registered object, leaf first, ending at its package.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30) outer chain
+fn outer_names(cache: NetGuidCache, guid: NetworkGuid) -> Vec<str> {
+    let out = Vec.new<str>()
+    let cur = guid
+    for _ in 0..12 {
+        let .Some(entry) = cache.get_cloned(cur) else { break }
+        out.push(entry.path_name.clone())
+        cur = entry.outer
+    }
+    out
+}
+
+/// Seconds inside the cooked window, spread by node and by how often it has been emptied.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50)
+pub fn respawn_delay(rule: HarvestRespawn, node_id: u32, depletion: u64) -> f32 {
+    let spread = ((node_id.to_u64().wrapping_mul(2654435761u64) ^ depletion.wrapping_mul(40503u64)) % 1000u64).to_u32().to_f32() / 1000.0f32
+    rule.min_secs + (rule.max_secs - rule.min_secs) * spread
+}
+
+/// Gives every node emptied since the last tick its component's own timer.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50)
+pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.foliage.pending_events.is_empty() { return }
+    let events = std.mem.take(mut srv.foliage.pending_events)
+    for i in 0..events.len() {
+        if !events[i].depleted || events[i].node_id == 0u32 { continue }
+        let node = (events[i].node_id - 1u32).to_u64()
+        if node >= srv.foliage.nodes.len() { continue }
+        let key = events[i].component_guid.val
+        if !srv.respawns.by_component.contains(key) {
+            let class_package = harvest_class_of(srv.respawns.roots, outer_names(srv.guid_cache, events[i].component_guid))
+            let rule: Option<HarvestRespawn> = if class_package.is_empty() { .None } else { load_harvest_respawn(srv.respawns.roots, class_package) }
+            if rule is .None { srv.not_1to1("resource-respawn:$key", "no cooked harvesting component; it regrows on the built-in timer") }
+            srv.respawns.by_component.insert(key, rule)
+        }
+        let found = srv.respawns.by_component.lookup(key)
+        if found is .Some(.Some(rule)) {
+            let delay = if rule.replenishes { respawn_delay(rule, events[i].node_id, srv.foliage.total_depletions) } else { std.f32.MAX }
+            srv.foliage.nodes[node].regrow_timer = delay
+            srv.respawns.holds.insert(events[i].node_id, rule)
+        }
+    }
+}
+
+/// A due node stays away while a survivor or a structure is inside its cooked hold-off distance.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode (ResourceNoReplenishRadius multipliers 1), UPrimalHarvestingComponent::MinPlayerDistanceReplenishing
+pub fn ArkServer.hold_crowded_respawns(mut srv: ArkServer, dt: f32) {
+    for d in 0..srv.foliage.depleted_indices.len() {
+        let ni = srv.foliage.depleted_indices[d].to_u64()
+        if srv.foliage.nodes[ni].regrow_timer > dt { continue }
+        let .Some(rule) = srv.respawns.holds.lookup(srv.foliage.nodes[ni].node_id) else { continue }
+        let x = srv.foliage.nodes[ni].x
+        let y = srv.foliage.nodes[ni].y
+        let held = false
+        for a in 0..srv.actors.len() {
+            if srv.actors.kind[a] != KIND_PLAYER || srv.actors.mode[a] == MODE_NONE { continue }
+            let dx = srv.actors.px[a] - x
+            let dy = srv.actors.py[a] - y
+            if dx * dx + dy * dy < rule.player_distance * rule.player_distance { held = true; break }
+        }
+        for s in 0..srv.structures.structures.len() {
+            if held || srv.structures.structures[s].destroyed { continue }
+            let dx = srv.structures.structures[s].x - x
+            let dy = srv.structures.structures[s].y - y
+            if dx * dx + dy * dy < rule.structure_distance * rule.structure_distance { held = true }
+        }
+        if held { srv.foliage.nodes[ni].regrow_timer = RESPAWN_RETRY_SECS }
+    }
+}
+
+/// Whether an emptied node is in reach, so the swing gives nothing rather than something else.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) returns once the instance is removed
+pub fn FoliageHarvestGrid.emptied_within(grid: FoliageHarvestGrid, x: f32, y: f32, z: f32, reach: f32) -> bool {
+    for d in 0..grid.depleted_indices.len() {
+        let n = grid.nodes[grid.depleted_indices[d].to_u64()]
+        let dx = n.x - x
+        let dy = n.y - y
+        let r = reach + n.radius
+        if dx * dx + dy * dy <= r * r && n.z - z <= 420.0f32 && z - n.z <= 420.0f32 { return true }
+    }
+    false
+}
+
+/// The waiting nodes, for the world save.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent depleted state, kept here as its own save objects
+pub fn FoliageHarvestGrid.depleted_nodes(grid: FoliageHarvestGrid) -> Vec<DepletedNode> {
+    let out = Vec.new<DepletedNode>()
+    for d in 0..grid.depleted_indices.len() {
+        let n = grid.nodes[grid.depleted_indices[d].to_u64()]
+        out.push(DepletedNode { x: n.x, y: n.y, z: n.z, remaining: n.regrow_timer })
+    }
+    out
+}
+
+/// Empties the nodes a save says are still waiting, matched by where they stand.
+/// @derived UE4.5 instanced foliage transforms are fixed by the cooked map
+pub fn ArkServer.restore_depleted_nodes(mut srv: ArkServer, saved: Vec<DepletedNode>) {
+    for i in 0..saved.len() {
+        let n = saved[i]
+        let .Some(ni) = srv.foliage.find_nearest_in_range(n.x, n.y, n.z, 5.0f32) else { continue }
+        srv.foliage.nodes[ni].depleted = 1u8
+        srv.foliage.nodes[ni].health = 0.0f32
+        srv.foliage.nodes[ni].regrow_timer = n.remaining
+        srv.foliage.depleted_indices.push(ni.to_u32())
+    }
+}
+
+pub const DEPLETED_NODE_CLASS: str = "BloodDepletedFoliageNode"
+
+/// One save object per waiting resource node, reusing the objects of earlier checkpoints.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld object list; the class is this server's own
+pub fn sync_depleted_nodes_into_save(mut save: ArkSave, mut idx: SavePatchIndex, nodes: Vec<DepletedNode>) {
+    let slots = Vec.new<u64>()
+    for oi in 0..save.objects.len() {
+        if save.name_of(save.objects[oi].class_name) == DEPLETED_NODE_CLASS { slots.push(oi) }
+    }
+    let cls = ws_intern_name_idx(mut save, mut idx, DEPLETED_NODE_CLASS)
+    while slots.len() < nodes.len() {
+        let at = save.objects.len()
+        let names = Vec.with_capacity<NameRef>(1u64)
+        names.push(NameRef { index: cls.index, instance: at.to_i32() + 1i32 })
+        save.objects.push(SaveObject {
+            guid: Guid { a: at.to_u32(), b: 0x0B1Du32, c: 0x5A7Eu32, d: 0x0009u32 },
+            class_name: cls, is_item: 0i32, names: move names, from_data_file: 0i32, data_file_index: 0i32,
+            location: .None, properties: Vec.new<SaveProperty>(), extra: Vec.new<u8>(), properties_offset: 0i32, trailing: 0i32,
+        })
+        slots.push(at)
+    }
+    for i in 0..slots.len() {
+        let at = slots[i]
+        let remaining = if i < nodes.len() {
+            save.objects[at].location = .Some(ActorTransform { x: nodes[i].x, y: nodes[i].y, z: nodes[i].z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+            nodes[i].remaining
+        } else { 0.0f32 }
+        ws_set_f32(mut save, mut idx, at, "RespawnRemaining", 0i32, remaining)
+    }
+}
+
+pub fn depleted_nodes_from_save(save: ArkSave) -> Vec<DepletedNode> {
+    let out = Vec.new<DepletedNode>()
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if save.name_of(obj.class_name) != DEPLETED_NODE_CLASS { continue }
+        let remaining = ws_read_f32(save, obj, "RespawnRemaining", 0i32) ?? 0.0f32
+        if remaining <= 0.0f32 { continue }
+        if obj.location is .Some(l) { out.push(DepletedNode { x: l.x, y: l.y, z: l.z, remaining }) }
+    }
+    out
+}

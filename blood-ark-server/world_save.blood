@@ -138,7 +138,7 @@ pub fn SavePatchIndex.from_save(save: ArkSave) -> SavePatchIndex {
     SavePatchIndex { names: move names, items: move items }
 }
 
-priv fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str) -> NameRef {
+fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str) -> NameRef {
     if idx.names.lookup(name) is .Some(found) {
         return NameRef { index: found, instance: 0i32 }
     }
@@ -184,7 +184,7 @@ priv fn ws_upsert_prop(
     }
 }
 
-priv fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
+fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "FloatProperty", arr_index, .None, ws_bytes_f32(v))
 }
 
@@ -267,7 +267,7 @@ priv fn ws_find_prop(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: 
     .None
 }
 
-priv fn ws_read_f32(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<f32> {
+fn ws_read_f32(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<f32> {
     match ws_find_prop(save, obj, prop_name, arr_index) {
         .Some(.Float { v }) => .Some(v.to_f32())
         .Some(.Int { v }) => .Some(v.to_f32())

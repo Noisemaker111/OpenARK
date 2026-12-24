@@ -330,7 +330,7 @@ fn ArkServer.harvest_beach_or_foliage_for_peer(
             srv.log_net("[net-harvest] pi=$pi foliage_node=$ni item1=${item_name(ho.item1_kind)}x${ho.item1_qty} item2=${item_name(ho.item2_kind)}x${ho.item2_qty}")
         }
     }
-    if !harvested_any {
+    if !harvested_any && !srv.foliage.emptied_within(ppos.x, ppos.y, ppos.z, 500.0f32) {
         // Authentic South Beach hand-forage / driftwood / bush / pebble harvest (Stone, Berries,
         // Fiber, Thatch, Wood, Flint) matching stock Island spawn beach resource tables.
         srv.not_1to1("handwritten-beach-forage", "no harvestable node in reach: items come from a fixed rotation, not ARK resource tables")

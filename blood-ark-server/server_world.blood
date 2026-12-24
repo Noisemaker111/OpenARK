@@ -138,6 +138,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.structures = move loaded_sw
     srv.world_events = move loaded_ev
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
+    srv.restore_depleted_nodes(depleted_nodes_from_save(parsed))
     srv.world_save = .Some(move parsed)
     // Snap walking actors to current collision ground height if terrain is loaded
     for i in 0..srv.actors.len() {
@@ -193,6 +194,7 @@ pub fn ArkServer.checkpoint_world_atomic(
         mut srv.structures.structures,
         mut srv.structures.death_bags,
     )
+    sync_depleted_nodes_into_save(mut base_save, mut patch_idx, srv.foliage.depleted_nodes())
     let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save_indexed(
         mut base_save,
         mut patch_idx,

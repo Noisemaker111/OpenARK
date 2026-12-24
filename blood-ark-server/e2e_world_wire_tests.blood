@@ -1,0 +1,237 @@
+/// Whistles, structure damage, repair, demolish with support collapse and resource respawn, seen
+/// by a headless stock-protocol client over loopback UDP.
+namespace blood_ark_server
+
+pub const WIRE_STRUCTURE_SLOTS: u64 = 4u64
+
+/// What the client has been sent since it joined.
+priv struct WireClient {
+    priv server: std.sys.SocketAddr
+    priv conn: NetConnection
+    priv pm: PackageMapClient
+    priv cache: NetGuidCache
+    priv pc: NetworkGuid
+    priv character: NetworkGuid
+    priv dino: NetworkGuid
+    priv dino_props: Vec<RepPropValue>
+    priv health: Vec<f32>
+    priv closed: Vec<bool>
+    priv items: u64
+    priv step: u64
+}
+
+/// One server frame, then everything the client can read from its socket.
+priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, dt: f32) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    w.step += 1u64
+    let _ = srv.step_simulation_tick(dt)
+    srv.tick_count += 1u64
+    srv.poll_udp(qfd, gfd, 2u64 + w.step / 30u64)
+    srv.replicate_tick(gfd)
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_dino = build_dino_character_layout()
+    let layout_wall = build_stock_structure_layout(false)
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(w.conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_type != CH_TYPE_ACTOR { continue }
+            let ch = b.ch_index
+            if ch >= CH_IDX_FIRST_STRUCTURE && ch < CH_IDX_FIRST_STRUCTURE + WIRE_STRUCTURE_SLOTS.to_u32() {
+                let k = (ch - CH_IDX_FIRST_STRUCTURE).to_u64()
+                if b.close { w.closed[k] = true; continue }
+                let props = layout_wall.default_values()
+                let _ = layout_wall.set_by_name(mut props, "ReplicatedHealth", .Float { v: w.health[k] })
+                let actor = if k < srv.structures.structures.len() { srv.structures.structures[k].actor_guid } else { NetworkGuid.invalid() }
+                let _ = try { process_actor_bunch(b, actor, false, layout_wall, pc_nc, mv_nc, mut props, mut w.pm, mut w.cache)?; true } catch { NetError { .. } => false }
+                if layout_wall.get_by_name(props, "ReplicatedHealth") is .Some(.Float { v }) { w.health[k] = v }
+            } else if ch == CH_IDX_FIRST_DINO {
+                let _ = try { process_actor_bunch(b, w.dino, false, layout_dino, pc_nc, mv_nc, mut w.dino_props, mut w.pm, mut w.cache)?; true } catch { NetError { .. } => false }
+            } else if ch == CH_IDX_PLAYER_CONTROLLER || ch == CH_IDX_SHOOTER_CHARACTER {
+                let decoded: Option<DecodedActorBunch> = if ch == CH_IDX_PLAYER_CONTROLLER {
+                    let pc_props = layout_pc.default_values()
+                    try { .Some(process_actor_bunch(b, w.pc, false, layout_pc, pc_nc, mv_nc, mut pc_props, mut w.pm, mut w.cache)?) } catch { NetError { .. } => .None }
+                } else {
+                    let char_props = layout_char.default_values()
+                    let subs = Vec.new<SubobjectDecodeTarget>()
+                    try { .Some(process_character_channel_bunch(b, w.character, NetworkGuid.invalid(), NetworkGuid.invalid(), false, layout_char, char_nc, mv_nc, inv_nc, mut char_props, mut subs, mut w.pm, mut w.cache)?) } catch { NetError { .. } => .None }
+                }
+                let .Some(dec) = decoded else { continue }
+                for j in 0..dec.blocks.len() {
+                    if dec.blocks[j] is .Rpc { rpc, .. } && (rpc.function_name == "ClientAddActorItem" || rpc.function_name == "ClientUpdateItemQuantity") {
+                        w.items += 1u64
+                    }
+                }
+            }
+        }
+        let out = w.conn.flush_net()
+        for i in 0..out.len() {
+            let _ = try { std.sys.Net.send_to(cfd, w.server, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+        }
+    }
+}
+
+priv fn wire_frames(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, n: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    for _ in 0..n { wire_frame(cfd, mut w, mut srv, qfd, gfd, FIXED_DT_30HZ) }
+}
+
+priv fn wire_pc(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, name: str, args: Vec<RepPropValue>) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, w.pc, build_player_controller_layout())
+    send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ch, build_player_controller_net_cache(), w.pc, name, args, mut w.pm, w.cache)?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
+}
+
+priv fn wire_whistle(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, name: str) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, w.character, build_shooter_character_layout())
+    send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ch, build_shooter_character_net_cache(), w.character, name, Vec.new<RepPropValue>(), mut w.pm, w.cache)?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
+}
+
+test "a headless client sees whistles, structure damage, repair, collapse and a node coming back" {
+    provide { std.sys.Host } {
+        let ran = try { play_world_wire()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn play_world_wire() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let qfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let gfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let cfd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let port = std.sys.Net.local_port(gfd)?
+    join_and_play(qfd, gfd, cfd, port)?
+}
+
+priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16) needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let server = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+    let srv = ArkServer.new("Wire", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    // A species with no constant of its own.
+    assert execute_rcon_command(mut srv, "Summon Dilo_Character_BP_C").starts_with("Summoned")
+    let dino_at = srv.actors.len() - 1u64
+    let dilo = srv.gameplay.species_id[dino_at]
+    assert dilo > DINO_SPECIES_LAST
+
+    let (conn, pm, cache, pc, character, dino) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, server, "Wirer", "76561198000000777", true)?
+    assert pc.is_valid() && character.is_valid() && dino.is_valid()
+    assert cache.get_cloned(srv.stock_guids.dino_archetype(dilo)) is .Some(_)
+    let w = WireClient {
+        server, conn: move conn, pm: move pm, cache: move cache, pc, character, dino,
+        dino_props: build_dino_character_layout().default_values(),
+        health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: 0u64,
+    }
+    for _ in 0..WIRE_STRUCTURE_SLOTS { w.health.push(-1.0f32); w.closed.push(false) }
+    let ai = srv.peers[0].player_actor_idx ?? 0u64
+    let layout_dino = build_dino_character_layout()
+
+    // Whistles: the tame stays put when told to, and its replicated movement changes on Follow.
+    srv.gameplay.is_tamed[dino_at] = 1u8
+    srv.gameplay.targeting_team[dino_at] = srv.gameplay.targeting_team[ai]
+    srv.actors.px[dino_at] = srv.actors.px[ai] - 400.0f32
+    srv.actors.py[dino_at] = srv.actors.py[ai]
+    wire_whistle(cfd, mut w, mut srv, qfd, gfd, "ServerCallStay")?
+    srv.actors.px[ai] = srv.actors.px[ai] + 1200.0f32
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 30u64)
+    let stayed_x = srv.actors.px[dino_at]
+    let stayed = layout_dino.get_by_name(w.dino_props, "ReplicatedMovement")
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 30u64)
+    assert srv.actors.px[dino_at] == stayed_x
+    wire_whistle(cfd, mut w, mut srv, qfd, gfd, "ServerCallFollow")?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 60u64)
+    assert srv.actors.px[dino_at] > stayed_x + 100.0f32
+    assert layout_dino.get_by_name(w.dino_props, "ReplicatedMovement") != stayed
+    wire_whistle(cfd, mut w, mut srv, qfd, gfd, "ServerCallStay")?
+
+    // Build a thatch foundation and a wall on it, hit the foundation, repair it, demolish it.
+    srv.actors.yaw[ai] = 0.0f32
+    let px = srv.actors.px[ai]
+    let py = srv.actors.py[ai]
+    let pz = srv.actors.pz[ai]
+    let rot = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let none = NetworkGuid.invalid()
+    for kind in [ITEM_THATCH_FOUNDATION, ITEM_THATCH_WALL] {
+        let (item, _, _) = srv.inventories[ai].add_item(kind, 1u32, -1i32)
+        let parent = if srv.structures.structures.is_empty() { none } else { srv.structures.structures[0].actor_guid }
+        let place = ServerRequestPlaceStructureArgs {
+            structure_index: 0i32, build_location: Vec3.new(px + 200.0f32, py, pz), build_rotation: rot, player_view_rotation: rot,
+            attach_to_pawn: none, dino_character: none, parent_structure: parent, place_using_item_id: item,
+            snapped: false, is_cheat: false, is_flipped: false, snap_point_cycle: 0i32,
+        }
+        wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerRequestPlaceStructure", place.to_rpc_args())?
+    }
+    assert srv.structures.structures.len() == 2u64
+    let full = srv.structures.structures[0].max_health
+    assert w.health[0] == full && w.health[1] > 0.0f32
+
+    let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerEquipPawnItem", encode_server_equip_pawn_item_args(hatchet))?
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 10u64)
+    let hurt = w.health[0]
+    assert hurt < full && hurt > 0.0f32
+
+    let (_, _, _) = srv.inventories[ai].add_item(ITEM_THATCH, 100u32, -1i32)
+    let (_, _, _) = srv.inventories[ai].add_item(ITEM_WOOD, 100u32, -1i32)
+    let (_, _, _) = srv.inventories[ai].add_item(ITEM_FIBER, 100u32, -1i32)
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerMultiUse", encode_server_multi_use_args(srv.structures.structures[0].actor_guid, MULTI_USE_REPAIR))?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 90u64)
+    assert w.health[0] > hurt
+
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerMultiUse", encode_server_multi_use_args(srv.structures.structures[0].actor_guid, MULTI_USE_DEMOLISH))?
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 10u64)
+    assert w.closed[0] && w.closed[1]
+
+    // A real rock from a cooked sublevel: empty it, get nothing more, and get it again after its
+    // cooked wait once nobody stands on it.
+    let sublevel = "Maps/TheIslandSubMaps/B2_Near_WIP"
+    let file = std.path.join(srv.respawns.roots.content_root.clone(), "$sublevel.umap")
+    let meshes = MeshCollisionCache.new()
+    let loaded: Option<LoadedUmap> = try {
+        .Some(load_umap_file_with_assets(file, "/Game/$sublevel", 1u64, srv.respawns.roots, 64u64, mut meshes, mut srv.guid_cache)?)
+    } catch { UmapError { .. } => .None }
+    let .Some(umap) = loaded else { assert false; return }
+    let .Some(rock) = first_harvestable(srv.respawns.roots, srv.guid_cache, umap.foliage_instances) else { assert false; return }
+    rock.x = srv.actors.px[ai] + 150.0f32
+    rock.y = srv.actors.py[ai]
+    rock.z = srv.actors.pz[ai]
+    let one = Vec.new<RawFoliageInstance>()
+    one.push(rock)
+    srv.foliage = FoliageHarvestGrid.from_raw_instances(one, FOLIAGE_DEFAULT_REGROW_SECS)
+    for _ in 0..200 {
+        if srv.foliage.nodes[0].depleted != 0u8 { break }
+        wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
+    }
+    assert srv.foliage.nodes[0].depleted == 1u8 && w.items > 0u64
+    let wait = srv.foliage.nodes[0].regrow_timer
+    let after_empty = w.items
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
+    assert w.items == after_empty
+
+    // Standing on it holds it off; walking away lets it back.
+    wire_frame(cfd, mut w, mut srv, qfd, gfd, wait + 1.0f32)
+    assert srv.foliage.nodes[0].depleted == 1u8
+    let back_x = srv.actors.px[ai]
+    srv.actors.px[ai] = back_x + 20000.0f32
+    wire_frame(cfd, mut w, mut srv, qfd, gfd, RESPAWN_RETRY_SECS + 1.0f32)
+    assert srv.foliage.nodes[0].depleted == 0u8
+    srv.actors.px[ai] = back_x
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
+    assert w.items > after_empty
+}
