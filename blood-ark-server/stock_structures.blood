@@ -106,5 +106,6 @@ pub fn structure_inventory_component_name(kind: u16) -> str {
     else if kind == STRUCT_TEK_GENERATOR { "PrimalInventoryBP_TekGenerator_C1" }
     else if kind == STRUCT_TEK_REPLICATOR { "PrimalInventoryBP_TekReplicator_C1" }
     else if kind == STRUCT_AUTO_TURRET_TEK { "PrimalInventoryBP_TurretTek_C1" }
+    else if cooked_station(kind) is .Some(st) { st.inventory_component.clone() }
     else { "PrimalInventory1" }
 }

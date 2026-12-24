@@ -55,6 +55,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.dino_registry.food = load_food_items(roots)
     srv.dino_registry.teams = load_team_rules(roots)
     srv.load_armor_rules()
+    srv.load_survivor_environment()
     srv.dino_ai.clear()
     for species in 0u16..=DINO_SPECIES_LAST {
         let ai: Option<DinoAi> = if species < DINO_SPECIES_FIRST { .None } else { load_dino_ai(roots, species_asset(species).bp_package, teams) }

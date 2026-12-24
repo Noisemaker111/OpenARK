@@ -1,0 +1,92 @@
+/// Survivor fall damage, breath and drowning, from the cooked survivor pawn and the stock
+/// character status component.
+namespace blood_ark_server
+
+pub struct SurvivorEnvironment {
+    /// Downward speed a survivor lands at without harm, and the damage per unit past it.
+    pub max_fall_speed: f32,
+    pub fall_damage_multiplier: f32,
+    /// Share of the capsule under water at which the survivor stops breathing.
+    pub submerged_depth: f32,
+    /// Highest point of each airborne survivor's current fall, by actor.
+    pub falls: Vec<(u64, f32)>,
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
+pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>() }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
+const OXYGEN_PER_SECOND_SUBMERGED: f32 = 3.0f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent UnsubmergedOxygenIncreaseSpeed (share of max)
+const OXYGEN_SHARE_PER_SECOND_BREATHING: f32 = 0.3f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SuffocationHealthPercentDecreaseSpeed (share of max)
+const DROWN_SHARE_PER_SECOND: f32 = 0.08f32
+
+/// @derived ShooterGame/Content PlayerPawnTest_Male MaxFallSpeed, FallDamageMultiplier, WaterSubmergedDepthThreshold
+fn ArkServer.load_survivor_environment(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    let pawn = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"
+    let speed = read_cooked_class_f32(roots, pawn, "MaxFallSpeed")
+    let multiplier = read_cooked_class_f32(roots, pawn, "FallDamageMultiplier")
+    let depth = read_cooked_class_f32(roots, pawn, "WaterSubmergedDepthThreshold")
+    if speed.is_none() || multiplier.is_none() || depth.is_none() {
+        srv.not_1to1("survivor-environment", "cooked survivor pawn values were not read: no fall damage or drowning")
+    }
+    srv.environment.max_fall_speed = speed ?? 0.0f32
+    srv.environment.fall_damage_multiplier = multiplier ?? 0.0f32
+    srv.environment.submerged_depth = depth ?? 0.0f32
+}
+
+/// One on-foot move: remembers the top of a fall and charges the landing. The speed is the free
+/// fall from that height, so packet timing does not change it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeFallingDamage (0x004faf90)
+fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) {
+    let at: Option<u64> = for i in 0..srv.environment.falls.len() {
+        let (who, _) = srv.environment.falls[i]
+        if who == ai { break .Some(i) }
+    } else { .None }
+    if mode == MODE_FALLING {
+        if at is .Some(i) {
+            let (_, top) = srv.environment.falls[i]
+            if z > top { srv.environment.falls[i] = (ai, z) }
+        } else {
+            srv.environment.falls.push((ai, z))
+        }
+        return
+    }
+    let .Some(i) = at else { return }
+    let (_, top) = srv.environment.falls.remove(i) catch { std.NotFound { .. } => return }
+    let limit = srv.environment.max_fall_speed
+    if mode == MODE_SWIMMING || top <= z || !(limit > 0.0f32) || srv.gameplay.is_dead[ai] != 0u8 { return }
+    let speed = std.f32.sqrt(2.0f32 * -GRAVITY_Z * (top - z))
+    if speed <= limit { return }
+    let damage = srv.environment.fall_damage_multiplier * (speed - limit) / limit
+    let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, damage, 0.0f32)
+}
+
+/// Breath runs out under water, then health; it comes back in the air.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus, APrimalCharacter::IsSubmerged (0x004d8870)
+pub fn ArkServer.step_survivor_environment(mut srv: ArkServer, dt: f32) {
+    let depth = srv.environment.submerged_depth
+    if !(depth > 0.0f32) { return }
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        let mouth = srv.actors.pz[ai] + (2.0f32 * depth - 1.0f32) * SURVIVOR_CAPSULE_HALF_HEIGHT
+        let max = srv.gameplay.max_oxygen[ai]
+        if srv.actors.mode[ai] == MODE_SWIMMING && srv.actors.water_z[ai] > mouth {
+            let left = srv.gameplay.oxygen[ai] - OXYGEN_PER_SECOND_SUBMERGED * dt
+            srv.gameplay.oxygen[ai] = if left > 0.0f32 { left } else { 0.0f32 }
+            if !(left > 0.0f32) {
+                let harm = DROWN_SHARE_PER_SECOND * srv.actors.max_health[ai] * dt
+                let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, harm, 0.0f32)
+            }
+        } else if srv.gameplay.oxygen[ai] < max {
+            let back = srv.gameplay.oxygen[ai] + OXYGEN_SHARE_PER_SECOND_BREATHING * max * dt
+            srv.gameplay.oxygen[ai] = if back < max { back } else { max }
+        }
+    }
+}

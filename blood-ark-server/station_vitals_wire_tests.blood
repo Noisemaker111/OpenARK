@@ -1,0 +1,156 @@
+/// Mortar and Pestle, Smithy and Fabricator crafting, fall damage, breath and drowning, driven by
+/// a headless stock-protocol client over loopback UDP.
+namespace blood_ark_server
+
+/// The first item the station lists that has a cooked recipe made wholly of catalog resources.
+priv fn station_recipe(mut srv: ArkServer, kind: u16) -> u16 {
+    for i in 0..srv.recipes.recipes.len() {
+        let r = srv.recipes.recipes[i]
+        if !srv.station_lists(kind.to_u64(), r.kind) { continue }
+        let known = true
+        for k in 0..r.ingredients.len() { if r.ingredients[k].kind == ITEM_NONE { known = false } }
+        if known { return r.kind }
+    }
+    ITEM_NONE
+}
+
+priv fn move_args(t: f32, at: Vec3, mode: u8) -> Vec<RepPropValue> {
+    ServerMoveArgs {
+        timestamp: t, in_accel: Vec3.zero(), client_loc: at, compressed_move_flags: 0u8,
+        client_roll: 0u8, view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: mode,
+    }.to_rpc_args()
+}
+
+test "over UDP stations craft from cooked recipes, and a survivor takes fall damage and drowns" {
+    provide { std.sys.Host } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd)
+    let _ = try {
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    let gport = std.sys.Net.local_port(gfd) catch { std.sys.IoError { .. } => { assert false; return } }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Stations UDP", "TheIsland", gport, spawn_dino_herd(1u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let (conn, pm, ccache, pc_guid, char_guid, _) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "Smith", "76561198000888003", false,
+    ) catch { std.sys.IoError { .. } => { assert false; return } }
+    let .Some(ai) = srv.peers[0].player_actor_idx else { assert false; return }
+    let pc_nc = build_player_controller_net_cache()
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout())
+    let team = srv.gameplay.targeting_team[ai]
+    let steam = srv.metadata[ai].steam_id
+
+    let polls = 3u64
+    let stations = [STRUCT_COOKED_STATION_FIRST, STRUCT_COOKED_STATION_FIRST + 1u16, STRUCT_COOKED_STATION_FIRST + 2u16]
+    for n in 0..3u64 {
+        let kind = stations[n]
+        let at = Vec3.new(srv.actors.px[ai] + 400.0f32 * (n + 1u64).to_f32(), srv.actors.py[ai], srv.actors.pz[ai])
+        let req = PlaceStructureRequest {
+            kind, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }
+        assert srv.structures.place_structure(req, "Smith", "Tribe of Smith", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        let si = srv.structures.structures.len() - 1u64
+        assert structure_kind_from_item_kind(structure_spec(kind).item_kind) == kind
+        let guid = srv.structures.structures[si].inv_guid
+        let want = station_recipe(mut srv, kind)
+        assert want != ITEM_NONE
+        let .Some(ri) = srv.recipes.index_of(want) else { assert false; return }
+        let _ = srv.inventories[ai].unlock_engram(want)
+        if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+            for k in 0..srv.recipes.recipes[ri].ingredients.len() {
+                let ing = srv.recipes.recipes[ri].ingredients[k]
+                let _ = inv.add_item(ing.kind, ing.qty, -1i32)
+            }
+            srv.structures.structures[si].inventory = .Some(move inv)
+        }
+        let crafted = srv.total_items_crafted
+        let toggled = if srv.container_processors[kind.to_u64()] is .Some(spec) { spec.can_toggle } else { false }
+        for attempt in 0..2u64 {
+            if attempt == 1u64 {
+                if !toggled { break }
+                // A fuel-burning station refuses while off, then crafts once lit with its fuel.
+                assert srv.total_items_crafted == crafted
+                if srv.container_processors[kind.to_u64()] is .Some(spec) {
+                    if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+                        let _ = inv.add_item(spec.fuels[0].kind, 2u32, -1i32)
+                        srv.structures.structures[si].inventory = .Some(move inv)
+                    }
+                    assert srv.structures.structures[si].toggle_processor(spec, false)
+                }
+            }
+            let _ = try {
+                let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerCraftItem", encode_server_craft_item_args(guid, ItemNetId { item_id1: want.to_u32(), item_id2: 0u32 }), mut pm, ccache)?
+                conn.send_bunch(move a)?
+                true
+            } catch { NetError { .. } => false }
+            send_ranged(cfd, game_addr, mut conn)
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+        }
+        assert srv.total_items_crafted == crafted + 1u64
+        let made = if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(want) } else { 0u32 }
+        assert made >= 1u32
+        assert srv.inventories[ai].count_kind(want) == 0u32
+    }
+    assert structure_spec(STRUCT_COOKED_STATION_FIRST + 2u16).max_health == 2500.0f32
+
+    // Walk up 12 m, fall, land: the cooked pawn takes 170 damage per 1130 cm/s past 1130 cm/s.
+    let char_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, build_shooter_character_layout())
+    let mv_nc = build_character_movement_net_cache()
+    let move_guid = srv.peers[0].move_comp_guid
+    let ground = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    // The stock resolver caps a single move's climb, so the last height repeats until reached.
+    let heights = [300.0f32, 600.0f32, 900.0f32, 1200.0f32, 1200.0f32, 1200.0f32, 1200.0f32, 900.0f32, 600.0f32, 300.0f32, 0.0f32]
+    srv.actors.health[ai] = 200.0f32
+    srv.actors.max_health[ai] = 200.0f32
+    let t = 1.0f32
+    for i in 0..11u64 {
+        t += 0.1f32
+        let mode = if i == 10u64 { MODE_WALKING } else { MODE_FALLING }
+        let to = Vec3.new(ground.x, ground.y, ground.z + heights[i])
+        let _ = try {
+            let (b, _) = char_ch.build_client_rpc_bunch(mv_nc, move_guid, "ServerMove", move_args(t, to, mode), mut pm, ccache)?
+            conn.send_bunch(move b)?
+            true
+        } catch { NetError { .. } => false }
+        send_ranged(cfd, game_addr, mut conn)
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+    }
+    let speed = std.f32.sqrt(2.0f32 * 980.0f32 * 1200.0f32)
+    let expected = 170.0f32 * (speed - 1130.0f32) / 1130.0f32
+    assert std.f32.abs(200.0f32 - srv.actors.health[ai] - expected) < 1.0f32
+
+    // Under water the breath lasts 100 / 3 seconds, then 8% of max health goes each second.
+    srv.actors.mode[ai] = MODE_SWIMMING
+    srv.actors.water_z[ai] = srv.actors.pz[ai] + 500.0f32
+    let hp = srv.actors.health[ai]
+    let full = srv.gameplay.max_oxygen[ai]
+    srv.step_survivor_environment(10.0f32)
+    assert std.f32.abs(srv.gameplay.oxygen[ai] - (full - 30.0f32)) < 0.1f32
+    assert srv.actors.health[ai] == hp
+    srv.step_survivor_environment(23.0f32)
+    assert srv.gameplay.oxygen[ai] > 0.0f32 && srv.actors.health[ai] == hp
+    srv.step_survivor_environment(1.0f32)
+    assert srv.gameplay.oxygen[ai] == 0.0f32
+    assert std.f32.abs(hp - srv.actors.health[ai] - 0.08f32 * srv.actors.max_health[ai]) < 0.1f32
+    let drowned = srv.actors.health[ai]
+    srv.actors.water_z[ai] = srv.actors.pz[ai]
+    srv.step_survivor_environment(1.0f32)
+    assert std.f32.abs(srv.gameplay.oxygen[ai] - 0.3f32 * full) < 0.1f32
+    assert srv.actors.health[ai] == drowned
+    }
+}

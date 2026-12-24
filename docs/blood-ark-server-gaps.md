@@ -23,7 +23,14 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Missing:
    the behaviour trees themselves, aggro build-up and decay (`AddToAggro` / `UpdateAggro`), attack
    choice past `AttackInfos[0]`, targeting desirability, pack and Blueprint overrides.
-4. **Survival stats**: temperature and insulation, encumbrance, stamina costs, buffs (`APrimalBuff`).
+4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
+   `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
+   Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
+   same container and fuel pipeline as the Forge (`station_crafting.blood`; their item and
+   structure rows come from `bun blood-ark-server/gen-gear.ts`). Missing: temperature and
+   insulation, the craft queue and craft time (crafting is instant), crafting speed bonuses,
+   water refill while submerged, SCUBA and other breathing buffs, encumbrance, stamina costs,
+   buffs (`APrimalBuff`). Falling follows the client's movement mode.
 5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
 
 ## RPC waves, in order

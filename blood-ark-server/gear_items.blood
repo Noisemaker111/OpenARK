@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 pub const ITEM_COOKED_GEAR_FIRST: u16 = 197u16
-pub const ITEM_COOKED_GEAR_LAST: u16 = 293u16
+pub const ITEM_COOKED_GEAR_LAST: u16 = 296u16
 
 /// One cooked item: `slot` is its `EPrimalEquipmentType` (255 for none), `family` 1 for a
 /// `ShooterWeapon_Instant` gun, 2 for a `ShooterWeapon_Projectile` launcher, 3 for a `PrimalWeaponBow`, then the base armor, durability and insulation stats.
@@ -117,5 +117,31 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
     if kind == 291u16 { return .Some(CookedGear { blueprint_path: "/Game/ScorchedEarth/Outfits/PrimalItemArmor_DesertClothPants.PrimalItemArmor_DesertClothPants_C", weight: 6.00f32, max_stack: 1u32, slot: 2u8, family: 0u8, armor: 40.00f32, durability: 45.00f32, hypothermal: 8.00f32, hyperthermal: 25.00f32 }) }
     if kind == 292u16 { return .Some(CookedGear { blueprint_path: "/Game/ScorchedEarth/Outfits/PrimalItemArmor_DesertClothShirt.PrimalItemArmor_DesertClothShirt_C", weight: 6.00f32, max_stack: 1u32, slot: 1u8, family: 0u8, armor: 40.00f32, durability: 45.00f32, hypothermal: 8.00f32, hyperthermal: 25.00f32 }) }
     if kind == 293u16 { return .Some(CookedGear { blueprint_path: "/Game/ScorchedEarth/WeaponHomingMissile/PrimalItemAmmo_RocketHomingMissile.PrimalItemAmmo_RocketHomingMissile_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 294u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_MortarAndPestle.PrimalItemStructure_MortarAndPestle_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 295u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_AnvilBench.PrimalItemStructure_AnvilBench_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 296u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Fabricator.PrimalItemStructure_Fabricator_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    .None
+}
+
+pub const STRUCT_COOKED_STATION_FIRST: u16 = 28u16
+pub const STRUCT_COOKED_STATION_LAST: u16 = 30u16
+
+/// One cooked crafting station structure; extents are zero where the Blueprint cooks none.
+pub struct CookedStation {
+    pub item_kind: u16
+    pub class_name: str
+    pub blueprint_path: str
+    pub inventory_component: str
+    pub health: f32
+    pub half_x: f32
+    pub half_y: f32
+    pub half_z: f32
+}
+
+/// @derived ShooterGame/Content PrimalEarth/Structures MortarAndPestle, StorageBox_AnvilBench, StorageBox_Fabricator Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem
+pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
+    if struct_kind == 28u16 { return .Some(CookedStation { item_kind: 294u16, class_name: "MortarAndPestle_C", blueprint_path: "/Game/PrimalEarth/Structures/MortarAndPestle.MortarAndPestle_C", inventory_component: "PrimalInventoryBP_MortarAndPestle_C1", health: 1000.00f32, half_x: 0.00f32, half_y: 0.00f32, half_z: 0.00f32 }) }
+    if struct_kind == 29u16 { return .Some(CookedStation { item_kind: 295u16, class_name: "StorageBox_AnvilBench_C", blueprint_path: "/Game/PrimalEarth/Structures/StorageBox_AnvilBench.StorageBox_AnvilBench_C", inventory_component: "PrimalInventoryBP_AnvilBench_C1", health: 1500.00f32, half_x: 40.00f32, half_y: 40.00f32, half_z: 30.00f32 }) }
+    if struct_kind == 30u16 { return .Some(CookedStation { item_kind: 296u16, class_name: "StorageBox_Fabricator_C", blueprint_path: "/Game/PrimalEarth/Structures/StorageBox_Fabricator.StorageBox_Fabricator_C", inventory_component: "PrimalInventoryBP_Fabricator_C1", health: 2500.00f32, half_x: 40.00f32, half_y: 40.00f32, half_z: 30.00f32 }) }
     .None
 }

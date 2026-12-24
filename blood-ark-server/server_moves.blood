@@ -90,6 +90,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         let (rp, blk) = (moved, adjusted)
         auth_pos = rp
         blocked = blk
+        srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai])
         auth_vel = auth_pos.sub(from).scale(30.0f32)
         let yaw = ((mv.view & 0xFFFFu32).to_f32()) * (360.0f32 / 65536.0f32)
 

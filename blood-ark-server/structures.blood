@@ -44,7 +44,7 @@ pub const STRUCT_CAMPFIRE: u16 = 23u16
 pub const STRUCT_FORGE: u16 = 24u16
 pub const STRUCT_COOKING_POT: u16 = 25u16
 pub const STRUCT_PRESERVING_BIN: u16 = 26u16
-pub const MAX_STRUCT_KIND: u16 = STRUCT_SLEEPING_BAG
+pub const MAX_STRUCT_KIND: u16 = STRUCT_COOKED_STATION_LAST
 
 pub const STRUCT_CAT_NONE: u8 = 0u8
 pub const STRUCT_CAT_FOUNDATION: u8 = 1u8
@@ -318,6 +318,14 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             is_walkable_surface: false, blocks_movement: true,
         }
     }
+    if cooked_station(kind) is .Some(st) {
+        return StructureSpec {
+            kind, item_kind: st.item_kind, category: STRUCT_CAT_STORAGE, tier: 1u8,
+            class_name: st.class_name.clone(), blueprint_path: st.blueprint_path.clone(),
+            max_health: st.health, half_x: st.half_x, half_y: st.half_y, half_z: st.half_z,
+            is_walkable_surface: false, blocks_movement: st.half_x > 0.0f32,
+        }
+    }
     StructureSpec {
         kind: STRUCT_NONE, item_kind: ITEM_NONE, category: STRUCT_CAT_NONE, tier: 0u8,
         class_name: "", blueprint_path: "", max_health: 0.0f32,
@@ -354,7 +362,12 @@ pub fn structure_kind_from_item_kind(item_kind: u16) -> u16 {
     else if item_kind == ITEM_FORGE { STRUCT_FORGE }
     else if item_kind == ITEM_COOKING_POT { STRUCT_COOKING_POT }
     else if item_kind == ITEM_PRESERVING_BIN { STRUCT_PRESERVING_BIN }
-    else { STRUCT_NONE }
+    else {
+        for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+            if cooked_station(k) is .Some(st) && st.item_kind == item_kind { return k }
+        }
+        STRUCT_NONE
+    }
 }
 
 pub fn structure_kind_from_class_name(cls_name: str) -> u16 {
