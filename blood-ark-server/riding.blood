@@ -26,7 +26,7 @@ pub const MOUNT_ATTACK_PRIMARY: u8 = 0u8
 pub const MOUNT_ATTACK_SECONDARY: u8 = 1u8
 
 pub fn is_saddle_item(kind: u16) -> bool {
-    kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE
+    (kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE) || cooked_saddle(kind).is_some()
 }
 
 pub fn saddle_species_for_item(kind: u16) -> u16 {
@@ -56,11 +56,12 @@ pub fn saddle_armor_for_item(kind: u16, durability: f32) -> f32 {
         return 0.0f32
     }
     let bonus = if durability > 100.0f32 { (durability - 100.0f32) * 0.5f32 } else { 0.0f32 }
-    25.0f32 + bonus
+    let base = match cooked_saddle(kind) { .Some(s) => s.armor, .None => 25.0f32 }
+    base + bonus
 }
 
 /// Per-species mounted movement, stamina, jump/fly, and combat/harvest profile.
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub struct MountProfile {
     pub species_id: u16
     pub rideable: bool
@@ -212,7 +213,7 @@ pub fn equip_dino_saddle(
     if !is_saddle_item(kind) {
         return .None
     }
-    if saddle_species_for_item(kind) != gp.species_id[dino_idx] {
+    if !saddle_fits(kind, gp.species_id[dino_idx], gp.ride_tag[dino_idx]) {
         return .None
     }
     let armor = saddle_armor_for_item(kind, dino_inv.items[slot].durability)
@@ -298,7 +299,7 @@ pub fn request_mount_dino(
     if gp.rider_actor_idx[dino_idx] >= 0i32 {
         return .Rejected { reason: "dino already has a rider" }
     }
-    let prof = mount_profile(gp.species_id[dino_idx])
+    let prof = ride_of(gp, dino_idx)
     if !prof.rideable {
         return .Rejected { reason: "species is not rideable" }
     }
@@ -351,7 +352,7 @@ pub fn request_dismount_dino(
         return .Rejected { reason: "rider is not mounted" }
     }
     let dino_idx = d_i32.to_u64()
-    let prof = mount_profile(gp.species_id[dino_idx])
+    let prof = ride_of(gp, dino_idx)
     let yaw_rad = actors.yaw[dino_idx] * (std.f32.PI / 180.0f32)
     let sign = if side_dir < 0i32 { -1.0f32 } else { 1.0f32 }
     // Perpendicular offset from dino heading
@@ -421,7 +422,7 @@ pub fn step_mounted_move(
     dt_raw: f32,
 ) -> MountedMoveResult {
     let dt = clamp_f32(finite_or_zero(dt_raw), MIN_TICK_TIME, 0.1f32)
-    let prof = mount_profile(gp.species_id[dino_idx])
+    let prof = ride_of(gp, dino_idx)
     let from = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
     let yaw = ((mv.view & 0xFFFFu32).to_f32()) * (360.0f32 / 65536.0f32)
     let flags = mv.compressed_move_flags
@@ -429,15 +430,16 @@ pub fn step_mounted_move(
     let stam = clamp_f32(finite_or_zero(actors.stamina[dino_idx]), 0.0f32, actors.max_stamina[dino_idx])
     let exhausted = actors.exhausted[dino_idx]
 
-    let wants_sprint = (flags & FLAG_SPRINT) != 0u8
-    let wants_jump = (flags & FLAG_JUMP) != 0u8
+    let loaded = mount_overloaded(gp, rider_idx, dino_idx)
+    let wants_sprint = !loaded && (flags & FLAG_SPRINT) != 0u8
+    let wants_jump = !loaded && (flags & FLAG_JUMP) != 0u8
     let can_sprint = wants_sprint && exhausted == 0u8 && stam > 0.5f32
     let took_off = false
     let landed = false
 
     // 1. Flight takeoff / landing transitions for flyers (`SPECIES_PTERO`)
     if prof.can_fly {
-        if mode != MODE_FLYING && (wants_jump || mv.client_movement_mode == MODE_FLYING) && exhausted == 0u8 && stam > 8.0f32 {
+        if mode != MODE_FLYING && (wants_jump || (!loaded && mv.client_movement_mode == MODE_FLYING)) && exhausted == 0u8 && stam > 8.0f32 {
             mode = MODE_FLYING
             stam = stam - prof.jump_stamina_cost
             if stam < 0.0f32 { stam = 0.0f32 }
@@ -461,7 +463,7 @@ pub fn step_mounted_move(
     }
     let max_step = max_spd * dt * 1.5f32 + 45.0f32
 
-    let req = mv.client_loc
+    let req = if loaded { from } else { mv.client_loc }
     let raw_delta = req.sub(from)
     let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
 
@@ -693,7 +695,7 @@ pub fn perform_mount_attack(
         return empty_mount_attack(attack_kind, SPECIES_DODO)
     }
     let sp_id = gp.species_id[dino_idx]
-    let prof = mount_profile(sp_id)
+    let prof = ride_of(gp, dino_idx)
     if gp.attack_cooldown[dino_idx] > 0.0f32 {
         return empty_mount_attack(attack_kind, sp_id)
     }

@@ -145,7 +145,7 @@ pub const ITEM_CANTEEN: u16 = 90u16
 pub const ITEM_TINTOBERRY: u16 = 91u16
 pub const ITEM_MEDICAL_BREW: u16 = 92u16
 pub const ITEM_PRESERVING_BIN: u16 = 93u16
-pub const MAX_ITEM_KIND: u16 = ITEM_SLEEPING_BAG
+pub const MAX_ITEM_KIND: u16 = ITEM_COOKED_SADDLE_LAST
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -596,7 +596,7 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             engram_level: 24i32, engram_points: 4i32,
         }
     }
-    if kind == ITEM_SIMPLE_BED || kind == ITEM_SLEEPING_BAG { return bed_item_spec(kind) }
+    if cooked_catalog_spec(kind) is .Some(cooked) { return cooked }
     if kind == ITEM_PARA_SADDLE {
         return ItemSpec {
             kind, blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_ParaSaddle.PrimalItemArmor_ParaSaddle_C",

@@ -248,6 +248,9 @@ pub struct ActorGameplay {
     pub saddle_armor: f32
     pub saddle_item_id1: u32
     pub saddle_item_id2: u32
+    /// Cooked riding numbers of a class beyond the built-in mounts, and its saddle tag.
+    pub ride: MountProfile
+    pub ride_tag: str
     pub is_female: u8
     pub mating_enabled: u8
     pub mating_progress: f32
@@ -337,6 +340,8 @@ pub fn make_actor_gameplay_row(
         saddle_armor: 0.0f32,
         saddle_item_id1: 0u32,
         saddle_item_id2: 0u32,
+        ride: mount_profile(st.species_id),
+        ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
         mating_enabled: 0u8,
         mating_progress: 0.0f32,

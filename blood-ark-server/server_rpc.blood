@@ -247,7 +247,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                         srv.gameplay.owner_actor_idx[dst_ai] = ai.to_i32()
                         sync_dino_inventory_to_soa(srv.inventories[dst_ai], mut srv.gameplay, dst_ai, srv.dino_rules)
                     } else if also_equip && is_saddle_item(moved.kind) && srv.gameplay.is_tamed[dst_ai] != 0u8 && srv.gameplay.targeting_team[dst_ai] == srv.gameplay.targeting_team[ai] {
-                        let _ = equip_dino_saddle(mut srv.inventories[dst_ai], mut srv.gameplay, dst_ai, moved.dst_id)
+                        srv.saddle_dino(dst_ai, moved.dst_id)
                     }
                 }
             }
@@ -591,7 +591,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     }
                     return
                 }
-                if request_mount_dino(mut srv.actors, mut srv.gameplay, ai, di) is .Mounted { .. } {
+                if srv.mount_dino(ai, di) {
                     srv.total_mounts += 1u64
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(for_obj, ViewTargetTransitionParams.instant()))
                 }

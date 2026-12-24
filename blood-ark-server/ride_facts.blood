@@ -1,0 +1,111 @@
+/// Which saddle fits which dino, and how any cooked dino moves and bites under a rider. The 7
+/// built-in mounts keep their table in `riding.blood`; every other class is read from its
+/// Blueprint the first time it is saddled or ridden.
+namespace blood_ark_server
+
+/// Beds and saddles, kept out of the hand-written catalog chain.
+/// @derived ShooterGame/Content PrimalItemArmor_*Saddle, PrimalItemStructure_Bed_Simple, PrimalItemStructure_SleepingBag_Hide
+pub fn cooked_catalog_spec(kind: u16) -> Option<ItemSpec> {
+    if kind == ITEM_SIMPLE_BED || kind == ITEM_SLEEPING_BAG { return .Some(bed_item_spec(kind)) }
+    let .Some(s) = cooked_saddle(kind) else { return .None }
+    .Some(ItemSpec {
+        kind, blueprint_path: s.blueprint_path.clone(),
+        weight_each: s.weight, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+        melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+        engram_level: 0i32, engram_points: 0i32,
+    })
+}
+
+/// Whether saddle `kind` goes on a dino of `species_id` whose cooked tag is `tag`.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanEquipWeapon, EquipRequiresExplicitOwnerTags against APrimalDinoCharacter::CustomTag
+pub fn saddle_fits(kind: u16, species_id: u16, tag: str) -> bool {
+    match cooked_saddle(kind) {
+        .Some(s) => !tag.is_empty() && s.tags.contains("|$tag|")
+        .None => saddle_species_for_item(kind) == species_id
+    }
+}
+
+/// How actor `i` handles under a rider.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeBasedOn riding movement from the dino's own CharacterMovementComponent
+pub fn ride_of(gp: ActorGameplay.SoA, i: u64) -> MountProfile {
+    if gp.species_id[i] <= DINO_SPECIES_LAST { mount_profile(gp.species_id[i]) } else { gp.ride[i] }
+}
+
+/// A Name default on a cooked Blueprint or its parents.
+/// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
+priv fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> Option<str> needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            for i in 0..props.props.len() {
+                if pkg.name(props.props[i].name) != prop { continue }
+                if props.props[i].value is .Name { v } { return .Some(pkg.name(v)) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    .None
+}
+
+/// Reads actor `di`'s saddle tag, and for a class beyond the built-in ones its riding numbers.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter bAllowRiding, CustomTag, RunningSpeedModifier, bIsFlyerDino
+pub fn ArkServer.prepare_ride(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
+    if di >= srv.gameplay.len() || srv.actors.kind[di] == KIND_PLAYER || !srv.gameplay.ride_tag[di].is_empty() { return }
+    let species = srv.gameplay.species_id[di]
+    let .Some(asset) = srv.dino_asset(species) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    let pkg = asset.bp_package.clone()
+    let tag = cooked_class_name(roots, pkg, "CustomTag") ?? (cooked_class_name(roots, pkg, "DinoNameTag") ?? "")
+    srv.gameplay.ride_tag[di] = move tag
+    if species <= DINO_SPECIES_LAST { return }
+    if !(read_cooked_class_bool(roots, pkg, "bAllowRiding") ?? false) { return }
+
+    let walk = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxWalkSpeed") ?? 600.0f32
+    let run = read_cooked_class_f32(roots, pkg, "RunningSpeedModifier") ?? SPRINT_SPEED_MULT
+    let fly = read_cooked_class_bool(roots, pkg, "bIsFlyerDino") ?? false
+    let jump_z = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "JumpZVelocity") ?? 0.0f32
+    let status = status_chain(roots, pkg)
+    let ai = load_dino_ai(roots, pkg, srv.dino_registry.teams) ?? DinoAi.unread()
+    let half = read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleHalfHeight") ?? 88.0f32
+    srv.not_1to1("ride-profile:${asset.class_name}", "saddle height is the capsule top, and ridden attack cooldown, secondary attack and harvest bonuses are not read")
+    srv.gameplay.ride[di] = MountProfile {
+        species_id: species, rideable: true, can_fly: fly, can_swim: false, can_jump: jump_z > 0.0f32,
+        walk_speed: walk, sprint_speed: walk * run,
+        fly_speed: if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 },
+        jump_z,
+        sprint_stamina_per_sec: -chain_f32(status, "RunningStaminaConsumptionRate", 0i32, -4.0f32),
+        fly_stamina_per_sec: if fly { -chain_f32(status, "SwimmingOrFlyingStaminaConsumptionRate", 0i32, -3.0f32) } else { 0.0f32 },
+        jump_stamina_cost: -chain_f32(status, "JumpStaminaConsumption", 0i32, -7.0f32),
+        saddle_height_cm: half,
+        capsule_radius: read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleRadius") ?? 34.0f32,
+        capsule_half_height: half,
+        primary_damage: ai.melee_damage, primary_range_cm: ai.attack_range, primary_cooldown: 1.0f32, primary_stamina_cost: 0.0f32,
+        secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 1.0f32, secondary_stamina_cost: 0.0f32,
+        secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
+        tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 1.0f32,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::Use equipping a dino's saddle slot
+pub fn ArkServer.saddle_dino(mut srv: ArkServer, di: u64, item_id: ItemNetId) needs { std.sys.Fs } {
+    srv.prepare_ride(di)
+    let _ = equip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di, item_id)
+}
+
+/// Whether actor `rider` got onto dino `di`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse ride entry
+pub fn ArkServer.mount_dino(mut srv: ArkServer, rider: u64, di: u64) -> bool needs { std.sys.Fs } {
+    srv.prepare_ride(di)
+    request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }
+}
+
+/// A mount carrying more than its weight stat does not move.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent encumbrance: weight above MaxStatusValues[7] immobilises
+pub fn mount_overloaded(gp: ActorGameplay.SoA, rider: u64, dino: u64) -> bool {
+    gp.max_weight[dino] > 0.0f32 && gp.weight[dino] + gp.weight[rider] > gp.max_weight[dino]
+}

@@ -370,8 +370,8 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
                 gp.melee_damage_mult[i] = if p.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + p.melee_taming_multiplier * eff) } else { melee }
                 if gp.taming_team_id[i] > 0i32 {
                     gp.targeting_team[i] = gp.taming_team_id[i]
-                } else {
-                    gp.targeting_team[i] = TEAM_PLAYER_BASE + 1i32
+                } else if gp.owner_actor_idx[i] >= 0i32 {
+                    gp.targeting_team[i] = gp.targeting_team[gp.owner_actor_idx[i].to_u64()]
                 }
                 gp.follow_target_idx[i] = gp.owner_actor_idx[i]
                 gp.target_actor_idx[i] = -1i32

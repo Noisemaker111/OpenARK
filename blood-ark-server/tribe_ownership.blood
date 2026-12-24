@@ -35,15 +35,16 @@ fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) {
         .Some(t) => srv.tribes.tribe_name_for_id(t) ?? "Tribe of $name"
         .None => "Tribe of $name"
     }
-    // Worlds written before survivors had their own team hold everything on team 1.
-    srv.move_personal_property(pi, 1i32, team, tribe_name.clone())
+    // A world written before teams came from the Steam ID holds their property on the row's old team.
+    let was = srv.gameplay.targeting_team[ai]
+    if srv.tribes.find_tribe_idx(was) is .None { srv.move_personal_property(pi, was, team, tribe_name.clone(), true) }
     srv.gameplay.targeting_team[ai] = team
     if ai < srv.metadata.len() { srv.metadata[ai].tribe_name = move tribe_name }
 }
 
 /// Hands this survivor's own structures and tames on team `from` to team `to`.
 /// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeData transfers the joiner's structures and dinos
-priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32, to: i32, tribe_name: str) {
+priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32, to: i32, tribe_name: str, own_tames_only: bool) {
     let steam_id = srv.peers[pi].handshake.steam_id
     if from == to { return }
     let moved_structures = false
@@ -57,7 +58,7 @@ priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32,
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     for di in 0..srv.gameplay.len() {
         if di == ai || srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
-        if from == 1i32 && srv.gameplay.owner_actor_idx[di] != ai.to_i32() { continue }
+        if own_tames_only && srv.gameplay.owner_actor_idx[di] != ai.to_i32() { continue }
         srv.gameplay.targeting_team[di] = to
         srv.gameplay.taming_team_id[di] = to
         if di < srv.metadata.len() { srv.metadata[di].tribe_name = tribe_name.clone() }
@@ -72,7 +73,7 @@ fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, team: i32, 
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.len() { return }
     let was = srv.gameplay.targeting_team[ai]
-    if srv.tribes.find_tribe_idx(team) is .Some(_) { srv.move_personal_property(pi, was, team, tribe_name.clone()) }
+    if srv.tribes.find_tribe_idx(team) is .Some(_) { srv.move_personal_property(pi, was, team, tribe_name.clone(), false) }
     srv.gameplay.targeting_team[ai] = team
     if ai < srv.metadata.len() {
         srv.metadata[ai].tribe_name = tribe_name.clone()

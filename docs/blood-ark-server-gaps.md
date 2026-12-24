@@ -12,8 +12,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 1. **Wild dino spawning** (`ANPCZoneManager`, 26 symbols; nothing in Blood reads spawn zones). A fresh map has no wildlife of its own.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
-   a class with no cooked Blueprint stays in the save and is not shown. Mating, eggs, saddles and
-   mounted riding still exist only for the 14 built-in species.
+   a class with no cooked Blueprint stays in the save and is not shown. Mating and eggs still exist
+   only for the 14 built-in species.
 
 Actor relevancy: dinos, structures and other survivors inside their cooked net cull distance are
 replicated, nearest first, and dropped after stock's 5 s relevancy timeout (`relevancy.blood`,
@@ -33,6 +33,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 Whistles (follow, stay, move, attack, stance) work for a survivor's own tames (`dino_orders.blood`).
 Mounts cannot attack or fly from a real client, and order groups are missing. Also in this wave:
 stamina, encumbrance, flyer take-off and landing.
+
+Any cooked saddle goes on the dino whose `CustomTag` it names (`saddle_items.blood`, rebuilt with
+`bun blood-ark-server/gen-saddles.ts`), and a class beyond the 7 built-in mounts is ridden with its
+cooked speeds, capsule, jump, stamina costs and bite (`ride_facts.blood`). A mount carrying more than
+its weight stat does not move. Missing: the cooked saddle socket (the rider sits at the capsule top),
+ridden attack cooldown, secondary attacks and harvest bonuses, swimming, partial encumbrance slowdown,
+and platform saddle building. The 7 built-in mounts keep their hand-written numbers.
 
 - `APrimalDinoCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestAttack, RequestBraking, RequestToggleFlight, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
@@ -87,8 +94,7 @@ no harvesting component is still harvestable on a built-in timer.
 
 ### 5. Tribes, alliances and social (20 RPCs)
 
-A lone survivor is a team of one (before, every new survivor shared team 1 and could use each other's
-bases). Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
+A lone survivor's team comes from their Steam ID. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
 membership survives a restart (`tribe_ownership.blood`). Invite, accept and kick still use a Blood-only
 command that a stock client never sends; stock invitations are unported. Ranks, promotion, removal,
 rename, alliances, war and the tribe log are missing. Also in this wave: Tribe log entries from kills, tames and demolishes; tribe government options.

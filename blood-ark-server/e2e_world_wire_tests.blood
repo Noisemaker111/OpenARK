@@ -614,4 +614,10 @@ priv fn tribe_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u16, di
     srv.sync_peer_tribe_membership(0u64, solo, "Tribe of Joiner")
     assert srv.gameplay.targeting_team[ai] == solo && srv.structures.structures[0].owner_tribe_id == tid
     assert !is_structure_friendly(srv.structures.structures[0], solo, steam_id)
+
+    // A world saved with an older team number is brought to their own team when they join.
+    srv.structures.structures[0].owner_tribe_id = TEAM_PLAYER_BASE + 7i32
+    srv.gameplay.targeting_team[ai] = TEAM_PLAYER_BASE + 7i32
+    srv.assign_player_team(0u64, ai)
+    assert srv.gameplay.targeting_team[ai] == solo && srv.structures.structures[0].owner_tribe_id == solo
 }

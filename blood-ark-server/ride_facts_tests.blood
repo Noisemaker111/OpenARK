@@ -1,0 +1,66 @@
+/// A cooked dino with no table row of its own: saddled and ridden from its Blueprint.
+namespace blood_ark_server
+
+test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, and stops when overloaded" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Ride", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        assert execute_rcon_command(mut srv, "Summon Stego_Character_BP_C").starts_with("Summoned")
+        let di = srv.actors.len() - 1u64
+        let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+        let ai = srv.actors.len()
+        srv.actors.push(WorldActor {
+            actor_id: 900u32, px: srv.actors.px[di] + 200.0f32, py: srv.actors.py[di], pz: srv.actors.pz[di], vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+            health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: srv.actors.pz[di], water_z: -200.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, 0.0f32, 0.0f32, 0.0f32, 1i32, true, 900u32))
+        srv.gameplay.is_tamed[di] = 1u8
+        srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[ai]
+
+        let stego = item_kind_from_blueprint_name("PrimalItemArmor_StegoSaddle_C")
+        let raptor = ITEM_RAPTOR_SADDLE
+        assert cooked_saddle(stego).is_some()
+        while srv.inventories.len() <= di { srv.inventories.push(ActorInventory.new(srv.inventories.len(), NetworkGuid.invalid(), 500.0f32)) }
+        srv.prepare_ride(di)
+        assert srv.gameplay.ride_tag[di] == "Stego"
+        let prof = ride_of(srv.gameplay, di)
+        assert prof.rideable && prof.walk_speed == 170.0f32 && prof.sprint_speed == 170.0f32 * 2.75f32
+        assert prof.sprint_stamina_per_sec > 0.0f32
+
+        let inv = ActorInventory.new(di, NetworkGuid.invalid(), 500.0f32)
+        let (wrong, _, _) = inv.add_item(raptor, 1u32, -1i32)
+        let (right, _, _) = inv.add_item(stego, 1u32, -1i32)
+        assert equip_dino_saddle(mut inv, mut srv.gameplay, di, wrong).is_none()
+        srv.inventories[di] = move inv
+        let (in_dino, _, _) = srv.inventories[di].add_item(stego, 1u32, -1i32)
+        srv.gameplay.ride_tag[di] = ""
+        srv.saddle_dino(di, in_dino)
+        assert srv.gameplay.saddle_item_kind[di] == stego
+        assert srv.mount_dino(ai, di)
+
+        let mv = ServerMoveArgs {
+            timestamp: 1.0f32, in_accel: Vec3.new(1.0f32, 0.0f32, 0.0f32),
+            client_loc: Vec3.new(srv.actors.px[di] + 10.0f32, srv.actors.py[di], srv.actors.pz[di]),
+            compressed_move_flags: 0u8, client_roll: 0u8, view: 0u32, client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: MODE_WALKING,
+        }
+        let col = CollisionWorld.build_island_beach_fixture()
+        let sw = StructureWorld.new()
+        srv.actors.px[di] = 300.0f32
+        srv.actors.py[di] = 0.0f32
+        srv.actors.pz[di] = col.ground_z_at(300.0f32, 0.0f32, 500.0f32, 0.0f32)
+        mv.client_loc = Vec3.new(310.0f32, 0.0f32, srv.actors.pz[di])
+        let x0 = srv.actors.px[di]
+        let _ = step_mounted_move(mut srv.actors, mut srv.gameplay, col, sw, ai, di, mv, FIXED_DT_30HZ)
+        assert srv.actors.px[di] > x0
+        srv.gameplay.weight[ai] = srv.gameplay.max_weight[di] + 1.0f32
+        let x1 = srv.actors.px[di]
+        let pushed = mv
+        pushed.client_loc = Vec3.new(x1 + 10.0f32, srv.actors.py[di], srv.actors.pz[di])
+        let _ = step_mounted_move(mut srv.actors, mut srv.gameplay, col, sw, ai, di, pushed, FIXED_DT_30HZ)
+        assert srv.actors.px[di] == x1
+    }
+}
