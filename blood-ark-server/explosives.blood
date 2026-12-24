@@ -44,6 +44,7 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
     }
 }
 
+/// @derived ShooterGame/Content PrimalEarth/Structures/C4Charge (PrimalStructureExplosive)
 priv fn is_charge(kind: u16) -> bool {
     if cooked_station(kind) is .Some(st) { st.role == ROLE_EXPLOSIVE } else { false }
 }
