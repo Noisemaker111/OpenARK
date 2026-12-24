@@ -164,3 +164,27 @@ priv fn meat_timer(srv: ArkServer, now: f64) -> (f64, f64) {
     }
     (0.0, 0.0)
 }
+
+test "food keeps spoiling while uploaded and never comes back fresh" {
+    provide { std.sys.Host } {
+        let book = load_spoil_book(find_ark_content_roots(""))
+        let mods = WorkshopModState.empty()
+        let src = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
+        let _ = src.add_item(ITEM_RAW_MEAT, 5u32, -1i32)
+        assert src.refresh_spoiling(book, SpoilProfile.none(), true, 1000.0, mods)
+        // 400 of the 600 s period left, uploaded at UTC 50000.
+        let sent = snapshot_inventory_for_cluster(src, 1200.0, 50_000.0)
+        assert sent[0].spoil_utc == 50_400.0 && sent[0].spoil_period == 600.0
+
+        // Another server, another world clock, 100 s later: 300 s remain.
+        let soon = ActorInventory.new(2u64, NetworkGuid.invalid(), 100.0f32)
+        restore_inventory_from_cluster(mut soon, sent, 9000.0, 50_100.0)
+        assert soon.items[0].next_spoil == 9300.0 && soon.items[0].last_spoil == 600.0
+
+        // 1000 s later two units have turned, exactly as if it had stayed.
+        let late = ActorInventory.new(3u64, NetworkGuid.invalid(), 100.0f32)
+        restore_inventory_from_cluster(mut late, sent, 9000.0, 51_001.0)
+        assert late.refresh_spoiling(book, SpoilProfile.none(), true, 9000.0, mods)
+        assert late.count_kind(ITEM_RAW_MEAT) == 3u32 && late.count_kind(ITEM_SPOILED_MEAT) == 2u32
+    }
+}

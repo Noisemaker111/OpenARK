@@ -35,10 +35,6 @@ pub const TEMPER_AGGRESSIVE: u8 = 2u8
 
 pub const SPECIES_PLAYER: u16 = 0u16
 pub const SPECIES_DODO: u16 = 1u16
-/// Cooked `DinoCharacterStatusComponent_BP_Dodo` `BaseFoodConsumptionRate` x
-/// `ProneWaterFoodConsumptionMultiplier` (`openark sim tame --dino Dodo --preset stock`), so a
-/// knocked-out Dodo gets hungry enough to eat before it wakes.
-pub const DODO_ASLEEP_FOOD_DRAIN_PER_SEC: f32 = 2.5f32
 pub const SPECIES_PARASAUR: u16 = 2u16
 pub const SPECIES_TRIKE: u16 = 3u16
 pub const SPECIES_RAPTOR: u16 = 4u16
@@ -893,6 +889,9 @@ pub struct ActorGameplay {
     pub taming_affinity: f32
     pub required_tame_affinity: f32
     pub taming_effectiveness: f32
+    /// Stock `TameIneffectivenessModifier`; effectiveness is derived from it.
+    pub tame_ineffectiveness: f32
+    pub tame: TameParams
     pub tame_food_count: u32
     pub tame_food_affinity: f32
     pub tame_food_value: f32
@@ -978,6 +977,8 @@ pub fn make_actor_gameplay_row(
         taming_affinity: 0.0f32,
         required_tame_affinity: st.required_tame_affinity,
         taming_effectiveness: 1.0f32,
+        tame_ineffectiveness: 0.0f32,
+        tame: TameParams.native(),
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,
         tame_food_value: 0.0f32,
@@ -1133,8 +1134,12 @@ pub fn apply_damage_and_torpor(
 
     // If hit while already unconscious and being tamed, degrade taming effectiveness (stock ASE rule).
     if gp.unconscious[victim_idx] != 0u8 && dmg > 0.0f32 {
-        let eff = gp.taming_effectiveness[victim_idx] - (dmg / (actors.max_health[victim_idx] + 1.0f32)) * 0.5f32
-        gp.taming_effectiveness[victim_idx] = if eff < 0.05f32 { 0.05f32 } else { eff }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::TakeDamage
+        let p = gp.tame[victim_idx]
+        if gp.is_tamed[victim_idx] == 0u8 && actors.max_health[victim_idx] > 0.0f32 {
+            gp.tame_ineffectiveness[victim_idx] = gp.tame_ineffectiveness[victim_idx] + dmg / actors.max_health[victim_idx] * p.damage_ineffectiveness
+            gp.taming_effectiveness[victim_idx] = p.effectiveness(gp.tame_ineffectiveness[victim_idx])
+        }
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
@@ -1356,8 +1361,9 @@ pub fn step_ai_and_status_tick(
         }
 
         // 1a. Food, water, oxygen & health regeneration ticks
-        let asleep_dodo = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.species_id[i] == SPECIES_DODO
-        let drain_rate = if asleep_dodo { DODO_ASLEEP_FOOD_DRAIN_PER_SEC } else { gp.food_drain_rate[i] }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier
+        let asleep = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.tame[i].asleep_food_drain >= 0.0f32
+        let drain_rate = if asleep { gp.tame[i].asleep_food_drain } else { gp.food_drain_rate[i] }
         let food = gp.food[i] - drain_rate * mults.food_drain_mult * dt
         if food < 0.0f32 { food = 0.0f32 }
         gp.food[i] = food
@@ -1383,7 +1389,11 @@ pub fn step_ai_and_status_tick(
 
         // 1b. Torpor decay & unconscious / wakeup state machine
         if gp.torpor[i] > 0.0f32 {
-            let t_drain = gp.torpor_drain_rate[i] * mults.torpor_drain_mult * dt
+            // Stock slows the recovery of a higher max torpor less than linearly.
+            // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
+            let exponent = if gp.unconscious[i] == 0u8 { 0.625f32 } else if gp.is_tamed[i] == 0u8 { 0.525f32 } else { 1.0f32 }
+            let scale = if gp.tame[i].torpor_scale == 1.0f32 { 1.0f32 } else { std.f32.pow(gp.tame[i].torpor_scale, exponent) }
+            let t_drain = gp.torpor_drain_rate[i] * scale * mults.torpor_drain_mult * dt
             let nt = gp.torpor[i] - t_drain
             if nt <= 0.0f32 {
                 gp.torpor[i] = 0.0f32
@@ -1392,6 +1402,14 @@ pub fn step_ai_and_status_tick(
                     gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                     gp.ai_state_timer[i] = 1.5f32
                     counters.wakeups += 1u32
+                    // Waking up wild loses the whole tame.
+                    // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterUnsleeped
+                    if gp.is_tamed[i] == 0u8 {
+                        gp.taming_affinity[i] = 0.0f32
+                        gp.taming_team_id[i] = 0i32
+                        gp.tame_ineffectiveness[i] = 0.0f32
+                        gp.taming_effectiveness[i] = 1.0f32
+                    }
                 }
             } else {
                 gp.torpor[i] = nt
@@ -1429,30 +1447,38 @@ pub fn step_ai_and_status_tick(
             actors.vy[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
 
-            if gp.is_tamed[i] == 0u8 && gp.tame_food_count[i] > 0u32 && gp.eat_cooldown[i] <= 0.0f32 {
-                let hunger = gp.max_food[i] - gp.food[i]
-                let bite_val = if gp.tame_food_value[i] > 0.0f32 { gp.tame_food_value[i] } else { 20.0f32 }
-                if hunger >= bite_val {
+            // One feeding attempt per cooked interval; an empty inventory drains affinity.
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerSleepingTick, APrimalDinoCharacter::GetBestInventoryFoodItem
+            if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 {
+                let p = gp.tame[i]
+                gp.eat_cooldown[i] = p.consume_interval
+                if gp.tame_food_count[i] == 0u32 {
+                    let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * p.no_food_decay
+                    gp.taming_affinity[i] = if left > 0.0f32 { left } else { 0.0f32 }
+                } else if gp.tame_food_affinity[i] > 0.0f32 && gp.tame_food_value[i] <= gp.max_food[i] - gp.food[i] {
                     gp.tame_food_count[i] = gp.tame_food_count[i] - 1u32
                     gp.tame_bites_consumed[i] = gp.tame_bites_consumed[i] + 1u32
-                    let next_food = gp.food[i] + bite_val
+                    let next_food = gp.food[i] + gp.tame_food_value[i]
                     gp.food[i] = if next_food > gp.max_food[i] { gp.max_food[i] } else { next_food }
-                    let aff_gain = gp.tame_food_affinity[i] * mults.taming_speed_mult * (0.5f32 + 0.5f32 * gp.taming_effectiveness[i])
-                    gp.taming_affinity[i] = gp.taming_affinity[i] + aff_gain
-                    gp.eat_cooldown[i] = 0.25f32
+                    let gain = gp.tame_food_affinity[i] * mults.taming_speed_mult * 4.0f32
+                    gp.taming_affinity[i] = gp.taming_affinity[i] + gain
+                    gp.tame_ineffectiveness[i] = gp.tame_ineffectiveness[i] + p.ineffectiveness_by_affinity / gain
+                    gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
                     counters.tame_bites_eaten += 1u32
 
                     if gp.taming_affinity[i] >= gp.required_tame_affinity[i] {
-                        // Taming complete! Assign tribe ownership, bonus levels, wake up into TamedFollow!
+                        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed, UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600)
+                        let eff = gp.taming_effectiveness[i]
                         gp.is_tamed[i] = 1u8
                         gp.unconscious[i] = 0u8
                         gp.torpor[i] = 0.0f32
                         gp.taming_affinity[i] = gp.required_tame_affinity[i]
-                        let bonus_lvls = ((gp.base_level[i].to_f32() * 0.5f32) * gp.taming_effectiveness[i]).to_u16()
-                        gp.extra_level[i] = gp.extra_level[i] + bonus_lvls
-                        actors.max_health[i] = actors.max_health[i] * (1.0f32 + 0.2f32 * gp.taming_effectiveness[i])
+                        gp.extra_level[i] = gp.extra_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_u16()
+                        let hp = actors.max_health[i] * p.health_multiplier + p.health_add
+                        actors.max_health[i] = if p.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + p.health_taming_multiplier * eff) } else { hp }
                         actors.health[i] = actors.max_health[i]
-                        gp.melee_damage_mult[i] = gp.melee_damage_mult[i] * (1.0f32 + 0.17f32 * gp.taming_effectiveness[i])
+                        let melee = gp.melee_damage_mult[i] + p.melee_add
+                        gp.melee_damage_mult[i] = if p.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + p.melee_taming_multiplier * eff) } else { melee }
                         if gp.taming_team_id[i] > 0i32 {
                             gp.targeting_team[i] = gp.taming_team_id[i]
                         } else {

@@ -81,7 +81,7 @@ priv fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move in
             if i < srv.gameplay.len() {
                 srv.gameplay.weight[i] = inv.total_weight_modded(srv.workshop_mods)
                 if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
-                    sync_dino_inventory_to_soa(inv, mut srv.gameplay, i)
+                    sync_dino_inventory_to_soa(inv, mut srv.gameplay, i, srv.dino_rules)
                 }
             }
             srv.inventories[i] = move inv

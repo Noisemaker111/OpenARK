@@ -1563,39 +1563,38 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     .Struct { fields: move fields }
 }
 
+/// The item in `inv` that the dino's cooked food table rates highest.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem
+priv fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
+    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
+    for i in 0..inv.items.len() {
+        for f in 0..foods.len() {
+            if foods[f].kind == inv.items[i].kind && foods[f].affinity > best.affinity { best = foods[f] }
+        }
+    }
+    best
+}
+
 /// Syncs edible taming food in a dino's `ActorInventory` with its `ActorGameplay.SoA` taming columns
 /// (called before `step_ai_and_status_tick`), and drains any bites consumed during the tick back out
-/// of the `ActorInventory` (called after `step_ai_and_status_tick`).
-pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64) {
+/// of the `ActorInventory` (called after `step_ai_and_status_tick`). `rules` is indexed by species.
+pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
     if actor_idx >= gp.len() {
         return
     }
-    let is_carn = gp.temperament[actor_idx] == TEMPER_AGGRESSIVE
-    let best_kind = ITEM_NONE
-    let best_aff = 0.0f32
-    let best_food = 0.0f32
-    let total_qty = 0u32
-    for i in 0..inv.items.len() {
-        let sp = item_spec(inv.items[i].kind)
-        let ok_diet = if is_carn { sp.is_carnivore_food } else { sp.is_herbivore_food }
-        if ok_diet && sp.tame_affinity > 0.0f32 {
-            if sp.tame_affinity > best_aff {
-                best_kind = sp.kind
-                best_aff = sp.tame_affinity
-                best_food = sp.food_restore
-            }
-        }
+    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
+    let species = gp.species_id[actor_idx].to_u64()
+    if species < rules.len() {
+        if rules[species] is .Some(r) { best = best_tame_food(inv, r.foods) }
     }
-    if best_kind != ITEM_NONE {
-        total_qty = inv.count_kind(best_kind)
-    }
+    let total_qty = if best.kind != ITEM_NONE { inv.count_kind(best.kind) } else { 0u32 }
     gp.tame_food_count[actor_idx] = total_qty
-    gp.tame_food_affinity[actor_idx] = best_aff
-    gp.tame_food_value[actor_idx] = best_food
+    gp.tame_food_affinity[actor_idx] = best.affinity
+    gp.tame_food_value[actor_idx] = best.food
     gp.weight[actor_idx] = inv.total_weight()
 }
 
-pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64) {
+pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
     if actor_idx >= gp.len() {
         return
     }
@@ -1604,16 +1603,10 @@ pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorG
         return
     }
     gp.tame_bites_consumed[actor_idx] = 0u32
-    let is_carn = gp.temperament[actor_idx] == TEMPER_AGGRESSIVE
     let best_kind = ITEM_NONE
-    let best_aff = 0.0f32
-    for i in 0..inv.items.len() {
-        let sp = item_spec(inv.items[i].kind)
-        let ok_diet = if is_carn { sp.is_carnivore_food } else { sp.is_herbivore_food }
-        if ok_diet && sp.tame_affinity > best_aff {
-            best_aff = sp.tame_affinity
-            best_kind = sp.kind
-        }
+    let species = gp.species_id[actor_idx].to_u64()
+    if species < rules.len() {
+        if rules[species] is .Some(r) { best_kind = best_tame_food(inv, r.foods).kind }
     }
     if best_kind != ITEM_NONE {
         let _ = inv.consume_kind(best_kind, bites)

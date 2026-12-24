@@ -621,6 +621,7 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_i32(mut save, mut idx, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
         ws_set_f32(mut save, mut idx, obj_idx, "CurrentTameAffinity", 0i32, gp.taming_affinity[i])
         ws_set_f32(mut save, mut idx, obj_idx, "RequiredTameAffinity", 0i32, gp.required_tame_affinity[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "TameIneffectivenessModifier", 0i32, gp.tame_ineffectiveness[i])
         ws_set_i32(mut save, mut idx, obj_idx, "BaseCharacterLevel", 0i32, gp.base_level[i])
         ws_set_u16(mut save, mut idx, obj_idx, "ExtraCharacterLevel", 0i32, gp.extra_level[i])
         ws_set_f32(mut save, mut idx, obj_idx, "ExperiencePoints", 0i32, gp.xp[i])
@@ -1424,7 +1425,7 @@ pub fn hydrate_full_world_from_save(
         let taming_team = (ws_read_i64(save, obj, "TamingTeamID", 0i32) ?? 0i64).to_i32()
         let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= TEAM_PLAYER_BASE)
         let tame_aff = ws_read_f32(save, obj, "CurrentTameAffinity", 0i32) ?? 0.0f32
-        let req_aff = ws_read_f32(save, obj, "RequiredTameAffinity", 0i32) ?? sp_stats.required_tame_affinity
+        let req_aff = ws_read_f32(save, obj, "RequiredTameAffinity", 0i32) ?? 0.0f32
         let base_lvl = (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? 1i64).to_i32()
         let extra_lvl = (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? 0u64).to_u16()
         let xp = ws_read_f32(save, obj, "ExperiencePoints", 0i32) ?? 0.0f32
@@ -1478,6 +1479,7 @@ pub fn hydrate_full_world_from_save(
         if is_player_obj || is_tamed { gprow.targeting_team = team }
         gprow.taming_team_id = taming_team
         gprow.taming_affinity = tame_aff
+        gprow.tame_ineffectiveness = ws_read_f32(save, obj, "TameIneffectivenessModifier", 0i32) ?? 0.0f32
         gprow.required_tame_affinity = req_aff
         gprow.save_object_index = oi.to_i64()
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()

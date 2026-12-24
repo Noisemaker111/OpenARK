@@ -435,13 +435,13 @@ test "a Dodo tamed through knock-out and feeding survives save and restart" {
 
             let srv = ArkServer.new("TameSave", "TheIsland", std.sys.Net.local_port(gfd)?, spawn_dino_herd(1u64))
             srv.on_fixture = true
+            srv.load_cooked_content("")
             srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
             let _ = probe_join(mut srv, qfd, gfd, game_addr, cfd, false, "Tamer", "76561198000000333")?
             let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
             assert srv.gameplay.species_id[0] == SPECIES_DODO
             let knocked = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, pai.to_i32(), 1.0f32, 1000.0f32, srv.multipliers)
             assert knocked.knocked_out
-            srv.gameplay.required_tame_affinity[0] = 60.0f32
             srv.gameplay.food[0] = srv.gameplay.max_food[0] - 300.0f32
             let _ = srv.inventories[0].add_item(ITEM_MEJOBERRY, 40u32, 0i32)
             for _ in 0..3000 {

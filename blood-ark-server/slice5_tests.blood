@@ -64,7 +64,7 @@ test "zero-alloc 30 Hz grounded Dino AI state machine: Idle, Wander, Flee, Aggro
     })
     let gp_dodo = make_actor_gameplay_row(sp_dodo, 500.0f32, 0.0f32, gz_d, 1i32, false, 2u32)
     gp_dodo.food = sp_dodo.max_food - 200.0f32
-    gp_dodo.required_tame_affinity = 60.0f32
+    gp_dodo.required_tame_affinity = 200.0f32
     gp.push(gp_dodo)
 
     let sp_rap = stats.get_stats(SPECIES_RAPTOR)
@@ -114,7 +114,7 @@ test "zero-alloc 30 Hz grounded Dino AI state machine: Idle, Wander, Flee, Aggro
     gp.tame_food_count[1] = 4u32
     gp.tame_food_affinity[1] = 35.0f32
     gp.tame_food_value[1] = 30.0f32
-    let c2 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 30u64, mults)
+    let c2 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 60u64, mults)
     assert c2.tames_completed == 1u32
     assert c2.tame_bites_eaten >= 2u32
     assert gp.is_tamed[1] == 1u8

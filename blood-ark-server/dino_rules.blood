@@ -1,0 +1,327 @@
+/// Taming, food and torpor rules of any cooked dino, read by walking its class Blueprint chain:
+/// the class defaults, the status component template it owns, its `DinoSettingsClass` food tables
+/// and each food item's `UseItemAddCharacterStatusValues`. Nothing here names a species or a food;
+/// fields no Blueprint overrides keep the native C++ constructor value.
+namespace blood_ark_server
+
+/// The per-dino numbers the 30 Hz tick needs, one `ActorGameplay` column.
+@derive(Copy, Eq, Show)
+pub struct TameParams {
+    /// False until cooked content was applied to the row.
+    pub cooked: bool
+    pub consume_interval: f32
+    pub ineffectiveness_by_affinity: f32
+    pub damage_ineffectiveness: f32
+    pub no_food_decay: f32
+    pub ineffectiveness_multiplier: f32
+    pub tamed_level_multiplier: f32
+    pub health_multiplier: f32
+    pub health_add: f32
+    pub health_taming_multiplier: f32
+    pub melee_add: f32
+    pub melee_taming_multiplier: f32
+    /// Food points per second lost while knocked out and wild; negative keeps the row's drain.
+    pub asleep_food_drain: f32
+    /// Cooked max torpor at this level over the level-1 max.
+    pub torpor_scale: f32
+}
+
+/// Native constructor values, used for a row cooked content has not been applied to.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter, UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent, UPrimalDinoSettings::UPrimalDinoSettings
+pub fn TameParams.native() -> TameParams {
+    TameParams {
+        cooked: false,
+        consume_interval: 1.4f32,
+        ineffectiveness_by_affinity: 20.0f32,
+        damage_ineffectiveness: 0.0f32,
+        no_food_decay: 0.0075f32,
+        ineffectiveness_multiplier: 1.0f32,
+        tamed_level_multiplier: 0.5f32,
+        health_multiplier: 1.0f32,
+        health_add: 0.0f32,
+        health_taming_multiplier: 0.0f32,
+        melee_add: 0.0f32,
+        melee_taming_multiplier: 0.0f32,
+        asleep_food_drain: -1.0f32,
+        torpor_scale: 1.0f32,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed, UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600)
+pub fn TameParams.effectiveness(p: TameParams, ineffectiveness: f32) -> f32 {
+    1.0f32 / (p.ineffectiveness_multiplier * ineffectiveness + 1.0f32)
+}
+
+/// What one unit of an item does for one dino. `affinity` is before the server's taming multiplier.
+@derive(Copy, Eq, Show)
+pub struct DinoFood {
+    pub kind: u16
+    pub food: f32
+    pub affinity: f32
+}
+
+@derive(Eq, Show)
+pub struct DinoRules {
+    pub params: TameParams
+    pub tameable: bool
+    pub required_affinity: f32
+    pub required_affinity_per_level: f32
+    pub food_drain_per_sec: f32
+    /// Torpor lost per second before the max-torpor exponent.
+    pub torpor_recovery: f32
+    pub torpor_increase_per_level: f32
+    pub foods: Vec<DinoFood>
+}
+
+priv struct ChainLink {
+    pkg: blood_ark_core.UassetPackage
+    props: blood_ark_core.PropertyList
+}
+
+/// Appends the class defaults of `path` and every parent, most derived first.
+priv fn push_class_chain(roots: ArkMapRoots, path: str, mut out: Vec<ChainLink>) needs { std.sys.Fs } {
+    let cur = path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        cur = parent_blueprint_package(pkg)
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            out.push(ChainLink { pkg: move pkg, props: move props })
+        }
+    }
+}
+
+/// The dino's own status component: templates on the class chain first, then that component's class.
+priv fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys.Fs } {
+    let out = Vec.new<ChainLink>()
+    let cur = dino.clone()
+    let component = ""
+    for _ in 0..12 {
+        if cur.is_empty() || !component.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        for i in 0..pkg.exports.len() {
+            let class_index = pkg.exports[i].class_index
+            if !import_object_name(pkg, class_index).contains("CharacterStatusComponent") { continue }
+            component = import_package_path(pkg, class_index)
+            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
+                let .Some(again) = parse_cooked_package(raw.view_of()) else { break }
+                out.push(ChainLink { pkg: move again, props })
+            }
+            break
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    push_class_chain(roots, component, mut out)
+    out
+}
+
+priv fn chain_value(chain: Vec<ChainLink>, prop: str, index: i32) -> Option<(u64, blood_ark_core.PropertyValue)> {
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if p.array_index == index && chain[c].pkg.name(p.name) == prop { return .Some((c, p.value.clone())) }
+        }
+    }
+    .None
+}
+
+priv fn chain_f32(chain: Vec<ChainLink>, prop: str, index: i32, native: f32) -> f32 {
+    let .Some((_, v)) = chain_value(chain, prop, index) else { return native }
+    cooked_f32(v) ?? native
+}
+
+priv fn chain_object(chain: Vec<ChainLink>, prop: str) -> str {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return "" }
+    match v { .Object { index } => import_package_path(chain[c].pkg, index), _ => "" }
+}
+
+/// One `FDinoFoodEffectivenessMultipliers` row.
+priv struct FoodRule {
+    parent: str
+    category: i32
+    food_mult: f32
+    affinity_mult: f32
+    affinity_override: f32
+}
+
+priv fn read_food_rules(chain: Vec<ChainLink>, prop: str) -> Vec<FoodRule> {
+    let out = Vec.new<FoodRule>()
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let rule = FoodRule { parent: "", category: 0i32, food_mult: 0.0f32, affinity_mult: 0.0f32, affinity_override: 0.0f32 }
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            if name == "FoodItemParent" {
+                if p.value is .Object { index } { rule.parent = ascii_lower_str(import_package_path(chain[c].pkg, index)) }
+            } else if name == "FoodItemCategory" {
+                rule.category = cooked_i32(p.value) ?? 0i32
+            } else if name == "FoodEffectivenessMultiplier" {
+                rule.food_mult = cooked_f32(p.value) ?? 0.0f32
+            } else if name == "AffinityEffectivenessMultiplier" {
+                rule.affinity_mult = cooked_f32(p.value) ?? 0.0f32
+            } else if name == "AffinityOverride" {
+                rule.affinity_override = cooked_f32(p.value) ?? 0.0f32
+            }
+        }
+        out.push(rule)
+    }
+    out
+}
+
+/// A catalog item as a dino's food rules see it.
+pub struct FoodItemFacts {
+    pub kind: u16
+    pub ancestry: Vec<str>
+    pub food_value: f32
+    pub affinity_multiplier: f32
+    pub category_flags: i32
+}
+
+/// The `Food` entry of the item's `UseItemAddCharacterStatusValues`.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetUseItemAddCharacterStatusValue (0x007d09a0)
+priv fn item_food_value(chain: Vec<ChainLink>) -> f32 {
+    let .Some((c, v)) = chain_value(chain, "UseItemAddCharacterStatusValues", 0i32) else { return 0.0f32 }
+    let .Array { items } = v else { return 0.0f32 }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let amount = 0.0f32
+        let is_food = false
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            if name == "BaseAmountToAdd" { amount = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "StatusValueType" {
+                if p.value is .Enum { v: e } { is_food = chain[c].pkg.name(e).ends_with("::Food") }
+            }
+        }
+        if is_food { return amount }
+    }
+    0.0f32
+}
+
+/// Every catalog item that restores food, with the cooked fields food rules match on.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) GlobalTameAffinityMultiplier 1.0, ExtraItemCategoryFlags
+pub fn load_food_items(roots: ArkMapRoots) -> Vec<FoodItemFacts> needs { std.sys.Fs } {
+    let out = Vec.new<FoodItemFacts>()
+    for kind in 1u16..=MAX_ITEM_KIND {
+        let path = package_of_class_path(item_spec(kind).blueprint_path)
+        if path.is_empty() { continue }
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, path, mut chain)
+        let food_value = item_food_value(chain)
+        if food_value <= 0.0f32 { continue }
+        let flags = 0i32
+        if chain_value(chain, "ExtraItemCategoryFlags", 0i32) is .Some((_, v)) { flags = cooked_i32(v) ?? 0i32 }
+        out.push(FoodItemFacts {
+            kind,
+            ancestry: cooked_class_ancestry(roots, path),
+            food_value,
+            affinity_multiplier: chain_f32(chain, "GlobalTameAffinityMultiplier", 0i32, 1.0f32),
+            category_flags: flags,
+        })
+    }
+    out
+}
+
+priv fn matching_rule(rules: Vec<FoodRule>, item: FoodItemFacts) -> Option<u64> {
+    for i in 0..rules.len() {
+        if (item.category_flags & rules[i].category) != 0i32 { return .Some(i) }
+        if rules[i].parent.is_empty() { continue }
+        for a in 0..item.ancestry.len() {
+            if item.ancestry[a] == rules[i].parent { return .Some(i) }
+        }
+    }
+    .None
+}
+
+/// One unit's food and affinity: the base row decides whether the dino eats it at all, an extra row
+/// then scales it (or replaces the affinity when it carries an override).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ConsumeInventoryFoodItem, APrimalDinoCharacter::GetFoodItemEffectivenessMultipliersIndex (0x006370d0)
+priv fn food_for(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts) -> Option<DinoFood> {
+    let .Some(b) = matching_rule(base, item) else { return .None }
+    let food = item.food_value * base[b].food_mult
+    let affinity = if base[b].affinity_override == 0.0f32 { item.food_value * base[b].affinity_mult } else { base[b].affinity_override }
+    affinity = affinity * item.affinity_multiplier
+    if matching_rule(extra, item) is .Some(e) {
+        food = food * extra[e].food_mult
+        affinity = if extra[e].affinity_override == 0.0f32 {
+            affinity * extra[e].affinity_mult * item.affinity_multiplier
+        } else {
+            extra[e].affinity_override * item.affinity_multiplier
+        }
+    }
+    .Some(DinoFood { kind: item.kind, food, affinity })
+}
+
+/// Reads the rules of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when its
+/// class chain or status component cannot be read.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
+pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>) -> Option<DinoRules> needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, dino, mut body)
+    if body.is_empty() { return .None }
+    let status = status_chain(roots, dino)
+    if status.is_empty() { return .None }
+
+    let settings = Vec.new<ChainLink>()
+    push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
+    let base = read_food_rules(settings, "FoodEffectivenessMultipliers")
+    let extra = read_food_rules(settings, "ExtraFoodEffectivenessMultipliers")
+    let foods = Vec.new<DinoFood>()
+    for i in 0..items.len() {
+        if food_for(base, extra, items[i]) is .Some(f) {
+            if f.affinity > 0.0f32 { foods.push(f) }
+        }
+    }
+
+    let native = TameParams.native()
+    // Status index 0 is health, 2 torpor, 8 melee damage.
+    let food_rate = -chain_f32(status, "BaseFoodConsumptionRate", 0i32, -0.025f32)
+    let params = TameParams {
+        cooked: true,
+        consume_interval: chain_f32(body, "TamingFoodConsumeInterval", 0i32, native.consume_interval),
+        ineffectiveness_by_affinity: chain_f32(body, "TameIneffectivenessByAffinity", 0i32, native.ineffectiveness_by_affinity),
+        damage_ineffectiveness: chain_f32(body, "TamingIneffectivenessModifierIncreaseByDamagePercent", 0i32, native.damage_ineffectiveness),
+        no_food_decay: chain_f32(settings, "TamingAffinityNoFoodDecreasePercentageSpeed", 0i32, native.no_food_decay),
+        ineffectiveness_multiplier: chain_f32(status, "TamingIneffectivenessMultiplier", 0i32, native.ineffectiveness_multiplier),
+        tamed_level_multiplier: chain_f32(status, "MaxTamingEffectivenessBaseLevelMultiplier", 0i32, native.tamed_level_multiplier),
+        health_multiplier: chain_f32(status, "TamedBaseHealthMultiplier", 0i32, 1.0f32) * chain_f32(body, "ExtraTamedBaseHealthMultiplier", 0i32, 1.0f32),
+        health_add: chain_f32(status, "TamingMaxStatAdditions", 0i32, 0.0f32),
+        health_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 0i32, 0.0f32),
+        melee_add: chain_f32(status, "TamingMaxStatAdditions", 8i32, 0.0f32),
+        melee_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 8i32, 0.0f32),
+        asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
+        torpor_scale: 1.0f32,
+    }
+    .Some(DinoRules {
+        params,
+        tameable: read_cooked_class_bool(roots, dino, "bCanBeTamed") ?? true,
+        required_affinity: chain_f32(body, "RequiredTameAffinity", 0i32, 100.0f32),
+        required_affinity_per_level: chain_f32(body, "RequiredTameAffinityPerBaseLevel", 0i32, 5.0f32),
+        food_drain_per_sec: food_rate,
+        torpor_recovery: -chain_f32(status, "RecoveryRateStatusValue", 2i32, 0.0f32) * chain_f32(status, "KnockedOutTorpidityRecoveryRateMultiplier", 0i32, 3.0f32),
+        torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.0f32),
+        foods: move foods,
+    })
+}
+
+/// Puts a dino's cooked rules on actor row `i`. A dino restored from a save keeps the affinity
+/// requirement it was saved with.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay RequiredTameAffinity += RequiredTameAffinityPerBaseLevel * level
+pub fn DinoRules.apply(r: DinoRules, mut gp: ActorGameplay.SoA, i: u64) {
+    let lvl = gp.base_level[i].to_f32()
+    let p = r.params
+    p.torpor_scale = 1.0f32 + (lvl - 1.0f32) * r.torpor_increase_per_level
+    gp.tame[i] = p
+    gp.food_drain_rate[i] = r.food_drain_per_sec
+    gp.torpor_drain_rate[i] = r.torpor_recovery
+    gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
+    if gp.save_object_index[i] < 0i64 || gp.required_tame_affinity[i] <= 0.0f32 {
+        gp.required_tame_affinity[i] = if r.tameable { r.required_affinity + r.required_affinity_per_level * lvl } else { 0.0f32 }
+    }
+}

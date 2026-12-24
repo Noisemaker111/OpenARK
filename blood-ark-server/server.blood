@@ -842,6 +842,8 @@ pub struct ArkServer {
     pub spoil_book: SpoilBook
     pub structure_spoil: Vec<SpoilProfile>
     pub species_spoil: Vec<SpoilProfile>
+    /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
+    pub dino_rules: Vec<Option<DinoRules>>
     pub player_spoil: SpoilProfile
     /// World seconds already elapsed when the loaded save was written.
     pub world_time_offset: f64
@@ -1021,6 +1023,7 @@ pub fn ArkServer.new(
         spoil_book: SpoilBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
+        dino_rules: Vec.new<Option<DinoRules>>(),
         player_spoil: SpoilProfile.none(),
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
@@ -1267,6 +1270,7 @@ priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPro
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsDead", .Bool { v: srv.gameplay.is_dead[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "CurrentTameAffinity", .Float { v: srv.gameplay.taming_affinity[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "RequiredTameAffinity", .Float { v: srv.gameplay.required_tame_affinity[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "TameIneffectivenessModifier", .Float { v: srv.gameplay.tame_ineffectiveness[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "TamingTeamID", .Int32 { v: srv.gameplay.taming_team_id[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID1", .UInt32 { v: srv.gameplay.dino_id1[actor_idx] })
@@ -1363,6 +1367,15 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.recipes = load_recipe_book(roots)
     srv.spoil_book = load_spoil_book(roots)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
+    let food_items = load_food_items(roots)
+    srv.dino_rules.clear()
+    for species in 0u16..=DINO_SPECIES_LAST {
+        let rules: Option<DinoRules> = if species < DINO_SPECIES_FIRST { .None } else { load_dino_rules(roots, species_asset(species).bp_package, food_items) }
+        if species >= DINO_SPECIES_FIRST && !roots.content_root.is_empty() && rules is .None {
+            srv.not_1to1("dino-rules:${species_asset(species).class_name}", "cooked taming rules unreadable; it cannot be tamed by food")
+        }
+        srv.dino_rules.push(move rules)
+    }
     srv.species_spoil.clear()
     for species in 0u16..=DINO_SPECIES_LAST {
         if species < DINO_SPECIES_FIRST {
@@ -2328,10 +2341,19 @@ priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, 
 /// ownership on tame completion, and dropping grounded death bags when players die.
 pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCounters {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    // Every spawn path (summon, save load, egg, boss arena) gets its cooked rules here, once.
+    for i in 0..n {
+        if !srv.gameplay.tame[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
+            let species = srv.gameplay.species_id[i].to_u64()
+            if species < srv.dino_rules.len() {
+                if srv.dino_rules[species] is .Some(r) { r.apply(mut srv.gameplay, i) }
+            }
+        }
+    }
     // Sync unconscious dino inventories into SoA taming food columns (only touches unconscious dinos!)
     for i in 0..n {
         if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 && i < srv.inventories.len() {
-            sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i)
+            sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
         }
     }
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
@@ -2437,7 +2459,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 for k in 0..srv.inventories[i].items.len() {
                     before_ids.push(srv.inventories[i].items[k].id)
                 }
-                drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i)
+                drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
             if srv.gameplay.is_tamed[i] != 0u8 && i < srv.metadata.len() && srv.metadata[i].tamer_string.is_empty() {
@@ -2780,7 +2802,7 @@ priv fn ArkServer.find_dino_actor_by_guid(srv: ArkServer, pi: u64, dino_guid: Ne
 
 /// Uploads peer `pi`'s live survivor (stats, engrams, inventory, cryopods) into the shared
 /// cluster directory atomically, clearing local inventory so zero duplication can occur.
-pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Result<str, str> needs { std.sys.Fs } {
+pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Result<str, str> needs { std.sys.Fs, std.sys.Clock } {
     if !srv.cluster_cfg.is_enabled() {
         return .Err("cluster transfer disabled")
     }
@@ -2827,7 +2849,7 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         max_weight: srv.gameplay.max_weight[ai],
         melee_damage_mult: srv.gameplay.melee_damage_mult[ai],
         unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
-        items: snapshot_inventory_for_cluster(srv.inventories[ai]),
+        items: snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_time_secs(), utc_now_secs()),
     }
     let out_path = cluster_upload_survivor(srv.cluster_cfg, rec) catch {
         ClusterError { detail } => return .Err(detail)
@@ -2849,8 +2871,13 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
     .Ok(move out_path)
 }
 
+priv fn utc_now_secs() -> f64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    (now.ns / 1_000_000_000i64).to_f64()
+}
+
 /// Atomically claims and hydrates a survivor from the shared cluster directory onto peer `pi`.
-pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, steam_id: u64) -> SurvivorClaimOutcome needs { std.sys.Fs } {
+pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, steam_id: u64) -> SurvivorClaimOutcome needs { std.sys.Fs, std.sys.Clock } {
     if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
         return .AlreadyClaimedOrMissing
     }
@@ -2876,7 +2903,7 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
             srv.gameplay.melee_damage_mult[ai] = record.melee_damage_mult
             srv.inventories[ai].max_weight = record.max_weight
             srv.inventories[ai].unlocked_engrams = record.unlocked_engrams.clone()
-            restore_inventory_from_cluster(mut srv.inventories[ai], record.items)
+            restore_inventory_from_cluster(mut srv.inventories[ai], record.items, srv.world_time_secs(), utc_now_secs())
             srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
             srv.peers[pi].profile_xp = record.xp
             if ai < srv.metadata.len() {
@@ -2901,7 +2928,7 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
 
 /// Uploads a tamed dino owned by peer `pi` into the shared cluster directory atomically,
 /// despawning the local dino on success so zero duplication can occur!
-pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u64) -> Result<(u32, u32), str> needs { std.sys.Fs } {
+pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u64) -> Result<(u32, u32), str> needs { std.sys.Fs, std.sys.Clock } {
     if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
         return .Err("cluster transfer disabled")
     }
@@ -2963,7 +2990,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         stat_pts_melee: srv.gameplay.stat_pts_melee[dino_idx],
         saddle_item_kind: srv.gameplay.saddle_item_kind[dino_idx],
         saddle_armor: srv.gameplay.saddle_armor[dino_idx],
-        items: snapshot_inventory_for_cluster(srv.inventories[dino_idx]),
+        items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_time_secs(), utc_now_secs()),
     }
     let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
         ClusterError { detail } => return .Err(detail)
@@ -2987,7 +3014,7 @@ pub fn ArkServer.download_dino_from_cluster(
     owner_steam_id: u64,
     dino_id1: u32,
     dino_id2: u32,
-) -> Option<u64> needs { std.sys.Fs } {
+) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
     if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
         return .None
     }
@@ -3061,7 +3088,7 @@ pub fn ArkServer.download_dino_from_cluster(
     let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ClusterDino_$aid")
     let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
     let dinv = ActorInventory.new(new_idx, dig, record.max_weight)
-    restore_inventory_from_cluster(mut dinv, record.items)
+    restore_inventory_from_cluster(mut dinv, record.items, srv.world_time_secs(), utc_now_secs())
     if record.saddle_item_kind != ITEM_NONE {
         for ki in 0..dinv.items.len() {
             if dinv.items[ki].kind == record.saddle_item_kind && dinv.items[ki].equipped {
@@ -3810,7 +3837,7 @@ priv fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) nee
 /// Handles one decoded Client -> Server RPC on `AShooterPlayerController` (`CH_IDX_PLAYER_CONTROLLER`).
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
-priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
+priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerCraftItem" {
         srv.total_gameplay_rpcs += 1u64
@@ -4051,7 +4078,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     if srv.gameplay.unconscious[dst_ai] != 0u8 && srv.gameplay.is_tamed[dst_ai] == 0u8 {
                         srv.gameplay.taming_team_id[dst_ai] = srv.gameplay.targeting_team[ai]
                         srv.gameplay.owner_actor_idx[dst_ai] = ai.to_i32()
-                        sync_dino_inventory_to_soa(srv.inventories[dst_ai], mut srv.gameplay, dst_ai)
+                        sync_dino_inventory_to_soa(srv.inventories[dst_ai], mut srv.gameplay, dst_ai, srv.dino_rules)
                     } else if also_equip && is_saddle_item(moved.kind) && srv.gameplay.is_tamed[dst_ai] != 0u8 && srv.gameplay.targeting_team[dst_ai] == srv.gameplay.targeting_team[ai] {
                         let _ = equip_dino_saddle(mut srv.inventories[dst_ai], mut srv.gameplay, dst_ai, moved.dst_id)
                     }
@@ -4912,7 +4939,7 @@ pub fn ArkServer.poll_udp(
     query_fd: std.os.Fd,
     game_fd: std.os.Fd,
     now_secs: u64,
-) needs { std.sys.Net, std.sys.Fs } {
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.poll_udp_ms(query_fd, game_fd, now_secs * 1000u64)
 }
 
@@ -4984,7 +5011,7 @@ pub fn ArkServer.poll_udp_ms(
     query_fd: std.os.Fd,
     game_fd: std.os.Fd,
     now_ms: u64,
-) needs { std.sys.Net, std.sys.Fs } {
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.last_now_ms = now_ms
     let now_secs = now_ms / 1000u64
     let rx = std.bytes.Bytes.with_capacity(2048u64)
@@ -5124,7 +5151,7 @@ priv fn ArkServer.process_ue_datagram(
     pi: u64,
     raw: [u8],
     game_fd: std.os.Fd,
-) -> u64 needs { std.sys.Net, std.sys.Fs } {
+) -> u64 needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     let peer_addr = srv.peers[pi].addr
 
     // Check ARK raw-UDP pre-connect magic first (`UIpNetDriver::TickDispatch`, `0x02432170`)

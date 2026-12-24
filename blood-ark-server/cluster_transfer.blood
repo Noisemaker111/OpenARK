@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 1u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 2u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 
@@ -86,6 +86,10 @@ pub struct TransferredItem {
     pub cryo_species_id: u16
     pub cryo_level: i32
     pub cryo_name: str
+    /// Wall-clock UTC second the next unit spoils (stock `ClusterSpoilingTimeUTC`); 0 never spoils.
+    pub spoil_utc: f64
+    /// The item's `LastSpoilingTime` period.
+    pub spoil_period: f64
 }
 
 /// Complete cross-cluster survivor snapshot (profile stats, engrams, inventory & cryopods).
@@ -203,6 +207,8 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         b.push_u16_le(it.cryo_species_id)
         b.push_u32_le(it.cryo_level.to_u32())
         push_len_str(mut b, it.cryo_name)
+        b.push_u64_le(it.spoil_utc.to_bits())
+        b.push_u64_le(it.spoil_period.to_bits())
     }
 }
 
@@ -262,6 +268,8 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let cryo_species_id = read_u16_at(raw, mut pos)?
         let cryo_level = read_u32_at(raw, mut pos)?.to_i32()
         let cryo_name = read_len_str_at(raw, mut pos)?
+        let spoil_utc = std.f64.from_bits(read_u64_at(raw, mut pos)?)
+        let spoil_period = std.f64.from_bits(read_u64_at(raw, mut pos)?)
         out.push(TransferredItem {
             kind,
             quantity,
@@ -271,6 +279,8 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
             cryo_species_id,
             cryo_level,
             cryo_name: move cryo_name,
+            spoil_utc,
+            spoil_period,
         })
     }
     out
@@ -712,7 +722,9 @@ pub fn cluster_list_uploaded_dinos(cfg: ClusterConfig, owner_steam_id: u64) -> V
 }
 
 /// Converts a live `ActorInventory` into a list of serializable `TransferredItem`s.
-pub fn snapshot_inventory_for_cluster(inv: ActorInventory) -> Vec<TransferredItem> {
+/// Spoil deadlines travel as wall-clock times because every server has its own world clock.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130) UPrimalItem::ClusterSpoilingTimeUTC
+pub fn snapshot_inventory_for_cluster(inv: ActorInventory, world_now: f64, utc_now: f64) -> Vec<TransferredItem> {
     let out = Vec.with_capacity<TransferredItem>(inv.items.len())
     for i in 0..inv.items.len() {
         let it = inv.items[i]
@@ -728,13 +740,18 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory) -> Vec<TransferredIte
             cryo_species_id: if it.kind == ITEM_CRYOPOD { SPECIES_REX } else { SPECIES_PLAYER },
             cryo_level: if it.kind == ITEM_CRYOPOD { 150i32 } else { 0i32 },
             cryo_name: if it.kind == ITEM_CRYOPOD { "CryoPoddedDino" } else { "" },
+            spoil_utc: if it.last_spoil > 0.0 { utc_now + (it.next_spoil - world_now) } else { 0.0 },
+            spoil_period: it.last_spoil,
         })
     }
     out
 }
 
-/// Restores `TransferredItem`s into an `ActorInventory`, preserving slots, durability & equipped flags.
-pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<TransferredItem>) {
+/// Restores `TransferredItem`s into an `ActorInventory`, preserving stacks, slots, durability,
+/// equipped flags and spoil deadlines. Food keeps spoiling while uploaded and never comes back with
+/// more than one period left.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130)
+pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<TransferredItem>, world_now: f64, utc_now: f64) {
     // What never travels (engram entries, the Specimen Implant) stays where it is.
     let kept = Vec.with_capacity<InventoryItem>(inv.items.len())
     for i in 0..inv.items.len() {
@@ -752,10 +769,16 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
     inv.equipped_item_id = .None
     for i in 0..items.len() {
         let ti = items[i]
-        let (iid, _, _) = inv.add_item(ti.kind, ti.quantity, ti.slot_index)
+        // A stack cap of 1 keeps every uploaded stack separate, each with its own deadline.
+        let (iid, _, _) = inv.add_item_with_stack_cap(ti.kind, ti.quantity, ti.slot_index, 1u32)
         if inv.find_by_id(iid) is .Some(slot) {
             inv.items[slot].durability = ti.durability
             inv.items[slot].equipped = ti.equipped
+            if ti.spoil_period > 0.0 {
+                let left = ti.spoil_utc - utc_now
+                inv.items[slot].next_spoil = world_now + (if left < ti.spoil_period { left } else { ti.spoil_period })
+                inv.items[slot].last_spoil = ti.spoil_period
+            }
             if ti.equipped {
                 inv.equipped_item_id = .Some(iid)
             }

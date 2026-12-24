@@ -1,0 +1,104 @@
+/// Cooked taming, food and torpor rules across every dino Blueprint in the read-only content.
+namespace blood_ark_server
+
+test "every cooked dino class yields taming rules from its own Blueprint chain" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        assert !roots.content_root.is_empty()
+        let items = load_food_items(roots)
+        let dinos = std.path.join(roots.content_root, "PrimalEarth/Dinos")
+        let folders = std.sys.Fs.list(dinos) catch { std.sys.IoError { .. } => { assert false; return } }
+        let seen = 0u64
+        let loaded = 0u64
+        let fed = 0u64
+        for i in 0..folders.len() {
+            let files = std.sys.Fs.list(std.path.join(dinos, folders[i].name)) catch { std.sys.IoError { .. } => continue }
+            for f in 0..files.len() {
+                if !files[f].name.ends_with("_Character_BP.uasset") { continue }
+                let name = files[f].name[0u64..files[f].name.len() - 7u64].clone()
+                seen += 1u64
+                if load_dino_rules(roots, "/Game/PrimalEarth/Dinos/${folders[i].name}/$name", items) is .Some(r) {
+                    loaded += 1u64
+                    if !r.foods.is_empty() { fed += 1u64 }
+                }
+            }
+        }
+        assert seen >= 130u64 && loaded == seen
+        assert fed >= 120u64
+    }
+}
+
+test "cooked affinity, torpor and food numbers match the dumped Blueprints" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let items = load_food_items(roots)
+        let .Some(dodo) = load_dino_rules(roots, species_asset(SPECIES_DODO).bp_package, items) else { assert false; return }
+        assert dodo.required_affinity == 450.0f32 && dodo.required_affinity_per_level == 22.5f32
+        // -0.1 recovery x the native 3.0 knocked-out multiplier.
+        assert f32_abs(dodo.torpor_recovery - 0.3f32) < 0.0001f32
+        // 0.000868 x 2880.1843 while knocked out.
+        assert f32_abs(dodo.params.asleep_food_drain - 2.5f32) < 0.001f32
+        assert dodo.params.melee_add == 1.0f32 && dodo.params.melee_taming_multiplier == 0.4f32
+        assert dodo.params.damage_ineffectiveness == 8.0f32
+        let .Some(rex) = load_dino_rules(roots, species_asset(SPECIES_REX).bp_package, items) else { assert false; return }
+        assert rex.required_affinity == 3450.0f32 && rex.required_affinity_per_level == 150.0f32
+        // A herbivore's table takes berries, a carnivore's takes meat, never the other way round.
+        assert food_of(dodo.foods, ITEM_MEJOBERRY) == 30.0f32 && food_of(dodo.foods, ITEM_RAW_MEAT) == 0.0f32
+        assert food_of(rex.foods, ITEM_RAW_MEAT) > 0.0f32 && food_of(rex.foods, ITEM_MEJOBERRY) == 0.0f32
+        assert food_of(rex.foods, ITEM_RAW_PRIME_MEAT) > food_of(rex.foods, ITEM_RAW_MEAT)
+    }
+}
+
+priv fn food_of(foods: Vec<DinoFood>, kind: u16) -> f32 {
+    for i in 0..foods.len() {
+        if foods[i].kind == kind { return foods[i].affinity }
+    }
+    0.0f32
+}
+
+test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and forgets when it wakes" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("TameRules", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        assert srv.gameplay.species_id[0] == SPECIES_DODO
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        let lvl = srv.gameplay.base_level[0].to_f32()
+        assert srv.gameplay.required_tame_affinity[0] == 450.0f32 + 22.5f32 * lvl
+        assert apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, -1i32, 1.0f32, 1000.0f32, srv.multipliers).knocked_out
+        srv.gameplay.food[0] = 0.0f32
+        let _ = srv.inventories[0].add_item(ITEM_MEJOBERRY, 40u32, 0i32)
+        assert step_until_bites(mut srv, 1u32)
+        // 30 affinity x 4 per berry; the Dodo cooks TameIneffectivenessByAffinity 1.333333.
+        assert srv.gameplay.taming_affinity[0] == 120.0f32
+        assert f32_abs(srv.gameplay.tame_ineffectiveness[0] - 1.333333f32 / 120.0f32) < 0.0001f32
+        let before = srv.gameplay.tame_ineffectiveness[0]
+        let hit = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, -1i32, 4.0f32, 0.0f32, srv.multipliers)
+        assert f32_abs(srv.gameplay.tame_ineffectiveness[0] - before - hit.damage_dealt / srv.actors.max_health[0] * 8.0f32) < 0.0001f32
+        assert srv.gameplay.taming_effectiveness[0] < 1.0f32 / (1.0f32 + before)
+
+        srv.gameplay.torpor[0] = 0.001f32
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        assert srv.gameplay.unconscious[0] == 0u8
+        assert srv.gameplay.taming_affinity[0] == 0.0f32 && srv.gameplay.tame_ineffectiveness[0] == 0.0f32
+
+        assert apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, -1i32, 0.0f32, 1000.0f32, srv.multipliers).knocked_out
+        for _ in 0..3000 {
+            if srv.gameplay.is_tamed[0] != 0u8 { break }
+            srv.gameplay.torpor[0] = srv.gameplay.max_torpor[0]
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.tick_count += 1u64
+        }
+        assert srv.gameplay.is_tamed[0] == 1u8 && srv.gameplay.taming_effectiveness[0] > 0.5f32
+        assert srv.gameplay.melee_damage_mult[0] > 2.0f32
+    }
+}
+
+priv fn step_until_bites(mut srv: ArkServer, bites: u32) -> bool {
+    let eaten = 0u32
+    for _ in 0..600 {
+        eaten += srv.step_simulation_tick(FIXED_DT_30HZ).tame_bites_eaten
+        srv.tick_count += 1u64
+        if eaten >= bites { return true }
+    }
+    false
+}
