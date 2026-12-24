@@ -711,6 +711,7 @@ pub fn load_torch_flame_flipbook_asset(content_root: str, max_tex: u64) -> Optio
     })
 }
 
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
 priv fn push_flame_billboard_quad(
     mut vb: std.bytes.Bytes,
     mut ib: std.bytes.Bytes,
@@ -817,6 +818,7 @@ pub struct FpvArmsRig {
     pub loaded: bool
 }
 
+/// @derived UAnimSequence PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset
 priv fn load_fpv_anim_opt(content_root: str, rel: str, bnames: [str]) -> Option<DecodedAnimSequence> needs { std.sys.Fs } {
     let ap = std.path.join(content_root, rel)
     try {
@@ -826,11 +828,13 @@ priv fn load_fpv_anim_opt(content_root: str, rel: str, bnames: [str]) -> Option<
     }
 }
 
+/// @derived UMaterialInstanceConstant PrimalEarth/Human/Male/Base/Materials/human_male_head_colorized_basemic.uasset
 priv fn apply_fpv_skin_material(arms_slot: u32) needs { ArkWgpuHost } {
     let _ = ArkWgpuHost.set_slot_material(arms_slot, 0.0f32, 0.56f32, 0.24f32, 0.90f32, 0.0f32)
     let _ = ArkWgpuHost.set_slot_emissive(arms_slot, 1.0f32, 1.0f32, 1.0f32, 0u32)
 }
 
+/// @derived UMaterialInstanceConstant PrimalEarth/Human/Male/Base/Materials/human_male_head_colorized_basemic.uasset
 priv fn apply_fpv_implant_material(implant_slot: u32) needs { ArkWgpuHost } {
     let _ = ArkWgpuHost.set_slot_material(implant_slot, 0.0f32, 0.28f32, 0.72f32, 1.0f32, 0.85f32)
     let _ = ArkWgpuHost.set_slot_emissive(implant_slot, 0.14f32, 0.78f32, 1.00f32, 0u32)
@@ -963,6 +967,7 @@ pub fn FpvArmsRig.evaluate_pose_cs(
 /// renderer world space aligned with `cam` (`right`, `up`, `forward`).
 /// Note: ARK's cooked FPV skeleton (`human_male_fpv.uasset`, `fvp_torch_wp_idle.uasset`) is authored
 /// facing +Y with -X on the survivor's right and +Z up (Maya Y-up exported to UE4 Z-up).
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
 @budget(max_heap_allocs: 0)
 priv fn fpv_cs_point_to_cam_local(
     px: f32, py: f32, pz: f32,
@@ -975,6 +980,7 @@ priv fn fpv_cs_point_to_cam_local(
     (-dx * scale_m, dz * scale_m, dy * scale_m)
 }
 
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
 @budget(max_heap_allocs: 0)
 priv fn fpv_cs_dir_to_cam_local(dx: f32, dy: f32, dz: f32) -> (f32, f32, f32) {
     (-dx, dz, dy)
@@ -1145,6 +1151,7 @@ priv fn pack_fpv_skinned_section_to_gpu_ex(
 }
 
 /// Convenience wrapper without shoulder-cap exclusion (for weapon meshes).
+/// @derived USkeletalMeshComponent::SetMasterPoseComponent PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn pack_fpv_skinned_section_to_gpu(
     mesh: DecodedSkeletalMesh,
     bind_cs: [SkelTransform],
@@ -1163,6 +1170,7 @@ pub fn pack_fpv_skinned_section_to_gpu(
 }
 
 /// Finds the `camera` bone transform inside `posed_cs` (or returns origin identity if missing).
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn find_camera_bone_tf(bones: [SkelBone], posed_cs: [SkelTransform]) -> SkelTransform {
     for i in 0..bones.len() {
         if i < posed_cs.len() && str_eq_nocase(bones[i].name, "camera") {
@@ -1173,6 +1181,7 @@ pub fn find_camera_bone_tf(bones: [SkelBone], posed_cs: [SkelTransform]) -> Skel
 }
 
 /// Computes the world-space tip of a skinned FPV weapon mesh along its maximum extent from the wrist bone.
+/// @derived AShooterWeapon::GetMuzzleLocation PrimalEarth/CoreBlueprints/Weapons/WeapTorch.uasset
 @budget(max_heap_allocs: 0)
 pub fn fpv_weapon_tip_world_pos(
     mesh: DecodedSkeletalMesh,
@@ -1239,6 +1248,7 @@ const TORCH_FLAME_TINT_R: f32 = 1.00f32
 const TORCH_FLAME_TINT_G: f32 = 0.50f32
 const TORCH_FLAME_TINT_B: f32 = 0.06f32
 
+/// @derived UMaterial PrimalEarth/Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset
 priv fn bind_torch_flipbook_texture_to_slot(slot: u32, tex: DecodedRawTexture) needs { ArkWgpuHost } {
     let _ = upload_raw_texture_to_slot(slot, false, tex)
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL_GLOW)
@@ -1248,6 +1258,7 @@ priv fn bind_torch_flipbook_texture_to_slot(slot: u32, tex: DecodedRawTexture) n
 
 /// Loads a named `Texture2D` export directly from the SeekFree mesh bundle using header-only open
 /// + targeted `read_exact_at` I/O (zero full-bundle load).
+/// @derived UTexture2D PrimalEarth/WeaponTorch/torch_fpv.uasset
 priv fn find_seekfree_raw_texture(
     fd: std.os.Fd,
     pkg: Ue4Package,
@@ -1456,6 +1467,7 @@ priv fn load_cooked_weapon_asset(
     .Some(build_viewmodel_asset(weapon_key, move sk, socket_transform))
 }
 
+/// @derived USkeletalMesh PrimalEarth/WeaponTorch/torch_fpv.uasset
 priv fn load_cooked_fpv_weapon_mesh(content_root: str, weapon_key: str) -> Option<DecodedSkeletalMesh> needs { std.sys.Fs } {
     let desc = weapon_asset_descriptor(weapon_key)
     if desc.fpv_mesh_rel.is_empty() { return .None }

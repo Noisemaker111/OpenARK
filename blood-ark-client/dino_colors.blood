@@ -5,6 +5,7 @@
 namespace blood_ark_client
 
 /// Converts one linear `[0..1]` color channel to sRGB `[0..1]` for `apply_ark_colorize_mask`.
+/// @derived FLinearColor::ToFColor @ 0x142232040 (ShooterGame.pdb)
 @budget(max_heap_allocs: 0)
 priv fn linear_to_srgb_ch(c: f32) -> f32 {
     let x = if c < 0.0f32 { 0.0f32 } else if c > 1.0f32 { 1.0f32 } else { c }
@@ -23,6 +24,7 @@ pub fn content_to_seekfree_root(content_root: str) -> str {
 }
 
 /// Maps a species key to its cooked standalone `DinoColorSet_*.uasset` relative path.
+/// @derived UPrimalColorSet PrimalEarth/CoreBlueprints/dinocolorset_raptor.uasset
 pub fn dino_colorset_rel_path(species_name: str) -> str {
     if species_name == "raptor" { return "PrimalEarth/CoreBlueprints/dinocolorset_raptor.uasset" }
     if species_name == "dodo" { return "PrimalEarth/CoreBlueprints/dinocolorset_dodo.uasset" }

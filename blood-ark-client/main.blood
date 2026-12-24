@@ -381,6 +381,8 @@ priv fn parse_prop_spec(spec: str) -> ShowcaseProp {
     p
 }
 
+/// Resolves a dino color palette from real cooked `DinoColorSet_*.uasset` and logs if missing.
+/// @derived UPrimalColorSet PrimalEarth/CoreBlueprints/dinocolorset_raptor.uasset
 priv fn resolve_palette_with_audit(
     content_root: str,
     color_defs: Map<str, (f32, f32, f32)>,
