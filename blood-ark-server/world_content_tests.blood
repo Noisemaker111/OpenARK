@@ -123,7 +123,7 @@ priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
     srv.restore_depleted_nodes([DepletedNode { x: 900.0f32, y: 0.0f32, z: 0.0f32, remaining: 4321.0f32 }].to_vec())
     let req = PlaceStructureRequest {
         kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(0.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 7i32, owner_steam_id: "7",
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 7i32, owner_steam_id: 7u64,
     }
     let outcome = srv.structures.place_structure(req, "Builder", "Tribe", srv.collision, mut srv.guid_cache)
     assert outcome is .Placed { .. }
