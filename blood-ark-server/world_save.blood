@@ -193,6 +193,7 @@ fn ws_set_f64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", 0i32, .None, ws_bytes_u64(std.f64.to_bits(v)))
 }
 
+/// @derived ShooterGameServer.pdb FArchiveSaveCompressedProxy / UDoubleProperty::SerializeItem .ark v9 property
 fn ws_set_f64_at(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f64) {
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "DoubleProperty", arr_index, .None, ws_bytes_u64(std.f64.to_bits(v)))
 }

@@ -15,6 +15,7 @@ pub struct ActorInventory {
     pub craft_queue: Vec<CraftJob>
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent
 pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weight: f32) -> ActorInventory {
     ActorInventory {
         owner_actor_idx,
