@@ -8,6 +8,9 @@ use crate::packet::{ARK_BUILD_ID, build_ark_preconnect};
 use crate::wire_diff::ParsedEvent;
 use std::time::Instant;
 
+#[path = "step_clock.rs"]
+pub mod clock;
+
 #[derive(Clone, Default)]
 struct Object {
     class: String,
@@ -282,6 +285,8 @@ struct Client<'a> {
     started: Instant,
     challenged: bool,
     welcomed: bool,
+    /// Objects of the recording this server never sent.
+    given_up: HashSet<u32>,
 }
 
 impl Client<'_> {
@@ -289,7 +294,7 @@ impl Client<'_> {
         let mut events = Vec::new();
         let addr = self.socket.peer_addr().map_err(|e| e.to_string())?;
         self.decoder
-            .observe(dir, data, addr, now_ms(), &mut DecodeStats::default(), &mut events);
+            .observe(dir, data, addr, clock::ms(), &mut DecodeStats::default(), &mut events);
         for event in events {
             self.out.record(&event);
             if dir == WireDir::S2C && matches!(event.kind.as_str(), "spawn" | "subobject" | "props" | "rpc") {
@@ -316,26 +321,29 @@ impl Client<'_> {
     }
 
     fn flush(&mut self) -> Result<(), String> {
-        for (_, pkt) in self.conn.flush_net(self.started.elapsed().as_secs_f64()) {
+        for (_, pkt) in self.conn.flush_net(clock::now().duration_since(self.started).as_secs_f64()) {
             self.socket.send(&pkt).map_err(|e| e.to_string())?;
             self.observe(WireDir::C2S, &pkt)?;
         }
         Ok(())
     }
 
-    fn receive(&mut self, wait: Duration) -> Result<(), String> {
-        self.socket
-            .set_read_timeout(Some(wait.max(Duration::from_micros(1))))
-            .map_err(|e| e.to_string())?;
+    fn receive(&mut self, wait_for: Duration) -> Result<(), String> {
+        // Stepped, everything the server sent is already here; Windows would round a tiny wait up to 15 ms.
+        if clock::stepped() {
+            self.socket.set_nonblocking(true).map_err(|e| e.to_string())?;
+        } else {
+            self.socket.set_read_timeout(Some(wait_for.max(Duration::from_micros(1)))).map_err(|e| e.to_string())?;
+        }
         let mut buf = [0; 65536];
         let n = match self.socket.recv(&mut buf) {
             Ok(n) => n,
-            Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return Ok(()),
+            Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return clock::advance(wait_for),
             Err(e) => return Err(e.to_string()),
         };
         let data = &buf[..n];
         self.observe(WireDir::S2C, data)?;
-        let rx = self.conn.received_packet(data, self.started.elapsed().as_secs_f64())?;
+        let rx = self.conn.received_packet(data, clock::now().duration_since(self.started).as_secs_f64())?;
         for b in rx.delivered_bunches.iter().filter(|b| b.ch_index == 0) {
             for m in ControlMessage::decode_bunch(b)? {
                 match m {
@@ -350,9 +358,9 @@ impl Client<'_> {
     }
 
     fn wait_for(&mut self, label: &str, pred: impl Fn(&Self) -> bool) -> Result<(), String> {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = clock::now() + Duration::from_secs(15);
         while !pred(self) {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline.checked_duration_since(clock::now()) else {
                 return Err(format!(
                     "waiting for {label} ({} live objects)",
                     self.world.objects.len()
@@ -364,7 +372,9 @@ impl Client<'_> {
     }
 
     fn join(&mut self, rig3: bool) -> Result<(), String> {
-        let pre = build_ark_preconnect(ARK_BUILD_ID);
+        let mut pre = build_ark_preconnect(ARK_BUILD_ID);
+        // The real game signs this packet; an unsigned one asks our server for its own client's shortcut.
+        pre[0x54..0x68].fill(0x5a);
         self.socket.send(&pre).map_err(|e| e.to_string())?;
         self.observe(WireDir::C2S, &pre)?;
         self.conn.send_bunch(
@@ -524,13 +534,16 @@ impl Client<'_> {
         // first reply.
         let ack_gate_class = (name == "ServerReceivedPlayerControllerAck")
             .then(|| e.class.clone().or_else(|| e.actor.clone()).unwrap_or_default());
-        let deadline = Instant::now()
+        let deadline = clock::now()
             + if diagnostic {
                 Duration::from_millis(100)
+            } else if clock::stepped() {
+                // What a server has not sent after two seconds of ticks it is not going to send.
+                Duration::from_secs(2)
             } else {
                 Duration::from_secs(22)
             };
-        let wait_start = Instant::now();
+        let wait_start = clock::now();
         let mut waiting = false;
         loop {
             let missing_rpcs: Vec<String> = match &ack_gate_class {
@@ -547,18 +560,25 @@ impl Client<'_> {
                 && !(target == 1 && inline_component(&self.world).is_none())
             {
                 if waiting {
-                    eprintln!("replay-ready {name} elapsed_us={}", wait_start.elapsed().as_micros());
+                    eprintln!("replay-ready {name} elapsed_us={}", clock::now().duration_since(wait_start).as_micros());
                 }
                 break;
             }
-            if !waiting {
+            if !waiting && !clock::stepped() {
                 waiting = true;
                 eprintln!(
                     "replay-wait {name} unresolved={unresolved:?} prerequisites={missing_rpcs:?} inline={}",
                     target == 1 && inline_component(&self.world).is_none()
                 );
             }
-            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            // One wait per object: a server that never sent it is not asked again for every request that names it.
+            let given_up = clock::stepped() && unresolved.iter().any(|g| self.given_up.contains(g));
+            let Some(left) = deadline.checked_duration_since(clock::now()).filter(|_| !given_up) else {
+                self.given_up.extend(&unresolved);
+                // A reply that never came does not stop a real client from going on.
+                if clock::stepped() && unresolved.is_empty() && !(target == 1 && inline_component(&self.world).is_none()) {
+                    break;
+                }
                 let mut reasons: Vec<String> =
                     unresolved.iter().map(|g| format!("unresolved GUID {g}")).collect();
                 if let Some(class) = &ack_gate_class {
@@ -684,9 +704,10 @@ pub fn replay_gameplay(
         pm: PackageMapClient::new(),
         world: World::default(),
         out,
-        started: Instant::now(),
+        started: clock::now(),
         challenged: false,
         welcomed: false,
+        given_up: HashSet::new(),
     };
     client.join(rig3)?;
     let mut original = World::default();
@@ -702,13 +723,13 @@ pub fn replay_gameplay(
         let time = e.t_ms.ok_or("missing request timestamp")?;
         if let Some((first, start)) = base {
             let due: Instant = start + Duration::from_millis(time.saturating_sub(first));
-            while let Some(left) = due.checked_duration_since(Instant::now()) {
+            while let Some(left) = due.checked_duration_since(clock::now()) {
                 client.receive(left)?;
             }
         }
         let index = count + skipped + 1;
         let name = e.name.as_deref().unwrap_or("?");
-        let before_dispatch = Instant::now();
+        let before_dispatch = clock::now();
         let missing = client
             .dispatch(
                 &original,
@@ -726,13 +747,13 @@ pub fn replay_gameplay(
                 diagnostic && waited_for_world,
             )
             .map_err(|why| format!("stopped at request {index}/{total} {name}: {why}"))?;
-        let delay = before_dispatch.elapsed();
+        let delay = clock::now().duration_since(before_dispatch);
         if delay > Duration::from_millis(100) {
             if missing.is_some() {
                 waited_for_world = true;
             }
             if let Some((_, start)) = &mut base {
-                eprintln!("replay-clock request={index} name={name} shift_us={}", delay.as_micros());
+                if !clock::stepped() { eprintln!("replay-clock request={index} name={name} shift_us={}", delay.as_micros()); }
                 *start += delay;
             }
         }
@@ -741,16 +762,18 @@ pub fn replay_gameplay(
             if !diagnostic {
                 return Err(format!("stopped at {reason}"));
             }
-            eprintln!("gameplay: unresolved {reason}");
+            if !clock::stepped() {
+                eprintln!("gameplay: unresolved {reason}");
+            }
             skipped += 1;
             continue;
         }
-        base.get_or_insert((time, Instant::now()));
+        base.get_or_insert((time, clock::now()));
         count += 1;
     }
     client.wait_for("reliable acknowledgements", |c| !c.conn.has_unacked_reliable())?;
-    let end = Instant::now() + Duration::from_millis(500);
-    while let Some(left) = end.checked_duration_since(Instant::now()) {
+    let end = clock::now() + Duration::from_millis(500);
+    while let Some(left) = end.checked_duration_since(clock::now()) {
         client.receive(left)?;
     }
     if skipped > 0 {

@@ -1368,7 +1368,6 @@ impl PassiveDecoder {
                     events.push(ev);
                     continue;
                 };
-                let layout = (*layout).clone();
                 let vals = values
                     .entry(target_guid)
                     .or_insert_with(|| layout.default_values());
@@ -1442,7 +1441,8 @@ impl PassiveDecoder {
                     events.push(ev);
                     continue;
                 };
-                let mut net_cache = (*net_cache).clone();
+                let generated;
+                let mut net_cache = net_cache;
                 *pm.capture_inline.get_mut() = Some(Vec::new());
                 let mut rpc_result = net_cache.decode_rpc_framed(&mut pr, pm, cache, recorded.is_some());
                 // The hand-verified stock cache is sparse: real Stock C++ invokes superclass
@@ -1458,7 +1458,8 @@ impl PassiveDecoder {
                     *pm.capture_inline.get_mut() = Some(Vec::new());
                     match gen_cache.decode_rpc(&mut pr2, pm, cache) {
                         Ok(rpc) => {
-                            net_cache = gen_cache;
+                            generated = gen_cache;
+                            net_cache = &generated;
                             rpc_result = Ok(rpc);
                         }
                         // Never hide the generated-cache failure behind the stock
