@@ -259,8 +259,18 @@ static uint32_t ark_bloom_encode(WGPUCommandEncoder enc, WGPUBindGroup eye_bg, W
         g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
         g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
     }
-    for (uint32_t i = 0; i + 1u < ARK_BLOOM_STAGES; i++)
-        ark_bloom_pass(enc, g_bloom.mip_view[i + 1u], g_host.downsample_pipeline, g_host.downsample_bg[i]);
+    for (uint32_t i = 0; i + 1u < ARK_BLOOM_STAGES; i++) {
+        WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        ca.view = g_bloom.mip_view[i + 1u]; ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;
+        WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rd.colorAttachmentCount = 1; rd.colorAttachments = &ca;
+        WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rd);
+        g_api.wgpuRenderPassEncoderSetPipeline(p, g_host.downsample_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, g_host.downsample_bg[i], 0, NULL);
+        if (eye_bg) g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, eye_bg, 0, NULL);
+        if (eye_vbo) g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, eye_vbo, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+        g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
+    }
     for (uint32_t st = 0; st < ARK_BLOOM_STAGES; st++) {
         uint32_t m = ARK_BLOOM_STAGES - 1u - st;
         ark_bloom_pass(enc, g_bloom.ping_view[m], g_bloom.stage_pipe[st][0], g_bloom.bg[st][0]);

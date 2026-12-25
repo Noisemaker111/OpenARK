@@ -143,12 +143,12 @@ static void ark_env_update_frame_cbs(
     dl_cb0[47 * 4 + 3] = 1.0f;
     float dl_cb1[6 * 4]; memset(dl_cb1, 0, sizeof(dl_cb1));
     float airmass = 1.0f / fmaxf(0.15f, sy);
-    float rt_r = expf(-0.007127f * 10.5f * airmass);
-    float rt_g = expf(-0.013204f * 10.5f * airmass);
-    float rt_b = expf(-0.027380f * 10.5f * airmass);
+    float rt_r = expf(-0.007127f * 11.2f * airmass);
+    float rt_g = expf(-0.013204f * 11.2f * airmass);
+    float rt_b = expf(-0.027380f * 11.2f * airmass);
     float rt_inv = 1.0f / fmaxf(0.01f, rt_r);
     float hdr_ae = (g_host.pp_cfg_set && pp_ae_max > 0.5f) ? pp_ae_max : 2.9f;
-    float sun_scale = ((sun_max > 0.5f) ? (pp_dir_mult * 3.98f) : (sun_max * pp_dir_mult)) * hdr_ae;
+    float sun_scale = ((sun_max > 0.5f) ? (pp_dir_mult * 4.02f) : (sun_max * pp_dir_mult)) * hdr_ae;
     dl_cb1[1 * 4 + 0] = sun_nr * sun_scale * pp_ts_r * (rt_r * rt_inv);
     dl_cb1[1 * 4 + 1] = sun_ng * sun_scale * pp_ts_g * (rt_g * rt_inv);
     dl_cb1[1 * 4 + 2] = sun_nb * sun_scale * pp_ts_b * (rt_b * rt_inv);
@@ -160,29 +160,30 @@ static void ark_env_update_frame_cbs(
     if (g_host.def_light_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.def_light_cb0, 0, dl_cb0, sizeof(dl_cb0));
     if (g_host.def_light_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.def_light_cb1, 0, dl_cb1, sizeof(dl_cb1));
 
-    /* TDynamicSkyLightDiffusePS: driven by Matinee SM4SkyLightMult (0.12) & SkyIBLIntensityMultiplier (0.47),
-     * with pre-exposure HDR sky SH radiance matching live GPU FPostProcessEyeAdaptationPS (hdr_ae=pp_ae_max). */
+    /* TDynamicSkyLightDiffusePS (decompiled SetParameters rva 0x3860bb0):
+     * cb0[1].w = View->CaptureSkyIBLIntensity (SM5 SkyIBLIntensityMultiplier=0.47..0.50, not DX10 SM4SkyLightMult=0.12),
+     * cb0[2..3] = CaptureSkyColor / CaptureGroundColor (0.0 on TheIsland per DayCycleManager3 GlobalSky/GroundColorMultiplier=0). */
     float sky_cb0[16]; memset(sky_cb0, 0, sizeof(sky_cb0));
-    sky_cb0[7] = fmaxf(0.12f, fminf(pp_sky_mult * pp_ibl_mult * 2.8f, 0.30f));
+    sky_cb0[7] = fmaxf(0.30f, fminf(pp_ibl_mult, 0.65f));
     float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
     sky_cb1[46 * 4 + 3] = 1.0f;
     sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
-    float sky_gain = (0.56f + 0.24f * fminf(amb_sc, 1.2f)) * hdr_ae * 1.02f;
-    float base_r = (hr * 0.42f + zr * 0.58f) * sky_gain;
-    float base_g = (hg * 0.42f + zg * 0.58f) * sky_gain;
-    float base_b = (hb * 0.42f + zb * 0.58f) * sky_gain;
+    float sky_gain = (0.33f + 0.14f * fminf(amb_sc, 1.2f)) * hdr_ae;
+    float base_r = (hr * 0.40f + zr * 0.60f) * sky_gain * 0.96f;
+    float base_g = (hg * 0.40f + zg * 0.60f) * sky_gain * 1.00f;
+    float base_b = (hb * 0.40f + zb * 0.60f) * sky_gain * 1.04f;
     /* SkyLightComponent0 [16443]: directional SH hemisphere contrast preserves deep rock/trunk shadows */
-    sky_cb1[115 * 4 + 0] = sun_nr * 0.14f * hdr_ae * sx;
-    sky_cb1[115 * 4 + 1] = (sun_nr * 0.14f * sy + (zr - hr) * 0.22f) * hdr_ae;
-    sky_cb1[115 * 4 + 2] = sun_nr * 0.14f * hdr_ae * sz;
+    sky_cb1[115 * 4 + 0] = sun_nr * 0.06f * hdr_ae * sx;
+    sky_cb1[115 * 4 + 1] = (sun_nr * 0.06f * sy + (zr - hr) * 0.14f) * hdr_ae;
+    sky_cb1[115 * 4 + 2] = sun_nr * 0.06f * hdr_ae * sz;
     sky_cb1[115 * 4 + 3] = base_r;
-    sky_cb1[116 * 4 + 0] = sun_ng * 0.14f * hdr_ae * sx;
-    sky_cb1[116 * 4 + 1] = (sun_ng * 0.14f * sy + (zg - hg) * 0.22f) * hdr_ae;
-    sky_cb1[116 * 4 + 2] = sun_ng * 0.14f * hdr_ae * sz;
+    sky_cb1[116 * 4 + 0] = sun_ng * 0.06f * hdr_ae * sx;
+    sky_cb1[116 * 4 + 1] = (sun_ng * 0.06f * sy + (zg - hg) * 0.14f) * hdr_ae;
+    sky_cb1[116 * 4 + 2] = sun_ng * 0.06f * hdr_ae * sz;
     sky_cb1[116 * 4 + 3] = base_g;
-    sky_cb1[117 * 4 + 0] = sun_nb * 0.14f * hdr_ae * sx;
-    sky_cb1[117 * 4 + 1] = (sun_nb * 0.14f * sy + (zb - hb) * 0.22f) * hdr_ae;
-    sky_cb1[117 * 4 + 2] = sun_nb * 0.14f * hdr_ae * sz;
+    sky_cb1[117 * 4 + 0] = sun_nb * 0.06f * hdr_ae * sx;
+    sky_cb1[117 * 4 + 1] = (sun_nb * 0.06f * sy + (zb - hb) * 0.14f) * hdr_ae;
+    sky_cb1[117 * 4 + 2] = sun_nb * 0.06f * hdr_ae * sz;
     sky_cb1[117 * 4 + 3] = base_b;
     if (g_host.skylight_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb0, 0, sky_cb0, sizeof(sky_cb0));
     if (g_host.skylight_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb1, 0, sky_cb1, sizeof(sky_cb1));
@@ -199,7 +200,7 @@ static void ark_env_update_frame_cbs(
         float atmo_fog_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[20] > 0.05f) ? g_host.pp_cfg[20] : 2.0f;
         int clear_truesky     = (pp_atmo_vis < 0.5f && pp_ts_haze < 0.05f) ? 1 : 0;
         float eff_dist_scale  = clear_truesky ? 1.0f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
-        float eff_fog_mult    = clear_truesky ? 0.54f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
+        float eff_fog_mult    = clear_truesky ? 0.55f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.55f);
         float eff_start_km    = clear_truesky ? 0.06f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
         float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
@@ -227,12 +228,12 @@ static void ark_env_update_frame_cbs(
         af_cb1[107 * 4 + 1] = 0.0f;
         af_cb1[107 * 4 + 2] = 1.0f;
         uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
-        /* Physical UE 4.5 Bruneton SunColor scaled to pre-exposure HDR with cooked TheIsland_LessFog_Manual
-         * Mie aerosol spectral balance (Mie=(0.006076, 0.008134, 0.011640) -> cool azure noon sky, no red clip). */
-        float sky_rad = (26.0f + fminf(pp_ts_bright, 3.0f) * 7.5f) * (hdr_ae * 1.18f);
-        af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.94f;
+        /* Physical UE 4.5 4-order multi-scattering Bruneton SunColor scaled to pre-exposure HDR (real 4-order
+         * Bruneton precompute generates the cool azure Rayleigh scatter naturally without heavy blue tint). */
+        float sky_rad = (24.2f + fminf(pp_ts_bright, 3.0f) * 6.8f) * (hdr_ae * 1.05f);
+        af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.96f;
         af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 1.00f;
-        af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.10f;
+        af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.05f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb0, 0, af_cb0, sizeof(af_cb0));
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb1, 0, af_cb1, sizeof(af_cb1));
     }
@@ -282,8 +283,9 @@ static void ark_env_update_frame_cbs(
         sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.12f;
         sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.12f;
         sc_buf[27] = 1.0f;
-        /* Bright sunlit TrueSky cumulus clouds scaled to pre-exposure HDR (TheIsland_LessFog_Manual cloudiness=0.609) */
-        float c_boost = (2.35f + fminf(pp_ts_bright, 3.0f) * 0.48f) * (hdr_ae * 1.14f);
+        /* Bright sunlit TrueSky cumulus clouds scaled to pre-exposure HDR (TheIsland_LessFog_Manual cloudiness=0.609,
+         * edgeSharpness=0.5): soft billowy cumulus matching Stock's volumetric TrueSky horizon cloud band. */
+        float c_boost = (2.15f + fminf(pp_ts_bright, 3.0f) * 0.45f) * (hdr_ae * 1.06f);
         sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
         sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
         sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
