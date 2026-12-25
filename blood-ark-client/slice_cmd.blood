@@ -111,11 +111,15 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
                 cfg.pitch_deg = parse_f32_or(parts[1].trim(), cfg.pitch_deg)
             }
             i += 2u64
-        } else if a == "--eye-offset" && i + 1u64 < args.len() {
+        } else if a == "--yaw" && i + 1u64 < args.len() {
+            cfg.yaw_deg = parse_f32_or(args[i + 1u64], cfg.yaw_deg); i += 2u64
+        } else if a == "--pitch" && i + 1u64 < args.len() {
+            cfg.pitch_deg = parse_f32_or(args[i + 1u64], cfg.pitch_deg); i += 2u64
+        } else if (a == "--eye-offset" || a == "--eye-z") && i + 1u64 < args.len() {
             cfg.eye_offset_z = parse_f32_or(args[i + 1u64], 64.0f32); i += 2u64
         } else if a == "--fov" && i + 1u64 < args.len() {
             cfg.fov_deg = parse_f32_or(args[i + 1u64], 90.0f32); i += 2u64
-        } else if a == "--time-of-day" && i + 1u64 < args.len() {
+        } else if (a == "--time-of-day" || a == "--tod") && i + 1u64 < args.len() {
             cfg.time_of_day = parse_f32_or(args[i + 1u64], 12.0f32); i += 2u64
         } else if a == "--anim-time" && i + 1u64 < args.len() {
             cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64

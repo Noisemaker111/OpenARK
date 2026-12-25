@@ -187,8 +187,9 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
         if is_cam {
             let dx = px - camx; let dy = py - camy; let dz = pz - camz
             let d2 = dx * dx + dy * dy + dz * dz
-            // UE4 FSceneView::ComputeBoundsScreenSize: cull sub-pixel distant props (< ~6px radius beyond 45m)
-            if d2 > 2025.0f32 && (wr * wr) < (d2 * 0.00014f32) { continue }
+            // UE4 FSceneView::ComputeBoundsScreenSize: cull sub-pixel distant clutter (< ~9px radius beyond 35m, < 6m beyond 300m)
+            if d2 > 1225.0f32 && (wr * wr) < (d2 * 0.00032f32) { continue }
+            if d2 > 90000.0f32 && wr < 6.0f32 { continue }
         }
         if !frustum_accepts_sphere(f, px, py, pz, wr) { continue }
         out.push_bytes(src[o..(o + 64u64)])
@@ -346,7 +347,8 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, frusts: [CFrustum], mut 
     let sh_ch = ge_frustum_hash(frusts[0u64], ge_frustum_hash(frusts[1u64], ge_frustum_hash(frusts[2u64], r.scene_gen)))
     if r.last_sh_cull_hash != sh_ch {
         for ci in 0u64..3u64 {
-            let min_r = if ci == 0u64 { 0.4f32 } else if ci == 1u64 { 2.0f32 } else { 4.5f32 }
+            // Exact UE4 r.Shadow.RadiusThreshold=0.03 * cascade_radius (28m -> 0.5m, 95m -> 2.85m, 260m -> 6.5m)
+            let min_r = if ci == 0u64 { 0.5f32 } else if ci == 1u64 { 2.85f32 } else { 6.5f32 }
             for i in 0u64..r.max_slot_used {
                 if r.meshes[i].active && r.meshes[i].slot_kind == SLOT_KIND_WORLD && r.meshes[i].has_inst_cpu {
                     if r.meshes[i].alpha_cutoff > 0.01f32 && ci > 0u64 { r.sh_inst_count[i * 3u64 + ci] = 0u32; continue }
@@ -374,7 +376,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, frusts: [CFrustum], mut 
                     let ms = r.meshes[i]
                     if !ms.active || ms.ibo == 0u64 || ms.index_count == 0u32 { continue }
                     if ms.slot_kind == SLOT_KIND_LANDSCAPE {
-                        if ci >= 1u64 && ms.vbo != 0u64 && frustum_accepts_aabb(frusts[ci], ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { lnd_s.push(i) }
+                        if ci >= 2u64 && ms.vbo != 0u64 && frustum_accepts_aabb(frusts[ci], ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { lnd_s.push(i) }
                         continue
                     }
                     if ms.slot_kind != SLOT_KIND_WORLD || ms.dxbc_vbo == 0u64 { continue }
@@ -597,11 +599,16 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     }
 
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
-    let c_frusts = gc_update_csm_and_ssao_cbs(
-        u_f.view_of(), r.targets.width, r.targets.height, ao_int,
-        r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[62u64],
-        r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64],
-    )
+    let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64()), u_f[36u64].to_bits().to_u64() ^ (u_f[37u64].to_bits().to_u64() << 32u64))
+    if r.last_csm_cb_hash != csm_h {
+        r.cached_c_frusts = gc_update_csm_and_ssao_cbs(
+            u_f.view_of(), r.targets.width, r.targets.height, ao_int,
+            r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[62u64],
+            r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64],
+        )
+        r.last_csm_cb_hash = csm_h
+    }
+    let c_frusts = r.cached_c_frusts.clone()
     if r.preview_enabled && r.world_h[12u64] != 0u64 && r.world_h[18u64] != 0u64 {
         let vcb0 = Vec.filled(51u64 * 4u64, 0.0f32)
         for i in 0u64..16u64 { vcb0[i] = r.preview_vp_mat[i] }
@@ -675,10 +682,12 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += ge_fs_pass(enc, target_view, WGPU_LOAD_CLEAR, r.pvs_h[75u64], r.targets.fxaa_bg, r.pvs_h[33u64], vbo)
     }
 
-    // Pass 4 UMG UI
-    let up = ge_begin_c1(enc, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-    fs.main_draw_calls += gpu_umg_draw_batches(r.umg, up, r.targets.width, r.targets.height)
-    WgpuFfi.rpass_end(up)
+    // Pass 4 UMG UI (skip empty render pass when no UI batches are active)
+    if r.umg.enabled && !r.umg.batches.is_empty() {
+        let up = ge_begin_c1(enc, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        fs.main_draw_calls += gpu_umg_draw_batches(r.umg, up, r.targets.width, r.targets.height)
+        WgpuFfi.rpass_end(up)
+    }
 
     // Pass 5 Scissored 3D CharacterViewPanel preview
     if r.umg.enabled && r.preview_enabled && r.world_h[6u64] != 0u64 && r.pvs_h[44u64] != 0u64 && r.pvs_h[73u64] != 0u64 {
