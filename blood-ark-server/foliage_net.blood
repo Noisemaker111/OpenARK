@@ -114,32 +114,34 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
         if srv.foliage_actor_of(guid) != actor || components.contains(guid) { continue }
         components.push(guid)
     }
-    let subs = Vec.new<SubobjectRepEntry>()
-    for i in 0..components.len() {
-        let count = srv.respawns.sizes.lookup(components[i].val) ?? 0u32
-        let words = ((count + 31u32) / 32u32).to_u64()
-        let ism = build_instanced_mesh_layout()
-        let all = Vec.with_capacity<RepPropValue>(words)
-        for _ in 0..words { all.push(.UInt32 { v: 0xFFFF_FFFFu32 }) }
-        let shadow = Vec.with_capacity<RepPropValue>(1u64)
-        shadow.push(.Array { items: move all })
-        let live = Vec.with_capacity<RepPropValue>(1u64)
-        live.push(.Array { items: srv.hidden_words(components[i], words) })
-        subs.push(SubobjectRepEntry {
-            guid: components[i],
-            class_guid: NetworkGuid.invalid(),
-            stably_named: true,
-            layout: move ism,
-            live_values: move live,
-            rep_state: RepState { values: move shadow },
-        })
-    }
-    if !subs.is_empty() {
-        if (try {
-            ch.replicate_properties_and_subobjects(spawn, Vec.new<NetworkGuid>(), layout, Vec.new<RepPropValue>(), mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
-        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-            let _ = srv.queue_peer_bunch(pi, move b, ex)
+    let idx = 0u64
+    while idx < components.len() {
+        let subs = Vec.new<SubobjectRepEntry>()
+        let end = if idx + 8u64 < components.len() { idx + 8u64 } else { components.len() }
+        for i in idx..end {
+            let count = srv.respawns.sizes.lookup(components[i].val) ?? 0u32
+            let words = ((count + 31u32) / 32u32).to_u64()
+            if words == 0u64 { continue }
+            let ism = build_instanced_mesh_layout()
+            let live = Vec.with_capacity<RepPropValue>(1u64)
+            live.push(.Array { items: srv.hidden_words(components[i], words) })
+            subs.push(SubobjectRepEntry {
+                guid: components[i],
+                class_guid: NetworkGuid.invalid(),
+                stably_named: true,
+                layout: move ism,
+                live_values: move live,
+                rep_state: RepState.new(build_instanced_mesh_layout()),
+            })
         }
+        if !subs.is_empty() {
+            if (try {
+                ch.replicate_properties_and_subobjects(spawn, Vec.new<NetworkGuid>(), layout, Vec.new<RepPropValue>(), mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
+        }
+        idx = end
     }
     srv.log_net("[net-foliage] pi=$pi open ch=${ch.ch_index} ${srv.guid_cache.full_path(actor) ?? ""}")
     let opened = FoliageChannel { actor_guid: actor, ch: move ch }
