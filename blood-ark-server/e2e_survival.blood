@@ -482,7 +482,7 @@ pub fn run_survival_loop_e2e(
                         let dz = target.z - (srv.actors.pz[pai] + 64.0f32)
                         let angle = std.f32.atan2(dz, target.x - srv.actors.px[pai])
                         let turns = std.f32.rem_euclid(angle / (2.0f32 * std.f32.PI), 1.0f32)
-                        let view = (turns * 65536.0f32).to_u32() << 16u32
+                        let view = (turns * 65536.0f32).to_u32() & 0xFFFFu32
                         let args = Vec.new<RepPropValue>()
                         args.push(.Float { v: step.to_f32() * FIXED_DT_30HZ })
                         args.push(.Byte { v: 0u8 })

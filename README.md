@@ -22,7 +22,7 @@ And for all of it:
 
 A score is what a locked scorer prints after replaying recordings of the real game. Builders' own tests and notes are not a score.
 
-- **OpenARK server:** 248 of 408 recorded features match (`bun truth/score.ts`, locked in `door`, the same on the PC and both build servers)
+- **OpenARK server:** 337 of 408 recorded features match (`bun truth/score.ts`, locked in `door`, the same on the PC and both build servers)
 - **OpenARK client:** no score (raw pure-stock `ShooterGame.exe` RenderDoc truth pack built in `truth-pack/` with 8 public + 3 held-out scenes; awaits independent audit before reporting a score)
 
 What a player can download today is [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest), `OpenARK.exe` for stock ARK. Its Blood replacement in `openark-blood-ui/` is not published, and the Blood server does not run the live maps. Known gaps (builders' notes, not checked): [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing). The client's renderer and DXBC→WGSL transpiler are now 100% Blood (`0` custom C renderer/transpiler lines left across `blood-ark-client/c/` after Waves 1–9 deleted all 20 custom C files / 11,712 lines, leaving only vendored `stb_vorbis.c`/WebGPU headers and 739 lines of thin OS/audio/opaque-`u64` FFI bridges), though the repository still holds paused/compatibility Rust, so "all Blood" is not yet met repo-wide.

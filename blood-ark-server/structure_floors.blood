@@ -26,7 +26,6 @@ pub fn load_structure_floor(roots: ArkMapRoots, class_path: str) -> Option<Struc
         let t = body.tris[i]
         let corner: [Vec3; 3] = [mount.place(t.v0), mount.place(t.v1), mount.place(t.v2)]
         let face = WorldTri.new(corner[0], corner[1], corner[2], faces.len().to_u32(), t.material_index)
-        if face.face_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { continue }
         for k in 0..3u64 { reach = f32_max(reach, std.f32.sqrt(corner[k].x * corner[k].x + corner[k].y * corner[k].y)) }
         faces.push(face)
     }
@@ -43,6 +42,7 @@ fn StructureFloor.rest(f: StructureFloor, at: Vec3, half_height: f32) -> Option<
     let from = Vec3.new(at.x, at.y, at.z + SURVIVOR_MAX_STEP_HEIGHT)
     let down = Vec3.new(0.0f32, 0.0f32, -SURVIVOR_MAX_STEP_HEIGHT - CHARACTER_FLOOR_DIST)
     let .Some(hit) = f.faces.sweep_capsule(from, down, r, half_height - r, 1.0f32) else { return .None }
+    if hit.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return .None }
     let (ex, ey) = (hit.impact_point.x - at.x, hit.impact_point.y - at.y)
     if hit.start_penetrating || ex * ex + ey * ey >= (r - EDGE_REJECT) * (r - EDGE_REJECT) { return .None }
     .Some(from.z + down.z * hit.t + CHARACTER_FLOOR_DIST)

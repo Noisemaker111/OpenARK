@@ -177,7 +177,9 @@ fn ArkServer.push_structure_rules(mut srv: ArkServer, roots: ArkMapRoots, kind: 
     let snaps: Option<SnapFacts> = if class_path.is_empty() || wired_kind(kind) { .None } else { load_snap_facts(roots, class_path, if kind >= STRUCT_LOADED_FIRST { 0.0f32 } else { piece_lift(kind, spec.category, spec.half_z) }) }
     srv.structures.snaps.push(move snaps)
     let stood_on = spec.category == STRUCT_CAT_FOUNDATION || spec.category == STRUCT_CAT_CEILING
-    let floor: Option<StructureFloor> = if stood_on { load_structure_floor(roots, class_path) } else { .None }
+    // A door swings, so its shape is not fixed to its origin; `door_box` turns it.
+    let fixed = spec.category != STRUCT_CAT_DOOR
+    let floor: Option<StructureFloor> = if fixed { load_structure_floor(roots, class_path) } else { .None }
     if stood_on && floor is .None && !class_path.is_empty() && !roots.content_root.is_empty() {
         srv.not_1to1("structure-floor:$class_name", "cooked mesh collision unreadable; it holds nobody up")
     }

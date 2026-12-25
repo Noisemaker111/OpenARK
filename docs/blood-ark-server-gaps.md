@@ -393,10 +393,12 @@ Tames eat from their tribe's or an ally's feeding trough (babies from a tenth gr
 Missing: elevators, seats, war drums, Modern and Tek beds, bear traps, sea mine, cannon, water
 tanks, flex pipes and wires; spikes do no damage, the tree tap
 and beer barrel make nothing, trophies and paintings show nothing, and tree platforms only stand.
-A survivor stands on foundations and ceilings at the height of the collision their own meshes cook
+A survivor stands on every placed piece but doors at the height of the collision its own mesh cooks
 (`structure_floors.blood`), and is moved back past 3 cm like the real server. Walls, doors, boxes and
 mounts still use typed-in sizes. The server checks where a client says it walked rather than walking
 it from its input, so it misses the corrections the real one sends while a player rubs along an edge.
+A survivor keeps the health, speed and other maxima of the save it came from; stock works them out from
+the points spent and `Game.ini`, and does not save them.
 Ramps and stairs are not walkable surfaces to the server (it trusts the client there). A shut door,
 gate, trapdoor or window blocks movement and shelter across its cooked collision box, turned about
 the hinge. A tribe member can write a sign (160 or 200 characters, kept over restarts) and

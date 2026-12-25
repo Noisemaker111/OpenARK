@@ -33,6 +33,17 @@ fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str,
     srv.handle_server_move(pi, mv)
 }
 
+/// Where the player faces, in degrees: the upper half of the packed view.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670) View >> 16 is Yaw, View & 0xffff is Pitch
+fn view_yaw(view: u32) -> f32 { (view >> 16u32).to_f32() * (360.0f32 / 65536.0f32) }
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670)
+fn ServerMoveArgs.yaw(mv: ServerMoveArgs) -> f32 { view_yaw(mv.view) }
+
+/// How far up or down the player looks, in degrees: the lower half of the packed view.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670)
+fn ServerMoveArgs.pitch(mv: ServerMoveArgs) -> f32 { (mv.view & 0xFFFFu32).to_f32() * (360.0f32 / 65536.0f32) }
+
 /// What a move says the client stands on. A building's or a creature's mesh arrives as the actor it
 /// belongs to, because the client has no id for the mesh.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
@@ -50,6 +61,15 @@ test "a move counts once, and a clock that starts over is believed" {
     assert clock.accepts(7u64, 0.5f32)
     assert !clock.accepts(7u64, 239.9f32)
     assert clock.accepts(9u64, 0.2f32)
+}
+
+test "a player running along their push faces it" {
+    // walk-1's first move pushes along (1370, 1522) with this view.
+    let mv = ServerMoveArgs {
+        timestamp: 0.0f32, in_accel: Vec3.zero(), client_loc: Vec3.zero(), compressed_move_flags: 0u8, client_roll: 0u8,
+        view: 572653568u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
+    }
+    assert f32_abs(mv.yaw() - 48.0f32) < 0.1f32 && mv.pitch() == 0.0f32
 }
 
 test "a move made standing on a building is a move" {

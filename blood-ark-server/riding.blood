@@ -307,7 +307,7 @@ pub fn step_mounted_move(
     let dt = clamp_f32(finite_or_zero(dt_raw), MIN_TICK_TIME, 0.1f32)
     let prof = ride_of(gp, dino_idx)
     let from = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
-    let yaw = ((mv.view & 0xFFFFu32).to_f32()) * (360.0f32 / 65536.0f32)
+    let yaw = mv.yaw()
     let flags = mv.compressed_move_flags
     let mode = actors.mode[dino_idx]
     let stam = clamp_f32(finite_or_zero(actors.stamina[dino_idx]), 0.0f32, actors.max_stamina[dino_idx])

@@ -40,12 +40,12 @@ fn f32_abs(x: f32) -> f32 {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn f32_min(a: f32, b: f32) -> f32 {
+fn f32_min(a: f32, b: f32) -> f32 {
     if a < b { a } else { b }
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn f32_max(a: f32, b: f32) -> f32 {
+fn f32_max(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
@@ -1748,11 +1748,11 @@ pub fn sweep_capsule_triangle(
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>) -> bool {
-    match prev {
-        .None => true
-        .Some(p) => cand.t < p.t - 1.0e-6f32 || (f32_abs(cand.t - p.t) <= 1.0e-6f32 && cand.face_index < p.face_index)
-    }
+priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>, delta: Vec3) -> bool {
+    let .Some(p) = prev else { return true }
+    // Of two faces met together, the one that faces the sweep most is what was hit.
+    let tie = 2.0e-3f32 / f32_max(delta.len(), 1.0f32)
+    cand.t < p.t - tie || (cand.t <= p.t + tie && cand.impact_normal.dot(delta) < p.impact_normal.dot(delta))
 }
 
 // ============================================================================
@@ -1804,7 +1804,7 @@ pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: 
                 let tri = bvh.tris[i]
                 if tri.face_index >= HIDDEN_TRI { continue }
                 if ray_triangle(origin, delta, t_max, tri.v0, tri.v1, tri.v2, bvh.double_sided, tri.face_index, tri.material_index) is .Some(h) {
-                    if hit_is_better(h, best) {
+                    if hit_is_better(h, best, delta) {
                         t_max = h.t
                         best = .Some(h)
                     }
@@ -1952,7 +1952,7 @@ priv fn TriMeshBvh.sweep_capsule_filtered(
                     if walkable_floor_z is .Some(z) {
                         if h.normal.z >= z || (h.start_penetrating && h.normal.dot(delta) >= 0.0f32) { continue }
                     }
-                    if hit_is_better(h, best) {
+                    if hit_is_better(h, best, delta) {
                         t_max = h.t
                         best = .Some(h)
                     }
@@ -2109,7 +2109,7 @@ pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3,
             let b0 = if tess { v00 } else { v00 }
             let c0 = if tess { v11 } else { v01 }
             if ray_triangle(origin, delta, cur_t, v10, b0, c0, true, cell_idx, m0.to_u16()) is .Some(h) {
-                if hit_is_better(h, best) {
+                if hit_is_better(h, best, delta) {
                     cur_t = h.t
                     best = .Some(h)
                 }
@@ -2119,7 +2119,7 @@ pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3,
             let a1 = if tess { v00 } else { v10 }
             let b1 = if tess { v01 } else { v01 }
             if ray_triangle(origin, delta, cur_t, a1, b1, v11, true, cell_idx + 1u32, m1.to_u16()) is .Some(h) {
-                if hit_is_better(h, best) {
+                if hit_is_better(h, best, delta) {
                     cur_t = h.t
                     best = .Some(h)
                 }
@@ -2144,7 +2144,10 @@ pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3,
     best
 }
 
-/// Zero-allocation swept capsule/sphere query against `PxHeightField` in local space.
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0) PxHeightFieldGeometry row, column and height scale
+priv fn stretched(v: Vec3, by: Vec3) -> Vec3 { Vec3.new(v.x * by.x, v.y * by.y, v.z * by.z) }
+
+/// Zero-allocation swept capsule/sphere query against `PxHeightField` stretched by `scale`, about its own origin.
 /// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 @budget(max_heap_allocs: 0)
 pub fn PxHeightField.sweep_capsule_local(
@@ -2154,6 +2157,7 @@ pub fn PxHeightField.sweep_capsule_local(
     radius: f32,
     half_height: f32,
     t_max_in: f32,
+    scale: Vec3,
 ) -> Option<PhysHit> {
     if hf.rows < 2u32 || hf.columns < 2u32 {
         return .None
@@ -2172,16 +2176,18 @@ pub fn PxHeightField.sweep_capsule_local(
             z: f32_max(start.z, end.z) + he.z,
         },
     }
-    if !swept.overlaps(hf.local_bounds()) {
+    // The capsule keeps its own shape: the ground is stretched to it, not the other way round.
+    let bounds = hf.local_bounds()
+    if !swept.overlaps(Aabb { min: stretched(bounds.min, scale), max: stretched(bounds.max, scale) }) {
         return .None
     }
-    let inv_cell = 1.0f32 / hf.collision_scale
+    let (inv_x, inv_y) = (1.0f32 / (hf.collision_scale * scale.x), 1.0f32 / (hf.collision_scale * scale.y))
     let nx = (hf.rows - 1u32).to_i32()
     let ny = (hf.columns - 1u32).to_i32()
-    let x0 = f32_floor_i32(swept.min.x * inv_cell)
-    let x1 = f32_floor_i32(swept.max.x * inv_cell)
-    let y0 = f32_floor_i32(swept.min.y * inv_cell)
-    let y1 = f32_floor_i32(swept.max.y * inv_cell)
+    let x0 = f32_floor_i32(swept.min.x * inv_x)
+    let x1 = f32_floor_i32(swept.max.x * inv_x)
+    let y0 = f32_floor_i32(swept.min.y * inv_y)
+    let y1 = f32_floor_i32(swept.max.y * inv_y)
     if x0 < 0i32 { x0 = 0i32 }
     if x1 >= nx { x1 = nx - 1i32 }
     if y0 < 0i32 { y0 = 0i32 }
@@ -2199,10 +2205,10 @@ pub fn PxHeightField.sweep_capsule_local(
             let r = hf.rows - 2u32 - qx.to_u32()
             let c = qy.to_u32()
             let s00 = hf.sample(r, c)
-            let v00 = hf.local_vertex(r, c)
-            let v10 = hf.local_vertex(r + 1u32, c)
-            let v01 = hf.local_vertex(r, c + 1u32)
-            let v11 = hf.local_vertex(r + 1u32, c + 1u32)
+            let v00 = stretched(hf.local_vertex(r, c), scale)
+            let v10 = stretched(hf.local_vertex(r + 1u32, c), scale)
+            let v01 = stretched(hf.local_vertex(r, c + 1u32), scale)
+            let v11 = stretched(hf.local_vertex(r + 1u32, c + 1u32), scale)
             let cell_idx = (r * (hf.columns - 1u32) + c) * 2u32
             let m0 = s00.material0()
             let m1 = s00.material1_idx()
@@ -2215,7 +2221,7 @@ pub fn PxHeightField.sweep_capsule_local(
                     start, delta, radius, half_height, cur_t,
                     v10, v00, c0, fn0, true, cell_idx, m0.to_u16(),
                 ) is .Some(h) {
-                    if hit_is_better(h, best) {
+                    if hit_is_better(h, best, delta) {
                         cur_t = h.t
                         best = .Some(h)
                     }
@@ -2228,7 +2234,7 @@ pub fn PxHeightField.sweep_capsule_local(
                     start, delta, radius, half_height, cur_t,
                     a1, v01, v11, fn1, true, cell_idx + 1u32, m1.to_u16(),
                 ) is .Some(h) {
-                    if hit_is_better(h, best) {
+                    if hit_is_better(h, best, delta) {
                         cur_t = h.t
                         best = .Some(h)
                     }
@@ -2494,7 +2500,7 @@ pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_ma
                 face_index: th.face_index,
                 material_index: th.material_index,
             }
-            if hit_is_better(world_hit, best) {
+            if hit_is_better(world_hit, best, delta) {
                 cur_t = world_hit.t
                 best = .Some(world_hit)
             }
@@ -2535,7 +2541,7 @@ pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_ma
                 face_index: th.face_index,
                 material_index: th.material_index,
             }
-            if hit_is_better(world_hit, best) {
+            if hit_is_better(world_hit, best, delta) {
                 cur_t = world_hit.t
                 best = .Some(world_hit)
             }
@@ -2562,7 +2568,7 @@ pub fn CollisionWorld.sweep_capsule(
     }
     if w.has_terrain {
         let local_s = start.sub(w.terrain_origin)
-        if w.terrain.sweep_capsule_local(local_s, delta, radius, half_height, cur_t) is .Some(th) {
+        if w.terrain.sweep_capsule_local(local_s, delta, radius, half_height, cur_t, Vec3.new(1.0f32, 1.0f32, 1.0f32)) is .Some(th) {
             let world_hit = PhysHit {
                 t: th.t,
                 impact_point: th.impact_point.add(w.terrain_origin),
@@ -2573,7 +2579,7 @@ pub fn CollisionWorld.sweep_capsule(
                 face_index: th.face_index,
                 material_index: th.material_index,
             }
-            if hit_is_better(world_hit, best) {
+            if hit_is_better(world_hit, best, delta) {
                 cur_t = world_hit.t
                 best = .Some(world_hit)
             }
@@ -2590,38 +2596,10 @@ pub fn CollisionWorld.sweep_capsule(
         if !sweep_aabb.overlaps(tile.world_bounds) {
             continue
         }
-        let inv_sx = 1.0f32 / tile.scale.x
-        let inv_sy = 1.0f32 / tile.scale.y
-        let inv_sz = 1.0f32 / tile.scale.z
-        let ls = Vec3 {
-            x: (start.x - tile.origin.x) * inv_sx,
-            y: (start.y - tile.origin.y) * inv_sy,
-            z: (start.z - tile.origin.z) * inv_sz,
-        }
-        let ld = Vec3 { x: delta.x * inv_sx, y: delta.y * inv_sy, z: delta.z * inv_sz }
-        let lr = radius * f32_abs(inv_sx)
-        let lhh = half_height * f32_abs(inv_sz)
-        if tile.hf.sweep_capsule_local(ls, ld, lr, lhh, cur_t) is .Some(th) {
-            let wn = Vec3 {
-                x: th.normal.x * inv_sx,
-                y: th.normal.y * inv_sy,
-                z: th.normal.z * inv_sz,
-            }.normalize_or(Vec3.unit_z())
-            let world_hit = PhysHit {
-                t: th.t,
-                impact_point: Vec3 {
-                    x: tile.origin.x + th.impact_point.x * tile.scale.x,
-                    y: tile.origin.y + th.impact_point.y * tile.scale.y,
-                    z: tile.origin.z + th.impact_point.z * tile.scale.z,
-                },
-                normal: wn,
-                impact_normal: wn,
-                penetration_depth: th.penetration_depth,
-                start_penetrating: th.start_penetrating,
-                face_index: th.face_index,
-                material_index: th.material_index,
-            }
-            if hit_is_better(world_hit, best) {
+        if tile.hf.sweep_capsule_local(start.sub(tile.origin), delta, radius, half_height, cur_t, tile.scale) is .Some(th) {
+            let world_hit = th
+            world_hit.impact_point = th.impact_point.add(tile.origin)
+            if hit_is_better(world_hit, best, delta) {
                 cur_t = world_hit.t
                 best = .Some(world_hit)
             }

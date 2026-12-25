@@ -1962,7 +1962,7 @@ pub fn LiveUdpSession.send_server_move_rpc(
     let pit_n = pitch_deg - std.f32.floor(pitch_deg / 360.0f32) * 360.0f32
     let yaw_u16 = ((yaw_n * (65536.0f32 / 360.0f32)).to_i32() & 0xFFFFi32).to_u32()
     let pit_u16 = ((pit_n * (65536.0f32 / 360.0f32)).to_i32() & 0xFFFFi32).to_u32()
-    let view_packed = (pit_u16 << 16u32) | yaw_u16
+    let view_packed = (yaw_u16 << 16u32) | pit_u16
     let body = build_server_move_rpc_bunch(
         sess.player_status.move_comp_guid,
         timestamp,
