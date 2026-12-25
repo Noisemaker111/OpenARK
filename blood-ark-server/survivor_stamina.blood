@@ -135,10 +135,16 @@ fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp
     let modifier = srv.survivor_speed_modifier(ai)
     let winded = !(srv.actors.stamina[ai] > 0.0f32)
     let sprinting = (flags & FLAG_SPRINT) != 0u8 && !winded
-    let slowed = modifier < 1.0f32 || ((flags & FLAG_SPRINT) != 0u8 && winded)
+    let slowed = modifier < 0.85f32 || ((flags & FLAG_SPRINT) != 0u8 && winded)
     if !slowed { return to }
     let base = if (flags & FLAG_CROUCH) != 0u8 { rules.crouch_speed } else if sprinting { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
-    let dt = if last is .Some(t) { std.f32.min(MAX_MOVE_DELTA_SECS, std.f32.max(0.0f32, stamp - t)) } else { MAX_MOVE_DELTA_SECS }
+    let dt = match last {
+        .Some(t) => {
+            if stamp <= t { return to }
+            std.f32.min(MAX_MOVE_DELTA_SECS, stamp - t)
+        }
+        .None => MAX_MOVE_DELTA_SECS
+    }
     let reach = base * modifier * dt
     let dx = to.x - from.x
     let dy = to.y - from.y

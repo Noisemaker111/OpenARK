@@ -38,13 +38,23 @@ priv fn ArkServer.prepare_peer_profile_write(
     player_name: str,
     xp: f32,
 ) -> Option<PendingProfileWrite> {
+    let had_existing = srv.profiles.get_view(steam_id).is_some()
     let prof = if srv.profiles.get_view(steam_id) is .Some(existing) {
         existing.dup()
     } else {
         ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, srv.a2s_state.map_name)
     }
+    let save_lvl = if had_existing { prof.extra_character_level() ?? 1u16 } else { 1u16 }
+    let save_ep = if had_existing { prof.total_engram_points() ?? 8i32 } else { 8i32 }
+    let save_xp = if had_existing {
+        let old_xp = prof.experience_points() ?? 0.0f32
+        if xp > old_xp { xp } else { old_xp }
+    } else {
+        xp
+    }
+    let stat_idx = if had_existing { -1i32 } else { 0i32 }
     let _ = try {
-        prof.update_progress(1u16, xp, 8i32, Vec.new<str>(), 0i32, 1u8)?
+        prof.update_progress(save_lvl, save_xp, save_ep, Vec.new<str>(), stat_idx, 1u8)?
         true
     } catch {
         SaveError { .. } => false
@@ -238,6 +248,24 @@ pub fn ArkServer.flush_pending_profile_saves(mut srv: ArkServer) -> u64 needs { 
     saved
 }
 
+/// Peeks a joining peer's saved `PlayerDataID` from `<save_dir>/<steam_id>.arkprofile`
+/// so `.SpawnPlayer` matches their saved `PlayerPawn` (`LinkedPlayerDataID`) in `.ark`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::FindPlayerPawnByPlayerDataID
+pub fn ArkServer.peek_profile_player_data_id(srv: ArkServer, steam_id: u64) -> Option<u64> needs { std.sys.Fs } {
+    if srv.profiles.get_view(steam_id) is .Some(existing) {
+        return existing.player_data_id()
+    }
+    if srv.save_dir.is_empty() || steam_id == 0u64 {
+        return .None
+    }
+    let path = "${srv.save_dir}/$steam_id.arkprofile"
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let prof_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
+    let .Some(prof) = prof_opt else { return .None }
+    prof.player_data_id()
+}
+
 /// Restores a survivor's `.arkprofile` (XP, unlocked Tek/standard Engrams, unlocked Explorer Notes
 /// & remaining 2x XP boost timer, dino order groups) from `srv.save_dir` when they connect or reconnect!
 pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, actor_idx: u64) -> bool needs { std.sys.Fs } {
@@ -253,6 +281,33 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
         if prof.experience_points() is .Some(saved_xp) {
             if saved_xp > srv.gameplay.xp[actor_idx] {
                 srv.gameplay.xp[actor_idx] = saved_xp
+            }
+        }
+        if prof.extra_character_level() is .Some(saved_lvl) {
+            if saved_lvl > srv.gameplay.extra_level[actor_idx] {
+                srv.gameplay.extra_level[actor_idx] = saved_lvl
+            }
+        }
+        let pts = prof.level_up_points_applied()
+        if srv.player_levels is .Some(rules) {
+            let st = srv.species_stats.get_stats(SPECIES_PLAYER)
+            let bases = [st.max_health, st.max_stamina, st.max_torpor, st.max_oxygen, st.max_food, st.max_water, 0.0f32, st.max_weight, 1.0f32, 1.0f32, 0.0f32, 0.0f32]
+            for k in 0u64..12u64 {
+                if k >= pts.len() || pts[k] == 0u8 || rules.levelled[k] == 0u8 { continue }
+                let add = (if rules.percent[k] != 0u8 { rules.gain[k] * bases[k] } else { rules.gain[k] }) * pts[k].to_f32()
+                let want = bases[k] + add
+                if k == 0u64 && want > srv.actors.max_health[actor_idx] { srv.actors.max_health[actor_idx] = want }
+                else if k == 1u64 && want > srv.actors.max_stamina[actor_idx] { srv.actors.max_stamina[actor_idx] = want }
+                else if k == 3u64 && want > srv.gameplay.max_oxygen[actor_idx] { srv.gameplay.max_oxygen[actor_idx] = want }
+                else if k == 4u64 && want > srv.gameplay.max_food[actor_idx] { srv.gameplay.max_food[actor_idx] = want }
+                else if k == 5u64 && want > srv.gameplay.max_water[actor_idx] { srv.gameplay.max_water[actor_idx] = want }
+                else if k == 7u64 && want > srv.gameplay.max_weight[actor_idx] {
+                    srv.gameplay.max_weight[actor_idx] = want
+                    if actor_idx < srv.inventories.len() { srv.inventories[actor_idx].max_weight = want }
+                }
+                else if k == 8u64 && want > srv.gameplay.melee_damage_mult[actor_idx] { srv.gameplay.melee_damage_mult[actor_idx] = want }
+                else if k == 9u64 && want > srv.gameplay.speed_mult[actor_idx] { srv.gameplay.speed_mult[actor_idx] = want }
+                else if k == 10u64 && want > srv.gameplay.fortitude[actor_idx] { srv.gameplay.fortitude[actor_idx] = want }
             }
         }
     }

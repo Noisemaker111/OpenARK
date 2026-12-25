@@ -205,6 +205,8 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         let inv_vals = inv_layout.default_values()
         let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
         let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+        let d_max_w = if ai < srv.inventories.len() { srv.inventories[ai].max_weight } else { 200.0f32 }
+        let _ = inv_layout.set_by_name(mut inv_vals, "MaxInventoryWeight", .Float { v: d_max_w })
         let shadow = RepState.new(inv_layout)
         d_subs.push(SubobjectRepEntry {
             guid: d_inv_guid,

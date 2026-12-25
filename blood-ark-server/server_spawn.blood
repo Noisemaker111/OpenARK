@@ -76,6 +76,11 @@ fn ArkServer.spawn_initial_channels(
 
     // 6. ShooterPlayerState (ch 6)
     let ps_vals = srv.layout_ps.default_values()
+    let sid = srv.peers[pi].handshake.steam_id
+    let prof_opt = srv.profiles.get_view(sid)
+    let ps_player_name = match prof_opt { .Some(p) => p.player_name() ?? player_name.clone(), .None => player_name.clone() }
+    let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
+    let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? target_team, .None => target_team }
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Owner", .Object { v: pc_guid })
@@ -84,12 +89,34 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: cid })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: player_name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: player_name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.UniqueID", .UniqueNetId { v: .Some("$sid") })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: ps_player_name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: ps_char_name })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: target_team })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: ps_tribe_id })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("$sid") })
     srv.set_engram_state(actor_idx, mut ps_vals)
+    if prof_opt is .Some(p) {
+        if p.is_female() is .Some(fem) {
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bIsFemale", .Bool { v: fem })
+        }
+        if p.extra_character_level() is .Some(el) {
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.CharacterStatusComponent_ExtraCharacterLevel", .UInt16 { v: el })
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.CharacterStatusComponent_HighestExtraCharacterLevel", .Int32 { v: el.to_i32() })
+        }
+        if p.experience_points() is .Some(xp) {
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.CharacterStatusComponent_ExperiencePoints", .Float { v: xp })
+        }
+        if p.total_engram_points() is .Some(tep) {
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerState_TotalEngramPoints", .Int32 { v: tep })
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: tep })
+            if p.purchased_engram_points() is .Some(pep) {
+                let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerState_PurchasedEngramPoints", .Int32 { v: pep })
+                let free = if tep > pep { tep - pep } else { 0i32 }
+                let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: free })
+            }
+        }
+    }
     let ps_spawn = ActorSpawnHeader.dynamic(ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     if (try {
         srv.peers[pi].ps_channel.replicate_properties(

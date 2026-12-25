@@ -109,3 +109,107 @@ pub fn write_ark_save_atomic_full(
         elapsed_ms: (t1 - t0) / 1_000_000u64,
     }
 }
+
+/// Resolves an `ObjectProperty` pointing to another `SaveObject` in the same `.ark` save
+/// (e.g. `MyCharacterStatusComponent`, `MyInventoryComponent`).
+/// @derived ShooterGameServer.pdb APrimalCharacter::MyCharacterStatusComponent, MyInventoryComponent
+fn ws_read_obj_index(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<u64> {
+    match ws_find_prop(save, obj, prop_name, 0i32) {
+        .Some(.ObjIndex { index }) => {
+            if index >= 0i32 && index.to_u64() < save.objects.len() { .Some(index.to_u64()) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+/// Hydrates an actor's inventory from its `MyInventoryComponent` (or directly from the actor
+/// object for Blood-written checkpoints), skipping zero-weight `bIsEngram` recipe entries.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems
+fn hydrate_inventory_from_save_object(
+    save: ArkSave,
+    obj: SaveObject,
+    owner_actor_idx: u64,
+    max_weight: f32,
+) -> (ActorInventory, u64) {
+    let src = match ws_read_obj_index(save, obj, "MyInventoryComponent") {
+        .Some(ii) => save.objects[ii]
+        .None => obj
+    }
+    let inv_max_w = ws_read_f32(save, src, "MaxInventoryWeight", 0i32) ?? max_weight
+    let inv = ActorInventory.new(owner_actor_idx, NetworkGuid.invalid(), inv_max_w)
+    let loaded = 0u64
+    let engrams = ws_read_u16_array(save, src, "UnlockedEngrams")
+    if !engrams.is_empty() {
+        inv.unlocked_engrams = move engrams
+    } else {
+        let fallback_engrams = ws_read_u16_array(save, obj, "UnlockedEngrams")
+        if !fallback_engrams.is_empty() { inv.unlocked_engrams = move fallback_engrams }
+    }
+    load_craft_queue(save, src, mut inv)
+    inv.folders = ws_read_custom_folders(save, src)
+    let item_refs = ws_read_obj_array_indices(save, src, "InventoryItems")
+    if item_refs.is_empty() {
+        item_refs = ws_read_obj_array_indices(save, obj, "InventoryItems")
+    }
+    let max_seq = 1u32
+    for ri in 0..item_refs.len() {
+        let idx_i = item_refs[ri]
+        if idx_i < 0i32 || idx_i.to_u64() >= save.objects.len() {
+            continue
+        }
+        let item_obj = save.objects[idx_i.to_u64()]
+        if item_obj.is_item != 1i32 {
+            continue
+        }
+        if ws_read_bool(save, item_obj, "bIsEngram", 0i32) ?? false {
+            continue
+        }
+        let qty = (ws_read_u64(save, item_obj, "ItemQuantity", 0i32) ?? 1u64).to_u32()
+        if qty == 0u32 {
+            continue
+        }
+        let kind_u16 = match ws_read_u64(save, item_obj, "ItemKind", 0i32) {
+            .Some(k) => k.to_u16()
+            .None => item_kind_from_blueprint_name(save.name_of(item_obj.class_name))
+        }
+        if kind_u16 == ITEM_NONE {
+            continue
+        }
+        let id1 = (ws_read_u64(save, item_obj, "ItemID1", 0i32) ?? (owner_actor_idx + 1u64)).to_u32()
+        let id2 = (ws_read_u64(save, item_obj, "ItemID2", 0i32) ?? (loaded + 1u64)).to_u32()
+        if id2 >= max_seq { max_seq = id2 + 1u32 }
+        let slot = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64).to_i32()
+        let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? 100.0f32
+        let eq = ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false
+        let iid = ItemNetId { item_id1: id1, item_id2: id2 }
+        inv.items.push(InventoryItem {
+            id: iid,
+            kind: kind_u16,
+            quantity: qty,
+            slot_index: slot,
+            durability: dur,
+            equipped: eq,
+            is_blueprint: ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false,
+            is_engram: false,
+            allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
+            next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
+            last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
+            clip: WeaponClip {
+                rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
+                ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? 0u64).to_u16(),
+            },
+            skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
+            accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
+            dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
+            roll: ws_read_item_roll(save, item_obj),
+            egg: (ws_read_u64(save, item_obj, "BloodItemEgg", 0i32) ?? 0u64).to_u32(),
+            pod: (ws_read_u64(save, item_obj, "BloodItemPod", 0i32) ?? 0u64).to_u32(),
+        })
+        if eq {
+            inv.equipped_item_id = .Some(iid)
+        }
+        loaded += 1u64
+    }
+    inv.next_item_seq = max_seq
+    (move inv, loaded)
+}

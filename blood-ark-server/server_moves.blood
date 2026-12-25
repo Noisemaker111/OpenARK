@@ -77,9 +77,10 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         let feet = Vec3.new(moved.x, moved.y, moved.z - 88.0f32)
         if srv.structures.surface_z_at(feet.x, feet.y, feet.z + 90.0f32) is .Some(sz) {
             if sz > feet.z {
+                let lift = sz - feet.z
                 feet = Vec3.new(feet.x, feet.y, sz)
                 moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
-                adjusted = true
+                if lift > 8.0f32 { adjusted = true }
             }
         }
         if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) {

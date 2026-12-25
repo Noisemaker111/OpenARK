@@ -304,7 +304,7 @@ fn ws_read_str(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -
     }
 }
 
-priv fn ws_read_obj_array_indices(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<i32> {
+fn ws_read_obj_array_indices(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<i32> {
     let out = Vec.new<i32>()
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
@@ -1131,81 +1131,6 @@ pub fn hydrate_structures_from_save(
 // 3. Full World Hydration from `.ark` v9 Save (Players + Dinos + Status + Inventories)
 // ============================================================================
 
-fn hydrate_inventory_from_save_object(
-    save: ArkSave,
-    obj: SaveObject,
-    owner_actor_idx: u64,
-    max_weight: f32,
-) -> (ActorInventory, u64) {
-    let inv = ActorInventory.new(owner_actor_idx, NetworkGuid.invalid(), max_weight)
-    let loaded = 0u64
-    let engrams = ws_read_u16_array(save, obj, "UnlockedEngrams")
-    if !engrams.is_empty() {
-        inv.unlocked_engrams = move engrams
-    }
-    load_craft_queue(save, obj, mut inv)
-    inv.folders = ws_read_custom_folders(save, obj)
-    let item_refs = ws_read_obj_array_indices(save, obj, "InventoryItems")
-    let max_seq = 1u32
-    for ri in 0..item_refs.len() {
-        let idx_i = item_refs[ri]
-        if idx_i < 0i32 || idx_i.to_u64() >= save.objects.len() {
-            continue
-        }
-        let item_obj = save.objects[idx_i.to_u64()]
-        if item_obj.is_item != 1i32 {
-            continue
-        }
-        let qty = (ws_read_u64(save, item_obj, "ItemQuantity", 0i32) ?? 1u64).to_u32()
-        if qty == 0u32 {
-            continue
-        }
-        let kind_u16 = match ws_read_u64(save, item_obj, "ItemKind", 0i32) {
-            .Some(k) => k.to_u16()
-            .None => item_kind_from_blueprint_name(save.name_of(item_obj.class_name))
-        }
-        if kind_u16 == ITEM_NONE {
-            continue
-        }
-        let id1 = (ws_read_u64(save, item_obj, "ItemID1", 0i32) ?? (owner_actor_idx + 1u64)).to_u32()
-        let id2 = (ws_read_u64(save, item_obj, "ItemID2", 0i32) ?? (loaded + 1u64)).to_u32()
-        if id2 >= max_seq { max_seq = id2 + 1u32 }
-        let slot = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64).to_i32()
-        let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? 100.0f32
-        let eq = ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false
-        let iid = ItemNetId { item_id1: id1, item_id2: id2 }
-        inv.items.push(InventoryItem {
-            id: iid,
-            kind: kind_u16,
-            quantity: qty,
-            slot_index: slot,
-            durability: dur,
-            equipped: eq,
-            is_blueprint: ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false,
-            is_engram: false,
-            allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
-            next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
-            last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
-            clip: WeaponClip {
-                rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
-                ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? 0u64).to_u16(),
-            },
-            skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
-            accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
-            dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
-            roll: ws_read_item_roll(save, item_obj),
-            egg: (ws_read_u64(save, item_obj, "BloodItemEgg", 0i32) ?? 0u64).to_u32(),
-            pod: (ws_read_u64(save, item_obj, "BloodItemPod", 0i32) ?? 0u64).to_u32(),
-        })
-        if eq {
-            inv.equipped_item_id = .Some(iid)
-        }
-        loaded += 1u64
-    }
-    inv.next_item_seq = max_seq
-    (move inv, loaded)
-}
-
 /// Hydrates full `WorldActor.SoA`, `ActorGameplay.SoA`, `ActorInventory`, and `ActorMetadata`
 /// from a parsed `.ark` v9 save (restoring both players and dinos with exact transforms, health,
 /// torpor, sleeping/tamed state, team ownership, and inventories!).
@@ -1250,13 +1175,18 @@ pub fn hydrate_full_world_from_save(
         if sp_id == SPECIES_UNLOADED { continue }
         let sp_stats = species_table.get_stats(sp_id)
 
-        let hp = ws_read_f32(save, obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "Health", 0i32) ?? sp_stats.max_health)
-        let max_hp = ws_read_f32(save, obj, "MaxHealth", 0i32) ?? (if hp > sp_stats.max_health { hp } else { sp_stats.max_health })
-        let stam = ws_read_f32(save, obj, "CurrentStatusValues", 1i32) ?? sp_stats.max_stamina
-        let torp = ws_read_f32(save, obj, "CurrentStatusValues", 2i32) ?? 0.0f32
-        let max_torp = ws_read_f32(save, obj, "MaxTorpor", 0i32) ?? sp_stats.max_torpor
-        let food = ws_read_f32(save, obj, "CurrentStatusValues", 4i32) ?? sp_stats.max_food
-        let water = ws_read_f32(save, obj, "CurrentStatusValues", 5i32) ?? sp_stats.max_water
+        let status_obj = match ws_read_obj_index(save, obj, "MyCharacterStatusComponent") {
+            .Some(si) => save.objects[si]
+            .None => obj
+        }
+
+        let hp = ws_read_f32(save, status_obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "Health", 0i32) ?? sp_stats.max_health))
+        let max_hp = ws_read_f32(save, status_obj, "MaxStatusValues", 0i32) ?? (ws_read_f32(save, obj, "MaxHealth", 0i32) ?? (if hp > sp_stats.max_health { hp } else { sp_stats.max_health }))
+        let stam = ws_read_f32(save, status_obj, "CurrentStatusValues", 1i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 1i32) ?? sp_stats.max_stamina)
+        let torp = ws_read_f32(save, status_obj, "CurrentStatusValues", 2i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 2i32) ?? 0.0f32)
+        let max_torp = ws_read_f32(save, status_obj, "MaxStatusValues", 2i32) ?? (ws_read_f32(save, obj, "MaxTorpor", 0i32) ?? sp_stats.max_torpor)
+        let food = ws_read_f32(save, status_obj, "CurrentStatusValues", 4i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 4i32) ?? sp_stats.max_food)
+        let water = ws_read_f32(save, status_obj, "CurrentStatusValues", 5i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 5i32) ?? sp_stats.max_water)
         let sleeping = ws_read_bool(save, obj, "bIsSleeping", 0i32) ?? false
         let dead = ws_read_bool(save, obj, "bIsDead", 0i32) ?? (hp <= 0.0f32)
         let tamed_name = ws_read_str(save, obj, "TamedName", 0i32) ?? ""
@@ -1269,16 +1199,17 @@ pub fn hydrate_full_world_from_save(
         let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= TEAM_PLAYER_BASE)
         let tame_aff = ws_read_f32(save, obj, "CurrentTameAffinity", 0i32) ?? 0.0f32
         let req_aff = ws_read_f32(save, obj, "RequiredTameAffinity", 0i32) ?? 0.0f32
-        let base_lvl = (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? 1i64).to_i32()
-        let extra_lvl = (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? 0u64).to_u16()
-        let xp = ws_read_f32(save, obj, "ExperiencePoints", 0i32) ?? 0.0f32
+        let base_lvl = (ws_read_i64(save, status_obj, "BaseCharacterLevel", 0i32) ?? (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? 1i64)).to_i32()
+        let extra_lvl = (ws_read_u64(save, status_obj, "ExtraCharacterLevel", 0i32) ?? (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? 0u64)).to_u16()
+        let xp = ws_read_f32(save, status_obj, "ExperiencePoints", 0i32) ?? (ws_read_f32(save, obj, "ExperiencePoints", 0i32) ?? 0.0f32)
+        let imprint_q = ws_read_f32(save, status_obj, "DinoImprintingQuality", 0i32) ?? (ws_read_f32(save, obj, "DinoImprintingQuality", 0i32) ?? 0.0f32)
 
         let (flies, swims) = species_table.locomotion(sp_id)
         let is_flyer = !is_player_obj && flies
         let is_aquatic = !is_player_obj && swims
         let mode = if is_flyer { MODE_FLYING } else if is_aquatic { MODE_SWIMMING } else { MODE_WALKING }
         let kind = if is_player_obj { KIND_PLAYER } else if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
-        let flz = if is_aquatic { -500.0f32 } else { loc.z }
+        let flz = if is_aquatic { -500.0f32 } else if is_player_obj { loc.z - 88.0f32 } else { loc.z }
         let wz = if is_aquatic { 0.0f32 } else { -200.0f32 }
 
         let aidx = actors.len()
@@ -1296,10 +1227,10 @@ pub fn hydrate_full_world_from_save(
             az: 0.0f32,
             yaw: loc.yaw,
             stamina: stam,
-            max_stamina: ws_read_f32(save, obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina,
+            max_stamina: ws_read_f32(save, status_obj, "MaxStatusValues", 1i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina),
             health: hp,
             max_health: max_hp,
-            max_walk_speed: sp_stats.walk_speed * imprint_factor(ws_read_f32(save, obj, "DinoImprintingQuality", 0i32) ?? 0.0f32),
+            max_walk_speed: sp_stats.walk_speed * imprint_factor(imprint_q),
             floor_z: flz,
             water_z: wz,
             ai_phase: aidx.to_u32(),
@@ -1328,11 +1259,11 @@ pub fn hydrate_full_world_from_save(
         gprow.save_object_index = oi.to_i64()
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
         gprow.dino_id2 = (id2_opt ?? 0u64).to_u32()
-        gprow.max_oxygen = ws_read_f32(save, obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen
-        gprow.max_food = ws_read_f32(save, obj, "MaxStatusValues", 4i32) ?? gprow.max_food
-        gprow.max_water = ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water
-        gprow.fortitude = ws_read_f32(save, obj, "MaxStatusValues", 10i32) ?? gprow.fortitude
-        gprow.max_weight = ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight
+        gprow.max_oxygen = ws_read_f32(save, status_obj, "MaxStatusValues", 3i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen)
+        gprow.max_food = ws_read_f32(save, status_obj, "MaxStatusValues", 4i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 4i32) ?? gprow.max_food)
+        gprow.max_water = ws_read_f32(save, status_obj, "MaxStatusValues", 5i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water)
+        gprow.fortitude = ws_read_f32(save, status_obj, "MaxStatusValues", 10i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 10i32) ?? gprow.fortitude)
+        gprow.max_weight = ws_read_f32(save, status_obj, "MaxStatusValues", 7i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight)
         gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32) ?? gprow.melee_damage_mult
         gprow.stance = (ws_read_i64(save, obj, "TamedAggressionLevel", 0i32) ?? STANCE_NEUTRAL.to_i64()).to_u8()
         load_tame_settings(save, obj, mut gprow)

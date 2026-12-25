@@ -103,15 +103,7 @@ fn ArkServer.process_ue_datagram(
                         .SpawnPlayer { steam_id, player_name, .. } => {
                             srv.log_net("[net-join] pi=$pi SpawnPlayer name=$player_name sid=$steam_id blood_compat=${srv.peers[pi].blood_compat}")
                             // Reuse saved player actor hydrated from `.ark` save if one matches!
-                            let existing_idx: Option<u64> = for si in 0..srv.actors.len() {
-                                if srv.actors.kind[si] == KIND_PLAYER && si < srv.metadata.len() {
-                                    if (steam_id != 0u64 && srv.metadata[si].steam_id == steam_id) || srv.metadata[si].player_name == player_name {
-                                        break .Some(si)
-                                    }
-                                }
-                            } else {
-                                .None
-                            }
+                            let existing_idx = srv.find_saved_player_actor(steam_id, player_name)
                             let p_idx = if existing_idx is .Some(si) {
                                 si
                             } else {
@@ -470,6 +462,27 @@ fn ArkServer.process_ue_datagram(
         return srv.flush_peer(pi, game_fd)
     }
     0u64
+}
+
+/// Finds an existing hydrated `PlayerPawn` for a joining peer, matching `.arkprofile`
+/// `PlayerDataID` against `LinkedPlayerDataID`, then SteamID, then name when no profile exists.
+/// @derived ShooterGameServer.pdb AShooterGameMode::FindPlayerPawnByPlayerDataID
+fn ArkServer.find_saved_player_actor(srv: ArkServer, steam_id: u64, player_name: str) -> Option<u64> needs { std.sys.Fs } {
+    let prof_pid = srv.peek_profile_player_data_id(steam_id)
+    for si in 0..srv.actors.len() {
+        if srv.actors.kind[si] == KIND_PLAYER && si < srv.metadata.len() {
+            let by_pid = match prof_pid {
+                .Some(pid) => pid != 0u64 && srv.metadata[si].steam_id == pid
+                .None => false
+            }
+            let by_sid = steam_id != 0u64 && srv.metadata[si].steam_id == steam_id
+            let by_name = prof_pid.is_none() && srv.metadata[si].player_name == player_name
+            if by_pid || by_sid || by_name {
+                return .Some(si)
+            }
+        }
+    }
+    .None
 }
 
 /// Puts a joining account's survivor in the state it starts playing in.

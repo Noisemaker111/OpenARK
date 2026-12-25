@@ -11,7 +11,13 @@ pub fn player_data_id(steam_id: u64) -> u32 {
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState::MyPlayerDataStruct.PlayerDataID
 pub fn ArkServer.player_id(srv: ArkServer, pi: u64) -> u32 {
-    player_data_id(srv.peers[pi].handshake.steam_id)
+    let sid = srv.peers[pi].handshake.steam_id
+    if srv.profiles.get_view(sid) is .Some(prof) {
+        if prof.player_data_id() is .Some(id) {
+            if id > 0u64 && id != sid && id < 0x1_0000_0000u64 { return id.to_u32() }
+        }
+    }
+    player_data_id(sid)
 }
 
 /// The joined peer whose survivor has player data id `id`.
@@ -28,15 +34,20 @@ fn ArkServer.find_peer_by_player_id(srv: ArkServer, id: u32) -> Option<u64> {
 fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) {
     if ai >= srv.gameplay.len() { return }
     let id = srv.player_id(pi)
+    let sid = srv.peers[pi].handshake.steam_id
+    let loaded_stock_pid = id != player_data_id(sid)
     let name = srv.peers[pi].handshake.player_name.clone()
     let tribe = srv.tribes.tribe_id_for_player(id)
-    let team = tribe ?? (TEAM_PLAYER_BASE + id.to_i32())
+    let was = srv.gameplay.targeting_team[ai]
+    let team = match tribe {
+        .Some(t) => t
+        .None => if loaded_stock_pid { id.to_i32() } else if was == id.to_i32() && was > 0i32 { was } else { TEAM_PLAYER_BASE + id.to_i32() }
+    }
     let tribe_name = match tribe {
         .Some(t) => srv.tribes.tribe_name_for_id(t) ?? "Tribe of $name"
         .None => "Tribe of $name"
     }
     // A world written before teams came from the Steam ID holds their property on the row's old team.
-    let was = srv.gameplay.targeting_team[ai]
     if srv.tribes.find_tribe_idx(was) is .None { srv.move_personal_property(pi, was, team, tribe_name.clone(), true) }
     srv.gameplay.targeting_team[ai] = team
     if ai < srv.metadata.len() { srv.metadata[ai].tribe_name = move tribe_name }
