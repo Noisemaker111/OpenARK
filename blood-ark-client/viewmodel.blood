@@ -1855,11 +1855,11 @@ priv fn upload_torch_flame_flipbook_slot(
     tz: f32,
     cam: Camera,
     time_sec: f32,
-) needs { ArkWgpuHost } {
+) needs { ArkWgpuHost, WgpuFfi } {
     // Emitter 3: Core (`fire_SubUVMat`, BLEND_Additive, warm white-gold core seated inside torch prongs)
     let by = ty - 0.022f32
     let g_core = pack_torch_flame_flipbook_to_gpu(tx, by, tz, cam, time_sec, fb.cols, fb.rows, fb.frame_count)
-    let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_core_slot, g_core.vertex_bytes.view_of(), g_core.index_bytes.view_of(), g_core.index_count)
+    let _ = gpu_upload_mesh_slot(bank.flame_core_slot, g_core.vertex_bytes.view_of(), g_core.index_bytes.view_of(), g_core.index_count)
     let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL_GLOW)
     let _ = ArkWgpuHost.set_slot_material(bank.flame_core_slot, 0.0f32, 0.92f32, 0.0f32, 0.0f32, 2.35f32)
     let _ = ArkWgpuHost.set_slot_emissive(bank.flame_core_slot, 1.00f32, 0.72f32, 0.28f32, 1u32)
@@ -1867,7 +1867,7 @@ priv fn upload_torch_flame_flipbook_slot(
     // Emitter 2: Fire Licks Erode (`fire_ScrollMat`, BLEND_Additive, rich golden-orange licking tongues)
     if fb.scroll_tex.is_some() {
         let g_scr = pack_torch_scroll_licks_to_gpu(tx, by, tz, cam, time_sec)
-        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_aura_slot, g_scr.vertex_bytes.view_of(), g_scr.index_bytes.view_of(), g_scr.index_count)
+        let _ = gpu_upload_mesh_slot(bank.flame_aura_slot, g_scr.vertex_bytes.view_of(), g_scr.index_bytes.view_of(), g_scr.index_count)
         let _ = ArkWgpuHost.mark_slot_kind(bank.flame_aura_slot, SLOT_KIND_VIEWMODEL_GLOW)
         let _ = ArkWgpuHost.set_slot_material(bank.flame_aura_slot, 0.0f32, 0.82f32, 0.0f32, 0.0f32, 2.25f32)
         let _ = ArkWgpuHost.set_slot_emissive(bank.flame_aura_slot, 1.00f32, 0.45f32, 0.08f32, 1u32)
@@ -1878,7 +1878,7 @@ priv fn upload_torch_flame_flipbook_slot(
     // Emitter 4: Embers (`embers_SubUVMat`, BLEND_Additive)
     if fb.embers_tex.is_some() {
         let g_emb = pack_torch_embers_to_gpu(tx, by, tz, cam, time_sec)
-        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_embers_slot, g_emb.vertex_bytes.view_of(), g_emb.index_bytes.view_of(), g_emb.index_count)
+        let _ = gpu_upload_mesh_slot(bank.flame_embers_slot, g_emb.vertex_bytes.view_of(), g_emb.index_bytes.view_of(), g_emb.index_count)
         let _ = ArkWgpuHost.mark_slot_kind(bank.flame_embers_slot, SLOT_KIND_VIEWMODEL_GLOW)
         let _ = ArkWgpuHost.set_slot_material(bank.flame_embers_slot, 0.0f32, 0.95f32, 0.0f32, 0.0f32, 2.50f32)
         let _ = ArkWgpuHost.set_slot_emissive(bank.flame_embers_slot, 1.00f32, 0.62f32, 0.14f32, 1u32)
@@ -1889,7 +1889,7 @@ priv fn upload_torch_flame_flipbook_slot(
     // Emitter 0: Smoke (`smoke_SubUVMat`, BLEND_Translucent — renders behind additive fire)
     if fb.smoke_tex.is_some() {
         let g_smk = pack_torch_smoke_to_gpu(tx, by, tz, cam, time_sec)
-        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_smoke_slot, g_smk.vertex_bytes.view_of(), g_smk.index_bytes.view_of(), g_smk.index_count)
+        let _ = gpu_upload_mesh_slot(bank.flame_smoke_slot, g_smk.vertex_bytes.view_of(), g_smk.index_bytes.view_of(), g_smk.index_count)
         let _ = ArkWgpuHost.mark_slot_kind(bank.flame_smoke_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
         let _ = ArkWgpuHost.set_slot_material(bank.flame_smoke_slot, 0.0f32, 0.42f32, 0.0f32, 0.0f32, 0.60f32)
         let _ = ArkWgpuHost.set_slot_emissive(bank.flame_smoke_slot, 1.00f32, 1.00f32, 1.00f32, 1u32)
@@ -1900,7 +1900,7 @@ priv fn upload_torch_flame_flipbook_slot(
     // Emitter 1: Heat Distortion (`heat_Mat`, BLEND_Translucent)
     if fb.heat_tex.is_some() {
         let g_ht = pack_torch_heat_to_gpu(tx, by, tz, cam, time_sec)
-        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_heat_slot, g_ht.vertex_bytes.view_of(), g_ht.index_bytes.view_of(), g_ht.index_count)
+        let _ = gpu_upload_mesh_slot(bank.flame_heat_slot, g_ht.vertex_bytes.view_of(), g_ht.index_bytes.view_of(), g_ht.index_count)
         let _ = ArkWgpuHost.mark_slot_kind(bank.flame_heat_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
         let _ = ArkWgpuHost.set_slot_material(bank.flame_heat_slot, 0.0f32, 0.06f32, 0.0f32, 0.0f32, 0.40f32)
         let _ = ArkWgpuHost.set_slot_emissive(bank.flame_heat_slot, 1.00f32, 1.00f32, 1.00f32, 1u32)
@@ -2042,7 +2042,7 @@ priv fn upload_active_fpv_arms_and_weapon(
     desc: WeaponAssetDescriptor,
     cam: Camera,
     time_sec: f32,
-) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
+) -> Option<(f32, f32, f32)> needs { ArkWgpuHost, WgpuFfi } {
     let arms_posed = rig.evaluate_pose_cs(desc.key, time_sec, bank.swing_phase)
     let cam_tf = find_camera_bone_tf(rig.mesh.bones.view_of(), arms_posed.view_of())
     let wep_bind = compute_bind_cs(wep_mesh.bones.view_of())
@@ -2061,14 +2061,14 @@ priv fn upload_active_fpv_arms_and_weapon(
     let garms = pack_fpv_skinned_section_to_gpu_ex(
         rig.mesh, rig.bind_cs.view_of(), arms_posed.view_of(), cam_tf, 0i32, cam, off_r, off_u, off_f, true, two_handed,
     )
-    let _ = ArkWgpuHost.upload_mesh_slot(bank.arms_slot, garms.vertex_bytes.view_of(), garms.index_bytes.view_of(), garms.index_count)
+    let _ = gpu_upload_mesh_slot(bank.arms_slot, garms.vertex_bytes.view_of(), garms.index_bytes.view_of(), garms.index_count)
     let _ = ArkWgpuHost.mark_slot_kind(bank.arms_slot, SLOT_KIND_VIEWMODEL)
     if rig.mesh.sections.len() >= 2u64 {
         let gimp = pack_fpv_skinned_section_to_gpu_ex(
             rig.mesh, rig.bind_cs.view_of(), arms_posed.view_of(), cam_tf, 1i32, cam, off_r, off_u, off_f, true, two_handed,
         )
         if gimp.index_count > 0u32 {
-            let _ = ArkWgpuHost.upload_mesh_slot(bank.implant_slot, gimp.vertex_bytes.view_of(), gimp.index_bytes.view_of(), gimp.index_count)
+            let _ = gpu_upload_mesh_slot(bank.implant_slot, gimp.vertex_bytes.view_of(), gimp.index_bytes.view_of(), gimp.index_count)
             let _ = ArkWgpuHost.mark_slot_kind(bank.implant_slot, SLOT_KIND_VIEWMODEL)
         }
     }
@@ -2077,14 +2077,14 @@ priv fn upload_active_fpv_arms_and_weapon(
         let gbody = pack_fpv_skinned_section_to_gpu(
             wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, 0i32, cam, off_r, off_u, off_f,
         )
-        let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)
+        let _ = gpu_upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)
         let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
         if wep_mesh.sections.len() >= 2u64 {
             let gmeter = pack_fpv_skinned_section_to_gpu(
                 wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, 1i32, cam, off_r, off_u, off_f,
             )
             if gmeter.index_count > 0u32 {
-                let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_core_slot, gmeter.vertex_bytes.view_of(), gmeter.index_bytes.view_of(), gmeter.index_count)
+                let _ = gpu_upload_mesh_slot(bank.flame_core_slot, gmeter.vertex_bytes.view_of(), gmeter.index_bytes.view_of(), gmeter.index_count)
                 let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL)
             }
         }
@@ -2095,7 +2095,7 @@ priv fn upload_active_fpv_arms_and_weapon(
     let gwep = pack_fpv_skinned_section_to_gpu(
         wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, -1i32, cam, off_r, off_u, off_f,
     )
-    let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gwep.vertex_bytes.view_of(), gwep.index_bytes.view_of(), gwep.index_count)
+    let _ = gpu_upload_mesh_slot(bank.vm_slot, gwep.vertex_bytes.view_of(), gwep.index_bytes.view_of(), gwep.index_count)
     let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
     if desc.has_flame_fx {
         let (tx, ty, tz) = fpv_weapon_tip_world_pos(wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, cam, off_r, off_u, off_f)
@@ -2115,18 +2115,18 @@ priv fn upload_active_weapon_mesh(
     a: CookedViewmodelAsset,
     cam: Camera,
     time_sec: f32,
-) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
+) -> Option<(f32, f32, f32)> needs { ArkWgpuHost, WgpuFfi } {
     let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
     let socket_transform = a.socket_transform
     if a.desc.has_emissive_mask && !a.desc.panel_rel.is_empty() {
         let gbody = pack_viewmodel_section_to_gpu(a, 0i32, cam, socket_transform)
-        let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)
+        let _ = gpu_upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)
         let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
         if a.mesh.sections.len() >= 2u64 {
             let gmeter = pack_viewmodel_section_to_gpu(a, 1i32, cam, socket_transform)
             if gmeter.index_count > 0u32 {
-                let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_core_slot, gmeter.vertex_bytes.view_of(), gmeter.index_bytes.view_of(), gmeter.index_count)
+                let _ = gpu_upload_mesh_slot(bank.flame_core_slot, gmeter.vertex_bytes.view_of(), gmeter.index_bytes.view_of(), gmeter.index_count)
                 let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL)
             }
         }
@@ -2135,7 +2135,7 @@ priv fn upload_active_weapon_mesh(
     }
 
     let g = pack_viewmodel_to_gpu(a, cam, socket_transform)
-    let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+    let _ = gpu_upload_mesh_slot(bank.vm_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
     let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
     if a.desc.has_flame_fx {
         let (tx, ty, tz) = viewmodel_tip_world_pos(a, cam, socket_transform)
@@ -2157,7 +2157,7 @@ pub fn MultiToolViewmodelBank.update_frame(
     cam: Camera,
     time_sec: f32,
     _move_speed: f32,
-) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
+) -> Option<(f32, f32, f32)> needs { ArkWgpuHost, WgpuFfi } {
     let wname = bank.active_weapon_name
     if wname.is_empty() {
         let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)

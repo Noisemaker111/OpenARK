@@ -731,7 +731,7 @@ pub fn upload_prop_batches(
     batches: [InstancedPropBatch],
     cliff_diff: Option<DecodedRawTexture>,
     cliff_norm: Option<DecodedRawTexture>,
-) -> UploadedProps needs { ArkWgpuHost } {
+) -> UploadedProps needs { ArkWgpuHost, WgpuFfi } {
     let slot = first_slot
     let verts = 0u64
     let tris = 0u64
@@ -774,7 +774,7 @@ pub fn upload_island_ground_clutter(
     y: f32,
     terrain: DecodedIslandTerrain,
     max_tex: u64,
-) -> UploadedProps needs { std.sys.Fs, ArkWgpuHost } fails { Ue4Error } {
+) -> UploadedProps needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } fails { Ue4Error } {
     let rel = "Maps/TheIslandSubMaps/landscapesublevel.umap"
     let ground_z = terrain.origin_ue_z + terrain.sample_y_m(
         (x - terrain.origin_ue_x) * terrain.world_scale, (y - terrain.origin_ue_y) * terrain.world_scale,

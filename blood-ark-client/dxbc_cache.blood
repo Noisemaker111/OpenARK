@@ -405,15 +405,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
 
     // Sky-dome, Ocean, HeightFog & PointLight shaders are transpiled directly in Blood (gpu_sky/ocean/fog/point_light.blood)
 
-    // Landscape MI_NewIsland & 3-Cascade CSM Shadow shaders are transpiled directly in Blood (gpu_land.blood, gpu_shadow.blood)
-    // Cooked world ISM and particle DXBC at exact package offsets
-    let c3 = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap"
-    let dp = "$root/Engine/Content/EngineMaterials/DefaultParticle.uasset"
-    dxbc_reg_raw(c3, 47021648u64, 2112u64, "vs_ism_dxbc", dxbc_bm("vs_ism_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
-    dxbc_reg_raw(c3, 49078729u64, 3772u64, "fs_world_opq_dxbc", dxbc_def_bm("fs_world_opq_dxbc"))
-    dxbc_reg_raw(c3, 54991596u64, 4888u64, "fs_world_msk_dxbc", dxbc_def_bm("fs_world_msk_dxbc"))
-    dxbc_reg_raw(dp, 95731u64, 2760u64, "vs_fx_dxbc", dxbc_bm("vs_fx_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
-    dxbc_reg_raw(dp, 119661u64, 1464u64, "fs_fx_dxbc", dxbc_def_bm("fs_fx_dxbc"))
+    // Landscape, World/Foliage/FX & 3-Cascade CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
 }
 
 /// Initializes the GPU renderer after preloading all pure-Blood DXBC->WGSL shaders.

@@ -429,7 +429,7 @@ pub fn load_and_upload_cooked_obelisk(
     tower_scale: f32,
     yaw_rad: f32,
     max_tex: u64,
-) -> UploadedObeliskReport needs { std.sys.Fs, ArkWgpuHost } {
+) -> UploadedObeliskReport needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let rep = UploadedObeliskReport {
         loaded: false,
         slots_used: 0u32,
@@ -491,7 +491,7 @@ pub fn load_and_upload_cooked_obelisk(
         if max_y - min_y > 10.0f32 {
             tower_height_m = max_y - min_y
         }
-        if ArkWgpuHost.upload_mesh_slot(slot, gbuf.vertex_bytes.view_of(), gbuf.index_bytes.view_of(), gbuf.index_count) != 0i32 {
+        if gpu_upload_mesh_slot(slot, gbuf.vertex_bytes.view_of(), gbuf.index_bytes.view_of(), gbuf.index_count) != 0i32 {
             continue
         }
         let inst = pack_obelisk_mat4x3(world_x, world_y, world_z, 1.0f32, 1.0f32, 1.0f32, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
@@ -540,7 +540,7 @@ pub fn load_and_upload_cooked_obelisk(
                                 sm_hx.lods[0], -1i32, hscale, hscale * 2.0f32, hscale, false,
                                 aura_r, aura_g, aura_b, MAT_ENERGY_GLOW,
                             )
-                            if hbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, hbuf.vertex_bytes.view_of(), hbuf.index_bytes.view_of(), hbuf.index_count) == 0i32 {
+                            if hbuf.index_count > 0u32 && gpu_upload_mesh_slot(slot, hbuf.vertex_bytes.view_of(), hbuf.index_bytes.view_of(), hbuf.index_count) == 0i32 {
                                 let hy = world_y + tower_height_m * 0.28f32
                                 let hinst = pack_obelisk_mat4x3(world_x, hy, world_z, 1.0f32, 1.0f32, 1.0f32, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
                                 let _ = ArkWgpuHost.upload_instances_mat4x3(slot, hinst.view_of(), 1u32)
@@ -582,7 +582,7 @@ pub fn load_and_upload_cooked_obelisk(
                         if slot >= max_slot { break }
                         let (rad_s, cr, cg, cb, opacity, falloff_exp, boost) = layers[li]
                         let lbuf = pack_beam_cylinder_shell(cyl_lod, rad_s, beam_h_scale, true, cr, cg, cb)
-                        if lbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, lbuf.vertex_bytes.view_of(), lbuf.index_bytes.view_of(), lbuf.index_count) == 0i32 {
+                        if lbuf.index_count > 0u32 && gpu_upload_mesh_slot(slot, lbuf.vertex_bytes.view_of(), lbuf.index_bytes.view_of(), lbuf.index_count) == 0i32 {
                             let linst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
                             let _ = ArkWgpuHost.upload_instances_mat4x3(slot, linst.view_of(), 1u32)
                             let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
@@ -828,7 +828,7 @@ priv fn load_and_upload_mounted_rider_part(
     seat_y: f32,
     seat_z: f32,
     rider_scale: f32,
-) -> Option<(MountedRiderPart, u64, u64)> needs { std.sys.Fs, ArkWgpuHost } {
+) -> Option<(MountedRiderPart, u64, u64)> needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let mpath = std.path.join(sp.content_root, sp.mesh_rel)
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
     let .Some(raw) = raw_opt else { return .None }
@@ -845,7 +845,7 @@ priv fn load_and_upload_mounted_rider_part(
         rider_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
     )
     if gb.index_count == 0u32 { return .None }
-    if ArkWgpuHost.upload_mesh_slot(slot, gb.vertex_bytes.view_of(), gb.index_bytes.view_of(), gb.index_count) != 0i32 {
+    if gpu_upload_mesh_slot(slot, gb.vertex_bytes.view_of(), gb.index_bytes.view_of(), gb.index_count) != 0i32 {
         return .None
     }
     if sp.is_emissive {
@@ -875,7 +875,7 @@ pub fn load_and_upload_mounted_argentavis(
     content_root: str,
     anim_time: f32,
     max_tex: u64,
-) -> MountedArgentavisAsset needs { std.sys.Fs, ArkWgpuHost } {
+) -> MountedArgentavisAsset needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let out = MountedArgentavisAsset {
         argent_mesh: .None,
         argent_bind_cs: Vec.new<SkelTransform>(),
@@ -923,7 +923,7 @@ pub fn load_and_upload_mounted_argentavis(
         ask, abind.view_of(), aposed.view_of(), 0i32,
         ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
     )
-    if gb0.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count) == 0i32 {
+    if gb0.index_count > 0u32 && gpu_upload_mesh_slot(slot, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count) == 0i32 {
         upload_flyer_tex_pair(slot, FlyerTexSpec {
             content_root: content_root.clone(),
             diff_rel: ARGENT_DIFF_REL,
@@ -944,7 +944,7 @@ pub fn load_and_upload_mounted_argentavis(
         ask, abind.view_of(), aposed.view_of(), 1i32,
         ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 0.90f32, 0.68f32, 0.46f32,
     )
-    if gb1.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count) == 0i32 {
+    if gb1.index_count > 0u32 && gpu_upload_mesh_slot(slot, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count) == 0i32 {
         upload_flyer_tex_pair(slot, FlyerTexSpec {
             content_root: content_root.clone(),
             diff_rel: ARGENT_FEATH_DIFF_REL,
@@ -978,7 +978,7 @@ pub fn load_and_upload_mounted_argentavis(
                     sad_sk, sbind.view_of(), sposed.view_of(), -1i32,
                     ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
                 )
-                if gbs.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count) == 0i32 {
+                if gbs.index_count > 0u32 && gpu_upload_mesh_slot(slot, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count) == 0i32 {
                     upload_flyer_tex_pair(slot, FlyerTexSpec {
                         content_root: content_root.clone(),
                         diff_rel: ARGENT_SADDLE_DIFF_REL,
@@ -1030,7 +1030,7 @@ pub fn load_and_upload_mounted_argentavis(
                     hsk, hbind.view_of(), hposed.view_of(), 0i32,
                     rox, roy, roz, seat_x, r_seat_y, r_seat_z, out.rider_scale, 0.0f32, 0.88f32, 0.72f32, 0.58f32,
                 )
-                if gbh.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbh.vertex_bytes.view_of(), gbh.index_bytes.view_of(), gbh.index_count) == 0i32 {
+                if gbh.index_count > 0u32 && gpu_upload_mesh_slot(slot, gbh.vertex_bytes.view_of(), gbh.index_bytes.view_of(), gbh.index_count) == 0i32 {
                     upload_flyer_tex_pair(slot, FlyerTexSpec {
                         content_root: content_root.clone(),
                         diff_rel: RIDER_HEAD_DIFF_REL,
@@ -1111,7 +1111,7 @@ pub fn load_and_upload_mounted_argentavis(
 }
 
 /// Re-skins the mounted Saddled Argentavis and seated Survivor rider every frame in `--window` mode.
-pub fn reskin_mounted_argentavis(ma: MountedArgentavisAsset, anim_time: f32) needs { ArkWgpuHost } {
+pub fn reskin_mounted_argentavis(ma: MountedArgentavisAsset, anim_time: f32) needs { ArkWgpuHost, WgpuFfi } {
     let .Some(ask) = ma.argent_mesh else { return }
     let .Some(aa) = ma.argent_anim else { return }
     let aposed = evaluate_anim_pose_cs(ask.bones.view_of(), aa, anim_time + 0.26f32)
@@ -1121,14 +1121,14 @@ pub fn reskin_mounted_argentavis(ma: MountedArgentavisAsset, anim_time: f32) nee
             ask, ma.argent_bind_cs.view_of(), aposed.view_of(), 0i32,
             ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, ma.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
         )
-        let _ = ArkWgpuHost.upload_mesh_slot(bs, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count)
+        let _ = gpu_upload_mesh_slot(bs, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count)
     }
     if ma.argent_feath_slot is .Some(fs) {
         let gb1 = pack_animated_skeletal_mesh_with_origin(
             ask, ma.argent_bind_cs.view_of(), aposed.view_of(), 1i32,
             ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, ma.argent_scale, 0.0f32, 0.90f32, 0.68f32, 0.46f32,
         )
-        let _ = ArkWgpuHost.upload_mesh_slot(fs, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count)
+        let _ = gpu_upload_mesh_slot(fs, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count)
     }
     let seat_x = 0.0f32; let seat_y = 1.45f32; let seat_z = 0.0f32
     if ma.saddle_mesh is .Some(sad) {
@@ -1142,7 +1142,7 @@ pub fn reskin_mounted_argentavis(ma: MountedArgentavisAsset, anim_time: f32) nee
                 sad, ma.saddle_bind_cs.view_of(), sposed.view_of(), -1i32,
                 ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, ma.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
             )
-            let _ = ArkWgpuHost.upload_mesh_slot(ss, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count)
+            let _ = gpu_upload_mesh_slot(ss, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count)
         }
     }
     if !ma.rider_parts.is_empty() {
@@ -1165,7 +1165,7 @@ pub fn reskin_mounted_argentavis(ma: MountedArgentavisAsset, anim_time: f32) nee
                 pt.mesh, pt.bind_cs.view_of(), pposed.view_of(), pt.section,
                 rox, roy, roz, seat_x, r_seat_y, r_seat_z, ma.rider_scale, 0.0f32, tr, tg, tb,
             )
-            let _ = ArkWgpuHost.upload_mesh_slot(pt.slot, gbp.vertex_bytes.view_of(), gbp.index_bytes.view_of(), gbp.index_count)
+            let _ = gpu_upload_mesh_slot(pt.slot, gbp.vertex_bytes.view_of(), gbp.index_bytes.view_of(), gbp.index_count)
         }
     }
 }
@@ -1268,7 +1268,7 @@ pub fn load_and_upload_supply_drop(
     height_above_ground: f32,
     anim_time: f32,
     max_tex: u64,
-) -> UploadedSupplyDropReport needs { std.sys.Fs, ArkWgpuHost } {
+) -> UploadedSupplyDropReport needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let crate_y = ground_y + height_above_ground + std.f32.sin(anim_time * 1.15f32) * 0.45f32
     let rep = UploadedSupplyDropReport {
         loaded: false,
@@ -1297,7 +1297,7 @@ pub fn load_and_upload_supply_drop(
                 csk, cbind.view_of(), cbind.view_of(), -1i32,
                 0.0f32, 0.0f32, 0.0f32, 0.024f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
             )
-            if gbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbuf.vertex_bytes.view_of(), gbuf.index_bytes.view_of(), gbuf.index_count) == 0i32 {
+            if gbuf.index_count > 0u32 && gpu_upload_mesh_slot(slot, gbuf.vertex_bytes.view_of(), gbuf.index_bytes.view_of(), gbuf.index_count) == 0i32 {
                 let cinst = pack_obelisk_mat4x3(world_x, crate_y, world_z, 1.0f32, 1.0f32, 1.0f32, anim_time * 0.65f32, 1.0f32, 1.0f32, 1.0f32)
                 let _ = ArkWgpuHost.upload_instances_mat4x3(slot, cinst.view_of(), 1u32)
                 let _ = ArkWgpuHost.set_slot_bounds(
@@ -1346,7 +1346,7 @@ pub fn load_and_upload_supply_drop(
                         if slot >= max_slot { break }
                         let (rad_s, cr, cg, cb, opacity, falloff_exp, boost) = layers[li]
                         let lbuf = pack_beam_cylinder_shell(cyl_lod, rad_s, beam_h_scale, true, cr, cg, cb)
-                        if lbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, lbuf.vertex_bytes.view_of(), lbuf.index_bytes.view_of(), lbuf.index_count) == 0i32 {
+                        if lbuf.index_count > 0u32 && gpu_upload_mesh_slot(slot, lbuf.vertex_bytes.view_of(), lbuf.index_bytes.view_of(), lbuf.index_count) == 0i32 {
                             let linst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
                             let _ = ArkWgpuHost.upload_instances_mat4x3(slot, linst.view_of(), 1u32)
                             let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
@@ -1359,7 +1359,7 @@ pub fn load_and_upload_supply_drop(
                     // Floating translucent Supply Crate halo envelope around the descending pod
                     if slot < max_slot {
                         let hbuf = pack_beam_cylinder_shell(cyl_lod, 0.088f32, 0.11f32, false, core_r, core_g, core_b)
-                        if hbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, hbuf.vertex_bytes.view_of(), hbuf.index_bytes.view_of(), hbuf.index_count) == 0i32 {
+                        if hbuf.index_count > 0u32 && gpu_upload_mesh_slot(slot, hbuf.vertex_bytes.view_of(), hbuf.index_bytes.view_of(), hbuf.index_count) == 0i32 {
                             let hinst = pack_obelisk_mat4x3(world_x, crate_y + 1.2f32, world_z, 1.0f32, 1.0f32, 1.0f32, anim_time * 0.45f32, 1.0f32, 1.0f32, 1.0f32)
                             let _ = ArkWgpuHost.upload_instances_mat4x3(slot, hinst.view_of(), 1u32)
                             let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)

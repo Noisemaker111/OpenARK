@@ -25,7 +25,7 @@ A score is what a locked scorer prints after replaying recordings of the real ga
 - **OpenARK server:** no verified score yet
 - **OpenARK client:** 16 of 20 recorded features match (`bun truth-pack/score.ts`, locked in `door`)
 
-What a player can download today is [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest), `OpenARK.exe` for stock ARK. Its Blood replacement in `openark-blood-ui/` is not published, and the Blood server does not run the live maps. Known gaps (builders' notes, not checked): [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing). The client still carries hand-written C (`blood-ark-client/c/`, down to 5,902 custom renderer lines across 5 files after Wave 6 deleted 17 C renderer/transpiler files) and the repository still holds Rust, so "all Blood" is not met.
+What a player can download today is [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest), `OpenARK.exe` for stock ARK. Its Blood replacement in `openark-blood-ui/` is not published, and the Blood server does not run the live maps. Known gaps (builders' notes, not checked): [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing). The client still carries hand-written C (`blood-ark-client/c/`, down to 5,307 custom renderer lines across 4 files after Wave 7 deleted 18 C renderer/transpiler files) and the repository still holds Rust, so "all Blood" is not met.
 
 ## Active Stack (Blood `v0.0.19`)
 

@@ -694,9 +694,9 @@ pub fn upload_structure_preview(
     p: PlacedBasePiece,
     tint: (f32, f32, f32),
     new_mesh: bool,
-) -> bool needs { ArkWgpuHost } {
+) -> bool needs { ArkWgpuHost, WgpuFfi } {
     if new_mesh {
-        if ArkWgpuHost.upload_mesh_slot(slot, asset.gpu_mesh.vertex_bytes.view_of(), asset.gpu_mesh.index_bytes.view_of(), asset.gpu_mesh.index_count) != 0i32 {
+        if gpu_upload_mesh_slot(slot, asset.gpu_mesh.vertex_bytes.view_of(), asset.gpu_mesh.index_bytes.view_of(), asset.gpu_mesh.index_count) != 0i32 {
             return false
         }
         if asset.diffuse_tex is .Some(dt) { let _ = upload_raw_texture_to_slot(slot, false, dt) }
@@ -722,7 +722,7 @@ pub fn upload_placed_structures_to_gpu(
     pieces: [PlacedBasePiece],
     mut colliders: Vec<WorldColliderBox>,
     mut env_fx: EnvironmentFx,
-) -> UploadedStructuresReport needs { ArkWgpuHost } {
+) -> UploadedStructuresReport needs { ArkWgpuHost, WgpuFfi } {
     let report = UploadedStructuresReport {
         unique_meshes: 0u32,
         total_instances: 0u32,
@@ -756,7 +756,7 @@ pub fn upload_placed_structures_to_gpu(
         let .Some(insts) = grouped.get_view(kind) else { continue }
         if insts.is_empty() { continue }
 
-        if ArkWgpuHost.upload_mesh_slot(
+        if gpu_upload_mesh_slot(
             slot,
             asset.gpu_mesh.vertex_bytes.view_of(),
             asset.gpu_mesh.index_bytes.view_of(),

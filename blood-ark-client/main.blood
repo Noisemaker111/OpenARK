@@ -61,8 +61,8 @@ priv fn ns_to_ms(ns: u64) -> f64 {
     ns.to_f64() / 1_000_000.0f64
 }
 
-priv fn upload_slot(slot: u32, m: GpuMeshBuffer) -> bool needs { ArkWgpuHost } {
-    ArkWgpuHost.upload_mesh_slot(slot, m.vertex_bytes.view_of(), m.index_bytes.view_of(), m.index_count) == 0i32
+priv fn upload_slot(slot: u32, m: GpuMeshBuffer) -> bool needs { ArkWgpuHost, WgpuFfi } {
+    gpu_upload_mesh_slot(slot, m.vertex_bytes.view_of(), m.index_bytes.view_of(), m.index_count) == 0i32
 }
 
 priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
@@ -1121,7 +1121,7 @@ priv fn load_and_upload_dino_slot(
     d: DinoSlotSpec,
     color_defs: Map<str, (f32, f32, f32)>,
     mut audit: ParityAuditLog,
-) -> Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+) -> Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
     let mpath = std.path.join(d.content_root, d.mesh_rel)
     let raw_mesh = std.sys.Fs.read(mpath) catch {
         std.sys.IoError { .. } => {

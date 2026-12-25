@@ -108,6 +108,15 @@ pub extern service ArkWgpuHost {
     fn set_land_pass(pipe: u64, ps_bg: u64, vs_bg: u64, cb4_ok: u32, cb4_trace: [u8]) -> i32 = "ark_wgpu_set_land_pass"
     fn get_shadow_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_shadow_handles"
     fn set_shadow_pass(handles: [u8]) -> i32 = "ark_wgpu_set_shadow_pass"
+    fn set_world_pass(handles: [u8]) -> i32 = "ark_wgpu_set_world_pass"
+}
+
+/// Uploads a mesh slot and packs its 80-byte UE4 ISM/LocalVF DXBC vertex buffer in pure Blood.
+/// @derived FInstancedStaticMeshVertexFactory (ShooterGame.pdb)
+pub fn gpu_upload_mesh_slot(slot: u32, verts: [u8], idxs: [u8], index_count: u32) -> i32 needs { ArkWgpuHost, WgpuFfi } {
+    let rc = ArkWgpuHost.upload_mesh_slot(slot, verts, idxs, index_count)
+    if rc == 0i32 { gpu_world_upload_vbo(slot, verts) }
+    rc
 }
 
 /// Reads back the exact hardware draw-call, frustum-cull, instance, and triangle counters from the last submitted frame.

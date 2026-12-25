@@ -201,7 +201,7 @@ pub fn BuildMode.sync_placed(
     max_tex: u64,
     mut colliders: Vec<WorldColliderBox>,
     mut env_fx: EnvironmentFx,
-) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
     let sig = structures_signature(structs)
     if sig == bm.signature { return }
     bm.signature = sig
@@ -229,7 +229,7 @@ pub fn BuildMode.preview(
     origin: BuildOrigin,
     dirs: ArkGameDirs,
     max_tex: u64,
-) needs { std.sys.Fs, ArkWgpuHost } {
+) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let ghost_slot = bm.slot_base + BUILD_STRUCT_SLOTS
     if bm.kind == 0u16 {
         if bm.ghost_kind != 0u16 {

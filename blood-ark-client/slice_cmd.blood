@@ -750,7 +750,7 @@ priv fn upload_live_slice_entities(
     melee_swings: u32,
     ignited_campfire: bool,
     cooked_meat_seen: bool,
-) -> Option<(ReplicatedPlayerStatus, LiveRpcEvents, bool, f32, f32)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+) -> Option<(ReplicatedPlayerStatus, LiveRpcEvents, bool, f32, f32)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
     let live_remote_snap: Option<(ReplicatedPlayerStatus, LiveRpcEvents, bool, f32, f32)> = .None
     let color_defs = load_pgd_color_definitions(dirs.seekfree_root)
     let dodo_slots = Vec.new<u32>()

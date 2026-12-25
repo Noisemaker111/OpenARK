@@ -12,6 +12,7 @@ pub struct GpuWorldPasses {
     pub ssr: GpuSsrState
     pub env: GpuEnvState
     pub land: GpuLandState
+    pub world: GpuWorldState
     pub shadow: GpuShadowState
 }
 
@@ -27,15 +28,17 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
         ssr: gpu_ssr_empty(),
         env: gpu_env_empty(),
         land: gpu_land_empty(),
+        world: gpu_world_empty(),
         shadow: gpu_shadow_empty(),
     }
 }
 
 /// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
 /// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares,
-/// SSR/IBL, Env CBs, `MI_NewIsland` Landscape, and 3-Cascade CSM Shadows).
+/// SSR/IBL, Env CBs, `MI_NewIsland` Landscape, World/Foliage/FX, and 3-Cascade CSM Shadows).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    let world = gpu_world_init()
     GpuWorldPasses {
         sky: gpu_sky_init(),
         water: gpu_water_init(),
@@ -45,6 +48,7 @@ pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.
         ssr: gpu_ssr_init(),
         env: gpu_env_init(pp),
         land: gpu_land_init(),
+        world: move world,
         shadow: gpu_shadow_init(),
     }
 }
@@ -108,5 +112,6 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
     gpu_ssr_update_cb(mut p.ssr, uniforms, vp.view_of(), inv_vp.view_of())
     gpu_env_write_frame_cbs(p.env, uniforms, inv_vp.view_of())
     gpu_land_update_cb(p.land, uniforms)
+    gpu_world_update_cb(p.world, uniforms)
     gpu_shadow_update_cascades(p.shadow, uniforms, inv_vp.view_of())
 }

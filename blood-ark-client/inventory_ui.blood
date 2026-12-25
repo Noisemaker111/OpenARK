@@ -396,7 +396,7 @@ pub fn load_and_upload_survivor_preview_mesh(
     base_slot: u32,
     anim_time: f32,
     max_tex: u64,
-) -> SurvivorPreviewMesh needs { std.sys.Fs, ArkWgpuHost } {
+) -> SurvivorPreviewMesh needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let empty = SurvivorPreviewMesh { loaded: false, body_slot: base_slot, head_slot: base_slot + 1u32, yaw_rad: 0.0f32 }
     let mpath = std.path.join(content_root, SURVIVOR_PREVIEW_MESH_REL)
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }

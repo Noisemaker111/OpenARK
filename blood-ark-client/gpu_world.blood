@@ -1,0 +1,317 @@
+/// Pure-Blood Cooked UE 4.5 Instanced World, Foliage, Viewmodel, Preview & FX BasePass DXBC.
+/// Replaces `c/wgpu_world_dxbc.h` (deleted): transpiles `TBasePassVS<FInstancedStaticMeshVertexFactory>`,
+/// `TBasePassPS Opaque 6-MRT`, `TBasePassPS Masked Two-Sided Foliage 6-MRT`, and `DefaultParticle` VS[10]+PS[8],
+/// packs 80-byte ISM/LocalVF VBOs, and manages all world/FX pipelines & View CBs via `WgpuFfi`.
+/// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
+/// @derived Engine/Content/EngineMaterials/DefaultParticle.uasset
+namespace blood_ark_client
+
+/// Pure-Blood GPU state for cooked World, Foliage, Viewmodel, Preview & FX DXBC passes.
+pub struct GpuWorldState {
+    pub ism_vs_mod: u64
+    pub ism_vs_bgl: u64
+    pub opq_ps_bgl: u64
+    pub msk_ps_bgl: u64
+    pub fx_vs_bgl: u64
+    pub fx_ps_bgl: u64
+    pub opq_pipeline: u64
+    pub msk_pipeline: u64
+    pub fx_beam_pipeline: u64
+    pub fx_flame_pipeline: u64
+    pub fx_translucent_pipeline: u64
+    pub vs_cb0: u64
+    pub vs_cb0_preview: u64
+    pub vs_cb1: u64
+    pub vs_bg: u64
+    pub vs_bg_preview: u64
+    pub opq_cb0: u64
+    pub opq_cb1: u64
+    pub opq_cb1_preview: u64
+    pub opq_cb2: u64
+    pub msk_cb0: u64
+    pub msk_cb1: u64
+    pub msk_cb2: u64
+    pub fx_vs_cb0: u64
+    pub fx_vs_cb1: u64
+    pub fx_vs_cb2: u64
+    pub fx_vs_bg: u64
+    pub fx_ps_cb0: u64
+    pub fx_ps_cb1: u64
+    pub width: u32
+    pub height: u32
+}
+
+/// Returns an empty `GpuWorldState`.
+/// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
+pub fn gpu_world_empty() -> GpuWorldState {
+    GpuWorldState {
+        ism_vs_mod: 0u64, ism_vs_bgl: 0u64, opq_ps_bgl: 0u64, msk_ps_bgl: 0u64,
+        fx_vs_bgl: 0u64, fx_ps_bgl: 0u64, opq_pipeline: 0u64, msk_pipeline: 0u64,
+        fx_beam_pipeline: 0u64, fx_flame_pipeline: 0u64, fx_translucent_pipeline: 0u64,
+        vs_cb0: 0u64, vs_cb0_preview: 0u64, vs_cb1: 0u64, vs_bg: 0u64, vs_bg_preview: 0u64,
+        opq_cb0: 0u64, opq_cb1: 0u64, opq_cb1_preview: 0u64, opq_cb2: 0u64,
+        msk_cb0: 0u64, msk_cb1: 0u64, msk_cb2: 0u64,
+        fx_vs_cb0: 0u64, fx_vs_cb1: 0u64, fx_vs_cb2: 0u64, fx_vs_bg: 0u64,
+        fx_ps_cb0: 0u64, fx_ps_cb1: 0u64, width: 1280u32, height: 720u32,
+    }
+}
+
+/// @derived FArchiveFileReaderGeneric::Seek (ShooterGame.pdb)
+priv fn wd_read_at(path: str, off: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        let res = try std.sys.Fs.read_exact_at(fd, off, len)
+        std.sys.Fs.close_quiet(move fd)
+        match res {
+            .Ok(data) => .Some(move data)
+            .Err(_) => .None
+        }
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+/// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
+priv fn wd_compile(path: str, off: u64, len: u64, entry: str, is_vs: bool) -> u64 needs { std.sys.Fs, WgpuFfi } {
+    let .Some(dx) = wd_read_at(path, off, len) else { return 0u64 }
+    let bm = DxbcBindMap {
+        cb_group: if is_vs { 1u32 } else { 0u32 },
+        cb_binding_base: 0u32,
+        tex_group: if is_vs { 1u32 } else { 0u32 },
+        tex_binding_base: 32u32,
+        samp_group: if is_vs { 1u32 } else { 0u32 },
+        samp_binding_base: 16u32,
+        entry_name: entry.clone(),
+        use_explicit_bindings: is_vs,
+        preserve_cb_layout: true,
+    }
+    let .Some((wgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    wgpu_create_shader_str(wgsl)
+}
+
+/// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
+priv fn wd_f32(b: [u8], off: u64) -> f32 {
+    std.f32.from_bits(std.bytes.load_u32_le(b, off))
+}
+
+/// Packs a 64-byte OpenARK vertex buffer into UE4 80-byte `FInstancedStaticMeshVertexFactory` vertices
+/// and binds it to `slot` via `WgpuFfi` + `ArkWgpuHost.set_slot_dxbc_vbo`.
+/// @derived FInstancedStaticMeshVertexFactory (ShooterGame.pdb)
+pub fn gpu_world_upload_vbo(slot: u32, verts: [u8]) needs { WgpuFfi, ArkWgpuHost } {
+    if verts.len() < 64u64 { return }
+    let mat_id0 = std.bytes.load_u32_le(verts, 60u64)
+    if mat_id0 == 1u32 || mat_id0 == 7u32 { return }
+    let vcnt = verts.len() / 64u64
+    let out = std.bytes.Bytes.with_capacity(vcnt * 80u64)
+    for i in 0u64..vcnt {
+        let b = i * 64u64
+        let px = wd_f32(verts, b); let py = wd_f32(verts, b + 4u64); let pz = wd_f32(verts, b + 8u64)
+        let nx = wd_f32(verts, b + 12u64); let ny = wd_f32(verts, b + 16u64); let nz = wd_f32(verts, b + 20u64)
+        let tx = wd_f32(verts, b + 24u64); let ty = wd_f32(verts, b + 28u64); let tz = wd_f32(verts, b + 32u64); let tw = wd_f32(verts, b + 36u64)
+        let u = wd_f32(verts, b + 40u64); let v = wd_f32(verts, b + 44u64)
+        let cr = wd_f32(verts, b + 48u64); let cg = wd_f32(verts, b + 52u64); let cb = wd_f32(verts, b + 56u64)
+        let nl = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+        if nl > 0.00001f32 { nx = nx / nl; ny = ny / nl; nz = nz / nl } else { nx = 0.0f32; ny = 1.0f32; nz = 0.0f32 }
+        let tl = std.f32.sqrt(tx * tx + ty * ty + tz * tz)
+        if tl > 0.00001f32 {
+            tx = tx / tl; ty = ty / tl; tz = tz / tl
+        } else {
+            let any_ = if ny < 0.0f32 { -ny } else { ny }
+            let ax = if any_ < 0.9f32 { 0.0f32 } else { 1.0f32 }
+            let ay = if any_ < 0.9f32 { 1.0f32 } else { 0.0f32 }
+            tx = ay * nz; ty = -ax * nz; tz = ax * ny - ay * nx
+            let fl = std.f32.sqrt(tx * tx + ty * ty + tz * tz)
+            if fl > 0.00001f32 { tx = tx / fl; ty = ty / fl; tz = tz / fl } else { tx = 1.0f32; ty = 0.0f32; tz = 0.0f32 }
+            tw = 1.0f32
+        }
+        let dnt = tx * nx + ty * ny + tz * nz
+        let adnt = if dnt < 0.0f32 { -dnt } else { dnt }
+        if adnt > 0.995f32 {
+            let anx = if nx < 0.0f32 { -nx } else { nx }
+            tx = if anx < 0.9f32 { 1.0f32 } else { 0.0f32 }
+            ty = if anx < 0.9f32 { 0.0f32 } else { 1.0f32 }
+            tz = 0.0f32
+        }
+        out.push_u32_le(px.to_bits()); out.push_u32_le(py.to_bits()); out.push_u32_le(pz.to_bits()); out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le((tx * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le((ty * 0.5f32 + 0.5f32).to_bits())
+        out.push_u32_le((tz * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le(0.5f32.to_bits())
+        out.push_u32_le((nx * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le((ny * 0.5f32 + 0.5f32).to_bits())
+        out.push_u32_le((nz * 0.5f32 + 0.5f32).to_bits()); out.push_u32_le((if tw >= 0.0f32 { 1.0f32 } else { 0.0f32 }).to_bits())
+        out.push_u32_le(cr.to_bits()); out.push_u32_le(cg.to_bits()); out.push_u32_le(cb.to_bits()); out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(u.to_bits()); out.push_u32_le(v.to_bits()); out.push_u32_le(0u32); out.push_u32_le(0u32)
+    }
+    let vbo = WgpuFfi.create_buffer(vcnt * 80u64, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    if vbo != 0u64 {
+        let _ = WgpuFfi.write_buffer(vbo, 0u64, out.view_of())
+        let _ = ArkWgpuHost.set_slot_dxbc_vbo(slot, vbo)
+    }
+}
+
+/// Initializes all 5 cooked World/Foliage/FX DXBC pipelines & uniform buffers via `WgpuFfi`.
+/// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
+/// @derived Engine/Content/EngineMaterials/DefaultParticle.uasset
+pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    let st = gpu_world_empty()
+    let sh = Vec.filled(208u64, 0u8)
+    if ArkWgpuHost.get_shared_handles(mut sh.items.slice_mut(0u64, 208u64)) == 0i32 {
+        let dims = std.bytes.load_u64_le(sh.view_of(), 184u64)
+        let w = (dims >> 32u64).to_u32(); let h = (dims & 0xFFFFFFFFu64).to_u32()
+        if w > 0u32 && h > 0u32 { st.width = w; st.height = h }
+    }
+    let .Some(root) = dxbc_find_ark_root() else { return st }
+    let c3 = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap"
+    let dp = "$root/Engine/Content/EngineMaterials/DefaultParticle.uasset"
+
+    st.ism_vs_mod = wd_compile(c3, 47021648u64, 2112u64, "vs_ism_dxbc", true)
+    let opq_ps = wd_compile(c3, 49078729u64, 3772u64, "fs_world_opq_dxbc", false)
+    let msk_ps = wd_compile(c3, 54991596u64, 4888u64, "fs_world_msk_dxbc", false)
+    let fx_vs = wd_compile(dp, 95731u64, 2760u64, "vs_fx_dxbc", true)
+    let fx_ps = wd_compile(dp, 119661u64, 1464u64, "fs_fx_dxbc", false)
+    if st.ism_vs_mod == 0u64 || opq_ps == 0u64 || msk_ps == 0u64 { return st }
+
+    let vb = std.bytes.Bytes.with_capacity(48u64)
+    wgpu_bgl_push_buf(mut vb, 0u32, WGPU_STAGE_VERTEX); wgpu_bgl_push_buf(mut vb, 1u32, WGPU_STAGE_VERTEX)
+    st.ism_vs_bgl = WgpuFfi.create_bgl(vb.view_of())
+
+    let ob = std.bytes.Bytes.with_capacity(240u64)
+    for i in 0u32..4u32 { wgpu_bgl_push_buf(mut ob, i, WGPU_STAGE_FRAGMENT) }
+    for i in 0u32..3u32 { wgpu_bgl_push_samp(mut ob, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
+    for i in 0u32..3u32 { wgpu_bgl_push_tex(mut ob, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
+    st.opq_ps_bgl = WgpuFfi.create_bgl(ob.view_of())
+
+    let mb = std.bytes.Bytes.with_capacity(192u64)
+    for i in 0u32..4u32 { wgpu_bgl_push_buf(mut mb, i, WGPU_STAGE_FRAGMENT) }
+    for i in 0u32..2u32 { wgpu_bgl_push_samp(mut mb, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
+    for i in 0u32..2u32 { wgpu_bgl_push_tex(mut mb, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
+    st.msk_ps_bgl = WgpuFfi.create_bgl(mb.view_of())
+
+    let oplay = wgpu_create_pipeline_layout_2(st.opq_ps_bgl, st.ism_vs_bgl)
+    let mplay = wgpu_create_pipeline_layout_2(st.msk_ps_bgl, st.ism_vs_bgl)
+
+    let desc = std.bytes.Bytes.with_capacity(420u64)
+    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+        true, WGPU_FMT_DEPTH24_PLUS, true, WGPU_CMP_LESS, 0i32, 0.0f32, 2u32, 6u32, true)
+    desc.push_u32_le(80u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(5u32)
+    for loc in 0u32..5u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(loc * 16u32); desc.push_u32_le(loc) }
+    desc.push_u32_le(64u32); desc.push_u32_le(WGPU_STEP_INSTANCE); desc.push_u32_le(3u32)
+    for a in 0u32..3u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(a * 16u32); desc.push_u32_le(5u32 + a) }
+    wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    for _ in 1u32..6u32 { wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
+    let ive = std.bytes.of_str("vs_ism_dxbc")
+    let ofe = std.bytes.of_str("fs_world_opq_dxbc")
+    let mfe = std.bytes.of_str("fs_world_msk_dxbc")
+    st.opq_pipeline = WgpuFfi.create_render_pipeline(oplay, st.ism_vs_mod, ive.view_of(), opq_ps, ofe.view_of(), desc.view_of())
+    st.msk_pipeline = WgpuFfi.create_render_pipeline(mplay, st.ism_vs_mod, ive.view_of(), msk_ps, mfe.view_of(), desc.view_of())
+
+    let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    st.vs_cb0 = WgpuFfi.create_buffer(51u64 * 16u64, cu)
+    st.vs_cb0_preview = WgpuFfi.create_buffer(51u64 * 16u64, cu)
+    st.vs_cb1 = WgpuFfi.create_buffer(10u64 * 16u64, cu)
+    st.opq_cb0 = WgpuFfi.create_buffer(10u64 * 16u64, cu)
+    st.opq_cb1 = WgpuFfi.create_buffer(55u64 * 16u64, cu)
+    st.opq_cb1_preview = WgpuFfi.create_buffer(55u64 * 16u64, cu)
+    st.opq_cb2 = WgpuFfi.create_buffer(12u64 * 16u64, cu)
+    st.msk_cb0 = WgpuFfi.create_buffer(11u64 * 16u64, cu)
+    st.msk_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
+    st.msk_cb2 = WgpuFfi.create_buffer(12u64 * 16u64, cu)
+
+    let v1 = Vec.filled(40u64, 0.0f32)
+    v1[0u64] = 1.0f32; v1[5u64] = 1.0f32; v1[10u64] = 1.0f32; v1[15u64] = 1.0f32; v1[39u64] = 1.0f32
+    let _ = wgpu_write_f32s(st.vs_cb1, v1.view_of())
+    let vg = std.bytes.Bytes.with_capacity(64u64)
+    wgpu_bg_push_buf(mut vg, 0u32, st.vs_cb0, 0u64, 51u64 * 16u64); wgpu_bg_push_buf(mut vg, 1u32, st.vs_cb1, 0u64, 10u64 * 16u64)
+    st.vs_bg = WgpuFfi.create_bg(st.ism_vs_bgl, vg.view_of())
+    let vgp = std.bytes.Bytes.with_capacity(64u64)
+    wgpu_bg_push_buf(mut vgp, 0u32, st.vs_cb0_preview, 0u64, 51u64 * 16u64); wgpu_bg_push_buf(mut vgp, 1u32, st.vs_cb1, 0u64, 10u64 * 16u64)
+    st.vs_bg_preview = WgpuFfi.create_bg(st.ism_vs_bgl, vgp.view_of())
+
+    let c10 = Vec.filled(40u64, 0.0f32); c10[39u64] = 1.0f32; let _ = wgpu_write_f32s(st.opq_cb0, c10.view_of())
+    let c12 = Vec.filled(48u64, 0.0f32); c12[39u64] = 1.0f32; let _ = wgpu_write_f32s(st.opq_cb2, c12.view_of()); let _ = wgpu_write_f32s(st.msk_cb2, c12.view_of())
+    let c11 = Vec.filled(44u64, 0.0f32); c11[43u64] = 1.0f32; let _ = wgpu_write_f32s(st.msk_cb0, c11.view_of())
+
+    // DefaultParticle VS[10] + PS[8] FX pipelines
+    if fx_vs != 0u64 && fx_ps != 0u64 {
+        let fvb = std.bytes.Bytes.with_capacity(72u64)
+        for i in 0u32..3u32 { wgpu_bgl_push_buf(mut fvb, i, WGPU_STAGE_VERTEX) }
+        st.fx_vs_bgl = WgpuFfi.create_bgl(fvb.view_of())
+        let fpb = std.bytes.Bytes.with_capacity(168u64)
+        for i in 0u32..3u32 { wgpu_bgl_push_buf(mut fpb, i, WGPU_STAGE_FRAGMENT) }
+        wgpu_bgl_push_samp(mut fpb, 16u32, WGPU_STAGE_FRAGMENT, true); wgpu_bgl_push_samp(mut fpb, 17u32, WGPU_STAGE_FRAGMENT, true)
+        wgpu_bgl_push_tex(mut fpb, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+        wgpu_bgl_push_tex(mut fpb, 33u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+        st.fx_ps_bgl = WgpuFfi.create_bgl(fpb.view_of())
+        let fplay = wgpu_create_pipeline_layout_2(st.fx_ps_bgl, st.fx_vs_bgl)
+
+        let fve = std.bytes.of_str("vs_fx_dxbc"); let ffe = std.bytes.of_str("fs_fx_dxbc")
+        let mk_fx = [WGPU_BF_SRC_ALPHA, WGPU_BF_ONE, WGPU_BF_SRC_ALPHA]
+        let mk_dst = [WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BF_ONE_MINUS_SRC_ALPHA]
+        let fpipes = Vec.filled(3u64, 0u64)
+        for k in 0u64..3u64 {
+            let fd = std.bytes.Bytes.with_capacity(200u64)
+            wgpu_rpipe_push_hdr(mut fd, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+                true, WGPU_FMT_DEPTH24_PLUS, false, WGPU_CMP_LESS_EQUAL, 0i32, 0.0f32, 1u32, 1u32, true)
+            fd.push_u32_le(80u32); fd.push_u32_le(WGPU_STEP_VERTEX); fd.push_u32_le(5u32)
+            for loc in 0u32..5u32 { fd.push_u32_le(WGPU_VTX_FLOAT32X4); fd.push_u32_le(loc * 16u32); fd.push_u32_le(loc) }
+            wgpu_rpipe_push_target(mut fd, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true,
+                WGPU_BLEND_ADD, mk_fx[k], mk_dst[k], WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
+            fpipes[k] = WgpuFfi.create_render_pipeline(fplay, fx_vs, fve.view_of(), fx_ps, ffe.view_of(), fd.view_of())
+        }
+        st.fx_beam_pipeline = fpipes[0u64]; st.fx_flame_pipeline = fpipes[1u64]; st.fx_translucent_pipeline = fpipes[2u64]
+
+        st.fx_vs_cb0 = WgpuFfi.create_buffer(13u64 * 16u64, cu)
+        st.fx_vs_cb1 = WgpuFfi.create_buffer(51u64 * 16u64, cu)
+        st.fx_vs_cb2 = WgpuFfi.create_buffer(15u64 * 16u64, cu)
+        st.fx_ps_cb0 = WgpuFfi.create_buffer(51u64 * 16u64, cu)
+        st.fx_ps_cb1 = WgpuFfi.create_buffer(10u64 * 16u64, cu)
+        let f0 = Vec.filled(52u64, 0.0f32); f0[33u64] = 0.01f32; f0[39u64] = 1.0f32
+        let _ = wgpu_write_f32s(st.fx_vs_cb0, f0.view_of())
+        let f2 = Vec.filled(60u64, 0.0f32)
+        f2[0u64] = 1.0f32; f2[5u64] = 1.0f32; f2[10u64] = 1.0f32; f2[15u64] = 1.0f32
+        f2[39u64] = 1.0f32; f2[56u64] = 1.0f32; f2[57u64] = 1.0f32; f2[58u64] = 1.0f32
+        let _ = wgpu_write_f32s(st.fx_vs_cb2, f2.view_of())
+        let fp1 = Vec.filled(40u64, 0.0f32); let _ = wgpu_write_f32s(st.fx_ps_cb1, fp1.view_of())
+        let fvg = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut fvg, 0u32, st.fx_vs_cb0, 0u64, 13u64 * 16u64)
+        wgpu_bg_push_buf(mut fvg, 1u32, st.fx_vs_cb1, 0u64, 51u64 * 16u64)
+        wgpu_bg_push_buf(mut fvg, 2u32, st.fx_vs_cb2, 0u64, 15u64 * 16u64)
+        st.fx_vs_bg = WgpuFfi.create_bg(st.fx_vs_bgl, fvg.view_of())
+    }
+
+    // Publish all 27 handles to ArkWgpuHost (consumed by gpu_shadow_init & command encoder)
+    let pkt = std.bytes.Bytes.with_capacity(28u64 * 8u64)
+    pkt.push_u64_le(st.ism_vs_mod); pkt.push_u64_le(st.ism_vs_bgl)
+    pkt.push_u64_le(st.opq_ps_bgl); pkt.push_u64_le(st.msk_ps_bgl)
+    pkt.push_u64_le(st.fx_vs_bgl); pkt.push_u64_le(st.fx_ps_bgl)
+    pkt.push_u64_le(st.opq_pipeline); pkt.push_u64_le(st.msk_pipeline)
+    pkt.push_u64_le(st.fx_beam_pipeline); pkt.push_u64_le(st.fx_flame_pipeline); pkt.push_u64_le(st.fx_translucent_pipeline)
+    pkt.push_u64_le(st.vs_cb0); pkt.push_u64_le(st.vs_cb0_preview); pkt.push_u64_le(st.vs_cb1)
+    pkt.push_u64_le(st.vs_bg); pkt.push_u64_le(st.vs_bg_preview)
+    pkt.push_u64_le(st.opq_cb0); pkt.push_u64_le(st.opq_cb1); pkt.push_u64_le(st.opq_cb1_preview); pkt.push_u64_le(st.opq_cb2)
+    pkt.push_u64_le(st.msk_cb0); pkt.push_u64_le(st.msk_cb1); pkt.push_u64_le(st.msk_cb2)
+    pkt.push_u64_le(st.fx_vs_cb0); pkt.push_u64_le(st.fx_vs_cb1); pkt.push_u64_le(st.fx_vs_bg)
+    pkt.push_u64_le(st.fx_ps_cb0); pkt.push_u64_le(st.fx_ps_cb1)
+    let _ = ArkWgpuHost.set_world_pass(pkt.view_of())
+    st
+}
+
+/// Updates View/Projection CBs for World/Foliage/FX DXBC passes via `WgpuFfi`.
+/// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
+pub fn gpu_world_update_cb(st: GpuWorldState, uniforms: [u8]) needs { WgpuFfi } {
+    if st.vs_cb0 == 0u64 || st.opq_cb1 == 0u64 || st.msk_cb1 == 0u64 || uniforms.len() < 64u64 { return }
+    let vcb0 = Vec.filled(51u64 * 4u64, 0.0f32)
+    for i in 0u64..16u64 { vcb0[i] = wd_f32(uniforms, i * 4u64) }
+    let _ = wgpu_write_f32s(st.vs_cb0, vcb0.view_of())
+    if st.fx_vs_cb1 != 0u64 { let _ = wgpu_write_f32s(st.fx_vs_cb1, vcb0.view_of()) }
+    if st.fx_ps_cb0 != 0u64 { let _ = wgpu_write_f32s(st.fx_ps_cb0, vcb0.view_of()) }
+
+    let ocb1 = Vec.filled(55u64 * 4u64, 0.0f32)
+    for i in 0u64..16u64 { ocb1[i] = vcb0[i] }
+    ocb1[168u64] = st.width.to_f32(); ocb1[169u64] = st.height.to_f32()
+    ocb1[187u64] = 1.0f32; ocb1[191u64] = 1.0f32; ocb1[195u64] = 1.0f32
+    ocb1[197u64] = 1.0f32; ocb1[207u64] = 1.0f32
+    let _ = wgpu_write_f32s(st.opq_cb1, ocb1.view_of())
+
+    let mcb1 = Vec.filled(130u64 * 4u64, 0.0f32)
+    for i in 0u64..220u64 { mcb1[i] = ocb1[i] }
+    let _ = wgpu_write_f32s(st.msk_cb1, mcb1.view_of())
+}

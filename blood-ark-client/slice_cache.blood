@@ -216,8 +216,8 @@ pub fn prepare_gpu_tex_for_cache(tex: DecodedRawTexture, bc_supported: bool) -> 
 }
 
 /// @derived FStaticMeshRenderData::InitResources (ShooterGame.pdb)
-priv fn slice_upload_mesh(slot: u32, m: GpuMeshBuffer) -> bool needs { ArkWgpuHost } {
-    ArkWgpuHost.upload_mesh_slot(slot, m.vertex_bytes.view_of(), m.index_bytes.view_of(), m.index_count) == 0i32
+priv fn slice_upload_mesh(slot: u32, m: GpuMeshBuffer) -> bool needs { ArkWgpuHost, WgpuFfi } {
+    gpu_upload_mesh_slot(slot, m.vertex_bytes.view_of(), m.index_bytes.view_of(), m.index_count) == 0i32
 }
 
 /// @derived FArchive::Serialize (ShooterGame.pdb)
@@ -356,7 +356,7 @@ pub fn try_load_slice_cache_to_gpu(
         let .Some((vs, ve)) = read_slice_at(d, mut pos) else { return .None }
         let .Some((is0, ie0)) = read_slice_at(d, mut pos) else { return .None }
         if slot < 128u32 && idx_cnt > 0u32 {
-            if ArkWgpuHost.upload_mesh_slot(slot, d[vs..ve], d[is0..ie0], idx_cnt) == 0i32 {
+            if gpu_upload_mesh_slot(slot, d[vs..ve], d[is0..ie0], idx_cnt) == 0i32 {
                 gpu_land_upload_vbo(land, slot, d[vs..ve])
                 let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
                 let _ = ArkWgpuHost.set_slot_bounds(slot, min_x, min_y, min_z, max_x, max_y, max_z)
@@ -371,7 +371,7 @@ pub fn try_load_slice_cache_to_gpu(
     let .Some(oc_idx) = read_u32_at(d, mut pos) else { return .None }
     let .Some((ovs, ove)) = read_slice_at(d, mut pos) else { return .None }
     let .Some((ois, oie)) = read_slice_at(d, mut pos) else { return .None }
-    if ArkWgpuHost.upload_mesh_slot(slot, d[ovs..ove], d[ois..oie], oc_idx) != 0i32 { return .None }
+    if gpu_upload_mesh_slot(slot, d[ovs..ove], d[ois..oie], oc_idx) != 0i32 { return .None }
     gpu_water_upload_vbo(slot, d[ovs..ove])
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
     total_verts += (ove - ovs) / GPU_VERTEX_STRIDE
@@ -427,7 +427,7 @@ pub fn try_load_slice_cache_to_gpu(
         let .Some((is0, ie0)) = read_slice_at(d, mut pos) else { return .None }
         let .Some((ms0, me0)) = read_slice_at(d, mut pos) else { return .None }
         if slot < 3600u32 && idx_cnt > 0u32 && inst_cnt > 0u32 {
-            if ArkWgpuHost.upload_mesh_slot(slot, d[vs..ve], d[is0..ie0], idx_cnt) == 0i32 {
+            if gpu_upload_mesh_slot(slot, d[vs..ve], d[is0..ie0], idx_cnt) == 0i32 {
                 let _ = ArkWgpuHost.upload_instances_mat4x3(slot, d[ms0..me0], inst_cnt)
                 let _ = ArkWgpuHost.set_slot_bounds(slot, min_x, min_y, min_z, max_x, max_y, max_z)
                 if d_idx_u != 0xFFFFFFFFu32 { let _ = ArkWgpuHost.slot_use_pool_tex(slot, 0u32, d_idx_u) }
