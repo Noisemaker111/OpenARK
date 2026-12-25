@@ -689,23 +689,29 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
     init_actor_cooked_components(mut host, enemy, "PrimalDinoCharacter")
     let _ = host.try_set_property(rex, "TargetingTeam", .Int(50_001i32))
     let _ = host.try_set_property(enemy, "TargetingTeam", .Int(1i32))
-    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true))
-    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetMaxHealth", [])?.0 == .Some(.Float(1100.0f32))
     let _ = host.apply_gameplay_damage(rex, 550.0f32, .Some(enemy))
     let (pct_r, _) = call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetHealthPercentage", [])?
-    assert pct_r is .Some(pv) && std.f32.abs(pv.as_f32() - 0.5f32) < 1.0e-3f32
-    assert call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "IsHostileTo", [.Object(.Some(enemy)), .Bool(false)])?.0 == .Some(.Bool(true))
+    assert pct_r is .Some(pv) && std.f32.abs(pv.as_f32() - 0.5f32) < 1.0e-3f32 && call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "IsHostileTo", [.Object(.Some(enemy)), .Bool(false)])?.0 == .Some(.Bool(true))
     let _ = call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "SetFlight", [.Bool(true), .Bool(false), .Bool(false)])?
-    assert host.get_property(rex, "bIsFlying")? == .Bool(true)
     let _ = call_thunk(mut host, .Some(rex), .Some("Actor"), "ForceReplicateNow", [.Bool(true), .Bool(true)])?
-    assert !host.replication_events.is_empty()
+    assert host.get_property(rex, "bIsFlying")? == .Bool(true) && !host.replication_events.is_empty()
     let box_id = host.spawn_actor_at("PrimalStructureItemContainer", Vec3.zero(), .None)
     let _ = call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer"), "SetContainerActive", [.Bool(true)])?
-    assert call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer"), "IsContainerActive", [])?.0 == .Some(.Bool(true))
-    assert call_thunk(mut host, .None, .Some("VictoryCore"), "PureDefaultObject", [.Object(.Some(rex))])?.0 is .Some(.Object(.Some(_)))
+    assert call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer"), "IsContainerActive", [])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .None, .Some("VictoryCore"), "PureDefaultObject", [.Object(.Some(rex))])?.0 is .Some(.Object(.Some(_)))
     let (_, axes) = call_thunk(mut host, .None, .Some("KismetMathLibrary"), "BreakRotIntoAxes", [.Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32)), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Vector(Vec3.zero())])?
     assert std.f32.abs(axes[1].as_vector().y - 1.0f32) < 1.0e-4f32 && std.f32.abs(axes[2].as_vector().x + 1.0f32) < 1.0e-4f32
+    // Wave 2/3 PDB thunks (math, VictoryCore, CropPlot, BpRuntimeSession)
+    assert call_thunk(mut host, .None, .Some("VictoryCore"), "BPFormatAsTime", [.Int(3665i32), .Bool(true), .Bool(false), .Bool(true)])?.0 == .Some(.Str("01:01:05")) && call_thunk(mut host, .None, .Some("VictoryCore"), "BPFLerp", [.Float(10.0f32), .Float(20.0f32), .Float(0.25f32), .Bool(true), .Bool(true)])?.0 == .Some(.Float(12.5f32))
+    assert call_thunk(mut host, .None, .Some("VictoryCore"), "JoinStringArrayWithNewlines", [.Array([.Str("A"), .Str("B")])])?.0 == .Some(.Str("A\nB")) && call_thunk(mut host, .None, .Some("KismetMathLibrary"), "Add_VectorFloat", [.Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Float(4.0f32)])?.0 == .Some(.Vector(Vec3.new(5.0f32, 6.0f32, 7.0f32)))
+    assert call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer_CropPlot"), "AddWater", [.Float(25.0f32), .Bool(false)])?.0 == .Some(.Float(25.0f32)) && call_thunk(mut host, .None, .Some("KismetMathLibrary"), "BoundToCube", [.Vector(Vec3.new(5.0f32, -8.0f32, 1.0f32)), .Float(3.0f32)])?.0 == .Some(.Vector(Vec3.new(3.0f32, -3.0f32, 1.0f32)))
+    provide { BpAotBridge, std.sys.Host } {
+        let sess = BpRuntimeSession.new(".bp-aot-test")
+        let s_rex = sess.spawn_blueprint_actor("PrimalDinoCharacter", Vec3.zero(), Rotator.zero())?
+        assert sess.dispatch_damage(s_rex, 100.0f32, "DamageType", .None, .None)? == 100.0f32 && sess.tick_world(0.033f32, [s_rex])? == 0u64
+        sess.close()
+    }
 
     // Chunked mega-ubergraph (>128 stmts) AOT emitter uses single bp_off helper + 64-stmt blocks + AotVal fast unpack
     let exprs: Vec<RawExpr> = [RawExpr { token: OP_COMPUTED_JUMP, args: [.Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(1i32)] }))] }]
@@ -736,38 +742,27 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
             let rh = ArkNativeHost.new()
             let g = load_package_with_deps(rex_path, .Some(content.clone()), 32u64, mut rh)?
             assert g.packages_loaded >= 2u64
-            let r_obj = rh.spawn_actor_at("Rex_Character_BP_C", Vec3.zero(), .None)
-            init_actor_cooked_components(mut rh, r_obj, "Rex_Character_BP_C")
-            assert rh.get_property(r_obj, "DescriptiveName")?.as_str_value() == "Rex"
-            assert rh.get_property(r_obj, "AttackInfos")? is .Array(ai) && !ai.is_empty()
-            let a0: Vec<Value> = [.Int(0i32)]
-            assert vm.call_by_name_native(mut rh, r_obj, "GetSocketForMeleeTraceForHitBlockers", mut a0)?.return_value == .Name("buffsocketcenterdynamic")
-            let a1: Vec<Value> = [.Object(.None), .Array([])]
-            assert vm.call_by_name_native(mut rh, r_obj, "BPGetMultiUseEntries", mut a1)?.return_value is .Array(mu) && mu.len() == 1
+            let r_obj = rh.spawn_actor_at("Rex_Character_BP_C", Vec3.zero(), .None); init_actor_cooked_components(mut rh, r_obj, "Rex_Character_BP_C")
+            assert rh.get_property(r_obj, "DescriptiveName")?.as_str_value() == "Rex" && (rh.get_property(r_obj, "AttackInfos")? is .Array(ai) && !ai.is_empty())
+            let a0: Vec<Value> = [.Int(0i32)]; let a1: Vec<Value> = [.Object(.None), .Array([])]
+            assert vm.call_by_name_native(mut rh, r_obj, "GetSocketForMeleeTraceForHitBlockers", mut a0)?.return_value == .Name("buffsocketcenterdynamic") && (vm.call_by_name_native(mut rh, r_obj, "BPGetMultiUseEntries", mut a1)?.return_value is .Array(mu) && mu.len() == 1)
         }
         let buff_path = "${content}/PrimalEarth/CoreBlueprints/Buffs/Buff_HealAura_Passive.uasset"
         if std.sys.Fs.exists(buff_path) catch { std.sys.IoError { .. } => false } {
-            let bh = ArkNativeHost.new()
-            let _ = load_package_with_deps(buff_path, .Some(content.clone()), 24u64, mut bh)?
-            let b_obj = bh.spawn_actor_at("Buff_HealAura_Passive_C", Vec3.zero(), .None)
-            let ab: Vec<Value> = []
+            let bh = ArkNativeHost.new(); let _ = load_package_with_deps(buff_path, .Some(content.clone()), 24u64, mut bh)?
+            let b_obj = bh.spawn_actor_at("Buff_HealAura_Passive_C", Vec3.zero(), .None); let ab: Vec<Value> = []
             assert vm.call_by_name_native(mut bh, b_obj, "ReceiveBeginPlay", mut ab)?.steps >= 30 && !bh.replication_events.is_empty()
         }
         let island_path = "${content}/Maps/TheIslandSubMaps/TheIsland.umap"
         if std.sys.Fs.exists(island_path) catch { std.sys.IoError { .. } => false } {
-            let ih = ArkNativeHost.new()
-            let il = ih.load_package(std.sys.Fs.read(island_path)?.view_of())?
-            assert il.functions.len() >= 150
-            let lvl = ih.spawn_actor_at("TheIsland_C", Vec3.zero(), .None)
-            let asr: Vec<Value> = []
-            assert vm.call_by_name_native(mut ih, lvl, "stoprain", mut asr)?.steps >= 100 && ih.latent_manager.pending_count() == 2u64
+            let ih = ArkNativeHost.new(); let il = ih.load_package(std.sys.Fs.read(island_path)?.view_of())?
+            let lvl = ih.spawn_actor_at("TheIsland_C", Vec3.zero(), .None); let asr: Vec<Value> = []
+            assert il.functions.len() >= 150 && vm.call_by_name_native(mut ih, lvl, "stoprain", mut asr)?.steps >= 100 && ih.latent_manager.pending_count() == 2u64
         }
         let splus_path = "${content}/Mods/731604991/_Scripts/TurretFunctions.uasset"
         if std.sys.Fs.exists(splus_path) catch { std.sys.IoError { .. } => false } {
-            let sh = ArkNativeHost.new()
-            let _ = load_package_with_deps(splus_path, .Some(content.clone()), 24u64, mut sh)?
-            let slib = sh.spawn_actor_at("TurretFunctions_C", Vec3.zero(), .None)
-            let asp: Vec<Value> = []
+            let sh = ArkNativeHost.new(); let _ = load_package_with_deps(splus_path, .Some(content.clone()), 24u64, mut sh)?
+            let slib = sh.spawn_actor_at("TurretFunctions_C", Vec3.zero(), .None); let asp: Vec<Value> = []
             assert vm.call_by_name_native(mut sh, slib, "SP_HandleTurretTargeting", mut asp)?.out_params.get_view("PreventTargeting") is .Some(v) && !v.as_bool()
         }
     }

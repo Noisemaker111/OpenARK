@@ -36,7 +36,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "getattachedcomponent" | "clearaggroentries"
         // KismetMathLibrary
         | "breakrotintoaxes" => true
-        _ => false
+        _ => has_ark_ext2_thunk(lower_name)
     }
 }
 
@@ -80,7 +80,10 @@ pub fn call_ark_ext_thunk(
     if call_ark_ext_char_thunk(mut host, target, lower_name, mut args) is .Some(res) {
         return .Some(move res)
     }
-    call_ark_ext_world_thunk(mut host, target, lower_name, mut args)
+    if call_ark_ext_world_thunk(mut host, target, lower_name, mut args) is .Some(res) {
+        return .Some(move res)
+    }
+    call_ark_ext2_thunk(mut host, target, lower_name, mut args)
 }
 
 priv fn call_ark_ext_char_thunk(

@@ -1,0 +1,238 @@
+/// Multi-Package Linked AOT `cdylib` Compiler & Benchmark Driver (`bp_aot_graph.blood`).
+///
+/// Loads a cooked UE 4.5 / ARK `.uasset`/`.umap` together with its `/Game/...` dependency graph
+/// (`SuperStruct` parent Blueprints, `BlueprintFunctionLibrary` helpers, `UserDefinedStruct`s,
+/// and component Blueprints via `pkg_graph.blood`) and compiles the entire linked `MemoryHost`
+/// into ONE content-addressed BLAKE3 native AOT `cdylib` (`libbp_aot.so` on Linux, `bp_aot.dll`
+/// on Windows) so cross-package Blueprint calls execute directly in native code.
+namespace blood_ark_bpvm
+
+pub struct AotGraphCompileResult {
+    pub graph: LoadedPackageGraph
+    pub outcome: AotCompileOutcome
+    pub handle: i64
+    pub linked_classes: u64
+    pub linked_functions: u64
+}
+
+/// Computes a deterministic content tag across all files in a loaded Blueprint dependency graph
+/// so editing any primary `.uasset`, parent Blueprint, or library `.uasset` invalidates the cache.
+/// @derived FPackageFileSummary::Serialize multi-package BLAKE3 graph cache key
+pub fn compute_graph_package_tag(graph: LoadedPackageGraph) -> str needs { std.sys.Fs } {
+    let paths: Vec<str> = []
+    for i in 0..graph.loaded_paths.len() {
+        paths.push(graph.loaded_paths[i].clone())
+    }
+    paths.sort()
+    let b = std.bytes.Bytes.with_capacity(256)
+    b.push_str("bp-graph-v1|")
+    for i in 0..paths.len() {
+        let p = paths[i]
+        b.push_str(p)
+        b.push_str("=")
+        let raw_res: Result<Vec<u8>, str> = try { .Ok(std.sys.Fs.read(p)?) } catch {
+            std.sys.IoError { .. } => .Err("io")
+        }
+        if raw_res is .Ok(raw) {
+            let dig = std.hash.blake3(raw.view_of())
+            b.push_str(bytes32_to_hex(dig, 16u64))
+        } else {
+            b.push_str("0")
+        }
+        b.push_str(";")
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+/// Loads a cooked `.uasset`/`.umap` + its `/Game/...` dependency graph into `host` AND compiles
+/// (or hits cache for) all linked Blueprint classes/functions into one native AOT `cdylib`
+/// registered in `cache` (`libbp_aot.so` on Linux, `bp_aot.dll` on Windows).
+/// @derived ULinkerLoad::CreateImport / UObject::ProcessInternal multi-package AOT linking
+pub fn compile_and_load_graph_aot(
+    uasset_path: str,
+    content_root_opt: Option<str>,
+    max_packages: u64,
+    mut host: ArkNativeHost,
+    mut cache: AotRuntimeCache,
+    opts: AotCompileOptions,
+) -> AotGraphCompileResult needs { BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { LoaderError, AotCompileError } {
+    let graph = load_package_with_deps(uasset_path, content_root_opt, max_packages, mut host)?
+    let tag = compute_graph_package_tag(graph)
+    let linked_classes = host.memory.classes.len()
+    let linked_functions = host.memory.functions.len()
+    let (outcome, handle) = cache.load_host_package(host.memory, tag, opts)?
+    AotGraphCompileResult {
+        graph: move graph,
+        outcome: move outcome,
+        handle,
+        linked_classes,
+        linked_functions,
+    }
+}
+
+/// CLI driver for `blood-ark-bpvm aot-graph-bench <file.uasset> <FuncName> [iters] [--max-deps N] [--cache DIR] [--force] [-- args...]`.
+/// Compiles the full multi-package Blueprint dependency graph into ONE native AOT `cdylib`,
+/// verifies exact return + out-param + BLAKE3 world-state parity against the interpreter, and
+/// prints cold/warm/parked timings.
+/// @derived UObject::ProcessInternal multi-package AOT parity & speed benchmark
+pub fn cmd_aot_graph_bench(rest: Vec<str>) -> u8 needs { BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if rest.len() < 2 {
+        write_line("usage: blood-ark-bpvm aot-graph-bench <file.uasset> <FuncName> [iters] [--max-deps N] [--cache DIR] [--force] [-- args...]")
+        return 2u8
+    }
+    let uasset_path = rest[0].clone()
+    let func_name = rest[1].clone()
+    let iters: u64 = 500u64
+    let max_deps: u64 = 16u64
+    let cache_dir = ".bp-aot-cache"
+    let force_rebuild = false
+    let raw_call_args: Vec<str> = []
+
+    let idx: u64 = 2
+    let parsing_call_args = false
+    while idx < rest.len() {
+        let tok = rest[idx]
+        if parsing_call_args {
+            raw_call_args.push(tok.clone())
+            idx += 1
+            continue
+        }
+        if tok == "--" {
+            parsing_call_args = true
+            idx += 1
+        } else if tok == "--cache" && idx + 1 < rest.len() {
+            cache_dir = rest[idx + 1].clone()
+            idx += 2
+        } else if tok == "--max-deps" && idx + 1 < rest.len() {
+            max_deps = std.num.parse_u64(rest[idx + 1]) catch {
+                std.Malformed { .. } => 16u64
+                std.Overflow { .. } => 16u64
+            }
+            idx += 2
+        } else if tok == "--force" {
+            force_rebuild = true
+            idx += 1
+        } else {
+            let parsed_i: Option<u64> = try { .Some(std.num.parse_u64(tok)?) } catch {
+                std.Malformed { .. } => .None
+                std.Overflow { .. } => .None
+            }
+            if parsed_i is .Some(n) {
+                iters = if n == 0u64 { 1u64 } else { n }
+            }
+            idx += 1
+        }
+    }
+    let cli_args = parse_cli_vm_args(raw_call_args)
+
+    let host_interp = ArkNativeHost.new()
+    let g_interp = try {
+        load_package_with_deps(uasset_path, .None, max_deps, mut host_interp)?
+    } catch {
+        LoaderError { detail } => {
+            write_line("aot-graph-bench: load_package_with_deps failed: $detail")
+            return 1u8
+        }
+    }
+    let primary_cls = if !g_interp.primary.classes.is_empty() {
+        g_interp.primary.classes[0].clone()
+    } else if !host_interp.memory.functions.is_empty() {
+        host_interp.memory.functions[0].owner_class.clone()
+    } else {
+        "Actor"
+    }
+    let obj_interp = host_interp.spawn_actor_at(primary_cls, Vec3.new(0.0f32, 0.0f32, 0.0f32), .None)
+    init_actor_cooked_components(mut host_interp, obj_interp, primary_cls)
+
+    let host_aot = ArkNativeHost.new()
+    let aot_cache = AotRuntimeCache.new(cache_dir)
+    let compiled = try {
+        compile_and_load_graph_aot(
+            uasset_path,
+            .None,
+            max_deps,
+            mut host_aot,
+            mut aot_cache,
+            AotCompileOptions { force_rebuild, emit_only: false },
+        )?
+    } catch {
+        LoaderError { detail } => {
+            write_line("aot-graph-bench: graph load failed: $detail")
+            return 1u8
+        }
+        AotCompileError { detail } => {
+            write_line("aot-graph-bench: graph AOT compile/open failed: $detail")
+            return 1u8
+        }
+    }
+    let obj_aot = host_aot.spawn_actor_at(primary_cls, Vec3.new(0.0f32, 0.0f32, 0.0f32), .None)
+    init_actor_cooked_components(mut host_aot, obj_aot, primary_cls)
+
+    let vm = Vm.new()
+    let a_int = cli_args.clone()
+    let res_interp = try {
+        vm.call_by_name_native(mut host_interp, obj_interp, func_name, mut a_int)?
+    } catch {
+        e => {
+            write_line("aot-graph-bench: interpreter call failed: $e")
+            aot_cache.close_all()
+            return 1u8
+        }
+    }
+    let fp_interp = host_world_state_fingerprint(host_interp)
+
+    let a_aot = cli_args.clone()
+    let res_aot = try {
+        vm.call_function_aot(mut host_aot, mut aot_cache, obj_aot, func_name, mut a_aot)?
+    } catch {
+        e => {
+            write_line("aot-graph-bench: AOT cdylib call failed: $e")
+            aot_cache.close_all()
+            return 1u8
+        }
+    }
+    let fp_aot = host_world_state_fingerprint(host_aot)
+
+    let parity_ret = res_interp.return_value == res_aot.return_value
+    let parity_fp = fp_interp == fp_aot
+    let parity_args = a_int == a_aot
+
+    // Benchmark loop (interpreter vs warm AOT vs parked AOT)
+    let t_i0 = std.sys.Clock.now()
+    for _ in 0..iters {
+        let ba = cli_args.clone()
+        let _ = try { vm.call_by_name_native(mut host_interp, obj_interp, func_name, mut ba)? } catch { _ => break }
+    }
+    let i_ns = std.sys.Clock.now() - t_i0
+
+    let t_a0 = std.sys.Clock.now()
+    for _ in 0..iters {
+        let ba = cli_args.clone()
+        let _ = try { vm.call_function_aot(mut host_aot, mut aot_cache, obj_aot, func_name, mut ba)? } catch { _ => break }
+    }
+    let a_ns = std.sys.Clock.now() - t_a0
+
+    aot_cache.park_host(move host_aot)
+    let t_p0 = std.sys.Clock.now()
+    for _ in 0..iters {
+        let ba = cli_args.clone()
+        let _ = try { vm.call_function_aot_parked(mut aot_cache, obj_aot, func_name, mut ba)? } catch { _ => break }
+    }
+    let p_ns = std.sys.Clock.now() - t_p0
+    let _host_back = aot_cache.unpark_host()
+    aot_cache.close_all()
+
+    let i_us = i_ns.to_f64() / (iters.to_f64() * 1000.0)
+    let a_us = a_ns.to_f64() / (iters.to_f64() * 1000.0)
+    let p_us = p_ns.to_f64() / (iters.to_f64() * 1000.0)
+    let sp_a = if a_ns > 0u64 { i_ns.to_f64() / a_ns.to_f64() } else { 0.0 }
+    let sp_p = if p_ns > 0u64 { i_ns.to_f64() / p_ns.to_f64() } else { 0.0 }
+    let build_ms = compiled.outcome.build_ns.to_f64() / 1_000_000.0
+    let hit_tag = if compiled.outcome.cache_hit { "cache-hit" } else { "cold-build" }
+
+    write_line("blood-ark-bpvm aot-graph-bench: ${primary_cls}::${func_name} (pkgs=${compiled.graph.packages_loaded}, linked_classes=${compiled.linked_classes}, linked_funcs=${compiled.linked_functions}, shards=${compiled.outcome.shard_count}, ${hit_tag}, build=${fmt_fixed2(build_ms)}ms)")
+    write_line("  artifact=${compiled.outcome.native_path}")
+    write_line("  parity: ret=${parity_ret} args=${parity_args} world_blake3=${parity_fp} (interp=${res_interp.return_value}, aot=${res_aot.return_value})")
+    write_line("  perf (${iters} iters): interp=${fmt_fixed2(i_us)}us/call | aot=${fmt_fixed2(a_us)}us/call (${fmt_fixed2(sp_a)}x) | parked=${fmt_fixed2(p_us)}us/call (${fmt_fixed2(sp_p)}x)")
+    if parity_ret && parity_fp && parity_args { 0u8 } else { 1u8 }
+}

@@ -467,7 +467,7 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { BpAo
     0u8
 }
 
-priv fn parse_cli_vm_args(extra: Vec<str>) -> Vec<Value> {
+pub fn parse_cli_vm_args(extra: Vec<str>) -> Vec<Value> {
     let call_args: Vec<Value> = []
     for i in 0..extra.len() {
         let a = extra[i]
@@ -1311,6 +1311,16 @@ pub fn main() -> u8 {
             let rest: Vec<str> = []
             for i in 1..args.len() { rest.push(args[i].clone()) }
             return cmd_aot_hybrid_bench(rest)
+        }
+        if sub == "aot-graph-bench" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() { rest.push(args[i].clone()) }
+            return cmd_aot_graph_bench(rest)
+        }
+        if sub == "runtime-probe" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() { rest.push(args[i].clone()) }
+            return cmd_runtime_probe(rest)
         }
         if sub == "aot-bench-sum" {
             let rest: Vec<str> = []

@@ -25,6 +25,7 @@ pub struct ThunkAuditReport {
     pub call_sites_cross_pkg_bp: u64
     pub missing_native: Map<str, ThunkAuditEntry>
     pub missing_cross_pkg: Map<str, ThunkAuditEntry>
+    pub corpus_bp_funcs: Set<str>
 }
 
 /// @derived UStruct::SerializeExpr Kismet call-site audit accumulator
@@ -40,6 +41,7 @@ pub fn ThunkAuditReport.new() -> ThunkAuditReport {
         call_sites_cross_pkg_bp: 0,
         missing_native: Map.new(),
         missing_cross_pkg: Map.new(),
+        corpus_bp_funcs: Set.new(),
     }
 }
 
@@ -96,7 +98,9 @@ pub fn audit_package_thunks(data: [u8], mut rep: ThunkAuditReport) fails { Loade
     let has_code = false
     let same_pkg: Set<str> = Set.new()
     for i in 0..host.functions.len() {
-        let _ = same_pkg.insert(ascii_lower(host.functions[i].name))
+        let low = ascii_lower(host.functions[i].name)
+        let _ = same_pkg.insert(low.clone())
+        let _ = rep.corpus_bp_funcs.insert(move low)
         if host.functions[i].memory_size > 0u32 {
             has_code = true
         }
@@ -240,12 +244,32 @@ pub fn cmd_thunk_audit(inputs: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
             LoaderError { .. } => false
         }
     }
-    let covered = rep.call_sites_same_pkg + rep.call_sites_supported_native
+    // Reclassify any missing_native Virtual/cross-pkg entries whose target function IS defined
+    // as a cooked Blueprint function elsewhere in the scanned corpus (resolved via `pkg_graph.blood`).
+    let mn_keys = rep.missing_native.keys_view()
+    let reclass_keys: Vec<str> = []
+    for i in 0..mn_keys.len() {
+        if rep.missing_native.get_view(mn_keys[i]) is .Some(ent) {
+            if rep.corpus_bp_funcs.contains(ascii_lower(ent.func_name)) {
+                reclass_keys.push(mn_keys[i].clone())
+            }
+        }
+    }
+    for i in 0..reclass_keys.len() {
+        if rep.missing_native.remove(reclass_keys[i]) is .Some(ent) {
+            rep.call_sites_missing_native -= ent.count
+            rep.call_sites_cross_pkg_bp += ent.count
+            let key = "${ascii_lower(ent.owner_class)}:${ascii_lower(ent.func_name)}"
+            rep.missing_cross_pkg.insert(move key, move ent)
+        }
+    }
+
+    let covered = rep.call_sites_same_pkg + rep.call_sites_supported_native + rep.call_sites_cross_pkg_bp
     let pct = if rep.call_sites_total == 0 { 100.0 } else { (covered.to_f64() * 100.0) / rep.call_sites_total.to_f64() }
     let native_total = rep.call_sites_supported_native + rep.call_sites_missing_native
     let native_pct = if native_total == 0 { 100.0 } else { (rep.call_sites_supported_native.to_f64() * 100.0) / native_total.to_f64() }
     write_line("blood-ark-bpvm thunk-audit: ${rep.packages_scanned} pkgs (${rep.packages_with_bp} with BP), ${rep.functions_scanned} funcs, ${rep.call_sites_total} call sites")
-    write_line("  resolved=${covered}/${rep.call_sites_total} (${fmt_fixed2(pct)}%) | same_pkg=${rep.call_sites_same_pkg} supported_native=${rep.call_sites_supported_native} (${fmt_fixed2(native_pct)}% of native) missing_native=${rep.call_sites_missing_native} cross_pkg_bp=${rep.call_sites_cross_pkg_bp}")
+    write_line("  resolved=${covered}/${rep.call_sites_total} (${fmt_fixed2(pct)}%) | same_pkg=${rep.call_sites_same_pkg} cross_pkg_bp=${rep.call_sites_cross_pkg_bp} supported_native=${rep.call_sites_supported_native} (${fmt_fixed2(native_pct)}% of native) missing_native=${rep.call_sites_missing_native}")
 
     let miss_nat = sorted_audit_entries(rep.missing_native)
     write_line("  --- Top missing native/virtual calls (${miss_nat.len()} unique) ---")

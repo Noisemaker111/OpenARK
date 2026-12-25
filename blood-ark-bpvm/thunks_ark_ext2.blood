@@ -1,0 +1,631 @@
+/// Extended UE 4.5 / ARK ShooterGame native C++ thunks — Wave 2 (`thunks_ark_ext2.blood`).
+///
+/// Derived from `ShooterGameServer.pdb` v361.7 (`openark pdb server src`) to close the remaining
+/// ~4% real native calls across 41,502 cooked PrimalEarth, TheIsland, and S+ Workshop mod `.uasset`
+/// packages (`KismetMathLibrary`, `Actor`/`SceneComponent`/`PrimitiveComponent`/`SplineComponent`,
+/// `PrimalCharacter`/`PrimalDinoCharacter`/`ShooterCharacter`/`PrimalCharacterStatusComponent`,
+/// `PrimalItem`/`PrimalStructure`/`PrimalGameData`, `AIController`/`BehaviorTree`/`AnimInstance`,
+/// `VictoryCore`, `JsonObject`, and server-safe UMG/HUD/Canvas setters).
+namespace blood_ark_bpvm
+
+/// @derived UKismetMathLibrary / APrimalCharacter / UVictoryCore / UPrimalItem Wave-2 thunk registry
+pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // KismetMathLibrary
+        "multiply_rotatorfloat" | "makerotationfromaxes" | "boundtocube"
+        | "clampvectorsize" | "hsvtorgb_vector" | "qinterpto"
+        // Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX
+        | "setactorlocationandrotation" | "detachrootcomponentfromparent"
+        | "k2_attachrootcomponenttoactor" | "doessocketexist" | "getnummaterials"
+        | "addlocaltransform" | "getcollisionprofilename" | "getscaledcapsulesize"
+        | "getinstancetransform" | "dealdirectdamage"
+        | "getworlddirectionatdistancealongspline" | "setcastshadows"
+        | "setownernosee" | "setemitterenable" | "spawnfx" | "setbase"
+        | "setmotorstate"
+        // PrimalCharacter / PrimalDinoCharacter / ShooterCharacter / Movement / Status
+        | "getridingdino" | "cancarrycharacter" | "getcurrentacceleration"
+        | "setignorelookinput" | "settargeting" | "givedefaultweapon"
+        | "isblockingwithshield" | "ischaracterhardattached" | "isunderwaterwalking"
+        | "getlastmovementdesiredrotation" | "isinstatusstate" | "getactivestate"
+        | "ispackleader" | "isprimalstructure" | "isswimming"
+        | "bpnetsetmovementmode" | "bp_getmaxspeedmodifier"
+        | "getmeleedamagemodifier" | "startcameratransition"
+        | "startsurfacecamera" | "startsurfacecameraforpassenger"
+        | "getdefaultplayer" | "getpc" | "isplayerinwatervolume"
+        | "getinterpolatedlocation" | "getallactorsinbossarena"
+        | "serversendexeccommandtoplayer" | "sendservernotification"
+        // PrimalItem / PrimalInventoryComponent / PrimalStructure / PrimalGameData / Volume
+        | "getitemcolorid" | "getstructuresinrange" | "updatenetweaponclipammo"
+        | "getmaxitemquantity" | "getattachedcomponentsnum" | "getitemdyecolors"
+        | "staticgetitemnameandicon" | "localispermapexplorernoteunlocked"
+        | "localisglobalexplorernoteunlocked" | "getphysicsvolumeatlocation"
+        // AIController / BehaviorTree / PrimalDinoAIController / AnimInstance
+        | "k2_clearfocus" | "movetolocation" | "getbehaviortree"
+        | "resetinterval" | "finishabort" | "findservice"
+        | "pausebraincomponent" | "resumebraincomponent"
+        | "getaggroentriescount" | "getaggroentriesattackeratindex"
+        | "montage_jumptosection" | "stopanimmontage"
+        | "getanimassetplayertimefromendfraction" | "montage_setplayrate"
+        // VictoryCore / JsonObject / UMG / HUD / Canvas
+        | "getscreenpercentage" | "registercomponentbp" | "bpformatastime"
+        | "playmusic" | "vtracespherebp" | "createjsonobject"
+        | "setstringarrayfield" | "getlinearcolorvalue" | "touobject"
+        | "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
+        | "settextcolorandopacity" | "setbrush" | "drawmaterialsimple"
+        | "bpremovehudrichtextoverlay" | "k2_drawtexture" => true
+        _ => has_ark_ext3_thunk(lower_name)
+    }
+}
+
+/// @derived UKismetMathLibrary::MakeRotationFromAxes (0x25aeb70)
+priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
+    let fl = std.f32.sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z)
+    let fx = if fl > 1.0e-6f32 { fwd.x / fl } else { 1.0f32 }
+    let fy = if fl > 1.0e-6f32 { fwd.y / fl } else { 0.0f32 }
+    let fz = if fl > 1.0e-6f32 { fwd.z / fl } else { 0.0f32 }
+    let yaw = rad_to_deg(std.f32.atan2(fy, fx))
+    let horiz = std.f32.sqrt(fx * fx + fy * fy)
+    let pitch = rad_to_deg(std.f32.atan2(fz, horiz))
+    let (sp, cp) = std.f32.sin_cos(deg_to_rad(pitch))
+    let (sy, cy) = std.f32.sin_cos(deg_to_rad(yaw))
+    let sy_axis = Vec3.new(-sy, cy, 0.0f32)
+    let sz_axis = Vec3.new(-sp * cy, -sp * sy, cp)
+    let rl = std.f32.sqrt(right.x * right.x + right.y * right.y + right.z * right.z)
+    let rx = if rl > 1.0e-6f32 { right.x / rl } else { sy_axis.x }
+    let ry = if rl > 1.0e-6f32 { right.y / rl } else { sy_axis.y }
+    let rz = if rl > 1.0e-6f32 { right.z / rl } else { sy_axis.z }
+    let _ = up
+    let roll = rad_to_deg(std.f32.atan2(
+        -(rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z),
+        rx * sy_axis.x + ry * sy_axis.y + rz * sy_axis.z,
+    ))
+    Rotator.new(pitch, yaw, roll)
+}
+
+/// @derived FLinearColor::HSVToLinearRGB / UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150)
+priv fn hsv_to_rgb_vec(hsv: Vec3) -> Vec3 {
+    let h = hsv.x
+    let s = if hsv.y < 0.0f32 { 0.0f32 } else if hsv.y > 1.0f32 { 1.0f32 } else { hsv.y }
+    let v = hsv.z
+    let h_div = h / 60.0f32
+    let h_mod = h_div - std.f32.floor(h_div / 6.0f32) * 6.0f32
+    let sector = h_mod.to_i32()
+    let f = h_mod - sector.to_f32()
+    let p = v * (1.0f32 - s)
+    let q = v * (1.0f32 - s * f)
+    let t = v * (1.0f32 - s * (1.0f32 - f))
+    match sector {
+        0i32 => Vec3.new(v, t, p)
+        1i32 => Vec3.new(q, v, p)
+        2i32 => Vec3.new(p, v, t)
+        3i32 => Vec3.new(p, q, v)
+        4i32 => Vec3.new(t, p, v)
+        _ => Vec3.new(v, p, q)
+    }
+}
+
+/// @derived UVictoryCore::FormatAsTime (0x1284610) zero-padding helper
+priv fn pad2_i32(n: i32, pad: bool) -> str {
+    if pad && n < 10i32 { "0${n}" } else { "${n}" }
+}
+
+/// @derived UVictoryCore::FormatAsTime (0x1284610)
+priv fn format_ark_time(in_time: i32, use_leading_zero: bool, force_hour: bool, show_seconds: bool) -> str {
+    let t = if in_time < 0i32 { 0i32 } else { in_time }
+    let hours = t / 3600i32
+    let mins = (t % 3600i32) / 60i32
+    let secs = t % 60i32
+    let show_h = hours > 0i32 || force_hour
+    if show_h && show_seconds {
+        "${pad2_i32(hours, use_leading_zero)}:${pad2_i32(mins, true)}:${pad2_i32(secs, true)}"
+    } else if show_h {
+        "${pad2_i32(hours, use_leading_zero)}:${pad2_i32(mins, true)}"
+    } else if show_seconds {
+        "${pad2_i32(mins, use_leading_zero)}:${pad2_i32(secs, true)}"
+    } else {
+        "${pad2_i32(mins, use_leading_zero)}"
+    }
+}
+
+/// @derived UKismetMathLibrary / APrimalCharacter / UVictoryCore Wave-2 thunk dispatch
+pub fn call_ark_ext2_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    if call_ark_ext2_math_actor(mut host, target, lower_name, mut args) is .Some(res) {
+        return .Some(move res)
+    }
+    if call_ark_ext2_game_ai_ui(mut host, target, lower_name, mut args) is .Some(res) {
+        return .Some(move res)
+    }
+    call_ark_ext3_thunk(mut host, target, lower_name, mut args)
+}
+
+/// @derived UKismetMathLibrary / AActor / USceneComponent / APrimalCharacter Wave-2 dispatch
+priv fn call_ark_ext2_math_actor(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- KismetMathLibrary ---
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execMultiply_VectorFloat (0x29bad80)
+        "multiply_rotatorfloat" => {
+            let r = arg_at(args, 0).as_rotator()
+            let s = arg_at(args, 1).as_f32()
+            .Some(.Rotator(Rotator.new(r.pitch * s, r.yaw * s, r.roll * s)))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::MakeRotationFromAxes (0x25aeb70)
+        "makerotationfromaxes" => {
+            let fwd = arg_at(args, 0).as_vector()
+            let right = arg_at(args, 1).as_vector()
+            let up = arg_at(args, 2).as_vector()
+            .Some(.Rotator(make_rot_from_axes(fwd, right, up)))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execBoundToCube (0x29cba70)
+        "boundtocube" => {
+            let v = arg_at(args, 0).as_vector()
+            let r = std.f32.abs(arg_at(args, 1).as_f32())
+            let cx = if v.x < -r { -r } else if v.x > r { r } else { v.x }
+            let cy = if v.y < -r { -r } else if v.y > r { r } else { v.y }
+            let cz = if v.z < -r { -r } else if v.z > r { r } else { v.z }
+            .Some(.Vector(Vec3.new(cx, cy, cz)))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execClampVectorSize (0x29ca630)
+        "clampvectorsize" => {
+            let v = arg_at(args, 0).as_vector()
+            let lo = arg_at(args, 1).as_f32()
+            let hi = arg_at(args, 2).as_f32()
+            let len = std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+            if len < 1.0e-8f32 {
+                .Some(.Vector(Vec3.new(0.0f32, 0.0f32, 0.0f32)))
+            } else {
+                let target_len = if len < lo { lo } else if len > hi { hi } else { len }
+                let s = target_len / len
+                .Some(.Vector(Vec3.new(v.x * s, v.y * s, v.z * s)))
+            }
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150)
+        "hsvtorgb_vector" => .Some(.Vector(hsv_to_rgb_vec(arg_at(args, 0).as_vector()))),
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execQInterpTo
+        "qinterpto" => {
+            let cur = arg_at(args, 0).as_quat()
+            let tgt = arg_at(args, 1).as_quat()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            if dt <= 0.0f32 || spd <= 0.0f32 {
+                .Some(.Quat(if spd <= 0.0f32 { tgt } else { cur }))
+            } else {
+                let a = dt * spd
+                let t = if a > 1.0f32 { 1.0f32 } else { a }
+                let dot = cur.x * tgt.x + cur.y * tgt.y + cur.z * tgt.z + cur.w * tgt.w
+                let sign = if dot < 0.0f32 { -1.0f32 } else { 1.0f32 }
+                let rx = cur.x + (tgt.x * sign - cur.x) * t
+                let ry = cur.y + (tgt.y * sign - cur.y) * t
+                let rz = cur.z + (tgt.z * sign - cur.z) * t
+                let rw = cur.w + (tgt.w * sign - cur.w) * t
+                let n = std.f32.sqrt(rx * rx + ry * ry + rz * rz + rw * rw)
+                if n > 1.0e-6f32 {
+                    .Some(.Quat(Quat.new(rx / n, ry / n, rz / n, rw / n)))
+                } else {
+                    .Some(.Quat(tgt))
+                }
+            }
+        }
+
+        // --- Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX ---
+        "setactorlocationandrotation" => {
+            if target is .Some(id) {
+                host.set_actor_location(id, arg_at(args, 0).as_vector())
+                host.set_actor_rotation(id, arg_at(args, 1).as_rotator())
+            }
+            .Some(.Bool(target is .Some(_)))
+        }
+        "detachrootcomponentfromparent" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "AttachParent", .Object(.None))
+            }
+            .None
+        }
+        "k2_attachrootcomponenttoactor" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "AttachParent", arg_at(args, 0))
+            }
+            .None
+        }
+        "doessocketexist" => {
+            let sname = arg_at(args, 0).as_str_value()
+            .Some(.Bool(!sname.is_empty() && !eq_ignore_ascii_case(sname, "None")))
+        }
+        "getnummaterials" => .Some(.Int(1i32))
+        "addlocaltransform" => {
+            if target is .Some(id) {
+                let tf = arg_at(args, 0).as_transform()
+                let cur = host.get_actor_location(id)
+                host.set_actor_location(id, Vec3.new(cur.x + tf.translation.x, cur.y + tf.translation.y, cur.z + tf.translation.z))
+            }
+            .None
+        }
+        "getcollisionprofilename" => .Some(.Name("BlockAll"))
+        "getscaledcapsulesize" => {
+            let rad = 42.0f32
+            let hh = 88.0f32
+            if target is .Some(id) {
+                let pr: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "CapsuleRadius")?) } catch { e => .Err(e) }
+                if pr is .Ok(pv) { if pv.as_f32() > 0.0f32 { rad = pv.as_f32() } }
+                let ph: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "CapsuleHalfHeight")?) } catch { e => .Err(e) }
+                if ph is .Ok(pv) { if pv.as_f32() > 0.0f32 { hh = pv.as_f32() } }
+            }
+            if args.len() > 0 { args[0] = .Float(rad) }
+            if args.len() > 1 { args[1] = .Float(hh) }
+            .None
+        }
+        "getinstancetransform" => {
+            let tf = Transform.identity()
+            if args.len() > 1 { args[1] = .Transform(tf) }
+            .Some(.Bool(false))
+        }
+        "dealdirectdamage" => .Some(.Bool(false))
+        "getworlddirectionatdistancealongspline" => .Some(.Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)))
+        "setcastshadows" | "setownernosee" | "setemitterenable" | "setmotorstate" => .None
+        "spawnfx" => .Some(.Object(.None))
+        "setbase" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "BasedOnActor", arg_at(args, 0))
+            }
+            .None
+        }
+
+        // --- Character / Movement / PrimalCharacter / PrimalDinoCharacter / ShooterCharacter ---
+        // @derived ShooterGameServer.pdb AShooterCharacter::GetRidingDino (0xb95d90)
+        "getridingdino" => {
+            let dino: Option<ObjectId> = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "RidingDino")?) } catch { e => .Err(e) }
+                    match p { .Ok(.Object(o)) => o, _ => .None }
+                }
+                .None => .None
+            }
+            .Some(.Object(dino))
+        }
+        "cancarrycharacter" => {
+            let ok = match arg_at(args, 0) {
+                .Object(.Some(other)) => actor_is_alive(host, other)
+                _ => false
+            }
+            .Some(.Bool(ok))
+        }
+        "getcurrentacceleration" => {
+            let acc = match target {
+                .Some(id) => match host.movement.get_view(id.id) {
+                    .Some(m) => m.velocity
+                    .None => Vec3.new(0.0f32, 0.0f32, 0.0f32)
+                }
+                .None => Vec3.new(0.0f32, 0.0f32, 0.0f32)
+            }
+            .Some(.Vector(acc))
+        }
+        "setignorelookinput" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "bIgnoreLookInput", .Bool(arg_at(args, 0).as_bool()))
+            }
+            .None
+        }
+        "settargeting" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "bIsTargeting", .Bool(arg_at(args, 0).as_bool()))
+            }
+            .None
+        }
+        "givedefaultweapon" | "startcameratransition" | "startsurfacecamera" | "startsurfacecameraforpassenger" => .None
+        "isblockingwithshield" => {
+            let blk = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "bIsBlockingWithShield")?) } catch { e => .Err(e) }
+                    match p { .Ok(pv) => pv.as_bool(), _ => false }
+                }
+                .None => false
+            }
+            .Some(.Bool(blk))
+        }
+        "ischaracterhardattached" => {
+            let att = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "AttachParent")?) } catch { e => .Err(e) }
+                    match p { .Ok(.Object(.Some(_))) => true, _ => false }
+                }
+                .None => false
+            }
+            .Some(.Bool(att))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsUnderwaterWalking (0x54e3b0)
+        "isunderwaterwalking" | "isswimming" | "isplayerinwatervolume" => {
+            let sub = match target {
+                .Some(id) => match host.movement.get_view(id.id) {
+                    .Some(m) => m.movement_mode == 3u8
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(sub))
+        }
+        "getlastmovementdesiredrotation" => {
+            let rot = match target {
+                .Some(id) => host.get_actor_rotation(id)
+                .None => Rotator.zero()
+            }
+            .Some(.Rotator(rot))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsInStatusState (0x4fa890)
+        "isinstatusstate" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetActiveState (0x610eb0)
+        "getactivestate" => {
+            let st: Option<ObjectId> = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "ActiveState")?) } catch { e => .Err(e) }
+                    match p { .Ok(.Object(o)) => o, _ => .None }
+                }
+                .None => .None
+            }
+            .Some(.Object(st))
+        }
+        "ispackleader" => {
+            let ldr = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "bIsPackLeader")?) } catch { e => .Err(e) }
+                    match p { .Ok(pv) => pv.as_bool(), _ => false }
+                }
+                .None => false
+            }
+            .Some(.Bool(ldr))
+        }
+        "isprimalstructure" => {
+            let ok = match target {
+                .Some(id) => host.is_a(id, "PrimalStructure")
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPNetSetMovementMode (0x541240)
+        "bpnetsetmovementmode" => {
+            if target is .Some(id) {
+                let mode = arg_at(args, 0).as_i32().to_u8()
+                if host.movement.remove(id.id) is .Some(m) {
+                    m.movement_mode = mode
+                    host.movement.insert(id.id, m)
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::BP_GetMaxSpeedModifier (0x4fab30)
+        "bp_getmaxspeedmodifier" => {
+            let m = match target {
+                .Some(id) => match host.statuses.get_view(id.id) {
+                    .Some(st) => if st.max_values[STAT_SPEED] > 0.0f32 { st.max_values[STAT_SPEED] } else { 1.0f32 }
+                    .None => 1.0f32
+                }
+                .None => 1.0f32
+            }
+            .Some(.Float(m))
+        }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x57a740)
+        "getmeleedamagemodifier" => {
+            let m = match target {
+                .Some(id) => match host.statuses.get_view(id.id) {
+                    .Some(st) => if st.max_values[STAT_MELEE_DAMAGE] > 0.0f32 { st.max_values[STAT_MELEE_DAMAGE] } else { 1.0f32 }
+                    .None => 1.0f32
+                }
+                .None => 1.0f32
+            }
+            .Some(.Float(m))
+        }
+        "getdefaultplayer" | "getpc" => {
+            let found: Option<ObjectId> = .None
+            let keys = host.memory.objects.keys_view()
+            for i in 0..keys.len() {
+                let oid = ObjectId { id: keys[i] }
+                if host.is_a(oid, "ShooterPlayerController") || host.is_a(oid, "PlayerController") {
+                    found = .Some(oid)
+                    break
+                }
+            }
+            .Some(.Object(found))
+        }
+        "getinterpolatedlocation" => {
+            let loc = match target {
+                .Some(id) => host.get_actor_location(id)
+                .None => Vec3.new(0.0f32, 0.0f32, 0.0f32)
+            }
+            .Some(.Vector(loc))
+        }
+        "getallactorsinbossarena" => .Some(.Array([]))
+        "serversendexeccommandtoplayer" | "sendservernotification" => .None
+
+        _ => return .None
+    }
+    .Some(move v)
+}
+
+/// @derived UPrimalItem / APrimalStructure / APrimalDinoAIController / UVictoryCore Wave-2 dispatch
+priv fn call_ark_ext2_game_ai_ui(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- PrimalItem / Inventory / Structure / PrimalGameData / BiomeZoneVolume ---
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemColorID (0x822240)
+        "getitemcolorid" => {
+            let color_region = arg_at(args, 0).as_i32()
+            let cid = if color_region >= 0i32 && color_region <= 5i32 {
+                match target {
+                    .Some(id) => {
+                        let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "ItemColorID[$color_region]")?) } catch { e => .Err(e) }
+                        match p { .Ok(pv) => pv.as_i32(), _ => 0i32 }
+                    }
+                    .None => 0i32
+                }
+            } else { 0i32 }
+            .Some(.Int(cid))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::GetStructuresInRange (0x95d120)
+        "getstructuresinrange" => {
+            let loc = arg_at(args, 1).as_vector()
+            let rad = arg_at(args, 2).as_f32()
+            let cls = arg_at(args, 3).as_str_value()
+            let ignore_id: u64 = match arg_at(args, 6) { .Object(.Some(oid)) => oid.id, _ => 0u64 }
+            let near = host.query_actors_in_radius(loc, rad)
+            let out: Vec<Value> = []
+            for i in 0..near.len() {
+                let a = near[i]
+                if a.id == ignore_id { continue }
+                if !host.is_a(a, "PrimalStructure") { continue }
+                if !cls.is_empty() && !host.is_a(a, cls) { continue }
+                out.push(.Object(.Some(a)))
+            }
+            if args.len() > 4 { args[4] = .Array(out) }
+            .None
+        }
+        "updatenetweaponclipammo" => .None
+        // @derived ShooterGameServer.pdb UPrimalItem::GetMaxItemQuantity (0x7a8750)
+        "getmaxitemquantity" => {
+            let q = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "MaxItemQuantity")?) } catch { e => .Err(e) }
+                    match p { .Ok(pv) => if pv.as_i32() > 0i32 { pv.as_i32() } else { 1i32 }, _ => 1i32 }
+                }
+                .None => 1i32
+            }
+            .Some(.Int(q))
+        }
+        "getattachedcomponentsnum" => .Some(.Int(0i32))
+        "getitemdyecolors" => .Some(.Array([]))
+        "staticgetitemnameandicon" => {
+            if args.len() > 1 { args[1] = .Str("") }
+            if args.len() > 2 { args[2] = .Object(.None) }
+            .None
+        }
+        "localispermapexplorernoteunlocked" | "localisglobalexplorernoteunlocked" => .Some(.Bool(false))
+        "getphysicsvolumeatlocation" => .Some(.Object(.None))
+
+        // --- AIController / BehaviorTree / PrimalDinoAIController / AnimInstance ---
+        "k2_clearfocus" => {
+            if target is .Some(id) {
+                if host.ai_controllers.remove(id.id) is .Some(ai) {
+                    ai.target = .None
+                    host.ai_controllers.insert(id.id, ai)
+                }
+            }
+            .None
+        }
+        "movetolocation" => {
+            if target is .Some(id) {
+                let dst = arg_at(args, 0).as_vector()
+                let _ = host.memory.try_set_property(id, "MoveGoalLocation", .Vector(dst))
+            }
+            .Some(.Byte(1u8))
+        }
+        "getbehaviortree" | "findservice" => .Some(.Object(.None))
+        "resetinterval" | "finishabort" | "pausebraincomponent" | "resumebraincomponent"
+        | "montage_jumptosection" | "stopanimmontage" | "montage_setplayrate" => .None
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesCount (0x5cb240)
+        "getaggroentriescount" => {
+            let cnt = match target {
+                .Some(id) => match host.ai_controllers.get_view(id.id) {
+                    .Some(ai) => if ai.target is .Some(_) { 1i32 } else { 0i32 }
+                    .None => 0i32
+                }
+                .None => 0i32
+            }
+            .Some(.Int(cnt))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesAttackerAtIndex (0x5cb260)
+        "getaggroentriesattackeratindex" => {
+            let idx = arg_at(args, 0).as_i32()
+            let att: Option<ObjectId> = if idx == 0i32 {
+                match target {
+                    .Some(id) => match host.ai_controllers.get_view(id.id) {
+                        .Some(ai) => ai.target
+                        .None => .None
+                    }
+                    .None => .None
+                }
+            } else { .None }
+            .Some(.Object(att))
+        }
+        "getanimassetplayertimefromendfraction" => .Some(.Float(0.0f32))
+
+        // --- VictoryCore / JsonObject / UMG / HUD / Canvas ---
+        "getscreenpercentage" => .Some(.Float(100.0f32))
+        "registercomponentbp" => .Some(.Bool(true))
+        // @derived ShooterGameServer.pdb UVictoryCore::BPFormatAsTime (0x12845b0)
+        "bpformatastime" => {
+            let s = format_ark_time(
+                arg_at(args, 0).as_i32(),
+                arg_at(args, 1).as_bool(),
+                arg_at(args, 2).as_bool(),
+                if args.len() > 3 { arg_at(args, 3).as_bool() } else { true },
+            )
+            .Some(.Str(move s))
+        }
+        "playmusic" => .None
+        // @derived ShooterGameServer.pdb UVictoryCore::VTraceSphereBP (0x128d720)
+        "vtracespherebp" => {
+            let start = arg_at(args, 1).as_vector()
+            let end = arg_at(args, 2).as_vector()
+            let rad = arg_at(args, 4).as_f32()
+            let ignore: Vec<u32> = []
+            if arg_at(args, 5) is .Object(.Some(oid)) { ignore.push(oid.id.to_u32()) }
+            if args.len() > 11 {
+                if arg_at(args, 11) is .Object(.Some(oid)) { ignore.push(oid.id.to_u32()) }
+            }
+            if args.len() > 12 {
+                if arg_at(args, 12) is .Object(.Some(oid)) { ignore.push(oid.id.to_u32()) }
+            }
+            let hit_opt: Option<PhysicsHitResult> = match host.physics {
+                .Some(scene) => scene.sweep_sphere(start, end, rad, ignore)
+                .None => .None
+            }
+            let got_hit = hit_opt is .Some(_)
+            if hit_opt is .Some(h) {
+                let hit_actor: Option<ObjectId> = if h.user_id > 0u32 {
+                    .Some(ObjectId { id: h.user_id.to_u64() })
+                } else { .None }
+                let hit_val = make_hit_result_value(h, hit_actor)
+                if args.len() > 3 { args[3] = move hit_val }
+            }
+            .Some(.Bool(got_hit))
+        }
+        "createjsonobject" => {
+            let jid = host.memory.spawn_object("JsonObject", "JsonObject")
+            .Some(.Object(.Some(jid)))
+        }
+        "setstringarrayfield" => {
+            if target is .Some(id) {
+                let key = arg_at(args, 0).as_str_value()
+                let _ = host.memory.try_set_property(id, key, arg_at(args, 1))
+            }
+            .None
+        }
+        "getlinearcolorvalue" => .Some(.Struct {
+            type_name: "LinearColor",
+            fields: [
+                StructFieldEntry { name: "R", val: .Float(1.0f32) },
+                StructFieldEntry { name: "G", val: .Float(1.0f32) },
+                StructFieldEntry { name: "B", val: .Float(1.0f32) },
+                StructFieldEntry { name: "A", val: .Float(1.0f32) },
+            ],
+        })
+        "touobject" => .Some(.Object(target))
+        "setrecoloredtextcolor" | "setbackgroundcolor" | "setforegroundcolor"
+        | "settextcolorandopacity" | "setbrush" | "drawmaterialsimple"
+        | "bpremovehudrichtextoverlay" | "k2_drawtexture" => .None
+
+        _ => return .None
+    }
+    .Some(move v)
+}

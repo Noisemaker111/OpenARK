@@ -1,0 +1,373 @@
+/// Zero-Alloc Blueprint Runtime Entry API (`bp_runtime_api.blood`).
+///
+/// Clean, server-facing runtime entry facade inside `blood-ark-bpvm/` ready for `blood-ark-server`
+/// to invoke for tick, event, RPC, multi-use, item-use, damage, and buff lifecycle dispatch across
+/// real cooked dinos, structures, items, buffs, `TheIsland.umap`, and Workshop mods (e.g. S+).
+/// Automatically routes hot calls through native AOT `cdylib`s (Linux `.so` / Windows `.dll`)
+/// when loaded and falls back transparently to the flat-arena Kismet interpreter.
+namespace blood_ark_bpvm
+
+pub struct BpRuntimeSession {
+    pub host: ArkNativeHost
+    pub vm: Vm
+    pub aot: AotRuntimeCache
+    pub content_root: Option<str>
+    pub loaded_packages: u64
+    pub aot_libs_loaded: u64
+    pub events_dispatched: u64
+    pub ticks_dispatched: u64
+}
+
+/// @derived UWorld::SpawnActor / UObject::ProcessEvent server Blueprint runtime session
+pub fn BpRuntimeSession.new(aot_cache_dir: str) -> BpRuntimeSession {
+    BpRuntimeSession {
+        host: ArkNativeHost.new(),
+        vm: Vm.new(),
+        aot: AotRuntimeCache.new(aot_cache_dir),
+        content_root: .None,
+        loaded_packages: 0u64,
+        aot_libs_loaded: 0u64,
+        events_dispatched: 0u64,
+        ticks_dispatched: 0u64,
+    }
+}
+
+/// @derived UWorld::SpawnActor / FPaths::GameContentDir runtime session with explicit Content root
+pub fn BpRuntimeSession.with_content_root(aot_cache_dir: str, root: str) -> BpRuntimeSession {
+    let s = BpRuntimeSession.new(aot_cache_dir)
+    s.content_root = .Some(move root)
+    s
+}
+
+/// Loads a cooked `.uasset`/`.umap` and its `/Game/...` dependency graph into the live session.
+/// @derived ULinkerLoad::CreateImport / UObject::StaticLoadObject
+pub fn BpRuntimeSession.load_blueprint(
+    mut sess: BpRuntimeSession,
+    uasset_path: str,
+    max_deps: u64,
+) -> LoadedPackageGraph needs { std.sys.Fs, std.sys.Env } fails { LoaderError } {
+    let g = load_package_with_deps(uasset_path, sess.content_root, max_deps, mut sess.host)?
+    sess.loaded_packages += g.packages_loaded
+    g
+}
+
+/// Loads a cooked `.uasset`/`.umap` dependency graph AND compiles/registers its multi-package
+/// linked native AOT `cdylib` (`libbp_aot.so` / `bp_aot.dll`) in the session.
+/// @derived ULinkerLoad::CreateImport / UObject::ProcessInternal AOT runtime registration
+pub fn BpRuntimeSession.load_blueprint_aot(
+    mut sess: BpRuntimeSession,
+    uasset_path: str,
+    max_deps: u64,
+    opts: AotCompileOptions,
+) -> AotGraphCompileResult needs { BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { LoaderError, AotCompileError } {
+    let res = compile_and_load_graph_aot(uasset_path, sess.content_root, max_deps, mut sess.host, mut sess.aot, opts)?
+    sess.loaded_packages += res.graph.packages_loaded
+    sess.aot_libs_loaded += 1u64
+    res
+}
+
+/// O(1) hierarchy check for whether `actor` implements Blueprint function/event `func_name`.
+/// @derived UObject::FindFunction
+pub fn BpRuntimeSession.has_function(sess: BpRuntimeSession, actor: ObjectId, func_name: str) -> bool {
+    let .Some(inst) = sess.host.memory.objects.get_view(actor.id) else { return false }
+    sess.host.memory.resolve_function(.Some(actor), .Some(inst.class_name.clone()), func_name) is .Some(.Blueprint(_))
+}
+
+/// Transparently dispatches any Blueprint event, custom event, or RPC (`Server*`, `Multicast*`,
+/// `OnRep_*`, `ReceiveBeginPlay`, `ReceiveTick`, etc.) using native AOT `cdylib` if registered
+/// and falling back to the interpreter. Returns `.None` cleanly when the actor does not override
+/// `event_name`.
+/// @derived UObject::ProcessEvent / AActor::ProcessEvent
+pub fn BpRuntimeSession.dispatch_event(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    event_name: str,
+    mut args: Vec<Value>,
+) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    if !sess.has_function(actor, event_name) {
+        return .None
+    }
+    sess.events_dispatched += 1u64
+    let cr = sess.vm.call_function_aot(mut sess.host, mut sess.aot, actor, event_name, mut args)?
+    .Some(move cr)
+}
+
+/// Spawns a Blueprint actor with real cooked CDO defaults + `DinoCharacterStatusComponent_BP_*`
+/// / `MaxInventoryItems` component initialization and dispatches `ReceiveBeginPlay` if defined.
+/// @derived UWorld::SpawnActor / AActor::BeginPlay
+pub fn BpRuntimeSession.spawn_blueprint_actor(
+    mut sess: BpRuntimeSession,
+    class_name: str,
+    loc: Vec3,
+    rot: Rotator,
+) -> ObjectId needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let id = sess.host.spawn_actor_at(class_name, loc, .None)
+    sess.host.set_actor_rotation(id, rot)
+    init_actor_cooked_components(mut sess.host, id, class_name)
+    let empty_args: Vec<Value> = []
+    let _ = sess.dispatch_event(id, "ReceiveBeginPlay", mut empty_args)?
+    id
+}
+
+/// Dispatches `ReceiveTick(DeltaSeconds)` for a single Blueprint actor if implemented.
+/// @derived AActor::ReceiveTick
+pub fn BpRuntimeSession.dispatch_tick(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    delta_seconds: f32,
+) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    if !sess.has_function(actor, "ReceiveTick") {
+        return .None
+    }
+    sess.ticks_dispatched += 1u64
+    let args: Vec<Value> = [.Float(delta_seconds)]
+    sess.dispatch_event(actor, "ReceiveTick", mut args)?
+}
+
+/// Advances world time, resumes completed `FLatentActionManager` delays & timers, and ticks
+/// `ReceiveTick(delta_seconds)` across all active Blueprint actors. Returns count of resumed
+/// latent actions + fired timers + actor ticks.
+/// @derived UWorld::Tick / FLatentActionManager::ProcessLatentActions
+pub fn BpRuntimeSession.tick_world(
+    mut sess: BpRuntimeSession,
+    delta_seconds: f32,
+    actors: Vec<ObjectId>,
+) -> u64 needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let (fired_timers, completed) = sess.host.tick_world_collect(delta_seconds)
+    let _ = sess.host.flush_pending_kill()
+    let work: u64 = fired_timers.len() + completed.len()
+    for i in 0..completed.len() {
+        let done = completed[i]
+        let resume_args: Vec<Value> = [.Int(done.linkage)]
+        let _ = try {
+            sess.dispatch_event(done.callback_target, done.execution_function, mut resume_args)?
+        } catch { _ => .None }
+    }
+    for i in 0..fired_timers.len() {
+        let t = fired_timers[i]
+        let t_args: Vec<Value> = []
+        let _ = try {
+            sess.dispatch_event(t.owner, t.func_name, mut t_args)?
+        } catch { _ => .None }
+    }
+    for i in 0..actors.len() {
+        if sess.dispatch_tick(actors[i], delta_seconds)? is .Some(_) {
+            work += 1u64
+        }
+    }
+    work
+}
+
+/// Dispatches ARK's multi-use wheel hooks:
+/// - `use_index < 0`: `BPGetMultiUseEntries(ForPC, out MultiUseEntries)`
+/// - `use_index >= 0`: `BPTryMultiUse(ForPC, UseIndex)`
+/// @derived APrimalStructure::BPGetMultiUseEntries / APrimalStructure::BPTryMultiUse
+pub fn BpRuntimeSession.dispatch_multi_use(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    player_controller: ObjectId,
+    use_index: i32,
+) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    if use_index < 0i32 {
+        let args: Vec<Value> = [.Object(.Some(player_controller)), .Array([])]
+        sess.dispatch_event(actor, "BPGetMultiUseEntries", mut args)?
+    } else {
+        let args: Vec<Value> = [.Object(.Some(player_controller)), .Int(use_index)]
+        sess.dispatch_event(actor, "BPTryMultiUse", mut args)?
+    }
+}
+
+/// Dispatches ARK's item use lifecycle (`BPAllowUseInInventory` -> `BPPreUseItem` -> `BPUsed`).
+/// @derived UPrimalItem::BPUsed / UPrimalItem::BPPreUseItem / UPrimalItem::BPAllowUseInInventory
+pub fn BpRuntimeSession.dispatch_item_use(
+    mut sess: BpRuntimeSession,
+    item_obj: ObjectId,
+    owner_char: ObjectId,
+) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let allow_args: Vec<Value> = [.Bool(false), .Bool(false), .Object(.Some(owner_char))]
+    if sess.dispatch_event(item_obj, "BPAllowUseInInventory", mut allow_args)? is .Some(ar) {
+        if ar.return_value is .Bool(false) {
+            return .Some(move ar)
+        }
+    }
+    let pre_args: Vec<Value> = []
+    let _ = sess.dispatch_event(item_obj, "BPPreUseItem", mut pre_args)?
+    let used_args: Vec<Value> = []
+    sess.dispatch_event(item_obj, "BPUsed", mut used_args)?
+}
+
+/// Dispatches `BPAdjustDamage` (if present), applies final damage to `CharacterStatusState`,
+/// and fires `ReceiveAnyDamage`. Returns final adjusted damage.
+/// @derived APrimalCharacter::TakeDamage / APrimalCharacter::BPAdjustDamage / AActor::ReceiveAnyDamage
+pub fn BpRuntimeSession.dispatch_damage(
+    mut sess: BpRuntimeSession,
+    victim: ObjectId,
+    incoming_damage: f32,
+    damage_type: str,
+    instigator: Option<ObjectId>,
+    causer: Option<ObjectId>,
+) -> f32 needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let dmg = incoming_damage
+    let adj_args: Vec<Value> = [
+        .Float(dmg),
+        .Struct { type_name: "DamageEvent", fields: [] },
+        .Object(instigator),
+        .Object(causer),
+    ]
+    if sess.dispatch_event(victim, "BPAdjustDamage", mut adj_args)? is .Some(ar) {
+        if !(ar.return_value is .None) {
+            dmg = ar.return_value.as_f32()
+        }
+    }
+    if dmg > 0.0f32 {
+        if sess.host.statuses.remove(victim.id) is .Some(st) {
+            let cur = st.current_values[STAT_HEALTH] - dmg
+            st.current_values[STAT_HEALTH] = if cur < 0.0f32 { 0.0f32 } else { cur }
+            sess.host.statuses.insert(victim.id, st)
+        }
+    }
+    let any_args: Vec<Value> = [
+        .Float(dmg),
+        .Class(.Some(damage_type.clone())),
+        .Object(instigator),
+        .Object(causer),
+    ]
+    let _ = sess.dispatch_event(victim, "ReceiveAnyDamage", mut any_args)?
+    dmg
+}
+
+/// Dispatches buff lifecycle hooks (`ReceiveBeginPlay`, `BuffTickServer`, `ReceiveEndPlay`).
+/// @derived APrimalBuff::BuffTickServer / APrimalBuff::SetupForInstigator
+pub fn BpRuntimeSession.dispatch_buff_event(
+    mut sess: BpRuntimeSession,
+    buff_actor: ObjectId,
+    target_actor: ObjectId,
+    event_name: str,
+) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let _ = sess.host.memory.try_set_property(buff_actor, "Instigator", .Object(.Some(target_actor)))
+    let _ = sess.host.memory.try_set_property(buff_actor, "Owner", .Object(.Some(target_actor)))
+    let args: Vec<Value> = if eq_ignore_ascii_case(event_name, "BuffTickServer") {
+        [.Float(0.03333333f32)]
+    } else {
+        []
+    }
+    sess.dispatch_event(buff_actor, event_name, mut args)?
+}
+
+/// Closes all loaded AOT `cdylib` handles cleanly.
+/// @derived UObject::BeginDestroy runtime session teardown
+pub fn BpRuntimeSession.close(mut sess: BpRuntimeSession) needs { BpAotBridge } {
+    sess.aot.close_all()
+}
+
+/// CLI probe exercising `BpRuntimeSession` end-to-end on real cooked dinos, structures, buffs,
+/// `TheIsland.umap`, and Workshop mods:
+/// `blood-ark-bpvm runtime-probe <file.uasset> [--aot-cache DIR] [--max-deps N] [--event <Name>] [--multi-use] [--tick <dt>]`
+/// @derived UWorld::Tick / AActor::ProcessEvent end-to-end runtime probe
+pub fn cmd_runtime_probe(rest: Vec<str>) -> u8 needs { BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if rest.is_empty() {
+        write_line("usage: blood-ark-bpvm runtime-probe <file.uasset> [--aot-cache DIR] [--max-deps N] [--event <Name>] [--multi-use] [--tick <dt>]")
+        return 2u8
+    }
+    let uasset_path = rest[0].clone()
+    let aot_cache_dir = ""
+    let max_deps: u64 = 16u64
+    let event_name = ""
+    let run_multi_use = false
+    let tick_dt: f32 = 0.0f32
+
+    let idx: u64 = 1
+    while idx < rest.len() {
+        let tok = rest[idx]
+        if tok == "--aot-cache" && idx + 1 < rest.len() {
+            aot_cache_dir = rest[idx + 1].clone()
+            idx += 2
+        } else if tok == "--max-deps" && idx + 1 < rest.len() {
+            max_deps = std.num.parse_u64(rest[idx + 1]) catch {
+                std.Malformed { .. } => 16u64
+                std.Overflow { .. } => 16u64
+            }
+            idx += 2
+        } else if tok == "--event" && idx + 1 < rest.len() {
+            event_name = rest[idx + 1].clone()
+            idx += 2
+        } else if tok == "--multi-use" {
+            run_multi_use = true
+            idx += 1
+        } else if tok == "--tick" && idx + 1 < rest.len() {
+            let d = std.num.parse_f64(rest[idx + 1]) catch { std.Malformed { .. } => 0.03333333 }
+            tick_dt = d.to_f32()
+            idx += 2
+        } else {
+            idx += 1
+        }
+    }
+
+    let sess = BpRuntimeSession.new(if aot_cache_dir.is_empty() { ".bp-aot-cache" } else { aot_cache_dir })
+    let primary_cls = "Actor"
+    if !aot_cache_dir.is_empty() {
+        let res = try {
+            sess.load_blueprint_aot(uasset_path, max_deps, AotCompileOptions.default())?
+        } catch {
+            LoaderError { detail } => { write_line("runtime-probe: load failed: $detail"); return 1u8 }
+            AotCompileError { detail } => { write_line("runtime-probe: AOT failed: $detail"); return 1u8 }
+        }
+        if !res.graph.primary.classes.is_empty() { primary_cls = res.graph.primary.classes[0].clone() }
+    } else {
+        let g = try { sess.load_blueprint(uasset_path, max_deps)? } catch {
+            LoaderError { detail } => { write_line("runtime-probe: load failed: $detail"); return 1u8 }
+        }
+        if !g.primary.classes.is_empty() { primary_cls = g.primary.classes[0].clone() }
+    }
+
+    let pc = sess.host.spawn_actor_at("ShooterPlayerController", Vec3.new(0.0f32, 0.0f32, 0.0f32), .None)
+    let actor = try {
+        sess.spawn_blueprint_actor(primary_cls, Vec3.new(100.0f32, 200.0f32, 0.0f32), Rotator.zero())?
+    } catch {
+        e => { write_line("runtime-probe: spawn failed: $e"); sess.close(); return 1u8 }
+    }
+
+    let max_hp = match sess.host.statuses.get_view(actor.id) {
+        .Some(st) => st.max_values[STAT_HEALTH]
+        .None => 0.0f32
+    }
+    write_line("blood-ark-bpvm runtime-probe: spawned ${primary_cls} (id=${actor.id}, pkgs=${sess.loaded_packages}, aot_libs=${sess.aot_libs_loaded}, max_hp=${fmt_fixed2(max_hp.to_f64())})")
+
+    if run_multi_use {
+        let mu = try { sess.dispatch_multi_use(actor, pc, -1i32)? } catch {
+            e => { write_line("  multi-use err: $e"); .None }
+        }
+        if mu is .Some(cr) {
+            write_line("  BPGetMultiUseEntries: steps=${cr.steps}, ret=${cr.return_value}")
+        }
+        let mu_try = try { sess.dispatch_multi_use(actor, pc, 0i32)? } catch {
+            e => { write_line("  BPTryMultiUse err: $e"); .None }
+        }
+        if mu_try is .Some(cr) {
+            write_line("  BPTryMultiUse(0): steps=${cr.steps}, ret=${cr.return_value}")
+        }
+    }
+
+    if !event_name.is_empty() {
+        let ea: Vec<Value> = []
+        let er = try { sess.dispatch_event(actor, event_name, mut ea)? } catch {
+            e => { write_line("  event ${event_name} err: $e"); .None }
+        }
+        if er is .Some(cr) {
+            write_line("  event ${event_name}: steps=${cr.steps}, ret=${cr.return_value}")
+        } else {
+            write_line("  event ${event_name}: not defined on ${primary_cls}")
+        }
+    }
+
+    if tick_dt > 0.0f32 {
+        let w = try { sess.tick_world(tick_dt, [actor])? } catch {
+            e => { write_line("  tick_world err: $e"); 0u64 }
+        }
+        write_line("  tick_world(${fmt_fixed2(tick_dt.to_f64())}s): work=${w}, pending_latent=${sess.host.latent_manager.pending_count()}")
+    }
+
+    write_line("  summary: events=${sess.events_dispatched} ticks=${sess.ticks_dispatched} aot_hits=${sess.aot.aot_hits} interp_misses=${sess.aot.aot_misses} world_fp=${host_world_state_fingerprint(sess.host)}")
+    sess.close()
+    0u8
+}

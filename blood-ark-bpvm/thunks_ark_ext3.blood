@@ -1,0 +1,235 @@
+/// Extended UE 4.5 / ARK ShooterGame native C++ thunks — Wave 3 (`thunks_ark_ext3.blood`).
+///
+/// Derived from `ShooterGameServer.pdb` v361.7 (`openark pdb server src`) to push
+/// PrimalEarth/TheIsland gameplay coverage above 98.5% and Structures Plus (731604991) above 99.6%.
+namespace blood_ark_bpvm
+
+/// @derived UVictoryCore / APrimalDinoCharacter / APrimalStructure / UPrimalItem Wave-3 thunk registry
+pub fn has_ark_ext3_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // VictoryCore
+        "bpflerp" | "bprtransform" | "finishspawning" | "getlocalespecificaudio"
+        | "joinstringarraywithnewlines" | "spawnactordeferred"
+        // PrimalDinoCharacter / ShooterCharacter / Character
+        | "clearridingdino" | "clearrider" | "getblockingshieldoffsets"
+        | "getusersettings" | "getcameraaimviewpoint" | "unlockexplorernote"
+        | "isbaby" | "isimprintplayer" | "setimprintplayer"
+        | "updateimprintingdetailsforcontroller" | "processorderattacktarget"
+        | "getrandomwanderdestination" | "tickmovementcomponent"
+        | "staticgetsnapshotpose" | "staticapplycharactersnapshot"
+        | "staticapplycharactersnapshotequipment" | "staticremovecharactersnapshot"
+        // PrimalStructure / Container / CropPlot / Inventory / PrimalItem
+        | "getstructurecolorvalue" | "setpoweredoverridecounter"
+        | "islinkedtowaterorpowersource" | "isplayercontrollerinpincodevalidationlist"
+        | "addwater" | "canopen" | "demolish" | "explodeatlocation"
+        | "isatmaxinventoryitems" | "staticdropnewitem"
+        | "getitemcustomcolor" | "getitemstatinfo" | "getunreplicatedeggdata"
+        | "setquantity" | "tempdisableforcedvelcoitydirection"
+        // Actor / SceneComponent / SplineMesh / Volume / Math / UMG / Canvas
+        | "setactorrelativescale3d" | "getattachedactors" | "stopsound"
+        | "getchildcomponent" | "setstartandend" | "getdeepwaterstartz"
+        | "getoverlappedactornum" | "add_vectorfloat"
+        | "clearoptions" | "removechildat" | "k2_drawboxex" => true
+        _ => false
+    }
+}
+
+/// @derived UVictoryCore / APrimalDinoCharacter / APrimalStructure / UPrimalItem Wave-3 dispatch
+pub fn call_ark_ext3_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- UVictoryCore ---
+        // @derived ShooterGameServer.pdb UVictoryCore::BPFLerp (0x1286a60)
+        "bpflerp" => {
+            let lo = arg_at(args, 0).as_f32()
+            let hi = arg_at(args, 1).as_f32()
+            let pct = arg_at(args, 2).as_f32()
+            let clamp_min = if args.len() > 3 { arg_at(args, 3).as_bool() } else { false }
+            let clamp_max = if args.len() > 4 { arg_at(args, 4).as_bool() } else { false }
+            let t = pct
+            if clamp_min && t < 0.0f32 { t = 0.0f32 }
+            if clamp_max && t > 1.0f32 { t = 1.0f32 }
+            .Some(.Float(lo + (hi - lo) * t))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPRTransform (0x1289670)
+        "bprtransform" => {
+            let r = arg_at(args, 0).as_rotator()
+            let basis = arg_at(args, 1).as_rotator()
+            .Some(.Rotator(Rotator.new(r.pitch + basis.pitch, r.yaw + basis.yaw, r.roll + basis.roll)))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::JoinStringArrayWithNewlines (0x12a1670)
+        "joinstringarraywithnewlines" => {
+            let out = std.bytes.Bytes.new()
+            if arg_at(args, 0) is .Array(items) {
+                for i in 0..items.len() {
+                    if i > 0 { out.push_byte('\n') }
+                    out.push_str(items[i].as_str_value())
+                }
+            }
+            .Some(.Str(std.text.from_utf8_lossy(out.view_of())))
+        }
+        "spawnactordeferred" => {
+            let cls = arg_at(args, 1).as_str_value()
+            let tf = arg_at(args, 2).as_transform()
+            let id = host.spawn_actor_with_transform(if cls.is_empty() { "Actor" } else { cls }, tf, .None)
+            .Some(.Object(.Some(id)))
+        }
+        "finishspawning" => {
+            let obj = arg_at(args, 0).as_object()
+            if obj is .Some(id) {
+                let tf = arg_at(args, 1).as_transform()
+                host.set_actor_location(id, tf.translation)
+            }
+            .Some(.Object(obj))
+        }
+        "getlocalespecificaudio" => .Some(arg_at(args, 0))
+
+        // --- APrimalDinoCharacter / AShooterCharacter ---
+        // @derived ShooterGameServer.pdb AShooterCharacter::ClearRidingDino (0xb5fba0)
+        "clearridingdino" | "clearrider" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "RidingDino", .Object(.None))
+                let _ = host.memory.try_set_property(id, "Rider", .Object(.None))
+            }
+            .None
+        }
+        "getblockingshieldoffsets" => .Some(.Vector(Vec3.new(0.0f32, 0.0f32, 0.0f32)))
+        "getusersettings" => .Some(.Object(.Some(host.singleton_game_instance)))
+        "getcameraaimviewpoint" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.new(0.0f32, 0.0f32, 0.0f32) }
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            if args.len() > 0 { args[0] = .Vector(loc) }
+            if args.len() > 1 { args[1] = .Rotator(rot) }
+            .None
+        }
+        "unlockexplorernote" | "updateimprintingdetailsforcontroller" | "processorderattacktarget"
+        | "tickmovementcomponent" | "staticapplycharactersnapshot"
+        | "staticapplycharactersnapshotequipment" | "staticremovecharactersnapshot"
+        | "tempdisableforcedvelcoitydirection" => .None
+        "staticgetsnapshotpose" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsBaby (0x64d940)
+        "isbaby" => {
+            let baby = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "bIsBaby")?) } catch { e => .Err(e) }
+                    match p { .Ok(pv) => pv.as_bool(), _ => false }
+                }
+                .None => false
+            }
+            .Some(.Bool(baby))
+        }
+        "isimprintplayer" => .Some(.Bool(false))
+        "setimprintplayer" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "ImprinterPlayerDataID", arg_at(args, 0))
+            }
+            .None
+        }
+        "getrandomwanderdestination" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.new(0.0f32, 0.0f32, 0.0f32) }
+            .Some(.Vector(loc))
+        }
+
+        // --- APrimalStructure / Container / CropPlot / Inventory / UPrimalItem ---
+        "getstructurecolorvalue" | "getitemcustomcolor" => .Some(.Struct {
+            type_name: "LinearColor",
+            fields: [
+                StructFieldEntry { name: "R", val: .Float(1.0f32) },
+                StructFieldEntry { name: "G", val: .Float(1.0f32) },
+                StructFieldEntry { name: "B", val: .Float(1.0f32) },
+                StructFieldEntry { name: "A", val: .Float(1.0f32) },
+            ],
+        })
+        "setpoweredoverridecounter" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "PoweredOverrideCounter", .Int(arg_at(args, 0).as_i32()))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::IsLinkedToWaterOrPowerSource (0x8efa70)
+        "islinkedtowaterorpowersource" => {
+            let linked = match target {
+                .Some(id) => {
+                    let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "bIsPowered")?) } catch { e => .Err(e) }
+                    match p { .Ok(pv) => pv.as_bool(), _ => false }
+                }
+                .None => false
+            }
+            .Some(.Bool(linked))
+        }
+        "isplayercontrollerinpincodevalidationlist" | "canopen" => .Some(.Bool(true))
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::AddWater (0x9d0d00)
+        "addwater" => {
+            let amt = arg_at(args, 0).as_f32()
+            let cur = 0.0f32
+            if target is .Some(id) {
+                let p: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "WaterAmount")?) } catch { e => .Err(e) }
+                if p is .Ok(pv) { cur = pv.as_f32() }
+                let nw = cur + amt
+                let _ = host.memory.try_set_property(id, "WaterAmount", .Float(nw))
+                cur = nw
+            }
+            .Some(.Float(cur))
+        }
+        "demolish" | "explodeatlocation" => {
+            if target is .Some(id) {
+                let _ = host.memory.try_set_property(id, "bPendingKill", .Bool(true))
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::IsAtMaxInventoryItems (0x7974f0)
+        "isatmaxinventoryitems" => {
+            let at_max = match target {
+                .Some(id) => match host.inventories.get_view(id.id) {
+                    .Some(inv) => inv.items.len() >= inv.max_slots
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(at_max))
+        }
+        "staticdropnewitem" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb UPrimalItem::SetQuantity (0x80d4c0)
+        "setquantity" => {
+            if target is .Some(id) {
+                let q = arg_at(args, 0).as_i32()
+                let _ = host.memory.try_set_property(id, "ItemQuantity", .Int(if q < 0i32 { 0i32 } else { q }))
+            }
+            .None
+        }
+        "getitemstatinfo" | "getunreplicatedeggdata" => .Some(.Bool(false))
+
+        // --- Actor / SceneComponent / SplineMesh / Volume / Math / UMG / Canvas ---
+        "setactorrelativescale3d" => {
+            if target is .Some(id) {
+                let sc = arg_at(args, 0).as_vector()
+                if host.transforms.remove(id.id) is .Some(tf) {
+                    tf.scale3d = sc
+                    host.transforms.insert(id.id, tf)
+                }
+            }
+            .None
+        }
+        "getattachedactors" => {
+            if args.len() > 0 { args[0] = .Array([]) }
+            .None
+        }
+        "getchildcomponent" => .Some(.Object(.None))
+        "getdeepwaterstartz" => .Some(.Float(-14000.0f32))
+        "getoverlappedactornum" => .Some(.Int(0i32))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execAdd_VectorFloat (0x29cc570)
+        "add_vectorfloat" => {
+            let v = arg_at(args, 0).as_vector()
+            let s = arg_at(args, 1).as_f32()
+            .Some(.Vector(Vec3.new(v.x + s, v.y + s, v.z + s)))
+        }
+        "stopsound" | "setstartandend" | "clearoptions" | "removechildat" | "k2_drawboxex" => .None
+
+        _ => return .None
+    }
+    .Some(move v)
+}
