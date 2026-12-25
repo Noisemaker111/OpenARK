@@ -1588,17 +1588,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             for rec in move records {
                 let k = server_key(rec.host, rec.game_port, rec.query_port)
                 if s.find_server_by_key(k) is .Some(existing_idx) {
-                    if !s.servers[existing_idx].a2s_verified {
-                        s.servers[existing_idx].players = rec.players
-                        s.servers[existing_idx].max_players = rec.max_players
-                        s.servers[existing_idx].online = rec.online
-                        s.servers[existing_idx].is_pvp = rec.is_pvp
-                        s.servers[existing_idx].has_password = rec.has_password
-                        if rec.battleye { s.servers[existing_idx].battleye = true }
-                    }
-                    if s.servers[existing_idx].country.is_empty() {
-                        s.servers[existing_idx].country = rec.country.clone()
-                    }
+                    merge_public_record_existing(mut s, existing_idx, rec)
                 } else {
                     let is_sv = s.config.is_saved_key(k)
                     s.servers.push(server_from_public_record(rec, is_sv))
@@ -1616,6 +1606,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                 }
             }
         }
+        .ServerPinged { key, info } => apply_server_pinged(mut s, key, move info)
         .ServerReplyByKey { key, reply } => {
             if s.find_server_by_key(key) is .Some(idx) {
                 apply_a2s_reply_to_idx(mut s, idx, move reply)

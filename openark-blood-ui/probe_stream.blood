@@ -1,0 +1,433 @@
+namespace openark_ui
+
+priv fn push_unique_id(mut xs: Vec<u64>, v: u64) {
+    if v == 0u64 { return }
+    for x in xs {
+        if x == v { return }
+    }
+    xs.push(v)
+}
+
+priv fn target_keys(targets: Vec<ServerTarget>) -> Vec<str> {
+    let keys: Vec<str> = []
+    for t in targets {
+        keys.push(server_key(t.host, t.game_port, t.query_port))
+    }
+    keys
+}
+
+/// Probes every target at once with `timeout_ms`, sending each server's ping the moment A2S_INFO answers.
+pub fn probe_and_ping_with_timeout(
+    sink: std.sync.Sink<BackendEvent>,
+    targets: Vec<ServerTarget>,
+    timeout_ms: u64,
+) -> Vec<Option<LiveServerReply>>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    std.tasks.par_map(targets, |t: ServerTarget| {
+        query_server_live_then(t.host, t.query_port, timeout_ms, |info: A2sInfo| {
+            let _ = sink.try_send(.ServerPinged { key: server_key(t.host, t.game_port, t.query_port), info: info.clone() })
+        })
+    })
+}
+
+/// Probes every target at once, sending each server's ping the moment it answers.
+priv fn probe_and_ping(
+    sink: std.sync.Sink<BackendEvent>,
+    targets: Vec<ServerTarget>,
+) -> Vec<Option<LiveServerReply>>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    probe_and_ping_with_timeout(sink, targets, 1500u64)
+}
+
+/// Sends the full replies in target order and collects the mod ids they advertise.
+priv fn emit_replies(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+    keys: Vec<str>,
+    move replies: Vec<Option<LiveServerReply>>,
+    mut mod_ids: Vec<u64>,
+) {
+    let i: u64 = 0u64
+    for rep in move replies {
+        let tk = reserve_ticket(inbox, ep)
+        if rep is .Some(r) {
+            if r.rules is .Some(rules) {
+                for m in rules.mods {
+                    push_unique_id(mut mod_ids, m.id)
+                }
+            }
+        }
+        let _ = sink.try_send(.ServerReplyByKey { key: keys[i].clone(), reply: move rep })
+        finish_ticket(inbox, tk, INBOX_TAG_SERVER, i)
+        i += 1u64
+    }
+}
+
+priv fn probe_servers_and_emit(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+    targets: Vec<ServerTarget>,
+) -> Vec<u64>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    let mod_ids: Vec<u64> = []
+    if targets.len() == 0u64 { return mod_ids }
+    let keys = target_keys(targets)
+    let replies = probe_and_ping(sink, targets)
+    emit_replies(inbox, ep, sink, keys, move replies, mut mod_ids)
+    mod_ids
+}
+
+/// Applies a streamed `ServerPinged` reply in place so the row shows ping & players immediately,
+/// without reordering the list under the player's cursor while other servers are still answering.
+pub fn apply_server_pinged(mut s: AppState, key: str, move info: A2sInfo) {
+    if s.find_server_by_key(key) is .Some(idx) {
+        s.servers[idx].online = true
+        s.servers[idx].ping_ms = info.ping_ms
+        s.servers[idx].players = info.players
+        s.servers[idx].max_players = info.max_players
+        s.servers[idx].has_password = info.locked
+    }
+}
+
+/// Merges a public directory record into an existing row without overwriting a fresher live ping.
+pub fn merge_public_record_existing(mut s: AppState, idx: u64, rec: PublicServerRecord) {
+    if !s.servers[idx].a2s_verified {
+        // A ping that beat the list is newer than the directory's numbers.
+        if s.servers[idx].ping_ms == 0u64 {
+            s.servers[idx].players = rec.players
+            s.servers[idx].max_players = rec.max_players
+            s.servers[idx].online = rec.online
+            s.servers[idx].has_password = rec.has_password
+        }
+        s.servers[idx].is_pvp = rec.is_pvp
+        if rec.battleye { s.servers[idx].battleye = true }
+    }
+    if s.servers[idx].country.is_empty() {
+        s.servers[idx].country = rec.country.clone()
+    }
+}
+
+priv fn run_public_discovery_and_probes(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+    local_app_data: Option<str>,
+    dir_override: Option<str>,
+    tool_env: ToolSearchEnv,
+    custom_ark_dir: Option<str>,
+    saved: Vec<SavedServerConfig>,
+    fetch_release: bool,
+) needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys } {
+    let saved_targets: Vec<ServerTarget> = []
+    for sv in saved {
+        saved_targets.push(ServerTarget { host: sv.host.clone(), game_port: sv.game_port, query_port: sv.query_port })
+    }
+    let saved_keys = target_keys(saved_targets)
+
+    let (local_mod_ids, saved_replies, public_keys, public_replies) = scope {
+        // Saved and favourite servers are already known, so nothing has to finish before pinging them.
+        let t_saved = fork { probe_and_ping(sink, saved_targets) }
+        let t_steam = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir.clone())
+            let mids: Vec<u64> = []
+            for m in det.installed_mods { push_unique_id(mut mids, m.id) }
+            let _ = sink.try_send(.SteamReady(move det))
+            finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
+
+            let tk_tools = reserve_ticket(inbox, ep)
+            let st_cli = detect_local_tool_with_env("blood-ark-client.exe", tool_env.client_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let st_srv = detect_local_tool_with_env("blood-ark-server.exe", tool_env.server_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let st_studio = detect_local_tool_with_env("openark-blood-studio.exe", tool_env.studio_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let _ = sink.try_send(.LocalToolsReady { client_tool: move st_cli, server_tool: move st_srv, studio_tool: move st_studio })
+            finish_ticket(inbox, tk_tools, INBOX_TAG_TOOLS, 0u64)
+            mids
+        }
+        let t_pub = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let pubs = fetch_public_ark_servers(dir_override.clone())
+            let targets: Vec<ServerTarget> = []
+            // Pick top 32 public servers by player count so low-ping regional servers get real UDP A2S pings immediately
+            let p_order: Vec<u64> = []
+            for pi in 0..pubs.len() { p_order.push(pi) }
+            let oi: u64 = 1u64
+            while oi < p_order.len() {
+                let k_idx = p_order[oi]
+                let oj = oi
+                while oj > 0u64 && pubs[k_idx].players > pubs[p_order[oj - 1u64]].players {
+                    p_order[oj] = p_order[oj - 1u64]
+                    oj -= 1u64
+                }
+                p_order[oj] = k_idx
+                oi += 1u64
+            }
+            let added_pub: u64 = 0u64
+            for pos in 0..p_order.len() {
+                if added_pub >= 32u64 { break }
+                let rec = pubs[p_order[pos]]
+                let k = server_key(rec.host, rec.game_port, rec.query_port)
+                let dup = saved_keys.contains(k) || for t in targets {
+                    if server_key(t.host, t.game_port, t.query_port) == k { break true }
+                } else { false }
+                if !dup {
+                    targets.push(ServerTarget { host: rec.host.clone(), game_port: rec.game_port, query_port: rec.query_port })
+                    added_pub += 1u64
+                }
+            }
+            let _ = sink.try_send(.PublicServersReady(move pubs))
+            finish_ticket(inbox, tk, INBOX_TAG_PUBLIC_LIST, 0u64)
+            let keys = target_keys(targets)
+            (keys, probe_and_ping(sink, targets))
+        }
+        let t_rel = fork {
+            if fetch_release {
+                let tk = reserve_ticket(inbox, ep)
+                let rel = fetch_latest_release_meta()
+                let _ = sink.try_send(.ReleaseReady(move rel))
+                finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 0u64)
+            }
+        }
+        let lm = std.tasks.Task.join_ok(move t_steam)
+        let sr = std.tasks.Task.join_ok(move t_saved)
+        let (pk, pr) = std.tasks.Task.join_ok(move t_pub)
+        let _ = std.tasks.Task.join_ok(move t_rel)
+        (lm, sr, pk, pr)
+    }
+
+    // Full replies land after Steam and the list, in the same order every run.
+    let server_mod_ids: Vec<u64> = []
+    emit_replies(inbox, ep, sink, saved_keys, move saved_replies, mut server_mod_ids)
+    emit_replies(inbox, ep, sink, public_keys, move public_replies, mut server_mod_ids)
+    let all_mod_ids: Vec<u64> = []
+    for id in local_mod_ids { push_unique_id(mut all_mod_ids, id) }
+    for id in server_mod_ids { push_unique_id(mut all_mod_ids, id) }
+    if all_mod_ids.len() > 0u64 {
+        let tk = reserve_ticket(inbox, ep)
+        let det = fetch_workshop_details(all_mod_ids)
+        let _ = sink.try_send(.WorkshopReady(move det))
+        finish_ticket(inbox, tk, INBOX_TAG_WORKSHOP, 0u64)
+    }
+}
+
+/// Builds a valid Valve Source A2S_INFO (`\xff\xff\xff\xffI`) UDP reply packet for local fake-server tests.
+priv fn build_fake_a2s_info_packet(name: str, map: str, players: u8, max_players: u8) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(96u64)
+    b.push_byte(0xFFu8); b.push_byte(0xFFu8); b.push_byte(0xFFu8); b.push_byte(0xFFu8)
+    b.push_byte('I')
+    b.push_byte(17u8) // protocol
+    b.push_str(name); b.push_byte(0u8)
+    b.push_str(map); b.push_byte(0u8)
+    b.push_str("ark_survival_evolved"); b.push_byte(0u8)
+    b.push_str("ARK: Survival Evolved"); b.push_byte(0u8)
+    b.push_u16_le(34611u16) // app id (truncated u16 as in Source A2S)
+    b.push_byte(players)
+    b.push_byte(max_players)
+    b.push_byte(0u8) // bots
+    b.push_byte('d') // dedicated
+    b.push_byte('l') // linux
+    b.push_byte(0u8) // unlocked
+    b.push_byte(0u8) // vac
+    b.push_str("358.25"); b.push_byte(0u8)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Serves two local loopback UDP sockets (fast 0ms + delayed `slow_delay_ms`) in a single Poll loop
+/// with a hard `max_run_ms` deadline so it can never starve a small thread pool or hang.
+priv fn serve_two_fake_a2s(
+    port_sink: std.sync.Sink<(u16, u16)>,
+    pkt_fast: Vec<u8>,
+    pkt_slow: Vec<u8>,
+    slow_delay_ms: u64,
+    max_run_ms: u64,
+    stop: std.sync.Atomic<bool>,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let fd1 = try { std.sys.Net.socket(std.sys.IpFamily.V4, std.sys.SockKind.Datagram)? } catch { std.sys.IoError { .. } => { let _ = port_sink.try_send((0u16, 0u16)); return } }
+    defer std.sys.Net.close_quiet(move fd1)
+    let fd2 = try { std.sys.Net.socket(std.sys.IpFamily.V4, std.sys.SockKind.Datagram)? } catch { std.sys.IoError { .. } => { let _ = port_sink.try_send((0u16, 0u16)); return } }
+    defer std.sys.Net.close_quiet(move fd2)
+    let p1 = try {
+        std.sys.Net.bind(fd1, std.sys.SocketAddr.localhost(0u16))?
+        std.sys.Net.set_nonblocking(fd1, true)?
+        std.sys.Net.local_port(fd1)?
+    } catch { std.sys.IoError { .. } => { let _ = port_sink.try_send((0u16, 0u16)); return } }
+    let p2 = try {
+        std.sys.Net.bind(fd2, std.sys.SocketAddr.localhost(0u16))?
+        std.sys.Net.set_nonblocking(fd2, true)?
+        std.sys.Net.local_port(fd2)?
+    } catch { std.sys.IoError { .. } => { let _ = port_sink.try_send((0u16, 0u16)); return } }
+    let _ = port_sink.try_send((p1, p2))
+
+    let poller = try { std.sys.Poll.open()? } catch { std.sys.IoError { .. } => return }
+    defer { let _ = try { std.sys.Poll.close(mut poller)?; true } catch { std.sys.IoError { .. } => false } }
+    let r1 = try { std.sys.Poll.register_fd(mut poller, std.os.Fd.borrow(fd1), std.sys.Token { raw: 1u64 }, std.sys.Interest.of(std.sys.InterestFlag.Readable))?; true } catch { std.sys.IoError { .. } => false }
+    let r2 = try { std.sys.Poll.register_fd(mut poller, std.os.Fd.borrow(fd2), std.sys.Token { raw: 2u64 }, std.sys.Interest.of(std.sys.InterestFlag.Readable))?; true } catch { std.sys.IoError { .. } => false }
+    if !r1 || !r2 { return }
+
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(4u64)
+    let rx = std.bytes.Bytes.with_capacity(512u64)
+    let deadline = std.sys.Clock.now() + max_run_ms * 1_000_000u64
+    let pending_slow_peer: Option<std.sys.SocketAddr> = .None
+    let pending_slow_at: u64 = 0u64
+    while !stop.load(std.sync.Ordering.Relaxed) && std.sys.Clock.now() < deadline {
+        if pending_slow_peer is .Some(sp) && std.sys.Clock.now() >= pending_slow_at {
+            let _ = try { std.sys.Net.send_to(fd2, sp, pkt_slow.view_of())?; true } catch { std.sys.IoError { .. } => false }
+            pending_slow_peer = .None
+        }
+        events.clear()
+        let n = try { std.sys.Poll.wait(mut poller, mut events, .Some(10_000_000u64))? } catch { std.sys.IoError { .. } => 0u64 }
+        if n == 0u64 { continue }
+        for ev in events {
+            rx.clear()
+            if ev.token.raw == 1u64 {
+                let peer = try { std.sys.Net.recv_from(fd1, mut rx, 512u64)? } catch { std.sys.IoError { .. } => continue }
+                let pkt = rx.view_of()
+                if pkt.len() >= 5u64 && pkt[4u64] == 'T' {
+                    let _ = try { std.sys.Net.send_to(fd1, peer.addr, pkt_fast.view_of())?; true } catch { std.sys.IoError { .. } => false }
+                }
+            } else if ev.token.raw == 2u64 {
+                let peer = try { std.sys.Net.recv_from(fd2, mut rx, 512u64)? } catch { std.sys.IoError { .. } => continue }
+                let pkt = rx.view_of()
+                if pkt.len() >= 5u64 && pkt[4u64] == 'T' {
+                    pending_slow_peer = .Some(peer.addr)
+                    pending_slow_at = std.sys.Clock.now() + slow_delay_ms * 1_000_000u64
+                }
+            }
+        }
+    }
+}
+
+test "streaming pings deliver fast server ping before slow or dead servers finish" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let fd_dead = try { std.sys.Net.socket(std.sys.IpFamily.V4, std.sys.SockKind.Datagram)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let port_dead = try {
+            std.sys.Net.bind(fd_dead, std.sys.SocketAddr.localhost(0u16))?
+            std.sys.Net.set_nonblocking(fd_dead, true)?
+            std.sys.Net.local_port(fd_dead)?
+        } catch { std.sys.IoError { .. } => { std.sys.Net.close_quiet(move fd_dead); assert false; return } }
+        defer std.sys.Net.close_quiet(move fd_dead)
+
+        let p_ch = std.sync.Channel.new<(u16, u16)>(2u64)
+        let p_sink = p_ch.sink()
+        defer {
+            std.sync.Sink.release<(u16, u16)>(move p_sink)
+            std.sync.Channel.release<(u16, u16)>(move p_ch)
+        }
+
+        let stop = std.sync.Atomic.new(false)
+        let pkt_fast = build_fake_a2s_info_packet("Fast Local Island", "TheIsland", 12u8, 70u8)
+        let pkt_slow = build_fake_a2s_info_packet("Slow Local Ragnarok", "Ragnarok", 4u8, 70u8)
+        let timeout_ms: u64 = 400u64
+
+        scope {
+            let srv = fork { serve_two_fake_a2s(p_sink, pkt_fast, pkt_slow, 120u64, 5000u64, stop) }
+            let (port_fast, port_slow) = try { p_ch.recv()? } catch { std.sync.ChannelClosed { .. } => (0u16, 0u16) }
+            assert port_fast > 0u16 && port_slow > 0u16
+
+            let targets: Vec<ServerTarget> = [
+                ServerTarget { host: "127.0.0.1", game_port: 7777u16, query_port: port_fast },
+                ServerTarget { host: "127.0.0.1", game_port: 7779u16, query_port: port_slow },
+                ServerTarget { host: "127.0.0.1", game_port: 7781u16, query_port: port_dead },
+            ]
+            let fast_key = server_key("127.0.0.1", 7777u16, port_fast)
+            let slow_key = server_key("127.0.0.1", 7779u16, port_slow)
+
+            // BEFORE: query_servers_parallel blocks until the slowest/dead server times out before ANY ping is returned
+            let t_before0 = std.sys.Clock.now()
+            let before_replies = query_servers_parallel(targets, timeout_ms)
+            let before_first_ms = (std.sys.Clock.now() - t_before0) / 1_000_000u64
+            assert before_replies.len() == 3u64 && before_replies[0].is_some() && before_replies[1].is_some() && before_replies[2].is_none()
+
+            // AFTER: probe_and_ping_with_timeout streams ServerPinged the instant each server answers A2S_INFO
+            let ev_ch = std.sync.Channel.new<BackendEvent>(16u64)
+            let ev_sink = ev_ch.sink()
+            let t_after0 = std.sys.Clock.now()
+            let first_ping_ms: u64 = 999999u64
+            let second_ping_ms: u64 = 999999u64
+            let first_key = ""
+            let second_key = ""
+
+            let after_replies = scope {
+                let t_probe = fork {
+                    let res = probe_and_ping_with_timeout(ev_sink, targets, timeout_ms)
+                    std.sync.Channel.close<BackendEvent>(ev_ch)
+                    res
+                }
+                let ev1: Option<BackendEvent> = try { .Some(ev_ch.recv()?) } catch { std.sync.ChannelClosed { .. } => .None }
+                first_ping_ms = (std.sys.Clock.now() - t_after0) / 1_000_000u64
+                if ev1 is .Some(.ServerPinged { key, .. }) { first_key = key }
+                let ev2: Option<BackendEvent> = try { .Some(ev_ch.recv()?) } catch { std.sync.ChannelClosed { .. } => .None }
+                second_ping_ms = (std.sys.Clock.now() - t_after0) / 1_000_000u64
+                if ev2 is .Some(.ServerPinged { key, .. }) { second_key = key }
+                std.tasks.Task.join_ok(move t_probe)
+            }
+            let after_last_ms = (std.sys.Clock.now() - t_after0) / 1_000_000u64
+            std.sync.Sink.release<BackendEvent>(move ev_sink)
+            std.sync.Channel.release<BackendEvent>(move ev_ch)
+
+            stop.store(true, std.sync.Ordering.Relaxed)
+            let _ = std.tasks.Task.join_ok(move srv)
+
+            assert after_replies.len() == 3u64 && after_replies[0].is_some() && after_replies[1].is_some() && after_replies[2].is_none()
+            std.sys.Stdio.eprintln("ping_bench: before_first_ms=${before_first_ms} before_last_ms=${before_first_ms} | after_first_ms=${first_ping_ms} after_second_ms=${second_ping_ms} after_last_ms=${after_last_ms}")
+            assert first_key == fast_key && second_key == slow_key
+            assert first_ping_ms < 100u64
+            assert before_first_ms >= 350u64
+            assert first_ping_ms * 3u64 < before_first_ms
+            assert second_ping_ms < after_last_ms
+        }
+    }
+}
+
+test "ServerPinged updates row in place and PublicServersReady preserves fresher ping" {
+    let s = AppState {}
+    s.servers.push(server_from_saved_config(SavedServerConfig {
+        host: "203.0.113.10"
+        game_port: 7777u16
+        query_port: 27015u16
+        name: "Saved Island"
+        map: "TheIsland"
+    }))
+    let k = server_key("203.0.113.10", 7777u16, 27015u16)
+    apply_backend_event(mut s, .ServerPinged {
+        key: k.clone()
+        info: A2sInfo {
+            server_name: "Saved Island"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 18u64
+            max_players: 70u64
+            locked: false
+            vac: false
+            ping_ms: 24u64
+        }
+    })
+    assert s.servers[0].online && s.servers[0].ping_ms == 24u64 && s.servers[0].players == 18u64
+    assert !s.servers[0].a2s_verified
+    assert server_ping_text(s.servers[0]) == "24 ms"
+
+    // Public directory arriving later with stale player count must not clobber the live ping/players
+    apply_backend_event(mut s, .PublicServersReady([
+        PublicServerRecord {
+            host: "203.0.113.10"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Saved Island"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 5u64
+            max_players: 70u64
+            is_pvp: true
+            has_password: true
+            battleye: true
+            online: true
+            country: "US"
+        },
+    ]))
+    assert s.servers[0].ping_ms == 24u64 && s.servers[0].players == 18u64 && !s.servers[0].has_password
+    assert s.servers[0].is_pvp && s.servers[0].battleye && s.servers[0].country == "US"
+}
