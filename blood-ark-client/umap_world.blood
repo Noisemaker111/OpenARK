@@ -1327,6 +1327,7 @@ priv struct ResolvedMicMaterial {
     priv has_specular: bool
     priv diffuse_mult: [f32; 3]
     priv is_foliage_mat: bool
+    priv pigment_contrib: f32
 }
 
 /// @derived UMaterialInstanceConstant::GetScalarParameterValue / GetVectorParameterValue (ShooterGame.pdb)
@@ -1341,13 +1342,9 @@ priv fn resolve_mic_material(
     let diff_out: Option<DecodedRawTexture> = .None; let diff_pri = 0i32
     let norm_out: Option<DecodedRawTexture> = .None; let norm_pri = 0i32
     let is_billboard = false
-    let roughness = 0.68f32
-    let specular = 0.28f32
-    let has_roughness = false
-    let has_specular = false
-    let dmult: [f32; 3] = [1.0f32, 1.0f32, 1.0f32]
-    let has_dmult = false
-    let is_foliage_mat = false
+    let roughness = 0.68f32; let specular = 0.28f32; let pigment_contrib = 0.0f32
+    let has_roughness = false; let has_specular = false; let has_pigment = false
+    let dmult: [f32; 3] = [1.0f32, 1.0f32, 1.0f32]; let has_dmult = false; let is_foliage_mat = false
     let cur_ref = mref_start
     for _ in 0..5 {
         if ref_is_billboard_name(pkg, cur_ref) {
@@ -1434,13 +1431,11 @@ priv fn resolve_mic_material(
                     }
                     if !got_val { continue }
                     if !has_roughness && (param_name == "Roughness" || param_name == "Rougness - Max" || param_name == "Roughness - Max") {
-                        // UE4 FBasePassPixelShader / UMaterialInstanceConstant::GetScalarParameterValue saturates Roughness to [0, 1]
-                        roughness = std.f32.clamp(sval, 0.0f32, 1.0f32)
-                        has_roughness = true
+                        roughness = std.f32.clamp(sval, 0.0f32, 1.0f32); has_roughness = true
                     } else if !has_specular && (param_name == "Specular" || param_name == "SpecMultiplier" || param_name == "Specular - Multiplier") {
-                        // UE4 FBasePassPixelShader / UMaterialInstanceConstant::GetScalarParameterValue saturates Specular to [0, 1]
-                        specular = std.f32.clamp(sval, 0.0f32, 1.0f32)
-                        has_specular = true
+                        specular = std.f32.clamp(sval, 0.0f32, 1.0f32); has_specular = true
+                    } else if !has_pigment && param_name == "PigmentMap Contribution" {
+                        pigment_contrib = std.f32.clamp(sval, 0.0f32, 1.0f32); has_pigment = true
                     }
                 }
             } else if pname == "VectorParameterValues" && kind == "ArrayProperty" && psz >= 4i32 {
@@ -1594,15 +1589,9 @@ priv fn resolve_mic_material(
         dmult[2] = 0.76f32
     }
     ResolvedMicMaterial {
-        diff_tex: move diff_out,
-        norm_tex: move norm_out,
-        is_billboard,
-        roughness: final_rough,
-        specular: final_spec,
-        has_roughness,
-        has_specular,
-        diffuse_mult: dmult,
-        is_foliage_mat,
+        diff_tex: move diff_out, norm_tex: move norm_out, is_billboard,
+        roughness: final_rough, specular: final_spec, has_roughness, has_specular,
+        diffuse_mult: dmult, is_foliage_mat, pigment_contrib,
     }
 }
 

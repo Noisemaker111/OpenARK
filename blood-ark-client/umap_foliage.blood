@@ -50,6 +50,7 @@ pub struct InstancedPropBatch {
     pub alpha_cutoff: f32
     pub roughness: f32
     pub specular: f32
+    pub pigment_contrib: f32
     pub min_x: f32
     pub min_y: f32
     pub min_z: f32
@@ -601,6 +602,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
         let mat_tb = Vec.with_capacity<f32>(mat_refs.len())
         let mat_foliage = Vec.with_capacity<bool>(mat_refs.len())
         let mat_trunk = Vec.with_capacity<bool>(mat_refs.len())
+        let mat_pigment = Vec.with_capacity<f32>(mat_refs.len())
         for mi_r in 0..mat_refs.len() {
             let mm = resolve_mic_material(fd, pkg, file_size, content_root, mat_refs[mi_r], max_tex)
             let mname_r = pkg.resolve_object_name(mat_refs[mi_r])
@@ -615,6 +617,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
             mat_tb.push(mm.diffuse_mult[2])
             mat_foliage.push(mm.is_foliage_mat && !is_trk)
             mat_trunk.push(is_trk)
+            mat_pigment.push(mm.pigment_contrib)
         }
         let is_foliage_mesh = contains_nocase(sm.object_name, "palm")
             || contains_nocase(sm.object_name, "plant")
@@ -753,6 +756,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
                 let tint_b = if has_diff { mic_tb } else { 0.90f32 * mic_tb }
                 let batch_rough = if mslot < mat_rough.len() { mat_rough[mslot] } else { 0.68f32 }
                 let batch_spec = if mslot < mat_spec.len() { mat_spec[mslot] } else { 0.28f32 }
+                let batch_pigment = if mslot < mat_pigment.len() { mat_pigment[mslot] } else { 0.0f32 }
 
                 let ibuf = std.bytes.Bytes.with_capacity(cluster_tfs.len() * INSTANCE_MAT4X3_STRIDE_BYTES)
                 for ti in 0..cluster_tfs.len() {
@@ -774,6 +778,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
                     alpha_cutoff: alpha_cut,
                     roughness: batch_rough,
                     specular: batch_spec,
+                    pigment_contrib: batch_pigment,
                     min_x: b_min_x,
                     min_y: b_min_y,
                     min_z: b_min_z,

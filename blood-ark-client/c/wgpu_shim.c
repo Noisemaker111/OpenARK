@@ -1,4 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 37f).
+/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 38b).
  * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
  * hermetic across Linux and Windows without system GPU dev packages.
  * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU
@@ -3209,7 +3209,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     samp.magFilter = WGPUFilterMode_Linear;
     samp.minFilter = WGPUFilterMode_Linear;
     samp.mipmapFilter = WGPUMipmapFilterMode_Linear;
-    samp.maxAnisotropy = 8; /* Anisotropic filtering with full cooked BC1/BC3/BC5 mipmap chains */
+    samp.maxAnisotropy = 16; /* Hardware 16x anisotropic filtering with full cooked BC1/BC3/BC5 mipmap chains */
     g_host.linear_sampler = g_api.wgpuDeviceCreateSampler(g_host.device, &samp);
     if (!g_host.linear_sampler) return -13;
 

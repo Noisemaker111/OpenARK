@@ -169,3 +169,41 @@ test "MI_NewIsland landscape layer metadata matches cooked BeachSandsWet & rough
     let (dmin, dmax) = land_layer_roughness_params("Beach_Sands_Dirt_02_LayerInfo")
     assert dmin == "BeachSandsDirt02 Roughness - Min" && dmax == "BeachSandsDirt02 Roughness - Max"
 }
+
+test "ARK-LandscapePigmentMap blends instance tint from cooked landscape splatmap weights" {
+    let ib = std.bytes.Bytes.new()
+    for _ in 0u64..12u64 { ib.push_u32_le(0.0f32.to_bits()) }
+    ib.push_u32_le(1.0f32.to_bits()); ib.push_u32_le(1.0f32.to_bits())
+    ib.push_u32_le(1.0f32.to_bits()); ib.push_u32_le(1.0f32.to_bits())
+    let batch = InstancedPropBatch {
+        mesh_name: "SmallRock01",
+        gpu_mesh: GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 },
+        instance_mat4x3_bytes: std.bytes.Bytes.into_vec(move ib),
+        instance_count: 1u32, diffuse_tex: .None, normal_tex: .None,
+        alpha_cutoff: 0.0f32, roughness: 0.68f32, specular: 0.28f32, pigment_contrib: 0.65f32,
+        min_x: 0.0f32, min_y: 0.0f32, min_z: 0.0f32, max_x: 1.0f32, max_y: 1.0f32, max_z: 1.0f32,
+    }
+    let sp0 = Vec.filled(4u64, 0u8); sp0[0] = 255u8
+    let sp1 = Vec.filled(4u64, 0u8)
+    let terrain = DecodedIslandTerrain {
+        mesh: GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 },
+        ocean_mesh: GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 },
+        splatmap_rgba: move sp0,
+        component_count: 1u64, weightmap_tex_count: 1u64, weightmap_layer_count: 1u64,
+        origin_ue_x: 0.0f32, origin_ue_y: 0.0f32, origin_ue_z: 0.0f32, sea_y_m: 0.0f32, world_scale: 0.01f32,
+        grid_w: 2u64, grid_h: 2u64, grid_min_x_m: -10.0f32, grid_min_z_m: -10.0f32,
+        grid_step_m: 20.0f32, grid_step_z_m: 20.0f32, heights_m: Vec.filled(4u64, 0.0f32),
+        min_ue_z: 0.0f32, max_ue_z: 0.0f32,
+    }
+    let vista = DecodedIslandVista {
+        terrain: move terrain, splatmap_w: 1u32, splatmap_h: 1u32, splat1_rgba: move sp1,
+        land_layers: Vec.new<str>(), land_params: Vec.new<u8>(), tile_batches: Vec.new<LandscapeTileBatch>(),
+        lod0_tiles: 0u64, lod1_tiles: 0u64, lod2_tiles: 0u64, total_tile_verts: 0u64, total_tile_tris: 0u64,
+    }
+    let rgbs: [[f32; 3]; 1] = [[0.40f32, 0.30f32, 0.20f32]]
+    let tinted = apply_landscape_pigment_map_bytes(vista, rgbs, batch.pigment_contrib, batch.instance_count, batch.instance_mat4x3_bytes.view_of())
+    let tr = std.f32.from_bits(std.bytes.load_u32_le(tinted.view_of(), 48u64))
+    let tb = std.f32.from_bits(std.bytes.load_u32_le(tinted.view_of(), 56u64))
+    // (1 - 0.65) + 0.65 * 0.40 = 0.61; (1 - 0.65) + 0.65 * 0.20 = 0.48
+    assert tr > 0.60f32 && tr < 0.62f32 && tb > 0.47f32 && tb < 0.49f32
+}
