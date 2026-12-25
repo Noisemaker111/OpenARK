@@ -103,7 +103,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             continue
         }
         // 1. Replicate player's authoritative ShooterCharacter + PlayerCharacterStatus + PrimalInventory1 deltas
-        if srv.peers[pi].player_actor_idx is .Some(ai) {
+        if srv.peers[pi].player_actor_idx is .Some(ai) && !srv.departed.contains(ai) {
             let cid = srv.peers[pi].handshake.client_id
             let target_team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + cid }
             let cvals = srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name.clone())

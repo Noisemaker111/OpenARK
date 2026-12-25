@@ -44,6 +44,9 @@ pub enum StockStructKind {
     ArkDinoListing
     ArkTributeDino
     TamingDinoInfo
+    ArkPlayerListing
+    ArkTributePlayerData
+    PlayerCharacterConfig
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -82,6 +85,42 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.UInt32)
             f.push(.UInt32)
             f.push(.UInt32)
+        }
+        .ArkPlayerListing => {
+            // FArkTributePlayerDataListing; PlayerStats is a fixed array of 12.
+            f.push(.UInt64)
+            f.push(.Str)
+            for _ in 0..12u8 { f.push(.Str) }
+            f.push(.Bool)
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.Bool)
+            f.push(.UInt32)
+            f.push(.Float)
+            f.push(.UInt32)
+        }
+        .ArkTributePlayerData => {
+            f.push(.Int32)
+            f.push(.UInt64)
+            f.push(.DynamicArray { elem: .Byte })
+            f.push(.Str)
+            for _ in 0..12u8 { f.push(.Str) }
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.Bool)
+            f.push(.Bool)
+            f.push(.UInt32)
+            f.push(.Bool)
+            f.push(.Float)
+        }
+        .PlayerCharacterConfig => {
+            // FPrimalPlayerCharacterConfigStructReplicated: four body colours, name, 22 bone sliders.
+            f.push(.Bool)
+            for _ in 0..16u8 { f.push(.Float) }
+            f.push(.Str)
+            for _ in 0..22u8 { f.push(.Float) }
+            f.push(.Int32)
+            f.push(.Float)
         }
         .TamingDinoInfo => {
             f.push(.Str)

@@ -49,25 +49,17 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         max_water: srv.gameplay.max_water[ai],
         max_weight: srv.gameplay.max_weight[ai],
         melee_damage_mult: srv.gameplay.melee_damage_mult[ai],
+        max_oxygen: srv.gameplay.max_oxygen[ai],
+        speed_mult: srv.gameplay.speed_mult[ai],
+        fortitude: srv.gameplay.fortitude[ai],
         unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
         items: snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_time_secs(), utc_now_secs()),
     }
     let out_path = cluster_upload_survivor(srv.cluster_cfg, rec) catch {
         ClusterError { detail } => return .Err(detail)
     }
-    // Remove local items & mark survivor uploaded to prevent local dupes!
-    let ig = srv.peers[pi].inv_comp_guid
-    let removed_ids = Vec.with_capacity<ItemNetId>(srv.inventories[ai].items.len())
-    for ki in 0..srv.inventories[ai].items.len() {
-        removed_ids.push(srv.inventories[ai].items[ki].id)
-    }
-    srv.inventories[ai].items.clear()
-    srv.inventories[ai].equipped_item_id = .None
-    srv.gameplay.weight[ai] = 0.0f32
-    srv.actors.mode[ai] = MODE_NONE
-    for ri in 0..removed_ids.len() {
-        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, removed_ids[ri], false))
-    }
+    // The survivor left, so nothing of it stays here to be revived.
+    srv.retire_survivor(pi, ai)
     srv.total_cluster_uploads += 1u64
     .Ok(move out_path)
 }
@@ -89,6 +81,9 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
     let outcome = cluster_claim_survivor(srv.cluster_cfg, steam_id, seq)
     match outcome {
         .Claimed { record } => {
+            if srv.departed.contains(ai) {
+                srv.respawn_survivor(pi, Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), srv.actors.yaw[ai])
+            }
             srv.actors.health[ai] = record.health
             srv.actors.max_health[ai] = record.max_health
             srv.actors.stamina[ai] = record.stamina
@@ -103,6 +98,9 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
             srv.gameplay.max_water[ai] = record.max_water
             srv.gameplay.max_weight[ai] = record.max_weight
             srv.gameplay.melee_damage_mult[ai] = record.melee_damage_mult
+            srv.gameplay.max_oxygen[ai] = record.max_oxygen
+            srv.gameplay.speed_mult[ai] = record.speed_mult
+            srv.gameplay.fortitude[ai] = record.fortitude
             srv.inventories[ai].max_weight = record.max_weight
             srv.inventories[ai].unlocked_engrams = record.unlocked_engrams.clone()
             restore_inventory_from_cluster(mut srv.inventories[ai], record.items, srv.world_time_secs(), utc_now_secs())
@@ -192,6 +190,11 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         stat_pts_melee: srv.gameplay.stat_pts_melee[dino_idx],
         saddle_item_kind: srv.gameplay.saddle_item_kind[dino_idx],
         saddle_armor: srv.gameplay.saddle_armor[dino_idx],
+        tame_flags: srv.gameplay.tame_flags[dino_idx],
+        targeting_range: srv.gameplay.targeting_range[dino_idx],
+        follow_level: srv.gameplay.follow_level[dino_idx],
+        passive_flee: srv.gameplay.passive_flee[dino_idx],
+        mating_enabled: srv.gameplay.mating_enabled[dino_idx],
         items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_time_secs(), utc_now_secs()),
     }
     let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
@@ -286,6 +289,11 @@ pub fn ArkServer.download_dino_from_cluster(
     row.stat_pts_melee = record.stat_pts_melee
     row.saddle_item_kind = record.saddle_item_kind
     row.saddle_armor = record.saddle_armor
+    row.tame_flags = record.tame_flags
+    row.targeting_range = record.targeting_range
+    row.follow_level = record.follow_level
+    row.passive_flee = record.passive_flee
+    row.mating_enabled = record.mating_enabled
     srv.gameplay.push(row)
 
     let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ClusterDino_$aid")

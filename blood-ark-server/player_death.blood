@@ -39,6 +39,7 @@ pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) {
         return
     }
     if srv.peers[pi].view.death_told { return }
+    if srv.peers[pi].player_actor_idx is .Some(ai) && srv.departed.contains(ai) { return }
     let args = Vec.with_capacity<RepPropValue>(1u64)
     // The killer is not tracked on the actor row, so the plain "You died!" notice is sent.
     args.push(.Object { v: NetworkGuid.invalid() })
@@ -49,6 +50,10 @@ pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) {
 /// @derived ShooterGameServer.pdb AShooterPlayerController::DoServerCheckUnfreeze_Implementation (0x00e47dd0)
 pub fn ArkServer.check_unfreeze(mut srv: ArkServer, pi: u64) {
     if !srv.survivor_is_dead(pi) { return }
+    if srv.peers[pi].player_actor_idx is .Some(ai) && srv.departed.contains(ai) {
+        srv.show_character_creation(pi)
+        return
+    }
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Float { v: SPAWN_UI_DELAY_SECS })
     let _ = srv.send_pc_rpc(pi, "ClientShowSpawnUI", args)

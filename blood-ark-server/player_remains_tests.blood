@@ -1,4 +1,5 @@
-/// A survivor's corpse across a save and restart, and its decomposition into an item cache.
+/// What a survivor leaves behind: a corpse across a save and restart, and a character that moves
+/// between cluster servers over the ARK data calls.
 namespace blood_ark_server
 
 test "a corpse and its items come back from the world save, then decompose into an item cache" {
@@ -118,4 +119,160 @@ priv fn fast_travel_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u
         }
     }
     assert std.f32.abs(srv.actors.px[ai] - home.x) < 1.0f32
+}
+
+/// The character transfer calls the client was sent since it last looked.
+priv fn transfer_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> str needs { std.sys.Net } {
+    let nc = build_player_controller_net_cache()
+    add_ark_survivor_rpcs(mut nc)
+    let mv = build_character_movement_net_cache()
+    let layout = build_player_controller_layout()
+    let news = ""
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, mv, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                let .Rpc { rpc: said, .. } = dec.blocks[j] else { continue }
+                let called = said.function_name.clone()
+                if !called.contains("Character") { continue }
+                news = "${news}$called"
+                for a in 0..said.args.len() {
+                    match said.args[a] {
+                        .Bool { v } => { news = "$news,$v" }
+                        .Array { items } => {
+                            news = "${news}#${items.len()}"
+                            if items.len() > 0u64 && items[0] is .Struct { fields } && fields[1] is .Str { v } { news = "$news:$v" }
+                        }
+                        _ => {}
+                    }
+                }
+                news = "$news;"
+            }
+        }
+    }
+    news
+}
+
+priv fn chosen_character(id: u64) -> RepPropValue {
+    let f = Vec.new<RepPropValue>()
+    f.push(.Int32 { v: 0i32 })
+    f.push(.UInt64 { v: id })
+    f.push(.Array { items: Vec.new<RepPropValue>() })
+    for _ in 0..15u8 { f.push(.Str { v: "" }) }
+    f.push(.Bool { v: false })
+    f.push(.Bool { v: false })
+    f.push(.UInt32 { v: 0u32 })
+    f.push(.Bool { v: false })
+    f.push(.Float { v: 0.0f32 })
+    .Struct { fields: move f }
+}
+
+test "over UDP a character goes up from one server, comes down on another, and a new one replaces it" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_character")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        let far = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move far)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        std.sys.Net.set_nonblocking(far, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let steam = "76561198000000784"
+        let first = ArkServer.new("Ark A", "TheIsland", port, spawn_dino_herd(1u64))
+        first.on_fixture = true
+        first.configure_cluster("${tmp.path()}/cluster", "Ark", "a")
+        first.dino_registry.roots = find_ark_content_roots("")
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut first, qfd, gfd, game, "Ember", steam.clone(), false)?
+        let ai = first.peers[0].player_actor_idx ?? 0u64
+        let account = first.metadata[ai].steam_id
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        add_ark_survivor_rpcs(mut nc)
+        let own = first.peers[0].inv_comp_guid
+        first.gameplay.extra_level[ai] = 29u16
+        first.gameplay.xp[ai] = 999.0f32
+        first.actors.max_health[ai] = 260.0f32
+        let _ = first.inventories[ai].unlock_engram(ITEM_STONE_HATCHET)
+        first.inventories[ai].items.clear()
+        let _ = first.inventories[ai].add_item(ITEM_STONE, 7u32, -1i32)
+        let _ = first.inventories[ai].add_item(ITEM_ELEMENT, 2u32, -1i32)
+        let bags = first.structures.death_bags.len()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUploadCurrentCharacterAndItems", [RepPropValue.Object { v: own }], mut pm, cache)?
+        first.poll_udp(qfd, gfd, 2u64)
+        first.replicate_tick(gfd)
+        assert first.departed.contains(ai) && first.gameplay.extra_level[ai] == 0u16 && first.inventories[ai].unlocked_engrams.is_empty()
+        // No body: only the Element the ARK refuses is left, in one item cache.
+        assert first.structures.death_bags.len() == bags + 1u64 && first.structures.death_bags[bags].inventory.count_kind(ITEM_ELEMENT) == 2u32
+        assert cluster_ark_items(first.cluster_cfg, account).len() == 1u64
+        assert transfer_news(cfd, mut conn, pc, mut pm, mut cache) == "ClientOnCurrentCharacterAndItemsUploaded;"
+
+        // Elsewhere on the cluster the same account is offered the creation screen, not a new body.
+        let other = ArkServer.new("Ark B", "TheIsland", port, spawn_dino_herd(1u64))
+        other.on_fixture = true
+        other.configure_cluster("${tmp.path()}/cluster", "Ark", "b")
+        let (there, pm2, cache2, pc2, _, _) = connect_cluster_udp_client(far, mut other, qfd, gfd, game, "Ember", steam, false)?
+        let bi = other.peers[0].player_actor_idx ?? 0u64
+        assert other.departed.contains(bi)
+        let ch2 = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc2, build_player_controller_layout())
+        add_death_rpcs(mut nc)
+        send_slice9_pc_rpc(far, mut there, game, mut ch2, nc, pc2, "ServerCheckUnfreeze", Vec.new<RepPropValue>(), mut pm2, cache2)?
+        send_slice9_pc_rpc(far, mut there, game, mut ch2, nc, pc2, "ServerLoadUploadedCharacters", Vec.new<RepPropValue>(), mut pm2, cache2)?
+        other.poll_udp(qfd, gfd, 2u64)
+        other.replicate_tick(gfd)
+        let offered = transfer_news(far, mut there, pc2, mut pm2, mut cache2)
+        assert offered.contains("ClientShowCharacterCreationUI,true;") && offered.contains("ClientUploadedCharactersLoaded,true#1:Ember - Lvl 30;")
+        let stored = cluster_list_characters(other.cluster_cfg, account)
+        let take: Vec<RepPropValue> = [chosen_character(stored[0].upload_nonce), .Int32 { v: 0i32 }, .Int32 { v: 0i32 }]
+        send_slice9_pc_rpc(far, mut there, game, mut ch2, nc, pc2, "ServerRequestDownloadPlayerCharacter", take.clone(), mut pm2, cache2)?
+        other.poll_udp(qfd, gfd, 3u64)
+        other.replicate_tick(gfd)
+        assert !other.departed.contains(bi) && other.gameplay.is_dead[bi] == 0u8 && other.actors.mode[bi] == MODE_WALKING
+        assert other.gameplay.extra_level[bi] == 29u16 && other.gameplay.xp[bi] == 999.0f32 && other.actors.health[bi] > 0.0f32 && other.actors.max_health[bi] == 260.0f32
+        assert other.inventories[bi].unlocked_engrams.contains(ITEM_STONE_HATCHET)
+        assert cluster_list_characters(other.cluster_cfg, account).is_empty()
+        assert transfer_news(far, mut there, pc2, mut pm2, mut cache2).contains("ClientDownloadPlayerCharacterRequestFinished,true;")
+
+        // Up again the quiet way, then a brand new character from the creation screen.
+        send_slice9_pc_rpc(far, mut there, game, mut ch2, nc, pc2, "ServerUploadCharaterDataToArk", [RepPropValue.Object { v: other.peers[0].inv_comp_guid }], mut pm2, cache2)?
+        other.poll_udp(qfd, gfd, 4u64)
+        assert other.departed.contains(bi) && cluster_list_characters(other.cluster_cfg, account).len() == 1u64
+        let ps = other.peers[0].ps_guid
+        let ps_ch = ActorChannel.new(CH_IDX_PLAYER_STATE, ps, build_player_state_layout())
+        let ps_nc = build_player_state_net_cache()
+        add_ark_survivor_ps_rpcs(mut ps_nc)
+        let config = Vec.new<RepPropValue>()
+        config.push(.Bool { v: true })
+        for _ in 0..16u8 { config.push(.Float { v: 0.5f32 }) }
+        config.push(.Str { v: "Ash" })
+        for _ in 0..22u8 { config.push(.Float { v: 0.0f32 }) }
+        config.push(.Int32 { v: 0i32 })
+        config.push(.Float { v: 0.0f32 })
+        send_slice9_pc_rpc(far, mut there, game, mut ps_ch, ps_nc, ps, "ServerRequestCreateNewPlayer", [RepPropValue.Struct { fields: move config }], mut pm2, cache2)?
+        other.poll_udp(qfd, gfd, 5u64)
+        assert !other.departed.contains(bi) && other.metadata[bi].player_name == "Ash" && other.gameplay.extra_level[bi] == 0u16
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
 }

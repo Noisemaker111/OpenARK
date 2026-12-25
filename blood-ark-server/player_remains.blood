@@ -133,7 +133,7 @@ pub fn StructureWorld.step_decay(mut sw: StructureWorld, dt: f32) {
 /// `.None` when this death already left one.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) the pawn keeps its UPrimalInventoryComponent
 pub fn ArkServer.leave_body(mut srv: ArkServer, ai: u64) -> Option<(NetworkGuid, NetworkGuid, u64)> {
-    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return .None }
+    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() || srv.departed.contains(ai) { return .None }
     if srv.structures.find_death_bag_by_inv_guid(srv.inventories[ai].inv_guid).is_some() { return .None }
     let pawn = for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx == .Some(ai) { break srv.peers[pi].char_guid }
@@ -356,10 +356,13 @@ priv fn ArkServer.hand_over_pawn(mut srv: ArkServer, pi: u64) {
 pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f32) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] == 0u8 { return }
-    // Deaths that did not come through `kill_player_actor` leave their corpse now.
-    let _ = srv.kill_player_actor(ai)
-    srv.close_weapon(pi)
-    srv.hand_over_pawn(pi)
+    // A survivor who left has no pawn to hand over and no corpse to leave.
+    if !srv.departed.remove(ai) {
+        // Deaths that did not come through `kill_player_actor` leave their corpse now.
+        let _ = srv.kill_player_actor(ai)
+        srv.close_weapon(pi)
+        srv.hand_over_pawn(pi)
+    }
     srv.actors.health[ai] = srv.actors.max_health[ai]
     srv.actors.stamina[ai] = srv.actors.max_stamina[ai]
     srv.gameplay.is_dead[ai] = 0u8
@@ -406,7 +409,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
 
 /// Destroys peer `pi`'s pawn on every client that has it, leaving no body.
 /// @derived ShooterGameServer.pdb AShooterCharacter::Destroyed (0x00b05b70), UActorChannel::Close
-priv fn ArkServer.destroy_pawn(mut srv: ArkServer, pi: u64) {
+fn ArkServer.destroy_pawn(mut srv: ArkServer, pi: u64) {
     let old = srv.peers[pi].char_guid
     for q in 0..srv.peers.len() {
         for k in 0..srv.peers[q].view.pawns.len() {
@@ -468,7 +471,7 @@ pub fn add_travel_rpcs(mut c: ClassNetCache) {
 
 /// The dead pawn's weapon actor goes with it.
 /// @derived ShooterGameServer.pdb AShooterCharacter::Destroyed (0x00b05b70) DestroyInventory
-priv fn ArkServer.close_weapon(mut srv: ArkServer, pi: u64) {
+fn ArkServer.close_weapon(mut srv: ArkServer, pi: u64) {
     if !srv.peers[pi].weapon_guid.is_valid() { return }
     let ch = srv.peers[pi].weapon_channel.ch_index
     let _ = try {

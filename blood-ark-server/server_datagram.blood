@@ -188,18 +188,7 @@ fn ArkServer.process_ue_datagram(
                                 new_idx
                             }
                             srv.peers[pi].player_actor_idx = .Some(p_idx)
-                            let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)
-                            // There is no respawn screen yet: a survivor killed while logged out wakes up
-                            // where they fell instead of loading in as an unplayable corpse.
-                            if p_idx < srv.gameplay.len() && srv.gameplay.is_dead[p_idx] != 0u8 {
-                                srv.gameplay.is_dead[p_idx] = 0u8
-                                srv.gameplay.ai_state[p_idx] = AI_STATE_IDLE
-                                srv.gameplay.torpor[p_idx] = 0.0f32
-                                srv.gameplay.food[p_idx] = srv.gameplay.max_food[p_idx]
-                                srv.gameplay.water[p_idx] = srv.gameplay.max_water[p_idx]
-                                srv.actors.health[p_idx] = srv.actors.max_health[p_idx]
-                                srv.log_net("[net-join] pi=$pi revived dead survivor actor=$p_idx")
-                            }
+                            srv.settle_arrival(pi, p_idx, existing_idx.is_none(), steam_id)
                             srv.not_1to1("handwritten-item-stats", "item weights, stacks and damage come from a hand-written catalog, not cooked PrimalItem defaults")
                             if srv.species_stats.uassets_loaded == 0u64 {
                                 srv.not_1to1("handwritten-species-stats", "no cooked status components loaded; serve with --map-dir")
@@ -523,4 +512,23 @@ fn ArkServer.process_ue_datagram(
         return srv.flush_peer(pi, game_fd)
     }
     0u64
+}
+
+/// Puts a joining account's survivor in the state it starts playing in.
+/// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation
+fn ArkServer.settle_arrival(mut srv: ArkServer, pi: u64, p_idx: u64, new_here: bool, steam_id: u64) needs { std.sys.Fs } {
+    // A new arrival with a character on the ARK picks it, or a new one, on screen.
+    if new_here && srv.has_uploaded_survivor(steam_id) { srv.await_new_survivor(p_idx) }
+    let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)
+    // There is no respawn screen yet: a survivor killed while logged out wakes up
+    // where they fell instead of loading in as an unplayable corpse.
+    if p_idx < srv.gameplay.len() && srv.gameplay.is_dead[p_idx] != 0u8 && !srv.departed.contains(p_idx) {
+        srv.gameplay.is_dead[p_idx] = 0u8
+        srv.gameplay.ai_state[p_idx] = AI_STATE_IDLE
+        srv.gameplay.torpor[p_idx] = 0.0f32
+        srv.gameplay.food[p_idx] = srv.gameplay.max_food[p_idx]
+        srv.gameplay.water[p_idx] = srv.gameplay.max_water[p_idx]
+        srv.actors.health[p_idx] = srv.actors.max_health[p_idx]
+        srv.log_net("[net-join] pi=$pi revived dead survivor actor=$p_idx")
+    }
 }

@@ -115,15 +115,10 @@ fn ArkServer.send_ark_items(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sy
     let _ = srv.send_pc_rpc(pi, "ClientFinishedLoadArkItems", [RepPropValue.Object { v: inv }])
 }
 
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemToArkInventory_Implementation (0x00e96030)
-fn ArkServer.upload_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wanted: i32) needs { std.sys.Fs, std.sys.Clock } {
-    if !srv.cluster_cfg.is_enabled() || ai >= srv.inventories.len() { return }
-    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
-    let it = srv.inventories[ai].items[slot]
-    if it.is_engram || !it.allow_removal || !srv.may_upload_item(it.kind) { return }
-    let account = srv.ark_account(pi, ai)
-    if cluster_ark_items(srv.cluster_cfg, account).len() >= ARK_ITEM_LIMIT { return }
-    let take = if wanted < 1i32 { 1u32 } else if wanted.to_u32() > it.quantity { it.quantity } else { wanted.to_u32() }
+/// Puts `take` of a stack on the account's ARK and returns it as stored; `.None` at the item limit.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerAddToArkTributeInventory MaxTributeItems
+fn ArkServer.store_on_ark(mut srv: ArkServer, account: u64, it: InventoryItem, take: u32) -> Option<(u32, u32, TransferredItem)> needs { std.sys.Fs, std.sys.Clock } {
+    if cluster_ark_items(srv.cluster_cfg, account).len() >= ARK_ITEM_LIMIT { return .None }
     let world_now = srv.world_time_secs()
     let utc = ark_utc_secs()
     let item = TransferredItem {
@@ -132,8 +127,20 @@ fn ArkServer.upload_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wa
         spoil_utc: if it.last_spoil > 0.0 { utc + (it.next_spoil - world_now) } else { 0.0 },
         spoil_period: it.last_spoil, clip: it.clip, is_blueprint: it.is_blueprint,
     }
+    let .Some((id1, id2)) = cluster_add_ark_item(srv.cluster_cfg, account, it.id.item_id1, it.id.item_id2, item) else { return .None }
+    .Some((id1, id2, move item))
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddItemToArkInventory_Implementation (0x00e96030)
+fn ArkServer.upload_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wanted: i32) needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || ai >= srv.inventories.len() { return }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    let it = srv.inventories[ai].items[slot]
+    if it.is_engram || !it.allow_removal || !srv.may_upload_item(it.kind) { return }
+    let account = srv.ark_account(pi, ai)
+    let take = if wanted < 1i32 { 1u32 } else if wanted.to_u32() > it.quantity { it.quantity } else { wanted.to_u32() }
     // Stored before it is taken, so a failed write loses nothing.
-    let .Some((id1, id2)) = cluster_add_ark_item(srv.cluster_cfg, account, it.id.item_id1, it.id.item_id2, item) else { return }
+    let .Some((id1, id2, item)) = srv.store_on_ark(account, it, take) else { return }
     let info = srv.ark_item_info(pi, id1, id2, item)
     let worn = srv.inventories[ai].equipped_item_id == .Some(id)
     let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(id, take) else { return }
@@ -227,7 +234,7 @@ fn ArkServer.dino_listing(mut srv: ArkServer, rec: DinoTransferRecord) -> RepPro
 
 /// `%.1f`.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueString (0x0057f9f0)
-priv fn ark_stat(v: f32) -> str {
+fn ark_stat(v: f32) -> str {
     let tenths = std.f32.round(v * 10.0f32).to_i64()
     let sign = if tenths < 0i64 { "-" } else { "" }
     let whole = if tenths < 0i64 { -tenths } else { tenths }

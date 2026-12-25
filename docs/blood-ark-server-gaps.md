@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 145 dispatched, 193 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 151 dispatched, 187 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -139,7 +139,7 @@ and platform saddle building.
 - `APrimalDinoCharacter`: FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
-### 2. Inventory, items and repair (19 RPCs)
+### 2. Inventory, items and repair (18 RPCs)
 
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
@@ -164,7 +164,7 @@ characters). Missing: folders on the Ark data screen's inventory, text on items 
 word filter, use-on-item, structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, VerifyStructurePlacementItemData
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
@@ -238,7 +238,7 @@ Missing: join / leave pop-ups, merging, what a government setting or an alliance
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.
 
-### 6. Respawn, travel, transfer and taming list (13 RPCs)
+### 6. Respawn, travel, transfer and taming list (8 RPCs)
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
@@ -254,19 +254,24 @@ Fast travel between two of the tribe's beds works (`player_remains.blood`): what
 an item cache, vitals, level and engrams come along, and the destination cools down or the bag is used
 up. No stock client has sent it yet. 
 On a cluster the ARK data screen lists the account's uploads and limits (50 items, 20 tames), moves
-item stacks up and back, and uploads and downloads tames (`ark_data.blood`). Blueprints stay
+item stacks up and back, and uploads and downloads tames with their menu settings (`ark_data.blood`).
+A character goes up with what it carries (refused items drop in a cache), leaves no body, and comes
+down at a spawn point on any server of the cluster with level, engrams and stats; an account that
+arrives with a character on the ARK gets the creation screen, where it can also start a new one
+(`ark_survivor.blood`). Blueprints stay
 blueprints; engrams, items cooked as not uploadable (Element) and items whose upload rule is
-Blueprint code (the empty cryopod) are refused. Missing: uploading the survivor and character
-downloads; servers without a cluster, where the client keeps the list itself; upload expiry (nothing
+Blueprint code (the empty cryopod) are refused. Missing: the
+chosen look of a survivor and explorer notes do not travel with the character; servers without a
+cluster, where the client keeps the list itself; upload expiry (nothing
 expires here; stock's default is a day); of a tame's stats only health, stamina, food and melee are
-listed, and its menu settings and mating do not travel. "Drop all not ready for upload" throws the
+listed. "Drop all not ready for upload" throws the
 refused items into an item cache. No stock client has used any of it.
 The taming list shows the tribe's creatures being tamed with their progress, and one can be taken off
 it until it is fed again (`taming_list.blood`). Missing: the species icon, and finished tames are not
 kept on the list.
 
-- `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk
-- `AShooterPlayerState`: RequestCreateNewPlayer, RequestSpawnPointsForDownloadedCharacters
+- `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoAncestors, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote
+- `AShooterPlayerState`: RequestSpawnPointsForDownloadedCharacters
 
 ### 7. Everything else (14 RPCs)
 

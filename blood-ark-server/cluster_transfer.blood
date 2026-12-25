@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 3u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 4u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -122,6 +122,9 @@ pub struct SurvivorTransferRecord {
     pub melee_damage_mult: f32
     pub unlocked_engrams: Vec<u16>
     pub items: Vec<TransferredItem>
+    pub max_oxygen: f32
+    pub speed_mult: f32
+    pub fortitude: f32
 }
 
 /// Complete cross-cluster tamed dino snapshot (stats, wild stat points, saddle & inventory).
@@ -161,6 +164,12 @@ pub struct DinoTransferRecord {
     pub saddle_item_kind: u16
     pub saddle_armor: f32
     pub items: Vec<TransferredItem>
+    /// What the tame's menu picked, and whether mating is on.
+    pub tame_flags: u8
+    pub targeting_range: u8
+    pub follow_level: u8
+    pub passive_flee: u8
+    pub mating_enabled: u8
 }
 
 @derive(Eq, Show)
@@ -322,7 +331,7 @@ priv fn unwrap_and_verify(raw: [u8], expected_kind: u8) -> u64 fails { ClusterEr
         fail cerr("bad cluster archive magic")
     }
     let ver = std.bytes.load_u16_le(raw, 4u64)
-    if ver != CLUSTER_ARCHIVE_VERSION && ver != 2u16 {
+    if ver < 2u16 || ver > CLUSTER_ARCHIVE_VERSION {
         fail cerr("unsupported cluster archive version $ver")
     }
     let kind = raw[6]
@@ -365,6 +374,9 @@ pub fn encode_survivor_transfer(rec: SurvivorTransferRecord) -> Vec<u8> {
         b.push_u16_le(rec.unlocked_engrams[i])
     }
     push_transferred_items(mut b, rec.items)
+    push_f32(mut b, rec.max_oxygen)
+    push_f32(mut b, rec.speed_mult)
+    push_f32(mut b, rec.fortitude)
     wrap_with_checksum(CLUSTER_RECORD_SURVIVOR, b.view_of())
 }
 
@@ -397,7 +409,19 @@ pub fn decode_survivor_transfer(raw: [u8]) -> SurvivorTransferRecord fails { Clu
         unlocked_engrams.push(read_u16_at(raw, mut pos)?)
     }
     let items = read_transferred_items_at(raw, mut pos)?
+    // Older records did not carry these three; a new survivor's values stand in.
+    let max_oxygen = 100.0f32
+    let speed_mult = 1.0f32
+    let fortitude = 0.0f32
+    if std.bytes.load_u16_le(raw, 4u64) >= 4u16 {
+        max_oxygen = read_f32_at(raw, mut pos)?
+        speed_mult = read_f32_at(raw, mut pos)?
+        fortitude = read_f32_at(raw, mut pos)?
+    }
     SurvivorTransferRecord {
+        max_oxygen,
+        speed_mult,
+        fortitude,
         cluster_id: move cluster_id,
         source_server: move source_server,
         steam_id,
@@ -459,6 +483,7 @@ pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
     b.push_u16_le(rec.saddle_item_kind)
     push_f32(mut b, rec.saddle_armor)
     push_transferred_items(mut b, rec.items)
+    for v in [rec.tame_flags, rec.targeting_range, rec.follow_level, rec.passive_flee, rec.mating_enabled] { b.push_byte(v) }
     wrap_with_checksum(CLUSTER_RECORD_DINO, b.view_of())
 }
 
@@ -498,7 +523,16 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
     let saddle_item_kind = read_u16_at(raw, mut pos)?
     let saddle_armor = read_f32_at(raw, mut pos)?
     let items = read_transferred_items_at(raw, mut pos)?
+    let menu: [u8; 5] = [0u8; 5]
+    if std.bytes.load_u16_le(raw, 4u64) >= 4u16 {
+        for k in 0..5u64 { menu[k] = read_u8_at(raw, mut pos)? }
+    }
     DinoTransferRecord {
+        tame_flags: menu[0],
+        targeting_range: menu[1],
+        follow_level: menu[2],
+        passive_flee: menu[3],
+        mating_enabled: menu[4],
         cluster_id: move cluster_id,
         source_server: move source_server,
         owner_steam_id,
@@ -1028,4 +1062,46 @@ pub fn cluster_peek_dino(cfg: ClusterConfig, owner_steam_id: u64, dino_id1: u32,
     if !cfg.is_enabled() { return .None }
     let raw = std.sys.Fs.read(cfg.dino_archive_path(owner_steam_id, dino_id1, dino_id2)) catch { std.sys.IoError { .. } => return .None }
     try { .Some(decode_dino_transfer(raw.view_of())?) } catch { ClusterError { .. } => .None }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile ArkTribute PlayerData, several per account per cluster
+pub fn ClusterConfig.character_path(cfg: ClusterConfig, steam_id: u64, character_id: u64) -> str {
+    "${cfg.root_dir()}/${steam_id}.character.${character_id}.arkcluster"
+}
+
+/// Stores one uploaded survivor under its `upload_nonce`; false leaves nothing behind.
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::AddArkTributePlayerData (0x00869520)
+pub fn cluster_store_character(cfg: ClusterConfig, rec: SurvivorTransferRecord) -> bool needs { std.sys.Fs } {
+    if !cfg.is_enabled() { return false }
+    let _ = try { std.sys.Fs.make_dir_all(cfg.root_dir())?; true } catch { std.sys.IoError { .. } => false }
+    let bytes = encode_survivor_transfer(rec)
+    try { std.sys.Fs.write_atomic(cfg.character_path(rec.steam_id, rec.upload_nonce), bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::GetArkTributePlayerData (0x0086a510)
+pub fn cluster_list_characters(cfg: ClusterConfig, steam_id: u64) -> Vec<SurvivorTransferRecord> needs { std.sys.Fs } {
+    let out = Vec.new<SurvivorTransferRecord>()
+    if !cfg.is_enabled() { return out }
+    let entries = std.sys.Fs.list(cfg.root_dir()) catch { std.sys.IoError { .. } => return out }
+    let prefix = "${steam_id}.character."
+    for i in 0..entries.len() {
+        let nm = entries[i].name.clone()
+        if !nm.starts_with(prefix) || !nm.ends_with(".arkcluster") { continue }
+        let raw = std.sys.Fs.read("${cfg.root_dir()}/$nm") catch { std.sys.IoError { .. } => continue }
+        let read: Option<SurvivorTransferRecord> = try { .Some(decode_survivor_transfer(raw.view_of())?) } catch { ClusterError { .. } => .None }
+        if read is .Some(rec) { out.push(move rec) }
+    }
+    out
+}
+
+/// Takes a stored survivor out of the list. Only one claim of an upload can win.
+/// @derived ShooterGameServer.pdb UPrimalLocalProfile::RemoveArkTributePlayerDataAtIndex (0x0086a490)
+pub fn cluster_claim_character(cfg: ClusterConfig, steam_id: u64, character_id: u64, claim_seq: u64) -> Option<SurvivorTransferRecord> needs { std.sys.Fs } {
+    if !cfg.is_enabled() { return .None }
+    let live = cfg.character_path(steam_id, character_id)
+    let taken = "${live}.claimed.${cfg.server_tag}.${claim_seq}"
+    let won = try { std.sys.Fs.rename(live, taken)?; true } catch { std.sys.IoError { .. } => false }
+    if !won { return .None }
+    let raw = std.sys.Fs.read(taken) catch { std.sys.IoError { .. } => return .None }
+    try { .Some(decode_survivor_transfer(raw.view_of())?) } catch { ClusterError { .. } => .None }
 }

@@ -1,0 +1,303 @@
+/// Survivors on the ARK over the stock calls: upload your character and what it carries, list
+/// uploaded characters, download one at a spawn point, or start a new one.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache ShooterPlayerController character transfer calls
+pub fn add_ark_survivor_rpcs(mut c: ClassNetCache) {
+    let terminal = Vec.with_capacity<RpcParamDef>(1u64)
+    terminal.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    c.add_rpc(358u32, "ServerUploadCurrentCharacterAndItems", 0x00220CC0u32, terminal.clone())
+    c.add_rpc(357u32, "ServerUploadCharaterDataToArk", 0x00220CC0u32, move terminal)
+    c.add_rpc(279u32, "ServerLoadUploadedCharacters", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(257u32, "ServerCheckIsValidPlayerToDownload", 0x00220CC0u32, [RpcParamDef { name: "PlayerData", ty: .Struct { kind: .ArkTributePlayerData } }])
+    let want = Vec.with_capacity<RpcParamDef>(3u64)
+    want.push(RpcParamDef { name: "DownloadedCharacter", ty: .Struct { kind: .ArkTributePlayerData } })
+    want.push(RpcParamDef { name: "SpawnPointID", ty: .Int32 })
+    want.push(RpcParamDef { name: "spawnRegionIndex", ty: .Int32 })
+    c.add_rpc(304u32, "ServerRequestDownloadPlayerCharacter", 0x00220CC0u32, move want)
+
+    c.add_rpc(172u32, "ClientOnCurrentCharacterAndItemsUploaded", 0x01020CC0u32, [RpcParamDef { name: "TransferringPlayerDataId", ty: .UInt64 }])
+    c.add_rpc(211u32, "ClientShowCharacterCreationUI", 0x05020CC0u32, [RpcParamDef { name: "bShowDownloadCharacter", ty: .Bool }])
+    let listed = Vec.with_capacity<RpcParamDef>(2u64)
+    listed.push(RpcParamDef { name: "Success", ty: .Bool })
+    listed.push(RpcParamDef { name: "UploadedCharactersDataListings", ty: .DynamicArray { elem: .Struct { kind: .ArkPlayerListing } } })
+    c.add_rpc(231u32, "ClientUploadedCharactersLoaded", 0x01020CC0u32, move listed)
+    let valid = Vec.with_capacity<RpcParamDef>(2u64)
+    valid.push(RpcParamDef { name: "bIsValid", ty: .Bool })
+    valid.push(RpcParamDef { name: "PlayerData", ty: .Struct { kind: .ArkTributePlayerData } })
+    c.add_rpc(177u32, "ClientPlayerIsValidToDownload", 0x01020CC0u32, move valid)
+    c.add_rpc(134u32, "ClientDownloadPlayerCharacterRequestFinished", 0x01020CC0u32, [RpcParamDef { name: "Success", ty: .Bool }])
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewPlayer
+pub fn add_ark_survivor_ps_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(82u32, "ServerRequestCreateNewPlayer", 0x00220CC0u32, [RpcParamDef { name: "PlayerCharacterConfig", ty: .Struct { kind: .PlayerCharacterConfig } }])
+}
+
+/// The survivor has left this server: its pawn goes without a body and nothing of its progress
+/// stays to be revived. The account keeps its tribe.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::OnCurrentCharacterAndItemsUploaded (0x00e61d80) destroys the pawn
+pub fn ArkServer.retire_survivor(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
+        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32)
+    }
+    srv.close_weapon(pi)
+    srv.destroy_pawn(pi)
+    let st = srv.species_stats.get_stats(SPECIES_PLAYER)
+    let team = srv.gameplay.targeting_team[ai]
+    let row = make_actor_gameplay_row(st, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], 1i32, true, srv.actors.actor_id[ai])
+    row.targeting_team = team
+    row.is_dead = 1u8
+    row.ai_state = AI_STATE_DEAD
+    try { srv.gameplay.set(ai, move row)? } catch { std.NotFound { .. } => {} }
+    srv.actors.health[ai] = st.max_health
+    srv.actors.max_health[ai] = st.max_health
+    srv.actors.stamina[ai] = st.max_stamina
+    srv.actors.max_stamina[ai] = st.max_stamina
+    srv.actors.mode[ai] = MODE_NONE
+    let inv_guid = srv.inventories[ai].inv_guid
+    srv.inventories[ai] = ActorInventory.new(ai, inv_guid, st.max_weight)
+    let _ = srv.departed.insert(ai)
+    srv.peers[pi].profile_xp = 0.0f32
+    let steam = srv.peers[pi].handshake.steam_id
+    let _ = srv.profiles.remove(steam)
+    srv.save_peer_profile(steam, srv.peers[pi].handshake.player_name.clone(), 0.0f32)
+}
+
+/// A survivor row nobody plays yet: no pawn until one is downloaded or made.
+/// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation a player with no data gets the creation screen
+pub fn ArkServer.await_new_survivor(mut srv: ArkServer, ai: u64) {
+    if ai >= srv.gameplay.len() { return }
+    srv.gameplay.is_dead[ai] = 1u8
+    srv.gameplay.ai_state[ai] = AI_STATE_DEAD
+    srv.actors.mode[ai] = MODE_NONE
+    let _ = srv.departed.insert(ai)
+}
+
+/// The pawn is handed back on a map (re)load, or the creation screen when there is none.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyLoadedWorld ClientRestart
+pub fn ArkServer.restart_or_create(mut srv: ArkServer, pi: u64, char_guid: NetworkGuid) {
+    if srv.peers[pi].player_actor_idx is .Some(ai) && srv.departed.contains(ai) {
+        srv.show_character_creation(pi)
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
+    }
+}
+
+/// Whether an account with no survivor here has one waiting on the ARK.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientShowCharacterCreationUI bShowDownloadCharacter
+pub fn ArkServer.has_uploaded_survivor(srv: ArkServer, steam: u64) -> bool needs { std.sys.Fs } {
+    !cluster_list_characters(srv.cluster_cfg, steam).is_empty()
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientShowCharacterCreationUI
+pub fn ArkServer.show_character_creation(mut srv: ArkServer, pi: u64) {
+    let _ = srv.send_pc_rpc(pi, "ClientShowCharacterCreationUI", [RepPropValue.Bool { v: true }])
+}
+
+/// The character goes up, what it carries goes to the ARK's items, and what the ARK will not hold
+/// stays behind in an item cache. False leaves the survivor as it was.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUploadCurrentCharacterAndItems_Implementation (0x00e5fd70), ServerUploadCharaterDataToArk_Implementation (0x00e622d0) HasReachedTributePlayerCharactersLimit, AddArkTributeItem, DropInventoryDeposit
+fn ArkServer.upload_current_survivor(mut srv: ArkServer, pi: u64, ai: u64) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || ai >= srv.inventories.len() || srv.gameplay.unconscious[ai] != 0u8 { return false }
+    let account = srv.ark_account(pi, ai)
+    if cluster_list_characters(srv.cluster_cfg, account).len() >= ARK_CHARACTER_LIMIT.to_u32().to_u64() { return false }
+    let rec = SurvivorTransferRecord {
+        cluster_id: srv.cluster_cfg.cluster_id.clone(),
+        source_server: srv.a2s_state.server_name.clone(),
+        steam_id: account,
+        upload_nonce: std.sys.Clock.wall().ns.to_u64(),
+        uploaded_at_secs: (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u64(),
+        player_name: if ai < srv.metadata.len() { srv.metadata[ai].player_name.clone() } else { srv.peers[pi].handshake.player_name.clone() },
+        tribe_name: if ai < srv.metadata.len() { srv.metadata[ai].tribe_name.clone() } else { "" },
+        base_level: srv.gameplay.base_level[ai],
+        extra_level: srv.gameplay.extra_level[ai],
+        xp: srv.gameplay.xp[ai],
+        health: srv.actors.health[ai],
+        max_health: srv.actors.max_health[ai],
+        stamina: srv.actors.stamina[ai],
+        max_stamina: srv.actors.max_stamina[ai],
+        food: srv.gameplay.food[ai],
+        max_food: srv.gameplay.max_food[ai],
+        water: srv.gameplay.water[ai],
+        max_water: srv.gameplay.max_water[ai],
+        max_weight: srv.gameplay.max_weight[ai],
+        melee_damage_mult: srv.gameplay.melee_damage_mult[ai],
+        max_oxygen: srv.gameplay.max_oxygen[ai],
+        speed_mult: srv.gameplay.speed_mult[ai],
+        fortitude: srv.gameplay.fortitude[ai],
+        unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
+        items: Vec.new<TransferredItem>(),
+    }
+    // Stored first: a failed write takes nothing from the survivor.
+    if !cluster_store_character(srv.cluster_cfg, rec) { return false }
+    let carried = Vec.new<ItemNetId>()
+    for i in 0..srv.inventories[ai].items.len() {
+        let it = srv.inventories[ai].items[i]
+        if !it.is_engram && it.allow_removal { carried.push(it.id) }
+    }
+    let left = Vec.new<ItemNetId>()
+    for i in 0..carried.len() {
+        let .Some(slot) = srv.inventories[ai].find_by_id(carried[i]) else { continue }
+        let it = srv.inventories[ai].items[slot]
+        if srv.may_upload_item(it.kind) && srv.store_on_ark(account, it, it.quantity) is .Some(_) {
+            let _ = srv.inventories[ai].remove_by_id(carried[i], it.quantity)
+        } else {
+            left.push(carried[i])
+        }
+    }
+    if !left.is_empty() { srv.drop_stacks(pi, ai, ai, left) }
+    srv.retire_survivor(pi, ai)
+    true
+}
+
+/// One uploaded character as the list shows it.
+/// @derived ShooterGameServer.pdb FArkTributePlayerDataListing, UPrimalCharacterStatusComponent::GetStatusValueString
+priv fn survivor_listing(rec: SurvivorTransferRecord) -> RepPropValue {
+    let level = rec.base_level + rec.extra_level.to_u32().to_i32()
+    let row = Vec.with_capacity<RepPropValue>(21u64)
+    row.push(.UInt64 { v: rec.upload_nonce })
+    row.push(.Str { v: "${rec.player_name} - Lvl $level" })
+    // `StatusValueDefinitions` order; values a survivor's record does not hold stay empty.
+    row.push(.Str { v: "Health: ${ark_stat(rec.health)} / ${ark_stat(rec.max_health)}" })
+    row.push(.Str { v: "Stamina: ${ark_stat(rec.stamina)} / ${ark_stat(rec.max_stamina)}" })
+    row.push(.Str { v: "" })
+    row.push(.Str { v: "Oxygen: ${ark_stat(rec.max_oxygen)} / ${ark_stat(rec.max_oxygen)}" })
+    row.push(.Str { v: "Food: ${ark_stat(rec.food)} / ${ark_stat(rec.max_food)}" })
+    row.push(.Str { v: "Water: ${ark_stat(rec.water)} / ${ark_stat(rec.max_water)}" })
+    row.push(.Str { v: "" })
+    row.push(.Str { v: "Weight: ${ark_stat(rec.max_weight)}" })
+    row.push(.Str { v: "Melee Damage: ${ark_stat(rec.melee_damage_mult * 100.0f32)} %" })
+    for _ in 0..3u8 { row.push(.Str { v: "" }) }
+    row.push(.Bool { v: false })
+    row.push(.Str { v: "" })
+    row.push(.Str { v: rec.source_server.clone() })
+    row.push(.Bool { v: false })
+    row.push(.UInt32 { v: 0u32 })
+    row.push(.Float { v: 2.0f32 })
+    row.push(.UInt32 { v: 0u32 })
+    .Struct { fields: move row }
+}
+
+/// `PlayerDataID` of an `FArkTributePlayerData` the client sent back.
+/// @derived ShooterGameServer.pdb FArkTributePlayerData::PlayerDataID
+priv fn asked_character(val: RepPropValue) -> Option<u64> {
+    let .Struct { fields } = val else { return .None }
+    if fields.len() < 2u64 { return .None }
+    if fields[1] is .UInt64 { v } { .Some(v) } else { .None }
+}
+
+/// Where a survivor chosen on the spawn screen appears: a bed of the tribe's, or a spawn region.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDownloadPlayerCharacter_Implementation (0x00ea23b0) spawnPointID, spawnRegionIndex
+fn ArkServer.arrival_point(mut srv: ArkServer, pi: u64, ai: u64, spawn_point: i32, zone: i32) -> Option<(Vec3, f32)> {
+    if spawn_point <= 0i32 {
+        return .Some((resolve_island_spawn_point(spawn_point, zone, srv.collision), 0.0f32))
+    }
+    let team = srv.gameplay.targeting_team[ai]
+    let account = srv.ark_account(pi, ai)
+    match srv.structures.request_bed_respawn(spawn_point, team, account, srv.world_time_secs()) {
+        .Allowed { loc, yaw, .. } => .Some((loc, yaw))
+        .Denied { .. } => .None
+    }
+}
+
+/// Brings an uploaded character back into a survivor without a living pawn.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDownloadPlayerCharacter_Implementation (0x00ea23b0) GetArkTributePlayerData, IsValidArkTributePlayerDownloadForThisServer
+fn ArkServer.download_character(mut srv: ArkServer, pi: u64, ai: u64, id: u64, spawn_point: i32, zone: i32) -> bool needs { std.sys.Fs } {
+    if !srv.cluster_cfg.is_enabled() || srv.gameplay.is_dead[ai] == 0u8 { return false }
+    let .Some((pt, yaw)) = srv.arrival_point(pi, ai, spawn_point, zone) else { return false }
+    let account = srv.ark_account(pi, ai)
+    let seq = srv.cluster_claim_seq
+    srv.cluster_claim_seq += 1u64
+    let .Some(rec) = cluster_claim_character(srv.cluster_cfg, account, id, seq) else { return false }
+    // Engrams first: the new pawn's inventory is seeded from them.
+    srv.inventories[ai].unlocked_engrams = rec.unlocked_engrams.clone()
+    srv.gameplay.base_level[ai] = rec.base_level
+    srv.gameplay.extra_level[ai] = rec.extra_level
+    srv.gameplay.xp[ai] = rec.xp
+    srv.gameplay.max_food[ai] = rec.max_food
+    srv.gameplay.max_water[ai] = rec.max_water
+    srv.gameplay.max_weight[ai] = rec.max_weight
+    srv.gameplay.max_oxygen[ai] = rec.max_oxygen
+    srv.gameplay.oxygen[ai] = rec.max_oxygen
+    srv.gameplay.melee_damage_mult[ai] = rec.melee_damage_mult
+    srv.gameplay.speed_mult[ai] = rec.speed_mult
+    srv.gameplay.fortitude[ai] = rec.fortitude
+    srv.actors.max_health[ai] = rec.max_health
+    srv.actors.max_stamina[ai] = rec.max_stamina
+    srv.inventories[ai].max_weight = rec.max_weight
+    if ai < srv.metadata.len() { srv.metadata[ai].player_name = rec.player_name.clone() }
+    srv.respawn_survivor(pi, pt, yaw)
+    srv.actors.health[ai] = rec.health
+    srv.actors.stamina[ai] = rec.stamina
+    srv.gameplay.food[ai] = rec.food
+    srv.gameplay.water[ai] = rec.water
+    srv.peers[pi].profile_xp = rec.xp
+    srv.replicate_engram_state(pi)
+    srv.save_peer_profile(srv.peers[pi].handshake.steam_id, rec.player_name.clone(), rec.xp)
+    true
+}
+
+/// Handles the character transfer calls on `ShooterPlayerController`. False when `rpc` is not one.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerLoadUploadedCharacters_Implementation, ServerCheckIsValidPlayerToDownload_Implementation (0x00ea1280)
+pub fn ArkServer.handle_ark_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let name = rpc.function_name.clone()
+    let carried = name == "ServerUploadCurrentCharacterAndItems"
+    let quiet = name == "ServerUploadCharaterDataToArk"
+    let load = name == "ServerLoadUploadedCharacters"
+    let check = name == "ServerCheckIsValidPlayerToDownload"
+    let download = name == "ServerRequestDownloadPlayerCharacter"
+    if !(carried || quiet || load || check || download) { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.gameplay.len() { return true }
+    let account = srv.ark_account(pi, ai)
+    if carried || quiet {
+        if srv.gameplay.is_dead[ai] == 0u8 && srv.upload_current_survivor(pi, ai) {
+            if carried {
+                let id = srv.player_id(pi).to_u64()
+                let _ = srv.send_pc_rpc(pi, "ClientOnCurrentCharacterAndItemsUploaded", [RepPropValue.UInt64 { v: id }])
+            } else {
+                srv.show_character_creation(pi)
+            }
+        }
+    } else if load {
+        let stored = cluster_list_characters(srv.cluster_cfg, account)
+        let rows = Vec.with_capacity<RepPropValue>(stored.len())
+        for i in 0..stored.len() { rows.push(survivor_listing(stored[i])) }
+        let _ = srv.send_pc_rpc(pi, "ClientUploadedCharactersLoaded", [RepPropValue.Bool { v: srv.cluster_cfg.is_enabled() }, .Array { items: move rows }])
+    } else if check && !rpc.args.is_empty() {
+        let .Some(id) = asked_character(rpc.args[0]) else { return true }
+        let stored = cluster_list_characters(srv.cluster_cfg, account)
+        let there: bool = for i in 0..stored.len() {
+            if stored[i].upload_nonce == id { break true }
+        } else { false }
+        let _ = srv.send_pc_rpc(pi, "ClientPlayerIsValidToDownload", [RepPropValue.Bool { v: there }, rpc.args[0].clone()])
+    } else if download && rpc.args.len() >= 3u64 {
+        let .Some(id) = asked_character(rpc.args[0]) else { return true }
+        let .Int32 { v: spawn_point } = rpc.args[1] else { return true }
+        let .Int32 { v: zone } = rpc.args[2] else { return true }
+        let came = srv.download_character(pi, ai, id, spawn_point, zone)
+        let _ = srv.send_pc_rpc(pi, "ClientDownloadPlayerCharacterRequestFinished", [RepPropValue.Bool { v: came }])
+    }
+    true
+}
+
+/// A new survivor from the creation screen, for an account whose character left.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewPlayer_Implementation FPrimalPlayerCharacterConfigStructReplicated PlayerCharacterName, PlayerSpawnRegionIndex
+pub fn ArkServer.handle_create_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name != "ServerRequestCreateNewPlayer" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if !srv.departed.contains(ai) || rpc.args.is_empty() { return true }
+    let .Struct { fields } = rpc.args[0] else { return true }
+    if fields.len() < 42u64 { return true }
+    let chosen = if fields[17] is .Str { v } { v.clone() } else { "" }
+    let zone = if fields[40] is .Int32 { v } { v } else { 0i32 }
+    if !chosen.is_empty() && ai < srv.metadata.len() { srv.metadata[ai].player_name = move chosen }
+    let pt = resolve_island_spawn_point(0i32, zone, srv.collision)
+    srv.respawn_survivor(pi, pt, 0.0f32)
+    true
+}

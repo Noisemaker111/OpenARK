@@ -53,7 +53,8 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "PlayerState", .Object { v: ps_guid })
-    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Pawn", .Object { v: char_guid })
+    let pawn = if srv.departed.contains(actor_idx) { NetworkGuid.invalid() } else { char_guid }
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Pawn", .Object { v: pawn })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, pz) })
     let pc_spawn = ActorSpawnHeader.dynamic(pc_guid, pc_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     pc_spawn.net_player_index = .Some(0u8)
@@ -67,7 +68,11 @@ fn ArkServer.spawn_initial_channels(
     }
 
     // 5. ShooterCharacter (ch 7)
-    srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
+    if srv.departed.contains(actor_idx) {
+        srv.show_character_creation(pi)
+    } else {
+        srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
+    }
 
     // 6. ShooterPlayerState (ch 6)
     let ps_vals = srv.layout_ps.default_values()
