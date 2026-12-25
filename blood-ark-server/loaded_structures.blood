@@ -1,0 +1,137 @@
+/// Structure classes the built-in table does not hold, such as a mod's pieces and the artifact crates:
+/// each is loaded from its cooked Blueprint when the world save first names it, and gets a kind of its
+/// own past the table. Kinds are handed out per run and never written to disk; the saved class name is
+/// the identity.
+namespace blood_ark_server
+
+/// Loaded kinds come in pairs, the piece without an inventory first, so a kind alone tells its category.
+pub const STRUCT_LOADED_FIRST: u16 = MAX_STRUCT_KIND + 1u16
+
+/// A structure class read from cooked content.
+pub struct LoadedStructure {
+    pub kind: u16
+    pub class_name: str
+    pub package: str
+    /// Cooked variable name of its inventory component; empty without one.
+    pub inventory_component: str
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (MyInventoryComponent)
+pub fn is_loaded_container(kind: u16) -> bool {
+    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 2u16 == 1u16
+}
+
+/// The native class a cooked Blueprint ends in, such as `PrimalStructureItemContainer`.
+/// @derived UE4.5 UStruct::SuperStruct in the cooked export table
+pub fn native_base_class(roots: ArkMapRoots, package: str) -> str needs { std.sys.Fs } {
+    let cur = package.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { return "" }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return "" }
+        cur = parent_blueprint_package(pkg)
+        if !cur.is_empty() { continue }
+        for i in 0..pkg.exports.len() {
+            if pkg.exports[i].super_index < 0i32 && pkg.name(pkg.exports[i].object_name).ends_with("_C") {
+                return import_object_name(pkg, pkg.exports[i].super_index)
+            }
+        }
+        return ""
+    }
+    ""
+}
+
+/// The variable name a class cooks its inventory component under.
+/// @derived UE4.5 USimpleConstructionScript node VariableName; the component template is `<VariableName>`
+priv fn cooked_inventory_component(roots: ArkMapRoots, package: str) -> str needs { std.sys.Fs } {
+    let cur = package.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { return "" }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return "" }
+        for i in 0..pkg.exports.len() {
+            if import_object_name(pkg, pkg.exports[i].class_index) != "SCS_Node" { continue }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            for j in 0..props.props.len() {
+                if !pkg.name_is(props.props[j].name, "VariableName") { continue }
+                if props.props[j].value is .Name { v } && pkg.name(v).contains("Inventory") { return pkg.name(v) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    ""
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld: a saved object names its class
+pub fn StructureWorld.loaded_kind(sw: StructureWorld, class_name: str) -> u16 {
+    for i in 0..sw.loaded.len() { if sw.loaded[i].class_name == class_name { return sw.loaded[i].kind } }
+    STRUCT_NONE
+}
+
+/// The cooked class name of any placed kind.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld: a saved object names its class
+pub fn StructureWorld.class_name_of(sw: StructureWorld, kind: u16) -> str {
+    for i in 0..sw.loaded.len() { if sw.loaded[i].kind == kind { return sw.loaded[i].class_name.clone() } }
+    structure_spec(kind).class_name
+}
+
+/// The cooked name of any placed kind's inventory component.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0) names a component by its cooked variable
+pub fn StructureWorld.inventory_component_of(sw: StructureWorld, kind: u16) -> str {
+    for i in 0..sw.loaded.len() { if sw.loaded[i].kind == kind { return sw.loaded[i].inventory_component.clone() } }
+    structure_inventory_component_name(kind)
+}
+
+/// Loads every structure class the save holds that the built-in table does not.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld spawns each saved actor from its class
+pub fn ArkServer.load_save_structures(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    let seen = Map.new<str, bool>()
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if obj.is_item != 0i32 || obj.location.is_none() || ws_read_u64(save, obj, "DinoID1", 0i32).is_some() { continue }
+        let class_name = save.name_of(obj.class_name)
+        if seen.contains(class_name) { continue }
+        seen.insert(class_name.clone(), true)
+        if structure_kind_from_class_name(class_name) != STRUCT_NONE { continue }
+        srv.load_structure_class(class_name)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure class defaults by class name
+priv fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) needs { std.sys.Fs } {
+    if srv.structures.loaded_kind(class_name) != STRUCT_NONE { return }
+    let .Some(package) = srv.dino_registry.package_of(class_name.clone()) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    let native = native_base_class(roots, package)
+    // Obelisk terminals and dropped crates have their own replication.
+    if !native.starts_with("PrimalStructure") || package.contains("TributeTerminal") || class_name.starts_with("SupplyCrate_") { return }
+    let container = native.starts_with("PrimalStructureItemContainer")
+    let first = STRUCT_LOADED_FIRST + 2u16 * srv.structures.loaded.len().to_u32().to_u16()
+    let kind = if container { first + 1u16 } else { first }
+    let class_path = "$package.$class_name"
+    for k in first..=first + 1u16 {
+        let path = if k == kind { class_path.clone() } else { "" }
+        srv.push_container_facts(roots, k, path.clone())
+        srv.push_structure_rules(roots, k, path, class_name)
+    }
+    srv.struct_guids.add(mut srv.guid_cache, kind, package, class_name)
+    let inventory_component = if container { cooked_inventory_component(roots, package) } else { "" }
+    srv.structures.loaded.push(LoadedStructure { kind, class_name: class_name.clone(), package: move package, inventory_component: move inventory_component })
+}
+
+/// Tells apart the objects a save lists twice under one name: stock spawns the first and finds the
+/// name taken for the second.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor (an existing object of the requested name is not spawned again)
+pub struct SavedNames { taken: Map<str, bool> }
+
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor FActorSpawnParameters::Name
+pub fn SavedNames.new() -> SavedNames { SavedNames { taken: Map.new<str, bool>() } }
+
+/// True the first time an object's full name is met.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor FActorSpawnParameters::Name
+pub fn SavedNames.first(mut names: SavedNames, obj: SaveObject) -> bool {
+    let key = "${obj.from_data_file}:${obj.data_file_index}"
+    for i in 0..obj.names.len() { key = "$key/${obj.names[i].index}_${obj.names[i].instance}" }
+    if names.taken.contains(key) { return false }
+    names.taken.insert(move key, true)
+    true
+}

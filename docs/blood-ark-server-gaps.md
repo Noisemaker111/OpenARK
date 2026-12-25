@@ -28,7 +28,7 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
    a class with no cooked Blueprint stays in the save and is not shown.
 
-Actor relevancy: dinos, structures and other survivors inside their cooked net cull distance are
+Actor relevancy: dinos, structures and other survivors inside the 22,000-unit view box are
 replicated, nearest first, and dropped after stock's 5 s relevancy timeout (`relevancy.blood`,
 `player_replication.blood`). Missing: stock's byte budget (8 new actors a tick while fewer than 64
 bunches wait stands in), per-actor net priority beyond distance, and viewers other than the pawn.

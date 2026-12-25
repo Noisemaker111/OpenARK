@@ -1221,7 +1221,7 @@ pub fn resolve_ark_map_roots_for_map(map_dir: str, map_name: str) -> ArkMapRoots
     out.content_root = move content_root
     out.seekfree_root = move seekfree_root
     out.submaps_dirs = move submaps_dirs
-    out
+    out.with_mod_folders()
 }
 
 /// Cached local-space collision triangles decoded from one unique `UStaticMesh` (`UBodySetup`).
@@ -1281,8 +1281,8 @@ pub fn resolve_game_uasset_path(roots: ArkMapRoots, ue_pkg_path: str) -> Option<
     if !low.starts_with("/game/") || ue_pkg_path.len() <= 6u64 {
         return .None
     }
-    let rel = ue_pkg_path[6u64..ue_pkg_path.len()].clone()
-    let rel_lo = low[6u64..low.len()].clone()
+    let rel = roots.on_disk(ue_pkg_path[6u64..ue_pkg_path.len()].clone())
+    let rel_lo = ascii_lower_str(rel)
     let bases = [roots.seekfree_root.clone(), roots.content_root.clone()]
     for bi in 0..2 {
         let base = bases[bi]

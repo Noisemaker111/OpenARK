@@ -614,7 +614,7 @@ pub fn ArkServer.zone_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec
 }
 
 /// Sleeps every wild dino that no survivor is close enough to see.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis: outside every connection's NetCullDistanceSquared
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis: outside every connection's view box
 priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
     let players = Vec.new<Vec3>()
     for i in 0..srv.actors.len() {
@@ -627,12 +627,10 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
         let asleep = srv.gameplay.is_tamed[i] == 0u8
         if asleep {
             let species = srv.gameplay.species_id[i].to_u64()
-            let cull = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_cull_sq } else { NET_CULL_DIST_SQ }
+            let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_range } else { 0.0f32 }
+            let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
-                let dx = players[p].x - srv.actors.px[i]
-                let dy = players[p].y - srv.actors.py[i]
-                let dz = players[p].z - srv.actors.pz[i]
-                if dx * dx + dy * dy + dz * dz < cull { asleep = false }
+                if in_view_box(players[p], here, range) { asleep = false }
             }
         }
         srv.gameplay.stasis[i] = if asleep { 1u8 } else { 0u8 }

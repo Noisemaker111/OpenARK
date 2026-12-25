@@ -365,6 +365,14 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             is_walkable_surface: station_category(st) == STRUCT_CAT_CEILING || station_category(st) == STRUCT_CAT_FOUNDATION, blocks_movement: st.role != ROLE_DOORFRAME && st.role != ROLE_FIXTURE && st.half_x > 0.0f32,
         }
     }
+    if kind >= STRUCT_LOADED_FIRST {
+        return StructureSpec {
+            kind, item_kind: ITEM_NONE, category: if is_loaded_container(kind) { STRUCT_CAT_STORAGE } else { STRUCT_CAT_FIXTURE }, tier: 1u8,
+            class_name: "", blueprint_path: "", max_health: 0.0f32,
+            half_x: 0.0f32, half_y: 0.0f32, half_z: 0.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
     StructureSpec {
         kind: STRUCT_NONE, item_kind: ITEM_NONE, category: STRUCT_CAT_NONE, tier: 0u8,
         class_name: "", blueprint_path: "", max_health: 0.0f32,
@@ -414,32 +422,7 @@ pub fn structure_kind_from_class_name(cls_name: str) -> u16 {
     for k in 1u16..=MAX_STRUCT_KIND {
         if ascii_lower_str(structure_spec(k).class_name) == lo { return k }
     }
-    // Looser matches for saves written before the class names came from cooked data.
-    if lo.contains("thatchfloor") { STRUCT_THATCH_FOUNDATION }
-    else if lo.contains("woodfloor") { STRUCT_WOOD_FOUNDATION }
-    else if lo.contains("stonefloor") { STRUCT_STONE_FOUNDATION }
-    else if lo.contains("thatchwallwithdoor") { STRUCT_THATCH_DOORFRAME }
-    else if lo.contains("woodwallwithdoor") { STRUCT_WOOD_DOORFRAME }
-    else if lo.contains("stonewallwithdoor") { STRUCT_STONE_DOORFRAME }
-    else if lo.contains("thatchwall") { STRUCT_THATCH_WALL }
-    else if lo.contains("woodwall") { STRUCT_WOOD_WALL }
-    else if lo.contains("stonewall") { STRUCT_STONE_WALL }
-    else if lo.contains("thatchceiling") { STRUCT_THATCH_CEILING }
-    else if lo.contains("woodceiling") { STRUCT_WOOD_CEILING }
-    else if lo.contains("stoneceiling") { STRUCT_STONE_CEILING }
-    else if lo.contains("thatchdoor") { STRUCT_THATCH_DOOR }
-    else if lo.contains("wooddoor") { STRUCT_WOOD_DOOR }
-    else if lo.contains("stonedoor") { STRUCT_STONE_DOOR }
-    else if lo.contains("simplebed") || lo.contains("structurebed") { STRUCT_SIMPLE_BED }
-    else if lo.contains("sleepingbag") { STRUCT_SLEEPING_BAG }
-    else if lo.contains("tekgenerator") { STRUCT_TEK_GENERATOR }
-    else if lo.contains("tekteleporter") { STRUCT_TEK_TELEPORTER }
-    else if lo.contains("tekreplicator") { STRUCT_TEK_REPLICATOR }
-    else if lo.contains("turrettek") || lo.contains("autoturrettek") { STRUCT_AUTO_TURRET_TEK }
-    else if lo.contains("cryofridge") { STRUCT_CRYOFRIDGE }
-    else if lo.contains("storagebox") { STRUCT_STORAGE_BOX }
-    else if lo.contains("campfire") { STRUCT_CAMPFIRE }
-    else { STRUCT_NONE }
+    STRUCT_NONE
 }
 
 /// Static NetGUID registry for all core `PrimalStructure` archetypes + `DeathItemCache`.
@@ -471,6 +454,15 @@ pub fn StructureGuidRegistry.register_all(mut cache: NetGuidCache) -> StructureG
     }
 }
 
+/// Registers a class loaded after the built-in table.
+/// @derived ShooterGameServer.pdb FNetGUIDCache::GetOrAssignNetGUID (0x02618550)
+pub fn StructureGuidRegistry.add(mut reg: StructureGuidRegistry, mut cache: NetGuidCache, kind: u16, package: str, class_name: str) {
+    let class_guid = cache.register_static_path("$package.$class_name", Guid.zero())
+    reg.guids_by_kind.insert(kind, class_guid)
+    let (_, _, cdo) = cache.register_class_and_archetype(package, class_name, Guid.zero())
+    reg.archetypes_by_kind.insert(kind, cdo)
+}
+
 pub fn StructureGuidRegistry.guid_for(reg: StructureGuidRegistry, kind: u16) -> NetworkGuid {
     reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
 }
@@ -494,6 +486,8 @@ pub struct PlacedStructure {
     pub x: f32
     pub y: f32
     pub z: f32
+    /// How far `z` sits above the stock actor origin.
+    pub lift: f32
     pub yaw: f32
     pub health: f32
     pub max_health: f32
@@ -586,6 +580,10 @@ pub struct StructureWorld {
     pub cooked_health: Vec<f32>
     /// Cooked snap points per structure kind; empty without content.
     pub snaps: Vec<Option<SnapFacts>>
+    /// Cooked `NetworkAndStasisRangeMultiplier` per structure kind.
+    pub net_ranges: Vec<f32>
+    /// Classes past the built-in table.
+    pub loaded: Vec<LoadedStructure>
 }
 
 pub fn StructureWorld.new() -> StructureWorld {
@@ -603,6 +601,8 @@ pub fn StructureWorld.new() -> StructureWorld {
         repairs: Vec.new<StructureRepair>(),
         cooked_health: Vec.new<f32>(),
         snaps: Vec.new<Option<SnapFacts>>(),
+        net_ranges: Vec.new<f32>(),
+        loaded: Vec.new<LoadedStructure>(),
     }
 }
 
@@ -1285,6 +1285,7 @@ pub fn StructureWorld.commit_placement(
         x: final_x,
         y: final_y,
         z: final_z,
+        lift: sw.lift_of(req.kind),
         yaw: final_yaw,
         health: eff_hp,
         max_health: eff_hp,

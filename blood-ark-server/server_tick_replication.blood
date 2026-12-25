@@ -31,7 +31,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         let sspawn = ActorSpawnHeader.dynamic(
             st.actor_guid,
             archetype,
-            Vec3.new(st.x, st.y, st.z - srv.structures.lift_of(st.kind)),
+            Vec3.new(st.x, st.y, st.z - st.lift),
             Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 },
         )
         // The first bunch also names the inventory component, so stock can open it.

@@ -14,6 +14,8 @@ pub struct ArkMapRoots {
     /// Catalog items by lowercased package path and class path, and by class name; filled with `classes`.
     pub item_kinds: Map<str, u16>
     pub item_classes: Map<str, u16>
+    /// Folder of each installed mod by the lowercased name its packages go by.
+    pub mod_folders: Map<str, str>
 }
 
 /// One cooked Blueprint class: its package tables, its class defaults and its parent package.
@@ -35,7 +37,38 @@ pub fn ArkMapRoots.empty() -> ArkMapRoots {
         classes: Map.new<str, CookedClass>(),
         item_kinds: Map.new<str, u16>(),
         item_classes: Map.new<str, u16>(),
+        mod_folders: Map.new<str, str>(),
     }
+}
+
+/// The name a mod's packages go by (`/Game/Mods/StructuresPlusMod/...`), which differs from its
+/// workshop folder (`Mods/731604991`): the client only knows the name.
+/// @derived ShooterGame/Content Mods/<id>/mod.info FString name; recorded NetGUID paths of mod classes
+fn mod_package_name(mods_dir: str, folder: str) -> str needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read(std.path.join(mods_dir, "$folder/mod.info")) catch { std.sys.IoError { .. } => return folder.clone() }
+    let (name, _) = parse_mod_info_bytes(raw.view_of()) catch { ModError { .. } => return folder.clone() }
+    if name.is_empty() { folder.clone() } else { name }
+}
+
+/// @derived ShooterGame/Content Mods/<id>/mod.info
+fn ArkMapRoots.with_mod_folders(move roots: ArkMapRoots) -> ArkMapRoots needs { std.sys.Fs } {
+    if roots.content_root.is_empty() { return roots }
+    let mods_dir = std.path.join(roots.content_root, "Mods")
+    let entries = std.sys.Fs.list(mods_dir) catch { std.sys.IoError { .. } => return roots }
+    for i in 0..entries.len() {
+        if entries[i].kind == .Dir { roots.mod_folders.insert(ascii_lower_str(mod_package_name(mods_dir, entries[i].name)), entries[i].name.clone()) }
+    }
+    roots
+}
+
+/// The disk path below the content folder of a package path below `/Game/`.
+/// @derived ShooterGame/Content Mods/<id>/mod.info
+fn ArkMapRoots.on_disk(roots: ArkMapRoots, rel: str) -> str {
+    if rel.len() <= 5u64 || ascii_lower_str(rel[0u64..5u64].clone()) != "mods/" { return rel.clone() }
+    let inside = rel[5u64..rel.len()].clone()
+    let slash = inside.find("/") catch { std.NotFound { .. } => return rel.clone() }
+    let folder = roots.mod_folders.lookup(ascii_lower_str(inside[0u64..slash].clone())) ?? inside[0u64..slash].clone()
+    "Mods/$folder${inside[slash..inside.len()]}"
 }
 
 /// @derived UE4.5 cooked package import/export tables and class default object (ShooterGame/Content cooked packages)

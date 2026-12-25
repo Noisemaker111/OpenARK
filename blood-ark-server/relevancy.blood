@@ -1,11 +1,14 @@
-/// Which dinos, structures and other survivors each client has a channel for. Stock keeps an actor
-/// relevant while it is inside its own `NetCullDistanceSquared` of the viewer, holds the channel a
-/// further `RelevantTimeout`, then closes it (the client destroys the actor) and spawns it again
+/// Which dinos, structures and other survivors each client has a channel for. Stock looks spatialised
+/// actors up in an octree with a box around the viewer (`VIEW_HALF_SIZE_CM`); other actors are relevant
+/// inside their own `NetCullDistanceSquared`. It holds the channel a further `RelevantTimeout`, then closes it (the client destroys the actor) and spawns it again
 /// when the viewer comes back.
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb AActor::AActor NetCullDistanceSquared
 pub const NET_CULL_DIST_SQ: f32 = 529000000.0f32
+/// Half the size of the box around a survivor whose creatures and structures it is shown.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) octree query; every actor of the recorded joins is inside it and none outside
+pub const VIEW_HALF_SIZE_CM: f32 = 22000.0f32
 /// `RelevantTimeout=5.0` at the 30 Hz tick.
 /// @derived UE4.5 Engine/Config/BaseEngine.ini [/Script/OnlineSubsystemUtils.IpNetDriver] RelevantTimeout
 pub const RELEVANT_TIMEOUT_TICKS: u64 = 150u64
@@ -141,11 +144,26 @@ pub fn ArkServer.in_net_range(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f3
     srv.dist_sq_from(viewer, x, y, z) < cull_sq
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetNetStasisAndRangeMultiplier (0x006ebe60), cooked NetCullDistanceSquared
+/// Whether a spatialised actor at `at` is shown to a survivor at `from`; `range` is its cooked
+/// `NetworkAndStasisRangeMultiplier`, which adds a radius of that share of the box.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), AActor::GetNetStasisAndRangeMultiplier (0x02476df0)
+pub fn in_view_box(from: Vec3, at: Vec3, range: f32) -> bool {
+    let d = at.sub(from)
+    if std.f32.abs(d.x) > VIEW_HALF_SIZE_CM || std.f32.abs(d.y) > VIEW_HALF_SIZE_CM || std.f32.abs(d.z) > VIEW_HALF_SIZE_CM { return false }
+    let reach = VIEW_HALF_SIZE_CM * range
+    range <= 0.0f32 || range == 1.0f32 || d.len_sq() <= reach * reach
+}
+
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+pub fn ArkServer.in_view(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f32, range: f32) -> bool {
+    in_view_box(Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer]), Vec3.new(x, y, z), range)
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetNetStasisAndRangeMultiplier (0x006ebe60), cooked NetworkAndStasisRangeMultiplier
 fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     // Asked for every creature on the map each tick; both callers pass indexes inside both tables.
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
-    if srv.in_net_range(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.gameplay.ai[ai].net_cull_sq) { return true }
+    if srv.in_view(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.gameplay.ai[ai].net_range) { return true }
     // The pawn a survivor is riding is always relevant to them.
     srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }
@@ -336,14 +354,11 @@ pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
     }
 }
 
-/// Stock's cull distance for a placed piece: its cooked `NetCullDistanceSquared`.
-/// @derived ShooterGameServer.pdb APrimalStructure::IsNetRelevantFor (0x0095a250)
-fn ArkServer.structure_cull_sq(srv: ArkServer, kind: u16) -> f32 {
-    let k = kind.to_u64()
-    if k < srv.structure_profiles.len() {
-        if srv.structure_profiles[k] is .Some(p) { return p.ally_range * p.ally_range }
-    }
-    NET_CULL_DIST_SQ
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+fn ArkServer.structure_in_view(srv: ArkServer, viewer: u64, si: u64) -> bool {
+    let st = srv.structures.structures[si]
+    let k = st.kind.to_u64()
+    srv.in_view(viewer, st.x, st.y, st.z - st.lift, if k < srv.structures.net_ranges.len() { srv.structures.net_ranges[k] } else { 0.0f32 })
 }
 
 /// Gives every structure in range a channel and closes destroyed or long-gone ones; returns the
@@ -359,12 +374,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         let si = srv.peers[pi].structure_indices[k]
         if si == NO_ACTOR { continue }
         let gone = si >= n || srv.structures.structures[si].destroyed
-        if !gone {
-            let st = srv.structures.structures[si]
-            if srv.in_net_range(viewer, st.x, st.y, st.z, srv.structure_cull_sq(st.kind)) {
-                srv.peers[pi].view.structure_seen[k] = srv.tick_count
-            }
-        }
+        if !gone && srv.structure_in_view(viewer, si) { srv.peers[pi].view.structure_seen[k] = srv.tick_count }
         if gone || srv.tick_count >= srv.peers[pi].view.structure_seen[k] + RELEVANT_TIMEOUT_TICKS {
             // Stock destroys the client's copy when a channel closes without dormancy.
             let close = srv.peers[pi].structure_channels[k].build_close_bunch(false)
@@ -383,7 +393,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
     for si in 0..n {
         if open[si] || srv.structures.structures[si].destroyed { continue }
         let st = srv.structures.structures[si]
-        if !srv.in_net_range(viewer, st.x, st.y, st.z, srv.structure_cull_sq(st.kind)) { continue }
+        if !srv.structure_in_view(viewer, si) { continue }
         waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, st.x, st.y, st.z), index: si })
     }
     nearest_first(mut waiting)

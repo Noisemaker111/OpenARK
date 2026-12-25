@@ -39,9 +39,10 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
     }
 }
 
+/// Creatures, structures and anything a mod brings: the classes a world save can name.
 /// @derived UE4.5 cooked package naming (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
-fn is_dino_package_stem(stem: str) -> bool {
-    stem.contains("_Character")
+fn is_saved_class_package(folder: str, stem: str) -> bool {
+    stem.contains("_Character") || folder.contains("/Structures") || folder.starts_with("/Game/Mods/")
 }
 
 /// A base-game Blueprint wins over a mod's copy of the same class name, then the shorter path.
@@ -69,10 +70,11 @@ priv fn dino_finds_in(dir: str, game_path: str) -> Vec<DinoFind> needs { std.sys
     for i in 0..entries.len() {
         let name = entries[i].name.clone()
         if entries[i].kind == .Dir {
-            out.push(DinoFind { path: std.path.join(dir, name), game_path: "$game_path/$name", class_name: "", folder: true })
+            let shown = if game_path == "/Game/Mods" { mod_package_name(dir, name) } else { name.clone() }
+            out.push(DinoFind { path: std.path.join(dir, name), game_path: "$game_path/$shown", class_name: "", folder: true })
         } else if entries[i].kind == .File && name.ends_with(".uasset") {
             let stem = name[0u64..name.len() - 7u64].clone()
-            if is_dino_package_stem(stem) { out.push(DinoFind { path: "", game_path: "$game_path/$stem", class_name: "${stem}_C", folder: false }) }
+            if is_saved_class_package(game_path, stem) { out.push(DinoFind { path: "", game_path: "$game_path/$stem", class_name: "${stem}_C", folder: false }) }
         }
     }
     out

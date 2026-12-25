@@ -124,7 +124,7 @@ pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
             if srv.peers[pi].view.players[k].actor_guid == srv.peers[q].ps_guid { known = true }
         }
         if !known { srv.open_player_state(pi, q, actor) }
-        if !srv.in_net_range(viewer, srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor], NET_CULL_DIST_SQ) { continue }
+        if !srv.in_view(viewer, srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor], 0.0f32) { continue }
         let slot = 0u64
         while slot < srv.peers[pi].view.pawns.len() && srv.peers[pi].view.pawns[slot].char_guid != srv.peers[q].char_guid { slot += 1u64 }
         if slot == srv.peers[pi].view.pawns.len() {

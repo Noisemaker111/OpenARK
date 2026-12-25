@@ -22,7 +22,7 @@ And for all of it:
 
 A score is what a locked scorer prints after replaying recordings of the real game. Builders' own tests and notes are not a score.
 
-- **OpenARK server:** 29 of 223 recorded features match (`bun truth/score.ts`, locked in `door`)
+- **OpenARK server:** 93 of 223 recorded features match (`bun truth/score.ts`, locked in `door`)
 - **OpenARK client:** 10 of 20 recorded features match (`bun truth-pack/score.ts`, cryptographically signed and locked in `door`; compares Blood 1080p renders directly against real Stock ARK `ShooterGame.exe` captures at locked `footpaw-beach` and `footpaw-ocean` poses — sky, foreground sand, mean exposure, cooked shaders/LUT, and C budget match; shadow depth p10, highlight peak p90, dynamic range contrast, midground foliage/ocean color, and 32x18 structural correlation/MAE are open gaps)
 
 What a player can download today is [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest), `OpenARK.exe` for stock ARK. Its Blood replacement in `openark-blood-ui/` is not published, and the Blood server does not run the live maps. Known gaps (builders' notes, not checked): [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing). The client's renderer and DXBC→WGSL transpiler are now 100% Blood (`0` custom C renderer/transpiler lines left across `blood-ark-client/c/` after Waves 1–9 deleted all 20 custom C files / 11,712 lines, leaving only vendored `stb_vorbis.c`/WebGPU headers and 739 lines of thin OS/audio/opaque-`u64` FFI bridges), though the repository still holds paused/compatibility Rust, so "all Blood" is not yet met repo-wide.
@@ -65,6 +65,8 @@ blood build
 ```
 
 From a checkout on another machine the same loop is `blood-t3 <pkg> -- test`. Only for memory, FFI or unsafe changes and releases, run `blood-t3 <pkg> -- verify` (check, lint, scrubbed release tests). By hand that is `blood check --all-errors`, `blood lint <files>` (explicit files skip transitive dependency noise) and `BLOOD_RT_SCRUB=1 blood test --release`.
+
+A client is shown every creature and structure in a box reaching 22,000 units from its survivor on each axis, less for a class that cooks `NetworkAndStasisRangeMultiplier`, as the real server does. Structures come from the world save by class: one the built-in table does not hold, such as a mod's piece or an artifact crate, is loaded from its cooked Blueprint, and an object the save lists twice under one name is spawned once. Mod classes go by the package name in `mod.info`, not the workshop folder.
 
 The Blood server's stock structure replication reports occupied stacks separately from slot capacity. It reads `MaxInventoryItems` from each structure's cooked inventory template and its Blueprint parents. The headless server tests use read-only cooked assets via `ARK_DIR`.
 
