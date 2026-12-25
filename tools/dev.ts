@@ -371,9 +371,9 @@ export function recordInReceipt(win64: string, fileName: string, bytes: Buffer):
     const files = receipt.files;
     if (!files || typeof files !== "object" || Array.isArray(files)) continue;
     // A superseded payload that is gone must leave the receipt too, or launch reports it missing and fails on a repair.
-    const gone = Object.keys(files).filter((k) => /ark-payload\/payload-v\d+\.(dll|manifest\.json)$/i.test(k) && !existsSync(join(root, k)));
-    for (const k of gone) delete files[k];
     const key = Object.keys(files).find((k) => k.toLowerCase().endsWith(`binaries/win64/${fileName.toLowerCase()}`));
+    const gone = Object.keys(files).filter((k) => k !== key && /ark-payload\/payload-v\d+\.(dll|manifest\.json)$/i.test(k) && !existsSync(join(root, k)));
+    for (const k of gone) delete files[k];
     if (key) {
       files[key].sha256 = hash;
       files[key].bytes = bytes.length;
