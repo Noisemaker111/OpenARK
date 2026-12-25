@@ -62,9 +62,12 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
    costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while
-   injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A slowed, winded or
+   injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A swing costs the
+   weapon's cooked stamina and what is missing becomes torpor; a swing that connects wears the tool by
+   its cooked amount (harvesting by the node rule's share), and a broken one leaves the hand until
+   repaired (`swings.blood`). A slowed, winded or
    overloaded survivor's `ServerMove` is cut to that speed; an unhindered one is not speed-checked.
-   Missing: stamina spent on tool swings and crafting, the food and water that stamina use costs,
+   Missing: stamina spent on crafting, the food and water that stamina use costs,
    starvation's effect on recovery, the status icons, and slowdown while swimming or falling.
    Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
    their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of
@@ -312,7 +315,7 @@ items, weights and quantities, and the striking weapon's damage, damage type and
 for bare hands (which hurt on wood), every held tool, the chainsaw, the sickle's reaping of bushes,
 picking bushes and ground stones by hand, and a ridden creature's own bite. A creature's corpse
 yields from its species' death harvest table the same way. The random rolls are
-this server's, so single swings differ from stock. Missing: tool durability lost per swing, the
+this server's, so single swings differ from stock. Missing: the
 survivor's melee damage stat, per-resource server multipliers, corpse size and level scaling, and
 foliage with no harvesting component still uses the built-in table and timer.
 

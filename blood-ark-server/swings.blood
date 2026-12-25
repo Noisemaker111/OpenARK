@@ -1,0 +1,112 @@
+/// A survivor's melee swing: what it strikes, the stamina it costs and the wear on the tool.
+namespace blood_ark_server
+
+/// Stamina for one swing; what the survivor lacks of it becomes torpor.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) ModifyCurrentStatusValue Stamina, Torpidity
+pub fn ArkServer.pay_swing(mut srv: ArkServer, ai: u64, kind: u16) needs { std.sys.Fs } {
+    let .Some(t) = srv.weapon_tool(kind) else { return }
+    let cost = srv.harvest.tools[t].stamina
+    if !(cost > 0.0f32) || ai >= srv.actors.len() || ai >= srv.gameplay.len() { return }
+    let have = std.f32.max(srv.actors.stamina[ai], 0.0f32)
+    srv.spend_stamina(ai, cost)
+    if cost > have {
+        let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, ai, -1i32, 0.0f32, cost - have, srv.multipliers)
+    }
+}
+
+/// Wears the held tool by `share` of its per-hit cost. A tool with nothing left leaves the hand.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CosumeMeleeHitDurability (0x00f686b0), UPrimalItem::AddItemDurability (0x007a8b10) UnequipWeapon
+pub fn ArkServer.wear_weapon(mut srv: ArkServer, pi: u64, ai: u64, share: f32) needs { std.sys.Fs } {
+    if !(share > 0.0f32) || ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return }
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
+    let .Some(at) = srv.inventories[ai].find_by_id(id) else { return }
+    let it = srv.inventories[ai].items[at]
+    // The chainsaw pays in fuel and durability on its own.
+    if !(it.durability > 0.0f32) || is_chainsaw(it.kind) { return }
+    let .Some(t) = srv.weapon_tool(it.kind) else { return }
+    let left = std.f32.max(it.durability - srv.harvest.tools[t].wear * share, 0.0f32)
+    srv.inventories[ai].items[at].durability = left
+    if !(left > 0.0f32) {
+        srv.inventories[ai].items[at].equipped = false
+        srv.inventories[ai].equipped_item_id = .None
+        srv.resend_item(pi, ai, at)
+        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
+    } else if left.ceil() != it.durability.ceil() {
+        srv.resend_item(pi, ai, at)
+    }
+}
+
+/// Strikes with what `ai` holds: the creature the swing traces (not on alt fire), else a corpse, a
+/// structure or a resource node. False when the swing met nothing; ranged weapons do not swing.
+/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing, AShooterWeapon::ShouldDealDamage
+pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) -> bool needs { std.sys.Fs } {
+    let wspec = srv.inventories[ai].equipped_weapon_spec()
+    // Bows, spears and guns fire through their own weapon-actor RPCs.
+    if wspec.is_ranged { return true }
+    srv.pay_swing(ai, wspec.kind)
+    // Alt-fire forces harvesting; primary fire hits the creature the swing traces, else harvests.
+    let best_dino = -1i32
+    if !is_alt {
+        if srv.trace_survivor_melee(ai, srv.peers[pi].view_pitch, wspec.kind) is .Some(vi) {
+            best_dino = vi.to_i32()
+        }
+    }
+    if best_dino >= 0i32 {
+        srv.wear_weapon(pi, ai, 1.0f32)
+        let vi = best_dino.to_u64()
+        let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+        let hit = apply_damage_and_torpor(
+            mut srv.actors,
+            mut srv.gameplay,
+            vi,
+            ai.to_i32(),
+            wspec.melee_damage * srv.inventories[ai].held_damage_factor(),
+            wspec.torpor_damage,
+            eff_mults,
+        )
+        srv.total_weapon_hits += 1u64
+        if hit.killed || hit.knocked_out {
+            if hit.killed { srv.gameplay.tame_food_count[vi] = 2u32 }
+            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + (if hit.killed { 12.0f32 } else { 8.0f32 }) * eff_mults.xp_mult
+            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        }
+    } else {
+        if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return true }
+        if !is_alt && srv.swing_at_structure(pi, ai, wspec.kind) {
+            srv.wear_weapon(pi, ai, 1.0f32)
+            return true
+        }
+        let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
+        let reach = wspec.range_cm + 140.0f32
+        if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {
+            let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+            if srv.swing_at_node(node_idx, wspec.kind, srv.inventories[ai].held_damage_factor(), eff_mults.harvest_mult) is .Some(gain) {
+                let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
+                srv.take_harvest(pi, ai, gain)
+                return true
+            }
+        } else if srv.foliage.nodes.is_empty() {
+            // Fixture worlds with no foliage at all; a loaded map gives nothing for a swing at air.
+            srv.total_harvests += 1u64
+            let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
+            let hm = if srv.multipliers.harvest_mult >= 1.0f32 { srv.multipliers.harvest_mult.to_u32() } else { 1u32 }
+            if wspec.kind == ITEM_STONE_PICK {
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_THATCH, 8u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_FLINT, 4u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_STONE, 2u32 * hm)
+            } else if wspec.kind == ITEM_STONE_HATCHET {
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_WOOD, 8u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_STONE, 6u32 * hm)
+            } else {
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_WOOD, 6u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_THATCH, 10u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_FIBER, 8u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_STONE, 4u32 * hm)
+                srv.grant_player_item_and_replicate(pi, ai, ITEM_MEJOBERRY, 8u32 * hm)
+            }
+            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + 2.0f32 * srv.multipliers.xp_mult
+            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        }
+    }
+    srv.foliage.nodes.is_empty() || best_dino >= 0i32
+}

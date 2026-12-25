@@ -1345,6 +1345,8 @@ pub fn ActorInventory.equip_item(mut inv: ActorInventory, id: ItemNetId) -> Opti
     if !item_spec(kind).equippable {
         return .None
     }
+    // A broken tool cannot be taken up again until it is repaired.
+    if item_uses_stats(kind) && item_max_durability(kind) > 0.0f32 && !(inv.items[idx].durability > 0.0f32) { return .None }
     for it in mut inv.items {
         if worn_slot(it.kind).is_none() { it.equipped = it.id == id }
     }

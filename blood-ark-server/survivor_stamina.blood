@@ -139,7 +139,7 @@ fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp
 
 /// Takes `amount` of stamina and starts the recovery delay when it runs out.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue LastDepletedStatusValuesTimes
-priv fn ArkServer.spend_stamina(mut srv: ArkServer, ai: u64, amount: f32) {
+fn ArkServer.spend_stamina(mut srv: ArkServer, ai: u64, amount: f32) {
     if !(srv.actors.stamina[ai] > 0.0f32) { return }
     let left = srv.actors.stamina[ai] - amount
     srv.actors.stamina[ai] = std.f32.max(0.0f32, left)

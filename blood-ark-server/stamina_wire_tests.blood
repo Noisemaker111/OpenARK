@@ -72,6 +72,26 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         let held = srv.actors.px[ai]
         srv.handle_server_move(0u64, walk_to(Vec3.new(held + 49.0f32, srv.actors.py[ai], srv.actors.pz[ai]), 10.2f32, 0u8))
         assert std.f32.abs(srv.actors.px[ai] - held) < 0.01f32
+
+        // A swing costs 1.5 stamina; what is missing turns to torpor. A connecting stone hatchet
+        // wears 0.4 on a plain hit and, with nothing left, leaves the hand for good.
+        let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
+        assert srv.inventories[ai].equip_item(hatchet) == .Some(ITEM_STONE_HATCHET)
+        srv.actors.stamina[ai] = 10.0f32
+        let torpor = srv.gameplay.torpor[ai]
+        srv.pay_swing(ai, ITEM_STONE_HATCHET)
+        assert std.f32.abs(srv.actors.stamina[ai] - 8.5f32) < 0.01f32 && srv.gameplay.torpor[ai] == torpor
+        srv.actors.stamina[ai] = 0.5f32
+        srv.pay_swing(ai, ITEM_STONE_HATCHET)
+        assert srv.actors.stamina[ai] == 0.0f32 && std.f32.abs(srv.gameplay.torpor[ai] - torpor - 1.0f32) < 0.01f32
+        let slot = srv.inventories[ai].find_by_id(hatchet) ?? 0u64
+        let whole = srv.inventories[ai].items[slot].durability
+        srv.wear_weapon(0u64, ai, 1.0f32)
+        assert std.f32.abs(whole - srv.inventories[ai].items[slot].durability - 0.4f32) < 0.001f32
+        srv.inventories[ai].items[slot].durability = 0.3f32
+        srv.wear_weapon(0u64, ai, 1.0f32)
+        assert srv.inventories[ai].items[slot].durability == 0.0f32 && srv.inventories[ai].equipped_item_id is .None
+        assert srv.inventories[ai].equip_item(hatchet) is .None
         true
     } catch { std.sys.IoError { .. } => false }
     assert played
