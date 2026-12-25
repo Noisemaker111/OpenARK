@@ -112,7 +112,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
                 } else {
                     srv.gameplay.weight[i] = after_w
                 }
-                if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
+                if i < srv.actors.len() && srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
                     sync_dino_inventory_to_soa(inv, mut srv.gameplay, i, srv.dino_rules)
                 }
             }

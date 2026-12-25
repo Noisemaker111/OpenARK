@@ -161,7 +161,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let is_day_sky = sy > 0.02f32 && sun_max > 1.0f32
     let dusk_t = env_clamp((0.8682f32 - elev) / 0.48f32, 0.0f32, 1.0f32)
     let sky_scale = if is_day_sky {
-        (0.993f32 - 0.043f32 * dusk_t) * env_clamp(sun_max / 30.0f32, 0.05f32, 1.0f32)
+        (0.993f32 - 0.043f32 * dusk_t) * std.f32.sqrt(env_clamp(sun_max / 30.0f32, 0.0025f32, 1.0f32))
     } else {
         0.003f32 * env_clamp(sun_max / 0.15f32, 0.2f32, 2.0f32)
     }
@@ -179,8 +179,8 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
         let l0 = sky_hemi + ground_bounce
         let l1_up = sky_hemi * (0.50f32 - 0.12f32 * dusk_t) + (0.145f32 + 0.115f32 * dusk_t) * sky_scale
         let row = (115u64 + c) * 4u64
-        sky_cb1[row + 0u64] = (sky_hemi - 0.82f32 * sky_scale) * 0.22f32 * (if elev > 0.6f32 { 1.0f32 } else { 0.0f32 }) - 0.105f32 * (if elev <= 0.6f32 { sky_scale } else { 0.0f32 })
-        sky_cb1[row + 1u64] = -sx * (0.16f32 + 0.015f32 * dusk_t) * sky_scale * (if c == 2u64 && elev <= 0.6f32 { 0.45f32 } else { 1.0f32 })
+        sky_cb1[row + 0u64] = (sky_hemi - 0.82f32 * sky_scale) * 0.22f32 * (1.0f32 - dusk_t) - 0.105f32 * sky_scale * dusk_t
+        sky_cb1[row + 1u64] = -sx * (0.16f32 + 0.015f32 * dusk_t) * sky_scale * (if c == 2u64 { 1.0f32 - 0.55f32 * dusk_t } else { 1.0f32 })
         sky_cb1[row + 2u64] = l1_up
         sky_cb1[row + 3u64] = l0
     }
