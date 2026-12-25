@@ -91,6 +91,26 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         assert srv.metadata[boss].class_name == "SpiderL_Character_BP_Easy_C"
         assert srv.actors.max_health[boss] > 1000.0f32 && srv.actors.px[boss] == srv.bosses.arenas[arena].boss_spawn.x
 
+        // Her cooked attack states: level-100 spiders from the eggs, then web from range.
+        srv.actors.max_health[ai] = 1.0e9f32
+        srv.actors.health[ai] = 1.0e9f32
+        srv.actors.max_health[0] = 1.0e9f32
+        srv.actors.health[0] = 1.0e9f32
+        let away = Vec3.new(srv.actors.px[boss] + 2000.0f32, srv.actors.py[boss], srv.actors.pz[boss])
+        let webbed = 0.0f32
+        srv.world_time_offset = 100.0 // the egg batch's cooldown counts from the world clock
+        for _ in 0..900u64 {
+            if webbed == 0.0f32 { srv.place_actor(ai, away) }
+            srv.gameplay.target_actor_idx[boss] = ai.to_u32().to_i32()
+            let _ = srv.step_simulation_tick(0.0333f32)
+            if srv.gameplay.buff_speed[ai] < 1.0f32 { webbed = 1.0f32 - srv.gameplay.buff_speed[ai] }
+            if webbed > 0.0f32 && srv.bosses.specials.laid >= 12u64 { break }
+        }
+        assert srv.bosses.specials.laid >= 12u64 && srv.bosses.specials.sprayed > 0u64
+        assert webbed > 0.57f32 && webbed < 0.59f32
+        let last = srv.actors.len() - 1u64
+        assert srv.metadata[last].class_name == "SpiderS_Character_BP_Aggressive_C" && srv.gameplay.targeting_team[last] == srv.gameplay.targeting_team[boss]
+
         srv.actors.health[boss] = 0.0f32
         srv.gameplay.is_dead[boss] = 1u8
         srv.step_bosses(0.1f32)

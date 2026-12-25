@@ -150,11 +150,16 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    left behind) to the level's arena points, where the boss class of that difficulty appears. Winning
    gives the boss's engrams and flag, leaves its Element in the body and returns everyone after 60 s;
    the arena then rests 600 s, and at 900 s the survivors die. Any wild creature's body now holds its
-   cooked death inventory (apex trophies). Missing: the portal and boss bar on the client, the boss
-   scripts in the Blueprints (webs, minions, the Dragon's flight), the arena's kill of structures and
-   loose items, the Tek cave, terminal contents over a restart, and cluster transfer at an obelisk
-   terminal. When every survivor is dead the tames are sent back (stock's arena reset was not read).
-   No stock client has opened a terminal.
+   cooked death inventory (apex trophies). The Broodmother runs her cooked attack states
+   (`boss_attacks.blood`): web and acid sprays flown as real projectiles (web leaves `Buff_Webbed`,
+   -58% speed for 10 s; acid adds torpor) and twelve level-100 spiders per egg lay, up to 24 alive.
+   The spray leaves her bind-pose sockets, the web's lead time is our reading of the disassembly, a
+   webbed tame is slowed but its speed is not told to a riding client, and her spiders outlive the
+   fight. Missing: the portal and boss bar on the client, Megapithecus's rock and apes, the Dragon's
+   fire and flight, the arena's kill of structures and loose items, the Tek cave, terminal contents
+   over a restart, and cluster transfer at an obelisk terminal. When every survivor is dead the tames
+   are sent back (stock's arena reset was not read). No stock client has opened a terminal or seen
+   these attacks.
 
 8. **Cryopods** (`cryopod.blood`, from the cooked pod item, weapon and projectile): holding the
    trigger on your own tame for 5 s freezes it (saddle goes in, the rest drops in a bag), firing a

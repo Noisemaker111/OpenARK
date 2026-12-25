@@ -358,6 +358,7 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
         srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
     }
     if hit.killed || hit.knocked_out { srv.credit_hit(ai, victim, hit.killed) }
+    if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff) }
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::Die, AShooterPlayerState experience for kills and knockouts
@@ -662,6 +663,8 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         for j in 0..srv.actors.len() {
             // A grenade carries no impact damage and passes survivors and creatures.
             if s.bounciness > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
+            // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
+            if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
             if srv.projectile_entry(j, shot.pos, delta) is .Some(t) {
                 if t < best_t { best_t = t; actor = .Some(j) }
             }
@@ -673,7 +676,9 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
             }
         }
         if actor is .Some(j) && srv.gameplay.is_dead[j] == 0u8 {
-            let held = if shot.from_structure == 0u32 && shot.owner < srv.inventories.len() { srv.inventories[shot.owner].held_damage_factor() } else { 1.0f32 }
+            let held = if shot.from_structure != 0u32 || shot.owner >= srv.inventories.len() { 1.0f32 }
+                else if srv.actors.kind[shot.owner] == KIND_PLAYER { srv.inventories[shot.owner].held_damage_factor() }
+                else { dino_power(srv.gameplay, shot.owner) }
             let raw = srv.ranged_damage(shot.owner, shot.profile) * held
             let dealt = armor_reduce(mut srv.gameplay, j, raw)
             srv.ranged_hit(shot.owner, j, shot.profile, dealt)

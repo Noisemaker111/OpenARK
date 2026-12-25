@@ -17,6 +17,13 @@ pub const AGGRO_BEYOND_SIGHT: f32 = -0.2f32
 pub const ATTACK_SKIP_UNTAMED: u8 = 1
 pub const ATTACK_SKIP_TAMED: u8 = 2
 pub const ATTACK_PLAYERS_ONLY: u8 = 4
+pub const ATTACK_SKIP_FLYERS: u8 = 8
+
+/// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
+pub const SPECIAL_NONE: u8 = 0
+pub const SPECIAL_SPRAY: u8 = 1
+pub const SPECIAL_MINIONS: u8 = 2
 
 /// @derived ShooterGameServer.pdb FAggroEntry::FAggroEntry (0x005cdd50)
 @derive(Copy, Eq, Show)
@@ -93,8 +100,8 @@ pub fn AggroList.fade(mut list: AggroList, dt: f32, speed: f32, grace: f32) {
     }
 }
 
-/// One cooked `FDinoAttackInfo` that does damage.
-/// @derived ShooterGameServer.pdb FDinoAttackInfo AttackWeight, AttackRange, MinAttackRange, AttackInterval, MeleeDamageAmount
+/// One cooked `FDinoAttackInfo` that does damage or runs an attack state of its own.
+/// @derived ShooterGameServer.pdb FDinoAttackInfo AttackWeight, AttackRange, MinAttackRange, ActivateAttackRange, AttackInterval, MeleeDamageAmount, AttackStateTypeClass
 @derive(Copy, Eq, Show)
 pub struct AttackSpec {
     pub weight: f32
@@ -106,15 +113,26 @@ pub struct AttackSpec {
     /// Its number in the cooked `AttackInfos`, and how many `AttackAnimations` it cooks.
     pub slot: u8
     pub anims: u8
+    /// `SPECIAL_*`, and the distance the AI starts it from.
+    pub special: u8
+    pub activate: f32
 }
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo
 pub fn AttackSpec.none() -> AttackSpec {
-    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8, slot: 0u8, anims: 0u8 }
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32 }
 }
 
-/// The attacks the AI may use: not `bSkipAI`, and doing damage (roars and stance changes are not
-/// simulated). Returns them with their number.
+/// @derived cooked PrimalEarth/CoreAI/DinoAttackStateSpiderWebWide, DinoAttackStateSpiderAcid, DinoAttackStateMinions_Spider
+fn special_of(state: str) -> u8 {
+    let lower = ascii_lower_str(state)
+    if lower.contains("/dinoattackstatespiderweb") || lower.contains("/dinoattackstatespideracid") { SPECIAL_SPRAY }
+    else if lower.ends_with("/dinoattackstateminions") || lower.ends_with("/dinoattackstateminions_spider") { SPECIAL_MINIONS }
+    else { SPECIAL_NONE }
+}
+
+/// The attacks the AI may use: not `bSkipAI`, and doing damage or running a simulated attack
+/// state (roars and stance changes are not). Returns them with their number.
 /// @derived cooked APrimalDinoCharacter::AttackInfos (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
 pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
     let none = AttackSpec.none()
@@ -139,11 +157,14 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
             else if name == "MeleeDamageAmount" { a.damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
             else if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
             else if name == "bSkipAI" { skip_ai = on }
+            else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "AttackStateTypeClass" && p.value is .Object { index } { a.special = special_of(import_package_path(body[c].pkg, index)) }
+            else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
             else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY }
         }
-        if skip_ai || a.damage <= 0.0f32 || a.range <= 0.0f32 || a.weight <= 0.0f32 { continue }
+        if skip_ai || (a.damage <= 0.0f32 && a.special == SPECIAL_NONE) || a.range <= 0.0f32 || a.weight <= 0.0f32 { continue }
         out[count.to_u64()] = a
         count += 1u8
     }
@@ -176,6 +197,39 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], distance: f32, tamed: bool,
         if at <= seen { break }
     }
     last
+}
+
+/// Starts attack `k` of `i` as an attack state: the server's cast step takes it from here.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack, FDinoAttackInfo AttackStateTypeClass
+@budget(max_heap_allocs: 0)
+fn start_special(mut gp: ActorGameplay.SoA, i: u64, k: u64, tick_num: u64) {
+    gp.attack_ready[i][k] = gp.ai[i].attacks[k].interval
+    gp.swing[i] = attack_swing(gp.ai[i].attacks[k].slot, gp.ai[i].attacks[k].anims, tick_num.to_u32() ^ i.to_u32())
+    gp.cast_slot[i] = k.to_u8() + 1u8
+    gp.attack_cooldown[i] = 1.1f32
+}
+
+/// While still closing in: one of the attack states that starts from this distance, picked by its
+/// weight.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, FDinoAttackInfo ActivateAttackRange
+@budget(max_heap_allocs: 0)
+pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, target_kind: u8, distance: f32, tick_num: u64) -> bool {
+    let ai = gp.ai[i]
+    let any = false
+    for k in 0..ai.attack_count.to_u64() {
+        if ai.attacks[k].special != SPECIAL_NONE { any = true }
+    }
+    if !any || gp.cast_slot[i] != 0u8 { return false }
+    let ready = gp.attack_ready[i]
+    for k in 0..ai.attack_count.to_u64() {
+        let a = ai.attacks[k]
+        let flown = target_kind == KIND_FLYER && (a.flags & ATTACK_SKIP_FLYERS) != 0u8
+        if a.special == SPECIAL_NONE || distance > a.activate || flown { ready[k] = 1.0f32 }
+    }
+    let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
+    let .Some(k) = choose_attack(ai, ready, distance, gp.is_tamed[i] != 0u8, target_kind == KIND_PLAYER, roll) else { return false }
+    start_special(mut gp, i, k, tick_num)
+    true
 }
 
 /// Turns `i` on `target`, feeding the aggro list the way taking and dropping a target does.
@@ -219,15 +273,29 @@ pub fn angriest_at(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> Opt
     best
 }
 
+/// How much harder than its Blueprint's own `MeleeDamageAmount` this creature hits, by its level.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier
+pub fn dino_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
+    let own = gp.ai[i].melee_damage
+    if own > 0.0f32 { gp.base_melee_damage[i] / own } else { 1.0f32 }
+}
+
 /// One swing: the chosen attack's damage, scaled as the dino's own melee damage was.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, APrimalDinoCharacter::DoAttack
 pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, target: u64, distance: f32, tick_num: u64, mults: GameplayMultipliers) -> bool {
     let damage = gp.base_melee_damage[i]
     if gp.ai[i].attack_count > 0u8 {
         let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
-        let .Some(k) = choose_attack(gp.ai[i], gp.attack_ready[i], distance, gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
-        let own = gp.ai[i].melee_damage
-        damage = if own > 0.0f32 { gp.ai[i].attacks[k].damage * (damage / own) } else { gp.ai[i].attacks[k].damage }
+        let ready = gp.attack_ready[i]
+        for n in 0..gp.ai[i].attack_count.to_u64() {
+            if actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u8 { ready[n] = 1.0f32 }
+        }
+        let .Some(k) = choose_attack(gp.ai[i], ready, distance, gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
+        if gp.ai[i].attacks[k].special != SPECIAL_NONE {
+            start_special(mut gp, i, k, tick_num)
+            return false
+        }
+        damage = gp.ai[i].attacks[k].damage * dino_power(gp, i)
         gp.attack_ready[i][k] = gp.ai[i].attacks[k].interval
         gp.swing[i] = attack_swing(gp.ai[i].attacks[k].slot, gp.ai[i].attacks[k].anims, tick_num.to_u32() ^ i.to_u32())
     }

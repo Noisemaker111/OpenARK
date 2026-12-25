@@ -274,6 +274,12 @@ pub struct ActorGameplay {
     pub alt_attack_cooldown: f32
     /// The imprint of a tame while its imprinter rides it, else 0.
     pub imprint_ride: f32
+    /// A chosen attack state waiting to start (its `AttackSpec` index plus one), and how long the
+    /// running one still holds the creature in place.
+    pub cast_slot: u8
+    pub cast_left: f32
+    /// What buffs like `Buff_Webbed` leave of its speed.
+    pub buff_speed: f32
     pub ride_tag: str
     pub is_female: u8
     pub mating_enabled: u8
@@ -382,6 +388,9 @@ pub fn make_actor_gameplay_row(
         ride: MountProfile.unread(),
         alt_attack_cooldown: 0.0f32,
         imprint_ride: 0.0f32,
+        cast_slot: 0u8,
+        cast_left: 0.0f32,
+        buff_speed: 1.0f32,
         ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
         mating_enabled: 0u8,
@@ -990,7 +999,11 @@ pub fn step_ai_and_status_tick(
                     } else {
                         DEFAULT_LEASH_RANGE_CM
                     }
-                    if d2 <= atk_r * atk_r {
+                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(mut gp, i, actors.kind[tu], std.f32.sqrt(d2), tick_num)) {
+                        actors.ax[i] = 0.0f32
+                        actors.ay[i] = 0.0f32
+                        actors.az[i] = 0.0f32
+                    } else if d2 <= atk_r * atk_r {
                         gp.ai_state[i] = AI_STATE_MELEE_ATTACK
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
@@ -1021,7 +1034,7 @@ pub fn step_ai_and_status_tick(
                 if is_aquatic && actors.pz[tu] >= actors.water_z[i] {
                     gp.ai_state[i] = AI_STATE_IDLE
                     gp.target_actor_idx[i] = -1i32
-                } else if d2 > atk_r * atk_r {
+                } else if d2 > atk_r * atk_r && gp.cast_left[i] <= 0.0f32 {
                     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
                 } else {
                     actors.ax[i] = 0.0f32
@@ -1140,7 +1153,7 @@ pub fn step_world_tick_grounded_ai(
 
         let mode = actors.mode[i]
         let flags = actors.flags[i]
-        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i]
+        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i]
         if max_walk < 50.0f32 { max_walk = 50.0f32 }
         let wants_sprint = (flags & FLAG_SPRINT) != 0u8
         let run = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }

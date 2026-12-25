@@ -58,6 +58,8 @@ pub struct RangedProfile {
     pub variant: bool
     /// How the client fires this weapon class: 1 reports traced hits, 2 launches a projectile, 3 draws one.
     pub family: u8
+    /// The buff its damage type puts on who it hits (an index into the loaded buffs).
+    pub victim_buff: Option<u64>
 }
 
 /// @derived ShooterGameServer.pdb FWeaponData, FInstantWeaponData, FProjectileWeaponData field set, before any cooked value is read
@@ -81,6 +83,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         projectile_package: "",
         variant: false,
         family: 0u8,
+        victim_buff: .None,
     }
 }
 
@@ -203,6 +206,7 @@ priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats)
         let torpor = false
         let amount = 0.0f32
         let secs = 0.0f32
+        let fixed = 0.0f32
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
@@ -213,10 +217,13 @@ priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats)
                 amount = cooked_f32(p.value) ?? 0.0f32
             } else if name == "SpeedToAdd" {
                 secs = cooked_f32(p.value) ?? 0.0f32
+            } else if name == "UseAbsoluteDamageAmount" {
+                fixed = number(p.value) ?? 0.0f32
             }
         }
         if torpor {
-            out.torpor_later = amount
+            // An absolute amount is taken per direct hit (`DmgType_Melee_SpiderBoss_Acid`: 30).
+            out.torpor_later = if amount == 0.0f32 && out.damage > 0.0f32 { fixed / out.damage } else { amount }
             out.torpor_secs = secs
         }
     }
@@ -323,6 +330,51 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     out
 }
 
+/// A projectile's damage, life and flight onto `s`; returns its direct and blast damage types.
+/// `gravity` is what applies when the Blueprint sets no `ProjectileGravityScale`.
+/// @derived cooked AShooterProjectile WeaponConfig, ProjectileComp InitialSpeed, ProjectileGravityScale
+priv fn read_projectile(roots: ArkMapRoots, projectile: str, gravity: f32, mut s: RangedStats) -> (str, str) needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, projectile, mut body)
+    s.projectile = true
+    s.damage = member_f32(body, "WeaponConfig", "DirectDamage", 0.0f32)
+    s.life_secs = member_f32(body, "WeaponConfig", "ProjectileLife", 10.0f32)
+    s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
+    s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
+    s.speed_max = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "InitialSpeed") ?? 2000.0f32
+    s.speed_min = s.speed_max
+    s.gravity_scale = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "ProjectileGravityScale") ?? gravity
+    let blast = member_object(body, "WeaponConfig", "DamageType")
+    let direct = member_object(body, "WeaponConfig", "DirectDamageType")
+    (if direct.is_empty() { blast.clone() } else { direct }, blast)
+}
+
+/// What a creature's attack state spits, and the buff its damage type leaves on a victim.
+/// `AShooterProjectile` flies flat unless its Blueprint says otherwise.
+/// @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile (0x00f15180: ProjectileGravityScale 0), APrimalDinoCharacter::FireProjectile; cooked DamageType BuffToGiveVictimCharacter
+pub fn load_creature_profile(roots: ArkMapRoots, key: u32, projectile: str) -> (RangedProfile, str) needs { std.sys.Fs } {
+    let none = RangedProfile.unusable(key)
+    if roots.content_root.is_empty() || projectile.is_empty() { return (none, "") }
+    let out = RangedProfile.unusable(key)
+    out.usable = true
+    out.family = 8u8
+    let s = out.stats
+    let (type_package, blast_type) = read_projectile(roots, projectile.clone(), 0.0f32, mut s)
+    if type_package.is_empty() || s.damage <= 0.0f32 { return (none, "") }
+    read_torpor(roots, type_package.clone(), mut s)
+    s.armor = load_armor_facts(roots, type_package.clone())
+    out.projectile_package = projectile.clone()
+    out.stats = s
+    out.structure = damage_of_type(roots, type_package.clone(), s.damage)
+    if s.blast_radius > 0.0f32 {
+        out.stats.blast_armor = load_armor_facts(roots, blast_type.clone())
+        out.blast_structure = damage_of_type(roots, blast_type, s.blast_damage)
+    }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, type_package, mut chain)
+    (out, chain_object(chain, "BuffToGiveVictimCharacter"))
+}
+
 /// The ammunition items a manned turret takes, its default first.
 /// @derived ShooterGame/Content StructureTurretBallistaBaseBP AmmoItemTemplate, AlternateAmmoItemTemplates
 pub fn turret_ammo_kinds(roots: ArkMapRoots, turret_package: str) -> Vec<u16> needs { std.sys.Fs } {
@@ -365,19 +417,9 @@ pub fn load_turret_profile(roots: ArkMapRoots, key: u32, turret_package: str, in
         s.leeway = 100.0f32
         type_package = chain_object(turret, "ShootingDamageType")
     } else {
-        let body = Vec.new<ChainLink>()
-        push_class_chain(roots, projectile, mut body)
-        s.projectile = true
-        s.damage = member_f32(body, "WeaponConfig", "DirectDamage", 0.0f32)
-        s.life_secs = member_f32(body, "WeaponConfig", "ProjectileLife", 10.0f32)
-        s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
-        s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
-        s.speed_max = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "InitialSpeed") ?? 2000.0f32
-        s.speed_min = s.speed_max
-        s.gravity_scale = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
-        blast_type = member_object(body, "WeaponConfig", "DamageType")
-        type_package = member_object(body, "WeaponConfig", "DirectDamageType")
-        if type_package.is_empty() { type_package = blast_type.clone() }
+        let (direct, blast) = read_projectile(roots, projectile.clone(), 1.0f32, mut s)
+        type_package = direct
+        blast_type = blast
         out.projectile_package = projectile
     }
     if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) { return none }

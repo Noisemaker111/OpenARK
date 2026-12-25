@@ -76,6 +76,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         }
         srv.dino_ai.push(move ai)
     }
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { srv.load_attack_states(species, srv.dino_ai[species.to_u64()]) }
     srv.species_spoil.clear()
     for species in 0u16..=DINO_SPECIES_LAST {
         if species < DINO_SPECIES_FIRST {

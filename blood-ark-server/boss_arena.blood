@@ -70,6 +70,7 @@ pub struct BossWorld {
     pub terminals: Vec<BossTerminal>
     pub tributes: Vec<BossTribute>
     pub arenas: Vec<BossArena>
+    pub specials: BossAttacks
     pub fights: Vec<BossFight>
     /// The terminals' engram entries: one per tribute, in order.
     pub blueprints: Vec<(NetworkGuid, u32)>
@@ -83,7 +84,7 @@ pub struct BossWorld {
 /// @derived TheIsland.umap tribute terminals and arena managers
 pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
-        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(),
+        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(),
         fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), open: Vec.new<(i32, u64)>(),
         barred: Vec.new<u16>(), victories: 0u64,
     }
@@ -194,6 +195,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer) needs { std.sys.Fs } {
     }
     for i in 0..items.len() { srv.read_boss_tribute(mut world, roots, items[i].clone()) }
     world.barred = std.mem.take(mut srv.bosses.barred)
+    world.specials = std.mem.replace(mut srv.bosses.specials, BossAttacks.new())
     srv.bosses = move world
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
         srv.note_boss_barred(species, package_of_class_path(species_asset(species).bp_package))
@@ -530,6 +532,7 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
 
 /// @derived cooked BossTeleporter DeactivateAfterTime; BossArenaManager timers
 pub fn ArkServer.step_bosses(mut srv: ArkServer, dt: f32) {
+    srv.step_boss_attacks(dt)
     if srv.bosses.fights.is_empty() { return }
     let fights = std.mem.take(mut srv.bosses.fights)
     for i in 0..fights.len() {

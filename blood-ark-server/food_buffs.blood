@@ -22,6 +22,8 @@ pub struct FoodBuff {
     /// Health and stamina arrive (or go) at these rates while it lasts.
     pub health_per_sec: f32
     pub stamina_per_sec: f32
+    /// What it adds to the wearer's speed multiplier (`Buff_Webbed`: -0.58).
+    pub speed_add: f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff TimeForDeactivation
@@ -71,6 +73,7 @@ priv fn load_food_buff(roots: ArkMapRoots, package: str) -> FoodBuff needs { std
         melee_add: 0.0f32,
         health_per_sec: 0.0f32,
         stamina_per_sec: 0.0f32,
+        speed_add: 0.0f32,
     }
     if chain_value(chain, "CharacterStatusValueModifiers", 0i32) is .Some((c, v)) && v is .Array { items } {
         for k in 0..items.len() {
@@ -86,6 +89,7 @@ priv fn load_food_buff(roots: ArkMapRoots, package: str) -> FoodBuff needs { std
                 else if name == "SpeedToAdd" { over = cooked_f32(p.value) ?? 0.0f32 }
             }
             if status.ends_with("::MeleeDamageMultiplier") { buff.melee_add = amount }
+            else if status.ends_with("::SpeedMultiplier") { buff.speed_add = amount }
             else if over > 0.0f32 && status.ends_with("::Health") { buff.health_per_sec = amount / over }
             else if over > 0.0f32 && status.ends_with("::Stamina") { buff.stamina_per_sec = amount / over }
         }
@@ -116,10 +120,32 @@ fn ArkServer.buff_of_item(mut srv: ArkServer, kind: u16) -> Option<u64> needs { 
     found
 }
 
+/// The cooked buff at `package` (a damage type's `BuffToGiveVictimCharacter`), read the first time.
+/// @derived cooked UShooterDamageType BuffToGiveVictimCharacter
+pub fn ArkServer.buff_of_class(mut srv: ArkServer, package: str) -> Option<u64> needs { std.sys.Fs } {
+    for i in 0..srv.food_buffs.cooked.len() {
+        if srv.food_buffs.cooked[i].package == package { return .Some(i) }
+    }
+    let buff = load_food_buff(srv.dino_registry.roots.clone(), package.clone())
+    if buff.seconds <= 0.0f32 { return .None }
+    srv.food_buffs.cooked.push(move buff)
+    .Some(srv.food_buffs.cooked.len() - 1u64)
+}
+
 /// Survivor `ai` used one `kind`: its buff starts, or starts over, and ends the ones it cancels.
 /// @derived ShooterGameServer.pdb UPrimalItem::Use APrimalBuff::StaticAddBuff (0x0042e8f0) bAddResetsBuffTime
 pub fn ArkServer.give_item_buff(mut srv: ArkServer, ai: u64, kind: u16) needs { std.sys.Fs } {
     let .Some(buff) = srv.buff_of_item(kind) else { return }
+    srv.give_buff(ai, buff)
+}
+
+/// Loaded buff `buff` starts on `ai`, or starts over, and ends the ones it cancels.
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x0042e8f0) bAddResetsBuffTime
+pub fn ArkServer.give_buff(mut srv: ArkServer, ai: u64, buff: u64) {
+    if ai >= srv.gameplay.len() { return }
+    if srv.food_buffs.cooked[buff].speed_add != 0.0f32 {
+        srv.gameplay.buff_speed[ai] = std.f32.max(1.0f32 + srv.food_buffs.cooked[buff].speed_add, 0.0f32)
+    }
     let waiting = std.mem.take(mut srv.food_buffs.active)
     for i in 0..waiting.len() {
         let other = waiting[i]
@@ -144,7 +170,10 @@ pub fn ArkServer.step_food_buffs(mut srv: ArkServer, dt: f32) {
     for i in 0..waiting.len() {
         let on = waiting[i]
         let ai = on.actor
-        if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        if ai >= srv.gameplay.len() || ai >= srv.actors.len() { continue }
+        let slows = srv.food_buffs.cooked[on.buff].speed_add != 0.0f32
+        if slows && (srv.gameplay.is_dead[ai] != 0u8 || on.left <= dt) { srv.gameplay.buff_speed[ai] = 1.0f32 }
+        if srv.gameplay.is_dead[ai] != 0u8 { continue }
         let step = std.f32.min(dt, on.left)
         let health = srv.food_buffs.cooked[on.buff].health_per_sec * step
         let stamina = srv.food_buffs.cooked[on.buff].stamina_per_sec * step

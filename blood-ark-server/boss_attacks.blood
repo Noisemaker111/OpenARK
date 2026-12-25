@@ -1,0 +1,393 @@
+/// The attack states a creature runs beside its swing: the Broodmother's web and acid sprays and
+/// her egg-laid spiders. Every number is the cooked attack state, montage and projectile.
+namespace blood_ark_server
+
+/// One cooked attack state of one species, read the first time it is used.
+/// @derived cooked FDinoAttackInfo AttackStateTypeClass, ProjectileClass, AttackAnimations; PrimalAIStateDinoSpiderRangedWebState, ...AcidState, ...Minions class defaults
+struct SpecialAttack {
+    species: u16
+    slot: u8
+    usable: bool
+    /// The montage, and the custom anim notify inside it that does the work.
+    length: f32
+    start: f32
+    window: f32
+    /// Socket relative to the creature: x ahead, y right, z up.
+    muzzle: Vec3
+    /// Sprays: the projectile's profile, the pause between two, and the web's lead and spread.
+    profile: u64
+    every: f32
+    lead: f32
+    aim_lift: f32
+    spread_pitch: f32
+    spread_yaw: f32
+    /// Eggs.
+    minion: u16
+    lays: u32
+    max_alive: u32
+    max_total: u32
+    level: i32
+    batch: u32
+    cooldown: f32
+    jitter: Vec3
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoRangedState::TickAnimationState
+@derive(Copy)
+struct Cast {
+    actor: u64
+    attack: u64
+    secs: f32
+    next: f32
+    laid: bool
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions SpawnedMinions, RemainingMinionBatchCount, LastBatchTime
+struct Brood {
+    mother: u64
+    minions: Vec<u64>
+    batch_left: u32
+    last_batch: f64
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAIState instances of each AI controller
+pub struct BossAttacks {
+    known: Vec<SpecialAttack>
+    casts: Vec<Cast>
+    broods: Vec<Brood>
+    pub sprayed: u64
+    pub laid: u64
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAIState instances, none running at start
+pub fn BossAttacks.new() -> BossAttacks {
+    BossAttacks { known: Vec.new<SpecialAttack>(), casts: Vec.new<Cast>(), broods: Vec.new<Brood>(), sprayed: 0u64, laid: 0u64 }
+}
+
+/// The value of `field` in the class's `AttackInfos[slot]`.
+/// @derived cooked APrimalDinoCharacter::AttackInfos
+priv fn attack_field(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
+    let .Some((c, v)) = chain_value(chain, "AttackInfos", 0i32) else { return "" }
+    let .Array { items } = v else { return "" }
+    if slot.to_u64() >= items.len() { return "" }
+    let .Struct { props } = items[slot.to_u64()] else { return "" }
+    for j in 0..props.props.len() {
+        if chain[c].pkg.name(props.props[j].name) != field { continue }
+        return match props.props[j].value {
+            .Object { index } => import_package_path(chain[c].pkg, index),
+            .Array { items: inner } => if inner.is_empty() { "" } else {
+                if inner[0] is .Object { index } { import_package_path(chain[c].pkg, index) } else { "" }
+            },
+            _ => "",
+        }
+    }
+    ""
+}
+
+/// When in `montage` the notify `event` begins, how long it lasts, and the montage's length.
+/// @derived cooked UAnimMontage SequenceLength, Notifies[NotifyName, DisplayTime, Duration]
+priv fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f32) needs { std.sys.Fs } {
+    let none = (0.0f32, 0.0f32, 0.0f32)
+    let .Some(raw) = read_cooked_package(roots, montage) else { return none }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return none }
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let length = 0.0f32
+        let start = -1.0f32
+        let window = 0.0f32
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = pkg.name(p.name)
+            if name == "SequenceLength" { length = cooked_f32(p.value) ?? 0.0f32 }
+            if name != "Notifies" { continue }
+            let .Array { items } = p.value else { continue }
+            for k in 0..items.len() {
+                let .Struct { props: notify } = items[k] else { continue }
+                let ours = false
+                let at = 0.0f32
+                let lasts = 0.0f32
+                for n in 0..notify.props.len() {
+                    let f = notify.props[n]
+                    let field = pkg.name(f.name)
+                    if field == "NotifyName" && f.value is .Name { v } { ours = pkg.name(v) == event }
+                    if field == "DisplayTime" { at = cooked_f32(f.value) ?? 0.0f32 }
+                    if field == "Duration" { lasts = cooked_f32(f.value) ?? 0.0f32 }
+                }
+                if ours { start = at; window = lasts }
+            }
+        }
+        if start >= 0.0f32 { return (start, window, length) }
+    }
+    none
+}
+
+/// @derived cooked attack state defaults (PrimalEarth/CoreAI/DinoAttackStateSpiderWebWide, ...Acid, ...Minions_Spider)
+priv fn chain_name(chain: Vec<ChainLink>, prop: str) -> str {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return "" }
+    if v is .Name { v: n } { chain[c].pkg.name(n) } else { "" }
+}
+
+/// A cooked `UChar` or `Int32` default.
+/// @derived cooked PrimalAIStateDinoSpiderMinions MinionMaxCount, BatchCount, AbsoluteMaxMinions (UChar)
+priv fn cooked_count(chain: Vec<ChainLink>, prop: str) -> u32 {
+    let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return 0u32 }
+    match v { .Byte { v: b } => b.to_u32(), .I32 { v: n } => n.to_u32(), _ => 0u32 }
+}
+
+/// @derived cooked PrimalEarth attack state, its montage, projectile and damage type
+priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind: u8) -> SpecialAttack needs { std.sys.Fs } {
+    let out = SpecialAttack {
+        species, slot, usable: false, length: 0.0f32, start: 0.0f32, window: 0.0f32, muzzle: Vec3.zero(),
+        profile: 0u64, every: 0.0f32, lead: 0.0f32, aim_lift: 0.0f32, spread_pitch: 0.0f32, spread_yaw: 0.0f32,
+        minion: 0u16, lays: 0u32, max_alive: 0u32, max_total: 0u32, level: 1i32, batch: 0u32, cooldown: 0.0f32, jitter: Vec3.zero(),
+    }
+    let .Some(asset) = srv.dino_asset(species) else { return out }
+    let roots = srv.dino_registry.roots.clone()
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, asset.bp_package, mut body)
+    let state = Vec.new<ChainLink>()
+    push_class_chain(roots, attack_field(body, slot, "AttackStateTypeClass"), mut state)
+    let (start, window, length) = montage_window(roots, attack_field(body, slot, "AttackAnimations"), chain_name(state, "AnimationCustomName"))
+    if length <= 0.0f32 { return out }
+    out.start = start
+    out.window = window
+    out.length = length
+    let socket = if kind == SPECIAL_SPRAY { chain_name(state, "SprayStartSocket") } else { chain_name(state, "EggSocket") }
+    if load_rig_pose(roots, asset.bp_package) is .Some(rig) {
+        out.muzzle = rig.socket(socket) ?? Vec3.zero()
+    }
+    if kind == SPECIAL_SPRAY {
+        let (profile, buff) = load_creature_profile(roots, 0x8000_0000u32 | (species.to_u32() << 8u32) | slot.to_u32(), attack_field(body, slot, "ProjectileClass"))
+        if !profile.usable { return out }
+        if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
+        out.profile = srv.ranged.profiles.len()
+        srv.ranged.profiles.push(move profile)
+        out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, 0.1f32)
+        out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
+        out.spread_yaw = chain_f32(state, "SpreadOffset", 0i32, 0.0f32)
+        out.lead = chain_f32(state, "LeadTime", 0i32, 0.0f32)
+        if chain_value(state, "CharacterTargetLocOffset", 0i32) is .Some((_, v)) {
+            out.aim_lift = (cooked_vec3(v) ?? Vec3.zero()).z
+        }
+    } else {
+        let package = chain_object(state, "MinionCharacterTypeClass")
+        if package.is_empty() { return out }
+        let stem = for i in 0..package.len() {
+            if package.byte(package.len() - 1u64 - i) == 47u8 { break package.len() - i }
+        } else { 0u64 }
+        let class_name = "${package[stem..package.len()]}_C"
+        if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move package) }
+        let .Some(minion) = srv.ensure_dino_species(class_name) else { return out }
+        out.minion = minion
+        out.lays = cooked_count(state, "NumMinionsToSpawn")
+        out.max_alive = cooked_count(state, "MinionMaxCount")
+        out.max_total = cooked_count(state, "AbsoluteMaxMinions")
+        out.level = cooked_count(state, "OverrideMinionBaseLevel").to_i32()
+        out.batch = cooked_count(state, "BatchCount")
+        out.cooldown = chain_f32(state, "BatchMinionCoolDown", 0i32, 0.0f32)
+        if chain_value(state, "SpawnRandomOffset", 0i32) is .Some((_, v)) { out.jitter = cooked_vec3(v) ?? Vec3.zero() }
+    }
+    out.usable = true
+    out
+}
+
+/// Reads the attack states `species` can pick, when its cooked content loads: the simulation tick
+/// itself reads no files.
+/// @derived ShooterGameServer.pdb UPrimalAIState of each AttackStateTypeClass, created once per controller
+pub fn ArkServer.load_attack_states(mut srv: ArkServer, species: u16, ai: Option<DinoAi>) needs { std.sys.Fs } {
+    let .Some(a) = ai else { return }
+    for k in 0..a.attack_count.to_u64() {
+        let kind = a.attacks[k].special
+        if kind == SPECIAL_NONE { continue }
+        let read = srv.read_special(species, a.attacks[k].slot, kind)
+        if !read.usable { srv.not_1to1("attack-state:$species:${a.attacks[k].slot}", "its cooked attack state could not be read; the attack is skipped") }
+        srv.bosses.specials.known.push(move read)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AttackInfos AttackStateTypeClass of this species
+priv fn ArkServer.special_attack(srv: ArkServer, species: u16, slot: u8) -> Option<u64> {
+    for i in 0..srv.bosses.specials.known.len() {
+        if srv.bosses.specials.known[i].species == species && srv.bosses.specials.known[i].slot == slot && srv.bosses.specials.known[i].usable { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::OnTick minion list, dead ones dropped
+priv fn ArkServer.brood_of(mut srv: ArkServer, mother: u64, batch: u32, cooldown: f32) -> u64 {
+    for i in 0..srv.bosses.specials.broods.len() {
+        if srv.bosses.specials.broods[i].mother == mother { return i }
+    }
+    srv.bosses.specials.broods.push(Brood { mother, minions: Vec.new<u64>(), batch_left: batch, last_batch: -cooldown.to_f64() })
+    srv.bosses.specials.broods.len() - 1u64
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::EndAnimationState living SpawnedMinions
+priv fn ArkServer.living_minions(srv: ArkServer, b: u64) -> u32 {
+    let alive = 0u32
+    for k in 0..srv.bosses.specials.broods[b].minions.len() {
+        let m = srv.bosses.specials.broods[b].minions[k]
+        if m < srv.gameplay.len() && srv.gameplay.is_dead[m] == 0u8 { alive += 1u32 }
+    }
+    alive
+}
+
+/// Whether eggs may be laid now: a batch of uses, then the cooled-down wait, and room for more.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::CanUseState (0x00412180)
+priv fn ArkServer.may_lay(mut srv: ArkServer, mother: u64, s: u64) -> bool {
+    let batch = srv.bosses.specials.known[s].batch
+    let cooldown = srv.bosses.specials.known[s].cooldown
+    let b = srv.brood_of(mother, batch, cooldown)
+    let now = srv.world_time_secs()
+    if srv.bosses.specials.broods[b].batch_left == 0u32 || srv.bosses.specials.broods[b].last_batch + cooldown.to_f64() >= now { return false }
+    let alive = srv.living_minions(b)
+    srv.bosses.specials.broods[b].batch_left = srv.bosses.specials.broods[b].batch_left - 1u32
+    if srv.bosses.specials.broods[b].batch_left == 0u32 {
+        srv.bosses.specials.broods[b].batch_left = batch
+        srv.bosses.specials.broods[b].last_batch = now
+    }
+    alive < srv.bosses.specials.known[s].max_alive
+}
+
+/// @derived UE4.5 USkeletalMeshComponent::GetSocketLocation under the actor's yaw
+priv fn ArkServer.muzzle_of(srv: ArkServer, i: u64, local: Vec3) -> Vec3 {
+    let rad = srv.actors.yaw[i] * (std.f32.PI / 180.0f32)
+    let c = std.f32.cos(rad)
+    let s = std.f32.sin(rad)
+    Vec3.new(srv.actors.px[i] + c * local.x - s * local.y, srv.actors.py[i] + s * local.x + c * local.y, srv.actors.pz[i] + local.z)
+}
+
+/// The new creatures hunt whom their mother hunts.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::EndAnimationState (0x00412fd0): TargetingTeam, AbsoluteBaseLevel, TamedProcessOrder
+priv fn ArkServer.lay_eggs(mut srv: ArkServer, mother: u64, s: u64, seed: u32) {
+    let at = srv.muzzle_of(mother, srv.bosses.specials.known[s].muzzle)
+    let jitter = srv.bosses.specials.known[s].jitter
+    let b = srv.brood_of(mother, srv.bosses.specials.known[s].batch, srv.bosses.specials.known[s].cooldown)
+    let alive = srv.living_minions(b)
+    for n in 0..srv.bosses.specials.known[s].lays {
+        if alive >= srv.bosses.specials.known[s].max_total { break }
+        let roll = seed.wrapping_add(n.wrapping_mul(2246822519u32))
+        let spot = Vec3.new(
+            at.x + jitter.x * (ai_hash_f32(roll) * 2.0f32 - 1.0f32),
+            at.y + jitter.y * (ai_hash_f32(roll.wrapping_add(1u32)) * 2.0f32 - 1.0f32),
+            at.z + jitter.z * (ai_hash_f32(roll.wrapping_add(2u32)) * 2.0f32 - 1.0f32),
+        )
+        let m = srv.spawn_wild_dino(srv.bosses.specials.known[s].minion, spot, spot.z - 100_000.0f32, srv.bosses.specials.known[s].level, srv.actors.yaw[mother])
+        srv.gameplay.targeting_team[m] = srv.gameplay.targeting_team[mother]
+        srv.gameplay.target_actor_idx[m] = srv.gameplay.target_actor_idx[mother]
+        if srv.gameplay.target_actor_idx[m] >= 0i32 { srv.gameplay.ai_state[m] = AI_STATE_AGGRO_CHASE }
+        srv.bosses.specials.broods[b].minions.push(m)
+        srv.bosses.specials.laid += 1u64
+        alive += 1u32
+    }
+}
+
+/// @derived UE4.5 FVector::RotateAngleAxis (Rodrigues)
+priv fn turned(v: Vec3, k: Vec3, angle: f32) -> Vec3 {
+    let c = std.f32.cos(angle)
+    let s = std.f32.sin(angle)
+    let cross = Vec3.new(k.y * v.z - k.z * v.y, k.z * v.x - k.x * v.z, k.x * v.y - k.y * v.x)
+    v.scale(c).add(cross.scale(s)).add(k.scale(k.dot(v) * (1.0f32 - c)))
+}
+
+/// The web spray's scatter: an ellipse `pitch` by `yaw` radians around the aim.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState::TickAnimationState (0x00418f50): FRandomStream fractions, acos, fmod by the ellipse radius, RotateAngleAxis right then forward
+priv fn scattered(dir: Vec3, pitch: f32, yaw: f32, f1: f32, f2: f32) -> Vec3 {
+    if !(pitch > 0.0f32 && yaw > 0.0f32) { return dir }
+    let around = 2.0f32 * std.f32.PI * f1
+    let cz = std.f32.max(std.f32.min(2.0f32 * f2 - 1.0f32, 1.0f32), -1.0f32)
+    let polar = std.f32.atan2(std.f32.sqrt(1.0f32 - cz * cz), cz)
+    let a = std.f32.cos(around) / pitch
+    let b = std.f32.sin(around) / yaw
+    let radius = std.f32.sqrt(1.0f32 / (a * a + b * b))
+    for _ in 0..1024 {
+        if polar < radius { break }
+        polar -= radius
+    }
+    let heading = std.f32.atan2(dir.y, dir.x)
+    let right = Vec3.new(-std.f32.sin(heading), std.f32.cos(heading), 0.0f32)
+    turned(turned(dir, right, polar), dir, around)
+}
+
+/// One projectile of a spray, at the target: the web leads it and scatters, the acid aims.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoRangedState::FindDirectionToLeadTarget, APrimalDinoCharacter::FireProjectile
+priv fn ArkServer.spit(mut srv: ArkServer, i: u64, s: u64, seed: u32) {
+    let target = srv.gameplay.target_actor_idx[i]
+    if target < 0i32 || target.to_u64() >= srv.actors.len() { return }
+    let t = target.to_u64()
+    let p = srv.bosses.specials.known[s].profile
+    let stats = srv.ranged.profiles[p].stats
+    let from = srv.muzzle_of(i, srv.bosses.specials.known[s].muzzle)
+    let (center, _) = srv.body_of(t)
+    let aim = center.add(Vec3.new(0.0f32, 0.0f32, srv.bosses.specials.known[s].aim_lift))
+    let lead = srv.bosses.specials.known[s].lead
+    if lead > 0.0f32 && stats.speed_max > 0.0f32 {
+        let flight = std.f32.sqrt(aim.sub(from).len_sq()) / stats.speed_max
+        aim = aim.add(Vec3.new(srv.actors.vx[t], srv.actors.vy[t], srv.actors.vz[t]).scale(flight * lead))
+    }
+    let ray = aim.sub(from)
+    let len = std.f32.sqrt(ray.len_sq())
+    if len <= 1.0f32 { return }
+    let dir = scattered(ray.scale(1.0f32 / len), srv.bosses.specials.known[s].spread_pitch, srv.bosses.specials.known[s].spread_yaw, ai_hash_f32(seed), ai_hash_f32(seed.wrapping_add(7919u32)))
+    let package = srv.ranged.profiles[p].projectile_package.clone()
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.ranged.launched += 1u64
+    srv.bosses.specials.sprayed += 1u64
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
+    srv.ranged.projectiles.push(LiveProjectile { owner: i, profile: p, pos: from, vel: dir.scale(stats.speed_max), left: stats.life_secs, guid, archetype, from_structure: 0u32 })
+}
+
+/// Starts the attack state the AI picked, unless its own rules refuse it now.
+/// @derived ShooterGameServer.pdb UPrimalAIState::CanUseState, APrimalDinoCharacter::DoAttack
+priv fn ArkServer.begin_cast(mut srv: ArkServer, i: u64) {
+    let k = srv.gameplay.cast_slot[i].to_u64() - 1u64
+    srv.gameplay.cast_slot[i] = 0u8
+    if srv.gameplay.is_dead[i] != 0u8 { return }
+    let attack = srv.gameplay.ai[i].attacks[k]
+    let found = srv.special_attack(srv.gameplay.species_id[i], attack.slot)
+    let s = found ?? 0u64
+    if found is .None || (attack.special == SPECIAL_MINIONS && !srv.may_lay(i, s)) {
+        // Stock never weighs a state that cannot be used: the AI picks another at once.
+        srv.gameplay.swing[i] = 0u32
+        srv.gameplay.attack_cooldown[i] = 0.0f32
+        srv.gameplay.attack_ready[i][k] = 1.0f32
+        return
+    }
+    let length = srv.bosses.specials.known[s].length
+    srv.gameplay.cast_left[i] = length
+    srv.gameplay.attack_cooldown[i] = length
+    srv.bosses.specials.casts.push(Cast { actor: i, attack: s, secs: 0.0f32, next: 0.0f32, laid: false })
+}
+
+/// Starts waiting attack states and runs the ones under way.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoRangedState::TickAnimationState, UPrimalAIStateDinoSpiderMinions::EndAnimationState
+pub fn ArkServer.step_boss_attacks(mut srv: ArkServer, dt: f32) {
+    for i in 0..srv.gameplay.len() {
+        if srv.gameplay.cast_slot[i] != 0u8 { srv.begin_cast(i) }
+    }
+    let running = std.mem.take(mut srv.bosses.specials.casts)
+    for n in 0..running.len() {
+        let cast = running[n]
+        let i = cast.actor
+        if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 { continue }
+        cast.secs += dt
+        let s = cast.attack
+        srv.gameplay.cast_left[i] = std.f32.max(srv.bosses.specials.known[s].length - cast.secs, 0.0f32)
+        let target = srv.gameplay.target_actor_idx[i]
+        if target >= 0i32 && target.to_u64() < srv.actors.len() {
+            let t = target.to_u64()
+            srv.actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(srv.actors.py[t] - srv.actors.py[i], srv.actors.px[t] - srv.actors.px[i]) * (180.0f32 / std.f32.PI), 360.0f32)
+        }
+        let start = srv.bosses.specials.known[s].start
+        let seed = i.to_u32().wrapping_mul(2654435761u32) ^ (srv.world_time_secs() * 1000.0).to_u64().to_u32()
+        if srv.bosses.specials.known[s].lays > 0u32 {
+            if !cast.laid && cast.secs >= start { srv.lay_eggs(i, s, seed); cast.laid = true }
+        } else if cast.secs >= start && cast.secs <= start + srv.bosses.specials.known[s].window && cast.secs >= cast.next {
+            srv.spit(i, s, seed)
+            cast.next = cast.secs + srv.bosses.specials.known[s].every
+        }
+        if cast.secs < srv.bosses.specials.known[s].length { srv.bosses.specials.casts.push(cast) }
+    }
+}
