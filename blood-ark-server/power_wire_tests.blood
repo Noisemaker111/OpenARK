@@ -88,6 +88,8 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         let far = place_at(mut srv, ai, "IceBox_C", Vec3.new(gx - 2400.0f32, gy, gz))
         let .Some(spec) = srv.devices[srv.structures.structures[turret].kind.to_u64()].turret else { assert false; return }
         assert spec.damage == 77.0f32 && spec.bullets == 1u32 && spec.interval == 0.35f32
+        // A stock client will not hold a turret item that arrives worn out.
+        assert item_max_durability(structure_spec(cooked_kind("StructureTurretBaseBP_C")).item_kind) == 100.0f32
 
         let (gas, _, _) = srv.inventories[ai].add_item(ITEM_GASOLINE, 2u32, -1i32)
         let (ammo, _, _) = srv.inventories[ai].add_item(spec.ammo_kind, 20u32, -1i32)
@@ -117,6 +119,8 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         // The fridge has no switch: it runs while a junction within 10 m supplies it.
         assert srv.structures.structures[fridge].processor.active
         assert !srv.structures.structures[far].processor.active
+        // Stock offers "Turn On" only on a device it was told is powered.
+        assert srv.structures.structures[turret].processor.powered && !srv.structures.structures[far].processor.powered
 
         // Switch the turret on, wild dinos only, far range.
         for use_idx in [MULTI_USE_TOGGLE_CONTAINER, MULTI_USE_TURRET_AI + 3i32, MULTI_USE_TURRET_RANGE + 2i32] {

@@ -317,7 +317,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
             let guid = srv.structures.structures[si].inv_guid
             srv.refresh_container_viewers(guid, .None)
         }
-        if srv.structures.structures[si].processor.has_fuel != had_fuel { srv.multicast_has_fuel(si) }
+        if srv.structures.structures[si].processor.has_fuel != had_fuel { srv.multicast_structure_flag(si, "bHasFuel") }
     }
 }
 

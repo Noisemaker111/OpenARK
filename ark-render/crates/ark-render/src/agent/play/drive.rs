@@ -328,7 +328,11 @@ pub(super) fn menu(pc: *mut c_void, path: &str) -> AgentResponse {
 
 /// The category `APrimalDinoCharacter::ClientMultiUse` opens for a submenu entry (0x15aea is
 /// back; then behavior, ordering groups, options, harvest and their own submenus).
-fn submenu_category(use_index: i32) -> Option<i32> {
+/// `APrimalStructureTurret::ClientMultiUse` opens range, targeting, warning and copy settings.
+fn submenu_category(use_index: i32, turret: bool) -> Option<i32> {
+    if turret {
+        return [(0x15aea, 0), (0x15aec, 0x66), (0x15aed, 0x67), (0x15aee, 0x65), (0x15aef, 0x71)].into_iter().find_map(|(i, c)| (i == use_index).then_some(c));
+    }
     const OPENS: [i32; 16] = [0, 101, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 1111, 112, 112, 113];
     usize::try_from(use_index - 0x15aea).ok().and_then(|i| OPENS.get(i).copied())
 }
@@ -351,7 +355,8 @@ fn pick(pc: *mut c_void, actor: usize, label: &str) -> Result<String, String> {
     }
     // A submenu opener: stock `ClientMultiUse` switches the category only while the radial
     // widget holds a target, so with no radial up set it here.
-    if let Some(category) = submenu_category(one.use_index) {
+    let turret = actor_row(actor, None)["class"].as_str().is_some_and(|c| c.contains("Turret"));
+    if let Some(category) = submenu_category(one.use_index, turret) {
         crate::wheel::game::set_wheel_category(pc, category);
     }
     Ok(format!("{:?} (use index {})", one.label, one.use_index))

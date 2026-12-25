@@ -114,6 +114,7 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
         let _ = layout.set_by_name(mut vals, "MaxItemCount", .Int32 { v: if capacity > 0i32 { capacity } else { 0i32 } })
         let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: s.processor.active })
         let _ = layout.set_by_name(mut vals, "bHasFuel", .Bool { v: s.processor.has_fuel })
+        let _ = layout.set_by_name(mut vals, "bIsPowered", .Bool { v: s.processor.powered })
     }
     vals
 }

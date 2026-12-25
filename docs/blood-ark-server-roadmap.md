@@ -198,7 +198,12 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Fixed, with a wire test: a planted seed showed no plant. A crop plot now sends its crop state (`PlantedCrop`, `CurrentCropPhase`, water and fertilizer amounts, the watered/seeded/fruit flags), and a hook on the stock client saw it build the plant’s mesh from the seed’s cooked growth phases.
 - Fixed, with a wire test: drinking from a waterskin, jar or canteen did nothing on land, and using one inside a crop plot did not water it. In stock a skin filled in the sea took the survivor’s water from 48 to 100, and another watered the plot before the seed went in (`rig.ts drive` step `use:item=<name>`).
 - Not tried against stock: a crop growing to fruit (hours at normal speed; the server has no crop growth multiplier yet).
-- Not tried against stock: the stance, targeting-range, follow-distance and add-to-group submenus (the harness cannot open them yet), harvest settings and options, whether the outlet powers a device (the harness could not put an auto turret in the survivor's hands), tribe ranks and alliances (the harness cannot click inside the tribe screen), greenhouses, the ARK data screen (no way to reach an Obelisk), and everything else in the newer waves.
+- Fixed: an Auto Turret would not go into the survivor's hands. Its item wears, and the server granted it with no durability; turret items now carry their cooked 100.
+- Fixed, with a wire test: a turret on a live outlet offered no "Turn On". The server never told the client it was powered (`bIsPowered`).
+- Fixed: the turret's targeting, range and warning submenus did not open (the server now answers the pick), and its ammo count stayed stale while it fired.
+- Seen working: generator, outlet, turret switched on, set to "Only Wild Creatures", killing Dodos and using Advanced Rifle Bullets.
+- Open: the headless client did not snap cables and outlets itself while placing; the server moves them onto the nearest point within 1.5 m, which does not always join the run you meant.
+- Not tried against stock: the stance, targeting-range, follow-distance and add-to-group submenus (the harness cannot open them yet), harvest settings and options, tribe ranks and alliances (the harness cannot click inside the tribe screen), greenhouses, the ARK data screen (no way to reach an Obelisk), and everything else in the newer waves.
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.

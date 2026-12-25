@@ -116,11 +116,13 @@ type Station = { item: number; role: number; className: string; path: string; co
 const stations: Station[] = [];
 const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
   const text = await dump(item);
+  // A stock client refuses to use an item whose durability is cooked on but sent as zero.
+  const wears = value(text, "bUseItemDurability");
   return {
     path: `${item}.${item.split("/").pop()}_C`,
     weight: Number(value(text, "BaseItemWeight") ?? 0),
     stack: Number(value(text, "MaxItemQuantity") ?? 1),
-    slot, family, armor: 0, durability: family && value(text, "bUseItemDurability") !== "false" ? stat(text, 2) : 0, hypo: 0, hyper: 0,
+    slot, family, armor: 0, durability: wears === "true" ? stat(text, 2) || 100 : family && wears !== "false" ? stat(text, 2) : 0, hypo: 0, hyper: 0,
   };
 };
 /** The inventory component variable, declared on the Blueprint or one of its parents (water taps). */
@@ -180,8 +182,6 @@ async function farmItem(path: string): Promise<number> {
   const known = kindOfPath.get(path) ?? handKinds.get(path);
   if (known) return known;
   const row = await itemRow(path);
-  const text = await dump(path);
-  if (value(text, "bUseItemDurability") === "true") row.durability = stat(text, 2) || 100;
   kindOfPath.set(path, first + rows.length);
   rows.push(row);
   return first + rows.length - 1;
@@ -259,7 +259,6 @@ for (const path of [...lootItems].sort()) {
     const armor = stat(text, 1);
     if (slot >= 0 && armor > 0) Object.assign(row, { slot, armor, hypo: stat(text, 5), hyper: stat(text, 7) });
   }
-  if (value(text, "bUseItemDurability") === "true") row.durability = stat(text, 2) || 100;
   rows.push(row);
 }
 

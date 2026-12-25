@@ -284,8 +284,16 @@ pub fn ArkServer.step_power_grid(mut srv: ArkServer, dt: f32) {
             if w.owner_tribe_id == s.owner_tribe_id && Vec3.new(w.x - s.x, w.y - s.y, w.z - s.z).len_sq() <= reach * reach { break true }
         } else { false }
         // A toggled device stays as its owner left it while powered; the rest run whenever powered.
-        let active = powered && (!srv.devices[k].can_toggle || s.processor.active)
-        if active != s.processor.active {
+        let was_powered = s.processor.powered
+        let was_active = s.processor.active
+        let kind = s.kind
+        let active = powered && (!srv.devices[k].can_toggle || was_active)
+        if powered != was_powered {
+            srv.structures.structures[i].processor.powered = powered
+            srv.log_net("[net-struct] structure $i kind=$kind powered=$powered outlets=${junctions.len()}")
+            srv.multicast_structure_flag(i, "bIsPowered")
+        }
+        if active != was_active {
             srv.structures.structures[i].processor.active = active
             srv.structures.rep_revision += 1u64
         }
@@ -357,20 +365,21 @@ priv fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
     }
     state.cooldown = spec.interval
     srv.structures.structures[si].turret = state
-    if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+    // Committed, so whoever has the turret open watches the rounds go.
+    if srv.copy_inventory(.Structure { i: si }) is .Some(inv) {
         let _ = inv.consume_kind(spec.ammo_kind, spec.bullets)
-        srv.structures.structures[si].inventory = .Some(move inv)
+        srv.commit_inventory(.Structure { i: si }, move inv, .None, false)
     }
     // A hit with no bone: saddle or worn armor takes its share, and worn pieces wear at the tick's end.
     let dealt = armor_reduce(mut srv.gameplay, victim, spec.damage)
     let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, -1i32, dealt, 0.0f32)
     srv.total_tek_turret_shots += 1u64
-    srv.refresh_inventory(.Structure { i: si }, .None)
 }
 
 /// Turning a powered device on or off, and the turret's settings. False leaves the use to others.
-/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse, APrimalStructureItemContainer::TryMultiUse (0x009ae320)
-pub fn ArkServer.device_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+/// Stock answers an accepted pick with `ClientDoMultiUse`; a turret's submenus only open on that answer.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse, APrimalStructureItemContainer::TryMultiUse (0x009ae320), AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460)
+pub fn ArkServer.device_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
     let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
     let .Some(si) = found else { return false }
     let s = srv.structures.structures[si]
@@ -390,11 +399,19 @@ pub fn ArkServer.device_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGu
         srv.structures.structures[si].turret.ai = (use_idx - MULTI_USE_TURRET_AI).to_u8()
     } else if srv.devices[k].turret.is_some() && use_idx == MULTI_USE_TURRET_COPY_SETTINGS {
         srv.copy_turret_settings(si, team, steam)
-    } else {
+    } else if srv.devices[k].turret.is_none() || !is_turret_client_pick(use_idx) {
         return false
     }
     srv.structures.rep_revision += 1u64
+    let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: target }, .Int32 { v: use_idx }])
     true
+}
+
+/// Picks the client carries out itself: back, range, targeting, warning and copy-setting submenus,
+/// the copy range display, the pin screens and the Blueprint's "Set Targeting Options".
+/// @derived ShooterGame.pdb APrimalStructureTurret::ClientMultiUse, PrimalEarth StructureTurretBaseBP BPGetMultiUseEntries
+priv fn is_turret_client_pick(use_idx: i32) -> bool {
+    (use_idx >= 0x15abbi32 && use_idx <= 0x15abdi32) || (use_idx >= 0x15aeai32 && use_idx <= 0x15aefi32 && use_idx != 0x15aebi32) || use_idx == 55826i32
 }
 
 /// Gives every friendly turret in range this one's targeting, range, warning and on/off state.
