@@ -1,4 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 34b).
+/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 35d).
  * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
  * hermetic across Linux and Windows without system GPU dev packages.
  * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU
@@ -4340,7 +4340,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 ao0[21 * 4 + 1] = (float)hh / 64.0f;
                 ao0[21 * 4 + 2] = 0.085f; /* [PostProcessQuality@2] r.AmbientOcclusionRadiusScale=1.5 */
                 ao0[21 * 4 + 3] = aspect;
-                ao0[22 * 4 + 0] = 1.0f;
+                ao0[22 * 4 + 0] = 1.21f;
                 ao0[22 * 4 + 2] = 0.0f;
                 ao0[23 * 4 + 3] = (proj_x > 0.1f ? proj_x : 1.0f);
                 /* World -> View 3x3 basis columns (cb1[8], cb1[9], cb1[10]) */
@@ -4354,7 +4354,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             }
             if (g_host.basepass_ao_cb0) {
                 float ba0[24 * 4]; memset(ba0, 0, sizeof(ba0));
-                float ao_int = (g_host.pp_cfg_set && g_host.pp_cfg[16] > 0.05f) ? fminf(g_host.pp_cfg[16] * 0.65f, 1.0f) : 0.72f;
+                float ao_int = (g_host.pp_cfg_set && g_host.pp_cfg[16] > 0.05f) ? fminf(g_host.pp_cfg[16], 1.0f) : 0.72f;
                 ba0[23 * 4 + 2] = ao_int; /* AmbientOcclusionIntensity from Global_PostProcess_Blueprint_C */
                 g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.basepass_ao_cb0, 0, ba0, sizeof(ba0));
             }

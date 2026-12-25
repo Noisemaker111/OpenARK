@@ -161,7 +161,7 @@ static void ark_env_update_frame_cbs(
 
     /* TDynamicSkyLightDiffusePS: driven by Matinee SM4SkyLightMult (0.12) & SkyIBLIntensityMultiplier (0.47) */
     float sky_cb0[16]; memset(sky_cb0, 0, sizeof(sky_cb0));
-    sky_cb0[7] = fmaxf(0.14f, fminf(pp_sky_mult * pp_ibl_mult * 3.6f, 0.34f));
+    sky_cb0[7] = fmaxf(0.12f, fminf(pp_sky_mult * pp_ibl_mult * 2.8f, 0.30f));
     float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
     sky_cb1[46 * 4 + 3] = 1.0f;
     sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
