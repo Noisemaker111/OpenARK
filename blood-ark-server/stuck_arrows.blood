@@ -1,0 +1,111 @@
+/// Arrows that stuck where they hit: a survivor who stands at one takes it back.
+namespace blood_ark_server
+
+/// What an arrow Blueprint gives back.
+@derive(Copy, Eq, Show)
+pub struct ArrowPickup {
+    /// `ITEM_NONE` for a projectile that is not picked up.
+    pub kind: u16
+    pub radius: f32
+    pub quantity: u32
+    pub break_chance: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalProjectileArrow::APrimalProjectileArrow (0x0087f560) PickupItemClass null, PickUpRadius 30, PickUpQuantity 1
+pub fn ArrowPickup.native() -> ArrowPickup {
+    ArrowPickup { kind: ITEM_NONE, radius: 30.0f32, quantity: 1u32, break_chance: 0.0f32 }
+}
+
+/// @derived ShooterGame/Content ProjArrow_Bolt PickupItemClass, PickUpRadius, PickUpQuantity, PercentChanceToBreakOnImpact
+fn read_arrow_pickup(arrow: Vec<ChainLink>) -> ArrowPickup {
+    let out = ArrowPickup.native()
+    let item = chain_object(arrow, "PickupItemClass")
+    if item.is_empty() { return out }
+    out.kind = item_kind_for_package(item)
+    out.radius = chain_f32(arrow, "PickUpRadius", 0i32, out.radius)
+    if chain_value(arrow, "PickUpQuantity", 0i32) is .Some((_, .I32 { v })) && v > 0i32 { out.quantity = v.to_u32() }
+    out.break_chance = chain_f32(arrow, "PercentChanceToBreakOnImpact", 0i32, 0.0f32)
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub struct StuckArrow {
+    pub pickup: ArrowPickup
+    /// In the world, or from the body it stuck in.
+    pub at: Vec3
+    /// The row and id of the body it stuck in.
+    pub body: Option<(u64, u32)>
+    pub check_in: f32
+    pub left: f32
+}
+
+/// How often a stuck arrow looks for a survivor.
+/// @derived ShooterGameServer.pdb APrimalProjectileArrow::OnImpact_Implementation (0x0087f6e0) SetTimer(PickUpCheck, 0.25, looping)
+priv const PICKUP_CHECK_SECS: f32 = 0.25f32
+
+/// @derived ShooterGameServer.pdb APrimalProjectileArrow::OnImpact_Implementation (0x0087f6e0) PercentChanceToBreakOnImpact, AShooterProjectile::BeginPlay (0x00f15f00) SetLifeSpan(ProjectileLife)
+fn ArkServer.stick_arrow(mut srv: ArkServer, pickup: ArrowPickup, at: Vec3, actor: Option<u64>, left: f32) {
+    if pickup.kind == ITEM_NONE { return }
+    let seed = (srv.ranged.launched + 1u64).wrapping_mul(0x9E3779B97F4A7C15u64) ^ srv.tick_count
+    if pickup.break_chance > 0.0f32 && crate_frand(mut seed) < pickup.break_chance { return }
+    let (offset, body): (Vec3, Option<(u64, u32)>) = match actor {
+        .Some(j) => (at.sub(Vec3.new(srv.actors.px[j], srv.actors.py[j], srv.actors.pz[j])), .Some((j, srv.actors.actor_id[j])))
+        .None => (at, .None)
+    }
+    srv.ranged.stuck.push(StuckArrow { pickup, at: offset, body, check_in: PICKUP_CHECK_SECS, left })
+}
+
+/// Hands each stuck arrow to the nearest conscious survivor whose body its pickup sphere touches. One in a
+/// conscious creature or survivor waits, and one whose body is gone goes with it.
+/// @derived ShooterGameServer.pdb APrimalProjectileArrow::PickUpCheck_Implementation (0x0087f900), PickedUp_Implementation (0x00880180)
+fn ArkServer.step_stuck_arrows(mut srv: ArkServer, dt: f32) {
+    let i = 0u64
+    while i < srv.ranged.stuck.len() {
+        let arrow = srv.ranged.stuck[i]
+        arrow.left -= dt
+        arrow.check_in -= dt
+        let gone = arrow.left <= 0.0f32
+        // The timer runs on whole ticks; a rounding error must not cost it one.
+        if !gone && arrow.check_in <= 0.0001f32 {
+            arrow.check_in += PICKUP_CHECK_SECS
+            let at = arrow.at
+            let held = false
+            if arrow.body is .Some((j, id)) {
+                if j >= srv.actors.len() || srv.actors.actor_id[j] != id || srv.actors.mode[j] == MODE_NONE { gone = true } else {
+                    held = srv.gameplay.is_dead[j] == 0u8 && srv.gameplay.unconscious[j] == 0u8
+                    at = at.add(Vec3.new(srv.actors.px[j], srv.actors.py[j], srv.actors.pz[j]))
+                }
+            }
+            if !gone && !held && srv.survivor_at(at, arrow.pickup.radius) is .Some((pi, ai)) {
+                srv.grant_player_item_and_replicate(pi, ai, arrow.pickup.kind, arrow.pickup.quantity)
+                gone = true
+            }
+        }
+        if gone {
+            let _ = srv.ranged.stuck.swap_remove(i) catch { std.NotFound { .. } => break }
+            continue
+        }
+        srv.ranged.stuck[i] = arrow
+        i = i + 1u64
+    }
+}
+
+/// The conscious survivor nearest to `at` whose capsule a sphere of `radius` there touches.
+/// @derived ShooterGameServer.pdb APrimalProjectileArrow::PickUpCheck_Implementation (0x0087f900) UVictoryCore::OverlappingActors, IsConscious
+priv fn ArkServer.survivor_at(srv: ArkServer, at: Vec3, radius: f32) -> Option<(u64, u64)> {
+    let best: Option<(u64, u64)> = .None
+    let nearest = 1.0e9f32
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
+        let (center, shape) = srv.body_of(ai)
+        let away = at.sub(center)
+        let stem = std.f32.max(shape.half_height - shape.radius, 0.0f32)
+        let dz = away.z - std.f32.max(std.f32.min(away.z, stem), -stem)
+        let reach = radius + shape.radius
+        if away.x * away.x + away.y * away.y + dz * dz > reach * reach || away.len_sq() >= nearest { continue }
+        nearest = away.len_sq()
+        best = .Some((pi, ai))
+    }
+    best
+}

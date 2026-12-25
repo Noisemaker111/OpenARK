@@ -1,0 +1,62 @@
+/// Cooked physics volumes: which water, if any, a point is under.
+namespace blood_ark_server
+
+/// The volume with the highest priority at a point decides what is there: the island's caves lie inside
+/// the sea and are kept dry by theirs.
+@derive(Copy, Eq, Show)
+pub struct WaterVolume {
+    pub bounds: Aabb
+    pub surface_z: f32
+    pub priority: i32
+    pub wet: bool
+}
+
+/// A volume from its body's triangles.
+/// @derived ShooterGame/Content TheIsland `PhysicsVolume` brushes; native APhysicsVolume Priority 0
+fn physics_volume(tris: Vec<WorldTri>, facts: (bool, i32)) -> Option<WaterVolume> {
+    let bounds = Aabb.empty()
+    for i in 0..tris.len() {
+        bounds.grow_point(tris[i].v0)
+        bounds.grow_point(tris[i].v1)
+        bounds.grow_point(tris[i].v2)
+    }
+    let (wet, priority) = facts
+    if bounds.is_valid() { .Some(WaterVolume { bounds, surface_z: bounds.max.z, priority, wet }) } else { .None }
+}
+
+/// Whether a volume actor holds water, and its priority.
+/// @derived ShooterGame/Content TheIsland `PhysicsVolume` bWaterVolume, Priority
+fn read_volume_facts(hdr: UmapHeader, fd: std.os.Fd, file_len: u64, actor: i32, named_wet: bool) -> (bool, i32) needs { std.sys.Fs } {
+    if actor <= 0i32 || (actor - 1i32).to_u64() >= hdr.exports.len() { return (named_wet, 0i32) }
+    let exp = hdr.exports[(actor - 1i32).to_u64()]
+    if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || exp.serial_size >= 131072i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len { return (named_wet, 0i32) }
+    let data = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch { std.sys.IoError { .. } => return (named_wet, 0i32) }
+    let body = split_export_body(hdr, exp, data.view_of()) catch { UmapError { .. } => return (named_wet, 0i32) }
+    (named_wet || prop_bool(body.props, "bwatervolume") == .Some(true), prop_i32(body.props, data.view_of(), "priority") ?? 0i32)
+}
+
+/// Zero-allocation query for the active cooked water surface Z at `(x, y, z)` across cooked
+/// `APhysicsVolume` volumes and the map's ocean water plane (`BP_IslandWaterPlane`).
+/// @derived ShooterGameServer.pdb USceneComponent::UpdatePhysicsVolume highest Priority, AShooterCharacter::ServerCheckDrinkingWater_Implementation (0x00b95a80)
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.water_z_at(w: CollisionWorld, x: f32, y: f32, z: f32) -> Option<f32> {
+    let dry: Option<i32> = .None
+    for vi in 0..w.water_volumes.len() {
+        let vol = w.water_volumes[vi]
+        let b = vol.bounds
+        if vol.wet || x < b.min.x || x > b.max.x || y < b.min.y || y > b.max.y || z < b.min.z || z > b.max.z { continue }
+        if dry is .Some(p) && p >= vol.priority { continue }
+        dry = .Some(vol.priority)
+    }
+    let best: Option<f32> = .None
+    for vi in 0..w.water_volumes.len() {
+        let vol = w.water_volumes[vi]
+        let b = vol.bounds
+        if !vol.wet || x < b.min.x || x > b.max.x || y < b.min.y || y > b.max.y || z < b.min.z - 500.0f32 || z > vol.surface_z + 250.0f32 { continue }
+        if dry is .Some(p) && p > vol.priority { continue }
+        if best is .Some(top) && top >= vol.surface_z { continue }
+        best = .Some(vol.surface_z)
+    }
+    if best.is_none() && dry.is_none() && w.has_water_plane { return .Some(w.ocean_water_z) }
+    best
+}

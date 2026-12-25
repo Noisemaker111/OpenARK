@@ -2267,13 +2267,6 @@ pub fn LandscapeTile.new(origin: Vec3, scale_in: Vec3, move hf: PxHeightField) -
     LandscapeTile { origin, scale: Vec3 { x: sx, y: sy, z: sz }, world_bounds, hf: move hf, component_name: "" }
 }
 
-/// One cooked world-space water volume (`APhysicsVolume` with `bWaterVolume=true`).
-@derive(Copy, Eq, Show)
-pub struct WaterVolume {
-    pub bounds: Aabb
-    pub surface_z: f32
-}
-
 /// Combined world collision scene: landscape `PxHeightField` tile(s), cooked water volumes/ocean
 /// plane, and SAH BVH static meshes/structures.
 pub struct CollisionWorld {
@@ -2644,34 +2637,34 @@ pub fn CollisionWorld.sweep_sphere(w: CollisionWorld, start: Vec3, delta: Vec3, 
     w.sweep_capsule(start, delta, radius, 0.0f32, t_max)
 }
 
-/// Zero-allocation ground height query at `(x, y)` from probe height `probe_z`, combining
-/// exact terrain heightfield evaluation across all loaded tiles with a downward BVH raycast.
-/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+/// The highest landscape at `(x, y)` no higher than `ceiling`.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0) downward from `ceiling`
 @budget(max_heap_allocs: 0)
-pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f32, fallback_z: f32) -> f32 {
-    let ground = fallback_z
-    let found = false
-    if w.has_terrain {
-        if w.terrain.sample_height_local(x - w.terrain_origin.x, y - w.terrain_origin.y) is .Some(tz) {
-            ground = tz + w.terrain_origin.z
-            found = true
-        }
+pub fn CollisionWorld.landscape_z_at(w: CollisionWorld, x: f32, y: f32, ceiling: f32) -> Option<f32> {
+    let best: Option<f32> = .None
+    if w.has_terrain && w.terrain.sample_height_local(x - w.terrain_origin.x, y - w.terrain_origin.y) is .Some(tz) {
+        if tz + w.terrain_origin.z <= ceiling { best = .Some(tz + w.terrain_origin.z) }
     }
     for ti in 0..w.extra_tiles.len() {
         let tile = w.extra_tiles[ti]
-        if x < tile.world_bounds.min.x || x > tile.world_bounds.max.x || y < tile.world_bounds.min.y || y > tile.world_bounds.max.y {
-            continue
-        }
-        let lx = (x - tile.origin.x) / tile.scale.x
-        let ly = (y - tile.origin.y) / tile.scale.y
-        if tile.hf.sample_height_local(lx, ly) is .Some(tz) {
+        if x < tile.world_bounds.min.x || x > tile.world_bounds.max.x || y < tile.world_bounds.min.y || y > tile.world_bounds.max.y { continue }
+        if tile.hf.sample_height_local((x - tile.origin.x) / tile.scale.x, (y - tile.origin.y) / tile.scale.y) is .Some(tz) {
             let wz = tile.origin.z + tz * tile.scale.z
-            if !found || wz > ground {
-                ground = wz
-                found = true
-            }
+            if wz <= ceiling && wz > (best ?? -1.0e30f32) { best = .Some(wz) }
         }
     }
+    best
+}
+
+/// Zero-allocation ground height query at `(x, y)` from probe height `probe_z`, combining
+/// exact terrain heightfield evaluation across all loaded tiles with a downward BVH raycast.
+/// Terrain overhead (a creature resting under the landscape) is no floor.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f32, fallback_z: f32) -> f32 {
+    let land = w.landscape_z_at(x, y, probe_z + 60.0f32)
+    let ground = land ?? fallback_z
+    let found = land.is_some()
     // Check walkable static BVH surfaces (foundations, bridges, rocks) below probe_z + step-up
     let ray_start = Vec3 { x, y, z: probe_z + 60.0f32 }
     let ray_delta = Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }
@@ -2742,37 +2735,6 @@ pub fn CollisionWorld.resolve_capsule_move(
     let gz = w.ground_z_at(res_x, res_y, f32_max(from.z, to.z), fallback_floor_z)
     let res_z = if to.z < gz { gz } else { to.z }
     (Vec3 { x: res_x, y: res_y, z: res_z }, blocked)
-}
-
-/// Zero-allocation query for the active cooked water surface Z at `(x, y, z)` across cooked
-/// `APhysicsVolume` water volumes and the map's ocean water plane (`BP_IslandWaterPlane`).
-/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCheckDrinkingWater_Implementation (0x00b95a80)
-@budget(max_heap_allocs: 0)
-pub fn CollisionWorld.water_z_at(w: CollisionWorld, x: f32, y: f32, z: f32) -> Option<f32> {
-    let found = false
-    let best_z = w.ocean_water_z
-    for vi in 0..w.water_volumes.len() {
-        let vol = w.water_volumes[vi]
-        if x >= vol.bounds.min.x
-            && x <= vol.bounds.max.x
-            && y >= vol.bounds.min.y
-            && y <= vol.bounds.max.y
-            && z >= vol.bounds.min.z - 500.0f32
-            && z <= vol.surface_z + 250.0f32
-        {
-            if !found || vol.surface_z > best_z {
-                best_z = vol.surface_z
-                found = true
-            }
-        }
-    }
-    if found {
-        return .Some(best_z)
-    }
-    if w.has_water_plane {
-        return .Some(w.ocean_water_z)
-    }
-    .None
 }
 
 /// Returns `Some(water_surface_z)` when a character capsule centered at `(x, y, capsule_center_z)`

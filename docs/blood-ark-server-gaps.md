@@ -140,7 +140,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    damage and durability. A looted blueprint crafts items of its own quality, needing no engram and
    costing more by its rating (`calcResourceQuantityRequired`); craft time does not scale with it.
    Missing: harvested and tamed-saddle items have no quality roll, weight and clip-size stats do nothing, and no stock
-   client has been shown a quality item. Also missing: additional item sets, random points inside a volume, dinos guarding cave
+   client has been shown a quality item. Also missing: the health a crate loses over time, which the real server sends everyone as
+   `ClientProcessNetExecCommandUnreliable` `ReplicatedHealth_0`; additional item sets, random points inside a volume, dinos guarding cave
    crates, event crates, other maps, and a check that a stock client draws them (the crate
    replication layout is this server's own).
 
@@ -241,7 +242,9 @@ flown one of these landings.
 An unlocked box with no PIN opens for anyone, as stock allows. Its panel gets the items, folders, craft queue and
 item count stock sends; a stack moved whole keeps its id, and one taken back returns to its remembered hotbar slot
 (`remote_inventory.blood`). A mod's `Remap_Items` classes are what the client is told an item is, with that class's
-spoil time (`mod_item_classes.blood`). Missing: picking fired arrows back up, and `UploadEarliestValidTime` on items.
+spoil time (`mod_item_classes.blood`). A fired arrow sticks where it hit and goes to
+the nearest conscious survivor within its cooked radius, unless it broke (`stuck_arrows.blood`); in the one recorded
+shot the real server gave five back for one, cause unknown, and ours gives one. Missing: `UploadEarliestValidTime` on items.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
 in the inventory, take the cooked share of the full repair time and pay
@@ -321,7 +324,7 @@ what it absorbed. `BoneDamageAdjusters` of the hit class multiply gun hits (head
 
 Missing: bone hits for arrows and other server-flown projectiles and for melee (they use total
 armor), spread, arrow-speed damage factors, shotgun pellets past the first, ballistic-limit checks on
-the client's launch direction, arrow pickup, melee weapons past the hand-written ones, thrown
+the client's launch direction, melee weapons past the hand-written ones, thrown
 Tek and ballista turrets past the hand-written Tek one, climbing pick, grapple and shields.
 Grenades bounce and explode on their cooked fuse, C4 is placed and set off from its remote, and every
 client in range gets an actor for each projectile in flight and for other survivors' held weapons

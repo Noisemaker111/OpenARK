@@ -66,6 +66,8 @@ pub struct RangedProfile {
     pub client_shots: bool
     /// Cooked `ReloadAnim.Pawn3P` montage package path.
     pub reload_anim_3p: str
+    /// What a survivor gets back at the arrow this fires.
+    pub pickup: ArrowPickup
 }
 
 /// @derived ShooterGameServer.pdb FWeaponData, FInstantWeaponData, FProjectileWeaponData field set, before any cooked value is read
@@ -93,6 +95,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         pierce_radius: 0.0f32,
         client_shots: false,
         reload_anim_3p: "",
+        pickup: ArrowPickup.native(),
     }
 }
 
@@ -310,6 +313,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
         s.explodes_on_expiry = read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnLifeTimeEnd") ?? false
         out.projectile_package = projectile.clone()
+        out.pickup = read_arrow_pickup(body)
         if s.explodes_on_expiry && !(read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnImpact") ?? true) {
             // Native UProjectileMovementComponent Bounciness is 0.6.
             s.bounciness = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "Bounciness") ?? 0.6f32
@@ -323,7 +327,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.speed_min = if drawn { chain_f32(weapon, "MinimumInitialSpeed", 0i32, 1000.0f32) } else { own }
         s.speed_max = if drawn { chain_f32(weapon, "MaximumInitialSpeed", 0i32, 3000.0f32) } else { own }
         s.pull_secs = chain_f32(weapon, "PullingTimeForMaximumSpeed", 0i32, 5.0f32)
-        s.origin_error = chain_f32(weapon, "ServerMaxProjectileOriginError", 0i32, 0.0f32)
+        s.origin_error = chain_f32(weapon, "ServerMaxProjectileOriginError", 0i32, 82.0f32)
         s.gravity_scale = read_cooked_subobject_f32(roots, projectile, "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
     }
     // A thrown cryopod does no damage and has no clip.

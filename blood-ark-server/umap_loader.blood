@@ -614,7 +614,7 @@ priv fn read_tagged_props(hdr: UmapHeader, data: [u8], start_pos: u64, end_pos: 
     }
 }
 
-priv fn split_export_body(hdr: UmapHeader, exp: UmapExport, data: [u8]) -> ExportBodySpan fails { UmapError } {
+fn split_export_body(hdr: UmapHeader, exp: UmapExport, data: [u8]) -> ExportBodySpan fails { UmapError } {
     if (exp.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32 {
         let (props, pos) = read_tagged_props(hdr, data, 0u64, data.len())?
         return ExportBodySpan { props: move props, native_start: pos }
@@ -646,12 +646,12 @@ priv fn find_raw_prop(props: Vec<RawTagProp>, name_lo: str) -> Option<u64> {
 }
 
 /// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties (0x01fe8d00)
-priv fn prop_bool(props: Vec<RawTagProp>, name_lo: str) -> Option<bool> {
+fn prop_bool(props: Vec<RawTagProp>, name_lo: str) -> Option<bool> {
     let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
     .Some(props[i].bool_val != 0u8)
 }
 
-priv fn prop_i32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<i32> {
+fn prop_i32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<i32> {
     let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
     let p = props[i]
     if p.val_len < 4u64 { return .None }
@@ -2170,44 +2170,13 @@ pub fn load_umap_file_with_assets(
                     }
                 }
                 if is_phys_vol {
-                    // Check actor `bWaterVolume` property (or name containing water/ocean)
-                    let is_water = actor_cls_lo.contains("watervolume") || actor_name_lo.contains("water") || actor_name_lo.contains("ocean")
-                    if !is_water && actor_idx > 0i32 && (actor_idx - 1i32).to_u64() < hdr.exports.len() {
-                        let aexp = hdr.exports[(actor_idx - 1i32).to_u64()]
-                        if aexp.serial_offset >= 0i64 && aexp.serial_size > 0i64 && aexp.serial_size < 131072i64 && (aexp.serial_offset + aexp.serial_size).to_u64() <= file_len {
-                            let adata = std.sys.Fs.read_exact_at(fd, aexp.serial_offset.to_u64(), aexp.serial_size.to_u64()) catch {
-                                std.sys.IoError { .. } => Vec.new<u8>()
-                            }
-                            if !adata.is_empty() {
-                                let aspan: Option<ExportBodySpan> = try {
-                                    .Some(split_export_body(hdr, aexp, adata.view_of())?)
-                                } catch { UmapError { .. } => .None }
-                                if aspan is .Some(asp) {
-                                    if prop_bool(asp.props, "bwatervolume") == .Some(true) {
-                                        is_water = true
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if is_water {
-                        let vol_tris = Vec.new<WorldTri>()
-                        let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut vol_tris)
-                        if ok_bs { bs_decoded += 1u64 }
-                        tm_decoded += tm_c
-                        cv_decoded += cv_c
-                        if !vol_tris.is_empty() {
-                            let vb = Aabb.empty()
-                            for vti in 0..vol_tris.len() {
-                                vb.grow_point(vol_tris[vti].v0)
-                                vb.grow_point(vol_tris[vti].v1)
-                                vb.grow_point(vol_tris[vti].v2)
-                            }
-                            if vb.is_valid() {
-                                water_volumes.push(WaterVolume { bounds: vb, surface_z: vb.max.z })
-                            }
-                        }
-                    }
+                    let named_wet = actor_cls_lo.contains("watervolume") || actor_name_lo.contains("water") || actor_name_lo.contains("ocean")
+                    let vol_tris = Vec.new<WorldTri>()
+                    let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut vol_tris)
+                    if ok_bs { bs_decoded += 1u64 }
+                    tm_decoded += tm_c
+                    cv_decoded += cv_c
+                    if physics_volume(vol_tris, read_volume_facts(hdr, fd, file_len, actor_idx, named_wet)) is .Some(v) { water_volumes.push(v) }
                     continue
                 }
                 let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut tris)

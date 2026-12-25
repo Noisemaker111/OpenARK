@@ -37,6 +37,7 @@ pub struct RangedState {
     pub profiles: Vec<RangedProfile>
     pub shooters: Map<u64, ShooterState>
     pub projectiles: Vec<LiveProjectile>
+    pub stuck: Vec<StuckArrow>
     pub torpor: Vec<PendingTorpor>
     /// Whom each piercing projectile in flight has already hit.
     pub struck: Vec<(NetworkGuid, u64)>
@@ -53,6 +54,7 @@ pub fn RangedState.new() -> RangedState {
         profiles: Vec.new<RangedProfile>(),
         shooters: Map.new<u64, ShooterState>(),
         projectiles: Vec.new<LiveProjectile>(),
+        stuck: Vec.new<StuckArrow>(),
         torpor: Vec.new<PendingTorpor>(),
         struck: Vec.new<(NetworkGuid, u64)>(),
         bodies: Vec.new<CreatureBodies>(),
@@ -649,6 +651,7 @@ priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: 
 /// Flies every projectile one tick and pays out torpor still owed.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
 pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
+    srv.step_stuck_arrows(dt)
     let i = 0u64
     while i < srv.ranged.projectiles.len() {
         let shot = srv.ranged.projectiles[i]
@@ -699,6 +702,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
                 let at = shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32))
                 srv.explode(shot.owner, shot.profile, at)
             }
+            if best_t <= 1.0f32 { srv.stick_arrow(srv.ranged.profiles[shot.profile].pickup, shot.pos.add(delta.scale(best_t)), actor, shot.left) }
             let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
             srv.cryo_landed(shot.guid, shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32)))
             continue

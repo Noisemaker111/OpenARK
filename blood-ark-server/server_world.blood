@@ -204,7 +204,9 @@ pub fn ArkServer.load_world_from_save_file(
     // and mark submerged non-player actors as swimming.
     for i in 0..srv.actors.len() {
         if srv.actors.mode[i] == MODE_WALKING && !srv.collision.extra_tiles.is_empty() {
-            let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, srv.actors.floor_z[i])
+            // A creature is saved at its capsule centre; on a surface not read here it stands where it stood.
+            let stood = if srv.actors.kind[i] == KIND_PLAYER { srv.actors.floor_z[i] } else { srv.actors.pz[i] - srv.mount_half_height(i) }
+            let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, stood)
             srv.actors.floor_z[i] = gz
             if srv.actors.pz[i] < gz {
                 srv.actors.pz[i] = gz
