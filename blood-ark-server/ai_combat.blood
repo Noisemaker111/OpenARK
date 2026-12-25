@@ -183,6 +183,8 @@ pub struct ActorGameplay {
     pub base_level: i32
     pub extra_level: u16
     pub xp: f32
+    pub replicated_xp: f32
+    pub xp_rep_timer: f32
     pub torpor: f32
     pub max_torpor: f32
     pub torpor_drain_rate: f32
@@ -319,6 +321,8 @@ pub fn make_actor_gameplay_row(
         base_level: lvl,
         extra_level: 0u16,
         xp: 0.0f32,
+        replicated_xp: 0.0f32,
+        xp_rep_timer: 0.0f32,
         torpor: 0.0f32,
         max_torpor: max_torp,
         torpor_drain_rate: st.torpor_drain_per_sec,
@@ -821,10 +825,19 @@ pub fn step_ai_and_status_tick(
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
         }
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
-        // scaled by `AddExperience`'s 4.0 * `XPMultiplier`).
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10)
+        // scaled by `AddExperience`'s 4.0 * `XPMultiplier`), and `ServerSyncReplicatedValues` only copies
+        // `ExperiencePoints` -> `ReplicatedExperiencePoints` when `TimeSince(LastReplicatedXPTime) > 10.0`
+        // (+ 0..7s jitter).
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
         if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 {
             gp.xp[i] = gp.xp[i] + 0.01f32 * 4.0f32 * mults.xp_mult * dt
+            if gp.xp_rep_timer[i] <= 0.0f32 {
+                gp.replicated_xp[i] = gp.xp[i]
+                let jitter = ((actors.actor_id[i].to_u64() * 2654435761u64) % 700u64).to_f32() * 0.01f32
+                gp.xp_rep_timer[i] = 10.0f32 + jitter
+            } else {
+                gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
+            }
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
