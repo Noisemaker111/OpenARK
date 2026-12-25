@@ -82,32 +82,25 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
 
-    // 5. ShooterCharacter (ch 7)
+    // 5. ShooterPlayerState (ch 6) — opened before ShooterCharacter so `PlayerState` resolves on spawn.
     let sid = srv.peers[pi].handshake.steam_id
     let prof_opt = srv.profiles.get_view(sid)
     let ps_player_name = match prof_opt { .Some(p) => p.player_name() ?? player_name.clone(), .None => player_name.clone() }
     let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
     let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? 0i32, .None => 0i32 }
-    if !srv.departed.contains(actor_idx) {
-        if returning { srv.wake_survivor(actor_idx) }
-        srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
-        srv.name_possessed_pawn(pi)
-        if returning { srv.reopen_held_weapon(pi, actor_idx) }
-    }
 
-    // 6. ShooterPlayerState (ch 6)
     let ps_vals = srv.layout_ps.default_values()
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Owner", .Object { v: pc_guid })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "TargetingTeam", .Int32 { v: target_team })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: player_name.clone() })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: ps_player_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: 255i32 + cid })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.UniqueID", .UniqueNetId { v: .Some("$sid") })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerName", .Str { v: ps_player_name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: ps_char_name })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: ps_char_name.clone() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bFirstSpawned", .Bool { v: true })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: ps_tribe_id })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("$sid") })
@@ -180,6 +173,14 @@ fn ArkServer.spawn_initial_channels(
     // A returning tribe member gets the tribe back.
     srv.replicate_tribe_state(pi)
 
+    // 6. ShooterCharacter (ch 7)
+    if !srv.departed.contains(actor_idx) {
+        if returning { srv.wake_survivor(actor_idx) }
+        srv.spawn_own_pawn(pi, actor_idx, ps_char_name)
+        srv.name_possessed_pawn(pi)
+        if returning { srv.reopen_held_weapon(pi, actor_idx) }
+    }
+
     // 7. Every dino in net range of this survivor, each with its `PrimalInventory1`.
     srv.update_dino_relevancy(pi)
 }
@@ -239,8 +240,16 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let _ = srv.layout_char.set_by_name(mut char_vals, "bPlayFirstSpawnAnim", .Bool { v: false })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsConnected", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut char_vals, "LinkedPlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
-    let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileName", .Str { v: player_name.clone() })
-    let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
+    let sid = srv.peers[pi].handshake.steam_id
+    let platform_name = match srv.profiles.get_view(sid) {
+        .Some(p) => p.player_name() ?? player_name.clone()
+        .None => player_name.clone()
+    }
+    let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileName", .Str { v: platform_name })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileID", .UniqueNetId { v: .Some("$sid") })
+    if actor_idx < srv.metadata.len() && srv.metadata[actor_idx].original_creation_time > 0.0 {
+        let _ = srv.layout_char.set_by_name(mut char_vals, "UploadEarliestValidTime", .Double { v: srv.metadata[actor_idx].original_creation_time })
+    }
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedCurrentTorpor", .Float { v: 0.0f32 })
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
     if srv.peers[pi].weapon_guid.is_valid() {

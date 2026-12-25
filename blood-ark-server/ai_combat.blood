@@ -820,6 +820,12 @@ pub fn step_ai_and_status_tick(
             let regen = actors.health[i] + 0.25f32 * dt
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
         }
+        // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
+        // scaled by `AddExperience`'s 4.0 * `XPMultiplier`).
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10)
+        if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 {
+            gp.xp[i] = gp.xp[i] + 0.01f32 * 4.0f32 * mults.xp_mult * dt
+        }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
         if gp.torpor[i] > 0.0f32 {
