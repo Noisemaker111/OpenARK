@@ -395,7 +395,17 @@ async function captureScenes(outDir: string, onlyNames?: string[]) {
     cmd(`cheat SetPlayerPos ${s.at.join(" ")}`);
     game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
     await wait(1.5);
-    if (s.land === "fall") cmd("cheat Walk");
+    if (s.land === "fall") {
+      cmd("cheat Walk");
+      // Wait for character to finish falling (movement_mode != 2) so engine_state.location_ue is grounded
+      for (let w = 0; w < 24; w++) {
+        await wait(0.5);
+        try {
+          const st = JSON.parse(game("state", "--json"));
+          if (Number(st?.state?.movement_mode ?? 2) !== 2) break;
+        } catch {}
+      }
+    }
     for (const c of s.setup ?? []) {
       try {
         cmd(c);

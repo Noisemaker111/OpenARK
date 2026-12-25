@@ -179,6 +179,79 @@ function openZipIndex(zipPath: string) {
   return { entries, readBlob, close: () => fs.closeSync(fd) };
 }
 
+function decodePngTo64x36(pngPath: string): {
+  grid_w: number;
+  grid_h: number;
+  rgb_b64: string;
+  mean_rgb: [number, number, number];
+  mean_luma: number;
+  luma_std: number;
+} | null {
+  if (!fs.existsSync(pngPath)) return null;
+  const raw = fs.readFileSync(pngPath);
+  if (raw.length < 33 || raw.readUInt32BE(0) !== 0x89504e47) return null;
+  let w = 0, h = 0, ct = 0;
+  const idat: Buffer[] = [];
+  for (let off = 8; off + 12 <= raw.length; ) {
+    const len = raw.readUInt32BE(off);
+    const ty = raw.subarray(off + 4, off + 8).toString("ascii");
+    const ds = off + 8, de = ds + len;
+    if (de + 4 > raw.length) break;
+    if (ty === "IHDR") { w = raw.readUInt32BE(ds); h = raw.readUInt32BE(ds + 4); ct = raw[ds + 9]; }
+    else if (ty === "IDAT") idat.push(raw.subarray(ds, de));
+    else if (ty === "IEND") break;
+    off = de + 4;
+  }
+  if (w < 64 || h < 36) return null;
+  const inf = zlib.inflateSync(Buffer.concat(idat));
+  const bpp = ct === 6 ? 4 : ct === 2 ? 3 : 1;
+  const stride = w * bpp;
+  const prev = new Uint8Array(stride), curr = new Uint8Array(stride);
+  const GW = 64, GH = 36;
+  const accR = new Float64Array(GW * GH), accG = new Float64Array(GW * GH), accB = new Float64Array(GW * GH);
+  const cnt = new Uint32Array(GW * GH);
+  const paeth = (a: number, b: number, c: number) => {
+    const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < h; y++) {
+    const rs = y * (stride + 1), ft = inf[rs];
+    for (let i = 0; i < stride; i++) {
+      const x = inf[rs + 1 + i], a = i >= bpp ? curr[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      curr[i] = ft === 1 ? (x + a) & 255 : ft === 2 ? (x + b) & 255 : ft === 3 ? (x + ((a + b) >> 1)) & 255 : ft === 4 ? (x + paeth(a, b, c)) & 255 : x;
+    }
+    const gy = Math.min(GH - 1, Math.floor((y * GH) / h));
+    for (let x = 0; x < w; x += 2) {
+      const gx = Math.min(GW - 1, Math.floor((x * GW) / w));
+      const idx = gy * GW + gx, px = x * bpp;
+      accR[idx] += curr[px];
+      accG[idx] += bpp >= 3 ? curr[px + 1] : curr[px];
+      accB[idx] += bpp >= 3 ? curr[px + 2] : curr[px];
+      cnt[idx]++;
+    }
+    prev.set(curr);
+  }
+  const rgb = Buffer.allocUnsafe(GW * GH * 3);
+  let sumR = 0, sumG = 0, sumB = 0, sumL = 0, sumL2 = 0;
+  for (let i = 0; i < GW * GH; i++) {
+    const n = cnt[i] || 1;
+    const r = Math.round(accR[i] / n), g = Math.round(accG[i] / n), b = Math.round(accB[i] / n);
+    rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
+    const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    sumR += r; sumG += g; sumB += b; sumL += l; sumL2 += l * l;
+  }
+  const N = GW * GH;
+  const meanL = sumL / N;
+  return {
+    grid_w: GW,
+    grid_h: GH,
+    rgb_b64: rgb.toString("base64"),
+    mean_rgb: [round4(sumR / N), round4(sumG / N), round4(sumB / N)],
+    mean_luma: round4(meanL),
+    luma_std: round4(Math.sqrt(Math.max(0, sumL2 / N - meanL * meanL))),
+  };
+}
+
 function readPngDims(pngPath: string): [number, number] | null {
   if (!fs.existsSync(pngPath)) return null;
   const fd = fs.openSync(pngPath, "r");
@@ -238,6 +311,14 @@ export interface ExtractedScene {
     png_dims: [number, number] | null;
     png_sha256: string | null;
   };
+  pixel_ref: {
+    grid_w: number;
+    grid_h: number;
+    rgb_b64: string;
+    mean_rgb: [number, number, number];
+    mean_luma: number;
+    luma_std: number;
+  } | null;
   engine_state: {
     map: string;
     location_ue: [number, number, number];
@@ -520,15 +601,18 @@ function extractOneScene(
         }
       } else if (rtvDescs.length === 0 && dsvDesc) {
         if (dsvDesc.w === dsvDesc.h && dsvDesc.w >= 1024) {
-          shadowDepthDraws++;
-          shadowDepthTriangles += tris;
-          if (!inShadowDepthPass) {
-            inShadowDepthPass = true;
-            shadowCascadePasses++;
-          }
-          if (!shadowMapSize) {
-            shadowMapSize = dsvDesc.w;
-            shadowMapFormat = dsvDesc.fmt;
+          // Only count main-world CSM shadow cascades (before tonemap; excludes post-tonemap inventory 3D preview shadows)
+          if (shaderInv.tonemap === 0) {
+            shadowDepthDraws++;
+            shadowDepthTriangles += tris;
+            if (!inShadowDepthPass) {
+              inShadowDepthPass = true;
+              shadowCascadePasses++;
+            }
+            if (!shadowMapSize) {
+              shadowMapSize = dsvDesc.w;
+              shadowMapFormat = dsvDesc.fmt;
+            }
           }
         } else if (dsvDesc.w >= 1280) {
           depthPrepassDraws++;
@@ -555,19 +639,27 @@ function extractOneScene(
         shaderInv.deferred_directional_light++;
         if (rtvDescs[0] && rtvDescs[0].w >= 1280) {
           const cb1 = bufData.get(curPsCbs.get(1) ?? "");
-          if (cb1 && cb1.length === 96) {
+          if (!deferredLightCb1 && cb1 && cb1.length === 96) {
             const dx = readF32(cb1, 8), dy = readF32(cb1, 9), dz = readF32(cb1, 10);
             const mag = Math.hypot(dx, dy, dz);
             if (mag > 0.9 && mag < 1.1) deferredLightCb1 = cb1;
           }
           const cb0 = bufData.get(curPsCbs.get(0) ?? "");
-          if (cb0 && cb0.length === 4096 && !viewCb) viewCb = cb0;
+          if (!viewCb && cb0 && cb0.length === 4096) {
+            const m00 = readF32(cb0, 64);
+            if (m00 > 0.1 && m00 < 5.0) viewCb = cb0;
+          }
         }
       }
       if (/TDynamicSkyLightDiffusePS/.test(ps)) {
         shaderInv.skylight_diffuse++;
-        const cb0 = bufData.get(curPsCbs.get(0) ?? "");
-        if (cb0 && cb0.length === 4096) viewCb = cb0;
+        if (rtvDescs[0] && rtvDescs[0].w >= 1280) {
+          const cb0 = bufData.get(curPsCbs.get(0) ?? "");
+          if (!viewCb && cb0 && cb0.length === 4096) {
+            const m00 = readF32(cb0, 64);
+            if (m00 > 0.1 && m00 < 5.0) viewCb = cb0;
+          }
+        }
       }
       if (/FPostProcessAmbientOcclusionPS/.test(ps)) {
         shaderInv.ssao++;
@@ -591,8 +683,8 @@ function extractOneScene(
         if (rtvDescs[0] && rtvDescs[0].w >= 1280) {
           const cb0 = bufData.get(curPsCbs.get(0) ?? "");
           const cb1 = bufData.get(curPsCbs.get(1) ?? "");
-          if (cb0 && cb0.length >= 512) tonemapCb0 = cb0;
-          if (cb1 && cb1.length >= 16) tonemapCb1 = cb1;
+          if (!tonemapCb0 && cb0 && cb0.length >= 512) tonemapCb0 = cb0;
+          if (!tonemapCb1 && cb1 && cb1.length >= 16) tonemapCb1 = cb1;
           if (!outputFormat) outputFormat = rtvDescs[0].fmt;
         }
       }
@@ -678,6 +770,7 @@ function extractOneScene(
       png_dims: readPngDims(pngPath),
       png_sha256: fs.existsSync(pngPath) ? sha256File(pngPath) : null,
     },
+    pixel_ref: decodePngTo64x36(pngPath),
     engine_state: {
       map: String(st.map ?? "theisland"),
       location_ue: [round4(loc[0]), round4(loc[1]), round4(loc[2])],
