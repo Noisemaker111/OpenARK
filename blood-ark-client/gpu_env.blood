@@ -159,7 +159,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     // Physical upper-hemisphere sky SH over dark ground (albedo ~0.12):
     // +SH_y lights upward-facing surfaces (Ny=+1 -> 1.0x) and shadows undersides (Ny=-1 -> 0.12x)
     // matching UE4 FSkyLightSceneProxy::IrradianceEnvironmentMap instead of inverting zc-hc < 0.
-    let sky_gain = (0.056f32 + 0.032f32 * amb_c) * hdr_ae
+    let sky_gain = (0.046f32 + 0.026f32 * amb_c) * hdr_ae
     let sh_mul: Vec<f32> = [0.88f32, 0.95f32, 1.04f32]
     for c in 0u64..3u64 {
         let hc = env_f32(uniforms, 40u64 + c)
@@ -185,7 +185,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let eff_skm0 = if clear_ts { 0.07f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
-    let sky_rad = (56.5f32 + tsb * 13.0f32) * hdr_ae
+    let sky_rad = (58.0f32 + tsb * 13.0f32) * hdr_ae
     let af_mul: Vec<f32> = [0.80f32, 0.98f32, 1.40f32]
     let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
     if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
@@ -257,10 +257,13 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     tm_cb0[92u64] = ch1; tm_cb0[93u64] = ch2
     tm_cb0[96u64] = f6_luma * 0.2126f32; tm_cb0[97u64] = f6_luma * 0.7152f32; tm_cb0[98u64] = f6_luma * 0.0722f32
     tm_cb0[100u64] = 1.0f32; tm_cb0[101u64] = 1.0f32; tm_cb0[102u64] = 1.0f32
+    // Apply cooked TheIsland.umap PostProcessVolume Bloom2/3Tint from pp_cfg[29..36]
     for c in 0u64..3u64 {
         tm_cb0[104u64 + c] = st_v[c] * st_inv - 1.0f32
         tm_cb0[108u64 + c] = 1.0f32
-        tm_cb0[112u64 + c] = pp_bloom_int * 0.050f32
+        let bt = if ps { 0.5f32 * (st.pp_cfg[29u64 + c] + st.pp_cfg[33u64 + c]) } else { 1.0f32 }
+        let bt_c = if bt > 0.05f32 { bt } else { 1.0f32 }
+        tm_cb0[112u64 + c] = pp_bloom_int * bt_c * 0.041f32
     }
     tm_cb0[0u64] = eff_expo
     tm_cb0[123u64] = env_clamp(pp_vignette, 0.0f32, 1.0f32)
