@@ -89,12 +89,10 @@ fn ArkServer.spawn_initial_channels(
     let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
     let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? 0i32, .None => 0i32 }
     if !srv.departed.contains(actor_idx) {
-        if returning {
-            srv.wake_survivor(actor_idx)
-            srv.reopen_held_weapon(pi, actor_idx)
-        }
+        if returning { srv.wake_survivor(actor_idx) }
         srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
         srv.name_possessed_pawn(pi)
+        if returning { srv.reopen_held_weapon(pi, actor_idx) }
     }
 
     // 6. ShooterPlayerState (ch 6)
