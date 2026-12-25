@@ -412,7 +412,7 @@ static void ark_ssr_update_env_cube(
     uint8_t buf[32u * 32u * 4u];
     for (uint32_t mip = 0u; mip < 6u; mip++) {
         uint32_t sz_m = 32u >> mip;
-        float mg = (mip < 3u) ? 1.0f : (mip < 5u ? exp2f(-2.0f * (float)(mip - 2u)) : 0.0f);
+        float mg = (mip < 3u) ? exp2f(-1.25f * (float)mip) : 0.0f;
         for (uint32_t face = 0u; face < 6u; face++) {
             for (uint32_t y = 0u; y < sz_m; y++) {
                 float v = ((float)y + 0.5f) / (float)sz_m * 2.0f - 1.0f;
