@@ -146,7 +146,7 @@ pub fn ArkServer.step_survivor_environment(mut srv: ArkServer, dt: f32) {
         let max = srv.gameplay.max_oxygen[ai]
         if srv.actors.mode[ai] == MODE_SWIMMING && srv.actors.water_z[ai] > mouth {
             let air = srv.breathe_from_gear(pi, ai, dt)
-            let left = std.f32.min(srv.gameplay.oxygen[ai] + (air - OXYGEN_PER_SECOND_SUBMERGED) * dt, max)
+            let left = std.f32.min(srv.gameplay.oxygen[ai] + (air - OXYGEN_PER_SECOND_SUBMERGED * srv.buff_breath_factor(ai)) * dt, max)
             srv.gameplay.oxygen[ai] = if left > 0.0f32 { left } else { 0.0f32 }
             if !(left > 0.0f32) {
                 let harm = DROWN_SHARE_PER_SECOND * srv.actors.max_health[ai] * dt

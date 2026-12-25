@@ -37,6 +37,10 @@ pub const AI_STATE_DEAD: u8 = 7u8
 
 pub const AI_STATE_MOUNTED: u8 = 8u8
 
+/// A survivor's water drain.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent BaseWaterConsumptionRate, as the status tick applies it
+const PLAYER_WATER_PER_SECOND: f32 = 0.035f32
+
 /// A tame walking to the spot a move-to whistle named.
 pub const AI_STATE_ORDERED_MOVE: u8 = 9u8
 
@@ -762,7 +766,7 @@ pub fn step_ai_and_status_tick(
         gp.food[i] = food
 
         if actors.kind[i] == KIND_PLAYER {
-            let wat = gp.water[i] - 0.035f32 * dt
+            let wat = gp.water[i] - PLAYER_WATER_PER_SECOND * dt
             if wat < 0.0f32 { wat = 0.0f32 }
             gp.water[i] = wat
             // Starvation / dehydration ticks

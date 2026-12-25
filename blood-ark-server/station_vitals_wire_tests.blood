@@ -192,6 +192,27 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     let cooked_kibble = if srv.structures.structures[pot].inventory is .Some(inv) { inv.count_kind(kibble) + (inv.count_kind(egg) * 100u32) } else { 0u32 }
     assert cooked_kibble == 1u32
 
+    // Eating a stew gives its cooked buff: health and melee from Enduro Stew, warmth from Fria Curry.
+    let (cold, _) = srv.insulation(ai)
+    srv.actors.health[ai] = 40.0f32
+    for name in ["PrimalItemConsumable_Soup_EnduroStew_C", "PrimalItemConsumable_Soup_FriaCurry_C"] {
+        let (bowl, _, _) = srv.inventories[ai].add_item(item_kind_from_blueprint_name(name), 1u32, -1i32)
+        send_slice9_pc_rpc(cfd, mut conn, game_addr, mut pc_ch, pc_nc, pc_guid, "ServerRequestInventoryUseItem", encode_server_use_item_args(srv.peers[0].inv_comp_guid, bowl), mut pm, ccache) catch { std.sys.IoError { .. } => { assert false; return } }
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].find_by_id(bowl).is_none()
+    }
+    let brawn = srv.gameplay.melee_damage_mult[ai]
+    let (warmer, _) = srv.insulation(ai)
+    assert srv.food_buffs.active.len() == 2u64 && std.f32.abs(srv.buff_melee_factor(ai) - (brawn + 0.3f32) / brawn) < 0.001f32 && warmer > cold + 40.0f32
+    srv.replicate_observed_actors(0u64)
+    assert srv.food_buff_packages(ai).len() == 2u64 && srv.peers[0].view.observed.len() >= 2u64
+    srv.step_food_buffs(10.0f32)
+    assert std.f32.abs(srv.actors.health[ai] - 52.0f32) < 0.1f32
+    srv.step_food_buffs(900.0f32)
+    let (after, _) = srv.insulation(ai)
+    assert srv.food_buffs.active.is_empty() && std.f32.abs(after - cold) < 0.001f32
+
     // Gunpowder is on the Chemistry Bench's cooked list and in the catalog.
     let bench: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
         if cooked_station(k) is .Some(st) && st.class_name == "StorageBox_ChemBench_C" { break k }

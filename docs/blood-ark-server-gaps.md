@@ -60,7 +60,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    other breathing buffs (a worn SCUBA tank gives air, and the wearer's client is given the mask,
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
    does not enforce the flippers' slower walk, and other players do not see the buffs),
-   buffs (`APrimalBuff`). Falling follows the client's movement mode.
+   other buffs (`APrimalBuff`) than these and the food ones below. Falling follows the client's movement mode.
    Eating, drinking and medicine (`consumables.blood`): any item with cooked
    `UseItemAddCharacterStatusValues` can be used, on yourself or on a creature's inventory, and its
    health, stamina, torpor, oxygen, food and water arrive at the cooked rates, one use of each value
@@ -69,7 +69,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    inventory lists and what those recipes ask for, so the Industrial Cooking Pot makes the kibbles
    and soups, and a requirement not marked exact takes any subclass (any small egg). The small
    Cooking Pot's cooked list has no kibble. Missing: the Industrial Cooking Pot's water-pipe supply.
-   Missing: the buffs soups grant, the minimum time between uses, and no stock client.
+   Soups and other foods give their cooked buff (`food_buffs.blood`): health and stamina over time,
+   melee damage, insulation, food and water drain, breath and XP, and the buff actor goes to the
+   eater's client. Missing: a buff's speed and crafting-speed raise, damage reduction and recoil on
+   the server side, special effects (water walking, shields, shock immunity, repelling creatures),
+   buffs through a restart, the minimum time between uses, and no stock client.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
    costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while
    injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A swing costs the

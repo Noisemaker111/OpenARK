@@ -228,8 +228,9 @@ pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
         }
     }
     let (warm, cool) = srv.structure_insulation(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
-    cold += warm
-    heat += cool
+    let (stew_warm, stew_cool) = srv.buff_insulation(ai)
+    cold += warm + stew_warm
+    heat += cool + stew_cool
     let hardy = if ai < srv.gameplay.len() { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) * FORTITUDE_INSULATION } else { 0.0f32 }
     ((cold + hardy) * INSULATION_MULTIPLIER, (heat + hardy) * INSULATION_MULTIPLIER)
 }

@@ -60,7 +60,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
     out
 }
 
-/// The buffs the client's own survivor's worn gear gives. An open one keeps its guid.
+/// The buffs the client's own survivor has: from worn gear and from what they ate.
 /// @derived ShooterGame/Content PrimalItemArmor_ScubaBoots_Flippers EquippedBuff; ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) SetupForInstigator
 priv fn ArkServer.want_worn_buffs(mut srv: ArkServer, pi: u64, viewer: u64, mut out: Vec<Wanted>) {
     let pawn = srv.peers[pi].char_guid
@@ -73,17 +73,28 @@ priv fn ArkServer.want_worn_buffs(mut srv: ArkServer, pi: u64, viewer: u64, mut 
         } else { false }
         if !worn { continue }
         let package = srv.environment.worn_buffs[g].1.clone()
-        let class = class_name_of(package.clone())
-        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
-        let open: Option<NetworkGuid> = for k in 0..srv.peers[pi].view.observed.len() {
-            if srv.peers[pi].view.observed[k].guid.is_valid() && srv.peers[pi].view.observed[k].buff == archetype { break .Some(srv.peers[pi].view.observed[k].guid) }
-        } else { .None }
-        let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "WornBuff_${kind}_${srv.peers[pi].handshake.client_id}")
-        out.push(Wanted {
-            guid, archetype, pawn, at: Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer]), vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[viewer], weapon: false, buff: true,
-        })
+        srv.want_buff(pi, viewer, package, "WornBuff_${kind}", mut out)
     }
+    let eaten = srv.food_buff_packages(viewer)
+    for i in 0..eaten.len() {
+        let package = eaten[i].clone()
+        srv.want_buff(pi, viewer, package.clone(), "FoodBuff_${class_name_of(package)}", mut out)
+    }
+}
+
+/// One buff actor of class `package` on the client's own pawn. An open one keeps its guid.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) SetupForInstigator
+priv fn ArkServer.want_buff(mut srv: ArkServer, pi: u64, viewer: u64, package: str, key: str, mut out: Vec<Wanted>) {
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    let open: Option<NetworkGuid> = for k in 0..srv.peers[pi].view.observed.len() {
+        if srv.peers[pi].view.observed[k].guid.is_valid() && srv.peers[pi].view.observed[k].buff == archetype { break .Some(srv.peers[pi].view.observed[k].guid) }
+    } else { .None }
+    let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${key}_${srv.peers[pi].handshake.client_id}")
+    out.push(Wanted {
+        guid, archetype, pawn: srv.peers[pi].char_guid, at: Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer]), vel: Vec3.zero(),
+        team: srv.gameplay.targeting_team[viewer], weapon: false, buff: true,
+    })
 }
 
 /// Spawns, or re-sends the movement of, one observed actor as a simulated proxy.

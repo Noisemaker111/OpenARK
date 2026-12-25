@@ -8,7 +8,7 @@ pub fn ArkServer.award_player_xp(mut srv: ArkServer, pi: u64, ai: u64, base_xp: 
     }
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let note_mult = srv.explorer_notes.active_xp_mult(steam_id)
-    let gained = base_xp * srv.multipliers.xp_mult * note_mult
+    let gained = base_xp * srv.multipliers.xp_mult * note_mult * srv.buff_xp_mult(ai)
     srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + gained
     if pi < srv.peers.len() {
         srv.peers[pi].profile_xp = srv.gameplay.xp[ai]

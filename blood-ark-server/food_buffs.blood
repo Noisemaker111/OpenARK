@@ -1,0 +1,214 @@
+/// The buff a food gives whoever eats it (`BuffToGiveOwnerCharacter`): soups and their like. The
+/// values come from the cooked buff; its own client runs the looks and the recoil from the same
+/// class once the buff actor is on its pawn.
+namespace blood_ark_server
+
+/// What one cooked buff does to the survivor wearing it.
+/// @derived cooked APrimalBuff DeactivateAfterTime, CharacterAdd_Default*Insulation, CharacterMultiplier_*, CharacterStatusValueModifiers, XPEarningMultiplier, BuffClassesToCancelOnActivation
+pub struct FoodBuff {
+    pub package: str
+    /// Its own class and Blueprint parents, lowercased.
+    pub lineage: Vec<str>
+    pub cancels: Vec<str>
+    pub seconds: f32
+    pub cold: f32
+    pub heat: f32
+    pub food_mult: f32
+    pub water_mult: f32
+    pub oxygen_mult: f32
+    pub xp_mult: f32
+    pub no_drowning: bool
+    pub melee_add: f32
+    /// Health and stamina arrive (or go) at these rates while it lasts.
+    pub health_per_sec: f32
+    pub stamina_per_sec: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff TimeForDeactivation
+@derive(Copy)
+pub struct ActiveBuff {
+    pub actor: u64
+    pub buff: u64
+    pub left: f32
+}
+
+/// Buffs in force, the cooked ones read so far, and which item gives which.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Buffs
+pub struct FoodBuffs {
+    pub cooked: Vec<FoodBuff>
+    pub given: Vec<(u16, Option<u64>)>
+    pub active: Vec<ActiveBuff>
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::Buffs
+pub fn FoodBuffs.empty() -> FoodBuffs {
+    FoodBuffs { cooked: Vec.new<FoodBuff>(), given: Vec.new<(u16, Option<u64>)>(), active: Vec.new<ActiveBuff>() }
+}
+
+/// @derived cooked APrimalBuff BuffClassesToCancelOnActivation, CharacterStatusValueModifiers
+priv fn load_food_buff(roots: ArkMapRoots, package: str) -> FoodBuff needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    let lineage = cooked_class_ancestry(roots, package)
+    let cancels = Vec.new<str>()
+    if chain_value(chain, "BuffClassesToCancelOnActivation", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Object { index } { cancels.push(ascii_lower_str(import_package_path(chain[c].pkg, index))) }
+        }
+    }
+    let buff = FoodBuff {
+        package: package.clone(),
+        lineage: move lineage,
+        cancels: move cancels,
+        seconds: chain_f32(chain, "DeactivateAfterTime", 0i32, 0.0f32),
+        cold: chain_f32(chain, "CharacterAdd_DefaultHypothermicInsulation", 0i32, 0.0f32),
+        heat: chain_f32(chain, "CharacterAdd_DefaultHyperthermicInsulation", 0i32, 0.0f32),
+        food_mult: chain_f32(chain, "CharacterMultiplier_ExtraFoodConsumptionMultiplier", 0i32, 1.0f32),
+        water_mult: chain_f32(chain, "CharacterMultiplier_ExtraWaterConsumptionMultiplier", 0i32, 1.0f32),
+        oxygen_mult: chain_f32(chain, "CharacterMultiplier_SubmergedOxygenDecreaseSpeed", 0i32, 1.0f32),
+        xp_mult: chain_f32(chain, "XPEarningMultiplier", 0i32, 1.0f32),
+        no_drowning: read_cooked_class_bool(roots, package, "bPreventDrowning") ?? false,
+        melee_add: 0.0f32,
+        health_per_sec: 0.0f32,
+        stamina_per_sec: 0.0f32,
+    }
+    if chain_value(chain, "CharacterStatusValueModifiers", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for k in 0..items.len() {
+            let .Struct { props } = items[k] else { continue }
+            let status = ""
+            let amount = 0.0f32
+            let over = 0.0f32
+            for j in 0..props.props.len() {
+                let p = props.props[j]
+                let name = chain[c].pkg.name(p.name)
+                if name == "ValueType" { if p.value is .Enum { v: e } { status = chain[c].pkg.name(e) } }
+                else if name == "DamageMultiplierAmountToAdd" { amount = cooked_f32(p.value) ?? 0.0f32 }
+                else if name == "SpeedToAdd" { over = cooked_f32(p.value) ?? 0.0f32 }
+            }
+            if status.ends_with("::MeleeDamageMultiplier") { buff.melee_add = amount }
+            else if over > 0.0f32 && status.ends_with("::Health") { buff.health_per_sec = amount / over }
+            else if over > 0.0f32 && status.ends_with("::Stamina") { buff.stamina_per_sec = amount / over }
+        }
+    }
+    buff
+}
+
+/// The cooked buff item `kind` gives its user, read the first time.
+/// @derived cooked UPrimalItem BuffToGiveOwnerCharacter
+fn ArkServer.buff_of_item(mut srv: ArkServer, kind: u16) -> Option<u64> needs { std.sys.Fs } {
+    for i in 0..srv.food_buffs.given.len() {
+        let (known, buff) = srv.food_buffs.given[i]
+        if known == kind { return buff }
+    }
+    let roots = srv.dino_registry.roots.clone()
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package_of_class_path(item_spec(kind).blueprint_path), mut chain)
+    let found: Option<u64> = .None
+    if chain_value(chain, "BuffToGiveOwnerCharacter", 0i32) is .Some((c, v)) && v is .Object { index } {
+        let package = import_package_path(chain[c].pkg, index)
+        let buff = load_food_buff(roots, package)
+        if buff.seconds > 0.0f32 {
+            found = .Some(srv.food_buffs.cooked.len())
+            srv.food_buffs.cooked.push(move buff)
+        }
+    }
+    srv.food_buffs.given.push((kind, found))
+    found
+}
+
+/// Survivor `ai` used one `kind`: its buff starts, or starts over, and ends the ones it cancels.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use APrimalBuff::StaticAddBuff (0x0042e8f0) bAddResetsBuffTime
+pub fn ArkServer.give_item_buff(mut srv: ArkServer, ai: u64, kind: u16) needs { std.sys.Fs } {
+    let .Some(buff) = srv.buff_of_item(kind) else { return }
+    let waiting = std.mem.take(mut srv.food_buffs.active)
+    for i in 0..waiting.len() {
+        let other = waiting[i]
+        if other.actor == ai {
+            if other.buff == buff { continue }
+            let cancelled: bool = for k in 0..srv.food_buffs.cooked[buff].cancels.len() {
+                if srv.food_buffs.cooked[other.buff].lineage.contains(srv.food_buffs.cooked[buff].cancels[k].clone()) { break true }
+            } else { false }
+            if cancelled { continue }
+        }
+        srv.food_buffs.active.push(other)
+    }
+    srv.food_buffs.active.push(ActiveBuff { actor: ai, buff, left: srv.food_buffs.cooked[buff].seconds })
+}
+
+/// Runs the buffs down: what they feed in or take, and the food and water a thrifty one saves or a
+/// hungry one adds on top of the usual drain.
+/// @derived ShooterGameServer.pdb APrimalBuff::TickActor, UPrimalCharacterStatusComponent::TickStatus
+pub fn ArkServer.step_food_buffs(mut srv: ArkServer, dt: f32) {
+    if srv.food_buffs.active.is_empty() { return }
+    let waiting = std.mem.take(mut srv.food_buffs.active)
+    for i in 0..waiting.len() {
+        let on = waiting[i]
+        let ai = on.actor
+        if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        let step = std.f32.min(dt, on.left)
+        let health = srv.food_buffs.cooked[on.buff].health_per_sec * step
+        let stamina = srv.food_buffs.cooked[on.buff].stamina_per_sec * step
+        if health != 0.0f32 { srv.absorb(ai, [UseValue { status: 0u8, amount: health, speed: 0.0f32, stop_near: 255u8 }].to_vec()) }
+        if stamina != 0.0f32 { srv.absorb(ai, [UseValue { status: 1u8, amount: stamina, speed: 0.0f32, stop_near: 255u8 }].to_vec()) }
+        let spared_food = srv.gameplay.food_drain_rate[ai] * srv.multipliers.food_drain_mult * step * (1.0f32 - srv.food_buffs.cooked[on.buff].food_mult)
+        let spared_water = PLAYER_WATER_PER_SECOND * step * (1.0f32 - srv.food_buffs.cooked[on.buff].water_mult)
+        srv.gameplay.food[ai] = std.f32.max(std.f32.min(srv.gameplay.food[ai] + spared_food, srv.gameplay.max_food[ai]), 0.0f32)
+        srv.gameplay.water[ai] = std.f32.max(std.f32.min(srv.gameplay.water[ai] + spared_water, srv.gameplay.max_water[ai]), 0.0f32)
+        if on.left > dt { srv.food_buffs.active.push(ActiveBuff { actor: ai, buff: on.buff, left: on.left - dt }) }
+    }
+}
+
+/// The buff classes on survivor `ai`, for showing to its client.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) SetupForInstigator
+pub fn ArkServer.food_buff_packages(srv: ArkServer, ai: u64) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..srv.food_buffs.active.len() {
+        if srv.food_buffs.active[i].actor == ai { out.push(srv.food_buffs.cooked[srv.food_buffs.active[i].buff].package.clone()) }
+    }
+    out
+}
+
+/// Cold and heat insulation the buffs on `ai` add.
+/// @derived cooked APrimalBuff CharacterAdd_DefaultHypothermicInsulation, CharacterAdd_DefaultHyperthermicInsulation
+pub fn ArkServer.buff_insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
+    let cold = 0.0f32
+    let heat = 0.0f32
+    for i in 0..srv.food_buffs.active.len() {
+        if srv.food_buffs.active[i].actor != ai { continue }
+        cold += srv.food_buffs.cooked[srv.food_buffs.active[i].buff].cold
+        heat += srv.food_buffs.cooked[srv.food_buffs.active[i].buff].heat
+    }
+    (cold, heat)
+}
+
+/// What `ai`'s own swing is multiplied by while its buffs raise melee damage.
+/// @derived cooked APrimalBuff CharacterStatusValueModifiers MeleeDamageMultiplier bSetAdditionalValue
+pub fn ArkServer.buff_melee_factor(srv: ArkServer, ai: u64) -> f32 {
+    let add = 0.0f32
+    for i in 0..srv.food_buffs.active.len() {
+        if srv.food_buffs.active[i].actor == ai { add += srv.food_buffs.cooked[srv.food_buffs.active[i].buff].melee_add }
+    }
+    let base = if ai < srv.gameplay.len() { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
+    if base > 0.0f32 { (base + add) / base } else { 1.0f32 }
+}
+
+/// How fast breath runs out under water, as a share of the usual; 0 when a buff stops drowning.
+/// @derived cooked APrimalBuff CharacterMultiplier_SubmergedOxygenDecreaseSpeed, bPreventDrowning
+pub fn ArkServer.buff_breath_factor(srv: ArkServer, ai: u64) -> f32 {
+    let factor = 1.0f32
+    for i in 0..srv.food_buffs.active.len() {
+        if srv.food_buffs.active[i].actor != ai { continue }
+        let buff = srv.food_buffs.active[i].buff
+        factor = if srv.food_buffs.cooked[buff].no_drowning { 0.0f32 } else { factor * srv.food_buffs.cooked[buff].oxygen_mult }
+    }
+    factor
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) multiplies by each buff's XPEarningMultiplier
+pub fn ArkServer.buff_xp_mult(srv: ArkServer, ai: u64) -> f32 {
+    let mult = 1.0f32
+    for i in 0..srv.food_buffs.active.len() {
+        if srv.food_buffs.active[i].actor == ai { mult = mult * srv.food_buffs.cooked[srv.food_buffs.active[i].buff].xp_mult }
+    }
+    mult
+}

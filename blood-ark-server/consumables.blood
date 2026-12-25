@@ -200,7 +200,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: Networ
     let held = srv.inventories[ai].items[found]
     let values = srv.use_values(held.kind)
     let sp = item_spec(held.kind)
-    if !held.allow_removal || (values.is_empty() && !sp.consumable) { return }
+    if !held.allow_removal || (values.is_empty() && !sp.consumable && srv.buff_of_item(held.kind).is_none()) { return }
     let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(item_id, 1u32) else { return }
     if !values.is_empty() {
         srv.absorb(ai, values)
@@ -210,6 +210,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: Networ
         if sp.health_restore > 0.0f32 { srv.add_status(ai, STATUS_HEALTH, sp.health_restore) }
         if sp.torpor_add > 0.0f32 { srv.add_status(ai, STATUS_TORPOR, sp.torpor_add) }
     }
+    srv.give_item_buff(ai, held.kind)
     srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
     if rem == 0u32 {
         let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, item_id, false))
