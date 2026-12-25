@@ -120,6 +120,13 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
     state.loaded_at = srv.world_time_secs() + (if took > RELOAD_FLOOR { took } else { RELOAD_FLOOR })
     srv.ranged.shooters.insert(pi, state)
     let _ = srv.send_weapon_rpc(pi, "ClientStartReload", Vec.new<RepPropValue>())
+    let anim = srv.ranged.profiles[p].reload_anim_3p.clone()
+    if !anim.is_empty() {
+        let montage = srv.montage_guid(anim)
+        let args = [RepPropValue.Object { v: montage }, .Float { v: 1.0f32 }, .Name { v: .Hardcoded { index: 0u32 } }, .Bool { v: false }, .Bool { v: false }].to_vec()
+        let _ = srv.send_char_rpc(pi, "ClientPlayAnimation", args.clone())
+        srv.multicast_pawn_rpc(pi, "ClientPlayAnimation", args)
+    }
 }
 
 /// How many rounds the clip in `slot` would take from what the survivor carries.

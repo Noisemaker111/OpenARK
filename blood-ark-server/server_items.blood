@@ -280,6 +280,12 @@ fn ArkServer.sync_peer_inventory_items(
     }
     if !equipped_only {
         let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", srv.folder_data_args(pi, target_inv))
+        if !own && srv.structures.find_storage_by_inv_guid(target_inv).is_some() {
+            let cq_args = Vec.with_capacity<RepPropValue>(2u64)
+            cq_args.push(.Object { v: target_inv })
+            cq_args.push(.Array { items: Vec.new<RepPropValue>() })
+            let _ = srv.send_pc_rpc(pi, "ClientUpdateInventoryCraftQueue", cq_args)
+        }
     }
     let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
     srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$equipped_only sent=$sent_n")

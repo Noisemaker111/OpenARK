@@ -181,9 +181,15 @@ pub fn ActorInventory.move_stack(
     let .Some(from) = src.find_by_id(id) else { return .None }
     let item = src.items[from]
     if item.is_engram || !item.allow_removal { return .None }
-    let .Some((kind, _, moved)) = src.remove_by_id(id, qty) else { return .None }
+    let .Some((kind, rem, moved)) = src.remove_by_id(id, qty) else { return .None }
     let (dst_id, _, was_new) = dst.add_item_modded(kind, moved, slot_index, mods)
-    if was_new && dst.find_by_id(dst_id) is .Some(to) { dst.carry_over(to, item) }
+    if was_new && dst.find_by_id(dst_id) is .Some(to) {
+        dst.carry_over(to, item)
+        if rem == 0u32 && dst.find_by_id(item.id).is_none() {
+            dst.items[to].id = item.id
+            dst_id = item.id
+        }
+    }
     .Some(MovedStack { kind, moved, dst_id })
 }
 

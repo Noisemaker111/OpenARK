@@ -215,7 +215,7 @@ pub fn hydrate_structures_from_save(
         let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${sw.class_name_of(skind_u16)}_$sid")
         let has_inv = structure_category_has_inventory(spec.category)
         let ig = if has_inv {
-            guid_cache.assign_dynamic(ag, sw.inventory_component_of(skind_u16))
+            guid_cache.get_or_assign_static(ag, sw.inventory_component_of(skind_u16), .None)
         } else {
             NetworkGuid.invalid()
         }

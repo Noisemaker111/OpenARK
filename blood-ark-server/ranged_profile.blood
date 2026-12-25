@@ -64,6 +64,8 @@ pub struct RangedProfile {
     pub pierce_radius: f32
     /// The weapon's clients fly its projectile themselves, so no projectile actor is sent.
     pub client_shots: bool
+    /// Cooked `ReloadAnim.Pawn3P` montage package path.
+    pub reload_anim_3p: str
 }
 
 /// @derived ShooterGameServer.pdb FWeaponData, FInstantWeaponData, FProjectileWeaponData field set, before any cooked value is read
@@ -90,6 +92,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         victim_buff: .None,
         pierce_radius: 0.0f32,
         client_shots: false,
+        reload_anim_3p: "",
     }
 }
 
@@ -265,6 +268,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     out.variant = variant
     out.weapon_class = class_name_of(weapon_package)
     out.weapon_package = weapon_package.clone()
+    out.reload_anim_3p = member_object(weapon, "ReloadAnim", "Pawn3P")
     let s = out.stats
     s.ammo_kind = ammo
     s.clip_size = member_f32(weapon, "WeaponConfig", "AmmoPerClip", 20.0f32).to_u16()
