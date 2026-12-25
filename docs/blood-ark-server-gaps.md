@@ -12,8 +12,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 1. **Wild dino spawning** (`wild_spawner.blood`): on a `--map-dir` boot of TheIsland the cooked
    zone managers (860 of the map's 888, about 17,700 wild dinos wanted; the disabled and
    single-player-only ones stay off and water-only zones hold water creatures) fill from their spawn
-   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos no survivor is near are in
-   stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
+   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos outside the
+   24,000-unit waking box of every survivor are in stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
    Each dino rolls its level from the
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and

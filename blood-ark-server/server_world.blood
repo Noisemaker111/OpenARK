@@ -119,7 +119,6 @@ pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_d
             srv.actors.floor_z[i] = gz
             srv.actors.pz[i] = gz
             if i < srv.gameplay.len() {
-                srv.gameplay.home_z[i] = gz
                 srv.gameplay.goal_z[i] = gz
             }
         }

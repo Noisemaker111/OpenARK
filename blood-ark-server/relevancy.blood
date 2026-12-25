@@ -9,6 +9,10 @@ pub const NET_CULL_DIST_SQ: f32 = 529000000.0f32
 /// Half the size of the box around a survivor whose creatures and structures it is shown.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) octree query; every actor of the recorded joins is inside it and none outside
 pub const VIEW_HALF_SIZE_CM: f32 = 22000.0f32
+/// Half the size of the box around a survivor whose sleeping creatures wake: further out than it is shown them, so one
+/// that wanders into view has already been living.
+/// @derived ShooterGameServer.pdb FUnstasisRangeCheck::DoTask (0x02761930), UNetDriver::ServerReplicateActors (0x025ff350) octree mask 2
+pub const WAKE_HALF_SIZE_CM: f32 = 24000.0f32
 /// `RelevantTimeout=5.0` at the 30 Hz tick.
 /// @derived UE4.5 Engine/Config/BaseEngine.ini [/Script/OnlineSubsystemUtils.IpNetDriver] RelevantTimeout
 pub const RELEVANT_TIMEOUT_TICKS: u64 = 150u64
@@ -168,9 +172,20 @@ pub fn cooked_stasis_radius(roots: ArkMapRoots, dino: str, replaced: f32) -> f32
 /// `NetworkAndStasisRangeMultiplier`, which adds a radius of that share of the box.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), AActor::GetNetStasisAndRangeMultiplier (0x02476df0)
 pub fn in_view_box(from: Vec3, at: Vec3, extent: Vec3, range: f32) -> bool {
+    bounds_in_box(from, at, extent, range, VIEW_HALF_SIZE_CM)
+}
+
+/// Whether a survivor at `from` keeps a creature awake; the same lookup as `in_view_box`, from the wider box.
+/// @derived ShooterGameServer.pdb FUnstasisRangeCheck::DoTask (0x02761930)
+pub fn in_wake_box(from: Vec3, at: Vec3, extent: Vec3, range: f32) -> bool {
+    bounds_in_box(from, at, extent, range, WAKE_HALF_SIZE_CM)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::GetPrimitiveOctreeIterator, AActor::GetNetStasisAndRangeMultiplier (0x02476df0)
+priv fn bounds_in_box(from: Vec3, at: Vec3, extent: Vec3, range: f32, half: f32) -> bool {
     let d = at.sub(from)
-    if std.f32.abs(d.x) > VIEW_HALF_SIZE_CM + extent.x || std.f32.abs(d.y) > VIEW_HALF_SIZE_CM + extent.y || std.f32.abs(d.z) > VIEW_HALF_SIZE_CM + extent.z { return false }
-    let reach = VIEW_HALF_SIZE_CM * range
+    if std.f32.abs(d.x) > half + extent.x || std.f32.abs(d.y) > half + extent.y || std.f32.abs(d.z) > half + extent.z { return false }
+    let reach = half * range
     range <= 0.0f32 || range == 1.0f32 || d.len_sq() <= reach * reach
 }
 

@@ -1043,7 +1043,7 @@ pub fn hydrate_full_world_from_save(
         } else if is_player_obj {
             AI_STATE_IDLE
         } else {
-            AI_STATE_WANDER
+            AI_STATE_IDLE
         }
 
         let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight)

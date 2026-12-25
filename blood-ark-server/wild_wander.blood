@@ -1,0 +1,114 @@
+/// Where an idle dino walks next and how long it rests after, by the native destination pick and the
+/// behaviour tree every land dino runs with no enemy.
+namespace blood_ark_server
+
+/// Reach and time limit of the tree's walk to a wander spot.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTTask_MoveDirectlyToward_14 AcceptableRadius, BTDecorator_TimeLimit_59 TimeLimit
+pub const WANDER_REACH_CM: f32 = 300.0f32
+priv const WANDER_SECS: f32 = 30.0f32
+/// Rest after a walk: a share of this, the share being a random number to this power.
+/// @derived DinoSeek_BT.uasset RandomWait_TK_C_0 RandomWait, RandomPower; RandomWait_TK.uasset ExecuteUbergraph
+priv const REST_SECS: f32 = 5.0f32
+priv const REST_POWER: f32 = 3.0f32
+/// Rest when no spot was found, before a random part of `REST_SECS`.
+/// @derived DinoSeek_BT.uasset RandomWait_TK_C_518 FixedWait, RandomWait
+priv const NO_SPOT_SECS: f32 = 2.0f32
+/// Tries for a spot, how far above and below it the ground is looked for, and how far around it the ground must also be walkable.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059a990)
+priv const SPOT_TRIES: u32 = 4u32
+priv const SPOT_REACH_CM: f32 = 600.0f32
+priv const SPOT_ROOM_CM: f32 = 550.0f32
+
+/// The ground under `at` when a dino would wander onto it: upright enough, or no steeper than what it stands on (`footing_z`).
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x005a1734) MinimumWanderGroundNormalZ, CharacterMovement CurrentFloor.HitResult.ImpactNormal.Z
+@budget(max_heap_allocs: 0)
+priv fn wander_ground(collision: CollisionWorld, ai: DinoAi, at: Vec3, half_height: f32, footing_z: f32) -> Option<Vec3> {
+    let drop = Vec3.new(0.0f32, 0.0f32, -2.0f32 * (SPOT_REACH_CM + half_height))
+    let .Some(hit) = collision.raycast(at.add(Vec3.new(0.0f32, 0.0f32, SPOT_REACH_CM)), drop, 1.0f32) else { return .None }
+    let z = hit.impact_normal.z
+    if z > ai.wander_floor_z || z >= footing_z - 0.0001f32 { .Some(hit.impact_point) } else { .None }
+}
+
+/// Open, walkable, dry ground a cooked distance from where the dino stands, or none when every try fails.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059a990), UBTTask_GetRandomWanderDestination::UBTTask_GetRandomWanderDestination bUseRandomNegativeXDir
+@budget(max_heap_allocs: 0)
+fn wander_spot(collision: CollisionWorld, ai: DinoAi, at: Vec3, half_height: f32, seed: u32) -> Option<Vec3> {
+    let under = collision.raycast(at, Vec3.new(0.0f32, 0.0f32, -2.0f32 * half_height), 1.0f32)
+    let footing_z = match under { .Some(h) => h.impact_normal.z, .None => 0.0f32 }
+    for t in 0u32..SPOT_TRIES {
+        let s = seed.wrapping_add(t.wrapping_mul(7919u32))
+        let far = ai.wander_min + ai_hash_f32(s) * ai.wander_extra
+        let way = Vec3.new(ai_hash_f32(s ^ 0x5A5Au32) * 2.0f32 - 1.0f32, ai_hash_f32(s ^ 0xC3C3u32) * 2.0f32 - 1.0f32, 0.0f32)
+        let near = at.add(way.normalize_or(Vec3.zero()).scale(far))
+        let .Some(spot) = wander_ground(collision, ai, near, half_height, footing_z) else { continue }
+        let roomy = true
+        for k in 0u32..9u32 {
+            let dx = (k % 3u32).to_f32() - 1.0f32
+            let dy = (k / 3u32).to_f32() - 1.0f32
+            if roomy && k != 4u32 && wander_ground(collision, ai, near.add(Vec3.new(dx * SPOT_ROOM_CM, dy * SPOT_ROOM_CM, 0.0f32)), half_height, footing_z) is .None { roomy = false }
+        }
+        if !roomy { continue }
+        let eye = spot.add(Vec3.new(0.0f32, 0.0f32, half_height))
+        if collision.raycast(eye, at.sub(eye), 1.0f32).is_some() { continue }
+        if !ai.wanders_wet && collision.water_z_at(spot.x, spot.y, spot.z) is .Some(surface) && spot.z <= surface { continue }
+        return .Some(spot)
+    }
+    .None
+}
+
+/// Sends an idle dino to its next spot, or lets it rest when there is none.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTComposite_Sequence_2, BTComposite_Selector_36
+@budget(max_heap_allocs: 0)
+fn start_wander(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, tick_num: u64, swims: bool) {
+    let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
+    let half_height = character_collision_shape(shapes, gp.species_id[i]).half_height
+    let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + half_height)
+    let found: Option<Vec3> = if swims { .Some(swim_spot(actors, gp, collision, i, seed)) } else { wander_spot(collision, gp.ai[i], at, half_height, seed) }
+    let .Some(spot) = found else {
+        gp.ai_state_timer[i] = NO_SPOT_SECS + ai_hash_f32(seed ^ 0x6666u32) * REST_SECS
+        return
+    }
+    gp.goal_x[i] = spot.x
+    gp.goal_y[i] = spot.y
+    gp.goal_z[i] = spot.z
+    gp.stuck_ticks[i] = 0u16
+    gp.ai_state[i] = AI_STATE_WANDER
+    gp.ai_state_timer[i] = WANDER_SECS
+}
+
+/// A spot in the water around a swimmer, each kind keeping to its own depth. The depths are not read from the game yet.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059a990)
+@budget(max_heap_allocs: 0)
+priv fn swim_spot(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, i: u64, seed: u32) -> Vec3 {
+    let ang = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
+    let far = gp.ai[i].wander_min + ai_hash_f32(seed ^ 0xA5A5u32) * gp.ai[i].wander_extra
+    let x = actors.px[i] + std.f32.cos(ang) * far
+    let y = actors.py[i] + std.f32.sin(ang) * far
+    let seabed = collision.ground_z_at(x, y, actors.water_z[i], actors.floor_z[i])
+    let low = seabed + 60.0f32
+    let high = actors.water_z[i] - 80.0f32
+    if low >= high { return Vec3.new(x, y, (seabed + actors.water_z[i]) * 0.5f32) }
+    let share = ai_hash_f32(seed ^ 0x3C3Cu32)
+    // Mosasaurus patrols the deeper band; Coelacanth higher; Megalodon in the middle.
+    let depth = if gp.species_id[i] == SPECIES_MOSA { share * 0.45f32 } else if gp.species_id[i] == SPECIES_COEL { 0.45f32 + share * 0.50f32 } else { 0.20f32 + share * 0.65f32 }
+    Vec3.new(x, y, low + (high - low) * depth)
+}
+
+/// Stands a dino still once it is there, out of time or stuck.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/RandomWait_TK.uasset ExecuteUbergraph_RandomWait_TK
+@budget(max_heap_allocs: 0)
+fn rest_after_wander(mut gp: ActorGameplay.SoA, i: u64, tick_num: u64) {
+    gp.ai_state[i] = AI_STATE_IDLE
+    gp.ai_state_timer[i] = REST_SECS * std.f32.pow(ai_hash_f32(tick_num.to_u32().wrapping_mul(1013904223u32) ^ i.to_u32()), REST_POWER)
+    gp.stuck_ticks[i] = 0u16
+}
+
+/// A woken dino drops whatever walk it was on and thinks afresh, so it picks a spot at once.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::Unstasis (0x005a5df0) AbortMove, StartTree
+@budget(max_heap_allocs: 0)
+fn restart_on_waking(mut gp: ActorGameplay.SoA, i: u64) {
+    if gp.ai_state[i] != AI_STATE_IDLE && gp.ai_state[i] != AI_STATE_WANDER { return }
+    gp.ai_state[i] = AI_STATE_IDLE
+    gp.ai_state_timer[i] = 0.0f32
+    gp.flight[i] = FlightState.fresh()
+}

@@ -154,6 +154,15 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         let refilled = srv.zone_population(srv.wild, 0u64)
         assert refilled.len() == 6u64
 
+        // Between the waking box and the view box a dino lives without being shown; past both it sleeps.
+        srv.actors.py[ai] = srv.actors.py[refilled[0]]
+        srv.actors.px[ai] = srv.actors.px[refilled[0]] - 24500.0f32
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        srv.actors.px[ai] = srv.actors.px[refilled[0]] - 23000.0f32
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 0u8 && !srv.dino_relevant(ai, refilled[0])
+
         // Walking up wakes them and the client is sent their actors.
         let opened = Vec.new<u32>()
         spawn_drain(cfd, game, mut conn, mut opened)?
