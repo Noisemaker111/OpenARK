@@ -8,6 +8,8 @@ pub struct GpuWorldPasses {
     pub water: GpuWaterState
     pub ehf: GpuEhfState
     pub pt: GpuPointLightState
+    pub bloom: GpuBloomState
+    pub ssr: GpuSsrState
 }
 
 /// Returns an empty `GpuWorldPasses` bundle.
@@ -18,11 +20,13 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
         water: gpu_water_empty(),
         ehf: gpu_ehf_empty(),
         pt: gpu_pt_empty(),
+        bloom: gpu_bloom_empty(),
+        ssr: gpu_ssr_empty(),
     }
 }
 
 /// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
-/// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`).
+/// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares, SSR/IBL).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     GpuWorldPasses {
@@ -30,6 +34,8 @@ pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.
         water: gpu_water_init(),
         ehf: gpu_ehf_init(pp),
         pt: gpu_pt_init(),
+        bloom: gpu_bloom_init(pp),
+        ssr: gpu_ssr_init(),
     }
 }
 
@@ -40,6 +46,7 @@ pub fn gpu_passes_rebuild_bgs(mut p: GpuWorldPasses) needs { WgpuFfi, ArkWgpuHos
     gpu_water_rebuild_bgs(mut p.water)
     gpu_ehf_rebuild_bg(mut p.ehf)
     gpu_pt_rebuild_bg(mut p.pt)
+    gpu_ssr_rebuild_bgs(mut p.ssr)
 }
 
 /// Inverts a column-major 4x4 float matrix (matching `mat4_inv` in `wgpu_shim.c`).
@@ -87,4 +94,5 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
     gpu_water_update_cb(p.water, uniforms)
     gpu_ehf_update_cb(p.ehf, uniforms, inv_vp.view_of())
     gpu_pt_update_cb(p.pt, uniforms, inv_vp.view_of())
+    gpu_ssr_update_cb(mut p.ssr, uniforms, vp.view_of(), inv_vp.view_of())
 }

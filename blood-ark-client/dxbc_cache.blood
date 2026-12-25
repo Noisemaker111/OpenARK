@@ -392,13 +392,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
         dxbc_reg_gsc(gsc, atmo_ps[i], "fs_pre", dxbc_def_bm("fs_pre"), mut gsc_mem)
     }
 
-    // Bloom TFilterPS<n><combine> permutations present in GlobalShaderCache
-    for n in 1..=32u32 {
-        for c in 0..=1u32 {
-            let fnm = "TFilterPS${n}${c}"
-            dxbc_reg_gsc(gsc, fnm, "fs", dxbc_def_bm("fs"), mut gsc_mem)
-        }
-    }
+    // Bloom TFilterPS, LensFlare, and SSR/ReflectionApply shaders are transpiled directly in Blood (gpu_bloom/lensflare/ssr.blood)
 
     // Slate / UMG shaders
     if !skip_ui {

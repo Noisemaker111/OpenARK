@@ -1,0 +1,275 @@
+/// Pure-Blood cooked UE 4.5 High Bloom (`r.BloomQuality=5`, 5 Gaussian stages on `TFilterPS<n, combine>`).
+/// Computes exact `Compute1DGaussianFilterKernel` bilinear sample weights/offsets, transpiles `TFilterPS`
+/// from `Engine/GlobalShaderCache-PCD3D_SM5.bin`, creates all 15 half..1/32 RGBA16Float targets, pipelines,
+/// CBs, and bind groups via `WgpuFfi`, and owns `GpuLensFlareState`. Replaces `c/wgpu_bloom.h` (deleted).
+namespace blood_ark_client
+
+/// Opaque `WgpuFfi` handles for UE 4.5 5-stage High Bloom + Lens Flares.
+pub struct GpuBloomState {
+    pub mip_tex: Vec<u64>
+    pub ping_tex: Vec<u64>
+    pub out_tex: Vec<u64>
+    pub mip_view: Vec<u64>
+    pub ping_view: Vec<u64>
+    pub out_view: Vec<u64>
+    pub bgl: Vec<u64>
+    pub pipe_cache: Vec<u64>
+    pub stage_pipe: Vec<u64>
+    pub weights_cb: Vec<u64>
+    pub offsets_cb: Vec<u64>
+    pub bg: Vec<u64>
+    pub w: Vec<u32>
+    pub h: Vec<u32>
+    pub lf: GpuLensFlareState
+    pub pp_vs: u64
+    pub vs_bgl: u64
+}
+
+/// Returns an empty `GpuBloomState`.
+/// @derived FPostProcessing::AddBloom (ShooterGame.exe rva 0x39a7730)
+pub fn gpu_bloom_empty() -> GpuBloomState {
+    GpuBloomState {
+        mip_tex: Vec.filled(5u64, 0u64), ping_tex: Vec.filled(5u64, 0u64), out_tex: Vec.filled(5u64, 0u64),
+        mip_view: Vec.filled(5u64, 0u64), ping_view: Vec.filled(5u64, 0u64), out_view: Vec.filled(5u64, 0u64),
+        bgl: Vec.filled(2u64, 0u64), pipe_cache: Vec.filled(66u64, 0u64),
+        stage_pipe: Vec.filled(10u64, 0u64), weights_cb: Vec.filled(10u64, 0u64),
+        offsets_cb: Vec.filled(10u64, 0u64), bg: Vec.filled(10u64, 0u64),
+        w: Vec.filled(5u64, 1u32), h: Vec.filled(5u64, 1u32),
+        lf: gpu_lf_empty(), pp_vs: 0u64, vs_bgl: 0u64,
+    }
+}
+
+/// Computes UE 4.5 1D Gaussian bilinear sample pairs (`Compute1DGaussianFilterKernel`, rva 0x39e45b0).
+/// @derived ShooterGame.exe Compute1DGaussianFilterKernel (rva 0x39e45b0)
+priv fn bloom_kernel(radius: f32, mut offsets: Vec<f32>, mut weights: Vec<f32>) -> u32 {
+    let r0 = if radius < 0.00001f32 { 0.00001f32 } else { radius }
+    let r = if r0 > 31.0f32 { 31.0f32 } else { r0 }
+    let ir_f = std.f32.ceil(r)
+    let ir = ir_f.to_i32()
+    let n = 0u64
+    let total = 0.0f32
+    let i = -ir
+    while i <= ir && n < 32u64 {
+        let fi = i.to_f32()
+        let fi1 = (i + 1i32).to_f32()
+        let w0 = std.f32.exp(-(fi * fi) / (2.0f32 * r))
+        let w1 = if i != ir { std.f32.exp(-(fi1 * fi1) / (2.0f32 * r)) } else { 0.0f32 }
+        let ws = w0 + w1
+        weights[n] = ws
+        offsets[n] = fi + w1 / ws
+        total += ws
+        n += 1u64
+        i += 2i32
+    }
+    for k in 0u64..n { weights[k] = weights[k] / total }
+    n.to_u32()
+}
+
+/// Finds substring `needle` inside `hay` starting at byte `from`.
+/// @derived ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process
+priv fn bloom_find_sub(hay: str, needle: str, from: u64) -> Option<u64> {
+    let hb = std.bytes.of_str(hay)
+    let nb = std.bytes.of_str(needle)
+    let hl = hb.len(); let nl = nb.len()
+    if nl == 0u64 || from + nl > hl { return .None }
+    let p = from
+    while p + nl <= hl {
+        let ok = true
+        for j in 0u64..nl {
+            if hb[p + j] != nb[j] { ok = false; break }
+        }
+        if ok { return .Some(p) }
+        p += 1u64
+    }
+    .None
+}
+
+/// Slices a string by byte range `[start..end]`.
+/// @derived ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process
+priv fn bloom_slice_str(s: str, start: u64, end: u64) -> str {
+    let sb = std.bytes.of_str(s)
+    std.text.from_utf8_lossy(sb.view_of()[start..end])
+}
+
+/// Loads cooked `TFilterPS<n, combine>` DXBC -> WGSL and folds >16 interpolators into uniform `ofs[16]`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TFilterPS
+priv fn bloom_filter_wgsl(gsc: str, n: u32, combine: u32) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let name = "TFilterPS${n}${combine}"
+    let .Some(dx) = dxbc_find_in_global_cache(gsc, name) else { return .None }
+    let bm = DxbcBindMap {
+        cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
+        samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs",
+        use_explicit_bindings: false, preserve_cb_layout: false,
+    }
+    let .Some((ps, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return .None }
+    let .Some(st) = bloom_find_sub(ps, "struct DxbcIn {", 0u64) else { return .None }
+    let .Some(st_end) = bloom_find_sub(ps, "};", st) else { return .None }
+    let out = std.bytes.Bytes.with_capacity(ps.len() + 2048u64)
+    out.push_str(bloom_slice_str(ps, 0u64, st))
+    out.push_str("struct DxbcIn {\n  @builtin(position) pos: vec4<f32>,\n  @location(0) in0: vec4<f32>,\n")
+    let cur = st_end
+    let pairs = (n + 1u32) / 2u32
+    for i in 1u32..(pairs + 1u32) {
+        let from_s = "= dx_in.in${i};"
+        let idx = i - 1u32
+        let to_s = "= vec4<f32>(dx_in.in0.xy, dx_in.in0.yx) + ofs[${idx}u];"
+        let .Some(at) = bloom_find_sub(ps, from_s, cur) else { return .None }
+        out.push_str(bloom_slice_str(ps, cur, at))
+        out.push_str(to_s)
+        cur = at + from_s.len()
+    }
+    out.push_str(bloom_slice_str(ps, cur, ps.len()))
+    out.push_str("\n@group(0) @binding(1) var<uniform> ofs: array<vec4<f32>, 16>;\n")
+    .Some(std.text.from_utf8_lossy(out.view_of()))
+}
+
+/// Gets or creates the `TFilterPS` bind group layout (`combine=0`: 4 entries; `combine=1`: 6 entries).
+/// @derived ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process
+priv fn bloom_get_bgl(mut st: GpuBloomState, combine: u32) -> u64 needs { WgpuFfi } {
+    let ci = combine.to_u64()
+    if st.bgl[ci] != 0u64 { return st.bgl[ci] }
+    let b = std.bytes.Bytes.with_capacity(6u64 * 24u64)
+    wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_buf(mut b, 1u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_samp(mut b, 16u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_tex(mut b, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    if combine != 0u32 {
+        wgpu_bgl_push_samp(mut b, 17u32, WGPU_STAGE_FRAGMENT, true)
+        wgpu_bgl_push_tex(mut b, 33u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    }
+    st.bgl[ci] = WgpuFfi.create_bgl(b.view_of())
+    st.bgl[ci]
+}
+
+/// Gets or builds a cached `TFilterPS<n, combine>` render pipeline paired with cooked `FPostProcessVS`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TFilterPS
+priv fn bloom_get_pipe(mut st: GpuBloomState, gsc: str, n: u32, combine: u32) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let key = n.to_u64() * 2u64 + combine.to_u64()
+    if key >= 66u64 { return 0u64 }
+    if st.pipe_cache[key] != 0u64 { return st.pipe_cache[key] }
+    if st.pp_vs == 0u64 || st.vs_bgl == 0u64 { return 0u64 }
+    let .Some(wgsl) = bloom_filter_wgsl(gsc, n, combine) else { return 0u64 }
+    let mod_h = wgpu_create_shader_str(wgsl)
+    if mod_h == 0u64 { return 0u64 }
+    let bgl = bloom_get_bgl(mut st, combine)
+    let play = wgpu_create_pipeline_layout_2(bgl, st.vs_bgl)
+    let desc = std.bytes.Bytes.with_capacity(192u64)
+    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+        false, 0u32, false, 0u32, 0i32, 0.0f32, 1u32, 1u32, true)
+    desc.push_u32_le(32u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(2u32)
+    desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(0u32); desc.push_u32_le(0u32)
+    desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(16u32); desc.push_u32_le(1u32)
+    wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    let vs_ep = std.bytes.of_str("vs_pp_dxbc")
+    let fs_ep = std.bytes.of_str("fs")
+    let pipe = WgpuFfi.create_render_pipeline(play, st.pp_vs, vs_ep.view_of(), mod_h, fs_ep.view_of(), desc.view_of())
+    let _ = WgpuFfi.release(play)
+    let _ = WgpuFfi.release(mod_h)
+    st.pipe_cache[key] = pipe
+    pipe
+}
+
+/// Initializes all 5 Bloom mip/ping/out RGBA16Float targets, 10 Gaussian CBs/BGs, Lens Flares,
+/// writes cooked `Bloom1..5` weights/offsets, and publishes all handles to host.
+/// @derived FPostProcessing::AddBloom (ShooterGame.exe rva 0x39a7730)
+pub fn gpu_bloom_init(pp: [u8]) -> GpuBloomState needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    let st = gpu_bloom_empty()
+    let sh = Vec.filled(192u64, 0u8)
+    if ArkWgpuHost.get_shared_handles(mut sh.items.slice_mut(0u64, 192u64)) != 0i32 { return st }
+    let sb = sh.view_of()
+    let clamp_s = std.bytes.load_u64_le(sb, 48u64)
+    st.vs_bgl = std.bytes.load_u64_le(sb, 144u64)
+    st.pp_vs = std.bytes.load_u64_le(sb, 152u64)
+    let dims = std.bytes.load_u64_le(sb, 184u64)
+    let width = (dims >> 32u64).to_u32()
+    let height = (dims & 0xFFFFFFFFu64).to_u32()
+    if width == 0u32 || height == 0u32 || clamp_s == 0u64 { return st }
+
+    let tex_u = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING
+    for i in 0u64..5u64 {
+        let shf = (i + 1u64).to_u32()
+        let mw = if (width >> shf) > 0u32 { width >> shf } else { 1u32 }
+        let mh = if (height >> shf) > 0u32 { height >> shf } else { 1u32 }
+        st.w[i] = mw; st.h[i] = mh
+        st.mip_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, tex_u, 0u32)
+        st.ping_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, tex_u, 0u32)
+        st.out_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, tex_u, 0u32)
+        st.mip_view[i] = WgpuFfi.create_view(st.mip_tex[i], 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        st.ping_view[i] = WgpuFfi.create_view(st.ping_tex[i], 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        st.out_view[i] = WgpuFfi.create_view(st.out_tex[i], 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    }
+
+    let cb_u = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    for s in 0u64..5u64 {
+        let m = 4u64 - s
+        for a in 0u64..2u64 {
+            let idx = s * 2u64 + a
+            let comb = if a != 0u64 && s != 0u64 { 1u32 } else { 0u32 }
+            st.weights_cb[idx] = WgpuFfi.create_buffer(32u64 * 16u64, cb_u)
+            st.offsets_cb[idx] = WgpuFfi.create_buffer(16u64 * 16u64, cb_u)
+            let bgl = bloom_get_bgl(mut st, comb)
+            let bg = std.bytes.Bytes.with_capacity(6u64 * 32u64)
+            wgpu_bg_push_buf(mut bg, 0u32, st.weights_cb[idx], 0u64, 32u64 * 16u64)
+            wgpu_bg_push_buf(mut bg, 1u32, st.offsets_cb[idx], 0u64, 16u64 * 16u64)
+            wgpu_bg_push_samp(mut bg, 16u32, clamp_s)
+            wgpu_bg_push_view(mut bg, 32u32, if a != 0u64 { st.ping_view[m] } else { st.mip_view[m] })
+            if comb != 0u32 {
+                wgpu_bg_push_samp(mut bg, 17u32, clamp_s)
+                wgpu_bg_push_view(mut bg, 33u32, st.out_view[m + 1u64])
+            }
+            st.bg[idx] = WgpuFfi.create_bg(bgl, bg.view_of())
+        }
+    }
+
+    st.lf = gpu_lf_init(st.w[0u64], st.h[0u64], st.pp_vs, st.vs_bgl)
+    gpu_lf_build_bgs(mut st.lf, clamp_s, st.out_view[0u64], st.out_view[2u64])
+
+    if pp.len() >= 180u64 {
+        let cooked = Vec.filled(20u64, 0.0f32)
+        for i in 0u64..20u64 { cooked[i] = std.f32.from_bits(std.bytes.load_u32_le(pp, (24u64 + i) * 4u64)) }
+        gpu_lf_write_from_bloom(st.lf, cooked.view_of())
+        let .Some(root) = dxbc_find_ark_root() else { return st }
+        let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+        for s in 0u64..5u64 {
+            let m = 4u64 - s
+            let r0 = m * 4u64
+            for a in 0u64..2u64 {
+                let idx = s * 2u64 + a
+                let axis = if a != 0u64 { st.h[m].to_f32() } else { st.w[m].to_f32() }
+                let off = Vec.filled(32u64, 0.0f32)
+                let wt = Vec.filled(32u64, 0.0f32)
+                let n = bloom_kernel(axis * cooked[r0] * 2.0f32 * 0.01f32, mut off, mut wt)
+                let wbuf = Vec.filled(32u64 * 4u64, 0.0f32)
+                let obuf = Vec.filled(16u64 * 4u64, 0.0f32)
+                for i in 0u64..n.to_u64() {
+                    for c in 0u64..3u64 {
+                        wbuf[i * 4u64 + c] = wt[i] * (if a != 0u64 { cooked[r0 + 1u64 + c] * 0.2f32 } else { 1.0f32 })
+                    }
+                    wbuf[i * 4u64 + 3u64] = wt[i]
+                    let slot_c = if (i & 1u64) != 0u64 { if a != 0u64 { 2u64 } else { 3u64 } } else { a }
+                    obuf[(i / 2u64) * 4u64 + slot_c] = off[i] / axis
+                }
+                let _ = wgpu_write_f32s(st.weights_cb[idx], wbuf.view_of())
+                let _ = wgpu_write_f32s(st.offsets_cb[idx], obuf.view_of())
+                let comb = if a != 0u64 && s != 0u64 { 1u32 } else { 0u32 }
+                st.stage_pipe[idx] = bloom_get_pipe(mut st, gsc, n, comb)
+            }
+        }
+    }
+
+    // Publish all 48 handles (mip[5], ping[5], out[5], stage_pipe[10], bg[10], lf: out_v, base_p, flare_p, base_bg, vbo, flare_bg[8])
+    let pkt = std.bytes.Bytes.with_capacity(48u64 * 8u64)
+    for i in 0u64..5u64 { pkt.push_u64_le(st.mip_view[i]) }
+    for i in 0u64..5u64 { pkt.push_u64_le(st.ping_view[i]) }
+    for i in 0u64..5u64 { pkt.push_u64_le(st.out_view[i]) }
+    for i in 0u64..10u64 { pkt.push_u64_le(st.stage_pipe[i]) }
+    for i in 0u64..10u64 { pkt.push_u64_le(st.bg[i]) }
+    pkt.push_u64_le(st.lf.out_view)
+    pkt.push_u64_le(st.lf.base_pipe)
+    pkt.push_u64_le(st.lf.flare_pipe)
+    pkt.push_u64_le(st.lf.base_bg)
+    pkt.push_u64_le(st.lf.ghost_vbo)
+    for i in 0u64..8u64 { pkt.push_u64_le(st.lf.flare_bg[i]) }
+    let _ = ArkWgpuHost.set_bloom_pass(pkt.view_of())
+    st
+}

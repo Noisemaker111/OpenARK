@@ -1,0 +1,163 @@
+/// Pure-Blood cooked UE 4.5 Post-Process Lens Flares (`FPostProcessLensFlareBasePS` + `FPostProcessLensFlaresPS`).
+/// Transpiles both shaders from `Engine/GlobalShaderCache-PCD3D_SM5.bin`, packs the 8 ghost quads,
+/// creates targets/pipelines/CBs/BGs via `WgpuFfi`, and computes ghost weights from cooked Bloom1..5.
+/// Replaces `c/wgpu_lensflare.h` (deleted).
+namespace blood_ark_client
+
+/// Opaque `WgpuFfi` handles for the 8-ghost lens flare pass.
+pub struct GpuLensFlareState {
+    pub out_tex: u64
+    pub out_view: u64
+    pub base_bgl: u64
+    pub flare_bgl: u64
+    pub base_pipe: u64
+    pub flare_pipe: u64
+    pub flare_cb: Vec<u64>
+    pub ghost_vbo: u64
+    pub base_bg: u64
+    pub flare_bg: Vec<u64>
+}
+
+/// Returns an empty `GpuLensFlareState`.
+/// @derived ShooterGame.exe FRCPassPostProcessLensFlares::Process (rva 0x39af0a0)
+pub fn gpu_lf_empty() -> GpuLensFlareState {
+    GpuLensFlareState {
+        out_tex: 0u64, out_view: 0u64, base_bgl: 0u64, flare_bgl: 0u64,
+        base_pipe: 0u64, flare_pipe: 0u64,
+        flare_cb: Vec.filled(8u64, 0u64), ghost_vbo: 0u64,
+        base_bg: 0u64, flare_bg: Vec.filled(8u64, 0u64),
+    }
+}
+
+/// Builds a lens-flare render pipeline from cooked `GlobalShaderCache` PS + shared `FPostProcessVS`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessVS, FPostProcessLensFlareBasePS, FPostProcessLensFlaresPS
+priv fn lf_build_pipe(
+    gsc: str,
+    shader_name: str,
+    entry: str,
+    bgl: u64,
+    pp_vs: u64,
+    vs_bgl: u64,
+    additive: bool,
+) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let .Some(dx) = dxbc_find_in_global_cache(gsc, shader_name) else { return 0u64 }
+    let bm = DxbcBindMap {
+        cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
+        samp_group: 0u32, samp_binding_base: 16u32, entry_name: entry.clone(),
+        use_explicit_bindings: false, preserve_cb_layout: true,
+    }
+    let .Some((wgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let mod_h = wgpu_create_shader_str(wgsl)
+    if mod_h == 0u64 { return 0u64 }
+    let play = wgpu_create_pipeline_layout_2(bgl, vs_bgl)
+    let desc = std.bytes.Bytes.with_capacity(192u64)
+    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+        false, 0u32, false, 0u32, 0i32, 0.0f32, 1u32, 1u32, true)
+    desc.push_u32_le(32u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(2u32)
+    desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(0u32); desc.push_u32_le(0u32)
+    desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(16u32); desc.push_u32_le(1u32)
+    wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, additive,
+        WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
+    let vs_ep = std.bytes.of_str("vs_pp_dxbc")
+    let fs_ep = std.bytes.of_str(entry)
+    let pipe = WgpuFfi.create_render_pipeline(play, pp_vs, vs_ep.view_of(), mod_h, fs_ep.view_of(), desc.view_of())
+    let _ = WgpuFfi.release(play)
+    let _ = WgpuFfi.release(mod_h)
+    pipe
+}
+
+/// Initializes lens-flare pipelines, 8-ghost VBO, CBs, and half-res RGBA16Float output target.
+/// @derived ShooterGame.exe FRCPassPostProcessLensFlares::Process (rva 0x39af0a0)
+pub fn gpu_lf_init(w: u32, h: u32, pp_vs: u64, vs_bgl: u64) -> GpuLensFlareState needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let st = gpu_lf_empty()
+    let .Some(root) = dxbc_find_ark_root() else { return st }
+    let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+    if pp_vs == 0u64 || vs_bgl == 0u64 { return st }
+
+    let bbgl = std.bytes.Bytes.with_capacity(48u64)
+    wgpu_bgl_push_samp(mut bbgl, 16u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_tex(mut bbgl, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    st.base_bgl = WgpuFfi.create_bgl(bbgl.view_of())
+
+    let fbgl = std.bytes.Bytes.with_capacity(72u64)
+    wgpu_bgl_push_buf(mut fbgl, 0u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_samp(mut fbgl, 16u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_tex(mut fbgl, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    st.flare_bgl = WgpuFfi.create_bgl(fbgl.view_of())
+
+    if st.base_bgl != 0u64 { st.base_pipe = lf_build_pipe(gsc, "FPostProcessLensFlareBasePS", "fs_lfb", st.base_bgl, pp_vs, vs_bgl, false) }
+    if st.flare_bgl != 0u64 { st.flare_pipe = lf_build_pipe(gsc, "FPostProcessLensFlaresPS", "fs_lf", st.flare_bgl, pp_vs, vs_bgl, true) }
+
+    let cx: Vec<f32> = [-1.0f32, 1.0f32, 1.0f32, -1.0f32, 1.0f32, -1.0f32]
+    let cy: Vec<f32> = [-1.0f32, -1.0f32, 1.0f32, -1.0f32, 1.0f32, 1.0f32]
+    let gv = Vec.filled(8u64 * 6u64 * 8u64, 0.0f32)
+    for i in 0u64..8u64 {
+        let sc = (0.60f32 - 0.064f32 * i.to_f32()) * 7.0f32 - 3.5f32
+        for v in 0u64..6u64 {
+            let qx = cx[v]; let qy = cy[v]
+            let o = (i * 6u64 + v) * 8u64
+            gv[o + 0u64] = 0.5f32 + 0.5f32 * qx * sc
+            gv[o + 1u64] = 0.5f32 - 0.5f32 * qy * sc
+            gv[o + 3u64] = 1.0f32
+            gv[o + 4u64] = qx * 0.5f32 + 0.5f32
+            gv[o + 5u64] = 0.5f32 - qy * 0.5f32
+        }
+    }
+    st.ghost_vbo = WgpuFfi.create_buffer(8u64 * 6u64 * 32u64, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    if st.ghost_vbo != 0u64 { let _ = wgpu_write_f32s(st.ghost_vbo, gv.view_of()) }
+
+    let cb_u = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    for i in 0u64..8u64 { st.flare_cb[i] = WgpuFfi.create_buffer(19u64 * 16u64, cb_u) }
+
+    st.out_tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT,
+        WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    if st.out_tex != 0u64 {
+        st.out_view = WgpuFfi.create_view(st.out_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    }
+    st
+}
+
+/// Writes the 8 ghost constant buffers from cooked Bloom1..5 rows (`cooked_bloom[0..20]`).
+/// @derived ShooterGame.exe FRCPassPostProcessLensFlares::Process (rva 0x39af0a0) + TheIsland.umap [1888]
+pub fn gpu_lf_write_from_bloom(st: GpuLensFlareState, cooked_bloom: [f32]) needs { WgpuFfi } {
+    if cooked_bloom.len() < 20u64 { return }
+    let lf_intensity = 0.5f32
+    let thresh_scale = 0.06f32
+    for i in 0u64..8u64 {
+        if st.flare_cb[i] == 0u64 { continue() }
+        let stage = (i * 5u64) / 8u64
+        let r0 = stage * 4u64
+        let pos_a = 0.60f32 - 0.064f32 * i.to_f32()
+        let cb = Vec.filled(19u64 * 4u64, 0.0f32)
+        cb[0u64] = pos_a * 7.0f32 - 3.5f32
+        cb[72u64] = cooked_bloom[r0 + 1u64] * lf_intensity * 0.25f32 * thresh_scale
+        cb[73u64] = cooked_bloom[r0 + 2u64] * lf_intensity * 0.25f32 * thresh_scale
+        cb[74u64] = cooked_bloom[r0 + 3u64] * lf_intensity * 0.25f32 * thresh_scale
+        cb[75u64] = lf_intensity * pos_a
+        let _ = wgpu_write_f32s(st.flare_cb[i], cb.view_of())
+    }
+}
+
+/// Builds lens-flare bind groups from `bloom_out` (`out_view[0]`) and `flare_src` (`out_view[2]`).
+/// @derived ShooterGame.exe FRCPassPostProcessLensFlares::Process (rva 0x39af0a0)
+pub fn gpu_lf_build_bgs(mut st: GpuLensFlareState, clamp_samp: u64, bloom_out: u64, flare_src: u64) needs { WgpuFfi } {
+    if st.base_bg != 0u64 { let _ = WgpuFfi.release(st.base_bg); st.base_bg = 0u64 }
+    for i in 0u64..8u64 {
+        if st.flare_bg[i] != 0u64 { let _ = WgpuFfi.release(st.flare_bg[i]); st.flare_bg[i] = 0u64 }
+    }
+    if st.base_bgl == 0u64 || st.flare_bgl == 0u64 || clamp_samp == 0u64 || bloom_out == 0u64 || flare_src == 0u64 { return }
+
+    let bb = std.bytes.Bytes.with_capacity(64u64)
+    wgpu_bg_push_samp(mut bb, 16u32, clamp_samp)
+    wgpu_bg_push_view(mut bb, 32u32, bloom_out)
+    st.base_bg = WgpuFfi.create_bg(st.base_bgl, bb.view_of())
+
+    for i in 0u64..8u64 {
+        if st.flare_cb[i] == 0u64 { continue() }
+        let fb = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut fb, 0u32, st.flare_cb[i], 0u64, 19u64 * 16u64)
+        wgpu_bg_push_samp(mut fb, 16u32, clamp_samp)
+        wgpu_bg_push_view(mut fb, 32u32, flare_src)
+        st.flare_bg[i] = WgpuFfi.create_bg(st.flare_bgl, fb.view_of())
+    }
+}

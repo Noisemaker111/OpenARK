@@ -213,13 +213,7 @@ static void ark_env_update_frame_cbs(
         af_cb1_trace[109 * 4 + 1] = sun_ng * sky_rad * 1.00f;
         af_cb1_trace[109 * 4 + 2] = sun_nb * sky_rad * 1.05f;
     }
-    ark_ssr_update_cb(
-        u_f, inv_vp, camx, camy, camz, sx, sy, sz,
-        hr * 2.60f, hg * 2.60f, hb * 2.60f,
-        zr * 2.00f, zg * 2.00f, zb * 2.00f,
-        sun_nr * pp_ts_r, sun_ng * pp_ts_g, sun_nb * pp_ts_b
-    );
-    /* Height fog & point light CBs updated in pure Blood (gpu_fog.blood, gpu_point_light.blood) */
+    /* SSR, ReflectionApply, HeightFog & PointLight CBs updated in pure Blood (gpu_ssr/fog/point_light.blood) */
     float eye_p[12] = {
         0.75f, 0.76f, pp_ae_min, pp_ae_max,
         1.0f, 1.0f / 30.0f, 3.0f, 3.0f,
@@ -308,7 +302,7 @@ static void ark_env_update_frame_cbs(
         if (g_host.shadow_proj_pipeline) pb |= (1u<<9); if (g_host.def_light_pipeline) pb |= (1u<<10); if (g_pt_pass.pipeline) pb |= (1u<<11);
         if (g_host.skylight_pipeline) pb |= (1u<<12); if (g_host.ssao_pipeline) pb |= (1u<<13); if (g_host.atmo_fog_pipeline) pb |= (1u<<14);
         if (g_ssr.ssr_pipeline) pb |= (1u<<15); if (g_ssr.ibl_pipeline) pb |= (1u<<16); if (g_ehf_pass.pipeline) pb |= (1u<<17);
-        if (g_host.bloom_setup_pipeline) pb |= (1u<<18); if (g_lf.base_pipe && g_lf.flare_pipe) pb |= (1u<<19);
+        if (g_host.bloom_setup_pipeline) pb |= (1u<<18); if (g_bloom.lf_base_pipe && g_bloom.lf_flare_pipe) pb |= (1u<<19);
         if (g_eye.eye_pipe) pb |= (1u<<20); if (g_host.tonemap_pipeline) pb |= (1u<<21); if (g_host.fxaa_pipeline) pb |= (1u<<22);
         if (g_land_dx.cb4_loaded) fb |= 1u; if (g_wat_pass.cb3_loaded) fb |= 2u;
         if (g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) fb |= 4u; if (g_eye.lut_has_strip) fb |= 8u;

@@ -424,7 +424,7 @@ typedef struct {
 
 static HostState g_host;
 static WGPUStringView sv(const char *s);
-#include "wgpu_bloom.h"
+/* Bloom, LensFlares, SSR, HeightFog, PointLights, Ocean & SkyDome are pure Blood (gpu_*.blood) */
 
 static WGPUStringView sv(const char *s) {
     WGPUStringView out = { s, s ? strlen(s) : 0 };
@@ -516,7 +516,7 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
 #include "wgpu_tex.h"
 
 #include "wgpu_land.h"
-#include "wgpu_ssr.h"
+#include "wgpu_eye.h"
 #include "wgpu_blood_bridge.h"
 #include "wgpu_land_dxbc.h"
 #include "wgpu_world_dxbc.h"
@@ -575,7 +575,6 @@ static void release_render_targets(void) {
     if (g_host.ssao_tex) { g_api.wgpuTextureRelease(g_host.ssao_tex); g_host.ssao_tex = NULL; }
     if (g_host.ssao_setup_view) { g_api.wgpuTextureViewRelease(g_host.ssao_setup_view); g_host.ssao_setup_view = NULL; }
     if (g_host.ssao_setup_tex) { g_api.wgpuTextureRelease(g_host.ssao_setup_tex); g_host.ssao_setup_tex = NULL; }
-    ark_bloom_release_targets();
     ark_ssr_release_bg();
     if (g_host.vm_depth_view) { g_api.wgpuTextureViewRelease(g_host.vm_depth_view); g_host.vm_depth_view = NULL; }
     if (g_host.vm_depth_tex) { g_api.wgpuTextureRelease(g_host.vm_depth_tex); g_host.vm_depth_tex = NULL; }
@@ -670,7 +669,7 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
     if (!g_host.tonemap_tex) return -82;
     g_host.tonemap_view = g_api.wgpuTextureCreateView(g_host.tonemap_tex, NULL);
 
-    { int32_t brc = ark_bloom_create_targets(width, height); if (brc != 0) return brc; }
+    /* Bloom targets created in pure Blood (gpu_bloom.blood) */
     uint32_t hw = (width > 1u) ? (width / 2u) : 1u;
     uint32_t hh = (height > 1u) ? (height / 2u) : 1u;
     WGPUTextureDescriptor btd = WGPU_TEXTURE_DESCRIPTOR_INIT;
@@ -722,7 +721,7 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
         abgd.layout = g_host.atmo_fog_bgl; abgd.entryCount = 12; abgd.entries = ae;
         g_host.atmo_fog_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &abgd);
     }
-    ark_ssr_create_bind_group();
+    ark_ssr_create_targets();
     if (g_host.def_light_bgl && g_host.def_light_cb0 && g_host.def_light_cb1 && g_host.clamp_sampler && g_host.default_white_view) {
         WGPUBindGroupEntry de[18];
         for (uint32_t i = 0; i < 18u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; de[i] = init; }
@@ -783,20 +782,6 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
         bbgd.layout = g_host.bloom_setup_bgl; bbgd.entryCount = 3; bbgd.entries = be;
         g_host.bloom_setup_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bbgd);
     }
-    if (g_host.downsample_bgl && g_host.clamp_sampler) {
-        for (uint32_t i = 0; i < 4u; i++) {
-            if (!g_host.downsample_cb0[i] || !g_bloom.mip_view[i]) continue;
-            WGPUBindGroupEntry de[3];
-            for (uint32_t k = 0; k < 3u; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; de[k] = init; }
-            de[0].binding = 0;  de[0].buffer = g_host.downsample_cb0[i]; de[0].size = 16u;
-            de[1].binding = 16; de[1].sampler = g_host.clamp_sampler;
-            de[2].binding = 32; de[2].textureView = g_bloom.mip_view[i];
-            WGPUBindGroupDescriptor dbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-            dbgd.layout = g_host.downsample_bgl; dbgd.entryCount = 3; dbgd.entries = de;
-            g_host.downsample_bg[i] = g_api.wgpuDeviceCreateBindGroup(g_host.device, &dbgd);
-        }
-    }
-    ark_bloom_create_bind_groups();
     if (g_host.ssao_setup_bgl && g_host.ssao_setup_cb0 && g_host.ssao_setup_cb1 && g_host.clamp_sampler && g_host.nearest_sampler && g_host.default_white_view) {
         WGPUBindGroupEntry sse[6];
         for (uint32_t i = 0; i < 6u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; sse[i] = init; }
@@ -987,7 +972,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.def_light_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.def_light_bgl);
     if (g_host.skylight_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.skylight_bgl);
     if (g_host.basepass_ao_shader) g_api.wgpuShaderModuleRelease(g_host.basepass_ao_shader);
-    ark_ssr_release();
+    ark_ssr_release_bg(); ark_eye_release();
     memset(&g_sky_pass, 0, sizeof(g_sky_pass)); memset(&g_ehf_pass, 0, sizeof(g_ehf_pass)); memset(&g_pt_pass, 0, sizeof(g_pt_pass));
     if (g_wat_pass.noise_view) g_api.wgpuTextureViewRelease(g_wat_pass.noise_view);
     if (g_wat_pass.noise_tex) g_api.wgpuTextureRelease(g_wat_pass.noise_tex);
@@ -2045,7 +2030,6 @@ int32_t ark_wgpu_set_post_process(
         if (n_floats > 48u) n_floats = 48u;
         memcpy(g_host.pp_cfg, pp_bytes, n_floats * 4u);
         g_host.pp_cfg_set = 1u;
-        if (n_floats >= 45u) ark_bloom_write(&g_host.pp_cfg[24]);
     }
     ark_eye_set_lut_strip(lut_rgba, lut_len, lut_w, lut_h);
     return 0;
