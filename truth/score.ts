@@ -35,6 +35,11 @@ export function filesUnder(dir: string, at = ""): string[] {
   }).sort();
 }
 
+/** The pack the recorder is making; signing copies it to a folder of its own. */
+export const MAKING = join(STORE, "making");
+/** Each signed pack keeps its own folder, so a checkout from before a new recording still scores with the pack it was signed with. */
+export const packDir = (files: Pack["files"]): string => join(STORE, "packs", sha256(JSON.stringify(Object.entries(files).sort())).slice(0, 16));
+
 /** The game files the server reads, by name and size: hashing their 2 GB would take longer than the replay. */
 export function contentPrint(): string {
   return sha256(filesUnder(CONTENT).map((f) => `${f} ${statSync(join(CONTENT, f)).size}`).join("\n"));
@@ -109,7 +114,7 @@ function score(server: string, key: string, pack: Pack): Score {
   // A score belongs to one build and one pack, so it is the same every time and kept.
   const kept = join(STORE, "scores", `${key}-${sha256(JSON.stringify(pack)).slice(0, 12)}.json`);
   if (!existsSync(kept)) {
-    run([join(STORE, "bin", `${pack.scorer}.exe`), "score", "--pack", join(STORE, "pack"), "--server", server, "--content", CONTENT, "--out", `${kept}.new`]);
+    run([join(STORE, "bin", `${pack.scorer}.exe`), "score", "--pack", packDir(pack.files), "--server", server, "--content", CONTENT, "--out", `${kept}.new`]);
     renameSync(`${kept}.new`, kept);
   }
   return JSON.parse(readFileSync(kept, "utf8")) as Score;
@@ -117,7 +122,7 @@ function score(server: string, key: string, pack: Pack): Score {
 
 /** Refuses to score with anything but what the recorder signed. */
 function checkPack(pack: Pack): void {
-  const dir = join(STORE, "pack");
+  const dir = packDir(pack.files);
   if (!existsSync(dir)) throw new Error(`the recordings are on Jon's PC only (${dir}): they hold players' names`);
   const here = Object.fromEntries(filesUnder(dir).map((f) => [f, sha256(readFileSync(join(dir, f)))]));
   const wrong = [...new Set([...Object.keys(pack.files), ...Object.keys(here)])].filter((f) => pack.files[f] !== here[f]);

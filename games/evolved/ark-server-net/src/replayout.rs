@@ -409,7 +409,8 @@ impl ItemNetInfo {
 
     // A recorded server may have different mod defaults from the local cook.
     // For a framed RPC with only trailing booleans, the exact end of the item
-    // is known independently. Accept only a unique full-length decoding.
+    // is known independently. When both decodings fill it exactly, the item's
+    // own cooked class says which one it is; without that it stays unread.
     fn read_framed(r: &mut BitReader<'_>, pm: &mut PackageMapClient, tail: usize) -> Result<Self, String> {
         let mut found = None;
         let mut failures = Vec::new();
@@ -417,9 +418,9 @@ impl ItemNetInfo {
             let mut trial = r.clone();
             let mut scratch = PackageMapClient::new();
             match Self::read_net_serialize(&mut trial, &mut scratch, stats) {
-                Ok(_) if trial.bits_left() == tail => {
+                Ok(item) if trial.bits_left() == tail => {
                     if found.replace(stats).is_some() {
-                        return Err("ambiguous framed ItemNetInfo layout".into());
+                        found = Some(pm.item_stats_hint(item.item_archetype).ok_or("ambiguous framed ItemNetInfo layout")?);
                     }
                 }
                 Ok(_) => failures.push(format!("stats={stats}: {} bits left, expected {tail}",trial.bits_left())),

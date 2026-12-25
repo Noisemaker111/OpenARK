@@ -19,9 +19,10 @@ pub struct Feature {
 }
 
 /// Requests and replies of the movement stream; they are judged together, as walking.
-const MOVES: [&str; 11] = [
+const MOVES: [&str; 12] = [
     "ServerMove", "ServerMoveDual", "ServerMoveOld", "ServerMoveOnlyRotation", "ServerSetRunning", "ServerUpdateLevelVisibility",
     "ServerRequestActorItems", "ServerStayAlive", "ClientAckGoodMove", "ClientAdjustPosition", "ClientStayAlive",
+    "RPCStayAlive",
 ];
 /// What every client asks as it joins; the answers are judged together, as joining.
 const JOINING: [&str; 10] = [
@@ -46,6 +47,8 @@ struct View {
     seen: BTreeMap<String, BTreeMap<String, u32>>,
     /// (class, property) -> identity -> first value.
     state: BTreeMap<(String, String), BTreeMap<String, WireValue>>,
+    /// Supply crates told to the player as hurt: each lands on its own timer, wherever it is on the map.
+    crates: usize,
     /// Calls on what the player owns, in order: (ms, class, name, args).
     calls: Vec<(u64, String, String, Args)>,
     requests: Vec<(u64, String)>,
@@ -173,7 +176,15 @@ fn view(events: &[WireEvent]) -> View {
                     && (owned.contains(&g) || n.starts_with("Client"))
                     && !MOVES.contains(&n.as_str())
                 {
-                    v.calls.push((e.t_ms, class, n.clone(), e.args.iter().map(|(k, a)| (k.clone(), named(a, &now))).collect()));
+                    let args: Args = e.args.iter().map(|(k, a)| (k.clone(), named(a, &now))).collect();
+                    let says = |key: &str, start: &str| args.iter().any(|(k, a)| k == key && matches!(a, WireValue::Str(s) if s.starts_with(start)));
+                    if n == "ClientProcessNetExecCommandUnreliable" && says("forActor", "SupplyCrate_") && says("CommandName", "ReplicatedHealth") {
+                        // It answers nothing the player did, so it is its own feature.
+                        v.crates += 1;
+                    } else if n != "ClientRunLocalConsoleCommand" || !says("Command", "arkmods ") {
+                        // `arkmods` is OpenARK's own add-on on the recorded server, not ARK.
+                        v.calls.push((e.t_ms, class, n.clone(), args));
+                    }
                 }
             }
             _ => {}
@@ -401,5 +412,10 @@ fn walked(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
     let calls = |stock: bool| -> BTreeSet<String> {
         views.iter().flat_map(|(s, o)| if stock { &s.calls } else { &o.calls }).map(|c| c.2.clone()).collect()
     };
+    let bad = views.iter().zip(sessions).filter(|((s, o), _)| s.crates > 0 && o.crates == 0);
+    let bad = bad.map(|((s, _), run)| format!("never told, stock {} time(s) ({})", s.crates, run.name)).collect();
+    if views.iter().filter(|(s, _)| s.crates > 0).count() >= 2 {
+        sheet.add("supply crates tell their health".into(), bad);
+    }
     sheet.add("makes no call stock never makes".into(), calls(false).difference(&calls(true)).cloned().collect());
 }

@@ -56,15 +56,9 @@ impl World {
         let Some(id) = event.guid else { return };
         if event.kind == "spawn" {
             if let Some(ch) = channel {
-                let stale: Vec<_> = self
-                    .objects
-                    .iter()
-                    .filter(|(_, o)| o.channel == Some(ch))
-                    .map(|(k, _)| *k)
-                    .collect();
-                self.objects.retain(|_, o| {
-                    o.channel != Some(ch) && !o.component.as_ref().is_some_and(|(p, _)| stale.contains(p))
-                });
+                // An actor that comes back into view keeps its number and its components' numbers, and the server does
+                // not describe those again. While it is away they resolve to nothing, because their actor does.
+                self.objects.retain(|_, o| o.channel != Some(ch));
             }
             self.objects.insert(
                 id,
@@ -91,6 +85,8 @@ impl World {
             if event.name.as_deref() == Some("deleted") {
                 self.objects.remove(&id);
             } else if let (Some(parent), Some(name)) = (event.actor_guid, event.name.as_ref()) {
+                let here = Some((parent, name.clone()));
+                self.objects.retain(|_, o| o.component != here);
                 self.objects.insert(
                     id,
                     Object {

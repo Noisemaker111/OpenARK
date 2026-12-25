@@ -2,21 +2,22 @@
 // windows-only: the recordings stay on Jon's PC.
 // The recorder: the only thing that starts the real ARK, and the only thing that can change what the server is scored on.
 //
-//   bun truth/record.ts stock [<openark net record options>]   records the real game on the real server: hidden, on a
-//                                                              throwaway copy of a map, never while Jon plays
+//   bun truth/record.ts stock open <scene> | join | play | close | quit   records the real game on the real server: hidden, on a
+//                                                              throwaway copy of the pack's world, never while Jon plays
 //   bun truth/record.ts client up|restart|ab|capture [<options>]   the same for what the real game draws: the hidden
 //                                                              rig game (rig.ts), or parity-capture.ts
 //   bun truth/record.ts cut <recording dir> <name> <seconds>   puts the play of a pulled recording in the pack as <name>
 //   bun truth/record.ts sign                                   checks the pack, builds its scorer, and signs both
 //
 // `door` lets a change to truth/ in only with this signature. The key is in ~/.openark-recorder, outside every checkout.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { contentPrint, filesUnder, type Pack, sha256, STORE } from "./score.ts";
+import { dirname, join, resolve } from "node:path";
+import { refuseWhilePlaying } from "../tools/net.ts";
+import { contentPrint, filesUnder, MAKING, type Pack, packDir, sha256, STORE } from "./score.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
-const PACK = join(STORE, "pack");
+const PACK = MAKING;
 const KEY = join(homedir(), ".openark-recorder", "key");
 /** Everything the signature covers besides itself. */
 const LOCKED = "truth";
@@ -55,6 +56,15 @@ function sign(): void {
     scorer: id,
     content: contentPrint(),
   };
+  const kept = packDir(pack.files);
+  if (!existsSync(kept)) {
+    rmSync(`${kept}.new`, { recursive: true, force: true });
+    for (const f of filesUnder(PACK)) {
+      mkdirSync(dirname(join(`${kept}.new`, f)), { recursive: true });
+      copyFileSync(join(PACK, f), join(`${kept}.new`, f));
+    }
+    renameSync(`${kept}.new`, kept);
+  }
   writeFileSync(join(import.meta.dir, "pack.json"), `${JSON.stringify(pack, null, 2)}\n`);
 
   if (!existsSync(KEY)) {
@@ -81,17 +91,18 @@ function sign(): void {
 
 /** Runs a tool that starts the game, and exits as it does. */
 function play(tool: string[]): never {
+  refuseWhilePlaying();
   process.exit(Bun.spawnSync(["bun", ...tool], { cwd: ROOT, stdio: ["inherit", "inherit", "inherit"], windowsHide: true }).exitCode);
 }
 
 const [verb, ...rest] = process.argv.slice(2);
 try {
-  if (verb === "stock") play(["tools/openark.ts", "net", "record", ...rest]);
+  if (verb === "stock") await (await import("./scene.ts")).stock(rest);
   else if (verb === "client" && rest[0] === "capture") play(["tools/parity-capture.ts", ...rest.slice(1)]);
   else if (verb === "client" && ["up", "restart", "ab"].includes(rest[0] ?? "")) play(["tools/accept/rig.ts", ...rest]);
   else if (verb === "cut" && rest.length === 3) cut(rest[0]!, rest[1]!, rest[2]!);
   else if (verb === "sign" && !rest.length) sign();
-  else throw new Error("usage: bun truth/record.ts stock [options] | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> | sign");
+  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> | sign");
 } catch (e) {
   console.error(`recorder: ${(e as Error).message}`);
   process.exit(1);

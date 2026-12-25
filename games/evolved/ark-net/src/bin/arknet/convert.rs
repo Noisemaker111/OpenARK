@@ -5,7 +5,7 @@ use std::io::{self, BufWriter, Write};
 use std::net::SocketAddrV4;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-pub const USAGE: &str = "convert <recording.bin> <out.jsonl> [--peer <ip:port>]";
+pub const USAGE: &str = "convert <recording.bin> <out.jsonl> [--peer <ip:port>|last]";
 
 fn endpoint(d: &Datagram) -> SocketAddrV4 {
     SocketAddrV4::new(d.peer_ip.into(), d.peer_port)
@@ -60,12 +60,15 @@ pub fn run(args: &[&str]) -> Result<usize> {
     if input.starts_with("--") || output.starts_with("--") {
         return Err(usage().into());
     }
+    let bytes = fs::read(input)?;
     let peer = match rest {
         [] => None,
+        // Whoever the server heard from last: an earlier game that never got in leaves its packets too.
+        ["--peer", "last"] => net_record::parse(&bytes)?.datagrams.iter().rfind(|d| d.dir == IN).map(endpoint),
         ["--peer", peer] => Some(peer.parse::<SocketAddrV4>()?),
         _ => return Err(usage().into()),
     };
-    let records = select(&fs::read(input)?, peer)?;
+    let records = select(&bytes, peer)?;
     let mut options = fs::OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);

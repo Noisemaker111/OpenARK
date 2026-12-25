@@ -1,13 +1,9 @@
 // `openark net`: the ASE net protocol, module 3 of the native Rust server (games/evolved/ark-net).
-//   openark net record [--map TheIsland] [--from-save] [--slot rig-1] [--secs 60] [--keep] [--probe-only]
 //   openark net record --fixture <pinned-case> --observer <stock-run-name> [--slot rig-1] [--secs 60] [--transfer-plan <private.json>]
-//       a stock testmap (a fresh world with no mods, or --from-save the map's save and mods; arkfix
-//       mask 0, this checkout's arkfix + livemods) records every
-//       datagram on its game port (arkfix netrec: net-record.req) while the rig player joins, spawns,
-//       walks and looks around for --secs, writes the server's net layouts (net-layout.req) while
-//       the player is still in, then disconnects; the recording and layouts are kept on the box
-//       (they hold player and tribe names: never in Git). The rig slot is leased for the whole
-//       session and gets this checkout's client first (rig.ts install).
+//       a stock testmap (a clone of a pinned save; arkfix mask 0) records every datagram on its game port while the rig
+//       player joins and plays, and writes the server's net layouts while the player is still in. The recording holds
+//       player and tribe names: never in Git. Recording for the server's score: bun truth/record.ts stock <scene>.
+//       Nothing starts while Jon has a game open, and what is running closes when he opens one.
 //   openark net pull <kept recording>   copies a kept recording and its layouts to target/net/ on this PC
 //   openark net convert <recording.bin> <out.jsonl> [--peer <ip:port>]
 //       offline export for stock-compare. Keep both files private under ignored target/net/.
@@ -105,6 +101,7 @@ export async function withRecordingSlot<T>(slot:RigSlotName, owner:string, run:(
 export async function session(lease: RigLease, addr: string, password: string, secs: number, inWorld: () => Promise<void>, profile?:string, route?:TransferRoute): Promise<void> {
   if (route && !profile) throw Error("Container actions require an isolated pinned survivor");
   lease.assertValid();
+  refuseWhilePlaying();
   const slot=lease.slot;
   const loader=join(lease.paths.win64,"d3d11.dll");
   let original:Buffer|undefined;
@@ -123,6 +120,7 @@ export async function session(lease: RigLease, addr: string, password: string, s
           goldbergSteamId(lease.paths.dir)!==profile || !((freeVramMiB()??0)>=512))
         throw Error("Joined recording requires a closed personal game, free rig and verified VRAM headroom");
     }
+    refuseWhilePlaying();
     launching=true;
     const pid = up(lease, 900);
     const game = (args: string[], must = true, input?: string) => {
@@ -220,59 +218,34 @@ export async function restartRecorder(name:string,port:number) {
     throw Error("Could not start a separate recording after loopback verification");
 }
 
+/** A game nobody here started means Jon is playing: no recording starts, and one that is running ends. */
+export function refuseWhilePlaying(): void {
+  const say = (cmd: string[]) => Bun.spawnSync(cmd, { windowsHide: true, stderr: "ignore" }).stdout.toString();
+  const playing = jonPids().map((p) => `ARK pid ${p}`);
+  for (const game of ["ark", "minecraft"]) {
+    // Anything but a plain "closed" (no answer, too) counts as playing.
+    const line = say(["presence", game, "--exclude-path", "openark-accept"]).split("\n")[0]!.trim();
+    if (!/^\w+ closed\b/i.test(line)) playing.push(line || `presence does not answer for ${game}`);
+  }
+  const app = /0x([0-9a-f]+)/i.exec(say(["reg", "query", "HKCU\\Software\\Valve\\Steam", "/v", "RunningAppID"]))?.[1];
+  if (app && Number.parseInt(app, 16)) playing.push(`Steam app ${Number.parseInt(app, 16)}`);
+  if (playing.length) throw new Error(`Jon has a game open (${playing.join("; ")}): nothing is recorded while he plays`);
+}
+
+const RECORD_USAGE = "usage: openark net record --fixture <case> --observer <run> [--probe-only] [--slot rig-1] [--secs 60] [--transfer-plan <private.json>]";
+
 async function record(args: string[]): Promise<number> {
-  const map = flag(args, "--map", "TheIsland");
+  const known = ["--fixture", "--observer", "--probe-only", "--slot", "--secs", "--transfer-plan"];
+  // A recording boots a server beside the live maps: anything unclear prints this and starts nothing.
+  if (args.some((a) => a.startsWith("-") && !known.includes(a)) || !flag(args, "--fixture", "")) {
+    console.error(RECORD_USAGE);
+    return 2;
+  }
   const slot = flag(args, "--slot", "rig-1") as RigSlotName;
   if (!RIG_SLOTS.includes(slot)) throw new Error(`--slot must be one of ${RIG_SLOTS.join(", ")}`);
-  const secs = Number(flag(args, "--secs", "60"));
-  if (args.includes("--fixture")) {
-    const {recordFixture}=await import("./net-fixture.ts");
-    return recordFixture(flag(args,"--fixture",""),flag(args,"--observer",""),slot,secs,args.includes("--probe-only"),flag(args,"--transfer-plan",""));
-  }
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
-  const name = `netrec-${Math.random().toString(36).slice(2, 8)}`;
-  const st = `/srv/ark/testmaps/${name}/state`;
-  say("building arkfix + livemods (release) on the box");
-  const build = await buildServerLibs();
-  const mask = hex(0n);
-  try {
-    const fromSave = args.includes("--from-save");
-    say(`starting ${name} (${map}, ${fromSave ? "from its save and mods" : "fresh world, no mods"}, arkfix mask ${mask}: stock, offpc so the rig can join)`);
-    const libs = `--arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`;
-    const world = fromSave ? `--from-save ${map}` : "";
-    if ((await remote(upWithMask(name, `--owner net-record --map ${map} ${world} --offpc-client ${libs}`, mask))).status) throw new Error(`${name} did not start`);
-    const ports = testmapAccess((await remote(`ark testmap status ${name} --json`, false)).out);
-    if ((await remote(placeScript(name, NET_RECORD_REQ, String(ports.game)))).status) throw new Error("the record request was not placed");
-    say(`waiting for ${name} to record port ${ports.game} (from its first game-mode tick) and get ready`);
-    if ((await remote(testmapLineScript(name, RECORDING_LINE, 900))).status) throw new Error(`${name} never started recording`);
-    if ((await remote(`ark wait ${name} ready`)).status) throw new Error(`${name} never got ready`);
-    const boot = bootVerdict((await remote(bootScript([name]), false)).out, [{ name, label: "stock", mask }], build.hashes);
-    boot.lines.forEach(say);
-    if (boot.errors.length) throw new Error(`${name} did not boot this checkout's build at mask ${mask}:\n  ${boot.errors.join("\n  ")}`);
-    await probeRecorder(name,ports.game);
-    if (args.includes("--probe-only")) return 0;
-    await restartRecorder(name,ports.game);
-    const layout = async () => {
-      say("writing the net layouts while the player is in");
-      if ((await remote(placeScript(name, NET_LAYOUT_REQ, "layout"))).status) throw new Error("the layout request was not placed");
-      if ((await remote(testmapLineScript(name, NET_LAYOUT_DONE, 120))).status) throw new Error(`${name} never wrote its net layouts`);
-    };
-    await withRecordingSlot(slot, "net-record", lease=>session(lease, `${resolveVpsIp()}:${ports.query}`, ports.password, secs, layout));
-    say("stopping the recording");
-    if ((await remote(placeScript(name, NET_RECORD_STOP, "stop"))).status) throw new Error("the stop request was not placed");
-    const stopped=await remote(testmapLineScript(name, NET_RECORD_DONE, 120,2));
-    if (stopped.status) throw new Error(`${name} never stopped recording`);
-    const keep = keptRecording(map, stamp);
-    const copy = `cp ${st}/${NET_RECORD_BIN} ${shQuote(keep)} && cp ${st}/${NET_LAYOUT_TXT} ${shQuote(layoutOf(keep))}`;
-    if ((await remote(`mkdir -p ${shQuote(keep.replace(/\/[^/]+$/, ""))} && ${copy} && ls -la ${shQuote(keep)} ${shQuote(layoutOf(keep))}`)).status) throw new Error("the recording was not kept");
-    say(`kept the recording and its layouts at ${keep} (openark net pull ${keep} copies both here)`);
-    if (!/\b[1-9]\d* in \([^)]*\), [1-9]\d* out \(/.test(stopped.out.trim().split("\n").at(-1)??""))
-      throw Error("Joined recording missing a direction");
-    return 0;
-  } finally {
-    if (args.includes("--keep")) say(`kept ${name}: ark testmap down ${name} --purge`);
-    else await remote(`ark testmap down ${name} --purge`, false);
-  }
+  refuseWhilePlaying();
+  const {recordFixture}=await import("./net-fixture.ts");
+  return recordFixture(flag(args,"--fixture",""),flag(args,"--observer",""),slot,Number(flag(args,"--secs","60")),args.includes("--probe-only"),flag(args,"--transfer-plan",""));
 }
 
 async function pull(file: string | undefined): Promise<number> {
@@ -298,7 +271,7 @@ async function main(args: string[]): Promise<number> {
       return pull(rest[0]);
     case "convert": return convertRecording(rest);
   }
-  console.error("usage: openark net record [--map TheIsland --from-save | --fixture <case> --observer <run>] [--probe-only] [--slot rig-1] [--secs 60] [--keep] | pull <kept recording> | convert <recording.bin> <out.jsonl> [--peer <ip:port>]");
+  console.error(`${RECORD_USAGE} | pull <kept recording> | convert <recording.bin> <out.jsonl> [--peer <ip:port>]`);
   return 2;
 }
 

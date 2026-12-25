@@ -46,12 +46,20 @@ fn pregen_bindings_dir() -> Option<PathBuf> {
 /// Off-PC builds (`openark dev` through `compute --inputs`) have no game install: the PC pins its
 /// ShooterGame.pdb by SHA-256 and compute caches it under `$COMPUTE_INPUTS/<sha256>`.
 fn pinned_pdb() -> Option<PathBuf> {
-    let sha = std::env::var("ARK_PDB_SHA256").ok()?;
     println!("cargo:rerun-if-env-changed=COMPUTE_INPUTS");
+    let Ok(sha) = std::env::var("ARK_PDB_SHA256") else { return runner_pdb() };
     let dir = std::env::var("COMPUTE_INPUTS").ok()?;
     let p = PathBuf::from(dir).join(sha.trim());
     assert!(p.is_file(), "ARK_PDB_SHA256 is set but {} is missing (run through `compute --inputs`)", p.display());
     Some(p)
+}
+
+/// A build runner's own copy of the pinned PDB (`openark client-compile provision` puts it there), for a plain `cargo check` on it.
+fn runner_pdb() -> Option<PathBuf> {
+    let spec = std::fs::read_to_string("../../../tools/gate/windows-client.json").ok()?;
+    let sha = spec.split_once("\"pdbSha256\"")?.1.split('"').nth(1)?;
+    let p = PathBuf::from(std::env::var("HOME").ok()?).join(".cache/compute-pool/inputs-v1").join(sha);
+    p.is_file().then_some(p)
 }
 
 fn installed_pdb() -> PathBuf {

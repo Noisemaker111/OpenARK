@@ -3,7 +3,7 @@
 //! A pack is `world/` (the save every session started from) and `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
 //! packets of the real game on the real server. The truth is decoded from those packets on every run; nothing is precomputed.
 mod features;
-use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, gameplay, redecode_with_layout};
+use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout};
 use features::{Feature, Session, score};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,6 +11,7 @@ use std::time::Instant;
 
 const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--out <result.json>] [--why <text>]
 openark-server-truth check --pack <dir>    the recorder's: stock scored against itself must match everything
+openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every message of a recording, one a line
 openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail";
 
 type Res<T> = Result<T, String>;
@@ -20,6 +21,7 @@ fn main() {
     let done = match args.first().map(String::as_str) {
         Some("score") => run(&args[1..]),
         Some("check") if args.len() == 3 => check(Path::new(&args[2])),
+        Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
         _ => Err(format!("usage:\n{USAGE}")),
     };
@@ -109,6 +111,12 @@ fn stage(pack: &Path, work: &Path, sessions: usize) -> std::io::Result<std::fs::
             std::fs::copy(f.path(), own.join(f.file_name()))?;
         }
     }
+    // The real server ran with these, in ARK's own files and at ARK's own place under the save folder.
+    let settings = work.join("save/Config/LinuxServer");
+    std::fs::create_dir_all(&settings)?;
+    for f in ["Game.ini", "GameUserSettings.ini"] {
+        std::fs::copy(pack.join("settings").join(f), settings.join(f))?;
+    }
     std::fs::File::create(work.join("server.log"))
 }
 
@@ -163,6 +171,22 @@ fn ours(pack: &Path, name: &str, at: gameplay::clock::Session) -> Res<(Vec<WireE
     };
     let note = format!("replay {:.1} s ({:.1} s in the server), {how}", t.elapsed().as_secs_f64(), ticks.as_secs_f64());
     Ok((sink.snapshot(), sent.err(), note))
+}
+
+fn show(from: &str, layout: Option<&String>) -> Res<()> {
+    let layout = layout.map(|l| read(Path::new(l))).transpose()?;
+    let (_, events) = redecode_with_layout(&read(Path::new(from))?, false, layout.as_deref())?;
+    let first = events.first().map_or(0, |e| e.t_ms);
+    let list = |v: &[(String, WireValue)]| v.iter().map(|(k, v)| format!("{k}={}", v.display_short())).collect::<Vec<_>>().join(" ");
+    let mut out = String::new();
+    for e in &events {
+        let class = e.class.as_deref().or(e.actor.as_deref()).unwrap_or("-");
+        let (name, detail, guid) = (e.name.as_deref().unwrap_or(""), e.detail.as_deref().unwrap_or(""), e.guid.unwrap_or(0));
+        let dir = if e.dir == WireDir::C2S { "asks" } else { "says" };
+        out += &format!("{:>8} {dir} {} {class}#{guid} {name} {detail} {} {}\n", e.t_ms - first, e.kind, list(&e.props), list(&e.args));
+    }
+    print!("{out}");
+    Ok(())
 }
 
 fn cut(from: &str, secs: &str, to: &str) -> Res<()> {

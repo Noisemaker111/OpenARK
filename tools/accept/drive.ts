@@ -71,11 +71,21 @@ export function stepRequest(step: string): AgentRequest {
 
 /** A line-per-request client for one game's agent pipe. */
 export async function openPipe(path: string): Promise<{ call: (req: AgentRequest) => Promise<AgentResponse>; close: () => void }> {
-  const socket: Socket = await new Promise((res, rej) => {
+  const dial = () => new Promise<Socket>((res, rej) => {
     const s = connect(path);
     s.once("connect", () => res(s));
     s.once("error", rej);
   });
+  // The game puts the pipe back up a moment after each caller leaves.
+  let socket: Socket | undefined;
+  for (const until = performance.now() + 3000; !socket;) {
+    try {
+      socket = await dial();
+    } catch (e) {
+      if (performance.now() > until) throw e;
+      await Bun.sleep(20);
+    }
+  }
   let buf = "";
   let waiting: { res: (r: AgentResponse) => void; rej: (e: Error) => void } | null = null;
   const fail = (e: Error) => {

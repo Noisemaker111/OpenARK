@@ -197,6 +197,28 @@ pub const PANELS: &[Panel] = &[
         ],
     },
     Panel {
+        native: "UI_TribeManager",
+        click: "?ClickedButton@UUI_TribeManager@@UEAAXPEAVUWidget@@@Z",
+        title: None,
+        message: None,
+        dialog: false,
+        controls: &[
+            button("create_tribe", UUI_TribeManager_CreateNewTribeButton),
+            button("leave_tribe", UUI_TribeManager_LeaveTribeButton),
+            button("rename_tribe", UUI_TribeManager_RenameTribeButton),
+            button("set_government", UUI_TribeManager_SetTribeGovernmentButton),
+            button("ranks", UUI_TribeManager_ShowGroupRanksButton),
+            button("add_rank", UUI_TribeManager_AddNewGroupRankButton),
+            button("apply_rank", UUI_TribeManager_ApplyGroupRankSettingsButton),
+            button("close_ranks", UUI_TribeManager_CloseGroupRanksButton),
+            button("create_alliance", UUI_TribeManager_CreateNewAllianceButton),
+            field("tribe_name", UUI_TribeManager_TribeNameEditBox),
+            field("rename_to", UUI_TribeManager_RenameTribeEditBox),
+            field("alliance_name", UUI_TribeManager_TribeAllianceNameEditBox),
+            field("rank_name", UUI_TribeManager_GroupRankSettingsNameEditBox),
+        ],
+    },
+    Panel {
         native: "UI_OptionsMenu",
         click: "?ClickedButton@UUI_OptionsMenu@@UEAAXPEAVUWidget@@@Z",
         title: None,
@@ -389,7 +411,13 @@ pub fn open_widgets() -> Vec<Open> {
         if class.is_empty() {
             continue;
         }
+        let hub = native == "UI_Hub";
         out.push(Open { obj, class, native, visible: widget_shown(obj) });
+        // The hub's page (tribe manager, ...) is drawn over it and is not on the stack itself.
+        if hub && let Some(page) = ptr_at(obj, UUI_Hub_ActiveSubMenu) {
+            let (class, native) = object_names(page);
+            out.push(Open { obj: page, class, native, visible: widget_shown(page) });
+        }
     }
     out
 }
