@@ -12,6 +12,40 @@ struct FoliageTableRow {
     harvest: str
 }
 
+/// `(foliage_type_index, component_index)` pairs of one `InstancedFoliageActor` export in `pk`.
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) FoliageMeshes, then FoliageTypes/InstancedStaticMeshComponent
+priv fn foliage_actor_pairs(pk: Packages, export_idx: u64) -> Vec<(i32, i32)> needs { std.sys.Fs } {
+    let pairs = Vec.new<(i32, i32)>()
+    let .Some(body) = export_body(pk, 0u64, export_idx) else { return pairs }
+    let native = body.native_bytes.view_of()
+    let count = if native.len() >= 4u64 { u32_at(native, 0u64).to_u64() } else { 0u64 }
+    if native.len() >= 4u64 + count * 8u64 {
+        for i in 0..count { pairs.push((u32_at(native, 4u64 + i * 8u64).to_i32(), u32_at(native, 8u64 + i * 8u64).to_i32())) }
+    }
+    let types = Vec.new<i32>()
+    let components = Vec.new<i32>()
+    if body.props is .Some(list) {
+        for p in 0..list.props.len() {
+            let .Array { items } = list.props[p].value else { continue }
+            let is_types = pk.files[0].pkg.name_is(list.props[p].name, "FoliageTypes")
+            if !is_types && !pk.files[0].pkg.name_is(list.props[p].name, "InstancedStaticMeshComponent") { continue }
+            for i in 0..items.len() {
+                let .Object { index } = items[i] else { continue }
+                if is_types { types.push(index) } else { components.push(index) }
+            }
+        }
+    }
+    for i in 0..types.len() {
+        if i >= components.len() { break }
+        let known = false
+        for k in 0..pairs.len() {
+            if pairs[k].0 == types[i] { pairs[k].1 = components[i]; known = true }
+        }
+        if !known { pairs.push((types[i], components[i])) }
+    }
+    pairs
+}
+
 /// The foliage table of `actor` in a map package, in the order the save's rows follow.
 /// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) FoliageMeshes, then FoliageTypes/InstancedStaticMeshComponent
 fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str, with_harvest: bool) -> Vec<FoliageTableRow> needs { std.sys.Fs } {
@@ -23,34 +57,7 @@ fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str, with_h
     for e in 0..pk.files[0].pkg.exports.len() {
         let ex = pk.files[0].pkg.exports[e]
         if pk.files[0].pkg.class_of(ex) != "InstancedFoliageActor" || !pk.files[0].pkg.name(ex.object_name).eq_ignore_ascii_case(actor) { continue }
-        let .Some(body) = export_body(pk, 0u64, e) else { continue }
-        let pairs = Vec.new<(i32, i32)>()
-        let native = body.native_bytes.view_of()
-        let count = if native.len() >= 4u64 { u32_at(native, 0u64).to_u64() } else { 0u64 }
-        if native.len() >= 4u64 + count * 8u64 {
-            for i in 0..count { pairs.push((u32_at(native, 4u64 + i * 8u64).to_i32(), u32_at(native, 8u64 + i * 8u64).to_i32())) }
-        }
-        let types = Vec.new<i32>()
-        let components = Vec.new<i32>()
-        if body.props is .Some(list) {
-            for p in 0..list.props.len() {
-                let .Array { items } = list.props[p].value else { continue }
-                let is_types = pk.files[0].pkg.name_is(list.props[p].name, "FoliageTypes")
-                if !is_types && !pk.files[0].pkg.name_is(list.props[p].name, "InstancedStaticMeshComponent") { continue }
-                for i in 0..items.len() {
-                    let .Object { index } = items[i] else { continue }
-                    if is_types { types.push(index) } else { components.push(index) }
-                }
-            }
-        }
-        for i in 0..types.len() {
-            if i >= components.len() { break }
-            let known = false
-            for k in 0..pairs.len() {
-                if pairs[k].0 == types[i] { pairs[k].1 = components[i]; known = true }
-            }
-            if !known { pairs.push((types[i], components[i])) }
-        }
+        let pairs = foliage_actor_pairs(pk, e)
         for i in 0..pairs.len() {
             let (kind, component) = pairs[i]
             let harvest = if with_harvest && component > 0i32 { attached_harvest_class(pk, (component - 1i32).to_u64()) } else { "" }
@@ -59,6 +66,88 @@ fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str, with_h
         return out
     }
     out
+}
+
+/// Reads cooked `(bReplicates, InstancesVisibility)` from a foliage component export.
+/// @derived UE4.5 UInstancedStaticMeshComponent::InstancesVisibility, UActorComponent::bReplicates
+priv fn cooked_component_visibility(pk: Packages, component: u64) -> (bool, Vec<u32>) needs { std.sys.Fs } {
+    let words = Vec.new<u32>()
+    let .Some(list) = export_props(pk, 0u64, component) else { return (false, move words) }
+    let replicates = false
+    for p in 0..list.props.len() {
+        let prop = list.props[p]
+        if pk.files[0].pkg.name_is(prop.name, "bReplicates") {
+            if prop.tag is .Bool { value } && value != 0u8 { replicates = true }
+            continue
+        }
+        if pk.files[0].pkg.name_is(prop.name, "InstancesVisibility") {
+            if prop.value is .Array { items } {
+                for i in 0..items.len() {
+                    if items[i] is .U32 { v } { words.push(v) }
+                    else if items[i] is .I32 { v } { words.push(v.to_u32()) }
+                }
+            }
+        }
+    }
+    (replicates, move words)
+}
+
+/// Loads cooked replicated `InstancedFoliageActor` components for any sublevel a peer has reported
+/// visible, overlaying `.ark` saved visibility where present.
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0), UActorChannel::ReplicateSubobject (0x024fc8d0)
+pub fn ArkServer.load_visible_foliage_levels(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.respawns.roots.content_root.is_empty() && srv.respawns.roots.seekfree_root.is_empty() && srv.respawns.roots.submaps_dirs.is_empty() {
+        return
+    }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        let n_lvls = srv.peers[pi].post_join.visible_levels.len()
+        for li in 0..n_lvls {
+            let raw_pkg = srv.peers[pi].post_join.visible_levels[li].clone()
+            let key = ascii_lower_str(raw_pkg.clone())
+            if srv.respawns.loaded_levels.contains(key) { continue }
+            srv.respawns.loaded_levels.insert(key.clone(), true)
+            let raw_parts = raw_pkg.split("/")
+            let stem_lo = ascii_lower_str(raw_parts[raw_parts.len() - 1u64])
+            let pkg = srv.respawns.level_packages.lookup(stem_lo.clone()) ?? raw_pkg
+            let .Some(data) = open_map_data(srv.respawns.roots, pkg.clone()) else { continue }
+            let parts = pkg.split("/")
+            let stem = parts[parts.len() - 1u64].clone()
+            let files = Vec.new<GameDataFile>()
+            files.push(move data)
+            let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
+            for e in 0..pk.files[0].pkg.exports.len() {
+                let ex = pk.files[0].pkg.exports[e]
+                if pk.files[0].pkg.class_of(ex) != "InstancedFoliageActor" { continue }
+                let actor_name = pk.files[0].pkg.name(ex.object_name)
+                let actor_lo = ascii_lower_str(actor_name.clone())
+                let pairs = foliage_actor_pairs(pk, e)
+                let comps = Vec.new<(NetworkGuid, Vec<u32>)>()
+                for i in 0..pairs.len() {
+                    let (_, comp_idx) = pairs[i]
+                    if comp_idx <= 0i32 { continue }
+                    let comp_name = object_leaf(pk, comp_idx)
+                    if comp_name.is_empty() { continue }
+                    let (replicates, cooked_words) = cooked_component_visibility(pk, (comp_idx - 1i32).to_u64())
+                    let vis_key = "$stem_lo|$actor_lo|${ascii_lower_str(comp_name.clone())}"
+                    let saved = srv.respawns.saved_visibility.lookup(vis_key)
+                    if !replicates && saved is .None { continue }
+                    let words = match saved {
+                        .Some(sw) => sw
+                        .None => cooked_words
+                    }
+                    if !words.is_empty() && words.len() <= 4096u64 {
+                        let cguid = srv.guid_cache.register_static_path("$pkg.$stem:PersistentLevel.$actor_name.$comp_name", Guid.zero())
+                        comps.push((cguid, move words))
+                    }
+                }
+                if !comps.is_empty() {
+                    let aguid = srv.guid_cache.register_static_path("$pkg.$stem:PersistentLevel.$actor_name", Guid.zero())
+                    srv.respawns.saved_actors.push(SavedFoliageActor { level_key: key.clone(), actor_guid: aguid, components: move comps })
+                }
+            }
+        }
+    }
 }
 
 /// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) row count and object indices, little-endian
@@ -102,6 +191,7 @@ pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { 
             submap_prefix = package[0u64..cut].clone()
         }
         starts.insert("$level|${ascii_lower_str(names[1])}|${ascii_lower_str(names[0])}", i)
+        srv.respawns.level_packages.insert(level.clone(), package.clone())
         packages.insert(move level, move package)
     }
     if submap_prefix.is_empty() && !srv.respawns.roots.map_name.is_empty() {
@@ -131,17 +221,24 @@ pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { 
             unloaded += 1u64
             continue
         }
+        srv.respawns.level_packages.insert(level.clone(), package.clone())
+        let pkg_lo = ascii_lower_str(package.clone())
+        if !srv.respawns.saved_level_order.contains(pkg_lo.clone()) {
+            srv.respawns.saved_level_order.push(move pkg_lo)
+        }
         let table = cooked_foliage_table(srv.respawns.roots, package.clone(), actor.clone(), loaded_pkg is .Some(_))
         if table.is_empty() && loaded_pkg is .None {
             unloaded += 1u64
             continue
         }
-        let saved_comps = Vec.new<(NetworkGuid, Vec<u32>)>()
         for r in 0..rows.len() {
             if rows[r].visible.is_empty() { continue }
             if r >= table.len() || !table[r].kind.eq_ignore_ascii_case(rows[r].kind) {
                 srv.not_1to1("saved-foliage:$level:${rows[r].kind}", "saved foliage type does not line up with the cooked map")
                 continue
+            }
+            if !table[r].component.is_empty() && rows[r].visible.len() <= 4096u64 {
+                srv.respawns.saved_visibility.insert("$level|$actor|${ascii_lower_str(table[r].component)}", rows[r].visible.clone())
             }
             if loaded_pkg is .Some(_) {
                 if starts.lookup("$level|$actor|${ascii_lower_str(table[r].component)}") is .Some(start) {
@@ -150,17 +247,8 @@ pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { 
                         rules.insert(harvest.clone(), if harvest.is_empty() { .None } else { load_harvest_respawn(srv.respawns.roots, harvest) })
                     }
                     srv.empty_instances(start, rows[r].visible, rules.lookup(harvest) ?? .None)
-                    continue
                 }
             }
-            if !table[r].component.is_empty() && rows[r].visible.len() <= 4096u64 {
-                let cguid = srv.guid_cache.register_static_path("$package.$stem:PersistentLevel.$actor_orig.${table[r].component}", Guid.zero())
-                saved_comps.push((cguid, rows[r].visible.clone()))
-            }
-        }
-        if !saved_comps.is_empty() {
-            let aguid = srv.guid_cache.register_static_path("$package.$stem:PersistentLevel.$actor_orig", Guid.zero())
-            srv.respawns.saved_actors.push(SavedFoliageActor { actor_guid: aguid, components: move saved_comps })
         }
     }
     if unloaded > 0u64 { srv.not_1to1("saved-foliage", "$unloaded levels with harvested foliage in the save have no foliage loaded here") }

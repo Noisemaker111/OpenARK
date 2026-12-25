@@ -159,6 +159,7 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
 /// Sends any saved-foliage components for `actor` that were not already sent via `already_sent`.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, UInstancedStaticMeshComponent::PostNetReceive (0x02584a00)
 priv fn ArkServer.send_saved_foliage_subs(mut srv: ArkServer, pi: u64, mut ch: ActorChannel, spawn: ActorSpawnHeader, layout: RepLayout, flags: ReplicationFlags, actor: NetworkGuid, already_sent: Vec<NetworkGuid>) {
+    srv.size_foliage_components()
     for sa_idx in 0..srv.respawns.saved_actors.len() {
         if srv.respawns.saved_actors[sa_idx].actor_guid != actor { continue }
         let comp_count = srv.respawns.saved_actors[sa_idx].components.len()
@@ -169,8 +170,20 @@ priv fn ArkServer.send_saved_foliage_subs(mut srv: ArkServer, pi: u64, mut ch: A
             for i in idx..end {
                 let (cguid, words) = srv.respawns.saved_actors[sa_idx].components[i]
                 if words.is_empty() || already_sent.contains(cguid) { continue }
-                let arr = Vec.with_capacity<RepPropValue>(words.len())
-                for w in 0..words.len() { arr.push(.UInt32 { v: words[w] }) }
+                let arr = if srv.respawns.sizes.lookup(cguid.val) is .Some(count) {
+                    let live_words = ((count + 31u32) / 32u32).to_u64()
+                    if live_words > 0u64 && live_words <= 4096u64 {
+                        srv.hidden_words(cguid, live_words)
+                    } else {
+                        let a = Vec.with_capacity<RepPropValue>(words.len())
+                        for w in 0..words.len() { a.push(.UInt32 { v: words[w] }) }
+                        a
+                    }
+                } else {
+                    let a = Vec.with_capacity<RepPropValue>(words.len())
+                    for w in 0..words.len() { a.push(.UInt32 { v: words[w] }) }
+                    a
+                }
                 let live = Vec.with_capacity<RepPropValue>(1u64)
                 live.push(.Array { items: move arr })
                 subs.push(SubobjectRepEntry {
@@ -257,6 +270,43 @@ pub fn ArkServer.replicate_foliage(mut srv: ArkServer, pi: u64) {
         srv.peers[pi].view.foliage[k].actor_guid = NetworkGuid.invalid()
     }
     srv.send_foliage_changes(pi)
+    let opened_this_tick = 0u64
+    let n_ord = srv.respawns.saved_level_order.len()
+    for oi in 0..n_ord {
+        let lvl_key = srv.respawns.saved_level_order[oi].clone()
+        for s in 0..srv.respawns.saved_actors.len() {
+            if srv.respawns.saved_actors[s].level_key != lvl_key { continue }
+            let actor = srv.respawns.saved_actors[s].actor_guid
+            if !actor.is_valid() || !srv.client_has_level(pi, actor) { continue }
+            let known = false
+            for k in 0..srv.peers[pi].view.foliage.len() {
+                if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
+            }
+            if !known {
+                if srv.peers[pi].conn.queued_bunches_len() >= NET_BACKLOG_BUNCHES || opened_this_tick >= 4u64 { return }
+                srv.open_saved_foliage_channel(pi, s)
+                opened_this_tick += 1u64
+            }
+        }
+    }
+    let n_lvls = srv.peers[pi].post_join.visible_levels.len()
+    for li in 0..n_lvls {
+        let lvl_key = ascii_lower_str(srv.peers[pi].post_join.visible_levels[li].clone())
+        for s in 0..srv.respawns.saved_actors.len() {
+            if srv.respawns.saved_actors[s].level_key != lvl_key { continue }
+            let actor = srv.respawns.saved_actors[s].actor_guid
+            if !actor.is_valid() { continue }
+            let known = false
+            for k in 0..srv.peers[pi].view.foliage.len() {
+                if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
+            }
+            if !known {
+                if srv.peers[pi].conn.queued_bunches_len() >= NET_BACKLOG_BUNCHES || opened_this_tick >= 4u64 { return }
+                srv.open_saved_foliage_channel(pi, s)
+                opened_this_tick += 1u64
+            }
+        }
+    }
     for d in 0..srv.foliage.depleted_indices.len() {
         let n = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()]
         if !srv.in_net_range(viewer, n.x, n.y, n.z, NET_CULL_DIST_SQ) { continue }
@@ -266,15 +316,10 @@ pub fn ArkServer.replicate_foliage(mut srv: ArkServer, pi: u64) {
         for k in 0..srv.peers[pi].view.foliage.len() {
             if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
         }
-        if !known { srv.open_foliage_channel(pi, actor) }
-    }
-    for s in 0..srv.respawns.saved_actors.len() {
-        let actor = srv.respawns.saved_actors[s].actor_guid
-        if !actor.is_valid() || !srv.client_has_level(pi, actor) { continue }
-        let known = false
-        for k in 0..srv.peers[pi].view.foliage.len() {
-            if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
+        if !known {
+            if srv.peers[pi].conn.queued_bunches_len() >= NET_BACKLOG_BUNCHES || opened_this_tick >= 4u64 { return }
+            srv.open_foliage_channel(pi, actor)
+            opened_this_tick += 1u64
         }
-        if !known { srv.open_saved_foliage_channel(pi, s) }
     }
 }

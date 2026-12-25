@@ -30,6 +30,7 @@ pub struct DepletedNode {
 /// Saved foliage visibility of an `InstancedFoliageActor` whose sublevel or component was not loaded for collision.
 /// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0)
 pub struct SavedFoliageActor {
+    pub level_key: str
     pub actor_guid: NetworkGuid
     pub components: Vec<(NetworkGuid, Vec<u32>)>
 }
@@ -45,11 +46,27 @@ pub struct ResourceRespawns {
     pub sizes: Map<u32, u32>
     pub sized_nodes: u64
     pub saved_actors: Vec<SavedFoliageActor>
+    pub saved_level_order: Vec<str>
+    pub loaded_levels: Map<str, bool>
+    pub level_packages: Map<str, str>
+    pub saved_visibility: Map<str, Vec<u32>>
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent replenish state, loaded per map component on first depletion
 pub fn ResourceRespawns.empty() -> ResourceRespawns {
-    ResourceRespawns { roots: ArkMapRoots.empty(), by_component: Map.new<u32, Option<HarvestRespawn>>(), holds: Map.new<u32, HarvestRespawn>(), changes: Vec.new<FoliageDeltaEvent>(), sizes: Map.new<u32, u32>(), sized_nodes: 0u64, saved_actors: Vec.new<SavedFoliageActor>() }
+    ResourceRespawns {
+        roots: ArkMapRoots.empty(),
+        by_component: Map.new<u32, Option<HarvestRespawn>>(),
+        holds: Map.new<u32, HarvestRespawn>(),
+        changes: Vec.new<FoliageDeltaEvent>(),
+        sizes: Map.new<u32, u32>(),
+        sized_nodes: 0u64,
+        saved_actors: Vec.new<SavedFoliageActor>(),
+        saved_level_order: Vec.new<str>(),
+        loaded_levels: Map.new<str, bool>(),
+        level_packages: Map.new<str, str>(),
+        saved_visibility: Map.new<str, Vec<u32>>(),
+    }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::UPrimalHarvestingComponent (ShouldReplenish false)
