@@ -144,7 +144,70 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
         }
         idx = end
     }
+    srv.send_saved_foliage_subs(pi, mut ch, spawn, layout, flags, actor, components)
     srv.log_net("[net-foliage] pi=$pi open ch=${ch.ch_index} ${srv.guid_cache.full_path(actor) ?? ""}")
+    let opened = FoliageChannel { actor_guid: actor, ch: move ch }
+    for k in 0..srv.peers[pi].view.foliage.len() {
+        if !srv.peers[pi].view.foliage[k].actor_guid.is_valid() {
+            srv.peers[pi].view.foliage[k] = move opened
+            return
+        }
+    }
+    srv.peers[pi].view.foliage.push(move opened)
+}
+
+/// Sends any saved-foliage components for `actor` that were not already sent via `already_sent`.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, UInstancedStaticMeshComponent::PostNetReceive (0x02584a00)
+priv fn ArkServer.send_saved_foliage_subs(mut srv: ArkServer, pi: u64, mut ch: ActorChannel, spawn: ActorSpawnHeader, layout: RepLayout, flags: ReplicationFlags, actor: NetworkGuid, already_sent: Vec<NetworkGuid>) {
+    for sa_idx in 0..srv.respawns.saved_actors.len() {
+        if srv.respawns.saved_actors[sa_idx].actor_guid != actor { continue }
+        let comp_count = srv.respawns.saved_actors[sa_idx].components.len()
+        let idx = 0u64
+        while idx < comp_count {
+            let subs = Vec.new<SubobjectRepEntry>()
+            let end = if idx + 8u64 < comp_count { idx + 8u64 } else { comp_count }
+            for i in idx..end {
+                let (cguid, words) = srv.respawns.saved_actors[sa_idx].components[i]
+                if words.is_empty() || already_sent.contains(cguid) { continue }
+                let arr = Vec.with_capacity<RepPropValue>(words.len())
+                for w in 0..words.len() { arr.push(.UInt32 { v: words[w] }) }
+                let live = Vec.with_capacity<RepPropValue>(1u64)
+                live.push(.Array { items: move arr })
+                subs.push(SubobjectRepEntry {
+                    guid: cguid,
+                    class_guid: NetworkGuid.invalid(),
+                    stably_named: true,
+                    layout: build_instanced_mesh_layout(),
+                    live_values: move live,
+                    rep_state: RepState.new(build_instanced_mesh_layout()),
+                })
+            }
+            if !subs.is_empty() {
+                if (try {
+                    ch.replicate_properties_and_subobjects(spawn, Vec.new<NetworkGuid>(), layout, Vec.new<RepPropValue>(), mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+                } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                    let _ = srv.queue_peer_bunch(pi, move b, ex)
+                }
+            }
+            idx = end
+        }
+    }
+}
+
+/// Opens a foliage actor's channel for saved visibility components whose sublevel was not loaded for collision.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, UInstancedStaticMeshComponent::PostNetReceive (0x02584a00)
+priv fn ArkServer.open_saved_foliage_channel(mut srv: ArkServer, pi: u64, sa_idx: u64) {
+    let actor = srv.respawns.saved_actors[sa_idx].actor_guid
+    let layout = RepLayout.new("InstancedFoliageActor")
+    let ch = ActorChannel.new(srv.take_channel(pi), actor, layout)
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    let spawn = ActorSpawnHeader.stably_named(actor)
+    if (try {
+        ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, Vec.new<RepPropValue>(), flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if !srv.queue_peer_bunch(pi, move b, ex) { return }
+    }
+    srv.send_saved_foliage_subs(pi, mut ch, spawn, layout, flags, actor, Vec.new<NetworkGuid>())
     let opened = FoliageChannel { actor_guid: actor, ch: move ch }
     for k in 0..srv.peers[pi].view.foliage.len() {
         if !srv.peers[pi].view.foliage[k].actor_guid.is_valid() {
@@ -204,5 +267,14 @@ pub fn ArkServer.replicate_foliage(mut srv: ArkServer, pi: u64) {
             if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
         }
         if !known { srv.open_foliage_channel(pi, actor) }
+    }
+    for s in 0..srv.respawns.saved_actors.len() {
+        let actor = srv.respawns.saved_actors[s].actor_guid
+        if !actor.is_valid() || !srv.client_has_level(pi, actor) { continue }
+        let known = false
+        for k in 0..srv.peers[pi].view.foliage.len() {
+            if srv.peers[pi].view.foliage[k].actor_guid == actor { known = true }
+        }
+        if !known { srv.open_saved_foliage_channel(pi, s) }
     }
 }

@@ -14,7 +14,7 @@ struct FoliageTableRow {
 
 /// The foliage table of `actor` in a map package, in the order the save's rows follow.
 /// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) FoliageMeshes, then FoliageTypes/InstancedStaticMeshComponent
-fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str) -> Vec<FoliageTableRow> needs { std.sys.Fs } {
+fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str, with_harvest: bool) -> Vec<FoliageTableRow> needs { std.sys.Fs } {
     let out = Vec.new<FoliageTableRow>()
     let .Some(data) = open_map_data(roots, map_package) else { return out }
     let files = Vec.new<GameDataFile>()
@@ -53,7 +53,7 @@ fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str) -> Vec
         }
         for i in 0..pairs.len() {
             let (kind, component) = pairs[i]
-            let harvest = if component > 0i32 { attached_harvest_class(pk, (component - 1i32).to_u64()) } else { "" }
+            let harvest = if with_harvest && component > 0i32 { attached_harvest_class(pk, (component - 1i32).to_u64()) } else { "" }
             out.push(FoliageTableRow { kind: object_leaf(pk, kind), component: object_leaf(pk, component), harvest })
         }
         return out
@@ -88,6 +88,7 @@ pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { 
     // Where each component's nodes start, by level, actor and component name.
     let starts = Map.new<str, u64>()
     let packages = Map.new<str, str>()
+    let submap_prefix = ""
     for i in 0..srv.foliage.nodes.len() {
         let id = srv.foliage.nodes[i].component_guid
         if i > 0u64 && srv.foliage.nodes[i - 1u64].component_guid == id { continue }
@@ -96,42 +97,70 @@ pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { 
         let package = names[names.len() - 1u64].clone()
         let parts = package.split("/")
         let level = ascii_lower_str(parts[parts.len() - 1u64])
+        if submap_prefix.is_empty() && parts.len() >= 2u64 {
+            let cut = package.len() - parts[parts.len() - 1u64].len() - 1u64
+            submap_prefix = package[0u64..cut].clone()
+        }
         starts.insert("$level|${ascii_lower_str(names[1])}|${ascii_lower_str(names[0])}", i)
         packages.insert(move level, move package)
+    }
+    if submap_prefix.is_empty() && !srv.respawns.roots.map_name.is_empty() {
+        submap_prefix = "/Game/Maps/${srv.respawns.roots.map_name}SubMaps"
     }
     let rules = Map.new<str, Option<HarvestRespawn>>()
     let unloaded = 0u64
     for l in 0..levels.len() {
         let file = save.objects[levels[l]].data_file_index
         if file < 0i32 || file.to_u64() >= save.data_files.len() || save.objects[levels[l]].names.is_empty() { continue }
-        let level = ascii_lower_str(save.data_files[file.to_u64()].to_string_lossy())
-        let actor = ascii_lower_str(save.name_of(save.objects[levels[l]].names[0]))
+        let stem = save.data_files[file.to_u64()].to_string_lossy()
+        let level = ascii_lower_str(stem.clone())
+        let actor_orig = save.name_of(save.objects[levels[l]].names[0])
+        let actor = ascii_lower_str(actor_orig.clone())
         let rows = save.foliage_rows(save.objects[levels[l]].extra) catch {
             SaveError { detail } => { srv.not_1to1("saved-foliage:$level", "its harvested foliage could not be read: $detail"); continue }
         }
         let any = false
         for r in 0..rows.len() { if !rows[r].visible.is_empty() { any = true } }
         if !any { continue }
-        let .Some(package) = packages.lookup(level) else {
+        let loaded_pkg = packages.lookup(level)
+        let package = match loaded_pkg {
+            .Some(p) => p
+            .None => if submap_prefix.is_empty() { "" } else { "$submap_prefix/$stem" }
+        }
+        if package.is_empty() {
             unloaded += 1u64
             continue
         }
-        let table = cooked_foliage_table(srv.respawns.roots, package, actor)
+        let table = cooked_foliage_table(srv.respawns.roots, package.clone(), actor.clone(), loaded_pkg is .Some(_))
+        if table.is_empty() && loaded_pkg is .None {
+            unloaded += 1u64
+            continue
+        }
+        let saved_comps = Vec.new<(NetworkGuid, Vec<u32>)>()
         for r in 0..rows.len() {
             if rows[r].visible.is_empty() { continue }
             if r >= table.len() || !table[r].kind.eq_ignore_ascii_case(rows[r].kind) {
                 srv.not_1to1("saved-foliage:$level:${rows[r].kind}", "saved foliage type does not line up with the cooked map")
                 continue
             }
-            let .Some(start) = starts.lookup("$level|$actor|${ascii_lower_str(table[r].component)}") else {
-                srv.not_1to1("saved-foliage:$level:${rows[r].kind}", "harvested in the save, but this server does not count it as a resource")
-                continue
+            if loaded_pkg is .Some(_) {
+                if starts.lookup("$level|$actor|${ascii_lower_str(table[r].component)}") is .Some(start) {
+                    let harvest = table[r].harvest.clone()
+                    if !rules.contains(harvest) {
+                        rules.insert(harvest.clone(), if harvest.is_empty() { .None } else { load_harvest_respawn(srv.respawns.roots, harvest) })
+                    }
+                    srv.empty_instances(start, rows[r].visible, rules.lookup(harvest) ?? .None)
+                    continue
+                }
             }
-            let harvest = table[r].harvest.clone()
-            if !rules.contains(harvest) {
-                rules.insert(harvest.clone(), if harvest.is_empty() { .None } else { load_harvest_respawn(srv.respawns.roots, harvest) })
+            if !table[r].component.is_empty() && rows[r].visible.len() <= 4096u64 {
+                let cguid = srv.guid_cache.register_static_path("$package.$stem:PersistentLevel.$actor_orig.${table[r].component}", Guid.zero())
+                saved_comps.push((cguid, rows[r].visible.clone()))
             }
-            srv.empty_instances(start, rows[r].visible, rules.lookup(harvest) ?? .None)
+        }
+        if !saved_comps.is_empty() {
+            let aguid = srv.guid_cache.register_static_path("$package.$stem:PersistentLevel.$actor_orig", Guid.zero())
+            srv.respawns.saved_actors.push(SavedFoliageActor { actor_guid: aguid, components: move saved_comps })
         }
     }
     if unloaded > 0u64 { srv.not_1to1("saved-foliage", "$unloaded levels with harvested foliage in the save have no foliage loaded here") }
