@@ -400,8 +400,33 @@ priv fn format_time_of_day(secs_f: f32) -> str {
     "${fmt_two_digits(hh)}:${fmt_two_digits(mm)}:${fmt_two_digits(ss)}"
 }
 
+/// Takes `path` as the server's dynamic config and applies it, at boot and on
+/// `ForceUpdateDynamicConfig`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame server settings, UShooterCheatManager::ForceUpdateDynamicConfig
+pub fn ArkServer.use_dynamic_config(mut srv: ArkServer, path: str) -> u64 needs { std.sys.Fs } {
+    srv.dynamic_config_path = path.clone()
+    let text: Option<str> = try {
+        .Some(std.sys.Fs.read_text(srv.dynamic_config_path)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+    match text { .Some(t) => apply_dynamic_config_ini(mut srv, t), .None => 0u64 }
+}
+
+/// `OverrideOfficialDifficulty` is the difficulty value itself (official servers use 5); without it
+/// `DifficultyOffset` runs from 0.5 to 4, and with neither the value is 1.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame (0x00c8f9b0) DifficultyValueMin 0.5, DifficultyValueMax 4.0
+pub fn difficulty_value(offset: f32, override_official: f32) -> f32 {
+    if override_official > 0.0f32 { return override_official }
+    if offset <= 0.0f32 { return 1.0f32 }
+    4.0f32 * std.f32.min(offset, 1.0f32) + 0.5f32 * std.f32.max(1.0f32 - offset, 0.0f32)
+}
+
 priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
     let applied = 0u64
+    let offset = 0.0f32
+    let official = 0.0f32
     let lines = text.lines()
     for i in 0..lines.len() {
         let line = lines[i].trim()
@@ -431,8 +456,15 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
         } else if key == "playerdamagemultiplier" {
             srv.multipliers.player_damage_mult = fv
             applied += 1u64
+        } else if key == "difficultyoffset" {
+            offset = fv
+            applied += 1u64
+        } else if key == "overrideofficialdifficulty" {
+            official = fv
+            applied += 1u64
         }
     }
+    if offset > 0.0f32 || official > 0.0f32 { srv.multipliers.difficulty = difficulty_value(offset, official) }
     applied
 }
 
@@ -605,18 +637,7 @@ pub fn execute_rcon_command(
     }
 
     if verb == "forceupdatedynamicconfig" {
-        let overrides_applied = 0u64
-        if !srv.dynamic_config_path.is_empty() {
-            let txt_opt: Option<str> = try {
-                .Some(std.sys.Fs.read_text(srv.dynamic_config_path)?)
-            } catch {
-                std.sys.IoError { .. } => .None
-                std.Malformed { .. } => .None
-            }
-            if txt_opt is .Some(txt) {
-                overrides_applied = apply_dynamic_config_ini(mut srv, txt)
-            }
-        }
+        let overrides_applied = if srv.dynamic_config_path.is_empty() { 0u64 } else { srv.use_dynamic_config(srv.dynamic_config_path.clone()) }
         srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
         return "Dynamic config updated (overrides=$overrides_applied)"
     }

@@ -17,8 +17,10 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and
    cluster uploads carry all seven point counts.
-   Missing: other maps, a server difficulty setting (value 1 here: wild levels 1-30), spawner level
-   multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, six ant, leech and
+   The difficulty value is 1 unless a
+   `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
+   `DifficultyOffset`.
+   Missing: other maps, `GameUserSettings.ini`, spawner level multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, six ant, leech and
    sea-creature classes whose Blueprints do not load, and reuse of decomposed dinos' rows.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);

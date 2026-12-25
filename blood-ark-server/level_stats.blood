@@ -127,9 +127,12 @@ pub fn LevelRules.roll_level(r: LevelRules, pick: f32, within: f32) -> i32 {
     1i32
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRandomBaseLevel (0x00605660) per dino class
+/// The cooked roll times the difficulty value, truncated as stock does.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) level * AShooterGameMode::DifficultyValue
 pub fn ArkServer.roll_species_level(srv: ArkServer, species: u16, pick: f32, within: f32) -> i32 {
-    srv.level_rules(species).roll_level(pick, within)
+    let rolled = srv.level_rules(species).roll_level(pick, within)
+    let level = (rolled.to_f32() * srv.multipliers.difficulty).to_i64().to_i32()
+    if level < 1i32 { 1i32 } else { level }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent

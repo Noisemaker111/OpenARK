@@ -398,7 +398,7 @@ pub fn ArkServer.load_spawn_zones(mut srv: ArkServer) needs { std.sys.Fs } {
     w.enabled = !w.zones.is_empty()
     w.started_tick = srv.tick_count
     srv.wild = move w
-    srv.not_1to1("wild-spawns-partial", "levels use difficulty value 1; no spawn-point overrides, extent test or thinning of overfull zones")
+    srv.not_1to1("wild-spawns-partial", "no spawn-point overrides, extent test or thinning of overfull zones")
 }
 
 /// Puts one wild dino of a loaded species into the world and returns its actor row.

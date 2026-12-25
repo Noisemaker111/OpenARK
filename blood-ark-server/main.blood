@@ -612,7 +612,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 write_line("TRIBES-LOAD ok: $tribes_loaded .arktribe file(s) from $save_dir")
             }
         }
-        if !dynamic_config_path.is_empty() { srv.dynamic_config_path = dynamic_config_path.clone() }
+        if !dynamic_config_path.is_empty() { let _ = srv.use_dynamic_config(dynamic_config_path.clone()) }
         if !mods_csv.is_empty() {
             let mwarns = srv.load_workshop_mods(mods_dir, map_dir, mods_csv)
             write_line("MODS-LOAD ok: mods=${srv.workshop_mods.mods.len()} item_overrides=${srv.workshop_mods.item_overrides.len()} splus_pickup=${srv.structures.mod_rules.allow_pickup} warnings=${mwarns.len()}")

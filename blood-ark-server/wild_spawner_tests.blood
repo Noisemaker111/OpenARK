@@ -222,6 +222,12 @@ test "spawned wild dinos are saved, and the restarted server counts them instead
         let kept = again.zone_population(again.wild, 0u64)
         assert kept.len() == 6u64
         for i in 0..kept.len() { assert spawn_levelled(again, kept[i]) }
+        // Official servers run difficulty 5: the same cooked rolls land on 5 to 150.
+        std.sys.write_text("${tmp.path()}/dynamic.ini", "OverrideOfficialDifficulty=5.0\n")?
+        assert again.use_dynamic_config("${tmp.path()}/dynamic.ini") == 1u64
+        let top = again.roll_species_level(SPECIES_DODO, 0.999f32, 0.999f32)
+        assert top == 150i32 && again.roll_species_level(SPECIES_DODO, 0.0f32, 0.0f32) == 5i32
+        assert difficulty_value(1.0f32, 0.0f32) == 4.0f32 && difficulty_value(0.0f32, 0.0f32) == 1.0f32
         let rows = again.actors.len()
         spawn_run(mut again, 3u64)
         assert again.actors.len() == rows

@@ -107,6 +107,8 @@ pub struct GameplayMultipliers {
     pub torpor_drain_mult: f32
     pub xp_mult: f32
     pub harvest_mult: f32
+    /// `DifficultyValue`: wild levels are the cooked roll times this.
+    pub difficulty: f32
 }
 
 pub fn GameplayMultipliers.stock() -> GameplayMultipliers {
@@ -118,6 +120,7 @@ pub fn GameplayMultipliers.stock() -> GameplayMultipliers {
         torpor_drain_mult: 1.0f32,
         xp_mult: 1.0f32,
         harvest_mult: 1.0f32,
+        difficulty: 1.0f32,
     }
 }
 
