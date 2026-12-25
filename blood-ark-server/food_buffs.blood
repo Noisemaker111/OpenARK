@@ -181,6 +181,16 @@ pub fn ArkServer.buff_insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
     (cold, heat)
 }
 
+/// What a survivor's swing at a node, corpse or structure is multiplied by: the item's damage
+/// stat and the survivor's melee stat with any buff on it. A creature hit gets the melee stat
+/// inside `apply_damage_and_torpor`.
+/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing (0x00f5e0a0) MeleeDamageAmount * GetMeleeDamageModifier when bUseCharacterMeleeDamageModifier, AShooterWeapon::GetWeaponDamageMultiplier
+pub fn ArkServer.work_factor(srv: ArkServer, ai: u64) -> f32 {
+    let held = if ai < srv.inventories.len() { srv.inventories[ai].held_damage_factor() } else { 1.0f32 }
+    let melee = if ai < srv.gameplay.len() { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
+    held * melee * srv.buff_melee_factor(ai)
+}
+
 /// What `ai`'s own swing is multiplied by while its buffs raise melee damage.
 /// @derived cooked APrimalBuff CharacterStatusValueModifiers MeleeDamageMultiplier bSetAdditionalValue
 pub fn ArkServer.buff_melee_factor(srv: ArkServer, ai: u64) -> f32 {

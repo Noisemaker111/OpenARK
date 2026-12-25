@@ -360,8 +360,9 @@ items, weights and quantities, and the striking weapon's damage, damage type and
 for bare hands (which hurt on wood), every held tool, the chainsaw, the sickle's reaping of bushes,
 picking bushes and ground stones by hand, and a ridden creature's own bite. A creature's corpse
 yields from its species' death harvest table the same way. The random rolls are
-this server's, so single swings differ from stock. Missing: the
-survivor's melee damage stat, per-resource server multipliers, corpse size and level scaling, and
+this server's, so single swings differ from stock. Levelled and buffed
+melee damage scales every swing at nodes, corpses and structures, and a levelled mount's bite
+(unchecked against the real game). Missing: per-resource server multipliers, corpse size and level scaling, and
 foliage with no harvesting component still uses the built-in table and timer.
 
 ### 5. Tribes, alliances and social (0 RPCs)

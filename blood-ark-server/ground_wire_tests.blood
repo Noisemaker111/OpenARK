@@ -183,5 +183,20 @@ test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDama
     assert std.f32.abs(srv.gameplay.max_oxygen[pai] - oxygen - 20.0f32) < 0.01f32
     assert std.f32.abs(srv.gameplay.melee_damage_mult[pai] - melee - 0.05f32) < 0.001f32
     assert !srv.apply_player_level(pai, 2u8)
+
+    // A swing at a structure carries the melee stat, as every stock swing does.
+    srv.actors.yaw[pai] = 0.0f32
+    let req = PlaceStructureRequest {
+        kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(srv.actors.px[pai] + 150.0f32, srv.actors.py[pai], srv.actors.pz[pai] - 80.0f32),
+        build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 9i32, owner_steam_id: 9u64,
+    }
+    assert srv.structures.place_structure(req, "Other", "Tribe", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let full = srv.structures.structures[0].health
+    srv.gameplay.melee_damage_mult[pai] = 1.0f32
+    assert srv.swing_at_structure(0u64, pai, ITEM_STONE_HATCHET)
+    let once = full - srv.structures.structures[0].health
+    srv.gameplay.melee_damage_mult[pai] = 2.0f32
+    assert srv.swing_at_structure(0u64, pai, ITEM_STONE_HATCHET)
+    assert once > 0.0f32 && std.f32.abs(full - once - srv.structures.structures[0].health - 2.0f32 * once) < 0.01f32
     }
 }
