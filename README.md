@@ -6,7 +6,7 @@ Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/)
 
 Everything is in this one repository, [Noisemaker111/OpenARK](https://github.com/Noisemaker111/OpenARK). The Minecraft projects ([minecraft-modding-tools](https://github.com/Noisemaker111/minecraft-modding-tools), [mc-client-hyper](https://github.com/Noisemaker111/mc-client-hyper)) are unrelated to it.
 
-## Where it stands (2026-12-24)
+## Where it stands (2026-12-25)
 
 This table is the live status; update it here. Ranked gaps: [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing).
 
@@ -14,7 +14,7 @@ This table is the live status; update it here. Ranked gaps: [server](docs/blood-
 | --- | --- |
 | **A player can use today** | The public download, [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest): `OpenARK.exe` for stock ARK. Its Blood replacement (`openark-blood-ui/`, `v0.4.6`) is ready for a release go-ahead but not published. The cluster web panel is live |
 | **Works in local tests (not live cluster)** | Stock `ShooterGame.exe` joining a local Blood server (spawn, rejoin with inventory/XP/engrams, walking, harvesting, crafting, placing/fuelling/lighting/cooking on a campfire, hunting Dodos, rejoining beside dropped dung, loading a Longneck and firing tranquilizer darts — [details](docs/blood-ark-server-roadmap.md#stock-client-with-no-graphics-2026-12-24)). Headless/local only: the Blood desktop app (`v0.4.6`, not released), most newer Blood server waves (taming, riding, electricity, farming, breeding, tribe rank groups/alliances/wars, custom folders, saved order groups and hotbar, the dino menu's settings, unclaim and claim, copying turret settings, dragging bodies, sending items, tames and characters through the ARK data screen on a cluster, the list of creatures being tamed, flyers landing the stock way, relieving yourself, chainsaw and flamethrower, ballista, catapult, minigun and rocket turrets, creature attack animations, hand tools including the GPS, compass and metal tools, gathering that follows the game's own harvest tables for every tool, bare hands and ridden creatures, The Island's real explorer notes with their XP buffs, weapon attachments and item skins, and dyes with creature and building painting), and the Blood client joining the Blood server on loopback (locked 1080p High Footpaw parity: Beach SSIM 0.4713 / EdgeIoU 0.2002, Ocean SSIM 0.5115 / EdgeIoU 0.1925 with 24 live transpiled DXBC shaders) |
-| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 159 of 338 stock server calls |
+| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 158 of 338 stock server calls |
 
 ## The 3 Core Pillars (Goal vs. Current Status)
 
