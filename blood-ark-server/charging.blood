@@ -128,7 +128,7 @@ priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts
     let (at, shape) = srv.body_of(di)
     let team = srv.gameplay.targeting_team[di]
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
-    let scale = mults.dino_damage_mult * srv.gameplay.melee_damage_mult[di]
+    let scale = mults.dino_damage_mult * srv.gameplay.melee_damage_mult[di] * imprint_deals(srv.gameplay, di)
     for j in 0..srv.actors.len() {
         if j == di || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.gameplay.targeting_team[j] == team || srv.departed.contains(j) { continue }
         let (there, other) = srv.body_of(j)

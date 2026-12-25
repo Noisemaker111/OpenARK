@@ -231,6 +231,7 @@ pub fn request_dismount_dino(
     let (land, _) = resolve_move_with_structures(col, sw, dpos, want, 34.0f32, 62.0f32)
 
     gp.rider_actor_idx[dino_idx] = -1i32
+    gp.imprint_ride[dino_idx] = 0.0f32
     gp.mounted_dino_idx[rider_idx] = -1i32
     gp.ai_state[dino_idx] = AI_STATE_IDLE
     gp.ai_state_timer[dino_idx] = 2.0f32

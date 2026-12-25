@@ -119,6 +119,19 @@ test "a cooked megalodon is swum in three dimensions, stays in the water, and le
 
         assert request_dismount_dino(mut srv.actors, mut srv.gameplay, col, sw, ai, 1i32) is .Dismounted { .. }
         assert srv.actors.mode[ai] == MODE_SWIMMING && srv.actors.pz[ai] > srv.actors.pz[di]
+        assert srv.gameplay.imprint_ride[di] == 0.0f32
+
+        // Its imprinter rides it at half imprint: 15% more damage dealt and 15% less taken.
+        while srv.metadata.len() < ai { srv.metadata.push(ActorMetadata.wild("Megalodon_Character_BP_C")) }
+        srv.metadata.push(ActorMetadata.player("Raiser", 76561198000000911u64, "Tribe of Raiser"))
+        srv.metadata[di].care.quality = 0.5f32
+        srv.metadata[di].care.imprinter_id = player_data_id(srv.metadata[ai].steam_id).to_u64()
+        srv.actors.pz[ai] = srv.actors.pz[di]
+        assert srv.mount_dino(ai, di) && srv.gameplay.imprint_ride[di] == 0.5f32
+        assert std.f32.abs(imprint_deals(srv.gameplay, di) - 1.15f32) < 0.0001f32
+        srv.actors.health[di] = 500.0f32
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, di, -1i32, 100.0f32, 0.0f32)
+        assert std.f32.abs(srv.actors.health[di] - 415.0f32) < 0.01f32
     }
 }
 

@@ -316,7 +316,12 @@ pub fn ArkServer.saddle_dino(mut srv: ArkServer, di: u64, item_id: ItemNetId) ne
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse ride entry
 pub fn ArkServer.mount_dino(mut srv: ArkServer, rider: u64, di: u64) -> bool needs { std.sys.Fs } {
     srv.prepare_ride(di)
-    !srv.cryo_sick(di) && request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }
+    if srv.cryo_sick(di) || !(request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }) { return false }
+    // Only the survivor who raised it gets the imprint's bonus from the saddle.
+    let own = rider < srv.metadata.len() && di < srv.metadata.len() && srv.metadata[di].care.imprinter_id != 0u64
+        && player_data_id(srv.metadata[rider].steam_id).to_u64() == srv.metadata[di].care.imprinter_id
+    srv.gameplay.imprint_ride[di] = if own { srv.metadata[di].care.quality } else { 0.0f32 }
+    true
 }
 
 /// A mount carrying more than its weight stat does not move.

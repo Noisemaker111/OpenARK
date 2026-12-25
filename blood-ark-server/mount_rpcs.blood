@@ -22,7 +22,7 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
     }
     if out.node >= 0i64 || out.corpse >= 0i64 {
         // A creature's melee stat scales its bite on a node as it does on a creature.
-        let damage = (if second { ride.secondary_damage } else { ride.primary_damage }) * srv.gameplay.melee_damage_mult[di]
+        let damage = (if second { ride.secondary_damage } else { ride.primary_damage }) * srv.gameplay.melee_damage_mult[di] * imprint_deals(srv.gameplay, di)
         let slot: u64 = if second { 1u64 } else { 0u64 }
         let species = srv.gameplay.species_id[di]
         let gain = if out.node >= 0i64 {

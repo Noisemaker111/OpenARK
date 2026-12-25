@@ -123,7 +123,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    kind is near) on the ground, where it can be picked up and eaten; nearby egg limits apply. A mated
    egg lies as an item (`eggs.blood`): picked up it stops warming and chilling, thrown down it goes on,
    and its young (stats, colours, mutations, family, progress) goes with the world save and with the
-   item to the ARK or another cluster server. Missing: the imprinter's riding damage bonus, imprints on
+   item to the ARK or another cluster server. A tame ridden by its imprinter deals up to 30% more
+   damage and takes up to 30% less, by its imprint (unchecked against the real game). Missing: imprints on
    cluster transfer, the server's imprint and cuddle multipliers, mutations beyond the existing roll,
    the egg's level and colours in its item tooltip, baby size and food-rate tapering with age, the
    client's incubation and growth bars. No stock client has imprinted a baby or picked up an egg.
