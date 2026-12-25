@@ -93,6 +93,7 @@ test "rcon protocol: frame codec round-trip, truncation/oversize rejection & all
     let gfi_out = execute_rcon_command(mut srv, "GFI TekRifle 1")
     assert gfi_out.contains("TekRifle")
     assert execute_rcon_command(mut srv, "GFI StoneWall 1").contains("StoneWall")
+    assert !execute_rcon_command(mut srv, "GFI PrimalItemStructure_NoSuchMetal 1").starts_with("Gave")
 
     let dc_out = execute_rcon_command(mut srv, "ForceUpdateDynamicConfig")
     assert dc_out.contains("overrides=2") && f32_abs(srv.multipliers.xp_mult - 5.0f32) < 0.05f32

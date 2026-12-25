@@ -456,7 +456,8 @@ priv fn gfi_item_kind(query: str) -> u16 {
             best_len = cls.len()
         }
     }
-    if best == ITEM_NONE { item_kind_from_blueprint_name(query) } else { best }
+    // Only a full blueprint path goes on: a class name that matches nothing gives nothing, not the item it mentions.
+    if best == ITEM_NONE && query.contains("/") { item_kind_from_blueprint_name(query) } else { best }
 }
 
 /// `OverrideOfficialDifficulty` is the difficulty value itself (official servers use 5); without it

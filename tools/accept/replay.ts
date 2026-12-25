@@ -4,7 +4,7 @@
 //       (`rig.ts openark game console "open 127.0.0.1:27777"`), play each feature once, then
 //       `replay.ts rcon doexit`
 //   bun tools/accept/replay.ts rcon <command>...
-//   bun tools/accept/replay.ts run <dir> --bin <server> [--grep <regex>]
+//   bun tools/accept/replay.ts run <dir> --bin <server> [--grep <regex>] [--until <tick>]
 //       feeds <dir>/server.log back into that build, from a copy of the save the recording started with, and
 //       says which `[net-*]` tags the build now logs more or less often than the recording did
 // A recording holds the players' names and chat: it stays on this PC, never in Git.
@@ -36,8 +36,9 @@ export function netTags(log: string): Map<string, number> {
 
 export function tagDiff(recorded: string, replayed: string): string[] {
   const a = netTags(recorded), b = netTags(replayed);
+  // Steam's layer (`net-sns`) sits below what is recorded.
   return [...new Set([...a.keys(), ...b.keys()])].sort()
-    .filter((t) => a.get(t) !== b.get(t))
+    .filter((t) => t !== "net-sns" && a.get(t) !== b.get(t))
     .map((t) => `${t}: recorded ${a.get(t) ?? 0}, replayed ${b.get(t) ?? 0}`);
 }
 
@@ -60,20 +61,29 @@ async function record(dir: string, bin: string, save?: string): Promise<void> {
   console.log(`recording into ${dir} (${((Date.now() - t0) / 1000).toFixed(1)}s to start)`);
 }
 
-function replay(dir: string, bin: string, grep?: string): void {
+/** `--until <tick>`: only the inputs up to that tick, to check something early in a long session. */
+function replay(dir: string, bin: string, grep?: string, until?: number): void {
   const state = mkdtempSync(join(tmpdir(), "openark-replay-"));
   try {
     cpSync(join(dir, "start"), state, { recursive: true });
     const t0 = Date.now();
-    const args = [...serveArgs(dir, state, [27877, 27878, 27879]), "--replay-net", join(dir, "server.log")];
+    let log_ = join(dir, "server.log");
+    if (until !== undefined) {
+      const kept = readFileSync(log_, "utf8").split("\n").filter((l) => l.startsWith("[rec] ") && Number(l.split(" ")[1]) <= until);
+      log_ = join(state, "inputs.log");
+      writeFileSync(log_, kept.join("\n"));
+    }
+    const args = [...serveArgs(dir, state, [27877, 27878, 27879]), "--replay-net", log_];
     const r = spawnSync(bin, args, { encoding: "utf8", maxBuffer: 1 << 29, timeout: 115_000, windowsHide: true });
     const log = `${r.stdout ?? ""}${r.stderr ?? ""}`;
     writeFileSync(join(dir, "replay.log"), log);
     const done = log.split("\n").find((l) => l.startsWith("REPLAY ok"));
     if (!done) throw new Error(`replay failed (exit ${r.status}):\n${log.slice(-1500)}`);
     console.log(`${done.trim()}; ${((Date.now() - t0) / 1000).toFixed(1)}s with server start`);
-    const diff = tagDiff(readFileSync(join(dir, "server.log"), "utf8"), log);
-    console.log(diff.length ? diff.join("\n") : "every [net-*] tag as often as in the recording");
+    if (until === undefined) {
+      const diff = tagDiff(readFileSync(join(dir, "server.log"), "utf8"), log);
+      console.log(diff.length ? diff.join("\n") : "every [net-*] tag as often as in the recording");
+    }
     if (grep) console.log(log.split("\n").filter((l) => new RegExp(grep).test(l)).slice(-60).join("\n"));
   } finally {
     rmSync(state, { recursive: true, force: true });
@@ -95,7 +105,7 @@ export function rcon(command: string, port = 27779): Promise<string> {
     let buf = Buffer.alloc(0), sent = false;
     sock.setTimeout(10_000, () => sock.destroy(new Error(`RCON ${command}: no reply`)));
     sock.on("error", fail);
-    sock.on("data", (d) => {
+    sock.on("data", (d: Buffer) => {
       buf = Buffer.concat([buf, d]);
       while (buf.length >= 4 && buf.length >= buf.readInt32LE(0) + 4) {
         const size = buf.readInt32LE(0) + 4;
@@ -125,6 +135,6 @@ if (import.meta.main) {
   else if ((verb === "record" || verb === "run") && rest[0] && bin) {
     if (!existsSync(CONTENT)) throw new Error(`no server content at ${CONTENT} (copy the server's ShooterGame/Content there once)`);
     if (verb === "record") await record(resolve(rest[0]), resolve(bin), flag("--save"));
-    else replay(resolve(rest[0]), resolve(bin), flag("--grep"));
-  } else console.log("usage: bun tools/accept/replay.ts record <dir> --bin <server> [--save <dir>] | rcon <command>... | run <dir> --bin <server> [--grep <regex>]");
+    else replay(resolve(rest[0]), resolve(bin), flag("--grep"), flag("--until") ? Number(flag("--until")) : undefined);
+  } else console.log("usage: bun tools/accept/replay.ts record <dir> --bin <server> [--save <dir>] | rcon <command>... | run <dir> --bin <server> [--grep <regex>] [--until <tick>]");
 }
