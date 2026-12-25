@@ -495,7 +495,10 @@ pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
 fn ArkServer.structure_in_view(srv: ArkServer, viewer: u64, si: u64) -> bool {
     let st = srv.structures.structures[si]
     let k = st.kind.to_u64()
-    srv.in_view(viewer, st.x, st.y, st.z - st.lift, if k < srv.structures.net_ranges.len() { srv.structures.net_ranges[k] } else { 0.0f32 })
+    let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
+    let range = if k < srv.structures.net_ranges.len() { srv.structures.net_ranges[k] } else { 0.0f32 }
+    let radius = if k < srv.structures.stasis_radii.len() { srv.structures.stasis_radii[k] } else { 0.0f32 }
+    in_view_box(from, Vec3.new(st.x, st.y, st.z - st.lift), stasis_extent(radius, st.yaw), range)
 }
 
 /// Gives every structure in range a channel and closes destroyed or long-gone ones; returns the

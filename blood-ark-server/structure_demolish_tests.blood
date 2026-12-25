@@ -24,3 +24,14 @@ test "taking down a foundation drops what stood on it and leaves the foundation 
     assert sw.active_count() == 1u64
     assert sw.collapse(idx).is_empty()
 }
+
+test "a structure is found by its own cooked sphere, so one just past the view box is still shown" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        // The wall takes its sphere from the base Blueprint, the door from a node of another name.
+        let wall = stasis_sphere_radius(roots, "/Game/PrimalEarth/Structures/Thatch/Thatch_Wall_Small")
+        assert wall == 16.0f32 && stasis_sphere_radius(roots, "/Game/PrimalEarth/Structures/Stone/Stone_Door/Door_Stone") == 16.0f32
+        let at = Vec3.new(22014.9f32, 0.0f32, 0.0f32)
+        assert in_view_box(Vec3.zero(), at, stasis_extent(wall, 0.0f32), 0.0f32) && !in_view_box(Vec3.zero(), at, Vec3.zero(), 0.0f32)
+    }
+}
