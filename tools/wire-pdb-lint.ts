@@ -12,7 +12,7 @@
 //      targets a real RPC on that class (walking `super_class`) with matching param
 //      count and compatible top-level `PropValue` variants.
 // 2. PDB-backed (runs wherever `ShooterGame.pdb` exists — Jon's PC, `bun tools/check.ts`
-//    by hand; skips cleanly on the Linux runner where there is no Windows PDB):
+//    by hand; skips where there is no Windows PDB, and with --source-only, which door.json passes):
 //    - Queries `openark pdb client search _Implementation` once, demangles every
 //      MSVC x64 `*_Implementation` signature, and asserts 0 param-count mismatches,
 //      0 param-type mismatches, 0 struct-name mismatches, and 0 array-element
@@ -708,6 +708,8 @@ function checkRepLayoutsAgainstPdb(cmds: RepCmd[]): { matched: number; errors: s
 }
 
 function findClientPdb(): string | null {
+  // The landing checks the source alone, so it says the same on a machine with the game as on one without.
+  if (process.argv.includes("--source-only")) return null;
   const candidates = [
     process.env.ARK_DIR,
     DEFAULT_GAME,

@@ -13,9 +13,20 @@
   ],
   "lint": [
     {
-      "name": "hygiene, hook prologues, symbol names, wire schemas, perf parity",
+      "name": "hygiene and perf parity",
       "when": ["**/*.{rs,ts,tsx,js,mjs,json,toml,md,blood}", "bun.lock"],
-      "run": "bun tools/openark.ts hygiene-check && bun ark-render/tools/prologues.ts && bun ark-render/tools/symbols.ts && bun tools/wire-pdb-lint.ts && bun tools/parity/gate.ts"
+      "run": "bun tools/openark.ts hygiene-check && bun tools/parity/gate.ts"
+    },
+    {
+      "name": "hook prologues and symbol names (source only, no game files)",
+      "when": ["ark-render/**/*.rs", "ark-render/tools/{prologues,symbols}*.ts"],
+      "env": { "ARK_DIR": "/nonexistent" },
+      "run": "bun ark-render/tools/prologues.ts && bun ark-render/tools/symbols.ts"
+    },
+    {
+      "name": "legacy Rust server wire schemas (source only, no game files)",
+      "when": ["games/evolved/ark-server/**/*.rs", "games/evolved/ark-server-net/**/*.rs", "tools/wire-pdb-lint*.ts"],
+      "run": "bun tools/wire-pdb-lint.ts --source-only"
     },
     {
       "name": "repo docs (no paths that do not exist)",
