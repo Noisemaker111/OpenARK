@@ -170,7 +170,7 @@ This section applies only to the frozen D3D11 shim inside stock `ShooterGame.exe
 | `installer/` | **Legacy (replacing)** | Legacy Rust Win32 `OpenARK.exe` patcher/CLI (replaced by `openark-blood-ui/`) |
 | `games/evolved/` | **Reference / paused Rust** | Ground truth (`arkpdb`, `ark-server-abi`) and paused Rust `ark-server` rewrite |
 | `helpers/{ark-contracts,ark-metrics,game-toolkit}` | **Shared (shim/ref)** | Rust contracts, metrics, and typed memory rails for frozen shims |
-| `tools/` & `ark-render/tools/` | **Active tooling** | Root `openark` CLI, `check.ts` after-land suite (`door.json` compiles the retired Rust only when a Rust file landed), hygiene gates, cluster ops (`vps.ts`) |
+| `tools/` & `ark-render/tools/` | **Active tooling** | Root `openark` CLI, `check.ts` full suite by hand (a landing runs only what its change reaches, and nothing runs after it), hygiene gates, cluster ops (`vps.ts`) |
 
 ## Docs
 
@@ -187,7 +187,7 @@ bun tools/openark.ts hygiene-check # Docs, drift, rails, FString & raw-offset ga
 bun tools/openark.ts dev-check     # Fast off-PC cross-platform verification
 bun tools/openark.ts live --brief  # Live running cluster truth (never guess from prose)
 door                               # The one gate: lands your committed slice on main
-bun run check                      # Full after-land suite
+bun run check                      # Every test, by hand
 ```
 
 See [AGENTS.md](AGENTS.md) for hard boundaries and workflow.

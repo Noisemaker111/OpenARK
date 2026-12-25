@@ -256,7 +256,7 @@ async function run(args: string[]): Promise<number> {
     console.log(`windows client compile: ${checkedCrates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s`);
     console.log(`${PROOF_LINE}${JSON.stringify(proof)}`);
   } else {
-    console.log(`windows client compile: ${checkedCrates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s (partial workspace run; full proof written on after-land)`);
+    console.log(`windows client compile: ${checkedCrates.join(", ")} clean for ${spec.target} at ${sha.slice(0, 10)} in ${(ms / 1000).toFixed(1)} s (partial workspace run; the full proof comes with the reload)`);
   }
   return 0;
 }
@@ -458,8 +458,8 @@ async function provision(args: string[] = []): Promise<number> {
 }
 
 
-/** Door's slot names on a runner (door.mjs: SLOTS = 4, plus the after-land tree). */
-export const DOOR_SLOTS = ["1", "2", "3", "4", "after"];
+/** Door's slot names on a runner (door.mjs: SLOTS = 4). */
+export const DOOR_SLOTS = ["1", "2", "3", "4"];
 
 /**
  * The Linux workspaces door.json's rust stages build (its lint `cargo check` and tests `cargo test --profile fast

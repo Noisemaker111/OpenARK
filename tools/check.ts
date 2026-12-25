@@ -1,7 +1,6 @@
 // 4thwall check: this PC
-// check.ts - the after-land suite: every test in the repo. It never blocks landing: `door` (door.json) is the
-// one check a slice passes to land on main, and door's `after` runs this file on the Linux runner once the slice
-// has landed (a failure opens a GitHub issue). Run it by hand too.
+// check.ts - every test in the repo, by hand. `door` (door.json) is the one check a slice passes to land on
+// main: it runs what the change reaches, and nothing runs after it.
 //
 //   bun tools/check.ts [--list] [--no-rust | --rust-only]
 //
@@ -12,8 +11,7 @@
 //     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates on
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
-//   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo: door.json's after entries pick
-//     by changed path, so a landing with no Rust input never compiles the retired crates;
+//   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
 //   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
 //     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).

@@ -296,10 +296,9 @@ describe("a client staged with ARK closed counts as landed", () => {
   });
 });
 
-describe("openark reload: a landing queues the reload, and a closed game never blocks a land (ask 21)", () => {
+describe("openark reload: what landed is queued by reading git, and a closed game never blocks a land (ask 21)", () => {
   const spec = JSON.parse(readFileSync(join(import.meta.dir, "..", "door.json"), "utf8")) as Record<string, { run: string; on?: string }[]>;
-  test("door queues the reload after landing, on this PC, and no door stage looks at the game or reloads it", () => {
-    expect(spec.after!.filter((e) => e.on === "pc").map((e) => e.run)).toContain("bun tools/reload.ts queue");
+  test("no door stage looks at the game or reloads it", () => {
     const stages = [...spec.lint!, ...spec.typecheck!, ...(spec.tests ?? [])].map((e) => e.run).join("\n");
     expect(stages).not.toMatch(/reload|presence|ShooterGame|dev\.ts|hot-?swap|server players/i);
   });

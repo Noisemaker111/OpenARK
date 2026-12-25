@@ -25,16 +25,9 @@ import {
 const root = path.resolve(import.meta.dir, "../..");
 const spec = loadSpec();
 
-describe("the door compiles every Windows client crate a change reaches", () => {
+describe("the Windows client compile covers every Windows-only crate", () => {
   type Entry = { name: string; crates?: unknown; skipCrates?: string[]; run: string };
   const door = JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { lint?: Entry[]; tests?: Entry[] };
-
-  test("door.json keeps the slow Windows client compile out of the blocking 60 s door (it runs after landing)", () => {
-    const e = (door.tests ?? []).find((x) => x.run.includes("tools/gate/windows-client.ts"));
-    expect(e).toBeUndefined();
-    const after = (JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { after?: { run: string }[] }).after ?? [];
-    expect(after.some((x) => x.run === "bun tools/gate/windows-client.ts run")).toBe(true);
-  });
 
   test("every crate a Cargo.toml marks Windows-only is in the gate, and only those", () => {
     const marked = new Set<string>();
@@ -46,11 +39,6 @@ describe("the door compiles every Windows client crate a change reaches", () => 
       if (m.package?.name) marked.add(m.package.name);
     }
     expect([...marked].sort()).toEqual(spec.crates.map((c) => c.name).sort());
-  });
-
-  test("after landing, the runner compiles the landed tree too (a push around the door opens an issue)", () => {
-    const after = (JSON.parse(readFileSync(path.join(root, "door.json"), "utf8")) as { after?: { run: string }[] }).after ?? [];
-    expect(after.some((x) => x.run === "bun tools/gate/windows-client.ts run")).toBe(true);
   });
 
   test("the Linux check skips only crates this gate checks", () => {
@@ -188,7 +176,7 @@ describe("provision warms every door slot at origin/main, under door's slot lock
       'mkdir -p "$HOME/src" && mv "$c/.git" "$HOME/src/.git" && git -C "$HOME/src" checkout -q -f main',
       'git init -q "$c" && git -C "$c" fetch -q "$HOME/src" "$(cat "$HOME/A")" && git -C "$c" update-ref refs/door/trunk FETCH_HEAD && rm -rf "$c/ark-render"',
       'git worktree add -q --detach "$HOME/door/OpenARK.slots/2" "$(cat "$HOME/A")" && touch "$HOME/door/OpenARK.slots/2/junk"',
-      'mkdir -p "$HOME/door/OpenARK.slots/after.lock" && echo 999999 > "$HOME/door/OpenARK.slots/after.lock/pid"',
+      'mkdir -p "$HOME/door/OpenARK.slots/4.lock" && echo 999999 > "$HOME/door/OpenARK.slots/4.lock/pid"',
     ].join("\n");
     const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
     const run = (script: string) => spawnSync(bashExe(), ["-c", script], { env, encoding: "utf8" });
@@ -204,10 +192,10 @@ describe("provision warms every door slot at origin/main, under door's slot lock
     expect(r.status, r.stderr).toBe(0);
     const lines = r.stdout.trim().split("\n");
     expect(lines.find((l) => l.startsWith("warm 3:"))).toContain("held by a door");
-    for (const n of ["1", "2", "4", "after"]) expect(lines.find((l) => l.startsWith(`warm ${n}:`)) ?? "").toMatch(/^warm \S+: \d+ s$/);
+    for (const n of ["1", "2", "4"]) expect(lines.find((l) => l.startsWith(`warm ${n}:`)) ?? "").toMatch(/^warm \S+: \d+ s$/);
     const log = readFileSync(`${home}/cargo.log`, "utf8").trim().split("\n");
     const ws = new Set(checkCommands(spec, "x").map((c) => c.ws)).size;
-    for (const n of ["1", "2", "4", "after"]) {
+    for (const n of ["1", "2", "4"]) {
       // Every slot sits at B (the held slot 3 does not: it was never checked out).
       const head = spawnSync("git", ["-C", `${home}/door/OpenARK.slots/${n}`, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
       expect(head).toBe(B);

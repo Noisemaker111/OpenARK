@@ -555,7 +555,7 @@ export function parseReflogPushes(out: string): ReflogPush[] {
   return rows.reverse();
 }
 
-/** Landing range for a bare `openark mod clock` (door `after`): previous push to newest push. */
+/** Landing range for a bare `openark mod clock` (run by hand): previous push to newest push. */
 export function defaultClockRange(pushes: ReflogPush[], isAncestor: (a: string, b: string) => boolean): { range: string; landedAt: string } | null {
   const latest = pushes.at(-1);
   if (!latest) return null;

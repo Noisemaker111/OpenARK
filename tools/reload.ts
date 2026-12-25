@@ -5,8 +5,8 @@
 //   openark reload --at <sha> [--since <sha>] [--dry-run]         reload exactly <sha> (landed on origin/main), one round: no waiting for
 //                                                                 landings and no second round for what lands meanwhile (a reload Jon
 //                                                                 approved for one proven build, while other workers keep landing)
-//   openark reload queue                                          after a landing (door.json `after`, on this PC): record what the next
-//                                                                 reload ships. Reads only git, never the game, so a closed game never
+//   openark reload queue                                          record what landed as waiting for the next reload (`status` does it
+//                                                                 first, so nobody has to run it). Reads only git, never the game, so a closed game never
 //                                                                 blocks or fails a land; the reload itself stays Jon's call
 //   openark reload --plan [--since <sha>]                         offline: what would ship per side and the card text; reads only git
 //                                                                 (--dry-run also asks the live box who is online and for its promote plan)
@@ -854,7 +854,7 @@ function status(shas: string[], json: boolean) {
   for (const c of out) {
     console.log(`${c.sha.slice(0, 10)} ${c.subject}`);
     if (!c.reloads.length) console.log("    not reloaded yet (lands -> openark reload puts it in Jon's game)");
-    else if (c.reloads.every((r) => r.event === "queued")) console.log("    queued by its landing; openark reload (Jon's call) puts it in the game");
+    else if (c.reloads.every((r) => r.event === "queued")) console.log("    landed and waiting; openark reload (Jon's call) puts it in the game");
     for (const r of c.reloads) console.log(`    ${r.side.padEnd(6)} ${r.event.padEnd(8)} ${r.at}${"why" in r ? `  ${r.why}` : ""}`);
     for (const u of c.used) console.log(`    ${u.side.padEnd(6)} USED     ${u.at}  ${u.line.slice(0, 140)}`);
     for (const e of c.errors) console.log(`    ${e.side.padEnd(6)} ERROR    ${e.at}  ${e.line.slice(0, 140)}`);
@@ -895,11 +895,11 @@ function audit(json: boolean): number {
 // ---------- queue ----------
 
 /**
- * After a landing: record each landed commit that runs in the game or on a map as `queued`, so the next `openark reload`
+ * Record each landed commit that runs in the game or on a map as `queued`, so the next `openark reload`
  * (run when Jon asks) ships it and `openark reload status` shows it waiting. Only git and the event log: it never looks at
  * the game or the maps, never reloads anything, and exits 0 with nothing to queue.
  */
-function queue(): void {
+function queue(): string {
   git(["fetch", "-q", "origin", "main"]);
   const target = git(["rev-parse", "origin/main"]);
   const st = readState();
@@ -907,7 +907,7 @@ function queue(): void {
   try {
     mark = (JSON.parse(readFileSync(files.queue, "utf8")) as { sha?: string }).sha;
   } catch {}
-  // A sha a history rewrite dropped is not a start (git log would fail the after-land run and open an issue).
+  // A sha a history rewrite dropped is not a start (git log would fail).
   const onTrunk = (sha: string) => Bun.spawnSync(["git", "merge-base", "--is-ancestor", sha, target], { cwd: root, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
   const events = readEvents();
   const ranges: string[] = [];
@@ -924,10 +924,10 @@ function queue(): void {
   writeFileSync(files.queue, `${JSON.stringify({ sha: target, at }, null, 2)}\n`);
   const n = (side: Side) => items.filter((i) => i.side === side).length;
   const where = ranges.join(", ") || `nothing landed past ${target.slice(0, 10)}`;
-  console.log(
+  return (
     items.length
       ? `reload queued: ${n("client")} game and ${n("server")} map commit(s) (${where}). Nothing reloads until Jon asks: openark reload --plan shows what it ships, openark reload ships it`
-      : `reload queue: nothing new that runs in the game or on a map (${where})`,
+      : `reload queue: nothing new that runs in the game or on a map (${where})`
   );
 }
 
@@ -959,7 +959,10 @@ async function main() {
     console.log("usage: openark reload [--at <sha>] [--since <sha>] [--quiet-s <s>] [--dry-run] | --plan [--since <sha>] | queue | status [<sha>...] [--json] | swaps [--json] [--html <out.html>] | watch | audit [--json]");
     return;
   }
-  if (args[0] === "status") return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
+  if (args[0] === "status") {
+    queue(); // what landed since the last look shows as waiting
+    return status(args.slice(1).filter((a) => !a.startsWith("--")), json);
+  }
   if (args[0] === "swaps") {
     const { swapsCli } = await import("./swap-readout.ts");
     process.exit(await swapsCli(args.slice(1)));
@@ -976,7 +979,7 @@ async function main() {
   }
   if (args[0] === "queue") {
     if (args.length > 1) throw new Error(`reload queue takes no options (got ${args.slice(1).join(" ")}): it queues what landed since its last run, else since the last reload`);
-    return queue();
+    return console.log(queue());
   }
   if (args.includes("--plan")) return plan(opt("--since"));
   const unknown = unknownCommand(args);

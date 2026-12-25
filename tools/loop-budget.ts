@@ -10,7 +10,7 @@
 //   5. Multi-platform planner coverage (`dev-check` covers win-client, linux-server, api, hygiene, ts)
 //   6. Door windows-client workspace isolation (no 2x lock contention when both workspaces run)
 //
-// Wired into `door.json` `after` (on `pc`), so any regression opens a GitHub issue immediately.
+// Run it by hand on a PC with the game installed when changing one of these commands.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { planDevChecks } from "./dev-check.ts";
