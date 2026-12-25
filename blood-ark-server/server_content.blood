@@ -33,6 +33,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.spoil_book = load_spoil_book(roots)
     srv.recipes.link_subclasses(srv.spoil_book)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
+    srv.pawn_cdo_colors = load_pawn_cdo_colors(roots)
     let food_items = load_food_items(roots)
     srv.cuddle_foods = load_cuddle_foods(roots)
     srv.dino_rules.clear()

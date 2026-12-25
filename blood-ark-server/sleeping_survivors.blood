@@ -23,14 +23,33 @@ priv const FLOOR_GAP_MAX: f32 = 2.4f32
 /// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) LineTraceSingle to Z - 120
 priv const WAKE_TRACE: f32 = 120.0f32
 
-/// Keeps how far each saved survivor's body leans.
-/// @derived ShooterGameServer.pdb UWorld::SaveToFile actor rotation
+/// Keeps how far each saved survivor's body leans, plus their saved `BodyColors` and `RawBoneModifiers`.
+/// @derived ShooterGameServer.pdb UWorld::SaveToFile actor rotation, BodyColors, RawBoneModifiers
 fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
     srv.sleeper_pitch.clear()
+    srv.sleeper_look.clear()
     for i in 0..srv.actors.len() {
         if srv.actors.kind[i] != KIND_PLAYER || srv.gameplay.save_object_index[i] < 0i64 { continue }
         let at = srv.gameplay.save_object_index[i].to_u64()
-        if at < save.objects.len() && save.objects[at].location is .Some(l) { let _ = srv.sleeper_pitch.insert(i, l.pitch) }
+        if at >= save.objects.len() { continue }
+        let obj = save.objects[at]
+        if obj.location is .Some(l) { let _ = srv.sleeper_pitch.insert(i, l.pitch) }
+        let look = Vec.with_capacity<f32>(LOOK_VALUES)
+        for _ in 0..LOOK_VALUES { look.push(0.0f32) }
+        let colored = false
+        for pi in 0..obj.properties.len() {
+            let prop = obj.properties[pi]
+            let idx = prop.index.to_u32().to_u64()
+            if save.name_is(prop.name, "BodyColors") && idx < 4u64 && prop.value.len() == 16u64 {
+                colored = true
+                for k in 0..4u64 {
+                    look[idx * 4u64 + k] = std.f32.from_bits(std.bytes.load_u32_le(prop.value.view_of(), k * 4u64))
+                }
+            } else if save.name_is(prop.name, "RawBoneModifiers") && idx < LOOK_VALUES - 16u64 && prop.value.len() >= 4u64 {
+                look[16u64 + idx] = std.f32.from_bits(std.bytes.load_u32_le(prop.value.view_of(), 0u64))
+            }
+        }
+        if colored { let _ = srv.sleeper_look.insert(i, move look) }
     }
 }
 
@@ -134,6 +153,25 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[4]", .Float { v: srv.gameplay.food[ai] })
     let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[5]", .Float { v: srv.gameplay.water[ai] })
     let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[7]", .Float { v: srv.gameplay.weight[ai] })
+    let melee_v = srv.gameplay.melee_damage_mult[ai] - 1.0f32
+    if melee_v != 0.0f32 {
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[8]", .Float { v: melee_v })
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[8]", .Float { v: melee_v })
+    }
+    let speed_v = srv.gameplay.speed_mult[ai] - 1.0f32
+    if speed_v != 0.0f32 {
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[9]", .Float { v: speed_v })
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[9]", .Float { v: speed_v })
+    }
+    if srv.gameplay.fortitude[ai] != 0.0f32 {
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[10]", .Float { v: srv.gameplay.fortitude[ai] })
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[10]", .Float { v: srv.gameplay.fortitude[ai] })
+    }
+    let craft_v = srv.gameplay.crafting_skill_mult[ai] - 1.0f32
+    if craft_v != 0.0f32 {
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[11]", .Float { v: craft_v })
+        let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[11]", .Float { v: craft_v })
+    }
     subs.push(SubobjectRepEntry {
         guid: srv.guid_cache.get_or_assign_static(guid, "PlayerCharacterStatus", .None),
         class_guid: srv.stock_guids.status_component_class,
@@ -147,6 +185,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
         Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
     )
     let ch = ActorChannel.new(srv.take_channel(pi), guid, srv.layout_char)
+    srv.seed_pawn_body_color_cdo(mut ch.rep_state.values)
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
         ch.replicate_properties_and_subobjects(

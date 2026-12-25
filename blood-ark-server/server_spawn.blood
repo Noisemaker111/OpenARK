@@ -34,6 +34,7 @@ fn ArkServer.spawn_initial_channels(
     srv.peers[pi].pc_channel = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, srv.layout_pc)
     srv.peers[pi].ps_channel = ActorChannel.new(CH_IDX_PLAYER_STATE, ps_guid, srv.layout_ps)
     srv.peers[pi].char_channel = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, srv.layout_char)
+    srv.seed_pawn_body_color_cdo(mut srv.peers[pi].char_channel.rep_state.values)
     srv.peers[pi].status_rep_state = RepState.new(srv.layout_player_status)
     srv.peers[pi].inv_rep_state = RepState.new(srv.layout_inv)
     srv.peers[pi].move_rep_state = RepState.new(srv.layout_move)
@@ -82,6 +83,11 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
 
     // 5. ShooterCharacter (ch 7)
+    let sid = srv.peers[pi].handshake.steam_id
+    let prof_opt = srv.profiles.get_view(sid)
+    let ps_player_name = match prof_opt { .Some(p) => p.player_name() ?? player_name.clone(), .None => player_name.clone() }
+    let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
+    let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? target_team, .None => target_team }
     if !srv.departed.contains(actor_idx) {
         if returning {
             srv.wake_survivor(actor_idx)
@@ -93,11 +99,6 @@ fn ArkServer.spawn_initial_channels(
 
     // 6. ShooterPlayerState (ch 6)
     let ps_vals = srv.layout_ps.default_values()
-    let sid = srv.peers[pi].handshake.steam_id
-    let prof_opt = srv.profiles.get_view(sid)
-    let ps_player_name = match prof_opt { .Some(p) => p.player_name() ?? player_name.clone(), .None => player_name.clone() }
-    let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
-    let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? target_team, .None => target_team }
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Owner", .Object { v: pc_guid })

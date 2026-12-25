@@ -143,6 +143,10 @@ pub struct ArkServer {
     pub spawn_buffs: Vec<str>
     /// Saved pitch of every survivor not woken yet, by actor row.
     pub sleeper_pitch: Map<u64, f32>
+    /// Saved `BodyColors` + `RawBoneModifiers` of every survivor loaded from the save, by actor row.
+    pub sleeper_look: Map<u64, Vec<f32>>
+    /// Cooked `Default__PlayerPawnTest_C` `BodyColors` (16 floats), read from `PlayerPawnTest.uasset`.
+    pub pawn_cdo_colors: Vec<f32>
     /// Saved team of the weapon each of them holds.
     pub sleeper_weapon_team: Map<u64, i32>
     pub explorer_notes: ExplorerNoteState
@@ -402,6 +406,8 @@ pub fn ArkServer.new(
         mod_actors: Vec.new<ModActor>(),
         spawn_buffs: Vec.new<str>(),
         sleeper_pitch: Map.new<u64, f32>(),
+        sleeper_look: Map.new<u64, Vec<f32>>(),
+        pawn_cdo_colors: Vec.new<f32>(),
         sleeper_weapon_team: Map.new<u64, i32>(),
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,

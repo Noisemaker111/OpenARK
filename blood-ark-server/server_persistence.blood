@@ -312,6 +312,7 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
                 else if k == 8u64 && want > srv.gameplay.melee_damage_mult[actor_idx] { srv.gameplay.melee_damage_mult[actor_idx] = want }
                 else if k == 9u64 && want > srv.gameplay.speed_mult[actor_idx] { srv.gameplay.speed_mult[actor_idx] = want }
                 else if k == 10u64 && want > srv.gameplay.fortitude[actor_idx] { srv.gameplay.fortitude[actor_idx] = want }
+                else if k == 11u64 && want + 1.0f32 > srv.gameplay.crafting_skill_mult[actor_idx] { srv.gameplay.crafting_skill_mult[actor_idx] = want + 1.0f32 }
             }
         }
     }

@@ -290,6 +290,7 @@ pub struct ActorGameplay {
     pub is_baby: u8
     pub baby_age: f32
     pub wild_points: [u16; 7]
+    pub crafting_skill_mult: f32
 }
 
 pub fn make_actor_gameplay_row(
@@ -402,6 +403,7 @@ pub fn make_actor_gameplay_row(
         is_baby: 0u8,
         baby_age: 1.0f32,
         wild_points: [0u16; 7],
+        crafting_skill_mult: 1.0f32,
     }
 }
 
@@ -1342,8 +1344,28 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[4]", .Float { v: gp.max_food[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[5]", .Float { v: gp.max_water[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[7]", .Float { v: gp.max_weight[idx] })
-    if gp.melee_damage_mult[idx] > 1.0f32 {
-        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[8]", .Float { v: gp.melee_damage_mult[idx] - 1.0f32 })
+    let melee_v = gp.melee_damage_mult[idx] - 1.0f32
+    let speed_v = gp.speed_mult[idx] - 1.0f32
+    let craft_v = gp.crafting_skill_mult[idx] - 1.0f32
+    if melee_v != 0.0f32 {
+        let _ = layout.set_by_name(mut vals, "MaxStatusValues[8]", .Float { v: melee_v })
+        let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[8]", .Float { v: melee_v })
+        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[8]", .Float { v: melee_v })
+    }
+    if speed_v != 0.0f32 {
+        let _ = layout.set_by_name(mut vals, "MaxStatusValues[9]", .Float { v: speed_v })
+        let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[9]", .Float { v: speed_v })
+        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[9]", .Float { v: speed_v })
+    }
+    if gp.fortitude[idx] != 0.0f32 {
+        let _ = layout.set_by_name(mut vals, "MaxStatusValues[10]", .Float { v: gp.fortitude[idx] })
+        let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[10]", .Float { v: gp.fortitude[idx] })
+        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[10]", .Float { v: gp.fortitude[idx] })
+    }
+    if craft_v != 0.0f32 {
+        let _ = layout.set_by_name(mut vals, "MaxStatusValues[11]", .Float { v: craft_v })
+        let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[11]", .Float { v: craft_v })
+        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[11]", .Float { v: craft_v })
     }
     let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: gp.extra_level[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: gp.xp[idx] })

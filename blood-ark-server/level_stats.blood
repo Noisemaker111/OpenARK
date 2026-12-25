@@ -224,7 +224,8 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
                 srv.gameplay.max_torpor[i] = if is_tamed { torp_base * imp } else { torp_base }
             }
         }
-        let hp_wild = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
+        let wild_scale = if !is_tamed && i < srv.metadata.len() && srv.metadata[i].wild_random_scale > 0.0f32 { srv.metadata[i].wild_random_scale } else { 1.0f32 }
+        let hp_wild = (st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)) * wild_scale
         let hp_base = if is_tamed {
             let h = hp_wild * tp.health_multiplier + tp.health_add
             let h2 = if tp.health_taming_multiplier > 0.0f32 { h * (1.0f32 + tp.health_taming_multiplier * eff) } else { h }
@@ -255,14 +256,15 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         } else { melee_wild }
         let melee_max = melee_base * (1.0f32 + rules.tamed_gain[POINT_MELEE] * tpts[POINT_MELEE].to_u32().to_f32())
         let speed_base = if is_tamed { (1.0f32 + tp.speed_add) * imp - 1.0f32 } else { 0.0f32 }
-        let speed_max = (1.0f32 + speed_base) * (1.0f32 + rules.tamed_gain[POINT_SPEED] * tpts[POINT_SPEED].to_u32().to_f32())
+        let tamed_speed_pts = if rules.levelled[POINT_SPEED] != 0u8 { tpts[POINT_SPEED] } else { 0u16 }
+        let speed_max = (1.0f32 + speed_base) * (1.0f32 + rules.tamed_gain[POINT_SPEED] * tamed_speed_pts.to_u32().to_f32())
         if i < srv.metadata.len() {
             srv.metadata[i].base_max_status = [
                 hp_base, stam_base, srv.gameplay.max_torpor[i], oxy_base, food_base,
                 srv.gameplay.max_water[i], 0.0f32, wt_base, melee_base - 1.0f32, speed_base,
             ]
         }
-        if hp_max > srv.actors.max_health[i] { srv.actors.max_health[i] = hp_max }
+        if wild_scale != 1.0f32 || hp_max > srv.actors.max_health[i] { srv.actors.max_health[i] = hp_max }
         if stam_max > srv.actors.max_stamina[i] {
             if srv.actors.stamina[i] >= srv.actors.max_stamina[i] - 0.01f32 { srv.actors.stamina[i] = stam_max }
             srv.actors.max_stamina[i] = stam_max

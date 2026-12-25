@@ -54,6 +54,7 @@ fn ArkServer.reopen_held_weapon(mut srv: ArkServer, pi: u64, ai: u64) needs { st
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let kind = srv.inventories[ai].items[slot].kind
     if worn_slot(kind).is_some() || !item_spec(kind).equippable { return }
+    let _ = srv.ranged_profile(kind, srv.inventories[ai].items[slot].clip.ammo_kind)
     let team = srv.sleeper_weapon_team.remove(ai) ?? srv.gameplay.targeting_team[ai]
     let prop = srv.weapon_item_prop(pi, ai, slot)
     srv.open_weapon(pi, kind, prop, team)

@@ -65,7 +65,7 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::GetLifetimeReplicatedProps
 pub fn stock_layout_for(kind: u16) -> RepLayout {
     let spec = structure_spec(kind)
-    let l = build_stock_structure_layout(structure_category_has_inventory(spec.category))
+    let l = build_stock_structure_layout(structure_category_has_inventory(spec.category) || spec.category == STRUCT_CAT_BED)
     if water_role(kind) == .Some(ROLE_CROP) { add_stock_crop_props(mut l) }
     // A sign's one property follows `APrimalStructure`'s.
     if cooked_sign_chars(spec.class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }

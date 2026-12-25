@@ -188,6 +188,11 @@ pub fn ArkServer.load_world_from_save_file(
         if srv.ensure_dino_species(class_name) is .Some(id) { srv.world_events.eggs[i].species_id = id }
     }
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] != KIND_PLAYER && i < srv.gameplay.len() && srv.gameplay.is_tamed[i] != 0u8 && i < srv.inventories.len() {
+            srv.refresh_inventory(.Actor { i }, .None)
+        }
+    }
     srv.empty_saved_foliage(parsed)
     srv.restore_depleted_nodes(depleted_nodes_from_save(parsed))
     srv.restore_ground_eggs()

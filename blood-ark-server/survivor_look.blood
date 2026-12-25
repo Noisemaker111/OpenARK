@@ -35,14 +35,60 @@ fn ArkServer.look_of(srv: ArkServer, player_id: u32) -> Vec<f32> {
 /// The colours and bone sliders on the pawn of actor `actor_idx`.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ApplyCharacterSnapshot BodyColors, RawBoneModifiers (replicated InitialOnly)
 fn ArkServer.set_look_props(srv: ArkServer, mut vals: Vec<RepPropValue>, actor_idx: u64) {
+    let look = Vec.new<f32>()
     for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx != .Some(actor_idx) { continue }
-        let look = srv.look_of(srv.player_id(pi))
-        if look.len() != LOOK_VALUES { return }
-        for i in 0..LOOK_VALUES {
-            let _ = srv.layout_char.set_by_name(mut vals, look_prop(i), .Float { v: look[i] })
+        if srv.peers[pi].player_actor_idx == .Some(actor_idx) {
+            look = srv.look_of(srv.player_id(pi))
+            break
         }
-        return
+    }
+    if look.len() != LOOK_VALUES {
+        if srv.sleeper_look.lookup(actor_idx) is .Some(saved) { look = saved }
+    }
+    if look.len() != LOOK_VALUES { return }
+    for i in 0..LOOK_VALUES {
+        let _ = srv.layout_char.set_by_name(mut vals, look_prop(i), .Float { v: look[i] })
+    }
+}
+
+/// Reads `Default__PlayerPawnTest_C`'s cooked `BodyColors` (up to 4 `FLinearColor`s = 16 floats)
+/// from `PlayerPawnTest.uasset` so initial pawn replication diffs against the real CDO.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset Default__PlayerPawnTest_C BodyColors
+pub fn load_pawn_cdo_colors(roots: ArkMapRoots) -> Vec<f32> needs { std.sys.Fs } {
+    let out = Vec.new<f32>()
+    if roots.content_root.is_empty() { return out }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest", mut chain)
+    if chain.is_empty() { return out }
+    for _ in 0u64..LOOK_BONES_FIRST { out.push(0.0f32) }
+    let any = false
+    for c in 0..chain.len() {
+        let props = chain[c].props
+        for i in 0..props.props.len() {
+            let p = props.props[i]
+            if !chain[c].pkg.name_is(p.name, "BodyColors") { continue }
+            let idx = p.array_index.to_u32().to_u64()
+            if idx >= 4u64 { continue }
+            if p.value is .Binary { bytes } && bytes.len() == 16u64 {
+                any = true
+                for k in 0u64..4u64 {
+                    out[idx * 4u64 + k] = std.f32.from_bits(std.bytes.load_u32_le(bytes.view_of(), k * 4u64))
+                }
+            }
+        }
+        if any { break }
+    }
+    if any { out } else { Vec.new<f32>() }
+}
+
+/// Seeds a pawn channel's initial `RepState` with the cooked `Default__PlayerPawnTest_C`
+/// `BodyColors` so zero-valued channels (such as `BodyColors[2].B = 0.0` against CDO `1.0`)
+/// are replicated on initial spawn just as stock UE4's CDO diff sends them.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) CDO baseline
+pub fn ArkServer.seed_pawn_body_color_cdo(srv: ArkServer, mut shadow: Vec<RepPropValue>) {
+    if srv.pawn_cdo_colors.len() != LOOK_BONES_FIRST { return }
+    for i in 0u64..LOOK_BONES_FIRST {
+        let _ = srv.layout_char.set_by_name(mut shadow, look_prop(i), .Float { v: srv.pawn_cdo_colors[i] })
     }
 }
 
