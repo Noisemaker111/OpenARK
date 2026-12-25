@@ -55,6 +55,11 @@ pub struct MountProfile {
     pub can_jump: bool
     pub walk_speed: f32
     pub sprint_speed: f32
+    pub swim_speed: f32
+    /// A water creature: its client swims in the flying movement mode.
+    pub water_dino: bool
+    /// Its movement component cannot be carried out of the water.
+    pub stays_in_water: bool
     pub fly_speed: f32
     pub jump_z: f32
     pub sprint_stamina_per_sec: f32
@@ -87,7 +92,7 @@ pub struct MountProfile {
 pub fn MountProfile.unread() -> MountProfile {
     MountProfile {
         species_id: SPECIES_PLAYER, rideable: false, can_fly: false, can_jump: false,
-        walk_speed: 0.0f32, sprint_speed: 0.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+        walk_speed: 0.0f32, sprint_speed: 0.0f32, swim_speed: 0.0f32, water_dino: false, stays_in_water: false, fly_speed: 0.0f32, jump_z: 0.0f32,
         sprint_stamina_per_sec: 0.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
         rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
         primary_anims: 0u8, secondary_anims: 0u8,
@@ -212,6 +217,13 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     prof.can_jump = jump_z > 0.0f32
     prof.walk_speed = walk
     prof.sprint_speed = walk * run
+    // `UCharacterMovementComponent` starts at 300 when a Blueprint sets no swim speed.
+    prof.swim_speed = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxSwimSpeed") ?? 300.0f32
+    prof.water_dino = read_cooked_class_bool(roots, pkg, "bIsWaterDino") ?? false
+    prof.stays_in_water = match read_cooked_subobject_property(roots, pkg, "CharMoveComp", "bPreventExitingWater") {
+        .Some(p) => if p.tag is .Bool { value } { value != 0u8 } else { false }
+        .None => false
+    }
     prof.fly_speed = if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 }
     prof.jump_z = jump_z
     prof.sprint_stamina_per_sec = -chain_f32(status, "RunningStaminaConsumptionRate", 0i32, -4.0f32)

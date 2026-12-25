@@ -64,3 +64,60 @@ test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, 
         assert srv.actors.px[di] == x1
     }
 }
+
+test "a cooked megalodon is swum in three dimensions, stays in the water, and leaves its rider swimming" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Swim", "TheIsland", 17796u16, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        assert execute_rcon_command(mut srv, "Summon Megalodon_Character_BP_C").starts_with("Summoned")
+        let di = srv.actors.len() - 1u64
+        let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+        let ai = srv.actors.len()
+        srv.actors.push(WorldActor {
+            actor_id: 901u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+            health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 0.0f32, water_z: -1.0e9f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, 0.0f32, 0.0f32, 0.0f32, 1i32, true, 901u32))
+        srv.gameplay.is_tamed[di] = 1u8
+        srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[ai]
+        srv.prepare_ride(di)
+        let prof = ride_of(srv.gameplay, di)
+        assert prof.water_dino && prof.stays_in_water && prof.swim_speed == 400.0f32
+
+        // The beach falls toward -X; a sea at 0 is deep there.
+        let col = CollisionWorld.build_island_beach_fixture()
+        col.has_water_plane = true
+        col.ocean_water_z = 2000.0f32
+        let sw = StructureWorld.new()
+        srv.actors.px[di] = -5000.0f32
+        srv.actors.py[di] = 0.0f32
+        srv.actors.pz[di] = 1000.0f32
+        srv.actors.mode[di] = MODE_SWIMMING
+        srv.actors.px[ai] = -5000.0f32
+        srv.actors.pz[ai] = 1000.0f32
+        while srv.inventories.len() <= di { srv.inventories.push(ActorInventory.new(srv.inventories.len(), NetworkGuid.invalid(), 500.0f32)) }
+        let (saddle, _, _) = srv.inventories[di].add_item(item_kind_from_blueprint_name("PrimalItemArmor_MegalodonSaddle_C"), 1u32, -1i32)
+        srv.saddle_dino(di, saddle)
+        assert srv.mount_dino(ai, di)
+        let mv = ServerMoveArgs {
+            timestamp: 1.0f32, in_accel: Vec3.new(1.0f32, 0.0f32, 0.0f32), client_loc: Vec3.new(-4990.0f32, 0.0f32, 1008.0f32),
+            compressed_move_flags: 0u8, client_roll: 0u8, view: 0u32, client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: MODE_FLYING,
+        }
+        let r = step_mounted_move(mut srv.actors, mut srv.gameplay, col, sw, ai, di, mv, FIXED_DT_30HZ)
+        assert !r.blocked && r.mode == MODE_SWIMMING && srv.actors.pz[di] == 1008.0f32 && srv.actors.px[di] == -4990.0f32
+        assert srv.actors.water_z[ai] == 2000.0f32 && srv.wire_movement_mode(ai) == MODE_FLYING
+
+        // Aiming above the surface leaves it at the surface.
+        srv.actors.pz[di] = 2000.0f32 - 0.75f32 * prof.capsule_half_height
+        mv.client_loc = Vec3.new(srv.actors.px[di], 0.0f32, srv.actors.pz[di] + 30.0f32)
+        let _ = step_mounted_move(mut srv.actors, mut srv.gameplay, col, sw, ai, di, mv, FIXED_DT_30HZ)
+        assert srv.actors.pz[di] == 2000.0f32 - 0.75f32 * prof.capsule_half_height
+
+        assert request_dismount_dino(mut srv.actors, mut srv.gameplay, col, sw, ai, 1i32) is .Dismounted { .. }
+        assert srv.actors.mode[ai] == MODE_SWIMMING && srv.actors.pz[ai] > srv.actors.pz[di]
+    }
+}

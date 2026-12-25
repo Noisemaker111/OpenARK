@@ -169,8 +169,10 @@ tribe rank pet orders, neuter, baby care and turret mode on a dino's radial menu
 mating, follow distance, targeting range, wandering, the other toggles, copy, unclaim and claim
 answer it, `dino_settings.blood`; ignore ally look, collect items and targeting range change nothing
 yet);
-pounce root motion, attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown
-and platform saddle building. The landing spot is the ground straight below, and no stock client has
+pounce root motion, attacks past the second, ridden projectiles, partial encumbrance slowdown
+and platform saddle building. A ridden creature swims in water (cooked swim speed, rocks and the
+surface stop it, water creatures stay in, getting off leaves you swimming); no stock client has
+swum one, jumping out of the water and attacks barred while swimming are missing. The landing spot is the ground straight below, and no stock client has
 flown one of these landings.
 
 - `APrimalDinoCharacter`: RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, UpdateAttackTargets

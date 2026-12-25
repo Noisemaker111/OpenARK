@@ -178,7 +178,7 @@ fn cooked_export_props(pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> 
 }
 
 /// @derived UE4.5 cooked class default subobject inheritance (CollisionCylinder, CharMoveComp)
-pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<f32> needs { std.sys.Fs } {
+pub fn read_cooked_subobject_property(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<blood_ark_core.TaggedProperty> needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
         let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
@@ -188,7 +188,7 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
             if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
                 for j in 0..props.props.len() {
                     let p = props.props[j]
-                    if pkg.name(p.name) == prop { return cooked_f32(p.value) }
+                    if pkg.name(p.name) == prop { return .Some(p.clone()) }
                 }
             }
         }
@@ -196,6 +196,11 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
         if cur.is_empty() { break }
     }
     .None
+}
+
+/// @derived UE4.5 cooked class default subobject inheritance (CollisionCylinder, CharMoveComp)
+pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<f32> needs { std.sys.Fs } {
+    cooked_f32(read_cooked_subobject_property(roots, package_path, object_name, prop)?.value)
 }
 
 /// @derived UE4.5 cooked FObjectProperty class reference (UPrimalItem::WeaponTemplate, AShooterCharacter::DefaultWeapon)

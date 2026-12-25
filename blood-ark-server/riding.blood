@@ -250,6 +250,19 @@ pub fn request_dismount_dino(
         }
     }
 
+    // Off a swimming mount the survivor is left swimming beside it, not on the bed of the water.
+    if actors.mode[dino_idx] == MODE_SWIMMING {
+        actors.px[rider_idx] = want.x
+        actors.py[rider_idx] = want.y
+        actors.pz[rider_idx] = want.z + SURVIVOR_CAPSULE_HALF_HEIGHT
+        actors.water_z[rider_idx] = actors.water_z[dino_idx]
+        actors.mode[rider_idx] = MODE_SWIMMING
+        actors.vx[rider_idx] = 0.0f32
+        actors.vy[rider_idx] = 0.0f32
+        actors.vz[rider_idx] = 0.0f32
+        return .Dismounted { rider_idx, dino_idx, landing_pos: want }
+    }
+
     actors.px[rider_idx] = land.x
     actors.py[rider_idx] = land.y
     // The landing spot is at feet height; a survivor is simulated at its capsule centre.
@@ -321,11 +334,20 @@ pub fn step_mounted_move(
         actors.vz[dino_idx] = prof.jump_z
     }
 
+    let req = if loaded { from } else { mv.client_loc }
+    let half = prof.capsule_half_height
+    // A capsule in water swims, unless it is in the air on its wings.
+    let swimming = mode != MODE_FLYING && (mode == MODE_SWIMMING || col.is_swimming_at(req.x, req.y, req.z + half, half).is_some())
+    if swimming { mode = MODE_SWIMMING }
+
     // 2. Compute authoritative max speed & clamp single-frame request
     let speed_mult = if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }
     let charging = prof.charge_speed > 0.0f32
     let max_spd = if charging && mode != MODE_FLYING {
         prof.charge_speed * speed_mult
+    } else if swimming {
+        let run = if can_sprint && prof.walk_speed > 0.0f32 { prof.sprint_speed / prof.walk_speed } else { 1.0f32 }
+        prof.swim_speed * run * speed_mult
     } else if mode == MODE_FLYING {
         (if can_sprint { prof.fly_speed * 1.25f32 } else { prof.fly_speed }) * speed_mult
     } else if can_sprint {
@@ -335,7 +357,6 @@ pub fn step_mounted_move(
     }
     let max_step = max_spd * dt * 1.5f32 + 45.0f32
 
-    let req = if loaded { from } else { mv.client_loc }
     let raw_delta = req.sub(from)
     let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
 
@@ -367,7 +388,40 @@ pub fn step_mounted_move(
     let auth_pos = from
     let blocked = false
 
-    if mode == MODE_FLYING {
+    if mode == MODE_SWIMMING {
+        let step_len = raw_delta.len()
+        let target = from.add(if step_len > max_step { raw_delta.scale(max_step / step_len) } else { raw_delta })
+        let gz = col.ground_z_at(target.x, target.y, target.z + 150.0f32, actors.floor_z[dino_idx])
+        actors.floor_z[dino_idx] = gz
+        // The highest the feet go with the capsule still in the water (`IsInWater`).
+        let top: Option<(f32, f32)> = match col.water_z_at(target.x, target.y, target.z + half) {
+            .Some(wz) => if gz <= wz - 0.75f32 * half { .Some((wz - 0.75f32 * half, wz)) } else { .None }
+            .None => .None
+        }
+        if top is .Some((ceiling, wz)) {
+            let z = if target.z > ceiling { ceiling } else if target.z < gz { gz } else { target.z }
+            auth_pos = Vec3.new(target.x, target.y, z)
+            actors.water_z[dino_idx] = wz
+            let move_d = auth_pos.sub(from)
+            if move_d.len_sq() > 1.0f32 {
+                let start = Vec3.new(from.x, from.y, from.z + prof.capsule_radius + half)
+                if col.static_bvh.sweep_capsule(start, move_d, prof.capsule_radius, half, 1.0f32) is .Some(hit) {
+                    auth_pos = from.add(move_d.scale(if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }))
+                    blocked = true
+                }
+            }
+            if sw.blocks_capsule(auth_pos, prof.capsule_radius, half) {
+                auth_pos = from
+                blocked = true
+            }
+        } else if prof.stays_in_water {
+            blocked = true
+        } else {
+            auth_pos = Vec3.new(target.x, target.y, gz)
+            mode = MODE_WALKING
+        }
+        actors.vz[dino_idx] = 0.0f32
+    } else if mode == MODE_FLYING {
         let step_len = raw_delta.len()
         let clamped_d = if step_len > max_step {
             raw_delta.scale(max_step / step_len)
@@ -488,6 +542,7 @@ pub fn step_mounted_move(
     actors.vz[rider_idx] = actors.vz[dino_idx]
     actors.yaw[rider_idx] = yaw
     actors.floor_z[rider_idx] = actors.floor_z[dino_idx]
+    actors.water_z[rider_idx] = actors.water_z[dino_idx]
     actors.mode[rider_idx] = mode
 
     MountedMoveResult {

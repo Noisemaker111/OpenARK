@@ -133,7 +133,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             new_base: NetworkGuid.invalid(),
             has_base: false,
             base_relative: false,
-            server_movement_mode: srv.actors.mode[ai],
+            server_movement_mode: srv.wire_movement_mode(ai),
         }
         if srv.send_move_reply(pi, mv.timestamp, .Some(adj)) { srv.peers[pi].adjustments_sent += 1u64 }
     } else if srv.send_move_reply(pi, mv.timestamp, .None) {
@@ -142,6 +142,14 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
+}
+
+/// A water creature's rider swims it in the flying mode, as its cooked movement component names.
+/// @derived cooked ShooterCharacterMovement DefaultWaterMovementMode "MOVE_Flying" (Megalodon_Character_BP)
+fn ArkServer.wire_movement_mode(srv: ArkServer, ai: u64) -> u8 {
+    let mode = srv.actors.mode[ai]
+    if mode != MODE_SWIMMING || ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return mode }
+    if ride_of(srv.gameplay, srv.gameplay.mounted_dino_idx[ai].to_u64()).water_dino { MODE_FLYING } else { mode }
 }
 
 /// `ClientAdjustPosition`, or `ClientAckGoodMove` when there is nothing to correct, addressed to
