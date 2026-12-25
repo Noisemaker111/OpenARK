@@ -3601,7 +3601,7 @@ int32_t ark_wgpu_set_slot_material(
     ms->mat_data.tuning[0] = spec_strength;
     ms->mat_data.tuning[1] = normal_strength;
     ms->mat_data.tuning[2] = emissive_boost;
-    ms->mat_data.tuning[3] = 0.1f;
+    ms->mat_data.tuning[3] = (alpha_cutoff > 0.0f) ? 0.45f : 0.1f;
     ms->mat_dirty = 1u;
     return 0;
 }

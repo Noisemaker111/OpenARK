@@ -8,10 +8,12 @@
 #ifndef OPENARK_WGPU_SSR_H
 #define OPENARK_WGPU_SSR_H
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121, TDeferredLightPS
+ * @derived Maps/TheIslandSubMaps/C3_Near_WIP.umap Palm01Leaf_MatIns, BananaTreeLeaf_MatIns, Plant05Leaf_MatIns */
 static const char *ARK_SSR_PREP_WGSL =
     "@group(0) @binding(0) var t_nrm: texture_2d<f32>;\n"
     "@group(0) @binding(1) var t_dep: texture_2d<f32>;\n"
+    "@group(0) @binding(2) var t_alb: texture_2d<f32>;\n"
     "struct POut { @location(0) rough: vec4<f32>, @location(1) hzb: f32, };\n"
     "@vertex fn vs_ssr_prep(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {\n"
     "  let t = 2.0 + 1.0;\n"
@@ -22,7 +24,8 @@ static const char *ARK_SSR_PREP_WGSL =
     "  let px = vec2<i32>(pos.xy);\n"
     "  let r = textureLoad(t_nrm, px, 0).a;\n"
     "  let d = textureLoad(t_dep, px, 0).r;\n"
-    "  return POut(vec4<f32>(r, r, r, 1.0), 1.0 - d);\n"
+    "  let sss = sqrt(max(textureLoad(t_alb, px, 0).rgb, vec3<f32>(0.0))) * 0.5;\n"
+    "  return POut(vec4<f32>(r, sss.x, sss.y, sss.z), 1.0 - d);\n"
     "}\n";
 
 static struct {
@@ -133,15 +136,15 @@ static void ark_ssr_init(void) {
     g_ssr.prep_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &psmd);
     if (!g_ssr.prep_shader) return;
 
-    WGPUBindGroupLayoutEntry pe[2];
-    for (uint32_t i = 0; i < 2u; i++) {
+    WGPUBindGroupLayoutEntry pe[3];
+    for (uint32_t i = 0; i < 3u; i++) {
         WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
         pe[i] = init; pe[i].binding = i; pe[i].visibility = WGPUShaderStage_Fragment;
         pe[i].texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
         pe[i].texture.viewDimension = WGPUTextureViewDimension_2D;
     }
     WGPUBindGroupLayoutDescriptor pbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    pbgld.entryCount = 2; pbgld.entries = pe;
+    pbgld.entryCount = 3; pbgld.entries = pe;
     g_ssr.prep_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &pbgld);
     WGPUPipelineLayoutDescriptor ppld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     ppld.bindGroupLayoutCount = 1; ppld.bindGroupLayouts = &g_ssr.prep_bgl;
@@ -346,11 +349,12 @@ static void ark_ssr_create_bind_group(void) {
     g_ssr.rough_view = g_api.wgpuTextureCreateView(g_ssr.rough_tex, NULL);
     g_ssr.hzb_view = g_api.wgpuTextureCreateView(g_ssr.hzb_tex, NULL);
 
-    WGPUBindGroupEntry pe[2] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
+    WGPUBindGroupEntry pe[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
     pe[0].binding = 0; pe[0].textureView = g_host.gbuf_nrm_view;
     pe[1].binding = 1; pe[1].textureView = g_host.gbuf_depth_view;
+    pe[2].binding = 2; pe[2].textureView = g_host.gbuf_alb_view;
     WGPUBindGroupDescriptor pbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    pbgd.layout = g_ssr.prep_bgl; pbgd.entryCount = 2; pbgd.entries = pe;
+    pbgd.layout = g_ssr.prep_bgl; pbgd.entryCount = 3; pbgd.entries = pe;
     g_ssr.prep_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &pbgd);
 
     WGPUBindGroupEntry se[18];
