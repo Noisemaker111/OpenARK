@@ -97,7 +97,9 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    crop phase and water amount on the client.
    Fertilizer (`ground_items.blood`): wild dinos that are awake drop their cooked dung on their cooked
    timers, and a Compost Bin turns 50 thatch and 3 dung of any size into fertilizer over the cooked
-   3000 s. Missing: dung from tames and survivors, eggs and other cooked poop alternatives.
+   3000 s. Tames drop dung as their food goes through, and a creature with a cooked alternative (the
+   Dodo's egg) sometimes leaves that instead (`laying.blood`). Missing: the dung a survivor drops
+   without asking.
 5. **Breeding** (`breeding.blood`): any class with cooked breeding data mates, then lays an egg or
    carries its young (live birth). Eggs hatch in their cooked time inside their cooked temperatures,
    shifted by campfires and air conditioners, and lose health outside them; babies eat 25.5 times
@@ -105,9 +107,10 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    eat accepted food from their inventory. A baby hatches claimed by nobody; whoever claims it
    imprints it, and every 8 hours it asks to be petted, fed a food from the last hot bar slot or
    walked 21 m (`imprinting.blood`), each answer raising health, torpor, food, weight, melee and
-   speed up to 20%. Missing: the imprinter's riding damage bonus, imprints on cluster transfer, the server's
+   speed up to 20%. A grown tame lays its cooked unfertilized egg (females only when a male of its
+   kind is near) on the ground, where it can be picked up and eaten; nearby egg limits apply. Missing: the imprinter's riding damage bonus, imprints on cluster transfer, the server's
    imprint and cuddle multipliers, mutations beyond the
-   existing roll, egg items you can pick up and carry, normal (unfertilized) eggs, baby size and
+   existing roll, fertilized egg items you can pick up and carry, baby size and
    food-rate tapering with age, the client's incubation and growth bars. No stock client has imprinted a baby.
 6. **Supply and artifact crates** (`supply_crates.blood`, TheIsland): the cooked
    `SupplyCrateSpawningVolume`s drop crates on their cooked timers, spawn points, distance and reuse

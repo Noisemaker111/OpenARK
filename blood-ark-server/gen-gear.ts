@@ -1,6 +1,7 @@
 // Writes gear_items.blood from the cooked survivor armor, firearm and ammunition Blueprints:
 // `bun gen-gear.ts`.
 import { $ } from "bun";
+import { readdirSync } from "node:fs";
 
 const content = `${process.env.ARK_DIR ?? "/srv/ark/server"}/ShooterGame/Content`;
 // Items the catalog already has its own constant for.
@@ -575,6 +576,13 @@ for (const engram of [...new Set(taught)].sort()) {
   if (!item?.startsWith("/Game/PrimalEarth/") || item.includes("PrimalItemStructure_")) continue;
   await catalogue(item);
   for (const path of classRefs(await dump(item), /^ +\S+\.ResourceItemType = .*$/gm)) await catalogue(path);
+}
+
+// The unfertilized eggs tames lay or leave with their dung. Dung sizes are already listed.
+const testDir = "/Game/PrimalEarth/Test";
+for (const file of readdirSync(`${content}/PrimalEarth/Test`).sort()) {
+  const stem = file.replace(/\.uasset$/, "");
+  if (file.endsWith(".uasset") && stem.startsWith("PrimalItemConsumable_Egg_") && !stem.includes("Fertilized")) await catalogue(`${testDir}/${stem}`);
 }
 
 // What each door, window, gate and trapdoor covers when closed, about its hinge-side origin.

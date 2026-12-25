@@ -248,6 +248,27 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         assert left.count_kind(meat) < 3u32 && srv.inventories[hen].count_kind(meat) == 2u32
         assert srv.gameplay.food[hen] > 100.0f32
 
+        // A mated hen lays an edible Argentavis egg once its cooked interval has passed, and dungs as it eats.
+        srv.world_time_offset += 100000.0
+        srv.actors.px[cock] = srv.actors.px[hen]; srv.actors.py[cock] = srv.actors.py[hen]; srv.actors.pz[cock] = srv.actors.pz[hen]
+        let .Some(layer) = srv.laying.facts[argent.to_u64()] else { assert false; return }
+        assert layer.eggs.len() == 1u64 && layer.dung_max > 0.0f32
+        let (egg, _, _) = layer.eggs[0]
+        assert item_spec(egg).blueprint_path.contains("Egg_Argent") && !srv.use_values(egg).is_empty()
+        srv.gameplay.poop_in[hen] = 0.0001f32
+        let laid = 0u64
+        for _ in 0..300 {
+            while srv.laying.last_chance.len() <= hen { srv.laying.last_chance.push(0.0) }
+            srv.laying.last_chance[hen] = 1.0
+            srv.tick_count += 30u64 - srv.tick_count % 30u64
+            srv.step_laying()
+            for g in 0..srv.structures.ground.len() {
+                if srv.structures.ground[g].item.kind == egg { laid += 1u64 }
+            }
+            if laid > 0u64 { break }
+        }
+        assert laid == 1u64 && srv.structures.ground.len() >= 2u64
+
         // A food wish takes that food from the last hot bar slot, once; a walk wish is met by walking.
         let cuddles = std.f32.floor(bird.imprint_secs / CUDDLE_INTERVAL_SECS.to_f32())
         assert cuddles >= 2.0f32 && srv.cuddle_foods.len() > 0u64

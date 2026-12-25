@@ -131,6 +131,7 @@ pub struct ArkServer {
     pub departed: Set<u64>
     pub bosses: BossWorld
     pub consumption: Consumption
+    pub laying: Laying
     pub death_loot: DeathLoot
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
@@ -375,6 +376,7 @@ pub fn ArkServer.new(
         held: HeldItems.new(),
         bosses: BossWorld.empty(),
         consumption: Consumption.empty(),
+        laying: Laying.empty(),
         death_loot: DeathLoot.empty(),
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
@@ -879,6 +881,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_breeding(dt)
     srv.step_bosses(dt)
     srv.step_consumption(dt)
+    srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
         for i in 0..n {

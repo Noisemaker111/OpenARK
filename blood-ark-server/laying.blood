@@ -1,0 +1,211 @@
+/// What creatures leave on the ground besides wild dung: the unfertilized eggs tames lay, the dung
+/// of tames as their food goes through, and the egg some creatures leave instead of dung.
+namespace blood_ark_server
+
+/// `EggIntervalBetweenUnstasisChances` is stretched by this for a tame that is always awake.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerTamedTick (0x00632ae0)
+priv const EGG_INTERVAL_SCALE: f64 = 8.5
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerTamedTick (0x00632ae0)
+priv const EGG_CHANCE_SCALE: f32 = 10.0f32
+/// A mate counts within this much of `MateBoostRange`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost (0x00695cd0)
+priv const MATE_OVERLAP: f32 = 1.25f32
+/// Native egg limits: all eggs in the near box, eggs of one creature's kind in the far one.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter EggMaximumNumber, EggRangeMaximumNumber
+priv const EGGS_NEAR: (f32, u64) = (5000.0f32, 20u64)
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter EggMaximumNumberFromSameDinoType
+priv const EGGS_OF_KIND: (f32, u64) = (22000.0f32, 6u64)
+
+/// One species' cooked laying and dung fields.
+/// @derived cooked APrimalDinoCharacter EggItemsToSpawn, PoopAltItemClass; UPrimalDinoStatusComponent PoopItemMinFoodConsumptionInterval
+pub struct LayFacts {
+    /// Item kind, weight and seconds it lies on the ground.
+    pub eggs: Vec<(u16, f32, f32)>
+    pub chance: f32
+    pub interval: f32
+    pub uses_gender: bool
+    pub lays_unmated: bool
+    pub mate_range: f32
+    pub poop_alt: u16
+    pub poop_alt_chance: f32
+    pub poop_alt_life: f32
+    pub dung_min: f32
+    pub dung_max: f32
+}
+
+/// Cooked facts by species and each actor's last chance at an egg (world seconds, 0 unseen).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::LastEggSpawnChanceTime
+pub struct Laying {
+    pub facts: Vec<Option<LayFacts>>
+    pub last_chance: Vec<f64>
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay
+pub fn Laying.empty() -> Laying {
+    Laying { facts: Vec.new<Option<LayFacts>>(), last_chance: Vec.new<f64>() }
+}
+
+/// @derived cooked APrimalDinoCharacter EggItemsToSpawn, EggWeightsToSpawn, bUsesGender, bForceAllowTamedTickEggLay
+priv fn load_lay_facts_of(roots: ArkMapRoots, package: str) -> Option<LayFacts> needs { std.sys.Fs } {
+    let dino = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut dino)
+    if dino.is_empty() { return .None }
+    let eggs = Vec.new<(u16, f32, f32)>()
+    if chain_value(dino, "EggItemsToSpawn", 0i32) is .Some((c, .Array { items })) {
+        let weights = chain_value(dino, "EggWeightsToSpawn", 0i32)
+        for k in 0..items.len() {
+            let .Object { index } = items[k] else { continue }
+            let kind = item_kind_for_package(import_package_path(dino[c].pkg, index))
+            if kind == ITEM_NONE { continue }
+            let weight = 1.0f32
+            if weights is .Some((_, .Array { items: w })) && k < w.len() { weight = cooked_f32(w[k]) ?? 1.0f32 }
+            eggs.push((kind, weight, dropped_life_secs(roots, kind)))
+        }
+    }
+    let poop_alt = item_kind_for_package(package_of_class_path(chain_object(dino, "PoopAltItemClass")))
+    let tank = status_chain(roots, package)
+    let dung_min = chain_f32(tank, "PoopItemMinFoodConsumptionInterval", 0i32, 0.0f32)
+    .Some(LayFacts {
+        eggs,
+        chance: chain_f32(dino, "EggChanceToSpawnUnstasis", 0i32, 0.0f32),
+        interval: chain_f32(dino, "EggIntervalBetweenUnstasisChances", 0i32, 0.0f32),
+        uses_gender: chain_flag(dino, "bUsesGender"),
+        lays_unmated: chain_flag(dino, "bForceAllowTamedTickEggLay"),
+        mate_range: chain_f32(dino, "MateBoostRange", 0i32, 2500.0f32),
+        poop_alt,
+        poop_alt_chance: chain_f32(dino, "PoopAltItemChance", 0i32, 0.0f32),
+        poop_alt_life: if poop_alt == ITEM_NONE { 0.0f32 } else { dropped_life_secs(roots, poop_alt) },
+        dung_min,
+        dung_max: chain_f32(tank, "PoopItemMaxFoodConsumptionInterval", 0i32, dung_min),
+    })
+}
+
+/// Reads `species`' laying facts beside its breeding facts.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay class defaults
+pub fn ArkServer.load_lay_facts(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let slot = species.to_u64()
+    while srv.laying.facts.len() <= slot { srv.laying.facts.push(.None) }
+    srv.laying.facts[slot] = load_lay_facts_of(roots, package)
+}
+
+/// A wild or tame creature's dropping: its alternative item (an egg) on its cooked chance, else
+/// `kind` with `life`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::EmitPoop (0x00527320) PoopAltItemChance
+pub fn ArkServer.drop_dung(mut srv: ArkServer, i: u64, kind: u16, life: f32) {
+    let item = kind
+    let seconds = life
+    let species = srv.gameplay.species_id[i].to_u64()
+    if species < srv.laying.facts.len() && srv.laying.facts[species] is .Some(f) && f.poop_alt != ITEM_NONE
+        && ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(3266489917u32) ^ i.to_u32()) < f.poop_alt_chance {
+        item = f.poop_alt
+        seconds = f.poop_alt_life
+    }
+    if item != ITEM_NONE { srv.drop_creature_item(i, item, seconds) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropItem (0x00797670)
+priv fn ArkServer.drop_creature_item(mut srv: ArkServer, i: u64, kind: u16, life: f32) {
+    let holder = ActorInventory.new(i, NetworkGuid.invalid(), 0.0f32)
+    holder.next_item_seq = srv.structures.next_ground_id
+    let _ = holder.add_item(kind, 1u32, -1i32)
+    if holder.items.is_empty() { return }
+    let pos = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+    srv.drop_on_ground(holder.items[0], pos, "", life)
+}
+
+/// Whether a creature of the other sex, same class and team is near enough to count as a mate.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost (0x00695cd0)
+priv fn ArkServer.has_mate(srv: ArkServer, i: u64, range: f32) -> bool {
+    let reach = range * MATE_OVERLAP
+    for j in 0..srv.actors.len() {
+        if j == i || j >= srv.gameplay.len() || srv.gameplay.species_id[j] != srv.gameplay.species_id[i] || srv.actors.kind[j] == KIND_PLAYER { continue }
+        if srv.gameplay.is_female[j] == srv.gameplay.is_female[i] || srv.gameplay.is_baby[j] != 0u8 || srv.gameplay.is_dead[j] != 0u8 { continue }
+        if srv.gameplay.targeting_team[j] != srv.gameplay.targeting_team[i] { continue }
+        let dx = srv.actors.px[j] - srv.actors.px[i]
+        let dy = srv.actors.py[j] - srv.actors.py[i]
+        let dz = srv.actors.pz[j] - srv.actors.pz[i]
+        if dx * dx + dy * dy + dz * dz <= reach * reach { return true }
+    }
+    false
+}
+
+/// Whether another egg may lie at actor `i`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowNewEggAtLocation (0x00678310)
+priv fn ArkServer.room_for_egg(srv: ArkServer, i: u64, own: Vec<(u16, f32, f32)>) -> bool {
+    let near = 0u64
+    let alike = 0u64
+    for g in 0..srv.structures.ground.len() {
+        let kind = srv.structures.ground[g].item.kind
+        let dx = srv.structures.ground[g].x - srv.actors.px[i]
+        let dy = srv.structures.ground[g].y - srv.actors.py[i]
+        let away = dx * dx + dy * dy
+        let mine = false
+        for k in 0..own.len() {
+            let (egg, _, _) = own[k]
+            if egg == kind { mine = true }
+        }
+        if mine && away <= EGGS_OF_KIND.0 * EGGS_OF_KIND.0 { alike += 1u64 }
+        if item_spec(kind).blueprint_path.contains("PrimalItemConsumable_Egg") && away <= EGGS_NEAR.0 * EGGS_NEAR.0 { near += 1u64 }
+    }
+    near < EGGS_NEAR.1 && alike < EGGS_OF_KIND.1
+}
+
+/// A grown tame's turn to lay: a female with a mate near (or any creature without sexes) tries at
+/// its cooked interval and chance.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerTamedTick (0x00632ae0)
+priv fn ArkServer.try_lay(mut srv: ArkServer, i: u64, f: LayFacts) {
+    if f.eggs.is_empty() || !(f.interval > 0.0f32) || srv.gameplay.is_baby[i] != 0u8 { return }
+    if f.uses_gender && srv.gameplay.is_female[i] == 0u8 { return }
+    let now = srv.world_time_secs()
+    while srv.laying.last_chance.len() <= i { srv.laying.last_chance.push(0.0) }
+    let last = srv.laying.last_chance[i]
+    if last <= 0.0 || now < last {
+        srv.laying.last_chance[i] = now
+        return
+    }
+    if now - last <= f.interval.to_f64() * EGG_INTERVAL_SCALE { return }
+    srv.laying.last_chance[i] = now
+    if f.uses_gender && !f.lays_unmated && !srv.has_mate(i, f.mate_range) { return }
+    let seed = srv.tick_count.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32()
+    if ai_hash_f32(seed) >= f.chance * EGG_CHANCE_SCALE || !srv.room_for_egg(i, f.eggs) { return }
+    let total = 0.0f32
+    for k in 0..f.eggs.len() {
+        let (_, w, _) = f.eggs[k]
+        total += w
+    }
+    let pick = ai_hash_f32(seed.wrapping_mul(2246822519u32)) * total
+    let passed = 0.0f32
+    for k in 0..f.eggs.len() {
+        let (egg, w, life) = f.eggs[k]
+        passed += w
+        if pick > passed && k + 1u64 < f.eggs.len() { continue }
+        srv.drop_creature_item(i, egg, life)
+        return
+    }
+}
+
+/// Once a second: every awake tame's dung as its food goes through, and its chance at an egg.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) PoopItemFoodConsumptionCache
+pub fn ArkServer.step_laying(mut srv: ArkServer) {
+    if srv.tick_count % 30u64 != 0u64 { return }
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for i in 0..n {
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] == 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
+        let species = srv.gameplay.species_id[i].to_u64()
+        if species >= srv.laying.facts.len() { continue }
+        let .Some(f) = srv.laying.facts[species] else { continue }
+        srv.try_lay(i, f)
+        if f.dung_max > 0.0f32 {
+            let eaten = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult
+            let left = srv.gameplay.poop_in[i] - eaten
+            if left > 0.0f32 {
+                srv.gameplay.poop_in[i] = left
+            } else {
+                let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(668265263u32) ^ i.to_u32())
+                srv.gameplay.poop_in[i] = f.dung_min + (f.dung_max - f.dung_min) * roll
+                srv.drop_dung(i, srv.gameplay.ai[i].poop_item, srv.gameplay.ai[i].poop_life)
+            }
+        }
+    }
+}

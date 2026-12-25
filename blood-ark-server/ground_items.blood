@@ -217,12 +217,7 @@ pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) {
         srv.gameplay.poop_in[i] = srv.gameplay.ai[i].poop_min + (if span > 0.0f32 { span * roll } else { 0.0f32 })
         // The first pass only starts the clock.
         if left <= 0.0f32 { continue }
-        let holder = ActorInventory.new(i, NetworkGuid.invalid(), 0.0f32)
-        holder.next_item_seq = srv.structures.next_ground_id
-        let _ = holder.add_item(kind, 1u32, -1i32)
-        if holder.items.is_empty() { continue }
-        let pos = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
-        srv.drop_on_ground(holder.items[0], pos, "", srv.gameplay.ai[i].poop_life)
+        srv.drop_dung(i, kind, srv.gameplay.ai[i].poop_life)
     }
 }
 
