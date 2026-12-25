@@ -242,7 +242,7 @@ test "ServerBpRuntime evaluates cooked Blueprint INI and stat multipliers" {
     rt.host.ini.user_settings.insert("serversettings\u{0000}tamingspeedmultiplier", "3.0")
     rt.host.ini.user_settings.insert("serversettings\u{0000}xpmultiplier", "2.0")
     rt.host.ini.user_settings.insert("serversettings\u{0000}harvestamountmultiplier", "4.0")
-    let eff = eval_multipliers_via_bp(mut rt, GameplayMultipliers.stock())
+    let eff = eval_ini_multipliers(rt, GameplayMultipliers.stock())
     assert f32_abs(eff.taming_speed_mult - 3.0f32) < 0.01f32
     assert f32_abs(eff.xp_mult - 2.0f32) < 0.01f32
     assert f32_abs(eff.harvest_mult - 4.0f32) < 0.01f32

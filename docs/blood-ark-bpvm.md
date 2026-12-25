@@ -64,4 +64,4 @@ blood-ark-bpvm runtime-probe <file.uasset> [--aot-cache DIR] [--max-deps N] [--s
 ## What Is Still Missing
 
 - Remaining ~1.45% rare native C++ thunks across `PrimalEarth` (plus 317 editor-only `TerrainGenerator:*` calls) and ~0.67% across the 23 Workshop mods & DLCs.
-- Live `blood-ark-server` integration calling `BpRuntimeSession` from the server tick/RPC/multi-use/combat loops (kept untouched during the zero-conflict `blood-ark-bpvm/` track).
+- `blood-ark-server` dispatches only `BPAdjustDamage` and `BPGetFuelConsumptionMultiplier` live (`blood-ark-server/bp_events.blood`). Other events (multi-use, activation, begin play, buffs, Workshop structures) are not dispatched, and the server does not use `BpRuntimeSession` yet.

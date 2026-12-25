@@ -1,0 +1,219 @@
+/// Stock Blueprint events the live server dispatches into cooked ARK and Workshop Blueprints:
+/// - `BPAdjustDamage`, for every dino whose class chain overrides it (a Stego's plates halve a hit).
+/// - `BPGetFuelConsumptionMultiplier`, each tick for every placed Tek Generator.
+///
+/// Anything that fails to load or run is reported through `not_1to1` with the class name.
+namespace blood_ark_server
+
+/// What `ServerBpRuntime` has loaded for live events, and what running them did.
+pub struct BpEvents {
+    /// Species whose class chain has been looked at.
+    pub checked: Set<u64>
+    /// Species that override `BPAdjustDamage`, with the Blueprint class to run it on.
+    pub damage_classes: Map<u64, str>
+    /// One Blueprint instance per damaged dino, by actor id, so its own variables persist.
+    priv objects: Map<u64, blood_ark_bpvm.ObjectId>
+    priv packages: Set<str>
+    pub tek_class: str
+    priv tek_seen_revision: u64
+    pub damage_calls: u64
+    /// Hits whose damage the Blueprint changed.
+    pub damage_changed: u64
+    /// `(key, detail)` not yet reported.
+    pub errors: Vec<(str, str)>
+    priv reported_tick_errors: u64
+}
+
+pub fn BpEvents.new() -> BpEvents {
+    BpEvents { checked: Set.new<u64>(), damage_classes: Map.new<u64, str>(), objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), packages: Set.new<str>(), tek_class: "", tek_seen_revision: std.u64.MAX, damage_calls: 0u64, damage_changed: 0u64, errors: Vec.new<(str, str)>(), reported_tick_errors: 0u64 }
+}
+
+/// Damage left after the dino's cooked `BPAdjustDamage`. A Blueprint that cannot run keeps the
+/// incoming damage and records why.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage calls BPAdjustDamage when bHasBPAdjustDamage
+pub fn ServerBpRuntime.adjust_damage(mut rt: ServerBpRuntime, species: u16, actor_id: u32, team: i32, at: Vec3, damage: f32) -> f32 {
+    let class_name = match rt.events.damage_classes.get_view(species.to_u64()) {
+        .Some(c) => c.to_owned()
+        .None => return damage
+    }
+    let key = "bp:$class_name:BPAdjustDamage"
+    let obj = match rt.events.objects.lookup(actor_id.to_u64()) {
+        .Some(o) => o
+        .None => {
+            let o = rt.spawn_bp_actor(class_name.clone(), at, .None)
+            let _ = rt.events.objects.insert(actor_id.to_u64(), o)
+            o
+        }
+    }
+    rt.host.set_actor_location(obj, blood_ark_bpvm.Vec3.new(at.x, at.y, at.z))
+    let placed: Result<bool, str> = try {
+        rt.host.memory.set_property(obj, "TargetingTeam", .Int(team))?
+        .Ok(true)
+    } catch {
+        e => .Err("$e")
+    }
+    if placed is .Err(detail) {
+        rt.events.errors.push((key.clone(), move detail))
+    }
+    let args: Vec<blood_ark_bpvm.Value> = [.Float(damage)]
+    let res: Result<BpExecOutcome, str> = try {
+        .Ok(rt.call_function(obj, "BPAdjustDamage", args)?)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+    }
+    match res {
+        .Err(detail) => {
+            rt.total_bp_errors += 1u64
+            rt.events.errors.push((move key, move detail))
+            damage
+        }
+        .Ok(outcome) => {
+            if outcome.return_value is .Float(v) {
+                if std.f32.is_finite(v) && v >= 0.0f32 {
+                    rt.events.damage_calls += 1u64
+                    if v != damage { rt.events.damage_changed += 1u64 }
+                    return v
+                }
+            }
+            rt.total_bp_errors += 1u64
+            rt.events.errors.push((move key, "returned ${format_bp_value(outcome.return_value)} for $damage damage"))
+            damage
+        }
+    }
+}
+
+/// `BP_EVENTS` line for the RCON `BpAotStats` reply and the boot log.
+pub fn ServerBpRuntime.format_events(rt: ServerBpRuntime) -> str {
+    let names = Vec.new<str>()
+    for species in 0u64..65536u64 {
+        if names.len() == rt.events.damage_classes.len() { break }
+        if rt.events.damage_classes.get_view(species) is .Some(c) { names.push(c.to_owned()) }
+    }
+    let list = if names.is_empty() { "-" } else { std.text.join(names, ",") }
+    let tek = if rt.events.tek_class.is_empty() { "-" } else { rt.events.tek_class.clone() }
+    "BP_EVENTS damage_classes=$list tek_class=$tek damage_calls=${rt.events.damage_calls} damage_changed=${rt.events.damage_changed} errors=${rt.total_bp_errors}"
+}
+
+/// Loads the cooked Blueprints behind the live events for every species the server already knows.
+pub fn ArkServer.load_bp_events(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
+        srv.load_damage_event(species, species_asset(species).bp_package)
+    }
+    if !srv.bp_runtime.events.tek_class.is_empty() { return }
+    let .Some(path) = resolve_game_uasset_path(roots, TEK_GENERATOR_BLUEPRINT) else {
+        srv.not_1to1("bp:StorageBox_TekGenerator_C", "cooked Blueprint not found; Tek Generators burn the native rate")
+        return
+    }
+    let loaded: Result<LoadedBpPackageInfo, str> = try {
+        .Ok(srv.bp_runtime.load_uasset_file(path)?)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+    }
+    match loaded {
+        .Err(detail) => srv.not_1to1("bp:StorageBox_TekGenerator_C", detail)
+        .Ok(info) => if !info.classes.is_empty() { srv.bp_runtime.events.tek_class = info.classes[0].clone() }
+    }
+}
+
+const TEK_GENERATOR_BLUEPRINT: str = "/Game/PrimalEarth/Structures/StorageBox_TekGenerator"
+
+/// Walks a species' Blueprint parents and, when any of them overrides `BPAdjustDamage`, loads the
+/// whole chain so its hits run through it.
+pub fn ArkServer.load_damage_event(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
+    if !srv.bp_runtime.events.checked.insert(species.to_u64()) { return }
+    let roots = srv.dino_registry.roots.clone()
+    let chain = Vec.new<(str, Vec<u8>)>()
+    let overrides = false
+    let cur = package.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let listed: Result<bool, str> = try {
+            let scripts = blood_ark_bpvm.list_package_scripts(raw.view_of())?
+            .Ok(for i in 0..scripts.functions.len() {
+                if scripts.functions[i].0.ends_with(".BPAdjustDamage") { break true }
+            } else { false })
+        } catch {
+            blood_ark_bpvm.LoaderError { detail } => .Err(detail)
+        }
+        match listed {
+            .Ok(has) => if has { overrides = true }
+            .Err(detail) => srv.not_1to1("bp:$cur", "cooked Blueprint unreadable: $detail")
+        }
+        let parent = match parse_cooked_package(raw.view_of()) {
+            .Some(pkg) => parent_blueprint_package(pkg)
+            .None => ""
+        }
+        chain.push((cur.clone(), move raw))
+        cur = move parent
+    }
+    if !overrides { return }
+    // Parents first, so each child resolves its inherited functions and defaults.
+    for back in 0u64..chain.len() {
+        let at = chain.len() - 1u64 - back
+        if !srv.bp_runtime.events.packages.insert(chain[at].0.clone()) { continue }
+        let loaded: Result<bool, str> = try {
+            let _ = srv.bp_runtime.host.load_package(chain[at].1.view_of())?
+            .Ok(true)
+        } catch {
+            blood_ark_bpvm.LoaderError { detail } => .Err(detail)
+        }
+        if loaded is .Err(detail) {
+            srv.not_1to1("bp:${chain[at].0}", "cooked Blueprint did not load: $detail")
+            return
+        }
+    }
+    let parts = std.text.split(package, "/")
+    let stem = parts[parts.len() - 1u64].clone()
+    let _ = srv.bp_runtime.events.damage_classes.insert(species.to_u64(), "${stem}_C")
+}
+
+/// Binds every standing Tek Generator that has no Blueprint instance yet to its cooked
+/// `BPGetFuelConsumptionMultiplier`, and reports whatever Blueprint runs failed since last tick.
+pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
+    if !srv.bp_runtime.events.tek_class.is_empty() && srv.bp_runtime.events.tek_seen_revision != srv.structures.rep_revision {
+        srv.bp_runtime.events.tek_seen_revision = srv.structures.rep_revision
+        for i in 0..srv.structures.structures.len() {
+            let s = srv.structures.structures[i]
+            if s.destroyed || s.kind != STRUCT_TEK_GENERATOR || s.bp_object_id != 0u64 { continue }
+            let obj = srv.bp_runtime.spawn_bp_actor(srv.bp_runtime.events.tek_class.clone(), Vec3.new(s.x, s.y, s.z), .None)
+            srv.structures.structures[i].bp_object_id = obj.id
+            srv.bp_runtime.register_bound_tick_hook(obj, "BPGetFuelConsumptionMultiplier", Vec.new<blood_ark_bpvm.Value>(), 1u64, BP_HOOK_TEK_GENERATOR_FUEL, i.to_i64())
+        }
+    }
+    if srv.bp_runtime.total_bp_errors > srv.bp_runtime.events.reported_tick_errors && !srv.bp_runtime.last_bp_error.is_empty() {
+        srv.not_1to1("bp-tick", srv.bp_runtime.last_bp_error.clone())
+    }
+    srv.bp_runtime.events.reported_tick_errors = srv.bp_runtime.total_bp_errors
+    for i in 0..srv.bp_runtime.events.errors.len() {
+        let (key, detail) = (srv.bp_runtime.events.errors[i].0.clone(), srv.bp_runtime.events.errors[i].1.clone())
+        srv.not_1to1(key, detail)
+    }
+    srv.bp_runtime.events.errors.clear()
+}
+
+/// Settles the hits this tick held back for a Blueprint: runs `BPAdjustDamage`, takes what is left
+/// off the dino and credits a survivor (or their mount) for a kill.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage calls AdjustDamage before health changes
+pub fn ArkServer.step_bp_damage(mut srv: ArkServer) {
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for i in 0..n {
+        let pending = srv.gameplay.bp_pending[i]
+        if !(pending > 0.0f32) { continue }
+        srv.gameplay.bp_pending[i] = 0.0f32
+        if srv.gameplay.is_dead[i] != 0u8 { continue }
+        let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+        let left = srv.bp_runtime.adjust_damage(srv.gameplay.species_id[i], srv.actors.actor_id[i], srv.gameplay.targeting_team[i], at, pending)
+        let attacker = srv.gameplay.bp_attacker[i]
+        srv.gameplay.bp_hooked[i] = 0u8
+        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, i, attacker, left, 0.0f32)
+        srv.gameplay.bp_hooked[i] = 1u8
+        if hit.killed && attacker >= 0i32 && attacker.to_u64() < n {
+            let by = attacker.to_u64()
+            let rider = srv.gameplay.rider_actor_idx[by]
+            srv.credit_hit(if rider >= 0i32 { rider.to_u64() } else { by }, i, true)
+        }
+    }
+}

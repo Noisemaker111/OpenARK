@@ -190,3 +190,86 @@ pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7])
     srv.gameplay.wild_points[i] = points
     if i < srv.inventories.len() { srv.inventories[i].max_weight = weight }
 }
+
+/// What one point buys a survivor, by `EPrimalCharacterStatusValue`, as the cooked
+/// `PlayerCharacterStatusComponent_BP` and its parents say.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10)
+@derive(Eq, Show)
+pub struct PlayerLevelRules {
+    pub gain: [f32; 12]
+    pub percent: [u8; 12]
+    pub levelled: [u8; 12]
+}
+
+const PLAYER_STATUS_BLUEPRINT: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
+
+pub fn ArkServer.load_player_level_rules(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, PLAYER_STATUS_BLUEPRINT, mut chain)
+    let rules = PlayerLevelRules { gain: [0.0f32; 12], percent: [0u8; 12], levelled: [0u8; 12] }
+    let open = 0u64
+    for stat in 0u64..12u64 {
+        let index = stat.to_u32().to_i32()
+        rules.gain[stat] = chain_f32(chain, "AmountMaxGainedPerLevelUpValue", index, 0.0f32)
+        rules.percent[stat] = chain_level_flag(chain, "MaxGainedPerLevelUpValueIsPercent", index)
+        rules.levelled[stat] = chain_level_flag(chain, "CanLevelUpValue", index)
+        if rules.levelled[stat] != 0u8 { open += 1u64 }
+    }
+    if open == 0u64 {
+        srv.not_1to1("levelup-stats", "cooked PlayerCharacterStatusComponent_BP was not read: level-ups are refused")
+        return
+    }
+    srv.player_levels = .Some(move rules)
+}
+
+/// Spends one of survivor `ai`'s level-ups on stat `stat`. False when the cooked component does
+/// not let that stat level.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10): the cooked amount, or that share of the level-1 value
+pub fn ArkServer.apply_player_level(mut srv: ArkServer, ai: u64, stat: u8) -> bool {
+    let k = stat.to_u64()
+    let gain = 0.0f32
+    let percent = false
+    let open = false
+    if srv.player_levels is .Some(rules) {
+        if k < 12u64 {
+            gain = rules.gain[k]
+            percent = rules.percent[k] != 0u8
+            open = rules.levelled[k] != 0u8
+        }
+    }
+    if !open { return false }
+    let st = srv.species_stats.get_stats(SPECIES_PLAYER)
+    let base = if k == 0u64 { st.max_health } else if k == 1u64 { st.max_stamina } else if k == 3u64 { st.max_oxygen } else if k == 4u64 { st.max_food } else if k == 5u64 { st.max_water } else if k == 7u64 { st.max_weight } else if k == 8u64 || k == 9u64 { 1.0f32 } else { 0.0f32 }
+    let add = if percent { gain * base } else { gain }
+    if k == 0u64 {
+        srv.actors.max_health[ai] += add
+        srv.actors.health[ai] += add
+    } else if k == 1u64 {
+        srv.actors.max_stamina[ai] += add
+        srv.actors.stamina[ai] += add
+    } else if k == 3u64 {
+        srv.gameplay.max_oxygen[ai] += add
+        srv.gameplay.oxygen[ai] += add
+    } else if k == 4u64 {
+        srv.gameplay.max_food[ai] += add
+        srv.gameplay.food[ai] += add
+    } else if k == 5u64 {
+        srv.gameplay.max_water[ai] += add
+        srv.gameplay.water[ai] += add
+    } else if k == 7u64 {
+        srv.gameplay.max_weight[ai] += add
+        if ai < srv.inventories.len() { srv.inventories[ai].max_weight = srv.gameplay.max_weight[ai] }
+    } else if k == 8u64 {
+        srv.gameplay.melee_damage_mult[ai] += add
+    } else if k == 9u64 {
+        srv.gameplay.speed_mult[ai] += add
+    } else if k == 10u64 {
+        srv.gameplay.fortitude[ai] += add
+    } else {
+        // Crafting speed (11) has no server-side effect yet.
+        srv.not_1to1("levelup-stat:$k", "the point is spent but this stat is not simulated")
+    }
+    true
+}

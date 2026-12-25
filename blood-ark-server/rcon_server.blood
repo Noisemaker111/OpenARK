@@ -714,12 +714,12 @@ pub fn execute_rcon_command(
 
     if verb == "forceupdatedynamicconfig" {
         let overrides_applied = if srv.dynamic_config_path.is_empty() { 0u64 } else { srv.use_dynamic_config(srv.dynamic_config_path.clone()) }
-        srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+        srv.multipliers = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         return "Dynamic config updated (overrides=$overrides_applied)"
     }
 
     if verb == "bpaotstats" {
-        return srv.bp_runtime.format_aot_stats()
+        return "${srv.bp_runtime.format_aot_stats()}\n${srv.bp_runtime.format_events()}"
     }
 
     "Unknown command: $verb_raw"

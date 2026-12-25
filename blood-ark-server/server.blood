@@ -153,6 +153,7 @@ pub struct ArkServer {
     /// and benches) instead of at the real Island beach coordinates a client renders.
     pub on_fixture: bool
     pub bp_runtime: ServerBpRuntime
+    pub player_levels: Option<PlayerLevelRules>
     pub guid_cache: NetGuidCache
     pub stock_guids: StockNetGuidRegistry
     pub ws_actor_guid: NetworkGuid
@@ -403,6 +404,7 @@ pub fn ArkServer.new(
         map_boot: .None,
         on_fixture: false,
         bp_runtime: ServerBpRuntime.new(true),
+        player_levels: .None,
         guid_cache: move guid_cache,
         stock_guids,
         ws_actor_guid,
@@ -827,6 +829,11 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     for i in 0..n {
+        let dino = srv.actors.kind[i] != KIND_PLAYER && srv.bp_runtime.events.damage_classes.contains(srv.gameplay.species_id[i].to_u64())
+        srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
+    }
+    srv.step_bp_events()
+    for i in 0..n {
         if !srv.gameplay.ai[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_ai.len() {
@@ -925,6 +932,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
         srv.total_tames_completed += cnt.tames_completed.to_u64()
     }
+    srv.step_bp_damage()
     cnt
 }
 

@@ -53,7 +53,7 @@ priv fn ArkServer.chainsaw_swing(mut srv: ArkServer, pi: u64, ai: u64, kind: u16
         if srv.structures.struck_by_swing(px, py, pz, srv.actors.yaw[ai], reach) is .Some(idx) {
             srv.ranged_hit_structure(ai, idx, p)
         } else if srv.foliage.find_nearest_in_range(px, py, pz, reach + 140.0f32) is .Some(node) {
-            let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+            let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
             // The saw's own cooked harvest multiplier applies there; fixtures take hatchet yields.
             let cooked = srv.harvest_class(node) is .Some(_)
             let gain = if cooked { srv.swing_at_node(node, kind, srv.inventories[ai].held_damage_factor(), mults.harvest_mult) } else {

@@ -688,17 +688,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 }
             }
         }
-        if !bp_aot_cache.is_empty() || !mods_csv.is_empty() {
-            let eff_aot_dir = if !bp_aot_cache.is_empty() {
-                bp_aot_cache.clone()
-            } else if !save_dir.is_empty() {
-                std.path.join(save_dir, "bp-aot-cache")
-            } else {
-                ".bp-aot-cache"
-            }
-            let aot_boot = srv.init_bp_aot_runtime(eff_aot_dir, map_dir, mods_dir, true)
-            write_line("BP-AOT-INIT ok (${aot_boot.boot_ms} ms): cache=${aot_boot.cache_dir} modules=${aot_boot.modules_loaded} warm=${aot_boot.warm_hits} cold=${aot_boot.cold_builds} hooks=${aot_boot.hooks_registered} parity=${aot_boot.parity_verified} (checked=${aot_boot.parity_checked})")
-        }
+        if !bp_aot_cache.is_empty() { srv.bp_runtime.enable_aot(bp_aot_cache.clone()) }
+        write_line(srv.bp_runtime.format_events())
         if !bp_uasset.is_empty() && !bp_func.is_empty() {
             let bp_res: Result<BpExecOutcome, str> = try {
                 .Ok(srv.load_and_hook_blueprint(bp_uasset, bp_func, Vec.new<blood_ark_bpvm.Value>(), 30u64)?)
@@ -1556,123 +1547,6 @@ priv fn cmd_e2e_slice10(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock
     }
 }
 
-priv fn cmd_e2e_slice11(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let map_dir = ""
-    let mods_dir = ""
-    let cache_dir = ""
-    let ticks = 10u64
-    let i = 1u64
-    while i < args.len() {
-        if args[i] == "--map-dir" && i + 1u64 < args.len() {
-            map_dir = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--mods-dir" && i + 1u64 < args.len() {
-            mods_dir = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--bp-aot-cache" && i + 1u64 < args.len() {
-            cache_dir = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--ticks" && i + 1u64 < args.len() {
-            ticks = parse_u64_or(args[i + 1u64], 10u64)
-            i += 2u64
-        } else {
-            i += 1u64
-        }
-    }
-    let res: Result<Slice11E2eReport, str> = try {
-        .Ok(run_slice11_e2e(map_dir, mods_dir, cache_dir, ticks)?)
-    } catch {
-        BpRuntimeError { detail } => .Err(detail)
-    }
-    match res {
-        .Err(detail) => {
-            write_line("FAIL e2e-slice11: $detail")
-            1u8
-        }
-        .Ok(r) => {
-            let ok = r.modules_loaded > 0u64
-                && r.warm_cache_hit_ok
-                && r.aot_parked_calls == r.interp_calls
-                && r.aot_parked_calls > 0u64
-                && r.actors_checksum_match
-                && r.structures_tek_checksum_match
-                && r.bp_returns_exact_match
-                && r.bp_world_state_blake3_match
-                && r.tek_fuel_mult_applied_ok
-                && r.rcon_bp_aot_stats_ok
-            let st = if ok { "OK" } else { "FAIL" }
-            write_line("$st e2e-slice11 (assets=${r.assets_found}, modules=${r.modules_loaded}, tek=${r.tek_uasset_loaded}, splus=${r.splus_uasset_loaded}, rex=${r.rex_uasset_loaded}, warm_hit=${r.warm_cache_hit_ok})")
-            write_line("  ticks=${r.ticks_executed} hooks/tick=${r.total_hooks_per_tick} interp_calls=${r.interp_calls} aot_parked_calls=${r.aot_parked_calls} fast_abi_hits=${r.fast_abi_hits}")
-            write_line("  parity: actors=${r.actors_checksum_match} structures_tek=${r.structures_tek_checksum_match} bp_returns=${r.bp_returns_exact_match} blake3=${r.bp_world_state_blake3_match} tek_fuel_mult=${fmt_fixed2(r.tek_fuel_mult_value.to_f64())}")
-            write_line("  world_state_interp: ${r.blake3_interp}")
-            write_line("  world_state_aot:    ${r.blake3_aot}")
-            write_line("  rcon BpAotStats (ok=${r.rcon_bp_aot_stats_ok}):")
-            let rlines = r.rcon_bp_aot_stats_reply.lines()
-            for li in 0..rlines.len() {
-                write_line("    ${rlines[li]}")
-            }
-            if ok { 0u8 } else { 1u8 }
-        }
-    }
-}
-
-priv fn cmd_bench_bp_aot(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let map_dir = ""
-    let mods_dir = ""
-    let cache_dir = ""
-    let structures_n = 200u64
-    let dinos_n = 500u64
-    let ticks = 60u64
-    let i = 1u64
-    while i < args.len() {
-        if args[i] == "--map-dir" && i + 1u64 < args.len() {
-            map_dir = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--mods-dir" && i + 1u64 < args.len() {
-            mods_dir = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--bp-aot-cache" && i + 1u64 < args.len() {
-            cache_dir = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--structures" && i + 1u64 < args.len() {
-            structures_n = parse_u64_or(args[i + 1u64], 200u64)
-            i += 2u64
-        } else if args[i] == "--dinos" && i + 1u64 < args.len() {
-            dinos_n = parse_u64_or(args[i + 1u64], 500u64)
-            i += 2u64
-        } else if args[i] == "--ticks" && i + 1u64 < args.len() {
-            ticks = parse_u64_or(args[i + 1u64], 60u64)
-            i += 2u64
-        } else {
-            i += 1u64
-        }
-    }
-    let res: Result<BpAotTickBenchReport, str> = try {
-        .Ok(run_bp_aot_tick_bench(map_dir, mods_dir, cache_dir, structures_n, dinos_n, ticks)?)
-    } catch {
-        BpRuntimeError { detail } => .Err(detail)
-    }
-    match res {
-        .Err(detail) => {
-            write_line("FAIL bench-bp-aot: $detail")
-            1u8
-        }
-        .Ok(r) => {
-            let steady_mib = r.steady_rss_kib.to_f64() / 1024.0
-            let peak_mib = r.peak_rss_kib.to_f64() / 1024.0
-            let st = if r.parity_exact_ok { "OK" } else { "FAIL" }
-            write_line("$st bench-bp-aot (structures=${r.structures_count}, dinos=${r.dinos_count}, hooks/tick=${r.hooks_per_tick}, ticks=${r.ticks_measured}, modules=${r.modules_loaded}, warm=${r.warm_hits}, cold=${r.cold_builds})")
-            write_line("  interp: avg_mspt=${fmt_fixed4(r.interp_avg_mspt)} ms  p99_mspt=${fmt_fixed4(r.interp_p99_mspt)} ms  bp_only=${fmt_fixed4(r.interp_bp_avg_ms)} ms (${fmt_fixed2(r.interp_bp_ns_per_call)} ns/call)")
-            write_line("  aot:    avg_mspt=${fmt_fixed4(r.aot_avg_mspt)} ms  p99_mspt=${fmt_fixed4(r.aot_p99_mspt)} ms  bp_only=${fmt_fixed4(r.aot_bp_avg_ms)} ms (${fmt_fixed2(r.aot_bp_ns_per_call)} ns/call)")
-            write_line("  speedup: avg_mspt=${fmt_fixed2(r.avg_mspt_speedup)}x  p99_mspt=${fmt_fixed2(r.p99_mspt_speedup)}x  bp_only=${fmt_fixed2(r.bp_only_speedup)}x")
-            write_line("  memory:  steady_rss=${fmt_fixed2(steady_mib)} MiB  peak_rss=${fmt_fixed2(peak_mib)} MiB")
-            write_line("  parity:  exact=${r.parity_exact_ok} | interp=${r.blake3_interp} | aot=${r.blake3_aot}")
-            write_line("  rcon:    ${r.rcon_stats_summary}")
-            if r.parity_exact_ok { 0u8 } else { 1u8 }
-        }
-    }
-}
-
 priv fn cmd_drive_cluster(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let target = LiveClusterTarget {
         game_port_a: 17777u16,
@@ -2011,12 +1885,6 @@ pub fn main() -> u8 {
         }
         if sub == "e2e-slice10" {
             return cmd_e2e_slice10(args)
-        }
-        if sub == "e2e-slice11" {
-            return cmd_e2e_slice11(args)
-        }
-        if sub == "bench-bp-aot" {
-            return cmd_bench_bp_aot(args)
         }
         if sub == "inspect-mods" {
             return cmd_inspect_mods(args)

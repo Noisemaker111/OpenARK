@@ -7,7 +7,7 @@ namespace blood_ark_server
 fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: u8) needs { std.sys.Fs } {
     if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
     let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
-    let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     srv.foliage.cooked = !srv.respawns.roots.content_root.is_empty()
     let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
     if !out.performed { return }

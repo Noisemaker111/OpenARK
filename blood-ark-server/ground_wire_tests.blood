@@ -116,3 +116,72 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
     assert played
     }
 }
+
+test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDamage, and a survivor's level-up adds the cooked amounts" {
+    provide { std.sys.Host } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd)
+    let _ = try {
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    let gport = std.sys.Net.local_port(gfd) catch { std.sys.IoError { .. } => { assert false; return } }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Blueprint UDP", "TheIsland", gport, spawn_dino_herd(1u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let (conn, pm, ccache, _, _, dino_guid) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "Hunter", "76561198000999999", false,
+    ) catch { std.sys.IoError { .. } => { assert false; return } }
+    let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
+
+    let .Some(stego) = srv.ensure_dino_species("Stego_Character_BP_C") else { assert false; return }
+    srv.gameplay.species_id[0] = stego
+    srv.actors.px[0] = srv.actors.px[pai] + 600.0f32
+    srv.actors.py[0] = srv.actors.py[pai]
+    srv.actors.pz[0] = srv.actors.pz[pai] + 40.0f32
+    srv.actors.health[0] = 5000.0f32
+    srv.actors.max_health[0] = 5000.0f32
+    srv.gameplay.is_tamed[0] = 0u8
+
+    let (rifle, _, _) = srv.inventories[pai].add_item(ITEM_LONGNECK_RIFLE, 1u32, -1i32)
+    let _ = srv.inventories[pai].add_item(ITEM_RIFLE_AMMO, 2u32, -1i32)
+    let _ = try {
+        let pc_guid = srv.peers[0].pc_guid
+        let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout())
+        let (a, _) = pc_ch.build_client_rpc_bunch(build_player_controller_net_cache(), pc_guid, "ServerRequestInventoryUseItem", encode_server_use_item_args(srv.peers[0].inv_comp_guid, rifle), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_ranged(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 2u64)
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    srv.tick_count += 300u64
+    let before = srv.actors.health[0]
+    let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_LONGNECK_RIFLE, "ServerNotifyShot", shot_args(srv, pai, srv.dino_replicated_pos(0u64), dino_guid))?; true } catch { NetError { .. } => false }
+    send_ranged(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 3u64)
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    // The cooked longneck does 280; the cooked Stego Blueprint multiplies it by its 0.5 plate modifier.
+    assert std.f32.abs(before - srv.actors.health[0] - 140.0f32) < 1.0f32
+    assert srv.bp_runtime.events.damage_changed == 1u64
+    assert srv.bp_runtime.total_bp_errors == 0u64
+
+    // PlayerCharacterStatusComponent_BP: 20 oxygen and 0.05 melee a point; torpor does not level.
+    let oxygen = srv.gameplay.max_oxygen[pai]
+    let melee = srv.gameplay.melee_damage_mult[pai]
+    assert srv.apply_player_level(pai, 3u8) && srv.apply_player_level(pai, 8u8)
+    assert std.f32.abs(srv.gameplay.max_oxygen[pai] - oxygen - 20.0f32) < 0.01f32
+    assert std.f32.abs(srv.gameplay.melee_damage_mult[pai] - melee - 0.05f32) < 0.001f32
+    assert !srv.apply_player_level(pai, 2u8)
+    }
+}

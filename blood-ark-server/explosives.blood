@@ -18,7 +18,7 @@ pub fn placer_weapon_net_cache() -> ClassNetCache {
 /// Damage without falloff to everyone and every structure a blast at `at` reaches.
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0): ApplyRadialDamageIgnoreDamageActors(ExplosionDamage, ExplosionRadius, DamageType), no falloff
 fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage) {
-    let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
     for j in 0..srv.actors.len() {
         if j != ai && !srv.can_be_shot(ai, j) { continue }

@@ -126,6 +126,7 @@ pub struct ServerBpRuntime {
     pub total_timers_fired: u64
     pub total_bp_errors: u64
     pub last_bp_error: str
+    pub events: BpEvents
 }
 
 pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
@@ -165,6 +166,7 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
         total_timers_fired: 0u64,
         total_bp_errors: 0u64,
         last_bp_error: "",
+        events: BpEvents.new(),
     }
 }
 

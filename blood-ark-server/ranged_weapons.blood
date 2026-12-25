@@ -343,7 +343,7 @@ fn ArkServer.can_be_shot(srv: ArkServer, ai: u64, j: u64) -> bool {
 /// A ranged hit's damage before armor: the server's damage setting, never the melee stat.
 /// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier
 fn ArkServer.ranged_damage(mut srv: ArkServer, ai: u64, p: u64) -> f32 {
-    let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     srv.ranged.profiles[p].stats.damage * (if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult })
 }
 
@@ -708,7 +708,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         let owed = srv.ranged.torpor[k]
         let pay = std.f32.min(owed.per_sec * dt, owed.left)
         if owed.victim < srv.gameplay.len() && srv.gameplay.is_dead[owed.victim] == 0u8 {
-            let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+            let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
             let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, owed.victim, owed.attacker.to_i32(), 0.0f32, pay, mults)
         }
         if owed.left - pay <= 0.0f32 || owed.victim >= srv.gameplay.len() || srv.gameplay.is_dead[owed.victim] != 0u8 {

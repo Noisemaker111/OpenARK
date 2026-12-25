@@ -498,7 +498,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     }
 }
 
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestLevelUp_Implementation, PlayerCharacterStatusComponent_BP AmountMaxGainedPerLevelUpValue
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestLevelUp_Implementation, UPrimalCharacterStatusComponent::CanLevelUp
 priv fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) {
     let .Some((_, stat_idx)) = parse_server_request_level_up_args(args) else { return }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
@@ -509,33 +509,11 @@ priv fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>)
         srv.log_net("[net-levelup] pi=$pi refused: xp=${srv.gameplay.xp[ai]} extra_lvl=${srv.gameplay.extra_level[ai]}")
         return
     }
-    srv.gameplay.extra_level[ai] = srv.gameplay.extra_level[ai] + 1u16
-    if stat_idx == 0u8 {
-        srv.actors.max_health[ai] = srv.actors.max_health[ai] + 10.0f32
-        srv.actors.health[ai] = srv.actors.health[ai] + 10.0f32
-    } else if stat_idx == 1u8 {
-        srv.actors.max_stamina[ai] = srv.actors.max_stamina[ai] + 10.0f32
-        srv.actors.stamina[ai] = srv.actors.stamina[ai] + 10.0f32
-    } else if stat_idx == 3u8 {
-        srv.gameplay.max_oxygen[ai] = srv.gameplay.max_oxygen[ai] + 20.0f32
-        srv.gameplay.oxygen[ai] = srv.gameplay.oxygen[ai] + 20.0f32
-    } else if stat_idx == 4u8 {
-        srv.gameplay.max_food[ai] = srv.gameplay.max_food[ai] + 10.0f32
-        srv.gameplay.food[ai] = srv.gameplay.food[ai] + 10.0f32
-    } else if stat_idx == 5u8 {
-        srv.gameplay.max_water[ai] = srv.gameplay.max_water[ai] + 10.0f32
-        srv.gameplay.water[ai] = srv.gameplay.water[ai] + 10.0f32
-    } else if stat_idx == 7u8 {
-        srv.gameplay.max_weight[ai] = srv.gameplay.max_weight[ai] + 10.0f32
-        if ai < srv.inventories.len() {
-            srv.inventories[ai].max_weight = srv.gameplay.max_weight[ai]
-        }
-    } else if stat_idx == 8u8 {
-        srv.gameplay.melee_damage_mult[ai] = srv.gameplay.melee_damage_mult[ai] + 0.05f32
-    } else if stat_idx == 9u8 {
-        srv.gameplay.speed_mult[ai] = srv.gameplay.speed_mult[ai] + 0.015f32
+    if !srv.apply_player_level(ai, stat_idx) {
+        srv.log_net("[net-levelup] pi=$pi refused: stat=$stat_idx does not level")
+        return
     }
-    if stat_idx == 10u8 { srv.gameplay.fortitude[ai] += 2.0f32 }
+    srv.gameplay.extra_level[ai] = srv.gameplay.extra_level[ai] + 1u16
     srv.replicate_engram_state(pi)
     srv.log_net("[net-levelup] pi=$pi stat=$stat_idx extra_lvl=${srv.gameplay.extra_level[ai]} max_hp=${srv.actors.max_health[ai]} max_stam=${srv.actors.max_stamina[ai]} max_wt=${srv.gameplay.max_weight[ai]}")
 }

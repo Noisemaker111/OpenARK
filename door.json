@@ -102,8 +102,33 @@
       "run": "bun test --parallel=4 --timeout 30000 {tests}"
     },
     {
+      "name": "blood tests (Blueprint VM)",
+      "when": "blood-ark-bpvm/**",
+      "run": "cd blood-ark-bpvm && blood pkg fetch && blood test *_tests.blood"
+    },
+    {
+      "name": "blood check (core)",
+      "when": "blood-ark-core/**",
+      "run": "cd blood-ark-core && blood pkg fetch && blood check"
+    },
+    {
+      "name": "blood tests (client)",
+      "when": "blood-ark-client/**",
+      "run": "cd blood-ark-client && blood pkg fetch && blood test"
+    },
+    {
+      "name": "blood tests (Mod Studio)",
+      "when": ["openark-blood-studio/**", "blood-ark-core/**"],
+      "run": "cd openark-blood-studio && blood pkg fetch && blood test *_tests.blood"
+    },
+    {
+      "name": "blood check (desktop app; its tests link Windows UI libraries)",
+      "when": "openark-blood-ui/**",
+      "run": "cd openark-blood-ui && blood pkg fetch && blood check"
+    },
+    {
       "name": "blood check and inventory wire proof (server)",
-      "when": "blood-ark-server/**",
+      "when": ["blood-ark-server/**", "blood-ark-bpvm/**", "blood-ark-core/**"],
       "run": "cd blood-ark-server && blood pkg fetch && { blood check --db .blood/precheck & c=$!; blood test inventory_wire_tests.blood stock_layouts_tests.blood; t=$?; wait $c && test $t = 0; }"
     },
     {

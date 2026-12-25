@@ -142,10 +142,9 @@ priv fn parse_bp_ini_f32(host: blood_ark_bpvm.ArkNativeHost, section: str, optio
     .None
 }
 
-/// Evaluates effective server gameplay multipliers through `ServerBpRuntime` (`blood-ark-bpvm`).
-/// Pulls live `ArkNativeHost.ini` (`GameUserSettings.ini` `[ServerSettings]`) multipliers and
-/// invokes a registered Blueprint stat hook (`EvaluateDamageMultiplier`) if loaded into `rt`.
-pub fn eval_multipliers_via_bp(mut rt: ServerBpRuntime, base: GameplayMultipliers) -> GameplayMultipliers {
+/// Effective gameplay multipliers: the Blueprint host's `GameUserSettings.ini` `[ServerSettings]`
+/// values over `base`.
+pub fn eval_ini_multipliers(rt: ServerBpRuntime, base: GameplayMultipliers) -> GameplayMultipliers {
     let out = base
     if parse_bp_ini_f32(rt.host, "ServerSettings", "TamingSpeedMultiplier") is .Some(v) {
         out.taming_speed_mult = v
@@ -161,23 +160,6 @@ pub fn eval_multipliers_via_bp(mut rt: ServerBpRuntime, base: GameplayMultiplier
     }
     if parse_bp_ini_f32(rt.host, "ServerSettings", "PlayerDamageMultiplier") is .Some(v) {
         out.player_damage_mult = v
-    }
-    // If a Blueprint actor with `EvaluateDamageMultiplier` is bound in the BP host, invoke it.
-    if !rt.actor_bindings.is_empty() {
-        let obj = rt.actor_bindings[0].bp_object
-        let args: Vec<blood_ark_bpvm.Value> = [.Float(out.player_damage_mult)]
-        let res: Option<BpExecOutcome> = try {
-            .Some(rt.call_function(obj, "EvaluateDamageMultiplier", args)?)
-        } catch {
-            BpRuntimeError { .. } => .None
-        }
-        if res is .Some(o) {
-            if o.return_value is .Float(fv) {
-                if std.f32.is_finite(fv) && fv > 0.05f32 && fv < 100.0f32 {
-                    out.player_damage_mult = fv
-                }
-            }
-        }
     }
     out
 }
@@ -279,6 +261,11 @@ pub struct ActorGameplay {
     /// A survivor's total worn armor rating, and damage it absorbed since its wear was applied.
     pub worn_armor: f32
     pub armor_absorbed: f32
+    /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: its hits wait in
+    /// `bp_pending` until `ArkServer.step_bp_damage` runs it.
+    pub bp_hooked: u8
+    pub bp_pending: f32
+    pub bp_attacker: i32
     pub saddle_item_id1: u32
     pub saddle_item_id2: u32
     /// Cooked riding numbers of a class beyond the built-in mounts, and its saddle tag.
@@ -384,6 +371,9 @@ pub fn make_actor_gameplay_row(
         saddle_armor: 0.0f32,
         worn_armor: 0.0f32,
         armor_absorbed: 0.0f32,
+        bp_hooked: 0u8,
+        bp_pending: 0.0f32,
+        bp_attacker: -1i32,
         saddle_item_id1: 0u32,
         saddle_item_id2: 0u32,
         ride: MountProfile.unread(),
@@ -513,6 +503,12 @@ pub fn apply_final_damage(
     dmg: f32,
     torp: f32,
 ) -> CombatHitOutcome {
+    let held = gp.bp_hooked[victim_idx] != 0u8 && dmg > 0.0f32
+    if held {
+        gp.bp_pending[victim_idx] = gp.bp_pending[victim_idx] + dmg
+        gp.bp_attacker[victim_idx] = attacker_idx
+    }
+    let dmg = if held { 0.0f32 } else { dmg }
     let hp = actors.health[victim_idx] - dmg
     let killed = hp <= 0.0f32
     if killed {

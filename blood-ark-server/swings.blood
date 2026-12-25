@@ -54,7 +54,7 @@ pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool)
     if best_dino >= 0i32 {
         srv.wear_weapon(pi, ai, 1.0f32)
         let vi = best_dino.to_u64()
-        let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+        let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let hit = apply_damage_and_torpor(
             mut srv.actors,
             mut srv.gameplay,
@@ -79,7 +79,7 @@ pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool)
         let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
         let reach = wspec.range_cm + 140.0f32
         if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {
-            let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+            let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
             if srv.swing_at_node(node_idx, wspec.kind, srv.inventories[ai].held_damage_factor() * srv.buff_melee_factor(ai), eff_mults.harvest_mult) is .Some(gain) {
                 let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
                 srv.take_harvest(pi, ai, gain)
