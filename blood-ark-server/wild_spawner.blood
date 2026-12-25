@@ -91,6 +91,14 @@ pub fn WildSpawner.off() -> WildSpawner {
     }
 }
 
+/// A fresh wild level from the species' cooked roll, for a dino no spawn zone placed (admin summon).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) rolls every wild dino's level
+pub fn ArkServer.roll_wild_level(mut srv: ArkServer, species: u16) -> i32 {
+    let pick = srv.wild.roll()
+    let within = srv.wild.roll()
+    srv.roll_species_level(species, pick, within)
+}
+
 /// @derived UE4.5 FRandomStream::GetFraction
 priv fn WildSpawner.roll(mut w: WildSpawner) -> f32 {
     w.seed = w.seed.wrapping_mul(196314165u32).wrapping_add(907633515u32)

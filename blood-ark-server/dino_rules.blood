@@ -72,6 +72,8 @@ pub struct DinoRules {
     pub torpor_recovery: f32
     pub torpor_increase_per_level: f32
     pub foods: Vec<DinoFood>
+    /// Name of the status component the dino's Blueprint builds on itself; empty when none is cooked.
+    pub status_component: str
 }
 
 struct ChainLink {
@@ -118,6 +120,35 @@ fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys
     }
     push_class_chain(roots, component, mut out)
     out
+}
+
+/// The name a client's own copy of the dino gives its status component: `VariableName` of the
+/// construction script node holding it, most derived first.
+/// @derived cooked SCS_Node of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset (ComponentTemplate, VariableName)
+fn status_component_name(roots: ArkMapRoots, dino: str) -> str needs { std.sys.Fs } {
+    let cur = dino.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        for i in 0..pkg.exports.len() {
+            if import_object_name(pkg, pkg.exports[i].class_index) != "SCS_Node" { continue }
+            let .Some(node) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            let template = 0i32
+            let name = ""
+            for k in 0..node.props.len() {
+                let p = node.props[k]
+                let field = pkg.name(p.name)
+                if field == "ComponentTemplate" && p.value is .Object { index } { template = index }
+                if field == "VariableName" && p.value is .Name { v } { name = pkg.name(v) }
+            }
+            if template <= 0i32 || (template - 1i32).to_u64() >= pkg.exports.len() { continue }
+            let class_index = pkg.exports[(template - 1i32).to_u64()].class_index
+            if import_object_name(pkg, class_index).contains("CharacterStatusComponent") { return name }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    ""
 }
 
 /// @derived UE4.5 tagged property inheritance: the most derived class default wins, per ArrayIndex
@@ -316,6 +347,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.0f32),
         foods: move foods,
         levels: load_level_rules(body, status),
+        status_component: status_component_name(roots, dino),
     })
 }
 

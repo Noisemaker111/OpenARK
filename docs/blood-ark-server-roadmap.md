@@ -202,6 +202,7 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Fixed, with a wire test: a turret on a live outlet offered no "Turn On". The server never told the client it was powered (`bIsPowered`).
 - Fixed: the turret's targeting, range and warning submenus did not open (the server now answers the pick), and its ammo count stayed stale while it fired.
 - Seen working: generator, outlet, turret switched on, set to "Only Wild Creatures", killing Dodos and using Advanced Rifle Bullets.
+- Fixed, with a wire test: every creature showed level 1 and its class’s base health. The server never sent a dino’s status component; it now sends it under the name the creature’s Blueprint gives it, with level and stats. At difficulty 5 a stock client showed Dodos at levels 10 and 20 with 40 and 80 health. Admin `summon` now rolls a level like a wild spawn.
 - Open: the headless client did not snap cables and outlets itself while placing; the server moves them onto the nearest point within 1.5 m, which does not always join the run you meant.
 - Not tried against stock: the stance, targeting-range, follow-distance and add-to-group submenus (the harness cannot open them yet), harvest settings and options, tribe ranks and alliances (the harness cannot click inside the tribe screen), greenhouses, the ARK data screen (no way to reach an Obelisk), and everything else in the newer waves.
 

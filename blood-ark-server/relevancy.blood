@@ -63,6 +63,8 @@ pub struct PeerView {
     pub next_channel: u32
     pub free_channels: Vec<u32>
     pub dino_seen: Vec<u64>
+    /// What this client last got of each open dino's status component, by dino slot.
+    pub dino_status: Vec<RepState>
     pub structure_seen: Vec<u64>
     pub pawns: Vec<SeenPawn>
     /// Other survivors' `ShooterPlayerState` channels; stock keeps player states always relevant.
@@ -89,6 +91,7 @@ pub fn PeerView.new() -> PeerView {
         next_channel: CH_IDX_FIRST_RELEVANT,
         free_channels: Vec.new<u32>(),
         dino_seen: Vec.new<u64>(),
+        dino_status: Vec.new<RepState>(),
         structure_seen: Vec.new<u64>(),
         pawns: Vec.new<SeenPawn>(),
         players: Vec.new<ActorChannel>(),
@@ -148,6 +151,27 @@ fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     srv.in_net_range(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], rule.net_cull_sq)
 }
 
+/// The stably named status component a dino builds on itself, carrying its levels and stats;
+/// without it a client shows every creature at level 1 with its class's base health.
+/// @derived ShooterGameServer.pdb APrimalCharacter status component replication (UActorChannel::ReplicateActor subobjects)
+pub fn ArkServer.dino_status_sub(mut srv: ArkServer, ai: u64, d_guid: NetworkGuid, sent: RepState) -> Option<SubobjectRepEntry> {
+    let slot = srv.gameplay.species_id[ai].to_u64()
+    if slot >= srv.dino_rules.len() { return .None }
+    let name = match srv.dino_rules[slot] { .Some(r) => r.status_component.clone(), .None => "" }
+    if name.is_empty() { return .None }
+    let guid = srv.guid_cache.get_or_assign_static(d_guid, name, .None)
+    let layout = build_status_component_layout()
+    let vals = build_live_player_status_values(layout, srv.actors, srv.gameplay, ai)
+    .Some(SubobjectRepEntry {
+        guid,
+        class_guid: srv.stock_guids.status_component_class,
+        stably_named: true,
+        layout: move layout,
+        live_values: move vals,
+        rep_state: RepState { values: sent.values.clone() },
+    })
+}
+
 /// Spawns one dino with its `PrimalInventory1` on a channel; false when its class is not cooked.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
@@ -188,6 +212,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         live_values: move inv_vals,
         rep_state: move shadow,
     })
+    if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
         d_ch.replicate_properties_and_subobjects(
@@ -197,18 +222,21 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
+    let status_sent = if d_subs.len() > 1u64 { RepState { values: d_subs[1].rep_state.values.clone() } } else { RepState.new(build_status_component_layout()) }
     if slot == srv.peers[pi].dino_actor_indices.len() {
         srv.peers[pi].dino_channels.push(move d_ch)
         srv.peers[pi].dino_actor_indices.push(ai)
         srv.peers[pi].dino_guids.push(d_guid)
         srv.peers[pi].dino_inv_guids.push(d_inv_guid)
         srv.peers[pi].view.dino_seen.push(srv.tick_count)
+        srv.peers[pi].view.dino_status.push(move status_sent)
     } else {
         srv.peers[pi].dino_channels[slot] = move d_ch
         srv.peers[pi].dino_actor_indices[slot] = ai
         srv.peers[pi].dino_guids[slot] = d_guid
         srv.peers[pi].dino_inv_guids[slot] = d_inv_guid
         srv.peers[pi].view.dino_seen[slot] = srv.tick_count
+        srv.peers[pi].view.dino_status[slot] = move status_sent
     }
     true
 }

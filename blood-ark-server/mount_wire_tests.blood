@@ -68,6 +68,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     } catch { NetError { .. } => false }
     send_all(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 2u64)
+    assert srv.peers[0].view.dino_status[0].values[build_status_component_layout().property_index("MaxStatusValues") ?? 0u64] == .Float { v: srv.actors.max_health[0] }
     assert srv.gameplay.saddle_item_kind[0] == ITEM_PTERO_SADDLE
     assert srv.gameplay.mounted_dino_idx[pai] == 0i32
     // The client is told the saddle is worn; without that it never offers Ride.

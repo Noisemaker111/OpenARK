@@ -176,12 +176,15 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let dvals = srv.build_dino_props(ai)
             let flags = if srv.own_mount(pi, ai, mut dvals) { ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false } } else { sim_flags }
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
+            let dsubs = Vec.new<SubobjectRepEntry>()
+            if srv.dino_status_sub(ai, srv.peers[pi].dino_guids[di], srv.peers[pi].view.dino_status[di]) is .Some(status) { dsubs.push(status) }
             if (try {
-                srv.peers[pi].dino_channels[di].replicate_properties(
-                    dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, dvals, flags,
+                srv.peers[pi].dino_channels[di].replicate_properties_and_subobjects(
+                    dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, dvals, mut dsubs, flags,
                     mut srv.peers[pi].package_map, srv.guid_cache,
                 )?
             } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                if !dsubs.is_empty() { srv.peers[pi].view.dino_status[di] = RepState { values: dsubs[0].rep_state.values.clone() } }
                 let _ = srv.queue_peer_bunch(pi, move b, ex)
             }
         }

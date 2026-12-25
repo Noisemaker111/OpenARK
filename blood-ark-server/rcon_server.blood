@@ -624,7 +624,8 @@ pub fn execute_rcon_command(
             }
         }
         let gz = srv.collision.ground_z_at(spawn_x, spawn_y, 50_000.0f32, 0.0f32)
-        let aid = srv.spawn_wild_dino(sp_id, Vec3.new(spawn_x, spawn_y, gz), -200.0f32, 15i32, 0.0f32) + 1u64
+        let level = srv.roll_wild_level(sp_id)
+        let aid = srv.spawn_wild_dino(sp_id, Vec3.new(spawn_x, spawn_y, gz), -200.0f32, level, 0.0f32) + 1u64
         return "Summoned ${st.class_name} (actor_id=$aid)"
     }
 

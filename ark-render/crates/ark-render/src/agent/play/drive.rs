@@ -29,7 +29,7 @@ const SYM_CONTAINER_CLASS: &str = "?StaticClass@APrimalStructureItemContainer@@S
 const SYM_ALL_ACTORS: &str = "?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z";
 
 /// How far `tree` lists dinos and containers (cm).
-const NEARBY_CM: f32 = 3000.0;
+const NEARBY_CM: f32 = 20000.0;
 const NEARBY_MAX: usize = 12;
 
 fn game_fn<F: Copy>(name: &str) -> Option<F> {
@@ -427,6 +427,10 @@ pub(super) fn tree(f: &Fns, pc: *mut c_void) -> AgentResponse {
                         );
                         row["health"] = json!(now[0]);
                         row["torpidity"] = json!(now[2]);
+                        let base: i32 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_BaseCharacterLevel);
+                        let extra: u16 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_ExtraCharacterLevel);
+                        row["level"] = json!(base + i32::from(extra));
+                        row["max_health"] = json!(read12(status.cast_const(), UPrimalCharacterStatusComponent_MaxStatusValues)[0]);
                     }
                 }
                 row
