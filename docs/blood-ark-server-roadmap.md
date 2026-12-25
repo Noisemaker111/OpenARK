@@ -184,8 +184,9 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Fixed, with a wire test: the client could drop the connection right after rejoining. It names an inventory it has no NetGUID for yet by path, and the server echoed the placeholder GUID back. The request now resolves to that actor's inventory, and a bare placeholder is never written.
 - Fixed, with a wire test: a client that crashed was never dropped, so its session kept driving the survivor beside the rejoined one. The same account joining again now ends the older session, and a connection silent for the game's `ConnectionTimeout` (300 s) is closed.
 - Seen on the null renderer only: clicking Respawn after a death left the stock client waiting on its loading movie (`FDefaultGameMoviePlayer::WaitForMovieToFinish`); restarting the client rejoins fine.
-- Open: the darted Phiomias took damage and torpor on the server (`--verbose-net` logs each shot's end) but none was seen to fall unconscious, so the stock pass did not reach taming, riding, whistles, order groups or the tame menu.
-- Not tried against stock: electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
+- Seen working: three tranquilizer darts from a quality Longneck knock out a level-15 Phiomia. A hook on the stock client read `bIsSleeping` set and its torpor at 418.8, draining from 441.6. The null renderer draws nothing, so the fall itself was not watched.
+- Open, blocks taming: the stock client asserts when the inventory screen opens on the null renderer (`ReflectionEnvironmentDiffuseIrradiance.cpp`, `SurfaceData.Num() == FSHVector3::MaxSHBasis`), so feeding, saddling and riding were not reached. It needs the payload to skip that capture under `-arkheadless`.
+- Not tried against stock: taming past the knockout, riding, whistles, order groups and the tame menu, electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.
