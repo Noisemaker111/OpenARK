@@ -1,0 +1,219 @@
+/// What using a food, drink or medicine does, read from its cooked
+/// `UseItemAddCharacterStatusValues`: amounts arrive over time, one use at a time per status.
+namespace blood_ark_server
+
+/// `EPrimalCharacterStatusValue` in stock order.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Health
+priv const STATUS_HEALTH: u8 = 0u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Stamina
+priv const STATUS_STAMINA: u8 = 1u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Torpidity
+priv const STATUS_TORPOR: u8 = 2u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Oxygen
+priv const STATUS_OXYGEN: u8 = 3u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Food
+priv const STATUS_FOOD: u8 = 4u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::Water
+priv const STATUS_WATER: u8 = 5u8
+/// Any other status, and `StopAtValueNearMax` left at `MAX`.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::MAX
+priv const STATUS_NONE: u8 = 255u8
+
+/// Share of its maximum at which a `StopAtValueNearMax` status ends the other values.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470)
+priv const NEAR_MAX: f32 = 0.98f32
+
+/// One entry of an item's `UseItemAddCharacterStatusValues`.
+/// @derived cooked UPrimalItem UseItemAddCharacterStatusValues BaseAmountToAdd, AddOverTimeSpeed, StopAtValueNearMax
+@derive(Copy)
+pub struct UseValue {
+    pub status: u8
+    pub amount: f32
+    /// Amount per second; 0 applies it at once.
+    pub speed: f32
+    pub stop_near: u8
+}
+
+/// A use still being absorbed by actor `actor`.
+/// @derived ShooterGameServer.pdb FPrimalCharacterStatusValueModifier
+@derive(Copy)
+pub struct PendingUse {
+    pub actor: u64
+    pub status: u8
+    pub left: f32
+    pub speed: f32
+    pub stop_near: u8
+}
+
+/// Uses in progress, and each item kind's cooked values once it has been looked up.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent StatusValueModifiers
+pub struct Consumption {
+    pub pending: Vec<PendingUse>
+    pub cooked: Vec<(u16, Vec<UseValue>)>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeComponent
+pub fn Consumption.empty() -> Consumption {
+    Consumption { pending: Vec.new<PendingUse>(), cooked: Vec.new<(u16, Vec<UseValue>)>() }
+}
+
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue names
+priv fn status_named(name: str) -> u8 {
+    if name.ends_with("::Health") { STATUS_HEALTH }
+    else if name.ends_with("::Stamina") { STATUS_STAMINA }
+    else if name.ends_with("::Torpidity") { STATUS_TORPOR }
+    else if name.ends_with("::Oxygen") { STATUS_OXYGEN }
+    else if name.ends_with("::Food") { STATUS_FOOD }
+    else if name.ends_with("::Water") { STATUS_WATER }
+    else { STATUS_NONE }
+}
+
+/// The cooked use values of the item class at `path`; none for items that only sit in a bag.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddCharacterStatusValues; cooked bAddOverTime, bAddOverTimeSpeedInSeconds
+priv fn load_use_values(roots: ArkMapRoots, path: str) -> Vec<UseValue> needs { std.sys.Fs } {
+    let out = Vec.new<UseValue>()
+    if path.is_empty() { return out }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, path, mut chain)
+    let .Some((c, v)) = chain_value(chain, "UseItemAddCharacterStatusValues", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let value = UseValue { status: STATUS_NONE, amount: 0.0f32, speed: 0.0f32, stop_near: STATUS_NONE }
+        let over_time = false
+        let in_seconds = false
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            if name == "BaseAmountToAdd" { value.amount = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "AddOverTimeSpeed" { value.speed = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "bAddOverTime" { if p.tag is .Bool { value: flag } { over_time = flag != 0u8 } }
+            else if name == "bAddOverTimeSpeedInSeconds" { if p.tag is .Bool { value: flag } { in_seconds = flag != 0u8 } }
+            else if name == "StatusValueType" { if p.value is .Enum { v: e } { value.status = status_named(chain[c].pkg.name(e)) } }
+            else if name == "StopAtValueNearMax" { if p.value is .Enum { v: e } { value.stop_near = status_named(chain[c].pkg.name(e)) } }
+        }
+        if value.status == STATUS_NONE || value.amount == 0.0f32 { continue }
+        if !over_time { value.speed = 0.0f32 }
+        else if in_seconds && value.speed > 0.0f32 { value.speed = std.f32.abs(value.amount) / value.speed }
+        out.push(value)
+    }
+    out
+}
+
+/// What one unit of `kind` does when used, read from its Blueprint the first time.
+/// @derived ShooterGameServer.pdb UPrimalItem::LocalUse
+pub fn ArkServer.use_values(mut srv: ArkServer, kind: u16) -> Vec<UseValue> needs { std.sys.Fs } {
+    for k in 0..srv.consumption.cooked.len() {
+        let (known, values) = srv.consumption.cooked[k]
+        if known == kind { return values.clone() }
+    }
+    let values = load_use_values(srv.dino_registry.roots.clone(), package_of_class_path(item_spec(kind).blueprint_path))
+    srv.consumption.cooked.push((kind, values.clone()))
+    values
+}
+
+/// Current and maximum of one status of actor `ai`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues, MaxStatusValues
+priv fn ArkServer.status_of(srv: ArkServer, ai: u64, status: u8) -> (f32, f32) {
+    if status == STATUS_HEALTH { (srv.actors.health[ai], srv.actors.max_health[ai]) }
+    else if status == STATUS_STAMINA { (srv.actors.stamina[ai], srv.actors.max_stamina[ai]) }
+    else if status == STATUS_TORPOR { (srv.gameplay.torpor[ai], srv.gameplay.max_torpor[ai]) }
+    else if status == STATUS_OXYGEN { (srv.gameplay.oxygen[ai], srv.gameplay.max_oxygen[ai]) }
+    else if status == STATUS_FOOD { (srv.gameplay.food[ai], srv.gameplay.max_food[ai]) }
+    else { (srv.gameplay.water[ai], srv.gameplay.max_water[ai]) }
+}
+
+/// Adds `amount` to one status, within its bounds. Torpor past the maximum knocks out and lost
+/// health can kill.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue
+priv fn ArkServer.add_status(mut srv: ArkServer, ai: u64, status: u8, amount: f32) {
+    if status == STATUS_TORPOR && amount > 0.0f32 {
+        let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, ai, -1i32, 0.0f32, amount, srv.multipliers)
+        return
+    }
+    if status == STATUS_HEALTH && amount < 0.0f32 {
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, -amount, 0.0f32)
+        return
+    }
+    let (now, most) = srv.status_of(ai, status)
+    let next = std.f32.max(std.f32.min(now + amount, std.f32.max(most, now)), 0.0f32)
+    if status == STATUS_HEALTH { srv.actors.health[ai] = next }
+    else if status == STATUS_STAMINA { srv.actors.stamina[ai] = next }
+    else if status == STATUS_TORPOR { srv.gameplay.torpor[ai] = next }
+    else if status == STATUS_OXYGEN { srv.gameplay.oxygen[ai] = next }
+    else if status == STATUS_FOOD { srv.gameplay.food[ai] = next }
+    else { srv.gameplay.water[ai] = next }
+}
+
+/// Starts absorbing one unit's values into actor `ai`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80)
+pub fn ArkServer.absorb(mut srv: ArkServer, ai: u64, values: Vec<UseValue>) {
+    for k in 0..values.len() {
+        let v = values[k]
+        if v.speed > 0.0f32 {
+            srv.consumption.pending.push(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near })
+        } else {
+            srv.add_status(ai, v.status, v.amount)
+        }
+    }
+}
+
+/// Moves every actor's oldest use of each status along; a later use of the same status waits. A use
+/// ends when it is spent, its status is full or empty, or its `StopAtValueNearMax` status is.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470)
+pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
+    if srv.consumption.pending.is_empty() { return }
+    let waiting = std.mem.take(mut srv.consumption.pending)
+    let moved = Vec.new<(u64, u8)>()
+    for k in 0..waiting.len() {
+        let u = waiting[k]
+        if u.actor >= srv.gameplay.len() || u.actor >= srv.actors.len() || srv.gameplay.is_dead[u.actor] != 0u8 { continue }
+        let busy = false
+        for m in 0..moved.len() {
+            let (actor, status) = moved[m]
+            if actor == u.actor && status == u.status { busy = true }
+        }
+        if busy {
+            srv.consumption.pending.push(u)
+            continue
+        }
+        moved.push((u.actor, u.status))
+        let share = std.f32.min(std.f32.abs(u.left), u.speed * dt)
+        let step = if u.left > 0.0f32 { share } else { -share }
+        srv.add_status(u.actor, u.status, step)
+        let left = u.left - step
+        let (now, most) = srv.status_of(u.actor, u.status)
+        let done = std.f32.abs(left) <= 0.0001f32 || (step > 0.0f32 && now >= most) || (step < 0.0f32 && now <= 0.0f32)
+        if !done && u.stop_near != STATUS_NONE {
+            let (held, full) = srv.status_of(u.actor, u.stop_near)
+            done = held > full * NEAR_MAX
+        }
+        if !done { srv.consumption.pending.push(PendingUse { actor: u.actor, status: u.status, left, speed: u.speed, stop_near: u.stop_near }) }
+    }
+}
+
+/// Uses up one unit of a food, drink or medicine in `ai`'s inventory and tells the peer who used
+/// it. Resources and unplaced structures stay.
+/// @derived ShooterGameServer.pdb UPrimalItem::LocalUse, AShooterPlayerController::ClientUpdateItemQuantity_Implementation
+fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: NetworkGuid, item_id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(found) = srv.inventories[ai].find_by_id(item_id) else { return }
+    let held = srv.inventories[ai].items[found]
+    let values = srv.use_values(held.kind)
+    let sp = item_spec(held.kind)
+    if !held.allow_removal || (values.is_empty() && !sp.consumable) { return }
+    let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(item_id, 1u32) else { return }
+    if !values.is_empty() {
+        srv.absorb(ai, values)
+    } else {
+        // Without cooked content the few built-in foods act at once.
+        if sp.food_restore > 0.0f32 { srv.add_status(ai, STATUS_FOOD, sp.food_restore) }
+        if sp.health_restore > 0.0f32 { srv.add_status(ai, STATUS_HEALTH, sp.health_restore) }
+        if sp.torpor_add > 0.0f32 { srv.add_status(ai, STATUS_TORPOR, sp.torpor_add) }
+    }
+    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    if rem == 0u32 {
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, item_id, false))
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, item_id, rem.to_i32()))
+    }
+}

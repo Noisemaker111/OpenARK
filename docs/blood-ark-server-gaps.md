@@ -61,6 +61,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
    does not enforce the flippers' slower walk, and other players do not see the buffs),
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
+   Eating, drinking and medicine (`consumables.blood`): any item with cooked
+   `UseItemAddCharacterStatusValues` can be used, on yourself or on a creature's inventory, and its
+   health, stamina, torpor, oxygen, food and water arrive at the cooked rates, one use of each value
+   at a time, stopping when full. Medical Brew, Stimulant and most foods could not be used before.
+   Missing: the buffs soups grant, the minimum time between uses, and no stock client.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
    costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while
    injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A swing costs the

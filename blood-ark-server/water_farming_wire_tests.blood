@@ -270,6 +270,16 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         assert srv.inventories[ai].items[held].durability == 100.0f32
+
+        // Medical Brew heals its cooked 40 at 10 a second.
+        let (brew, _, _) = srv.inventories[ai].add_item(ITEM_MEDICAL_BREW, 1u32, -1i32); srv.actors.health[ai] = 20.0f32
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(own, brew), mut pm, cache)?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].find_by_id(brew).is_none() && srv.actors.health[ai] == 20.0f32
+        for _ in 0..60 { srv.step_consumption(FIXED_DT_30HZ) }
+        assert std.f32.abs(srv.actors.health[ai] - 40.0f32) < 0.5f32
+        for _ in 0..90 { srv.step_consumption(FIXED_DT_30HZ) }
+        assert std.f32.abs(srv.actors.health[ai] - 60.0f32) < 0.5f32 && srv.consumption.pending.is_empty()
         let pot = farm_place(mut srv, ai, "CropPlotSmall_SM_C", Vec3.new(home.x - 300.0f32, home.y, home.z))
         let pot_inv = srv.structures.structures[pot].inv_guid
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(pot_inv, skin, false, 0i32), mut pm, cache)?

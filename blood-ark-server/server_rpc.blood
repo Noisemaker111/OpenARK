@@ -87,30 +87,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     }
                     return
                 }
-                // Only consumables are used up: resources and unplaced structures stay in the inventory.
-                if !it.allow_removal || !sp.consumable { return }
             }
-            if srv.inventories[target_ai].remove_by_id(item_id, 1u32) is .Some((kind, rem, _)) {
-                let sp = item_spec(kind)
-                if sp.food_restore > 0.0f32 {
-                    let nf = srv.gameplay.food[target_ai] + sp.food_restore
-                    srv.gameplay.food[target_ai] = if nf > srv.gameplay.max_food[target_ai] { srv.gameplay.max_food[target_ai] } else { nf }
-                }
-                if sp.health_restore > 0.0f32 {
-                    let nh = srv.actors.health[target_ai] + sp.health_restore
-                    srv.actors.health[target_ai] = if nh > srv.actors.max_health[target_ai] { srv.actors.max_health[target_ai] } else { nh }
-                }
-                if sp.torpor_add > 0.0f32 {
-                    let nt = srv.gameplay.torpor[target_ai] + sp.torpor_add
-                    srv.gameplay.torpor[target_ai] = if nt > srv.gameplay.max_torpor[target_ai] { srv.gameplay.max_torpor[target_ai] } else { nt }
-                }
-                srv.gameplay.weight[target_ai] = srv.inventories[target_ai].total_weight()
-                if rem == 0u32 {
-                    let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, item_id, false))
-                } else {
-                    let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, item_id, rem.to_i32()))
-                }
-            }
+            srv.consume_item(pi, target_ai, inv_guid, item_id)
         }
         return
     }
