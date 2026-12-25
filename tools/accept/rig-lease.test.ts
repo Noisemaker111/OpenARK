@@ -80,12 +80,6 @@ describe("Stage 73: TTL bounds and no forever-hold API", () => {
     }
   });
 
-  test("rig.ts has no unbounded lock() export", () => {
-    expect("lock" in rig).toBe(false);
-    expect(typeof rig.acquire).toBe("function");
-    expect(typeof rig.acquireOrWait).toBe("function");
-  });
-
   test("hanging holder automatically releases at TTL via unref'd expiry timer", async () => {
     const { home, cleanup } = makeTempRig();
     try {

@@ -182,6 +182,7 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
     assert srv.world_events.eggs[last - 1u64].egg_health == 100.0f32 && srv.world_events.eggs[last].egg_health < 100.0f32
 }
 
+@tag("game-files")
 test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop plot beside it grows mejoberries across a restart" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

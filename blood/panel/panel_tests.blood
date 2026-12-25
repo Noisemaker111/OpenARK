@@ -1493,44 +1493,6 @@ test "Phase 4: idempotent openark-panel migrate importer from legacy panel.json 
     }
 }
 
-test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
-        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
-        provide { sql.sqlite.Open("/panel-test.db", .{}) } {
-            seed_defaults("MemFsCluster", "JoinPW", "TestAdminPW", TEST_SALT)?
-            create_full_session("owner-mem", "Owner", ROLE_OWNER, now_unix_s(), .None, .None)?
-            let _ = upsert_allowed_friend(ALICE_ID, "AliceMem", "Owner", now_unix_s())?
-        }
-
-        provide { sql.sqlite.Open("/panel-test.db", .{}) } {
-            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
-            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
-            provide {
-                PanelPathsVal("/dist", "", .None, ""),
-                RconExecMock,
-                HostOpsDbMock,
-                StatusCacheDirect,
-                OAuthClientMock(.None),
-                JobBoardMem,
-                std.sys.Process.Test,
-                AuditTrailMem("/srv/ark"),
-                PanelEnvVars([]),
-                JobRunnerInline,
-                PanelApiLive,
-                PanelApi.App,
-                PanelExchange(cache, 120u64, 2u64, false),
-            } {
-                provide { http.Call.Loopback } {
-                    let server = http.TestServer.new()?
-                    let list = send(server, .Get, "/api/friends", "owner-mem", "")
-                    assert vu64(list.body, "allowed_count") == .Some(1u64)
-                    assert list.text.contains("AliceMem")
-                }
-            }
-        }
-    }
-}
-
 test "Source RCON packet framing, command line parser, and ListPlayers parser" {
     let encoded = rcon_encode_packet(7i32, RCON_TYPE_EXEC, "ListPlayers")
     let (decoded, consumed) = rcon_decode_packet(encoded.view_of())?

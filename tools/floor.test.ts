@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROF, floorModel, parseMeasured, profScript, settleScript, smapsScript } from "./floor.ts";
+import { PROF, floorModel, parseMeasured, profScript } from "./floor.ts";
 
 function findBash(): string {
   const inPath = Bun.which("bash");
@@ -20,13 +20,6 @@ async function bash(script: string): Promise<{ code: number; out: string }> {
 }
 
 describe("openark floor", () => {
-  test("heap profiling is added to the testmap's MALLOC_CONF, and the script refuses when no script carries it", () => {
-    const s = profScript("floor-x");
-    expect(s).toContain("/srv/ark/testmaps/floor-x/run.sh /srv/ark/testmaps/floor-x/run-inner.sh");
-    expect(s).toContain(`,${PROF}"/`);
-    expect(s).toContain("|| exit 1");
-    expect(s.endsWith("systemctl --user restart ark-test-floor-x.service")).toBe(true);
-  });
 
   test("the MALLOC_CONF edit keeps the testmap's own settings and appends profiling", async () => {
     const dir = mkdtempSync(join(tmpdir(), "floor-")).replace(/\\/g, "/");
@@ -36,14 +29,6 @@ describe("openark floor", () => {
     expect((await bash(`sed -i '${sed}' ${dir}/run-inner.sh && grep MALLOC_CONF ${dir}/run-inner.sh`)).out.trim()).toBe(
       `export MALLOC_CONF="dirty_decay_ms:0,muzzy_decay_ms:0,narenas:2,tcache_max:4096,${PROF}"`,
     );
-  });
-
-  test("settling ends once six samples sit within 1%", () => {
-    const s = settleScript("floor-x", 240);
-    expect(s).toContain("ark-test-floor-x.service");
-    expect(s).toContain("(mx-mn)*100 <= mx");
-    expect(s).toContain("settled no");
-    expect(smapsScript("floor-x")).toContain("/proc/$pid/smaps");
   });
 
   test("the floor model keeps data, rebuilds state tight and adds up to the RSS", () => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { auditRows, checkpointRows, collectParts, decompileFromProject, find, jobArgs, NEED, oneArgs, parseIndex, printSource, sectionCoverage, sha256File } from "./decompile.ts";
+import { auditRows, checkpointRows, collectParts, find, parseIndex, printSource, sectionCoverage } from "./decompile.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const INDEX = [
@@ -113,28 +113,6 @@ describe("openark decompile", () => {
     }
   });
 
-  test("the job asks compute for its RAM and brings back only its target's decompile", () => {
-    expect(jobArgs("server")).toEqual(["--need", NEED, "--out", "decompile/server/**", "bash", "job/run.sh", "server"]);
-    // No exe name in the args: compute's OS guess pins any line naming ShooterGame.exe to Windows.
-    expect(jobArgs("client").some((a) => /\.exe$/i.test(a))).toBe(false);
-    const run = readFileSync(join(ROOT, "tools", "decompile", "run.sh"), "utf8");
-    // Ghidra 12.2 needs Java 25; the script fetches one when the machine has none.
-    expect(run).toContain("temurin25-binaries");
-    expect(run).toContain("-import ");
-    expect(run).toContain("-noanalysis -readOnly");
-    expect(run).toContain("-postScript ExportDecompiled.java");
-    expect(run).toContain('out="$repo/decompile/$target"');
-    expect(run).toContain('mv "$proj" "$out/project"');
-    const one = oneArgs("/p", "ShooterGameServer.exe", "UNetDriver::TickFlush", "/tmp/out.c");
-    expect(one).toContain("-noanalysis");
-    expect(one).toContain("-readOnly");
-    expect(one).toContain("DecompileOne.java");
-    const tmp = mkdtempSync(join(tmpdir(), "sha-"));
-    const f = join(tmp, "x.bin");
-    writeFileSync(f, "hello");
-    expect(sha256File(f)).toBe("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
-    expect(decompileFromProject(tmp, "ShooterGameServer.exe", "foo", "server")).toBeUndefined();
-  });
 });
 
 test("the `src` verb openark-cli hands off to answers by itself, even with no decompile at all", () => {

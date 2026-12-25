@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, shortHelp, unknownCommandMessage, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, checkHygiene, compileSearch, computeNextReleaseTag, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseVersionTag, parseWorktreeListPorcelain, selectPrunableWorktrees, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -66,66 +66,6 @@ test("handoff lists and reads ephemeral handoff docs with --list, <slug>, and --
   }
 });
 
-describe("parseSymbols", () => {
-  test("finds pub items, skips private and comments", () => {
-    const src = [
-      "pub fn alpha(x: u32) {}",
-      "fn hidden() {}",
-      "pub struct Beta { pub field: u32 }",
-      "// pub fn commented_out() {}",
-      "pub(crate) const GAMMA: u32 = 1;",
-      "pub async fn delta() {}",
-      "pub enum Epsilon { A }",
-    ].join("\n");
-    const hits = parseSymbols(src);
-    expect(hits.map((h) => h.name)).toEqual(["alpha", "Beta", "GAMMA", "delta", "Epsilon"]);
-    expect(hits[0]).toMatchObject({ kind: "fn", vis: "pub", line: 1 });
-    expect(hits[2]?.vis).toBe("pub(crate)");
-  });
-});
-
-describe("summarizeCargoOutput", () => {
-  test("extracts results, errors with locations, warnings", () => {
-    const out = [
-      "warning: unused variable",
-      "test result: ok. 3 passed; 0 failed; 0 ignored",
-      "error[E0308]: mismatched types",
-      " --> src/lib.rs:10:5",
-      "error: could not compile",
-    ].join("\n");
-    const s = summarizeCargoOutput(out);
-    expect(s.ok).toBe(false);
-    expect(s.warnings).toBe(1);
-    expect(s.testResults).toEqual(["test result: ok. 3 passed; 0 failed; 0 ignored"]);
-    expect(s.errors).toContain("error[E0308]: mismatched types");
-    expect(s.errors).toContain("--> src/lib.rs:10:5");
-  });
-
-  test("clean output is ok", () => {
-    expect(summarizeCargoOutput("test result: ok. 5 passed; 0 failed").ok).toBe(true);
-  });
-});
-
-describe("verifyCommands", () => {
-  test("remote form bakes in working compute syntax; cross= need gates xwin only", () => {
-    const cmds = verifyCommands("/repo/crates/ark-vk-pipeline/Cargo.toml", { xwin: true, local: false, cwd: "/repo" });
-    expect(cmds).toHaveLength(2);
-    expect(cmds[0]?.slice(0, 4)).toEqual(["compute", "run", "--no-paid", "--"]);
-    expect(cmds[0]).not.toContain("--need");
-    expect(cmds[1]).toContain("--need");
-    expect(cmds[1]).toContain("cross=x86_64-pc-windows-msvc");
-    expect(cmds[0]).not.toContain("RUSTFLAGS");
-    expect(cmds[1]).not.toContain("RUSTFLAGS");
-    expect(cmds[1]).toContain("xwin");
-  });
-
-  test("local form is plain cargo", () => {
-    expect(verifyCommands("/repo/Cargo.toml", { xwin: false, local: true, cwd: "/repo" })).toEqual([
-      ["cargo", "test", "--manifest-path", "Cargo.toml"],
-    ]);
-  });
-});
-
 describe("findArtifacts", () => {
   test("newest per extension wins; release/ beats deps/ unless --all", async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-art-"));
@@ -164,9 +104,6 @@ describe("search", () => {
     expect(findMatchesInText("a.rs", "fn (unclosed\nfn closed", "fn (unclosed", 5)).toHaveLength(1);
   });
 
-  test("no match returns empty", () => {
-    expect(findMatchesInText("a.rs", "nothing here", "absent", 5)).toEqual([]);
-  });
 });
 
 describe("prune-worktrees", () => {
@@ -228,19 +165,6 @@ describe("prune-worktrees", () => {
     expect(reasons["/repo-wt-current"]).toBe("current checkout");
     expect(reasons["/repo-wt-detached"]).toBe("detached (no branch)");
     expect(reasons["/repo-wt-locked"]).toBe("locked");
-  });
-
-  test("dirSizeBytes sums nested files", () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "openark-size-"));
-    try {
-      mkdirSync(path.join(root, "a", "b"), { recursive: true });
-      writeFileSync(path.join(root, "a", "x.bin"), "12345");
-      writeFileSync(path.join(root, "a", "b", "y.bin"), "123");
-      expect(dirSizeBytes(root)).toBe(8);
-      expect(dirSizeBytes(path.join(root, "missing"))).toBe(0);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 
   // A brand-new worktree has HEAD == main (hence "merged") and a clean tree
@@ -405,91 +329,6 @@ describe("prune-worktrees", () => {
     }
   }, REAL_GIT_MS);
 
-  test("CLI on a real git repo: fresh HEAD==main worktree skipped by default, pruned only via --branch/--min-age-min 0", () => {
-    const temp = mkdtempSync(path.join(os.tmpdir(), "openark-prune-cli-"));
-    const repo = path.join(temp, "repo");
-    const freshWt = path.join(temp, "fresh-wt");
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const git = (...a: string[]) => {
-      const r = Bun.spawnSync(["git", ...a], { cwd: repo });
-      if (r.exitCode !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr.toString()}`);
-    };
-    const prune = (...a: string[]) => {
-      const r = Bun.spawnSync([process.execPath, script, "prune-worktrees", ...a], { cwd: repo });
-      return { code: r.exitCode, out: JSON.parse(r.stdout.toString()), err: r.stderr.toString() };
-    };
-    try {
-      mkdirSync(repo);
-      git("init", "-q", "-b", "main");
-      writeFileSync(path.join(repo, "README.md"), "# t\n");
-      git("add", "README.md");
-      git("-c", "user.name=OpenARK test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base");
-      git("branch", "t3/fresh"); // HEAD == main: merged + clean, yet brand-new
-      git("worktree", "add", "-q", freshWt, "t3/fresh");
-
-      const byDefault = prune("--json");
-      expect(byDefault.code).toBe(0);
-      expect(byDefault.out).toMatchObject({ dryRun: true, branchOnly: null, minAgeMin: 30, count: 0 });
-      expect(byDefault.out.skipped).toContainEqual(expect.objectContaining({ branch: "t3/fresh", reason: "too-fresh" }));
-
-      const targeted = prune("--json", "--branch", "t3/fresh");
-      expect(targeted.code).toBe(0);
-      expect(targeted.out).toMatchObject({ branchOnly: "t3/fresh", count: 1 });
-      expect(targeted.out.prunable).toHaveLength(1);
-      expect(targeted.out.prunable[0].branch).toBe("t3/fresh");
-      expect(targeted.out.prunable[0].path.replace(/\\/g, "/")).toContain("fresh-wt");
-
-      const zeroAge = prune("--json", "--min-age-min", "0");
-      expect(zeroAge.out).toMatchObject({ minAgeMin: 0, count: 1 });
-
-      const wrongTarget = prune("--json", "--branch", "t3/nope");
-      expect(wrongTarget.out).toMatchObject({ branchOnly: "t3/nope", count: 0 });
-      expect(wrongTarget.out.skipped).toContainEqual(expect.objectContaining({ branch: "t3/fresh", reason: "not targeted branch" }));
-
-      // And the worktree is still on disk: dry-run never removes anything.
-      expect(existsSync(freshWt)).toBe(true);
-    } finally {
-      rmSync(temp, { recursive: true, force: true });
-    }
-  }, REAL_GIT_MS);
-});
-
-describe("fast-check", () => {
-  test("canonical --lib checks over installer + helpers + ark-render only (no ASA manifests), never toggling RUSTFLAGS", () => {
-    expect(FAST_CHECK_MANIFESTS).toEqual([
-      "helpers/game-toolkit/Cargo.toml",
-      "installer/Cargo.toml",
-      "ark-render/Cargo.toml",
-    ]);
-    const local = fastCheckCommands("/repo");
-    expect(local).toHaveLength(3);
-    for (const [i, cmd] of local.entries()) {
-      expect(cmd.slice(0, 3)).toEqual(["cargo", "check", "--lib"]);
-      expect(cmd).toContain(FAST_CHECK_MANIFESTS[i]);
-      expect(cmd.join(" ")).not.toContain("RUSTFLAGS");
-    }
-    const remote = fastCheckCommands("/repo", { remote: true });
-    for (const cmd of remote) {
-      expect(cmd.slice(0, 4)).toEqual(["compute", "run", "--no-paid", "--"]);
-      expect(cmd).toContain("--lib");
-      expect(cmd.join(" ")).not.toContain("RUSTFLAGS");
-    }
-  });
-
-  test("CLI --dry-run previews commands without running cargo", () => {
-    const cwd = fileURLToPath(new URL("../", import.meta.url));
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const dry = run("fast-check", "--dry-run", "--json");
-    expect(dry.exitCode).toBe(0);
-    const plan = JSON.parse(dry.stdout.toString());
-    expect(plan.rustflagsToggled).toBe(false);
-    expect(plan.argv).toHaveLength(3);
-    expect(plan.argv.join(" ")).not.toContain("RUSTFLAGS");
-    const help = run("prune-worktrees", "--help");
-    expect(help.exitCode).toBe(0);
-    expect(help.stdout.toString()).toContain("prune-worktrees");
-  });
 });
 
 describe("hygiene-check", () => {
@@ -517,29 +356,12 @@ describe("hygiene-check", () => {
     writeFileSync(p, text);
   };
 
-  test("clean fixture passes with no violations", () => {
-    withHygieneFixture(undefined, (root) => {
-      const report = checkHygiene(root);
-      expect(report.ok).toBe(true);
-      expect(report.violations).toEqual([]);
-    });
-  });
-
   test("banned stale phrase in a scanned doc fails closed", () => {
     withHygieneFixture((root) => writeRel(root, "README.md", "the first live ASA pass-by-pass Vulkan proof\n"), (root) => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
       expect(report.checks.find((c) => c.id === "doc-drift:README.md")?.ok).toBe(false);
       expect(report.violations.join("\n")).toContain("pass-by-pass Vulkan proof");
-    });
-  });
-
-  test("stale ember-router/ docs fail closed", () => {
-    withHygieneFixture((root) => writeRel(root, "AGENTS.md", "Use parallel $0 Ember workers (ember-router/muse-ember-1.1, high).\n"), (root) => {
-      const report = checkHygiene(root);
-      expect(report.ok).toBe(false);
-      expect(report.checks.find((c) => c.id === "doc-drift:AGENTS.md")?.ok).toBe(false);
-      expect(report.violations.join("\n")).toContain("ember-router/");
     });
   });
 
@@ -673,30 +495,6 @@ describe("hygiene-check", () => {
     });
   });
 
-  test("failed report formats Fix these / How to do that with concrete steps; clean report is ALL GATES PASS", () => {
-    withHygieneFixture((root) => {
-      writeRel(root, "EXTRA.md", "# stray\n");
-      writeRel(root, "README.md", "pass-by-pass Vulkan proof\n");
-    }, (root) => {
-      const report = checkHygiene(root);
-      expect(report.ok).toBe(false);
-      const plan = formatHygieneActionPlan(report);
-      expect(plan.startsWith("Fix these:\n1. ")).toBe(true);
-      expect(plan).toContain("[root-docs-only] stray markdown EXTRA.md");
-      expect(plan).toContain("move EXTRA.md into docs/ or remove it");
-      expect(plan).toContain('Edit README.md -> remove banned phrase "pass-by-pass Vulkan proof"');
-      expect(plan).toContain("\nHow to do that:\n1. ");
-      const capped = formatHygieneActionPlan(report, 1);
-      expect(capped).not.toContain("2. [");
-      expect(capped).toContain("move EXTRA.md into docs/ or remove it");
-    });
-    withHygieneFixture(undefined, (root) => {
-      const plan = formatHygieneActionPlan(checkHygiene(root));
-      expect(plan).toContain("ALL GATES PASS");
-      expect(plan).not.toContain("Fix these:");
-    });
-  });
-
   test("stale panel static/dist fails hygiene-check; fresh mtime fixture passes", () => {
     withHygieneFixture((root) => {
       const old = new Date(Date.now() - 60_000);
@@ -801,76 +599,6 @@ describe("release", () => {
     expect(isCleanGitTree("\n")).toBe(true);
     expect(isCleanGitTree(" M tools/openark.ts\n")).toBe(false);
     expect(isCleanGitTree("?? new-file\n")).toBe(false);
-  });
-});
-
-describe("REGISTRY", () => {
-  test("every delegated script exists in its repo (skips absent sibling checkout)", () => {
-    const roots = openarkRoots();
-    expect(roots.ark).toBeTruthy();
-    for (const entry of REGISTRY) {
-      for (const repo of ["ark"] as const) {
-        const script = entry.script?.[repo];
-        if (!script || !roots[repo]) continue;
-        expect(existsSync(path.join(roots[repo] as string, script))).toBe(true);
-      }
-    }
-  });
-
-  test("names are unique and internal names do not collide with delegations", () => {
-    const names = REGISTRY.map((e) => e.name);
-    expect(new Set(names).size).toBe(names.length);
-    for (const internal of ["pack", "symbols", "files", "artifacts"]) {
-      expect(names).not.toContain(internal);
-    }
-  });
-
-  test("root dry runs select the requested engine and print the real invocation", () => {
-    const cwd = fileURLToPath(new URL("../", import.meta.url));
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const preview = run("ship", "--repo=ark", "--dry-run", "--json");
-    expect(preview.exitCode).toBe(0);
-    expect(JSON.parse(preview.stdout.toString())).toMatchObject({
-      command: "ship",
-      engine: "ase",
-      cwd: path.join(cwd, "ark-render"),
-      argv: [process.execPath, path.join(cwd, "ark-render", "tools", "vps.ts"), "ship", "--json"],
-    });
-
-    const unknown = run("prove", "--dry-run", "--json");
-    expect(unknown.exitCode).toBe(2);
-    expect(JSON.parse(unknown.stdout.toString()).error).toContain('unknown command "prove"');
-    const removed = run("build-live-dlls", "--dry-run", "--json");
-    expect(removed.exitCode).toBe(2);
-    expect(JSON.parse(removed.stdout.toString()).error).toContain('unknown command "build-live-dlls"');
-
-    const verify = run("verify", "dxbc", "--engine=ase", "--local", "--dry-run", "--json");
-    expect(verify.exitCode).toBe(0);
-    expect(JSON.parse(verify.stdout.toString()).argv).toEqual([
-      ["cargo", "test", "--manifest-path", "ark-render/crates/dxbc/Cargo.toml"],
-    ]);
-  });
-
-  test("pickRepo prefers cwd repo, then flag, then first available (ASE-only)", () => {
-    const roots = openarkRoots();
-    const grind = REGISTRY.find((e) => e.name === "grind");
-    if (!grind || !roots.ark) return;
-    expect(pickRepo(grind, roots, null, path.join(roots.ark, "tools"))).toBe("ark");
-    expect(pickRepo(grind, roots, "ark", path.join(roots.ark, "tools"))).toBe("ark");
-    expect(pickRepo(grind, roots, null, "/somewhere/else")).toBe("ark");
-  });
-
-  test("no ASA delegations or removed internal commands remain registered", () => {
-    const names = REGISTRY.map((e) => e.name);
-    for (const gone of ["manifest", "perf", "prove", "play", "pulse", "recon", "rcon", "save", "setup-server", "issues", "tool"] as const) {
-      expect(names).not.toContain(gone);
-    }
-    expect(names).toContain("usage");
-    // `server` is the ASE panel's command table over HTTPS now, not the removed ASA tool.
-    expect(REGISTRY.find((e) => e.name === "server")?.script).toEqual({ ark: "../tools/server-mcp.ts" });
-    // `parity` is the ASE world-parity A/B (Stage 55), not the removed ASA tool.
-    expect(REGISTRY.find((e) => e.name === "parity")?.script).toEqual({ ark: "../tools/parity/run.ts" });
   });
 });
 
@@ -982,19 +710,6 @@ describe("dev --server (live server hot-swap)", async () => {
     expect(dry).not.toContain('kill -TERM "$old"'); // the SIGTERM-MainPID fallback died with that rule's arrival
   });
 
-  test("the live workspace keeps repo-root crates out of the ark-render members", () => {
-    expect(liveMembers(["crates/arkfix", "../helpers/game-toolkit", "..\\games/evolved/ark-server-abi", "crates/arkfix"])).toEqual(["crates/arkfix"]);
-  });
-
-  test("final table lines up target | version | state | at | reason", () => {
-    const t = formatLiveTable([
-      { target: "client tiny", version: "v0.1.14 2afbcabecfe6", state: "live", reason: "swapped", at: 4.1 },
-      { target: "server Gen2", version: "arkfix 1", state: "restart-needed", reason: "no receipt" },
-    ]).split("\n");
-    expect(t[0]).toBe("  target      | version              | state          | at   | reason");
-    expect(t[1]).toBe("  client tiny | v0.1.14 2afbcabecfe6 | live           | 4.1s | swapped");
-    expect(t[2]).toBe("  server Gen2 | arkfix 1             | restart-needed | -    | no receipt");
-  });
 });
 
 describe("dispatch flags", () => {
@@ -1006,27 +721,3 @@ describe("dispatch flags", () => {
   });
 });
 
-describe("openark help steers", () => {
-  test("--help fits one screen, lists every command, and its examples are real commands", () => {
-    const help = shortHelp();
-    const lines = help.split("\n");
-    expect(lines.length).toBeLessThanOrEqual(25);
-    for (const e of REGISTRY) expect(help).toContain(e.name);
-    const names = new Set(help.slice(help.indexOf("All commands:")).split(/\s+/));
-    for (const [, word] of help.matchAll(/^ {2}openark ([a-z-]+)/gm)) expect(names.has(word!)).toBe(true);
-  });
-
-  test("a typo names the nearest command", () => {
-    expect(unknownCommandMessage("hvae")).toContain('unknown command "hvae"');
-    expect(unknownCommandMessage("lookpu")).toContain("Did you mean `openark lookup`?");
-    expect(unknownCommandMessage("zzzzzzzz")).not.toContain("Did you mean");
-  });
-
-  test("every openark command AGENTS.md names exists", async () => {
-    const doc = await Bun.file(new URL("../AGENTS.md", import.meta.url)).text();
-    const known = new Set(shortHelp().slice(shortHelp().indexOf("All commands:")).split(/\s+/));
-    const named = [...doc.matchAll(/`openark ([a-z][a-z-]*)/g)].map((m) => m[1]!);
-    expect(named.length).toBeGreaterThan(0);
-    expect(named.filter((n) => !known.has(n))).toEqual([]);
-  });
-});

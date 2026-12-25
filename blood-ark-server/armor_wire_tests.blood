@@ -10,6 +10,7 @@ fn gear_kind(name: str) -> u16 {
     ITEM_NONE
 }
 
+@tag("game-files")
 test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, Tek rifle and rocket fire from cooked data" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

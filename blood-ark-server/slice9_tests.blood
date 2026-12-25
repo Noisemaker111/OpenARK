@@ -136,6 +136,7 @@ test "tek power network: Element fuel burn, configurable radius & power loss on 
     assert !sw.structures[fr_idx].tek_powered
 }
 
+@tag("game-files")
 test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC wire codec" {
     provide { std.sys.Host } {
         let col = CollisionWorld.build_island_beach_fixture()
@@ -271,6 +272,7 @@ test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC w
     }
 }
 
+@tag("game-files")
 test "slice9 live E2E: Tek Tier power/replicator/teleporter/turret/cryofridge + RCON SaveWorld + .ark v9 reload" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
     let r = run_slice9_tek_multimap_e2e("", "Ragnarok") catch {

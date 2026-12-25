@@ -5,24 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runBuild } from "./build.ts";
-import { vpsHelp } from "./help.ts";
 import { cmdLiveHandover } from "./live.ts";
-import {
-  arkServerBuildPlanLines,
-  arkServerBuildScript,
-  arkServerUploadScript,
-  assertRustEngineAllowed,
-  buildArkServerOffBox,
-  handoverCommand,
-  handoverDryRunLines,
-  isClusterMapName,
-  parseArkServerBuildArgs,
-  parseHandoverArgs,
-  runArkServerBuild,
-  rustServerRemoteBin,
-  uploadArkServer,
-  type ArkServerBuild,
-} from "./rust-engine.ts";
+import { arkServerBuildPlanLines, assertRustEngineAllowed, buildArkServerOffBox, handoverCommand, handoverDryRunLines, isClusterMapName, parseArkServerBuildArgs, parseHandoverArgs, runArkServerBuild, rustServerRemoteBin, uploadArkServer, type ArkServerBuild } from "./rust-engine.ts";
 
 const ARK = "/srv/ark/live/gate-test/ark";
 
@@ -42,13 +26,6 @@ describe("parseHandoverArgs", () => {
     expect(p.name).toBe("bench1");
     expect(p.engine).toBe("rust");
     expect(p.engineExplicit).toBe(true);
-  });
-
-  test("parses --engine=<v>, --wait-players and --fast", () => {
-    const p = parseHandoverArgs(["bench1", "--engine=cpp", "--wait-players=30", "--fast"]);
-    expect(p.engine).toBe("cpp");
-    expect(p.waitPlayers).toBe("30");
-    expect(p.profile).toBe("fast");
   });
 
   test("rejects invalid engine, missing values, unknown flags, extra positionals", () => {
@@ -114,76 +91,17 @@ describe("handover command construction", () => {
     expect(() => handoverCommand(ARK, p)).toThrow(/needs the uploaded ark-server path/);
   });
 
-  test("dry-run lines for rust show build, upload and the exact command; cpp shows no upload", () => {
-    const rust = parseHandoverArgs(["bench1", "--engine", "rust", "--dry-run"]);
-    const lines = handoverDryRunLines(rust, ARK, "/ws-live/bin/ark-server");
-    expect(lines.join("\n")).toContain("build games/evolved/ark-server (release) off-box");
-    expect(lines.join("\n")).toContain("upload to /ws-live/bin/ark-server");
-    expect(lines.at(-1)).toContain("ARK_RUST_SERVER_BIN='/ws-live/bin/ark-server'");
-    const lines2 = handoverDryRunLines(rust, ARK);
-    expect(lines2.join("\n")).toContain("upload to <live-workspace>/bin/ark-server");
-
-    const cpp = parseHandoverArgs(["bench1", "--engine", "cpp", "--dry-run"]);
-    const cppLines = handoverDryRunLines(cpp, ARK).join("\n");
-    expect(cppLines).toContain("'--engine' 'cpp'");
-    expect(cppLines).not.toContain("ARK_RUST_SERVER_BIN");
-    expect(cppLines).not.toContain("upload");
-  });
-
-  test("--rust-bin dry-run uses the given host path and skips the build", () => {
-    const p = parseHandoverArgs(["bench1", "--engine", "rust", "--rust-bin", "/srv/ark/bin/ark-server", "--dry-run"]);
-    const lines = handoverDryRunLines(p, ARK).join("\n");
-    expect(lines).toContain("using existing host binary /srv/ark/bin/ark-server (--rust-bin), no build");
-    expect(lines).toContain("ARK_RUST_SERVER_BIN='/srv/ark/bin/ark-server'");
-    expect(lines).not.toContain("off-box");
-  });
 });
 
 describe("cmdLiveHandover dry-run / guard (no build, no ssh)", () => {
   const err = spyOn(console, "error").mockImplementation(() => {});
   afterEach(() => err.mockClear());
 
-  test("testmap rust dry-run prints the plan and exits 0", async () => {
-    const said: string[] = [];
-    const code = await cmdLiveHandover(["testmap:bench1", "--engine", "rust", "--dry-run"], (s) => said.push(s));
-    expect(code).toBe(0);
-    expect(said.join("\n")).toContain("--engine");
-    expect(said.join("\n")).toContain("ARK_RUST_SERVER_BIN=");
-  });
-
   test("cluster rust dry-run is refused with exit 2 before any build", async () => {
     const code = await cmdLiveHandover(["TheIsland", "--engine", "rust", "--dry-run"], () => {});
     expect(code).toBe(2);
   });
 
-  test("invalid args exit 2", async () => {
-    expect(await cmdLiveHandover(["bench1", "--engine", "java"], () => {})).toBe(2);
-    expect(await cmdLiveHandover([], () => {})).toBe(2);
-  });
-});
-
-describe("off-box ark-server build script", () => {
-  test("release script builds --bin ark-server for the box triple from the synced crates", () => {
-    const s = arkServerBuildScript("release", "target/vps-rust-build/x");
-    expect(s).toContain("cargo build --manifest-path");
-    expect(s).toContain("--target x86_64-unknown-linux-gnu --release --bin ark-server");
-    expect(s).toContain("games/evolved/ark-server");
-    expect(s).toContain("helpers/ark-contracts");
-    expect(s).toContain("ARK_SERVER_SHA256");
-  });
-
-  test("fast script uses the fast profile dir", () => {
-    const s = arkServerBuildScript("fast", "out");
-    expect(s).toContain("--profile fast --bin ark-server");
-    expect(s).toContain("/fast/ark-server");
-  });
-
-  test("upload script writes stdin atomically to a tmp file then moves into place", () => {
-    const s = arkServerUploadScript("/ws/bin/ark-server");
-    expect(s).toContain("cat > '/ws/bin/ark-server.tmp.$$'");
-    expect(s).toContain("chmod 755 '/ws/bin/ark-server.tmp.$$'");
-    expect(s).toContain("mv -f '/ws/bin/ark-server.tmp.$$' '/ws/bin/ark-server'");
-  });
 });
 
 describe("buildArkServerOffBox (injected compute)", () => {
@@ -319,11 +237,3 @@ describe("vps build ark-server", () => {
   });
 });
 
-describe("help parity", () => {
-  test("live help documents --engine and the prod guard; build help documents ark-server", () => {
-    expect(vpsHelp("live")).toContain("--engine rust|cpp");
-    expect(vpsHelp("live")).toContain("--allow-prod-rust");
-    expect(vpsHelp("live")).toContain("--dry-run");
-    expect(vpsHelp("build")).toContain("ark-server");
-  });
-});

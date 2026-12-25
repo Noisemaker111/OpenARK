@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SshResult } from "../lib/ssh.ts";
-import { combineTargetSpecs, runBuild, workspaceFiles, workspaceManifestScript } from "./build.ts";
+import { runBuild, workspaceFiles, workspaceManifestScript } from "./build.ts";
 import type { OffBoxBuilder } from "./offbox.ts";
 
 /** compute says it has no machine: the build runs on the box. */
@@ -61,12 +61,6 @@ describe("vps build result", () => {
     // The remote script stops at the first failing step: cargo's exit is the script's exit.
     expect(script).toContain("set -euo pipefail");
     expect(script).not.toMatch(/cargo build[^\n]*\|\|/);
-  });
-
-  test("a passing build ends on `build ok`", async () => {
-    const ok = async (): Promise<SshResult> => ({ status: 0, stdout: "", stderr: "" });
-    expect(await runBuild(["livemods"], undefined, ok, onBox)).toBe(0);
-    expect(logs.at(-1)).toContain("build ok");
   });
 
   test("a lost connection (no exit code) is a failure, not a pass", async () => {

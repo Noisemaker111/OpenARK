@@ -25,6 +25,7 @@ priv fn seen_channel(srv: ArkServer, guid: NetworkGuid) -> Option<u32> {
     .None
 }
 
+@tag("game-files")
 test "over UDP a second client sees the thrower's grenade fly and vanish, and a C4 remote brings down placed charges' target" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

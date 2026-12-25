@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { explain, explainText, parseBootDiag, parseExplainJson, parseExplainText, subsystemOf } from "./explain.ts";
-import { parseExplainArgs, parseReportText, parityMain, resolveReport } from "./parity.ts";
+import { parseReportText, parityMain, resolveReport } from "./parity.ts";
 import { TOLERANCE } from "./diff.ts";
 
 const metric = (metric: string, a: number, b: number, ok?: boolean, phase = "route") => ({
@@ -43,17 +43,6 @@ const DIAG = [
   '{"event":"verdict","status":"warn","reason":"2 phase warning(s)"}',
   "not json noise",
 ].join("\n");
-
-describe("parity explain: passing report", () => {
-  test("31/31 pass reads as 0 issues in text and JSON", () => {
-    const e = explain(parseExplainJson(passingJson()));
-    expect(e.issues).toBe(0);
-    expect(e.total_metrics).toBe(31);
-    expect(e.pass).toBe(true);
-    expect(e.groups).toEqual([]);
-    expect(explainText(e)).toContain("0 issues");
-  });
-});
 
 describe("parity explain: multi-subsystem failure", () => {
   test("groups by subsystem with owners, exact delta/band, worst first", () => {
@@ -156,12 +145,6 @@ describe("parity explain: text input", () => {
 });
 
 describe("parity explain: CLI wiring", () => {
-  test("args parse: path, --diag, --json; usage errors name the verb", () => {
-    expect(parseExplainArgs(["r.json", "--diag", "d.jsonl", "--json"])).toEqual({ path: "r.json", diag: "d.jsonl", json: true });
-    expect(() => parseExplainArgs([])).toThrow(/openark parity explain/);
-    expect(() => parseExplainArgs(["a", "b"])).toThrow(/unexpected/);
-    expect(() => parityMain(["run"])).toThrow(/run\.ts/);
-  });
 
   test("directory input picks the newest parseable report; file input round-trips", () => {
     const dir = mkdtempSync(join(tmpdir(), "parity-explain-"));

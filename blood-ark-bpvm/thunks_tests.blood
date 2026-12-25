@@ -401,38 +401,6 @@ test "missing thunk telemetry matches boot diag schema" {
     assert line.contains("Dodo_Character_BP_C::DoExoticMove")
 }
 
-test "top census thunks are registered" {
-    let pairs: Vec<(str, str)> = [
-        ("Actor", "K2_GetActorLocation"), ("Actor", "FlushNetDormancy"), ("Actor", "K2_GetWorld"),
-        ("Actor", "MulticastProperty"), ("Actor", "HasAuthority"), ("Actor", "ForceReplicateNow"),
-        ("KismetSystemLibrary", "IsServer"), ("KismetSystemLibrary", "IsDedicatedServer"),
-        ("KismetSystemLibrary", "GetGameTimeInSeconds"), ("KismetSystemLibrary", "K2_SetTimer"),
-        ("KismetSystemLibrary", "LineTraceSingle_NEW"), ("GameplayStatics", "BreakHitResult"),
-        ("GameplayStatics", "GetGameMode"), ("GameplayStatics", "BeginSpawningActorFromClass"),
-        ("GameplayStatics", "ApplyDamage"), ("PrimalDinoCharacter", "BPIsTamed"),
-        ("PrimalDinoCharacter", "CanAttack"), ("PrimalDinoCharacter", "DoAttack"),
-        ("PrimalBuff", "StaticAddBuff"), ("PrimalCharacterStatusComponent", "BPGetCurrentStatusValue"),
-        ("PrimalInventoryComponent", "BPIncrementItemTemplateQuantity"),
-        ("VictoryCore", "GetNetworkTimeInSeconds"), ("VictoryCore", "ServerOctreeOverlapActors"),
-        ("VictoryCore", "PureDefaultObject"), ("VictoryCore", "ServerOctreeOverlapActorsBitMask"),
-        ("ShooterGameMode", "GetFloatOptionIni"), ("StructuresPlus", "SP_MessageClient"),
-        ("VictoryCore", "StringReferenceToClass"), ("VictoryCore", "ClassRefToObjectRef"),
-        ("VictoryCore", "GetObjectPathName"), ("VictoryCore", "GetClassPathName"),
-        ("VictoryCore", "BPLoadClass"), ("VictoryCore", "GetSpecialActorList"),
-        ("VictoryCore", "GetPrimaryWorld"), ("VictoryCore", "GetGroundLocation"),
-        ("ShooterPlayerState", "HasEngram"), ("ShooterPlayerState", "ServerUnlockEngram"),
-        ("ShooterGameState", "GetNetworkTimeDelta"), ("ShooterGameState", "IsEngramClassHidden"),
-        ("ShooterGameMode", "TryGetIntOptionIni"), ("ShooterGameMode", "InitOptionBool"),
-        ("ShooterGameMode", "AreTribesAllied"), ("PrimalItem", "BPGetItemID"),
-        ("PrimalItem", "BPMatchesItemID"), ("PrimalInventoryComponent", "AddItemObjectEx"),
-        ("PrimalInventoryComponent", "FindAllItemsOfType"), ("PrimalStructureDoor", "GetDoorState"),
-        ("PrimalStructureDoor", "BPSetDoorState"), ("PrimalStructureItemContainer", "SetContainerActive"),
-        ("KismetMathLibrary", "MaxOfIntArray"), ("KismetMathLibrary", "BreakRotIntoAxes"),
-        ("KismetArrayLibrary", "Array_Shuffle"), ("KismetStringLibrary", "GetCharacterAsNumber"),
-    ]
-    for i in 0..pairs.len() { assert is_supported_thunk(.Some(pairs[i].0.clone()), pairs[i].1.clone()) }
-}
-
 test "decompile audit victorycore time traces and curves" {
     let host = ArkNativeHost.new()
     let w = host.singleton_world

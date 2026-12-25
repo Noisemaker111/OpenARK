@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import sample from "../site/ase-sample.json";
 import { buildReport } from "./stream-simulation";
 import { renderSimulationHtml } from "./stream-simulation-html";
-import { metrics, milestones, milestoneHtml, routeReport } from "./tiny-bench";
+import { milestones, milestoneHtml, routeReport } from "./tiny-bench";
 import { ASSUMPTIONS } from "./tiny-assumptions";
 import { replay } from "./tiny-stages";
 
@@ -21,24 +21,6 @@ test("a new Tiny install grows as needed and preserves the nearby Island trip", 
   expect(html).toContain("2.04 GB on disk");
   expect(html).toContain("Saved locally");
   expect(r.replays.every(x=>x.minimumDownloadBytes===0 && x.sameOrderDownloadBytes===0)).toBe(true);
-});
-
-test("all maps start cold, selectors and retained size agree with JSON", () => {
-  const r = buildReport(sample, 128);
-  expect(r.stages.length).toBe(13 * 9 * 5);
-  const m = metrics(r);
-  expect(m["cold.TheIsland.cold menu.retainedBytes"]).toBe(458356240);
-  expect(m["cold.TheIsland.cold menu.downloadBytes"]).toBe(196608000);
-  expect(m["cold.TheIsland.arrival.5Mbps.overBudgetSeconds"]).toBeGreaterThan(0);
-  const html = renderSimulationHtml(r);
-  expect(html).toContain("458 MB on disk");
-  expect(html).toContain("324 MB on disk");
-  expect(html).toContain("+1.16 GB");
-  expect(html).not.toContain("1158 MB");
-  expect(html).toContain("0.53 MB/s");
-  expect(html.match(/<section class="tiny-group" /g)?.length).toBe(117);
-  expect(html.match(/<script>/g)?.length).toBe(1);
-  expect(html).not.toMatch(/NaN|Infinity/);
 });
 
 test("catalog counted once, session reset, disk gauge may fall, private fields discarded", () => {

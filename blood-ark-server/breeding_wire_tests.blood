@@ -33,6 +33,7 @@ priv fn brood_tame(mut srv: ArkServer, species: u16, at: Vec3, female: u8, team:
     i
 }
 
+@tag("game-files")
 test "over UDP mating is switched on, an Argentavis egg warms to a baby that eats, and a dire wolf carries a pup across a restart" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

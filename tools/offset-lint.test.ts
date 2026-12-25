@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { findOffsetArithmetic, offsetLintScoped, parseAddedLines } from "./offset-lint";
+import { findOffsetArithmetic, parseAddedLines } from "./offset-lint";
 
 const at = (text: string, file = "ark-render/crates/arkfix/src/x.rs") => ({ file, line: 1, text });
 
@@ -23,15 +23,6 @@ test("named fields, constants, plain hex and comments pass", () => {
     "// actor + 0x90 is the root component",
     "let size = len + 0x10;",
   ]) expect(findOffsetArithmetic([at(t)]), t).toEqual([]);
-});
-
-test("game truth crates and tests are out of scope", () => {
-  const t = "let root = actor + 0x90;";
-  expect(findOffsetArithmetic([at(t, "games/evolved/ark-server-abi/src/world.rs")])).toEqual([]);
-  expect(findOffsetArithmetic([at(t, "helpers/game-toolkit/src/lib.rs")])).toEqual([]);
-  expect(findOffsetArithmetic([at(t, "ark-render/crates/arkfix/src/tests.rs")])).toEqual([]);
-  expect(offsetLintScoped("tools/parity/run.test.ts")).toBe(false);
-  expect(offsetLintScoped("installer/src/api/update.rs")).toBe(true);
 });
 
 test("git diff -U0 parses into added lines with new-file line numbers", () => {

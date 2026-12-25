@@ -20,6 +20,7 @@ priv fn pin_args(target: NetworkGuid, pin: i32, setting: bool) -> Vec<RepPropVal
     [RepPropValue.Object { v: target }, .Int32 { v: pin }, .Bool { v: setting }, .Int32 { v: 0i32 }]
 }
 
+@tag("game-files")
 test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly what stock moves and survive a reload" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

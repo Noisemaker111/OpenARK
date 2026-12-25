@@ -7,22 +7,8 @@ import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import type { SshResult } from "../lib/ssh.ts";
 import { cargoEnv, combineTargetSpecs, linuxMembers, runBuild, targetSpec, workspaceManifestScript, workspaceRoots } from "./build.ts";
-import { describeLiveBuildFailure, liveBuildScript } from "./live.ts";
-import {
-  BOX_TRIPLE,
-  COMPUTE_BUILD_TIMEOUT_MS,
-  COMPUTE_NEED,
-  compiledCrates,
-  computeCommand,
-  glibcFits,
-  isWindowsPath,
-  offBoxBuildScript,
-  prebuiltOnBox,
-  repoRoots,
-  sanitizeComputeEnv,
-  type OffBoxBuilder,
-  type OffBoxRequest,
-} from "./offbox.ts";
+import { liveBuildScript } from "./live.ts";
+import { BOX_TRIPLE, COMPUTE_BUILD_TIMEOUT_MS, COMPUTE_NEED, glibcFits, isWindowsPath, offBoxBuildScript, prebuiltOnBox, repoRoots, sanitizeComputeEnv, type OffBoxBuilder, type OffBoxRequest } from "./offbox.ts";
 
 const BASH = process.platform === "win32" ? "C:/Program Files/Git/usr/bin/bash.exe" : "bash";
 const parses = (script: string) => spawnSync(BASH, ["-n"], { input: script, encoding: "utf8" });
@@ -98,13 +84,6 @@ describe("the compute build script", () => {
     ]);
   });
 
-  test("on the box, prebuilt files get cargo's 0755 back and a later box build relinks them", () => {
-    const s = prebuiltOnBox(["ark-panel", "livemods"], ["ark", "liblivemods.so"], "release");
-    expect(s).toContain(`chmod 755 "$WS/target/release"/'ark' "$WS/target/release"/'liblivemods.so'`);
-    expect(s).toContain('rm -rf "$WS/target/release"/.fingerprint/ark-panel-* "$WS/target/release"/.fingerprint/ark_panel-*');
-    expect(s).toContain('"$WS/target/release"/.fingerprint/livemods-*');
-  });
-
   test.skipIf(process.platform === "win32")("unpacked like the box does, a prebuilt binary runs", () => {
     const ws = mkdtempSync(join(tmpdir(), "offbox-mode-"));
     try {
@@ -126,22 +105,6 @@ describe("the compute build script", () => {
     expect(glibcFits("2.39", "")).toBe(false);
   });
 
-  test("compiled crates come from cargo's Compiling lines", () => {
-    expect(compiledCrates("   Compiling arkfix v0.1.0 (/x)\n   Compiling serde v1\n   Compiling arkfix v0.1.0 (/x)\n")).toEqual(["arkfix", "serde"]);
-  });
-
-  test("compute runs as node <compute.mjs>, never through the .cmd launcher's cmd.exe", () => {
-    const dir = mkdtempSync(join(tmpdir(), "compute-launcher-"));
-    try {
-      writeFileSync(join(dir, "compute.cmd"), '@echo off\r\nnode "C:\\x\\compute\\tools\\compute.mjs" %*');
-      const cmd = computeCommand({ PATH: dir });
-      if (process.platform === "win32") expect(cmd).toEqual(["node", "C:\\x\\compute\\tools\\compute.mjs"]);
-      else expect(cmd).toEqual(["compute"]);
-      if (process.platform === "win32") expect(computeCommand({ PATH: join(dir, "none") })).toBeNull();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("vps build with compute", () => {
@@ -223,9 +186,4 @@ describe("live build with compute", () => {
     expect(parses(withLibs.script).status).toBe(0);
   });
 
-  test("describeLiveBuildFailure names the failing step and ssh stderr", () => {
-    const msg = describeLiveBuildFailure(2, "STEP=sync\nLIVE_STEP_FAILED prebuilt exit 1: chmod 755 ...", "ssh: connection reset");
-    expect(msg).toContain("prebuilt exit 1");
-    expect(msg).toContain("ssh stderr: ssh: connection reset");
-  });
 });

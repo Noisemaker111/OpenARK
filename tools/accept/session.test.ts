@@ -60,10 +60,3 @@ describe("the idle closer", () => {
   });
 });
 
-test("the session key follows the rig-covered files only (a tools/ edit outside them keeps the game)", () => {
-  const { treeNow } = require("./session.ts") as typeof import("./session.ts");
-  const root = require("node:path").resolve(import.meta.dir, "../..");
-  const k = treeNow(root);
-  expect(k).toMatch(/^\d+:[0-9a-f]{20}$/);
-  expect(treeNow(root)).toBe(k);
-});

@@ -1,6 +1,7 @@
 /// TheIsland's cooked supply crate volumes: spawn timers, descent, loot, level gate and wear.
 namespace blood_ark_server
 
+@tag("game-files")
 test "cooked spawning volumes drop a crate that descends, fills from its loot sets, gates by level and wears out" {
     provide { std.sys.Host } {
     let srv = ArkServer.new("Supply drops", "TheIsland", 17798u16, spawn_dino_herd(1u64))
@@ -141,6 +142,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     }
 }
 
+@tag("game-files")
 test "over UDP a stock client far away is given a falling crate, told it landed and told each loss of health; the owner's settings files are followed" {
     provide { std.sys.Host } {
         let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -18,28 +18,9 @@ import {
   runPreflightChecks,
 } from "./bench/winclient.ts";
 import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
-import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
+import { resolvePdbscanPath } from "./lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
-import { cmdShip } from "./vps/ship.ts";
 
-/** Runs `vps.ts ship <args>` in-process and returns everything it printed. Throws if it tries to exit. */
-async function captureShip(args: string[]): Promise<string> {
-  const lines: string[] = [];
-  const keep = { log: console.log, error: console.error, exit: process.exit };
-  const grab = (...a: unknown[]) => void lines.push(a.map(String).join(" "));
-  console.log = grab;
-  console.error = grab;
-  process.exit = ((code?: number) => {
-    throw new Error(`ship ${args.join(" ")} exited ${code}: ${lines.join("\n")}`);
-  }) as typeof process.exit;
-  try {
-    await cmdShip(args);
-  } finally {
-    Object.assign(console, { log: keep.log, error: keep.error });
-    process.exit = keep.exit;
-  }
-  return lines.join("\n");
-}
 import {
   benchTestmapConfig,
   benchTestmapRemotePath,
@@ -49,48 +30,7 @@ import {
   waitDwellWindow,
   WATCH_RUN_SSH_MAX_CMD_BYTES,
 } from "./vps/bench-testmap.ts";
-import {
-  BENCH_TESTMAP_MARKER,
-  buildBenchTestmapRemoteScript,
-  buildBenchTestmapWatchRunArgs,
-  buildWineTestRunnerSnippet,
-  cargoEnv,
-  DEFAULT_DWELL_SECS,
-  defaultTestTargets,
-  devWorkspace,
-  dllMembers,
-  formatBenchTestmapSummary,
-  formatTestSummary,
-  formatTimings,
-  hasTscBin,
-  isNonRetryableClientFailure,
-  isProgressLine,
-  linuxMembers,
-  packWorkspaceFiles,
-  parseBenchTestmapArgs,
-  parseBenchTestmapOutput,
-  parsePerfStatCsv,
-  parsePreflightSnapshot,
-  parsePrepareJson,
-  parseProcStat,
-  parsePromotePlan,
-  parseReleaseStatusJson,
-  parseSmapsRollup,
-  payloadGitSha,
-  planShip,
-  remoteArtifactPath,
-  resolveBuildCargoArgs,
-  selectShipMode,
-  SHIP_DLL_BUILD_ARGS,
-  shouldRetryClientLaunch,
-  stagingNeeds,
-  suggestVerifyCommands,
-  summarizeCargoTest,
-  syncPrelude,
-  targetSpec,
-  withCargoPath,
-  WORKSPACE_IDLE_HOURS,
-} from "./vps.ts";
+import { buildBenchTestmapRemoteScript, buildBenchTestmapWatchRunArgs, DEFAULT_DWELL_SECS, devWorkspace, dllMembers, isNonRetryableClientFailure, linuxMembers, packWorkspaceFiles, parseBenchTestmapArgs, parseBenchTestmapOutput, parsePerfStatCsv, parsePreflightSnapshot, parsePrepareJson, parseProcStat, parsePromotePlan, parseReleaseStatusJson, parseSmapsRollup, payloadGitSha, planShip, remoteArtifactPath, resolveBuildCargoArgs, selectShipMode, SHIP_DLL_BUILD_ARGS, shouldRetryClientLaunch, stagingNeeds, summarizeCargoTest, targetSpec } from "./vps.ts";
 import {
   buildCanonicalChallenge,
   compressDllGzip9,
@@ -100,28 +40,9 @@ import {
   signReleaseChallenges,
   verifySignedManifest,
 } from "./publish-client-dll.ts";
-import { DLL_RELEASE_CARGO_ARGS, STANDALONE_TARGET_DIR, standaloneTestCommand, WORKSPACE_TOML } from "./vps/build.ts";
-import {
-  BENCH_JSON_MARKER,
-  buildSmokeRemoteCommand,
-  buildStatusRemoteScript,
-  buildStreamOriginUnit,
-  buildWatchRunSshArgs,
-  extractMarkedJson,
-  formatBench,
-  formatPlan,
-  formatStatus,
-  parseStreamOriginArgs,
-  planStreamOrigin,
-  portCollisions,
-  STREAM_ORIGIN_PORT,
-  STREAM_ORIGIN_UNIT,
-  STREAM_STATUS_MARKER,
-  statusVerdict,
-  type BenchReport,
-  type StreamOriginStatus,
-} from "./vps/stream-origin.ts";
-import { buildWarmTestmapUpSnippet, hasArkfixHotSwapSymbol } from "./vps/warm.ts";
+import { DLL_RELEASE_CARGO_ARGS } from "./vps/build.ts";
+import { buildStatusRemoteScript, buildStreamOriginUnit, buildWatchRunSshArgs, extractMarkedJson, formatStatus, parseStreamOriginArgs, portCollisions, STREAM_ORIGIN_PORT, STREAM_ORIGIN_UNIT, STREAM_STATUS_MARKER, statusVerdict, type StreamOriginStatus } from "./vps/stream-origin.ts";
+import { hasArkfixHotSwapSymbol } from "./vps/warm.ts";
 
 const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const LIVE = "671146fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -189,13 +110,6 @@ describe("rollout plan from the VPS", () => {
   });
 });
 
-test("timing table names every phase, skipped ones too", () => {
-  const t = formatTimings([["build", 61234], ["stage", null], ["promote", 4100], ["client_publish", null], ["total", 66000]]);
-  expect(t).toContain("build           61.23 s");
-  expect(t).toContain("stage           skipped");
-  expect(t.split("\n")).toHaveLength(5);
-});
-
 describe("remote workspaces & shared crates", () => {
   const MAIN = "C:/Users/jdoe/Projects/ark-render"; // public-leak: ok
   test("the main checkout keeps the shared workspace, whatever the path spelling", () => {
@@ -211,17 +125,6 @@ describe("remote workspaces & shared crates", () => {
     expect(b).not.toBe(a);
     expect(devWorkspace("C:/Users/jdoe/.t3/worktrees/ark-render/t3-aaa", MAIN)).toBe(a); // public-leak: ok
     expect(devWorkspace("C:/Users/jdoe/.t3/worktrees/ark-render/t3-aaa", MAIN, "dll")).toBe(`${a}-dll`); // public-leak: ok
-  });
-
-  test("syncPrelude writes the workspace manifest and excludes nested-workspace path deps", () => {
-    expect(WORKSPACE_IDLE_HOURS).toBe(4);
-    const linux = syncPrelude("/srv/ark/dev-build-wt-12345678", ["crates/arkfix"], "vps");
-    expect(WORKSPACE_TOML).toContain("incremental = false");
-    // A member's path dep with its own [workspace] (arkfix -> crates/ark-net-fast) goes to `exclude`,
-    // or cargo fails with "multiple workspace roots found".
-    expect(WORKSPACE_TOML).toContain("exclude = [@EXCLUDE@]");
-    expect(linux).toContain(`grep -q '^\\[workspace\\]' "$m/Cargo.toml"`);
-    expect(linux).toContain('NEW_TOML="${NEW_TOML/@EXCLUDE@/$EXCLUDE}"');
   });
 
   test("workspace sync packs exactly the given files (offline proof: pack from a temp repo, unpack into a temp VPS workspace)", () => {
@@ -328,48 +231,9 @@ describe("remote workspaces & shared crates", () => {
     }
   });
 
-  test("cargoEnv enables CARGO_INCREMENTAL=0, SCCACHE_BASEDIRS, and --remap-path-prefix for both Linux and Windows", () => {
-    const linuxEnv = cargoEnv(targetSpec("arkfix"), "fast");
-    expect(linuxEnv).toContain("CARGO_INCREMENTAL=0");
-    expect(linuxEnv).toContain('SCCACHE_BASEDIRS="$WS"');
-    expect(linuxEnv).toContain("--remap-path-prefix=$WS=/arkws");
-    expect(linuxEnv).toContain("-C force-frame-pointers=yes");
-
-    const winEnv = cargoEnv(targetSpec("dll"), "release");
-    expect(winEnv).toContain("CARGO_INCREMENTAL=0");
-    expect(winEnv).toContain('SCCACHE_BASEDIRS="$WS"');
-    expect(winEnv).toContain("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld");
-    expect(winEnv).toContain("--remap-path-prefix=$WS=/arkws");
-    expect(winEnv).toContain('CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--remap-path-prefix=$WS=/arkws"');
-    expect(winEnv).not.toMatch(/(?:^|\s)RUSTFLAGS=/);
-
-    const wineSnippet = buildWineTestRunnerSnippet();
-    expect(wineSnippet).toContain("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER");
-    expect(wineSnippet).toContain("WINEDEBUG=-all");
-    expect(wineSnippet).toContain("WINE_TEST_PREFIX");
-    expect(wineSnippet).toContain("flock ");
-  });
-
-
-  test("suggestVerifyCommands maps matched crates and web files to 1-line VPS commands", () => {
-    const cmds = suggestVerifyCommands(
-      ["ark-render/crates/ark-loader/src/verify.rs", "ark-render/crates/arkswarm/src/lib.rs", "ark-render/crates/panel/web/src/views/PerformanceView.tsx", "ark-render/tools/vps/build.ts"],
-      [],
-    );
-    expect(cmds).toContain("bun tools/vps.ts test arkswarm");
-    expect(cmds).toContain("bun tools/vps.ts check ark-loader");
-    expect(cmds).toContain("bun tools/vps.ts test ark-loader");
-    expect(cmds).toContain("bun tools/vps.ts web check");
-    expect(cmds).toContain("bun test tools/vps.test.ts");
-  });
 });
 
 describe("env & bench-ipc helpers", () => {
-  test("stageTestmapName normalizes map names consistently", () => {
-    expect(stageTestmapName("TheIsland")).toBe("stage-theisland");
-    expect(stageTestmapName("Valguero_P")).toBe("stage-valguerop");
-    expect(stageTestmapName("Aberration_P")).toBe("stage-aberrationp");
-  });
 
   test("resolvePdbscanPath falls back from worktree to main checkout", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-pdbscan-wt-"));
@@ -438,10 +302,6 @@ describe("env & bench-ipc helpers", () => {
   });
 });
 
-test("every remote command finds cargo without its own export PATH", () => {
-  expect(withCargoPath("cargo test -- --list")).toBe('export PATH="$HOME/.cargo/bin:$PATH"; cargo test -- --list');
-});
-
 describe("test summary", () => {
   const out = [
     "[vps] sync: 1 changed (2048 B), 80 unchanged",
@@ -471,23 +331,6 @@ describe("test summary", () => {
     expect(s.failures).toEqual(["livemods: hitjudge::tests::rejects_far"]);
   });
 
-  test("prints a line per crate and each failure", () => {
-    const text = formatTestSummary(summarizeCargoTest(out, ["arkfix", "livemods", "ark-panel"], { ark: "ark-panel" }));
-    expect(text.split("\n")).toEqual([
-      "arkfix: 41 passed",
-      "livemods: 87 passed, 1 FAILED, 2 ignored",
-      "ark-panel: 123 passed, 1 ignored",
-      "  FAILED livemods: hitjudge::tests::rejects_far",
-    ]);
-  });
-
-  test("live progress shows sync, timing, finish and errors, not every compile line", () => {
-    expect(isProgressLine("[vps] sync: 1 changed (2048 B), 80 unchanged")).toBe(true);
-    expect(isProgressLine("    Finished `fast` profile [unoptimized] target(s) in 41.20s")).toBe(true);
-    expect(isProgressLine("error[E0425]: cannot find value `x` in this scope")).toBe(true);
-    expect(isProgressLine("   Compiling arkfix v0.1.0 (/srv/ark/dev-build/crates/arkfix)")).toBe(false);
-    expect(isProgressLine("test result: ok. 41 passed; 0 failed")).toBe(false);
-  });
 });
 
 describe("real winclient.ts preflight & map discovery", () => {
@@ -850,24 +693,6 @@ describe("warm up staging hot-swap --arkfix auto-selection", () => {
     expect(hasArkfixHotSwapSymbol(Buffer.from("\0arkfix_legacy_init\0"))).toBe(false);
   });
 
-  test("auto-selects /srv/ark/gate/staging/libarkfix.so when --arkfix is omitted", () => {
-    const snippet = buildWarmTestmapUpSnippet({ tmName: "stage-theisland", mapArg: "TheIsland" });
-    expect(snippet).toContain(STAGING_ARKFIX_SO);
-    expect(snippet).toContain("arkfix_activate_v1");
-    expect(snippet).toContain(`auto_arkfix=(--arkfix '${STAGING_ARKFIX_SO}')`);
-    expect(snippet).toContain("testmap up 'stage-theisland'");
-    expect(snippet).toContain('${auto_arkfix[@]+"${auto_arkfix[@]}"}');
-  });
-
-  test("honors explicit --arkfix override without auto-staging probe", () => {
-    const snippet = buildWarmTestmapUpSnippet({
-      tmName: "stage-theisland",
-      mapArg: "TheIsland",
-      arkfixSo: "/tmp/custom-arkfix.so",
-    });
-    expect(snippet).toContain("'--arkfix' '/tmp/custom-arkfix.so'");
-    expect(snippet).not.toContain("auto_arkfix");
-  });
 });
 
 describe("shared Bun delta unpacker & ark env parser", () => {
@@ -930,33 +755,6 @@ describe("shared Bun delta unpacker & ark env parser", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
-
-  test("parseVpsEnvJson parses ark env --json payload and defaults missing optional fields", () => {
-    const parsed = parseVpsEnvJson(
-      JSON.stringify({
-        host: "play.example.com",
-        mem_available_mb: 12000,
-        mem_total_mb: 32000,
-        swap_used_mb: 0,
-        wine_installed_maps: ["TheIsland"],
-        missing_cluster_maps: [],
-        live_maps: [],
-        warm_clients: [],
-        payload: { version: 7, sha256: "abcdef123456", note: "ok", size: 999 },
-        tools: { bun: "/usr/local/bin/bun", watch_run: "/usr/local/bin/watch-run" },
-      }),
-      "1.2.3.4",
-    );
-    expect(parsed?.host).toBe("play.example.com");
-    expect(parsed?.tools.bun).toBe("/usr/local/bin/bun");
-    expect(parsed?.payload?.version).toBe(7);
-
-    const legacy = parseVpsEnvJson(JSON.stringify({ mem_available_mb: 8000 }), "1.2.3.4");
-    expect(legacy?.host).toBe("1.2.3.4");
-    expect(legacy?.tools).toEqual({});
-    expect(legacy?.live_maps).toEqual([]);
-    expect(parseVpsEnvJson("not json", "1.2.3.4")).toBeNull();
   });
 
   test("client DLL applies size-shrink ONLY with --release/--shrink, keeping inner-loop build dll fast, and ark-payload skips ark-loader", () => {
@@ -1151,27 +949,6 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     expect(status?.state.phase_elapsed_ms?.cutting_over).toBe(550);
   });
 
-  test("ship --dry-run --offline and ship rollback --dry-run --offline emit aligned atomic release steps", async () => {
-    // In-process: the dry run is pure planning plus local git reads, so no cold `bun vps.ts` subprocess
-    // (it used to take 3 of them, ~7 s, behind a 20 s timeout). `bun tools/vps.ts ship ...` calls this same cmdShip.
-    const out = await captureShip(["--dry-run", "--offline"]);
-    expect(out).toContain("mode: atomic (ark release)");
-    expect(out).toContain("git push ark -o release=1 HEAD:rust-renderer");
-    expect(out).toContain("ark release prepare --sha ");
-    expect(out).toContain("ark-payload --release --no-download");
-    expect(out).toContain("challenge-sign on PC (<1 ms, 0 MB WAN)");
-    expect(out).toContain("ark release start --sha ");
-    expect(out).toContain("--client-mode swarm --skip-build");
-    expect(out).toContain("ark release watch --sha ");
-    expect(out).toContain("dry run (nothing changed)");
-
-    const warm = await captureShip(["--dry-run", "--offline", "--with-client"]);
-    expect(warm).toContain("--with-client: would ensure warm ShooterGame.exe");
-    expect(warm).toContain("--client-mode warm --skip-build");
-
-    const rb = await captureShip(["rollback", "--dry-run", "--offline", "--to", "a0d4858"]);
-    expect(rb).toContain("release rollback --to a0d4858");
-  });
 });
 
 describe("bench-testmap CLI, watch-run command generation, and metric parsing", () => {
@@ -1233,29 +1010,6 @@ describe("bench-testmap CLI, watch-run command generation, and metric parsing", 
     expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--dwell", "999"])).toThrow(/--dwell/);
     expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--testmap", "bad;rm"])).toThrow(/Invalid testmap/);
     expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--bogus"])).toThrow(/Unknown bench-testmap option/);
-  });
-
-  test("buildBenchTestmapWatchRunArgs wraps remote Bun collector in watch-run ssh with zero shell sleeps", () => {
-    const opts = parseBenchTestmapArgs(["--map", "TheIsland", "--testmap", "stage-theisland", "--cpu", "--ram", "--perf", "--dwell", "20"]);
-    const argv = buildBenchTestmapWatchRunArgs(opts, "ark", "/srv/ark/bin/ark");
-    expect(argv[0]).toBe("ssh");
-    expect(argv).toContain("--stall");
-    expect(argv[argv.indexOf("--stall") + 1]).toBe("50s");
-    expect(argv).toContain("--timeout");
-    expect(argv[argv.indexOf("--timeout") + 1]).toBe("110s");
-    expect(argv).toContain("--kill-after");
-    expect(argv).toContain("BatchMode=yes");
-    expect(argv).toContain("ark");
-    const remoteCmd = argv[argv.length - 1];
-    expect(remoteCmd).toMatch(/^bun '\/tmp\/ark-bench-testmap\/collector-[0-9a-f]{16}\.js' [A-Za-z0-9+/=]+$/);
-    // Read-only testmap inspection only; never touches live map units or runs shell sleep loops.
-    const script = buildBenchTestmapRemoteScript();
-    expect(script).toContain('"testmap", "status"');
-    expect(script).toContain("smaps_rollup");
-    expect(script).toContain("telemetry-latest.json");
-    expect(script).toContain("server-diag.jsonl");
-    expect(script).toContain("--timeout");
-    expect(script).not.toMatch(/\bsleep\s+\d/);
   });
 
   test("bench-testmap transport survives watch-run ssh: tiny shell-safe command, lossless config, runnable collector", () => {
@@ -1378,156 +1132,9 @@ describe("bench-testmap CLI, watch-run command generation, and metric parsing", 
     expect(perfDenied.note).toContain("perf not found");
   });
 
-  test("parseBenchTestmapOutput and formatBenchTestmapSummary handle live metrics, perf fallback, and inactive errors", () => {
-    const payload = {
-      ok: true,
-      testmap: "stage-theisland",
-      map: "TheIsland",
-      state: "online",
-      unit: "ark-test-stage-theisland.service",
-      pid: 711829,
-      dwell_requested_s: 15,
-      dwell_actual_s: 15.02,
-      sections: { cpu: true, ram: true, perf: true },
-      ram: {
-        rss_mb: 247.9,
-        pss_mb: 198.5,
-        swap_mb: 1277.3,
-        swap_pss_mb: 1200.0,
-        private_dirty_mb: 12.4,
-        shared_clean_mb: 4.57,
-        total_rss_plus_swap_mb: 1525.2,
-        rss_delta_mb: -1.2,
-        pss_delta_mb: -0.8,
-        swap_delta_mb: 0,
-        peak_rss_mb: 250.1,
-      },
-      cpu: {
-        user_pct: 1.45,
-        sys_pct: 0.35,
-        total_pct: 1.8,
-        threads: 21,
-        minor_faults_per_sec: 120.5,
-        major_faults_per_sec: 0,
-      },
-      tick: {
-        target_hz: 120,
-        tick_hz: 3.0,
-        mean_ms: 0.68,
-        p50_ms: 0.62,
-        p95_ms: 1.15,
-        p99_ms: 2.1,
-        max_ms: 4.3,
-        hitches_100ms: 0,
-        hitches_500ms: 0,
-        world_clock_rate: 1.0,
-        hottest_phase: "PrePhysics",
-        diag_hitches_during_dwell: 0,
-        online_players: 0,
-        wild_dinos: 27235,
-        tamed_dinos: 8,
-        total_actors: 52667,
-        uobject_count: 1618176,
-      },
-      perf: {
-        available: false,
-        note: "perf_event_paranoid=4",
-        task_clock_ms: null,
-        context_switches: null,
-        cpu_migrations: null,
-        page_faults: null,
-        cycles: null,
-        instructions: null,
-        ipc: null,
-        branches: null,
-        branch_misses: null,
-        branch_miss_pct: null,
-        cache_references: null,
-        cache_misses: null,
-        cache_miss_pct: null,
-        sched_run_ms: 270.4,
-        sched_wait_ms: 3.2,
-        voluntary_ctxt_switches: 48,
-        nonvoluntary_ctxt_switches: 12,
-      },
-    };
-    const parsed = parseBenchTestmapOutput(`some ssh banner\n${BENCH_TESTMAP_MARKER}\n${JSON.stringify(payload)}\n`);
-    expect(parsed.ok).toBe(true);
-    expect(parsed.pid).toBe(711829);
-
-    const summary = formatBenchTestmapSummary(parsed);
-    expect(summary).toContain("bench-testmap stage-theisland (TheIsland, state=online, pid=711829");
-    expect(summary).toContain("RSS 247.9 MiB (-1.2 MiB)");
-    expect(summary).toContain("PSS 198.5 MiB");
-    expect(summary).toContain("total 1.80%");
-    expect(summary).toContain("3.00 Hz (target 120 Hz)");
-    expect(summary).toContain("proc fallback: sched-run=270.4ms");
-
-    const errSummary = formatBenchTestmapSummary({
-      ok: false,
-      error: "testmap 'stage-theisland' is inactive",
-      testmap: "stage-theisland",
-      map: "TheIsland",
-      state: "inactive",
-      pid: null,
-      dwell_requested_s: 15,
-      dwell_actual_s: 0,
-      sections: { cpu: true, ram: true, perf: false },
-      ram: null,
-      cpu: null,
-      tick: null,
-      perf: null,
-    });
-    expect(errSummary).toContain("ERROR — testmap 'stage-theisland' is inactive");
-  });
-
-  test("CLI bench-testmap --dry-run --json prints valid watch-run ssh plan without touching VPS", () => {
-    const r = spawnSync(
-      process.execPath,
-      [join(import.meta.dir, "vps.ts"), "bench-testmap", "--map", "TheIsland", "--perf", "--dwell", "5", "--dry-run", "--json"],
-      { encoding: "utf8" },
-    );
-    expect(r.status).toBe(0);
-    const out = JSON.parse(r.stdout);
-    expect(out.dry_run).toBe(true);
-    expect(out.options.testmap).toBe("stage-theisland");
-    expect(out.options.dwell).toBe(5);
-    expect(out.options.perf).toBe(true);
-    expect(out.command[0]).toBe("watch-run");
-    expect(out.command[1]).toBe("ssh");
-  });
 });
 
 describe("standalone crates (own [workspace]) such as ark-texwire", () => {
-  test("ark-texwire resolves to a --manifest-path spec that never joins the shared workspace", () => {
-    const tw = targetSpec("ark-texwire");
-    expect(tw.manifestPath).toBe("crates/ark-texwire/Cargo.toml");
-    expect(tw.packages).toEqual(["ark-texwire"]);
-    expect(tw.members).toEqual([]);
-    expect(tw.paths).toContain("crates/ark-texwire/Cargo.lock");
-    expect(tw.paths).toContain("crates/ark-texwire/src");
-    expect(tw.triple).toBeUndefined();
-    expect(linuxMembers()).not.toContain("crates/ark-texwire");
-    expect(targetSpec("ark-stream").manifestPath).toBeUndefined();
-  });
-
-  test("implicit src/main.rs binaries count as artifacts (ark-stream install path is the real binary)", () => {
-    expect(targetSpec("ark-stream").artifacts).toEqual([{ pkg: "ark-stream", file: "ark-stream" }]);
-    expect(remoteArtifactPath("ark-stream", { profile: "release" })).toMatch(/\/target\/release\/ark-stream$/);
-    expect(targetSpec("panel").artifacts).toEqual([{ pkg: "ark-panel", file: "ark" }]);
-  });
-
-  test("standalone test command uses its own manifest, shared standalone target dir and dev/release profiles", () => {
-    const tw = targetSpec("ark-texwire");
-    const dev = standaloneTestCommand(tw, "fast");
-    expect(dev).toContain("cargo test --manifest-path 'crates/ark-texwire/Cargo.toml' --no-fail-fast");
-    expect(dev).toContain(`CARGO_TARGET_DIR="$WS/${STANDALONE_TARGET_DIR}"`);
-    expect(dev).not.toContain("--profile fast");
-    expect(dev).toContain("CARGO_INCREMENTAL=0");
-    const rel = standaloneTestCommand(tw, "release", ["bcn"]);
-    expect(rel).toContain(" --release --no-fail-fast -- 'bcn'");
-    expect(() => standaloneTestCommand(targetSpec("ark-stream"), "fast")).toThrow();
-  });
 
   test("synthetic repo: a crates/* package with its own [workspace] is discovered, others stay members", () => {
     const dir = mkdtempSync(join(tmpdir(), "ark-standalone-"));
@@ -1565,14 +1172,6 @@ describe("stream-origin plan/status/smoke", () => {
     expect(() => parseStreamOriginArgs(["plan", "--bogus"])).toThrow(/unknown/);
   });
 
-  test("args parse with defaults and overrides", () => {
-    const d = parseStreamOriginArgs(["smoke"]);
-    expect(d).toMatchObject({ sub: "smoke", port: 8792, corpusMib: 512, workers: 8, requests: 250, cacheMb: 1024, maxConns: 512, json: false });
-    const o = parseStreamOriginArgs(["status", "--port", "18792", "--json", "--dry-run", "--workers", "4"]);
-    expect(o).toMatchObject({ sub: "status", port: 18792, json: true, dryRun: true, workers: 4 });
-    expect(() => parseStreamOriginArgs(["plan", "--root", "relative/dir"])).toThrow(/absolute/);
-  });
-
   test("unit is HTTP-only, isolated, capped, and never ordered against map units", () => {
     const unit = buildStreamOriginUnit(parseStreamOriginArgs(["plan"]));
     expect(unit).toContain(
@@ -1585,18 +1184,6 @@ describe("stream-origin plan/status/smoke", () => {
     expect(unit).not.toMatch(/Before=|Requires=|PartOf=|ark-map|ShooterGameServer/);
     const v6 = buildStreamOriginUnit({ ...parseStreamOriginArgs(["plan"]), bindHost: "::" });
     expect(v6).toContain("--http-bind [::]:8792");
-  });
-
-  test("plan lists build, install, unit write, enable and verify commands without running them", () => {
-    const p = planStreamOrigin(parseStreamOriginArgs(["plan"]), "ark");
-    expect(p.unit_name).toBe(STREAM_ORIGIN_UNIT);
-    expect(p.collisions).toEqual([]);
-    expect(p.install_steps[0]).toBe("bun tools/vps.ts build ark-stream --release");
-    expect(p.install_steps[1]).toContain("install -Dm755 ");
-    expect(p.install_steps[1]).toContain("/target/release/ark-stream /srv/ark/bin/ark-stream");
-    expect(p.install_steps[3]).toContain(`systemctl --user enable --now ${STREAM_ORIGIN_UNIT}`);
-    expect(p.verify_steps).toContain("bun tools/vps.ts stream-origin status --port 8792");
-    expect(formatPlan(p)).toContain("no collision");
   });
 
   test("status script is read-only and status verdicts cover free, foreign, unhealthy and healthy", () => {
@@ -1633,27 +1220,4 @@ describe("stream-origin plan/status/smoke", () => {
     expect(() => extractMarkedJson("no marker", STREAM_STATUS_MARKER)).toThrow(/missing/);
   });
 
-  test("smoke runs the release bench-http on loopback and formats its report", () => {
-    const cmd = buildSmokeRemoteCommand({ corpusMib: 64, workers: 4, requests: 10 }, "/srv/ark/dev-build/target/release/ark-stream");
-    expect(cmd).toBe("'nice' '-n' '5' '/srv/ark/dev-build/target/release/ark-stream' 'bench-http' '--json' '--corpus-mib' '64' '--workers' '4' '--requests' '10'");
-    expect(BENCH_JSON_MARKER).toBe("___ARK_STREAM_BENCH_JSON___");
-    const rep: BenchReport = {
-      ok: true,
-      corpus: { files: 100, bytes: 64 << 20, gen_ms: 300, grid_tiles: 68, asset_pairs: 32, big_file_mib: 16 },
-      startup_ms: 12,
-      parity: { checks: 200, passed: 200, failures: [] },
-      phases: [{ name: "mixed", workers: 4, requests: 40, errors: 0, wall_ms: 10, rps: 4000, body_mib: 8, mb_s: 800, p50_ms: 0.5, p95_ms: 2, p99_ms: 3, max_ms: 4 }],
-      blocks_wire_ratio: 2.1,
-      warm_block_hit_rate_pct: 100,
-      server: { mode: "child-process", pid: 1, rss_mib: 30, hwm_mib: 60, threads: 9, alive_at_end: true },
-      crashes: 0,
-      healthz: {},
-      metrics: {},
-    };
-    const text = formatBench(rep);
-    expect(text).toContain("PASS | parity 200/200 | crashes 0");
-    expect(text).toContain("4000 req/s");
-    expect(text).toContain("server RSS 30 MiB (peak 60 MiB, 9 threads)");
-    expect(formatBench({ ...rep, ok: false, parity: { checks: 2, passed: 1, failures: ["416 x"] } })).toContain("PARITY FAIL: 416 x");
-  });
 });

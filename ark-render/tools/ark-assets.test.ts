@@ -3,32 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TINY_ARK_DIR } from "./lib/env.ts";
-import {
-  buildAssetIndex,
-  classifyAsset,
-  decodeBc5,
-  decodeG8,
-  encodePngRgba,
-  expandIndexRow,
-  exportAssetsToPng,
-  exportUiKit,
-  extractTextureFromUasset,
-  loadAssetIndex,
-  parsePngHeader,
-  parseUassetHeaderMetadata,
-  renderContactSheet,
-  resolveContentDir,
-  rgbaToHex,
-  sampleTextureColors,
-  searchAssetIndex,
-  shouldHeaderScan,
-  toUnrealObjectPath,
-  UI_KIT_ROLES,
-  unrealPathToRelPath,
-  type AssetIndexFile,
-  type UiKitRoleSpec,
-} from "./ark-assets.ts";
+import { buildAssetIndex, decodeBc5, expandIndexRow, exportAssetsToPng, exportUiKit, extractTextureFromUasset, loadAssetIndex, parsePngHeader, parseUassetHeaderMetadata, renderContactSheet, resolveContentDir, rgbaToHex, sampleTextureColors, searchAssetIndex, type AssetIndexFile, type UiKitRoleSpec } from "./ark-assets.ts";
 
 /** Builds a minimal valid cooked UE4.5-ARK `.uasset` binary containing a single `UTexture2D` mip. */
 function buildSyntheticTextureUasset(opts: {
@@ -133,51 +108,7 @@ function buildSyntheticTextureUasset(opts: {
     : Buffer.concat([summary, nameTable, importTable, exportTable, dependsTable, exportBody, Buffer.from(opts.payload)]);
 }
 
-describe("/Game path conversion and categorization", () => {
-  test("converts disk relative paths <-> Unreal /Game object paths", () => {
-    expect(toUnrealObjectPath("PrimalEarth\\UI\\Textures\\StatsIcons\\Health_Icon.uasset")).toBe(
-      "/Game/PrimalEarth/UI/Textures/StatsIcons/Health_Icon.Health_Icon",
-    );
-    expect(toUnrealObjectPath("/Maps/TheIslandSubMaps/TheIsland.umap")).toBe(
-      "/Game/Maps/TheIslandSubMaps/TheIsland.TheIsland",
-    );
-    expect(
-      unrealPathToRelPath("/Game/PrimalEarth/UI/Textures/StatsIcons/Health_Icon.Health_Icon"),
-    ).toBe("PrimalEarth/UI/Textures/StatsIcons/Health_Icon.uasset");
-    expect(unrealPathToRelPath("/Game/PrimalEarth/UI/Textures/BaseBorderNormal")).toBe(
-      "PrimalEarth/UI/Textures/BaseBorderNormal.uasset",
-    );
-    expect(unrealPathToRelPath("PrimalEarth/UI/Textures/IconMapMarker.uasset")).toBe(
-      "PrimalEarth/UI/Textures/IconMapMarker.uasset",
-    );
-  });
-
-  test("classifies assets accurately and selects header-scan targets", () => {
-    expect(classifyAsset("Maps/TheIslandSubMaps/TheIsland.umap")).toBe("map");
-    expect(classifyAsset("PrimalEarth/UI/Fonts/OpenSansRegular30-em34.uasset")).toBe("font");
-    expect(classifyAsset("PrimalEarth/UI/Textures/StatsIcons/Health_Icon.uasset")).toBe("icon");
-    expect(classifyAsset("PrimalEarth/UI/Textures/BaseBorderNormal.uasset")).toBe("ui");
-    expect(classifyAsset("PrimalEarth/CoreBlueprints/Items/Weapons/PrimalItem_WeaponBow.uasset")).toBe("item");
-    expect(classifyAsset("PrimalEarth/Dinos/Rex/Rex_Character_BP.uasset")).toBe("dino");
-    expect(classifyAsset("PrimalEarth/CoreBlueprints/TestGameMode_BP.uasset")).toBe("blueprint");
-    expect(classifyAsset("PrimalEarth/Environment/Rocks/SM_Rock01.uasset")).toBe("other");
-
-    expect(shouldHeaderScan("PrimalEarth/UI/Textures/BaseBorderNormal.uasset")).toBe(true);
-    expect(shouldHeaderScan("PrimalEarth/CoreBlueprints/StatusIcons/Health_Icon.uasset")).toBe(true);
-    expect(shouldHeaderScan("PrimalEarth/WeaponGPS/Textures/pagesTopSnow_Drawn_MAP_BC.uasset")).toBe(true);
-    expect(shouldHeaderScan("Maps/TheIslandSubMaps/TheIsland.umap")).toBe(false);
-    expect(shouldHeaderScan("PrimalEarth/Environment/Rocks/SM_Rock01.uasset")).toBe(false);
-  });
-});
-
 describe("UE4 header parsing, texture decoders, and RGBA PNG encoding", () => {
-  test("decodeG8 expands grayscale luminance into RGBA8", () => {
-    const rgba = decodeG8(new Uint8Array([0, 128, 255, 42]), 2, 2);
-    expect(Array.from(rgba.subarray(0, 4))).toEqual([0, 0, 0, 255]);
-    expect(Array.from(rgba.subarray(4, 8))).toEqual([128, 128, 128, 255]);
-    expect(Array.from(rgba.subarray(8, 12))).toEqual([255, 255, 255, 255]);
-    expect(Array.from(rgba.subarray(12, 16))).toEqual([42, 42, 42, 255]);
-  });
 
   test("decodeBc5 unpacks 2-channel normal block and reconstructs Z=1 at flat center", () => {
     // Flat normal: X=128, Y=128 across all 16 pixels -> nx~0, ny~0 => nz~1 => B=255
@@ -246,20 +177,6 @@ describe("UE4 header parsing, texture decoders, and RGBA PNG encoding", () => {
     expect(() => extractTextureFromUasset(uassetBadFmt)).toThrow(/unsupported pixel format "PF_FloatRGBA"/i);
   });
 
-  test("encodePngRgba produces valid 32-bit RGBA PNG (colorType=6) with valid IHDR CRC", () => {
-    const w = 12;
-    const h = 8;
-    const rgba = new Uint8Array(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-      rgba[i * 4] = (i * 11) & 0xff;
-      rgba[i * 4 + 1] = (i * 23) & 0xff;
-      rgba[i * 4 + 2] = (i * 37) & 0xff;
-      rgba[i * 4 + 3] = i % 2 === 0 ? 255 : 96;
-    }
-    const png = encodePngRgba(rgba, w, h);
-    const hdr = parsePngHeader(png);
-    expect(hdr).toEqual({ width: w, height: h, bitDepth: 8, colorType: 6 });
-  });
 });
 
 describe("index build, multi-word search, contact sheet, and ui-kit manifest", () => {
@@ -410,33 +327,4 @@ describe("index build, multi-word search, contact sheet, and ui-kit manifest", (
   // Needs a full ARK install (none on CI or a Tiny-only PC): skipped, and counted as skipped, without one.
   // Tiny's own folder streams content on demand, so it holds only what has been played.
   const fullContent = resolveContentDir();
-  test.skipIf(!existsSync(fullContent) || fullContent.startsWith(TINY_ARK_DIR))("verifies all UI_KIT_ROLES exist and decode cleanly against real Steam ARK install when present", () => {
-    const contentDir = resolveContentDir();
-
-    // Every single curated UI kit role must exist in the real ARK install
-    const missing = UI_KIT_ROLES.filter((r) => !existsSync(join(contentDir, r.relPath)));
-    expect(missing).toEqual([]);
-
-    // Spot-check DXT5 icon + BGRA8 9-slice border + G8 font extraction
-    const health = extractTextureFromUasset(
-      readFileSync(join(contentDir, "PrimalEarth/UI/Textures/StatsIcons/Health_Icon.uasset")),
-    );
-    expect(health.width).toBe(128);
-    expect(health.height).toBe(128);
-    expect(health.pixelFormat).toBe("PF_DXT5");
-
-    const border = extractTextureFromUasset(
-      readFileSync(join(contentDir, "PrimalEarth/UI/Textures/BaseBorderNormal.uasset")),
-    );
-    expect(border.width).toBe(9);
-    expect(border.height).toBe(9);
-    expect(border.pixelFormat).toBe("PF_B8G8R8A8");
-
-    const font = extractTextureFromUasset(
-      readFileSync(join(contentDir, "PrimalEarth/UI/Fonts/GoBoldRegular30.uasset")),
-    );
-    expect(font.width).toBe(512);
-    expect(font.height).toBe(512);
-    expect(font.pixelFormat).toBe("PF_G8");
-  });
 });

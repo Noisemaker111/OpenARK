@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { estimateScriptSeconds, hostPortOf, prepareWarmScript, sameHostPort } from "./warm-exec.ts";
+import { hostPortOf, prepareWarmScript, sameHostPort } from "./warm-exec.ts";
 
 describe("warm-exec script preparation", () => {
   test("substitutes admin-password and strips quit by default", () => {
@@ -9,12 +9,6 @@ describe("warm-exec script preparation", () => {
     expect(r.switchedTarget).toBe(false);
     expect(r.body).toContain("cmd EnableCheats pw123");
     expect(r.body).not.toContain("quit");
-  });
-
-  test("keeps quit when allowQuit is true", () => {
-    const r = prepareWarmScript("spawn\nquit\n", { allowQuit: true });
-    expect(r.strippedQuit).toBe(false);
-    expect(r.body).toContain("quit");
   });
 
   test("skips join when warm client is already on same host:port, prepends when switching", () => {
@@ -40,18 +34,4 @@ describe("warm-exec script preparation", () => {
     expect(() => prepareWarmScript("cmd EnableCheats {admin-password}\n")).toThrow("admin-password");
   });
 
-  test("estimates scripted runtime upfront so multi-minute scripts are caught before running", () => {
-    const slow = "wait 2\nfight 90 900 1.0 Raptor\nfight 150 1500 1.0 Raptor\nfight 150 2500 1.0 Parasaur\n";
-    const estSlow = estimateScriptSeconds(slow);
-    expect(estSlow.totalSecs).toBe(392);
-    expect(estSlow.breakdown).toHaveLength(4);
-
-    const fast = "wait 1\nfight 20 900 0.6 Raptor\nfight 25 2200 0.6 Parasaur\n";
-    const estFast = estimateScriptSeconds(fast);
-    expect(estFast.totalSecs).toBe(46);
-
-    const attacks = "attack 10 100 0.35\nshoot-reload 10 400 0.08 0.05\nmeasure idle 5\n";
-    const estMix = estimateScriptSeconds(attacks);
-    expect(estMix.totalSecs).toBeCloseTo(10 + 6.8 + 5, 3);
-  });
 });

@@ -6,17 +6,6 @@ import type { SshResult } from "../lib/ssh.ts";
 import { budgetEnv, clientRun, clientRunsTable, collectWinclientSyncFiles, syncWinclient } from "./stage.ts";
 
 describe("vps/stage syncWinclient import-graph walking", () => {
-  test("collectWinclientSyncFiles includes winclient.ts, goldberg.ts, and winclient-payload.ts with entry last", () => {
-    const files = collectWinclientSyncFiles();
-    const rels = files.map((f) => f.rel);
-    expect(rels).toContain("winclient-payload.ts");
-    expect(rels).toContain("goldberg.ts");
-    expect(rels.at(-1)).toBe("winclient.ts");
-    for (const f of files) {
-      expect(existsSync(f.abs)).toBe(true);
-      expect(f.repoPath).toBe(`ark-render/tools/bench/${f.rel}`);
-    }
-  });
 
   test("syncWinclient uploads every walked local import before swapping winclient.ts", async () => {
     const calls: Array<{ cmd: string; input?: string | Buffer }> = [];

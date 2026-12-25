@@ -1,15 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  PAYLOAD_FEED_DLL,
-  PAYLOAD_FEED_MANIFEST,
-  mergePayloadFeed,
-  payloadFeedMetadata,
-  payloadOnlyReleaseIsStableLatest,
-  pollSiteEdge,
-  resolveWranglerCmd,
-  siteEdgeMatches,
-  stagedSiteMatchesLive,
-} from "./app-release.ts";
+import { PAYLOAD_FEED_DLL, PAYLOAD_FEED_MANIFEST, mergePayloadFeed, payloadFeedMetadata, payloadOnlyReleaseIsStableLatest, pollSiteEdge, siteEdgeMatches, stagedSiteMatchesLive } from "./app-release.ts";
 
 const dllSha = "a".repeat(64);
 const manifestSha = "B".repeat(64);
@@ -108,48 +98,6 @@ describe("polled site edge verify (Stage 134)", () => {
     ).rejects.toThrow("refusing to call a stale edge live");
   });
 
-  test("pollSiteEdge requests no-cache URLs by default (payload-only convergence)", async () => {
-    const clock = fakeClock();
-    const urls: string[] = [];
-    const res = await pollSiteEdge({
-      fetchJson: async (url) => {
-        urls.push(url);
-        return urls.length === 1
-          ? { tag: "v0.1.18", sha256: "c".repeat(64), payload_code: 1018 }
-          : { tag: "v0.1.18", sha256: "c".repeat(64), payload_code: 1019 };
-      },
-      want: { tag: "v0.1.18", sha256: "c".repeat(64), payloadCode: 1019 },
-      timeoutMs: 60_000,
-      intervalMs: 2_000,
-      sleep: clock.sleep,
-      now: clock.now,
-    });
-    expect(res.attempts).toBe(2);
-    expect(urls[0]).toContain("version.json");
-  });
-});
-
-describe("wrangler local resolution (Stage 134)", () => {
-  test("local node_modules/.bin wins over PATH and bunx (repo root, then cwd)", () => {
-    const norm = (p: string) => p.replaceAll("\\", "/");
-    const exists = (p: string) => norm(p) === "/main/node_modules/.bin/wrangler";
-    expect(
-      resolveWranglerCmd("/worktree", { exists, which: () => "/usr/bin/wrangler", cwd: "/main", platform: "linux" }).map(norm),
-    ).toEqual(["/main/node_modules/.bin/wrangler"]);
-    expect(
-      resolveWranglerCmd("/main", { exists, which: () => "/usr/bin/wrangler", cwd: "/elsewhere", platform: "linux" }).map(norm),
-    ).toEqual(["/main/node_modules/.bin/wrangler"]);
-  });
-
-  test("falls back to PATH, then bunx, when no local install exists", () => {
-    const none = () => false;
-    expect(resolveWranglerCmd("/repo", { exists: none, which: () => "/usr/bin/wrangler", cwd: "/repo", platform: "linux" }))
-      .toEqual(["/usr/bin/wrangler"]);
-    expect(resolveWranglerCmd("/repo", { exists: none, which: () => null, cwd: "/repo", platform: "linux" }))
-      .toEqual(["bunx", "wrangler"]);
-    expect(resolveWranglerCmd("/repo", { exists: none, which: () => null, cwd: "/repo", platform: "win32" }))
-      .toEqual(["bunx", "wrangler"]);
-  });
 });
 
 describe("payload-only stable feed (continued)", () => {

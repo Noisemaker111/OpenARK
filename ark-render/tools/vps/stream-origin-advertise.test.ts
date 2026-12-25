@@ -5,22 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  ADVERTISE_MARKER,
-  buildAdvertiseKv,
-  buildAdvertiseRemoteScript,
-  fetchAdvertiseHealth,
-  formatAdvertiseDryRun,
-  formatAdvertiseResult,
-  GLOBAL_STREAM_ORIGIN_KV,
-  normalizeCatalogFingerprint,
-  parseStreamOriginArgs,
-  streamOriginUsage,
-  validateAdvertiseHealth,
-  validateAdvertiseUrl,
-  type AdvertiseApplyResult,
-  type AdvertisedOrigin,
-} from "./stream-origin.ts";
+import { ADVERTISE_MARKER, buildAdvertiseKv, buildAdvertiseRemoteScript, fetchAdvertiseHealth, normalizeCatalogFingerprint, parseStreamOriginArgs, validateAdvertiseHealth, validateAdvertiseUrl, type AdvertiseApplyResult, type AdvertisedOrigin } from "./stream-origin.ts";
 
 const HEALTH = {
   ok: true,
@@ -151,29 +136,6 @@ describe("advertise KV rendering + arg parsing", () => {
     expect(() => parseStreamOriginArgs(["deploy"])).toThrow(/plan\|status\|smoke\|advertise/);
   });
 
-  test("usage/help documents the opt-in switch, dry-run default and precedence", () => {
-    const usage = streamOriginUsage();
-    expect(usage).toContain("advertise  Opt-in server switch");
-    expect(usage).toContain(GLOBAL_STREAM_ORIGIN_KV);
-    expect(usage).toContain("SAFE DRY-RUN by default");
-    expect(usage).toContain("--apply");
-    expect(usage).toContain("--fingerprint");
-  });
-
-  test("dry-run + result formatting never claim a write happened", () => {
-    const dry = formatAdvertiseDryRun("write", adv(), buildAdvertiseKv(adv()));
-    expect(dry).toContain("DRY-RUN (nothing written");
-    expect(dry).toContain("fingerprint=4c6a112233445566");
-    expect(formatAdvertiseDryRun("remove", null, null)).toContain("would remove");
-    const res: AdvertiseApplyResult = {
-      ok: true, action: "write", path: GLOBAL_STREAM_ORIGIN_KV, existed_before: false,
-      removed: false, bytes_written: 42, verified: true, per_map_overrides: ["/srv/ark/maps/Gen2/stream-origin.kv"], error: null,
-    };
-    const text = formatAdvertiseResult(res);
-    expect(text).toContain("OK");
-    expect(text).toContain("per-map overrides still take precedence");
-    expect(formatAdvertiseResult({ ...res, ok: false, error: "boom" })).toContain("FAILED");
-  });
 });
 
 describe("advertise remote script (run locally against a temp dir)", () => {

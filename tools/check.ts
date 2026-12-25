@@ -1,8 +1,7 @@
 // 4thwall check: this PC
-// check.ts - every test in the repo, by hand. `door` (door.json) is the one check a slice passes to land on
-// main: it runs what the change reaches, and nothing runs after it.
+// check.ts - every test in the repo. Pull requests run it in parts (.github/workflows/checks.yml).
 //
-//   bun tools/check.ts [--list] [--no-rust | --rust-only]
+//   bun tools/check.ts [--list] [--no-rust | --rust-only [--changed]]
 //
 // Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
 //   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;
@@ -12,6 +11,7 @@
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
 //   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
+//     `--changed` tests only the crates built from what this branch changes (what a pull request runs);
 //   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
 //     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedSinceMain, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSinceMain, onlyReached, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -249,13 +249,15 @@ if (import.meta.main) {
   const os = gateOs();
   const rust = !process.argv.includes("--no-rust");
   const rustOnly = process.argv.includes("--rust-only");
-  const workspaces = rust ? cargoWorkspaces(cwd, os) : [];
+  const all = rust ? cargoWorkspaces(cwd, os) : [];
+  const workspaces = process.argv.includes("--changed") ? onlyReached(cwd, all, changedSinceMain(cwd)) : all;
+  const reachesRust = workspaces.some((ws) => !ws.skip);
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const { env, dir: sandbox } = sandboxEnv(run);
   const junitDir = path.join(sandbox, "junit");
   mkdirSync(junitDir, { recursive: true });
   const ts = rustOnly ? [] : tsSuites(cwd, env, junitDir);
-  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || s.name.startsWith("lint clippy"));
+  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || (reachesRust && s.name.startsWith("lint clippy")));
   if (os === "windows") {
     const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
     if (linux.length) lints.push(linuxSuite(cwd, linux));

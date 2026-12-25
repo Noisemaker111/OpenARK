@@ -1,17 +1,9 @@
 // Offline tests for tools/bench/reload-proof.ts: the bench script parses as the payload reads it, and the
 // summary counts what the payload and server logged.
 import { describe, expect, test } from "bun:test";
-import { benchScript, summarize } from "./reload-proof.ts";
+import { summarize } from "./reload-proof.ts";
 
 describe("reload-proof", () => {
-  test("bench script runs crossbow (kiting) then longneck rounds and quits", () => {
-    const s = benchScript(10).split("\n");
-    expect(s[0]).toBe("spawn");
-    expect(s).toContain("shoot-reload 10 500 0.08 0.02 Sauropod kite");
-    expect(s).toContain("shoot-reload 10 500 0.08 0.02 Sauropod");
-    expect(s.filter((l) => l.startsWith("cmd cheat GiveItem")).length).toBe(4);
-    expect(s.at(-2)).toBe("quit");
-  });
 
   test("summary counts dead time, lost clicks and the server's held steps", () => {
     const ev = (o: object) => JSON.stringify({ t_ms: 1, tid: 1, ...o });

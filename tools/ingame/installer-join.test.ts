@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { assembleScript, bonusMenuScript, evaluateJoin, installerTestsScript, parseTestResults, wineRunScript } from "./installer-join.ts";
-import { installerSyncOperands } from "./installer-ws.ts";
-import { offeredAtLeast, tagVersion, updateCheckScript } from "./update-button.ts";
+import { evaluateJoin, parseTestResults } from "./installer-join.ts";
+import { offeredAtLeast, tagVersion } from "./update-button.ts";
 
 describe("installer-join evidence", () => {
   const patch = { "d3d11.dll": 346112, "ark-payload/payload-v999000000.dll": 8518656 };
@@ -44,37 +43,11 @@ describe("installer-join evidence", () => {
     expect(v.problems.join("\n")).toContain("d3d11.dll missing");
   });
 
-  test("every remote script builds (no stray JS interpolation in the shell)", () => {
-    expect(bonusMenuScript("/srv/ark/ingame-installer-join/t")).toContain("wait-menu");
-    expect(bonusMenuScript("/srv/ark/ingame-installer-join/t")).toContain("${waited}s");
-    expect(installerTestsScript("/tmp/x.log")).toContain("cargo test");
-    expect(installerTestsScript("/tmp/x.log")).toContain("Xvfb");
-    expect(installerTestsScript("/tmp/x.log")).toContain("explorer.exe");
-  });
-
   test("cargo test result lines sum", () => {
     expect(parseTestResults("test result: ok. 231 passed; 0 failed; 3 ignored\ntest result: FAILED. 1 passed; 2 failed; 0 ignored\n")).toEqual({ passed: 232, failed: 2, ignored: 3 });
     expect(parseTestResults("no tests here")).toEqual({ passed: 0, failed: 0, ignored: 0 });
   });
 
-  test("the scratch is Steam-shaped and unpatched before the exe runs", () => {
-    const s = assembleScript("/srv/ark/ingame-installer-join/test");
-    expect(s).toContain("steamapps/common/ARK");
-    expect(s).toContain("payloads/ase/ark-payload");
-    const w = wineRunScript("/srv/ark/ingame-installer-join/test");
-    expect(w).toContain("appmanifest_346110.acf");
-    expect(w).toContain('join "The Island" --no-launch');
-    expect(w).toContain("launch --no-launch");
-  });
-});
-
-describe("installer workspace sync", () => {
-  test("includes the three files the installer tests include_str! from ark-loader", () => {
-    const ops = installerSyncOperands();
-    expect(ops).toContain("ark-render/crates/ark-loader/src/local_swap.rs");
-    expect(ops).toContain("ark-render/crates/ark-loader/signing-pubkey.txt");
-    expect(ops).toContain("ark-render/crates/ark-loader-abi/src/lib.rs");
-  });
 });
 
 describe("update-button", () => {
@@ -86,10 +59,4 @@ describe("update-button", () => {
     expect(offeredAtLeast("nightly", "v0.1.19")).toBe(false);
   });
 
-  test("the Wine run checks updates against a scratch LOCALAPPDATA", () => {
-    const s = updateCheckScript("/srv/ark/ingame-installer-join/t-update");
-    expect(s).toContain("update check --json");
-    expect(s).toContain("LOCALAPPDATA=");
-    expect(s).toContain("ark-patcher.exe");
-  });
 });

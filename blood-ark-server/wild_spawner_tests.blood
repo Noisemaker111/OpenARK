@@ -68,6 +68,7 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     srv.wild.enabled = true
 }
 
+@tag("game-files")
 test "the island's cooked zone managers load with their tables, volumes and desired numbers" {
     provide { std.sys.Host } {
     let srv = ArkServer.new("Zones", "TheIsland", 7777u16, spawn_dino_herd(1u64))
@@ -90,6 +91,7 @@ test "the island's cooked zone managers load with their tables, volumes and desi
     }
 }
 
+@tag("game-files")
 test "a cleared spawn zone refills on its interval and sleeps until a survivor nears" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -220,6 +222,7 @@ priv fn spawn_flat_ground(mut srv: ArkServer, origin: Vec3) {
     srv.collision.terrain_origin = origin
 }
 
+@tag("game-files")
 test "spawned wild dinos are saved, and the restarted server counts them instead of doubling the zone" {
     provide { std.sys.Host } {
     let played = try {

@@ -10,6 +10,7 @@ priv fn boss_tribute_of(srv: ArkServer, stem: str) -> u64 {
     0u64
 }
 
+@tag("game-files")
 test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother in the cooked arena and returns" {
     provide { std.sys.Host } {
         let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

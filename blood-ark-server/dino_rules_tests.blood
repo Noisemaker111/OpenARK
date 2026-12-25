@@ -1,6 +1,7 @@
 /// Cooked taming, food and torpor rules across every dino Blueprint in the read-only content.
 namespace blood_ark_server
 
+@tag("game-files")
 test "every cooked dino class yields taming rules from its own Blueprint chain" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -28,6 +29,7 @@ test "every cooked dino class yields taming rules from its own Blueprint chain" 
     }
 }
 
+@tag("game-files")
 test "cooked affinity, torpor and food numbers match the dumped Blueprints" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -56,6 +58,7 @@ priv fn food_of(foods: Vec<DinoFood>, kind: u16) -> f32 {
     0.0f32
 }
 
+@tag("game-files")
 test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and forgets when it wakes" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("TameRules", "TheIsland", 0u16, spawn_dino_herd(1u64))
@@ -103,6 +106,7 @@ priv fn step_until_bites(mut srv: ArkServer, bites: u32) -> bool {
     false
 }
 
+@tag("game-files")
 test "over UDP a survivor freezes a tame in a cryopod, throws it out and gets the same creature back" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

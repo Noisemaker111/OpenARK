@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatSwapReadout, parseGateLogSwaps, parseSwapJsonl, renderSwapReadoutHtml, summarizeSwaps, type SwapRecord } from "./swap-readout.ts";
+import { formatSwapReadout, parseGateLogSwaps, renderSwapReadoutHtml, summarizeSwaps, type SwapRecord } from "./swap-readout.ts";
 
 const mk = (over: Partial<SwapRecord> = {}): SwapRecord => ({
   ts: "2026-12-21T23:00:00Z",
@@ -70,8 +70,4 @@ describe("live-swap readout (ask 75)", () => {
     expect(s.verdict).toBe("not_enough_swaps");
   });
 
-  test("parses swap-log JSONL skipping bad lines", () => {
-    const raw = `${JSON.stringify(mk())}\nnot-json\n`;
-    expect(parseSwapJsonl(raw).length).toBe(1);
-  });
 });

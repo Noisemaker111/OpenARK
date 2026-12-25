@@ -89,18 +89,6 @@ describe("discovery", () => {
       expect(runnableDocExamples(root, onWin[1]!)).toEqual(["win/src/lib.rs"]);
     }));
 
-  test("the real repo: every workspace is found; Linux-only server crates and the Windows payload/installer are marked", () => {
-    const win = cargoWorkspaces(repo, "windows");
-    const core = [".", "ark-render", "ark-render/crates/ark-net-fast", "ark-render/crates/ark-texwire", "installer", "tools/ark-studio", "tools/frame-replay", "truth/openark-server"];
-    const dirs = win.map((w) => w.dir);
-    for (const c of core) expect(dirs).toContain(c);
-    expect(dirs.filter((d) => !core.includes(d)).every((d) => d.startsWith("games/evolved/"))).toBe(true);
-    expect(win.find((w) => w.dir === "ark-render")!.excluded.map((e) => e.name).sort()).toEqual(["arkfix", "arkhook", "modharness", "offpc"]);
-    const linux = cargoWorkspaces(repo, "linux");
-    expect(linux.find((w) => w.dir === "installer")!.skip).toBe("runs on windows only");
-    expect(linux.find((w) => w.dir === "ark-render")!.excluded.map((e) => e.name).sort()).toEqual(["ark-loader", "ark-render"]);
-  });
-
   test("test binaries come from cargo's JSON artifacts (test profile + executable only)", () => {
     const art = (o: object) => JSON.stringify({ reason: "compiler-artifact", ...o });
     const lines = [

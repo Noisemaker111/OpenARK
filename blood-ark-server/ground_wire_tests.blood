@@ -6,6 +6,7 @@ priv fn held(inv: Option<ActorInventory>, kind: u16) -> u32 {
     if inv is .Some(v) { v.count_kind(kind) } else { 0u32 }
 }
 
+@tag("game-files")
 test "over UDP a dropped stack lies on the ground until used, and a compost bin turns dung into compost" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -119,6 +120,7 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
     }
 }
 
+@tag("game-files")
 test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDamage, and a survivor's level-up adds the cooked amounts" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

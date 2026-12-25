@@ -1,6 +1,7 @@
 /// Cooked behaviour across every dino Blueprint, herd reactions, and whistle orders.
 namespace blood_ark_server
 
+@tag("game-files")
 test "every cooked dino class yields behaviour from its own Blueprint and AI controller" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -32,6 +33,7 @@ test "every cooked dino class yields behaviour from its own Blueprint and AI con
     }
 }
 
+@tag("game-files")
 test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -117,6 +119,7 @@ test "stock order values: cycle distance, passive flee, move and attack-target a
     assert gp.ai_state[1] == AI_STATE_FLEE
 }
 
+@tag("game-files")
 test "damage builds aggro that packmates share by distance and that fades; a Raptor weighs its cooked attacks" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -180,6 +183,7 @@ test "hurting a survivor brings their nearby neutral tames down on the attacker,
     assert gp.aggro[5].of(6i32) == 0.0f32
 }
 
+@tag("game-files")
 test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; killed in the air it falls" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -220,6 +224,7 @@ test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; 
     }
 }
 
+@tag("game-files")
 test "a hit animal starts and its packmates only when their controller cooks it; montages come from its Blueprint" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")

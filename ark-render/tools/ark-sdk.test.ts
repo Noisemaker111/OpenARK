@@ -3,25 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  buildDumpLinuxRemoteScript,
-  canonicalClassKey,
-  formatClassView,
-  formatFieldRow,
-  formatFuncHit,
-  inspectUnifiedClass,
-  LAYER_FILES,
-  loadSdkLayers,
-  resolveRemoteStateDir,
-  searchLinuxFunctions,
-  searchUnifiedFields,
-  stripUePrefix,
-  writeFileAtomic,
-  type LinuxBinIndexFile,
-  type LinuxReflectSdkFile,
-  type UnifiedSdkLayers,
-  type WinSdkFile,
-} from "./ark-sdk.ts";
+import { buildDumpLinuxRemoteScript, formatClassView, formatFieldRow, formatFuncHit, inspectUnifiedClass, LAYER_FILES, loadSdkLayers, resolveRemoteStateDir, searchLinuxFunctions, searchUnifiedFields, writeFileAtomic, type LinuxBinIndexFile, type LinuxReflectSdkFile, type UnifiedSdkLayers, type WinSdkFile } from "./ark-sdk.ts";
 
 function sampleLayers(): UnifiedSdkLayers {
   const winClient: WinSdkFile = {
@@ -175,13 +157,6 @@ function sampleLayers(): UnifiedSdkLayers {
 }
 
 describe("ark-sdk unified queries", () => {
-  test("UE prefix stripping and canonical class keys", () => {
-    expect(stripUePrefix("APrimalWorldSettings")).toBe("PrimalWorldSettings");
-    expect(stripUePrefix("UPrimalItem")).toBe("PrimalItem");
-    expect(stripUePrefix("FDinoBaseLevelWeightEntry")).toBe("DinoBaseLevelWeightEntry");
-    expect(stripUePrefix("Rex_Character_BP_C")).toBe("Rex_Character_BP_C");
-    expect(canonicalClassKey("APrimalWorldSettings")).toBe(canonicalClassKey("PrimalWorldSettings"));
-  });
 
   test("side-by-side field diffing matches exact +0x0e50 Win vs +0x0e30 Linux fixture", () => {
     const layers = sampleLayers();

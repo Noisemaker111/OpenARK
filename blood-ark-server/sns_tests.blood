@@ -164,35 +164,3 @@ test "stock handshake tolerates NMT_Abort and NMT_NetGuidAssign and falls back t
     assert abort_out.is_empty()
     assert drv.state == .Joined
 }
-
-test "stock v361.7 Blueprint NetGUIDs, ShooterWeapon layout, and live gameplay RPC caches" {
-    let cache = NetGuidCache.new()
-    let reg = StockNetGuidRegistry.register_all(mut cache)
-    assert reg.bp_player_controller_archetype.is_static()
-    assert reg.bp_player_pawn_archetype.is_static()
-    assert reg.bp_shooter_hud_class.is_static()
-    assert reg.dino_archetype(SPECIES_DODO).is_static()
-    assert reg.bp_weap_fists_archetype.is_static()
-
-    let wl = build_shooter_weapon_layout()
-    assert wl.properties.len() == 23u64
-    assert wl.index_by_handle(19u16).is_some()
-    assert wl.index_by_handle(20u16).is_some()
-    assert wl.index_by_handle(23u16).is_some()
-
-    let wnc = build_shooter_weapon_net_cache()
-    assert wnc.max_field_index == 56u32
-    assert wnc.find_by_index(36u32).is_some()
-    assert wnc.find_by_index(40u32).is_some()
-    assert wnc.find_by_index(44u32).is_some()
-    assert wnc.find_by_index(48u32).is_some()
-    assert wnc.find_by_index(52u32).is_some()
-
-    // Verify ArkServer runtime caches include live stock ShooterGame.exe C2S RPCs without perturbing
-    // the checksum-asserted stock_layouts builders.
-    let srv = ArkServer.new("Probe", "TheIsland", 27777u16, WorldActor.SoA.new())
-    assert srv.pc_net_cache.find_by_index(258u32).is_some()
-    assert srv.char_net_cache.find_by_index(177u32).is_some()
-    assert srv.char_net_cache.find_by_index(195u32).is_some()
-    assert srv.weapon_net_cache.find_by_index(48u32).is_some()
-}

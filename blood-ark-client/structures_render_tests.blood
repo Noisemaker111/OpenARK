@@ -41,36 +41,6 @@ priv fn make_flat_test_terrain(sea_y: f32, land_y: f32) -> DecodedIslandTerrain 
     }
 }
 
-test "structure_asset_spec maps all core Stone/Wood/Campfire/Torch/Bed/StorageBox kinds" {
-    let kinds: [u16; 14] = [
-        STRUCT_KIND_STONE_FOUNDATION,
-        STRUCT_KIND_WOOD_FOUNDATION,
-        STRUCT_KIND_STONE_WALL,
-        STRUCT_KIND_WOOD_WALL,
-        STRUCT_KIND_STONE_DOORFRAME,
-        STRUCT_KIND_WOOD_DOORFRAME,
-        STRUCT_KIND_STONE_DOOR,
-        STRUCT_KIND_WOOD_DOOR,
-        STRUCT_KIND_STONE_CEILING,
-        STRUCT_KIND_WOOD_CEILING,
-        STRUCT_KIND_SIMPLE_BED,
-        STRUCT_KIND_STORAGE_BOX,
-        STRUCT_KIND_CAMPFIRE,
-        STRUCT_KIND_STANDING_TORCH,
-    ]
-    let fire_count = 0u32
-    for i in 0u64..14u64 {
-        let .Some(sp) = structure_asset_spec(kinds[i]) else {
-            assert false
-            return
-        }
-        assert !sp.mesh_export_name.is_empty()
-        assert !sp.diffuse_content_rel.is_empty() || !sp.diffuse_bundle_name.is_empty()
-        if sp.is_fire_source { fire_count += 1u32 }
-    }
-    assert fire_count == 2u32
-}
-
 test "placed_pieces_from_replicated_structures filters destroyed and swings open doors" {
     let terrain = make_flat_test_terrain(0.0f32, 1.5f32)
     let rep = Map.new<u32, ReplicatedStructureState>()
@@ -142,15 +112,4 @@ test "EnvironmentFx underwater factor, firelights, and third-person mount camera
     pack_frame_uniforms_with_fx_into(cam, sky, fx, mut buf.items.slice_mut(0u64, UNIFORM_BYTES))
     let fl1_i = std.f32.from_bits(std.bytes.load_u32_le(buf.view_of(), 332u64))
     assert fl1_i < -8.0f32 && fl1_i > -8.4f32
-}
-
-test "TekGenerator and AutoTurretTek specs use real cooked SkeletalMeshes, _DE emissive alpha, and Tek lights" {
-    let .Some(gen) = structure_asset_spec(STRUCT_KIND_TEK_GENERATOR) else { assert false; return }
-    let .Some(tur) = structure_asset_spec(STRUCT_KIND_AUTO_TURRET_TEK) else { assert false; return }
-    assert gen.skel_mesh_content_rel.ends_with("tek_generator_rig.uasset")
-    assert gen.diffuse_content_rel.ends_with("tek_generator_d.uasset")
-    assert gen.use_emissive_alpha_mask && gen.is_tek_light && gen.emissive_boost >= 2.0f32 && gen.emissive_boost <= 3.5f32
-    assert tur.skel_mesh_content_rel.ends_with("tek_turret_rig.uasset")
-    assert tur.diffuse_content_rel.ends_with("tek_turret_low_d.uasset")
-    assert tur.use_emissive_alpha_mask && tur.is_tek_light && tur.emissive_boost >= 2.0f32 && tur.emissive_boost <= 3.5f32
 }

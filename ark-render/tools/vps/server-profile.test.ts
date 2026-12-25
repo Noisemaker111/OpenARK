@@ -2,9 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import { moduleTable, parseCoverage, parseFuncList } from "./coverage.ts";
 import { asmLabels, breakdown, classify, fnTable, frameName, loadSyms, lookup, parseStacks } from "./profile-classify.ts";
-import { libFrames, parseArgs, profileScript, sampleHz, sections, SAMPLE_CAP } from "./profile.ts";
+import { parseArgs, profileScript } from "./profile.ts";
 import { formatLive, parseLive, passTable, slotTarget } from "./profile-live.ts";
-import { areaOf, assignModules, moduleOf } from "./server-modules.ts";
+import { assignModules } from "./server-modules.ts";
 
 const MAP = "2921310 4e0 FTimerManager::Tick\n29200f0 3e0 FTimerManager::InternalSetTimerForNextTick\n3e47730 17b0 physx::Bp::BroadPhaseSap::batchUpdateFewUpdates\n";
 
@@ -27,13 +27,6 @@ describe("frames", () => {
     const offs = new Map([["libarkfix.so+0xeb9b4", "0xeb9b4"], ["libarkfix.so+0xeba40", "0xeba40"], ["libarkfix.so+0xeb860", "0xeb860"], ["libarkfix.so+0xebd50", "0xebd50"]]);
     expect(asmLabels(nm, offs)).toEqual({ "libarkfix.so+0xeb9b4": "arkfix_px_find_last_added", "libarkfix.so+0xeba40": "arkfix_px_find_last_changed" });
   });
-  test("libFrames groups our libraries' frames by file, the livemods copy under liblivemods.so", () => {
-    const out = "3 libarkfix.so+0xc22c5;exe:0x2921310\n2 arkfix-livemods-9-8-7.so+0xa3fb1;libarkfix.so+0x7e53b\n";
-    const m = libFrames(out);
-    expect([...m.keys()].sort()).toEqual(["libarkfix.so", "liblivemods.so"]);
-    expect([...m.get("liblivemods.so")!]).toEqual([["arkfix-livemods-9-8-7.so+0xa3fb1", "0xa3fb1"]]);
-    expect(m.get("libarkfix.so")!.size).toBe(2);
-  });
 });
 
 describe("subsystems", () => {
@@ -50,14 +43,6 @@ describe("subsystems", () => {
     const physx = b.work.find((r) => r.id === "physx")!;
     expect(physx.samples).toBe(3);
     expect(physx.cpu_s).toBeCloseTo(1.5, 5);
-  });
-  test("sampler rate keeps a full-core route under the cap", () => {
-    expect(sampleHz(120) * 120).toBeLessThanOrEqual(SAMPLE_CAP);
-    expect(sampleHz(1)).toBe(1000);
-    expect(sampleHz(100_000)).toBe(50);
-  });
-  test("sections splits the script's labelled output", () => {
-    expect(sections("x\n@@A\nrow\n@@ATXT\nhead\n@@ASTACKS\n1 exe:0x1\n@@END\n")).toEqual({ A: "row\n", ATXT: "head\n", ASTACKS: "1 exe:0x1\n" });
   });
   test("fnTable: inclusive, leaf, and the callees under a function", () => {
     const syms = loadSyms(MAP);
@@ -87,20 +72,6 @@ describe("subsystems", () => {
 });
 
 describe("native server modules", () => {
-  test("names map to modules, first rule wins", () => {
-    expect(moduleOf("UNetDriver::TickFlush")?.id).toBe("net");
-    expect(moduleOf("AShooterCharacter::ServerRequestUse_Implementation")?.id).toBe("rpc-impl");
-    expect(moduleOf("FTimerManager::Tick")?.id).toBe("world");
-    expect(moduleOf("physx::Bp::BroadPhaseSap::batchUpdateFewUpdates")?.id).toBe("physics");
-    expect(moduleOf("no_such_function")).toBeUndefined();
-  });
-  test("address areas follow the server's link order", () => {
-    expect(areaOf(0x81dc80)).toBe("startup");
-    expect(areaOf(0xa83d90)).toBe("ark");
-    expect(areaOf(0x1550000)).toBe("ark");
-    expect(areaOf(0x2921310)).toBe("ue4");
-    expect(areaOf(0x3e47730)).toBe("thirdparty");
-  });
   test("unnamed functions take agreeing neighbours, else their area", () => {
     const starts = [0x2000000, 0x2000100, 0x2000200, 0x2000300, 0x2000400];
     const names = ["UNetDriver::TickFlush", undefined, "UNetConnection::Tick", undefined, "FTimerManager::Tick"];

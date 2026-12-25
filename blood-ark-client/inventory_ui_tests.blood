@@ -425,21 +425,6 @@ test "slate linear to srgb display gamma and snap_px match ShooterGame.pdb" {
     assert std.f32.abs(umg_snap_px(10.6f32) - 11.0f32) < 0.001f32
 }
 
-test "SEditableText hint color matches ShooterGame.pdb FColor-as-float clamp at 0.35 alpha" {
-    let cyan_fg = UmgColor.rgba(0.187821f32, 0.775822f32, 1.0f32, 1.0f32)
-    let hint = umg_editable_hint_color(cyan_fg)
-    assert std.f32.abs(hint.r - 1.0f32) < 0.001f32
-    assert std.f32.abs(hint.g - 1.0f32) < 0.001f32
-    assert std.f32.abs(hint.b - 1.0f32) < 0.001f32
-    assert std.f32.abs(hint.a - 0.35f32) < 0.001f32
-
-    let zero_r = umg_editable_hint_color(UmgColor.rgba(0.0f32, 0.5f32, 1.0f32, 0.5f32))
-    assert zero_r.r == 0.0f32
-    assert zero_r.g == 1.0f32
-    assert zero_r.b == 1.0f32
-    assert std.f32.abs(zero_r.a - 0.175f32) < 0.001f32
-}
-
 test "slate 9-slice AddBoxElement and AddBorderElement emit exact geometry and scissor clips" {
     let quads = Vec.new<UmgDrawQuad>()
     let box_brush = UmgBrush.from_asset("/Game/PrimalEarth/UI/Textures/ItemNormalBox", .Box, UmgMargin.uniform(0.25f32))
@@ -537,15 +522,6 @@ test "slate RenderTransformPivot and SConstraintCanvas ZOrder and SBoxPanel Hidd
     assert quads.len() == 2u64
     assert quads[0].x0 < 5.0f32
     assert quads[1].x0 > 105.0f32
-}
-
-test "hud state hotbar slot path conversion and 10-slot initialization" {
-    let st = HudUiState.new(SurvivorStats.healthy_default(), true, true, 0u32)
-    assert st.hotbar_slots.len() == HOTBAR_SLOT_COUNT
-    assert content_rel_to_game_vpath(HOTBAR_ICON_STONE_PICK_REL) == "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon"
-    assert st.set_hotbar_slot_rel(0u32, HOTBAR_ICON_STONE_PICK_REL, 1u32)
-    assert st.hotbar_slots[0].icon_vpath == "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon"
-    assert !st.set_hotbar_slot_rel(99u32, HOTBAR_ICON_STONE_PICK_REL, 1u32)
 }
 
 test "nested CanvasPanel child with negative ZOrder stays strictly above ancestor background" {

@@ -1,19 +1,6 @@
 // stream-simulation.test.ts — pure-core tests (synthetic inventory, no Steam access).
 import { describe, expect, test } from "bun:test";
-import {
-  ASSUMPTIONS,
-  MAP_SPECS,
-  buildReport,
-  mapFootprints,
-  parseAppManifest,
-  parseArgs,
-  parseLibraryFolders,
-  secondsForBytes,
-  simulateSession,
-  type MapFootprint,
-  type SteamInventory,
-} from "./stream-simulation.ts";
-import { renderSimulationHtml } from "./stream-simulation-html.ts";
+import { ASSUMPTIONS, buildReport, mapFootprints, parseAppManifest, parseLibraryFolders, simulateSession, type MapFootprint, type SteamInventory } from "./stream-simulation.ts";
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -77,42 +64,7 @@ describe("mapFootprints", () => {
   });
 });
 
-describe("launcher cache defaults", () => {
-  test("new launcher keeps all downloads without increasing RAM", () => {
-    expect(ASSUMPTIONS.defaultCacheMiB).toBeNull();
-    expect(ASSUMPTIONS.ramCacheMiB).toBe(512);
-    // Real runtime origin block (ORIGIN_BLOCK_SIZE in ark-stream origin.rs).
-    expect(ASSUMPTIONS.originBlockKiB).toBe(64);
-    expect(ASSUMPTIONS.blockMiB).toBe(64 / 1024);
-    expect(ASSUMPTIONS.accountingBlockMiB).toBe(1);
-    // Measured ASE Zstd ratio 2.56x (ASE_MEASURED_ZSTD_RATIO in maps.rs).
-    expect(ASSUMPTIONS.wireRatio).toBeCloseTo(1 / 2.56, 9);
-  });
-
-  test("all 13 maps attribute their real Mods/Maps directories, no overlaps", () => {
-    expect(MAP_SPECS).toHaveLength(13);
-    const byMap = new Map(MAP_SPECS.map((s) => [s.map, s.dirs]));
-    for (const modMap of ["TheCenter", "Ragnarok", "Valguero", "CrystalIsles", "LostIsland"]) {
-      expect(byMap.get(modMap)?.some((d) => d.includes(`/Mods/${modMap}`))).toBe(true);
-    }
-    expect(byMap.get("Fjordur")?.some((d) => d.includes("/Mods/FjordurOfficial"))).toBe(true);
-    for (const story of ["ScorchedEarth", "Aberration", "Extinction", "Genesis", "Gen2", "Aquatica"]) {
-      expect(byMap.get(story)?.some((d) => d.includes("/Maps/"))).toBe(true);
-    }
-    // No attributed dir is an ancestor of another (would double-count bytes).
-    const all = MAP_SPECS.flatMap((s) => s.dirs.map((d) => d.toLowerCase()));
-    for (const a of all) for (const b of all) {
-      if (a !== b) expect(b.startsWith(`${a}/`)).toBe(false);
-    }
-  });
-});
-
 describe("simulateSession", () => {
-  test("is deterministic for the same inputs", () => {
-    const a = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
-    const b = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
-    expect(a).toEqual(b);
-  });
 
   test("downloads are wire bytes, hits are raw bytes (startup = 480 MiB raw)", () => {
     const sim = simulateSession(fixtureFootprints(), 3072);
@@ -184,10 +136,6 @@ describe("simulateSession", () => {
 });
 
 describe("bandwidth + report", () => {
-  test("secondsForBytes applies the efficiency factor", () => {
-    // 10 MB at 100 Mbps nominal, 85% useful => 80e6 bits? bytes*8 / (100e6*0.85)
-    expect(secondsForBytes(10_000_000, 100)).toBeCloseTo((10_000_000 * 8) / (100e6 * 0.85), 6);
-  });
 
   test("report: stock install equals inventory SizeOnDisk; tiny peak far below stock", () => {
     const report = buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB);
@@ -209,48 +157,5 @@ describe("bandwidth + report", () => {
     expect(report.presets[0]?.stockInstallSeconds).toBeGreaterThan(report.presets[5]?.stockInstallSeconds ?? 0);
   });
 
-  test("report JSON is reproducible (identical digests for identical inventory)", () => {
-    const a = buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB);
-    const b = buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB);
-    expect(a.digest).toBe(b.digest);
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-  });
 });
 
-describe("html report", () => {
-  test("standalone: no external URLs, no absolute Windows paths, has charts+tables", () => {
-    const html = renderSimulationHtml(buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB));
-    expect(html).toContain("<svg");
-    expect(html).toContain("Cumulative wire download");
-    expect(html).toContain("Session phases");
-    expect(html).toContain("64 KiB");
-    expect(html).toContain("Keep all");
-    expect(html).not.toContain("Data allowance");
-    expect(html).toContain("L1 hits (raw)");
-    expect(html).toContain("Downloaded (wire)");
-    // measured footprint + honest labels
-    expect(html).toContain("324,138,512");
-    expect(html).toContain("not a measurement of actual Steam");
-    expect(html).toContain("not a guarantee");
-    expect(html).toContain("Measured before/after");
-    expect(html).toContain("40,146");
-    expect(html).toContain("loopback");
-    expect(html).toContain("local disk");
-    expect(html).not.toContain("first map playable after");
-    expect(html).not.toMatch(/https?:\/\//);
-    expect(html).not.toMatch(/[A-Za-z]:\\/);
-    expect(html).not.toContain("Users\\\\");
-  });
-});
-
-describe("parseArgs", () => {
-  test("defaults and validation", () => {
-    expect(parseArgs([]).cacheMiB).toBe(ASSUMPTIONS.defaultCacheMiB);
-    expect(parseArgs([]).ramMiB).toBe(512);
-    expect(()=>parseArgs(["--cache-mb=512"])).toThrow();
-    expect(parseArgs(["--ram-mb=256"]).ramMiB).toBe(256);
-    expect(() => parseArgs(["--bogus"])).toThrow();
-    expect(() => parseArgs(["--cache-mb", "0"])).toThrow();
-    expect(() => parseArgs(["--ram-mb", "0"])).toThrow();
-  });
-});

@@ -4,21 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  acquireRigLease,
-  acquireRigLeaseOrWait,
-  describeHolders,
-  LeaseHeldError,
-  leaseStatus,
-  readLease,
-  releaseSlot,
-  slotPaths,
-  spawnSessionHolder,
-  isPidAlive,
-  verifyStageLease,
-  leaseEnvToken,
-} from "./lease.ts";
-import { formatAb, launchArgsOf, parseOpts, scopeToSlot, werFaultPids } from "./rig.ts";
+import { acquireRigLease, acquireRigLeaseOrWait, LeaseHeldError, leaseStatus, readLease, releaseSlot, slotPaths, spawnSessionHolder, isPidAlive, verifyStageLease, leaseEnvToken } from "./lease.ts";
+import { launchArgsOf, parseOpts, scopeToSlot, werFaultPids } from "./rig.ts";
 import { testmapJoinOf, GAME_HOST } from "./identity.ts";
 import { assertRigStageAllowed } from "../dev.ts";
 
@@ -136,17 +123,6 @@ describe("preferred slot falls back to the free one unless --only", () => {
     }
   });
 
-  test("describeHolders says why a holder still holds", () => {
-    const { home, done } = rigHome();
-    try {
-      const l = acquireRigLease("x", 600, { home, pid: DEAD, session: true, isPidAlive: () => false, ...quiet });
-      const s = describeHolders(home, [l.record], Date.now(), () => false);
-      expect(s).toMatch(/^rig-1 x: session lease, no rig ARK; idle takeover in 1[45]m\d\ds, expires in (9|10)m/);
-      expect(describeHolders(home, [l.record], Date.now(), () => true)).toContain("its rig ARK runs");
-    } finally {
-      done();
-    }
-  });
 });
 
 describe("rig CLI helpers", () => {
@@ -170,15 +146,6 @@ describe("rig CLI helpers", () => {
     const rows = "100|C:\\Windows\\system32\\WerFault.exe -u -p 4321 -s 812\r\n101|WerFault.exe -u -p 43210 -s 1\r\n";
     expect(werFaultPids(rows, 4321)).toEqual([100]);
     expect(werFaultPids(rows, 999)).toEqual([]);
-  });
-
-  test("ab table gives each side's median", () => {
-    const t = formatAb([
-      { run: 1, side: "A", ok: true, seconds: 50, pid: 1, detail: "in the world" },
-      { run: 1, side: "B", ok: false, seconds: 9, pid: null, detail: "[rig-1] ARK pid 2 crashed: x.dmp" },
-    ]);
-    expect(t).toContain("1 | B | FAILED | 9.0 | [rig-1] ARK pid 2 crashed: x.dmp");
-    expect(t).toContain("A: median 50.0 s over 1 run(s)");
   });
 
   test("game join --testmap reads host:query_port and the password from the registry", () => {

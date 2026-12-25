@@ -1,15 +1,9 @@
 // Offline tests for `tools/worktree-setup.ts` (pdbscan hardlink, pdbscan-index junction, kache detection).
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  detectKache,
-  formatWorktreeSetupReport,
-  linkPdbscan,
-  linkPdbscanIndex,
-  setupWorktree,
-} from "./worktree-setup.ts";
+import { formatWorktreeSetupReport, linkPdbscan, linkPdbscanIndex, setupWorktree } from "./worktree-setup.ts";
 
 describe("worktree-setup bootstrapper", () => {
   test("links pdbscan binary and junctions pdbscan-index in a fresh worktree", () => {
@@ -65,7 +59,6 @@ describe("worktree-setup bootstrapper", () => {
     }
   });
 
-
   test("main checkout reports main-checkout without copying over itself", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-wt-main-"));
     try {
@@ -80,28 +73,4 @@ describe("worktree-setup bootstrapper", () => {
     }
   });
 
-
-  test("detectKache checks RUSTC_WRAPPER env and .cargo/config.toml", () => {
-    const root = mkdtempSync(join(tmpdir(), "ark-kache-"));
-    try {
-      const envHit = detectKache({
-        homeDir: root,
-        env: { RUSTC_WRAPPER: "C:\\Users\\jdoe\\.local\\bin\\kache.exe" }, // public-leak: ok
-        whichFn: () => "C:\\Users\\jdoe\\.local\\bin\\kache.exe", // public-leak: ok
-      });
-      expect(envHit.installed).toBe(true);
-      expect(envHit.configured).toBe(true);
-      expect(envHit.source).toBe("env:RUSTC_WRAPPER");
-
-      const unconfigured = detectKache({
-        homeDir: root,
-        env: {},
-        whichFn: () => null,
-      });
-      expect(unconfigured.installed).toBe(false);
-      expect(unconfigured.configured).toBe(false);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 });

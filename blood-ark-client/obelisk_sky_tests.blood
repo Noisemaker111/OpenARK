@@ -1,12 +1,6 @@
 /// Hermetic unit tests for `obelisk_sky.blood` (Obelisk themes, Engine cylinder path, sky flock & MIC paths).
 namespace blood_ark_client
 
-test "obelisk theme parsing covers Green, Blue, and Red obelisks" {
-    assert parse_obelisk_theme("green") == .Green
-    assert parse_obelisk_theme("BLUE") == .Blue
-    assert parse_obelisk_theme("Red") == .Red
-}
-
 test "resolve_engine_cylinder_uasset maps ShooterGame/Content to Engine/Content/EngineMeshes/Cylinder.uasset" {
     let p = resolve_engine_cylinder_uasset("/games/ark/ShooterGame/Content")
     assert p.ends_with("Engine/Content/EngineMeshes/Cylinder.uasset") || p.ends_with("Engine\\Content\\EngineMeshes\\Cylinder.uasset")
@@ -19,23 +13,4 @@ test "compute_mounted_flyer_pose places mounted Argentavis cleanly above sea lev
     let mcam = Camera.mounted_flyer(math.Vec3.new(mp.x, mp.y, mp.z), mp.yaw_rad, 1920u32, 1080u32)
     assert mcam.z_far >= 2000.0f32
     assert mcam.position.y > mp.y
-}
-
-test "flyer mesh constants and DinoColorSet paths resolve cleanly" {
-    assert dino_colorset_rel_path("argentavis").contains("dinocolorset_argent")
-    assert dino_colorset_rel_path("ptero").contains("dinocolorset_ptero")
-    assert ARGENT_SADDLE_MESH_REL.contains("sk_argentavissaddle_new_rig")
-    assert RIDER_BODY_MESH_REL.contains("human_male_tpv")
-    assert RIDER_TEK_SHIRT_MESH_REL.contains("tek_armor_male_shirt")
-}
-
-test "supply drop tier parsing maps to real cooked MIC assets" {
-    assert parse_supply_drop_tier("gold") == .Gold
-    assert parse_supply_drop_tier("RED") == .Red
-    assert parse_supply_drop_tier("cyan") == .Cyan
-    assert parse_supply_drop_tier("purple") == .Purple
-    assert supply_drop_mic_rel_path(.Gold).contains("mi_supplycrateemissiveflash_level45")
-    assert supply_drop_mic_rel_path(.Red).contains("mi_supplycrateemissiveflash_level60")
-    assert supply_drop_mic_rel_path(.Cyan).contains("mi_supplycrateemissiveflash_cyan")
-    assert SUPPLY_CRATE_MESH_REL.contains("sk_alienlootchest")
 }

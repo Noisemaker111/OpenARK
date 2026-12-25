@@ -21,6 +21,7 @@ priv fn ground_count(inv: Option<ActorInventory>, kind: u16) -> u32 {
     if inv is .Some(v) { v.count_kind(kind) } else { 0u32 }
 }
 
+@tag("game-files")
 test "over UDP the grinder's Grind and GrindAllItems commands return the cooked share of each recipe" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -140,6 +141,7 @@ priv fn ark_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut p
     news
 }
 
+@tag("game-files")
 test "over UDP stacks and a tame go up to the ARK, are listed, come back once, and Element stays" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

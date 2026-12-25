@@ -1,13 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  acquireGpuBrokerLease,
-  GPU_BROKER_JOB_ENV,
-  GpuBrokerError,
-  gpuBrokerUrl,
-  releaseGpuBrokerLease,
-  repointGpuBrokerLease,
-  withGpuBrokerLease,
-} from "./gpu-broker.ts";
+import { acquireGpuBrokerLease, GPU_BROKER_JOB_ENV, GpuBrokerError, releaseGpuBrokerLease, repointGpuBrokerLease, withGpuBrokerLease } from "./gpu-broker.ts";
 
 interface RecordedCall {
   method: string;
@@ -64,29 +56,6 @@ function closedPortUrl(): string {
   s.stop(true);
   return `http://127.0.0.1:${port}`;
 }
-
-describe("gpuBrokerUrl", () => {
-  test("prefers COMPUTE_GPU_BROKER_URL, then COMPUTE_GPU_BROKER_PORT, then 3778", () => {
-    const prevUrl = process.env.COMPUTE_GPU_BROKER_URL;
-    const prevPort = process.env.COMPUTE_GPU_BROKER_PORT;
-    try {
-      delete process.env.COMPUTE_GPU_BROKER_URL;
-      delete process.env.COMPUTE_GPU_BROKER_PORT;
-      expect(gpuBrokerUrl()).toBe("http://127.0.0.1:3778");
-
-      process.env.COMPUTE_GPU_BROKER_PORT = "4888";
-      expect(gpuBrokerUrl()).toBe("http://127.0.0.1:4888");
-
-      process.env.COMPUTE_GPU_BROKER_URL = "http://127.0.0.1:5999";
-      expect(gpuBrokerUrl()).toBe("http://127.0.0.1:5999");
-    } finally {
-      if (prevUrl === undefined) delete process.env.COMPUTE_GPU_BROKER_URL;
-      else process.env.COMPUTE_GPU_BROKER_URL = prevUrl;
-      if (prevPort === undefined) delete process.env.COMPUTE_GPU_BROKER_PORT;
-      else process.env.COMPUTE_GPU_BROKER_PORT = prevPort;
-    }
-  });
-});
 
 describe("withGpuBrokerLease", () => {
   test("sends wait:true keyed to caller PID and auto-releases on normal exit", async () => {

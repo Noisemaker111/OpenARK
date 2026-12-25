@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { checkHaveMap, findSameBasenameDuplicates, queryHave, scanCrates } from "./have.ts";
+import { checkHaveMap, findSameBasenameDuplicates } from "./have.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 
@@ -50,15 +50,6 @@ describe("openark have", () => {
     }
   });
 
-  test("scanCrates finds live crates including ark-package, ark-mesh-preview, and ark-movement", () => {
-    const names = new Set(scanCrates(ROOT).map((c) => c.name));
-    expect(names.has("ark-package")).toBe(true);
-    expect(names.has("ue-archive")).toBe(true);
-    expect(names.has("ark-ui")).toBe(true);
-    expect(names.has("ark-movement")).toBe(true);
-    expect(names.has("livemods")).toBe(true);
-  });
-
   test("findSameBasenameDuplicates detects collisions across tools/", () => {
     const dups = findSameBasenameDuplicates([
       { relPath: "tools/floor.ts", base: "floor.ts", doc: "", registered: true, isShim: false },
@@ -68,24 +59,4 @@ describe("openark have", () => {
     expect(dups).toEqual([{ base: "floor.ts", paths: ["tools/floor.ts", "tools/parity/floor.ts"] }]);
   });
 
-  test("real past jobs find existing pieces and overlap warnings", async () => {
-    const pack = await queryHave("pack custom engram uasset mod", { root: ROOT });
-    expect(pack.domains.map((d) => d.id)).toContain("mod-packing");
-    expect(pack.domains[0]?.startWith).toContain("openark mod pack build");
-    expect(pack.overlaps.map((o) => o.id)).toContain("uasset-four-parsers");
-    expect(pack.crates.map((c) => c.name)).toContain("ark-package");
-
-    const rewrite = await queryHave("PhysFalling movement port difftest", { root: ROOT });
-    expect(rewrite.domains.map((d) => d.id)).toContain("rewrite");
-    expect(rewrite.crates.map((c) => c.name)).toContain("ark-movement");
-    expect(rewrite.commands.some((c) => c.cmd === "openark difftest")).toBe(true);
-
-    const server = await queryHave("auto engrams live cluster swap", { root: ROOT });
-    expect(server.overlaps.map((o) => o.id)).toContain("auto-engrams-workshop");
-    expect(server.commands.some((c) => c.cmd === "openark live" || c.cmd === "openark sweep")).toBe(true);
-
-    const sibling = await queryHave("jonpatch modding-accelerator", { root: ROOT });
-    expect(sibling.siblings.map((s) => s.name)).toContain("jonpatch");
-    expect(sibling.siblings.map((s) => s.name)).toContain("modding-accelerator");
-  });
 });

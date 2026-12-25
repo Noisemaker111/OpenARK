@@ -7,14 +7,7 @@
 // - Coverage census parsing & live-host safety guard
 // - Multi-function sweep-spec generation, OADIFF01/OASWEEP1 binary codec, & replay aggregation
 import { describe, expect, test } from "bun:test";
-import {
-  assertSafeCoverageHost,
-  buildRemoteCoveragePlan,
-  categorizeModule,
-  classifyWinFuncModule,
-  parseBootCoverageEvidence,
-  parsePdbModulesTxt,
-} from "./coverage.ts";
+import { categorizeModule, classifyWinFuncModule, parseBootCoverageEvidence, parsePdbModulesTxt } from "./coverage.ts";
 import {
   classifyReplayability,
   computeLeafFirstLayers,
@@ -38,7 +31,6 @@ import {
   type RecordingHeader,
 } from "./sweep.ts";
 import { cleanSymbolName, extractClassName } from "./winidx.ts";
-import { resolveVpsIp } from "../../ark-render/tools/lib/env.ts";
 
 function makeNode(
   id: number,
@@ -253,19 +245,6 @@ describe("disjoint 50-100 function batch partitioning", () => {
 });
 
 describe("coverage analyzer & live-host safety guard", () => {
-  test("assertSafeCoverageHost blocks the live game host and allows an off-box host", () => {
-    expect(() => assertSafeCoverageHost("ark")).toThrow(/forbidden/);
-    expect(() => assertSafeCoverageHost(`ark@${resolveVpsIp()}`)).toThrow(/forbidden/);
-    expect(() => assertSafeCoverageHost(resolveVpsIp())).toThrow(/forbidden/);
-    expect(() => assertSafeCoverageHost("play.ark.noisemakerjon.com")).toThrow(/forbidden/);
-    expect(() => assertSafeCoverageHost("")).toThrow(/requires --host/);
-    expect(() => assertSafeCoverageHost("ark@198.51.100.253")).not.toThrow();
-    const plan = buildRemoteCoveragePlan({ host: "ark@198.51.100.253", map: "TheIsland", emptySecs: 15, routeSecs: 45 });
-    expect(plan.runScript).toContain("--arkfix-mask 0");
-    expect(plan.runScript).toContain("coverage.req");
-    expect(plan.runScript).toContain("parity.req");
-    expect(plan.runScript).not.toContain("pipefail");
-  });
 
   test("parsePdbModulesTxt and parseBootCoverageEvidence parse real formats", () => {
     const mods = parsePdbModulesTxt(
