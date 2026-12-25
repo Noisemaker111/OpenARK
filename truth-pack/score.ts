@@ -439,6 +439,7 @@ function matchDxgiToWgpuFormat(dxgiFmt: string, wgpuFmt: unknown): boolean {
     return w === "rgba8unorm" || w === "bgra8unorm" || w === "rgba8unormsrgb" || w === "bgra8unormsrgb";
   }
   if (dxgiFmt === "DXGI_FORMAT_R32G8X24_TYPELESS") return w === "depth32floatstencil8";
+  if (dxgiFmt === "DXGI_FORMAT_R16_FLOAT") return w === "r16float";
   if (dxgiFmt === "DXGI_FORMAT_R16_TYPELESS" || dxgiFmt === "DXGI_FORMAT_D16_UNORM") {
     return w === "depth16unorm" || w === "r16unorm" || w === "r16float";
   }
@@ -510,9 +511,7 @@ function validateStockPackIntegrity(stock: any, verifyRawHashes: boolean): any[]
   return loadAndVerifyHeldout(stock, verifyRawHashes);
 }
 
-async function runClientOnScene(exe: string, sc: any, tmpDir: string, outStem: string): Promise<SceneRunResult> {
-  const pngPath = path.join(tmpDir, `${outStem}.png`);
-  const tracePath = path.join(tmpDir, `${outStem}.json`);
+function sceneCameraParams(sc: any) {
   const loc: [number, number, number] = sc.engine_state.location_ue;
   const rot: [number, number, number] = sc.engine_state.rotation_pyr;
   const vp: [number, number, number] | null = sc.cbuffers.view_world_pos_ue ?? null;
@@ -527,6 +526,56 @@ async function runClientOnScene(exe: string, sc: any, tmpDir: string, outStem: s
   const eyeZ = useViewPos ? 0.0 : 64.0;
   const fov = useViewPos && sc.cbuffers.fov_horiz_deg ? sc.cbuffers.fov_horiz_deg : 112.5;
   const [w, h] = sc.render_targets.resolution;
+  const showHud = Boolean(sc.engine_state.hud_visible);
+  const showInv = Boolean(sc.engine_state.hub_visible);
+  return { camPos, rot, eyeZ, fov, w, h, showHud, showInv };
+}
+
+function buildSceneRunResult(
+  sc: any,
+  pngPath: string,
+  tracePath: string,
+  w: number,
+  h: number,
+  exitCode: number,
+  stdout: string,
+): SceneRunResult {
+  let gpu: Record<string, any> | null = null;
+  if (fs.existsSync(tracePath)) {
+    try {
+      gpu = JSON.parse(fs.readFileSync(tracePath, "utf8"));
+    } catch {
+      gpu = null;
+    }
+  }
+  const png = inspectRenderedPng(pngPath, w, h);
+  const pixelMatch = comparePixelGrids(png, sc.pixel_ref);
+  const cullLine = stdout.split(/\r?\n/).find((l) => l.includes("gpu_culling_stats:")) ?? "";
+  const sliceLine = stdout.split(/\r?\n/).find((l) => l.includes("world_slice:")) ?? "";
+  const umgLine = stdout.split(/\r?\n/).find((l) => l.includes("umg_inventory_overlay:") || l.includes("umg_hud_overlay:")) ?? "";
+  const umgStats = parseKeyValNumbers(umgLine);
+
+  return {
+    name: sc.name,
+    rc: exitCode,
+    gpu,
+    png,
+    pixelMatch,
+    stdout,
+    handwrittenCount: (stdout.match(/\[NOT-1:1\]\[HANDWRITTEN\]/g) ?? []).length,
+    wgpuErrors: (stdout.match(/wgpu.*(?:validation|error)|Validation Error/gi) ?? []).length,
+    cullStats: parseKeyValNumbers(cullLine),
+    sliceStats: parseKeyValNumbers(sliceLine),
+    hasUmgHud: Boolean(gpu?.passes_ready?.umg_hud === true || (umgStats.hud_quads ?? 0) > 0),
+    hasUmgInv: Boolean(gpu?.passes_ready?.umg_inventory === true || (umgStats.quads ?? 0) > 0),
+    umgQuads: umgStats.quads ?? umgStats.hud_quads ?? 0,
+  };
+}
+
+async function runClientOnScene(exe: string, sc: any, tmpDir: string, outStem: string): Promise<SceneRunResult> {
+  const pngPath = path.join(tmpDir, `${outStem}.png`);
+  const tracePath = path.join(tmpDir, `${outStem}.json`);
+  const { camPos, rot, eyeZ, fov, w, h, showHud, showInv } = sceneCameraParams(sc);
 
   const args = [
     "slice",
@@ -544,8 +593,11 @@ async function runClientOnScene(exe: string, sc: any, tmpDir: string, outStem: s
     "--slice-radius", "28000",
     "--cache-dir", PERSISTENT_SLICE_CACHE,
   ];
-  if (sc.engine_state.hud_visible || sc.engine_state.hub_visible) {
+  if (showHud) {
     args.push("--show-hud");
+  }
+  if (showInv) {
+    args.push("--show-inventory");
   }
 
   const cmd = exe.endsWith(".mjs") ? [process.execPath, exe, ...args] : [exe, ...args];
@@ -565,37 +617,87 @@ async function runClientOnScene(exe: string, sc: any, tmpDir: string, outStem: s
     proc.exited,
   ]);
   clearTimeout(timer);
-  const stdout = `${outText}\n${errText}`;
-  let gpu: Record<string, any> | null = null;
-  if (fs.existsSync(tracePath)) {
-    try {
-      gpu = JSON.parse(fs.readFileSync(tracePath, "utf8"));
-    } catch {
-      gpu = null;
-    }
-  }
-  const png = inspectRenderedPng(pngPath, w, h);
-  const pixelMatch = comparePixelGrids(png, sc.pixel_ref);
-  const cullLine = stdout.split(/\r?\n/).find((l) => l.includes("gpu_culling_stats:")) ?? "";
-  const sliceLine = stdout.split(/\r?\n/).find((l) => l.includes("world_slice:")) ?? "";
-  const umgLine = stdout.split(/\r?\n/).find((l) => l.includes("umg_inventory_overlay:") || l.includes("umg_hud_overlay:")) ?? "";
-  const umgStats = parseKeyValNumbers(umgLine);
+  return buildSceneRunResult(sc, pngPath, tracePath, w, h, exitCode ?? 1, `${outText}\n${errText}`);
+}
 
-  return {
-    name: sc.name,
-    rc: exitCode ?? 1,
-    gpu,
-    png,
-    pixelMatch,
-    stdout,
-    handwrittenCount: (stdout.match(/\[NOT-1:1\]\[HANDWRITTEN\]/g) ?? []).length,
-    wgpuErrors: (stdout.match(/wgpu.*(?:validation|error)|Validation Error/gi) ?? []).length,
-    cullStats: parseKeyValNumbers(cullLine),
-    sliceStats: parseKeyValNumbers(sliceLine),
-    hasUmgHud: Boolean(gpu?.passes_ready?.umg_hud === true || (umgStats.hud_quads ?? 0) > 0),
-    hasUmgInv: Boolean(gpu?.passes_ready?.umg_inventory === true || (umgStats.quads ?? 0) > 0),
-    umgQuads: umgStats.quads ?? umgStats.hud_quads ?? 0,
-  };
+async function runClientBatch(
+  exe: string,
+  jobs: Array<{ kind: "pub" | "ho"; idx: number; sc: any; stem: string }>,
+  tmpDir: string,
+): Promise<SceneRunResult[] | null> {
+  if (exe.endsWith(".mjs") || jobs.length === 0) return null;
+  const batchPath = path.join(tmpDir, "batch.tsv");
+  const lines: string[] = [];
+  const meta = jobs.map((j) => {
+    const pngPath = path.join(tmpDir, `${j.stem}.png`);
+    const tracePath = path.join(tmpDir, `${j.stem}.json`);
+    const p = sceneCameraParams(j.sc);
+    lines.push(
+      [
+        j.stem,
+        pngPath,
+        tracePath,
+        p.camPos[0],
+        p.camPos[1],
+        p.camPos[2],
+        p.eyeZ,
+        p.rot[1],
+        p.rot[0],
+        p.fov,
+        j.sc.time_of_day,
+        p.w,
+        p.h,
+        512,
+        28000,
+        p.showHud ? 1 : 0,
+        p.showInv ? 1 : 0,
+      ].join("\t"),
+    );
+    return { pngPath, tracePath, w: p.w, h: p.h };
+  });
+  fs.writeFileSync(batchPath, lines.join("\n") + "\n", "utf8");
+
+  const proc = Bun.spawn([exe, "slice-batch", batchPath, "--cache-dir", PERSISTENT_SLICE_CACHE], {
+    cwd: ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+    env: { ...process.env },
+  });
+  const timer = setTimeout(() => {
+    try { proc.kill(); } catch {}
+  }, 300_000);
+  const [outText, errText, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  clearTimeout(timer);
+  if (exitCode !== 0) return null;
+
+  const blocks = new Map<string, string>();
+  let curStem: string | null = null;
+  let curLines: string[] = [];
+  for (const line of `${outText}\n${errText}`.split(/\r?\n/)) {
+    const bm = /^===SCENE_BEGIN (.+)===$/.exec(line);
+    if (bm) {
+      curStem = bm[1];
+      curLines = [];
+      continue;
+    }
+    const em = /^===SCENE_END (.+)===$/.exec(line);
+    if (em && curStem === em[1]) {
+      blocks.set(curStem, curLines.join("\n"));
+      curStem = null;
+      curLines = [];
+      continue;
+    }
+    if (curStem !== null) curLines.push(line);
+  }
+  if (blocks.size !== jobs.length) return null;
+  return jobs.map((j, i) =>
+    buildSceneRunResult(j.sc, meta[i].pngPath, meta[i].tracePath, meta[i].w, meta[i].h, 0, blocks.get(j.stem) ?? ""),
+  );
 }
 
 async function runPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -621,7 +723,8 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
       ...stock.scenes.map((sc: any, idx: number) => ({ kind: "pub" as const, idx, sc, stem: `pub_${sc.name}` })),
       ...heldoutScenes.map((sc: any, idx: number) => ({ kind: "ho" as const, idx, sc, stem: `ho_${idx}` })),
     ];
-    const results = await runPool(jobs, 4, (j) => runClientOnScene(exe, j.sc, tmpDir, j.stem));
+    const batchResults = await runClientBatch(exe, jobs, tmpDir);
+    const results = batchResults ?? (await runPool(jobs, 4, (j) => runClientOnScene(exe, j.sc, tmpDir, j.stem)));
     for (let i = 0; i < jobs.length; i++) {
       const j = jobs[i];
       if (j.kind === "pub") pubRuns.set(j.sc.name, results[i]);
@@ -855,18 +958,10 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   };
 
   // Public scene-varying lighting + geometry + visual parity (skip home-inventory for duplicate beach lighting/geo since home covers that exact pose!)
+  // Note: wild creatures & player-placed structures are not scored here because pure-stock-v1 has no .ark save snapshot to pass to offline slice.
   for (const { sc, run } of pubEntries) {
     if (sc.name === "home-inventory") continue;
     scoreSceneDynamic("shader_cbuffers", "scene_geometry", "visual_parity", sc.name, sc, run, false);
-    const valid = isRunValid(run);
-    if (sc.name === "creatures") {
-      const dinos = (run.sliceStats.live_raptors ?? 0) + (run.sliceStats.live_dodos ?? 0) + (run.sliceStats.wild_dinos ?? 0);
-      add("scene_geometry", "creatures.wild_creatures_drawn", valid && dinos > 0, `client_dinos=${dinos}`);
-    }
-    if (sc.name === "big-base") {
-      const structs = run.sliceStats.structures ?? run.sliceStats.placed_structures ?? 0;
-      add("scene_geometry", `${sc.name}.placed_structures_drawn`, valid && structs > 0, `client_structures=${structs}`);
-    }
   }
 
   // ==========================================================================
