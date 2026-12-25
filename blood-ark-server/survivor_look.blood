@@ -4,6 +4,8 @@ namespace blood_ark_server
 
 /// Four `BodyColors` as RGBA, then 22 `RawBoneModifiers`.
 pub const LOOK_VALUES: u64 = 38u64
+/// `LOOK_VALUES` plus saved hair growth (`PercentOfFullFacialHairGrowth`, `PercentOfFullHeadHairGrowth`) and styles (`FacialHairIndex`, `HeadHairIndex`).
+pub const SLEEPER_LOOK_VALUES: u64 = 42u64
 const LOOK_BONES_FIRST: u64 = 16u64
 /// `BodyColors[1]`, the one `ServerGetOriginalHairColor` reads.
 const HAIR_FIRST: u64 = 4u64
@@ -45,9 +47,21 @@ fn ArkServer.set_look_props(srv: ArkServer, mut vals: Vec<RepPropValue>, actor_i
     if look.len() != LOOK_VALUES {
         if srv.sleeper_look.lookup(actor_idx) is .Some(saved) { look = saved }
     }
-    if look.len() != LOOK_VALUES { return }
-    for i in 0..LOOK_VALUES {
-        let _ = srv.layout_char.set_by_name(mut vals, look_prop(i), .Float { v: look[i] })
+    if look.len() >= LOOK_VALUES {
+        for i in 0..LOOK_VALUES {
+            let _ = srv.layout_char.set_by_name(mut vals, look_prop(i), .Float { v: look[i] })
+        }
+    }
+    let hair = if look.len() >= SLEEPER_LOOK_VALUES {
+        look
+    } else {
+        srv.sleeper_look.lookup(actor_idx) ?? Vec.new<f32>()
+    }
+    if hair.len() >= SLEEPER_LOOK_VALUES {
+        if hair[38] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullFacialHairGrowth", .Float { v: hair[38] }) }
+        if hair[39] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullHeadHairGrowth", .Float { v: hair[39] }) }
+        if hair[40] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "FacialHairIndex", .Byte { v: hair[40].to_i32().to_u8() }) }
+        if hair[41] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "HeadHairIndex", .Byte { v: hair[41].to_i32().to_u8() }) }
     }
 }
 

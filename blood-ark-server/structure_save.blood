@@ -267,7 +267,8 @@ pub fn hydrate_structures_from_save(
             next_bed_use_time: ws_read_f64(save, obj, "NextAllowedUseTime", 0i32) ?? 0.0,
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             pin_code: (ws_read_i64(save, obj, "CurrentPinCode", 0i32) ?? 0i64).to_i32(),
-            locked: ws_read_bool(save, obj, "bIsLocked", 0i32) ?? false,
+            // @derived ShooterGameServer.pdb APrimalStructureDoor::APrimalStructureDoor bIsLocked defaults true on doors
+            locked: ws_read_bool(save, obj, "bIsLocked", 0i32) ?? (spec.category == STRUCT_CAT_DOOR),
             // Checkpoints written before the flag was kept have a code and no flag.
             pin_locked: ws_read_bool(save, obj, "bIsPinLocked", 0i32) ?? ((ws_read_i64(save, obj, "CurrentPinCode", 0i32) ?? 0i64) > 0i64),
             is_door_open: (ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false) || ((ws_read_i64(save, obj, "DoorOpenState", 0i32) ?? 0i64) != 0i64),

@@ -75,7 +75,11 @@ pub fn stock_layout_for(kind: u16) -> RepLayout {
         l.add(48u16, "bIsLocked", .Bool, .None)
         l.add(49u16, "DoorOpenState", .Int8, .None)
     } else if spec.category == STRUCT_CAT_BED {
+        l.add(78u16, "SeatedCharacter", .Object, .None)
+        l.add(80u16, "LinkedPlayerID", .UInt32, .None)
+        l.add(81u16, "LinkedPlayerName", .Str, .None)
         l.add(82u16, "BedName", .Str, .None)
+        l.add(83u16, "NextAllowedUseTime", .Double, .None)
     }
     l
 }
@@ -94,6 +98,34 @@ priv fn add_stock_crop_props(mut l: RepLayout) {
     l.add(85u16, "FertilizerAmount", .Int32, .None)
     l.add(86u16, "WaterAmount", .Float, .None)
     l.add(87u16, "NumGreenHouseStructures", .Byte, .None)
+}
+
+/// Seeds a structure channel's initial `RepState` so stock `bNetInitial` structure flags
+/// (`DoorOpenState`, `bAdminOnlyAccess`, `bIsLocked`, `bIsPinLocked`, `bHasFuel`, `BedName`,
+/// `LinkedPlayerID`, `LinkedPlayerName`, `SeatedCharacter`, `NextAllowedUseTime`) always replicate
+/// on initial spawn regardless of whether their live value is zero/false or non-zero/true.
+/// @derived ShooterGameServer.pdb APrimalStructureDoor::GetLifetimeReplicatedProps, APrimalStructureBed::GetLifetimeReplicatedProps, APrimalStructureItemContainer::GetLifetimeReplicatedProps
+pub fn seed_structure_cdo(layout: RepLayout, s: PlacedStructure, mut shadow: Vec<RepPropValue>) {
+    let cat = structure_spec(s.kind).category
+    if cat == STRUCT_CAT_DOOR {
+        let _ = layout.set_by_name(mut shadow, "bIsLocked", .Bool { v: !s.locked })
+        let _ = layout.set_by_name(mut shadow, "bIsPinLocked", .Bool { v: !s.pin_locked })
+        let _ = layout.set_by_name(mut shadow, "bAdminOnlyAccess", .Bool { v: true })
+        let _ = layout.set_by_name(mut shadow, "DoorOpenState", .Int8 { v: -1i8 })
+    } else if cat == STRUCT_CAT_BED {
+        let _ = layout.set_by_name(mut shadow, "bIsLocked", .Bool { v: !s.locked })
+        let _ = layout.set_by_name(mut shadow, "bIsPinLocked", .Bool { v: !s.pin_locked })
+        let _ = layout.set_by_name(mut shadow, "bHasFuel", .Bool { v: !s.processor.has_fuel })
+        let _ = layout.set_by_name(mut shadow, "SeatedCharacter", .Object { v: NetworkGuid { val: 1u32 } })
+        let _ = layout.set_by_name(mut shadow, "LinkedPlayerID", .UInt32 { v: 1u32 })
+        let _ = layout.set_by_name(mut shadow, "LinkedPlayerName", .Str { v: "x" })
+        let _ = layout.set_by_name(mut shadow, "BedName", .Str { v: if s.given_name.is_empty() { "Bed" } else { "" } })
+        let _ = layout.set_by_name(mut shadow, "NextAllowedUseTime", .Double { v: -1.0 })
+    } else if structure_category_has_inventory(cat) {
+        let _ = layout.set_by_name(mut shadow, "bIsLocked", .Bool { v: !s.locked })
+        let _ = layout.set_by_name(mut shadow, "bIsPinLocked", .Bool { v: !s.pin_locked })
+        let _ = layout.set_by_name(mut shadow, "bHasFuel", .Bool { v: !s.processor.has_fuel })
+    }
 }
 
 /// Live values for one placed structure.
@@ -127,6 +159,11 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
     let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
     let _ = layout.set_by_name(mut vals, "BedName", .Str { v: s.given_name.clone() })
+    if spec.category == STRUCT_CAT_BED && s.next_bed_use_time > 0.0 {
+        let _ = layout.set_by_name(mut vals, "NextAllowedUseTime", .Double { v: s.next_bed_use_time })
+    }
+    let _ = layout.set_by_name(mut vals, "bIsLocked", .Bool { v: s.locked })
+    let _ = layout.set_by_name(mut vals, "bIsPinLocked", .Bool { v: s.pin_locked })
     if spec.category == STRUCT_CAT_DOOR {
         let _ = layout.set_by_name(mut vals, "DoorOpenState", .Int8 { v: if s.is_door_open { 1i8 } else { 0i8 } })
     }
@@ -140,8 +177,6 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
         let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: s.processor.active })
         let _ = layout.set_by_name(mut vals, "bHasFuel", .Bool { v: s.processor.has_fuel })
         let _ = layout.set_by_name(mut vals, "bIsPowered", .Bool { v: s.processor.powered })
-        let _ = layout.set_by_name(mut vals, "bIsLocked", .Bool { v: s.locked })
-        let _ = layout.set_by_name(mut vals, "bIsPinLocked", .Bool { v: s.pin_locked })
     }
     vals
 }

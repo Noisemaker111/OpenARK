@@ -34,8 +34,8 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
         if at >= save.objects.len() { continue }
         let obj = save.objects[at]
         if obj.location is .Some(l) { let _ = srv.sleeper_pitch.insert(i, l.pitch) }
-        let look = Vec.with_capacity<f32>(LOOK_VALUES)
-        for _ in 0..LOOK_VALUES { look.push(0.0f32) }
+        let look = Vec.with_capacity<f32>(SLEEPER_LOOK_VALUES)
+        for _ in 0..SLEEPER_LOOK_VALUES { look.push(0.0f32) }
         let colored = false
         for pi in 0..obj.properties.len() {
             let prop = obj.properties[pi]
@@ -47,6 +47,18 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
                 }
             } else if save.name_is(prop.name, "RawBoneModifiers") && idx < LOOK_VALUES - 16u64 && prop.value.len() >= 4u64 {
                 look[16u64 + idx] = std.f32.from_bits(std.bytes.load_u32_le(prop.value.view_of(), 0u64))
+            } else if save.name_is(prop.name, "PercentOfFullFacialHairGrowth") && prop.value.len() >= 4u64 {
+                colored = true
+                look[38] = std.f32.from_bits(std.bytes.load_u32_le(prop.value.view_of(), 0u64))
+            } else if save.name_is(prop.name, "PercentOfFullHeadHairGrowth") && prop.value.len() >= 4u64 {
+                colored = true
+                look[39] = std.f32.from_bits(std.bytes.load_u32_le(prop.value.view_of(), 0u64))
+            } else if save.name_is(prop.name, "FacialHairIndex") && prop.value.len() >= 1u64 {
+                colored = true
+                look[40] = prop.value[0].to_u32().to_f32()
+            } else if save.name_is(prop.name, "HeadHairIndex") && prop.value.len() >= 1u64 {
+                colored = true
+                look[41] = prop.value[0].to_u32().to_f32()
             }
         }
         if colored { let _ = srv.sleeper_look.insert(i, move look) }
