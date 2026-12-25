@@ -230,6 +230,12 @@ fn aim(pc: *mut c_void) -> Option<Value> {
         .collect();
     let mut v = actor_row(actor, player_eye(pc).map(|(eye, _)| eye));
     v["use_menu"] = Value::Array(entries);
+    // The foliage actor sits at the level origin, so its "distance" is the distance to the origin, not to what is hit.
+    if v["class"] == "InstancedFoliageActor" {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("distance_cm");
+        }
+    }
     Some(v)
 }
 
@@ -389,7 +395,8 @@ pub(super) fn aim_text(pc: *mut c_void) -> String {
         None => "nothing is under the crosshair (turn with look-at:<class>, or move closer)".into(),
         Some(v) => {
             let labels: Vec<&str> = v["use_menu"].as_array().map(|a| a.iter().filter_map(|e| e["label"].as_str()).collect()).unwrap_or_default();
-            format!("aimed at {} {} cm away, whose use menu is [{}]", v["class"].as_str().unwrap_or("?"), v["distance_cm"], labels.join(", "))
+            let away = v["distance_cm"].as_f64().map_or_else(|| " (a bush, rock or tree in the way)".to_string(), |d| format!(" {d} cm away"));
+            format!("aimed at {}{away}, whose use menu is [{}]", v["class"].as_str().unwrap_or("?"), labels.join(", "))
         }
     }
 }
