@@ -32,32 +32,22 @@ jobs:
           bun tools/check.ts --no-rust
   rust:
     if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
+    # Our own server: a warm build takes seconds here and over ten minutes on a fresh machine.
+    runs-on: [self-hosted, ours]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
+          clean: false
+      - run: git clean -ffdxq -e .blood -e target
       - name: Install
         run: |
           bun install --frozen-lockfile
           cd ark-render && bun install --frozen-lockfile
-      - name: Rust
-        run: |
-          rustup show
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            ark-render
-          cache-workspace-crates: true
-          cache-on-failure: true
-      - run: |
-          bun tools/check.ts --rust-only
+      - run: bun tools/check.ts --rust-only --changed
   blood:
     if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
@@ -101,7 +91,7 @@ jobs:
           ref: ${{ github.event.pull_request && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.sha }}
           persist-credentials: false
           clean: false
-      - run: git clean -ffdxq -e .blood
+      - run: git clean -ffdxq -e .blood -e target
       - run: blood pkg fetch
       - run: blood test --tag game-files
   protect:
