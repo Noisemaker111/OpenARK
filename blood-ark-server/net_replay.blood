@@ -35,7 +35,6 @@ pub fn ArkServer.record_datagram(mut srv: ArkServer, pi: u64, bytes: [u8]) {
     srv.record_input("$pi", "data", hex)
 }
 
-/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): packet bytes as log text
 /// A replay logs what the server queues for each client, to compare builds: `[out] <tick> <peer> <channel>
 /// <flags> <bits> <hash of the payload>`. Sequence numbers are the connection's and are left out.
 /// @derived ShooterGameServer.pdb UChannel::SendBunch: the bunch as the channel hands it to the connection
@@ -51,6 +50,7 @@ pub fn ArkServer.trace_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) {
     srv.net_log.push("[out] ${srv.tick_count} $pi ${bunch.ch_index} $reliable$open$close ${bunch.num_bits} $hash")
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): packet bytes as log text
 priv fn push_hex_nibble(mut out: std.bytes.Bytes, nib: u8) {
     out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib })
 }
