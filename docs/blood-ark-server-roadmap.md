@@ -188,6 +188,10 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Fixed in the payload: the headless client asserted when the inventory screen opened, because the sky-light capture reads pixels back from a renderer that draws none (`ReflectionEnvironmentDiffuseIrradiance.cpp`). `-arkheadless` now skips that read.
 - Seen working: feeding a knocked-out Phiomia Mejoberries through its inventory until it tamed (at 20x taming speed); the tame's radial menu then listed riding, inventory, behavior, ordering groups, harvest settings and options.
 - Fixed, with a wire test: a saddled creature still offered "(Equip Saddle to Ride)". The server saddled it but never told the client; a worn saddle now goes to everyone who has the creature open.
+- Fixed, with a wire test: Ride only changed server state, so the mount never moved. The rider's client now possesses the creature and its moves on the creature's channel drive it. The ridden creature must not also be the survivor's `MountedDino` (stock reads that as a shoulder pet and stops its movement).
+- Fixed, with a wire test: dismounting flung a stock client into the sky. The survivor was put down half underground and the server then followed the client, still on the saddle, into the creature's body.
+- Seen working: riding a saddled Phiomia forward and around, then dismounting onto the ground and walking off.
+- Not fixed: on some of the beach the server's ground sits 20–30 cm above the client's, so it keeps correcting the client's height there, mounted or not.
 - Not tried against stock: whistles, order groups and the tame menu's entries, electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
