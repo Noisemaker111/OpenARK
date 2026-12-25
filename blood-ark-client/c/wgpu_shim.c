@@ -1,4 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 48a: 59 DXBC shaders — cooked FSlateElementVS for all UMG/Slate/PanelBackgroundAnimation UI + Pass 5 CharacterViewPanel SkyLight bind fix).
+/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 49b: 61 DXBC shaders — cooked FFXAAVS + FAtmospherePrecomputeVS + FWriteToSliceVS + FPostProcessVS LensFlares + FScreenVS Histogram; ZERO hand-written @vertex WGSL across the entire client).
  * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
  * hermetic across Linux and Windows without system GPU dev packages.
  * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU
@@ -1270,18 +1270,6 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
             }
             /* Real Wildcard UE 4.5 High-preset AA, HDR Bloom & SSAO DXBC shaders from GlobalShaderCache-PCD3D_SM5.bin */
             {
-                static const char *fxaa_vs =
-                    "@vertex fn vs_fxaa_dxbc(@builtin(vertex_index) vid: u32) -> DxbcIn {\n"
-                    "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n"
-                    "  let xy = p[vid];\n"
-                    "  let uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);\n"
-                    "  let h = cb0[20u].zw;\n"
-                    "  var o: DxbcIn;\n"
-                    "  o.pos = vec4<f32>(xy, 0.0, 1.0);\n"
-                    "  o.in0 = vec4<f32>(uv, 0.0, 0.0);\n"
-                    "  o.in1 = vec4<f32>(uv.x - h.x, uv.y - h.y, uv.x + h.x, uv.y + h.y);\n"
-                    "  return o;\n"
-                    "}\n";
                 const char *pp_names[6] = {
                     "FPostProcessAntiAliasingPS3",
                     "FPostProcessBloomSetupPS",
@@ -1294,7 +1282,6 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
                     "fs_fxaa_dxbc", "fs_bloom_setup_dxbc", "fs_downsample_dxbc",
                     "fs_ssao_setup_dxbc", "fs_ssao_dxbc", "fs_basepass_ao_dxbc",
                 };
-                const char *pp_vs[6] = { fxaa_vs, NULL, NULL, NULL, NULL, NULL };
                 WGPUShaderModule *pp_dst[6] = {
                     &g_host.fxaa_shader, &g_host.bloom_setup_shader, &g_host.downsample_shader,
                     &g_host.ssao_setup_shader, &g_host.ssao_shader, &g_host.basepass_ao_shader,
@@ -1305,24 +1292,10 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
                         ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm)); bm.entry_name = pp_entries[pi];
                         char *ps = NULL; ArkDxbcInfo info; char err[256] = {0};
                         if (ark_dxbc_to_wgsl(dx, dx_len, &bm, &ps, &info, err, sizeof(err)) == 0) {
-                            const char *code_src = ps;
-                            char *comb = NULL;
-                            if (pp_vs[pi]) {
-                                const char *ins = strstr(ps, "struct DxbcIn {");
-                                size_t tot = strlen(ps) + strlen(pp_vs[pi]) + 64u;
-                                comb = (char *)malloc(tot);
-                                if (comb && ins) {
-                                    size_t pre = (size_t)(ins - ps) + strlen("struct DxbcIn {");
-                                    memcpy(comb, ps, pre);
-                                    snprintf(comb + pre, tot - pre, "\n  @builtin(position) pos: vec4<f32>,%s\n%s", ps + pre, pp_vs[pi]);
-                                    code_src = comb;
-                                }
-                            }
-                            WGPUShaderSourceWGSL pw = WGPU_SHADER_SOURCE_WGSL_INIT; pw.code = sv(code_src);
+                            WGPUShaderSourceWGSL pw = WGPU_SHADER_SOURCE_WGSL_INIT; pw.code = sv(ps);
                             WGPUShaderModuleDescriptor pm = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; pm.nextInChain = &pw.chain;
                             *pp_dst[pi] = g_api.wgpuDeviceCreateShaderModule(g_host.device, &pm);
                             if (*pp_dst[pi]) fprintf(stderr, "[DXBC->WGSL] loaded %s (%zuB DXBC, %u SM5 ops)\n", pp_names[pi], dx_len, info.num_instrs);
-                            if (comb) free(comb);
                             free(ps);
                         } else {
                             fprintf(stderr, "[DXBC->WGSL] %s transpile failed: %s\n", pp_names[pi], err);
@@ -1605,21 +1578,24 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
         }
     }
 
-    /* 5C. Real Wildcard UE 4.5 High-preset FXAA, HDR Bloom & SSAO DXBC pipelines */
-    if (g_host.fxaa_shader) {
+    /* 5C. Real Wildcard UE 4.5 High-preset FXAA (FFXAAVS + FPostProcessAntiAliasingPS3), HDR Bloom & SSAO DXBC pipelines */
+    if (g_host.fxaa_shader && g_eye.fxaa_vs_shader && g_eye.fxaa_vs_bgl) {
         WGPUBindGroupLayoutEntry fe[3];
         for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; fe[i] = init; fe[i].visibility = WGPUShaderStage_Fragment; }
-        fe[0].binding = 0;  fe[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment; fe[0].buffer.type = WGPUBufferBindingType_Uniform;
+        fe[0].binding = 0;  fe[0].buffer.type = WGPUBufferBindingType_Uniform;
         fe[1].binding = 16; fe[1].sampler.type = WGPUSamplerBindingType_Filtering;
         fe[2].binding = 32; fe[2].texture.sampleType = WGPUTextureSampleType_Float; fe[2].texture.viewDimension = WGPUTextureViewDimension_2D;
         WGPUBindGroupLayoutDescriptor fbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; fbgld.entryCount = 3; fbgld.entries = fe;
         g_host.fxaa_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &fbgld);
-        WGPUPipelineLayoutDescriptor fpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; fpld.bindGroupLayoutCount = 1; fpld.bindGroupLayouts = &g_host.fxaa_bgl;
+        WGPUBindGroupLayout fbgls[2] = { g_host.fxaa_bgl, g_eye.fxaa_vs_bgl };
+        WGPUPipelineLayoutDescriptor fpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; fpld.bindGroupLayoutCount = 2u; fpld.bindGroupLayouts = fbgls;
         g_host.fxaa_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &fpld);
+        WGPUVertexAttribute fva[2] = { { NULL, WGPUVertexFormat_Float32x4, 0u, 0u }, { NULL, WGPUVertexFormat_Float32x4, 16u, 1u } };
+        WGPUVertexBufferLayout fvbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT; fvbl.arrayStride = 32u; fvbl.stepMode = WGPUVertexStepMode_Vertex; fvbl.attributeCount = 2; fvbl.attributes = fva;
         WGPUColorTargetState fct = WGPU_COLOR_TARGET_STATE_INIT; fct.format = WGPUTextureFormat_BGRA8Unorm; fct.writeMask = WGPUColorWriteMask_All;
         WGPUFragmentState ff = WGPU_FRAGMENT_STATE_INIT; ff.module = g_host.fxaa_shader; ff.entryPoint = sv("fs_fxaa_dxbc"); ff.targetCount = 1; ff.targets = &fct;
         WGPURenderPipelineDescriptor frpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        frpd.layout = g_host.fxaa_pipe_layout; frpd.vertex.module = g_host.fxaa_shader; frpd.vertex.entryPoint = sv("vs_fxaa_dxbc");
+        frpd.layout = g_host.fxaa_pipe_layout; frpd.vertex.module = g_eye.fxaa_vs_shader; frpd.vertex.entryPoint = sv("vs_fxaa_dxbc"); frpd.vertex.bufferCount = 1; frpd.vertex.buffers = &fvbl;
         frpd.primitive.topology = WGPUPrimitiveTopology_TriangleList; frpd.primitive.frontFace = WGPUFrontFace_CCW; frpd.primitive.cullMode = WGPUCullMode_None;
         frpd.multisample.count = 1; frpd.multisample.mask = 0xFFFFFFFFu; frpd.fragment = &ff;
         g_host.fxaa_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &frpd);
@@ -2960,10 +2936,10 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
     fstats.main_draw_calls += ark_bloom_encode(enc, ark_eye_vs_bg(0), g_eye.vs_vbo);
 
     /* Pass 3: Real Wildcard UE 4.5 DXBC FPostProcessTonemapVS + FPostProcessTonemapPS0 (live EyeAdaptation -> sRGB + luma.a) */
-    int use_fxaa = (g_host.fxaa_pipeline && g_host.fxaa_bg && g_host.tonemap_view) ? 1 : 0;
+    int use_fxaa = (g_host.fxaa_pipeline && g_host.fxaa_bg && g_eye.fxaa_vs_bg && g_eye.vs_vbo && g_host.tonemap_view) ? 1 : 0;
     fstats.main_draw_calls += ark_tonemap_encode(enc, use_fxaa ? g_host.tonemap_view : target_view);
 
-    /* Pass 3.5: Real Wildcard UE 4.5 High Anti-Aliasing (FPostProcessAntiAliasingPS3, 49 ops, [AntiAliasingQuality@2]) -> target_view */
+    /* Pass 3.5: Real Wildcard UE 4.5 High Anti-Aliasing (FFXAAVS + FPostProcessAntiAliasingPS3, [AntiAliasingQuality@2]) -> target_view */
     if (use_fxaa) {
         WGPURenderPassColorAttachment fca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
         fca.view = target_view; fca.loadOp = WGPULoadOp_Clear; fca.storeOp = WGPUStoreOp_Store;
@@ -2971,6 +2947,8 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         WGPURenderPassEncoder fp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &frpd);
         g_api.wgpuRenderPassEncoderSetPipeline(fp, g_host.fxaa_pipeline);
         g_api.wgpuRenderPassEncoderSetBindGroup(fp, 0, g_host.fxaa_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetBindGroup(fp, 1, g_eye.fxaa_vs_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(fp, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderDraw(fp, 3, 1, 0, 0);
         g_api.wgpuRenderPassEncoderEnd(fp);
         g_api.wgpuRenderPassEncoderRelease(fp);

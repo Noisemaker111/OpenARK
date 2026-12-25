@@ -107,11 +107,16 @@ static void ark_atmo_fill_slice_cb(float sb[12], uint32_t z, float first_order) 
     memcpy(&sb[9], &zi, 4u);
 }
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin Bruneton atmosphere precompute pipeline helper */
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmospherePrecomputeVS, FWriteToSliceVS */
 static WGPURenderPipeline ark_atmo_make_pipe(
-    WGPUPipelineLayout pl, WGPUShaderModule mod, const char *vs_entry,
-    uint32_t target_count, int additive_rgb, int preserve_alpha
+    WGPUBindGroupLayout bgl0, WGPUShaderModule ps_mod, WGPUShaderModule vs2_mod, int is3d,
+    uint32_t target_count, int additive_rgb, int preserve_alpha, WGPUPipelineLayout *out_pl
 ) {
+    WGPUBindGroupLayout bgls[2] = { bgl0, is3d ? g_eye.lut_vs_bgl : g_eye.vs_bgl };
+    WGPUPipelineLayoutDescriptor pd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    pd.bindGroupLayoutCount = 2u; pd.bindGroupLayouts = bgls;
+    WGPUPipelineLayout pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd);
+    *out_pl = pl;
     WGPUBlendState bs = WGPU_BLEND_STATE_INIT;
     bs.color.operation = WGPUBlendOperation_Add;
     bs.color.srcFactor = WGPUBlendFactor_One;
@@ -125,14 +130,36 @@ static WGPURenderPipeline ark_atmo_make_pipe(
         cts[i].writeMask = WGPUColorWriteMask_All;
         if (additive_rgb) cts[i].blend = &bs;
     }
+    WGPUVertexAttribute va[2] = { { NULL, WGPUVertexFormat_Float32x4, 0u, 0u }, { NULL, WGPUVertexFormat_Float32x4, 16u, 1u } };
+    WGPUVertexAttribute iva = { NULL, WGPUVertexFormat_Float32x4, 0u, 2u };
+    WGPUVertexBufferLayout vbls[2] = { WGPU_VERTEX_BUFFER_LAYOUT_INIT, WGPU_VERTEX_BUFFER_LAYOUT_INIT };
+    vbls[0].arrayStride = 32u; vbls[0].stepMode = WGPUVertexStepMode_Vertex;   vbls[0].attributeCount = 2; vbls[0].attributes = va;
+    vbls[1].arrayStride = 16u; vbls[1].stepMode = WGPUVertexStepMode_Instance; vbls[1].attributeCount = 1; vbls[1].attributes = &iva;
     WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
-    fs.module = mod; fs.entryPoint = sv("fs_pre"); fs.targetCount = target_count; fs.targets = cts;
+    fs.module = ps_mod; fs.entryPoint = sv("fs_pre"); fs.targetCount = target_count; fs.targets = cts;
     WGPURenderPipelineDescriptor rp = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    rp.layout = pl; rp.vertex.module = mod; rp.vertex.entryPoint = sv(vs_entry);
+    rp.layout = pl;
+    rp.vertex.module = is3d ? g_eye.lut_vs_shader : vs2_mod;
+    rp.vertex.entryPoint = sv(is3d ? "vs_lut_dxbc" : "vs_atmo_pre2");
+    rp.vertex.bufferCount = is3d ? 2u : 1u;
+    rp.vertex.buffers = vbls;
     rp.primitive.topology = WGPUPrimitiveTopology_TriangleList;
     rp.primitive.frontFace = WGPUFrontFace_CCW; rp.primitive.cullMode = WGPUCullMode_None;
     rp.multisample.count = 1; rp.multisample.mask = 0xFFFFFFFFu; rp.fragment = &fs;
     return g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &rp);
+}
+
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmospherePrecomputeVS, FWriteToSliceVS */
+static void ark_atmo_draw_quad(WGPURenderPassEncoder p, int is3d, WGPUBindGroup vs2_bg) {
+    if (is3d) {
+        g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, g_eye.lut_vs_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, g_eye.lut_vbo, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 1, g_eye.lut_inst_vbo, 0, WGPU_WHOLE_SIZE);
+    } else {
+        g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, vs2_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
+    }
+    g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmosphereTransmittancePS, FAtmosphereIrradiance1PS,
@@ -205,29 +232,31 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         }
     }
 
-    static const char *pre_vs2 =
-        "@vertex fn vs_pre2(@builtin(vertex_index) vid: u32) -> DxbcIn {\n"
-        "  let t = 2.0 + 1.0;\n"
-        "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
-        "  let xy = p[vid];\n"
-        "  let uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);\n"
-        "  var o: DxbcIn;\n"
-        "  o.in0 = vec4<f32>(uv, 0.0, 1.0);\n"
-        "  o.in1 = vec4<f32>(xy, 0.0, 1.0);\n"
-        "  return o;\n"
-        "}\n";
-    static const char *pre_vs3 =
-        "@vertex fn vs_pre3(@builtin(vertex_index) vid: u32) -> DxbcIn {\n"
-        "  let t = 2.0 + 1.0;\n"
-        "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
-        "  let xy = p[vid];\n"
-        "  let uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);\n"
-        "  var o: DxbcIn;\n"
-        "  o.in0 = vec4<f32>(uv, 0.0, 1.0);\n"
-        "  o.in1 = vec4<f32>(xy, 0.0, 1.0);\n"
-        "  o.in2 = vec4<f32>(0.0, 0.0, 0.0, 0.0);\n"
-        "  return o;\n"
-        "}\n";
+    /* 61st live DXBC shader: FAtmospherePrecomputeVS (580B, 8 SM5 ops) + FWriteToSliceVS (504B, 5 SM5 ops) */
+    WGPUShaderModule vs2_mod = NULL;
+    {
+        uint8_t *vdx = NULL; size_t vlen = 0;
+        if (ark_dxbc_find_in_global_cache(gsc_path, "FAtmospherePrecomputeVS", &vdx, &vlen) == 0 && vdx) {
+            ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm));
+            bm.entry_name = "vs_atmo_pre2"; bm.preserve_cb_layout = 1;
+            bm.use_explicit_bindings = 1; bm.cb_group = 1; bm.tex_group = 1; bm.samp_group = 1;
+            bm.cb_binding_base = 1; bm.samp_binding_base = 16; bm.tex_binding_base = 32;
+            char *vw = NULL; ArkDxbcInfo vinfo; char err[256] = {0};
+            if (ark_dxbc_to_wgsl(vdx, vlen, &bm, &vw, &vinfo, err, sizeof(err)) == 0 && vw) {
+                WGPUShaderSourceWGSL sw = WGPU_SHADER_SOURCE_WGSL_INIT; sw.code = sv(vw);
+                WGPUShaderModuleDescriptor sm = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; sm.nextInChain = &sw.chain;
+                vs2_mod = g_api.wgpuDeviceCreateShaderModule(g_host.device, &sm);
+                if (vs2_mod) fprintf(stderr, "[DXBC->WGSL] loaded FAtmospherePrecomputeVS (%uB DXBC, %u SM5 ops)\n", (unsigned)vlen, (unsigned)vinfo.num_instrs);
+                free(vw);
+            }
+            free(vdx);
+        }
+    }
+    WGPUBindGroup vs2_bg = ark_eye_vs_bg(1);
+    if (!vs2_mod || !vs2_bg || !g_eye.vs_bgl || !g_eye.vs_vbo || !g_eye.lut_vs_shader || !g_eye.lut_vs_bgl || !g_eye.lut_vs_bg) {
+        if (vs2_mod) g_api.wgpuShaderModuleRelease(vs2_mod);
+        return;
+    }
     const char *names[9] = {
         "FAtmosphereTransmittancePS",
         "FAtmosphereIrradiance1PS",
@@ -246,23 +275,36 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         if (ark_dxbc_find_in_global_cache(gsc_path, names[i], &dx, &dx_len) != 0) continue;
         ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm)); bm.entry_name = "fs_pre";
         char *ps = NULL; ArkDxbcInfo info; char err[256] = {0};
-        if (ark_dxbc_to_wgsl(dx, dx_len, &bm, &ps, &info, err, sizeof(err)) == 0) {
-            const char *vs = is3d[i] ? pre_vs3 : pre_vs2;
-            size_t tot = strlen(ps) + strlen(vs) + 8u;
-            char *comb = (char *)malloc(tot);
-            if (comb) {
-                snprintf(comb, tot, "%s\n%s", ps, vs);
-                WGPUShaderSourceWGSL sw = WGPU_SHADER_SOURCE_WGSL_INIT; sw.code = sv(comb);
-                WGPUShaderModuleDescriptor sm = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; sm.nextInChain = &sw.chain;
-                mods[i] = g_api.wgpuDeviceCreateShaderModule(g_host.device, &sm);
-                free(comb);
+        if (ark_dxbc_to_wgsl(dx, dx_len, &bm, &ps, &info, err, sizeof(err)) == 0 && ps) {
+            const char *src = ps;
+            char *patched = NULL;
+            if (is3d[i]) {
+                const char *needle = "@location(2) in2: vec4<f32>";
+                const char *rep = "@location(2) @interpolate(flat) in2: vec4<f32>";
+                char *hit = strstr(ps, needle);
+                if (hit) {
+                    size_t flen = strlen(ps) + (strlen(rep) - strlen(needle)) + 1u;
+                    patched = (char *)malloc(flen);
+                    if (patched) {
+                        size_t pre = (size_t)(hit - ps);
+                        memcpy(patched, ps, pre);
+                        memcpy(patched + pre, rep, strlen(rep));
+                        strcpy(patched + pre + strlen(rep), hit + strlen(needle));
+                        src = patched;
+                    }
+                }
             }
+            WGPUShaderSourceWGSL sw = WGPU_SHADER_SOURCE_WGSL_INIT; sw.code = sv(src);
+            WGPUShaderModuleDescriptor sm = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; sm.nextInChain = &sw.chain;
+            mods[i] = g_api.wgpuDeviceCreateShaderModule(g_host.device, &sm);
+            if (patched) free(patched);
             free(ps);
         }
         free(dx);
     }
     if (!mods[0] || !mods[1] || !mods[2] || !mods[3]) {
         for (int i = 0; i < 9; i++) if (mods[i]) g_api.wgpuShaderModuleRelease(mods[i]);
+        g_api.wgpuShaderModuleRelease(vs2_mod);
         return;
     }
     int have_multi = (mods[4] && mods[5] && mods[6] && mods[7] && mods[8]) ? 1 : 0;
@@ -320,9 +362,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e0.binding = 0; e0.visibility = WGPUShaderStage_Fragment; e0.buffer.type = WGPUBufferBindingType_Uniform;
         WGPUBindGroupLayoutDescriptor bd = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; bd.entryCount = 1; bd.entries = &e0;
         WGPUBindGroupLayout bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bd);
-        WGPUPipelineLayoutDescriptor pd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd.bindGroupLayoutCount = 1; pd.bindGroupLayouts = &bgl;
-        WGPUPipelineLayout pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd);
-        WGPURenderPipeline pipe = ark_atmo_make_pipe(pl, mods[0], "vs_pre2", 1, 0, 0);
+        WGPUPipelineLayout pl = NULL;
+        WGPURenderPipeline pipe = ark_atmo_make_pipe(bgl, mods[0], vs2_mod, 0, 1, 0, 0, &pl);
         WGPUBindGroupEntry be = WGPU_BIND_GROUP_ENTRY_INIT; be.binding = 0; be.buffer = cb_view; be.size = 107u * 16u;
         WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; bgd.layout = bgl; bgd.entryCount = 1; bgd.entries = &be;
         WGPUBindGroup bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
@@ -331,7 +372,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
         WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
         g_api.wgpuRenderPassEncoderSetPipeline(p, pipe); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 0, NULL);
-        g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+        ark_atmo_draw_quad(p, 0, vs2_bg);
         g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
         WGPUCommandBuffer cmd = g_api.wgpuCommandEncoderFinish(enc, NULL); g_api.wgpuCommandEncoderRelease(enc);
         g_api.wgpuQueueSubmit(g_host.queue, 1, &cmd); g_api.wgpuCommandBufferRelease(cmd);
@@ -345,9 +386,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e[1].binding = 32; e[1].visibility = WGPUShaderStage_Fragment; e[1].texture.sampleType = WGPUTextureSampleType_Float; e[1].texture.viewDimension = WGPUTextureViewDimension_2D;
         WGPUBindGroupLayoutDescriptor bd = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; bd.entryCount = 2; bd.entries = e;
         WGPUBindGroupLayout bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bd);
-        WGPUPipelineLayoutDescriptor pd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd.bindGroupLayoutCount = 1; pd.bindGroupLayouts = &bgl;
-        WGPUPipelineLayout pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd);
-        WGPURenderPipeline pipe = ark_atmo_make_pipe(pl, mods[1], "vs_pre2", 1, 0, 0);
+        WGPUPipelineLayout pl = NULL;
+        WGPURenderPipeline pipe = ark_atmo_make_pipe(bgl, mods[1], vs2_mod, 0, 1, 0, 0, &pl);
         WGPUBindGroupEntry be[2] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
         be[0].binding = 16; be[0].sampler = g_host.clamp_sampler;
         be[1].binding = 32; be[1].textureView = g_host.atmo_trans_view;
@@ -359,7 +399,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
         WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
         g_api.wgpuRenderPassEncoderSetPipeline(p, pipe); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 0, NULL);
-        g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+        ark_atmo_draw_quad(p, 0, vs2_bg);
         g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
         if (have_multi) {
             WGPURenderPassColorAttachment clr = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
@@ -385,9 +425,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e[3].binding = 32; e[3].visibility = WGPUShaderStage_Fragment; e[3].texture.sampleType = WGPUTextureSampleType_Float; e[3].texture.viewDimension = WGPUTextureViewDimension_2D;
         WGPUBindGroupLayoutDescriptor bd = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; bd.entryCount = 4; bd.entries = e;
         WGPUBindGroupLayout bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bd);
-        WGPUPipelineLayoutDescriptor pd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd.bindGroupLayoutCount = 1; pd.bindGroupLayouts = &bgl;
-        WGPUPipelineLayout pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd);
-        WGPURenderPipeline pipe = ark_atmo_make_pipe(pl, mods[2], "vs_pre3", 2, 0, 0);
+        WGPUPipelineLayout pl = NULL;
+        WGPURenderPipeline pipe = ark_atmo_make_pipe(bgl, mods[2], vs2_mod, 1, 2, 0, 0, &pl);
         WGPUBindGroupEntry be[4] = {
             WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT,
             WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT
@@ -408,7 +447,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
             WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 2; rpd.colorAttachments = cas;
             WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
             g_api.wgpuRenderPassEncoderSetPipeline(p, pipe); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 0, NULL);
-            g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+            ark_atmo_draw_quad(p, 1, vs2_bg);
             g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
             WGPUTexelCopyTextureInfo s0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; s0.texture = sl0_tex; s0.aspect = WGPUTextureAspect_All;
             WGPUTexelCopyTextureInfo d0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; d0.texture = dsr_tex; d0.origin = (WGPUOrigin3D){ 0, 0, z }; d0.aspect = WGPUTextureAspect_All;
@@ -435,9 +474,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e[5].binding = 33; e[5].texture.sampleType = WGPUTextureSampleType_Float; e[5].texture.viewDimension = WGPUTextureViewDimension_3D;
         WGPUBindGroupLayoutDescriptor bd = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; bd.entryCount = 6; bd.entries = e;
         WGPUBindGroupLayout bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bd);
-        WGPUPipelineLayoutDescriptor pd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd.bindGroupLayoutCount = 1; pd.bindGroupLayouts = &bgl;
-        WGPUPipelineLayout pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd);
-        WGPURenderPipeline pipe = ark_atmo_make_pipe(pl, mods[3], "vs_pre3", 1, 0, 0);
+        WGPUPipelineLayout pl = NULL;
+        WGPURenderPipeline pipe = ark_atmo_make_pipe(bgl, mods[3], vs2_mod, 1, 1, 0, 0, &pl);
         WGPUBindGroupEntry be[6];
         for (int k = 0; k < 6; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be[k] = init; }
         be[0].binding = 0;  be[0].buffer = cb_slice; be[0].size = 3u * 16u;
@@ -457,7 +495,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
             WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
             WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
             g_api.wgpuRenderPassEncoderSetPipeline(p, pipe); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 0, NULL);
-            g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+            ark_atmo_draw_quad(p, 1, vs2_bg);
             g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
             WGPUTexelCopyTextureInfo s0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; s0.texture = sl0_tex; s0.aspect = WGPUTextureAspect_All;
             WGPUTexelCopyTextureInfo d0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; d0.texture = g_host.atmo_inscatter_tex; d0.origin = (WGPUOrigin3D){ 0, 0, z }; d0.aspect = WGPUTextureAspect_All;
@@ -486,9 +524,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e5[9].binding = 35; e5[9].texture.sampleType = WGPUTextureSampleType_Float; e5[9].texture.viewDimension = WGPUTextureViewDimension_3D;
         WGPUBindGroupLayoutDescriptor d5 = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; d5.entryCount = 10; d5.entries = e5;
         WGPUBindGroupLayout bgl5 = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &d5);
-        WGPUPipelineLayoutDescriptor pd5 = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd5.bindGroupLayoutCount = 1; pd5.bindGroupLayouts = &bgl5;
-        WGPUPipelineLayout pl5 = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd5);
-        WGPURenderPipeline pipe5 = ark_atmo_make_pipe(pl5, mods[4], "vs_pre3", 1, 0, 0);
+        WGPUPipelineLayout pl5 = NULL;
+        WGPURenderPipeline pipe5 = ark_atmo_make_pipe(bgl5, mods[4], vs2_mod, 1, 1, 0, 0, &pl5);
         WGPUBindGroupEntry be5[10];
         for (int k = 0; k < 10; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be5[k] = init; }
         be5[0].binding = 0;  be5[0].buffer = cb_slice; be5[0].size = 3u * 16u;
@@ -515,9 +552,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e6[5].binding = 33; e6[5].texture.sampleType = WGPUTextureSampleType_Float; e6[5].texture.viewDimension = WGPUTextureViewDimension_3D;
         WGPUBindGroupLayoutDescriptor d6 = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; d6.entryCount = 6; d6.entries = e6;
         WGPUBindGroupLayout bgl6 = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &d6);
-        WGPUPipelineLayoutDescriptor pd6 = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd6.bindGroupLayoutCount = 1; pd6.bindGroupLayouts = &bgl6;
-        WGPUPipelineLayout pl6 = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd6);
-        WGPURenderPipeline pipe6 = ark_atmo_make_pipe(pl6, mods[5], "vs_pre2", 1, 0, 0);
+        WGPUPipelineLayout pl6 = NULL;
+        WGPURenderPipeline pipe6 = ark_atmo_make_pipe(bgl6, mods[5], vs2_mod, 0, 1, 0, 0, &pl6);
         WGPUBindGroupEntry be6[6];
         for (int k = 0; k < 6; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be6[k] = init; }
         be6[0].binding = 0;  be6[0].buffer = cb_ord;  be6[0].size = 16u;
@@ -540,9 +576,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e7[5].binding = 33; e7[5].texture.sampleType = WGPUTextureSampleType_Float; e7[5].texture.viewDimension = WGPUTextureViewDimension_3D;
         WGPUBindGroupLayoutDescriptor d7 = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; d7.entryCount = 6; d7.entries = e7;
         WGPUBindGroupLayout bgl7 = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &d7);
-        WGPUPipelineLayoutDescriptor pd7 = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd7.bindGroupLayoutCount = 1; pd7.bindGroupLayouts = &bgl7;
-        WGPUPipelineLayout pl7 = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd7);
-        WGPURenderPipeline pipe7 = ark_atmo_make_pipe(pl7, mods[6], "vs_pre3", 1, 0, 0);
+        WGPUPipelineLayout pl7 = NULL;
+        WGPURenderPipeline pipe7 = ark_atmo_make_pipe(bgl7, mods[6], vs2_mod, 1, 1, 0, 0, &pl7);
         WGPUBindGroupEntry be7[6];
         for (int k = 0; k < 6; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be7[k] = init; }
         be7[0].binding = 0;  be7[0].buffer = cb_slice; be7[0].size = 3u * 16u;
@@ -560,9 +595,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e8[1].binding = 32; e8[1].visibility = WGPUShaderStage_Fragment; e8[1].texture.sampleType = WGPUTextureSampleType_Float; e8[1].texture.viewDimension = WGPUTextureViewDimension_2D;
         WGPUBindGroupLayoutDescriptor d8 = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; d8.entryCount = 2; d8.entries = e8;
         WGPUBindGroupLayout bgl8 = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &d8);
-        WGPUPipelineLayoutDescriptor pd8 = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd8.bindGroupLayoutCount = 1; pd8.bindGroupLayouts = &bgl8;
-        WGPUPipelineLayout pl8 = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd8);
-        WGPURenderPipeline pipe8 = ark_atmo_make_pipe(pl8, mods[7], "vs_pre2", 1, 1, 0);
+        WGPUPipelineLayout pl8 = NULL;
+        WGPURenderPipeline pipe8 = ark_atmo_make_pipe(bgl8, mods[7], vs2_mod, 0, 1, 1, 0, &pl8);
         WGPUBindGroupEntry be8[2] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
         be8[0].binding = 16; be8[0].sampler = g_host.clamp_sampler;
         be8[1].binding = 32; be8[1].textureView = delta_e_view;
@@ -578,9 +612,8 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
         e9[3].binding = 32; e9[3].texture.sampleType = WGPUTextureSampleType_Float; e9[3].texture.viewDimension = WGPUTextureViewDimension_3D;
         WGPUBindGroupLayoutDescriptor d9 = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; d9.entryCount = 4; d9.entries = e9;
         WGPUBindGroupLayout bgl9 = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &d9);
-        WGPUPipelineLayoutDescriptor pd9 = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pd9.bindGroupLayoutCount = 1; pd9.bindGroupLayouts = &bgl9;
-        WGPUPipelineLayout pl9 = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pd9);
-        WGPURenderPipeline pipe9 = ark_atmo_make_pipe(pl9, mods[8], "vs_pre3", 1, 1, 1);
+        WGPUPipelineLayout pl9 = NULL;
+        WGPURenderPipeline pipe9 = ark_atmo_make_pipe(bgl9, mods[8], vs2_mod, 1, 1, 1, 1, &pl9);
         WGPUBindGroupEntry be9[4];
         for (int k = 0; k < 4; k++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be9[k] = init; }
         be9[0].binding = 0;  be9[0].buffer = cb_slice; be9[0].size = 3u * 16u;
@@ -603,7 +636,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
                 WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
                 WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
                 g_api.wgpuRenderPassEncoderSetPipeline(p, pipe5); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg5, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+                ark_atmo_draw_quad(p, 1, vs2_bg);
                 g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
                 WGPUTexelCopyTextureInfo s0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; s0.texture = sl0_tex; s0.aspect = WGPUTextureAspect_All;
                 WGPUTexelCopyTextureInfo d0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; d0.texture = dj_tex; d0.origin = (WGPUOrigin3D){ 0, 0, z }; d0.aspect = WGPUTextureAspect_All;
@@ -619,7 +652,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
                 WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
                 WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
                 g_api.wgpuRenderPassEncoderSetPipeline(p, pipe6); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg6, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+                ark_atmo_draw_quad(p, 0, vs2_bg);
                 g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
                 WGPUCommandBuffer cmd = g_api.wgpuCommandEncoderFinish(enc, NULL); g_api.wgpuCommandEncoderRelease(enc);
                 g_api.wgpuQueueSubmit(g_host.queue, 1, &cmd); g_api.wgpuCommandBufferRelease(cmd);
@@ -633,7 +666,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
                 WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
                 WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
                 g_api.wgpuRenderPassEncoderSetPipeline(p, pipe7); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg7, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+                ark_atmo_draw_quad(p, 1, vs2_bg);
                 g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
                 WGPUTexelCopyTextureInfo s0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; s0.texture = sl0_tex; s0.aspect = WGPUTextureAspect_All;
                 WGPUTexelCopyTextureInfo d0 = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT; d0.texture = dsr_tex; d0.origin = (WGPUOrigin3D){ 0, 0, z }; d0.aspect = WGPUTextureAspect_All;
@@ -649,7 +682,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
                 WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
                 WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
                 g_api.wgpuRenderPassEncoderSetPipeline(p, pipe8); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg8, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+                ark_atmo_draw_quad(p, 0, vs2_bg);
                 g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
                 WGPUCommandBuffer cmd = g_api.wgpuCommandEncoderFinish(enc, NULL); g_api.wgpuCommandEncoderRelease(enc);
                 g_api.wgpuQueueSubmit(g_host.queue, 1, &cmd); g_api.wgpuCommandBufferRelease(cmd);
@@ -668,7 +701,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
                 WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
                 WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
                 g_api.wgpuRenderPassEncoderSetPipeline(p, pipe9); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg9, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+                ark_atmo_draw_quad(p, 1, vs2_bg);
                 g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
                 g_api.wgpuCommandEncoderCopyTextureToTexture(enc, &d_sl, &s_in, &ext);
                 WGPUCommandBuffer cmd = g_api.wgpuCommandEncoderFinish(enc, NULL); g_api.wgpuCommandEncoderRelease(enc);
@@ -697,6 +730,7 @@ static void precompute_ue4_atmosphere_luts(const char *gsc_path) {
     if (dsm_tex) g_api.wgpuTextureRelease(dsm_tex);
     if (dj_tex)  g_api.wgpuTextureRelease(dj_tex);
     for (int i = 0; i < 9; i++) if (mods[i]) g_api.wgpuShaderModuleRelease(mods[i]);
+    g_api.wgpuShaderModuleRelease(vs2_mod);
     g_host.atmo_luts_ready = (g_host.atmo_trans_view && g_host.atmo_irrad_view && g_host.atmo_inscatter_view) ? 1u : 0u;
     if (g_host.atmo_luts_ready) {
         if (have_cache_path) {

@@ -14,13 +14,14 @@ typedef struct {
     WGPUBindGroupLayout base_bgl, flare_bgl;
     WGPURenderPipeline base_pipe, flare_pipe;
     WGPUBuffer flare_cb[ARK_LF_GHOSTS];
+    WGPUBuffer ghost_vbo;
     WGPUBindGroup base_bg, flare_bg[ARK_LF_GHOSTS];
     int init_attempted;
 } ArkLensFlare;
 static ArkLensFlare g_lf;
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessLensFlareBasePS & FPostProcessLensFlaresPS */
-static WGPURenderPipeline ark_lf_build_pipe(const char *shader_name, const char *entry, const char *vs_wgsl,
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessVS, FPostProcessLensFlareBasePS, FPostProcessLensFlaresPS */
+static WGPURenderPipeline ark_lf_build_pipe(const char *shader_name, const char *entry,
                                             WGPUBindGroupLayout bgl, int additive) {
     char root[1024], path[1280];
     if (ark_dxbc_find_ark_root(root, sizeof(root)) != 0) return NULL;
@@ -35,22 +36,17 @@ static WGPURenderPipeline ark_lf_build_pipe(const char *shader_name, const char 
         fprintf(stderr, "[DXBC->WGSL] %s transpile failed: %s\n", shader_name, err);
         return NULL;
     }
-    size_t cap = strlen(ps) + (vs_wgsl ? strlen(vs_wgsl) : 0u) + 64u;
-    char *wgsl = (char *)malloc(cap);
-    if (!wgsl) { free(ps); return NULL; }
-    snprintf(wgsl, cap, "%s\n%s\n", ps, vs_wgsl ? vs_wgsl : "");
-    free(ps);
-    WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT; src.code = sv(wgsl);
+    WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT; src.code = sv(ps);
     WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; md.nextInChain = &src.chain;
     WGPUShaderModule mod = g_api.wgpuDeviceCreateShaderModule(g_host.device, &md);
-    free(wgsl);
+    free(ps);
     if (!mod) return NULL;
-    WGPUShaderModule pp_vs = vs_wgsl ? NULL : ark_eye_pp_vs_shader();
-    WGPUBindGroupLayout vs_bgl = vs_wgsl ? NULL : ark_eye_vs_bgl();
-    if (!vs_wgsl && (!pp_vs || !vs_bgl)) { g_api.wgpuShaderModuleRelease(mod); return NULL; }
+    WGPUShaderModule pp_vs = ark_eye_pp_vs_shader();
+    WGPUBindGroupLayout vs_bgl = ark_eye_vs_bgl();
+    if (!pp_vs || !vs_bgl) { g_api.wgpuShaderModuleRelease(mod); return NULL; }
     WGPUBindGroupLayout bgls[2] = { bgl, vs_bgl };
     WGPUPipelineLayoutDescriptor pl = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    pl.bindGroupLayoutCount = vs_wgsl ? 1u : 2u; pl.bindGroupLayouts = bgls;
+    pl.bindGroupLayoutCount = 2u; pl.bindGroupLayouts = bgls;
     WGPUPipelineLayout layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pl);
     WGPUVertexAttribute va[2] = {
         { NULL, WGPUVertexFormat_Float32x4,  0u, 0u },
@@ -73,10 +69,10 @@ static WGPURenderPipeline ark_lf_build_pipe(const char *shader_name, const char 
     fs.module = mod; fs.entryPoint = sv(entry); fs.targetCount = 1; fs.targets = &ct;
     WGPURenderPipelineDescriptor rp = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
     rp.layout = layout;
-    rp.vertex.module = vs_wgsl ? mod : pp_vs;
-    rp.vertex.entryPoint = sv(vs_wgsl ? "vs_lf" : "vs_pp_dxbc");
-    rp.vertex.bufferCount = vs_wgsl ? 0u : 1u;
-    rp.vertex.buffers = vs_wgsl ? NULL : &vbl;
+    rp.vertex.module = pp_vs;
+    rp.vertex.entryPoint = sv("vs_pp_dxbc");
+    rp.vertex.bufferCount = 1u;
+    rp.vertex.buffers = &vbl;
     rp.primitive.topology = WGPUPrimitiveTopology_TriangleList; rp.primitive.cullMode = WGPUCullMode_None;
     rp.multisample.count = 1; rp.multisample.mask = 0xFFFFFFFFu; rp.fragment = &fs;
     WGPURenderPipeline pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &rp);
@@ -106,40 +102,47 @@ static void ark_lf_init_pipelines(void) {
     bld.entryCount = 2u; bld.entries = be;
     g_lf.base_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bld);
 
-    /* Flare ghost pass layout: cb0 (0, VS|FS), s0 (16, FS), t0 (32, FS) */
+    /* Flare ghost pass layout: cb0 (0, FS), s0 (16, FS), t0 (32, FS) */
     WGPUBindGroupLayoutEntry fe[3];
     for (uint32_t i = 0; i < 3u; i++) {
         WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-        fe[i] = init;
+        fe[i] = init; fe[i].visibility = WGPUShaderStage_Fragment;
     }
-    fe[0].binding = 0u; fe[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
-    fe[0].buffer.type = WGPUBufferBindingType_Uniform;
-    fe[1].binding = 16u; fe[1].visibility = WGPUShaderStage_Fragment;
-    fe[1].sampler.type = WGPUSamplerBindingType_Filtering;
-    fe[2].binding = 32u; fe[2].visibility = WGPUShaderStage_Fragment;
-    fe[2].texture.sampleType = WGPUTextureSampleType_Float;
+    fe[0].binding = 0u; fe[0].buffer.type = WGPUBufferBindingType_Uniform;
+    fe[1].binding = 16u; fe[1].sampler.type = WGPUSamplerBindingType_Filtering;
+    fe[2].binding = 32u; fe[2].texture.sampleType = WGPUTextureSampleType_Float;
     fe[2].texture.viewDimension = WGPUTextureViewDimension_2D;
     WGPUBindGroupLayoutDescriptor fld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
     fld.entryCount = 3u; fld.entries = fe;
     g_lf.flare_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &fld);
 
-    /* Ghost quad positioned at ndc = corner * scale (negative scale mirrors across screen center per DrawRectangle) */
-    const char *flare_vs =
-        "struct LfOut { @builtin(position) pos: vec4<f32>, @location(0) in0: vec4<f32>, };\n"
-        "@vertex fn vs_lf(@builtin(vertex_index) vid: u32) -> LfOut {\n"
-        "  var c = array<vec2<f32>, 6>(\n"
-        "    vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),\n"
-        "    vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0)\n"
-        "  );\n"
-        "  let q = c[vid];\n"
-        "  let sc = cb0[0u].x;\n"
-        "  let uv = vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);\n"
-        "  return LfOut(vec4<f32>(q * sc, 0.0, 1.0), vec4<f32>(uv, q));\n"
-        "}\n";
+    /* Both passes run cooked FPostProcessVS + FPostProcessLensFlareBasePS / FPostProcessLensFlaresPS (zero inline WGSL!) */
+    if (g_lf.base_bgl) g_lf.base_pipe = ark_lf_build_pipe("FPostProcessLensFlareBasePS", "fs_lfb", g_lf.base_bgl, 0);
+    if (g_lf.flare_bgl) g_lf.flare_pipe = ark_lf_build_pipe("FPostProcessLensFlaresPS", "fs_lf", g_lf.flare_bgl, 1);
 
-    /* Base pass runs cooked FPostProcessVS + FPostProcessLensFlareBasePS (zero hand-written base_vs!) */
-    if (g_lf.base_bgl) g_lf.base_pipe = ark_lf_build_pipe("FPostProcessLensFlareBasePS", "fs_lfb", NULL, g_lf.base_bgl, 0);
-    if (g_lf.flare_bgl) g_lf.flare_pipe = ark_lf_build_pipe("FPostProcessLensFlaresPS", "fs_lf", flare_vs, g_lf.flare_bgl, 1);
+    /* Pack 8 scaled ghost DrawRectangle quads into g_lf.ghost_vbo for cooked FPostProcessVS */
+    static const float corners[6][2] = {
+        { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f },
+        { -1.0f, -1.0f }, { 1.0f,  1.0f }, { -1.0f, 1.0f }
+    };
+    float gv[ARK_LF_GHOSTS * 6u * 8u];
+    for (uint32_t i = 0; i < ARK_LF_GHOSTS; i++) {
+        float sc = (0.60f - 0.064f * (float)i) * 7.0f - 3.5f;
+        for (uint32_t v = 0; v < 6u; v++) {
+            float qx = corners[v][0], qy = corners[v][1];
+            float *o = &gv[(i * 6u + v) * 8u];
+            o[0] = 0.5f + 0.5f * qx * sc;
+            o[1] = 0.5f - 0.5f * qy * sc;
+            o[2] = 0.0f; o[3] = 1.0f;
+            o[4] = qx * 0.5f + 0.5f;
+            o[5] = 0.5f - qy * 0.5f;
+            o[6] = 0.0f; o[7] = 0.0f;
+        }
+    }
+    WGPUBufferDescriptor vbd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    vbd.size = sizeof(gv); vbd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
+    g_lf.ghost_vbo = g_api.wgpuDeviceCreateBuffer(g_host.device, &vbd);
+    if (g_lf.ghost_vbo) g_api.wgpuQueueWriteBuffer(g_host.queue, g_lf.ghost_vbo, 0, gv, sizeof(gv));
 
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
     bd.size = 19u * 16u;
@@ -229,11 +232,13 @@ static uint32_t ark_lf_encode(WGPUCommandEncoder enc, WGPUBindGroup eye_bg, WGPU
     if (eye_vbo) g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, eye_vbo, 0, WGPU_WHOLE_SIZE);
     g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderSetPipeline(p, g_lf.flare_pipe);
+    if (eye_bg) g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, eye_bg, 0, NULL);
+    if (g_lf.ghost_vbo) g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, g_lf.ghost_vbo, 0, WGPU_WHOLE_SIZE);
     uint32_t draws = 1u;
     for (uint32_t i = 0; i < ARK_LF_GHOSTS; i++) {
-        if (!g_lf.flare_bg[i]) continue;
+        if (!g_lf.flare_bg[i] || !g_lf.ghost_vbo) continue;
         g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, g_lf.flare_bg[i], 0, NULL);
-        g_api.wgpuRenderPassEncoderDraw(p, 6, 1, 0, 0);
+        g_api.wgpuRenderPassEncoderDraw(p, 6, 1, i * 6u, 0);
         draws++;
     }
     g_api.wgpuRenderPassEncoderEnd(p);
