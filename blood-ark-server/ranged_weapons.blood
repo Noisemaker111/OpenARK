@@ -54,7 +54,7 @@ pub fn RangedState.new() -> RangedState {
 priv fn add_clip_rpcs(mut c: ClassNetCache) {
     let p = Vec.with_capacity<RpcParamDef>(2u64)
     p.push(RpcParamDef { name: "Ammo", ty: .Int32 })
-    p.push(RpcParamDef { name: "bIsClip", ty: .Bool })
+    p.push(RpcParamDef { name: "bOnlyUpdateItem", ty: .Bool })
     c.add_rpc(35u32, "ClientSetClipAmmo", 0x01020CC0u32, move p)
     c.add_rpc(39u32, "ClientStartReload", 0x01020CC0u32, Vec.new<RpcParamDef>())
 }
@@ -195,11 +195,14 @@ pub fn ArkServer.ranged_archetype(mut srv: ArkServer, pi: u64, weapon_kind: u16)
     .Some(archetype)
 }
 
-/// @derived ShooterGameServer.pdb AShooterWeapon::ClientSetClipAmmo (Ammo, bIsClip)
-priv fn ArkServer.send_clip(mut srv: ArkServer, pi: u64, rounds: u16) {
+/// `only_item` leaves the held weapon's own clip alone: stock sends it after a shot, which the
+/// client already counted, and never after a reload or an equip.
+/// @derived ShooterGame.exe AShooterWeapon::ClientSetClipAmmo_Implementation (newClipAmmo, bOnlyUpdateItem)
+/// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (false), AShooterWeapon_Projectile::ServerFireProjectile_Implementation (true)
+priv fn ArkServer.send_clip(mut srv: ArkServer, pi: u64, rounds: u16, only_item: bool) {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Int32 { v: rounds.to_i32() })
-    args.push(.Bool { v: true })
+    args.push(.Bool { v: only_item })
     let _ = srv.send_weapon_rpc(pi, "ClientSetClipAmmo", args)
 }
 
@@ -260,7 +263,7 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
         let _ = srv.send_weapon_rpc(pi, "ClientStartReload", Vec.new<RepPropValue>())
     }
     let .Some(now_slot) = srv.held_slot(ai) else { return }
-    srv.send_clip(pi, srv.inventories[ai].items[now_slot].clip.rounds)
+    srv.send_clip(pi, srv.inventories[ai].items[now_slot].clip.rounds, false)
 }
 
 /// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.
@@ -284,7 +287,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
         srv.resend_item(pi, ai, slot)
     }
     if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
-    srv.send_clip(pi, rounds)
+    srv.send_clip(pi, rounds, true)
     .Some(p)
 }
 
@@ -412,6 +415,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
     srv.ranged.launched += 1u64
+    srv.log_net("[net-shot] launch x=${from.x} y=${from.y} z=${from.z} dir=${dir.x / len},${dir.y / len},${dir.z / len} speed=${std.f32.min(speed, top)}")
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
     srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
     if srv.ranged.shooters.lookup(pi) is .Some(after) {
@@ -528,7 +532,7 @@ pub fn ArkServer.unload_weapon(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNet
     if !s.consume_on_reload || s.full_reload_single { return }
     srv.inventories[ai].items[slot].clip.rounds = 0u16
     srv.grant_player_item_and_replicate(pi, ai, s.ammo_kind, item.clip.rounds.to_u32())
-    if srv.inventories[ai].equipped_item_id == .Some(id) { srv.send_clip(pi, 0u16) }
+    if srv.inventories[ai].equipped_item_id == .Some(id) { srv.send_clip(pi, 0u16, false) }
 }
 
 /// Dragging ammunition onto a weapon makes it the weapon's ammunition; loaded rounds return.
@@ -607,6 +611,8 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
             continue
         }
         if best_t <= 1.0f32 || shot.left <= dt {
+            let ended = if actor is .Some(j) { "actor $j (now hp=${srv.actors.health[j]} torpor=${srv.gameplay.torpor[j]})" } else if structure is .Some(k) { "structure $k" } else if best_t <= 1.0f32 { "world" } else { "expired" }
+            srv.log_net("[net-shot] ended on $ended after x=${shot.pos.x} y=${shot.pos.y} z=${shot.pos.z}")
             if s.blast_radius > 0.0f32 && (best_t <= 1.0f32 || s.explodes_on_expiry) {
                 let at = shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32))
                 srv.explode(shot.owner, shot.profile, at)
@@ -692,5 +698,5 @@ pub fn ArkServer.ranged_equipped(mut srv: ArkServer, pi: u64) needs { std.sys.Fs
     let .Some(slot) = srv.held_slot(ai) else { return }
     srv.ranged.shooters.insert(pi, ShooterState { ready_at: 0.0, pulled_at: -1.0 })
     let rounds = srv.inventories[ai].items[slot].clip.rounds
-    if rounds == 0u16 { srv.reload_held_weapon(pi) } else { srv.send_clip(pi, rounds) }
+    if rounds == 0u16 { srv.reload_held_weapon(pi) } else { srv.send_clip(pi, rounds, false) }
 }

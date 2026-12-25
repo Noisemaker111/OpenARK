@@ -178,6 +178,11 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Seen working: rejoining a saved survivor onto a beach with dropped items, staying connected.
 - Fixed, with a wire test: the client dropped the connection (`ConnectionLost`) as soon as a dropped dung pile replicated. The server guessed which items carry stat values; it now reads each item's cooked `bUseItemStats`. The guess was wrong for dung, fertilizer, the paintbrush, rocket launcher, blood extractor, Tek trident, Thalassian launcher, and Gallimimus and Megalosaurus saddles.
 - Fixed in the payload: the headless client crashed when The Island's sun shadows drew (the shader and culling patches expect real Direct3D).
+- Fixed, with a wire test: no bow or gun could fire. A reload or equip sent `ClientSetClipAmmo` with `bOnlyUpdateItem` set, so the held weapon's own clip stayed empty. A hook on the client showed the clip going from 0 to 1 after the fix, and a Longneck then fired tranquilizer darts.
+- Null-renderer limit: a bow cannot be shot headless, because the animation that shows the nocked arrow never runs.
+- Open: a projectile only hits a creature's movement capsule. A Phiomia's drawn body sits above its 60 cm capsule, so a dart aimed at the middle of it flies over; stock hits the mesh's physics bodies.
+- Open: the darted Phiomias took damage and torpor on the server (`--verbose-net` logs each shot's end) but none was seen to fall unconscious, so the stock pass did not reach taming, riding, whistles, order groups or the tame menu.
+- Not tried against stock: electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.
