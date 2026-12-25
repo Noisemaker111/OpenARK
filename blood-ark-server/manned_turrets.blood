@@ -234,22 +234,7 @@ priv fn ArkServer.turret_hit(mut srv: ArkServer, ai: u64, k: u64, impact: RepPro
 /// Shows the shot to everyone who can see the gunner.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerToClientsPlayFireBallistaAnimation NetMulticast
 priv fn ArkServer.show_turret_fire(mut srv: ArkServer, pi: u64) {
-    let guid = srv.peers[pi].char_guid
-    for q in 0..srv.peers.len() {
-        if q == pi { continue }
-        for k in 0..srv.peers[q].view.pawns.len() {
-            if srv.peers[q].view.pawns[k].char_guid != guid { continue }
-            let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
-                .Some(build_actor_rpc_bunch(
-                    srv.peers[q].view.pawns[k].ch.ch_index, guid, srv.char_net_cache, guid, NetworkGuid.invalid(), false,
-                    "ServerToClientsPlayFireBallistaAnimation", Vec.new<RepPropValue>(), mut srv.peers[q].package_map, srv.guid_cache,
-                )?)
-            } catch { NetError { .. } => .None }
-            if built is .Some((b, ex)) {
-                let _ = srv.queue_peer_bunch(q, move b, ex)
-            }
-        }
-    }
+    srv.multicast_pawn_rpc(pi, "ServerToClientsPlayFireBallistaAnimation", Vec.new<RepPropValue>())
 }
 
 /// The seated survivor's calls; false for any other.

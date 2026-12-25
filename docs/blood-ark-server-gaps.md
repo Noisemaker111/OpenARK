@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 169 dispatched, 169 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 174 dispatched, 164 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -172,7 +172,7 @@ cooldown variant, and whether a PIN also locks out tribe members (here it does n
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
-### 3. Weapons, ammo and projectiles (28 RPCs)
+### 3. Weapons, ammo and projectiles (23 RPCs)
 
 Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
 Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
@@ -187,6 +187,13 @@ gets off; projectiles and damage come from each turret's cooked data. Missing: t
 between ballista and catapult shots (only the fire interval is kept), the bola's immobilising, ammo
 from nearby boxes, the loaded state on the model, releasing the seat of a gunner who disconnects and
 never returns, the view of other players (sent, not tested), and any stock client.
+
+Every cooked hand tool can be held (`held_items.blood`): the hand shows the item's own
+`WeaponTemplate` weapon and a swing does its cooked `MeleeDamageAmount`; the GPS and compass answer
+the stock view calls and others see them raised. Before this, 40 catalog tools, metal pick, pike,
+sword, GPS and compass among them, could not be equipped at all. Missing: metal tools harvest
+nothing (only the stone pick and hatchet harvest), club and tool torpor, each tool's special action
+(climbing, fishing, painting, whips), and any stock client.
 
 The chainsaw and flamethrower work (`fuel_weapons.blood`): gasoline or flamethrower ammunition fills
 them, each swing or burst burns one unit and durability, the chainsaw hits creatures and structures
@@ -211,7 +218,6 @@ formula. No stock client has fired or worn these yet.
 
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType
 - `APrimalWeaponElectronicBinoculars`: SetActivateNightVision
-- `APrimalWeaponGPS`: SetUseCompassInsteadOfGPS, ShowBoth, ShowGPSOnly, ShowMapOnly, ShowNone
 - `AShooterCharacter`: DetachGrapHookCable, NetEndClimbingLadder, ReleaseGrapHookCable, StartSurfaceCameraForPassenger, StopFireBallista
 - `AShooterWeapon`: SetColorizeRegion, StartSecondaryAction, StopSecondaryAction, ToggleAccessory
 - `AShooterWeapon_Activated`: ActivateWeapon, CancelActivation, PreFire

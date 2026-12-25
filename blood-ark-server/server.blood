@@ -125,6 +125,7 @@ pub struct ArkServer {
     /// Ridden flyers the server has told to land.
     pub landing: Set<u64>
     pub turrets: GunnerSeats
+    pub held: HeldItems
     pub departed: Set<u64>
     pub boss_arena: BossArenaState
     pub tek_cooked: TekCookedRegistry
@@ -332,6 +333,7 @@ pub fn ArkServer.new(
     add_tribe_request_rpc(mut char_net_cache)
     add_player_pref_rpcs(mut pc_net_cache, mut ps_net_cache, mut char_net_cache)
     add_turret_rpcs(mut char_net_cache, mut pc_net_cache)
+    add_anim_rpcs(mut char_net_cache)
 
     let col = CollisionWorld.build_island_beach_fixture()
     let wb = col.compute_world_bounds()
@@ -360,6 +362,7 @@ pub fn ArkServer.new(
         departed: Set.new<u64>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
+        held: HeldItems.new(),
         boss_arena: move boss_arena,
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),

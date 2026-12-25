@@ -101,8 +101,8 @@ pub fn gear_catalog_spec(kind: u16) -> Option<ItemSpec> {
     let .Some(g) = cooked_gear(kind) else { return .None }
     .Some(ItemSpec {
         kind, blueprint_path: g.blueprint_path.clone(),
-        weight_each: g.weight, max_stack: g.max_stack, equippable: g.slot < 5u8 || g.family != 0u8, consumable: false, is_ranged: g.family != 0u8,
-        melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        weight_each: g.weight, max_stack: g.max_stack, equippable: g.slot < 5u8 || g.family != 0u8, consumable: false, is_ranged: g.family != 0u8 && g.family != 8u8,
+        melee_damage: g.melee, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
         tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
         engram_level: 0i32, engram_points: 0i32,
     })

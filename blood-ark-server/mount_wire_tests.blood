@@ -300,7 +300,7 @@ priv fn call_of(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection,
 }
 
 /// The client calls the server has made on one actor's channel since last read.
-priv fn replies(cfd: std.os.Fd, mut conn: NetConnection, channel: u32, actor: NetworkGuid, layout: RepLayout, nc: ClassNetCache, mut pm: PackageMapClient, mut ccache: NetGuidCache) -> Vec<str> needs { std.sys.Net } {
+fn replies(cfd: std.os.Fd, mut conn: NetConnection, channel: u32, actor: NetworkGuid, layout: RepLayout, nc: ClassNetCache, mut pm: PackageMapClient, mut ccache: NetGuidCache) -> Vec<str> needs { std.sys.Net } {
     let names = Vec.new<str>()
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     loop () {

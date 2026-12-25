@@ -1,4 +1,4 @@
-/// A thrown grenade and remote C4, with a second headless stock-protocol client watching over
+/// A thrown grenade, remote C4 and a GPS, with a second headless stock-protocol client watching over
 /// loopback UDP.
 namespace blood_ark_server
 
@@ -48,7 +48,7 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         srv.on_fixture = true
         srv.load_cooked_content("")
         let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Thrower", "76561198000000901", false)?
-        let (conn_b, _, _, _, _, _) = connect_cluster_udp_client(watcher, mut srv, qfd, gfd, game, "Watcher", "76561198000000902", false)?
+        let (conn_b, pm_b, cache_b, _, _, _) = connect_cluster_udp_client(watcher, mut srv, qfd, gfd, game, "Watcher", "76561198000000902", false)?
         let ai = srv.peers[0].player_actor_idx ?? 0u64
         let bi = srv.peers[1].player_actor_idx ?? 0u64
         let inv_guid = srv.peers[0].inv_comp_guid
@@ -163,6 +163,39 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         srv.poll_udp(qfd, gfd, polls)
         assert srv.structures.structures[1].destroyed
         assert srv.structures.structures[0].health < wall_health
+
+        // A GPS is held as its own weapon, and raising it shows the other player the stock pose.
+        let gps_kind: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+            if cooked_gear(k) is .Some(g) && g.blueprint_path.contains("PrimalItem_WeaponGPS.") { break k }
+        } else { ITEM_NONE }
+        let (gps, _, _) = srv.inventories[ai].add_item(gps_kind, 1u32, -1i32)
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(inv_guid, gps), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.peers[0].view.weapon_archetype != srv.stock_guids.bp_weap_fists_archetype
+        srv.actors.px[bi] = srv.actors.px[ai]
+        srv.actors.py[bi] = srv.actors.py[ai] + 300.0f32
+        srv.actors.pz[bi] = srv.actors.pz[ai]
+        srv.replicate_tick(gfd)
+        let _ = replies(watcher, mut conn_b, 0u32, NetworkGuid.invalid(), build_shooter_character_layout(), build_shooter_character_net_cache(), mut pm_b, mut cache_b)
+        let _ = try {
+            let guid = srv.peers[0].weapon_guid
+            let weapon = ActorChannel.new(srv.peers[0].weapon_channel.ch_index, guid, build_shooter_weapon_layout())
+            let (bunch, _) = weapon.build_client_rpc_bunch(srv.held_weapon_cache(0u64), guid, "ServerShowBoth", Vec.new<RepPropValue>(), mut pm, cache)?
+            conn.send_bunch(move bunch)?
+            true
+        } catch { NetError { .. } => false }
+        send_ranged(cfd, game, mut conn)
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        srv.replicate_tick(gfd)
+        let pawn = srv.peers[0].char_guid
+        let pawn_ch: u32 = for k in 0..srv.peers[1].view.pawns.len() {
+            if srv.peers[1].view.pawns[k].char_guid == pawn { break srv.peers[1].view.pawns[k].ch.ch_index }
+        } else { 0u32 }
+        let pawn_nc = build_shooter_character_net_cache()
+        add_anim_rpcs(mut pawn_nc)
+        assert replies(watcher, mut conn_b, pawn_ch, pawn, build_shooter_character_layout(), pawn_nc, mut pm_b, mut cache_b).contains("ClientPlayAnimation")
         true
     } catch { std.sys.IoError { .. } => false }
     assert played
