@@ -12,7 +12,6 @@ int32_t ark_wgpu_read_trace_snapshot(uint8_t *out, size_t len) {
 /* @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb) */
 static void ark_env_update_frame_cbs(const float *u_f, const float *inv_vp, float camx, float camy, float camz, float sx, float sy, float sz, float hr, float hg, float hb, float fog_dens, float zr, float zg, float zb, float expo, float sunr, float sung, float sunb, float amb_sc) {
     (void)sx; (void)sy; (void)sz; (void)hr; (void)hg; (void)hb; (void)fog_dens; (void)zr; (void)zg; (void)zb; (void)expo; (void)sunr; (void)sung; (void)sunb; (void)amb_sc;
-    ark_land_dxbc_update_cb(u_f);
     ark_world_dxbc_update_cb(u_f, g_host.preview_enabled ? g_host.preview_vp_mat : NULL);
     float pp_ae_min = (g_host.pp_cfg_set && g_host.pp_cfg[8] > 0.05f) ? g_host.pp_cfg[8] : 0.995f;
     float pp_ae_max = (g_host.pp_cfg_set && g_host.pp_cfg[9] > 0.05f) ? g_host.pp_cfg[9] : 2.9f;
@@ -23,24 +22,136 @@ static void ark_env_update_frame_cbs(const float *u_f, const float *inv_vp, floa
     if (!g_trace_ready) {
         g_trace_ready = 1;
         uint32_t pb = 0u, fb = 0u;
-        if (g_land_dx.pipeline) pb |= (1u<<0); if (g_wat_pass.pipeline) pb |= (1u<<1); if (g_sky_pass.pipeline) pb |= (1u<<2);
+        if (g_land_pass.pipeline) pb |= (1u<<0); if (g_wat_pass.pipeline) pb |= (1u<<1); if (g_sky_pass.pipeline) pb |= (1u<<2);
         if (g_world_dx.opq_pipeline) pb |= (1u<<3); if (g_world_dx.msk_pipeline) pb |= (1u<<4); if (g_world_dx.fx_beam_pipeline) pb |= (1u<<5);
-        if (g_shadow_dx.ism_pipeline) pb |= (1u<<6); if (g_shadow_dx.land_pipeline) pb |= (1u<<7); if (g_shadow_dx.msk_pipeline) pb |= (1u<<8);
+        if (g_sh_pass.ism_pipeline) pb |= (1u<<6); if (g_sh_pass.land_pipeline) pb |= (1u<<7); if (g_sh_pass.msk_pipeline) pb |= (1u<<8);
         if (g_host.shadow_proj_pipeline) pb |= (1u<<9); if (g_host.def_light_pipeline) pb |= (1u<<10); if (g_pt_pass.pipeline) pb |= (1u<<11);
         if (g_host.skylight_pipeline) pb |= (1u<<12); if (g_host.ssao_pipeline) pb |= (1u<<13); if (g_host.atmo_fog_pipeline) pb |= (1u<<14);
         if (g_ssr.ssr_pipeline) pb |= (1u<<15); if (g_ssr.ibl_pipeline) pb |= (1u<<16); if (g_ehf_pass.pipeline) pb |= (1u<<17);
         if (g_host.bloom_setup_pipeline) pb |= (1u<<18); if (g_bloom.lf_base_pipe && g_bloom.lf_flare_pipe) pb |= (1u<<19);
         if (g_eye.eye_pipe) pb |= (1u<<20); if (g_host.tonemap_pipeline) pb |= (1u<<21); if (g_host.fxaa_pipeline) pb |= (1u<<22);
-        if (g_land_dx.cb4_loaded) fb |= 1u; if (g_wat_pass.cb3_loaded) fb |= 2u;
+        if (g_land_pass.cb4_loaded) fb |= 1u; if (g_wat_pass.cb3_loaded) fb |= 2u;
         if (g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) fb |= 4u; if (g_eye.lut_has_strip) fb |= 8u;
         g_trace_snap[0] = g_host.width; g_trace_snap[1] = g_host.height; g_trace_snap[2] = pb; g_trace_snap[3] = fb;
         float fv[64] = {
-            camx, camy, camz, g_land_dx.cb4_base[76], g_land_dx.cb4_base[142], g_land_dx.cb4_base[168], g_land_dx.cb4_base[94],
+            camx, camy, camz, g_land_pass.cb4_trace[0], g_land_pass.cb4_trace[1], g_land_pass.cb4_trace[2], g_land_pass.cb4_trace[3],
             g_wat_pass.cb3_cooked[8], g_wat_pass.cb3_cooked[9], g_wat_pass.cb3_cooked[10], g_wat_pass.cb3_cooked[12], g_wat_pass.cb3_cooked[13], g_wat_pass.cb3_cooked[14],
             g_wat_pass.cb3_cooked[17], g_wat_pass.cb3_cooked[23], g_wat_pass.cb3_cooked[24]
         };
         memcpy(&fv[16], g_env_trace, sizeof(g_env_trace));
         memcpy(&g_trace_snap[4], fv, sizeof(fv));
+    }
+}
+/* @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap */
+int32_t ark_wgpu_get_shadow_handles(uint8_t *out, size_t len) {
+    if (!out || len < 64u) return -1;
+    uint64_t h[8] = {
+        wgpu_ffi_wrap_existing(g_world_dx.ism_vs_mod, 5u), wgpu_ffi_wrap_existing(g_world_dx.ism_vs_bgl, 6u),
+        wgpu_ffi_wrap_existing(g_world_dx.vs_cb1, 1u), wgpu_ffi_wrap_existing(g_host.mat_bgl, 6u),
+        wgpu_ffi_wrap_existing(g_host.shadow_view, 3u), wgpu_ffi_wrap_existing(g_eye.scr_vs_shader, 5u),
+        wgpu_ffi_wrap_existing(g_eye.vs_bgl, 6u), 0u
+    };
+    memcpy(out, h, sizeof(h)); return 0;
+}
+static int frustum_accepts_slot(const CFrustum *f, const MeshSlot *ms);
+/* @derived FDeferredShadingSceneRenderer::RenderBasePass (ShooterGame.pdb) */
+static void ark_land_dxbc_encode(WGPUCommandEncoder enc, const uint8_t *cam_vis, FrameStats *fstats) {
+    if (!g_host.gbuf_dir_view || !g_host.gbuf_nrm_view || !g_host.gbuf_msk_view || !g_host.gbuf_alb_view || !g_ssr.rough_view || !g_host.gbuf_e_view || !g_host.depth_view) return;
+    WGPURenderPassColorAttachment ca[6]; for (uint32_t i = 0; i < 6u; i++) { WGPURenderPassColorAttachment init = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; ca[i] = init; ca[i].loadOp = WGPULoadOp_Clear; ca[i].storeOp = WGPUStoreOp_Store; }
+    ca[0].view = g_host.gbuf_dir_view; ca[0].clearValue = (WGPUColor){ 0.0, 0.0, 0.0, 1.0 };
+    ca[1].view = g_host.gbuf_nrm_view; ca[1].clearValue = (WGPUColor){ 0.5, 1.0, 0.5, 1.0 };
+    ca[2].view = g_host.gbuf_msk_view; ca[2].clearValue = (WGPUColor){ 0.0, 0.0, 0.0, 0.0 };
+    ca[3].view = g_host.gbuf_alb_view; ca[3].clearValue = (WGPUColor){ 0.0, 0.0, 0.0, 1.0 };
+    ca[4].view = g_ssr.rough_view;     ca[4].clearValue = (WGPUColor){ 1.0, 0.0, 0.0, 1.0 };
+    ca[5].view = g_host.gbuf_e_view;   ca[5].clearValue = (WGPUColor){ 1.0, 1.0, 1.0, 1.0 };
+    WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+    da.view = g_host.depth_view; da.depthLoadOp = WGPULoadOp_Clear; da.depthStoreOp = WGPUStoreOp_Store; da.depthClearValue = 1.0f;
+    WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 6u; rpd.colorAttachments = ca; rpd.depthStencilAttachment = &da;
+    WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
+    if (g_land_pass.pipeline && g_land_pass.ps_bg && g_land_pass.vs_bg) {
+        g_api.wgpuRenderPassEncoderSetPipeline(p, g_land_pass.pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, g_land_pass.ps_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, g_land_pass.vs_bg, 0, NULL);
+        for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+            MeshSlot *ms = &g_host.meshes[i];
+            if (!cam_vis[i] || ms->slot_kind != SLOT_KIND_LANDSCAPE || !ms->dxbc_vbo || !ms->ibo) continue;
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, ms->dxbc_vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(p, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(p, ms->index_count, 1u, 0, 0, 0);
+            if (fstats) { fstats->main_draw_calls++; fstats->drawn_instances += 1ULL; fstats->drawn_triangles += (uint64_t)ms->index_count / 3ULL; }
+        }
+    }
+    g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
+}
+/* @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap */
+static void ark_shadow_dxbc_encode(WGPUCommandEncoder enc, const CFrustum *cascade_frust, FrameStats *fstats) {
+    if (!g_sh_pass.ism_pipeline || !g_sh_pass.res_pipeline || !g_sh_pass.res_bg || !g_host.shadow_view || !g_host.shadow_r32_view || !g_host.shadow_proj_pipeline || !g_host.light_atten_view || !g_eye.vs_vbo) return;
+    for (uint32_t ci = 0u; ci < SHADOW_CASCADES; ci++) {
+        if (!g_sh_pass.ism_bg[ci] || !g_host.shadow_proj_bg[ci]) continue;
+        WGPURenderPassDepthStencilAttachment sda = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+        sda.view = g_host.shadow_view; sda.depthLoadOp = WGPULoadOp_Clear; sda.depthStoreOp = WGPUStoreOp_Store; sda.depthClearValue = 1.0f;
+        WGPURenderPassDescriptor srpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; srpd.depthStencilAttachment = &sda;
+        WGPURenderPassEncoder sp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &srpd);
+        g_api.wgpuRenderPassEncoderSetScissorRect(sp, 1u, 1u, SHADOW_MAP_SIZE - 2u, SHADOW_MAP_SIZE - 2u);
+        g_api.wgpuRenderPassEncoderSetPipeline(sp, g_sh_pass.ism_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(sp, 0u, g_sh_pass.ism_bg[ci], 0u, NULL);
+        int has_masked = 0, has_land = 0;
+        for (uint32_t i = 0u; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+            MeshSlot *ms = &g_host.meshes[i];
+            if (!ms->active || !ms->ibo || !ms->index_count) continue;
+            if (ms->slot_kind == SLOT_KIND_LANDSCAPE) { if (ci >= 1u && ms->vbo && frustum_accepts_slot(&cascade_frust[ci], ms)) has_land = 1; continue; }
+            if (ms->slot_kind != SLOT_KIND_WORLD || !ms->dxbc_vbo) continue;
+            if (ci >= 1u && ms->has_bounds && (ms->bounds_max[0] - ms->bounds_min[0]) < 2.5f && (ms->bounds_max[1] - ms->bounds_min[1]) < 2.5f && (ms->bounds_max[2] - ms->bounds_min[2]) < 2.5f) continue;
+            if (!frustum_accepts_slot(&cascade_frust[ci], ms)) continue;
+            if (ms->mat_data.flags[2] > 0.0f && g_sh_pass.msk_pipeline) { has_masked = 1; continue; }
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(sp, 0u, ms->dxbc_vbo, 0u, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(sp, 1u, ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf, 0u, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(sp, ms->ibo, WGPUIndexFormat_Uint32, 0u, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(sp, ms->index_count, ms->inst_buf ? ms->instance_count : 1u, 0u, 0, 0u);
+            fstats->shadow_draw_calls++;
+        }
+        if (has_land && g_sh_pass.land_pipeline && g_sh_pass.land_bg[ci]) {
+            g_api.wgpuRenderPassEncoderSetPipeline(sp, g_sh_pass.land_pipeline); g_api.wgpuRenderPassEncoderSetBindGroup(sp, 0u, g_sh_pass.land_bg[ci], 0u, NULL);
+            for (uint32_t i = 0u; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+                MeshSlot *ms = &g_host.meshes[i];
+                if (!ms->active || ms->slot_kind != SLOT_KIND_LANDSCAPE || !ms->vbo || !ms->ibo || !ms->index_count || !frustum_accepts_slot(&cascade_frust[ci], ms)) continue;
+                g_api.wgpuRenderPassEncoderSetVertexBuffer(sp, 0u, ms->vbo, 0u, WGPU_WHOLE_SIZE); g_api.wgpuRenderPassEncoderSetIndexBuffer(sp, ms->ibo, WGPUIndexFormat_Uint32, 0u, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderDrawIndexed(sp, ms->index_count, 1u, 0u, 0, 0u); fstats->shadow_draw_calls++;
+            }
+        }
+        g_api.wgpuRenderPassEncoderEnd(sp); g_api.wgpuRenderPassEncoderRelease(sp);
+        if (has_masked && g_sh_pass.msk_pipeline && g_sh_pass.msk_vs_bg[ci] && g_sh_pass.msk_cb_bg) {
+            WGPURenderPassColorAttachment mca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; mca.view = g_host.shadow_r32_view; mca.loadOp = WGPULoadOp_Clear; mca.storeOp = WGPUStoreOp_Store; mca.clearValue = (WGPUColor){ 1.0, 1.0, 1.0, 1.0 };
+            WGPURenderPassDepthStencilAttachment mda = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT; mda.view = g_host.shadow_view; mda.depthLoadOp = WGPULoadOp_Load; mda.depthStoreOp = WGPUStoreOp_Store;
+            WGPURenderPassDescriptor mrpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; mrpd.colorAttachmentCount = 1u; mrpd.colorAttachments = &mca; mrpd.depthStencilAttachment = &mda;
+            WGPURenderPassEncoder mp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &mrpd);
+            g_api.wgpuRenderPassEncoderSetScissorRect(mp, 1u, 1u, SHADOW_MAP_SIZE - 2u, SHADOW_MAP_SIZE - 2u);
+            g_api.wgpuRenderPassEncoderSetPipeline(mp, g_sh_pass.msk_pipeline);
+            g_api.wgpuRenderPassEncoderSetBindGroup(mp, 1u, g_sh_pass.msk_vs_bg[ci], 0u, NULL); g_api.wgpuRenderPassEncoderSetBindGroup(mp, 2u, g_sh_pass.msk_cb_bg, 0u, NULL);
+            for (uint32_t i = 0u; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+                MeshSlot *ms = &g_host.meshes[i];
+                if (!ms->active || !ms->dxbc_vbo || !ms->ibo || !ms->index_count || ms->slot_kind != SLOT_KIND_WORLD || ms->mat_data.flags[2] <= 0.0f || !frustum_accepts_slot(&cascade_frust[ci], ms)) continue;
+                g_api.wgpuRenderPassEncoderSetBindGroup(mp, 0u, ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg, 0u, NULL);
+                g_api.wgpuRenderPassEncoderSetVertexBuffer(mp, 0u, ms->dxbc_vbo, 0u, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderSetVertexBuffer(mp, 1u, ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf, 0u, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderSetIndexBuffer(mp, ms->ibo, WGPUIndexFormat_Uint32, 0u, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderDrawIndexed(mp, ms->index_count, ms->inst_buf ? ms->instance_count : 1u, 0u, 0, 0u); fstats->shadow_draw_calls++;
+            }
+            g_api.wgpuRenderPassEncoderEnd(mp); g_api.wgpuRenderPassEncoderRelease(mp);
+        }
+        WGPURenderPassColorAttachment rca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; rca.view = g_host.shadow_r32_view; rca.loadOp = WGPULoadOp_Clear; rca.storeOp = WGPUStoreOp_Store; rca.clearValue = (WGPUColor){ 1.0, 1.0, 1.0, 1.0 };
+        WGPURenderPassDescriptor rrpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rrpd.colorAttachmentCount = 1u; rrpd.colorAttachments = &rca;
+        WGPURenderPassEncoder rp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rrpd);
+        g_api.wgpuRenderPassEncoderSetPipeline(rp, g_sh_pass.res_pipeline); g_api.wgpuRenderPassEncoderSetBindGroup(rp, 0u, g_sh_pass.res_bg, 0u, NULL);
+        g_api.wgpuRenderPassEncoderSetBindGroup(rp, 1u, ark_eye_vs_bg(0), 0u, NULL); g_api.wgpuRenderPassEncoderSetVertexBuffer(rp, 0u, g_eye.vs_vbo, 0u, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderDraw(rp, 3u, 1u, 0u, 0u); g_api.wgpuRenderPassEncoderEnd(rp); g_api.wgpuRenderPassEncoderRelease(rp);
+        WGPURenderPassColorAttachment shca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; shca.view = g_host.light_atten_view; shca.loadOp = (ci == 0u) ? WGPULoadOp_Clear : WGPULoadOp_Load; shca.storeOp = WGPUStoreOp_Store; shca.clearValue = (WGPUColor){ 1.0, 1.0, 1.0, 1.0 };
+        WGPURenderPassDescriptor shrpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; shrpd.colorAttachmentCount = 1u; shrpd.colorAttachments = &shca;
+        WGPURenderPassEncoder shp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &shrpd);
+        g_api.wgpuRenderPassEncoderSetPipeline(shp, (ci == 0u || !g_host.shadow_proj_min_pipeline) ? g_host.shadow_proj_pipeline : g_host.shadow_proj_min_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(shp, 0u, g_host.shadow_proj_bg[ci], 0u, NULL); g_api.wgpuRenderPassEncoderSetBindGroup(shp, 1u, g_eye.sp_vs_bg, 0u, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(shp, 0u, g_eye.ndc_vbo, 0u, WGPU_WHOLE_SIZE); g_api.wgpuRenderPassEncoderDraw(shp, 3u, 1u, 0u, 0u);
+        g_api.wgpuRenderPassEncoderEnd(shp); g_api.wgpuRenderPassEncoderRelease(shp); fstats->main_draw_calls++;
     }
 }
 #undef WGPU_BRIDGE_ENV_CB
@@ -61,9 +172,11 @@ typedef struct {
     WGPUTexture rough_tex, hzb_tex; WGPUTextureView rough_view, hzb_view;
     WGPURenderPipeline ssr_pipeline, ibl_pipeline; WGPUBindGroup ssr_bg, ibl_bg;
 } ArkSsrPass;
+typedef struct { WGPURenderPipeline pipeline; WGPUBindGroup ps_bg, vs_bg; uint32_t cb4_loaded; float cb4_trace[4]; } ArkLandPass;
+typedef struct { WGPURenderPipeline ism_pipeline, land_pipeline, msk_pipeline, res_pipeline; WGPUBindGroup res_bg, msk_cb_bg, ism_bg[3], land_bg[3], msk_vs_bg[3]; } ArkShadowPass;
 
 static ArkSkyPass g_sky_pass; static ArkEhfPass g_ehf_pass; static ArkPtPass g_pt_pass; static ArkWaterPass g_wat_pass;
-static ArkBloomPass g_bloom; static ArkSsrPass g_ssr;
+static ArkBloomPass g_bloom; static ArkSsrPass g_ssr; static ArkLandPass g_land_pass; static ArkShadowPass g_sh_pass;
 extern uint64_t wgpu_ffi_wrap_existing(void *ptr, uint32_t kind);
 
 /* @derived ShooterGame.exe FRCPassPostProcessTonemap::Process */
@@ -196,6 +309,37 @@ static float g_env_trace[48];
 int32_t ark_wgpu_set_env_trace(const uint8_t *vals, size_t len) {
     if (!vals || len < sizeof(g_env_trace)) return -1;
     memcpy(g_env_trace, vals, sizeof(g_env_trace)); return 0;
+}
+/* @derived FLandscapeVertexFactory / FLocalVertexFactory (ShooterGame.pdb) */
+int32_t ark_wgpu_set_slot_dxbc_vbo(uint32_t slot, uint64_t vbo) {
+    if (slot >= MAX_MESH_SLOTS) return -1;
+    g_host.meshes[slot].dxbc_vbo = (WGPUBuffer)wgpu_ffi_unwrap_handle(vbo); return 0;
+}
+/* @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/landscapesublevel.umap */
+int32_t ark_wgpu_set_land_pass(uint64_t pipe, uint64_t pbg, uint64_t vbg, uint32_t cb4_ok, const uint8_t *tr, size_t tr_len) {
+    g_land_pass.pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(pipe);
+    g_land_pass.ps_bg = (WGPUBindGroup)wgpu_ffi_unwrap_handle(pbg);
+    g_land_pass.vs_bg = (WGPUBindGroup)wgpu_ffi_unwrap_handle(vbg);
+    g_land_pass.cb4_loaded = cb4_ok;
+    if (tr && tr_len >= 16u) memcpy(g_land_pass.cb4_trace, tr, 16u);
+    return 0;
+}
+/* @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap */
+int32_t ark_wgpu_set_shadow_pass(const uint8_t *pkt, size_t len) {
+    if (!pkt || len < 16u * 8u) return -1;
+    uint64_t h[16]; memcpy(h, pkt, sizeof(h));
+    g_sh_pass.ism_pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(h[0]);
+    g_sh_pass.land_pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(h[1]);
+    g_sh_pass.msk_pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(h[2]);
+    g_sh_pass.res_pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(h[3]);
+    g_sh_pass.res_bg = (WGPUBindGroup)wgpu_ffi_unwrap_handle(h[4]);
+    g_sh_pass.msk_cb_bg = (WGPUBindGroup)wgpu_ffi_unwrap_handle(h[5]);
+    for (uint32_t i = 0; i < 3u; i++) {
+        g_sh_pass.ism_bg[i] = (WGPUBindGroup)wgpu_ffi_unwrap_handle(h[6u + i]);
+        g_sh_pass.land_bg[i] = (WGPUBindGroup)wgpu_ffi_unwrap_handle(h[9u + i]);
+        g_sh_pass.msk_vs_bg[i] = (WGPUBindGroup)wgpu_ffi_unwrap_handle(h[12u + i]);
+    }
+    return 0;
 }
 
 /* @derived FD3D11DynamicRHI::Init */

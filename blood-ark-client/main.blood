@@ -1401,7 +1401,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let slot = 0u32
 
     let land_bc = ArkWgpuHost.has_bc() != 0i32
-    let land = upload_landscape(dirs.content_root, vista, cfg.max_tex, land_bc) catch {
+    let land = upload_landscape(dirs.content_root, vista, cfg.max_tex, land_bc, mut gpu_passes.land) catch {
         Ue4Error { detail } => {
             write_line("error: landscape: $detail")
             return 5u8
@@ -1417,7 +1417,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         if slot >= 64u32 { break }
         let tb = vista.tile_batches[ti]
         if !upload_slot(slot, tb.mesh) { continue }
-        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
+        gpu_land_upload_vbo(gpu_passes.land, slot, tb.mesh.vertex_bytes.view_of()); let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
         let _ = ArkWgpuHost.set_slot_bounds(slot, tb.min_x, tb.min_y, tb.min_z, tb.max_x, tb.max_y, tb.max_z)
         slot += 1u32
     }

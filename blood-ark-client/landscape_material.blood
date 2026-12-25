@@ -693,12 +693,13 @@ pub fn upload_landscape(
     vista: DecodedIslandVista,
     max_tex: u64,
     bc_ok: bool,
-) -> Vec<LandUpload> needs { std.sys.Fs, ArkWgpuHost } fails { Ue4Error } {
+    mut land: GpuLandState,
+) -> Vec<LandUpload> needs { std.sys.Fs, WgpuFfi } fails { Ue4Error } {
     let w = vista.splatmap_w
     let h = vista.splatmap_h
-    if ArkWgpuHost.set_landscape_splatmap(0u32, w, h, vista.terrain.splatmap_rgba.view_of()) != 0i32
-        || ArkWgpuHost.set_landscape_splatmap(1u32, w, h, vista.splat1_rgba.view_of()) != 0i32
-        || ArkWgpuHost.set_landscape_params(vista.land_params.view_of()) != 0i32
+    if !gpu_land_set_splatmap(mut land, 0u32, w, h, vista.terrain.splatmap_rgba.view_of())
+        || !gpu_land_set_splatmap(mut land, 1u32, w, h, vista.splat1_rgba.view_of())
+        || !gpu_land_set_params(mut land, vista.land_params.view_of())
     {
         fail uerr("landscape weight textures or parameters were rejected by the GPU")
     }
@@ -720,9 +721,9 @@ pub fn upload_landscape(
                 fail uerr("cannot decode landscape texture $path")
             }
             let tex = prepare_gpu_tex_for_cache(raw, bc_ok)
-            if ArkWgpuHost.set_landscape_layer(
-                li.to_u32(), kind.to_u32(), tex.fmt_code, tex.width, tex.height, tex.bytes.view_of(),
-            ) != 0i32 {
+            if !gpu_land_set_layer(
+                mut land, li.to_u32(), kind.to_u32(), tex.fmt_code, tex.width, tex.height, tex.bytes.view_of(),
+            ) {
                 fail uerr("landscape texture $path was rejected by the GPU")
             }
             out.push(LandUpload { layer: li.to_u32(), kind: kind.to_u32(), tex: move tex })
@@ -740,7 +741,7 @@ pub fn upload_landscape(
         if sbytes is .Some(sb) {
             if (try decode_texture2d_raw(sb.view_of(), max_tex)) is .Ok(raw) {
                 let tex = prepare_gpu_tex_for_cache(raw, bc_ok)
-                if ArkWgpuHost.set_landscape_layer(si.to_u32(), 3u32, tex.fmt_code, tex.width, tex.height, tex.bytes.view_of()) == 0i32 {
+                if gpu_land_set_layer(mut land, si.to_u32(), 3u32, tex.fmt_code, tex.width, tex.height, tex.bytes.view_of()) {
                     out.push(LandUpload { layer: si.to_u32(), kind: 3u32, tex: move tex })
                 }
             }

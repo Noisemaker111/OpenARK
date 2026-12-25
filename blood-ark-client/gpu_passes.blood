@@ -11,6 +11,8 @@ pub struct GpuWorldPasses {
     pub bloom: GpuBloomState
     pub ssr: GpuSsrState
     pub env: GpuEnvState
+    pub land: GpuLandState
+    pub shadow: GpuShadowState
 }
 
 /// Returns an empty `GpuWorldPasses` bundle.
@@ -24,11 +26,14 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
         bloom: gpu_bloom_empty(),
         ssr: gpu_ssr_empty(),
         env: gpu_env_empty(),
+        land: gpu_land_empty(),
+        shadow: gpu_shadow_empty(),
     }
 }
 
 /// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
-/// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares, SSR/IBL, Env CBs).
+/// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares,
+/// SSR/IBL, Env CBs, `MI_NewIsland` Landscape, and 3-Cascade CSM Shadows).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     GpuWorldPasses {
@@ -39,6 +44,8 @@ pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.
         bloom: gpu_bloom_init(pp),
         ssr: gpu_ssr_init(),
         env: gpu_env_init(pp),
+        land: gpu_land_init(),
+        shadow: gpu_shadow_init(),
     }
 }
 
@@ -50,6 +57,7 @@ pub fn gpu_passes_rebuild_bgs(mut p: GpuWorldPasses) needs { WgpuFfi, ArkWgpuHos
     gpu_ehf_rebuild_bg(mut p.ehf)
     gpu_pt_rebuild_bg(mut p.pt)
     gpu_ssr_rebuild_bgs(mut p.ssr)
+    gpu_land_sync_resources(mut p.land)
 }
 
 /// Inverts a column-major 4x4 float matrix (matching `mat4_inv` in `wgpu_shim.c`).
@@ -99,4 +107,6 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
     gpu_pt_update_cb(p.pt, uniforms, inv_vp.view_of())
     gpu_ssr_update_cb(mut p.ssr, uniforms, vp.view_of(), inv_vp.view_of())
     gpu_env_write_frame_cbs(p.env, uniforms, inv_vp.view_of())
+    gpu_land_update_cb(p.land, uniforms)
+    gpu_shadow_update_cascades(p.shadow, uniforms, inv_vp.view_of())
 }

@@ -405,22 +405,15 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
 
     // Sky-dome, Ocean, HeightFog & PointLight shaders are transpiled directly in Blood (gpu_sky/ocean/fog/point_light.blood)
 
-    // Cooked landscape, world ISM, shadow, and particle DXBC at exact package offsets
-    let land_umap = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/landscapesublevel.umap"
-    dxbc_reg_raw(land_umap, 269593313u64, 1672u64, "vs_land_dxbc", dxbc_bm("vs_land_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
-    dxbc_reg_raw(land_umap, 269603525u64, 30152u64, "fs_land_dxbc", dxbc_def_bm("fs_land_dxbc"))
-
+    // Landscape MI_NewIsland & 3-Cascade CSM Shadow shaders are transpiled directly in Blood (gpu_land.blood, gpu_shadow.blood)
+    // Cooked world ISM and particle DXBC at exact package offsets
     let c3 = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap"
     let dp = "$root/Engine/Content/EngineMaterials/DefaultParticle.uasset"
-    let bush = "$root/ShooterGame/Content/PrimalEarth/Environment/Shared/Vegetation/Bushes/Large_Bush/sphere_bushe_leaf_matinst_3.uasset"
     dxbc_reg_raw(c3, 47021648u64, 2112u64, "vs_ism_dxbc", dxbc_bm("vs_ism_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
     dxbc_reg_raw(c3, 49078729u64, 3772u64, "fs_world_opq_dxbc", dxbc_def_bm("fs_world_opq_dxbc"))
     dxbc_reg_raw(c3, 54991596u64, 4888u64, "fs_world_msk_dxbc", dxbc_def_bm("fs_world_msk_dxbc"))
     dxbc_reg_raw(dp, 95731u64, 2760u64, "vs_fx_dxbc", dxbc_bm("vs_fx_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
     dxbc_reg_raw(dp, 119661u64, 1464u64, "fs_fx_dxbc", dxbc_def_bm("fs_fx_dxbc"))
-    dxbc_reg_raw(c3, 49365239u64, 1828u64, "vs_sh_ism_dxbc", dxbc_bm("vs_sh_ism_dxbc", true, 0u32, 0u32, 0u32, 32u32, 0u32, 16u32))
-    dxbc_reg_raw(c3, 49217092u64, 908u64, "vs_sh_land_dxbc", dxbc_bm("vs_sh_land_dxbc", true, 0u32, 0u32, 0u32, 32u32, 0u32, 16u32))
-    dxbc_reg_raw(bush, 68171u64, 584u64, "fs_sh_msk_dxbc", dxbc_bm("fs_sh_msk_dxbc", true, 2u32, 0u32, 0u32, 0u32, 0u32, 2u32))
 }
 
 /// Initializes the GPU renderer after preloading all pure-Blood DXBC->WGSL shaders.

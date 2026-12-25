@@ -515,12 +515,9 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
 
 #include "wgpu_tex.h"
 
-#include "wgpu_land.h"
 #include "wgpu_eye.h"
 #include "wgpu_blood_bridge.h"
-#include "wgpu_land_dxbc.h"
 #include "wgpu_world_dxbc.h"
-#include "wgpu_shadow_dxbc.h"
 #define WGPU_BRIDGE_ENV_CB
 #include "wgpu_blood_bridge.h"
 
@@ -892,7 +889,7 @@ int32_t ark_wgpu_shutdown(void) {
         if (g_host.umg_pba_view[i]) g_api.wgpuTextureViewRelease(g_host.umg_pba_view[i]);
         if (g_host.umg_pba_tex[i]) g_api.wgpuTextureRelease(g_host.umg_pba_tex[i]);
     }
-    land_release();
+    /* Landscape textures & pipelines are owned by gpu_land.blood via WgpuFfi. */
     if (g_host.default_mat_bg) g_api.wgpuBindGroupRelease(g_host.default_mat_bg);
     if (g_host.default_mat_buf) g_api.wgpuBufferRelease(g_host.default_mat_buf);
     if (g_host.default_norm_view) g_api.wgpuTextureViewRelease(g_host.default_norm_view);
@@ -973,9 +970,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_wat_pass.noise_view) g_api.wgpuTextureViewRelease(g_wat_pass.noise_view);
     if (g_wat_pass.noise_tex) g_api.wgpuTextureRelease(g_wat_pass.noise_tex);
     memset(&g_wat_pass, 0, sizeof(g_wat_pass));
-    ark_land_dxbc_release();
     ark_world_dxbc_release();
-    ark_shadow_dxbc_release();
     g_blood_slate_vs_bg = NULL;
     if (g_host.sky_clouds_view) g_api.wgpuTextureViewRelease(g_host.sky_clouds_view);
     if (g_host.sky_clouds_tex) g_api.wgpuTextureRelease(g_host.sky_clouds_tex);
@@ -1438,9 +1433,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
      * M_Sky_Panning_Clouds2, MM_CheapDistantWater, MI_NewIsland Landscape, Instanced World/Foliage/FX, and 3-Cascade CSM Shadow Depth DXBC */
     ark_eye_tonemap_vs_init();
     ark_eye_init_deferred_and_shadow_pipes();
-    ark_land_dxbc_init();
     ark_world_dxbc_init();
-    ark_shadow_dxbc_init();
     if (g_host.tonemap_shader && g_eye.vs_shader && g_eye.vs_bgl) {
         WGPUBindGroupLayoutEntry te[10];
         for (uint32_t i = 0; i < 10u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; te[i] = init; te[i].visibility = WGPUShaderStage_Fragment; }
@@ -1753,7 +1746,7 @@ int32_t ark_wgpu_upload_mesh_slot(
     if (ms->instance_count == 0) ms->instance_count = 1;
     ms->active = 1;
     if (slot + 1u > g_host.max_slot_used) g_host.max_slot_used = slot + 1u;
-    ark_land_dxbc_upload_vbo(slot, verts, vlen);
+    /* Landscape DXBC VBOs are uploaded in pure Blood (gpu_land_upload_vbo). */
     ark_world_dxbc_upload_vbo(slot, verts, vlen);
     return 0;
 }
@@ -1996,7 +1989,7 @@ int32_t ark_wgpu_set_ocean_fx_tex(
     if (g_wat_pass.noise_view) g_api.wgpuTextureViewRelease(g_wat_pass.noise_view);
     if (g_wat_pass.noise_tex) g_api.wgpuTextureRelease(g_wat_pass.noise_tex);
     g_wat_pass.noise_tex = tex; g_wat_pass.noise_view = view;
-    g_land.dxbc_dirty = 1;
+    /* Landscape noise view sync is handled in gpu_land_sync_resources. */
     return 0;
 }
 
@@ -2588,7 +2581,6 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 sx, sy, sz, c_rad[ci], c_depth[ci], cascade_vp[ci]
             );
             extract_frustum_from_col_mat4(cascade_vp[ci], &cascade_frust[ci]);
-            ark_shadow_dxbc_update_cascade(ci, cascade_vp[ci]);
         }
 
         /* FShadowProjectionPS3false cb0[ci]/cb1: exact ScreenToShadowMatrix from inv_vp & cascade_vp[ci] */
