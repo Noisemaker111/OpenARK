@@ -563,7 +563,7 @@ pub fn parse_umap_header(header_buf: [u8]) -> UmapHeader fails { UmapError } {
 // 3. UE 4.5 Export Tagged Property Stream (`FPropertyTag`) Decoder
 // ============================================================================
 
-priv struct RawTagProp {
+struct RawTagProp {
     priv name: str
     priv ty: str
     priv struct_name: str
@@ -577,7 +577,7 @@ priv struct ExportBodySpan {
     priv native_start: u64
 }
 
-priv fn read_tagged_props(hdr: UmapHeader, data: [u8], start_pos: u64, end_pos: u64) -> (Vec<RawTagProp>, u64) fails { UmapError } {
+fn read_tagged_props(hdr: UmapHeader, data: [u8], start_pos: u64, end_pos: u64) -> (Vec<RawTagProp>, u64) fails { UmapError } {
     let r = PkgReader.at(start_pos, end_pos)
     let out = Vec.new<RawTagProp>()
     loop () {
@@ -636,7 +636,7 @@ fn split_export_body(hdr: UmapHeader, exp: UmapExport, data: [u8]) -> ExportBody
     ExportBodySpan { props: move props, native_start: r.pos }
 }
 
-priv fn find_raw_prop(props: Vec<RawTagProp>, name_lo: str) -> Option<u64> {
+fn find_raw_prop(props: Vec<RawTagProp>, name_lo: str) -> Option<u64> {
     for i in 0..props.len() {
         if ascii_lower_str(props[i].name) == name_lo {
             return .Some(i)
@@ -658,14 +658,14 @@ fn prop_i32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<i32> {
     .Some(std.bytes.load_i32_le(data, p.val_start))
 }
 
-priv fn prop_f32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<f32> {
+fn prop_f32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<f32> {
     let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
     let p = props[i]
     if p.val_len < 4u64 { return .None }
     .Some(std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start)))
 }
 
-priv fn prop_vec3(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Vec3> {
+fn prop_vec3(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Vec3> {
     let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
     let p = props[i]
     if p.val_len < 12u64 { return .None }
@@ -675,7 +675,7 @@ priv fn prop_vec3(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Ve
     .Some(Vec3 { x, y, z })
 }
 
-priv fn prop_quat_or_rotator(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Quat> {
+fn prop_quat_or_rotator(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Quat> {
     let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
     let p = props[i]
     if p.val_len == 16u64 {
@@ -715,63 +715,6 @@ priv fn parse_transform_from_props(hdr: UmapHeader, props: Vec<RawTagProp>, data
     let rot = prop_quat_or_rotator(props, data, "relativerotation") ?? Quat.identity()
     let sc = prop_vec3(props, data, "relativescale3d") ?? Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
     (PhysTransform { translation: t, rotation: rot, scale: sc }, false)
-}
-
-priv fn append_agg_geom_boxes(
-    hdr: UmapHeader,
-    props: Vec<RawTagProp>,
-    data: [u8],
-    xform: PhysTransform,
-    mut tris: Vec<WorldTri>,
-) -> u64 {
-    let .Some(ai) = find_raw_prop(props, "agggeom") else { return 0u64 }
-    let ap = props[ai]
-    let ag_props_opt: Option<Vec<RawTagProp>> = try {
-        let (sp, _) = read_tagged_props(hdr, data, ap.val_start, ap.val_start + ap.val_len)?
-        .Some(move sp)
-    } catch {
-        UmapError { .. } => .None
-    }
-    let .Some(ag_props) = ag_props_opt else { return 0u64 }
-    let .Some(bi) = find_raw_prop(ag_props, "boxelems") else { return 0u64 }
-    let bp = ag_props[bi]
-    if bp.val_len < 4u64 {
-        return 0u64
-    }
-    let count = std.bytes.load_i32_le(data, bp.val_start)
-    if count <= 0i32 || count > 1024i32 {
-        return 0u64
-    }
-    let pos = bp.val_start + 4u64
-    let end = bp.val_start + bp.val_len
-    let added = 0u64
-    for _ in 0..count.to_u64() {
-        let elem_res: Option<(Vec<RawTagProp>, u64)> = try {
-            .Some(read_tagged_props(hdr, data, pos, end)?)
-        } catch {
-            UmapError { .. } => .None
-        }
-        let .Some((ep, next_pos)) = elem_res else { break }
-        pos = next_pos
-        let center = prop_vec3(ep, data, "center") ?? Vec3.zero()
-        let rot = prop_quat_or_rotator(ep, data, "orientation")
-            ?? (prop_quat_or_rotator(ep, data, "rotation") ?? Quat.identity())
-        let bx = prop_f32(ep, data, "x") ?? 0.0f32
-        let by = prop_f32(ep, data, "y") ?? 0.0f32
-        let bz = prop_f32(ep, data, "z") ?? 0.0f32
-        if bx > 0.0f32 && by > 0.0f32 && bz > 0.0f32 {
-            append_oriented_box_triangles(
-                mut tris,
-                center,
-                Vec3 { x: bx * 0.5f32, y: by * 0.5f32, z: bz * 0.5f32 },
-                rot,
-                xform,
-                0u16,
-            )
-            added += 12u64
-        }
-    }
-    added
 }
 
 // ============================================================================
@@ -1745,7 +1688,9 @@ priv fn decode_body_setup_export_fd(
     }
     let .Some(span) = body else { return (false, 0u64, 0u64, 0u64) }
 
-    let tri_added = append_agg_geom_boxes(hdr, span.props, data, xform, mut tris)
+    let shapes = agg_geom_props(hdr, span.props, data)
+    let tri_added = append_agg_geom_boxes(hdr, shapes, data, xform, mut tris)
+    let hulls = convex_transforms(hdr, shapes, data)
     let trimesh_cnt = 0u64
     let convex_cnt = 0u64
 
@@ -1826,7 +1771,7 @@ priv fn decode_body_setup_export_fd(
                 }
                 for ci in 0..px.convex_meshes.len() {
                     convex_cnt += 1u64
-                    tri_added += append_px_convex_triangles(mut tris, px.convex_meshes[ci], xform, 0u16)
+                    tri_added += append_px_convex_triangles(mut tris, px.convex_meshes[ci], if ci < hulls.len() { hulls[ci].compose(xform) } else { xform }, 0u16)
                 }
             }
         }

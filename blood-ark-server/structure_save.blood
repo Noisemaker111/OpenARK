@@ -163,12 +163,13 @@ pub fn hydrate_structures_from_save(
     class_quantity: Map<u16, u32>,
     mut guid_cache: NetGuidCache,
 ) -> (StructureWorld, u64, u64) {
-    let sw = StructureWorld.new()
-    sw.cooked_health = move facts.cooked_health
-    sw.snaps = move facts.snaps
-    sw.net_ranges = move facts.net_ranges
-    sw.stasis_radii = move facts.stasis_radii
-    sw.loaded = move facts.loaded
+    // Everything read from content stays; only what a save places is replaced.
+    let sw = move facts
+    sw.structures.clear()
+    sw.death_bags.clear()
+    sw.ground.clear()
+    sw.repairs.clear()
+    sw.linked_ids.clear()
     let names = SavedNames.new()
     let structs_loaded = 0u64
     let items_loaded = 0u64

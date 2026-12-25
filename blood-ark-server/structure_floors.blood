@@ -1,0 +1,85 @@
+/// The tops of placed building pieces, from the collision their own meshes cook: what a survivor
+/// stands on, and how far over the edge they can lean before there is no floor.
+namespace blood_ark_server
+
+/// A sweep that only grazes the capsule's side is no floor.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWithinEdgeTolerance SWEEP_EDGE_REJECT_DISTANCE 0.15
+priv const EDGE_REJECT: f32 = 0.15f32
+
+/// The walkable faces of one structure kind about its actor origin.
+pub struct StructureFloor {
+    pub faces: TriMeshBvh
+    /// Farthest any face reaches from the origin, sideways.
+    pub reach: f32
+}
+
+/// Reads the walkable faces of a structure class's `StructureMesh`; nothing when it has none.
+/// @derived cooked StaticMesh BodySetup AggGeom and the class's StructureMesh StaticMesh, RelativeLocation, RelativeRotation, RelativeScale3D
+pub fn load_structure_floor(roots: ArkMapRoots, class_path: str) -> Option<StructureFloor> needs { std.sys.Fs } {
+    if class_path.is_empty() { return .None }
+    let mount = structure_mesh_mount(roots, package_of_class_path(class_path))
+    let .Some(file) = resolve_game_uasset_path(roots, mount.mesh) else { return .None }
+    let body = decode_external_uasset_body_setup(file)
+    let faces = Vec.new<WorldTri>()
+    let reach = 0.0f32
+    for i in 0..body.tris.len() {
+        let t = body.tris[i]
+        let corner: [Vec3; 3] = [mount.place(t.v0), mount.place(t.v1), mount.place(t.v2)]
+        let face = WorldTri.new(corner[0], corner[1], corner[2], faces.len().to_u32(), t.material_index)
+        if face.face_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { continue }
+        for k in 0..3u64 { reach = f32_max(reach, std.f32.sqrt(corner[k].x * corner[k].x + corner[k].y * corner[k].y)) }
+        faces.push(face)
+    }
+    if faces.is_empty() { return .None }
+    .Some(StructureFloor { faces: TriMeshBvh.build(move faces, 4u64, false), reach })
+}
+
+/// Where a capsule centred at `at`, in the piece's own frame, rests on it: from one step above down
+/// to where it is.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist, FindFloor, AdjustFloorHeight
+@budget(max_heap_allocs: 0)
+fn StructureFloor.rest(f: StructureFloor, at: Vec3, half_height: f32) -> Option<f32> {
+    let r = SURVIVOR_CAPSULE_RADIUS
+    let from = Vec3.new(at.x, at.y, at.z + SURVIVOR_MAX_STEP_HEIGHT)
+    let down = Vec3.new(0.0f32, 0.0f32, -SURVIVOR_MAX_STEP_HEIGHT - CHARACTER_FLOOR_DIST)
+    let .Some(hit) = f.faces.sweep_capsule(from, down, r, half_height - r, 1.0f32) else { return .None }
+    let (ex, ey) = (hit.impact_point.x - at.x, hit.impact_point.y - at.y)
+    if hit.start_penetrating || ex * ex + ey * ey >= (r - EDGE_REJECT) * (r - EDGE_REJECT) { return .None }
+    .Some(from.z + down.z * hit.t + CHARACTER_FLOOR_DIST)
+}
+
+/// Where a capsule centred at `at` rests on the building under it; nothing when no piece is there.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor
+@budget(max_heap_allocs: 0)
+pub fn StructureWorld.floor_under(sw: StructureWorld, at: Vec3, half_height: f32) -> Option<f32> {
+    let best: Option<f32> = .None
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || k >= sw.floors.len() { continue }
+        let .Some(floor) = sw.floors[k] else { continue }
+        let (dx, dy) = (at.x - s.x, at.y - s.y)
+        let far = floor.reach + SURVIVOR_CAPSULE_RADIUS
+        if dx * dx + dy * dy > far * far { continue }
+        let (lx, ly) = rotate_xy_yaw(dx, dy, -s.yaw)
+        let origin = s.z - s.lift
+        let .Some(rest) = floor.rest(Vec3.new(lx, ly, at.z - origin), half_height) else { continue }
+        if best is .Some(b) && b >= rest + origin { continue }
+        best = .Some(rest + origin)
+    }
+    best
+}
+
+test "a stone floor holds a survivor at its cooked top, and over its edge until the capsule slips off" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let path = "/Game/PrimalEarth/Structures/Stone/Stone_Floor/Floor_Stone.Floor_Stone_C"
+        let .Some(stone) = load_structure_floor(roots, path) else { assert false; return }
+        // SM_Stone_Floor's box, scaled 0.95: the recorded survivor stood 142.4 over the origin.
+        let .Some(mid) = stone.rest(Vec3.new(10.0f32, 20.0f32, 130.0f32), SURVIVOR_CAPSULE_HALF_HEIGHT) else { assert false; return }
+        assert f32_abs(mid - 142.41f32) < 0.05f32
+        let .Some(edge) = stone.rest(Vec3.new(153.8f32 + 44.0f32, 0.0f32, 100.0f32), SURVIVOR_CAPSULE_HALF_HEIGHT) else { assert false; return }
+        assert edge < mid - 34.0f32 && edge > mid - 45.0f32
+        assert stone.rest(Vec3.new(153.8f32 + 44.95f32, 0.0f32, 100.0f32), SURVIVOR_CAPSULE_HALF_HEIGHT).is_none()
+    }
+}

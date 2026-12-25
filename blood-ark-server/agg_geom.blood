@@ -1,0 +1,81 @@
+/// The simple collision shapes of a cooked mesh (`UBodySetup::AggGeom`): its boxes, and where each
+/// convex hull sits, turned and stretched inside the mesh.
+namespace blood_ark_server
+
+/// @derived UE4.5 UBodySetup::AggGeom FKAggregateGeom tagged properties
+fn agg_geom_props(hdr: UmapHeader, props: Vec<RawTagProp>, data: [u8]) -> Vec<RawTagProp> {
+    let .Some(i) = find_raw_prop(props, "agggeom") else { return Vec.new<RawTagProp>() }
+    try {
+        let (inner, _) = read_tagged_props(hdr, data, props[i].val_start, props[i].val_start + props[i].val_len)?
+        inner
+    } catch {
+        UmapError { .. } => Vec.new<RawTagProp>()
+    }
+}
+
+/// The tagged properties of every element of one of the shape arrays.
+/// @derived UE4.5 UArrayProperty::SerializeItem of FKBoxElem, FKConvexElem
+priv fn shape_elements(hdr: UmapHeader, shapes: Vec<RawTagProp>, name: str, data: [u8]) -> Vec<Vec<RawTagProp>> {
+    let out = Vec.new<Vec<RawTagProp>>()
+    let .Some(i) = find_raw_prop(shapes, name) else { return out }
+    if shapes[i].val_len < 4u64 { return out }
+    let count = std.bytes.load_i32_le(data, shapes[i].val_start)
+    if count <= 0i32 || count > 1024i32 { return out }
+    let pos = shapes[i].val_start + 4u64
+    let end = shapes[i].val_start + shapes[i].val_len
+    for _ in 0..count.to_u64() {
+        let one: Option<(Vec<RawTagProp>, u64)> = try {
+            .Some(read_tagged_props(hdr, data, pos, end)?)
+        } catch {
+            UmapError { .. } => .None
+        }
+        let .Some((elem, next)) = one else { break }
+        pos = next
+        out.push(move elem)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb FKBoxElem Center, Orientation, X, Y, Z
+fn append_agg_geom_boxes(hdr: UmapHeader, shapes: Vec<RawTagProp>, data: [u8], xform: PhysTransform, mut tris: Vec<WorldTri>) -> u64 {
+    let boxes = shape_elements(hdr, shapes, "boxelems", data)
+    let added = 0u64
+    for i in 0..boxes.len() {
+        let center = prop_vec3(boxes[i], data, "center") ?? Vec3.zero()
+        let turn = prop_quat_or_rotator(boxes[i], data, "orientation") ?? (prop_quat_or_rotator(boxes[i], data, "rotation") ?? Quat.identity())
+        let size = Vec3.new(prop_f32(boxes[i], data, "x") ?? 0.0f32, prop_f32(boxes[i], data, "y") ?? 0.0f32, prop_f32(boxes[i], data, "z") ?? 0.0f32)
+        if size.x > 0.0f32 && size.y > 0.0f32 && size.z > 0.0f32 {
+            append_oriented_box_triangles(mut tris, center, size.scale(0.5f32), turn, xform, 0u16)
+            added += 12u64
+        }
+    }
+    added
+}
+
+/// Each convex hull's own place in the mesh, in the order the cooked hulls come.
+/// @derived ShooterGameServer.pdb FKConvexElem::Transform; SM_Stone_Floor.uasset (its hull is lowered 13.02 and stretched 1.136, which puts the floor where the recorded survivor stood)
+fn convex_transforms(hdr: UmapHeader, shapes: Vec<RawTagProp>, data: [u8]) -> Vec<PhysTransform> {
+    let hulls = shape_elements(hdr, shapes, "convexelems", data)
+    let out = Vec.with_capacity<PhysTransform>(hulls.len())
+    for i in 0..hulls.len() {
+        let place = PhysTransform.identity()
+        if find_raw_prop(hulls[i], "transform") is .Some(t) {
+            let span = hulls[i][t]
+            let inner: Option<Vec<RawTagProp>> = try {
+                let (p, _) = read_tagged_props(hdr, data, span.val_start, span.val_start + span.val_len)?
+                .Some(p)
+            } catch {
+                UmapError { .. } => .None
+            }
+            if inner is .Some(p) {
+                place = PhysTransform {
+                    translation: prop_vec3(p, data, "translation") ?? Vec3.zero(),
+                    rotation: prop_quat_or_rotator(p, data, "rotation") ?? Quat.identity(),
+                    scale: prop_vec3(p, data, "scale3d") ?? Vec3.new(1.0f32, 1.0f32, 1.0f32),
+                }
+            }
+        }
+        out.push(place)
+    }
+    out
+}
