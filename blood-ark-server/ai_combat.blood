@@ -834,7 +834,7 @@ pub fn step_ai_and_status_tick(
             if gp.xp_rep_timer[i] <= 0.0f32 {
                 gp.replicated_xp[i] = gp.xp[i]
                 let jitter = ((actors.actor_id[i].to_u64() * 2654435761u64) % 700u64).to_f32() * 0.01f32
-                gp.xp_rep_timer[i] = 10.0f32 + jitter
+                gp.xp_rep_timer[i] = 11.0f32 + jitter
             } else {
                 gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
             }
