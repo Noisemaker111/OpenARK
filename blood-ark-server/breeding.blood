@@ -317,7 +317,7 @@ priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) {
     }
     for f in 0..rules.foods.len() {
         let food = rules.foods[f]
-        if srv.gameplay.food[i] + food.food > srv.gameplay.max_food[i] { continue }
+        if food.food <= 0.0f32 || srv.gameplay.food[i] + food.food > srv.gameplay.max_food[i] { continue }
         let ate = false
         for t in 0..reach.len() {
             if srv.eat_one(.Structure { i: reach[t] }, food.kind) {

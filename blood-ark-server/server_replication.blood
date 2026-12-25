@@ -96,6 +96,10 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
     let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let movement = actor_rep_movement(srv.actors, actor_idx)
     movement.location = srv.dino_replicated_pos(actor_idx)
+    if actor_idx < srv.metadata.len() && std.f32.abs(srv.metadata[actor_idx].saved_pitch) > 0.01f32 {
+        movement.rotation.pitch = srv.metadata[actor_idx].saved_pitch
+        movement.compressed_rotation_pitch = true
+    }
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
@@ -138,9 +142,9 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         }
         if srv.gameplay.saddle_item_kind[actor_idx] != ITEM_NONE {
             let sg = srv.item_guids.guid_for(srv.gameplay.saddle_item_kind[actor_idx])
-            let _ = srv.layout_dino.set_by_name(mut vals, "SaddleItemClass", .Object { v: sg })
-            let _ = srv.layout_dino.set_by_name(mut vals, "SaddleStruct.ItemID1", .UInt32 { v: srv.gameplay.saddle_item_id1[actor_idx] })
-            let _ = srv.layout_dino.set_by_name(mut vals, "SaddleStruct.ItemID2", .UInt32 { v: srv.gameplay.saddle_item_id2[actor_idx] })
+            if sg.is_valid() {
+                let _ = srv.layout_dino.set_by_name(mut vals, "SaddleItemClass", .Object { v: sg })
+            }
         }
     }
     if actor_idx < srv.metadata.len() {

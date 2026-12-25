@@ -1100,6 +1100,16 @@ pub fn hydrate_full_world_from_save(
 
         let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight, items)
         items_loaded += loaded_it
+        if !is_player_obj && gprow.saddle_item_kind == ITEM_NONE {
+            for ii in 0..inv.items.len() {
+                if inv.items[ii].equipped && inv.items[ii].kind != ITEM_NONE {
+                    gprow.saddle_item_kind = inv.items[ii].kind
+                    gprow.saddle_item_id1 = inv.items[ii].id.item_id1
+                    gprow.saddle_item_id2 = inv.items[ii].id.item_id2
+                    break
+                }
+            }
+        }
         gprow.weight = ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) ?? inv.total_weight()
         gameplay.push(gprow)
         inventories.push(move inv)

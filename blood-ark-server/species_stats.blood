@@ -68,7 +68,8 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         aggro_range: 0.0f32,
         attack_range: 240.0f32,
         torpor_drain_per_sec: 1.5f32,
-        food_drain_per_sec: 0.025f32,
+        // @derived cooked PlayerCharacterStatusComponent_BP BaseFoodConsumptionRate (-0.00575) * FoodConsumptionMultiplier (0.67)
+        food_drain_per_sec: 0.0038525f32,
         required_tame_affinity: 0.0f32,
         torpor_increase_per_base_level: 0.0f32,
         taming_health_add: 0.0f32,

@@ -396,38 +396,38 @@ pub fn ArkServer.apply_hydrated_player_stats(mut srv: ArkServer, save: ArkSave) 
         if !any { continue }
         let max_v: [f32; 12] = [st.max_health, st.max_stamina, srv.gameplay.max_torpor[i], st.max_oxygen, st.max_food, st.max_water, 0.0f32, st.max_weight, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
         for k in 0u64..12u64 {
-            if !(pts[k] > 0.0f32) || !(rules.gain[k] > 0.0f32) || rules.stat_mult[k] == 1.0f32 { continue }
+            if !(pts[k] > 0.0f32) || !(rules.gain[k] > 0.0f32) { continue }
             let pct_base = if k == 8u64 || k == 9u64 || k == 11u64 { 1.0f32 } else { max_v[k] }
             let per = if rules.percent[k] != 0u8 { rules.gain[k] * pct_base } else { rules.gain[k] }
             max_v[k] += pts[k] * per * rules.stat_mult[k]
         }
-        if pts[0] > 0.0f32 && rules.gain[0] > 0.0f32 && rules.stat_mult[0] != 1.0f32 {
+        if pts[0] > 0.0f32 && rules.gain[0] > 0.0f32 {
             srv.actors.max_health[i] = max_v[0]
             if srv.actors.health[i] > max_v[0] { srv.actors.health[i] = max_v[0] }
         }
-        if pts[1] > 0.0f32 && rules.gain[1] > 0.0f32 && rules.stat_mult[1] != 1.0f32 {
+        if pts[1] > 0.0f32 && rules.gain[1] > 0.0f32 {
             srv.actors.max_stamina[i] = max_v[1]
             if srv.actors.stamina[i] > max_v[1] { srv.actors.stamina[i] = max_v[1] }
         }
-        if pts[3] > 0.0f32 && rules.gain[3] > 0.0f32 && rules.stat_mult[3] != 1.0f32 {
+        if pts[3] > 0.0f32 && rules.gain[3] > 0.0f32 {
             srv.gameplay.max_oxygen[i] = max_v[3]
             if srv.gameplay.oxygen[i] > max_v[3] { srv.gameplay.oxygen[i] = max_v[3] }
         }
-        if pts[4] > 0.0f32 && rules.gain[4] > 0.0f32 && rules.stat_mult[4] != 1.0f32 {
+        if pts[4] > 0.0f32 && rules.gain[4] > 0.0f32 {
             srv.gameplay.max_food[i] = max_v[4]
             if srv.gameplay.food[i] > max_v[4] { srv.gameplay.food[i] = max_v[4] }
         }
-        if pts[5] > 0.0f32 && rules.gain[5] > 0.0f32 && rules.stat_mult[5] != 1.0f32 {
+        if pts[5] > 0.0f32 && rules.gain[5] > 0.0f32 {
             srv.gameplay.max_water[i] = max_v[5]
             if srv.gameplay.water[i] > max_v[5] { srv.gameplay.water[i] = max_v[5] }
         }
-        if pts[7] > 0.0f32 && rules.gain[7] > 0.0f32 && rules.stat_mult[7] != 1.0f32 {
+        if pts[7] > 0.0f32 && rules.gain[7] > 0.0f32 {
             srv.gameplay.max_weight[i] = max_v[7]
             if i < srv.inventories.len() { srv.inventories[i].max_weight = max_v[7] }
         }
-        if pts[8] > 0.0f32 && rules.gain[8] > 0.0f32 && rules.stat_mult[8] != 1.0f32 { srv.gameplay.melee_damage_mult[i] = 1.0f32 + max_v[8] }
+        if pts[8] > 0.0f32 && rules.gain[8] > 0.0f32 { srv.gameplay.melee_damage_mult[i] = 1.0f32 + max_v[8] }
         if pts[9] > 0.0f32 && rules.gain[9] > 0.0f32 && rules.stat_mult[9] != 1.0f32 { srv.gameplay.speed_mult[i] = 1.0f32 + max_v[9] }
-        if pts[10] > 0.0f32 && rules.gain[10] > 0.0f32 && rules.stat_mult[10] != 1.0f32 { srv.gameplay.fortitude[i] = max_v[10] }
-        if pts[11] > 0.0f32 && rules.gain[11] > 0.0f32 && rules.stat_mult[11] != 1.0f32 { srv.gameplay.crafting_skill_mult[i] = 1.0f32 + max_v[11] }
+        if pts[10] > 0.0f32 && rules.gain[10] > 0.0f32 { srv.gameplay.fortitude[i] = max_v[10] }
+        if pts[11] > 0.0f32 && rules.gain[11] > 0.0f32 { srv.gameplay.crafting_skill_mult[i] = 1.0f32 + max_v[11] }
     }
 }
