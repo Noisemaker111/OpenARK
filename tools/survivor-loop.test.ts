@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, wr
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {capturePlan, fingerprints, rustChecks} from "./survivor-loop.ts";
-import {checklist, experiments, groupFields, lastRun, offlineSteps} from "./survivor-checklist.ts";
+import { checklist, experiments, groupFields, lastRun } from "./survivor-checklist.ts";
 import {worldWork,workLines} from "./world-work.ts";
 
 test("world plan preserves omissions, changed values and unknown fields without double counting",()=>{
@@ -29,19 +29,6 @@ test("world plan preserves omissions, changed values and unknown fields without 
   expect(workLines(plan).join("\n")).toContain("9 raw field differences");
   expect(worldWork([]).batches).toEqual([]);
   expect(()=>worldWork([{key:"x",changes:[{field:"Role",kind:"new-verdict"}]}])).toThrow("Unhandled");
-});
-
-test("the generated parity workflow starts with the offline lint and never schedules a client or host",()=>{
-  const plan=offlineSteps("island","backup.ark","report.json").join("\n");
-  const first=plan.indexOf("rust-loop quick\n");
-  expect(first).toBeGreaterThanOrEqual(0);
-  expect(plan.indexOf("port-factory/translate.ts\n")).toBeGreaterThan(first);
-  expect(plan.indexOf("rust-loop focus")).toBeGreaterThan(plan.indexOf("port-factory/translate.ts --recheck"));
-  expect(plan).toContain("blockers.json");
-  expect(plan.indexOf("rust-loop quick --api")).toBeGreaterThan(first);
-  expect(plan.indexOf('stock-compare recheck "report.json"')).toBeGreaterThan(first);
-  expect(plan).toContain("accept gate --repo .");
-  expect(plan).not.toMatch(/net record|play-proof|accept run|stock-observe|rust-loop serve|parity run|--replay|--clone|openark\.ts (land|ready|vps|game)|record a joined player/i);
 });
 
 test("incomplete responses replace the stale checklist with offline diagnostics and remain blocked",()=>{

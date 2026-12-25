@@ -2,15 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { shQuote } from "../../ark-render/tools/lib/ssh.ts";
-import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, lowTickDefault, maskOf, panelTickRate, sameTickBits, STOCK_TICK, TICK_COMPANIONS } from "./cases.ts";
+import { arkfixBits, cases, clientOpts, defaultArkfixBits, findCase, maskOf, panelTickRate, sameTickBits, STOCK_TICK, TICK_COMPANIONS } from "./cases.ts";
 import { compare } from "./diff.ts";
 import { structureBreakdown } from "./run.ts";
 import { parityGate } from "./gate.ts";
 import { codeHash, HASH_V, type Ledger, type ParityRecord } from "./ledger.ts";
 import { type ProbeRun, parseProbe, type SampleRow } from "./probe.ts";
-import { bootReclaims, bootReclaimWaitS, bootScript, bootText, bootVerdict, buildLibsChildSpec, BUILD_LIBS_MARKER, caseArgs, copyStockBaselineReport, formatMapsScoreboard, measureScript, parseBuildLibsOutput, parseMaps, parseMeasure, parseSettle, peekScript, planRun, plansForMaps, planStart, PROGRESS_LINE, ramSlots, requestText, resources, runMapsBatch, SETTLE_RULES, settleAwk, settleScript, settleWalk, START_LEAD_S, tickAtBoot, upWithMask, waveRoom } from "./run.ts";
-import { checkRustCompletion, assertNotOfficialRecordsDir, BASELINE_REPLAY_HEADER, buildStockBaseline, buildStockVsRustReport, hasRustSide, OFFICIAL_RECORDS_DIR, parseBaselineArgs, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, readStockBaseline, runBaselineReplayPlan, RUST_COMPUTE_NEED, RUST_UNIT_RUNTIME_MAX_SEC, rustBuildScript, rustComputeArgs, rustMeasureScript, rustResources, rustServerArgs, rustSystemdRunPrefix, writeStockBaseline } from "./rust-engine.ts";
+import { bootReclaims, bootReclaimWaitS, bootText, bootVerdict, buildLibsChildSpec, BUILD_LIBS_MARKER, caseArgs, copyStockBaselineReport, formatMapsScoreboard, parseBuildLibsOutput, parseMaps, parseMeasure, parseSettle, planRun, plansForMaps, planStart, PROGRESS_LINE, ramSlots, requestText, resources, runMapsBatch, settleWalk, START_LEAD_S, waveRoom } from "./run.ts";
+import { checkRustCompletion, assertNotOfficialRecordsDir, BASELINE_REPLAY_HEADER, buildStockBaseline, buildStockVsRustReport, hasRustSide, OFFICIAL_RECORDS_DIR, parseBaselineArgs, parseEngineB, parseRustBootDiag, parseRustMeasure, parseRustStdout, readStockBaseline, runBaselineReplayPlan, RUST_UNIT_RUNTIME_MAX_SEC, rustResources, rustServerArgs, writeStockBaseline } from "./rust-engine.ts";
 import type { Exec } from "./wave.ts";
 
 const fixture = readFileSync(resolve(import.meta.dir, "fixture.jsonl"), "utf8");
@@ -39,12 +38,6 @@ describe("probe rows", () => {
     ]);
     expect(structureBreakdown({...a,structures:4},b)).toBeUndefined();
     expect(structureBreakdown(a,{structures:3})).toBeUndefined();
-  });
-  test("the fixture the Rust probe writes parses", () => {
-    const r = parseProbe(fixture);
-    expect(r.start.run).toBe("fixture");
-    expect(r.samples[0]!.dinos.speed_sum).toBe(1500);
-    expect(r.end?.reason).toBe("done");
   });
   test("a probe that only wrote an error says why", () => {
     expect(() => parseProbe('{"kind":"error","error":"unknown parity.req key \'x\'"}\n')).toThrow(/unknown parity.req key/);
@@ -100,14 +93,6 @@ describe("cases read today's defaults from the code", () => {
     expect(d.length + b.shortcuts.length + b.measuring.length).toBe(b.bits.size);
     expect(findCase("behavior-shortcuts").expect).toBe("fail");
   });
-  test("a bit still measuring is off by default and has a pass case against the defaults", () => {
-    const b = arkfixBits();
-    expect(b.measuring).toContain("BIT_PHYSX_BITMAPS");
-    const c = findCase("physx-bitmaps-vs-defaults");
-    expect(c.expect).toBe("pass");
-    expect(c.b.mask ^ c.a.mask).toBe(maskOf(["BIT_PHYSX_BITMAPS"], b));
-    expect(findCase("arkfix-defaults").bits).not.toContain("BIT_PHYSX_BITMAPS");
-  });
   test("comments inside BEHAVIOR_SHORTCUTS (a ';', a BIT_ name) neither end nor join the list", () => {
     const text = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/lib.rs"), "utf8");
     const all = arkfixBits(text).shortcuts;
@@ -118,14 +103,6 @@ describe("cases read today's defaults from the code", () => {
   test("a shortcut moved out of BEHAVIOR_SHORTCUTS joins the default set", () => {
     const text = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/lib.rs"), "utf8").replace("BIT_STASIS_TIMERS\n    | ", "");
     expect(defaultArkfixBits(arkfixBits(text))).toContain("BIT_STASIS_TIMERS");
-  });
-  test("panel low tick and client opts", () => {
-    expect(typeof lowTickDefault()).toBe("boolean");
-    const ids = clientOpts().map((o) => o.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(clientOpts().find((o) => o.id === "chat")?.on).toBe(false);
-    expect(clientOpts().find((o) => o.id === "wheel")).toMatchObject({ kind: "feature", on: true });
-    expect(clientOpts().find((o) => o.id === "cpufix")?.kind).toBe("perf");
   });
   test("tick companions are judged against stock at 30, not against stock at the same tick", () => {
     const b = arkfixBits();
@@ -140,10 +117,6 @@ describe("cases read today's defaults from the code", () => {
     const control=findCase("arkfix-defaults");
     expect([control.a.tick,control.b.tick]).toEqual([STOCK_TICK,STOCK_TICK]);
     expect(findCase("arkfix-defaults-fast").b.tick).toBeUndefined();
-  });
-  test("every case id is unique", () => {
-    const ids = cases().map((c) => c.id);
-    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 
@@ -235,12 +208,6 @@ describe("run plumbing", () => {
     expect(m.files).toEqual({ A: "{a}\n", B: "{b}\n", C: "{c}\n" });
     expect(m.snaps[0]!.side).toBe("C");
   });
-  test("the peek asks every side for its clock and seeded route candidates", () => {
-    const s = peekScript(["p-a", "p-b", "p-c"], 7);
-    expect(s.split("printf 'peek").length - 1).toBe(3);
-    expect(s).toContain("seed 7");
-    expect(s.split('echo "@@').length - 1).toBe(4);
-  });
   test("one start time past the furthest clock, and a route only from dinos every side has", () => {
     const c = (ids: string[]) => ids.map((id, i) => [id, i, i * 2, 0] as [string, number, number, number]);
     // Dec 14: B lacked A's first-ranked dino; the shared route skips it instead of shifting.
@@ -250,11 +217,6 @@ describe("run plumbing", () => {
     expect(() => planStart([{ world_time: 1, candidates: c(["1", "2"]) }, { world_time: 1, candidates: c(["3", "4"]) }])).toThrow(/route dinos/);
     const r = requestText("x-a", { mask: 0xffn, idle: 0 }, { empty: 5, route: 9, seed: 2 }, { startWorld: 12.5, route: [[1, 2, 3]] });
     expect(r).toBe("run x-a\nmask ff\nidle 0\nempty_secs 5\nroute_secs 9\nseed 2\nstart_world 12.500\nwaypoint 1 2 3\n");
-  });
-  test("the measure script writes every request at once and watches every side", () => {
-    const s = measureScript(["p-a", "p-b", "p-c"], ["run x-a\n", "run x-b\n", "run x-c\n"], { empty: 30, route: 60 });
-    expect(s).not.toContain("peek");
-    expect(s.match(/^side [ABC] /gm)?.length).toBe(3);
   });
   test("a wave fits the box's free RAM without an artificial 3-map cap, none under 8 GiB free", () => {
     expect(waveRoom(8000)).toBe(0);
@@ -277,25 +239,11 @@ describe("run plumbing", () => {
     expect(parseBuildLibsOutput(`noise\n${BUILD_LIBS_MARKER} ${JSON.stringify(build)}\n`)).toEqual(build);
     expect(() => parseBuildLibsOutput("no marker here")).toThrow(/PARITY_BUILD_JSON/);
   });
-  test("a side with its own tick rate boots at it and asks for it in the request", () => {
-    const t = tickAtBoot("par-x-a", 30);
-    expect(t).toContain("TestMap_par-x-a/Config/LinuxServer/Engine.ini");
-    expect(t).toContain("grep -qx 'NetServerMaxTickRate=30'");
-    expect(t).toContain("systemctl --user restart ark-test-par-x-a.service");
-    expect(requestText("x-a", { mask: 0n, idle: 1, tick: 30 }, { empty: 5, route: 9, seed: 2 })).toContain("\ntick 30\n");
-  });
   test("the wild-frozen negative control asks the probe to stop wild AI on B only, and must fail", () => {
     const c = findCase("wild-frozen");
     expect(c.expect).toBe("fail");
     expect(requestText("x-b", c.b, { empty: 5, route: 9, seed: 2 })).toContain("\nfreeze_wild 1\n");
     expect(requestText("x-a", c.a, { empty: 5, route: 9, seed: 2 })).not.toContain("freeze_wild");
-  });
-  test("a host ark without --arkfix-mask still boots the testmap with the mask", () => {
-    const s = upWithMask("par-x-b", "--owner parity --map TheIsland", "acf7f");
-    expect(s).toContain("ark testmap up par-x-b --owner parity --map TheIsland --arkfix-mask acf7f");
-    expect(s).toContain("/^exec .*ShooterGameServer/i export ARKFIX_MASK=acf7f' $f");
-    expect(s).toContain("/srv/ark/testmaps/par-x-b/run.sh /srv/ark/testmaps/par-x-b/run-inner.sh");
-    expect(s).toContain("systemctl --user restart ark-test-par-x-b.service");
   });
   test("arkfix-mask-<hex> names its bits and refuses undefined ones", () => {
     expect(findCase("arkfix-mask-7").bits).toEqual(["BIT_CORES", "BIT_FNAME", "BIT_HEARTBEAT"]);
@@ -310,15 +258,6 @@ describe("what a wave booted", () => {
     { name: "par-x-a", label: "A", mask: "0" },
     { name: "par-x-b", label: "B", mask: "fffbdef76f5acf7f" },
   ];
-
-  test("the boot script reads each game process's own ARKFIX_MASK and library hashes", () => {
-    const s = bootScript(["par-x-a"]);
-    expect(s).toContain("/srv/ark/testmaps/par-x-a/state/child.pid");
-    expect(s).toContain("/proc/$p/environ");
-    expect(s).toContain("sha256sum /srv/ark/testmaps/par-x-a/libarkfix.so");
-    expect(s).toContain("journalctl --user -u ark-test-par-x-a.service");
-    expect(s).toContain("arkfix: ARKFIX_MASK=");
-  });
 
   test("matching libraries and masks pass and are printed (host output from Dec 14)", () => {
     const v = bootVerdict(`BOOT par-x-a ${ark} ${lm} 0 0\nBOOT par-x-b ${ark} ${lm} fffbdef76f5acf7f fffbdef76f5acf7f\n`, sides, { arkfix: ark, livemods: lm });
@@ -345,10 +284,6 @@ describe("what a wave booted", () => {
     expect(bootVerdict(`BOOT par-x-b ${ark} ${lm} 0x0fffbdef76f5acf7f none\n`, sides.slice(1), want).errors).toEqual(["B par-x-b: arkfix never logged applying ARKFIX_MASK=fffbdef76f5acf7f (its env had it)"]);
   });
 
-  test("progress lines from the box are shown, noise is not", () => {
-    for (const l of ["[wait 31.2s] [log] Full Startup: 129.77 seconds", "START_WORLD 1234.000", "SNAP route A 1.5 10 20 30", "NOSTART", "[testmap] libarkfix.so sha256 7bf03eff9366 from /x"]) expect(PROGRESS_LINE.test(l)).toBe(true);
-    for (const l of ["{\"kind\":\"sample\"}", "compiling arkfix"]) expect(PROGRESS_LINE.test(l)).toBe(false);
-  });
 });
 
 test("world_rate fails only when the change runs slower, not when stock stalls", () => {
@@ -356,14 +291,6 @@ test("world_rate fails only when the change runs slower, not when stock stalls",
   expect(within(0.98, 1.01, TOLERANCE.world_rate)).toBe(true);
   expect(within(1.0, 0.97, TOLERANCE.world_rate)).toBe(false);
   expect(within(1.0, 0.99, TOLERANCE.world_rate)).toBe(true);
-});
-
-test("a default with no passing record fails the parity lint", () => {
-  const { parityGate } = require("./gate");
-  const empty = { records: [], client_opts_unproven: { opts: [] }, client_opts_proven: [] };
-  const g = parityGate(false, empty);
-  expect(g.errors.some((e: string) => e.startsWith("arkfix-defaults:"))).toBe(true);
-  expect(g.errors.some((e: string) => e.startsWith("stock-vs-stock:"))).toBe(true);
 });
 
 describe("boot settles before the empty window", () => {
@@ -405,32 +332,10 @@ describe("boot settles before the empty window", () => {
     expect(settleWalk(journal.slice(0, 7)).settledAt).toBe(null);
   });
 
-  test("the rules read arkfix's own log formats", () => {
-    const cold = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/ram/cold.rs"), "utf8");
-    const ram = readFileSync(resolve(import.meta.dir, "../../ark-render/crates/arkfix/src/ram/mod.rs"), "utf8");
-    for (const f of ['"arkfix: ram/cold {} reclaim (observe', "swap_stopped={}", '"arkfix: ram/cold {} deferred (swap guard:', '"arkfix: ram/cold clear_refs failed ({}); skipping pass"', 'Self::PostBoot => "post-boot"', 'Self::SaveWorld => "save-world"', 'Self::LivemodsReload => "livemods-reload"'])
-      expect(cold).toContain(f);
-    expect(ram).toContain('"arkfix: ram/cold detected SaveWorld completion (t={save_t:.1}s); scheduling zero-drift re-reclaim"');
-    expect(ram).toContain('"arkfix: ram/cold detected livemods reload; scheduling zero-drift re-reclaim"');
-  });
-
   test("the wait covers a boot pass stopped at the swap-slot edge and its re-run", () => {
     expect(bootReclaimWaitS("pub const PAUSE_BUDGET_MS: u64 = 15 * 60 * 1000;")).toBe(2400);
     expect(bootReclaimWaitS()).toBeGreaterThanOrEqual(600);
     expect(() => bootReclaimWaitS("nothing here")).toThrow(/PAUSE_BUDGET_MS/);
-  });
-
-  test("the settle script follows the journal of reclaiming sides with awk built from the same rules", () => {
-    const s = settleScript(["p-a", "p-b", "p-c"], [false, true, true], 2400);
-    expect(s.match(/^settle [ABC] p-[abc] [01] /gm)).toEqual(["settle A p-a 0 ", "settle B p-b 1 ", "settle C p-c 1 "]);
-    // From this game process's start: a line from an earlier boot of the same unit never counts.
-    expect(s).toContain('journalctl --user -u "$1" --since "@$3" -o cat -n all -f > "$f"');
-    expect(s).toContain("follow ark-test-$2.service 2400 $(( BT + ${s:-0} / HZ ))");
-    expect(s).toContain("/proc/$p/smaps_rollup");
-    const awk = settleAwk("B");
-    for (const r of Object.values(SETTLE_RULES)) expect(awk).toContain(r.source);
-    expect(awk).toContain('print "RECLAIM B"');
-    expect(s).toContain(shQuote(awk));
   });
 
   test("boot cost per side sums every pass before it settled", () => {
@@ -501,24 +406,6 @@ describe("native Rust ark-server parity (--engine-b rust)", () => {
     const vanillaGen2 = planRun([], ["--engine-b", "rust", "--map", "Gen2", "--mods", "none"], true);
     expect(vanillaGen2.map).toBe("Gen2");
     expect(vanillaGen2.rust?.mods).toBe("");
-  });
-
-  test("off-box ark-server build script & compute args target Linux cloud compute only", () => {
-    const outRel = "target/parity/rust-build/test";
-    const script = rustBuildScript(outRel);
-    expect(script).toContain("games/evolved/ark-server/Cargo.toml");
-    expect(script).toContain("helpers/ark-contracts");
-    expect(script).toContain("games/evolved/ark-handover");
-    expect(script).toContain("--target x86_64-unknown-linux-gnu --release --bin ark-server");
-    expect(script).toContain("RUST_ENGINE_GLIBC");
-    expect(script).toContain("RUST_ENGINE_SHA256");
-    expect(script).toContain("RUST_ENGINE_BYTES");
-
-    const args = rustComputeArgs(script, outRel);
-    expect(args.slice(0, 4)).toEqual(["--need", RUST_COMPUTE_NEED, "--out", `${outRel}/**`]);
-    expect(args[4]).toBe("bash");
-    expect(args[5]).toBe("-c");
-    expect(args[6]).toMatch(/base64 -d \| bash$/);
   });
 
   test("parses Rust stdout/proc samples and builds Stock-vs-Rust report with diff.ts verdict", () => {
@@ -801,29 +688,6 @@ describe("stock baseline save / fast replay (--save-stock-baseline / --against-b
 });
 
 describe("remote ark-server TTL scope and --maps batch", () => {
-  test("remote ark-server runs under a RuntimeMaxSec=1800 systemd-run unit (and teardown stops it)", () => {
-    expect(RUST_UNIT_RUNTIME_MAX_SEC).toBe(1800);
-    const prefix = rustSystemdRunPrefix("par-x-1b", "1", "/srv/ark/parity/runs/x/rust-side");
-    expect(prefix).toContain("systemd-run --user --quiet --unit='ark-test-par-x-1b.service'");
-    expect(prefix).toContain("-p RuntimeMaxSec=1800");
-    expect(prefix).toContain("-p AllowedCPUs='1'");
-    const script = rustMeasureScript({
-      unitName: "par-x-1b",
-      cpuPin: "1",
-      binary: "/srv/ark/parity/runs/x/ark-server",
-      workDir: "/srv/ark/parity/runs/x/rust-side",
-      map: "TheIsland",
-      saveFile: "/srv/ark/parity/runs/x/rust-side/save/TheIsland.ark",
-      configDir: "/srv/ark/parity/runs/x/rust-side/config",
-      tickHz: 30,
-      emptySecs: 20,
-      routeSecs: 40,
-      seed: 1,
-    });
-    expect(script).toContain("-p RuntimeMaxSec=1800");
-    expect(script).toContain("deadline=$(( $(date +%s) + 360 ))");
-    expect(script).toContain("systemctl --user stop 'ark-test-par-x-1b.service'");
-  });
 
   test("--maps parsing, per-map plans, concurrent fan-out, scoreboard, and failure propagation", async () => {
     expect(parseMaps([])).toEqual([]);

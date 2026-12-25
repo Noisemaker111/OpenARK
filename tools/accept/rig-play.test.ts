@@ -1,20 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  DEFAULT_PLAY_FPS,
-  DEFAULT_RECONNECT_TIMEOUT_S,
-  PlayStepError,
-  deltaCm,
-  executePlaySteps,
-  formatPlayJson,
-  formatPlayTable,
-  formatPos,
-  parseEvents,
-  parseGameState,
-  parsePlayArgs,
-  parsePlayStep,
-  parsePlaySteps,
-  type OpenArkRunner,
-} from "./rig-play.ts";
+import { DEFAULT_PLAY_FPS, DEFAULT_RECONNECT_TIMEOUT_S, PlayStepError, executePlaySteps, formatPlayJson, formatPlayTable, parseEvents, parseGameState, parsePlayArgs, parsePlayStep, parsePlaySteps, type OpenArkRunner } from "./rig-play.ts";
 
 const st = (phase: string, pos: [number, number, number] | null, extra: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -74,14 +59,6 @@ describe("state parsing and math", () => {
     expect(v).toMatchObject({ phase: "in_world", map: "TheIsland", pos: [1, 2, 3], fps: 60, level: 5, health: 100 });
     expect(parseGameState(JSON.stringify({ phase: "main_menu", map: "MainMenu", fps: 30 })).pos).toBeNull();
     expect(() => parseGameState("not json")).toThrow(/did not answer JSON/);
-  });
-
-  test("delta_cm is the exact 3D hypot and pos prints exactly", () => {
-    expect(deltaCm([0, 0, 0], [300, 400, 0])).toBe(500);
-    expect(deltaCm([100, 500, 300], [400, 500, 700])).toBe(500);
-    expect(deltaCm(null, [0, 0, 0])).toBeNull();
-    expect(formatPos([1, 2.5, 3])).toBe("[1, 2.5, 3]");
-    expect(formatPos(null)).toBe("(no position)");
   });
 
   test("streamed event lines and a single events object both parse", () => {

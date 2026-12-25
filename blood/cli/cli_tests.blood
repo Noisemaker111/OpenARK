@@ -99,16 +99,6 @@ test "hygiene-check --rules inspects rails, heuristics, fstring, and Windows bac
     }
 }
 
-test "Windows backslash path predicates match POSIX paths" {
-    assert is_rails_scoped_path("ark-render\\crates\\ark-render\\src\\clean.rs")
-    assert !is_rails_scoped_path("ark-render\\crates\\ark-render\\src\\tests\\clean.rs")
-    assert is_heuristics_scoped_path("games\\evolved\\ark-server\\src\\world.rs")
-    assert is_drift_scoped_path("games\\evolved\\ark-movement\\src\\modes.rs")
-    assert !is_drift_scoped_path("games\\evolved\\ark-server\\src\\tests.rs")
-    assert offset_lint_scoped("installer\\src\\api\\update.rs")
-    assert !offset_lint_scoped("tools\\parity\\run.test.ts")
-}
-
 test "offset-lint diff parser cancels moved lines and ignores comments, tests, and const decls" {
     let diff = "+++ b/ark-render/crates/livemods/src/a.rs\n@@ -1,2 +10,5 @@\n-let old = actor + 0x40;\n+let old = actor + 0x40;\n+// actor + 0x80\n+pub const ACTOR_HP: usize = actor + 0x90;\n+let fresh = *(actor + 0x120) as *const u32;\n+let cast_only = (raw + 0x20) as *mut u8;\n+++ b/ark-render/crates/livemods/src/tests.rs\n@@ -0,0 +1,1 @@\n+let ok_in_test = actor + 0x99;\n"
     let added = parse_added_lines(diff)

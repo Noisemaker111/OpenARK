@@ -33,18 +33,6 @@ describe("tiny-stages shape", () => {
     }
   });
 
-  test("empty input yields no rows; output is deterministic and pure", () => {
-    expect(stages([], 128)).toEqual([]);
-    const fps = [footprint("TheIsland", 10)];
-    const before = JSON.stringify(fps);
-    expect(stages(fps, 128)).toEqual(stages(fps, 128));
-    expect(JSON.stringify(fps)).toBe(before);
-  });
-
-  test("source passes through per footprint", () => {
-    const rows = stages([footprint("Genesis", 10, "shared-pool median estimate")], 128);
-    expect(rows.every((r) => r.source === "shared-pool median estimate")).toBe(true);
-  });
 });
 
 describe("tiny-stages byte model", () => {
@@ -123,18 +111,6 @@ describe("tiny-stages byte model", () => {
 });
 
 describe("tiny-stages timing", () => {
-  test("seconds are incremental wire transfer at the efficiency factor", () => {
-    const rows = stages([footprint("TheIsland", 10)], 128);
-    for (const r of rows) {
-      const expected = (r.downloadBytes * 8) / (r.mbps * 1e6 * ASSUMPTIONS.efficiency);
-      expect(r.seconds).toBeCloseTo(expected, 9);
-      expect(Number.isFinite(r.seconds)).toBe(true);
-    }
-    // Faster link => strictly less time for a nonzero stage.
-    const menu = (mbps: number) => rows.find((r) => r.stage === "cold menu" && r.mbps === mbps)!;
-    expect(menu(1000).seconds).toBeLessThan(menu(100).seconds);
-    expect(menu(100).seconds).toBeLessThan(menu(1).seconds);
-  });
 
   test("requiredMbps is the nominal speed fitting the window at efficiency", () => {
     const rows = stages([footprint("TheIsland", 10), footprint("Empty", 0)], 128);

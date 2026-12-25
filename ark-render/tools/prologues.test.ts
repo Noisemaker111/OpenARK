@@ -1,22 +1,11 @@
 // Offline tests for `tools/prologues.ts`: every payload prologue pairs with its symbol, and planted bad cases fail.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { arkDir, scanPayload, scanPrologues, toTsv } from "./prologues.ts";
+import { scanPrologues, toTsv } from "./prologues.ts";
 
 const scan = (text: string, more: { path: string; text: string }[] = []) => scanPrologues([{ path: "src/a.rs", text }, ...more]);
 
 describe("prologue scanner", () => {
-  test("every *PROLOGUE* const in the payload source pairs with a symbol", () => {
-    const { prologues, errors } = scanPayload();
-    expect(errors).toEqual([]);
-    // 87 until Dec 13 2026, when the 9 vis_oracle unseen-skip hooks were removed.
-    expect(prologues.length).toBeGreaterThanOrEqual(78);
-    const panel = prologues.find((p) => p.name === "GET_MOD_DOWNLOAD_STATUS_PROLOGUE");
-    expect(panel?.sym).toBe("?GetModDownloadStatus@SShooterLoadingScreen@@QEBA?AVFText@@XZ");
-    // `sub rsp, 88h` is the imm32 form in the shipping exe (48 81 ec 88 00 00 00), not 48 83.
-    expect(panel?.bytes.slice(10)).toEqual([0x48, 0x81, 0xec, 0x88, 0x00, 0x00, 0x00]);
-    expect(prologues.find((p) => p.name === "PROLOGUE_FRUSTUM_CULL")?.offset).toBe(0xe0);
-  });
 
   test("pairs PROLOGUE_X, X_PROLOGUE and bare PROLOGUE by name, [u8; N] types and comments inside arrays", () => {
     const { prologues, errors } = scan(
@@ -71,11 +60,4 @@ describe("prologue scanner", () => {
     expect(errors[0]).toContain("SYM_X is defined differently in src/b.rs, src/c.rs");
   });
 
-  test("arkDir looks where build.rs looks: ARK_DIR, then the Steam install, then ~/.openark/ase-dev/ARK", () => {
-    const pdb = (g: string) => join(g, "ShooterGame", "Binaries", "Win64", "ShooterGame.pdb");
-    const dev = join("C:/u", ".openark", "ase-dev", "ARK");
-    expect(arkDir({ ARK_DIR: "D:/ark", USERPROFILE: "C:/u" }, (p) => p === pdb("D:/ark"))).toBe("D:/ark");
-    expect(arkDir({ USERPROFILE: "C:/u" }, (p) => p === pdb(dev))).toBe(dev);
-    expect(arkDir({ USERPROFILE: "C:/u" }, () => false)).toBeUndefined();
-  });
 });

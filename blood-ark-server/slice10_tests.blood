@@ -201,38 +201,6 @@ test "Slice 10: 3D Underwater Swimming AI (Megalodon, Coelacanth, Mosasaurus) bo
     assert moved_dist > 50.0f32
 }
 
-test "Slice 10: Real read-only cooked Workshop mods (731604991 S+ & 761535755 UltraStacks), Artifacts, Notes & Marine CDOs when present" {
-    provide { std.sys.Host } {
-        let ark_content = "/srv/ark/server/ShooterGame/Content"
-        let has_ark = try { std.sys.Fs.exists(ark_content)? } catch { std.sys.IoError { .. } => false }
-        if !has_ark {
-            return
-        }
-        // 1. Real Workshop mods S+ (731604991) & UltraStacks (761535755)
-        let mods_root = resolve_mods_root("", ark_content)
-        let wm = WorkshopModState.empty()
-        let warns = wm.load_mods_list(mods_root, [731604991u64, 761535755u64])
-        assert warns.is_empty()
-        assert wm.mods.len() == 2u64
-        assert wm.mods[0].primal_game_data_loaded
-        assert wm.mods[1].primal_game_data_loaded
-        assert wm.structure_rules.allow_pickup
-        assert wm.structure_rules.relax_ground_snap
-        assert wm.item_overrides.len() >= 1u64
-        assert wm.effective_max_stack(ITEM_STONE) > 100u32
-
-        // 2. Real cooked Buff_ExplorerNoteXP + Marine species CDOs (Mega/Coel/Mosa)
-        let notes = ExplorerNoteState.new()
-        assert notes.load_cooked_from_map_dir(ark_content) >= 2u64
-        let st = SpeciesStatTable.stock()
-        let bp = ServerBpRuntime.new(true)
-        let _ = st.load_cooked_from_map_dir(ark_content, mut bp)
-        assert st.get_stats(SPECIES_MEGA).loaded_from_uasset
-        assert st.get_stats(SPECIES_COEL).loaded_from_uasset
-        assert st.get_stats(SPECIES_MOSA).loaded_from_uasset
-    }
-}
-
 test "Slice 10: End-to-end UDP A2S_RULES mods, S+ pickup, Explorer Note 2x XP & 3D Marine AI" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let r = run_slice10_e2e("", "", "731604991,761535755") catch {

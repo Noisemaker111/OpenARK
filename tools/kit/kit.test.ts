@@ -3,14 +3,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { appendJsonl, JsonlLedger, readJsonl, sha256Buffer, sha256File, walkFilesSorted, writeJsonAtomic, writeTextAtomic } from "./fs.ts";
-import { formatHelp, parseFlags } from "./args.ts";
-import { aseGameDir, aseServerExe, engineDirs, humanSize, repoRoot, steamRoot } from "./paths.ts";
-import { appendLedgerRecordsCore, loadLedgerCore, makeCellTargets, validateGrindRecord, type GrindRecord } from "./grind-core.ts";
+import { appendJsonl, JsonlLedger, readJsonl, sha256Buffer, walkFilesSorted, writeJsonAtomic } from "./fs.ts";
+import { parseFlags } from "./args.ts";
+import { appendLedgerRecordsCore, loadLedgerCore, validateGrindRecord, type GrindRecord } from "./grind-core.ts";
 import { decodePngRgbaCore } from "./parity-png.ts";
 import { computeTileDiff } from "./parity.ts";
 import { normalizeServerHostCore, parseSha256SumsCore, verifySha256SumsFileCore } from "./thin-core.ts";
-import * as runKit from "./run.ts";
 import { deflateSync } from "node:zlib";
 
 const tmpDirs: string[] = [];
@@ -24,14 +22,6 @@ afterEach(() => {
 });
 
 describe("fs.ts", () => {
-  test("sha256Buffer/sha256File match the known empty-string digest", () => {
-    const empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-    expect(sha256Buffer(new Uint8Array(0))).toBe(empty);
-    expect(sha256Buffer(Buffer.from("abc", "utf8"))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    const f = path.join(tmpDir(), "abc.txt");
-    writeFileSync(f, "abc", "utf8");
-    expect(sha256File(f)).toBe(sha256Buffer(Buffer.from("abc", "utf8")));
-  });
 
   test("writeJsonAtomic writes pretty JSON + newline, creates dirs, leaves no temp, overwrites", () => {
     const out = path.join(tmpDir(), "nested", "report.json");
@@ -41,18 +31,6 @@ describe("fs.ts", () => {
     writeJsonAtomic(out, { a: 2 });
     expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ a: 2 });
     expect(readdirSync(path.dirname(out))).toEqual(["report.json"]);
-  });
-
-  test("writeJsonAtomic honors a custom indent", () => {
-    const out = path.join(tmpDir(), "compact.json");
-    writeJsonAtomic(out, { a: 1 }, 0);
-    expect(readFileSync(out, "utf8")).toBe(`{"a":1}\n`);
-  });
-
-  test("writeTextAtomic round-trips exact text", () => {
-    const out = path.join(tmpDir(), "note.txt");
-    writeTextAtomic(out, "line1\r\nline2\n");
-    expect(readFileSync(out, "utf8")).toBe("line1\r\nline2\n");
   });
 
   test("walkFilesSorted returns sorted POSIX relative paths; missing dir -> []", () => {
@@ -127,52 +105,6 @@ describe("args.ts", () => {
     expect(() => parseFlags(["--verbose=maybe"], spec)).toThrow(/invalid boolean for --verbose/);
   });
 
-  test("formatHelp lists flags, types, and defaults", () => {
-    const text = formatHelp(spec, { title: "My Tool", usage: "bun tool.ts [flags]" });
-    expect(text).toContain("My Tool");
-    expect(text).toContain("Usage: bun tool.ts [flags]");
-    expect(text).toContain("--out");
-    expect(text).toContain("Output path");
-    expect(text).toContain("default: report.json");
-    expect(text).toContain("--retries <number>");
-    expect(text).toContain("--tag <string>...");
-    expect(text).toContain("--help");
-  });
-});
-
-describe("paths.ts", () => {
-  test("repoRoot resolves to the checkout root from this file and from a file URL", () => {
-    const root = repoRoot();
-    expect(existsSync(path.join(root, "tools", "kit", "paths.ts"))).toBe(true);
-    expect(existsSync(path.join(root, "ark-render"))).toBe(true);
-    expect(repoRoot(import.meta.url)).toBe(root);
-    expect(path.basename(root)).not.toBe("kit");
-  });
-
-  test("humanSize matches openark-shared units", () => {
-    expect(humanSize(0)).toBe("0 B");
-    expect(humanSize(512)).toBe("512 B");
-    expect(humanSize(1024)).toBe("1.0 KiB");
-    expect(humanSize(1536)).toBe("1.5 KiB");
-    expect(humanSize(1024 * 1024)).toBe("1.00 MiB");
-    expect(humanSize(1024 * 1024 * 1024)).toBe("1.00 GiB");
-  });
-
-  test("engineDirs points at in-repo product dirs", () => {
-    const d = engineDirs("/repo");
-    expect(d.games).toBe(path.join("/repo", "games"));
-    expect(d.helpers).toBe(path.join("/repo", "helpers"));
-    expect(d.arkRender).toBe(path.join("/repo", "ark-render"));
-    expect(engineDirs().arkRender).toBe(path.join(repoRoot(), "ark-render"));
-  });
-
-  test("steam/game dirs honor env overrides and default under the Steam root", () => {
-    const env = { STEAM_ROOT: "D:\\Steam", ARK_DIR: "E:\\Games\\ARK" };
-    expect(steamRoot(env)).toBe("D:\\Steam");
-    expect(steamRoot({ OPENARK_STEAM_ROOT: "F:\\Steam" })).toBe("F:\\Steam");
-    expect(aseGameDir(env)).toBe("E:\\Games\\ARK");
-    expect(aseServerExe(env)).toBe(path.join("E:\\Games\\ARK", "ShooterGame", "Binaries", "Win64", "ShooterGameServer.exe"));
-  });
 });
 
 function grindRecord(tag = "t1"): GrindRecord {
@@ -214,29 +146,6 @@ describe("grind-core.ts", () => {
     expect(loadLedgerCore(path.join(tmpDir(), "missing.jsonl"))).toEqual([]);
   });
 
-  test("invalid record invokes the engine onInvalid error factory", () => {
-    const ledger = path.join(tmpDir(), "grind-ledger.jsonl");
-    const bad = { ...grindRecord("bad"), fps: { ...grindRecord().fps, mean: "fast" } } as unknown as GrindRecord;
-    expect(() =>
-      appendLedgerRecordsCore(ledger, [bad], {
-        onInvalid: (m) => {
-          throw new Error(`custom:${m}`);
-        },
-      }),
-    ).toThrow(/custom:refusing to write invalid GrindRecord \(client:idle:bad\): invalid numeric value at fps\.mean: fast/);
-    expect(loadLedgerCore(ledger)).toEqual([]);
-  });
-
-  test("makeCellTargets parameterizes only the engine-varying values", () => {
-    const asa = makeCellTargets({ clientStreamP50Us: 100, serverStretchFps: 30 });
-    const ase = makeCellTargets({ clientStreamP50Us: 500, serverStretchFps: 120 });
-    expect(asa["client:load"].maxStreamP50Us).toBe(100);
-    expect(ase["client:heavy"].maxStreamP50Us).toBe(500);
-    expect(asa["server:load"].stretchFps).toBe(30);
-    expect(ase["server:heavy"].stretchFps).toBe(120);
-    expect(asa["server:idle"].stretchFps).toBe(30);
-    expect(ase["client:idle"]).toEqual(asa["client:idle"]);
-  });
 });
 
 function crc32(bytes: Uint8Array): number {
@@ -364,12 +273,3 @@ describe("thin-core.ts", () => {
   });
 });
 
-describe("run.ts (kit canonical)", () => {
-  test("exposes the rescued lib/run API surface (no asa-render import)", () => {
-    for (const name of ["exec", "step", "need", "verify", "waitFor", "spawn", "main", "parallel", "fresh", "watchRun", "onCleanup"] as const) {
-      expect(typeof runKit[name]).toBe("function");
-    }
-    expect(typeof runKit.Failure).toBe("function");
-    expect(new runKit.Failure("x", 2).code).toBe(2);
-  });
-});

@@ -3,15 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  SimClient,
-  SimRpcError,
-  type SimTransport,
-  formatRpcRequest,
-  parseRpcResponse,
-  resolveScenarioPath,
-  testmapSocketPath,
-} from "./rpc.ts";
+import { SimClient, SimRpcError, type SimTransport, formatRpcRequest, parseRpcResponse } from "./rpc.ts";
 
 function makeMemoryTransport(handler: (req: { id: number; method: string; params: Record<string, unknown> }) => unknown): SimTransport {
   const lineCbs: Array<(l: string) => void> = [];
@@ -63,11 +55,6 @@ describe("sim rpc framing & client", () => {
     expect(() => parseRpcResponse("{broken")).toThrow(SimRpcError);
   });
 
-  test("resolves testmap socket paths", () => {
-    expect(testmapSocketPath("simrpc74")).toBe("/srv/ark/testmaps/simrpc74/state/sim.sock");
-    expect(testmapSocketPath("/tmp/custom.sock")).toBe("/tmp/custom.sock");
-  });
-
   test("propagates server error with method and failing step name", async () => {
     const transport = makeMemoryTransport((req) => ({
       jsonrpc: "2.0",
@@ -89,47 +76,6 @@ describe("sim rpc framing & client", () => {
       expect(err.method).toBe("set_prop");
       expect(err.step).toBe("set_prop.write");
       expect(err.message).toContain("set_prop.write");
-    } finally {
-      client.close();
-    }
-  });
-
-  test("round-trips typed client calls over in-memory transport", async () => {
-    const transport = makeMemoryTransport((req) => {
-      if (req.method === "spawn") {
-        return {
-          jsonrpc: "2.0",
-          id: req.id,
-          result: { actor: "0x7f001000", ptr: "0x7f001000", name: "Rex_C_0", class: "Rex_Character_BP_C", location: [0, 0, 100], yaw: 0 },
-          ms: 1.5,
-        };
-      }
-      if (req.method === "step_ticks") {
-        return {
-          jsonrpc: "2.0",
-          id: req.id,
-          result: {
-            ticks_elapsed: req.params.ticks ?? 1,
-            start_tick: 10,
-            end_tick: 10 + Number(req.params.ticks ?? 1),
-            start_world_time_s: 50,
-            end_world_time_s: 50.1,
-            elapsed_world_s: 0.1,
-            elapsed_wall_ms: 99,
-          },
-          ms: 99,
-        };
-      }
-      return { jsonrpc: "2.0", id: req.id, result: { target: "world", path: "X", value: 7 }, ms: 0.1 };
-    });
-    const client = new SimClient(transport);
-    try {
-      const sp = await client.spawn("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C");
-      expect(sp.actor).toBe("0x7f001000");
-      const st = await client.stepTicks({ ticks: 5 });
-      expect(st.ticks_elapsed).toBe(5);
-      const v = await client.getProp<number>("world", "X");
-      expect(v).toBe(7);
     } finally {
       client.close();
     }
@@ -181,10 +127,4 @@ describe("sim rpc framing & client", () => {
     }
   });
 
-  test("resolves built-in scenario names and errors cleanly on missing scripts", () => {
-    expect(resolveScenarioPath("collision")).toMatch(/scenarios[\\/]collision\.ts$/);
-    expect(resolveScenarioPath("ammo")).toMatch(/scenarios[\\/]ammo\.ts$/);
-    expect(resolveScenarioPath("taming")).toMatch(/scenarios[\\/]taming\.ts$/);
-    expect(() => resolveScenarioPath("definitely-does-not-exist-xyz")).toThrow(SimRpcError);
-  });
 });

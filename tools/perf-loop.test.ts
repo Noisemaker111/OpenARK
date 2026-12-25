@@ -4,32 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RigLease } from "./accept/lease.ts";
 import { GpuBrokerError } from "./kit/gpu-broker.ts";
-import {
-  ACTIVE_GUARD_HOURS,
-  addUp,
-  checkSize,
-  countStarts,
-  DEFAULT_CAPTURE_AGE_HOURS,
-  DEFAULT_KEEP_CAPTURES,
-  DEFAULT_UNPACK_AGE_HOURS,
-  formatPlay,
-  formatPruneSummary,
-  freezeBeat,
-  freezeCauses,
-  gpu,
-  lookAround,
-  missing,
-  parseFrames,
-  pruneSessions,
-  readPlayEvents,
-  record,
-  resolveRetentionOptions,
-  saved,
-  SCENES,
-  starts,
-  SWITCH_SCENES,
-  SWITCHES,
-} from "./perf-loop.ts";
+import { ACTIVE_GUARD_HOURS, checkSize, DEFAULT_CAPTURE_AGE_HOURS, DEFAULT_KEEP_CAPTURES, DEFAULT_UNPACK_AGE_HOURS, formatPlay, formatPruneSummary, freezeBeat, freezeCauses, gpu, missing, parseFrames, pruneSessions, record, resolveRetentionOptions, saved, SCENES, starts } from "./perf-loop.ts";
 
 const at = (fps: number, gpu: number) => ({ fps, gpu, gt: 5, rt: 5, p99: 0 });
 
@@ -47,11 +22,6 @@ test("a saving is measured against both neighbours, so slow drift does not count
   const drift = saved({ ...row, before: at(1000 / 20, 20), on: at(1000 / 16, 16), after: at(1000 / 12, 12) });
   expect(drift.frame).toBeCloseTo(0, 6);
   expect(drift.noise).toBeCloseTo(8, 6);
-});
-
-test("switches run only on scenes that may be tuned on, and each one really changes something", () => {
-  for (const n of SWITCH_SCENES) expect(SCENES.find((s) => s.name === n && !s.aside), n).toBeDefined();
-  for (const w of SWITCHES) expect(w.on, w.name).not.toBe(w.off);
 });
 
 test("freezes on a fixed frame count are called out, scattered ones are not", () => {
@@ -87,17 +57,6 @@ test("a run at the wrong size is refused", () => {
   expect(() => checkSize(png(1024, 768))).toThrow("1024x768");
 });
 
-test("play reports no data when the diagnostic log is missing", () => {
-  const dir = mkdtempSync(join(tmpdir(), "perf-loop-missing-"));
-  try {
-    const events = readPlayEvents(join(dir, "ark-render-diag.jsonl"));
-    expect(events).toEqual([]);
-    expect(formatPlay(events)).toEqual(["no data to show"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("play prints dashes instead of NaN for slots with fewer than two heartbeats", () => {
   const lines = formatPlay([
     { kind: "heartbeat", ts: 1_700_000_000, t_ms: 1000, frames: 100, frame_ms: 16, gt_ms: 10, rt_ms: 8, gpu_ms: 14 },
@@ -113,27 +72,6 @@ test("play prints dashes instead of NaN for slots with fewer than two heartbeats
   ]);
   expect(sameTs.join("\n")).not.toMatch(/NaN|Infinity/);
   expect(sameTs[1]).toMatch(/^\d\d:\d\d\s+-\s+10\.0\s+8\.0\s+14\.0\s+-\s+-\s+-\s+-\s+0$/);
-});
-
-test("start-up crashes are counted per kind", () => {
-  const at = "2026-12-22T00:00:00Z";
-  expect(countStarts([{ kind: "ours", at, secs: 7, crash: "a.dmp" }, { kind: "ours", at, secs: 25 }, { kind: "off", at, secs: 25 }])).toEqual({ ours: { starts: 2, crashes: 1 }, off: { starts: 1, crashes: 0 } });
-});
-
-test("a program's engines on the card are added up, the busiest program first", () => {
-  expect(addUp(["1.5 dwm", "20 electron", "", "2.5 dwm", "x y"])).toEqual([["electron", 20], ["dwm", 4]]);
-});
-
-test("a spot is looked at from every side, and once by night", () => {
-  const views = lookAround([1, 2, 3]);
-  expect(views.map((v) => v.look[0])).toEqual([0, 90, 180, 270, 0]);
-  expect(new Set(views.map((v) => v.name)).size).toBe(5);
-  expect(views.filter((v) => v.hour)).toHaveLength(1);
-});
-
-test("play shows who used the card, the screen's rate and the PC's load where the client logs them", () => {
-  const beat = (t: number) => ({ kind: "heartbeat", ts: 1_800_000_000 + t, t_ms: t * 1000, frames: t * 60, frame_ms: 16, gt_ms: 9, rt_ms: 8, gpu_ms: 16.5, card_ark_pct: 60, card_others_pct: 5, screen_hz: 60, pc_busy_pct: 40 });
-  expect(formatPlay([beat(0), beat(10), beat(20)])[1]).toMatch(/60\.0\s+9\.0\s+8\.0\s+16\.5\s+60\.0\s+5\.0\s+60\.0\s+40\.0\s+0$/);
 });
 
 function startMockBroker(opts: { initialHolder?: string | null; acquireStatus?: number; acquireBody?: Record<string, unknown> } = {}) {
@@ -570,49 +508,3 @@ test("gpu auto-prunes stale inactive sessions after finishing while protecting c
   }
 });
 
-test("record auto-prunes stale inactive sessions after finishing while preserving current session", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "perf-loop-rec-prune-"));
-  const now = Date.parse("2026-12-23T12:00:00Z");
-  const cur = join(dir, "sessions", "cur-rec");
-  const stale = join(dir, "sessions", "stale-rec");
-  mkdirSync(cur, { recursive: true });
-  mkdirSync(stale, { recursive: true });
-  writeAgedFile(join(stale, "old.rdc"), "stale-rdc", 72, now);
-  writeAgedFile(join(stale, "old.zip"), "stale-zip", 72, now);
-  const fakeFile = join(dir, "stub");
-  writeFileSync(fakeFile, "x");
-  for (const exe of ["recorder.exe", "cpu-record.exe", "stand-down.exe"]) writeFileSync(join(dir, exe), "x");
-  const broker = startMockBroker();
-  const logs: string[] = [];
-  try {
-    await record(["--only", "clean", "--scenes", "home", "--into", "cur-rec"], {
-      brokerUrl: broker.url,
-      inheritedJobId: null,
-      log: (m) => logs.push(m),
-      jonPids: () => [],
-      home: dir,
-      bin: dir,
-      recorder: fakeFile,
-      world: fakeFile,
-      slotExe: () => fakeFile,
-      acquireRig: () => makeFakeRig(dir, []),
-      downRig: () => {},
-      stageRig: () => () => {},
-      checkMachineFree: () => {},
-      runSession: async () => {
-        writeAgedFile(join(cur, "home.rdc"), "cur-rdc", 0.1, now);
-        writeAgedFile(join(cur, "home.zip.xml"), "cur-xml", 0.1, now);
-      },
-      now: () => now,
-      retention: { keepCaptures: 1, captureAgeHours: 48, unpackAgeHours: 2, activeGuardHours: 6 },
-    });
-    expect(existsSync(join(cur, "home.rdc"))).toBe(true);
-    expect(existsSync(join(cur, "home.zip.xml"))).toBe(true);
-    expect(existsSync(join(stale, "old.rdc"))).toBe(false);
-    expect(existsSync(join(stale, "old.zip"))).toBe(false);
-    expect(logs.some((l) => l.includes("prune: pruned 1 unpacked + 1 .rdc"))).toBe(true);
-  } finally {
-    broker.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});

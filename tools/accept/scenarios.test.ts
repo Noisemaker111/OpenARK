@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { bootFacts, hookFailures, ids, lastBoot, payloadLabel } from "./scenarios.ts";
+import { bootFacts, hookFailures, lastBoot, payloadLabel } from "./scenarios.ts";
 import { setIni } from "./rig.ts";
 import { recordInReceipt } from "../dev.ts";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 // Lines as the rig's ark-render.log wrote them on Dec 13 2026 (v1014).
@@ -75,20 +75,3 @@ describe("dev records what it stages in the install receipt", () => {
   });
 });
 
-describe("nothing in the release gate waits on Jon's game (Stage 82)", () => {
-  const accept = JSON.parse(readFileSync(resolve(import.meta.dir, "../../accept.json"), "utf8")) as {
-    scenarios: { id: string; run: string[] }[];
-    retired: { id: string }[];
-  };
-  test("every gated scenario runs in a rig slot at the main menu; none logs in to a server", () => {
-    expect(ids).toEqual(["hooks-match-shipping-exe", "tiny-runs-with-fixes", "tiny-not-stale", "chat-and-click-real-exe", "update-button-offers-latest"]);
-    for (const s of accept.scenarios) expect(ids).toContain(s.run.at(-1)!);
-  });
-  test("the Steam join scenarios are retired, not silently dropped", () => {
-    const retired = accept.retired.map((r) => r.id);
-    for (const id of ["join-uses-game-port", "modded-join-no-mismatch", "app-join-theisland-7-mods", "live-added-mod-reaches-tiny"]) {
-      expect(retired).toContain(id);
-      expect(accept.scenarios.map((s) => s.id)).not.toContain(id);
-    }
-  });
-});

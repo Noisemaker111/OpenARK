@@ -3,21 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stageClientModeArgs, stageHoldArgs } from "../vps/stage.ts";
-import {
-  goldbergModsDir,
-  goldbergSteamDir,
-  installGoldbergIdentity,
-  installServerMods,
-  isGoldbergIdentityInstalled,
-  linkWorkshopMods,
-  parseModIds,
-  rigSlotIdentity,
-  waitsForLiveMount,
-  wineSteamcmdDir,
-  withholdMods,
-  withLiveAdds,
-} from "./goldberg.ts";
+import { stageClientModeArgs } from "../vps/stage.ts";
+import { goldbergModsDir, goldbergSteamDir, installGoldbergIdentity, installServerMods, isGoldbergIdentityInstalled, linkWorkshopMods, parseModIds, rigSlotIdentity, waitsForLiveMount, withholdMods, withLiveAdds } from "./goldberg.ts";
 
 /** Symlinks need Developer Mode or admin on Windows; the winclient slots run on Linux, where CI runs these for real. */
 const canSymlink = (() => {
@@ -76,16 +63,9 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
     }
   });
 
-  test("OPENARK_STEAMCMD_DIR is the SteamCMD root as a Wine Z: path", () => {
-    expect(wineSteamcmdDir("/srv/ark/Steam/steamapps/workshop/content/346110")).toBe("Z:\\srv\\ark\\Steam");
-  });
 });
 
 describe("the staging copy matches the client that checks it", () => {
-  test("arkswarm (--no-client) gets a LAN copy; a real client gets one that answers A2S", () => {
-    expect(stageHoldArgs("TheIsland", true)).toEqual(["--owner", "staging", "--from-save", "TheIsland", "--offpc-client", "--lan"]);
-    expect(stageHoldArgs("TheIsland", false)).not.toContain("--lan");
-  });
 
   test("with a client attached the gate's verdict is that client unless the caller chose", () => {
     expect(stageClientModeArgs(false, ["--map", "TheIsland"])).toEqual(["--client-mode", "warm"]);

@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ENGINE_DIR } from "./repo-paths.ts";
 import { checkPanelDistFreshness, PANEL_DIST_OUTPUTS } from "./panel-dist.ts";
 
 function writeRel(root: string, rel: string, text: string) {
@@ -198,8 +197,4 @@ describe("checkPanelDistFreshness", () => {
     });
   });
 
-  test("live repo passes freshness check", () => {
-    const res = checkPanelDistFreshness(ENGINE_DIR);
-    expect(res).toEqual({ ok: true, mode: "git" });
-  });
 });

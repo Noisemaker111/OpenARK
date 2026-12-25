@@ -1,0 +1,58 @@
+name: checks
+# Everything a pull request has to pass. Trunk's copy of this file is the one that runs, so a pull request cannot edit its judge.
+on:
+  pull_request_target:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  typescript:
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install
+        run: |
+          bun install --frozen-lockfile
+          cd ark-render && bun install --frozen-lockfile
+      - name: ripgrep
+        run: |
+          which rg || sudo apt-get install -y -qq ripgrep >/dev/null
+      - run: |
+          bun tools/check.ts --no-rust
+  blood:
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    # Our own server: the ARK tests read the real game's files, and a warm build here is four times faster than a cold one there.
+    runs-on: [self-hosted, ours]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          clean: false
+      - run: git clean -ffdxq -e .blood
+      - run: blood pkg fetch
+      - run: blood test
+  protect:
+    if: ${{ !github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, ours]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No secret, no changed recording, no lost score
+        run: node /opt/checks/tokens-and-context/tools/protect.mjs origin/main HEAD

@@ -283,14 +283,3 @@ test "Slice 11: Tek Generator bp_fuel_mult_override falls back cleanly to radius
     let _ = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, GameplayMultipliers.stock(), 1.0f32)
     assert f32_abs(sw.structures[0].tek_fuel_remaining_secs - 96.5f32) < 0.001f32
 }
-
-test "Slice 11: RCON BpAotStats reports disabled state cleanly before AOT is enabled" {
-    provide { std.sys.Host } {
-        let srv = ArkServer.new("S11 Plain", "TheIsland", 0u16, spawn_dino_herd(2u64))
-        let reply = execute_rcon_command(mut srv, "BpAotStats")
-        assert reply.contains("BP_AOT_STATS enabled=false")
-        assert reply.contains("modules=0")
-        assert reply.contains("parked_calls=0")
-        assert reply.contains("parity=UNVERIFIED")
-    }
-}

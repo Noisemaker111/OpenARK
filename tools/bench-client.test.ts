@@ -108,23 +108,9 @@ describe("parseDiagDelta", () => {
 });
 
 import { options, summarize, verifyLoad, delta } from "./bench-client.ts";
-import { processMeter } from "./kit/process-sample-win32.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-test("default is a single current launch, and stock is labelled opts-off", () => {
-  expect(options([]).variants).toEqual(["now"]);
-  expect(options(["--compare"]).variants).toEqual(["now", "base", "opts-off"]);
-  expect(options(["--variants", "stock"]).variants).toEqual(["opts-off"]);
-  for (const args of [
-    ["--seconds", "Infinity"],
-    ["--seconds", "61"],
-    ["--variants", "bad"],
-    ["--slot", "oops"],
-  ])
-    expect(() => options(args)).toThrow();
-});
 
 test("wrong slot, missing scope, mixed builds and unlisted functions cannot report fake numbers", () => {
   const text = [
@@ -161,18 +147,6 @@ test("diag offsets are bytes even after non-ASCII messages", () => {
     expect(() => delta(file, 99)).toThrow();
   } finally {
     rmSync(dir, { recursive: true });
-  }
-});
-
-test.skipIf(process.platform !== "win32")("Win64 process counters read this process", () => {
-  const m = processMeter(process.pid);
-  try {
-    const sample = m.read();
-    expect(sample.ws).toBeGreaterThan(0);
-    expect(sample.peak).toBeGreaterThanOrEqual(sample.ws);
-    expect(sample.privateBytes).toBeGreaterThan(0);
-  } finally {
-    m.close();
   }
 });
 

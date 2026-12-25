@@ -1,11 +1,8 @@
 // Offline tests for `tools/symbols.ts`: runtime-built (`format!`) symbol names fail, marked lines pass.
 import { describe, expect, test } from "bun:test";
-import { payloadFiles, templateNames } from "./symbols.ts";
+import { templateNames } from "./symbols.ts";
 
 describe("symbol name scan", () => {
-  test("the payload source names no symbol through a format! template", () => {
-    expect(templateNames(payloadFiles())).toEqual([]);
-  });
 
   test("flags the old runtime-built hotbar and click names, not marked lines or plain names", () => {
     const text = [

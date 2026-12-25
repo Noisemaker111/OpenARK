@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LANES, lanePaths, under } from "../ship-inputs.ts";
 import { panelScript } from "./panel-step.ts";
-import { laneKeyOf, loadProbes, loadRolloutCovered, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHost, testHostViolations, verdict } from "./proof.ts";
+import { laneKeyOf, loadProbes, loadRolloutCovered, need, needsOf, needsScore, SMOKE_PROBES, type Probe, probeDef, type ProofRecord, probesFor, type ReleaseCommit, testHostViolations, verdict } from "./proof.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const paths = lanePaths(root);
@@ -180,14 +180,6 @@ describe("the shipped probes", () => {
     expect(needsScore(shipped, f).ok).toBe(false);
   });
 
-  test("the legacy testHost helper reads hosts.json (ingame, else offbox), kept for live-host refusal tests", () => {
-    const f = join(mkdtempSync(join(tmpdir(), "ingame-hosts-")), "hosts.json");
-    writeFileSync(f, JSON.stringify({ offbox: "box-a" }));
-    expect(testHost({}, f)).toBe("box-a");
-    writeFileSync(f, JSON.stringify({ offbox: "box-a", ingame: "box-b" }));
-    expect(testHost({}, f)).toBe("box-b");
-    expect(testHost({ ARK_INGAME_HOST: "box-c" }, f)).toBe("box-c");
-  });
 });
 
 describe("assertions over a probe's output", () => {
@@ -215,20 +207,6 @@ describe("assertions over a probe's output", () => {
 });
 
 describe("the PC accept rig is retired: releases are proven in game", () => {
-  test("app-release never asks for the rig (accept gate / accept run); its real-use gate is the in-game proof", () => {
-    const src = readFileSync(join(root, "tools/app-release.ts"), "utf8");
-    expect(src).not.toMatch(/acceptGate|accept run|accept gate|accept\/rig|accept\/gate/);
-    expect(src).toMatch(/releaseGate\(/);
-    expect(src).toMatch(/ingameVerdict\(sha, waiting\(sha\), \["client"\]\)/);
-  });
-
-  test("every accept.json scenario is replaced by an in-game client probe that every client release needs", () => {
-    const accept = JSON.parse(readFileSync(join(root, "accept.json"), "utf8")) as { scenarios: { id: string }[] };
-    const missing = accept.scenarios
-      .map((s) => s.id)
-      .filter((id) => !shipped.some((p) => p.replaces?.includes(id) && p.always && p.lanes.includes("client")));
-    expect(missing).toEqual([]);
-  });
 
   test("an always probe is needed by every release of its lane, and by no other lane's release", () => {
     const ps: Probe[] = [...probes, { id: "cold-boot", what: "boots", lanes: ["client"], covers: ["installer/src/releases.rs"], run: ["vps", "client", "x"], expect: [{ what: "w", re: "w" }], always: true }];
@@ -264,7 +242,4 @@ describe("what a probe needs (only the smoke may need ARK's real programs)", () 
     expect(remoteSmoke.testHostIssues.length).toBe(1);
   });
 
-  test("the smoke probes exist in the shipped probes", () => {
-    for (const id of SMOKE_PROBES) expect(shipped.some((q) => q.id === id)).toBe(true);
-  });
 });

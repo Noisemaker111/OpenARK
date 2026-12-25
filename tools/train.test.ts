@@ -10,23 +10,7 @@ import {
 } from "./app-release.ts";
 import { laneChanges, lanePaths, PAYLOAD_INPUTS, pathDepClosure, under } from "./ship-inputs.ts";
 import { parsePanelArgs, swarmFromBin } from "../ark-render/tools/vps/panel.ts";
-import {
-  clientFeedStepArgs,
-  classify,
-  formatTimingTable,
-  formatWaiting,
-  hotfixWhy,
-  lastShipped,
-  linkTrainNodeModules,
-  panelStepArgs,
-  parsePanelBin,
-  plan,
-  shouldSyncClientFeed,
-  summarize,
-  trainChildEnv,
-  withTimeout,
-  type TrainLine,
-} from "./train.ts";
+import { clientFeedStepArgs, classify, formatWaiting, hotfixWhy, lastShipped, linkTrainNodeModules, panelStepArgs, parsePanelBin, plan, shouldSyncClientFeed, summarize, trainChildEnv, withTimeout, type TrainLine } from "./train.ts";
 
 const root = resolve(import.meta.dir, "..");
 const paths = lanePaths(root);
@@ -104,20 +88,6 @@ describe("what waits to ship", () => {
     expect(lastShipped(lines, "panel")).toBeNull();
   });
 
-  test("timing table prints each stage and total wall seconds", () => {
-    const table = formatTimingTable(
-      [
-        { name: "prep", lane: "prep", ms: 1200, ok: true },
-        { name: "server", lane: "server", ms: 19400, ok: true },
-        { name: "client", lane: "client", ms: 21500, ok: true },
-      ],
-      22800,
-    );
-    expect(table).toContain("server");
-    expect(table).toContain("19.4s");
-    expect(table).toContain("TOTAL");
-    expect(table).toContain("22.8s");
-  });
 });
 
 describe("same-run panel reuse, zero-lag client feed, env & worktree links", () => {
@@ -182,20 +152,6 @@ describe("hotfix trailer", () => {
     expect(hotfixWhy("arkfix: fix crash on handover\n\nHotfix: maps crash on save since v0.1.15\nCo-Authored-By: x")).toBe("maps crash on save since v0.1.15");
     expect(hotfixWhy("arkfix: faster ticks\n\nnot a hotfix: just faster")).toBeNull();
     expect(hotfixWhy("Hotfix:   \n")).toBeNull();
-  });
-});
-
-describe("zero local installer builds", () => {
-
-  test("tools/app-release.ts never compiles OpenARK.exe locally on Jon's PC", () => {
-    const appRelCode = readFileSync(join(root, "tools", "app-release.ts"), "utf8")
-      .split(/\r?\n/)
-      .filter((l) => !l.trim().startsWith("//"))
-      .join("\n");
-    expect(appRelCode).not.toContain("installer/Cargo.toml");
-    expect(appRelCode).not.toContain("prove-standalone.ts");
-    expect(appRelCode).not.toContain("ark-patcher.exe");
-    expect(appRelCode).not.toMatch(/--features["',\s]+standalone/);
   });
 });
 

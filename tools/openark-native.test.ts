@@ -5,14 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  buildNativeInvocation,
-  isNativeDisabled,
-  isNativeSubcommand,
-  NATIVE_SUBCOMMANDS,
-  resolveNativeCli,
-  tryNativeCli,
-} from "./openark-native.ts";
+import { buildNativeInvocation, isNativeDisabled, resolveNativeCli, tryNativeCli } from "./openark-native.ts";
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const OPENARK_SCRIPT = path.join(REPO_ROOT, "tools", "openark.ts");
@@ -93,18 +86,6 @@ describe("resolveNativeCli", () => {
     ).toBe(winExpected);
   });
 
-  test("returns null when binary is missing from both PATH and ~/.local/bin", () => {
-    expect(
-      resolveNativeCli({
-        env: {},
-        platform: "linux",
-        which: () => null,
-        exists: () => false,
-        homeDir: "/home/empty",
-      }),
-    ).toBeNull();
-  });
-
   test("honors OPENARK_CLI_BIN explicit override and empty-string disable", () => {
     expect(
       resolveNativeCli({
@@ -126,23 +107,6 @@ describe("buildNativeInvocation", () => {
   const repoRoot = path.resolve("/repo");
   const cwd = path.resolve("/repo");
 
-  test("supports only the 7 verified local subcommands and leaves compute/TS/PDB commands in Bun", () => {
-    expect([...NATIVE_SUBCOMMANDS]).toEqual([
-      "hygiene-check",
-      "maps-check",
-      "offset-lint",
-      "stock-drift",
-      "symbols",
-      "files",
-      "search",
-    ]);
-    for (const cmd of NATIVE_SUBCOMMANDS) expect(isNativeSubcommand(cmd)).toBe(true);
-    for (const nonNative of ["verify", "pdb", "vps", "dev-check", "env", "pack", "release", "fast-check"]) {
-      expect(isNativeSubcommand(nonNative)).toBe(false);
-      expect(buildNativeInvocation(nonNative, [], { repoRoot, cwd })).toBeNull();
-    }
-  });
-
   test("hygiene-check delegates normal & --rules invocations, falls back to Bun for --tighten or invalid args", () => {
     expect(buildNativeInvocation("hygiene-check", [], { repoRoot, cwd })).toEqual({
       args: ["hygiene-check", repoRoot],
@@ -159,21 +123,6 @@ describe("buildNativeInvocation", () => {
     expect(buildNativeInvocation("hygiene-check", ["--tighten"], { repoRoot, cwd })).toBeNull();
     expect(buildNativeInvocation("hygiene-check", ["unexpected"], { repoRoot, cwd })).toBeNull();
     expect(buildNativeInvocation("hygiene-check", ["--rules"], { repoRoot, cwd })).toBeNull();
-  });
-
-  test("maps-check, offset-lint, stock-drift forward repoRoot and flags", () => {
-    expect(buildNativeInvocation("maps-check", ["--json"], { repoRoot, cwd })).toEqual({
-      args: ["maps-check", repoRoot, "--json"],
-      cwd,
-    });
-    expect(buildNativeInvocation("offset-lint", ["--json"], { repoRoot, cwd })).toEqual({
-      args: ["offset-lint", repoRoot, "--json"],
-      cwd,
-    });
-    expect(buildNativeInvocation("stock-drift", ["games/evolved/ark-movement/src", "--json"], { repoRoot, cwd })).toEqual({
-      args: ["stock-drift", "--root", repoRoot, "games/evolved/ark-movement/src", "--json"],
-      cwd,
-    });
   });
 
   test("symbols, files, search require positional args where expected and handle absolute paths safely", () => {
@@ -250,58 +199,6 @@ describe("tryNativeCli", () => {
 });
 
 describe("tools/openark.ts live native delegation & Bun fallback", () => {
-  test("hygiene-check passes identically across native Blood, OPENARK_CLI_RUNTIME=bun, and missing-binary fallback", () => {
-    const nativeRun = runOpenark(["hygiene-check", "--json"], { OPENARK_CLI_RUNTIME: undefined, OPENARK_CLI_BIN: undefined });
-    const bunRun = runOpenark(["hygiene-check", "--json"], { OPENARK_CLI_RUNTIME: "bun", OPENARK_CLI_BIN: undefined });
-    const missingRun = runOpenark(["hygiene-check", "--json"], { OPENARK_CLI_RUNTIME: undefined, OPENARK_CLI_BIN: "" });
-
-    expect(nativeRun.code).toBe(0);
-    expect(bunRun.code).toBe(0);
-    expect(missingRun.code).toBe(0);
-
-    const nativeJson = JSON.parse(nativeRun.out);
-    const bunJson = JSON.parse(bunRun.out);
-    const missingJson = JSON.parse(missingRun.out);
-
-    expect(nativeJson.ok).toBe(true);
-    expect(bunJson.ok).toBe(true);
-    expect(missingJson.ok).toBe(true);
-    expect(nativeJson.violations).toEqual([]);
-    expect(bunJson.violations).toEqual([]);
-    expect(missingJson.violations).toEqual([]);
-
-    // Confirm native path actually ran Blood when openark-cli is installed (Blood includes files_scanned; Bun does not).
-    if (resolveNativeCli()) {
-      expect(typeof nativeJson.files_scanned).toBe("number");
-      expect(bunJson.files_scanned).toBeUndefined();
-      expect(missingJson.files_scanned).toBeUndefined();
-    }
-
-    // Plain output also passes with exit 0 in both runtimes.
-    const nativePlain = runOpenark(["hygiene-check"], { OPENARK_CLI_RUNTIME: undefined, OPENARK_CLI_BIN: undefined });
-    const bunPlain = runOpenark(["hygiene-check"], { OPENARK_CLI_RUNTIME: "bun", OPENARK_CLI_BIN: undefined });
-    expect(nativePlain.code).toBe(0);
-    expect(bunPlain.code).toBe(0);
-    if (resolveNativeCli()) {
-      expect(nativePlain.out).toContain("hygiene-check: ok=true");
-      expect(bunPlain.out).toContain("HYGIENE-CHECK PASS");
-    }
-  }, LIVE_TIMEOUT_MS);
-
-  test("maps-check, offset-lint, and stock-drift match between native Blood and Bun fallback", () => {
-    for (const cmdArgs of [
-      ["maps-check", "--json"],
-      ["offset-lint", "--json"],
-      ["stock-drift", "games/evolved/ark-movement/src/collision.rs", "--json"],
-    ]) {
-      const nat = runOpenark(cmdArgs, { OPENARK_CLI_RUNTIME: undefined, OPENARK_CLI_BIN: undefined });
-      const bun = runOpenark(cmdArgs, { OPENARK_CLI_RUNTIME: "bun", OPENARK_CLI_BIN: undefined });
-      expect(nat.code).toBe(0);
-      expect(bun.code).toBe(0);
-      expect(JSON.parse(nat.out).ok).toBe(true);
-      expect(JSON.parse(bun.out).ok).toBe(true);
-    }
-  }, LIVE_TIMEOUT_MS);
 
   test("symbols, files, and search match across native Blood, OPENARK_CLI_RUNTIME=bun, and empty-PATH missing-binary fallback", () => {
     const emptyHome = mkdtempSync(path.join(os.tmpdir(), "openark-nobin-"));

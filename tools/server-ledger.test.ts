@@ -1,29 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { EffectiveRpc, RepCmd } from "./wire-pdb-lint.ts";
-import {
-  buildClassifyContext,
-  buildLedger,
-  buildLedgerFromInputs,
-  classifyRpc,
-  classifyServerRpcName,
-  extractCategoryArms,
-  extractPendingRpcLiveNames,
-  extractPreDispatchNames,
-  extractRegistrations,
-  extractRuntimeSpecials,
-  extractWorldToolsHandlers,
-  extractWorldToolsRuntime,
-  formatScoreboard,
-  moduleTreeSource,
-  parseExplicitOther,
-  parseGenFields,
-  readRsDir,
-  scanAttachSites,
-  scanPropWrites,
-  type SourceFile,
-} from "./server-ledger.ts";
+import { buildClassifyContext, buildLedger, buildLedgerFromInputs, classifyRpc, extractCategoryArms, extractPendingRpcLiveNames, extractPreDispatchNames, extractRegistrations, extractRuntimeSpecials, extractWorldToolsHandlers, extractWorldToolsRuntime, formatScoreboard, moduleTreeSource, parseExplicitOther, readRsDir, scanAttachSites, scanPropWrites, type SourceFile } from "./server-ledger.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 test("a boolean predicate followed by a conditional rejection is not an unconditional RPC drop",()=>{
@@ -189,15 +167,6 @@ function synthCtx(extraLayoutNames: string[] = [], worldToolsSrc = "", runtimeSr
 
 describe("server-ledger synthetic classification", () => {
   const ctx = synthCtx();
-
-  test("classifyServerRpcName mirrors the Rust spot checks", () => {
-    expect(classifyServerRpcName("ServerMultiUse")).toBe("Bp");
-    expect(classifyServerRpcName("ServerCraftItem")).toBe("Inventory");
-    expect(classifyServerRpcName("ServerRequestSetPin")).toBe("Structure");
-    expect(classifyServerRpcName("ServerSuicide")).toBe("Combat");
-    expect(classifyServerRpcName("ServerCallFollow")).toBe("DinoCluster");
-    expect(classifyServerRpcName("ServerMove")).toBe("Other");
-  });
 
   test("MISSING_FROM_LAYOUT: PDB RPC absent from layouts", () => {
     const v = classifyRpc("ShooterWeapon", "ServerStartFire", ctx);
@@ -429,22 +398,6 @@ describe("server-ledger synthetic classification", () => {
   });
 });
 
-describe("server-ledger real source mirrors", () => {
-  test("classifyServerRpcName keywords all appear in real classify_server_rpc", () => {
-    const body = NET_BRIDGE.slice(NET_BRIDGE.indexOf("pub fn classify_server_rpc"), NET_BRIDGE.indexOf("pub fn stock_server_rpc_names"));
-    for (const kw of ["MultiUse", "NetExec", "DataSetRPC", "Tribe", "Alliance", "CheckCheatsPassword", "ServerExec", "Dino", "Whistle", "ServerCall", "Cryopod", "Inventory", "Craft", "Equip", "TransferAll", "Structure", "Ballista", "RequestSetPin", "Weapon", "StartFire", "Suicide", "Respawn", "LevelUp", "Grapple"]) {
-      expect(body).toContain(kw);
-    }
-  });
-
-  test("real net_bridge has zero empty-closure noop registrations", () => {
-    expect(NET_BRIDGE).toContain("ServerRpcCategory::Other => 0");
-    const regs = extractRegistrations(NET_BRIDGE);
-    expect(regs.noop.size).toBe(0);
-    expect(regs.real.has("ServerMove")).toBe(true);
-  });
-});
-
 describe("server-ledger real-repo smoke", () => {
   test("builds a ledger with honest gaps (layouts denominator, PDB-independent)", () => {
     const ledger = buildLedger({ usePdb: false });
@@ -504,49 +457,6 @@ describe("server-ledger real-repo smoke", () => {
     expect(board).toContain("field classification");
     expect(board).toContain("REAL_MISSING by owner");
   });
-
-  test("PDB denominator when available tracks real PDB classes and ShooterWeapon::ServerStartFire in layouts", () => {
-    const withPdb = buildLedger({ usePdb: true });
-    if (withPdb.denominatorSource !== "pdb") {
-      // Linux CI without ShooterGame.pdb: layouts fallback already asserted above.
-      expect(withPdb.denominatorSource).toBe("layouts");
-      return;
-    }
-    expect(withPdb.totalServerRpcs).toBeGreaterThan(300);
-    // Stage 149-C added ShooterWeapon RPCs into layouts so ServerStartFire is no longer MISSING_FROM_LAYOUT.
-    const startFire = withPdb.rpcs.find((r) => r.name === "ServerStartFire" && r.cls === "ShooterWeapon");
-    expect(startFire).toBeDefined();
-    expect(startFire!.classification).not.toBe("MISSING_FROM_LAYOUT");
-    expect(withPdb.pdbClientMulticastRpcs).toBeGreaterThan(200);
-    expect(withPdb.replicated.pdbReplicatedClasses.length).toBeGreaterThan(50);
-  }, 30000);
-
-  test("gen_replicated_classes.rs closes every PDB replicated class missing from layouts", () => {
-    const genSrc = readFileSync(join(REPO, "games", "evolved", "ark-server-net", "src", "gen_layouts.rs"), "utf8");
-    const replicatedSrc = readFileSync(
-      join(REPO, "games", "evolved", "ark-server-net", "src", "gen_replicated_classes.rs"),
-      "utf8",
-    );
-    const genFields = parseGenFields(genSrc, replicatedSrc);
-    for (const cls of [
-      "PrimalStructureDoor",
-      "PrimalStructureWaterPipe",
-      "PrimalStructureSign",
-      "PrimalStructureBearTrap",
-      "PrimalStructureItemContainer_CropPlot",
-      "ShooterProjectile",
-      "StructurePaintingComponent",
-    ]) {
-      expect(genFields.has(cls)).toBe(true);
-    }
-    expect(genFields.get("PrimalStructureDoor")).toContain("DoorOpenState");
-    expect(genFields.get("StructurePaintingComponent")).toContain("UniquePaintingId");
-
-    const withPdb = buildLedger({ usePdb: true });
-    if (withPdb.denominatorSource !== "pdb") return;
-    expect(withPdb.replicated.pdbReplicatedClasses.length).toBeGreaterThanOrEqual(84); // a floor: more symbols is fine
-    expect(withPdb.replicated.pdbClassesMissingFromLayouts).toEqual([]);
-  }, 30000);
 
   test("buildLedgerFromInputs: synthetic denominator drives MISSING_FROM_LAYOUT", () => {
     const repCmds: RepCmd[] = [

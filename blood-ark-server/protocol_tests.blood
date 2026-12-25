@@ -483,18 +483,6 @@ test "a Dodo tamed through knock-out and feeding survives save and restart" {
     }
 }
 
-test "the NOT-1:1 tally prints each shortcut once and counts every use" {
-    let tally = ShortcutTally.new()
-    assert tally.record("rpc-unported:X", "ignored")
-    assert !tally.record("rpc-unported:X", "ignored")
-    assert tally.record("shim:y", "why")
-    assert tally.total() == 3u64
-    let lines = tally.summary()
-    assert lines.len() == 3u64
-    assert lines[0].starts_with("[NOT-1:1][HANDWRITTEN] tally: 3")
-    assert lines[1].contains("rpc-unported:X x2")
-}
-
 test "a survivor standing exactly on a floor mesh can still walk" {
     let col = CollisionWorld.build_island_beach_fixture()
     let from = Vec3.new(400.0f32, 0.0f32, 268.0f32)

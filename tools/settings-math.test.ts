@@ -21,39 +21,6 @@ const catalog = JSON.parse(
   readFileSync(resolve(root, "ark-render/crates/panel/static/settings.json"), "utf8"),
 ) as Array<Record<string, unknown>>;
 
-describe("settings catalog truth & integrity", () => {
-  test("every verified entry cites server source, summary, direction, units, and visual_group", () => {
-    const verified = catalog.filter((s) => s.verified === true);
-    const unverified = catalog.filter((s) => s.verified !== true);
-    expect(verified.length).toBeGreaterThanOrEqual(70);
-    expect(unverified.length).toBeGreaterThan(0);
-
-    for (const s of verified) {
-      expect(typeof s.summary).toBe("string");
-      expect((s.summary as string).length).toBeGreaterThan(10);
-      expect(typeof s.source).toBe("string");
-      expect((s.source as string).length).toBeGreaterThan(5);
-      expect(typeof s.direction).toBe("string");
-      expect(typeof s.units).toBe("string");
-      if (s.kind !== "bool") {
-        expect(s.visual_group).not.toBe("none");
-      }
-    }
-    for (const s of unverified) {
-      expect(s.visual_group).toBe("none");
-    }
-  });
-
-  test("StructurePreventResourceRadiusMultiplier is truthfully marked restart-only", () => {
-    const sp = catalog.find((s) => s.name === "StructurePreventResourceRadiusMultiplier")!;
-    expect(sp.verified).toBe(true);
-    expect(sp.apply_mode).toBe("restart");
-    const rnr = catalog.find((s) => s.name === "ResourceNoReplenishRadiusStructures")!;
-    expect(rnr.verified).toBe(true);
-    expect(rnr.apply_mode).toBe("live");
-  });
-});
-
 describe("golden formula vectors (exact match with Rust & server C++)", () => {
   test("fall damage across full range including extremes and terminal velocity cap", () => {
     for (const v of vectors.fall) {

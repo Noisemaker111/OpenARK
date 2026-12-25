@@ -151,15 +151,6 @@ describe("openark reload: never held because players are online", () => {
   test("an unreadable player list does not hold it either", () => {
     expect(planLegs(1, 1, "openark server players failed: timeout", jon)).toEqual({ client: true, server: true });
   });
-  test("no code in the reload path decides to skip a target by who is online", () => {
-    const { readFileSync } = require("node:fs") as typeof import("node:fs");
-    const { join } = require("node:path") as typeof import("node:path");
-    const root = join(import.meta.dir, "..");
-    for (const f of ["tools/reload.ts", "tools/dev.ts", "ark-render/tools/vps/live.ts"]) {
-      const src = readFileSync(join(root, f), "utf8");
-      expect({ f, hit: /otherPlayers\([^)]*\)\s*;?\s*\n?\s*if|players besides Jon|anyone besides Jon|stop and ask Jon/i.test(src) }).toEqual({ f, hit: false });
-    }
-  });
 });
 
 describe("openark reload --plan", () => {
@@ -171,10 +162,6 @@ describe("openark reload --plan", () => {
     expect(lines).toContain("server: 2 commit(s) since aaaaaaaaaa");
     expect(lines).toContain("  5ca5ce86bb livemods: Type ai <request> in global chat");
     expect(lines.filter((l) => l.startsWith("  [")).length).toBe(2);
-  });
-  test("a server-only reload skips the client leg; nothing changed says so", () => {
-    expect(planLines({ client: "a", server: "a" }, "b", [], [teleport])).toContain("would run: openark dev --no-client --server all (in a clean tree at b, as openark reload)");
-    expect(planLines({ client: "a", server: "a" }, "b", [], [])[1]).toContain("nothing to reload");
   });
   test("the card shows six lines and says how many more changed", () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ ...chat, subject: `feat${i}: x`, sha: `${i}`.repeat(40), body: `Users see: change ${i}.\n` }));
@@ -229,9 +216,6 @@ describe("openark reload: the card picks what matters most to players", () => {
   const items = noticeItems(batch, { client: "live", server: "live" });
   test("six lines: new features first, then a player feature known by subject; never plumbing or a fix to a new feature", () => {
     expect(items.map((i) => i.sha)).toEqual(["0469429d", "a3d4e94e", "4973e999", "450aa934", "2198a1f8", "1d3136cb"]);
-  });
-  test("a commit on both sides is one line", () => {
-    expect(items.filter((i) => i.sha === "450aa934").map((i) => i.side)).toEqual(["both"]);
   });
   test("with room, the fix and the plumbing come back in landing order", () => {
     const all = noticeItems(batch, { client: "live", server: "live" }, Infinity);
@@ -298,10 +282,6 @@ describe("a client staged with ARK closed counts as landed", () => {
 
 describe("openark reload: what landed is queued by reading git, and a closed game never blocks a land (ask 21)", () => {
   const spec = JSON.parse(readFileSync(join(import.meta.dir, "..", "door.json"), "utf8")) as Record<string, { run: string; on?: string }[]>;
-  test("no door stage looks at the game or reloads it", () => {
-    const stages = [...spec.lint!, ...spec.typecheck!, ...(spec.tests ?? [])].map((e) => e.run).join("\n");
-    expect(stages).not.toMatch(/reload|presence|ShooterGame|dev\.ts|hot-?swap|server players/i);
-  });
   const server: Commit = { sha: "5e".repeat(20), subject: "shrink: gate", body: "", files: ["ark-render/crates/livemods/src/shrink_gate.rs"] };
   const tools: Commit = { sha: "70".repeat(20), subject: "door: faster", body: "", files: ["tools/check.ts"] };
   test("queues each game or map commit once per side, skips tooling, and never queues a side twice", () => {

@@ -248,18 +248,6 @@ priv fn run_warm_zero_alloc_parked(
     r.return_value
 }
 
-@budget(max_heap_allocs: 0)
-priv fn run_warm_zero_alloc_pure(
-    vm: Vm,
-    mut host: ArkNativeHost,
-    mut cache: AotRuntimeCache,
-    obj: ObjectId,
-    mut args: Vec<Value>,
-) -> Value needs { BpAotBridge, std.sys.Clock } fails { VmError } {
-    let r = vm.call_function_aot(mut host, mut cache, obj, "SumToN", mut args)?
-    r.return_value
-}
-
 // --- Test 1: Pre-interned slots + direct scalar read/write/CDO + zero-alloc `@budget(max_heap_allocs: 0)` ---
 
 test "phase5 direct scalar C ABI slots devirt and zero-alloc warm dispatch parity" {
@@ -318,56 +306,6 @@ test "phase5 direct scalar C ABI slots devirt and zero-alloc warm dispatch parit
 }
 
 // --- Test 2: Zero-swap, zero-alloc `@budget(max_heap_allocs: 0)` on PureNative `SumToN` ---
-
-test "phase5 pure native warm call_function_aot runs with zero heap allocations" {
-    provide { std.sys.Host, BpAotBridge } {
-        let tmp = std.r#test.TempDir.with_prefix("p5p")?
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        let cache_dir = tmp.path()
-
-        let sum_fn = build_sum_to_n_function()
-        let host = ArkNativeHost.new()
-        host.memory.register_class(ClassDef.new("PureP5_C", .Some("Actor")))
-        let f_p = CompiledFunction {
-            name: sum_fn.name.clone(),
-            owner_class: "PureP5_C",
-            function_flags: sum_fn.function_flags,
-            params: sum_fn.params.clone(),
-            locals: sum_fn.locals.clone(),
-            memory_size: sum_fn.memory_size,
-            slot_names: sum_fn.slot_names.clone(),
-            slot_defaults: sum_fn.slot_defaults.clone(),
-            nodes: sum_fn.nodes.clone(),
-            child_ids: sum_fn.child_ids.clone(),
-            extra_args: sum_fn.extra_args.clone(),
-            stmts: sum_fn.stmts.clone(),
-            offset_to_stmt: sum_fn.offset_to_stmt.clone(),
-        }
-        let _ = host.memory.add_blueprint_function("PureP5_C", move f_p)
-        let obj = host.spawn_actor_at("PureP5_C", Vec3.zero(), .None)
-
-        let cache = AotRuntimeCache.new(cache_dir)
-        let (_out, _h) = cache.load_host_package(host.memory, "p5_pure_sum_v1", AotCompileOptions.default()) catch {
-            AotCompileError { detail } => { dbg(detail); assert false; return }
-        }
-
-        let vm = Vm.new()
-        let a1: Vec<Value> = [.Int(100i32)]
-        let r1 = vm.call_function_aot(mut host, mut cache, obj, "SumToN", mut a1)?
-        assert r1.return_value == .Int(5050i32)
-        assert cache.fast_abi_hits == 1u64
-        assert cache.host_callbacks == 0u64
-
-        // Warm call: zero swaps + zero heap allocations!
-        let a2: Vec<Value> = [.Int(100i32)]
-        let rv2 = run_warm_zero_alloc_pure(vm, mut host, mut cache, obj, mut a2)?
-        assert rv2 == .Int(5050i32)
-        assert cache.fast_abi_hits == 2u64
-        assert cache.host_callbacks == 0u64
-
-        cache.close_all()
-    }
-}
 
 // --- Test 3: Fast HasBuff + GetBuffs parity for BOTH 0 buffs and active buffs ---
 

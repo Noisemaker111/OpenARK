@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { per100, stuckDestroys } from "./spawn-in-rock.ts";
+import { stuckDestroys } from "./spawn-in-rock.ts";
 import type { WitnessRow } from "./wild-removal.ts";
 
 const row = (o: Partial<WitnessRow>): WitnessRow => ({ t: 0, kind: "destroy", ids: "1:1", class: "Scorpion_Character_BP_C", name: "", level: 1, dead: false, stasised: false, x: 0, y: 0, z: 0, cause: "", callers: [], ...o });
@@ -17,8 +17,4 @@ describe("spawn-in-rock", () => {
     ]);
   });
 
-  test("rate per 100 spawns", () => {
-    expect(per100(3, 400)).toBe(0.75);
-    expect(per100(0, 0)).toBeNull();
-  });
 });

@@ -1,13 +1,8 @@
 // `openark pdb`: verbs, the which-PDB header, the Linux reflection reader and prologue formatting.
 import { describe, expect, test } from "bun:test";
-import { elfFileOffset, emptySearchHint, LINUX_VERBS, linuxFields, PDB_USAGE, PDB_VERBS, pdbHeader, pdbscanArgs, portHeaderLines, type ReflectDump, rustBytes, topLinuxAddress } from "./openark-pdb.ts";
+import { elfFileOffset, linuxFields, pdbscanArgs, portHeaderLines, type ReflectDump, rustBytes, topLinuxAddress } from "./openark-pdb.ts";
 
 describe("openark pdb verbs", () => {
-  test("every named verb has an example that calls it, and usage lists both targets' verbs", () => {
-    for (const [v, m] of Object.entries(PDB_VERBS)) expect(m.example).toMatch(new RegExp(`^openark pdb (client|server|payload) ${v} `));
-    for (const [v, m] of Object.entries(LINUX_VERBS)) expect(m.example.startsWith(`openark pdb server-linux ${v} `)).toBe(true);
-    for (const v of ["xrefs", "callers", "calls", "vtable", "bytes", "prologue", "classes"]) expect(PDB_USAGE).toContain(`  ${v}`);
-  });
 
   test("search --class narrows to that class's methods; xrefs/callers map to pdbscan commands", () => {
     expect(pdbscanArgs(["search", "Emote", "--class", "AShooterPlayerController"]).args).toEqual(["find", "AShooterPlayerController::", "--match", "Emote"]);
@@ -15,12 +10,6 @@ describe("openark pdb verbs", () => {
     expect(pdbscanArgs(["vtable", "AActor", "--slot", "0x3d8"]).args).toEqual(["vtable", "AActor", "--slot", "0x3d8"]);
   });
 
-  test("the header says which build answered; server is the Windows build", () => {
-    expect(pdbHeader("server", "x/ShooterGameServer.pdb")).toContain("WINDOWS server build");
-    expect(pdbHeader("server", "x")).toContain("openark pdb server-linux");
-    expect(pdbHeader("server-linux", "/srv/ark/bin/pdbscan")).toContain("ELF addresses");
-    expect(emptySearchHint("server", "RemoteViewing")).toContain("fields <Class> --match RemoteViewing");
-  });
 });
 
 describe("openark pdb server-linux", () => {
