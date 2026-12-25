@@ -489,7 +489,7 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     let (bt, bv, _bsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, bpx.view_of(), false, false)
     let (nt, nv, _nsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, npx.view_of(), false, false)
     // MM_cheaperTreeFoliage_MIC canopy self-shadowing (TheSSAOInfluence=0.65 * TheSSAOIntensity=0.9)
-    let fpx: Vec<u8> = [10u8, 32u8, 125u8, 255u8]
+    let fpx: Vec<u8> = [4u8, 18u8, 115u8, 255u8]
     let (ft, fv, _fsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, fpx.view_of(), false, false)
     r.def_wht_tex = wt; r.def_wht_view = wv; r.def_blk_tex = bt; r.def_blk_view = bv; r.def_nrm_tex = nt; r.def_nrm_view = nv
     r.foliage_ao_tex = ft; r.foliage_ao_view = fv

@@ -279,7 +279,7 @@ priv fn ssr_build_cube(mut st: GpuSsrState, key: [f32]) needs { WgpuFfi } {
                     let az0 = if hl > 0.001f32 { (dx * sdx + dz * sdz) / hl } else { 0.0f32 }
                     let az = if az0 > 0.0f32 { az0 } else { 0.0f32 }
                     if dy >= 0.0f32 {
-                        let mie = 0.55f32 + az * az * (1.0f32 - dy) * 3.2f32
+                        let mie = 0.16f32 + az * az * (1.0f32 - dy) * 6.5f32
                         let se = std.f32.sqrt(dy)
                         let za = 0.45f32 + 0.55f32 * az
                         for c in 0u64..3u64 {
@@ -290,7 +290,7 @@ priv fn ssr_build_cube(mut st: GpuSsrState, key: [f32]) needs { WgpuFfi } {
                     } else {
                         // Continuous horizon-to-lower-hemisphere transition (UE4 SkyLight reflection capture
                         // does not cliff to black at dy=0, which otherwise causes dark zebra striping on ocean waves).
-                        let mie0 = 0.55f32 + az * az * 3.2f32
+                        let mie0 = 0.16f32 + az * az * 6.5f32
                         let t_dn = if -dy < 0.18f32 { -dy / 0.18f32 } else { 1.0f32 }
                         let fade = 1.0f32 - t_dn * 0.92f32
                         let tint: Vec<f32> = [0.35f32, 0.72f32, 1.0f32]
@@ -341,8 +341,8 @@ pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp:
             }
         }
         rcb1[47u64 * 4u64 + 3u64] = 1.0f32
-        rcb1[114u64 * 4u64 + 0u64] = 38.0f32; rcb1[114u64 * 4u64 + 1u64] = 33.0f32
-        rcb1[114u64 * 4u64 + 2u64] = 25.0f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
+        rcb1[114u64 * 4u64 + 0u64] = 44.0f32; rcb1[114u64 * 4u64 + 1u64] = 38.0f32
+        rcb1[114u64 * 4u64 + 2u64] = 28.0f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
         let _ = wgpu_write_f32s(st.ibl_cb1, rcb1.view_of())
     }
 
