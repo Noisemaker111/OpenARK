@@ -212,6 +212,71 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
         assert rounds_of(srv, pai, tool) == full_clip - 1u16
     }
 
+    // A ballista: take the seat, loose one of its arrows into the creature, get off.
+    let ballista: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+        if cooked_station(k) is .Some(st) && st.class_name == "StructureTurretBallistaBaseBP_C" { break k }
+    } else { STRUCT_NONE }
+    let team = srv.gameplay.targeting_team[pai]
+    // Away from the other tribe's base.
+    srv.actors.py[pai] = srv.actors.py[pai] + 20000.0f32
+    let mount = PlaceStructureRequest {
+        kind: ballista, build_location: Vec3.new(srv.actors.px[pai], srv.actors.py[pai] + 400.0f32, srv.actors.pz[pai] - SURVIVOR_CAPSULE_HALF_HEIGHT),
+        build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: 76561198000888888u64,
+    }
+    assert srv.structures.place_structure(mount, "Archer", "Mine", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let si = srv.structures.structures.len() - 1u64
+    let seat = srv.structures.structures[si].clone()
+    let arrow = turret_ammo_kinds(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretBallistaBaseBP")[0]
+    let at: InventoryRef = .Structure { i: si }
+    let loaded: Option<ActorInventory> = srv.copy_inventory(at)
+    assert loaded is .Some(_)
+    if loaded is .Some(inv) {
+        let stocked = inv.clone()
+        let _ = stocked.add_item(arrow, 2u32, -1i32)
+        srv.commit_inventory(at, move stocked, .None, false)
+    }
+    let stood = srv.actors.py[pai]
+    let _ = try {
+        let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(seat.actor_guid, MULTI_USE_TAKE_SEAT), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_ranged(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 15u64)
+    assert srv.turrets.seats.len() == 1u64 && srv.actors.py[pai] == seat.y
+    srv.replicate_tick(gfd)
+    let prey = Vec3.new(seat.x + 1500.0f32, seat.y, seat.z + 150.0f32)
+    srv.actors.mode[0] = MODE_FLYING
+    srv.actors.px[0] = prey.x
+    srv.actors.py[0] = prey.y
+    srv.actors.pz[0] = prey.z
+    let pawn = srv.peers[0].char_guid
+    let pawn_nc = build_shooter_character_net_cache()
+    let off_nc = build_player_controller_net_cache()
+    add_turret_rpcs(mut pawn_nc, mut off_nc)
+    let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
+    let unhurt = srv.actors.health[0]
+    let _ = try {
+        let (a, _) = pawn_ch.build_client_rpc_bunch(pawn_nc, pawn, "ServerFireBallistaProjectile", [RepPropValue.Vector { v: Vec3.new(seat.x, prey.y, prey.z) }, .Vector { v: Vec3.new(1.0f32, 0.0f32, 0.0f32) }], mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_ranged(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 16u64)
+    assert srv.ranged.projectiles.len() == 1u64
+    fly(mut srv, prey, 90u64)
+    assert srv.actors.health[0] < unhurt
+    let left: Option<ActorInventory> = srv.copy_inventory(at)
+    assert left is .Some(after) && after.count_kind(arrow) == 1u32
+    let _ = try {
+        let (a, _) = pc_ch.build_client_rpc_bunch(off_nc, pc_guid, "ServerReleaseSeatingStructure", Vec.new<RepPropValue>(), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_ranged(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 17u64)
+    assert srv.turrets.seats.is_empty() && srv.actors.py[pai] == stood
+
     // Loaded round, ammunition and wear survive a save and reload.
     let rounds = rounds_of(srv, pai, rifle)
     let worn = srv.inventories[pai].items[srv.inventories[pai].find_by_id(rifle) ?? 0u64].durability

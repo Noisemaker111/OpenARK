@@ -17,6 +17,10 @@ fn ArkServer.seen_pawn_props(srv: ArkServer, q: u64, actor: u64) -> Vec<RepPropV
     if actor < srv.gameplay.len() {
         let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor] })
     }
+    if srv.seat_of(q) is .Some(k) {
+        let _ = srv.layout_char.set_by_name(mut vals, "ServerSeatedViewRotationPitch", .Float { v: srv.turrets.seats[k].pitch })
+        let _ = srv.layout_char.set_by_name(mut vals, "ServerSeatedViewRotationYaw", .Float { v: srv.turrets.seats[k].yaw })
+    }
     if srv.peers[q].weapon_guid.is_valid() {
         let _ = srv.layout_char.set_by_name(mut vals, "CurrentWeapon", .Object { v: srv.peers[q].weapon_guid })
     }

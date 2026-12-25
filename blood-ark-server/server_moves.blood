@@ -6,6 +6,8 @@ namespace blood_ark_server
 /// `ClientAdjustPosition` or `ClientAckGoodMove`.
 fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    // A seated gunner stays on the turret.
+    if srv.seat_of(pi) is .Some(_) { return }
     srv.peers[pi].view_pitch = (mv.view >> 16u32).to_f32() * (360.0f32 / 65536.0f32)
     let auth_pos = Vec3.zero()
     let auth_vel = Vec3.zero()

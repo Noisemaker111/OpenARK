@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 pub const ITEM_COOKED_GEAR_FIRST: u16 = 197u16
-pub const ITEM_COOKED_GEAR_LAST: u16 = 454u16
+pub const ITEM_COOKED_GEAR_LAST: u16 = 461u16
 
 /// One cooked item: `slot` is its `EPrimalEquipmentType` (255 for none), `family` 1 for a
 /// `ShooterWeapon_Instant` gun, 2 for a `ShooterWeapon_Projectile` launcher, 3 for a `PrimalWeaponBow`, then the base armor, durability and insulation stats.
@@ -278,11 +278,18 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
     if kind == 452u16 { return .Some(CookedGear { blueprint_path: "/Game/ScorchedEarth/WeaponChainsaw/PrimalItem_ChainSaw.PrimalItem_ChainSaw_C", weight: 1.00f32, max_stack: 1u32, slot: 255u8, family: 5u8, armor: 0.00f32, durability: 80.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 453u16 { return .Some(CookedGear { blueprint_path: "/Game/ScorchedEarth/WeaponFlamethrower/PrimalItem_WeapFlamethrower.PrimalItem_WeapFlamethrower_C", weight: 1.00f32, max_stack: 1u32, slot: 255u8, family: 6u8, armor: 0.00f32, durability: 40.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 454u16 { return .Some(CookedGear { blueprint_path: "/Game/ScorchedEarth/WeaponFlamethrower/PrimalItemAmmo_Flamethrower.PrimalItemAmmo_Flamethrower_C", weight: 0.10f32, max_stack: 30u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 455u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TurretBallista.PrimalItemStructure_TurretBallista_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 456u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TurretCatapult.PrimalItemStructure_TurretCatapult_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 457u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TurretMinigun.PrimalItemStructure_TurretMinigun_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 458u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TurretRocket.PrimalItemStructure_TurretRocket_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 459u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ChainBola.PrimalItemAmmo_ChainBola_C", weight: 20.00f32, max_stack: 20u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 460u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_Boulder.PrimalItemAmmo_Boulder_C", weight: 1.50f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 461u16 { return .Some(CookedGear { blueprint_path: "/Game/Genesis2/Weapons/FireBoulder/PrimalItemAmmo_Boulder_Fire.PrimalItemAmmo_Boulder_Fire_C", weight: 1.50f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     .None
 }
 
 pub const STRUCT_COOKED_STATION_FIRST: u16 = 28u16
-pub const STRUCT_COOKED_STATION_LAST: u16 = 84u16
+pub const STRUCT_COOKED_STATION_LAST: u16 = 88u16
 
 /// What the server does with a cooked structure beyond placing and damaging it.
 pub const ROLE_CRAFT: u8 = 0u8
@@ -295,6 +302,7 @@ pub const ROLE_EXPLOSIVE: u8 = 6u8
 pub const ROLE_PIPE: u8 = 7u8
 pub const ROLE_TAP: u8 = 8u8
 pub const ROLE_CROP: u8 = 9u8
+pub const ROLE_MANNED: u8 = 16u8
 
 /// A water container's full durability, the water it holds.
 /// @derived ShooterGame/Content PrimalItemConsumable_{Waterskin,Canteen,WaterJar}Craftable ItemStatInfos[2], bUseInWaterRestoreDurability
@@ -413,5 +421,9 @@ pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
     if struct_kind == 82u16 { return .Some(CookedStation { item_kind: 448u16, role: 11u8, class_name: "MetalRoof_SM_C", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs/Metal/MetalRoof_SM.MetalRoof_SM_C", inventory_component: "", health: 10000.00f32, half_x: 150.00f32, half_y: 150.00f32, half_z: 15.00f32, greenhouse: false }) }
     if struct_kind == 83u16 { return .Some(CookedStation { item_kind: 449u16, role: 10u8, class_name: "MetalWall_Sloped_Left_SM_C", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs/Metal/MetalWall_Sloped_Left_SM.MetalWall_Sloped_Left_SM_C", inventory_component: "", health: 10000.00f32, half_x: 18.00f32, half_y: 150.00f32, half_z: 125.00f32, greenhouse: false }) }
     if struct_kind == 84u16 { return .Some(CookedStation { item_kind: 450u16, role: 10u8, class_name: "MetalWall_Sloped_Right_SM_C", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs/Metal/MetalWall_Sloped_Right_SM.MetalWall_Sloped_Right_SM_C", inventory_component: "", health: 10000.00f32, half_x: 18.00f32, half_y: 150.00f32, half_z: 125.00f32, greenhouse: false }) }
+    if struct_kind == 85u16 { return .Some(CookedStation { item_kind: 455u16, role: 16u8, class_name: "StructureTurretBallistaBaseBP_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretBallistaBaseBP.StructureTurretBallistaBaseBP_C", inventory_component: "PrimalInventoryBP_Ballista_C1", health: 7000.00f32, half_x: 270.00f32, half_y: 270.00f32, half_z: 170.00f32, greenhouse: false }) }
+    if struct_kind == 86u16 { return .Some(CookedStation { item_kind: 456u16, role: 16u8, class_name: "StructureTurretCatapult_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretCatapult.StructureTurretCatapult_C", inventory_component: "PrimalInventoryBP_Catapult_C1", health: 7000.00f32, half_x: 270.00f32, half_y: 270.00f32, half_z: 170.00f32, greenhouse: false }) }
+    if struct_kind == 87u16 { return .Some(CookedStation { item_kind: 457u16, role: 16u8, class_name: "StructureTurretMinigun_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretMinigun.StructureTurretMinigun_C", inventory_component: "PrimalInventoryBP_Ballista_C1", health: 7000.00f32, half_x: 175.00f32, half_y: 175.00f32, half_z: 15.00f32, greenhouse: false }) }
+    if struct_kind == 88u16 { return .Some(CookedStation { item_kind: 458u16, role: 16u8, class_name: "StructureTurretRocket_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretRocket.StructureTurretRocket_C", inventory_component: "PrimalInventoryBP_Ballista_C1", health: 7000.00f32, half_x: 175.00f32, half_y: 175.00f32, half_z: 15.00f32, greenhouse: false }) }
     .None
 }

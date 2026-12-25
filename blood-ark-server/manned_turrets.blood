@@ -1,0 +1,288 @@
+/// Ballista, catapult, minigun and rocket turrets: a survivor takes the seat, and the client reports
+/// what it fired from the ammunition in the turret's own inventory.
+namespace blood_ark_server
+
+/// `APrimalStructureSeating`'s "use" menu entry.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::TryMultiUse UseIndex 0x3a9b
+pub const MULTI_USE_TAKE_SEAT: i32 = 15003i32
+priv const TURRET_PROFILE_BASE: u32 = 0x8000u32
+priv const SEAT_REACH: f32 = 250.0f32
+
+pub struct TurretSeat {
+    pub peer: u64
+    pub structure_id: u32
+    /// Where the survivor stood, and returns to.
+    pub from: Vec3
+    pub ready_at: f64
+    pub pitch: f32
+    pub yaw: f32
+}
+
+pub struct GunnerSeats {
+    pub seats: Vec<TurretSeat>
+    /// The ammunition each turret is switched to, by place in its list.
+    pub ammo: Map<u32, u64>
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::SeatedCharacter, none at start
+pub fn GunnerSeats.new() -> GunnerSeats {
+    GunnerSeats { seats: Vec.new<TurretSeat>(), ammo: Map.new<u32, u64>() }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterCharacter ballista calls 180..200, ShooterPlayerController ServerReleaseSeatingStructure 292
+pub fn add_turret_rpcs(mut pawn: ClassNetCache, mut pc: ClassNetCache) {
+    let shot = Vec.with_capacity<RpcParamDef>(2u64)
+    shot.push(RpcParamDef { name: "Origin", ty: .Vector })
+    shot.push(RpcParamDef { name: "ShootDir", ty: .NormalVector })
+    pawn.add_rpc(180u32, "ServerFireBallistaProjectile", 0x00A20CC0u32, move shot)
+    let hit = Vec.with_capacity<RpcParamDef>(2u64)
+    hit.push(RpcParamDef { name: "Impact", ty: .Struct { kind: .HitResult } })
+    hit.push(RpcParamDef { name: "ShootDir", ty: .NormalVector })
+    pawn.add_rpc(183u32, "ServerNotifyBallistaShot", 0x00220CC0u32, move hit)
+    pawn.add_rpc(184u32, "ServerPlayFireBallistaAnimation", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    let turn = Vec.with_capacity<RpcParamDef>(2u64)
+    turn.push(RpcParamDef { name: "Pitch", ty: .Float })
+    turn.push(RpcParamDef { name: "Yaw", ty: .Float })
+    pawn.add_rpc(191u32, "ServerSetBallistaNewRotation", 0x00220C40u32, move turn)
+    pawn.add_rpc(192u32, "ServerSetBallistaTargeting", 0x00220CC0u32, [RpcParamDef { name: "StartTargeting", ty: .Bool }])
+    pawn.add_rpc(198u32, "ServerSwitchBallistaAmmo", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    pawn.add_rpc(200u32, "ServerToClientsPlayFireBallistaAnimation", 0x00024CC0u32, Vec.new<RpcParamDef>())
+    pc.add_rpc(292u32, "ServerReleaseSeatingStructure", 0x00220CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsControllingBallistaTurret
+fn ArkServer.seat_of(srv: ArkServer, pi: u64) -> Option<u64> {
+    for k in 0..srv.turrets.seats.len() {
+        if srv.turrets.seats[k].peer == pi { return .Some(k) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::StructureID
+priv fn ArkServer.turret_index(srv: ArkServer, structure_id: u32) -> Option<u64> {
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].structure_id == structure_id && !srv.structures.structures[i].destroyed { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGame/Content StructureTurret* parent /Script/ShooterGame.PrimalStructureTurretBallista
+pub fn is_manned_turret(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_MANNED } else { false }
+}
+
+/// The turret's "use" entry: take the free seat, or leave it. False for any other pick.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::TryMultiUse (CanSeat, Control), APrimalStructure::IsOfTribe
+fn ArkServer.seat_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+    if use_idx != MULTI_USE_TAKE_SEAT { return false }
+    let .Some(si) = srv.structures.find_by_guid(target) else { return false }
+    let st = srv.structures.structures[si]
+    if !is_manned_turret(st.kind) || st.destroyed { return false }
+    if srv.seat_of(pi) is .Some(_) { srv.leave_seat(pi); return true }
+    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
+    if !is_structure_friendly(st, srv.gameplay.targeting_team[ai], steam) { return true }
+    // A survivor who came back on a new connection gives up the seat the old one still holds.
+    for k in 0..srv.turrets.seats.len() {
+        let holder = srv.turrets.seats[k].peer
+        if holder != pi && holder < srv.peers.len() && srv.peers[holder].player_actor_idx == .Some(ai) { srv.leave_seat(holder); break }
+    }
+    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let spec = structure_spec(st.kind)
+    let reach = std.f32.max(spec.half_x, spec.half_y) + SEAT_REACH
+    if at.sub(Vec3.new(st.x, st.y, st.z)).len_sq() > reach * reach { return true }
+    for k in 0..srv.turrets.seats.len() {
+        if srv.turrets.seats[k].structure_id == st.structure_id { return true }
+    }
+    srv.turrets.seats.push(TurretSeat { peer: pi, structure_id: st.structure_id, from: at, ready_at: 0.0, pitch: 0.0f32, yaw: st.yaw })
+    srv.actors.px[ai] = st.x
+    srv.actors.py[ai] = st.y
+    srv.actors.pz[ai] = st.z + SURVIVOR_CAPSULE_HALF_HEIGHT
+    srv.structures.rep_revision += 1u64
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::Release, GetUnboardLocation
+pub fn ArkServer.leave_seat(mut srv: ArkServer, pi: u64) {
+    let .Some(k) = srv.seat_of(pi) else { return }
+    let seat_from = srv.turrets.seats[k].from
+    let _ = srv.turrets.seats.swap_remove(k) catch { std.NotFound { .. } => return }
+    srv.structures.rep_revision += 1u64
+    if pi >= srv.peers.len() { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() { return }
+    let _ = srv.aiming.remove(ai)
+    srv.actors.px[ai] = seat_from.x
+    srv.actors.py[ai] = seat_from.y
+    srv.actors.pz[ai] = seat_from.z
+}
+
+/// Empties the seat of a survivor who fell or left, and of a turret that broke.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::Destroyed (ClearSeats), APrimalCharacter::Die
+pub fn ArkServer.step_turrets(mut srv: ArkServer) {
+    let k = 0u64
+    while k < srv.turrets.seats.len() {
+        let pi = srv.turrets.seats[k].peer
+        let gone = if pi >= srv.peers.len() || srv.turret_index(srv.turrets.seats[k].structure_id).is_none() { true }
+            else if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() { srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 }
+            else { true }
+        if gone { srv.leave_seat(pi) } else { k = k + 1u64 }
+    }
+}
+
+/// Fills in the structure's `SeatedCharacter` and `CharacterPerSeat`.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::GetLifetimeReplicatedProps (0x00bd0dc0) handles 78, 79
+fn ArkServer.add_seat_values(srv: ArkServer, mut layout: RepLayout, mut vals: Vec<RepPropValue>, structure_id: u32) {
+    layout.add(78u16, "SeatedCharacter", .Object, .None)
+    layout.add(79u16, "CharacterPerSeat", .DynamicArray { elem: .Object }, .None)
+    let who = NetworkGuid.invalid()
+    for k in 0..srv.turrets.seats.len() {
+        let seat = srv.turrets.seats[k]
+        if seat.structure_id == structure_id && seat.peer < srv.peers.len() { who = srv.peers[seat.peer].char_guid }
+    }
+    // Values run parallel to the layout's properties, so these follow its last one.
+    vals.push(.Object { v: who })
+    let per: Vec<RepPropValue> = [.Object { v: who }]
+    vals.push(.Array { items: move per })
+}
+
+/// Takes one round of the turret's chosen ammunition out of its inventory.
+/// @derived ShooterGameServer.pdb APrimalStructureTurretBallista::UpdateAmmoCount, GetCurrentAmmoType
+priv fn ArkServer.take_turret_round(mut srv: ArkServer, si: u64, kind: u16) -> bool {
+    let at: InventoryRef = .Structure { i: si }
+    let .Some(inv) = srv.copy_inventory(at) else { return false }
+    let found: Option<ItemNetId> = for i in 0..inv.items.len() {
+        if inv.items[i].kind == kind && !inv.items[i].is_blueprint && !inv.items[i].is_engram { break .Some(inv.items[i].id) }
+    } else { .None }
+    let .Some(id) = found else { return false }
+    if inv.remove_by_id(id, 1u32) is .None { return false }
+    srv.commit_inventory(at, move inv, .None, false)
+    true
+}
+
+/// The cached profile of what seat `k`'s turret is loaded with.
+/// @derived ShooterGame/Content StructureTurret* ammunition and projectile classes
+priv fn ArkServer.turret_profile(mut srv: ArkServer, si: u64) -> Option<u64> needs { std.sys.Fs } {
+    let st = srv.structures.structures[si]
+    let .Some(cooked) = cooked_station(st.kind) else { return .None }
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return .None }
+    let package = package_of_class_path(cooked.blueprint_path)
+    let kinds = turret_ammo_kinds(roots.clone(), package.clone())
+    let index = srv.turrets.ammo.lookup(st.structure_id) ?? 0u64
+    if index >= kinds.len() { return .None }
+    let key = (TURRET_PROFILE_BASE + st.kind.to_u32()) * 65536u32 + kinds[index].to_u32()
+    for i in 0..srv.ranged.profiles.len() {
+        if srv.ranged.profiles[i].key == key { return if srv.ranged.profiles[i].usable { .Some(i) } else { .None } }
+    }
+    let loaded = load_turret_profile(roots, key, package, index, kinds[index])
+    let usable = loaded.usable
+    srv.ranged.profiles.push(move loaded)
+    if usable { .Some(srv.ranged.profiles.len() - 1u64) } else { .None }
+}
+
+/// One shot's fire interval and round; returns the structure and profile when it may leave.
+/// @derived ShooterGameServer.pdb APrimalStructureTurretBallista::DoFireProjectile LastShootingFireTime, ShootingFireInterval
+priv fn ArkServer.spend_turret_shot(mut srv: ArkServer, k: u64, launched: bool) -> Option<(u64, u64)> needs { std.sys.Fs } {
+    let .Some(si) = srv.turret_index(srv.turrets.seats[k].structure_id) else { return .None }
+    let .Some(p) = srv.turret_profile(si) else { return .None }
+    let s = srv.ranged.profiles[p].stats
+    let now = srv.world_time_secs()
+    if s.projectile != launched || now < srv.turrets.seats[k].ready_at { return .None }
+    if !srv.take_turret_round(si, s.ammo_kind) { return .None }
+    srv.turrets.seats[k].ready_at = now + s.time_between.to_f64()
+    .Some((si, p))
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerFireBallistaProjectile_Implementation, APrimalStructureTurretBallista::DoFireProjectile
+priv fn ArkServer.fire_turret(mut srv: ArkServer, pi: u64, ai: u64, k: u64, origin: Vec3, dir: Vec3) needs { std.sys.Fs } {
+    let len = std.f32.sqrt(dir.len_sq())
+    if len <= 0.0f32 { return }
+    let .Some((si, p)) = srv.spend_turret_shot(k, true) else { return }
+    let st = srv.structures.structures[si]
+    let centre = Vec3.new(st.x, st.y, st.z)
+    let spec = structure_spec(st.kind)
+    // A muzzle the client places away from its own turret is not believed.
+    let reach = spec.half_x + spec.half_y + spec.half_z + SEAT_REACH
+    let from = if origin.sub(centre).len_sq() <= reach * reach { origin } else { srv.eye_of(ai) }
+    let package = srv.ranged.profiles[p].projectile_package.clone()
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.ranged.launched += 1u64
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
+    let s = srv.ranged.profiles[p].stats
+    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(s.speed_max / len), left: s.life_secs, guid, archetype, from_structure: st.structure_id })
+}
+
+/// A gun turret's client traced its own shot; the server checks it like any reported hit.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerNotifyBallistaShot_Implementation FHitResult ImpactPoint, Actor
+priv fn ArkServer.turret_hit(mut srv: ArkServer, ai: u64, k: u64, impact: RepPropValue, dir: Vec3) needs { std.sys.Fs } {
+    let .Struct { fields } = impact else { return }
+    if fields.len() != 15u64 { return }
+    let .Vector { v: point } = fields[5] else { return }
+    let .Object { v: target } = fields[12] else { return }
+    let .Some((_, p)) = srv.spend_turret_shot(k, false) else { return }
+    let s = srv.ranged.profiles[p].stats
+    let eye = srv.eye_of(ai)
+    let ray = point.sub(eye)
+    let dist = std.f32.sqrt(ray.len_sq())
+    if dist <= 0.0f32 || dist > s.range || dir.dot(ray) / dist < s.view_dot { return }
+    srv.confirm_hit(ai, p, eye, point, target, "")
+}
+
+/// Shows the shot to everyone who can see the gunner.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerToClientsPlayFireBallistaAnimation NetMulticast
+priv fn ArkServer.show_turret_fire(mut srv: ArkServer, pi: u64) {
+    let guid = srv.peers[pi].char_guid
+    for q in 0..srv.peers.len() {
+        if q == pi { continue }
+        for k in 0..srv.peers[q].view.pawns.len() {
+            if srv.peers[q].view.pawns[k].char_guid != guid { continue }
+            let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+                .Some(build_actor_rpc_bunch(
+                    srv.peers[q].view.pawns[k].ch.ch_index, guid, srv.char_net_cache, guid, NetworkGuid.invalid(), false,
+                    "ServerToClientsPlayFireBallistaAnimation", Vec.new<RepPropValue>(), mut srv.peers[q].package_map, srv.guid_cache,
+                )?)
+            } catch { NetError { .. } => .None }
+            if built is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(q, move b, ex)
+            }
+        }
+    }
+}
+
+/// The seated survivor's calls; false for any other.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerSetBallistaTargeting, ServerSwitchBallistaAmmo (SwitchAmmoType), ServerSetBallistaNewRotation ServerSeatedViewRotationYaw/Pitch
+fn ArkServer.handle_turret_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let name = rpc.function_name
+    if !(name.contains("Ballista") || name == "ServerReleaseSeatingStructure") { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(k) = srv.seat_of(pi) else { return true }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if name == "ServerReleaseSeatingStructure" {
+        srv.leave_seat(pi)
+    } else if name == "ServerFireBallistaProjectile" && rpc.args.len() == 2u64 {
+        if rpc.args[0] is .Vector { v: origin } && rpc.args[1] is .Vector { v: dir } { srv.fire_turret(pi, ai, k, origin, dir) }
+    } else if name == "ServerNotifyBallistaShot" && rpc.args.len() == 2u64 {
+        if rpc.args[1] is .Vector { v: dir } { srv.turret_hit(ai, k, rpc.args[0].dup(), dir) }
+    } else if name == "ServerPlayFireBallistaAnimation" {
+        srv.show_turret_fire(pi)
+    } else if name == "ServerSetBallistaNewRotation" && rpc.args.len() == 2u64 {
+        if rpc.args[0] is .Float { v: pitch } && rpc.args[1] is .Float { v: yaw } {
+            srv.turrets.seats[k].pitch = pitch
+            srv.turrets.seats[k].yaw = yaw
+        }
+    } else if name == "ServerSetBallistaTargeting" && rpc.args.len() == 1u64 {
+        if rpc.args[0] is .Bool { v: on } {
+            if on { srv.aiming.insert(ai) } else { let _ = srv.aiming.remove(ai) }
+        }
+    } else if name == "ServerSwitchBallistaAmmo" {
+        let .Some(si) = srv.turret_index(srv.turrets.seats[k].structure_id) else { return true }
+        let st = srv.structures.structures[si]
+        let .Some(cooked) = cooked_station(st.kind) else { return true }
+        let count = turret_ammo_kinds(srv.dino_registry.roots.clone(), package_of_class_path(cooked.blueprint_path)).len()
+        if count > 1u64 { srv.turrets.ammo.insert(st.structure_id, ((srv.turrets.ammo.lookup(st.structure_id) ?? 0u64) + 1u64) % count) }
+    }
+    true
+}

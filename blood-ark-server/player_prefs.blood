@@ -59,6 +59,7 @@ pub fn ArkServer.set_item_slot_props(mut srv: ArkServer, pi: u64, mut vals: Vec<
 /// The pawn's aim and holster calls; false for any other call.
 /// @derived ShooterGameServer.pdb AShooterCharacter::SetTargeting bIsTargeting, AShooterCharacter::GiveDefaultWeapon
 pub fn ArkServer.handle_pawn_pref_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if srv.handle_turret_rpc(pi, rpc.clone()) { return true }
     if rpc.function_name == "ServerRequestDrag" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64

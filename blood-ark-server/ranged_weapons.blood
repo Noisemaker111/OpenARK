@@ -19,6 +19,8 @@ pub struct LiveProjectile {
     /// The replicated actor clients see in flight.
     pub guid: NetworkGuid
     pub archetype: NetworkGuid
+    /// The turret it left, which it cannot hit; 0 for a hand weapon.
+    pub from_structure: u32
 }
 
 @derive(Copy, Eq, Show)
@@ -411,7 +413,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
     srv.ranged.launched += 1u64
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype })
+    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
     if srv.ranged.shooters.lookup(pi) is .Some(after) {
         after.pulled_at = -1.0
         srv.ranged.shooters.insert(pi, after)
@@ -443,7 +445,7 @@ priv fn ArkServer.notify_shot(mut srv: ArkServer, pi: u64, impacts: RepPropValue
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Instant::ProcessInstantHit_Confirmed (0x00fa5180), ClientSideHitLeeway
-priv fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: Vec3, target: NetworkGuid, bone: str) needs { std.sys.Fs } {
+fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: Vec3, target: NetworkGuid, bone: str) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     if srv.structures.find_by_guid(target) is .Some(idx) {
         let st = srv.structures.structures[idx]
@@ -586,6 +588,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
             }
         }
         for k in 0..srv.structures.structures.len() {
+            if shot.from_structure != 0u32 && srv.structures.structures[k].structure_id == shot.from_structure { continue }
             if srv.structure_on_segment(shot.pos, delta, k) is .Some(t) {
                 if t < best_t { best_t = t; actor = .None; structure = .Some(k); normal = Vec3.zero() }
             }
@@ -598,7 +601,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         if structure is .Some(k) { srv.ranged_hit_structure(shot.owner, k, shot.profile) }
         if s.bounciness > 0.0f32 && best_t <= 1.0f32 && shot.left > dt {
             let (pos, vel) = bounce_off(shot, delta, best_t, normal, g * dt, s.bounciness)
-            srv.ranged.projectiles[i] = LiveProjectile { owner: shot.owner, profile: shot.profile, pos, vel, left: shot.left - dt, guid: shot.guid, archetype: shot.archetype }
+            srv.ranged.projectiles[i] = LiveProjectile { owner: shot.owner, profile: shot.profile, pos, vel, left: shot.left - dt, guid: shot.guid, archetype: shot.archetype, from_structure: shot.from_structure }
             i = i + 1u64
             continue
         }
@@ -613,7 +616,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         srv.ranged.projectiles[i] = LiveProjectile {
             owner: shot.owner, profile: shot.profile, pos: shot.pos.add(delta),
             vel: Vec3.new(shot.vel.x, shot.vel.y, shot.vel.z + g * dt), left: shot.left - dt,
-            guid: shot.guid, archetype: shot.archetype,
+            guid: shot.guid, archetype: shot.archetype, from_structure: shot.from_structure,
         }
         i = i + 1u64
     }

@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-25
 
-**160 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**168 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -33,6 +33,12 @@ themselves.
 The chainsaw and flamethrower burn fuel and do damage. Whether they can be learned on The Island was
 not checked, and the chainsaw's wood yield is a hatchet's times three.
 
+## Manned turrets
+
+Ballista, catapult, minigun and rocket turrets can be placed, crewed and fired. Reload timing between
+shots is only the fire interval, so a ballista shoots faster than stock would let it, and how a stock
+client behaves in the seat is unproven.
+
 ## Menu picks (not counted: they arrive on one call the server already handled)
 
 - A tame's menu: follow distance, targeting range, wandering, mating, ignore whistles, ignore ally
@@ -61,11 +67,11 @@ used to leave the levelled survivor to rejoin with, so it existed twice; fixed.
 
 ## The count
 
-- 45 calls are new: 5 chainsaw and flamethrower, 2 flyer landing, 1 relieving yourself, 1 spawn points after travel, 6 character transfer, 2 taming list, 1 drop-not-uploadable, 6 ARK data (a seventh, tame download, was already counted though only our own
+- 53 calls are new: 8 manned turrets and their seat, 5 chainsaw and flamethrower, 2 flyer landing, 1 relieving yourself, 1 spawn points after travel, 6 character transfer, 2 taming list, 1 drop-not-uploadable, 6 ARK data (a seventh, tame download, was already counted though only our own
   command reached it), 1 drag, 12 tribe governance, 4 folder and text box, 4 small survivor calls.
 - 5 already worked and had been left out of the old count (two weapon calls, tribe ownership
   transfer, and a 2-call arithmetic slip).
-- `docs/blood-ark-server-gaps.md` lists the 87 still missing that matter for play; 91 more are
+- `docs/blood-ark-server-gaps.md` lists the 79 still missing that matter for play; 91 more are
   admin, spectator, voice, mission and ship calls.
 
 ## Fixed on the way

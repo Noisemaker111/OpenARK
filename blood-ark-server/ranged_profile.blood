@@ -142,7 +142,7 @@ priv fn member_object(chain: Vec<ChainLink>, name: str, field: str) -> str {
 }
 
 /// @derived UE4.5 UBlueprintGeneratedClass naming (ShooterGame/Content WeapBow_Tranq -> WeapBow_Tranq_C)
-priv fn class_name_of(package: str) -> str {
+fn class_name_of(package: str) -> str {
     let start = package.len()
     while start > 0u64 && package.byte(start - 1u64) != 47u8 { start = start - 1u64 }
     "${package[start..package.len()]}_C"
@@ -309,6 +309,74 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.gravity_scale = read_cooked_subobject_f32(roots, projectile, "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
     }
     if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) || s.clip_size == 0u16 { return none }
+    read_torpor(roots, type_package.clone(), mut s)
+    s.armor = load_armor_facts(roots, type_package.clone())
+    out.stats = s
+    out.structure = damage_of_type(roots, type_package, s.damage)
+    if s.blast_radius > 0.0f32 {
+        out.stats.blast_armor = load_armor_facts(roots, blast_type.clone())
+        out.blast_structure = damage_of_type(roots, blast_type, s.blast_damage)
+    }
+    out
+}
+
+/// The ammunition items a manned turret takes, its default first.
+/// @derived ShooterGame/Content StructureTurretBallistaBaseBP AmmoItemTemplate, AlternateAmmoItemTemplates
+pub fn turret_ammo_kinds(roots: ArkMapRoots, turret_package: str) -> Vec<u16> needs { std.sys.Fs } {
+    let turret = Vec.new<ChainLink>()
+    push_class_chain(roots, turret_package, mut turret)
+    let out = Vec.new<u16>()
+    out.push(item_kind_for_package(chain_object(turret, "AmmoItemTemplate")))
+    let others = chain_packages(turret, "AlternateAmmoItemTemplates")
+    for k in 0..others.len() { out.push(item_kind_for_package(others[k].clone())) }
+    out
+}
+
+/// What a manned turret fires with its `index`th ammunition: the cooked projectile, or for a gun
+/// turret the turret's own hit damage.
+/// @derived ShooterGame/Content ProjectileClass, AlternateAmmoProjectileClasses, ShootingDamageAmount, ShootingDamageType, ShootingFireInterval; native APrimalStructureTurretBallista ShootingFireInterval 0.5
+pub fn load_turret_profile(roots: ArkMapRoots, key: u32, turret_package: str, index: u64, ammo_kind: u16) -> RangedProfile needs { std.sys.Fs } {
+    let none = RangedProfile.unusable(key)
+    if roots.content_root.is_empty() || ammo_kind == ITEM_NONE { return none }
+    let turret = Vec.new<ChainLink>()
+    push_class_chain(roots, turret_package, mut turret)
+    let projectile = if index == 0u64 { chain_object(turret, "ProjectileClass") } else {
+        let others = chain_packages(turret, "AlternateAmmoProjectileClasses")
+        if index <= others.len() { others[index - 1u64].clone() } else { "" }
+    }
+    let out = RangedProfile.unusable(key)
+    out.usable = true
+    out.family = 7u8
+    let s = out.stats
+    s.ammo_kind = ammo_kind
+    s.clip_size = 1u16
+    s.time_between = chain_f32(turret, "ShootingFireInterval", 0i32, 0.5f32)
+    let type_package = ""
+    let blast_type = ""
+    if projectile.is_empty() {
+        s.damage = chain_f32(turret, "ShootingDamageAmount", 0i32, 0.0f32)
+        // Native `FInstantWeaponData` range, leeway and view cone, as for hand guns.
+        s.range = 29400.0f32
+        s.leeway = 200.0f32
+        s.view_dot = 0.8f32
+        type_package = chain_object(turret, "ShootingDamageType")
+    } else {
+        let body = Vec.new<ChainLink>()
+        push_class_chain(roots, projectile, mut body)
+        s.projectile = true
+        s.damage = member_f32(body, "WeaponConfig", "DirectDamage", 0.0f32)
+        s.life_secs = member_f32(body, "WeaponConfig", "ProjectileLife", 10.0f32)
+        s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
+        s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
+        s.speed_max = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "InitialSpeed") ?? 2000.0f32
+        s.speed_min = s.speed_max
+        s.gravity_scale = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
+        blast_type = member_object(body, "WeaponConfig", "DamageType")
+        type_package = member_object(body, "WeaponConfig", "DirectDamageType")
+        if type_package.is_empty() { type_package = blast_type.clone() }
+        out.projectile_package = projectile
+    }
+    if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) { return none }
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())
     out.stats = s
