@@ -223,6 +223,9 @@ pub fn ArkServer.dino_status_sub(mut srv: ArkServer, ai: u64, d_guid: NetworkGui
     let vals = build_live_player_status_values(layout, srv.actors, srv.gameplay, ai)
     if srv.gameplay.is_tamed[ai] != 0u8 {
         let _ = layout.set_by_name(mut vals, "bAllowLevelUps", .Bool { v: true })
+        if srv.gameplay.replicated_xp[ai] > 0.0f32 {
+            let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: srv.gameplay.replicated_xp[ai] })
+        }
     }
     let _ = layout.set_by_name(mut vals, "ReplicatedGlobalMaxStatusValues", .Float { v: srv.actors.max_health[ai] })
     let _ = layout.set_by_name(mut vals, "ReplicatedGlobalMaxStatusValues[1]", .Float { v: srv.actors.max_stamina[ai] })

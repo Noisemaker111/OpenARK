@@ -36,7 +36,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     }
     let viewing = false
     for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(actor_idx) && srv.peers[pi].viewing_container.is_valid() {
+        if srv.peers[pi].player_actor_idx == .Some(actor_idx) && (srv.peers[pi].is_viewing_inventory || srv.peers[pi].viewing_container.is_valid()) {
             viewing = true
             break
         }
