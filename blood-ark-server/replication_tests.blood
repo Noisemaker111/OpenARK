@@ -350,7 +350,7 @@ test "one bunch keeps every call around one the server cannot decode" {
     let pm = PackageMapClient.new()
     let cache = NetGuidCache.new()
     let w = BitWriter.with_bit_capacity(256u64)
-    w.write_int_wrapped(200u32, nc.max_index())
+    w.write_int_wrapped(361u32, nc.max_index())
     w.write_int_packed(8u32)
     w.write_int_wrapped(0u32, 256u32)
     let (_, ack) = nc.encode_rpc("ServerAcknowledgePossession", encode_server_ack_possession_args(NetworkGuid.from_u32(42u32)), mut pm, cache)?
