@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--content-hash <hash>] [--out <result.json>] [--why <text>]
+const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--content-hash <hash>] [--out <result.json>] [--why <text>] [--only <recording>,...]
 openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock against itself must match everything, and no fake server may
 openark-server-truth content <dir>    one hash over every byte of the game files
 openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every message of a recording, one a line
@@ -49,11 +49,20 @@ fn run(args: &[String]) -> Res<()> {
     let (pack, server, content) = (PathBuf::from(need("--pack")?), need("--server")?, need("--content")?);
     let t0 = Instant::now();
     let names = names(&pack)?;
+    // A builder's quick look plays only these; stock stands in for the rest, so every rule still sees all of its takes.
+    let only: Option<Vec<String>> = flag("--only").map(|o| o.split(',').map(str::to_string).collect());
+    let (names, unplayed): (Vec<String>, Vec<String>) = names.into_iter().partition(|n| only.as_ref().is_none_or(|o| o.contains(n)));
+    if names.is_empty() { return Err("no recording has that name".into()); }
     score_with(&Path::new(&content).join("ShooterGame/Content"));
     // Every byte of the game files is checked while the server starts and plays.
     let sessions = std::thread::scope(|s| {
         let hash = flag("--content-hash").map(|want| (want, s.spawn(|| content_hash(Path::new(&content)))));
-        let sessions = play(&pack, &names, &server, &content);
+        let rest: Vec<_> = unplayed.iter().map(|n| s.spawn(|| itself(&pack, n))).collect();
+        let sessions = play(&pack, &names, &server, &content).and_then(|mut all| {
+            for r in rest { all.push(r.join().map_err(|_| "a recording could not be read")??) }
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(all)
+        });
         if let Some((want, hash)) = hash
             && hash.join().map_err(|_| "hashing crashed")?? != want
         {
@@ -119,17 +128,22 @@ fn content_hash(dir: &Path) -> Res<String> {
 /// A rule the real game itself breaks is a broken rule, and so is one a fake server passes.
 fn check(pack: &Path, content: &Path) -> Res<()> {
     score_with(&content.join("ShooterGame/Content"));
-    let both = |n: String| -> Res<Session> {
-        let stock = recorded(pack, &n)?;
-        Ok(Session { name: n, ours: stock.clone(), stock, unsent: None, note: String::new() })
-    };
-    let mut sessions: Vec<Session> = names(pack)?.into_iter().map(both).collect::<Res<_>>()?;
+    let mut sessions: Vec<Session> = std::thread::scope(|t| {
+        let runs: Vec<_> = names(pack)?.into_iter().map(|n| t.spawn(move || itself(pack, &n))).collect();
+        runs.into_iter().map(|r| r.join().map_err(|_| "a recording could not be read".to_string())?).collect::<Res<_>>()
+    })?;
     let result = score(&sessions);
     let bad: Vec<String> = result.iter().filter_map(|f| f.why.as_ref().map(|w| format!("{}: {w}", f.name))).collect();
     println!("stock against itself: {} of {} recorded features match", result.len() - bad.len(), result.len());
     if !bad.is_empty() { return Err(bad.join("\n")); }
     let passed = fakes::pass(&mut sessions);
     if passed.is_empty() { Ok(()) } else { Err(passed.join("\n")) }
+}
+
+/// A recording with the real server on both sides.
+fn itself(pack: &Path, name: &str) -> Res<Session> {
+    let stock = recorded(pack, name)?;
+    Ok(Session { name: name.into(), world: world_of(pack, name)?.display().to_string(), ours: stock.clone(), stock, unsent: None, note: "not played".into() })
 }
 
 fn json(matched: usize, result: &[Feature]) -> String {
@@ -214,7 +228,12 @@ fn play_in(pack: &Path, world: &Path, k: usize, names: &[String], server: &str, 
         eprintln!("server start {:.1} s", boot.as_secs_f64());
         let stock = stock.into_iter().map(|r| r.join().map_err(|_| "the decoder crashed".to_string())?);
         names.iter().zip(ours).zip(stock).map(|((name, (ours, unsent, note)), stock)| {
-            Ok(Session { name: name.clone(), stock: stock?, ours, unsent, note })
+            if std::env::var_os("TRUTH_KEEP").is_some() {
+                let to = work.join(format!("{name}.txt"));
+                std::fs::write(&to, listing(&ours)).map_err(|e| format!("{}: {e}", to.display()))?;
+                eprintln!("what the server said: {}", to.display());
+            }
+            Ok(Session { name: name.clone(), world: world.display().to_string(), stock: stock?, ours, unsent, note })
         }).collect()
     });
     if std::env::var_os("TRUTH_KEEP").is_none() {
@@ -247,17 +266,22 @@ fn ours(pack: &Path, name: &str, at: gameplay::clock::Session) -> Res<(Vec<WireE
 fn show(from: &str, layout: Option<&String>) -> Res<()> {
     let layout = layout.map(|l| read(Path::new(l))).transpose()?;
     let (_, events) = redecode_with_layout(&read(Path::new(from))?, false, layout.as_deref())?;
+    print!("{}", listing(&events));
+    Ok(())
+}
+
+/// Every message, one a line.
+fn listing(events: &[WireEvent]) -> String {
     let first = events.first().map_or(0, |e| e.t_ms);
     let list = |v: &[(String, WireValue)]| v.iter().map(|(k, v)| format!("{k}={}", v.display_short())).collect::<Vec<_>>().join(" ");
     let mut out = String::new();
-    for e in &events {
+    for e in events {
         let class = e.class.as_deref().or(e.actor.as_deref()).unwrap_or("-");
-        let (name, detail, guid) = (e.name.as_deref().unwrap_or(""), e.detail.as_deref().unwrap_or(""), e.guid.unwrap_or(0));
+        let (name, detail, guid) = (e.name.as_deref().or(e.error.as_deref()).unwrap_or(""), e.detail.as_deref().unwrap_or(""), e.guid.unwrap_or(0));
         let dir = if e.dir == WireDir::C2S { "asks" } else { "says" };
         out += &format!("{:>8} {dir} {} {class}#{guid} {name} {detail} {} {}\n", e.t_ms - first, e.kind, list(&e.props), list(&e.args));
     }
-    print!("{out}");
-    Ok(())
+    out
 }
 
 fn cut(from: &str, secs: &str, to: &str) -> Res<()> {

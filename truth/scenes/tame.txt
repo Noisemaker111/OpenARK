@@ -1,25 +1,27 @@
 # world: obelisk
-# Knocks a dodo out with a tranquilizer arrow, feeds it kibble, and it joins the survivor.
-hotbar:8
-sleep:2500
-# The crossbow was put away with a plain arrow in it.
-look:0:40
+# Puts a dodo to sleep with one tranquilizer dart, feeds it kibble, and names it when it joins the survivor.
+hotbar:2
+# The hungry one of the two dodos is level 17.
+approach:Dodo:17,450
+key:RightMouseButton:press
+sleep:500
+look-at:Dodo:17
+sleep:120
 click
-sleep:800
-reload
-sleep:4500
-approach:Dodo,500
-look-at:Dodo
-sleep:150
-click
-sleep:2500
-approach:Dodo,180
-look-at:Dodo
-sleep:300
+sleep:600
+key:RightMouseButton:release
+sleep:1500
+approach:Dodo:17,140
+look-at:Dodo:17
+sleep:400
 access-inventory
 wait:remote_inventory
 sleep:500
 deposit:item=Basic Kibble,target=Dodo_Character_BP_C
 sleep:600
 close
-sleep:12000
+sleep:8000
+fill:text=Biscuit
+sleep:300
+click:accept
+sleep:1200

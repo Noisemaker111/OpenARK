@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub struct Session {
     pub name: String,
+    /// The saved world it started from.
+    pub world: String,
     pub stock: Vec<WireEvent>,
     pub ours: Vec<WireEvent>,
     /// Why some recorded requests could not be sent, if any.
@@ -73,8 +75,6 @@ struct View {
     unreadable: BTreeMap<String, usize>,
     /// The server's word on where the player was at each move: (the move's own time, their place if it moved them back).
     path: Vec<(f64, Option<[f64; 3]>)>,
-    /// Supply crates told to the player as hurt: each lands on its own timer, wherever it is on the map.
-    crates: usize,
     /// Calls on what the player owns, in order: (ms, class, name, args).
     calls: Vec<(u64, String, String, Args)>,
     requests: Vec<(u64, String)>,
@@ -107,6 +107,10 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
         let Some(g) = e.guid else { continue };
         if e.kind == "spawn" {
             open.insert(g, i);
+            // The server can say who the player is before it shows them.
+            if pawn.is_none() && me_guid == Some(g) {
+                pawn = Some(i);
+            }
         }
         if let Some(&at) = open.get(&g) {
             let id: Vec<String> = ["DinoID1", "DinoID2"]
@@ -189,7 +193,8 @@ fn view(events: &[WireEvent]) -> View {
                 now.shown.remove(&g);
                 owned.remove(&g);
                 if let Some((class, id)) = ids[i].clone() {
-                    if is_controller(&class) || id == "me" || class.starts_with("Weap") {
+                    // Tribe notices come on the player's own state.
+                    if is_controller(&class) || id == "me" || (class.starts_with("Weap") && id == "mine") || (class.contains("PlayerState") && id == "the") {
                         owned.insert(g);
                     }
                     *v.seen.entry(class.clone()).or_default().entry(id.clone()).or_default() += 1;
@@ -232,10 +237,10 @@ fn view(events: &[WireEvent]) -> View {
                 {
                     let args: Args = e.args.iter().flat_map(|(k, a)| fields(k, named(a, &now))).collect();
                     let says = |key: &str, start: &str| args.iter().any(|(k, a)| k == key && matches!(a, WireValue::Str(s) if s.starts_with(start)));
-                    if n == "ClientProcessNetExecCommandUnreliable" && says("forActor", "SupplyCrate_") && says("CommandName", "ReplicatedHealth") {
-                        // It answers nothing the player did, so it is its own feature.
-                        v.crates += 1;
-                    } else if n != "ClientRunLocalConsoleCommand" || !says("Command", "arkmods ") {
+                    // A supply crate first falls 30 to 90 s after the server starts and wears down from 200 s after that. The
+                    // recorded server had been up for minutes; a replay joins as its server starts and is over before that.
+                    let crate_wears = n == "ClientProcessNetExecCommandUnreliable" && says("forActor", "SupplyCrate_") && says("CommandName", "ReplicatedHealth");
+                    if !crate_wears && (n != "ClientRunLocalConsoleCommand" || !says("Command", "arkmods ")) {
                         // `arkmods` is OpenARK's own add-on on the recorded server, not ARK.
                         v.calls.push((e.t_ms, class, n.clone(), args));
                     }
@@ -419,17 +424,28 @@ type Pair = (View, View);
 type Take<'a> = (&'a Session, &'a Pair);
 
 pub fn score(sessions: &[Session]) -> Vec<Feature> {
-    let views: Vec<Pair> = sessions.iter().map(|s| (view(&s.stock), view(&s.ours))).collect();
+    let views: Vec<Pair> = std::thread::scope(|t| {
+        let runs: Vec<_> = sessions.iter().map(|s| t.spawn(|| (view(&s.stock), view(&s.ours)))).collect();
+        runs.into_iter().map(|r| r.join().expect("a session could not be read")).collect()
+    });
     let mut sheet = Sheet::default();
+    let t = std::time::Instant::now();
+    let said = |what: &str| if std::env::var_os("TRUTH_TIMES").is_some() { eprintln!("  {what} {:.1} s", t.elapsed().as_secs_f64()) };
     let extra = answered(sessions, &views, &mut sheet);
+    said("answered");
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
         shown(&takes, &mut sheet);
-        stated(&takes, &mut sheet);
+        said(&format!("shown {of}"));
+        stated(&takes, &sessions.iter().zip(&views).filter(|(s, _)| s.world == takes[0].0.world).collect::<Vec<_>>(), &mut sheet);
+        said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
+        said(&format!("joined {of}"));
         nothing_more(if of.is_empty() { "daily life" } else { of }, &takes, &mut sheet);
     }
+    said("nothing more");
     walked(sessions, &views, &mut sheet);
+    said("walked");
     quiet(sessions, &views, extra, &mut sheet);
     sheet.0.into_iter().map(|(name, bad)| Feature { name, why: few(bad) }).collect()
 }
@@ -534,49 +550,100 @@ fn nothing_more(name: &str, takes: &[Take], sheet: &mut Sheet) {
     sheet.not(format!("sends nothing unreadable ({name})"), &runs, bad);
 }
 
-/// What is wrong with the values a build gave one property, next to those stock gave it in each recording.
-fn told(stock: &[&Vec<WireValue>], ours: &[WireValue]) -> Option<String> {
-    let alike = |a: &[WireValue], b: &[WireValue]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b));
-    let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
-    if stock.iter().all(|s| alike(s, stock[0])) {
-        return (!alike(ours, stock[0])).then(|| format!("is {}, stock {}", list(ours), list(stock[0])));
-    }
-    // Stock differs from itself: what it still agrees on is held, and the rest has to stay where stock's values are.
-    for (when, of) in [("starts", <[WireValue]>::first as fn(&[WireValue]) -> Option<&WireValue>), ("ends", <[WireValue]>::last)] {
-        let (Some(want), Some(got)) = (of(stock[0]), of(ours)) else { continue };
-        if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !same(got, want) {
-            return Some(format!("{when} as {}, stock {}", got.display_short(), want.display_short()));
+fn alike(a: &[WireValue], b: &[WireValue]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+}
+
+/// What stock gave one property in each recording, worked out once for all the builds and recordings held against it.
+struct Told<'a> {
+    stock: Vec<&'a Vec<WireValue>>,
+    /// Every recording says the same, so a build has to.
+    set: bool,
+    range: Option<Range>,
+    /// Each value written out -> itself, and how often each recording says it.
+    said: HashMap<String, (&'a WireValue, Vec<usize>)>,
+    /// How many values a recording of stock has that no other does.
+    allowed: usize,
+}
+
+impl<'a> Told<'a> {
+    fn of(stock: Vec<&'a Vec<WireValue>>) -> Self {
+        let set = stock.iter().all(|s| alike(s, stock[0]));
+        let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter())) };
+        let mut told = Self { set, range, said: HashMap::new(), allowed: 0, stock };
+        if told.set || told.range.is_some() {
+            return told;
         }
+        for (k, s) in told.stock.iter().enumerate() {
+            for v in s.iter() {
+                told.said.entry(whole(v)).or_insert_with(|| (v, vec![0; told.stock.len()])).1[k] += 1;
+            }
+        }
+        let own = |k: usize| told.said.iter().filter(|(text, (v, times))| times[k] > 0 && !told.known(text, v, Some(k))).map(|(_, (_, times))| times[k]).sum();
+        told.allowed = (0..told.stock.len()).map(own).max().unwrap_or(0);
+        told
     }
-    if let Some(range) = Range::of(stock.iter().flat_map(|s| s.iter())) {
-        let out = ours.iter().find(|v| !range.holds(v))?;
-        return Some(format!("becomes {}, stock {}", out.display_short(), range.say()));
+
+    /// Whether a recording other than `but` says this too, or a decimal as good as the same.
+    fn known(&self, text: &str, v: &WireValue, but: Option<usize>) -> bool {
+        let by_other = |times: &[usize]| times.iter().enumerate().any(|(k, n)| *n > 0 && Some(k) != but);
+        let exact = matches!(v, WireValue::Str(_) | WireValue::Bool(_) | WireValue::Guid(_));
+        self.said.get(text).is_some_and(|(_, times)| by_other(times)) || (!exact && self.said.values().any(|(s, times)| by_other(times) && same(s, v)))
     }
-    let new = |v: &[WireValue], but: Option<usize>| -> Vec<String> {
-        v.iter().filter(|v| !stock.iter().enumerate().any(|(k, s)| Some(k) != but && s.iter().any(|s| same(s, v)))).map(WireValue::display_short).collect()
-    };
-    let allowed = (0..stock.len()).map(|k| new(stock[k], Some(k)).len()).max().unwrap_or(0);
-    let odd = new(ours, None);
-    (odd.len() > allowed).then(|| format!("becomes {}, which stock never says", odd[0]))
+
+    /// What is wrong with the values a build gave it.
+    fn wrong(&self, ours: &[WireValue]) -> Option<String> {
+        let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
+        let stock = &self.stock;
+        if self.set {
+            return (!alike(ours, stock[0])).then(|| format!("is {}, stock {}", list(ours), list(stock[0])));
+        }
+        // Stock differs from itself: what it still agrees on is held, and the rest has to stay where stock's values are.
+        for (when, of) in [("starts", <[WireValue]>::first as fn(&[WireValue]) -> Option<&WireValue>), ("ends", <[WireValue]>::last)] {
+            let (Some(want), Some(got)) = (of(stock[0]), of(ours)) else { continue };
+            if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !same(got, want) {
+                return Some(format!("{when} as {}, stock {}", got.display_short(), want.display_short()));
+            }
+        }
+        if let Some(range) = &self.range {
+            let out = ours.iter().find(|v| !range.holds(v))?;
+            return Some(format!("becomes {}, stock {}", out.display_short(), range.say()));
+        }
+        let mut seen: HashMap<String, bool> = HashMap::new();
+        let odd: Vec<&WireValue> = ours.iter().filter(|v| {
+            let text = whole(v);
+            !*seen.entry(text).or_insert_with_key(|text| self.known(text, v, None))
+        }).collect();
+        (odd.len() > self.allowed).then(|| format!("becomes {}, which stock never says", odd[0].display_short()))
+    }
 }
 
 /// What those things say about themselves, from first to last. The survivor's own state counts property by property.
-fn stated(takes: &[Take], sheet: &mut Sheet) {
+/// Nothing a scene does has happened yet when its player joins: a value that starts differently from one recording of the
+/// same saved world to the next (the clock, how long the server has been up) is held to what all of them show, not to one scene's.
+fn stated(takes: &[Take], world: &[Take], sheet: &mut Sheet) {
     let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
-        let get = |v: &'_ View, id: &String| -> Option<Vec<WireValue>> { v.state.get(key).and_then(|m| m.get(id)).cloned() };
+        // As a player leaves a tribe, stock sends these from memory nothing ever set: -903235136 in one recording and
+        // -1029226672 in the next, where the settings go from 0 to 3. Only another wrong number could match them.
+        if prop.starts_with("MyTribeData.TribeGovern_") {
+            continue;
+        }
+        fn get<'a>(v: &'a View, key: &(String, String), id: &String) -> Option<&'a Vec<WireValue>> { v.state.get(key)?.get(id) }
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.state.get(key)).flat_map(|m| m.keys()).collect();
         for id in ids {
-            let stock: Vec<Vec<WireValue>> = takes.iter().filter_map(|(_, (s, _))| get(s, id)).collect();
+            let stock: Vec<&Vec<WireValue>> = takes.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect();
             if !most(stock.len(), takes.len()) {
                 continue;
             }
-            let stock: Vec<&Vec<WireValue>> = stock.iter().collect();
-            let bad = takes.iter().filter(|(_, (s, _))| get(s, id).is_some()).filter_map(|(run, (_, o))| {
-                let why = match get(o, id) {
+            let everywhere: Vec<&Vec<WireValue>> = world.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect();
+            let set = everywhere.iter().all(|s| s.first().zip(everywhere[0].first()).is_some_and(|(a, b)| same(a, b)));
+            let stock = Told::of(if set { stock } else { everywhere });
+            let bad = takes.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).filter_map(|(run, (_, o))| {
+                let why = match get(o, key, id) {
                     None => Some("never sent".to_string()),
-                    Some(ours) => told(&stock, &ours),
+                    Some(ours) => stock.wrong(ours),
                 };
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
             }).collect();
@@ -883,11 +950,6 @@ fn quiet(sessions: &[Session], views: &[Pair], extra: Vec<String>, sheet: &mut S
     let calls = |stock: bool| -> BTreeSet<String> {
         views.iter().flat_map(|(s, o)| if stock { &s.calls } else { &o.calls }).map(|c| c.2.clone()).collect()
     };
-    let bad = views.iter().zip(sessions).filter(|((s, o), _)| s.crates > 0 && o.crates == 0);
-    let bad = bad.map(|((s, _), run)| format!("never told, stock {} time(s) ({})", s.crates, run.name)).collect();
-    if views.iter().filter(|(s, _)| s.crates > 0).count() >= 2 {
-        sheet.add("supply crates tell their health".into(), bad);
-    }
     sheet.not("makes no call stock never makes".into(), &all, calls(false).difference(&calls(true)).cloned().collect());
     sheet.not("makes no answer to what stock leaves unanswered".into(), &all, extra);
 }

@@ -7,23 +7,27 @@
 //   bun truth/record.ts client up|restart|ab|capture [<options>]   the same for what the real game draws: the hidden
 //                                                              rig game (rig.ts), or parity-capture.ts
 //   bun truth/record.ts cut <recording dir> <name> <seconds>   puts the play of a pulled recording in the pack as <name>
+//   bun truth/record.ts cut <recording dir> <name> <seconds> held   holds it out instead: no builder sees it or what it gets wrong
+//   bun truth/record.ts held                                   how many held-out features this checkout's server matches
 //   bun truth/record.ts sign                                   takes the people out of the pack (names.txt beside it lists them),
 //                                                              checks it, builds its scorer, signs both, and shares them
 //   bun truth/record.ts share                                  puts the signed pack, scorer and game files on every build
 //                                                              runner that lacks them (sign does this too)
 //
 // `door` lets a change to truth/ in only with this signature. The key is in ~/.openark-recorder, outside every checkout.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { refuseWhilePlaying } from "../tools/net.ts";
-import { ACCEPT, CONTENT, filesUnder, MAKING, type Pack, packDir, sha256, STORE } from "./score.ts";
+import { ACCEPT, contentDir, filesUnder, MAKING, type Pack, packDir, serverHere, sha256, STORE } from "./score.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
+/** The real server's own files for the next pack: the Island, the recorded mods, and what those and the saved worlds refer to. */
+const CONTENT = join(ACCEPT, "game-files", "making");
 const KEY = join(homedir(), ".openark-recorder", "key");
 /** Everything the signature covers besides itself. */
-const LOCKED = "truth";
+const LOCKED = ["truth"];
 
 function run(cmd: string[], cwd = ROOT): string {
   const r = Bun.spawnSync(cmd, { cwd, stderr: "inherit", windowsHide: true });
@@ -36,23 +40,45 @@ const LINUX = "x86_64-unknown-linux-musl";
 /** Where `cargo build` leaves the scorer. */
 const BUILT = join(ROOT, "target", "release", "openark-server-truth.exe");
 
-/** The scorer for this PC, or one static file any Linux runner can run. */
+/** The scorer for this PC, or one static file any Linux runner can run. Built once from the same source, and kept. */
 function scorer(linux = false): string {
   const crate = join(import.meta.dir, "openark-server");
-  run(["compute", "--here", "--", "cargo", "build", "--release", ...(linux ? ["--target", LINUX] : [])], crate);
-  const meta = JSON.parse(run(["cargo", "metadata", "--no-deps", "--format-version", "1"], crate)) as { target_directory: string };
-  return linux ? join(meta.target_directory, LINUX, "release", "openark-server-truth") : join(meta.target_directory, "release", "openark-server-truth.exe");
+  const meta = JSON.parse(run(["cargo", "metadata", "--format-version", "1", "--offline"], crate)) as { target_directory: string; packages: { source: string | null; manifest_path: string }[] };
+  // Every crate of ours it is made of, and the lock file for the rest.
+  const ours = meta.packages.filter((p) => p.source === null).map((p) => dirname(p.manifest_path)).sort();
+  const files = ours.flatMap((dir) => run(["git", "ls-files", "-co", "--exclude-standard"], dir).trim().split("\n").map((f) => join(dir, f))).filter((f) => existsSync(f));
+  const key = sha256(files.map((f) => `${relative(ROOT, f)} ${sha256(readFileSync(f))}`).join("\n") + run(["rustc", "--version"], crate)).slice(0, 20);
+  const kept = join(STORE, "bin", `built-${key}${linux ? "" : ".exe"}`);
+  if (existsSync(kept)) return kept;
+  run(["compute", "--here", "--need", "local", "--", "cargo", "build", "--release", ...(linux ? ["--target", LINUX] : [])], crate);
+  mkdirSync(dirname(kept), { recursive: true });
+  copyFileSync(linux ? join(meta.target_directory, LINUX, "release", "openark-server-truth") : join(meta.target_directory, "release", "openark-server-truth.exe"), `${kept}.new`);
+  renameSync(`${kept}.new`, kept);
+  return kept;
 }
 
-function cut(from: string, name: string, seconds: string): void {
-  const to = join(PACK, "sessions", name);
+/** Recordings no builder is to see: kept with the key, never shared, and scored here with nothing said but how many match. */
+const HELD = join(KEY, "..", "held");
+
+function cut(from: string, name: string, seconds: string, held = false): void {
+  if (held) for (const part of ["world", "worlds", "settings", "mods.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
+  const to = join(held ? HELD : PACK, "sessions", name);
   if (!/^[a-z0-9-]+$/.test(name) || existsSync(to)) throw new Error(`${name}: a new name in lower case`);
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
   // Which world it started from, when that is not the pack's first one.
   if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
-  console.log(`${name} is in the pack; sign it next`);
+  if (held) cpSync(from, join(HELD, `raw-${name}`), { recursive: true });
+  console.log(held ? `${name} is held out: bun truth/record.ts held` : `${name} is in the pack; sign it next`);
+}
+
+/** How this checkout's server does on the recordings held out. What it gets wrong there is not said, not even by name. */
+async function held(): Promise<void> {
+  const out = join(HELD, "score.json");
+  run([BUILT, "score", "--pack", HELD, "--server", await serverHere(), "--content", CONTENT, "--out", out]);
+  const { matched, total } = JSON.parse(readFileSync(out, "utf8")) as { matched: number; total: number };
+  console.log(`held out: ${matched} of ${total} recorded features match`);
 }
 
 /** Sends what a runner lacks of `files` (paths under ACCEPT). A file is the same when its name and size are; the scorer hashes the rest. */
@@ -61,11 +87,22 @@ async function send(runner: string, files: string[]): Promise<string> {
   // A machine can be reached as one account and have door run by another: the files belong to the one that runs it.
   const asDoor = (cmd: string) => `for h in /home/*; do u=$(stat -c %U "$h"); [ "$u" != "$(id -un)" ] && sudo -n -u "$u" test -f "$h/.door/config.json" 2>/dev/null && exec sudo -n -u "$u" -H bash -c '${cmd}'; done; exec bash -c '${cmd}'`;
   const ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", runner];
-  const listed = Bun.spawnSync([...ssh, asDoor(`mkdir -p "${there}" && cd "${there}" && find . -type f -printf "%P %s\\n"`)], { windowsHide: true });
-  if (listed.exitCode !== 0) throw new Error(`${runner} did not answer: ${listed.stderr.toString().trim().slice(-200)}`);
-  const has = new Set(listed.stdout.toString().split("\n"));
-  const missing = files.filter((f) => !has.has(`${f} ${statSync(join(ACCEPT, f)).size}`));
-  if (!missing.length) return `${runner}: has everything`;
+  const lacks = (): string[] => {
+    const listed = Bun.spawnSync([...ssh, asDoor(`mkdir -p "${there}" && cd "${there}" && find . -type f -printf "%P %s\\n"`)], { windowsHide: true });
+    if (listed.exitCode !== 0) throw new Error(`${runner} did not answer: ${listed.stderr.toString().trim().slice(-200)}`);
+    const has = new Set(listed.stdout.toString().split("\n"));
+    return files.filter((f) => !has.has(`${f} ${statSync(join(ACCEPT, f)).size}`));
+  };
+  let missing = lacks();
+  // Every build runner has the real server's own files (door.json `runnerNeeds`), so the game's come from there.
+  const game = /^game-files\/[^/]+\//.exec(files.find((f) => f.startsWith("game-files/")) ?? "")?.[0] ?? "game-files/";
+  const theirs = missing.filter((f) => f.startsWith(game)).map((f) => f.slice(game.length));
+  if (theirs.length) {
+    const copy = Bun.spawn([...ssh, asDoor(`mkdir -p "${there}/${game}" && cd /srv/ark/server && xargs -d "\\n" cp --parents -t "${there}/${game}"`)], { stdin: new Blob([`${theirs.join("\n")}\n`]), stdout: "ignore", stderr: "inherit", windowsHide: true });
+    if (await copy.exited) console.error(`${runner}: some game files could not be copied from its own server, so they are sent`);
+    missing = lacks();
+  }
+  if (!missing.length) return `${runner}: has everything${theirs.length ? ` (${theirs.length} game files from its own server)` : ""}`;
   const tar = Bun.spawn(["C:/Windows/System32/tar.exe", "-cf", "-", "-C", ACCEPT, "-T", "-"], { stdin: new Blob([missing.join("\n")]), stdout: "pipe", stderr: "inherit", windowsHide: true });
   const put = Bun.spawn([...ssh, asDoor(`cd "${there}" && tar -xf - && chmod -R u+rwX,go-rwx truth && chmod +x truth/bin/*`)], { stdin: tar.stdout, stdout: "inherit", stderr: "inherit", windowsHide: true });
   if (await put.exited || await tar.exited) throw new Error(`sending to ${runner} failed`);
@@ -76,7 +113,7 @@ async function send(runner: string, files: string[]): Promise<string> {
 async function share(): Promise<void> {
   const pack = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   const under = (dir: string) => filesUnder(dir).map((f) => `${relative(ACCEPT, dir).replaceAll("\\", "/")}/${f}`);
-  const files = [...under(packDir(pack.files)), `truth/bin/${pack.linuxScorer}`, ...under(CONTENT)];
+  const files = [...under(packDir(pack.files)), `truth/bin/${pack.linuxScorer}`, ...under(contentDir(pack.content))];
   // Door's own list; a runner reached some other way than ssh has no OpenARK server work.
   const { runners } = JSON.parse(readFileSync(join(homedir(), ".door", "config.json"), "utf8")) as { runners: string[] };
   const done = await Promise.allSettled(runners.filter((r) => !r.includes(":")).map((r) => send(r, files)));
@@ -103,6 +140,17 @@ async function sign(): Promise<void> {
     linuxScorer: linuxId,
     content: run([exe, "content", CONTENT]).trim(),
   };
+  const game = contentDir(pack.content);
+  if (!existsSync(game)) {
+    rmSync(`${game}.new`, { recursive: true, force: true });
+    const made = new Set<string>();
+    for (const f of filesUnder(CONTENT)) {
+      const to = join(`${game}.new`, f);
+      if (!made.has(dirname(to))) { mkdirSync(dirname(to), { recursive: true }); made.add(dirname(to)); }
+      linkSync(join(CONTENT, f), to);
+    }
+    renameSync(`${game}.new`, game);
+  }
   const kept = packDir(pack.files);
   if (!existsSync(kept)) {
     rmSync(`${kept}.new`, { recursive: true, force: true });
@@ -124,10 +172,10 @@ async function sign(): Promise<void> {
   const manifest = join(import.meta.dir, "manifest");
   const before = existsSync(manifest) ? Number(/^(\d+) {2}serial$/m.exec(readFileSync(manifest, "utf8"))?.[1] ?? 0) : 0;
   const block = (JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8")) as { truthPack: unknown }).truthPack;
-  run(["git", "add", "-A", "--", LOCKED, "door.json"]);
+  run(["git", "add", "-A", "--", ...LOCKED, "door.json"]);
   // What git stores, so a checkout's line endings do not matter.
-  const own = [`${LOCKED}/manifest`, `${LOCKED}/manifest.sig`];
-  const files = run(["git", "ls-files", "--", LOCKED]).trim().split("\n").filter((f) => !own.includes(f));
+  const own = ["truth/manifest", "truth/manifest.sig"];
+  const files = run(["git", "ls-files", "--", ...LOCKED]).trim().split("\n").filter((f) => !own.includes(f));
   const stored = (f: string) => sha256(new Uint8Array(Bun.spawnSync(["git", "cat-file", "blob", `:${f}`], { cwd: ROOT, windowsHide: true }).stdout));
   writeFileSync(manifest, [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n");
   rmSync(`${manifest}.sig`, { force: true });
@@ -143,15 +191,21 @@ function play(tool: string[]): never {
   process.exit(Bun.spawnSync(["bun", ...tool], { cwd: ROOT, stdio: ["inherit", "inherit", "inherit"], windowsHide: true }).exitCode);
 }
 
+// Waiting on the real game outlasts the five minutes a shell gives a command; this lets it finish outside and report back.
+const longJob = join(homedir(), "Projects/tokens-and-context/tools/long-job.mjs");
+if (existsSync(longJob)) await (await import(longJob)).longJob();
+
 const [verb, ...rest] = process.argv.slice(2);
 try {
   if (verb === "stock") await (await import("./scene.ts")).stock(rest);
   else if (verb === "client" && rest[0] === "capture") play(["tools/parity-capture.ts", ...rest.slice(1)]);
   else if (verb === "client" && ["up", "restart", "ab"].includes(rest[0] ?? "")) play(["tools/accept/rig.ts", ...rest]);
   else if (verb === "cut" && rest.length === 3) cut(rest[0]!, rest[1]!, rest[2]!);
+  else if (verb === "cut" && rest.length === 4 && rest[3] === "held") cut(rest[0]!, rest[1]!, rest[2]!, true);
+  else if (verb === "held" && !rest.length) await held();
   else if (verb === "sign" && !rest.length) await sign();
   else if (verb === "share" && !rest.length) await share();
-  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> | sign | share");
+  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> [held] | held | sign | share");
 } catch (e) {
   console.error(`recorder: ${(e as Error).message}`);
   process.exit(1);
