@@ -201,3 +201,35 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
     assert played
     }
 }
+
+/// Every `ClientSetClipAmmo` waiting on the client's weapon channel, as `rounds:bOnlyUpdateItem`.
+fn clip_calls(cfd: std.os.Fd, mut conn: NetConnection, channel: u32, weapon: NetworkGuid, mut pm: PackageMapClient, mut ccache: NetGuidCache) -> str needs { std.sys.Net } {
+    let calls = ""
+    let layout = build_shooter_weapon_layout()
+    let nc = ranged_weapon_net_cache(ITEM_BOW)
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != channel { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try {
+                .Some(process_actor_bunch(b, weapon, false, layout, nc, nc, mut props, mut pm, mut ccache)?)
+            } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientSetClipAmmo" && rpc.args.len() == 2u64 {
+                    if rpc.args[0] is .Int32 { v: rounds } && rpc.args[1] is .Bool { v: only_item } {
+                        calls = if calls.is_empty() { "$rounds:$only_item" } else { "$calls $rounds:$only_item" }
+                    }
+                }
+            }
+        }
+    }
+    calls
+}
