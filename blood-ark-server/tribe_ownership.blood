@@ -14,8 +14,11 @@ pub fn ArkServer.player_id(srv: ArkServer, pi: u64) -> u32 {
     srv.survivor_id(srv.peers[pi].handshake.steam_id)
 }
 
-/// @derived ShooterGameServer.pdb UPrimalPlayerData::PlayerDataID
+/// The survivor number of `sid`: a Steam account, or the number itself, which is what a survivor
+/// loaded from a save holds. Steam accounts are all above 32 bits.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::PlayerDataID, AShooterCharacter::LinkedPlayerDataID
 pub fn ArkServer.survivor_id(srv: ArkServer, sid: u64) -> u32 {
+    if sid > 0u64 && sid < 0x1_0000_0000u64 { return sid.to_u32() }
     if srv.profiles.get_view(sid) is .Some(prof) {
         if prof.player_data_id() is .Some(id) {
             if id > 0u64 && id != sid && id < 0x1_0000_0000u64 { return id.to_u32() }

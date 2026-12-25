@@ -364,6 +364,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     // `Hub_C` + `InventoryMenu2_C` + `StructureStatsPanel_C` + `RemoteInventoryPanel` proof right after the 3D world shot!
     let live_remote_snap: Option<(ReplicatedPlayerStatus, LiveRpcEvents, bool, f32, f32)> = .None
 
+    let offline_hud_quads = 0u64
+    let offline_hud_batches = 0u64
     if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
         defer sess.close()
         let (hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen) = run_live_slice_session(mut sess, cfg, slice, cam)
@@ -371,6 +373,26 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             sess, cfg, dirs, slice, cam, mut slot, mut env_fx, mut live_audit,
             hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen,
         )
+    } else if cfg.show_hud {
+        let bank = UmgAssetBank.new()
+        let umg_hud = UmgHudUi.load(dirs, mut bank)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
+        umg_hud.hud_state.show_status_bars = umg_hud.base_doc.is_some()
+        umg_hud.hud_state.show_hotbar = true
+        let quads = Vec.new<UmgDrawQuad>()
+        let _ = umg_hud.emit_quads(cfg.width, cfg.height, 0i32, dirs.content_root, mut bank, mut quads)
+        offline_hud_quads = quads.len()
+        let batches = umg_build_gpu_batches(mut quads, cfg.width, cfg.height)
+        offline_hud_batches = batches.len()
+        let _ = bank.sync_gpu_textures()
+        let _ = ArkWgpuHost.umg_clear_batches()
+        for bi in 0..batches.len() {
+            let b = batches[bi]
+            let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+        }
+        let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
     }
 
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
@@ -439,6 +461,9 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
     )
+    if offline_hud_quads > 0u64 {
+        write_line("umg_hud_overlay: hud_quads=$offline_hud_quads batches=$offline_hud_batches")
+    }
     write_line(
         "slice_timing_ms: init=${ns_to_ms(t_init1 - t_init0)} sky_pp=${ns_to_ms(t_sky1 - t_sky0)} slice_load=${ns_to_ms(t_slice1 - t_slice0)} drop=${ns_to_ms(t_drop1 - t_drop0)} first_frame=${ns_to_ms(t_ren1 - t_ren0)} time_to_first_frame=${ttff_ms} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)} total=${ns_to_ms(t_end - t_start)} peak_ram_mb=${peak_ram_mb}",
     )

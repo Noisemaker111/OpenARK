@@ -31,16 +31,23 @@ import { filesUnder, MAKING, sha256, STORE } from "./score.ts";
 const ROOT = resolve(import.meta.dir, "..");
 const SLOT = "rig-1";
 const OWNER = "recorder";
-const OPEN = join(STORE, "raw", "open.json");
+/** One file for each clone that is up. A server takes three minutes to start, so the next one can start while this one plays. */
+const OPEN = join(STORE, "raw", "open");
+const AT_ONCE = 2;
 const SAVED = "/srv/ark/server/ShooterGame/Saved";
 
 type Scene = { name: string; world?: string; testmap: string; dir: string; game: number; asked?: boolean; hashes: Parameters<typeof bootVerdict>[2]; joined?: boolean };
 
+/** Every open scene, first opened first. */
+const all = (): Scene[] => (existsSync(OPEN) ? filesUnder(OPEN) : []).map((f) => JSON.parse(readFileSync(join(OPEN, f), "utf8")) as Scene)
+  .sort((a, b) => basename(a.dir).slice(-15).localeCompare(basename(b.dir).slice(-15)));
+/** The scene the game is in, or the next in line. */
 const now = (): Scene => {
-  if (!existsSync(OPEN)) throw new Error("no scene is open: bun truth/record.ts stock open <name>");
-  return JSON.parse(readFileSync(OPEN, "utf8")) as Scene;
+  const s = all().find((x) => x.asked) ?? all()[0];
+  if (!s) throw new Error("no scene is open: bun truth/record.ts stock open <name>");
+  return s;
 };
-const keep = (s: Scene) => writeFileSync(OPEN, JSON.stringify(s, null, 2));
+const keep = (s: Scene) => { mkdirSync(OPEN, { recursive: true }); writeFileSync(join(OPEN, `${s.testmap}.json`), JSON.stringify(s, null, 2)); };
 
 async function box(cmd: string): Promise<string> {
   const r = await remote(cmd, false);
@@ -72,7 +79,7 @@ async function libs(): Promise<Libs> {
 
 async function open(name: string): Promise<void> {
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`${name}: a scene name in lower case`);
-  if (existsSync(OPEN)) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
+  if (all().length >= AT_ONCE) throw new Error(`${all().map((s) => s.name).join(" and ")} are still open: bun truth/record.ts stock close`);
   const script = join(import.meta.dir, "scenes", `${name}.txt`);
   const from = existsSync(script) ? /^# world: ([a-z0-9-]+)$/m.exec(readFileSync(script, "utf8").replaceAll("\r", ""))?.[1] : undefined;
   const world = from ? join(MAKING, "worlds", from) : join(MAKING, "world");
@@ -260,14 +267,14 @@ async function close(): Promise<void> {
     tool(["tools/openark.ts", "vps", "testmap", "down", s.testmap, "--owner", OWNER, "--purge"]);
   }
   await box(`rm -rf ${SAVED}/TestMap_${s.testmap}; test ! -e /srv/ark/testmaps/${s.testmap}`);
-  rmSync(OPEN);
+  rmSync(join(OPEN, `${s.testmap}.json`));
   if (wrong) throw wrong;
   console.log(s.joined ? `recorded ${s.dir}` : "nothing was recorded; the clone is gone");
 }
 
 /** Closes the game and gives the slot back: the last thing after the last scene. */
 function quit(): void {
-  if (existsSync(OPEN)) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
+  if (all().length) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
   rig(["down"]);
 }
 

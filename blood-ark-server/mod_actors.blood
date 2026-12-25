@@ -31,7 +31,8 @@ pub fn ArkServer.load_mod_actors(mut srv: ArkServer, roots: ArkMapRoots) needs {
         push_class_chain(roots, package_of_class_path(game_data), mut chain)
         let singletons = chain_packages(chain, "ServerExtraWorldSingletonActorClasses")
         for i in 0..singletons.len() {
-            srv.add_mod_actor(singletons[i], MOD_SINGLETON_AT)
+            // `AActor::bReplicates` is off until a class turns it on.
+            if read_cooked_class_bool(roots, singletons[i], "bReplicates") == .Some(true) { srv.add_mod_actor(singletons[i], MOD_SINGLETON_AT) }
             srv.start_mod_singleton(roots, singletons[i])
         }
     }
@@ -45,17 +46,23 @@ priv fn ArkServer.add_mod_actor(mut srv: ArkServer, package: str, at: Vec3) {
     srv.mod_actors.push(ModActor { guid, archetype, at })
 }
 
-/// Runs the singleton's `ReceiveBeginPlay` and keeps the actors it spawned.
-/// @derived ShooterGameServer.pdb AActor::BeginPlay ReceiveBeginPlay
+/// Runs the singleton's `ReceiveBeginPlay` in a world that already has a survivor, and keeps the actors
+/// it spawned and the buffs it put on them: every body read from the save gets the same.
+/// @derived ShooterGameServer.pdb AActor::BeginPlay ReceiveBeginPlay, AShooterGameState::BaseGetAllShooterCharacters
 priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
     let class = class_name_of(package)
     let .Some(path) = resolve_game_uasset_path(roots, package) else {
         srv.not_1to1("bp:$class", "cooked Blueprint not found; what it spawns is missing")
         return
     }
+    let .Some(raw) = read_cooked_package(roots, package) else { return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let named = named_classes(raw, pkg)
     let rt = ServerBpRuntime.new(false)
+    let resident = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
     let ran: Result<bool, str> = try {
         let _ = rt.load_uasset_file(path)?
+        for i in 0..named.len() { rt.load_class_chain(roots, named[i])? }
         let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
         let _ = rt.call_function(id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
         // A mod's start waits a few times before it is done.
@@ -69,9 +76,11 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         e => .Err("$e")
     }
     if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
-    let .Some(raw) = read_cooked_package(roots, package) else { return }
-    srv.learn_spawn_buffs(roots, mut rt, class, raw)
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let given = buffs_given(rt, resident, named)
+    for i in 0..given.len() {
+        if !srv.resident_buffs.contains(given[i]) && !kept_from_others(roots, given[i]) { srv.resident_buffs.push(given[i].clone()) }
+    }
+    srv.learn_spawn_buffs(mut rt, class, named)
     for i in 0..pkg.imports.len() {
         let index = -1i32 - i.to_i64().to_i32()
         let name = import_object_name(pkg, index)
@@ -87,10 +96,17 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     }
 }
 
-/// Every `/Game/` class path written out in a package's script, as its package.
-/// @derived ShooterGameServer.pdb UVictoryCore::StringReferenceToClass
-priv fn script_class_paths(raw: Vec<u8>) -> Vec<str> {
+/// Every Blueprint class a package's script can reach, as its package: the ones it imports and the ones
+/// it writes out as text and loads when it asks for them.
+/// @derived ShooterGameServer.pdb UVictoryCore::StringReferenceToClass, UE4.5 cooked package import table
+priv fn named_classes(raw: Vec<u8>, pkg: blood_ark_core.UassetPackage) -> Vec<str> {
     let paths = Vec.new<str>()
+    for i in 0..pkg.imports.len() {
+        let index = -1i32 - i.to_i64().to_i32()
+        if !import_object_name(pkg, index).ends_with("_C") { continue }
+        let package = import_package_path(pkg, index)
+        if package.starts_with("/Game/") && !paths.contains(package) { paths.push(package) }
+    }
     let from = 0u64
     for k in 0u64..raw.len() {
         let c = raw[k]
@@ -99,7 +115,7 @@ priv fn script_class_paths(raw: Vec<u8>) -> Vec<str> {
                 let path: str = std.text.from_utf8_lossy(raw[from..k])
                 if path.starts_with("/Game/") {
                     let package: str = package_of_class_path(path)
-                    if package.len() < path.len() { paths.push(package) }
+                    if package.len() < path.len() && !paths.contains(package) { paths.push(package) }
                 }
             }
             from = k + 1u64
@@ -108,47 +124,52 @@ priv fn script_class_paths(raw: Vec<u8>) -> Vec<str> {
     paths
 }
 
-/// Spawns a survivor in the singleton's runtime and keeps the buffs its script puts on them: every
+/// Loads a class and its parents, down to the native one: a cast needs them all.
+/// @derived UE4.5 UStruct::IsChildOf over the cooked parent classes
+priv fn ServerBpRuntime.load_class_chain(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+    let cur = package.clone()
+    while resolve_game_uasset_path(roots, cur) is .Some(file) {
+        let _ = rt.load_uasset_file(file)?
+        let .Some(cooked) = read_cooked_class(roots, cur) else { return }
+        cur = cooked.parent.clone()
+    }
+}
+
+/// Which of the `named` classes are buffs `survivor` now has.
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff
+priv fn buffs_given(rt: ServerBpRuntime, survivor: blood_ark_bpvm.ObjectId, named: Vec<str>) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(given) = rt.host.buff_actors.get_view(survivor.id) else { return out }
+    for b in 0..given.len() {
+        let .Some(o) = rt.host.memory.objects.get_view(given[b].id) else { continue }
+        for i in 0..named.len() { if class_name_of(named[i]) == o.class_name && !out.contains(named[i]) { out.push(named[i].clone()) } }
+    }
+    out
+}
+
+/// Whether only the survivor who has this buff is told of it. A buff is sent along with its pawn, whatever
+/// its own relevancy says, unless its class asks for that to be checked too.
+/// @derived ShooterGameServer.pdb AActor::NetworkSpatializationChildren (0x160), bNetworkSpatializationForceRelevancyCheck (0x090 bit 24), AActor::IsNetRelevantFor (0x0247b570) bOnlyRelevantToOwner
+priv fn kept_from_others(roots: ArkMapRoots, buff: str) -> bool needs { std.sys.Fs } {
+    read_cooked_class_bool(roots, buff, "bNetworkSpatializationForceRelevancyCheck") == .Some(true) && read_cooked_class_bool(roots, buff, "bOnlyRelevantToOwner") == .Some(true)
+}
+
+/// Spawns another survivor in the singleton's runtime and keeps the buffs its script puts on them: every
 /// survivor who joins gets the same.
 /// @derived ShooterGameServer.pdb AShooterGameMode::OnShooterCharacterSpawned
-priv fn ArkServer.learn_spawn_buffs(mut srv: ArkServer, roots: ArkMapRoots, mut rt: ServerBpRuntime, class: str, raw: Vec<u8>) needs { std.sys.Fs } {
+priv fn ArkServer.learn_spawn_buffs(mut srv: ArkServer, mut rt: ServerBpRuntime, class: str, named: Vec<str>) {
     let mode = rt.host.singleton_game_mode
-    let paths = script_class_paths(raw)
-    let ran: Result<blood_ark_bpvm.ObjectId, str> = try {
-        // The script names its buffs as text, so the class loads when the script asks for it.
-        for i in 0..paths.len() {
-            // A cast needs the parents too, down to the native class.
-            let cur = paths[i].clone()
-            while resolve_game_uasset_path(roots, cur) is .Some(file) {
-                let _ = rt.load_uasset_file(file)?
-                let .Some(cooked) = read_cooked_class(roots, cur) else { break }
-                cur = cooked.parent.clone()
-            }
-        }
-        let survivor = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
+    let survivor = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
+    let ran: Result<bool, str> = try {
         let told = rt.vm.broadcast_multicast_delegate(mut rt.host, mode, "OnShooterCharacterSpawned", [.Object(.Some(survivor))])?
         if told > 0u64 {
             for _ in 0..SPAWN_BUFF_SECONDS { let _ = rt.vm.tick_world_events(mut rt.host, 1.0f32)? }
         }
-        .Ok(survivor)
-    } catch {
-        BpRuntimeError { detail } => .Err(detail)
-        e => .Err("$e")
-    }
-    let survivor = match ran {
-        .Ok(id) => id
-        .Err(detail) => {
-            srv.not_1to1("bp:$class", detail)
-            return
-        }
-    }
-    let .Some(given) = rt.host.buff_actors.get_view(survivor.id) else { return }
-    for b in 0..given.len() {
-        let .Some(o) = rt.host.memory.objects.get_view(given[b].id) else { continue }
-        for i in 0..paths.len() {
-            if class_name_of(paths[i]) == o.class_name && !srv.spawn_buffs.contains(paths[i]) { srv.spawn_buffs.push(paths[i].clone()) }
-        }
-    }
+        .Ok(true)
+    } catch { e => .Err("$e") }
+    if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
+    let given = buffs_given(rt, survivor, named)
+    for i in 0..given.len() { if !srv.spawn_buffs.contains(given[i]) { srv.spawn_buffs.push(given[i].clone()) } }
 }
 
 /// Opens peer `pi`'s channel on every mod actor it does not have yet.

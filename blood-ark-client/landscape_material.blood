@@ -112,6 +112,14 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
                 scale_param: "SharedCliffs01 Scale", far_scale_param: "SharedCliffs02 Far Scale", spec_param: "SharedCliffs02 Specular",
                 world_uv: true, normal_in_ag: false, height_blend: true,
             })
+        "Snow_LayerInfo" | "Deep_Snow_LayerInfo" =>
+            src("snow/t_shallowsnow_bc", "snow/t_shallowsnow_n", "snow/t_shallowsnow_bc", "Snow Scale", "Far Snow Scale")
+        "Ice_LayerInfo" =>
+            src("snow/t_shallowsnow_bc", "snow/t_shallowsnow_n", "snow/t_shallowsnow_bc", "Ice Scale", "Far Ice Scale")
+        "DeadGrass_LayerInfo" =>
+            packed("snow/t_deadgrass_bc", "snow/t_deadgrass_mnr", "snow/t_deadgrass_bc", "Dead Grass Scale", "Far Dead Grass Scale", "")
+        "Forest_Floor_LayerInfo" =>
+            packed("snow/t_forestfloor_bc", "snow/t_forestfloor_mnr", "snow/t_forestfloor_bc", "Forest Floor Scale", "Far Forest Floor Scale", "")
         _ => .None
     }
 }
@@ -391,12 +399,42 @@ priv fn lookup_mi_scalar(ov: MiNewIslandOverrides, name: str) -> Option<f32> {
 }
 
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
-priv fn require_param(pkg: Ue4Package, ov: MiNewIslandOverrides, maps: [Vec<u8>], name: str) -> f32 fails { Ue4Error } {
+priv fn require_param(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    ov: MiNewIslandOverrides,
+    maps: [Vec<u8>],
+    mut extra_maps: Vec<Vec<u8>>,
+    mut scan_next_export: u64,
+    name: str,
+) -> f32 needs { std.sys.Fs } fails { Ue4Error } {
     if lookup_mi_scalar(ov, name) is .Some(v) { return v }
     for i in 0..maps.len() {
         if cooked_scalar_param(pkg, maps[i].view_of(), name) is .Some(v) { return v }
     }
-    fail uerr("landscape material parameter '$name' is not in MI_NewIsland or any nearby cooked shader map")
+    for i in 0..extra_maps.len() {
+        if cooked_scalar_param(pkg, extra_maps[i].view_of(), name) is .Some(v) { return v }
+    }
+    // Biomes like snow or volcano may bind a layer from a distant vista tile whose shader map
+    // was not in `near_maps`; scan the package's other compiled LandscapeMaterialInstanceConstant
+    // shader maps so we always read the exact cooked parameter from the real .umap.
+    while scan_next_export < pkg.exports.len() {
+        let ei = scan_next_export
+        scan_next_export += 1u64
+        let ex = pkg.exports[ei]
+        if ex.serial_size < 4096u64 || ex.serial_size > 2_097_152u64 { continue }
+        if !ex.object_name.starts_with("LandscapeMaterialInstanceConstant") { continue }
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw) = raw_opt else { continue }
+        let found = cooked_scalar_param(pkg, raw.view_of(), name)
+        extra_maps.push(move raw)
+        if found is .Some(v) { return v }
+    }
+    fail uerr("landscape material parameter '$name' is not in MI_NewIsland or any cooked shader map")
 }
 
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
@@ -426,6 +464,11 @@ priv fn land_layer_mi_mask_idx(layer: str) -> u32 {
         "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_02_LayerInfo" => 11u32
         "Shared_Cliffs_02_LayerInfo" => 12u32
         "Shared_WetDirt_01_LayerInfo" => 16u32
+        "Snow_LayerInfo" => 18u32
+        "Deep_Snow_LayerInfo" => 19u32
+        "Ice_LayerInfo" => 20u32
+        "DeadGrass_LayerInfo" => 21u32
+        "Forest_Floor_LayerInfo" => 22u32
         _ => 0u32
     }
 }
@@ -454,10 +497,12 @@ pub fn land_uniform(
     origin_qy: f32,
 ) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
     let ov = read_mi_newisland_overrides(fd, pkg, umap_path)
+    let extra_maps = Vec.new<Vec<u8>>()
+    let scan_next_export = 0u64
     let out = std.bytes.Bytes.with_capacity(LAND_UNIFORM_FLOATS * 4u64)
-    let near_m = require_param(pkg, ov, maps, "Distance Factor-Near")? * world_scale
-    let range_m = require_param(pkg, ov, maps, "Distance Factor-Far")? * world_scale
-    let spec = require_param(pkg, ov, maps, "Specular - Default")?
+    let near_m = require_param(fd, pkg, ov, maps, mut extra_maps, mut scan_next_export, "Distance Factor-Near")? * world_scale
+    let range_m = require_param(fd, pkg, ov, maps, mut extra_maps, mut scan_next_export, "Distance Factor-Far")? * world_scale
+    let spec = require_param(fd, pkg, ov, maps, mut extra_maps, mut scan_next_export, "Specular - Default")?
     let water_line_h_m = opt_param(pkg, ov, maps, "Water Line Height", 100.0f32) * world_scale
     let bsw_mult = opt_param(pkg, ov, maps, "BeachSandsWet - BaseColor Mult", 1.2f32)
     let wet_rough = opt_param(pkg, ov, maps, "Wetness Roughness", 0.2f32)
@@ -480,12 +525,12 @@ pub fn land_uniform(
             continue
         }
         let .Some(s) = land_layer_source(bound[k]) else { fail uerr("no texture row for ${bound[k]}") }
-        let scale = require_param(pkg, ov, maps, s.scale_param)?
+        let scale = require_param(fd, pkg, ov, maps, mut extra_maps, mut scan_next_export, s.scale_param)?
         let near_inv = if s.world_uv { quad_uu / scale } else { 1.0f32 / scale }
         let far_inv = if s.far.is_empty() {
             0.0f32
         } else {
-            let fs = require_param(pkg, ov, maps, s.far_scale_param)?
+            let fs = require_param(fd, pkg, ov, maps, mut extra_maps, mut scan_next_export, s.far_scale_param)?
             if s.world_uv { quad_uu / fs } else { 1.0f32 / fs }
         }
         let layer_spec = if s.spec_param.is_empty() { spec } else { opt_param(pkg, ov, maps, s.spec_param, spec) }

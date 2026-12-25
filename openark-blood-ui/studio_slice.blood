@@ -20,6 +20,7 @@ pub enum StudioField {
     None
     CustomMap
     AssetPath
+    AssetSearch
 }
 
 @derive(Copy, Eq, Show)
@@ -32,6 +33,12 @@ pub enum StudioMsg {
     FieldBackspace
     FieldPaste
     ClearAsset
+    ClearAssetSearch
+    SetAssetFilter(StudioAssetKind)
+    PickAsset(u64)
+    ScanAssets
+    SyncFromHost
+    AddModToHost(u64)
     ToggleHud
     ToggleConnectLocal
     SetLiveWindow(bool)
@@ -46,6 +53,11 @@ pub struct StudioScreen {
     pub custom_map_input: str = ""
     pub tod_idx: u64 = 2u64
     pub asset_input: str = ""
+    pub asset_search: str = ""
+    pub asset_filter: StudioAssetKind = .All
+    pub assets: Vec<CookedAssetItem> = []
+    pub assets_scanned: bool = false
+    pub scan_requested: bool = false
     pub show_hud: bool = false
     pub connect_local: bool = false
     pub live_window: bool = false
@@ -164,6 +176,7 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
                 .None => {}
                 .CustomMap => { s.studio.custom_map_input = append_text_scalar(s.studio.custom_map_input, ch, 64u64) }
                 .AssetPath => { s.studio.asset_input = append_text_scalar(s.studio.asset_input, ch, 240u64) }
+                .AssetSearch => { s.studio.asset_search = append_text_scalar(s.studio.asset_search, ch, 80u64) }
             }
         }
         .FieldBackspace => {
@@ -173,6 +186,7 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
                 .None => {}
                 .CustomMap => { s.studio.custom_map_input = pop_last_byte(s.studio.custom_map_input) }
                 .AssetPath => { s.studio.asset_input = pop_last_byte(s.studio.asset_input) }
+                .AssetSearch => { s.studio.asset_search = pop_last_byte(s.studio.asset_search) }
             }
         }
         .FieldPaste => {
@@ -183,6 +197,39 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             s.studio.error = ""
             s.studio.copied_cmd = false
         }
+        .ClearAssetSearch => {
+            s.studio.asset_search = ""
+        }
+        .SetAssetFilter(k) => {
+            s.studio.asset_filter = k
+        }
+        .PickAsset(idx) => {
+            if idx < s.studio.assets.len() {
+                s.studio.asset_input = s.studio.assets[idx].rel_path.clone()
+                s.studio.error = ""
+                s.studio.copied_cmd = false
+                if s.studio.assets[idx].mod_id is .Some(mid) {
+                    s.studio.selected_mod = .Some(mid)
+                }
+            }
+        }
+        .ScanAssets => {
+            s.studio.scan_requested = true
+            s.banner_text = "Scanning cooked ARK & Workshop mod .uasset files..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .SyncFromHost => {
+            s.studio.map_idx = s.host_map_idx
+            s.studio.custom_map_input = s.host_custom_map_input.clone()
+            s.studio.connect_local = true
+            s.studio.error = ""
+            s.studio.copied_cmd = false
+            s.banner_text = "Synced Mod Studio to Host Server (${canonical_ark_map_id(s.current_studio_map_raw())}, 127.0.0.1:${s.host_game_port_input})."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .AddModToHost(mod_id) => add_mod_id_to_host_preset(mut s, mod_id)
         .ToggleHud => {
             s.studio.show_hud = !s.studio.show_hud
             s.studio.copied_cmd = false

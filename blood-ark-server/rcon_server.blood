@@ -510,6 +510,10 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
             applied += 1u64
             continue
         }
+        if use_rule_line(mut srv.game_rules, key, val_s) {
+            applied += 1u64
+            continue
+        }
         let .Some(fv_d) = rcon_parse_f64(val_s) else { continue }
         let fv = fv_d.to_f32()
         if !std.f32.is_finite(fv) || fv <= 0.0f32 {

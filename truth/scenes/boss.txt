@@ -1,0 +1,19 @@
+# world: obelisk
+# Pays the obelisk three artifacts, calls the easy Broodmother's portal, and is taken to her arena.
+approach:TributeTerminal,190
+look-at:TributeTerminal
+sleep:400
+access-inventory
+wait:remote_inventory
+sleep:600
+deposit:item=Artifact of the Hunter,target=TributeTerminal_Green_C
+sleep:500
+deposit:item=Artifact of the Massive,target=TributeTerminal_Green_C
+sleep:500
+deposit:item=Artifact of the Clever,target=TributeTerminal_Green_C
+sleep:900
+craft:item=PrimalItem_BossTribute_Spider_Easy
+sleep:1500
+close
+sleep:30000
+sleep:12000

@@ -13,6 +13,7 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
     let name = if is_container { "PrimalStructureItemContainer" } else { "PrimalStructure" }
     let l = RepLayout.new(name)
     add_stock_actor_base_1_to_16(mut l)
+    if l.property_index("bCanBeDamaged") is .Some(i) { l.defaults[i] = .Bool { v: true } }
     l.add(17u16, "bWithinPreventionVolume", .Bool, .InitialOnly)
     l.add(18u16, "ReplicatedHealth", .Float, .None)
     l.add(19u16, "MaxHealth", .Float, .None)
@@ -141,11 +142,8 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: s.owner_tribe_id })
     let _ = layout.set_by_name(mut vals, "ReplicatedHealth", .Float { v: s.health })
     let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: s.max_health })
-    let _ = layout.set_by_name(mut vals, "bIsFoundation", .Bool { v: spec.category == STRUCT_CAT_FOUNDATION })
     if s.owner_steam_id > 0u64 && s.owner_steam_id < 0x8000_0000u64 {
         let _ = layout.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: s.owner_steam_id.to_i32() })
-    } else if s.owner_tribe_id > TEAM_PLAYER_BASE {
-        let _ = layout.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: s.owner_tribe_id - TEAM_PLAYER_BASE })
     }
     let _ = layout.set_by_name(mut vals, "OwningPlayerName", .Str { v: s.owner_name.clone() })
     if s.last_ally_secs > 0.0 {

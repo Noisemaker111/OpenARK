@@ -708,6 +708,7 @@ priv enum WorkerCmd {
     SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
     LaunchWorldSlice { plan: WorldSliceLaunchPlan, dry_run: bool }
+    ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str>, mod_ids: Vec<u64> }
     RunModPackAudit { plan: AuditPackPlan }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str> }
@@ -738,139 +739,6 @@ priv fn finish_ticket(
         let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, ui.inbox.FinishStatus>(inbox, |mut t: ui.inbox.TicketTable| {
             t.finish(tk, ui.inbox.Outcome.Ready { tag, payload_id })
         })
-    }
-}
-
-priv fn push_unique_id(mut xs: Vec<u64>, v: u64) {
-    if v == 0u64 { return }
-    for x in xs {
-        if x == v { return }
-    }
-    xs.push(v)
-}
-
-priv fn probe_servers_and_emit(
-    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
-    ep: ui.inbox.Endpoint,
-    sink: std.sync.Sink<BackendEvent>,
-    targets: Vec<ServerTarget>,
-) -> Vec<u64>
-    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
-{
-    let mod_ids: Vec<u64> = []
-    if targets.len() == 0u64 { return mod_ids }
-    let keys: Vec<str> = []
-    for t in targets {
-        keys.push(server_key(t.host, t.game_port, t.query_port))
-    }
-    let replies = query_servers_parallel(targets, 1500u64)
-    let i: u64 = 0u64
-    for rep in move replies {
-        let tk = reserve_ticket(inbox, ep)
-        if rep is .Some(r) {
-            if r.rules is .Some(rules) {
-                for m in rules.mods {
-                    push_unique_id(mut mod_ids, m.id)
-                }
-            }
-        }
-        let _ = sink.try_send(.ServerReplyByKey { key: keys[i].clone(), reply: move rep })
-        finish_ticket(inbox, tk, INBOX_TAG_SERVER, i)
-        i += 1u64
-    }
-    mod_ids
-}
-
-priv fn run_public_discovery_and_probes(
-    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
-    ep: ui.inbox.Endpoint,
-    sink: std.sync.Sink<BackendEvent>,
-    local_app_data: Option<str>,
-    dir_override: Option<str>,
-    tool_env: ToolSearchEnv,
-    custom_ark_dir: Option<str>,
-    saved: Vec<SavedServerConfig>,
-    fetch_release: bool,
-) needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys } {
-    let (local_mod_ids, probe_targets) = scope {
-        let t_steam = fork {
-            let tk = reserve_ticket(inbox, ep)
-            let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir.clone())
-            let mids: Vec<u64> = []
-            for m in det.installed_mods { push_unique_id(mut mids, m.id) }
-            let _ = sink.try_send(.SteamReady(move det))
-            finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
-
-            let tk_tools = reserve_ticket(inbox, ep)
-            let st_cli = detect_local_tool_with_env("blood-ark-client.exe", tool_env.client_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
-            let st_srv = detect_local_tool_with_env("blood-ark-server.exe", tool_env.server_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
-            let st_studio = detect_local_tool_with_env("openark-blood-studio.exe", tool_env.studio_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
-            let _ = sink.try_send(.LocalToolsReady { client_tool: move st_cli, server_tool: move st_srv, studio_tool: move st_studio })
-            finish_ticket(inbox, tk_tools, INBOX_TAG_TOOLS, 0u64)
-            mids
-        }
-        let t_pub = fork {
-            let tk = reserve_ticket(inbox, ep)
-            let pubs = fetch_public_ark_servers(dir_override.clone())
-            let targets: Vec<ServerTarget> = []
-            for sv in saved {
-                targets.push(ServerTarget { host: sv.host.clone(), game_port: sv.game_port, query_port: sv.query_port })
-            }
-            // Pick top 32 public servers by player count so low-ping regional servers get real UDP A2S pings immediately
-            let p_order: Vec<u64> = []
-            for pi in 0..pubs.len() { p_order.push(pi) }
-            let oi: u64 = 1u64
-            while oi < p_order.len() {
-                let k_idx = p_order[oi]
-                let oj = oi
-                while oj > 0u64 && pubs[k_idx].players > pubs[p_order[oj - 1u64]].players {
-                    p_order[oj] = p_order[oj - 1u64]
-                    oj -= 1u64
-                }
-                p_order[oj] = k_idx
-                oi += 1u64
-            }
-            let added_pub: u64 = 0u64
-            for pos in 0..p_order.len() {
-                if added_pub >= 32u64 { break }
-                let rec = pubs[p_order[pos]]
-                let k = server_key(rec.host, rec.game_port, rec.query_port)
-                let dup = for t in targets {
-                    if server_key(t.host, t.game_port, t.query_port) == k { break true }
-                } else { false }
-                if !dup {
-                    targets.push(ServerTarget { host: rec.host.clone(), game_port: rec.game_port, query_port: rec.query_port })
-                    added_pub += 1u64
-                }
-            }
-            let _ = sink.try_send(.PublicServersReady(move pubs))
-            finish_ticket(inbox, tk, INBOX_TAG_PUBLIC_LIST, 0u64)
-            targets
-        }
-        let t_rel = fork {
-            if fetch_release {
-                let tk = reserve_ticket(inbox, ep)
-                let rel = fetch_latest_release_meta()
-                let _ = sink.try_send(.ReleaseReady(move rel))
-                finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 0u64)
-            }
-        }
-        let lm = std.tasks.Task.join_ok(move t_steam)
-        let tg = std.tasks.Task.join_ok(move t_pub)
-        let _ = std.tasks.Task.join_ok(move t_rel)
-        (lm, tg)
-    }
-
-    // Fetch live UDP A2S pings/rules + Steam Workshop details for local & discovered mods concurrently
-    let server_mod_ids = probe_servers_and_emit(inbox, ep, sink, probe_targets)
-    let all_mod_ids: Vec<u64> = []
-    for id in local_mod_ids { push_unique_id(mut all_mod_ids, id) }
-    for id in server_mod_ids { push_unique_id(mut all_mod_ids, id) }
-    if all_mod_ids.len() > 0u64 {
-        let tk = reserve_ticket(inbox, ep)
-        let det = fetch_workshop_details(all_mod_ids)
-        let _ = sink.try_send(.WorkshopReady(move det))
-        finish_ticket(inbox, tk, INBOX_TAG_WORKSHOP, 0u64)
     }
 }
 
@@ -1247,6 +1115,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
                     }
+                    .ScanStudioAssets { ark_dir, steam_root, mod_ids } => {
+                        let items = scan_cooked_studio_assets(ark_dir, steam_root, mod_ids, 120u64)
+                        let _ = ev_sink.try_send(.StudioAssetsReady(move items))
+                    }
                     .RunModPackAudit { plan } => {
                         let tk = reserve_ticket(inbox, ep)
                         let rep = execute_audit_pack_plan(plan, 60000u32)
@@ -1431,27 +1303,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             if pending_hs is .Some(plan) {
                 let _ = cmd_sink.try_send(.StartHostServer { plan, rcon_password: pending_hs_pw, dry_run: dry_run_launch })
             }
-            let pending_hr: Option<PendingHostRestart> = std.mem.replace(mut state.pending_host_restart, .None)
-            if pending_hr is .Some(req) {
-                let _ = cmd_sink.try_send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run: dry_run_launch })
-            }
-            let pending_stop: Option<u32> = std.mem.replace(mut state.pending_host_stop_pid, .None)
-            if pending_stop is .Some(pid) {
-                let _ = cmd_sink.try_send(.StopHostServer { pid })
-            }
-            let pending_stat: Option<u32> = std.mem.replace(mut state.pending_host_status_pid, .None)
-            if pending_stat is .Some(pid) {
-                let _ = cmd_sink.try_send(.CheckHostServerStatus { pid })
-            }
-            let pending_rcon: Option<PendingRconExec> = std.mem.replace(mut state.pending_rcon_exec, .None)
-            if pending_rcon is .Some(req) {
-                let _ = cmd_sink.try_send(.SendRconCommand {
-                    host: req.host
-                    port: req.port
-                    password: req.password
-                    command: req.command
-                    timeout_ms: 3500u64
-                })
+            if std.mem.replace(mut state.pending_host_restart, .None) is .Some(req) { let _ = cmd_sink.try_send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.pending_host_stop_pid, .None) is .Some(pid) { let _ = cmd_sink.try_send(.StopHostServer { pid }) }
+            if std.mem.replace(mut state.pending_host_status_pid, .None) is .Some(pid) { let _ = cmd_sink.try_send(.CheckHostServerStatus { pid }) }
+            if std.mem.replace(mut state.pending_rcon_exec, .None) is .Some(req) {
+                let _ = cmd_sink.try_send(.SendRconCommand { host: req.host, port: req.port, password: req.password, command: req.command, timeout_ms: 3500u64 })
             }
             if state.host_running {
                 let now_ns = std.sys.Clock.now()
@@ -1462,6 +1318,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
             if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
             if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, dry_run: dry_run_launch }) }
+            if state.studio.scan_requested {
+                state.studio.scan_requested = false
+                let mids: Vec<u64> = []
+                for m in state.steam.installed_mods { push_unique_id(mut mids, m.id) }
+                let _ = cmd_sink.try_send(.ScanStudioAssets { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_ids: move mids })
+            }
             if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan }) }
 
             dispatch_tiny(mut state, tiny_sink, tiny_cancel, local_app_data, std.sys.Clock.now())

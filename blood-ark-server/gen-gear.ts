@@ -793,9 +793,14 @@ async function statInfos(path: string): Promise<{ uses: boolean; infos: Record<s
 }
 /** `UPrimalItem::UPrimalItem`: weight counts as a percent stat; armor's neighbours 0, 3 and 4 display as one. */
 const percentNative: Record<number, "bDisplayAsPercent" | "bCalculateAsPercent"> = { 0: "bDisplayAsPercent", 3: "bDisplayAsPercent", 4: "bDisplayAsPercent", 6: "bCalculateAsPercent" };
+// The bows, guns and darts named by hand in a file of their own.
+const ranged = await Bun.file(`${import.meta.dir}/ranged_items.blood`).text();
+const rangedConst = new Map([...ranged.matchAll(/pub const (ITEM_\w+): u16 = (\d+)u16/g)].map((m) => [m[1], Number(m[2])]));
+const rangedKinds = new Map([...ranged.matchAll(/if kind == (ITEM_\w+) \{[^}]*?"(\/Game\/[^".]+)\./g)].filter((m) => rangedConst.has(m[1])).map((m) => [m[2], rangedConst.get(m[1])!]));
 const statItems: [number, string][] = [
   ...rows.map((r, i): [number, string] => [first + i, r.path.split(".")[0]]),
   ...[...handKinds].map(([path, kind]): [number, string] => [kind, path]),
+  ...[...rangedKinds].filter(([path]) => !handKinds.has(path)).map(([path, kind]): [number, string] => [kind, path]),
 ].sort((a, b) => a[0] - b[0]);
 const statBlocks: string[] = [];
 const onesLines: string[] = [];

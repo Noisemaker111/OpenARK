@@ -260,14 +260,14 @@ priv fn draw_stat_cell(mut v: ui.View<Msg>, key: str, label: str, value: str, va
 }
 
 priv fn server_ping_text(sv: ServerInfo) -> str {
-    if sv.a2s_verified && sv.ping_ms > 0u64 { "${sv.ping_ms} ms" }
+    if sv.ping_ms > 0u64 { "${sv.ping_ms} ms" }
     else if !sv.online && sv.queried { "Offline" }
     else if sv.online { "Live" }
     else { "—" }
 }
 
 priv fn server_ping_col(sv: ServerInfo) -> ui.Color {
-    if sv.a2s_verified && sv.ping_ms > 0u64 { ping_color(sv.ping_ms) }
+    if sv.ping_ms > 0u64 { ping_color(sv.ping_ms) }
     else if !sv.online && sv.queried { c_bad() }
     else if sv.online { c_cyan() }
     else { c_ink3() }
@@ -277,7 +277,7 @@ priv fn server_ping_col(sv: ServerInfo) -> ui.Color {
 priv fn draw_ping_badge(mut v: ui.View<Msg>, key: str, sv: ServerInfo, compact: bool) {
     let col = server_ping_col(sv)
     let txt = server_ping_text(sv)
-    let has_ms = sv.a2s_verified && sv.ping_ms > 0u64
+    let has_ms = sv.ping_ms > 0u64
     let is_offline = !sv.online && sv.queried
     let bg_a = if has_ms || is_offline { 0.16 } else { 0.08 }
     let bdr_a = if has_ms || is_offline { 0.58 } else { 0.25 }

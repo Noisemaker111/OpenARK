@@ -41,6 +41,7 @@ pub struct CookedDayCycleSample {
     pub has_sun_dir: bool
     pub sun_dir: math.Vec3
     pub sun_elev_sin: f32
+    pub raw_dir_intensity: f32
     pub dir_intensity: f32
     pub dir_color_r: f32
     pub dir_color_g: f32
@@ -468,6 +469,7 @@ pub fn sample_theisland_day_cycle(seekfree_root: str, time_of_day_hours: f32) ->
     let out = CookedDayCycleSample {
         loaded: false, matinee_pos: 61.4f32, has_sun_dir: false,
         sun_dir: math.Vec3.new(0.5f32, 0.866f32, 0.0f32), sun_elev_sin: 0.866f32,
+        raw_dir_intensity: 30.0f32,
         dir_intensity: 30.0f32, dir_color_r: 1.0f32, dir_color_g: 1.0f32, dir_color_b: 1.0f32,
         sky_intensity: 1.0f32, sm4_dir_mult: 6.5f32, sm4_sky_mult: 0.12f32, sky_ibl_mult: 0.47f32,
         truesky_brightness: 3.0f32, truesky_mul_r: 1.0f32, truesky_mul_g: 0.98f32, truesky_mul_b: 0.9f32,
@@ -633,6 +635,7 @@ pub fn sample_theisland_day_cycle(seekfree_root: str, time_of_day_hours: f32) ->
             }
         }
     }
+    out.raw_dir_intensity = out.dir_intensity
     out.dir_intensity = effective_dir_light_intensity(out.dir_intensity, out.dir_color_r, out.dir_color_g, out.dir_color_b)
     out
 }

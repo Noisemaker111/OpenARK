@@ -316,7 +316,7 @@ pub fn gpu_eye_update_frame_cbs(mut st: GpuEyeState, uniforms: [u8], inv_vp: [f3
     if eye_cb0 != 0u64 {
         let ecb = Vec.filled(21u64 * 4u64, 0.0f32)
         ecb[72u64] = 0.75f32; ecb[73u64] = 0.76f32; ecb[74u64] = pp_ae_min; ecb[75u64] = pp_ae_max
-        ecb[76u64] = 1.0f32; ecb[77u64] = if cam_cut { 100.0f32 } else { 1.0f32 / 30.0f32 }
+        ecb[76u64] = 1.45f32; ecb[77u64] = if cam_cut { 100.0f32 } else { 1.0f32 / 30.0f32 }
         ecb[78u64] = 3.0f32; ecb[79u64] = 3.0f32
         ecb[80u64] = 1.0f32 / 12.0f32; ecb[81u64] = 8.0f32 / 12.0f32
         let _ = wgpu_write_f32s(eye_cb0, ecb.view_of())

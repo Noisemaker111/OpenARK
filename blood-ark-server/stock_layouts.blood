@@ -18,7 +18,7 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x38AAF1B4u32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x0EB39904u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x286A8470u32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x3016AB53u32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
@@ -202,10 +202,18 @@ pub fn StockNetGuidRegistry.weapon_archetype_for_item_kind(reg: StockNetGuidRegi
 
 /// Exact stock v361.7 `AActor` base handles 1..16 shared by all AActor subclasses.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
-fn add_stock_actor_base_1_to_16(mut l: RepLayout) {
+fn add_stock_actor_base_1_to_16(mut l: RepLayout) { add_stock_actor_base(mut l, false) }
+
+/// The same for `ACharacter`, whose class turns movement replication on: stock never sends the flag for one.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910), recorded openings of 27 character classes
+fn add_stock_character_base_1_to_16(mut l: RepLayout) { add_stock_actor_base(mut l, true) }
+
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
+priv fn add_stock_actor_base(mut l: RepLayout, moves: bool) {
     l.add(1u16, "bHidden", .Bool, .None)
     l.add(2u16, "bTearOff", .Bool, .None)
     l.add(3u16, "bReplicateMovement", .Bool, .None)
+    l.starts_as(.Bool { v: moves })
     l.add(4u16, "RemoteRole", .Enum { max_value: 5u32 }, .None)
     l.add(5u16, "Owner", .Object, .None)
     l.add(6u16, "ReplicatedMovement", .RepMovement, .SimulatedOrPhysics)
@@ -424,7 +432,7 @@ pub fn build_game_state_layout() -> RepLayout {
     l.add(192u16, "bDisableCustomFoldersInTributeInventories", .Bool, .InitialOnly)
     l.add(193u16, "bDisableRailgunPVP", .Bool, .InitialOnly)
     l.add(194u16, "MinimumTimebetweeninventoryRetrieval", .Float, .InitialOnly)
-    l
+    with_rule_defaults(move l)
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterGameState` (FieldsBase=34, MaxIndex=210, Checksum=0xE00016DE).
@@ -473,9 +481,8 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     let p_38 = Vec.with_capacity<RpcParamDef>(1u64)
     p_38.push(RpcParamDef { name: "bEnable", ty: .Bool })
     c.add_rpc(38u32, "ClientEnableNetworkVoice", 0x01020CC0u32, move p_38)
-    let p_42 = Vec.with_capacity<RpcParamDef>(1u64)
-    p_42.push(RpcParamDef { name: "NewState", ty: .Name })
-    c.add_rpc(42u32, "ClientGotoState", 0x01020CC0u32, move p_42)
+    c.add_rpc(42u32, "ClientGotoState", 0x01020CC0u32, [RpcParamDef { name: "NewState", ty: .Name }])
+    c.add_rpc(47u32, "ClientNetGUIDActorDeletion", 0x01820CC0u32, [RpcParamDef { name: "TheNetGUID", ty: .UInt32 }])
     let p_66 = Vec.with_capacity<RpcParamDef>(1u64)
     p_66.push(RpcParamDef { name: "NewPawn", ty: .Object })
     c.add_rpc(66u32, "ClientRestart", 0x01020CC0u32, move p_66)
@@ -802,7 +809,7 @@ pub fn build_player_state_net_cache() -> ClassNetCache {
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_shooter_character_layout() -> RepLayout {
     let l = RepLayout.new("ShooterCharacter")
-    add_stock_actor_base_1_to_16(mut l)
+    add_stock_character_base_1_to_16(mut l)
     l.add(17u16, "PlayerState", .Object, .None)
     l.add(18u16, "RemoteViewPitch", .Byte, .SkipOwner)
     l.add(19u16, "Controller", .Object, .None)
@@ -940,7 +947,7 @@ pub fn build_shooter_character_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_dino_character_layout() -> RepLayout {
     let l = RepLayout.new("PrimalDinoCharacter")
-    add_stock_actor_base_1_to_16(mut l)
+    add_stock_character_base_1_to_16(mut l)
     l.add(17u16, "PlayerState", .Object, .None)
     l.add(18u16, "RemoteViewPitch", .Byte, .SkipOwner)
     l.add(19u16, "Controller", .Object, .None)
@@ -1023,6 +1030,7 @@ pub fn build_dino_character_layout() -> RepLayout {
     l.add(96u16, "bIsImprinting", .Bool, .None)
     l.add(97u16, "BabyGestationProgress", .Float, .None)
     l.add(98u16, "BabyAge", .Float, .None)
+    l.starts_as(.Float { v: 1.0f32 })
     l.add(99u16, "ColorSetIndices", .Byte, .None)
     l.add(100u16, "ColorSetIndices[1]", .Byte, .None)
     l.add(101u16, "ColorSetIndices[2]", .Byte, .None)
@@ -1042,6 +1050,7 @@ pub fn build_dino_character_layout() -> RepLayout {
     l.add(115u16, "DinoID1", .UInt32, .InitialOnly)
     l.add(116u16, "DinoID2", .UInt32, .InitialOnly)
     l.add(117u16, "TamedAggressionLevel", .Int32, .InitialOnly)
+    l.starts_as(.Int32 { v: 3i32 })
     l.add(118u16, "LastInAllyRangeTime", .Double, .InitialOnly)
     l.add(119u16, "AttackMyTargetForPlayerController", .Object, .None)
     l.add(120u16, "SaddleStruct.Saddle", .Object, .None)
@@ -1056,6 +1065,7 @@ pub fn build_dino_character_layout() -> RepLayout {
     l.add(129u16, "MatingWithDino", .Object, .None)
     l.add(130u16, "GangCount", .Int32, .None)
     l.add(131u16, "WildRandomScale", .Float, .None)
+    l.starts_as(.Float { v: 1.0f32 })
     l.add(132u16, "bAllowPublicSeating", .Bool, .None)
     l.add(133u16, "TribeGroupPetOrderingRank", .Byte, .InitialOnly)
     l.add(134u16, "TribeGroupPetRidingRank", .Byte, .None)
@@ -1111,7 +1121,9 @@ pub fn build_dino_character_net_cache() -> ClassNetCache {
 pub fn build_status_component_layout() -> RepLayout {
     let l = RepLayout.new("PrimalCharacterStatusComponent")
     l.add(1u16, "bIsActive", .Bool, .None)
+    l.starts_as(.Bool { v: true })
     l.add(2u16, "bReplicates", .Bool, .None)
+    l.starts_as(.Bool { v: true })
     l.add(3u16, "MaxStatusValues", .Float, .None)
     l.add(4u16, "MaxStatusValues[1]", .Float, .None)
     l.add(5u16, "MaxStatusValues[2]", .Float, .None)
@@ -1302,16 +1314,6 @@ pub fn build_initial_movement_component_values(layout: RepLayout) -> Vec<RepProp
     vals
 }
 
-/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalInventoryComponent` (3 handles).
-/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
-pub fn build_inventory_component_layout() -> RepLayout {
-    let l = RepLayout.new("PrimalInventoryComponent")
-    l.add(1u16, "bIsActive", .Bool, .None)
-    l.add(2u16, "bReplicates", .Bool, .None)
-    l.add(3u16, "MaxInventoryWeight", .Float, .None)
-    l
-}
-
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.PrimalInventoryComponent` (FieldsBase=2, MaxIndex=16, Checksum=0xDDCE3932).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_inventory_component_net_cache() -> ClassNetCache {
@@ -1340,15 +1342,6 @@ pub fn build_inventory_component_net_cache() -> ClassNetCache {
     p_12.push(RpcParamDef { name: "AmountToSplit", ty: .Int32 })
     c.add_rpc(12u32, "ServerSplitItemStack", 0x00220CC0u32, move p_12)
     c
-}
-
-/// Full stock v361.7 `FRepLayout` for `/Script/Engine.CharacterMovementComponent` (2 handles).
-/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
-pub fn build_character_movement_layout() -> RepLayout {
-    let l = RepLayout.new("CharacterMovementComponent")
-    l.add(1u16, "bIsActive", .Bool, .None)
-    l.add(2u16, "bReplicates", .Bool, .None)
-    l
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/Engine.CharacterMovementComponent` (FieldsBase=2, MaxIndex=16, Checksum=0x59DFBDA6).

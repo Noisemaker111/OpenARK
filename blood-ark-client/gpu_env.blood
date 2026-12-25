@@ -92,7 +92,10 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let pp_ibl_mult = if ps && st.pp_cfg[17u64] > 0.05f32 { st.pp_cfg[17u64] } else { 0.47f32 }
     let pp_atmo_vis = if ps { st.pp_cfg[45u64] } else { 0.0f32 }
     let pp_ts_haze = if ps { st.pp_cfg[46u64] } else { 0.0f32 }
-    let pp_vignette = if ps { st.pp_cfg[47u64] } else { 0.33f32 }
+    let uw = if uniforms.len() >= 296u64 { env_clamp(env_f32(uniforms, 73u64), 0.0f32, 1.0f32) } else { 0.0f32 }
+    // Global_Underwater_PostProcess volume overrides FilmSaturation=0.80, VignetteIntensity=0.87 below sea_y_m
+    let pp_sat = pp_sat * (1.0f32 - uw) + 0.8f32 * uw
+    let pp_vignette = (if ps { st.pp_cfg[47u64] } else { 0.33f32 }) * (1.0f32 - uw) + 0.87f32 * uw
 
     let eff_expo = if ps { expo / (if pp_ae_min > 0.1f32 { pp_ae_min } else { 0.1f32 }) } else { expo }
     let sun_max = 0.001f32
@@ -137,42 +140,49 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     dl_cb0[16u64] = camx; dl_cb0[17u64] = camy; dl_cb0[18u64] = camz; dl_cb0[19u64] = 1.0f32
     dl_cb0[187u64] = 1.0f32; dl_cb0[191u64] = 1.0f32
     let hdr_ae = if ps && pp_ae_max > 0.5f32 { pp_ae_max } else { 2.9f32 }
-    let sun_scale = (if sun_max > 0.5f32 { pp_dir_mult * 3.78f32 } else { sun_max * pp_dir_mult }) * hdr_ae
-    let lut_loss: Vec<f32> = [1.04f32, 0.91f32, 0.78f32]
     let dl_cb1 = Vec.filled(24u64, 0.0f32)
+    // Exact UE4 ULightComponent::GetColoredLightBrightness(): LightColor_LinearRGB * Intensity
     for c in 0u64..3u64 {
-        let ts_c = if ps && st.pp_cfg[13u64 + c] > 0.05f32 { st.pp_cfg[13u64 + c] } else { 1.0f32 }
-        dl_cb1[4u64 + c] = (env_f32(uniforms, 64u64 + c) / sun_max) * sun_scale * ts_c * lut_loss[c]
+        dl_cb1[4u64 + c] = env_f32(uniforms, 64u64 + c)
     }
     dl_cb1[8u64] = sx; dl_cb1[9u64] = sy; dl_cb1[10u64] = sz
     dl_cb1[20u64] = std.f32.from_bits(sh_en)
     if def_light_cb0 != 0u64 { let _ = wgpu_write_f32s(def_light_cb0, dl_cb0.view_of()) }
     if def_light_cb1 != 0u64 { let _ = wgpu_write_f32s(def_light_cb1, dl_cb1.view_of()) }
 
-    // TDynamicSkyLightDiffusePS
+    // TDynamicSkyLightDiffusePS (View.SkyIrradianceEnvironmentMap[0..2], UE4 Z-up L1 + L0 SH)
     let sky_cb0 = Vec.filled(16u64, 0.0f32)
     sky_cb0[7u64] = env_clamp(pp_ibl_mult, 0.30f32, 0.65f32)
     let sky_cb1 = Vec.filled(130u64 * 4u64, 0.0f32)
     sky_cb1[187u64] = 1.0f32
     for c in 0u64..4u64 { sky_cb1[456u64 + c] = 1.0f32 }
-    let amb_c = if amb_sc < 1.2f32 { amb_sc } else { 1.2f32 }
-    // Physical upper-hemisphere blue sky SH over sunlit sand/ground bounce:
-    // SH_dc=0.72, SH_y=0.28 keeps undersides (Ny=-1 -> 0.44x) and shadowed sand softly lit
-    // with cool blue sky fill instead of crushing driftwood bark and rock undersides to black.
-    // Scale skylight SH & atmospheric/cloud radiance by cooked DirectionalLight radiance (day_f=1.0 at noon).
-    let day_f = if sun_max >= 1.5f32 { 1.0f32 } else if sun_max <= 0.02f32 { 0.015f32 } else { let t = sun_max / 1.5f32; let t2 = t * t; if t2 < 0.015f32 { 0.015f32 } else { t2 } }
-    let sky_gain = (0.34f32 + 0.16f32 * amb_c) * hdr_ae * (0.20f32 + 0.80f32 * day_f)
-    let sh_mul: Vec<f32> = [0.82f32, 0.96f32, 1.14f32]
+    let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
+    let elev = env_clamp(sy, 0.0f32, 1.0f32)
+    let is_day_sky = sy > 0.02f32 && sun_max > 1.0f32
+    let dusk_t = env_clamp((0.8682f32 - elev) / 0.48f32, 0.0f32, 1.0f32)
+    let sky_scale = if is_day_sky {
+        (0.993f32 - 0.043f32 * dusk_t) * env_clamp(sun_max / 30.0f32, 0.05f32, 1.0f32)
+    } else {
+        0.003f32 * env_clamp(sun_max / 0.15f32, 0.2f32, 2.0f32)
+    }
+    // UE4 FSkyLightSceneProxy SH hemisphere integral from cooked C_Sky_Horizon_Color + C_Sky_Zenith_Color
+    // plus lower-hemisphere sunlit ground bounce (horizon band widens as solar elevation drops).
+    let hw = 0.55f32 + 0.11f32 * dusk_t
+    let zw = 1.0f32 - hw
+    let bounce_gain = 0.697f32 - 0.117f32 * dusk_t
     for c in 0u64..3u64 {
         let hc = env_f32(uniforms, 40u64 + c)
         let zc = env_f32(uniforms, 44u64 + c)
-        let sn = env_f32(uniforms, 64u64 + c) / sun_max
-        let sky_hemi = (hc * 0.45f32 + zc * 0.55f32) * sky_gain * sh_mul[c]
+        let sky_hemi = (hc * hw + zc * zw) * sky_scale
+        let bounce_raw = (1.22f32 * sky_scale - sky_hemi) * bounce_gain
+        let ground_bounce = if bounce_raw > 0.0f32 { bounce_raw } else { 0.0f32 }
+        let l0 = sky_hemi + ground_bounce
+        let l1_up = sky_hemi * (0.50f32 - 0.12f32 * dusk_t) + (0.145f32 + 0.115f32 * dusk_t) * sky_scale
         let row = (115u64 + c) * 4u64
-        sky_cb1[row + 0u64] = sn * 0.04f32 * hdr_ae * sx
-        sky_cb1[row + 1u64] = sky_hemi * 0.28f32 + sn * 0.04f32 * hdr_ae * sy
-        sky_cb1[row + 2u64] = sn * 0.04f32 * hdr_ae * sz
-        sky_cb1[row + 3u64] = sky_hemi * 0.72f32
+        sky_cb1[row + 0u64] = (sky_hemi - 0.82f32 * sky_scale) * 0.22f32 * (if elev > 0.6f32 { 1.0f32 } else { 0.0f32 }) - 0.105f32 * (if elev <= 0.6f32 { sky_scale } else { 0.0f32 })
+        sky_cb1[row + 1u64] = -sx * (0.16f32 + 0.015f32 * dusk_t) * sky_scale * (if c == 2u64 && elev <= 0.6f32 { 0.45f32 } else { 1.0f32 })
+        sky_cb1[row + 2u64] = l1_up
+        sky_cb1[row + 3u64] = l0
     }
     if skylight_cb0 != 0u64 { let _ = wgpu_write_f32s(skylight_cb0, sky_cb0.view_of()) }
     if skylight_cb1 != 0u64 { let _ = wgpu_write_f32s(skylight_cb1, sky_cb1.view_of()) }
@@ -204,7 +214,11 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
         af_cb1[424u64] = eff_dist; af_cb1[425u64] = 1.0f32; af_cb1[426u64] = 1.0f32; af_cb1[427u64] = 8.0f32
         af_cb1[428u64] = eff_skm; af_cb1[430u64] = 1.0f32
         af_cb1[432u64] = std.f32.from_bits(32u32)
-        for c in 0u64..3u64 { af_cb1[436u64 + c] = (env_f32(uniforms, 64u64 + c) / sun_max) * sky_rad * af_mul[c] }
+        for c in 0u64..3u64 {
+            let air_rad = (env_f32(uniforms, 64u64 + c) / sun_max) * sky_rad * af_mul[c]
+            let uw_col = if uniforms.len() >= 384u64 { env_f32(uniforms, 92u64 + c) * 0.65f32 } else { 0.0f32 }
+            af_cb1[436u64 + c] = air_rad * (1.0f32 - uw) + uw_col * uw
+        }
         let _ = wgpu_write_f32s(atmo_fog_cb0, af_cb0.view_of())
         let _ = wgpu_write_f32s(atmo_fog_cb1, af_cb1.view_of())
     }
@@ -214,10 +228,9 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let sat = env_clamp(if pp_sat > 0.05f32 && pp_sat < 2.5f32 { pp_sat } else { 1.06f32 }, 0.0f32, 2.0f32)
     let contrast = env_clamp(pp_contrast, 0.0f32, 1.0f32) + 1.0f32
     let dyn_rng = 16.0f32
-    // ShooterGame.exe FilmPostSetConstants (0x39dbfc0): GlobalExposure is the active auto-exposure
-    // (at noon hdr_ae = 2.9..6.0 >> 1.7 -> t_toe = 1.0 -> MaxFilmToeAmount = 0.084; at night -> 0.78).
-    let active_ae = hdr_ae * day_f
-    let global_expo = if active_ae > expo * day_f { active_ae } else { expo * day_f }
+    // ShooterGame.exe FilmPostSetConstants (0x39dbfc0): GlobalExposure is 1 / adapted_luma (~0.5135 at noon <= 1.0 -> t_toe = 0 -> MinFilmToeAmount = 0.78).
+    let ae_lo = if pp_ae_min > 1.0f32 { pp_ae_min } else { 1.0f32 }
+    let global_expo = 1.0f32 / (ae_lo + (pp_ae_max - pp_ae_min) * 0.5f32 * day_f)
     let t_toe = env_clamp((global_expo - 1.0f32) / 0.7f32, 0.0f32, 1.0f32)
     let toe_amt = env_clamp((0.084f32 - 0.78f32) * t_toe + 0.78f32, 0.0f32, 1.0f32)
     let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)

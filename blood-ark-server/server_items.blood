@@ -74,7 +74,7 @@ fn ArkServer.open_weapon(mut srv: ArkServer, pi: u64, weapon_item_kind: u16, ass
     let w_vals = srv.layout_weapon.default_values()
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bHidden", .Bool { v: false })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "Role", .Byte { v: 3u8 })
-    let _ = srv.layout_weapon.set_by_name(mut w_vals, "RemoteRole", .Byte { v: 2u8 })
+    let _ = srv.layout_weapon.set_by_name(mut w_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "Owner", .Object { v: char_guid })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "Instigator", .Object { v: char_guid })

@@ -122,10 +122,10 @@ pub fn gc_build_ortho_light_vp(cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: 
 /// @derived FDeferredShadingSceneRenderer::RenderProjectors, FRCPassPostProcessAmbientOcclusion::Process
 pub fn gc_update_csm_and_ssao_cbs(
     u_f: [f32], width: u32, height: u32, pp_ao_int: f32,
-    sp_cb0_0: u64, sp_cb0_1: u64, sp_cb0_2: u64, sp_cb1: u64,
+    sp_cb0_0: u64, sp_cb0_1: u64, sp_cb0_2: u64, sp_cb0_3: u64, sp_cb1: u64,
     ssao_setup_cb0: u64, ssao_setup_cb1: u64, ssao_cb0: u64, ssao_cb1: u64, basepass_ao_cb0: u64,
 ) -> Vec<CFrustum> needs { WgpuFfi } {
-    let frusts: Vec<CFrustum> = [cfrustum_empty(), cfrustum_empty(), cfrustum_empty()]
+    let frusts: Vec<CFrustum> = [cfrustum_empty(), cfrustum_empty(), cfrustum_empty(), cfrustum_empty()]
     if u_f.len() < 72u64 { return frusts }
     let camx = u_f[32u64]; let camy = u_f[33u64]; let camz = u_f[34u64]
     let sx = u_f[36u64]; let sy = u_f[37u64]; let sz = u_f[38u64]
@@ -160,13 +160,13 @@ pub fn gc_update_csm_and_ssao_cbs(
         if ul > 0.00001f32 { c_up_x = ux / ul; c_up_y = uy / ul; c_up_z = uz / ul }
     }
 
-    let c_rad = [28.0f32, 95.0f32, 260.0f32]
-    let c_fwd_d = [14.0f32, 52.0f32, 135.0f32]
-    let c_bias = [0.0012f32, 0.0018f32, 0.0024f32]
-    let c_depth = [260.0f32, 380.0f32, 520.0f32]
-    let c_cbs = [sp_cb0_0, sp_cb0_1, sp_cb0_2]
+    let c_rad = [28.0f32, 95.0f32, 260.0f32, 520.0f32]
+    let c_fwd_d = [14.0f32, 52.0f32, 135.0f32, 270.0f32]
+    let c_bias = [0.0012f32, 0.0018f32, 0.0024f32, 0.0032f32]
+    let c_depth = [260.0f32, 380.0f32, 520.0f32, 720.0f32]
+    let c_cbs = [sp_cb0_0, sp_cb0_1, sp_cb0_2, sp_cb0_3]
     let c_vps: Vec<Vec<f32>> = []
-    for ci in 0u64..3u64 {
+    for ci in 0u64..4u64 {
         let vp = gc_build_ortho_light_vp(
             camx + c_fwd_x * c_fwd_d[ci], camy + c_fwd_y * c_fwd_d[ci], camz + c_fwd_z * c_fwd_d[ci],
             sx, sy, sz, c_rad[ci], c_depth[ci],
@@ -195,7 +195,7 @@ pub fn gc_update_csm_and_ssao_cbs(
         cb1[170u64] = 1.0f32 / fw; cb1[171u64] = 1.0f32 / fh
         let _ = wgpu_write_f32s(sp_cb1, cb1.view_of())
 
-        for ci in 0u64..3u64 {
+        for ci in 0u64..4u64 {
             if c_cbs[ci] == 0u64 { continue }
             let cb0 = Vec.filled(32u64 * 4u64, 0.0f32)
             let cv = c_vps[ci].view_of()

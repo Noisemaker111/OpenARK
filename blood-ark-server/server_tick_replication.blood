@@ -241,6 +241,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         // 3. Other survivors.
         srv.replicate_other_players(pi)
         srv.replicate_sleepers(pi)
+        srv.delete_level_scripts(pi)
         srv.replicate_mod_actors(pi)
         srv.replicate_observed_actors(pi)
         srv.replicate_remains(pi)

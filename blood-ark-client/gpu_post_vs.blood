@@ -329,6 +329,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         p_h[24u64] = pv_make_fs_pipe(pl, st.sp_vs_shader, "vs_shproj_dxbc", shproj_ps, "fs_shproj_dxbc", 16u32, 1u32, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_RG, true, WGPU_BLEND_MIN, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_MIN, WGPU_BF_ONE, WGPU_BF_ONE)
         for ci in 0u64..3u64 { p_h[25u64 + ci] = WgpuFfi.create_buffer(32u64 * 16u64, cu) }
         p_h[28u64] = WgpuFfi.create_buffer(43u64 * 16u64, cu)
+        p_h[43u64] = WgpuFfi.create_buffer(32u64 * 16u64, cu)
     }
     if def_light_ps != 0u64 && st.dl_vs_shader != 0u64 {
         let b = std.bytes.Bytes.with_capacity(18u64 * 24u64)
@@ -363,7 +364,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         p_h[37u64] = bgl; p_h[38u64] = pv_make_fs_pipe(pl, st.vs_shader, "vs_tm_dxbc", tonemap_ps, "fs_tm_dxbc", 32u32, 2u32, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
         let pd = std.bytes.Bytes.with_capacity(180u64)
         wgpu_rpipe_push_hdr(mut pd, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
-            true, WGPU_FMT_DEPTH24_PLUS, false, WGPU_CMP_GREATER, 0i32, 0.0f32, 1u32, 1u32, true)
+            true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, false, WGPU_CMP_GREATER, 0i32, 0.0f32, 1u32, 1u32, true)
         pd.push_u32_le(32u32); pd.push_u32_le(WGPU_STEP_VERTEX); pd.push_u32_le(2u32)
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(0u32); pd.push_u32_le(0u32)
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(16u32); pd.push_u32_le(1u32)
@@ -394,7 +395,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     vp.push_u64_le(st.vs_bg0); vp.push_u64_le(st.vs_bg1); vp.push_u64_le(st.vs_bg_one)
     vp.push_u64_le(st.dl_vs_bg); vp.push_u64_le(st.atmo_vs_bg); vp.push_u64_le(st.sp_vs_bg)
     vp.push_u64_le(st.lut_vs_bg); vp.push_u64_le(st.fxaa_vs_bg)
-    for i in 0u64..43u64 { vp.push_u64_le(p_h[i]) }
+    for i in 0u64..44u64 { vp.push_u64_le(p_h[i]) }
     let _ = ArkWgpuHost.set_post_vs_pass(vp.view_of())
     st
 }

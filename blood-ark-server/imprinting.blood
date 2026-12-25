@@ -133,7 +133,7 @@ pub fn ArkServer.step_care_walks(mut srv: ArkServer) {
         let next = srv.metadata[di].care.next_cuddle
         let lead = srv.gameplay.follow_target_idx[di]
         if next <= 0.0 || next >= now || lead < 0i32 || lead.to_u64() >= srv.metadata.len() { continue }
-        if player_data_id(srv.metadata[lead.to_u64()].steam_id).to_u64() != srv.metadata[di].care.imprinter_id { continue }
+        if srv.survivor_id(srv.metadata[lead.to_u64()].steam_id).to_u64() != srv.metadata[di].care.imprinter_id { continue }
         let gone = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di]).sub(srv.metadata[di].care.walk_from)
         if gone.len_sq() > CUDDLE_WALK_CM * CUDDLE_WALK_CM { srv.raise_imprint(di) }
     }

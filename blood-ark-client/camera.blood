@@ -573,6 +573,7 @@ pub struct MapSkySettings {
     pub matinee_sun_x: f32
     pub matinee_sun_y: f32
     pub matinee_sun_z: f32
+    pub raw_sun_intensity: f32
     pub dir_color_r: f32
     pub dir_color_g: f32
     pub dir_color_b: f32
@@ -630,6 +631,7 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         matinee_sun_x: 0.5f32,
         matinee_sun_y: 0.866f32,
         matinee_sun_z: 0.0f32,
+        raw_sun_intensity: 30.0f32,
         dir_color_r: 1.0f32,
         dir_color_g: 1.0f32,
         dir_color_b: 1.0f32,
@@ -649,6 +651,7 @@ pub fn apply_day_cycle_into(mut ms: MapSkySettings, seekfree_root: str, time_of_
         ms.matinee_sun_z = dc.sun_dir.z
     }
     ms.sun_intensity = dc.dir_intensity
+    ms.raw_sun_intensity = dc.raw_dir_intensity
     ms.dir_color_r = dc.dir_color_r
     ms.dir_color_g = dc.dir_color_g
     ms.dir_color_b = dc.dir_color_b
@@ -1136,9 +1139,9 @@ pub fn SkyParams.from_map_settings(ms: MapSkySettings, time_of_day_hours: f32, t
     let zr = if ms.has_curves { ms.curve_zenith_r } else { ms.scatter_r * rad_scale * ms.fog_inscatter_r }
     let zg = if ms.has_curves { ms.curve_zenith_g } else { ms.scatter_g * rad_scale * ms.fog_inscatter_g }
     let zb = if ms.has_curves { ms.curve_zenith_b } else { ms.scatter_b * rad_scale * ms.fog_inscatter_b }
-    let sr = if ms.has_matinee_sun { ms.dir_color_r * ms.loss_r * rad_scale } else { ms.loss_r * rad_scale }
-    let sg = if ms.has_matinee_sun { ms.dir_color_g * ms.loss_g * rad_scale } else { ms.loss_g * rad_scale }
-    let sb = if ms.has_matinee_sun { ms.dir_color_b * ms.loss_b * rad_scale } else { ms.loss_b * rad_scale }
+    let sr = if ms.has_matinee_sun { ms.dir_color_r * ms.raw_sun_intensity } else { ms.loss_r * rad_scale }
+    let sg = if ms.has_matinee_sun { ms.dir_color_g * ms.raw_sun_intensity } else { ms.loss_g * rad_scale }
+    let sb = if ms.has_matinee_sun { ms.dir_color_b * ms.raw_sun_intensity } else { ms.loss_b * rad_scale }
     SkyParams {
         sun_dir,
         time_sec,

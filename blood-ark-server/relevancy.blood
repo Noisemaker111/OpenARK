@@ -79,6 +79,8 @@ pub struct PeerView {
     pub sleepers: Vec<SeenSleeper>
     /// How many of the server's mod actors this client has been given.
     pub mod_actors: u64
+    /// It has been told to delete the level scripts the server keeps to itself.
+    pub level_scripts_told: bool
     pub foliage: Vec<FoliageChannel>
     /// Level weather actors this client has a channel on.
     pub weather: Vec<WeatherChannel>
@@ -108,6 +110,7 @@ pub fn PeerView.new() -> PeerView {
         players: Vec.new<ActorChannel>(),
         sleepers: Vec.new<SeenSleeper>(),
         mod_actors: 0u64,
+        level_scripts_told: false,
         foliage: Vec.new<FoliageChannel>(),
         weather: Vec.new<WeatherChannel>(),
         remains: Vec.new<SeenRemains>(),
@@ -312,7 +315,7 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
     ""
 }
 
-/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) and `bServerHasBaseComponent` (handle 27)
+/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23)
 /// for a grounded dino standing on a cooked `ULandscapeHeightfieldCollisionComponent` tile.
 /// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00)
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
@@ -324,7 +327,6 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
         Guid.zero(),
     )
     let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.bServerHasBaseComponent", .Bool { v: true })
 }
 
 /// Sets persistent dino identity, rotation, paint, and upload metadata properties on `d_vals`

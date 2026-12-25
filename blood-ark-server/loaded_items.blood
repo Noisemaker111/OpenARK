@@ -60,14 +60,19 @@ pub fn SurvivalItemGuidRegistry.loaded_class_names(reg: SurvivalItemGuidRegistry
 /// The most durability an item of `kind` with `roll` holds.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10)
 pub fn SurvivalItemGuidRegistry.full_durability(reg: SurvivalItemGuidRegistry, kind: u16, roll: ItemRoll) -> f32 {
-    if kind <= MAX_ITEM_KIND { return item_rolled_durability(kind, roll) }
+    if kind <= MAX_ITEM_KIND {
+        return match reg.cooked_full.lookup(kind) {
+            .Some(rule) => rule.modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()])
+            .None => item_rolled_durability(kind, roll)
+        }
+    }
     let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
     if i < reg.loaded.len() { reg.loaded[i].durability.modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()]) } else { 0.0f32 }
 }
 
 /// `ItemStatInfos[2]` down the class chain; the native durability stat starts at 100.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemStatInfos, FItemStatInfo::GetItemStatModifier (0x00837db0)
-priv fn read_durability_rule(roots: ArkMapRoots, package: str) -> StatRule needs { std.sys.Fs } {
+fn read_durability_rule(roots: ArkMapRoots, package: str) -> StatRule needs { std.sys.Fs } {
     let names: [str; 4] = ["InitialValueConstant", "RandomizerRangeMultiplier", "StateModifierScale", "AbsoluteMaxValue"]
     let values: [f32; 4] = [100.0f32, 0.0f32, 1.0f32, 0.0f32]
     let found = [false, false, false, false]
@@ -313,6 +318,20 @@ pub fn take_item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, Option
     (rest, .Some(ItemExtras { custom_id, description, data: move data }))
 }
 
+/// A name as the wire carries it: `Items_0` is `Items` and the number 1. A number with a leading zero stays text.
+/// @derived ShooterGameServer.pdb FName::Init splits a trailing _<number>, NAME_EXTERNAL_TO_INTERNAL
+fn numbered_name(name: str) -> NetName {
+    let at = name.len()
+    while at > 0u64 && name.byte(at - 1u64) >= 48u8 && name.byte(at - 1u64) <= 57u8 { at -= 1u64 }
+    let digits = name.len() - at
+    if digits == 0u64 || digits > 9u64 || at < 2u64 || name.byte(at - 1u64) != 95u8 || (digits > 1u64 && name.byte(at) == 48u8) {
+        return .Dynamic { text: name.clone(), number: 0i32 }
+    }
+    let n = 0i32
+    for i in at..name.len() { n = n * 10i32 + (name.byte(i) - 48u8).to_u32().to_i32() }
+    .Dynamic { text: name[0u64..at - 1u64].clone(), number: n + 1i32 }
+}
+
 /// @derived ShooterGameServer.pdb operator<<(FArchive&, FCustomItemData&) (0x007a2df0): a bit for each part that is not empty
 pub fn write_custom_records(data: Vec<CustomRecord>, mut w: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) {
     w.write_u32(data.len().to_u32())
@@ -327,7 +346,7 @@ pub fn write_custom_records(data: Vec<CustomRecord>, mut w: BitWriter, mut pm: P
         if !d.names.is_empty() { bits = bits | 32u64 }
         if !d.doubles.is_empty() { bits = bits | 64u64 }
         w.write_u64_bits(bits, 7u64)
-        if !d.name.is_empty() { w.write_net_name(.Dynamic { text: d.name.clone(), number: 0i32 }) }
+        if !d.name.is_empty() { w.write_net_name(numbered_name(d.name)) }
         if !d.strings.is_empty() {
             w.write_u32(d.strings.len().to_u32())
             for k in 0..d.strings.len() { w.write_fstring(d.strings[k]) }
@@ -346,7 +365,7 @@ pub fn write_custom_records(data: Vec<CustomRecord>, mut w: BitWriter, mut pm: P
         }
         if !d.names.is_empty() {
             w.write_u32(d.names.len().to_u32())
-            for k in 0..d.names.len() { w.write_net_name(.Dynamic { text: d.names[k].clone(), number: 0i32 }) }
+            for k in 0..d.names.len() { w.write_net_name(numbered_name(d.names[k])) }
         }
         if !d.doubles.is_empty() {
             w.write_u32(d.doubles.len().to_u32())

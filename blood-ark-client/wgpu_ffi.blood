@@ -4,13 +4,18 @@ namespace blood_ark_client
 
 // ---- WebGPU Texture Formats (exact webgpu.h values) ----
 pub const WGPU_FMT_UNDEFINED: u32 = 0x00u32
+pub const WGPU_FMT_R16_FLOAT: u32 = 0x09u32
 pub const WGPU_FMT_R32_FLOAT: u32 = 0x0Eu32
 pub const WGPU_FMT_RGBA8_UNORM: u32 = 0x16u32
 pub const WGPU_FMT_RGBA8_UNORM_SRGB: u32 = 0x17u32
 pub const WGPU_FMT_BGRA8_UNORM: u32 = 0x1Bu32
+pub const WGPU_FMT_RGB10A2_UNORM: u32 = 0x1Eu32
+pub const WGPU_FMT_RG11B10_UFLOAT: u32 = 0x1Fu32
 pub const WGPU_FMT_RGBA16_FLOAT: u32 = 0x28u32
+pub const WGPU_FMT_DEPTH16_UNORM: u32 = 0x2Du32
 pub const WGPU_FMT_DEPTH24_PLUS: u32 = 0x2Eu32
 pub const WGPU_FMT_DEPTH32_FLOAT: u32 = 0x30u32
+pub const WGPU_FMT_DEPTH32_FLOAT_STENCIL8: u32 = 0x31u32
 pub const WGPU_FMT_BC1_RGBA_UNORM: u32 = 0x32u32
 pub const WGPU_FMT_BC1_RGBA_UNORM_SRGB: u32 = 0x33u32
 pub const WGPU_FMT_BC3_RGBA_UNORM: u32 = 0x36u32
@@ -45,6 +50,7 @@ pub const WGPU_VDIM_2D: u32 = 2u32
 pub const WGPU_VDIM_CUBE: u32 = 4u32
 pub const WGPU_VDIM_3D: u32 = 6u32
 pub const WGPU_ASPECT_ALL: u32 = 1u32
+pub const WGPU_ASPECT_DEPTH_ONLY: u32 = 3u32
 
 pub const WGPU_ADDR_CLAMP: u32 = 1u32
 pub const WGPU_ADDR_REPEAT: u32 = 2u32

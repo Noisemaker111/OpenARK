@@ -1,48 +1,43 @@
 {
   "client": "OpenARK client",
-  "matched": 33,
-  "total": 182,
+  "matched": 48,
+  "total": 169,
   "families": {
     "render_targets": {
       "matched": 0,
       "total": 13
     },
     "render_passes": {
-      "matched": 0,
+      "matched": 1,
       "total": 25
     },
     "shader_cbuffers": {
       "matched": 4,
-      "total": 46
+      "total": 41
     },
     "scene_geometry": {
       "matched": 19,
-      "total": 38
+      "total": 32
     },
     "visual_parity": {
-      "matched": 5,
-      "total": 14
+      "matched": 6,
+      "total": 12
     },
     "ui_hud": {
       "matched": 0,
       "total": 2
     },
     "cross_scene": {
-      "matched": 0,
+      "matched": 1,
       "total": 8
     },
     "heldout": {
-      "matched": 5,
+      "matched": 17,
       "total": 36
     }
   },
   "matching_features": [
-    "shader_cbuffers.home.sun_dir",
-    "scene_geometry.home.clean_1080p_render",
-    "scene_geometry.home.main_draw_density",
-    "scene_geometry.home.shadow_draw_density",
-    "scene_geometry.home.triangle_density",
-    "scene_geometry.home.instanced_props",
+    "render_passes.lut_blender",
     "shader_cbuffers.jungle.sun_dir",
     "scene_geometry.jungle.clean_1080p_render",
     "scene_geometry.jungle.shadow_draw_density",
@@ -57,6 +52,13 @@
     "scene_geometry.creatures.instanced_props",
     "visual_parity.creatures.pixel_correlation",
     "visual_parity.creatures.pixel_color_mae",
+    "shader_cbuffers.snow.sun_dir",
+    "scene_geometry.snow.clean_1080p_render",
+    "scene_geometry.snow.main_draw_density",
+    "scene_geometry.snow.shadow_draw_density",
+    "scene_geometry.snow.triangle_density",
+    "scene_geometry.snow.instanced_props",
+    "visual_parity.snow.pixel_color_mae",
     "shader_cbuffers.big-base.sun_dir",
     "scene_geometry.big-base.clean_1080p_render",
     "scene_geometry.big-base.main_draw_density",
@@ -65,242 +67,250 @@
     "scene_geometry.big-base.instanced_props",
     "visual_parity.big-base.pixel_correlation",
     "visual_parity.big-base.pixel_color_mae",
+    "cross_scene.noon_vs_dusk_sun_elevation",
     "heldout.s0.sun_dir",
     "heldout.s0.clean_1080p_render",
     "heldout.s0.shadow_draw_density",
     "heldout.s0.triangle_density",
-    "heldout.s0.instanced_props"
+    "heldout.s0.instanced_props",
+    "heldout.s1.sun_dir",
+    "heldout.s1.clean_1080p_render",
+    "heldout.s1.main_draw_density",
+    "heldout.s1.shadow_draw_density",
+    "heldout.s1.triangle_density",
+    "heldout.s1.instanced_props",
+    "heldout.s2.sun_dir",
+    "heldout.s2.clean_1080p_render",
+    "heldout.s2.main_draw_density",
+    "heldout.s2.shadow_draw_density",
+    "heldout.s2.triangle_density",
+    "heldout.s2.instanced_props"
   ],
   "failing_features": [
     {
       "id": "render_targets.resolution",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.scene_color_fmt",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.gbuf_a_normal_fmt",
       "family": "render_targets",
-      "detail": "home: client=RGBA8Unorm stock=DXGI_FORMAT_R10G10B10A2_UNORM"
+      "detail": "home-inventory: client=RGBA8Unorm stock=DXGI_FORMAT_R10G10B10A2_UNORM"
     },
     {
       "id": "render_targets.gbuf_b_spec_fmt",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.gbuf_c_basecolor_fmt",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.gbuf_d_roughness_fmt",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.gbuf_e_precomp_fmt",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.scene_depth_fmt",
       "family": "render_targets",
-      "detail": "home: client=Depth24Plus stock=DXGI_FORMAT_R32G8X24_TYPELESS"
+      "detail": "home-inventory: client=Depth24Plus stock=DXGI_FORMAT_R32G8X24_TYPELESS"
     },
     {
       "id": "render_targets.shadow_map_size",
       "family": "render_targets",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.shadow_map_fmt",
       "family": "render_targets",
-      "detail": "home: client=Depth32Float stock=DXGI_FORMAT_R16_TYPELESS"
+      "detail": "home-inventory: client=Depth32Float stock=DXGI_FORMAT_R16_TYPELESS"
     },
     {
       "id": "render_targets.shadow_cascades",
       "family": "render_targets",
-      "detail": "home: client=3 stock=4"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_targets.hzb_pyramid_rt",
       "family": "render_targets",
-      "detail": "home: client=undefined stock=DXGI_FORMAT_R16_FLOAT"
+      "detail": "home-inventory: client=undefined stock=DXGI_FORMAT_R16_FLOAT"
     },
     {
       "id": "render_targets.hdr_post_r11g11b10f",
       "family": "render_targets",
-      "detail": "home: client=undefined stock=DXGI_FORMAT_R11G11B10_FLOAT"
+      "detail": "home-inventory: client=undefined stock=DXGI_FORMAT_R11G11B10_FLOAT"
     },
     {
       "id": "render_passes.depth_prepass",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=1823"
+      "detail": "home-inventory: client=undefined stock_calls=762"
     },
     {
       "id": "render_passes.base_pass_gbuffer",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.hzb_build",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=8"
+      "detail": "home-inventory: client=undefined stock_calls=16"
     },
     {
       "id": "render_passes.gpu_particles",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=4"
+      "detail": "home-inventory: client=undefined stock_calls=6"
     },
     {
       "id": "render_passes.shadow_depth_csm",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.shadow_projection",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.distance_field_shadows",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=3"
+      "detail": "home-inventory: client=undefined stock_calls=3"
     },
     {
       "id": "render_passes.tiled_deferred_light",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=2"
+      "detail": "home-inventory: client=undefined stock_calls=2"
     },
     {
       "id": "render_passes.deferred_directional_light",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.skylight_diffuse",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.ssao",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.ssr",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.reflection_capture",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.subsurface_scattering",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=3"
+      "detail": "home-inventory: client=undefined stock_calls=6"
     },
     {
       "id": "render_passes.truesky_clouds",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=6"
+      "detail": "home-inventory: client=undefined stock_calls=6"
     },
     {
       "id": "render_passes.translucent_distortion",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=1"
+      "detail": "home-inventory: client=undefined stock_calls=1"
     },
     {
       "id": "render_passes.light_shafts",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=5"
+      "detail": "home-inventory: client=undefined stock_calls=5"
     },
     {
       "id": "render_passes.bokeh_dof",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=1"
+      "detail": "home-inventory: client=undefined stock_calls=1"
     },
     {
       "id": "render_passes.motion_blur",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=3"
+      "detail": "home-inventory: client=undefined stock_calls=3"
     },
     {
       "id": "render_passes.eye_adaptation",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.bloom",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.lens_flare",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
-    },
-    {
-      "id": "render_passes.lut_blender",
-      "family": "render_passes",
-      "detail": "snow: blocked(rc=4,png=png_missing,pix=png_missing,gpu=false)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.tonemap",
       "family": "render_passes",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "render_passes.temporal_aa",
       "family": "render_passes",
-      "detail": "home: client=undefined stock_calls=1"
+      "detail": "home-inventory: client=undefined stock_calls=1"
     },
     {
       "id": "shader_cbuffers.global.tonemap_sat",
       "family": "shader_cbuffers",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_vignette",
       "family": "shader_cbuffers",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_dirt",
       "family": "shader_cbuffers",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_bloom_int",
       "family": "shader_cbuffers",
-      "detail": "underwater: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4,gpu=true)"
+      "detail": "underwater: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_film_cm1",
       "family": "shader_cbuffers",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_film_ch3",
       "family": "shader_cbuffers",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_film_ch1",
       "family": "shader_cbuffers",
-      "detail": "home: client=0.70033205 stock=0.75"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.global.tonemap_film_ch2",
       "family": "shader_cbuffers",
-      "detail": "home: client=-0.22221696 stock=0.166"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "shader_cbuffers.underwater.tonemap_sat",
@@ -318,64 +328,29 @@
       "detail": "client=0.4 stock=0.4"
     },
     {
-      "id": "shader_cbuffers.home.sun_radiance_rgb",
-      "family": "shader_cbuffers",
-      "detail": "client=[153.31679,125.459175,88.704735] stock=[30,30,30]"
-    },
-    {
-      "id": "shader_cbuffers.home.sky_sh_l0_rgb",
-      "family": "shader_cbuffers",
-      "detail": "client=[0.73856467,1.2608894,2.3253958] stock=[0.9954,1.1018,1.1888]"
-    },
-    {
-      "id": "shader_cbuffers.home.sky_sh_l1_rgb",
-      "family": "shader_cbuffers",
-      "detail": "l2=[0.7518,0.9297,1.3494]"
-    },
-    {
-      "id": "shader_cbuffers.home.tonemap_film_toe",
-      "family": "shader_cbuffers",
-      "detail": "client=[0.16593489,2.0266175] stock=[0.0494,0.1449]"
-    },
-    {
-      "id": "visual_parity.home.pixel_correlation",
-      "family": "visual_parity",
-      "detail": "luma_ncc=0.1107 rgb_ncc=0.1630 min=0.50"
-    },
-    {
-      "id": "visual_parity.home.pixel_color_mae",
-      "family": "visual_parity",
-      "detail": "rgb_mae=57.4 max=45.0"
-    },
-    {
-      "id": "scene_geometry.home.placed_structures_drawn",
-      "family": "scene_geometry",
-      "detail": "client_structures=0"
-    },
-    {
       "id": "shader_cbuffers.home-night.sun_dir",
       "family": "shader_cbuffers",
-      "detail": "cos=0.99991 client=[0.4539913,0.8910061,3.819776e-7] stock_yup=[0.4417,0.8972,0] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "cos=0.99991 client=[0.4539913,0.8910061,3.819776e-7] stock_yup=[0.4417,0.8972,0] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "shader_cbuffers.home-night.sun_radiance_rgb",
       "family": "shader_cbuffers",
-      "detail": "client=[0.01547003,0.015034772,0.024266465] stock=[0.0607,0.0707,0.1482] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=[0.01547003,0.015034772,0.024266465] stock=[0.0607,0.0707,0.1482] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "shader_cbuffers.home-night.sky_sh_l0_rgb",
       "family": "shader_cbuffers",
-      "detail": "client=[0.0823667,0.14061773,0.2593343] stock=[0.003,0.003,0.0028] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=[0.0823667,0.14061773,0.2593343] stock=[0.003,0.003,0.0028] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "shader_cbuffers.home-night.sky_sh_l1_rgb",
       "family": "shader_cbuffers",
-      "detail": "l2=[0.0448,0.0688,0.1280] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "l2=[0.0448,0.0688,0.1280] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "shader_cbuffers.home-night.tonemap_film_toe",
       "family": "shader_cbuffers",
-      "detail": "client=[0.049395356,0.14489302] stock=[0.0494,0.1449] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=[0.049395356,0.14489302] stock=[0.0494,0.1449] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "scene_geometry.home-night.clean_1080p_render",
@@ -385,57 +360,57 @@
     {
       "id": "scene_geometry.home-night.main_draw_density",
       "family": "scene_geometry",
-      "detail": "client=185 min=140 (stock=931) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=185 min=140 (stock=931) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "scene_geometry.home-night.shadow_draw_density",
       "family": "scene_geometry",
-      "detail": "client=259 min=100 (stock=996) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=259 min=100 (stock=996) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "scene_geometry.home-night.triangle_density",
       "family": "scene_geometry",
-      "detail": "client=1913717 min=600814 (stock=4005426) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=1913717 min=600814 (stock=4005426) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "scene_geometry.home-night.instanced_props",
       "family": "scene_geometry",
-      "detail": "client=3505 min=242 (stock_inst=2421) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "client=3505 min=242 (stock_inst=2421) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "visual_parity.home-night.pixel_correlation",
       "family": "visual_parity",
-      "detail": "luma_ncc=0.0260 rgb_ncc=0.0288 min=0.50 [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "luma_ncc=0.0256 rgb_ncc=0.0285 min=0.50 [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "visual_parity.home-night.pixel_color_mae",
       "family": "visual_parity",
-      "detail": "rgb_mae=49.6 max=45.0 [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6 gpu=true]"
+      "detail": "rgb_mae=49.6 max=45.0 [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6 gpu=true]"
     },
     {
       "id": "shader_cbuffers.underwater.sun_dir",
       "family": "shader_cbuffers",
-      "detail": "cos=1.00000 client=[0.49733526,0.8675585,5.4496394e-7] stock_yup=[0.4961,0.8683,0] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "cos=1.00000 client=[0.49733526,0.8675585,5.4496394e-7] stock_yup=[0.4961,0.8683,0] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "shader_cbuffers.underwater.sun_radiance_rgb",
       "family": "shader_cbuffers",
-      "detail": "client=[153.31679,125.459175,88.704735] stock=[30,30,30] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=[153.31679,125.459175,88.704735] stock=[30,30,30] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "shader_cbuffers.underwater.sky_sh_l0_rgb",
       "family": "shader_cbuffers",
-      "detail": "client=[0.73856467,1.2608894,2.3253958] stock=[0.9954,1.1018,1.1888] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=[0.73856467,1.2608894,2.3253958] stock=[0.9954,1.1018,1.1888] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "shader_cbuffers.underwater.sky_sh_l1_rgb",
       "family": "shader_cbuffers",
-      "detail": "l2=[0.7518,0.9297,1.3494] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "l2=[0.7518,0.9297,1.3494] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "shader_cbuffers.underwater.tonemap_film_toe",
       "family": "shader_cbuffers",
-      "detail": "client=[0.16593489,2.0266175] stock=[0.0494,0.1449] [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=[0.16593489,2.0266175] stock=[0.0494,0.1449] [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "scene_geometry.underwater.clean_1080p_render",
@@ -445,32 +420,32 @@
     {
       "id": "scene_geometry.underwater.main_draw_density",
       "family": "scene_geometry",
-      "detail": "client=103 min=61 (stock=405) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=103 min=61 (stock=405) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "scene_geometry.underwater.shadow_draw_density",
       "family": "scene_geometry",
-      "detail": "client=108 min=46 (stock=461) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=108 min=46 (stock=461) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "scene_geometry.underwater.triangle_density",
       "family": "scene_geometry",
-      "detail": "client=619030 min=444182 (stock=2961215) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=619030 min=444182 (stock=2961215) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "scene_geometry.underwater.instanced_props",
       "family": "scene_geometry",
-      "detail": "client=774 min=89 (stock_inst=887) [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "client=774 min=89 (stock_inst=887) [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "visual_parity.underwater.pixel_correlation",
       "family": "visual_parity",
-      "detail": "luma_ncc=0.1636 rgb_ncc=0.1523 min=0.50 [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "luma_ncc=0.1636 rgb_ncc=0.1523 min=0.50 [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "visual_parity.underwater.pixel_color_mae",
       "family": "visual_parity",
-      "detail": "rgb_mae=131.4 max=45.0 [blocked: rc=0 png=ok pix=pixel_mismatch_ncc_0.164_rgbNcc_0.152_mae_131.4 gpu=true]"
+      "detail": "rgb_mae=131.4 max=45.0 [blocked: rc=0 png=ok pix=pixel_mismatch_hNcc_0.044_ncc_0.164_mae_131.4 gpu=true]"
     },
     {
       "id": "shader_cbuffers.jungle.sun_radiance_rgb",
@@ -528,64 +503,29 @@
       "detail": "client_dinos=0"
     },
     {
-      "id": "shader_cbuffers.snow.sun_dir",
-      "family": "shader_cbuffers",
-      "detail": "cos=-1.00000 client=undefined stock_yup=[-0.9219,0.3874,0] [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
-    },
-    {
       "id": "shader_cbuffers.snow.sun_radiance_rgb",
       "family": "shader_cbuffers",
-      "detail": "client=[] stock=[30,29.7418,29.7418] [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
+      "detail": "client=[153.31679,127.24167,95.56627] stock=[30,29.7418,29.7418]"
     },
     {
       "id": "shader_cbuffers.snow.sky_sh_l0_rgb",
       "family": "shader_cbuffers",
-      "detail": "client=[undefined,undefined,undefined] stock=[0.8314,0.9618,1.0568] [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
+      "detail": "client=[0.63729334,1.002922,1.959818] stock=[0.8314,0.9618,1.0568]"
     },
     {
       "id": "shader_cbuffers.snow.sky_sh_l1_rgb",
       "family": "shader_cbuffers",
-      "detail": "l2=[Infinity,Infinity,Infinity] [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
+      "detail": "l2=[0.4596,0.6016,0.9900]"
     },
     {
       "id": "shader_cbuffers.snow.tonemap_film_toe",
       "family": "shader_cbuffers",
-      "detail": "client=[undefined,undefined] stock=[0.0494,0.1449] [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
-    },
-    {
-      "id": "scene_geometry.snow.clean_1080p_render",
-      "family": "scene_geometry",
-      "detail": "rc=4 png=png_missing handwritten=0 wgpu_err=0"
-    },
-    {
-      "id": "scene_geometry.snow.main_draw_density",
-      "family": "scene_geometry",
-      "detail": "client=0 min=98 (stock=653) [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
-    },
-    {
-      "id": "scene_geometry.snow.shadow_draw_density",
-      "family": "scene_geometry",
-      "detail": "client=0 min=50 (stock=501) [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
-    },
-    {
-      "id": "scene_geometry.snow.triangle_density",
-      "family": "scene_geometry",
-      "detail": "client=0 min=474947 (stock=3166316) [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
-    },
-    {
-      "id": "scene_geometry.snow.instanced_props",
-      "family": "scene_geometry",
-      "detail": "client=0 min=137 (stock_inst=1374) [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
+      "detail": "client=[0.16593489,2.0266175] stock=[0.0494,0.1449]"
     },
     {
       "id": "visual_parity.snow.pixel_correlation",
       "family": "visual_parity",
-      "detail": "luma_ncc=0.0000 rgb_ncc=0.0000 min=0.50 [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
-    },
-    {
-      "id": "visual_parity.snow.pixel_color_mae",
-      "family": "visual_parity",
-      "detail": "rgb_mae=255.0 max=45.0 [blocked: rc=4 png=png_missing pix=png_missing gpu=false]"
+      "detail": "luma_ncc=0.4634 rgb_ncc=0.4069 min=0.50"
     },
     {
       "id": "shader_cbuffers.big-base.sun_radiance_rgb",
@@ -615,7 +555,7 @@
     {
       "id": "ui_hud.hud_slate_pass_active",
       "family": "ui_hud",
-      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_ncc_0.026_rgbNcc_0.029_mae_49.6,gpu=true)"
+      "detail": "home-night: blocked(rc=0,png=ok,pix=pixel_mismatch_hNcc_0.084_ncc_0.026_mae_49.6,gpu=true)"
     },
     {
       "id": "ui_hud.inventory_overlay_active",
@@ -635,32 +575,27 @@
     {
       "id": "cross_scene.day_vs_night_frame_luminance",
       "family": "cross_scene",
-      "detail": "client_day_luma=175.7 client_night_luma=56.6"
-    },
-    {
-      "id": "cross_scene.noon_vs_dusk_sun_elevation",
-      "family": "cross_scene",
-      "detail": "client_noon_y=0.868 client_dusk_y=99.000 stock_noon_z=0.8682 stock_dusk_z=0.3874"
+      "detail": "client_day_luma=199.0 client_night_luma=56.7"
     },
     {
       "id": "cross_scene.surface_vs_underwater_depth",
       "family": "cross_scene",
-      "detail": "client_home_y=1.44m client_uw_y=-33.44m stock_dz=3152uu"
+      "detail": "client_home_y=1.60m client_uw_y=-33.44m stock_dz=3158uu"
     },
     {
       "id": "cross_scene.underwater_blue_attenuation",
       "family": "cross_scene",
-      "detail": "client_uw_b/r=1.094 client_home_b/r=0.885"
+      "detail": "client_uw_b/r=1.094 client_home_b/r=0.930"
     },
     {
       "id": "cross_scene.inventory_draws_exceed_hud",
       "family": "cross_scene",
-      "detail": "client_inv_quads=0 client_hud_quads=0 stock_delta=243"
+      "detail": "client_inv_quads=0 client_hud_quads=0 stock_delta=186"
     },
     {
       "id": "cross_scene.distinct_biome_geometry",
       "family": "cross_scene",
-      "detail": "home_tris=1912477 jungle_tris=11076057 underwater_tris=619030"
+      "detail": "home_tris=8728905 jungle_tris=11064563 underwater_tris=619030"
     },
     {
       "id": "heldout.s0.sun_radiance_rgb",
@@ -698,11 +633,6 @@
       "detail": "redacted"
     },
     {
-      "id": "heldout.s1.sun_dir",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
       "id": "heldout.s1.sun_radiance_rgb",
       "family": "heldout",
       "detail": "redacted"
@@ -723,42 +653,12 @@
       "detail": "redacted"
     },
     {
-      "id": "heldout.s1.clean_1080p_render",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s1.main_draw_density",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s1.shadow_draw_density",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s1.triangle_density",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s1.instanced_props",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
       "id": "heldout.s1.pixel_correlation",
       "family": "heldout",
       "detail": "redacted"
     },
     {
       "id": "heldout.s1.pixel_color_mae",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s2.sun_dir",
       "family": "heldout",
       "detail": "redacted"
     },
@@ -783,31 +683,6 @@
       "detail": "redacted"
     },
     {
-      "id": "heldout.s2.clean_1080p_render",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s2.main_draw_density",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s2.shadow_draw_density",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s2.triangle_density",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
-      "id": "heldout.s2.instanced_props",
-      "family": "heldout",
-      "detail": "redacted"
-    },
-    {
       "id": "heldout.s2.pixel_correlation",
       "family": "heldout",
       "detail": "redacted"
@@ -818,5 +693,5 @@
       "detail": "redacted"
     }
   ],
-  "recorded_at": "2026-12-25T21:27:01.655Z"
+  "recorded_at": "2026-12-25T22:10:12.201Z"
 }

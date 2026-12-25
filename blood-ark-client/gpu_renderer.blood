@@ -232,7 +232,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         shadow_r32_tex: 0u64, shadow_r32_view: 0u64, mat_bgl: 0u64, def_mat_buf: 0u64, def_mat_bg: 0u64,
         ident_inst_buf: 0u64, skylight_cb0: 0u64, skylight_cb1: 0u64,
         prev_skylight_cb0: 0u64, prev_skylight_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
-        ps_mods: Vec.filled(11u64, 0u64), pvs_h: Vec.filled(77u64, 0u64), eye_h: Vec.filled(21u64, 0u64),
+        ps_mods: Vec.filled(21u64, 0u64), pvs_h: Vec.filled(78u64, 0u64), eye_h: Vec.filled(21u64, 0u64),
         eye_ping: 0u32, lut_done: false, lut_has_strip: false,
         sky_pipe: 0u64, sky_ps_bg: 0u64, sky_vs_bg: 0u64, sky_vbo: 0u64, sky_ibo: 0u64, sky_idx_cnt: 0u32,
         sky_clouds_tex: 0u64, sky_clouds_view: 0u64, sky_clouds_ready: false,
@@ -245,7 +245,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         ssr_pipe: 0u64, ssr_bg: 0u64, ibl_pipe: 0u64, ibl_bg: 0u64,
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
         land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
-        sh_h: Vec.filled(16u64, 0u64), world_h: Vec.filled(28u64, 0u64),
+        sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(28u64, 0u64),
         pp_cfg: Vec.filled(48u64, 0.0f32), pp_cfg_set: false,
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
@@ -253,13 +253,13 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         scene_gen: 1u64,
         base_bnd: 0u64, base_bnd_hash: 0u64, base_bnd_draws: 0u32, base_bnd_insts: 0u64, base_bnd_tris: 0u64,
         base_bnd_has_vm: false, base_bnd_has_beam: false,
-        sh_bnd: Vec.filled(3u64, 0u64), sh_bnd_hash: Vec.filled(3u64, 0u64), sh_bnd_draws: Vec.filled(3u64, 0u32),
-        sh_msk_bnd: Vec.filled(3u64, 0u64), sh_msk_bnd_hash: Vec.filled(3u64, 0u64), sh_msk_bnd_draws: Vec.filled(3u64, 0u32),
+        sh_bnd: Vec.filled(4u64, 0u64), sh_bnd_hash: Vec.filled(4u64, 0u64), sh_bnd_draws: Vec.filled(4u64, 0u32),
+        sh_msk_bnd: Vec.filled(4u64, 0u64), sh_msk_bnd_hash: Vec.filled(4u64, 0u64), sh_msk_bnd_draws: Vec.filled(4u64, 0u32),
         last_cam_cull_hash: 0u64, last_sh_cull_hash: 0u64,
-        last_csm_cb_hash: 0u64, cached_c_frusts: [cfrustum_empty(), cfrustum_empty(), cfrustum_empty()],
+        last_csm_cb_hash: 0u64, cached_c_frusts: [cfrustum_empty(), cfrustum_empty(), cfrustum_empty(), cfrustum_empty()],
         inst_cpu: Vec.new<Vec<u8>>(),
-        sh_inst_buf: Vec.filled(MAX_GPU_MESH_SLOTS * 3u64, 0u64),
-        sh_inst_count: Vec.filled(MAX_GPU_MESH_SLOTS * 3u64, 0u32),
+        sh_inst_buf: Vec.filled(MAX_GPU_MESH_SLOTS * 4u64, 0u64),
+        sh_inst_count: Vec.filled(MAX_GPU_MESH_SLOTS * 4u64, 0u32),
         fx_inst0: Vec.filled(MAX_GPU_MESH_SLOTS * 12u64, 0.0f32),
         scratch_uf: Vec.filled(96u64, 0.0f32),
         scratch_vis: Vec.filled(MAX_GPU_MESH_SLOTS, 0u8),
@@ -279,9 +279,10 @@ pub fn gr_eye_vs_bg(r: GpuRenderer, one: bool) -> u64 {
 pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     let sh_bgl = r.pvs_h[56u64]; let sp_cb1 = r.pvs_h[62u64]
     if sh_bgl != 0u64 && sp_cb1 != 0u64 && r.clamp_samp != 0u64 && r.near_samp != 0u64 && r.shadow_r32_view != 0u64 && r.targets.gbuf_msk_view != 0u64 {
-        let sp_bgs = Vec.filled(3u64, 0u64)
-        for ci in 0u64..3u64 {
-            let cb0 = r.pvs_h[59u64 + ci]
+        let sp_bgs = Vec.filled(4u64, 0u64)
+        let sp_cbs = [r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64]]
+        for ci in 0u64..4u64 {
+            let cb0 = sp_cbs[ci]
             if cb0 == 0u64 { continue }
             let g = std.bytes.Bytes.with_capacity(256u64)
             wgpu_bg_push_buf(mut g, 0u32, cb0, 0u64, 32u64 * 16u64)
@@ -290,7 +291,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
             wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut g, 33u32, r.targets.gbuf_depth_view); wgpu_bg_push_view(mut g, 34u32, r.shadow_r32_view)
             sp_bgs[ci] = WgpuFfi.create_bg(sh_bgl, g.view_of())
         }
-        r.targets.shadow_proj_bg0 = sp_bgs[0u64]; r.targets.shadow_proj_bg1 = sp_bgs[1u64]; r.targets.shadow_proj_bg2 = sp_bgs[2u64]
+        r.targets.shadow_proj_bg0 = sp_bgs[0u64]; r.targets.shadow_proj_bg1 = sp_bgs[1u64]; r.targets.shadow_proj_bg2 = sp_bgs[2u64]; r.targets.shadow_proj_bg3 = sp_bgs[3u64]
     }
     gpu_targets_rebuild_atmo_bg(mut r.targets, r.pvs_h[67u64], r.pvs_h[69u64], r.pvs_h[70u64], r.near_samp, r.clamp_samp, r.atmo_trans_view, r.atmo_irrad_view, r.atmo_inscat_view, r.def_wht_view)
     let dl_bgl = r.pvs_h[63u64]; let dl_cb0 = r.pvs_h[65u64]; let dl_cb1 = r.pvs_h[66u64]
@@ -471,8 +472,8 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     wgpu_bgl_push_buf(mut mb, 3u32, WGPU_STAGE_VERTEX | WGPU_STAGE_FRAGMENT)
     r.mat_bgl = WgpuFfi.create_bgl(mb.view_of())
 
-    // Stock ARK BaseScalability.ini [ShadowQuality@2]: r.Shadow.MaxResolution=1024
-    r.shadow_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    // Stock ARK shadow depth target: DXGI_FORMAT_R16_TYPELESS -> Depth16Unorm
+    r.shadow_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH16_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_view = WgpuFfi.create_view(r.shadow_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     r.shadow_r32_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_r32_view = WgpuFfi.create_view(r.shadow_r32_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
@@ -963,7 +964,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             b.push_u64_le(r.sky_clouds_view); b.push_u64_le(r.near_samp); b.push_u64_le(r.clamp_samp)
             b.push_u64_le(r.targets.gbuf_nrm_view); b.push_u64_le(r.targets.gbuf_msk_view); b.push_u64_le(r.targets.gbuf_alb_view)
             b.push_u64_le(r.targets.rough_view); b.push_u64_le(r.targets.gbuf_depth_view); b.push_u64_le(r.targets.hzb_view)
-            b.push_u64_le(r.targets.depth_view); b.push_u64_le(r.targets.vm_depth_view)
+            b.push_u64_le(r.targets.depth_sample_view); b.push_u64_le(r.targets.vm_depth_sample_view)
             b.push_u64_le(r.pvs_h[7u64]); b.push_u64_le(r.pvs_h[12u64]); b.push_u64_le(r.pvs_h[6u64]); b.push_u64_le(r.pvs_h[11u64]); b.push_u64_le(r.pvs_h[5u64])
             b.push_u64_le(oc_nrm); b.push_u64_le(r.wat_noise_view); b.push_u64_le(r.targets.hdr_sky_view)
             b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
@@ -1078,8 +1079,8 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     }
     fn set_shadow_pass(handles: [u8]) -> i32 {
         state.with { mut r =>
-            if handles.len() < 15u64 * 8u64 { return -1i32 }
-            for i in 0u64..15u64 { r.sh_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            if handles.len() < 18u64 * 8u64 { return -1i32 }
+            for i in 0u64..18u64 { r.sh_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             0i32
         }
     }
@@ -1109,8 +1110,8 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     }
     fn set_post_vs_pass(handles: [u8]) -> i32 {
         state.with { mut r =>
-            if handles.len() < 77u64 * 8u64 { return -1i32 }
-            for i in 0u64..77u64 { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            if handles.len() < 78u64 * 8u64 { return -1i32 }
+            for i in 0u64..78u64 { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32
         }

@@ -122,10 +122,13 @@ int32_t wgpu_ffi_release(uint64_t h);
         if (ai.device.data && n > 0u) memcpy(g_wf_adp_name, ai.device.data, n);
         g_wf_adp_name[n] = '\0'; g_wf_api.wgpuAdapterInfoFreeMembers(ai);
     }
-    WGPUFeatureName bcf = WGPUFeatureName_TextureCompressionBC;
-    g_wf_has_bc = g_wf_api.wgpuAdapterHasFeature(g_wf_adp, bcf) ? 1u : 0u;
+    WGPUFeatureName req_feats[3]; size_t n_feats = 0u;
+    g_wf_has_bc = g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_TextureCompressionBC) ? 1u : 0u;
+    if (g_wf_has_bc) req_feats[n_feats++] = WGPUFeatureName_TextureCompressionBC;
+    if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_Depth32FloatStencil8)) req_feats[n_feats++] = WGPUFeatureName_Depth32FloatStencil8;
+    if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_RG11B10UfloatRenderable)) req_feats[n_feats++] = WGPUFeatureName_RG11B10UfloatRenderable;
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
-    if (g_wf_has_bc) { dd.requiredFeatureCount = 1u; dd.requiredFeatures = &bcf; }
+    if (n_feats > 0u) { dd.requiredFeatureCount = n_feats; dd.requiredFeatures = req_feats; }
     WGPULimits req_lim = WGPU_LIMITS_INIT, ad_lim = WGPU_LIMITS_INIT;
     if (g_wf_api.wgpuAdapterGetLimits && g_wf_api.wgpuAdapterGetLimits(g_wf_adp, &ad_lim) == WGPUStatus_Success) {
         req_lim.maxSampledTexturesPerShaderStage = ad_lim.maxSampledTexturesPerShaderStage >= 64u ? 64u : ad_lim.maxSampledTexturesPerShaderStage;
@@ -391,6 +394,9 @@ int32_t wgpu_ffi_release(uint64_t h);
         da.view = (WGPUTextureView)wf_get_h(wf_u64(desc, pos), WF_H_VIEW);
         da.depthLoadOp = (WGPULoadOp)wf_u32(desc, pos + 8u); da.depthStoreOp = (WGPUStoreOp)wf_u32(desc, pos + 12u);
         da.depthClearValue = wf_f32(desc, pos + 16u);
+        if (has_d == 2u) {
+            da.stencilLoadOp = da.depthLoadOp; da.stencilStoreOp = WGPUStoreOp_Store; da.stencilClearValue = 0u;
+        }
     }
     WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rpd.colorAttachmentCount = nc; rpd.colorAttachments = ca; if (has_d) rpd.depthStencilAttachment = &da;

@@ -20,18 +20,19 @@ pub fn ArkServer.boot_from_map_dir(
 pub struct PreparedMap {
     pub map: Result<MapBootResult, str>
     pub ids: NetGuidCache
+    pub level_scripts: Vec<str>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld streams a level's actors before the world takes them in
 pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
     let ids = NetGuidCache.new()
-    if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids } }
+    if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids, level_scripts: Vec.new<str>() } }
     let map: Result<MapBootResult, str> = try {
         .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut ids)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
-    PreparedMap { map: move map, ids: move ids }
+    PreparedMap { map: move map, ids: move ids, level_scripts: server_only_level_scripts(resolve_ark_map_roots_for_map(map_dir, map_name)) }
 }
 
 /// Loads the cooked items, creatures and rules while another core reads the map.
@@ -64,6 +65,7 @@ pub fn ArkServer.boot_from_map_dir_named(
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld
 pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_dir: str) -> MapBootSummary needs { std.sys.Fs } fails { UmapError } {
     let ours = srv.guid_cache.adopt(prepared.ids)
+    srv.name_level_scripts(prepared.level_scripts)
     let booted = match move prepared.map {
         .Ok(m) => move m
         .Err(detail) => fail UmapError { detail }
@@ -201,6 +203,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.load_cryo_pods(parsed)
     srv.load_sleeper_pitches(parsed)
     srv.load_held_weapons(parsed)
+    srv.load_skin_buffs(parsed)
     srv.load_day_clock_from_save(parsed)
     srv.load_sleeper_rests(parsed)
     srv.load_script_values(parsed)

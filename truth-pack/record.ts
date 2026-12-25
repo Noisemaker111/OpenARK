@@ -295,6 +295,14 @@ async function captureSpawn(outDir: string) {
   const game = (...args: string[]) => openark(["game", ...args, "--pid", String(sess.pid)], [0], undefined, lease);
   game("wait", "world", "--timeout", "180");
   game("spawn", "--timeout", "120");
+  // Wait for first-spawn wakeup animation to finish (hud_visible === true) so RenderDoc View matches player pose
+  for (let w = 0; w < 20; w++) {
+    try {
+      const st = JSON.parse(game("state", "--json"));
+      if (st?.state?.hud_visible) break;
+    } catch {}
+    await wait(0.5);
+  }
   for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) game("console", c);
   fs.writeFileSync(path.join(outDir, "settings-frames.json"), game("settings", "--json"));
   await wait(2);
@@ -312,6 +320,14 @@ async function captureWait(outDir: string) {
   const game = (...args: string[]) => openark(["game", ...args, "--pid", String(sess.pid)], [0], undefined, lease);
   game("wait", "world", "--timeout", "340");
   game("spawn", "--timeout", "120");
+  // Wait for first-spawn wakeup animation to finish (hud_visible === true) so RenderDoc View matches player pose
+  for (let w = 0; w < 20; w++) {
+    try {
+      const st = JSON.parse(game("state", "--json"));
+      if (st?.state?.hud_visible) break;
+    } catch {}
+    await wait(0.5);
+  }
   for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) game("console", c);
   fs.writeFileSync(path.join(outDir, "settings-frames.json"), game("settings", "--json"));
   await wait(2);

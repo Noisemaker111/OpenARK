@@ -1,0 +1,25 @@
+/// The replicated properties of the components every pawn carries.
+namespace blood_ark_server
+
+/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalInventoryComponent` (3 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
+pub fn build_inventory_component_layout() -> RepLayout {
+    let l = RepLayout.new("PrimalInventoryComponent")
+    l.add(1u16, "bIsActive", .Bool, .None)
+    l.starts_as(.Bool { v: true })
+    l.add(2u16, "bReplicates", .Bool, .None)
+    l.starts_as(.Bool { v: true })
+    l.add(3u16, "MaxInventoryWeight", .Float, .None)
+    l
+}
+
+/// Full stock v361.7 `FRepLayout` for `/Script/Engine.CharacterMovementComponent` (2 handles).
+/// Both flags are sent although the class has them set: the truth-pack client waits for the component
+/// to be named before its first move, where stock only names it in the first reply to one.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
+pub fn build_character_movement_layout() -> RepLayout {
+    let l = RepLayout.new("CharacterMovementComponent")
+    l.add(1u16, "bIsActive", .Bool, .None)
+    l.add(2u16, "bReplicates", .Bool, .None)
+    l
+}

@@ -1,0 +1,55 @@
+/// The level scripts a server keeps to itself. On ARK's own maps every sublevel's script actor is made
+/// server-only as the world starts, so each client is told to delete the copy it loaded with the map.
+namespace blood_ark_server
+
+/// A map whose address holds one of these keeps its sublevels' scripts to itself.
+/// @derived ShooterGameServer.pdb ALevelScriptActor::BeginPlay (0x025cb940) FURL::ToString Stristr
+priv const OWN_MAPS: [str; 10] = [
+    "aberration", "valguero", "thecenter", "ragnarok", "theisland", "genesis", "lostisland", "fjordurofficial", "scorchedearth", "gen2",
+]
+
+/// The script actor of every sublevel of the map, by the path clients know it by. The persistent level's
+/// own script stays, and so does one whose class asks for `bEnableScriptReplication`.
+/// @derived ShooterGameServer.pdb ALevelScriptActor::BeginPlay (0x025cb940) SetReplicates(false), UWorldComposition tiles are the map folder's packages
+fn server_only_level_scripts(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let map = ascii_lower_str(roots.map_name)
+    let ours = for i in 0..OWN_MAPS.len() { if map.contains(OWN_MAPS[i]) { break true } } else { false }
+    if !ours { return out }
+    let main = resolve_ark_map_descriptor(roots.map_name).main_umap_stems
+    let levels = discover_map_umaps(roots, 0u64)
+    for l in 0..levels.len() {
+        let (file, package) = levels[l]
+        let named = package.split("/")
+        if main.contains(named[named.len() - 1u64]) { continue }
+        let .Some(level) = open_game_data(file) else { continue }
+        for i in 0..level.pkg.exports.len() {
+            let ex = level.pkg.exports[i]
+            if ex.class_index <= 0i32 || ex.outer <= 0i32 { continue }
+            if level.pkg.class_of(level.pkg.exports[(ex.outer - 1i32).to_u64()]) != "Level" { continue }
+            let class = level.pkg.exports[(ex.class_index - 1i32).to_u64()]
+            if import_object_name(level.pkg, class.super_index) != "LevelScriptActor" { continue }
+            // A package names only the values its classes change.
+            let replicated = for n in 0..level.pkg.names.len() { if level.pkg.names[n].to_string_lossy() == "bEnableScriptReplication" { break true } } else { false }
+            if !replicated { out.push("$package:PersistentLevel.${level.pkg.name(ex.object_name)}") }
+        }
+    }
+    out
+}
+
+/// Gives each of those actors its network id, as the server does when it stops replicating one.
+/// @derived ShooterGameServer.pdb AActor::SetReplicates (0x0246f8b0), UNetDriver::NotifyActorDestroyed (0x025fa550)
+fn ArkServer.name_level_scripts(mut srv: ArkServer, paths: Vec<str>) {
+    srv.level_scripts = Vec.with_capacity<NetworkGuid>(paths.len())
+    for i in 0..paths.len() { srv.level_scripts.push(srv.guid_cache.get_or_assign_static(NetworkGuid.invalid(), paths[i], .None)) }
+}
+
+/// Tells a client that just joined to delete them.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) DestroyedStartupOrDormantActors
+fn ArkServer.delete_level_scripts(mut srv: ArkServer, pi: u64) {
+    if srv.peers[pi].view.level_scripts_told { return }
+    srv.peers[pi].view.level_scripts_told = true
+    for i in 0..srv.level_scripts.len() {
+        let _ = srv.send_pc_rpc(pi, "ClientNetGUIDActorDeletion", [.UInt32 { v: srv.level_scripts[i].val }])
+    }
+}

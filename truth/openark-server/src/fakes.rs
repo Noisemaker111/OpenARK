@@ -161,9 +161,11 @@ const FAKES: [(&str, Fake, &[Must]); 11] = [
 pub fn pass(sessions: &mut [Session]) -> Vec<String> {
     let mut wrong = Vec::new();
     for (what, fake, musts) in FAKES {
-        for s in sessions.iter_mut() {
-            s.ours = fake(&s.stock);
-        }
+        std::thread::scope(|t| {
+            for s in sessions.iter_mut() {
+                t.spawn(|| s.ours = fake(&s.stock));
+            }
+        });
         if sessions.iter().any(|s| s.ours.is_empty()) {
             wrong.push(format!("a server that {what} could not be made from these recordings"));
             continue;
