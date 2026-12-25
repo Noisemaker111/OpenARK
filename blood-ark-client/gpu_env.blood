@@ -159,7 +159,9 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     // Physical upper-hemisphere blue sky SH over sunlit sand/ground bounce:
     // SH_dc=0.72, SH_y=0.28 keeps undersides (Ny=-1 -> 0.44x) and shadowed sand softly lit
     // with cool blue sky fill instead of crushing driftwood bark and rock undersides to black.
-    let sky_gain = (0.34f32 + 0.16f32 * amb_c) * hdr_ae
+    // Scale skylight SH & atmospheric/cloud radiance by cooked DirectionalLight radiance (day_f=1.0 at noon).
+    let day_f = if sun_max >= 1.5f32 { 1.0f32 } else if sun_max <= 0.02f32 { 0.015f32 } else { let t = sun_max / 1.5f32; let t2 = t * t; if t2 < 0.015f32 { 0.015f32 } else { t2 } }
+    let sky_gain = (0.34f32 + 0.16f32 * amb_c) * hdr_ae * (0.20f32 + 0.80f32 * day_f)
     let sh_mul: Vec<f32> = [0.82f32, 0.96f32, 1.14f32]
     for c in 0u64..3u64 {
         let hc = env_f32(uniforms, 40u64 + c)
@@ -185,7 +187,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let eff_skm0 = if clear_ts { atmo_start_cm * 0.000018f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
-    let sky_rad = (60.0f32 + tsb * 14.0f32) * hdr_ae
+    let sky_rad = (60.0f32 + tsb * 14.0f32) * hdr_ae * day_f
     let af_mul: Vec<f32> = [0.48f32, 0.78f32, 1.50f32]
     let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
     if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
@@ -213,8 +215,9 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let contrast = env_clamp(pp_contrast, 0.0f32, 1.0f32) + 1.0f32
     let dyn_rng = 16.0f32
     // ShooterGame.exe FilmPostSetConstants (0x39dbfc0): GlobalExposure is the active auto-exposure
-    // (at noon hdr_ae = 2.9..6.0 >> 1.7 -> t_toe = 1.0 -> MaxFilmToeAmount = 0.084, not night 0.78).
-    let global_expo = if hdr_ae > expo { hdr_ae } else { expo }
+    // (at noon hdr_ae = 2.9..6.0 >> 1.7 -> t_toe = 1.0 -> MaxFilmToeAmount = 0.084; at night -> 0.78).
+    let active_ae = hdr_ae * day_f
+    let global_expo = if active_ae > expo * day_f { active_ae } else { expo * day_f }
     let t_toe = env_clamp((global_expo - 1.0f32) / 0.7f32, 0.0f32, 1.0f32)
     let toe_amt = env_clamp((0.084f32 - 0.78f32) * t_toe + 0.78f32, 0.0f32, 1.0f32)
     let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)

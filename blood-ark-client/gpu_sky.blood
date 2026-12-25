@@ -381,7 +381,8 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     let hdr_ae = if pp_ae_max > 0.5f32 { pp_ae_max } else { 1.0f32 }
     let sun_scale = (if sun_max > 0.5f32 { pp_dir_mult * 3.78f32 } else { sun_max * pp_dir_mult }) * hdr_ae
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
-    let c_boost = (238.0f32 + tsb * 44.0f32) * (hdr_ae * 1.02f32)
+    let day_f = if sun_max >= 1.5f32 { 1.0f32 } else if sun_max <= 0.02f32 { 0.015f32 } else { let t = sun_max / 1.5f32; let t2 = t * t; if t2 < 0.015f32 { 0.015f32 } else { t2 } }
+    let c_boost = (238.0f32 + tsb * 44.0f32) * (hdr_ae * 1.02f32) * day_f
     let cov = if st.cloudiness < 0.05f32 { 0.05f32 } else if st.cloudiness > 1.0f32 { 1.0f32 } else { st.cloudiness }
 
     let vcb0 = Vec.filled(204u64, 0.0f32)

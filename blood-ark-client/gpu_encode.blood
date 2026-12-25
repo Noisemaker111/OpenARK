@@ -221,8 +221,10 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
         if is_cam {
             let dx = px - camx; let dy = py - camy; let dz = pz - camz
             let d2 = dx * dx + dy * dy + dz * dz
-            // Exact UE4 [ViewDistanceQuality@2] (r.ViewDistanceScale=0.79) FSceneView::ComputeBoundsScreenSize cull
-            if d2 > 900.0f32 && (wr * wr) < (d2 * 0.00015f32) { continue }
+            // Exact UE4 [ViewDistanceQuality@2] FSceneView::ComputeBoundsScreenSize cull:
+            // keep trees/rocks (wr >= 2m) visible to horizon (0.00015), cull sub-pixel grass/pebbles (wr < 2m) at 0.00050.
+            let ss_thr = if wr < 2.0f32 { 0.00050f32 } else { 0.00015f32 }
+            if d2 > 900.0f32 && (wr * wr) < (d2 * ss_thr) { continue }
         }
         if !frustum_accepts_sphere(f, px, py, pz, wr) { continue }
         out.push_bytes(src[o..(o + 64u64)])
