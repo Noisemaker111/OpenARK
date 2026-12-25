@@ -35,10 +35,10 @@ pub struct GpuShadowState {
 pub fn gpu_shadow_empty() -> GpuShadowState {
     GpuShadowState {
         ism_pipeline: 0u64, land_pipeline: 0u64, msk_pipeline: 0u64, res_pipeline: 0u64,
-        ism_cb0: 0u64, ism_cb1: Vec.filled(3u64, 0u64), ism_cb2: 0u64,
-        land_cb0: Vec.filled(3u64, 0u64), land_cb1: 0u64, msk_cb0: 0u64,
-        ism_bg: Vec.filled(3u64, 0u64), land_bg: Vec.filled(3u64, 0u64),
-        msk_vs_bg: Vec.filled(3u64, 0u64), msk_cb_bg: 0u64, res_bgl: 0u64, res_bg: 0u64,
+        ism_cb0: 0u64, ism_cb1: Vec.filled(4u64, 0u64), ism_cb2: 0u64,
+        land_cb0: Vec.filled(4u64, 0u64), land_cb1: 0u64, msk_cb0: 0u64,
+        ism_bg: Vec.filled(4u64, 0u64), land_bg: Vec.filled(4u64, 0u64),
+        msk_vs_bg: Vec.filled(4u64, 0u64), msk_cb_bg: 0u64, res_bgl: 0u64, res_bg: 0u64,
     }
 }
 
@@ -67,13 +67,13 @@ priv fn sh_compile_dxbc(path: str, off: u64, len: u64, bm: DxbcBindMap) -> u64 n
 /// Publishes all shadow pipeline & bind-group handles to `ArkWgpuHost`.
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 priv fn gpu_shadow_publish(st: GpuShadowState) needs { ArkWgpuHost } {
-    let pkt = std.bytes.Bytes.with_capacity(16u64 * 8u64)
+    let pkt = std.bytes.Bytes.with_capacity(19u64 * 8u64)
     pkt.push_u64_le(st.ism_pipeline); pkt.push_u64_le(st.land_pipeline)
     pkt.push_u64_le(st.msk_pipeline); pkt.push_u64_le(st.res_pipeline)
     pkt.push_u64_le(st.res_bg); pkt.push_u64_le(st.msk_cb_bg)
-    for ci in 0u64..3u64 { pkt.push_u64_le(st.ism_bg[ci]) }
-    for ci in 0u64..3u64 { pkt.push_u64_le(st.land_bg[ci]) }
-    for ci in 0u64..3u64 { pkt.push_u64_le(st.msk_vs_bg[ci]) }
+    for ci in 0u64..4u64 { pkt.push_u64_le(st.ism_bg[ci]) }
+    for ci in 0u64..4u64 { pkt.push_u64_le(st.land_bg[ci]) }
+    for ci in 0u64..4u64 { pkt.push_u64_le(st.msk_vs_bg[ci]) }
     pkt.push_u64_le(0u64)
     let _ = ArkWgpuHost.set_shadow_pass(pkt.view_of())
 }
@@ -155,7 +155,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     let z51 = Vec.filled(204u64, 0.0f32)
     let _ = wgpu_write_f32s(st.land_cb1, z51.view_of())
 
-    for ci in 0u64..3u64 {
+    for ci in 0u64..4u64 {
         st.ism_cb1[ci] = WgpuFfi.create_buffer(51u64 * 16u64, cu)
         st.land_cb0[ci] = WgpuFfi.create_buffer(14u64 * 16u64, cu)
         let ig = std.bytes.Bytes.with_capacity(96u64)
@@ -194,7 +194,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
         let mve = std.bytes.of_str("vs_ism_dxbc"); let mfe = std.bytes.of_str("fs_sh_msk_dxbc")
         st.msk_pipeline = WgpuFfi.create_render_pipeline(mplay, world_ism_vs, mve.view_of(), msk_ps, mfe.view_of(), mdesc.view_of())
 
-        for ci in 0u64..3u64 {
+        for ci in 0u64..4u64 {
             let vbg = std.bytes.Bytes.with_capacity(64u64)
             wgpu_bg_push_buf(mut vbg, 0u32, st.ism_cb1[ci], 0u64, 51u64 * 16u64)
             wgpu_bg_push_buf(mut vbg, 1u32, world_vs_cb1, 0u64, 10u64 * 16u64)
@@ -292,10 +292,10 @@ pub fn gpu_shadow_update_cascades(st: GpuShadowState, uniforms: [u8], inv_vp: [f
         if fl > 0.00001f32 { fx = p0x / fl; fy = p0y / fl; fz = p0z / fl }
     }
 
-    let c_rad: [f32; 3] = [28.0f32, 95.0f32, 260.0f32]
-    let c_fwd: [f32; 3] = [14.0f32, 52.0f32, 135.0f32]
-    let c_dep: [f32; 3] = [260.0f32, 380.0f32, 520.0f32]
-    for ci in 0u64..3u64 {
+    let c_rad: [f32; 4] = [28.0f32, 95.0f32, 260.0f32, 520.0f32]
+    let c_fwd: [f32; 4] = [14.0f32, 52.0f32, 135.0f32, 270.0f32]
+    let c_dep: [f32; 4] = [260.0f32, 380.0f32, 520.0f32, 720.0f32]
+    for ci in 0u64..4u64 {
         let vp = sh_build_ortho_vp(
             camx + fx * c_fwd[ci], camy + fy * c_fwd[ci], camz + fz * c_fwd[ci],
             sx, sy, sz, c_rad[ci], c_dep[ci],

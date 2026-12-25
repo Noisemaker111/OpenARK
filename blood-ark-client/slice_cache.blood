@@ -724,7 +724,7 @@ pub fn decode_upload_and_cache_world_slice(
         // Stream full far-horizon forests across horizon_radius_uu + 300m (1.35km) and near sublevels across prop_radius_uu
         let is_underwater_sub = contains_nocase(rel, "underwater_")
         let scan_r = if is_far_pass { horizon_radius_uu + 30000.0f32 } else { prop_radius_uu }
-        let max_m = if is_far_pass { 64u64 } else if is_underwater_sub { 14u64 } else if ui < 3u64 { 128u64 } else { 64u64 }
+        let max_m = if is_far_pass { 96u64 } else if is_underwater_sub { 14u64 } else if ui < 3u64 { 192u64 } else { 96u64 }
         let max_inst = if is_far_pass { 4500u64 } else if is_underwater_sub { 240u64 } else { 2400u64 }
         let loaded: Option<Vec<InstancedPropBatch>> = if is_clutter {
             .Some(clutter.clone())
