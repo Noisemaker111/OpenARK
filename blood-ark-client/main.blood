@@ -1376,7 +1376,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_sky = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     if map_sky.loaded {
         write_line("map_sky: loaded real AtmosphericFog/DirectionalLight/SkyLight/HeightFog from theisland.umap curves=${map_sky.has_curves} zen=(${map_sky.curve_zenith_r},${map_sky.curve_zenith_g},${map_sky.curve_zenith_b}) hor=(${map_sky.curve_horizon_r},${map_sky.curve_horizon_g},${map_sky.curve_horizon_b})")
     } else {
@@ -1424,7 +1424,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
     // Upload full-vista depth-aware Ocean water mesh at true TheIsland sea level
     if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
-    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
+    gpu_water_upload_vbo(slot, terrain.ocean_mesh.vertex_bytes.view_of()); let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
     // Bind real cooked UE4 water_n.uasset normal map + ARK causticsmask_2k, underwater_reflection_rgbm, and waterfoam
     let eng_sg = std.path.parent(dirs.content_root) ?? ""
     let eng_root = std.path.parent(eng_sg) ?? ""
@@ -2396,7 +2396,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else {
         return 6u8
     }
-    let t_ren0 = std.sys.Clock.now(); gpu_dome_update_cb(gpu_sky, uni_buf.view_of())
+    let t_ren0 = std.sys.Clock.now(); gpu_passes_rebuild_bgs(mut gpu_passes); gpu_passes_update_frame(mut gpu_passes, uni_buf.view_of())
     let ren_rc = ArkWgpuHost.render_frame(
         uni_buf.view_of(),
         mut bgra_buf.items.slice_mut(0u64, bgra_len),

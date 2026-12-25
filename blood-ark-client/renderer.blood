@@ -97,6 +97,10 @@ pub extern service ArkWgpuHost {
     fn read_trace_snapshot(mut out: [u8]) -> i32 = "ark_wgpu_read_trace_snapshot"
     fn get_shared_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_shared_handles"
     fn set_sky_pass(pipe: u64, ps_bg: u64, vs_bg: u64, vbo: u64, ibo: u64, idx_cnt: u32) -> i32 = "ark_wgpu_set_sky_pass"
+    fn set_ehf_pass(pipe: u64, bg: u64, vbo: u64, active: u32) -> i32 = "ark_wgpu_set_ehf_pass"
+    fn set_pt_pass(pipe: u64, bg0: u64, bg1: u64, bg2: u64, bg3: u64, cnt: u32) -> i32 = "ark_wgpu_set_pt_pass"
+    fn set_water_pass(pipe: u64, ps_bg: u64, vs_bg: u64, res_pipe: u64, res_bg: u64, res_bg_vm: u64, cb3_ok: u32, cb3: [u8]) -> i32 = "ark_wgpu_set_water_pass"
+    fn set_water_vbo(slot: u32, vbo: u64) -> i32 = "ark_wgpu_set_water_vbo"
 }
 
 /// Reads back the exact hardware draw-call, frustum-cull, instance, and triangle counters from the last submitted frame.

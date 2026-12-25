@@ -209,7 +209,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let map_sky = load_map_sky_settings(dirs.seekfree_root)
     apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_sky = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     let t_sky1 = std.sys.Clock.now()
 
     // Select real covering near + coastal sublevels AND distant *_far_wip.umap horizon forest sublevels
@@ -377,7 +377,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let bgra_buf = Vec.filled(bgra_len, 0u8)
     let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { return 6u8 }
     let t_ren0 = std.sys.Clock.now()
-    gpu_dome_update_cb(gpu_sky, uni_buf.view_of())
+    gpu_passes_rebuild_bgs(mut gpu_passes)
+    gpu_passes_update_frame(mut gpu_passes, uni_buf.view_of())
     let ren_rc = ArkWgpuHost.render_frame(uni_buf.view_of(), mut bgra_buf.items.slice_mut(0u64, bgra_len), aligned_bpr.to_u32())
     if ren_rc == 0i32 { gpu_trace_dump_if_enabled() }
     let t_ren1 = std.sys.Clock.now()
@@ -399,7 +400,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
             let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
-            gpu_dome_update_cb(gpu_sky, uni_buf.view_of())
+            gpu_passes_update_frame(mut gpu_passes, uni_buf.view_of())
             let brc = ArkWgpuHost.render_only(uni_buf.view_of())
             let _ = bk.complete_frame(bfence)
             if brc != 0i32 { break }

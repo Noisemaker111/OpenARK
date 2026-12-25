@@ -409,7 +409,7 @@ static void ark_land_dxbc_sync_resources(void) {
     for (uint32_t i = 17u; i <= 26u; i++) tv[i] = nrm;
     tv[32] = nrm; tv[33] = nrm;
     /* Shared cooked roughness/noise/far-normal maps: t41=noise, t42=Grass01_Roughness, t43=BeachSands01_Specular, t23=FarJungleLeaves_N */
-    tv[41] = g_ocean_dx.noise_view ? g_ocean_dx.noise_view : blk;
+    tv[41] = g_wat_pass.noise_view ? g_wat_pass.noise_view : blk;
     tv[42] = g_land.view[27] ? g_land.view[27] : wht;
     tv[43] = g_land.view[26] ? g_land.view[26] : wht;
     if (g_land.view[28]) tv[23] = g_land.view[28];

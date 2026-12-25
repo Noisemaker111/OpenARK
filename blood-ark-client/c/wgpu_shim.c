@@ -517,30 +517,7 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
 
 #include "wgpu_land.h"
 #include "wgpu_ssr.h"
-typedef struct { WGPURenderPipeline pipeline; WGPUBindGroup ps_bg, vs_bg; WGPUBuffer dome_vbo, dome_ibo; uint32_t dome_idx_count; } ArkSkyPass;
-static ArkSkyPass g_sky_pass;
-extern uint64_t wgpu_ffi_wrap_existing(void *ptr, uint32_t kind);
-/* @derived Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset */
-int32_t ark_wgpu_set_sky_pass(uint64_t pipe, uint64_t ps_bg, uint64_t vs_bg, uint64_t vbo, uint64_t ibo, uint32_t idx_cnt) {
-    g_sky_pass = (ArkSkyPass){ (WGPURenderPipeline)wgpu_ffi_unwrap_handle(pipe), (WGPUBindGroup)wgpu_ffi_unwrap_handle(ps_bg), (WGPUBindGroup)wgpu_ffi_unwrap_handle(vs_bg), (WGPUBuffer)wgpu_ffi_unwrap_handle(vbo), (WGPUBuffer)wgpu_ffi_unwrap_handle(ibo), idx_cnt }; return 0;
-}
-/* @derived FD3D11DynamicRHI::Init */
-int32_t ark_wgpu_get_shared_handles(uint8_t *out, size_t len) {
-    if (!out || len < 64u) return -1;
-    uint64_t h[8] = { wgpu_ffi_wrap_existing(g_host.linear_sampler, 4u), wgpu_ffi_wrap_existing(g_host.default_black_view, 3u), wgpu_ffi_wrap_existing(g_host.default_white_view, 3u), wgpu_ffi_wrap_existing(g_host.default_norm_view, 3u), wgpu_ffi_wrap_existing(g_host.sky_clouds_view, 3u), 0u, 0u, 0u };
-    memcpy(out, h, 64u); return 0;
-}
-/* @derived Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset */
-static uint32_t ark_sky_dxbc_encode(WGPUCommandEncoder enc) {
-    if (!g_sky_pass.pipeline || !g_sky_pass.ps_bg || !g_sky_pass.vs_bg || !g_sky_pass.dome_vbo || !g_sky_pass.dome_ibo || !g_host.sky_clouds_ready || !g_host.gbuf_dir_view || !g_ssr.rough_view || !g_host.gbuf_e_view || !g_host.depth_view) return 0u;
-    WGPURenderPassColorAttachment ca[6]; for (uint32_t i = 0; i < 6u; i++) { WGPURenderPassColorAttachment init = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; ca[i] = init; ca[i].loadOp = WGPULoadOp_Load; ca[i].storeOp = WGPUStoreOp_Store; }
-    ca[0].view = g_host.gbuf_dir_view; ca[1].view = g_host.gbuf_nrm_view; ca[2].view = g_host.gbuf_msk_view; ca[3].view = g_host.gbuf_alb_view; ca[4].view = g_ssr.rough_view; ca[5].view = g_host.gbuf_e_view;
-    WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT; da.view = g_host.depth_view; da.depthLoadOp = WGPULoadOp_Load; da.depthStoreOp = WGPUStoreOp_Store;
-    WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rpd.colorAttachmentCount = 6u; rpd.colorAttachments = ca; rpd.depthStencilAttachment = &da;
-    WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-    g_api.wgpuRenderPassEncoderSetPipeline(p, g_sky_pass.pipeline); g_api.wgpuRenderPassEncoderSetBindGroup(p, 0u, g_sky_pass.ps_bg, 0u, NULL); g_api.wgpuRenderPassEncoderSetBindGroup(p, 1u, g_sky_pass.vs_bg, 0u, NULL); g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0u, g_sky_pass.dome_vbo, 0u, WGPU_WHOLE_SIZE); g_api.wgpuRenderPassEncoderSetIndexBuffer(p, g_sky_pass.dome_ibo, WGPUIndexFormat_Uint32, 0u, WGPU_WHOLE_SIZE); g_api.wgpuRenderPassEncoderDrawIndexed(p, g_sky_pass.dome_idx_count, 1u, 0u, 0, 0u); g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p); return 1u;
-}
-#include "wgpu_ocean_dxbc.h"
+#include "wgpu_blood_bridge.h"
 #include "wgpu_land_dxbc.h"
 #include "wgpu_world_dxbc.h"
 #include "wgpu_shadow_dxbc.h"
@@ -600,7 +577,6 @@ static void release_render_targets(void) {
     if (g_host.ssao_setup_tex) { g_api.wgpuTextureRelease(g_host.ssao_setup_tex); g_host.ssao_setup_tex = NULL; }
     ark_bloom_release_targets();
     ark_ssr_release_bg();
-    ark_ocean_dxbc_release_targets();
     if (g_host.vm_depth_view) { g_api.wgpuTextureViewRelease(g_host.vm_depth_view); g_host.vm_depth_view = NULL; }
     if (g_host.vm_depth_tex) { g_api.wgpuTextureRelease(g_host.vm_depth_tex); g_host.vm_depth_tex = NULL; }
     if (g_host.gbuf_e_view) { g_api.wgpuTextureViewRelease(g_host.gbuf_e_view); g_host.gbuf_e_view = NULL; }
@@ -861,7 +837,6 @@ static int32_t create_render_targets(uint32_t width, uint32_t height) {
         babgd.layout = g_host.basepass_ao_bgl; babgd.entryCount = 5; babgd.entries = bae;
         g_host.basepass_ao_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &babgd);
     }
-    ark_ocean_dxbc_create_target_bgs();
 
     g_host.readback_size = (uint64_t)align256(width * 4u) * (uint64_t)height;
     WGPUBufferDescriptor rbd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -1013,8 +988,10 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.skylight_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.skylight_bgl);
     if (g_host.basepass_ao_shader) g_api.wgpuShaderModuleRelease(g_host.basepass_ao_shader);
     ark_ssr_release();
-    memset(&g_sky_pass, 0, sizeof(g_sky_pass));
-    ark_ocean_dxbc_release();
+    memset(&g_sky_pass, 0, sizeof(g_sky_pass)); memset(&g_ehf_pass, 0, sizeof(g_ehf_pass)); memset(&g_pt_pass, 0, sizeof(g_pt_pass));
+    if (g_wat_pass.noise_view) g_api.wgpuTextureViewRelease(g_wat_pass.noise_view);
+    if (g_wat_pass.noise_tex) g_api.wgpuTextureRelease(g_wat_pass.noise_tex);
+    memset(&g_wat_pass, 0, sizeof(g_wat_pass));
     ark_land_dxbc_release();
     ark_world_dxbc_release();
     ark_shadow_dxbc_release();
@@ -1480,7 +1457,6 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
      * M_Sky_Panning_Clouds2, MM_CheapDistantWater, MI_NewIsland Landscape, Instanced World/Foliage/FX, and 3-Cascade CSM Shadow Depth DXBC */
     ark_eye_tonemap_vs_init();
     ark_eye_init_deferred_and_shadow_pipes();
-    ark_ocean_dxbc_init();
     ark_land_dxbc_init();
     ark_world_dxbc_init();
     ark_shadow_dxbc_init();
@@ -1648,8 +1624,6 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
         }
         create_gpu_texture_2d(ARK_TEX_RGBA8, 64, 64, rand_px, sizeof(rand_px), &g_host.ssao_rand_tex, &g_host.ssao_rand_view);
     }
-    ark_ocean_dxbc_rebuild_ps_bg();
-
     MatUniformData def_mat;
     init_default_mat_data(&def_mat);
     WGPUBufferDescriptor dmbd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -1806,7 +1780,6 @@ int32_t ark_wgpu_upload_mesh_slot(
     if (ms->instance_count == 0) ms->instance_count = 1;
     ms->active = 1;
     if (slot + 1u > g_host.max_slot_used) g_host.max_slot_used = slot + 1u;
-    ark_ocean_dxbc_upload_vbo(slot, verts, vlen);
     ark_land_dxbc_upload_vbo(slot, verts, vlen);
     ark_world_dxbc_upload_vbo(slot, verts, vlen);
     return 0;
@@ -1930,11 +1903,7 @@ int32_t ark_wgpu_set_slot_normal(
     ms->norm_tex = tex;
     ms->norm_view = view;
     ms->norm_is_pooled = 0u;
-    if (ms->slot_kind != SLOT_KIND_OCEAN) {
-        ms->mat_data.flags[1] = 1.0f;
-    } else {
-        ark_ocean_dxbc_rebuild_ps_bg();
-    }
+    if (ms->slot_kind != SLOT_KIND_OCEAN) ms->mat_data.flags[1] = 1.0f;
     ms->mat_dirty = 1u;
     return 0;
 }
@@ -2032,7 +2001,6 @@ int32_t ark_wgpu_mark_slot_kind(uint32_t slot, uint32_t kind) {
     if (!g_host.device || slot >= MAX_MESH_SLOTS) return -1;
     g_host.meshes[slot].slot_kind = (uint8_t)kind;
     g_host.meshes[slot].mat_dirty = 1u;
-    if (kind == SLOT_KIND_OCEAN) ark_ocean_dxbc_rebuild_ps_bg();
     return 0;
 }
 
@@ -2052,10 +2020,9 @@ int32_t ark_wgpu_set_ocean_fx_tex(
     WGPUTextureView view = NULL;
     int32_t rc = create_gpu_texture_2d(fmt_code, width, height, pixels, len, &tex, &view);
     if (rc != 0) return rc;
-    if (g_ocean_dx.noise_view) g_api.wgpuTextureViewRelease(g_ocean_dx.noise_view);
-    if (g_ocean_dx.noise_tex) g_api.wgpuTextureRelease(g_ocean_dx.noise_tex);
-    g_ocean_dx.noise_tex = tex; g_ocean_dx.noise_view = view;
-    ark_ocean_dxbc_rebuild_ps_bg();
+    if (g_wat_pass.noise_view) g_api.wgpuTextureViewRelease(g_wat_pass.noise_view);
+    if (g_wat_pass.noise_tex) g_api.wgpuTextureRelease(g_wat_pass.noise_tex);
+    g_wat_pass.noise_tex = tex; g_wat_pass.noise_view = view;
     g_land.dxbc_dirty = 1;
     return 0;
 }

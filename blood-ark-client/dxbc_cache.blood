@@ -418,14 +418,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
         }
     }
 
-    // Ocean uasset shaders (Sky-dome clouds transpiled directly in gpu_sky.blood)
-    let oc_ua = "$root/ShooterGame/Content/PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset"
-    if dxbc_find_in_uasset(oc_ua, 1i32, 1u32, 0u32, 500u32, 10000u32, 4u32) is .Some(dx) {
-        dxbc_register_one("UA:MM_CheapDistantWater.uasset:1:4|vs_ocean_dxbc", dx.view_of(), dxbc_bm("vs_ocean_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
-    }
-    if dxbc_find_in_uasset(oc_ua, 0i32, 1u32, 1u32, 2000u32, 30000u32, 0u32) is .Some(dx) {
-        dxbc_register_one("UA:MM_CheapDistantWater.uasset:0:0|fs_ocean_dxbc", dx.view_of(), dxbc_def_bm("fs_ocean_dxbc"))
-    }
+    // Sky-dome, Ocean, HeightFog & PointLight shaders are transpiled directly in Blood (gpu_sky/ocean/fog/point_light.blood)
 
     // Cooked landscape, world ISM, shadow, and particle DXBC at exact package offsets
     let land_umap = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/landscapesublevel.umap"

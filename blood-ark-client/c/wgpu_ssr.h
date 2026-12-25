@@ -35,7 +35,8 @@ static struct {
     uint32_t w, h;
 } g_ssr;
 
-#include "wgpu_fog.h"
+#include "wgpu_eye.h"
+static uint32_t ark_blood_fog_pt_encode(WGPUCommandEncoder enc);
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
 static void ark_ssr_release_bg(void) {
@@ -67,7 +68,7 @@ static void ark_ssr_release(void) {
     if (g_ssr.sky_cube_view) { g_api.wgpuTextureViewRelease(g_ssr.sky_cube_view); g_ssr.sky_cube_view = NULL; }
     if (g_ssr.sky_cube_tex) { g_api.wgpuTextureRelease(g_ssr.sky_cube_tex); g_ssr.sky_cube_tex = NULL; }
     g_ssr.cube_ready = 0;
-    ark_fog_release();
+    ark_eye_release();
 }
 
 /* Generates UE4 PreIntegratedGF EnvBRDF LUT (32x32 RGBA8) for FPostProcessScreenSpaceReflectionsPS121 t7.
@@ -242,7 +243,7 @@ static void ark_ssr_init(void) {
             g_ssr.ibl_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &irpd);
         }
     }
-    ark_fog_init();
+    ark_eye_init();
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
@@ -305,7 +306,7 @@ static void ark_ssr_create_bind_group(void) {
         ibgd.layout = g_ssr.ibl_bgl; ibgd.entryCount = 20; ibgd.entries = ie;
         g_ssr.ibl_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &ibgd);
     }
-    ark_fog_rebuild_bg();
+    ark_eye_rebuild_bg();
 }
 
 /* Populates the 6-face, 6-mip UE4 SkyLight reflection cubemap for FReflectionApplyPS001 t6/t7
@@ -480,7 +481,7 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
         g_api.wgpuRenderPassEncoderRelease(ip);
         draws++;
     }
-    draws += ark_fog_encode(enc);
+    draws += ark_blood_fog_pt_encode(enc) + ark_eye_encode(enc);
     return draws;
 }
 

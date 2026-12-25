@@ -1,0 +1,90 @@
+/// Pure-Blood World Render-Pass Orchestrator (Sky Dome, Ocean + Depth Resolve, Height Fog, Point Lights).
+/// Owns all migrated `WgpuFfi` pass states and updates their per-frame CBs in pure Blood.
+namespace blood_ark_client
+
+/// Bundle of pure-Blood `WgpuFfi` pass states for a 3D world session.
+pub struct GpuWorldPasses {
+    pub sky: GpuSkyState
+    pub water: GpuWaterState
+    pub ehf: GpuEhfState
+    pub pt: GpuPointLightState
+}
+
+/// Returns an empty `GpuWorldPasses` bundle.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_passes_empty() -> GpuWorldPasses {
+    GpuWorldPasses {
+        sky: gpu_sky_empty(),
+        water: gpu_water_empty(),
+        ehf: gpu_ehf_empty(),
+        pt: gpu_pt_empty(),
+    }
+}
+
+/// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
+/// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`).
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    GpuWorldPasses {
+        sky: gpu_sky_init(),
+        water: gpu_water_init(),
+        ehf: gpu_ehf_init(pp),
+        pt: gpu_pt_init(),
+    }
+}
+
+/// Rebuilds bind groups for passes whose textures/views changed after mesh/texture upload.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_passes_rebuild_bgs(mut p: GpuWorldPasses) needs { WgpuFfi, ArkWgpuHost } {
+    gpu_sky_rebuild_ps_bg(mut p.sky)
+    gpu_water_rebuild_bgs(mut p.water)
+    gpu_ehf_rebuild_bg(mut p.ehf)
+    gpu_pt_rebuild_bg(mut p.pt)
+}
+
+/// Inverts a column-major 4x4 float matrix (matching `mat4_inv` in `wgpu_shim.c`).
+/// @derived FMatrix::Inverse (ShooterGame.pdb)
+priv fn gp_mat4_inv(m: [f32]) -> Vec<f32> {
+    let inv = Vec.filled(16u64, 0.0f32)
+    inv[0u64]  =  m[5u64]*m[10u64]*m[15u64] - m[5u64]*m[11u64]*m[14u64] - m[9u64]*m[6u64]*m[15u64] + m[9u64]*m[7u64]*m[14u64] + m[13u64]*m[6u64]*m[11u64] - m[13u64]*m[7u64]*m[10u64]
+    inv[4u64]  = -m[4u64]*m[10u64]*m[15u64] + m[4u64]*m[11u64]*m[14u64] + m[8u64]*m[6u64]*m[15u64] - m[8u64]*m[7u64]*m[14u64] - m[12u64]*m[6u64]*m[11u64] + m[12u64]*m[7u64]*m[10u64]
+    inv[8u64]  =  m[4u64]*m[9u64]*m[15u64]  - m[4u64]*m[11u64]*m[13u64] - m[8u64]*m[5u64]*m[15u64] + m[8u64]*m[7u64]*m[13u64] + m[12u64]*m[5u64]*m[11u64] - m[12u64]*m[7u64]*m[9u64]
+    inv[12u64] = -m[4u64]*m[9u64]*m[14u64]  + m[4u64]*m[10u64]*m[13u64] + m[8u64]*m[5u64]*m[14u64] - m[8u64]*m[6u64]*m[13u64] - m[12u64]*m[5u64]*m[10u64] + m[12u64]*m[6u64]*m[9u64]
+    inv[1u64]  = -m[1u64]*m[10u64]*m[15u64] + m[1u64]*m[11u64]*m[14u64] + m[9u64]*m[2u64]*m[15u64] - m[9u64]*m[3u64]*m[14u64] - m[13u64]*m[2u64]*m[11u64] + m[13u64]*m[3u64]*m[10u64]
+    inv[5u64]  =  m[0u64]*m[10u64]*m[15u64] - m[0u64]*m[11u64]*m[14u64] - m[8u64]*m[2u64]*m[15u64] + m[8u64]*m[3u64]*m[14u64] + m[12u64]*m[2u64]*m[11u64] - m[12u64]*m[3u64]*m[10u64]
+    inv[9u64]  = -m[0u64]*m[9u64]*m[15u64]  + m[0u64]*m[11u64]*m[13u64] + m[8u64]*m[1u64]*m[15u64] - m[8u64]*m[3u64]*m[13u64] - m[12u64]*m[1u64]*m[11u64] + m[12u64]*m[3u64]*m[9u64]
+    inv[13u64] =  m[0u64]*m[9u64]*m[14u64]  - m[0u64]*m[10u64]*m[13u64] - m[8u64]*m[1u64]*m[14u64] + m[8u64]*m[2u64]*m[13u64] + m[12u64]*m[1u64]*m[10u64] - m[12u64]*m[2u64]*m[9u64]
+    inv[2u64]  =  m[1u64]*m[6u64]*m[15u64]  - m[1u64]*m[7u64]*m[14u64]  - m[5u64]*m[2u64]*m[15u64] + m[5u64]*m[3u64]*m[14u64] + m[13u64]*m[2u64]*m[7u64]  - m[13u64]*m[3u64]*m[6u64]
+    inv[6u64]  = -m[0u64]*m[6u64]*m[15u64]  + m[0u64]*m[7u64]*m[14u64]  + m[4u64]*m[2u64]*m[15u64] - m[4u64]*m[3u64]*m[14u64] - m[12u64]*m[2u64]*m[7u64]  + m[12u64]*m[3u64]*m[6u64]
+    inv[10u64] =  m[0u64]*m[5u64]*m[15u64]  - m[0u64]*m[7u64]*m[13u64]  - m[4u64]*m[1u64]*m[15u64] + m[4u64]*m[3u64]*m[13u64] + m[12u64]*m[1u64]*m[7u64]  - m[12u64]*m[3u64]*m[5u64]
+    inv[14u64] = -m[0u64]*m[5u64]*m[14u64]  + m[0u64]*m[6u64]*m[13u64]  + m[4u64]*m[1u64]*m[14u64] - m[4u64]*m[2u64]*m[13u64] - m[12u64]*m[1u64]*m[6u64]  + m[12u64]*m[2u64]*m[5u64]
+    inv[3u64]  = -m[1u64]*m[6u64]*m[11u64]  + m[1u64]*m[7u64]*m[10u64]  + m[5u64]*m[2u64]*m[11u64] - m[5u64]*m[3u64]*m[10u64] - m[9u64]*m[2u64]*m[7u64]   + m[9u64]*m[3u64]*m[6u64]
+    inv[7u64]  =  m[0u64]*m[6u64]*m[11u64]  - m[0u64]*m[7u64]*m[10u64]  - m[4u64]*m[2u64]*m[11u64] + m[4u64]*m[3u64]*m[10u64] + m[8u64]*m[2u64]*m[7u64]   - m[8u64]*m[3u64]*m[6u64]
+    inv[11u64] = -m[0u64]*m[5u64]*m[11u64]  + m[0u64]*m[7u64]*m[9u64]   + m[4u64]*m[1u64]*m[11u64] - m[4u64]*m[3u64]*m[9u64]  - m[8u64]*m[1u64]*m[7u64]   + m[8u64]*m[3u64]*m[5u64]
+    inv[15u64] =  m[0u64]*m[5u64]*m[10u64]  - m[0u64]*m[6u64]*m[9u64]   - m[4u64]*m[1u64]*m[10u64] + m[4u64]*m[2u64]*m[9u64]  + m[8u64]*m[1u64]*m[6u64]   - m[8u64]*m[2u64]*m[5u64]
+    let det = m[0u64]*inv[0u64] + m[1u64]*inv[4u64] + m[2u64]*inv[8u64] + m[3u64]*inv[12u64]
+    let dabs = if det < 0.0f32 { -det } else { det }
+    if dabs < 0.000000001f32 {
+        let id = Vec.filled(16u64, 0.0f32)
+        id[0u64] = 1.0f32; id[5u64] = 1.0f32; id[10u64] = 1.0f32; id[15u64] = 1.0f32
+        return id
+    }
+    let inv_det = 1.0f32 / det
+    for i in 0u64..16u64 { inv[i] = inv[i] * inv_det }
+    inv
+}
+
+/// Updates all pure-Blood world pass CBs for the current frame.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { WgpuFfi, ArkWgpuHost } {
+    if uniforms.len() < 64u64 { return }
+    // Ensure ocean PS bind group picks up ocean normal & noise views uploaded after init
+    if p.water.ps_bg == 0u64 || p.water.res_bg == 0u64 { gpu_water_rebuild_bgs(mut p.water) }
+    let vp = Vec.filled(16u64, 0.0f32)
+    for i in 0u64..16u64 { vp[i] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, i * 4u64)) }
+    let inv_vp = gp_mat4_inv(vp.view_of())
+    gpu_dome_update_cb(p.sky, uniforms)
+    gpu_water_update_cb(p.water, uniforms)
+    gpu_ehf_update_cb(p.ehf, uniforms, inv_vp.view_of())
+    gpu_pt_update_cb(p.pt, uniforms, inv_vp.view_of())
+}

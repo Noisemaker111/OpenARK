@@ -219,23 +219,7 @@ static void ark_env_update_frame_cbs(
         zr * 2.00f, zg * 2.00f, zb * 2.00f,
         sun_nr * pp_ts_r, sun_ng * pp_ts_g, sun_nb * pp_ts_b
     );
-    {
-        float fog_cb0[5 * 4]; memset(fog_cb0, 0, sizeof(fog_cb0));
-        float start_m = (g_host.pp_cfg_set && g_host.pp_cfg[19] > 0.0f) ? (g_host.pp_cfg[19] * 0.01f) : 0.0f;
-        float falloff = 0.02f; /* UExponentialHeightFogComponent::FogHeightFalloff C++ default */
-        fog_cb0[0]  = fog_dens * exp2f(-falloff * fmaxf(0.0f, camy));
-        fog_cb0[1]  = falloff;
-        fog_cb0[3]  = start_m;
-        fog_cb0[4]  = hr * hdr_ae; fog_cb0[5] = hg * hdr_ae; fog_cb0[6] = hb * hdr_ae; fog_cb0[7] = 0.0f;
-        fog_cb0[8]  = sx; fog_cb0[9] = sz; fog_cb0[10] = sy; fog_cb0[11] = 1.0f;
-        fog_cb0[12] = sun_nr * pp_ts_r * 0.25f * hdr_ae;
-        fog_cb0[13] = sun_ng * pp_ts_g * 0.25f * hdr_ae;
-        fog_cb0[14] = sun_nb * pp_ts_b * 0.25f * hdr_ae;
-        fog_cb0[15] = 4.0f;
-        fog_cb0[16] = start_m * 4.0f;
-        ark_fog_update_cb(inv_vp, camx, camy, camz, fog_cb0, fog_dens > 0.0001f);
-        ark_pt_update_cb(u_f, inv_vp, camx, camy, camz);
-    }
+    /* Height fog & point light CBs updated in pure Blood (gpu_fog.blood, gpu_point_light.blood) */
     float eye_p[12] = {
         0.75f, 0.76f, pp_ae_min, pp_ae_max,
         1.0f, 1.0f / 30.0f, 3.0f, 3.0f,
@@ -249,9 +233,8 @@ static void ark_env_update_frame_cbs(
         ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
     }
 
-    /* Real cooked MI_NewIsland, MM_CheapDistantWater & World/Foliage DXBC CBs (M_Sky_Panning_Clouds2 in gpu_sky.blood) */
+    /* Real cooked MI_NewIsland & World/Foliage DXBC CBs (Sky & Ocean in gpu_sky.blood, gpu_ocean.blood) */
     ark_land_dxbc_update_cb(u_f);
-    ark_ocean_dxbc_update_cb(u_f, camx, camy, camz, u_f[39]);
     ark_world_dxbc_update_cb(u_f, g_host.preview_enabled ? g_host.preview_vp_mat : NULL);
 
     /* Exact UE 4.5 FPostProcessTonemapPS<0>::SetPS + FilmPostSetConstants (ShooterGame.exe rva 0x39dbfc0)
@@ -319,21 +302,21 @@ static void ark_env_update_frame_cbs(
     if (!g_trace_ready) {
         g_trace_ready = 1;
         uint32_t pb = 0u, fb = 0u;
-        if (g_land_dx.pipeline) pb |= (1u<<0); if (g_ocean_dx.pipeline) pb |= (1u<<1); if (g_sky_pass.pipeline) pb |= (1u<<2);
+        if (g_land_dx.pipeline) pb |= (1u<<0); if (g_wat_pass.pipeline) pb |= (1u<<1); if (g_sky_pass.pipeline) pb |= (1u<<2);
         if (g_world_dx.opq_pipeline) pb |= (1u<<3); if (g_world_dx.msk_pipeline) pb |= (1u<<4); if (g_world_dx.fx_beam_pipeline) pb |= (1u<<5);
         if (g_shadow_dx.ism_pipeline) pb |= (1u<<6); if (g_shadow_dx.land_pipeline) pb |= (1u<<7); if (g_shadow_dx.msk_pipeline) pb |= (1u<<8);
-        if (g_host.shadow_proj_pipeline) pb |= (1u<<9); if (g_host.def_light_pipeline) pb |= (1u<<10); if (g_pt.pipeline) pb |= (1u<<11);
+        if (g_host.shadow_proj_pipeline) pb |= (1u<<9); if (g_host.def_light_pipeline) pb |= (1u<<10); if (g_pt_pass.pipeline) pb |= (1u<<11);
         if (g_host.skylight_pipeline) pb |= (1u<<12); if (g_host.ssao_pipeline) pb |= (1u<<13); if (g_host.atmo_fog_pipeline) pb |= (1u<<14);
-        if (g_ssr.ssr_pipeline) pb |= (1u<<15); if (g_ssr.ibl_pipeline) pb |= (1u<<16); if (g_fog.pipeline) pb |= (1u<<17);
+        if (g_ssr.ssr_pipeline) pb |= (1u<<15); if (g_ssr.ibl_pipeline) pb |= (1u<<16); if (g_ehf_pass.pipeline) pb |= (1u<<17);
         if (g_host.bloom_setup_pipeline) pb |= (1u<<18); if (g_lf.base_pipe && g_lf.flare_pipe) pb |= (1u<<19);
         if (g_eye.eye_pipe) pb |= (1u<<20); if (g_host.tonemap_pipeline) pb |= (1u<<21); if (g_host.fxaa_pipeline) pb |= (1u<<22);
-        if (g_land_dx.cb4_loaded) fb |= 1u; if (g_ocean_dx.cb3_loaded) fb |= 2u;
+        if (g_land_dx.cb4_loaded) fb |= 1u; if (g_wat_pass.cb3_loaded) fb |= 2u;
         if (g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) fb |= 4u; if (g_eye.lut_has_strip) fb |= 8u;
         g_trace_snap[0] = g_host.width; g_trace_snap[1] = g_host.height; g_trace_snap[2] = pb; g_trace_snap[3] = fb;
         float fv[64] = {
             camx, camy, camz, g_land_dx.cb4_base[76], g_land_dx.cb4_base[142], g_land_dx.cb4_base[168], g_land_dx.cb4_base[94],
-            g_ocean_dx.cb3_cooked[8], g_ocean_dx.cb3_cooked[9], g_ocean_dx.cb3_cooked[10], g_ocean_dx.cb3_cooked[12], g_ocean_dx.cb3_cooked[13], g_ocean_dx.cb3_cooked[14],
-            g_ocean_dx.cb3_cooked[17], g_ocean_dx.cb3_cooked[23], g_ocean_dx.cb3_cooked[24],
+            g_wat_pass.cb3_cooked[8], g_wat_pass.cb3_cooked[9], g_wat_pass.cb3_cooked[10], g_wat_pass.cb3_cooked[12], g_wat_pass.cb3_cooked[13], g_wat_pass.cb3_cooked[14],
+            g_wat_pass.cb3_cooked[17], g_wat_pass.cb3_cooked[23], g_wat_pass.cb3_cooked[24],
             dl_cb1[4], dl_cb1[5], dl_cb1[6], dl_cb1[8], dl_cb1[9], dl_cb1[10], pp_dir_mult,
             sky_cb0[7], pp_ibl_mult, sky_cb1[460], sky_cb1[461], sky_cb1[462], sky_cb1[463], sky_cb1[464], sky_cb1[465], sky_cb1[466], sky_cb1[467], sky_cb1[468], sky_cb1[469], sky_cb1[470], sky_cb1[471],
             pp_atmo_vis, pp_ts_haze, af_cb1_trace[420], af_cb1_trace[424], af_cb1_trace[428], af_cb1_trace[436], af_cb1_trace[437], af_cb1_trace[438],
