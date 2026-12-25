@@ -591,6 +591,16 @@ for (const file of readdirSync(`${content}/PrimalEarth/Test`).sort()) {
 }
 
 // What each door, window, gate and trapdoor covers when closed, about its hinge-side origin.
+// Everything a placed container can make (the cooked `DefaultInventoryItems` of its component),
+// then what those recipes ask for.
+const containerItems = new Set<string>();
+for (const station of stations)
+  for (const path of classRefs(await dump(station.path.split(".")[0]), /^ +DefaultInventoryItems\[\d+\] = .*$/gm)) containerItems.add(path);
+for (const path of [...containerItems].sort()) await catalogue(path);
+const asked = new Set<string>();
+for (const item of containerItems)
+  for (const path of classRefs(await dump(item), /^ +BaseCraftingResourceRequirements\[\d+\]\.ResourceItemType = .*$/gm)) asked.add(path);
+for (const path of [...asked].sort()) await catalogue(path);
 const handDoors = [...(await Bun.file(`${import.meta.dir}/structures.blood`).text()).matchAll(/blueprint_path: "(\/Game\/[^".]+)\.(\w+_C)"/g)]
   .filter((m) => /Door/.test(m[2]) && !/Doorframe/.test(m[2]))
   .map((m) => ({ className: m[2], path: m[1] }));

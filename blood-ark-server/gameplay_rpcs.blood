@@ -1382,7 +1382,7 @@ priv fn ActorInventory.craft_kind_with_stack_cap(mut inv: ActorInventory, book: 
 
     let deltas = Vec.new<(ItemNetId, u32)>()
     for i in 0..n {
-        let used = inv.consume_kind(book.recipes[ri].ingredients[i].kind, book.recipes[ri].ingredients[i].qty)
+        let used = inv.consume_ingredient(book.recipes[ri].ingredients[i], book.recipes[ri].ingredients[i].qty)
         for k in 0..used.len() { deltas.push(used[k]) }
     }
     let out_slot = if book.recipes[ri].slots { inv.find_free_hotbar_slot() } else { -1i32 }

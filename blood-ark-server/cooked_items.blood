@@ -19,6 +19,8 @@ pub struct CookedIngredient {
     pub qty: u32
     pub package_path: str
     pub exact_class: bool
+    /// Catalog items that are subclasses of the asked class (`RecipeBook::link_subclasses`).
+    pub subkinds: Vec<u16>
 }
 
 @derive(Eq, Show)
@@ -56,6 +58,65 @@ pub fn RecipeBook.index_of(book: RecipeBook, kind: u16) -> Option<u64> {
         if book.recipes[i].kind == kind { return .Some(i) }
     }
     .None
+}
+
+/// Whether a `kind` stack counts toward this requirement: the class itself, or a subclass unless
+/// the exact one is asked for.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements bCraftingRequireExactResourceType
+pub fn CookedIngredient.accepts(ing: CookedIngredient, kind: u16) -> bool {
+    kind != ITEM_NONE && (kind == ing.kind || ing.subkinds.contains(kind))
+}
+
+/// Fills each requirement's subclasses from the catalog items' cooked parents, which the spoil
+/// book has already walked. A kibble's "extra small egg" is any egg of that size.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements IsChildOf
+pub fn RecipeBook.link_subclasses(mut book: RecipeBook, spoil: SpoilBook) {
+    // Few distinct classes are asked for, so each is looked up across the catalog once.
+    let asked = Vec.new<str>()
+    let found = Vec.new<Vec<u16>>()
+    for r in 0..book.recipes.len() {
+        for n in 0..book.recipes[r].ingredients.len() {
+            if book.recipes[r].ingredients[n].exact_class { continue }
+            let base = ascii_lower_str(book.recipes[r].ingredients[n].package_path)
+            let at: u64 = for a in 0..asked.len() { if asked[a] == base { break a } } else {
+                let kinds = Vec.new<u16>()
+                for kind in 1u16..=MAX_ITEM_KIND {
+                    if kind.to_u64() < spoil.rules.len() && spoil.rules[kind.to_u64()].ancestry.contains(base.clone()) { kinds.push(kind) }
+                }
+                asked.push(base.clone())
+                found.push(move kinds)
+                asked.len() - 1u64
+            }
+            book.recipes[r].ingredients[n].subkinds = found[at].clone()
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity
+pub fn ActorInventory.count_ingredient(inv: ActorInventory, ing: CookedIngredient) -> u32 {
+    let total = 0u32
+    for i in 0..inv.items.len() {
+        if ing.accepts(inv.items[i].kind) && !inv.items[i].is_blueprint { total = total.saturating_add(inv.items[i].quantity) }
+    }
+    total
+}
+
+/// Takes `qty` for one requirement, the asked class first and then its subclasses.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity
+pub fn ActorInventory.consume_ingredient(mut inv: ActorInventory, ing: CookedIngredient, qty: u32) -> Vec<(ItemNetId, u32)> {
+    let left = qty
+    let exact = std.num.min(inv.count_kind(ing.kind), left)
+    let deltas = if ing.kind != ITEM_NONE && exact > 0u32 { inv.consume_kind(ing.kind, exact) } else { Vec.new<(ItemNetId, u32)>() }
+    if ing.kind != ITEM_NONE { left -= exact }
+    for i in 0..ing.subkinds.len() {
+        if left == 0u32 { break }
+        let take = std.num.min(inv.count_kind(ing.subkinds[i]), left)
+        if take == 0u32 { continue }
+        let used = inv.consume_kind(ing.subkinds[i], take)
+        for k in 0..used.len() { deltas.push(used[k]) }
+        left -= take
+    }
+    deltas
 }
 
 /// Every content root worth trying, in order: the `--map-dir` given to `serve`, `ARK_DIR`, then
@@ -319,7 +380,7 @@ priv fn read_ingredients(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.Pr
                     kind: item_kind_for_package(import_package_path(pkg, class_index)),
                     class_name: import_object_name(pkg, class_index),
                     qty: std.f32.floor(amount + 0.5f32).to_u32(),
-                    package_path: import_package_path(pkg, class_index), exact_class,
+                    package_path: import_package_path(pkg, class_index), exact_class, subkinds: Vec.new<u16>(),
                 })
             }
         }

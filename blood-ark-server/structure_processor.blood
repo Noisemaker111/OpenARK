@@ -92,7 +92,7 @@ pub fn PlacedStructure.toggle_processor(mut s: PlacedStructure, spec: ContainerP
 priv fn container_inputs_available(inv: ActorInventory, spec: ContainerProcessor, recipe: CookedRecipe) -> bool {
     for i in 0..recipe.ingredients.len() {
         let ing = recipe.ingredients[i]
-        let qty = if ing.kind != ITEM_NONE { inv.count_kind(ing.kind) } else { 0u32 }
+        let qty = inv.count_ingredient(ing)
         if qty >= ing.qty { continue }
         if !ing.exact_class {
             for j in 0..spec.replenishments.len() {
@@ -113,9 +113,8 @@ priv fn container_inputs_available(inv: ActorInventory, spec: ContainerProcessor
 
 /// @derived cooked UPrimalInventoryComponent::ItemCraftingConsumptionReplenishments, UPrimalInventoryComponent::IncrementItemTemplateQuantity
 priv fn consume_container_ingredient(mut inv: ActorInventory, spec: ContainerProcessor, ing: CookedIngredient) -> bool {
-    let available = if ing.kind != ITEM_NONE { inv.count_kind(ing.kind) } else { 0u32 }
-    let exact = if available < ing.qty { available } else { ing.qty }
-    if exact > 0u32 { let _ = inv.consume_kind(ing.kind, exact) }
+    let exact = std.num.min(inv.count_ingredient(ing), ing.qty)
+    if exact > 0u32 { let _ = inv.consume_ingredient(ing, exact) }
     let remaining = ing.qty - exact
     if remaining == 0u32 { return true }
     if ing.exact_class { return false }

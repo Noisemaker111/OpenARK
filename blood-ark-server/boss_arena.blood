@@ -363,7 +363,7 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
     let inv = srv.bosses.terminals[t].inventory.clone()
     for i in 0..srv.recipes.recipes[ri].ingredients.len() {
         let need = srv.recipes.recipes[ri].ingredients[i]
-        let _ = inv.consume_kind(need.kind, need.qty)
+        let _ = inv.consume_ingredient(need, need.qty)
     }
     srv.commit_inventory(.Terminal { i: t }, move inv, .Some(pi), false)
     srv.bosses.fights.push(BossFight {

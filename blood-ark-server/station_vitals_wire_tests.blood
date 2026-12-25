@@ -154,6 +154,44 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
         let made = if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(cooked) } else { 0u32 }
         assert made > 0u32
     }
+    // The Industrial Cooking Pot makes kibble from its cooked list: a Dodo egg stands in for the
+    // extra small egg it asks for.
+    let cooker: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+        if cooked_station(k) is .Some(st) && st.class_name == "IndustrialCookingPot_C" { break k }
+    } else { STRUCT_NONE }
+    let kibble = item_kind_from_blueprint_name("PrimalItemConsumable_Kibble_Base_XSmall_C")
+    assert kibble != ITEM_NONE && srv.station_lists(cooker.to_u64(), kibble)
+    let .Some(kr) = srv.recipes.index_of(kibble) else { assert false; return }
+    let site = PlaceStructureRequest {
+        kind: cooker, build_location: Vec3.new(srv.actors.px[ai] + 800.0f32, srv.actors.py[ai] + 1500.0f32, srv.actors.pz[ai]), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+    }
+    // It only stands on a water pipe's snap point, which is not what is under test here.
+    if std.mem.take(mut srv.structures.snaps[cooker.to_u64()]) is .Some(facts) {
+        facts.needs_snap = false
+        srv.structures.snaps[cooker.to_u64()] = .Some(move facts)
+    }
+    assert srv.structures.place_structure(site, "Smith", "Tribe of Smith", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    let pot = srv.structures.structures.len() - 1u64
+    let .Some(heat) = srv.container_processors[cooker.to_u64()] else { assert false; return }
+    let egg = item_kind_from_blueprint_name("PrimalItemConsumable_Egg_Dodo_C")
+    if std.mem.take(mut srv.structures.structures[pot].inventory) is .Some(inv) {
+        let _ = inv.add_item(heat.fuels[0].kind, 5u32, -1i32)
+        for k in 0..srv.recipes.recipes[kr].ingredients.len() {
+            let ing = srv.recipes.recipes[kr].ingredients[k]
+            let give = if ing.accepts(egg) { egg }
+                else if ing.class_name == "PrimalItemConsumableEatable_WaterContainer_C" { item_kind_from_blueprint_name("PrimalItemConsumable_WaterJarCraftable_C") }
+                else { ing.kind }
+            assert give != ITEM_NONE
+            let _ = inv.add_item(give, ing.qty, -1i32)
+        }
+        srv.structures.structures[pot].inventory = .Some(move inv)
+    }
+    assert srv.structures.structures[pot].toggle_processor(heat, false)
+    for _ in 0..40 { srv.step_structure_processors(1.0) }
+    let cooked_kibble = if srv.structures.structures[pot].inventory is .Some(inv) { inv.count_kind(kibble) + (inv.count_kind(egg) * 100u32) } else { 0u32 }
+    assert cooked_kibble == 1u32
+
     // Gunpowder is on the Chemistry Bench's cooked list and in the catalog.
     let bench: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
         if cooked_station(k) is .Some(st) && st.class_name == "StorageBox_ChemBench_C" { break k }

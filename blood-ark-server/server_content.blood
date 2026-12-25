@@ -40,6 +40,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.melee_traces = load_melee_trace_specs(roots)
     srv.recipes = load_recipe_book(roots)
     srv.spoil_book = load_spoil_book(roots)
+    srv.recipes.link_subclasses(srv.spoil_book)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
     let food_items = load_food_items(roots)
     srv.cuddle_foods = load_cuddle_foods(roots)
@@ -210,7 +211,7 @@ fn ArkServer.note_recipe_gap(mut srv: ArkServer, kind: u16) {
         return
     }
     for i in 0..srv.recipes.recipes[ri].ingredients.len() {
-        if srv.recipes.recipes[ri].ingredients[i].kind == ITEM_NONE {
+        if srv.recipes.recipes[ri].ingredients[i].kind == ITEM_NONE && srv.recipes.recipes[ri].ingredients[i].subkinds.is_empty() {
             let cls = srv.recipes.recipes[ri].ingredients[i].class_name.clone()
             srv.not_1to1("recipe-unported-ingredient:$name", "needs $cls, which the item catalog does not have")
         }

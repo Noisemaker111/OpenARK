@@ -65,6 +65,10 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    `UseItemAddCharacterStatusValues` can be used, on yourself or on a creature's inventory, and its
    health, stamina, torpor, oxygen, food and water arrive at the cooked rates, one use of each value
    at a time, stopping when full. Medical Brew, Stimulant and most foods could not be used before.
+   Cooking and station recipes: the item catalog holds everything each placed station's cooked
+   inventory lists and what those recipes ask for, so the Industrial Cooking Pot makes the kibbles
+   and soups, and a requirement not marked exact takes any subclass (any small egg). The small
+   Cooking Pot's cooked list has no kibble. Missing: the Industrial Cooking Pot's water-pipe supply.
    Missing: the buffs soups grant, the minimum time between uses, and no stock client.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
    costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while

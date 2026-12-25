@@ -33,7 +33,7 @@ pub fn craft_seconds(book: RecipeBook, kind: u16) -> f64 {
 pub fn ActorInventory.has_ingredients(inv: ActorInventory, recipe: CookedRecipe) -> bool {
     for i in 0..recipe.ingredients.len() {
         let ing = recipe.ingredients[i]
-        if ing.kind == ITEM_NONE || inv.count_kind(ing.kind) < ing.qty { return false }
+        if inv.count_ingredient(ing) < ing.qty { return false }
     }
     true
 }
