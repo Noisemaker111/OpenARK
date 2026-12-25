@@ -2,11 +2,6 @@ name: queue
 # Merges green pull requests. Everything waiting is put on trunk together, the recorded score runs once on that, and all of
 # it merges; when a feature is lost, only the change that lost it hears so, on its pull request. Draft ones are left alone.
 on:
-  workflow_run:
-    workflows: [checks]
-    types: [completed]
-  schedule:
-    - cron: "*/10 * * * *" # one opened, or taken out of draft, after its checks had ended
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,7 +9,7 @@ permissions:
   statuses: write
   checks: read
 concurrency:
-  group: queue
+  group: queue-proof
   cancel-in-progress: false
 jobs:
   queue:
@@ -25,9 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: main
+          ref: queue-proof
           fetch-depth: 0
           persist-credentials: false
-      - run: node /opt/checks/tokens-and-context/tools/merge-queue.mjs main
+      - run: node /opt/checks/tokens-and-context/tools/merge-queue.mjs queue-proof
         env:
           GH_TOKEN: ${{ github.token }}
