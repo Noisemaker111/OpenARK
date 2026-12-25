@@ -219,3 +219,31 @@ test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; 
         assert actors.mode[1] == MODE_WALKING && actors.pz[1] == actors.floor_z[1]
     }
 }
+
+test "a hit animal starts and its packmates only when their controller cooks it; montages come from its Blueprint" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(sauropod) = read_dino_anims(roots, "/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP") else { assert false; return }
+        assert sauropod.startle_for(true, false, 0.0f32).ends_with("/Sauropod-Startled-Lft_Montage")
+        assert sauropod.startle_for(false, false, 0.0f32).ends_with("/Sauropod-Startled-Rit_Montage")
+        assert sauropod.startle_cooldown == 60.0f32
+        // Row 0 is the survivor who hits the first of two neighbours.
+        let (actors, gp) = herd(2u64)
+        for i in 1..gp.len() {
+            gp.ai[i] = DinoAi.unread()
+            gp.ai[i].notify_range = 700.0f32
+            gp.temperament[i] = TEMPER_NEUTRAL
+        }
+        react_to_hit(mut actors, mut gp, 1u64, 0i32, 10.0f32)
+        assert gp.startled[1] == 1u8 && gp.startled[2] == 0u8 && gp.target_actor_idx[2] == 0i32
+        // It has a target now, so another hit does not start it again.
+        gp.startled[1] = 0u8
+        react_to_hit(mut actors, mut gp, 1u64, 0i32, 10.0f32)
+        assert gp.startled[1] == 0u8
+        gp.ai[2].pack_startles = true
+        gp.target_actor_idx[2] = -1i32
+        gp.ai_state[2] = AI_STATE_IDLE
+        react_to_hit(mut actors, mut gp, 1u64, 0i32, 10.0f32)
+        assert gp.startled[2] == 1u8
+    }
+}

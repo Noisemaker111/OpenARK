@@ -276,6 +276,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerRequestAttack 217, ServerRequestToggleFlight 219, landing 170, 172, 215, 216
 pub fn add_riding_rpcs(mut c: ClassNetCache) {
     add_attack_anim_rpc(mut c)
+    add_anim_rpcs(mut c)
     add_charge_rpc(mut c)
     add_surface_jump_rpc(mut c)
     c.add_rpc(119u32, "ServerGiveDefaultWeapon", 0x00220CC0u32, Vec.new<RpcParamDef>())

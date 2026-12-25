@@ -49,6 +49,8 @@ pub struct DinoAi {
     /// Share and distance falloff of what packmates hear of it.
     pub aggro_pack_share: f32
     pub aggro_pack_falloff: f32
+    /// It also starts when a packmate only tells it (`bAlwaysStartledWhenAggroedByNeighbor`).
+    pub pack_startles: bool
     /// Cooked `PoopItemClass` and the untamed interval between droppings; none when not cataloged.
     pub poop_item: u16
     pub poop_min: f32
@@ -90,6 +92,7 @@ pub fn DinoAi.unread() -> DinoAi {
         aggro_per_damage: 3.0f32,
         aggro_pack_share: 0.5f32,
         aggro_pack_falloff: 1.0f32,
+        pack_startles: false,
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
@@ -240,6 +243,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_per_damage: chain_f32(controller, "AggroFactorDamagePercentageMultiplier", 0i32, 3.0f32),
         aggro_pack_share: chain_f32(controller, "AggroNotifyNeighborsMultiplier", 0i32, 0.5f32),
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
+        pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
         poop_item,
         poop_life: if poop_item == ITEM_NONE { 0.0f32 } else { dropped_life_secs(roots, poop_item) },
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
@@ -305,6 +309,7 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
         let heard = gp.aggro[i]
         heard.add(attacker, damage / max_health * TEAM_AGGRO_PER_HEALTH * (1.0f32 - std.f32.sqrt(d2) / TEAM_AGGRO_RANGE))
         gp.aggro[i] = heard
+        if gp.ai[i].pack_startles { startle(mut gp, i) }
         if gp.stance[i] == STANCE_PASSIVE || gp.passive_flee[i] != 0u8 || gp.unconscious[i] != 0u8 || gp.rider_actor_idx[i] >= 0i32 { continue }
         if gp.ai_state[i] != AI_STATE_AGGRO_CHASE && gp.ai_state[i] != AI_STATE_MELEE_ATTACK {
             switch_target(mut gp, i, angriest_at(actors, gp, i) ?? attacker, 12.0f32)
@@ -326,6 +331,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     let list = gp.aggro[victim]
     list.add(attacker, amount)
     gp.aggro[victim] = list
+    startle(mut gp, victim)
     if gp.is_tamed[victim] != 0u8 {
         // Passive tames take it; the others turn on a hostile attacker.
         let au = attacker.to_u64()
@@ -358,6 +364,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
         let heard = gp.aggro[j]
         heard.add(attacker, amount * gp.ai[victim].aggro_pack_share * weight)
         gp.aggro[j] = heard
+        if gp.ai[j].pack_startles { startle(mut gp, j) }
         if gp.ai_state[j] != AI_STATE_AGGRO_CHASE && gp.ai_state[j] != AI_STATE_MELEE_ATTACK && heard.of(attacker) > 0.0f32 {
             start_reaction(actors, mut gp, j, attacker)
         }

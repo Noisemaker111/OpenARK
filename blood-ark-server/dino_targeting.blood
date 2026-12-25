@@ -55,6 +55,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                 }
             }
             if best_pi >= 0i32 {
+                startle(mut gp, i)
                 switch_target(mut gp, i, best_pi, 15.0f32)
                 st = AI_STATE_AGGRO_CHASE
             }
@@ -117,6 +118,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                     let dy = actors.py[j] - actors.py[i]
                     let dz = actors.pz[j] - actors.pz[i]
                     if (dx * dx + dy * dy + dz * dz) < scare_r2 {
+                        startle(mut gp, i)
                         gp.target_actor_idx[i] = j.to_i32()
                         gp.ai_state[i] = AI_STATE_FLEE
                         gp.ai_state_timer[i] = 4.5f32

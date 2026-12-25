@@ -1,0 +1,138 @@
+/// Animations a creature plays for everyone who can see it besides its attacks: the start when it
+/// notices something, taking off and landing.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter StartledAnimationCooldown (0x1a90), LastStartledTime (0x1aa8)
+priv const STARTLE_COOLDOWN: f32 = 60.0f32
+priv const NEVER: f64 = -1000.0
+
+/// What one species cooks; an empty montage is never played.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StartledAnimationRightDefault, StartledAnimationLeft, StartledAnimations, FlyingStartledAnimation, EnterFlightAnim, ExitFlightAnim
+pub struct DinoAnimFacts {
+    pub startled: str
+    pub startled_left: str
+    pub startled_any: Vec<str>
+    pub startled_flying: str
+    pub startle_cooldown: f32
+    pub take_off: str
+    pub land: str
+}
+
+/// What one creature last did.
+@derive(Copy, Eq, Show)
+pub struct DinoAnimState {
+    /// The creature in this row, so a reused row starts afresh.
+    pub who: u32
+    pub flying: bool
+    pub startled_at: f64
+}
+
+pub struct DinoAnims {
+    pub facts: Vec<Option<DinoAnimFacts>>
+    pub rows: Vec<DinoAnimState>
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastStartledTime
+pub fn DinoAnims.empty() -> DinoAnims {
+    DinoAnims { facts: Vec.new<Option<DinoAnimFacts>>(), rows: Vec.new<DinoAnimState>() }
+}
+
+/// @derived cooked APrimalDinoCharacter class defaults (PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP.uasset)
+pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts> needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut body)
+    if body.is_empty() { return .None }
+    .Some(DinoAnimFacts {
+        startled: package_of_class_path(chain_object(body, "StartledAnimationRightDefault")),
+        startled_left: package_of_class_path(chain_object(body, "StartledAnimationLeft")),
+        startled_any: chain_packages(body, "StartledAnimations"),
+        startled_flying: package_of_class_path(chain_object(body, "FlyingStartledAnimation")),
+        startle_cooldown: chain_f32(body, "StartledAnimationCooldown", 0i32, STARTLE_COOLDOWN),
+        take_off: package_of_class_path(chain_object(body, "EnterFlightAnim")),
+        land: package_of_class_path(chain_object(body, "ExitFlightAnim")),
+    })
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay class defaults
+pub fn ArkServer.load_dino_anims(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let slot = species.to_u64()
+    while srv.dino_anims.facts.len() <= slot { srv.dino_anims.facts.push(.None) }
+    srv.dino_anims.facts[slot] = read_dino_anims(roots, package)
+}
+
+/// Notes that `i` grew angry at something or found a target; only one without a target starts.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) Target null, bAlwaysStartledWhenAggroedByNeighbor (0x7ec.17)
+@budget(max_heap_allocs: 0)
+pub fn startle(mut gp: ActorGameplay.SoA, i: u64) {
+    if gp.target_actor_idx[i] < 0i32 { gp.startled[i] = 1u8 }
+}
+
+/// Which startled montage plays: the left one for a target on the left, any of a list when the
+/// species has one, and the flying one in the air.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) StartledAnimationLeft, StartledAnimations, FlyingStartledAnimation
+pub fn DinoAnimFacts.startle_for(f: DinoAnimFacts, on_left: bool, flying: bool, roll: f32) -> str {
+    if f.startled.is_empty() { return "" }
+    if flying && !f.startled_flying.is_empty() { return f.startled_flying.clone() }
+    if !f.startled_any.is_empty() {
+        let at = (roll * f.startled_any.len().to_f32()).to_i32().to_u64()
+        return f.startled_any[std.num.min(at, f.startled_any.len() - 1u64)].clone()
+    }
+    if on_left && !f.startled_left.is_empty() { f.startled_left.clone() } else { f.startled.clone() }
+}
+
+/// Shows `montage` on creature `i` to every client that has it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) bReplicate, ClientPlayAnimation NetMulticast
+priv fn ArkServer.show_dino_anim(mut srv: ArkServer, i: u64, montage: str, to_owner: bool) {
+    if montage.is_empty() { return }
+    let guid = srv.montage_guid(montage)
+    for q in 0..srv.peers.len() {
+        let _ = srv.send_dino_rpc(q, i, "ClientPlayAnimation", [
+            RepPropValue.Object { v: guid }, .Float { v: 1.0f32 }, .Name { v: .Hardcoded { index: 0u32 } }, .Bool { v: to_owner }, .Bool { v: false },
+        ])
+    }
+}
+
+/// A creature that notices something starts, at most once per cooldown; one that
+/// leaves or meets the ground plays that.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoCharacter::SetFlight (0x0065bfc0)
+pub fn ArkServer.step_dino_anims(mut srv: ArkServer) {
+    let now = srv.world_time_secs()
+    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    while srv.dino_anims.rows.len() < n {
+        srv.dino_anims.rows.push(DinoAnimState { who: 0u32, flying: false, startled_at: NEVER })
+    }
+    for i in 0..n {
+        if srv.gameplay.stasis[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 { continue }
+        let s = srv.dino_anims.rows[i]
+        let target = srv.gameplay.target_actor_idx[i]
+        let flying = srv.actors.mode[i] == MODE_FLYING
+        if s.who != srv.gameplay.dino_id1[i] {
+            s = DinoAnimState { who: srv.gameplay.dino_id1[i], flying, startled_at: NEVER }
+        }
+        let noticed = srv.gameplay.startled[i] != 0u8 && target >= 0i32
+        srv.gameplay.startled[i] = 0u8
+        let turned = flying != s.flying
+        s.flying = flying
+        let species = srv.gameplay.species_id[i].to_u64()
+        if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(f) {
+            let awake = srv.gameplay.unconscious[i] == 0u8
+            let ridden = srv.gameplay.rider_actor_idx[i] >= 0i32
+            let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32() ^ 0x6A6Au32)
+            if noticed && awake && !ridden && now - s.startled_at > f.startle_cooldown.to_f64() {
+                s.startled_at = now
+                srv.show_dino_anim(i, f.startle_for(srv.on_left_of(i, target.to_u64()), flying, roll), true)
+            }
+            if turned && awake { srv.show_dino_anim(i, if flying { f.take_off.clone() } else { f.land.clone() }, !flying) }
+        }
+        srv.dino_anims.rows[i] = s
+    }
+}
+
+/// Whether actor `j` is to the left of where `i` faces.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) FRotator::UnrotateVector Y below zero
+priv fn ArkServer.on_left_of(srv: ArkServer, i: u64, j: u64) -> bool {
+    if j >= srv.actors.len() { return false }
+    let yaw = srv.actors.yaw[i] * (std.f32.PI / 180.0f32)
+    let (dx, dy) = (srv.actors.px[j] - srv.actors.px[i], srv.actors.py[j] - srv.actors.py[i])
+    dy * std.f32.cos(yaw) - dx * std.f32.sin(yaw) < 0.0f32
+}

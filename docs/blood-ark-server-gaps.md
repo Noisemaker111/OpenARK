@@ -233,6 +233,8 @@ stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goe
 mount carrying more than its weight stat does not move.
 Creature swings are now shown: every wild, tame and ridden attack sends the stock attack-animation
 call with one of the attack's cooked montages (`attack_anims.blood`); no stock client has watched one.
+A creature that spots something or is hit plays its cooked startled montage, at most once a minute, and
+a flyer its take-off and landing (`dino_anims.blood`). Missing: wild grazers feeding at bushes and trees.
 A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays the cooked stamina,
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.
