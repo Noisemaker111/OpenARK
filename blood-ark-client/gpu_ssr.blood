@@ -310,8 +310,8 @@ pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp:
     let key = Vec.filled(9u64, 0.0f32)
     for c in 0u64..3u64 {
         key[c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (36u64 + c) * 4u64))
-        key[3u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (40u64 + c) * 4u64)) * 2.60f32
-        key[6u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (44u64 + c) * 4u64)) * 2.00f32
+        key[3u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (40u64 + c) * 4u64)) * 2.80f32
+        key[6u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (44u64 + c) * 4u64)) * 1.40f32
     }
     ssr_build_cube(mut st, key.view_of())
 
@@ -330,8 +330,8 @@ pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp:
             }
         }
         rcb1[47u64 * 4u64 + 3u64] = 1.0f32
-        rcb1[114u64 * 4u64 + 0u64] = 49.0f32; rcb1[114u64 * 4u64 + 1u64] = 45.0f32
-        rcb1[114u64 * 4u64 + 2u64] = 30.0f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
+        rcb1[114u64 * 4u64 + 0u64] = 78.0f32; rcb1[114u64 * 4u64 + 1u64] = 60.0f32
+        rcb1[114u64 * 4u64 + 2u64] = 33.5f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
         let _ = wgpu_write_f32s(st.ibl_cb1, rcb1.view_of())
     }
 

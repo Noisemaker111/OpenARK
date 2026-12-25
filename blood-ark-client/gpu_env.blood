@@ -159,8 +159,8 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     // Physical upper-hemisphere sky SH over dark ground (albedo ~0.12):
     // +SH_y lights upward-facing surfaces (Ny=+1 -> 1.0x) and shadows undersides (Ny=-1 -> 0.12x)
     // matching UE4 FSkyLightSceneProxy::IrradianceEnvironmentMap instead of inverting zc-hc < 0.
-    let sky_gain = (0.10f32 + 0.05f32 * amb_c) * hdr_ae
-    let sh_mul: Vec<f32> = [1.02f32, 1.00f32, 1.02f32]
+    let sky_gain = (0.062f32 + 0.034f32 * amb_c) * hdr_ae
+    let sh_mul: Vec<f32> = [0.95f32, 0.98f32, 1.04f32]
     for c in 0u64..3u64 {
         let hc = env_f32(uniforms, 40u64 + c)
         let zc = env_f32(uniforms, 44u64 + c)
@@ -181,12 +181,12 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let atmo_fog_mult = if ps && st.pp_cfg[20u64] > 0.05f32 { st.pp_cfg[20u64] } else { 2.0f32 }
     let clear_ts = pp_atmo_vis < 0.5f32 && pp_ts_haze < 0.05f32
     let eff_dist = if clear_ts { 1.0f32 } else { env_clamp(atmo_dist_scale * 0.20f32, 1.0f32, 3.2f32) }
-    let eff_fmult = if clear_ts { 0.34f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.36f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.34f32 }
+    let eff_fmult = if clear_ts { 0.24f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.30f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.24f32 }
     let eff_skm0 = if clear_ts { 0.07f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
-    let sky_rad = (26.5f32 + tsb * 7.5f32) * hdr_ae
-    let af_mul: Vec<f32> = [0.95f32, 1.01f32, 1.22f32]
+    let sky_rad = (55.0f32 + tsb * 13.0f32) * hdr_ae
+    let af_mul: Vec<f32> = [0.84f32, 0.98f32, 1.40f32]
     let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
     if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
         let af_cb0: Vec<f32> = [1.0f32, 1.0f32, 1.0f32, 1.0f32]
@@ -260,7 +260,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     for c in 0u64..3u64 {
         tm_cb0[104u64 + c] = st_v[c] * st_inv - 1.0f32
         tm_cb0[108u64 + c] = 1.0f32
-        tm_cb0[112u64 + c] = pp_bloom_int * 0.14f32
+        tm_cb0[112u64 + c] = pp_bloom_int * 0.050f32
     }
     tm_cb0[0u64] = eff_expo
     tm_cb0[123u64] = env_clamp(pp_vignette, 0.0f32, 1.0f32)

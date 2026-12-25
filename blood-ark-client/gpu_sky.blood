@@ -417,6 +417,11 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     }
     pcb2[28u64] = 0.0f32; pcb2[29u64] = 0.0f32
     pcb2[33u64] = 0.0f32; pcb2[34u64] = 0.0f32
-    pcb2[36u64] = cov
+    // Map cooked TrueSky cloudiness (e.g. 0.609 at noon on TheIsland) to M_Sky_Panning_Clouds2
+    // NoisePower1/2 and CloudOpacity so ~60% cumulus cloud cover renders instead of thin 5% wisps.
+    let inv_cov = 1.0f32 - cov
+    pcb2[36u64] = cov * 0.65f32
+    pcb2[37u64] = 0.85f32 + inv_cov * 1.50f32
+    pcb2[38u64] = 1.85f32 + inv_cov * 2.60f32
     let _ = wgpu_write_f32s(st.ps_cb2, pcb2.view_of())
 }
