@@ -337,6 +337,25 @@ priv fn cmd_census(inputs: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if pkgs_err == 0 && census.field_errors.is_empty() && unsup_ops.is_empty() && unsup_casts.is_empty() { 0u8 } else { 1u8 }
 }
 
+/// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0); cooked Blueprint export tables
+priv fn cmd_disasm(uasset: str, filter: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try { std.sys.Fs.read(uasset)? } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not read $uasset")
+            return 1u8
+        }
+    }
+    let listing = list_package_scripts(raw.view_of()) catch {
+        LoaderError { detail } => {
+            write_line("FAIL: $detail")
+            return 1u8
+        }
+    }
+    let lines = listing_lines(listing, filter)
+    for i in 0..lines.len() { write_line(lines[i]) }
+    0u8
+}
+
 priv fn cmd_inspect(uasset: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let raw = try {
         std.sys.Fs.read(uasset)?
@@ -1282,6 +1301,9 @@ pub fn main() -> u8 {
             }
             return cmd_thunk_audit(rest)
         }
+        if sub == "disasm" && args.len() >= 2 {
+            return cmd_disasm(args[1], if args.len() > 2 { args[2].clone() } else { "" })
+        }
         if sub == "inspect" && args.len() >= 2 {
             return cmd_inspect(args[1])
         }
@@ -1337,7 +1359,7 @@ pub fn main() -> u8 {
             } else { 20u64 }
             return cmd_event_run(args[1], args[2], dt, ticks)
         }
-        write_line("usage: blood-ark-bpvm <self-check | bench [iters] [n] | census <file>... | inspect <uasset> | run <uasset> <func> [args...] | aot-inspect <file>... | aot-compile <uasset> | aot-bench <uasset> <func> [iters] [-- args...] | aot-bench-sum [iters] [n]>")
+        write_line("usage: blood-ark-bpvm <self-check | bench [iters] [n] | census <file>... | inspect <uasset> | disasm <uasset> [function] | run <uasset> <func> [args...] | aot-inspect <file>... | aot-compile <uasset> | aot-bench <uasset> <func> [iters] [-- args...] | aot-bench-sum [iters] [n]>")
         2u8
     }
 }

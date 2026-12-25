@@ -950,6 +950,40 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
     fail lerr("unsupported field layout $layout")
 }
 
+/// A package's Blueprint bytecode with the names it refers to, for reading what a Blueprint does.
+/// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0); cooked Blueprint export tables
+pub struct ScriptListing {
+    pub names: Vec<str>
+    /// `Owner.Name` of each import, then of each export.
+    pub imports: Vec<str>
+    pub exports: Vec<str>
+    /// `(Class.Function, function flags, bytecode)` in export order.
+    pub functions: Vec<(str, u32, RawScript)>
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0); cooked Blueprint export tables
+pub fn list_package_scripts(data: [u8]) -> ScriptListing fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let imports: Vec<str> = []
+    let exports: Vec<str> = []
+    let functions: Vec<(str, u32, RawScript)> = []
+    for i in 0..pkg.imports.len() {
+        let name = pkg_name(pkg, pkg.imports[i].object_name)
+        imports.push(match pkg_outer_short(pkg, pkg.imports[i].outer) { .Some(o) => "$o.$name", .None => move name })
+    }
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let name = pkg_name(pkg, e.object_name)
+        let full = match pkg_outer_short(pkg, e.outer) { .Some(o) => "$o.$name", .None => name.clone() }
+        if export_layout(pkg, e) == LAYOUT_FUNCTION {
+            let df = decode_field_export(pkg, data, e, LAYOUT_FUNCTION)?
+            functions.push((full.clone(), df.func_flags, df.script))
+        }
+        exports.push(move full)
+    }
+    ScriptListing { names: pkg.names.clone(), imports: move imports, exports: move exports, functions: move functions }
+}
+
 priv fn build_pkg_compile_symbols(pkg: ParsedPkg) -> CompileSymbols {
     let syms: Map<i32, SymbolRef> = Map.new()
     for i in 0..pkg.imports.len() {
