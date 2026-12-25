@@ -198,6 +198,8 @@ pub struct ArkServer {
     pub last_now_ms: u64
     /// `--record-net`: inputs go to the log for `--replay-net`.
     pub record_net: bool
+    /// A replay logs the bunches it queues (net_replay.blood).
+    pub trace_out: bool
     pub handshake_cfg: HandshakeConfig
     pub peers: Vec<PeerSession>
     pub next_client_id: i32
@@ -442,6 +444,7 @@ pub fn ArkServer.new(
         net_log: Vec.new<str>(),
         last_now_ms: 0u64,
         record_net: false,
+        trace_out: false,
         handshake_cfg: HandshakeConfig.stock_ark(),
         peers: Vec.new<PeerSession>(),
         next_client_id: 1i32,

@@ -6,7 +6,9 @@
 //   bun tools/accept/replay.ts rcon <command>...
 //   bun tools/accept/replay.ts run <dir> --bin <server> [--grep <regex>] [--until <tick>]
 //       feeds <dir>/server.log back into that build, from a copy of the save the recording started with, and
-//       says which `[net-*]` tags the build now logs more or less often than the recording did
+//       says which `[net-*]` tags the build now logs more or less often than the recording did, and which
+//       channels now send the client something other than the golden run did
+//   --bless: keep this run's outgoing bunches as <dir>/golden.out (bless the build before your change)
 // A recording holds the players' names and chat: it stays on this PC, never in Git.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -42,6 +44,37 @@ export function tagDiff(recorded: string, replayed: string): string[] {
     .map((t) => `${t}: recorded ${a.get(t) ?? 0}, replayed ${b.get(t) ?? 0}`);
 }
 
+/** Outgoing `[out] <tick> <peer> <channel> <flags> <bits> <hash>` lines up to `until`, by peer and channel. */
+function outStreams(log: string, until: number): Map<string, string[][]> {
+  const streams = new Map<string, string[][]>();
+  for (const line of log.split("\n")) {
+    if (!line.startsWith("[out] ")) continue;
+    const [, tick, peer, channel, flags, bits, hash] = line.trimEnd().split(" ");
+    if (Number(tick) > until) continue;
+    const key = `peer ${peer} channel ${channel}`;
+    let s = streams.get(key);
+    if (!s) streams.set(key, (s = []));
+    s.push([tick!, flags!, bits!, hash!]);
+  }
+  return streams;
+}
+
+/** What the client now receives differently: one line per channel, earliest first. Ticks, flags and payloads count. */
+export function outDiff(golden: string, now: string, until = Infinity): string[] {
+  const a = outStreams(golden, until), b = outStreams(now, until);
+  const rows: { tick: number; text: string }[] = [];
+  for (const key of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(key) ?? [], y = b.get(key) ?? [];
+    let i = 0;
+    while (i < x.length && i < y.length && x[i]!.join() === y[i]!.join()) i++;
+    if (i === x.length && i === y.length) continue;
+    const show = (r?: string[]) => (r ? `tick ${r[0]} ${r[1]} ${r[2]} bits` : "nothing");
+    const tick = Number((x[i] ?? y[i])![0]);
+    rows.push({ tick, text: `${key}: ${x.length} -> ${y.length} bunches, first differs: was ${show(x[i])}, now ${show(y[i])}` });
+  }
+  return rows.sort((p, q) => p.tick - q.tick).map((r) => r.text);
+}
+
 async function record(dir: string, bin: string, save?: string): Promise<void> {
   const logPath = join(dir, "server.log");
   if (existsSync(logPath)) throw new Error(`${dir} already holds a recording; use a new folder`);
@@ -62,7 +95,7 @@ async function record(dir: string, bin: string, save?: string): Promise<void> {
 }
 
 /** `--until <tick>`: only the inputs up to that tick, to check something early in a long session. */
-function replay(dir: string, bin: string, grep?: string, until?: number): void {
+function replay(dir: string, bin: string, grep?: string, until?: number, bless?: boolean): void {
   const state = mkdtempSync(join(tmpdir(), "openark-replay-"));
   try {
     cpSync(join(dir, "start"), state, { recursive: true });
@@ -84,6 +117,16 @@ function replay(dir: string, bin: string, grep?: string, until?: number): void {
       const diff = tagDiff(readFileSync(join(dir, "server.log"), "utf8"), log);
       console.log(diff.length ? diff.join("\n") : "every [net-*] tag as often as in the recording");
     }
+    const golden = join(dir, "golden.out");
+    const out = log.split("\n").filter((l) => l.startsWith("[out] ")).join("\n");
+    if (bless) {
+      if (until !== undefined) throw new Error("--bless takes the whole session, without --until");
+      writeFileSync(golden, out);
+      console.log(`blessed ${out.split("\n").length} outgoing bunches`);
+    } else if (existsSync(golden)) {
+      const sent = outDiff(readFileSync(golden, "utf8"), out, until);
+      console.log(sent.length ? `the client is sent something else on ${sent.length} channel(s):\n${sent.slice(0, 12).join("\n")}` : "the client is sent exactly what the golden run sent");
+    } else console.log("no golden.out: run the build before your change with --bless to compare what the client is sent");
     if (grep) console.log(log.split("\n").filter((l) => new RegExp(grep).test(l)).slice(-60).join("\n"));
   } finally {
     rmSync(state, { recursive: true, force: true });
@@ -135,6 +178,6 @@ if (import.meta.main) {
   else if ((verb === "record" || verb === "run") && rest[0] && bin) {
     if (!existsSync(CONTENT)) throw new Error(`no server content at ${CONTENT} (copy the server's ShooterGame/Content there once)`);
     if (verb === "record") await record(resolve(rest[0]), resolve(bin), flag("--save"));
-    else replay(resolve(rest[0]), resolve(bin), flag("--grep"), flag("--until") ? Number(flag("--until")) : undefined);
-  } else console.log("usage: bun tools/accept/replay.ts record <dir> --bin <server> [--save <dir>] | rcon <command>... | run <dir> --bin <server> [--grep <regex>] [--until <tick>]");
+    else replay(resolve(rest[0]), resolve(bin), flag("--grep"), flag("--until") ? Number(flag("--until")) : undefined, rest.includes("--bless"));
+  } else console.log("usage: bun tools/accept/replay.ts record <dir> --bin <server> [--save <dir>] | rcon <command>... | run <dir> --bin <server> [--grep <regex>] [--until <tick>] [--bless]");
 }

@@ -36,6 +36,21 @@ pub fn ArkServer.record_datagram(mut srv: ArkServer, pi: u64, bytes: [u8]) {
 }
 
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): packet bytes as log text
+/// A replay logs what the server queues for each client, to compare builds: `[out] <tick> <peer> <channel>
+/// <flags> <bits> <hash of the payload>`. Sequence numbers are the connection's and are left out.
+/// @derived ShooterGameServer.pdb UChannel::SendBunch: the bunch as the channel hands it to the connection
+pub fn ArkServer.trace_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) {
+    if !srv.trace_out { return }
+    let hash = 0xCBF2_9CE4_8422_2325u64
+    for i in 0..bunch.data.len() {
+        hash = (hash ^ bunch.data[i].to_u64()).wrapping_mul(0x0000_0100_0000_01B3u64)
+    }
+    let open = if bunch.open { "o" } else { "" }
+    let close = if bunch.close { "c" } else { "" }
+    let reliable = if bunch.reliable { "r" } else { "u" }
+    srv.net_log.push("[out] ${srv.tick_count} $pi ${bunch.ch_index} $reliable$open$close ${bunch.num_bits} $hash")
+}
+
 priv fn push_hex_nibble(mut out: std.bytes.Bytes, nib: u8) {
     out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib })
 }
@@ -134,6 +149,7 @@ pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.F
         write_line("FAIL replay: no [rec] lines in $log_path (record with --record-net)")
         return false
     }
+    srv.trace_out = true
     let last = inputs[inputs.len() - 1u64].tick + REPLAY_SETTLE_TICKS
     let started = std.sys.Clock.now()
     let next = 0u64

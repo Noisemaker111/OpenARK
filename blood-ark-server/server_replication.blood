@@ -165,6 +165,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
 }
 
 fn ArkServer.queue_peer_bunch(mut srv: ArkServer, pi: u64, move bunch: Bunch, exports: Vec<NetworkGuid>) -> bool {
+    srv.trace_bunch(pi, bunch)
     let ok = try {
         srv.peers[pi].conn.send_bunch(move bunch)?
         true

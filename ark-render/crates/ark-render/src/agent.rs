@@ -190,7 +190,8 @@ pub fn req_timeout(req: &AgentRequest) -> Duration {
         AgentRequest::Join { timeout_ms, .. } => ms(*timeout_ms, 120_000),
         AgentRequest::Spawn { timeout_ms } => ms(*timeout_ms, 90_000),
         AgentRequest::WaitFor { timeout_ms, .. } => ms(*timeout_ms, 60_000),
-        AgentRequest::LearnEngram { .. } => Duration::from_secs(30),
+        // The unlock replicates within a second; a refusal sends nothing, so this is how long one costs.
+        AgentRequest::LearnEngram { .. } => Duration::from_secs(4),
         AgentRequest::Move(input) => Duration::from_millis(u64::from(input.ms) + 15_000),
         AgentRequest::Screenshot { .. } => Duration::from_secs(15),
         _ => Duration::from_secs(10),
