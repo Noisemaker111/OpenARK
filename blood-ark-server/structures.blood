@@ -527,6 +527,8 @@ pub struct PlacedStructure {
     pub last_ally_secs: f64
     /// Four-digit access code; 0 when none is set.
     pub pin_code: i32
+    /// `bIsLocked`: only its tribe may open it.
+    pub locked: bool
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.
@@ -1243,7 +1245,7 @@ pub fn StructureWorld.commit_placement(
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
     let has_inv = structure_category_has_inventory(spec.category)
     let inv_guid = if has_inv {
-        guid_cache.assign_dynamic(actor_guid, structure_inventory_component_name(req.kind))
+        guid_cache.assign_component(actor_guid, structure_inventory_component_name(req.kind))
     } else {
         NetworkGuid.invalid()
     }
@@ -1318,6 +1320,7 @@ pub fn StructureWorld.commit_placement(
         last_ally_secs: 0.0,
         last_named_secs: -1.0,
         pin_code: 0i32,
+        locked: false,
         processor: ContainerProcessState.empty(),
         turret: TurretState.new(),
         crop: CropState.bare(),
@@ -1433,7 +1436,7 @@ pub fn encode_server_multi_use_args(for_object: NetworkGuid, use_index: i32) -> 
 
 pub fn parse_server_multi_use_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, i32)> {
     if args.len() < 2u64 { return .None }
-    let obj = match args[0] { .Object { v } => v, .NetworkGuid { v } => v, _ => return .None }
+    let obj = match args[0] { .Object { v } => v, _ => return .None }
     let idx = match args[1] { .Int32 { v } => v, _ => return .None }
     .Some((obj, idx))
 }

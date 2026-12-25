@@ -272,8 +272,7 @@ priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
         .Terminal { i } => srv.bulk_stacks(srv.bosses.terminals[i].inventory, folder, name_filter)
     }
     for k in 0..ids.len() {
-        let show_hud = from is .Crate { .. }
-        if srv.transfer_item(pi, from, to, ids[k], 0u32, -1i32, show_hud) is .Some(_) && outward {
+        if srv.transfer_item(pi, from, to, ids[k], 0u32, -1i32) is .Some(_) && outward {
             if to is .Actor { i: dst } { srv.note_dino_deposit(ai, dst) }
         }
     }
@@ -498,13 +497,11 @@ priv fn SurvivorEnvironment.forget_pin_users(mut env: SurvivorEnvironment, struc
     env.pin_users = move kept
 }
 
-/// The structure's tribe, or someone who has entered its PIN.
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::IsValidatedPinCodePlayerController (0x009b8c40)
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x007655e0)
+/// Anyone, while it is neither locked nor behind a PIN; then its tribe, or someone who has entered the PIN.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::CanOpen (0x009b8920), RemoteInventoryAllowViewing (0x009ba6c0)
 pub fn ArkServer.may_open_structure(srv: ArkServer, si: u64, ai: u64) -> bool {
-    let st = srv.structures.structures[si]
-    if st.pin_code <= 0i32 { return true }
+    if !srv.structures.structures[si].locked && srv.structures.structures[si].pin_code == 0i32 { return true }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
-    is_structure_friendly(st, team, steam) || srv.environment.pin_validated(st.structure_id, steam)
+    is_structure_friendly(srv.structures.structures[si], team, steam) || srv.environment.pin_validated(srv.structures.structures[si].structure_id, steam)
 }

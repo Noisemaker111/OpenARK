@@ -205,7 +205,7 @@ fn hydrate_inventory_from_save_object(
         // The real server saves the share that is left; a Blood checkpoint also writes the amount.
         let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? match ws_read_f32(save, item_obj, "SavedDurability", 0i32) {
             .Some(share) => share * item_rolled_durability(kind_u16, roll)
-            .None => 100.0f32
+            .None => if item_max_durability(kind_u16) > 0.0f32 { 100.0f32 } else { 0.0f32 }
         }
         let eq = ri >= bag || (ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false)
         inv.items.push(InventoryItem {
@@ -218,6 +218,7 @@ fn hydrate_inventory_from_save_object(
             is_blueprint: ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false,
             is_engram: false,
             allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
+            created: ws_read_f64(save, item_obj, "CreationTime", 0i32) ?? 0.0,
             next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
             last_spoil: {
                 let ns = ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0

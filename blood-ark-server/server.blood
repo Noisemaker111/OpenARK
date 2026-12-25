@@ -285,6 +285,7 @@ pub struct ArkServer {
     /// World seconds already elapsed when the loaded save was written.
     pub world_time_offset: f64
     pub container_blueprints: Vec<Vec<(NetworkGuid, u32)>>
+    pub container_queues: Vec<bool>
     pub character_shapes: Vec<CharacterCollisionShape>
     pub melee_traces: Vec<MeleeTraceSpec>
     pub corpse_lifespans: CorpseLifespans
@@ -327,14 +328,6 @@ pub fn ArkServer.new(
     add_ark_survivor_rpcs(mut pc_net_cache)
     add_war_status_rpc(mut pc_net_cache)
     add_ammo_choice_rpc(mut pc_net_cache)
-    let p_sound = Vec.with_capacity<RpcParamDef>(2u64)
-    p_sound.push(RpcParamDef { name: "aSound", ty: .Object })
-    p_sound.push(RpcParamDef { name: "bAttach", ty: .Bool })
-    pc_net_cache.add_rpc(178u32, "ClientPlayLocalSound", 0x01020CC0u32, move p_sound)
-    let p_cq = Vec.with_capacity<RpcParamDef>(2u64)
-    p_cq.push(RpcParamDef { name: "forInventory", ty: .Object })
-    p_cq.push(RpcParamDef { name: "CraftQueueEntries", ty: .DynamicArray { elem: .Struct { kind: .ItemNetId } } })
-    pc_net_cache.add_rpc(225u32, "ClientUpdateInventoryCraftQueue", 0x01020CC0u32, move p_cq)
     let ps_net_cache = build_player_state_net_cache()
     add_tribe_member_rpcs(mut ps_net_cache)
     add_tribe_governance_rpcs(mut ps_net_cache)
@@ -530,6 +523,7 @@ pub fn ArkServer.new(
         player_spoil: SpoilProfile.none(),
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
+        container_queues: Vec.new<bool>(),
         character_shapes: Vec.new<CharacterCollisionShape>(),
         melee_traces: Vec.new<MeleeTraceSpec>(),
         corpse_lifespans: CorpseLifespans.stock(),
@@ -571,6 +565,7 @@ pub fn ArkServer.load_workshop_mods(
     srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
     srv.structures.mod_rules = srv.workshop_mods.structure_rules
     srv.load_mod_actors(resolve_ark_map_roots(map_dir))
+    srv.use_remapped_items(resolve_ark_map_roots(map_dir))
     warnings
 }
 

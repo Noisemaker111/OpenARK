@@ -238,6 +238,10 @@ flown one of these landings.
 
 ### 2. Inventory, items and repair (16 RPCs)
 
+An unlocked box with no PIN opens for anyone, as stock allows. Its panel gets the items, folders, craft queue and
+item count stock sends; a stack moved whole keeps its id, and one taken back returns to its remembered hotbar slot
+(`remote_inventory.blood`). A mod's `Remap_Items` classes are what the client is told an item is, with that class's
+spoil time (`mod_item_classes.blood`). Missing: picking fired arrows back up, and `UploadEarliestValidTime` on items.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
 in the inventory, take the cooked share of the full repair time and pay

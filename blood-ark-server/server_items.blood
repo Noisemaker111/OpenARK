@@ -192,7 +192,7 @@ priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv
         if it.in_equipped_list() != equipped_only { continue }
         // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
         if compat && it.is_engram { continue }
-        let add_args = srv.encode_client_add_item_for_peer(pi, target_inv, inv, ki, ClientAddItemOptions { equip_item: equipped_only, show_hud: false })
+        let add_args = srv.encode_client_add_item_for_peer(pi, target_inv, inv, ki, ClientAddItemOptions { equip_item: equipped_only, show_hud: true })
         if srv.send_pc_rpc(pi, "ClientAddActorItem", add_args) { sent += 1u64 }
     }
     sent
@@ -280,12 +280,7 @@ fn ArkServer.sync_peer_inventory_items(
     }
     if !equipped_only {
         let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", srv.folder_data_args(pi, target_inv))
-        if !own && srv.structures.find_storage_by_inv_guid(target_inv).is_some() {
-            let cq_args = Vec.with_capacity<RepPropValue>(2u64)
-            cq_args.push(.Object { v: target_inv })
-            cq_args.push(.Array { items: Vec.new<RepPropValue>() })
-            let _ = srv.send_pc_rpc(pi, "ClientUpdateInventoryCraftQueue", cq_args)
-        }
+        if !own { srv.send_craft_queue(pi, target_inv) }
     }
     let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(target_inv, equipped_only))
     srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$equipped_only sent=$sent_n")
@@ -312,7 +307,7 @@ priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: 
         args.push(.Object { v: inv_guid })
         args.push(.Struct { fields: move fields })
         args.push(.Bool { v: false })
-        args.push(.Bool { v: false })
+        args.push(.Bool { v: true })
         if srv.send_pc_rpc(pi, "ClientAddActorItem", args) { sent += 1u64 }
     }
     sent
@@ -344,7 +339,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
         let was_active = srv.structures.structures[si].processor.active
         let had_fuel = srv.structures.structures[si].processor.has_fuel
         // What spoiled under the old multiplier is settled before the burner changes it.
-        if spec.auto_activate && !was_active && srv.tick_count % INVENTORY_REFRESH_TICKS == 0u64 {
+        if spec.auto_activate && !was_active && srv.structures.structures[si].has_fuel_for(spec) {
             srv.refresh_inventory(.Structure { i: si }, .None)
         }
         if srv.structures.structures[si].step_processor(spec, srv.recipes, seconds, underwater) {

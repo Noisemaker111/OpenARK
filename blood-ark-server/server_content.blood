@@ -79,6 +79,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.container_capacities.clear()
     srv.container_processors.clear()
     srv.container_blueprints.clear()
+    srv.container_queues.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND { srv.push_container_facts(roots, kind, structure_spec(kind).blueprint_path) }
     srv.load_structure_rules(roots)
     srv.load_compost_rule()
@@ -127,6 +128,7 @@ fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: 
         wire.push((guid, defaults[i].flags))
     }
     srv.container_blueprints.push(move wire)
+    srv.container_queues.push(structure_category_has_inventory(category) && read_cooked_uses_queue(roots, class_path))
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure, AShooterWeapon::DoMeleeAttack (0x00f47700)

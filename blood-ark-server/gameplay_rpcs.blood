@@ -1115,7 +1115,7 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_engram: true,
         allow_removal: false,
         next_spoil: 0.0,
-        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1162,7 +1162,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
         next_spoil: 0.0,
-        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
     })
     (id, qty, true)
 }
@@ -1209,7 +1209,7 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_engram: false,
             allow_removal: false,
             next_spoil: 0.0,
-            last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+            last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
         })
     }
     // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with
@@ -1589,7 +1589,7 @@ pub fn encode_server_transfer_to_remote_args(
 
 pub fn parse_server_transfer_to_remote_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId, bool, i32)> {
     if args.len() < 4u64 { return .None }
-    let inv = match args[0] { .Object { v } => v, .NetworkGuid { v } => v, _ => return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
     let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
     let eq = match args[2] { .Bool { v } => v, _ => return .None }
     let qty = match args[3] { .Int32 { v } => v, _ => return .None }
@@ -1614,7 +1614,7 @@ pub fn encode_server_transfer_from_remote_args(
 
 pub fn parse_server_transfer_from_remote_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId, i32, i32, bool)> {
     if args.len() < 5u64 { return .None }
-    let inv = match args[0] { .Object { v } => v, .NetworkGuid { v } => v, _ => return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
     let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
     let qty = match args[2] { .Int32 { v } => v, _ => return .None }
     let slot = match args[3] { .Int32 { v } => v, _ => return .None }

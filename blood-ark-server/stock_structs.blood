@@ -49,6 +49,7 @@ pub enum StockStructKind {
     PlayerCharacterConfig
     DinoAncestorsEntry
     LinearColor
+    ItemCraftQueueEntry
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -159,6 +160,14 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Float)
             f.push(.UInt32)
             f.push(.UInt32)
+        }
+        .ItemCraftQueueEntry => {
+            f.push(.Struct { kind: .ItemNetId })
+            f.push(.Int32)
+            f.push(.Bool)
+            f.push(.Bool)
+            f.push(.Float)
+            f.push(.Float)
         }
         .ServerCustomFolder => {
             f.push(.Int32)

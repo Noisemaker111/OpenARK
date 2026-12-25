@@ -335,6 +335,7 @@ pub fn add_craft_queue_rpcs(mut c: ClassNetCache) {
     c.add_rpc(275u32, "ServerInventoryClearCraftQueue", 0x00220CC0u32, move params)
     add_inventory_rpcs(mut c)
     add_property_multicast_rpc(mut c)
+    add_remote_inventory_rpcs(mut c)
 }
 
 /// Stock drops every queued entry behind the one being made and leaves that one a single unit.

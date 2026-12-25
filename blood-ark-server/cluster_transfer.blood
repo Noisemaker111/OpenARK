@@ -854,12 +854,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
     for i in 0..inv.items.len() {
         let it = inv.items[i]
         if it.is_engram || !it.allow_removal {
-            kept.push(InventoryItem {
-                id: it.id, kind: it.kind, quantity: it.quantity, slot_index: it.slot_index,
-                durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint, clip: it.clip,
-                is_engram: it.is_engram, allow_removal: it.allow_removal,
-                next_spoil: it.next_spoil, last_spoil: it.last_spoil, skin: it.skin, accessory: it.accessory, dyes: it.dyes, roll: it.roll, egg: it.egg, pod: it.pod,
-            })
+            kept.push(it)
         }
     }
     inv.items = move kept

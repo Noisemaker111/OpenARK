@@ -149,26 +149,43 @@ pub fn ArkServer.in_net_range(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f3
     srv.dist_sq_from(viewer, x, y, z) < cull_sq
 }
 
-/// Whether a spatialised actor at `at` is shown to a survivor at `from`; `range` is its cooked
+/// Half the bounds of a creature's `StasisComponent`: a sphere's bounds are a box, which turning with the creature widens.
+/// @derived ShooterGameServer.pdb USphereComponent::CalcBounds (0x026d17d0), FBoxSphereBounds::TransformBy (0x01ef0980)
+pub fn stasis_extent(radius: f32, yaw: f32) -> Vec3 {
+    let turn = yaw * std.f32.PI / 180.0f32
+    let across = radius * (std.f32.abs(std.f32.cos(turn)) + std.f32.abs(std.f32.sin(turn)))
+    Vec3.new(across, across, radius)
+}
+
+/// Radius of the sphere a creature is looked up by; its class may replace the cooked one.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/Dino_Character_BP StasisComponent, ShooterGameServer.pdb AActor::PostInitializeComponents OverrideStasisComponentRadius
+pub fn cooked_stasis_radius(roots: ArkMapRoots, dino: str, replaced: f32) -> f32 needs { std.sys.Fs } {
+    if replaced > 0.0f32 { return replaced }
+    read_cooked_subobject_f32(roots, dino, "SphereComponent_0", "SphereRadius") ?? 0.0f32
+}
+
+/// Whether a spatialised actor whose bounds reach `extent` around `at` is shown to a survivor at `from`; `range` is its cooked
 /// `NetworkAndStasisRangeMultiplier`, which adds a radius of that share of the box.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), AActor::GetNetStasisAndRangeMultiplier (0x02476df0)
-pub fn in_view_box(from: Vec3, at: Vec3, range: f32) -> bool {
+pub fn in_view_box(from: Vec3, at: Vec3, extent: Vec3, range: f32) -> bool {
     let d = at.sub(from)
-    if std.f32.abs(d.x) > VIEW_HALF_SIZE_CM || std.f32.abs(d.y) > VIEW_HALF_SIZE_CM || std.f32.abs(d.z) > VIEW_HALF_SIZE_CM { return false }
+    if std.f32.abs(d.x) > VIEW_HALF_SIZE_CM + extent.x || std.f32.abs(d.y) > VIEW_HALF_SIZE_CM + extent.y || std.f32.abs(d.z) > VIEW_HALF_SIZE_CM + extent.z { return false }
     let reach = VIEW_HALF_SIZE_CM * range
     range <= 0.0f32 || range == 1.0f32 || d.len_sq() <= reach * reach
 }
 
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
 pub fn ArkServer.in_view(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f32, range: f32) -> bool {
-    in_view_box(Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer]), Vec3.new(x, y, z), range)
+    in_view_box(Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer]), Vec3.new(x, y, z), Vec3.zero(), range)
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetNetStasisAndRangeMultiplier (0x006ebe60), cooked NetworkAndStasisRangeMultiplier
 fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     // Asked for every creature on the map each tick; both callers pass indexes inside both tables.
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
-    if srv.in_view(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.gameplay.ai[ai].net_range) { return true }
+    let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
+    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    if in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) { return true }
     // The pawn a survivor is riding is always relevant to them.
     srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }

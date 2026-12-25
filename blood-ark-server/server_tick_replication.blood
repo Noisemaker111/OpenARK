@@ -54,9 +54,8 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             Vec3.new(st.x, st.y, st.z - st.lift),
             Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 },
         )
-        // Stock `APrimalStructureItemContainer` relies on the Blueprint CDO's stably-named
-        // `PrimalInventoryBP_*` component without replicating a subobject block on initial spawn;
-        // compact Blood clients still read the subobject entry.
+        // Stock never replicates a structure's inventory component: both sides know it by name. The
+        // Blood client still learns it from the first bunch.
         let subs = Vec.new<SubobjectRepEntry>()
         if compat && container && !srv.peers[pi].structure_channels[k].opened {
             let inv_layout = build_inventory_component_layout()

@@ -630,7 +630,7 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
             let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_range } else { 0.0f32 }
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
-                if in_view_box(players[p], here, range) { asleep = false }
+                if in_view_box(players[p], here, stasis_extent(srv.gameplay.ai[i].stasis_radius, srv.actors.yaw[i]), range) { asleep = false }
             }
         }
         srv.gameplay.stasis[i] = if asleep { 1u8 } else { 0u8 }

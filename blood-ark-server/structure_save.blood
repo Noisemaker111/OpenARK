@@ -215,7 +215,7 @@ pub fn hydrate_structures_from_save(
         let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${sw.class_name_of(skind_u16)}_$sid")
         let has_inv = structure_category_has_inventory(spec.category)
         let ig = if has_inv {
-            guid_cache.get_or_assign_static(ag, sw.inventory_component_of(skind_u16), .None)
+            guid_cache.assign_component(ag, sw.inventory_component_of(skind_u16))
         } else {
             NetworkGuid.invalid()
         }
@@ -262,6 +262,7 @@ pub fn hydrate_structures_from_save(
             next_bed_use_time: ws_read_f64(save, obj, "NextAllowedUseTime", 0i32) ?? 0.0,
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             pin_code: (ws_read_i64(save, obj, "CurrentPinCode", 0i32) ?? 0i64).to_i32(),
+            locked: ws_read_bool(save, obj, "bIsLocked", 0i32) ?? false,
             is_door_open: (ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false) || ((ws_read_i64(save, obj, "DoorOpenState", 0i32) ?? 0i64) != 0i64),
             destroyed: false,
             tek_enabled: ws_read_bool(save, obj, "bTekEnabled", 0i32) ?? false,

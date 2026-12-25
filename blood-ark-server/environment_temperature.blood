@@ -264,9 +264,21 @@ fn ArkServer.drink_from_water(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } 
     let .Some(surface) = srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], feet) else { return }
     if surface - feet <= 0.04f32 * 2.0f32 * SURVIVOR_CAPSULE_HALF_HEIGHT { return }
     srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
-    let montage = read_cooked_class_reference(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest", "DrinkingAnimation")
+    srv.play_survivor_montage(pi, "DrinkingAnimation")
+}
+
+/// The survivor reaches out as an inventory opens.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TryMultiUse (0x0077e4e0) PlayAnimEx(ActivateInventoryAnimation)
+fn ArkServer.play_open_inventory(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    srv.play_survivor_montage(pi, "ActivateInventoryAnimation")
+}
+
+/// Plays the montage the survivor's cooked class names in `property`, on their own screen and everyone else's.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx ClientPlayAnimation, cooked PlayerPawnTest_Male class defaults
+priv fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: str) needs { std.sys.Fs } {
+    let montage = read_cooked_class_reference(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male", property)
     if montage.is_empty() {
-        srv.not_1to1("drinking", "the cooked drinking montage was not read: no drinking animation")
+        srv.not_1to1("survivor-montage:$property", "the cooked montage was not read: no animation")
         return
     }
     let guid = srv.montage_guid(montage)

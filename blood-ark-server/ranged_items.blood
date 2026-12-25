@@ -29,6 +29,8 @@ pub struct InventoryItem {
     /// Both zero until the first refresh of a spoiling stack.
     pub next_spoil: f64
     pub last_spoil: f64
+    /// World seconds at which the stack came to be; 0 until its inventory next changes.
+    pub created: f64
     pub clip: WeaponClip
     /// The cooked skin worn on it (`ItemSkinTemplate`) and weapon attachment (`ItemCustomClass`),
     /// by item kind; `ITEM_NONE` is none.

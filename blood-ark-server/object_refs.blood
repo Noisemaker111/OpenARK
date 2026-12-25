@@ -53,3 +53,19 @@ pub fn PackageMapClient.read_object_param(pm: PackageMapClient, mut r: BitReader
     let (guid, owner, _) = read_object_ref_depth(mut r, buf, 0u32)?
     if owner.is_valid() && !owner.is_default() { .NetworkGuid { v: owner } } else { .Object { v: guid } }
 }
+
+/// A guid for a default component of the actor `outer`: it is dynamic like its owner, but the client
+/// is told its name and finds it on its own copy of the actor.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30) IsNameStableForNetworking
+pub fn NetGuidCache.assign_component(mut c: NetGuidCache, outer: NetworkGuid, name: str) -> NetworkGuid {
+    let guid = c.assign_dynamic(outer, name)
+    c.register_imported(NetGuidEntry { guid, outer, path_name: name.clone(), package_guid: .None, no_load: true, component: true })
+    guid
+}
+
+/// Whether the other side can look `guid` up by name: an asset, or an actor's default component.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30) ShouldSendFullPath
+pub fn NetGuidCache.has_name(c: NetGuidCache, guid: NetworkGuid) -> bool {
+    let .Some(entry) = c.get_cloned(guid) else { return false }
+    entry.component || !guid.is_dynamic()
+}

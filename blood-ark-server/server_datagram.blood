@@ -245,7 +245,7 @@ fn ArkServer.process_ue_datagram(
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
                             srv.log_net("[net-rpc] pi=$pi PC::${rpc.function_name} args=${rpc.args.len()}")
-                            srv.handle_pc_rpc(pi, rpc)
+                            srv.handle_pc_rpc(pi, srv.with_named_components(pi, rpc))
                         }
                     }
                 }

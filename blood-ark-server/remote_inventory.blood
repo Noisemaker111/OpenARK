@@ -1,0 +1,146 @@
+/// Opening someone else's inventory and moving items through it: how a client names one, who is
+/// looking, and what stock tells the client besides the items themselves.
+namespace blood_ark_server
+
+/// @derived FClassNetCache ShooterPlayerController field 178 ClientPlayLocalSound(aSound, bAttach), field 225 ClientUpdateInventoryCraftQueue(forInventory, CraftQueueEntries)
+pub fn add_remote_inventory_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(178u32, "ClientPlayLocalSound", 0x05020CC0u32, [RpcParamDef { name: "aSound", ty: .Object }, RpcParamDef { name: "bAttach", ty: .Bool }])
+    let queue: RepPropType = .DynamicArray { elem: .Struct { kind: .ItemCraftQueueEntry } }
+    c.add_rpc(225u32, "ClientUpdateInventoryCraftQueue", 0x01020CC0u32, [RpcParamDef { name: "forInventory", ty: .Object }, RpcParamDef { name: "CraftQueueEntries", ty: queue }])
+}
+
+/// The call with every component the client named by path (its owner, then its name) replaced by
+/// that owner's inventory component. `ServerRequestActorItems` resolves its own.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20) FindObject by outer and name
+fn ArkServer.with_named_components(srv: ArkServer, pi: u64, rpc: DecodedRpc) -> DecodedRpc {
+    let out = rpc.clone()
+    if out.function_name == "ServerRequestActorItems" { return out }
+    for i in 0..out.args.len() {
+        if out.args[i] is .NetworkGuid { v: owner } {
+            if srv.inventory_of_actor(pi, owner) is .Some(inventory) { out.args[i] = .Object { v: inventory } }
+        }
+    }
+    out
+}
+
+/// Starts or stops watching another inventory; false for any other call. What is due to spoil goes
+/// before the survivor is added, so they are only ever sent what is left.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorViewRemoteInventory_Implementation, ServerActorCloseRemoteInventory_Implementation
+fn ArkServer.handle_remote_view_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    let closing = rpc.function_name == "ServerActorCloseRemoteInventory"
+    if !closing && rpc.function_name != "ServerActorViewRemoteInventory" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if rpc.args.is_empty() { return true }
+    let .Object { v: inventory } = rpc.args[0] else { return true }
+    if closing {
+        if srv.peers[pi].viewing_container == inventory { srv.peers[pi].viewing_container = NetworkGuid.invalid() }
+        return true
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if srv.inventory_access(ai, inventory) != .Some(true) { return true }
+    if srv.inventory_ref(inventory) is .Some(at) { srv.refresh_inventory(at, .None) }
+    srv.peers[pi].viewing_container = inventory
+    true
+}
+
+/// Whether the cooked inventory of an actor class crafts through a queue.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::bUseCraftQueue, UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
+pub fn read_cooked_uses_queue(roots: ArkMapRoots, class_path: str) -> bool needs { std.sys.Fs } {
+    let .Some((tpl, props, path)) = cooked_inventory_template(roots, class_path) else { return false }
+    if props is .Some(own) {
+        for i in 0..own.props.len() {
+            if tpl.name_is(own.props[i].name, "bUseCraftQueue") && own.props[i].tag is .Bool { value } { return value != 0u8 }
+        }
+    }
+    let found = false
+    let _ = walk_class_defaults(roots, path) { pkg, list =>
+        for i in 0..list.props.len() {
+            if pkg.name_is(list.props[i].name, "bUseCraftQueue") && list.props[i].tag is .Bool { value } {
+                found = value != 0u8
+                return true
+            }
+        }
+        false
+    }
+    found
+}
+
+/// The queue of a station whose panel is opening; an inventory without one is not mentioned.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) bUseCraftQueue, FItemCraftQueueEntry
+fn ArkServer.send_craft_queue(mut srv: ArkServer, pi: u64, inventory: NetworkGuid) {
+    let .Some(si) = srv.structures.find_storage_by_inv_guid(inventory) else { return }
+    let kind = srv.structures.structures[si].kind.to_u64()
+    if srv.peers[pi].blood_compat || kind >= srv.container_queues.len() || !srv.container_queues[kind] { return }
+    let entries = Vec.new<RepPropValue>()
+    if srv.structures.structures[si].inventory is .Some(inv) {
+        for q in 0..inv.craft_queue.len() {
+            let job = inv.craft_queue[q]
+            let own_id = if job.repair.is_some() { job.repair } else { job.blueprint }
+            let .Some(id) = (if own_id.is_some() { own_id } else { srv.listed_blueprint(kind, inventory, job.kind) }) else { continue }
+            let fields = Vec.with_capacity<RepPropValue>(6u64)
+            fields.push(id.to_prop_value())
+            fields.push(.Int32 { v: job.count.to_i32() })
+            fields.push(.Bool { v: job.repair.is_some() })
+            fields.push(.Bool { v: false })
+            fields.push(.Float { v: if job.repair.is_some() { 1.0f32 } else { 0.0f32 } })
+            fields.push(.Float { v: 1.0f32 })
+            entries.push(.Struct { fields: move fields })
+        }
+    }
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: inventory })
+    args.push(.Array { items: move entries })
+    let _ = srv.send_pc_rpc(pi, "ClientUpdateInventoryCraftQueue", args)
+}
+
+/// The id `send_blueprint_entries` gave a station's built-in blueprint of `item`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10)
+priv fn ArkServer.listed_blueprint(srv: ArkServer, kind: u64, inventory: NetworkGuid, item: u16) -> Option<ItemNetId> {
+    let class = srv.item_guids.guid_for(item)
+    for i in 0..srv.container_blueprints[kind].len() {
+        if srv.container_blueprints[kind][i].0 == class { return .Some(ItemNetId { item_id1: inventory.val, item_id2: i.to_u32() + 1u32 }) }
+    }
+    .None
+}
+
+/// Tells everyone who sees a box how many items it now holds.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded, NotifyItemRemoved CurrentItemCount, UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80)
+fn ArkServer.multicast_item_count(mut srv: ArkServer, si: u64) {
+    let count: u32 = if srv.structures.structures[si].inventory is .Some(inv) { inv.items.len().to_u32() } else { 0u32 }
+    let bytes = Vec.with_capacity<u8>(4u64)
+    for b in 0u32..4u32 { bytes.push(((count >> (b * 8u32)) & 255u32).to_u8()) }
+    srv.multicast_structure_value(si, "CurrentItemCount", bytes)
+}
+
+/// The end of a one-item transfer: an item remembered on the hotbar goes back to its free slot and
+/// is announced there, then the drag sound plays (a dedicated server has none loaded).
+/// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory AShooterPlayerState::DefaultItemSlotClasses, AShooterPlayerController::ServerTransferToRemoteInventory_Implementation (0x00e5ca30) ClientPlayLocalSound
+fn ArkServer.finish_transfer(mut srv: ArkServer, pi: u64, taken: Option<ItemNetId>) {
+    if srv.peers[pi].blood_compat { return }
+    if taken is .Some(id) && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() { srv.restore_hotbar_slot(pi, ai, id) }
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: NetworkGuid.invalid() })
+    args.push(.Bool { v: false })
+    let _ = srv.send_pc_rpc(pi, "ClientPlayLocalSound", args)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory, UPrimalItem::AllowSlotting
+priv fn ArkServer.restore_hotbar_slot(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) {
+    let .Some(at) = srv.inventories[ai].find_by_id(id) else { return }
+    let item = srv.inventories[ai].items[at]
+    if item.slot_index >= 0i32 || item.is_blueprint { return }
+    let s = srv.order_groups.slot(srv.player_id(pi))
+    for slot in 0..ITEM_SLOTS {
+        let class = srv.order_groups.survivors[s].slot_classes[slot].clone()
+        if class.is_empty() || srv.order_groups.survivors[s].slot_engrams[slot] != item.is_engram || srv.group_class_guid(class) != srv.item_guids.guid_for(item.kind) { continue }
+        let used = for i in 0..srv.inventories[ai].items.len() {
+            if srv.inventories[ai].items[i].slot_index == slot.to_i32() { break true }
+        } else { false }
+        if used { continue }
+        srv.inventories[ai].items[at].slot_index = slot.to_i32()
+        let args = srv.encode_client_add_item_for_peer(pi, srv.peers[pi].inv_comp_guid, srv.inventories[ai], at, ClientAddItemOptions { equip_item: false, show_hud: true })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+        return
+    }
+}

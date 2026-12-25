@@ -91,6 +91,8 @@ priv fn ArkServer.refresh_copy(srv: ArkServer, at: InventoryRef, mut inv: ActorI
 fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
     let .Some(before) = srv.copy_inventory(at) else { return }
     let guid = before.inv_guid
+    let now = srv.world_time_secs()
+    for i in 0..inv.items.len() { if inv.items[i].created <= 0.0 { inv.items[i].created = now } }
     let peers = Vec.new<u64>()
     for pi in 0..srv.peers.len() {
         let watching = guid.is_valid() && srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
@@ -119,6 +121,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
         .Structure { i } => {
             if reshaped { srv.structures.rep_revision += 1u64 }
             srv.structures.structures[i].inventory = .Some(move inv)
+            if reshaped { srv.multicast_item_count(i) }
         }
         .Bag { i } => {
             if inv.items.is_empty() && srv.structures.death_bags[i].body_secs <= 0.0f32 { srv.structures.death_bags[i].consumed = true }
@@ -145,7 +148,9 @@ priv fn ArkServer.replicate_item_changes(
     for i in 0..before.items.len() {
         let id = before.items[i].id
         if after.find_by_id(id).is_none() {
-            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, false))
+            // A stack moved out runs down to nothing first, and the client shows it leaving.
+            if show_hud { let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, id, 0i32)) }
+            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, show_hud))
         }
     }
     for i in 0..after.items.len() {
@@ -186,7 +191,6 @@ fn ArkServer.transfer_item(
     item_id: ItemNetId,
     qty: u32,
     slot_index: i32,
-    show_hud: bool,
 ) -> Option<MovedStack> {
     if from == to { return .None }
     srv.refresh_inventory(from, .Some(pi))
@@ -206,8 +210,8 @@ fn ArkServer.transfer_item(
     let .Some(moved) = src.move_stack(mut dst, item_id, qty, slot_index, srv.workshop_mods) else { return .None }
     let _ = srv.refresh_copy(from, mut src)
     let _ = srv.refresh_copy(to, mut dst)
-    srv.commit_inventory(from, move src, .Some(pi), false)
-    srv.commit_inventory(to, move dst, .Some(pi), show_hud)
+    srv.commit_inventory(from, move src, .Some(pi), true)
+    srv.commit_inventory(to, move dst, .Some(pi), true)
     if from is .Actor { i } { srv.drop_missing_saddle(i) }
     .Some(moved)
 }

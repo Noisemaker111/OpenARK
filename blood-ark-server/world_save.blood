@@ -425,6 +425,7 @@ fn upsert_item_save_object(
             ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
+            ws_set_f64(mut save, mut idx, oi, "CreationTime", it.created)
             return oi.to_i32()
         }
     }
@@ -466,6 +467,7 @@ fn upsert_item_save_object(
     ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
+    ws_set_f64(mut save, mut idx, new_idx, "CreationTime", it.created)
     new_idx.to_i32()
 }
 

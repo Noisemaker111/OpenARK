@@ -45,16 +45,22 @@ pub fn add_property_multicast_rpc(mut c: ClassNetCache) {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshFuelState (0x009be2e0), AActor::MulticastProperty (0x02476490)
 pub fn ArkServer.multicast_structure_flag(mut srv: ArkServer, si: u64, name: str) {
     let value = if name == "bIsPowered" { srv.structures.structures[si].processor.powered } else { srv.structures.structures[si].processor.has_fuel }
+    srv.multicast_structure_value(si, name, [if value { 1u8 } else { 0u8 }])
+}
+
+/// One changed property of a structure, sent to every controller that sees it.
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
+pub fn ArkServer.multicast_structure_value(mut srv: ArkServer, si: u64, name: str, value: Vec<u8>) {
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].blood_compat { continue }
         let sees: bool = for k in 0..srv.peers[pi].structure_indices.len() {
             if srv.peers[pi].structure_indices[k] == si { break true }
         } else { false }
         if !sees { continue }
-        // An int32 count of serialized blocks, then the bool's one bit.
-        let data = Vec.with_capacity<RepPropValue>(5u64)
+        // An int32 count of serialized blocks, then the value.
+        let data = Vec.with_capacity<RepPropValue>(8u64)
         for byte in 0..4u8 { data.push(.Byte { v: if byte == 0u8 { 1u8 } else { 0u8 } }) }
-        data.push(.Byte { v: if value { 1u8 } else { 0u8 } })
+        for k in 0..value.len() { data.push(.Byte { v: value[k] }) }
         let args = Vec.with_capacity<RepPropValue>(3u64)
         args.push(.Object { v: srv.structures.structures[si].actor_guid })
         args.push(.Name { v: .Dynamic { text: name.clone(), number: 0i32 } })
@@ -147,6 +153,11 @@ pub fn PlacedStructure.sync_initial_fuel(mut s: PlacedStructure, spec: Container
             s.processor.has_fuel = true
         }
     }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500)
+pub fn PlacedStructure.has_fuel_for(s: PlacedStructure, spec: ContainerProcessor) -> bool {
+    if s.inventory is .Some(inv) { container_fuel_available(spec, inv).is_some() } else { false }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)

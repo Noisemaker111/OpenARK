@@ -1,0 +1,55 @@
+/// Mods that replace stock items (`Remap_Items`): the item keeps its catalog kind here, but is that
+/// mod's class on the wire and spoils as that class says.
+namespace blood_ark_server
+
+/// Every stock item class an active mod's game data swaps for one of its own.
+/// @derived ShooterGame/Content Mods/761535755/PrimalGameData_BP_UltraStacks Remap_Items FromClass, ToClass
+priv fn remapped_items(roots: ArkMapRoots, game_data: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let out = Vec.new<(str, str)>()
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, game_data, mut chain)
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            if !chain[c].pkg.name_is(chain[c].props.props[i].name, "Remap_Items") { continue }
+            let .Array { items } = chain[c].props.props[i].value else { continue }
+            for k in 0..items.len() {
+                let .Struct { props } = items[k] else { continue }
+                let from = ""
+                let to = ""
+                for f in 0..props.props.len() {
+                    let .Object { index } = props.props[f].value else { continue }
+                    if chain[c].pkg.name_is(props.props[f].name, "FromClass") { from = import_package_path(chain[c].pkg, index) }
+                    if chain[c].pkg.name_is(props.props[f].name, "ToClass") { to = import_package_path(chain[c].pkg, index) }
+                }
+                if !from.is_empty() && !to.is_empty() { out.push((move from, move to)) }
+            }
+        }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::Remap_Items, UPrimalItem::SpoilingTime, UPrimalItem::bUseItemStats
+pub fn ArkServer.use_remapped_items(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    for m in 0..srv.workshop_mods.mods.len() {
+        let game_data = srv.workshop_mods.mods[m].primal_game_data_virtual.clone()
+        if game_data.is_empty() { continue }
+        let swaps = remapped_items(roots, package_of_class_path(game_data))
+        for i in 0..swaps.len() {
+            let (from, to) = swaps[i]
+            let kind = item_kind_for_package(from)
+            if kind == ITEM_NONE { continue }
+            let ancestry = cooked_class_ancestry(roots, to)
+            if ancestry.len() < 2u64 {
+                srv.not_1to1("mod-item-unread:$to", "the replacing class is not in the content folder; the stock class is kept")
+                continue
+            }
+            srv.item_guids.guids_by_kind.insert(kind, srv.guid_cache.register_static_path("$to.${class_name_of(to)}", Guid.zero()))
+            srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, to, "bUseItemStats") ?? false)
+            if kind.to_u64() < srv.spoil_book.rules.len() {
+                // The native default never spoils.
+                srv.spoil_book.rules[kind.to_u64()].seconds = read_cooked_class_f32(roots, to, "SpoilingTime") ?? 0.0f32
+                srv.spoil_book.rules[kind.to_u64()].ancestry = move ancestry
+            }
+        }
+    }
+}

@@ -75,6 +75,8 @@ pub struct NetGuidEntry {
     pub path_name: str
     pub package_guid: Option<Guid>
     pub no_load: bool
+    /// A default component of a dynamic actor: its name is the same on both sides.
+    pub component: bool
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -85,6 +87,7 @@ pub fn NetGuidEntry.dup(e: NetGuidEntry) -> NetGuidEntry {
         path_name: e.path_name.clone(),
         package_guid: e.package_guid,
         no_load: e.no_load,
+        component: e.component,
     }
 }
 
@@ -130,6 +133,7 @@ pub fn NetGuidCache.get_or_assign_static(
         path_name: path_name.clone(),
         package_guid,
         no_load: false,
+        component: false,
     })
     c.by_key.insert(move key, guid.val)
     guid
@@ -182,6 +186,7 @@ pub fn NetGuidCache.assign_dynamic(mut c: NetGuidCache, outer: NetworkGuid, name
         path_name: name.clone(),
         package_guid: .None,
         no_load: true,
+        component: false,
     })
     guid
 }
@@ -207,16 +212,7 @@ pub fn NetGuidCache.register_imported(mut c: NetGuidCache, move entry: NetGuidEn
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.get_cloned(c: NetGuidCache, guid: NetworkGuid) -> Option<NetGuidEntry> {
-    if c.by_guid.get_view(guid.val) is .Some(e) {
-        return .Some(NetGuidEntry {
-            guid: e.guid,
-            outer: e.outer,
-            path_name: e.path_name.clone(),
-            package_guid: e.package_guid,
-            no_load: e.no_load,
-        })
-    }
-    .None
+    if c.by_guid.get_view(guid.val) is .Some(e) { .Some(e.dup()) } else { .None }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -353,7 +349,7 @@ pub fn PackageMapClient.on_packet_naked(mut pm: PackageMapClient, packet_id: i32
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.queue_export(mut pm: PackageMapClient, guid: NetworkGuid, cache: NetGuidCache) {
-    if !guid.is_valid() || guid.is_default() || guid.is_dynamic() || pm.acked_guids.contains(guid.val) {
+    if !guid.is_valid() || guid.is_default() || !cache.has_name(guid) || pm.acked_guids.contains(guid.val) {
         return // an object made at runtime has no name the other side could look up
     }
     if cache.contains(guid) && !pm.pending_bunch_exports.contains(guid) {
@@ -374,8 +370,7 @@ priv fn write_export_entry(
         return
     }
     let entry_opt = cache.get_cloned(guid)
-    let has_entry = entry_opt.is_some()
-    let should_export = !pm.acked_guids.contains(guid.val) && has_entry && !guid.is_dynamic()
+    let should_export = !pm.acked_guids.contains(guid.val) && cache.has_name(guid)
     let no_load = match entry_opt {
         .Some(e) => e.no_load || guid.is_dynamic()
         .None => guid.is_dynamic()
@@ -457,6 +452,7 @@ pub fn PackageMapClient.read_object(
             path_name: move path_name,
             package_guid,
             no_load,
+            component: guid.is_dynamic(),
         })
         let _ = pm.acked_guids.insert(guid.val)
     }
@@ -1011,13 +1007,13 @@ pub fn write_prop_value(
                     let timed = n == 11u64 || n == 14u64
                     let next_spoil = if timed && fields[n - 2u64] is .Double { v } { v } else { 0.0 }
                     let last_spoil = if timed && fields[n - 1u64] is .Double { v } { v } else { 0.0 }
+                    let created = if n >= 9u64 && fields[5] is .Double { v } { v } else { 0.0 }
                     if n == 12u64 || n == 14u64 {
                         if fields[0] is .Object { v: arch }
                             && fields[1] is .UInt32 { v: id1 }
                             && fields[2] is .UInt32 { v: id2 }
                             && fields[3] is .UInt32 { v: qty }
                             && fields[4] is .Int32 { v: slot_idx }
-                            && fields[5] is .Int32 { v: _rating }
                             && fields[6] is .UInt32 { v: stock_flags }
                             && fields[7] is .Float { v: durability }
                             && fields[8] is .Float { v: default_durability }
@@ -1037,6 +1033,7 @@ pub fn write_prop_value(
                             s.init_gender = init_gender.clone()
                             s.init_sample_id = init_sample_id.clone()
                             s.init_player_name = init_player_name.clone()
+                            s.creation_time = created
                             s.next_spoil = next_spoil
                             s.last_spoil = last_spoil
                             s.write_rolled(roll, cryo, skin, custom, dyes, mut w, mut pm, cache)
@@ -1048,7 +1045,6 @@ pub fn write_prop_value(
                             && fields[2] is .UInt32 { v: id2 }
                             && fields[3] is .UInt32 { v: qty }
                             && fields[4] is .Int32 { v: slot_idx }
-                            && fields[5] is .Int32 { v: _rating }
                             && fields[6] is .UInt32 { v: stock_flags }
                             && fields[7] is .Float { v: durability }
                             && fields[8] is .Float { v: default_durability }
@@ -1061,6 +1057,7 @@ pub fn write_prop_value(
                             s.use_item_stats = (stock_flags & 65536u32) != 0u32
                             s.durability = durability
                             s.default_durability = default_durability
+                            s.creation_time = created
                             s.next_spoil = next_spoil
                             s.last_spoil = last_spoil
                             s.write_rolled(roll, cryo, skin, custom, dyes, mut w, mut pm, cache)

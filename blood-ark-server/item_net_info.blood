@@ -597,7 +597,7 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     fields.push(.UInt32 { v: it.id.item_id2 })
     fields.push(.UInt32 { v: it.quantity })
     fields.push(.Int32 { v: it.slot_index })
-    fields.push(.Int32 { v: 0i32 })
+    fields.push(.Double { v: it.created })
     fields.push(.UInt32 { v: flags })
     fields.push(.Float { v: dur })
     fields.push(.Float { v: def_dur })
