@@ -123,9 +123,15 @@ pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs {
         return
     }
     let dens = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 43u64 * 4u64))
+    let uw = if uniforms.len() >= 384u64 {
+        let u = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 73u64 * 4u64))
+        if u < 0.0f32 { 0.0f32 } else if u > 1.0f32 { 1.0f32 } else { u }
+    } else { 0.0f32 }
+    let uw_dens = if uniforms.len() >= 384u64 { std.f32.from_bits(std.bytes.load_u32_le(uniforms, 95u64 * 4u64)) } else { 0.042f32 }
+    let eff_dens = if uw > 0.01f32 { uw_dens * uw + dens * (1.0f32 - uw) } else { dens }
     let w_mid = inv_vp[11u64] * 0.5f32 + inv_vp[15u64]
     let w_abs = if w_mid < 0.0f32 { -w_mid } else { w_mid }
-    if dens <= 0.0001f32 || w_abs <= 0.0f32 {
+    if eff_dens <= 0.0001f32 || w_abs <= 0.0f32 {
         let _ = ArkWgpuHost.set_ehf_pass(st.pipeline, st.bg, st.vs_vbo, 0u32)
         return
     }
@@ -137,8 +143,8 @@ pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs {
     let sz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 38u64 * 4u64))
     let has_pp = st.pp_cfg.len() >= 48u64
     let hdr_ae = if has_pp && st.pp_cfg[9u64] > 0.5f32 { st.pp_cfg[9u64] } else { 2.9f32 }
-    let start_m = if has_pp && st.pp_cfg[19u64] > 0.0f32 { st.pp_cfg[19u64] * 0.01f32 } else { 0.0f32 }
-    let falloff = 0.02f32
+    let start_m = if uw > 0.01f32 { 0.0f32 } else if has_pp && st.pp_cfg[19u64] > 0.0f32 { st.pp_cfg[19u64] * 0.01f32 } else { 0.0f32 }
+    let falloff = if uw > 0.01f32 { 0.0001f32 } else { 0.02f32 }
     let cam_h = if camy > 0.0f32 { camy } else { 0.0f32 }
     let sun_max = 0.001f32
     for c in 0u64..3u64 {
@@ -147,15 +153,21 @@ pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs {
     }
 
     let cb0 = Vec.filled(20u64, 0.0f32)
-    cb0[0u64] = dens * std.f32.exp(-falloff * cam_h * 0.69314718f32)
+    cb0[0u64] = eff_dens * std.f32.exp(-falloff * cam_h * 0.69314718f32)
     cb0[1u64] = falloff
     cb0[3u64] = start_m
     for c in 0u64..3u64 {
         let hc = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (40u64 + c) * 4u64))
         let sc = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (64u64 + c) * 4u64)) / sun_max
         let ts = if has_pp && st.pp_cfg[13u64 + c] > 0.05f32 { st.pp_cfg[13u64 + c] } else { 1.0f32 }
-        cb0[4u64 + c] = hc * hdr_ae
-        cb0[12u64 + c] = sc * ts * 0.25f32 * hdr_ae
+        if uw > 0.01f32 && uniforms.len() >= 384u64 {
+            let uw_c = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (92u64 + c) * 4u64))
+            cb0[4u64 + c] = uw_c * 0.45f32
+            cb0[12u64 + c] = uw_c * 0.15f32
+        } else {
+            cb0[4u64 + c] = hc * hdr_ae
+            cb0[12u64 + c] = sc * ts * 0.25f32 * hdr_ae
+        }
     }
     cb0[8u64] = sx; cb0[9u64] = sz; cb0[10u64] = sy; cb0[11u64] = 1.0f32
     cb0[15u64] = 4.0f32; cb0[16u64] = start_m * 4.0f32

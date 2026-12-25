@@ -156,7 +156,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let sky_cb1 = Vec.filled(130u64 * 4u64, 0.0f32)
     sky_cb1[187u64] = 1.0f32
     for c in 0u64..4u64 { sky_cb1[456u64 + c] = 1.0f32 }
-    let day_f = if sun_max >= 1.5f32 { 1.0f32 } else if sun_max <= 0.02f32 { 0.015f32 } else { let t = sun_max / 1.5f32; let t2 = t * t; if t2 < 0.015f32 { 0.015f32 } else { t2 } }
+    let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
     let elev = env_clamp(sy, 0.0f32, 1.0f32)
     let is_day_sky = sy > 0.02f32 && sun_max > 1.0f32
     let sky_scale = if is_day_sky {
@@ -210,7 +210,11 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
         af_cb1[424u64] = eff_dist; af_cb1[425u64] = 1.0f32; af_cb1[426u64] = 1.0f32; af_cb1[427u64] = 8.0f32
         af_cb1[428u64] = eff_skm; af_cb1[430u64] = 1.0f32
         af_cb1[432u64] = std.f32.from_bits(32u32)
-        for c in 0u64..3u64 { af_cb1[436u64 + c] = (env_f32(uniforms, 64u64 + c) / sun_max) * sky_rad * af_mul[c] }
+        for c in 0u64..3u64 {
+            let air_rad = (env_f32(uniforms, 64u64 + c) / sun_max) * sky_rad * af_mul[c]
+            let uw_col = if uniforms.len() >= 384u64 { env_f32(uniforms, 92u64 + c) * 0.65f32 } else { 0.0f32 }
+            af_cb1[436u64 + c] = air_rad * (1.0f32 - uw) + uw_col * uw
+        }
         let _ = wgpu_write_f32s(atmo_fog_cb0, af_cb0.view_of())
         let _ = wgpu_write_f32s(atmo_fog_cb1, af_cb1.view_of())
     }
