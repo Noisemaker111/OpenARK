@@ -1,0 +1,107 @@
+/// Pure-Blood GPU Shader-Input & Constant-Buffer Parity Trace (`OPENARK_DUMP_GPU_INPUTS`).
+/// Replaces `c/wgpu_trace.h` (deleted). Zero overhead when `OPENARK_DUMP_GPU_INPUTS` is unset.
+namespace blood_ark_client
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn tr_f32(buf: [u8], idx: u64) -> f32 {
+    std.f32.from_bits(std.bytes.load_u32_le(buf, idx * 4u64))
+}
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn tr_u32(buf: [u8], idx: u64) -> u32 {
+    std.bytes.load_u32_le(buf, idx * 4u64)
+}
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn tr_bool(bits: u32, bit: u32) -> str {
+    if (bits & (1u32 << bit)) != 0u32 { "true" } else { "false" }
+}
+
+/// Writes one `openark-gpu-inputs-v1` JSON snapshot to `OPENARK_DUMP_GPU_INPUTS` if set.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_trace_dump_if_enabled() needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
+    let .Some(path) = std.sys.Env.var("OPENARK_DUMP_GPU_INPUTS") else { return }
+    if path.is_empty() { return }
+    let snap = Vec.filled(288u64, 0u8)
+    let rc = ArkWgpuHost.read_trace_snapshot(mut snap.items.slice_mut(0u64, 288u64))
+    if rc != 0i32 { return }
+    let v = snap.view_of()
+    let w = tr_u32(v, 0u64)
+    let h = tr_u32(v, 1u64)
+    let pbits = tr_u32(v, 2u64)
+    let fbits = tr_u32(v, 3u64)
+
+    let sb = std.bytes.Bytes.with_capacity(4096u64)
+    sb.push_str("{\n  \"schema\": \"openark-gpu-inputs-v1\",\n")
+    sb.push_str("  \"resolution\": [$w, $h],\n")
+    sb.push_str("  \"camera_pos\": [${tr_f32(v, 4u64)}, ${tr_f32(v, 5u64)}, ${tr_f32(v, 6u64)}],\n")
+    sb.push_str("  \"render_targets\": {\n")
+    sb.push_str("    \"scene_color\": \"RGBA16Float\",\n    \"gbuf_a_normal\": \"RGBA8Unorm\",\n")
+    sb.push_str("    \"gbuf_b_spec_metal_ao\": \"RGBA8Unorm\",\n    \"gbuf_c_basecolor\": \"RGBA8Unorm\",\n")
+    sb.push_str("    \"gbuf_d_roughness\": \"RGBA8Unorm\",\n    \"gbuf_e_precomp_shadow\": \"RGBA8Unorm\",\n")
+    sb.push_str("    \"scene_depth\": \"Depth24Plus\",\n    \"shadow_depth\": \"Depth32Float\",\n")
+    sb.push_str("    \"shadow_r32\": \"R32Float\",\n    \"shadow_map_size\": 2048,\n")
+    sb.push_str("    \"shadow_cascades\": 3,\n    \"output_color\": \"BGRA8Unorm\"\n  },\n")
+    sb.push_str("  \"passes_ready\": {\n")
+    sb.push_str("    \"mi_new_island\": ${tr_bool(pbits, 0u32)},\n")
+    sb.push_str("    \"mm_cheap_distant_water\": ${tr_bool(pbits, 1u32)},\n")
+    sb.push_str("    \"m_sky_panning_clouds2\": ${tr_bool(pbits, 2u32)},\n")
+    sb.push_str("    \"world_ism_opq\": ${tr_bool(pbits, 3u32)},\n")
+    sb.push_str("    \"world_ism_msk\": ${tr_bool(pbits, 4u32)},\n")
+    sb.push_str("    \"world_fx_particle\": ${tr_bool(pbits, 5u32)},\n")
+    sb.push_str("    \"shadow_ism_dxbc\": ${tr_bool(pbits, 6u32)},\n")
+    sb.push_str("    \"shadow_land_dxbc\": ${tr_bool(pbits, 7u32)},\n")
+    sb.push_str("    \"shadow_msk_dxbc\": ${tr_bool(pbits, 8u32)},\n")
+    sb.push_str("    \"shadow_proj_pcf16\": ${tr_bool(pbits, 9u32)},\n")
+    sb.push_str("    \"deferred_light\": ${tr_bool(pbits, 10u32)},\n")
+    sb.push_str("    \"point_light\": ${tr_bool(pbits, 11u32)},\n")
+    sb.push_str("    \"skylight\": ${tr_bool(pbits, 12u32)},\n")
+    sb.push_str("    \"ssao\": ${tr_bool(pbits, 13u32)},\n")
+    sb.push_str("    \"atmo_fog\": ${tr_bool(pbits, 14u32)},\n")
+    sb.push_str("    \"ssr\": ${tr_bool(pbits, 15u32)},\n")
+    sb.push_str("    \"reflection_apply\": ${tr_bool(pbits, 16u32)},\n")
+    sb.push_str("    \"exp_height_fog\": ${tr_bool(pbits, 17u32)},\n")
+    sb.push_str("    \"bloom\": ${tr_bool(pbits, 18u32)},\n")
+    sb.push_str("    \"lensflare\": ${tr_bool(pbits, 19u32)},\n")
+    sb.push_str("    \"eye_adapt\": ${tr_bool(pbits, 20u32)},\n")
+    sb.push_str("    \"tonemap\": ${tr_bool(pbits, 21u32)},\n")
+    sb.push_str("    \"fxaa\": ${tr_bool(pbits, 22u32)}\n  },\n")
+    sb.push_str("  \"mi_new_island_cb4\": {\n")
+    sb.push_str("    \"loaded\": ${tr_bool(fbits, 0u32)},\n")
+    sb.push_str("    \"diff_mult\": ${tr_f32(v, 7u64)},\n    \"spec_def\": ${tr_f32(v, 8u64)},\n")
+    sb.push_str("    \"wet_rgh\": ${tr_f32(v, 9u64)},\n    \"far_sand\": ${tr_f32(v, 10u64)}\n  },\n")
+    sb.push_str("  \"mm_cheap_distant_water_cb3\": {\n")
+    sb.push_str("    \"loaded\": ${tr_bool(fbits, 1u32)},\n")
+    sb.push_str("    \"var_b\": [${tr_f32(v, 11u64)}, ${tr_f32(v, 12u64)}, ${tr_f32(v, 13u64)}],\n")
+    sb.push_str("    \"macro\": [${tr_f32(v, 14u64)}, ${tr_f32(v, 15u64)}, ${tr_f32(v, 16u64)}],\n")
+    sb.push_str("    \"tile_a\": ${tr_f32(v, 17u64)},\n    \"spec\": ${tr_f32(v, 18u64)},\n    \"rough\": ${tr_f32(v, 19u64)}\n  },\n")
+    sb.push_str("  \"deferred_light\": {\n")
+    sb.push_str("    \"sun_radiance_rgb\": [${tr_f32(v, 20u64)}, ${tr_f32(v, 21u64)}, ${tr_f32(v, 22u64)}],\n")
+    sb.push_str("    \"sun_dir\": [${tr_f32(v, 23u64)}, ${tr_f32(v, 24u64)}, ${tr_f32(v, 25u64)}],\n")
+    sb.push_str("    \"dir_mult\": ${tr_f32(v, 26u64)},\n    \"shadow_enabled\": ${tr_bool(fbits, 2u32)}\n  },\n")
+    sb.push_str("  \"skylight\": {\n")
+    sb.push_str("    \"capture_ibl_intensity\": ${tr_f32(v, 27u64)},\n    \"pp_ibl_mult\": ${tr_f32(v, 28u64)},\n")
+    sb.push_str("    \"sh_r\": [${tr_f32(v, 29u64)}, ${tr_f32(v, 30u64)}, ${tr_f32(v, 31u64)}, ${tr_f32(v, 32u64)}],\n")
+    sb.push_str("    \"sh_g\": [${tr_f32(v, 33u64)}, ${tr_f32(v, 34u64)}, ${tr_f32(v, 35u64)}, ${tr_f32(v, 36u64)}],\n")
+    sb.push_str("    \"sh_b\": [${tr_f32(v, 37u64)}, ${tr_f32(v, 38u64)}, ${tr_f32(v, 39u64)}, ${tr_f32(v, 40u64)}]\n  },\n")
+    sb.push_str("  \"atmospheric_fog\": {\n")
+    sb.push_str("    \"b_visible\": ${tr_f32(v, 41u64)},\n    \"ts_haze\": ${tr_f32(v, 42u64)},\n")
+    sb.push_str("    \"eff_fog_mult\": ${tr_f32(v, 43u64)},\n    \"eff_dist_scale\": ${tr_f32(v, 44u64)},\n")
+    sb.push_str("    \"eff_start_km\": ${tr_f32(v, 45u64)},\n")
+    sb.push_str("    \"sky_rad_rgb\": [${tr_f32(v, 46u64)}, ${tr_f32(v, 47u64)}, ${tr_f32(v, 48u64)}]\n  },\n")
+    sb.push_str("  \"eye_adaptation\": {\n")
+    sb.push_str("    \"low_pct\": ${tr_f32(v, 49u64)},\n    \"high_pct\": ${tr_f32(v, 50u64)},\n")
+    sb.push_str("    \"ae_min\": ${tr_f32(v, 51u64)},\n    \"ae_max\": ${tr_f32(v, 52u64)},\n")
+    sb.push_str("    \"speed_up\": ${tr_f32(v, 53u64)},\n    \"speed_down\": ${tr_f32(v, 54u64)}\n  },\n")
+    sb.push_str("  \"tonemap\": {\n")
+    sb.push_str("    \"sat\": ${tr_f32(v, 55u64)},\n    \"contrast\": ${tr_f32(v, 56u64)},\n")
+    sb.push_str("    \"bloom_int\": ${tr_f32(v, 57u64)},\n    \"bloom_thr\": ${tr_f32(v, 58u64)},\n")
+    sb.push_str("    \"vignette\": ${tr_f32(v, 59u64)},\n    \"dirt\": ${tr_f32(v, 60u64)},\n")
+    sb.push_str("    \"eff_expo\": ${tr_f32(v, 61u64)},\n    \"lut_strip_loaded\": ${tr_bool(fbits, 3u32)},\n")
+    sb.push_str("    \"film_cm0_cd2_cm1_ch3\": [${tr_f32(v, 62u64)}, ${tr_f32(v, 63u64)}, ${tr_f32(v, 64u64)}, ${tr_f32(v, 65u64)}],\n")
+    sb.push_str("    \"film_ch1_ch2\": [${tr_f32(v, 66u64)}, ${tr_f32(v, 67u64)}]\n  }\n}\n")
+    let txt = try { sb.to_str()? } catch { std.Malformed { .. } => "" }
+    if !txt.is_empty() {
+        let _ = try { std.sys.write_text(path, txt)? } catch { std.sys.IoError { .. } => () }
+    }
+}

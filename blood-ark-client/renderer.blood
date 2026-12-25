@@ -93,6 +93,10 @@ pub extern service ArkWgpuHost {
     fn shutdown() -> i32 = "ark_wgpu_shutdown"
     fn dxbc_set_root(root: [u8]) -> i32 = "ark_wgpu_dxbc_set_root"
     fn dxbc_register(key: [u8], wgsl: [u8], info: [u8]) -> i32 = "ark_wgpu_dxbc_register"
+    fn set_slate_vs(vs_mod: u64, vs_bgl: u64, vs_bg: u64) -> i32 = "ark_wgpu_set_slate_vs"
+    fn read_trace_snapshot(mut out: [u8]) -> i32 = "ark_wgpu_read_trace_snapshot"
+    fn get_shared_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_shared_handles"
+    fn set_sky_pass(pipe: u64, ps_bg: u64, vs_bg: u64, vbo: u64, ibo: u64, idx_cnt: u32) -> i32 = "ark_wgpu_set_sky_pass"
 }
 
 /// Reads back the exact hardware draw-call, frustum-cull, instance, and triangle counters from the last submitted frame.

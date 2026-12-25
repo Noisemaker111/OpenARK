@@ -418,14 +418,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
         }
     }
 
-    // Sky-dome clouds & Ocean uasset shaders
-    let sky_ua = "$root/Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset"
-    if dxbc_find_in_uasset(sky_ua, 1i32, 1u32, 0u32, 500u32, 10000u32, 0u32) is .Some(dx) {
-        dxbc_register_one("UA:M_Sky_Panning_Clouds2.uasset:1:0|vs_sky_dxbc", dx.view_of(), dxbc_bm("vs_sky_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
-    }
-    if dxbc_find_in_uasset(sky_ua, 0i32, 1u32, 1u32, 2000u32, 20000u32, 0u32) is .Some(dx) {
-        dxbc_register_one("UA:M_Sky_Panning_Clouds2.uasset:0:0|fs_sky_dxbc", dx.view_of(), dxbc_def_bm("fs_sky_dxbc"))
-    }
+    // Ocean uasset shaders (Sky-dome clouds transpiled directly in gpu_sky.blood)
     let oc_ua = "$root/ShooterGame/Content/PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset"
     if dxbc_find_in_uasset(oc_ua, 1i32, 1u32, 0u32, 500u32, 10000u32, 4u32) is .Some(dx) {
         dxbc_register_one("UA:MM_CheapDistantWater.uasset:1:4|vs_ocean_dxbc", dx.view_of(), dxbc_bm("vs_ocean_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
@@ -454,7 +447,15 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
 
 /// Initializes the GPU renderer after preloading all pure-Blood DXBC->WGSL shaders.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
-pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
-    dxbc_preload_legacy_shaders((flags & 1u32) != 0u32)
-    ArkWgpuHost.init_opts(width, height, flags)
+pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+    let skip_ui = (flags & 1u32) != 0u32
+    dxbc_preload_legacy_shaders(skip_ui)
+    let rc = ArkWgpuHost.init_opts(width, height, flags)
+    if rc == 0i32 && !skip_ui {
+        let sl = slate_dxbc_init_gpu()
+        if sl.vs_mod != 0u64 && sl.vs_bgl != 0u64 && sl.vs_bg != 0u64 {
+            let _ = ArkWgpuHost.set_slate_vs(sl.vs_mod, sl.vs_bgl, sl.vs_bg)
+        }
+    }
+    rc
 }

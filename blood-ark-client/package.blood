@@ -63,15 +63,20 @@ Package {
             "ark_process_peak_rss_bytes",
             "ark_wgpu_dxbc_set_root",
             "ark_wgpu_dxbc_register",
+            "ark_wgpu_set_slate_vs",
+            "ark_wgpu_read_trace_snapshot",
+            "ark_wgpu_get_shared_handles",
+            "ark_wgpu_set_sky_pass",
+            "wgpu_ffi_*",
         ]
         linux: Link {
-            c_sources: ["c/wgpu_shim.c", "c/win32_window.c", "c/vorbis_shim.c"]
+            c_sources: ["c/wgpu_shim.c", "c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
             libs: ["dl", "m"]
         }
         windows: Link {
-            c_sources: ["c/wgpu_shim.c", "c/win32_window.c", "c/vorbis_shim.c"]
+            c_sources: ["c/wgpu_shim.c", "c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-O2"]
             libs: ["user32"]

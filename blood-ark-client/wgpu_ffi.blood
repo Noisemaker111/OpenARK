@@ -1,0 +1,229 @@
+/// Thin dumb opaque-`u64`-handle WebGPU (`wgpu-native v29`) FFI service and descriptor builders.
+/// Contains ZERO ARK/UE4/pass/shader/material/culling logic; every WebGPU resource is an opaque `u64`.
+namespace blood_ark_client
+
+// ---- WebGPU Texture Formats (exact webgpu.h values) ----
+pub const WGPU_FMT_UNDEFINED: u32 = 0x00u32
+pub const WGPU_FMT_R32_FLOAT: u32 = 0x0Eu32
+pub const WGPU_FMT_RGBA8_UNORM: u32 = 0x16u32
+pub const WGPU_FMT_RGBA8_UNORM_SRGB: u32 = 0x17u32
+pub const WGPU_FMT_BGRA8_UNORM: u32 = 0x1Bu32
+pub const WGPU_FMT_RGBA16_FLOAT: u32 = 0x28u32
+pub const WGPU_FMT_DEPTH24_PLUS: u32 = 0x2Eu32
+pub const WGPU_FMT_DEPTH32_FLOAT: u32 = 0x30u32
+pub const WGPU_FMT_BC1_RGBA_UNORM: u32 = 0x32u32
+pub const WGPU_FMT_BC1_RGBA_UNORM_SRGB: u32 = 0x33u32
+pub const WGPU_FMT_BC3_RGBA_UNORM: u32 = 0x36u32
+pub const WGPU_FMT_BC3_RGBA_UNORM_SRGB: u32 = 0x37u32
+pub const WGPU_FMT_BC5_RG_UNORM: u32 = 0x3Au32
+
+// ---- Buffer Usage ----
+pub const WGPU_BUF_MAP_READ: u64 = 0x01u64
+pub const WGPU_BUF_COPY_SRC: u64 = 0x04u64
+pub const WGPU_BUF_COPY_DST: u64 = 0x08u64
+pub const WGPU_BUF_INDEX: u64 = 0x10u64
+pub const WGPU_BUF_VERTEX: u64 = 0x20u64
+pub const WGPU_BUF_UNIFORM: u64 = 0x40u64
+pub const WGPU_BUF_STORAGE: u64 = 0x80u64
+
+// ---- Texture Usage ----
+pub const WGPU_TEX_COPY_SRC: u64 = 0x01u64
+pub const WGPU_TEX_COPY_DST: u64 = 0x02u64
+pub const WGPU_TEX_BINDING: u64 = 0x04u64
+pub const WGPU_TEX_STORAGE: u64 = 0x08u64
+pub const WGPU_TEX_RENDER_ATTACHMENT: u64 = 0x10u64
+
+// ---- Shader Stages ----
+pub const WGPU_STAGE_VERTEX: u32 = 0x01u32
+pub const WGPU_STAGE_FRAGMENT: u32 = 0x02u32
+pub const WGPU_STAGE_COMPUTE: u32 = 0x04u32
+
+// ---- Dimensions, Views, Samplers, Pipeline States ----
+pub const WGPU_DIM_2D: u32 = 2u32
+pub const WGPU_DIM_3D: u32 = 3u32
+pub const WGPU_VDIM_2D: u32 = 2u32
+pub const WGPU_VDIM_CUBE: u32 = 4u32
+pub const WGPU_VDIM_3D: u32 = 6u32
+pub const WGPU_ASPECT_ALL: u32 = 1u32
+
+pub const WGPU_ADDR_CLAMP: u32 = 1u32
+pub const WGPU_ADDR_REPEAT: u32 = 2u32
+pub const WGPU_FILTER_NEAREST: u32 = 1u32
+pub const WGPU_FILTER_LINEAR: u32 = 2u32
+
+pub const WGPU_BGL_BUF_UNIFORM: u32 = 2u32
+pub const WGPU_BGL_SAMP_FILTERING: u32 = 2u32
+pub const WGPU_BGL_SAMP_NON_FILTERING: u32 = 3u32
+pub const WGPU_BGL_TEX_FLOAT: u32 = 2u32
+pub const WGPU_BGL_TEX_UNFILTERABLE_FLOAT: u32 = 3u32
+pub const WGPU_BGL_TEX_DEPTH: u32 = 4u32
+pub const WGPU_BGL_STORAGE_WRITE_ONLY: u32 = 2u32
+
+pub const WGPU_TOPO_TRI_LIST: u32 = 4u32
+pub const WGPU_FRONT_CCW: u32 = 1u32
+pub const WGPU_CULL_NONE: u32 = 1u32
+pub const WGPU_CULL_BACK: u32 = 3u32
+pub const WGPU_STEP_VERTEX: u32 = 1u32
+pub const WGPU_STEP_INSTANCE: u32 = 2u32
+pub const WGPU_VTX_FLOAT32X2: u32 = 0x1Du32
+pub const WGPU_VTX_FLOAT32X3: u32 = 0x1Eu32
+pub const WGPU_VTX_FLOAT32X4: u32 = 0x1Fu32
+pub const WGPU_IDX_UINT32: u32 = 2u32
+
+pub const WGPU_CMP_LESS: u32 = 2u32
+pub const WGPU_CMP_LESS_EQUAL: u32 = 4u32
+pub const WGPU_CMP_ALWAYS: u32 = 8u32
+
+pub const WGPU_LOAD_LOAD: u32 = 1u32
+pub const WGPU_LOAD_CLEAR: u32 = 2u32
+pub const WGPU_STORE_STORE: u32 = 1u32
+
+pub const WGPU_BLEND_ADD: u32 = 1u32
+pub const WGPU_BF_ZERO: u32 = 1u32
+pub const WGPU_BF_ONE: u32 = 2u32
+pub const WGPU_BF_SRC_ALPHA: u32 = 5u32
+pub const WGPU_BF_ONE_MINUS_SRC_ALPHA: u32 = 6u32
+pub const WGPU_BF_ONE_MINUS_DST_ALPHA: u32 = 10u32
+pub const WGPU_WRITE_NONE: u32 = 0x0u32
+pub const WGPU_WRITE_ALL: u32 = 0xFu32
+
+/// Raw opaque-`u64`-handle WebGPU FFI bridge (`c/wgpu_ffi.c`).
+pub extern service WgpuFfi {
+    fn has_bc() -> u32 = "wgpu_ffi_has_bc"
+    fn release(h: u64) -> i32 = "wgpu_ffi_release"
+    fn create_buffer(size: u64, usage: u64) -> u64 = "wgpu_ffi_create_buffer"
+    fn write_buffer(buf: u64, offset: u64, data: [u8]) -> i32 = "wgpu_ffi_write_buffer"
+    fn create_texture(w: u32, h: u32, d: u32, mips: u32, dim: u32, fmt: u32, usage: u64, view_fmt: u32) -> u64 = "wgpu_ffi_create_texture"
+    fn write_texture(tex: u64, mip: u32, ox: u32, oy: u32, oz: u32, w: u32, h: u32, d: u32, bpr: u32, rpi: u32, data: [u8]) -> i32 = "wgpu_ffi_write_texture"
+    fn create_view(tex: u64, fmt: u32, dim: u32, base_mip: u32, mip_cnt: u32, base_layer: u32, layer_cnt: u32, aspect: u32) -> u64 = "wgpu_ffi_create_view"
+    fn create_sampler(au: u32, av: u32, aw: u32, mag: u32, min: u32, mip: u32, max_aniso: u32, cmp: u32) -> u64 = "wgpu_ffi_create_sampler"
+    fn create_shader_wgsl(code: [u8]) -> u64 = "wgpu_ffi_create_shader_wgsl"
+    fn create_bgl(entries: [u8]) -> u64 = "wgpu_ffi_create_bgl"
+    fn create_pipeline_layout(bgls: [u8]) -> u64 = "wgpu_ffi_create_pipeline_layout"
+    fn create_bg(bgl: u64, entries: [u8]) -> u64 = "wgpu_ffi_create_bg"
+    fn create_render_pipeline(play: u64, vs: u64, vs_ep: [u8], fs: u64, fs_ep: [u8], desc: [u8]) -> u64 = "wgpu_ffi_create_render_pipeline"
+    fn create_compute_pipeline(play: u64, cs: u64, cs_ep: [u8]) -> u64 = "wgpu_ffi_create_compute_pipeline"
+    fn begin_encoder() -> u64 = "wgpu_ffi_begin_encoder"
+    fn begin_render_pass(enc: u64, desc: [u8]) -> u64 = "wgpu_ffi_begin_render_pass"
+    fn rpass_set_pipeline(rp: u64, pipe: u64) = "wgpu_ffi_rpass_set_pipeline"
+    fn rpass_set_bg(rp: u64, group: u32, bg: u64) = "wgpu_ffi_rpass_set_bg"
+    fn rpass_set_vb(rp: u64, slot: u32, buf: u64, off: u64, sz: u64) = "wgpu_ffi_rpass_set_vb"
+    fn rpass_set_ib(rp: u64, buf: u64, fmt: u32, off: u64, sz: u64) = "wgpu_ffi_rpass_set_ib"
+    fn rpass_set_viewport(rp: u64, x: f32, y: f32, w: f32, h: f32, zn: f32, zx: f32) = "wgpu_ffi_rpass_set_viewport"
+    fn rpass_set_scissor(rp: u64, x: u32, y: u32, w: u32, h: u32) = "wgpu_ffi_rpass_set_scissor"
+    fn rpass_draw(rp: u64, vc: u32, ic: u32, fv: u32, fi: u32) = "wgpu_ffi_rpass_draw"
+    fn rpass_draw_indexed(rp: u64, ic: u32, inst: u32, fi: u32, bv: i32, finst: u32) = "wgpu_ffi_rpass_draw_indexed"
+    fn rpass_end(rp: u64) = "wgpu_ffi_rpass_end"
+    fn begin_compute_pass(enc: u64) -> u64 = "wgpu_ffi_begin_compute_pass"
+    fn cpass_set_pipeline(cp: u64, pipe: u64) = "wgpu_ffi_cpass_set_pipeline"
+    fn cpass_set_bg(cp: u64, group: u32, bg: u64) = "wgpu_ffi_cpass_set_bg"
+    fn cpass_dispatch(cp: u64, x: u32, y: u32, z: u32) = "wgpu_ffi_cpass_dispatch"
+    fn cpass_end(cp: u64) = "wgpu_ffi_cpass_end"
+    fn copy_tex_to_tex(enc: u64, src: u64, smip: u32, sz: u32, dst: u64, dmip: u32, dz: u32, w: u32, h: u32, d: u32) = "wgpu_ffi_copy_tex_to_tex"
+    fn copy_tex_to_buf(enc: u64, tex: u64, buf: u64, w: u32, h: u32, bpr: u32) = "wgpu_ffi_copy_tex_to_buf"
+    fn submit_encoder(enc: u64) -> i32 = "wgpu_ffi_submit_encoder"
+    fn readback_buffer(buf: u64, mut out: [u8]) -> i32 = "wgpu_ffi_readback_buffer"
+}
+
+// ============================================================================
+// Pure-Blood Descriptor Builders for `WgpuFfi`
+// ============================================================================
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bgl_push_buf(mut b: std.bytes.Bytes, binding: u32, vis: u32) {
+    b.push_u32_le(binding); b.push_u32_le(vis); b.push_u32_le(1u32)
+    b.push_u32_le(WGPU_BGL_BUF_UNIFORM); b.push_u32_le(0u32); b.push_u32_le(0u32)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bgl_push_samp(mut b: std.bytes.Bytes, binding: u32, vis: u32, filtering: bool) {
+    b.push_u32_le(binding); b.push_u32_le(vis); b.push_u32_le(2u32)
+    b.push_u32_le(if filtering { WGPU_BGL_SAMP_FILTERING } else { WGPU_BGL_SAMP_NON_FILTERING })
+    b.push_u32_le(0u32); b.push_u32_le(0u32)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bgl_push_tex(mut b: std.bytes.Bytes, binding: u32, vis: u32, sample_ty: u32, vdim: u32) {
+    b.push_u32_le(binding); b.push_u32_le(vis); b.push_u32_le(3u32)
+    b.push_u32_le(sample_ty); b.push_u32_le(vdim); b.push_u32_le(0u32)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bgl_push_storage_tex(mut b: std.bytes.Bytes, binding: u32, vis: u32, vdim: u32, fmt: u32) {
+    b.push_u32_le(binding); b.push_u32_le(vis); b.push_u32_le(4u32)
+    b.push_u32_le(WGPU_BGL_STORAGE_WRITE_ONLY); b.push_u32_le(vdim); b.push_u32_le(fmt)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bg_push_buf(mut b: std.bytes.Bytes, binding: u32, buf: u64, offset: u64, size: u64) {
+    b.push_u32_le(binding); b.push_u32_le(1u32)
+    b.push_u64_le(buf); b.push_u64_le(offset); b.push_u64_le(size)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bg_push_samp(mut b: std.bytes.Bytes, binding: u32, samp: u64) {
+    b.push_u32_le(binding); b.push_u32_le(2u32)
+    b.push_u64_le(samp); b.push_u64_le(0u64); b.push_u64_le(0u64)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bg_push_view(mut b: std.bytes.Bytes, binding: u32, view: u64) {
+    b.push_u32_le(binding); b.push_u32_le(3u32)
+    b.push_u64_le(view); b.push_u64_le(0u64); b.push_u64_le(0u64)
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_create_pipeline_layout_1(bgl0: u64) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    b.push_u64_le(bgl0)
+    WgpuFfi.create_pipeline_layout(b.view_of())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_create_pipeline_layout_2(bgl0: u64, bgl1: u64) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.with_capacity(16u64)
+    b.push_u64_le(bgl0); b.push_u64_le(bgl1)
+    WgpuFfi.create_pipeline_layout(b.view_of())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_create_shader_str(wgsl: str) -> u64 needs { WgpuFfi } {
+    let raw = std.bytes.of_str(wgsl)
+    WgpuFfi.create_shader_wgsl(raw.view_of())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_write_f32s(buf: u64, vals: [f32]) -> i32 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.with_capacity(vals.len() * 4u64)
+    for i in 0..vals.len() {
+        b.push_u32_le(vals[i].to_bits())
+    }
+    WgpuFfi.write_buffer(buf, 0u64, b.view_of())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_rpipe_push_hdr(
+    mut b: std.bytes.Bytes,
+    topo: u32, front: u32, cull: u32,
+    has_depth: bool, depth_fmt: u32, depth_write: bool, depth_cmp: u32,
+    depth_bias: i32, depth_slope: f32,
+    n_vbl: u32, n_targets: u32, has_fs: bool,
+) {
+    b.push_u32_le(topo); b.push_u32_le(front); b.push_u32_le(cull)
+    b.push_u32_le(if has_depth { 1u32 } else { 0u32 }); b.push_u32_le(depth_fmt)
+    b.push_u32_le(if depth_write { 1u32 } else { 0u32 }); b.push_u32_le(depth_cmp)
+    b.push_u32_le(depth_bias.to_u32()); b.push_u32_le(depth_slope.to_bits())
+    b.push_u32_le(n_vbl); b.push_u32_le(n_targets); b.push_u32_le(if has_fs { 1u32 } else { 0u32 })
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_rpipe_push_target(
+    mut b: std.bytes.Bytes,
+    fmt: u32, write_mask: u32, blend_en: bool,
+    cop: u32, csrc: u32, cdst: u32,
+    aop: u32, asrc: u32, adst: u32,
+) {
+    b.push_u32_le(fmt); b.push_u32_le(write_mask); b.push_u32_le(if blend_en { 1u32 } else { 0u32 })
+    b.push_u32_le(cop); b.push_u32_le(csrc); b.push_u32_le(cdst)
+    b.push_u32_le(aop); b.push_u32_le(asrc); b.push_u32_le(adst)
+}

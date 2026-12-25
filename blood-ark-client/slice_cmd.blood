@@ -172,7 +172,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
 /// verbatim binary slice cache + Bruneton Atmosphere LUT cache so repeat spawns hit ~380 ms
 /// with the exact same single Blood renderer (`blood-ark-client`) used by parity, Mod Studio & live play.
 /// @derived ULevelStreaming / APlayerCameraManager::UpdateViewTarget / FPostProcessTonemapPS (ShooterGame.pdb)
-priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, ArkAudioHost } {
+priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, WgpuFfi, ArkAudioHost } {
     let t_start = std.sys.Clock.now()
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
@@ -209,7 +209,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let map_sky = load_map_sky_settings(dirs.seekfree_root)
     apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_sky = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     let t_sky1 = std.sys.Clock.now()
 
     // Select real covering near + coastal sublevels AND distant *_far_wip.umap horizon forest sublevels
@@ -377,7 +377,9 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let bgra_buf = Vec.filled(bgra_len, 0u8)
     let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { return 6u8 }
     let t_ren0 = std.sys.Clock.now()
+    gpu_dome_update_cb(gpu_sky, uni_buf.view_of())
     let ren_rc = ArkWgpuHost.render_frame(uni_buf.view_of(), mut bgra_buf.items.slice_mut(0u64, bgra_len), aligned_bpr.to_u32())
+    if ren_rc == 0i32 { gpu_trace_dump_if_enabled() }
     let t_ren1 = std.sys.Clock.now()
     let _ = bk.complete_frame(fence0)
     if ren_rc != 0i32 {
@@ -397,6 +399,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
             let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+            gpu_dome_update_cb(gpu_sky, uni_buf.view_of())
             let brc = ArkWgpuHost.render_only(uni_buf.view_of())
             let _ = bk.complete_frame(bfence)
             if brc != 0i32 { break }
@@ -881,7 +884,7 @@ priv fn upload_live_slice_entities(
         let _ = ArkWgpuHost.umg_clear_batches()
         for bi in 0..batches.len() {
             let b = batches[bi]
-            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+            let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
         }
         let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
     }

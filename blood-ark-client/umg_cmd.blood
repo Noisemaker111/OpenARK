@@ -19,7 +19,7 @@ priv fn cmd_render_umg(
     show_preview: bool,
     dump_filter: str,
     dark_bg: bool,
-) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi } {
     let t0 = std.sys.Clock.now()
     let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
@@ -129,7 +129,7 @@ priv fn cmd_render_umg(
         let _ = ArkWgpuHost.umg_clear_batches()
         for bi in 0..batches.len() {
             let b = batches[bi]
-            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+            let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
         }
         let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
     } else {
@@ -175,7 +175,7 @@ priv fn cmd_render_umg(
         let _ = ArkWgpuHost.umg_clear_batches()
         for bi in 0..batches.len() {
             let b = batches[bi]
-            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+            let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
         }
         let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
     }

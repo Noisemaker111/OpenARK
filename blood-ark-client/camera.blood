@@ -943,7 +943,7 @@ pub fn upload_ark_post_process_and_clouds(
     ms: MapSkySettings,
     content_root: str,
     max_tex: u64,
-) needs { std.sys.Fs, ArkWgpuHost } {
+) -> GpuSkyState needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     // Pack 48 f32 real cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog parameters
     let pp = Vec.filled(192u64, 0u8)
     let ps = pp.items.slice_mut(0u64, 192u64)
@@ -1009,6 +1009,7 @@ pub fn upload_ark_post_process_and_clouds(
         }
     }
 
+    let gpu_sky = gpu_sky_init()
     // Load real cooked Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
     let cl_path = std.path.join(ark_root, "Engine/Content/EngineSky/T_Sky_Clouds_M.uasset")
     let cl_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cl_path)?) } catch { std.sys.IoError { .. } => .None }
@@ -1039,6 +1040,7 @@ pub fn upload_ark_post_process_and_clouds(
                     let _ = ArkWgpuHost.set_sky_clouds(GPU_TEX_RGBA8, cw.to_u32(), ch.to_u32(), rgba.view_of(), cr, cg, cbl, ms.cloudiness, ms.cloud_edge_sharpness)
                 }
             }
+            gpu_sky_set_clouds_meta(mut gpu_sky, pp.view_of(), cr, cg, cbl, ms.cloudiness)
         }
     }
 
@@ -1053,6 +1055,7 @@ pub fn upload_ark_post_process_and_clouds(
             let _ = ArkWgpuHost.set_ocean_fx_tex(3u32, GPU_TEX_RGBA8, nw.to_u32(), nh.to_u32(), rgba.view_of())
         }
     }
+    gpu_sky
 }
 
 /// Computes unit sun direction vector from `time_of_day_hours` in `[0.0 .. 24.0)` matching

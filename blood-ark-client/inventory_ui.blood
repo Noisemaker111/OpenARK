@@ -1405,7 +1405,7 @@ pub fn UmgInventoryUi.sync_gpu_ui(
     let _ = ArkWgpuHost.umg_clear_batches()
     for i in 0..batches.len() {
         let b = batches[i]
-        let _ = ArkWgpuHost.umg_add_batch_clipped(
+        let _ = umg_submit_batch_clipped(
             b.tex_slot,
             b.shader_kind,
             b.clip_x,

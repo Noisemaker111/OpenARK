@@ -6,7 +6,14 @@
  * Included by wgpu_shim.c after wgpu_land.h. */
 #ifndef OPENARK_WGPU_ENV_H
 #define OPENARK_WGPU_ENV_H
-#include "wgpu_trace.h"
+static uint32_t g_trace_snap[72];
+static int g_trace_ready = 0;
+/* @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb) */
+int32_t ark_wgpu_read_trace_snapshot(uint8_t *out, size_t len) {
+    if (!g_trace_ready || !out || len < sizeof(g_trace_snap)) return -1;
+    memcpy(out, g_trace_snap, sizeof(g_trace_snap));
+    return 0;
+}
 
 /* Updates deferred lighting, skylight, atmospheric fog, sky clouds, and tonemap constant buffers
  * from cooked TheIsland Matinee_MasterDayCycle / Global_PostProcess_Blueprint_C / TrueSky data.
@@ -242,22 +249,10 @@ static void ark_env_update_frame_cbs(
         ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
     }
 
-    /* Real cooked MI_NewIsland, MM_CheapDistantWater, World/Foliage & M_Sky_Panning_Clouds2 DXBC constant buffers */
+    /* Real cooked MI_NewIsland, MM_CheapDistantWater & World/Foliage DXBC CBs (M_Sky_Panning_Clouds2 in gpu_sky.blood) */
     ark_land_dxbc_update_cb(u_f);
     ark_ocean_dxbc_update_cb(u_f, camx, camy, camz, u_f[39]);
     ark_world_dxbc_update_cb(u_f, g_host.preview_enabled ? g_host.preview_vp_mat : NULL);
-    if (g_host.sky_clouds_ready) {
-        float c_boost = (2.10f + fminf(pp_ts_bright, 3.0f) * 0.45f) * (hdr_ae * 1.02f);
-        float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 1.0f));
-        ark_sky_dxbc_update_cb(
-            u_f, camx, camy, camz, sx, sy, sz,
-            dl_cb1[1 * 4 + 0] * 0.12f, dl_cb1[1 * 4 + 1] * 0.12f, dl_cb1[1 * 4 + 2] * 0.12f,
-            g_host.cloud_col[0] * c_boost * pp_ts_r,
-            g_host.cloud_col[1] * c_boost * pp_ts_g,
-            g_host.cloud_col[2] * c_boost * pp_ts_b,
-            cov, u_f[39]
-        );
-    }
 
     /* Exact UE 4.5 FPostProcessTonemapPS<0>::SetPS + FilmPostSetConstants (ShooterGame.exe rva 0x39dbfc0)
      * driven by Global_PostProcess_Blueprint_C & FPostProcessSettings constructor defaults:
@@ -321,13 +316,33 @@ static void ark_env_update_frame_cbs(
     float tm_cb1[4] = { dirt, dirt, dirt, 1.0f };
     if (g_host.tonemap_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb0, 0, tm_cb0, sizeof(tm_cb0));
     if (g_host.tonemap_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb1, 0, tm_cb1, sizeof(tm_cb1));
-    ark_gpu_trace_dump_if_enabled(
-        dl_cb1, sky_cb0, sky_cb1, af_cb1_trace, eye_p, tm_cb0,
-        camx, camy, camz,
-        pp_sat, pp_contrast, pp_bloom_int, pp_bloom_thr,
-        pp_ae_min, pp_ae_max, pp_dir_mult, pp_ibl_mult,
-        pp_atmo_vis, pp_ts_haze, pp_vignette, dirt, eff_expo
-    );
+    if (!g_trace_ready) {
+        g_trace_ready = 1;
+        uint32_t pb = 0u, fb = 0u;
+        if (g_land_dx.pipeline) pb |= (1u<<0); if (g_ocean_dx.pipeline) pb |= (1u<<1); if (g_sky_pass.pipeline) pb |= (1u<<2);
+        if (g_world_dx.opq_pipeline) pb |= (1u<<3); if (g_world_dx.msk_pipeline) pb |= (1u<<4); if (g_world_dx.fx_beam_pipeline) pb |= (1u<<5);
+        if (g_shadow_dx.ism_pipeline) pb |= (1u<<6); if (g_shadow_dx.land_pipeline) pb |= (1u<<7); if (g_shadow_dx.msk_pipeline) pb |= (1u<<8);
+        if (g_host.shadow_proj_pipeline) pb |= (1u<<9); if (g_host.def_light_pipeline) pb |= (1u<<10); if (g_pt.pipeline) pb |= (1u<<11);
+        if (g_host.skylight_pipeline) pb |= (1u<<12); if (g_host.ssao_pipeline) pb |= (1u<<13); if (g_host.atmo_fog_pipeline) pb |= (1u<<14);
+        if (g_ssr.ssr_pipeline) pb |= (1u<<15); if (g_ssr.ibl_pipeline) pb |= (1u<<16); if (g_fog.pipeline) pb |= (1u<<17);
+        if (g_host.bloom_setup_pipeline) pb |= (1u<<18); if (g_lf.base_pipe && g_lf.flare_pipe) pb |= (1u<<19);
+        if (g_eye.eye_pipe) pb |= (1u<<20); if (g_host.tonemap_pipeline) pb |= (1u<<21); if (g_host.fxaa_pipeline) pb |= (1u<<22);
+        if (g_land_dx.cb4_loaded) fb |= 1u; if (g_ocean_dx.cb3_loaded) fb |= 2u;
+        if (g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) fb |= 4u; if (g_eye.lut_has_strip) fb |= 8u;
+        g_trace_snap[0] = g_host.width; g_trace_snap[1] = g_host.height; g_trace_snap[2] = pb; g_trace_snap[3] = fb;
+        float fv[64] = {
+            camx, camy, camz, g_land_dx.cb4_base[76], g_land_dx.cb4_base[142], g_land_dx.cb4_base[168], g_land_dx.cb4_base[94],
+            g_ocean_dx.cb3_cooked[8], g_ocean_dx.cb3_cooked[9], g_ocean_dx.cb3_cooked[10], g_ocean_dx.cb3_cooked[12], g_ocean_dx.cb3_cooked[13], g_ocean_dx.cb3_cooked[14],
+            g_ocean_dx.cb3_cooked[17], g_ocean_dx.cb3_cooked[23], g_ocean_dx.cb3_cooked[24],
+            dl_cb1[4], dl_cb1[5], dl_cb1[6], dl_cb1[8], dl_cb1[9], dl_cb1[10], pp_dir_mult,
+            sky_cb0[7], pp_ibl_mult, sky_cb1[460], sky_cb1[461], sky_cb1[462], sky_cb1[463], sky_cb1[464], sky_cb1[465], sky_cb1[466], sky_cb1[467], sky_cb1[468], sky_cb1[469], sky_cb1[470], sky_cb1[471],
+            pp_atmo_vis, pp_ts_haze, af_cb1_trace[420], af_cb1_trace[424], af_cb1_trace[428], af_cb1_trace[436], af_cb1_trace[437], af_cb1_trace[438],
+            eye_p[0], eye_p[1], pp_ae_min, pp_ae_max, eye_p[6], eye_p[7],
+            pp_sat, pp_contrast, pp_bloom_int, pp_bloom_thr, pp_vignette, dirt, eff_expo,
+            tm_cb0[88], tm_cb0[89], tm_cb0[90], tm_cb0[91], tm_cb0[92], tm_cb0[93]
+        };
+        memcpy(&g_trace_snap[4], fv, sizeof(fv));
+    }
 }
 
 #endif /* OPENARK_WGPU_ENV_H */

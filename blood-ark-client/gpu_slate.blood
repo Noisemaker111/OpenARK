@@ -1,0 +1,121 @@
+/// Pure-Blood cooked UE 4.5 Slate/UMG Vertex Shader (`FSlateElementVS`, 732B DXBC, 9 SM5 ops)
+/// initialization via `WgpuFfi` and 64-byte `FSlateElementVS` vertex packer.
+/// Replaces `c/wgpu_slate_dxbc.h` (deleted).
+namespace blood_ark_client
+
+/// Holds opaque `WgpuFfi` handles for the cooked `FSlateElementVS` shader and identity ViewProj CB.
+@derive(Copy)
+pub struct SlateDxbcHandles {
+    pub vs_mod: u64
+    pub vs_bgl: u64
+    pub vs_cb0: u64
+    pub vs_bg: u64
+}
+
+/// Loads & transpiles cooked `FSlateElementVS` in pure Blood and builds its GPU shader/BGL/cb0/BG via `WgpuFfi`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FSlateElementVS
+pub fn slate_dxbc_init_gpu() -> SlateDxbcHandles needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let empty = SlateDxbcHandles { vs_mod: 0u64, vs_bgl: 0u64, vs_cb0: 0u64, vs_bg: 0u64 }
+    let .Some(root) = dxbc_find_ark_root() else { return empty }
+    let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+    let .Some(dx) = dxbc_find_in_global_cache(gsc, "FSlateElementVS") else { return empty }
+    let bm = DxbcBindMap {
+        cb_group: 1u32, cb_binding_base: 0u32,
+        tex_group: 0u32, tex_binding_base: 32u32,
+        samp_group: 0u32, samp_binding_base: 16u32,
+        entry_name: "vs_slate_dxbc",
+        use_explicit_bindings: true,
+        preserve_cb_layout: true,
+    }
+    let .Some((wgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return empty }
+    let vs_mod = wgpu_create_shader_str(wgsl)
+    if vs_mod == 0u64 { return empty }
+
+    let bgl_b = std.bytes.Bytes.with_capacity(24u64)
+    wgpu_bgl_push_buf(mut bgl_b, 0u32, WGPU_STAGE_VERTEX)
+    let vs_bgl = WgpuFfi.create_bgl(bgl_b.view_of())
+
+    let vs_cb0 = WgpuFfi.create_buffer(64u64, WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST)
+    let vs_bg = if vs_bgl != 0u64 && vs_cb0 != 0u64 {
+        let id4: Vec<f32> = [
+            1.0f32, 0.0f32, 0.0f32, 0.0f32,
+            0.0f32, 1.0f32, 0.0f32, 0.0f32,
+            0.0f32, 0.0f32, 1.0f32, 0.0f32,
+            0.0f32, 0.0f32, 0.0f32, 1.0f32,
+        ]
+        let _ = wgpu_write_f32s(vs_cb0, id4.view_of())
+        let bg_b = std.bytes.Bytes.with_capacity(32u64)
+        wgpu_bg_push_buf(mut bg_b, 0u32, vs_cb0, 0u64, 64u64)
+        WgpuFfi.create_bg(vs_bgl, bg_b.view_of())
+    } else {
+        0u64
+    }
+    SlateDxbcHandles { vs_mod, vs_bgl, vs_cb0, vs_bg }
+}
+
+/// Packs OpenARK 48-byte UI vertices (`pos_uv[4], color[4], params[4]`) into UE4 `FSlateElementVS` 64-byte layout
+/// (`in0`=TexCoords4 @0, `in1`=Pos2 @16, `in2`=MatUV2 @24, `in3`=ClipRect4 @32, `in4`=Color4 @48).
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FSlateElementVS
+pub fn pack_slate_dxbc_verts(verts: [u8], shader_kind: u32) -> Vec<u8> {
+    let vcnt = verts.len() / 48u64
+    if vcnt == 0u64 { return [] }
+    let out = std.bytes.Bytes.with_capacity(vcnt * 64u64)
+    let f0 = 0.0f32.to_bits()
+    let f1 = 1.0f32.to_bits()
+    for i in 0..vcnt {
+        let base = i * 48u64
+        let pu0 = std.bytes.load_u32_le(verts, base + 0u64)
+        let pu1 = std.bytes.load_u32_le(verts, base + 4u64)
+        let pu2 = std.bytes.load_u32_le(verts, base + 8u64)
+        let pu3 = std.bytes.load_u32_le(verts, base + 12u64)
+        let c0  = std.bytes.load_u32_le(verts, base + 16u64)
+        let c1  = std.bytes.load_u32_le(verts, base + 20u64)
+        let c2  = std.bytes.load_u32_le(verts, base + 24u64)
+        let c3  = std.bytes.load_u32_le(verts, base + 28u64)
+        let p0  = std.f32.from_bits(std.bytes.load_u32_le(verts, base + 32u64))
+        let p2  = std.bytes.load_u32_le(verts, base + 40u64)
+        let p3  = std.bytes.load_u32_le(verts, base + 44u64)
+        let use_pzw = shader_kind == 1u32 || p0 > 2.5f32
+        // in0: TexCoords4
+        out.push_u32_le(pu2)
+        out.push_u32_le(pu3)
+        out.push_u32_le(if use_pzw { p2 } else { f1 })
+        out.push_u32_le(if use_pzw { p3 } else { f1 })
+        // in1: Pos2, in2: MatUV2
+        out.push_u32_le(pu0)
+        out.push_u32_le(pu1)
+        out.push_u32_le(f0)
+        out.push_u32_le(f0)
+        // in3: ClipRect4
+        out.push_u32_le(f1)
+        out.push_u32_le(f0)
+        out.push_u32_le(f0)
+        out.push_u32_le(f1)
+        // in4: Color4
+        out.push_u32_le(c0)
+        out.push_u32_le(c1)
+        out.push_u32_le(c2)
+        out.push_u32_le(c3)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Packs and submits one clipped UMG batch in pure Blood to the GPU host.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FSlateElementVS
+pub fn umg_submit_batch_clipped(
+    tex_slot: u32,
+    shader_kind: u32,
+    clip_x: u32,
+    clip_y: u32,
+    clip_w: u32,
+    clip_h: u32,
+    verts: [u8],
+    indices: [u8],
+    index_count: u32,
+) -> i32 needs { ArkWgpuHost } {
+    let packed = pack_slate_dxbc_verts(verts, shader_kind)
+    ArkWgpuHost.umg_add_batch_clipped(
+        tex_slot, shader_kind, clip_x, clip_y, clip_w, clip_h,
+        packed.view_of(), indices, index_count,
+    )
+}

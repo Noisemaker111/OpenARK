@@ -407,7 +407,7 @@ priv fn cmd_showcase(
     eye: math.Vec3,
     target: math.Vec3,
     props: Vec<ShowcaseProp>,
-) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi } {
     if props.is_empty() {
         write_line("error: showcase requires at least one --prop")
         return 2u8
@@ -1324,7 +1324,7 @@ priv fn close_opt_session(move opt: Option<LiveUdpSession>) needs { std.sys.Net 
     }
 }
 
-priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, ArkWin32Host, ArkAudioHost } {
+priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
         return 2u8
@@ -1376,7 +1376,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_sky = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     if map_sky.loaded {
         write_line("map_sky: loaded real AtmosphericFog/DirectionalLight/SkyLight/HeightFog from theisland.umap curves=${map_sky.has_curves} zen=(${map_sky.curve_zenith_r},${map_sky.curve_zenith_g},${map_sky.curve_zenith_b}) hor=(${map_sky.curve_horizon_r},${map_sky.curve_horizon_g},${map_sky.curve_horizon_b})")
     } else {
@@ -2396,7 +2396,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else {
         return 6u8
     }
-    let t_ren0 = std.sys.Clock.now()
+    let t_ren0 = std.sys.Clock.now(); gpu_dome_update_cb(gpu_sky, uni_buf.view_of())
     let ren_rc = ArkWgpuHost.render_frame(
         uni_buf.view_of(),
         mut bgra_buf.items.slice_mut(0u64, bgra_len),
@@ -2478,7 +2478,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
 /// @derived FEngineLoop::Init / UGameEngine::Init (ShooterGame.pdb)
 pub fn main() -> u8 {
-    provide { std.sys.Host, ArkWgpuHost, ArkWin32Host, ArkAudioHost } {
+    provide { std.sys.Host, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()
