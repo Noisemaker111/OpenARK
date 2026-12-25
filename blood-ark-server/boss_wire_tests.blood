@@ -147,6 +147,29 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
             if srv.bosses.specials.sprayed > thrown && srv.ranged.projectiles.is_empty() { break }
         }
         assert srv.bosses.specials.laid >= eggs + 12u64 && srv.bosses.specials.sprayed == thrown + 1u64 && hurt == 1.0f32
+        srv.gameplay.is_dead[kong] = 1u8
+
+        // The Dragon's flame: a fireball every tenth of a second that flies through and sets alight.
+        let dragon_tribute = boss_tribute_of(srv, "PrimalItem_BossTribute_Dragon_Easy")
+        let dragon = srv.spawn_wild_dino(srv.bosses.tributes[dragon_tribute].boss_species, Vec3.new(at.x + 3000.0f32, at.y, at.z), at.z - 100_000.0f32, 100i32, 180.0f32)
+        let breathed = srv.bosses.specials.sprayed
+        let alight = 0.0f32
+        for _ in 0..1800u64 {
+            srv.place_actor(ai, at)
+            srv.gameplay.target_actor_idx[dragon] = ai.to_u32().to_i32()
+            if srv.gameplay.ai_state[dragon] != AI_STATE_MELEE_ATTACK { srv.gameplay.ai_state[dragon] = AI_STATE_AGGRO_CHASE }
+            srv.actors.health[ai] = 1.0e9f32
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(0.0333f32)
+            for i in 0..srv.food_buffs.active.len() {
+                if srv.food_buffs.active[i].actor == ai && srv.food_buffs.cooked[srv.food_buffs.active[i].buff].burn_share > 0.0f32 {
+                    alight = srv.food_buffs.cooked[srv.food_buffs.active[i].buff].burn_share
+                }
+            }
+            if alight > 0.0f32 && srv.ranged.projectiles.is_empty() { break }
+        }
+        assert srv.bosses.specials.sprayed >= breathed + 6u64 && alight > 0.019f32 && alight < 0.021f32
+        srv.gameplay.is_dead[dragon] = 1u8
 
         // The Tek cave terminal takes ten apex trophies at level 60 and stocks the Easy zones.
         srv.load_spawn_zones()

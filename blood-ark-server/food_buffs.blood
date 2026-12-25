@@ -24,6 +24,8 @@ pub struct FoodBuff {
     pub stamina_per_sec: f32
     /// What it adds to the wearer's speed multiplier (`Buff_Webbed`: -0.58).
     pub speed_add: f32
+    /// Share of the wearer's full health lost each second, past armour (`Buff_OnFire`: a fifth in 10 s).
+    pub burn_share: f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff TimeForDeactivation
@@ -74,6 +76,7 @@ priv fn load_food_buff(roots: ArkMapRoots, package: str) -> FoodBuff needs { std
         health_per_sec: 0.0f32,
         stamina_per_sec: 0.0f32,
         speed_add: 0.0f32,
+        burn_share: 0.0f32,
     }
     if chain_value(chain, "CharacterStatusValueModifiers", 0i32) is .Some((c, v)) && v is .Array { items } {
         for k in 0..items.len() {
@@ -81,14 +84,19 @@ priv fn load_food_buff(roots: ArkMapRoots, package: str) -> FoodBuff needs { std
             let status = ""
             let amount = 0.0f32
             let over = 0.0f32
+            let percent = 0.0f32
+            let by_percent = false
             for j in 0..props.props.len() {
                 let p = props.props[j]
                 let name = chain[c].pkg.name(p.name)
                 if name == "ValueType" { if p.value is .Enum { v: e } { status = chain[c].pkg.name(e) } }
                 else if name == "DamageMultiplierAmountToAdd" { amount = cooked_f32(p.value) ?? 0.0f32 }
                 else if name == "SpeedToAdd" { over = cooked_f32(p.value) ?? 0.0f32 }
+                else if name == "PercentualDamage" { percent = cooked_f32(p.value) ?? 0.0f32 }
+                else if name == "bUsePercentualDamage" { if p.tag is .Bool { value } { by_percent = value != 0u8 } }
             }
-            if status.ends_with("::MeleeDamageMultiplier") { buff.melee_add = amount }
+            if by_percent && over > 0.0f32 && percent < 0.0f32 && status.ends_with("::Health") { buff.burn_share = -percent / over }
+            else if status.ends_with("::MeleeDamageMultiplier") { buff.melee_add = amount }
             else if status.ends_with("::SpeedMultiplier") { buff.speed_add = amount }
             else if over > 0.0f32 && status.ends_with("::Health") { buff.health_per_sec = amount / over }
             else if over > 0.0f32 && status.ends_with("::Stamina") { buff.stamina_per_sec = amount / over }
@@ -177,6 +185,8 @@ pub fn ArkServer.step_food_buffs(mut srv: ArkServer, dt: f32) {
         let step = std.f32.min(dt, on.left)
         let health = srv.food_buffs.cooked[on.buff].health_per_sec * step
         let stamina = srv.food_buffs.cooked[on.buff].stamina_per_sec * step
+        let burn = srv.food_buffs.cooked[on.buff].burn_share * srv.actors.max_health[ai] * step
+        if burn > 0.0f32 { let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, burn, 0.0f32) }
         if health != 0.0f32 { srv.absorb(ai, [UseValue { status: 0u8, amount: health, speed: 0.0f32, stop_near: 255u8 }].to_vec()) }
         if stamina != 0.0f32 { srv.absorb(ai, [UseValue { status: 1u8, amount: stamina, speed: 0.0f32, stop_near: 255u8 }].to_vec()) }
         let spared_food = srv.gameplay.food_drain_rate[ai] * srv.multipliers.food_drain_mult * step * (1.0f32 - srv.food_buffs.cooked[on.buff].food_mult)

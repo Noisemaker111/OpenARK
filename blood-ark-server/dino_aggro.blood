@@ -126,7 +126,7 @@ pub fn AttackSpec.none() -> AttackSpec {
 /// @derived cooked PrimalEarth/CoreAI/DinoAttackStateSpiderWebWide, DinoAttackStateSpiderAcid, DinoAttackStateMinions_Spider, DinoAttackStateMinionsGorilla, Dinos/Gorilla/GorillaThrowRockState
 fn special_of(state: str) -> u8 {
     let lower = ascii_lower_str(state)
-    if lower.contains("/dinoattackstatespiderweb") || lower.contains("/dinoattackstatespideracid") || lower.ends_with("/gorillathrowrockstate") { SPECIAL_SPRAY }
+    if lower.contains("/dinoattackstatespiderweb") || lower.contains("/dinoattackstatespideracid") || lower.ends_with("/gorillathrowrockstate") || lower.ends_with("/dragonattackstatefire") { SPECIAL_SPRAY }
     else if lower.ends_with("/dinoattackstateminions") || lower.ends_with("/dinoattackstateminions_spider") || lower.contains("/dinoattackstateminionsgorilla") { SPECIAL_MINIONS }
     else { SPECIAL_NONE }
 }

@@ -45,6 +45,8 @@ pub struct RangedState {
     pub shooters: Map<u64, ShooterState>
     pub projectiles: Vec<LiveProjectile>
     pub torpor: Vec<PendingTorpor>
+    /// Whom each piercing projectile in flight has already hit.
+    pub struck: Vec<(NetworkGuid, u64)>
     pub launched: u64
     bodies: Vec<CreatureBodies>
     /// The weapon actor whose attachment each peer has switched on.
@@ -59,6 +61,7 @@ pub fn RangedState.new() -> RangedState {
         shooters: Map.new<u64, ShooterState>(),
         projectiles: Vec.new<LiveProjectile>(),
         torpor: Vec.new<PendingTorpor>(),
+        struck: Vec.new<(NetworkGuid, u64)>(),
         bodies: Vec.new<CreatureBodies>(),
         launched: 0u64,
     }
@@ -645,6 +648,24 @@ pub fn ArkServer.ready_creature_bodies(mut srv: ArkServer, from: Vec3) needs { s
     }
 }
 
+/// Hits everyone the step's sphere sweeps over, each once, short of the wall that stops it.
+/// @derived cooked ProjFireBall bStopOnExplode, bDestroyOnExplode false, SphereComp ProjectileOverlapOnlyPawn
+priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: Vec3, reach: f32) {
+    let radius = srv.ranged.profiles[shot.profile].pierce_radius
+    for j in 0..srv.actors.len() {
+        if !srv.can_be_shot(shot.owner, j) || srv.gameplay.is_dead[j] != 0u8 { continue }
+        if srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
+        let (center, shape) = srv.body_of(j)
+        let .Some(t) = melee_capsule_contact(shot.pos, delta, center, shape, radius) else { continue }
+        if t > reach || srv.ranged.struck.contains((shot.guid, j)) { continue }
+        srv.ranged.struck.push((shot.guid, j))
+        let held = if srv.actors.kind[shot.owner] == KIND_PLAYER { 1.0f32 } else { dino_power(srv.gameplay, shot.owner) }
+        let raw = srv.ranged_damage(shot.owner, shot.profile) * held
+        let dealt = armor_reduce(mut srv.gameplay, j, raw)
+        srv.ranged_hit(shot.owner, j, shot.profile, dealt)
+    }
+}
+
 /// Flies every projectile one tick and pays out torpor still owed.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
 pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
@@ -662,7 +683,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         let structure: Option<u64> = .None
         for j in 0..srv.actors.len() {
             // A grenade carries no impact damage and passes survivors and creatures.
-            if s.bounciness > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
+            if s.bounciness > 0.0f32 || srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
             // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
             if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
             if srv.projectile_entry(j, shot.pos, delta) is .Some(t) {
@@ -675,6 +696,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
                 if t < best_t { best_t = t; actor = .None; structure = .Some(k); normal = Vec3.zero() }
             }
         }
+        if srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 { srv.pass_through(shot, delta, std.f32.min(best_t, 1.0f32)) }
         if actor is .Some(j) && srv.gameplay.is_dead[j] == 0u8 {
             let held = if shot.from_structure != 0u32 || shot.owner >= srv.inventories.len() { 1.0f32 }
                 else if srv.actors.kind[shot.owner] == KIND_PLAYER { srv.inventories[shot.owner].held_damage_factor() }
@@ -708,6 +730,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         }
         i = i + 1u64
     }
+    if srv.ranged.projectiles.is_empty() { srv.ranged.struck.clear() }
     let k = 0u64
     while k < srv.ranged.torpor.len() {
         let owed = srv.ranged.torpor[k]

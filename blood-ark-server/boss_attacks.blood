@@ -202,19 +202,23 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
     out.window = window
     out.length = length
     let socket = if kind != SPECIAL_SPRAY { chain_name(state, "EggSocket") } else {
+        // A melee state that spits (the Dragon's flame) names its own socket, projectile and pace.
+        let spit = chain_name(state, "SpawnProjectileSocket")
         let spray = chain_name(state, "SprayStartSocket")
-        if spray.is_empty() { attack_name(body, slot, "RangedSocket") } else { spray }
+        if !spit.is_empty() { spit } else if !spray.is_empty() { spray } else { attack_name(body, slot, "RangedSocket") }
     }
     if load_rig_pose(roots, asset.bp_package) is .Some(rig) {
         out.muzzle = rig.socket(socket) ?? Vec3.zero()
     }
     if kind == SPECIAL_SPRAY {
-        let (profile, buff) = load_creature_profile(roots, 0x8000_0000u32 | (species.to_u32() << 8u32) | slot.to_u32(), attack_field(body, slot, "ProjectileClass"))
+        let spat = chain_object(state, "SpawnProjectileClass")
+        let projectile = if spat.is_empty() { attack_field(body, slot, "ProjectileClass") } else { spat }
+        let (profile, buff) = load_creature_profile(roots, 0x8000_0000u32 | (species.to_u32() << 8u32) | slot.to_u32(), projectile)
         if !profile.usable { return out }
         if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
         out.profile = srv.ranged.profiles.len()
         srv.ranged.profiles.push(move profile)
-        out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, 0.0f32)
+        out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, chain_f32(state, "SpawnProjectileInterval", 0i32, 0.0f32))
         out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
         out.spread_yaw = chain_f32(state, "SpreadOffset", 0i32, 0.0f32)
         // A throw leads its target by its whole flight (`UVictoryCore::LeadTargetPosition`).
