@@ -40,13 +40,13 @@ static void ark_env_init_ocean_mat(MeshSlot *om) {
     /* o[2]: open-water transition (depth_m > 0.10m), depth offset, cove ambient factor, caustics weight */
     om->mat_data.o[2][0] = 0.70f;
     om->mat_data.o[2][1] = 0.10f;
-    om->mat_data.o[2][2] = 0.22f;
+    om->mat_data.o[2][2] = 0.08f;
     om->mat_data.o[2][3] = 0.08f;
     /* o[3]: depth half-absorption m, sky refl HDR clamp, RGBM env base/alpha scale */
     om->mat_data.o[3][0] = 0.55f;
-    om->mat_data.o[3][1] = 1.45f;
-    om->mat_data.o[3][2] = 0.12f;
-    om->mat_data.o[3][3] = 0.25f;
+    om->mat_data.o[3][1] = 2.65f;
+    om->mat_data.o[3][2] = 0.08f;
+    om->mat_data.o[3][3] = 0.18f;
     /* o[4]: shallow albedo gain, Fresnel body atten, Fresnel alpha scale, azimuth epsilon */
     om->mat_data.o[4][0] = 0.14f;
     om->mat_data.o[4][1] = 0.70f;
@@ -224,10 +224,10 @@ static void ark_env_update_frame_cbs(
         af_cb1[107 * 4 + 1] = 0.0f;
         af_cb1[107 * 4 + 2] = 1.0f;
         uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
-        /* Bruneton sky radiance at eff_expo=1.005 matching Stock noon sky (184,221,249)->(226,244,254) */
-        float sky_rad = 26.0f + fminf(pp_ts_bright, 3.0f) * 7.5f;
+        /* Bruneton sky radiance at eff_expo=1.005 matching Stock noon sky without blooming palm silhouettes */
+        float sky_rad = 25.4f + fminf(pp_ts_bright, 3.0f) * 7.1f;
         af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.90f * pp_ts_r;
-        af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 1.07f * pp_ts_g;
+        af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 1.06f * pp_ts_g;
         af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.32f * pp_ts_b;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb0, 0, af_cb0, sizeof(af_cb0));
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb1, 0, af_cb1, sizeof(af_cb1));
@@ -246,25 +246,26 @@ static void ark_env_update_frame_cbs(
         memcpy(&sc_buf[0], inv_vp, 64u);
         sc_buf[16] = camx; sc_buf[17] = camy; sc_buf[18] = camz; sc_buf[19] = 1.0f;
         sc_buf[20] = sx;   sc_buf[21] = sy;   sc_buf[22] = sz;   sc_buf[23] = 0.0f;
-        sc_buf[24] = dl_cb1[1 * 4 + 0] * 0.045f;
-        sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.045f;
-        sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.045f;
+        sc_buf[24] = dl_cb1[1 * 4 + 0] * 0.036f;
+        sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.036f;
+        sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.036f;
         sc_buf[27] = 1.0f;
-        /* Soft luminous sunlit white clouds matching Stock TrueSky without dark grey edges */
-        float c_boost = 1.85f + fminf(pp_ts_bright, 3.0f) * 0.42f;
+        /* Bright sunlit TrueSky cumulus clouds (TheIsland_LessFog_Manual cloudiness=0.609) tuned to match Stock noon bank without bloom halo */
+        float c_boost = 1.72f + fminf(pp_ts_bright, 3.0f) * 0.36f;
         sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
         sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
         sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
         sc_buf[31] = 1.0f;
         float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 0.95f));
-        float thresh = 1.0f - cov * 1.22f;
-        float inv_span = 1.0f / fmaxf(1.0f - thresh, 0.36f);
+        float edge = fmaxf(0.05f, fminf(g_host.cloud_params[1], 0.80f));
+        float thresh = fmaxf(0.24f, 1.0f - cov * 1.12f);
+        float inv_span = 1.0f / fmaxf((1.0f - thresh) * (0.52f + edge), 0.34f);
         float tm = u_f[39];
         sc_buf[32] = 0.999992f; sc_buf[33] = 200000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
-        sc_buf[36] = thresh;    sc_buf[37] = inv_span;  sc_buf[38] = 0.015f;      sc_buf[39] = 5.00f;
-        sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.72f; sc_buf[43] = 0.35f;
+        sc_buf[36] = thresh;    sc_buf[37] = inv_span;  sc_buf[38] = 0.012f;      sc_buf[39] = 5.50f;
+        sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.78f; sc_buf[43] = 0.36f;
         sc_buf[44] = 0.94f; sc_buf[45] = 0.96f; sc_buf[46] = 0.99f; sc_buf[47] = 0.0f;
-        sc_buf[48] = 1.12f; sc_buf[49] = 1.12f; sc_buf[50] = 1.10f; sc_buf[51] = 0.0f;
+        sc_buf[48] = 1.08f; sc_buf[49] = 1.08f; sc_buf[50] = 1.06f; sc_buf[51] = 0.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.sky_clouds_cb, 0, sc_buf, sizeof(sc_buf));
     }
 

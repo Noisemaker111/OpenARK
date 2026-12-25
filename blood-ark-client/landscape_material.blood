@@ -77,23 +77,23 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
         "Shared_WetDirt_01_LayerInfo" =>
             src("shared/wetdirt_01_d", "shared/wetdirt_01_n", "shared/wetdirt_01_far_d", "Shared_WetDirt_01 Scale", "Shared_WetDirt_01 Scale-Far")
         "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" =>
-            src_spec("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "", "GroundPebbles01 Scale", "", "GroundPebbles01 Specular")
+            src_spec("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "shared/cliffs_01_d", "GroundPebbles01 Scale", "Ground Pebbles 01 Scale", "GroundPebbles01 Specular")
         "Jungle_Leaves_01_LayerInfo" =>
-            src("jungle/ground_leaves01_d", "jungle/ground_leaves01_n", "", "JungleLeaves01 Scale", "")
+            src("jungle/ground_leaves01_d", "jungle/ground_leaves01_n", "jungle/farjungleleaves_bc", "JungleLeaves01 Scale", "FarFoliage Scale")
         "Jungle_Pebbles_01_LayerInfo" =>
             src("jungle/ground_pebbles01_d", "jungle/ground_pebbles01_n", "", "JunglePebbles01 Scale", "")
         "Shared_Cliffs_01_LayerInfo" =>
             .Some(LandLayerSource {
-                diff: "shared/cliffs_01_d", norm: "shared/cliffs_01_n", far: "",
-                scale_param: "SharedCliffs01 Scale", far_scale_param: "", spec_param: "SharedCliffs01 Specular",
+                diff: "shared/cliffs_01_d", norm: "shared/cliffs_01_n", far: "shared/cliffs_01_d",
+                scale_param: "SharedCliffs01 Scale", far_scale_param: "SharedCliffs01 Far Scale", spec_param: "SharedCliffs01 Specular",
                 world_uv: true, normal_in_ag: false,
             })
         "Shared_Cliffs_02_LayerInfo" =>
             .Some(LandLayerSource {
                 diff: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_d",
                 norm: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_N",
-                far: "",
-                scale_param: "SharedCliffs01 Scale", far_scale_param: "", spec_param: "SharedCliffs02 Specular",
+                far: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_d",
+                scale_param: "SharedCliffs01 Scale", far_scale_param: "SharedCliffs02 Far Scale", spec_param: "SharedCliffs02 Specular",
                 world_uv: true, normal_in_ag: false,
             })
         _ => .None
@@ -417,9 +417,16 @@ pub fn land_uniform(
         let .Some(s) = land_layer_source(bound[k]) else { fail uerr("no texture row for ${bound[k]}") }
         let scale = require_param(pkg, ov, maps, s.scale_param)?
         let near_inv = if s.world_uv { quad_uu / scale } else { 1.0f32 / scale }
-        let far_inv = if s.far.is_empty() { 0.0f32 } else { 1.0f32 / require_param(pkg, ov, maps, s.far_scale_param)? }
+        let far_inv = if s.far.is_empty() {
+            0.0f32
+        } else {
+            let fs = require_param(pkg, ov, maps, s.far_scale_param)?
+            if s.world_uv { quad_uu / fs } else { 1.0f32 / fs }
+        }
         let layer_spec = if s.spec_param.is_empty() { spec } else { opt_param(pkg, ov, maps, s.spec_param, spec) }
-        let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 }) + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
+        let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 })
+            + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
+            + (if s.world_uv { 4.0f32 } else { 0.0f32 })
         push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
     }
     std.bytes.Bytes.into_vec(move out)

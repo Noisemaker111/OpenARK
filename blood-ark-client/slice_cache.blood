@@ -122,7 +122,7 @@ pub fn slice_cache_file_path(
     let cx = std.f32.round(center_ue_x / 1000.0f32).to_i32()
     let cy = std.f32.round(center_ue_y / 1000.0f32).to_i32()
     let r = std.f32.round(radius_uu / 1000.0f32).to_i32()
-    let fname = "slice_v16_${map_name.lower()}_${cx}_${cy}_r${r}_t${max_tex}.bin"
+    let fname = "slice_v17_${map_name.lower()}_${cx}_${cy}_r${r}_t${max_tex}.bin"
     std.path.join(cache_dir, fname)
 }
 
@@ -290,9 +290,9 @@ pub fn try_load_slice_cache_to_gpu(
     let .Some(raw) = raw_opt else { return .None }
     let d = raw.view_of()
     if d.len() < 64u64 { return .None }
-    // Magic "OSLC0017" (MI_NewIsland SeekFree overrides + non-billboard foliage LOD canopy guard + OpacityMaskClipValue 0.3333)
+    // Magic "OSLC0018" (Full cooked BC1/BC3/BC5 mip chains + triplanar/far MI_NewIsland + scaled HISM cull + max_tex=2048)
     if d[0] != 79u8 || d[1] != 83u8 || d[2] != 76u8 || d[3] != 67u8
-        || d[4] != 48u8 || d[5] != 48u8 || d[6] != 49u8 || d[7] != 55u8
+        || d[4] != 48u8 || d[5] != 48u8 || d[6] != 49u8 || d[7] != 56u8
     {
         return .None
     }
@@ -485,7 +485,7 @@ pub fn decode_upload_and_cache_world_slice(
 
     let out_buf = std.bytes.Bytes.with_capacity(if write_cache { 4_194_304u64 } else { 64u64 })
     if write_cache {
-        out_buf.push_str("OSLC0017")
+        out_buf.push_str("OSLC0018")
         out_buf.push_u64_le(cache_fp)
         out_buf.push_u32_le(if bc_ok { 1u32 } else { 0u32 })
         push_f32_le(mut out_buf, terrain.origin_ue_x)

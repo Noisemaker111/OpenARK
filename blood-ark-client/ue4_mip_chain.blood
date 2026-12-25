@@ -1,0 +1,95 @@
+/// Cooked UE 4.5 BC1/BC3/BC5 hardware mipmap-chain packer (`FTexturePlatformData::Mips`).
+/// Packs contiguous mip levels from the chosen top mip down to `4x4` so `c/wgpu_tex.h` uploads
+/// every cooked mip directly to WebGPU without CPU decompression or aliasing.
+/// @derived FTexturePlatformData::Serialize / FTexture2DResource::InitRHI (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Exact byte size of one block-compressed mip level (`PF_DXT1` = 8B/block, `PF_DXT5`/`PF_BC5` = 16B/block).
+/// Returns 0 for non-BC formats.
+/// @derived FTexture2DResource::InitRHI (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn bc_mip_expected_bytes(fmt: PixelFormat, w: u64, h: u64) -> u64 {
+    let blk = match fmt {
+        .Dxt1 => 8u64
+        .Dxt5 | .Bc5 => 16u64
+        _ => 0u64
+    }
+    if blk == 0u64 || w == 0u64 || h == 0u64 { return 0u64 }
+    let bw = (w + 3u64) / 4u64
+    let bh = (h + 3u64) / 4u64
+    bw * bh * blk
+}
+
+/// Appends one subsequent cooked BC mip level onto `dst` when `(w, h)` is the exact next halving
+/// step `(>= 4x4)` after `(last_w, last_h)` and `size` matches `bc_mip_expected_bytes`.
+/// @derived FTexturePlatformData::Serialize (ShooterGame.pdb)
+pub fn append_cooked_bc_mip_if_next(
+    fmt: PixelFormat,
+    data: [u8],
+    payload_start: u64,
+    size: u64,
+    w: u64,
+    h: u64,
+    mut last_w: u64,
+    mut last_h: u64,
+    mut dst: Vec<u8>,
+) -> bool {
+    if last_w <= 4u64 && last_h <= 4u64 { return false }
+    let exp_w = if last_w > 4u64 { last_w / 2u64 } else { 4u64 }
+    let exp_h = if last_h > 4u64 { last_h / 2u64 } else { 4u64 }
+    if w != exp_w || h != exp_h || (w & 3u64) != 0u64 || (h & 3u64) != 0u64 { return false }
+    let exp_sz = bc_mip_expected_bytes(fmt, w, h)
+    if exp_sz == 0u64 || size != exp_sz || payload_start + size > data.len() { return false }
+    for k in 0..size { dst.push(data[payload_start + k]) }
+    last_w = w
+    last_h = h
+    true
+}
+
+/// Appends one subsequent cooked BC mip level from a streamed `.umap` file descriptor onto `dst`.
+/// @derived FTexturePlatformData::Serialize (ShooterGame.pdb)
+pub fn append_streamed_bc_mip_if_next(
+    fd: std.os.Fd,
+    fmt: PixelFormat,
+    file_off: u64,
+    size: u64,
+    w: u64,
+    h: u64,
+    mut last_w: u64,
+    mut last_h: u64,
+    mut dst: Vec<u8>,
+) -> bool needs { std.sys.Fs } {
+    if last_w <= 4u64 && last_h <= 4u64 { return false }
+    let exp_w = if last_w > 4u64 { last_w / 2u64 } else { 4u64 }
+    let exp_h = if last_h > 4u64 { last_h / 2u64 } else { 4u64 }
+    if w != exp_w || h != exp_h || (w & 3u64) != 0u64 || (h & 3u64) != 0u64 { return false }
+    let exp_sz = bc_mip_expected_bytes(fmt, w, h)
+    if exp_sz == 0u64 || size != exp_sz { return false }
+    let chunk_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read_exact_at(fd, file_off, size)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(chunk) = chunk_opt else { return false }
+    for k in 0..size { dst.push(chunk[k]) }
+    last_w = w
+    last_h = h
+    true
+}
+
+test "bc_mip_expected_bytes and append_cooked_bc_mip_if_next pack contiguous BC1/BC3/BC5 mip chain" {
+    assert bc_mip_expected_bytes(PixelFormat.Dxt1, 16u64, 16u64) == 128u64
+    assert bc_mip_expected_bytes(PixelFormat.Dxt1, 8u64, 8u64) == 32u64
+    assert bc_mip_expected_bytes(PixelFormat.Dxt1, 4u64, 4u64) == 8u64
+    assert bc_mip_expected_bytes(PixelFormat.Dxt5, 8u64, 8u64) == 64u64
+    assert bc_mip_expected_bytes(PixelFormat.Bc5, 4u64, 4u64) == 16u64
+    assert bc_mip_expected_bytes(PixelFormat.Bgra8, 8u64, 8u64) == 0u64
+    let src = Vec.filled(64u64, 0xAAu8)
+    let dst = Vec.filled(128u64, 0x55u8)
+    let lw = 16u64; let lh = 16u64
+    assert append_cooked_bc_mip_if_next(PixelFormat.Dxt1, src.view_of(), 0u64, 32u64, 8u64, 8u64, mut lw, mut lh, mut dst)
+    assert lw == 8u64 && lh == 8u64 && dst.len() == 160u64
+    assert append_cooked_bc_mip_if_next(PixelFormat.Dxt1, src.view_of(), 32u64, 8u64, 4u64, 4u64, mut lw, mut lh, mut dst)
+    assert lw == 4u64 && lh == 4u64 && dst.len() == 168u64
+    assert !append_cooked_bc_mip_if_next(PixelFormat.Dxt1, src.view_of(), 0u64, 8u64, 2u64, 2u64, mut lw, mut lh, mut dst)
+}

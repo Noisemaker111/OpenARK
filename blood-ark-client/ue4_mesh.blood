@@ -1316,21 +1316,17 @@ priv fn decode_texture2d_raw_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u
     if mip_count == 0u64 || mip_count > 20u64 {
         fail uerr("invalid mip count $mip_count")
     }
-    let chosen: Option<RawTextureMip> = .None
+    let has_chosen = false
+    let chosen_w = 0u64; let chosen_h = 0u64
+    let chosen_bytes = Vec.new<u8>()
+    let last_w = 0u64; let last_h = 0u64
     for _ in 0..mip_count {
-        let _cooked = r.i32(data)?
-        let flags = r.u32(data)?
-        let _elem_count = r.i32(data)?
-        let size_i32 = r.i32(data)?
-        let offset_i64 = r.i64(data)?
-        if size_i32 < 0i32 {
-            fail uerr("negative mip bulk size $size_i32")
-        }
+        let _cooked = r.i32(data)?; let flags = r.u32(data)?; let _elem_count = r.i32(data)?
+        let size_i32 = r.i32(data)?; let offset_i64 = r.i64(data)?
+        if size_i32 < 0i32 { fail uerr("negative mip bulk size $size_i32") }
         let size = size_i32.to_u64()
         let payload_start = if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
-            let s = r.pos
-            r.skip(size)?
-            s
+            let s = r.pos; r.skip(size)?; s
         } else {
             let start_i64 = pkg.bulk_data_start.to_i64() + offset_i64
             if start_i64 < 0i64 || start_i64.to_u64() > data.len() || size > data.len() - start_i64.to_u64() {
@@ -1338,25 +1334,21 @@ priv fn decode_texture2d_raw_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u
             }
             start_i64.to_u64()
         }
-        let w_i32 = r.i32(data)?
-        let h_i32 = r.i32(data)?
+        let w_i32 = r.i32(data)?; let h_i32 = r.i32(data)?
         if w_i32 <= 0i32 || h_i32 <= 0i32 || w_i32 > 16384i32 || h_i32 > 16384i32 {
             fail uerr("invalid mip dimensions ${w_i32}x${h_i32}")
         }
-        let w = w_i32.to_u64()
-        let h = h_i32.to_u64()
-        if chosen.is_none() && w <= max_dim && h <= max_dim {
-            let copy = Vec.with_capacity<u8>(size)
-            for k in 0..size {
-                copy.push(data[payload_start + k])
-            }
-            chosen = .Some(RawTextureMip { width: w, height: h, raw_bytes: move copy })
+        let w = w_i32.to_u64(); let h = h_i32.to_u64()
+        if !has_chosen && w <= max_dim && h <= max_dim {
+            chosen_bytes = Vec.with_capacity<u8>(size + size / 3u64 + 64u64)
+            for k in 0..size { chosen_bytes.push(data[payload_start + k]) }
+            chosen_w = w; chosen_h = h; last_w = w; last_h = h; has_chosen = true
+        } else if has_chosen {
+            let _ = append_cooked_bc_mip_if_next(fmt, data, payload_start, size, w, h, mut last_w, mut last_h, mut chosen_bytes)
         }
     }
-    let .Some(top_mip) = chosen else {
-        fail uerr("no mip level <= $max_dim")
-    }
-    DecodedRawTexture { format: fmt, mip_count, top_mip: move top_mip }
+    if !has_chosen { fail uerr("no mip level <= $max_dim") }
+    DecodedRawTexture { format: fmt, mip_count, top_mip: RawTextureMip { width: chosen_w, height: chosen_h, raw_bytes: move chosen_bytes } }
 }
 
 /// Extracts the highest-resolution raw mip `<= max_dim` directly from a cooked UE 4.5 `UTexture2D` `.uasset`.

@@ -313,17 +313,12 @@ static void ark_ssr_update_cb(
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_ssr.cb1, 0, cb1, sizeof(cb1));
 }
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
-static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
-    if (!g_ssr.ssr_pipeline || !g_ssr.ssr_bg || !g_ssr.prep_pipeline || !g_ssr.prep_bg
-        || !g_host.gbuf_dir_tex || !g_host.hdr_sky_tex) return 0u;
-    WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-    src.texture = g_host.gbuf_dir_tex; src.mipLevel = 0; src.aspect = WGPUTextureAspect_All;
-    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-    dst.texture = g_host.hdr_sky_tex; dst.mipLevel = 0; dst.aspect = WGPUTextureAspect_All;
-    WGPUExtent3D ext = { g_host.width, g_host.height, 1u };
-    g_api.wgpuCommandEncoderCopyTextureToTexture(enc, &src, &dst, &ext);
-
+/* Runs the lightweight 2-MRT prep copy (gbuf_nrm.a -> rough_view, 1 - gbuf_depth.r -> hzb_view)
+ * right after Pass 1 (G-buffer) so BOTH Pass 2 (TDeferredLightPS t3 roughness) and Pass 2.7 (SSR121)
+ * read exact per-pixel roughness & Reverse-Z depth.
+ * @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TDeferredLightPS, FPostProcessScreenSpaceReflectionsPS121 */
+static uint32_t ark_ssr_prep_encode(WGPUCommandEncoder enc) {
+    if (!g_ssr.prep_pipeline || !g_ssr.prep_bg || !g_ssr.rough_view || !g_ssr.hzb_view) return 0u;
     WGPURenderPassColorAttachment pca[2] = { WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT, WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT };
     pca[0].view = g_ssr.rough_view; pca[0].loadOp = WGPULoadOp_Clear; pca[0].storeOp = WGPUStoreOp_Store;
     pca[1].view = g_ssr.hzb_view;   pca[1].loadOp = WGPULoadOp_Clear; pca[1].storeOp = WGPUStoreOp_Store;
@@ -335,6 +330,18 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
     g_api.wgpuRenderPassEncoderDraw(pp, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(pp);
     g_api.wgpuRenderPassEncoderRelease(pp);
+    return 1u;
+}
+
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
+static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
+    if (!g_ssr.ssr_pipeline || !g_ssr.ssr_bg || !g_host.gbuf_dir_tex || !g_host.hdr_sky_tex) return 0u;
+    WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    src.texture = g_host.gbuf_dir_tex; src.mipLevel = 0; src.aspect = WGPUTextureAspect_All;
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = g_host.hdr_sky_tex; dst.mipLevel = 0; dst.aspect = WGPUTextureAspect_All;
+    WGPUExtent3D ext = { g_host.width, g_host.height, 1u };
+    g_api.wgpuCommandEncoderCopyTextureToTexture(enc, &src, &dst, &ext);
 
     WGPURenderPassColorAttachment sca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     sca.view = g_host.gbuf_dir_view; sca.loadOp = WGPULoadOp_Clear; sca.storeOp = WGPUStoreOp_Store;
@@ -346,7 +353,7 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
     g_api.wgpuRenderPassEncoderDraw(sp, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(sp);
     g_api.wgpuRenderPassEncoderRelease(sp);
-    return 2u;
+    return 1u;
 }
 
 #endif /* OPENARK_WGPU_SSR_H */

@@ -179,21 +179,25 @@ pub fn read_streamed_texture2d_export(
     if mip_count == 0u64 || mip_count > 20u64 {
         fail uerr("invalid mip count $mip_count")
     }
+    let has_chosen = false
+    let chosen_w = 0u64; let chosen_h = 0u64
+    let chosen_bytes = Vec.new<u8>()
+    let last_w = 0u64; let last_h = 0u64
+    let want_bc_mips = fmt == PixelFormat.Dxt1 || fmt == PixelFormat.Dxt5 || fmt == PixelFormat.Bc5
     for _ in 0..mip_count {
-        let _cooked = r.i32(data)?
-        let flags = r.u32(data)?
-        let _elem_count = r.i32(data)?
-        let size_i32 = r.i32(data)?
-        let offset_i64 = r.i64(data)?
-        if size_i32 < 0i32 { fail uerr("negative mip size $size_i32") }
+        if has_chosen && (!want_bc_mips || r.remaining() < 28u64) { break }
+        let _cooked = r.i32(data)?; let flags = r.u32(data)?; let _elem_count = r.i32(data)?
+        let size_i32 = r.i32(data)?; let offset_i64 = r.i64(data)?
+        if size_i32 < 0i32 { if has_chosen { break }; fail uerr("negative mip size $size_i32") }
         let size = size_i32.to_u64()
         let is_inline = (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32
         let is_separate_file = (flags & 0x80u32) != 0u32
         let inline_file_off = ex.serial_offset + r.pos
         if is_inline {
-            // Skip inline payload in header buffer (if it fits, else read from file)
             if r.pos + size + 8u64 <= data.len() {
                 r.skip(size)?
+            } else if has_chosen {
+                break
             } else {
                 let dims_bytes = std.sys.Fs.read_exact_at(fd, inline_file_off + size, 8u64) catch {
                     std.sys.IoError { .. } => fail uerr("failed reading inline mip dims")
@@ -204,46 +208,39 @@ pub fn read_streamed_texture2d_export(
                     let raw = std.sys.Fs.read_exact_at(fd, inline_file_off, size) catch {
                         std.sys.IoError { .. } => fail uerr("failed reading inline mip bytes")
                     }
-                    return DecodedRawTexture {
-                        format: fmt,
-                        mip_count,
-                        top_mip: RawTextureMip { width: mw.to_u64(), height: mh.to_u64(), raw_bytes: move raw },
-                    }
+                    return DecodedRawTexture { format: fmt, mip_count, top_mip: RawTextureMip { width: mw.to_u64(), height: mh.to_u64(), raw_bytes: move raw } }
                 }
                 fail uerr("inline mip ${mw}x${mh} exceeds $max_dim")
             }
         }
-        let w_i32 = r.i32(data)?
-        let h_i32 = r.i32(data)?
+        let w_i32 = r.i32(data)?; let h_i32 = r.i32(data)?
         if w_i32 <= 0i32 || h_i32 <= 0i32 || w_i32 > 16384i32 || h_i32 > 16384i32 {
-            fail uerr("invalid streamed mip dims ${w_i32}x${h_i32}")
+            if has_chosen { break }; fail uerr("invalid streamed mip dims ${w_i32}x${h_i32}")
         }
-        if is_separate_file {
-            continue
-        }
-        let w = w_i32.to_u64()
-        let h = h_i32.to_u64()
+        if is_separate_file { continue }
+        let w = w_i32.to_u64(); let h = h_i32.to_u64()
         if w <= max_dim && h <= max_dim {
             let file_off = if is_inline {
                 inline_file_off
             } else {
                 let start_i64 = pkg.bulk_data_start.to_i64() + offset_i64
                 if start_i64 < 0i64 || start_i64.to_u64() + size > file_size {
-                    fail uerr("streamed mip bulk [$start_i64, +$size) outside file $file_size")
+                    if has_chosen { break }; fail uerr("streamed mip bulk [$start_i64, +$size) outside file $file_size")
                 }
                 start_i64.to_u64()
             }
-            let raw = std.sys.Fs.read_exact_at(fd, file_off, size) catch {
-                std.sys.IoError { .. } => fail uerr("failed reading streamed mip payload ($size B @ $file_off)")
-            }
-            return DecodedRawTexture {
-                format: fmt,
-                mip_count,
-                top_mip: RawTextureMip { width: w, height: h, raw_bytes: move raw },
+            if !has_chosen {
+                chosen_bytes = std.sys.Fs.read_exact_at(fd, file_off, size) catch {
+                    std.sys.IoError { .. } => fail uerr("failed reading streamed mip payload ($size B @ $file_off)")
+                }
+                chosen_w = w; chosen_h = h; last_w = w; last_h = h; has_chosen = true
+            } else {
+                let _ = append_streamed_bc_mip_if_next(fd, fmt, file_off, size, w, h, mut last_w, mut last_h, mut chosen_bytes)
             }
         }
     }
-    fail uerr("Texture2D ${ex.object_name}: no mip <= $max_dim")
+    if !has_chosen { fail uerr("Texture2D ${ex.object_name}: no mip <= $max_dim") }
+    DecodedRawTexture { format: fmt, mip_count, top_mip: RawTextureMip { width: chosen_w, height: chosen_h, raw_bytes: move chosen_bytes } }
 }
 
 // ============================================================================

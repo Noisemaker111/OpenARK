@@ -648,6 +648,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
             // Gather this spatial cluster's instances and compute cluster nearest distance & world AABB
             let cluster_tfs = Vec.new<UeAffineTransform>()
             let c_min_dist2 = 1.0e18f32
+            let cluster_max_r_m = 0.0f32
             let b_min_x = 1.0e9f32; let b_min_y = 1.0e9f32; let b_min_z = 1.0e9f32
             let b_max_x = -1.0e9f32; let b_max_y = -1.0e9f32; let b_max_z = -1.0e9f32
             for ti in 0..mesh_tfs.len() {
@@ -665,6 +666,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
                 let d2 = wx * wx + wz * wz
                 if d2 < c_min_dist2 { c_min_dist2 = d2 }
                 let rad = local_r_m * transform_max_scale(tf)
+                if rad > cluster_max_r_m { cluster_max_r_m = rad }
                 if wx - rad < b_min_x { b_min_x = wx - rad }
                 if wx + rad > b_max_x { b_max_x = wx + rad }
                 if wy - rad < b_min_y { b_min_y = wy - rad }
@@ -676,12 +678,14 @@ pub fn load_seekfree_umap_instanced_props_ring(
             if cluster_tfs.is_empty() { continue }
 
             let cluster_dist = std.f32.sqrt(c_min_dist2)
-            // Authentic UE4 HISM CullDistance: cull tiny grass/pebbles beyond 70m and small bushes/ferns
-            // beyond 135m while keeping all towering jungle trees, palms, cliffs, boulders & ruins visible!
-            if local_r_m < 1.2f32 && cluster_dist > 70.0f32 {
+            // Authentic UE4 HISM CullDistance using world-scaled radius (never unscaled local_r_m, which
+            // falsely culled 6x-7.5x scaled AfricanOlive_SM trees!): small grass/pebbles cull at 100m and
+            // medium shrubs/ferns at 200m (matching cooked InstanceEndCullDistance=20000 in e2_near_wip),
+            // while all scaled ridge trees, palms, cliffs, boulders & ruins stay visible to the horizon!
+            if cluster_max_r_m < 1.2f32 && cluster_dist > 100.0f32 {
                 continue
             }
-            if local_r_m < 3.2f32 && cluster_dist > 135.0f32 {
+            if cluster_max_r_m < 3.8f32 && cluster_dist > 200.0f32 {
                 continue
             }
             let lod_idx = select_prop_cluster_lod(sm.lods.view_of(), mat_bboard.view_of(), cluster_dist, is_foliage_mesh)

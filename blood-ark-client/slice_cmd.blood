@@ -51,7 +51,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         width: 1920u32,
         height: 1080u32,
         bench_frames: 0u64,
-        max_tex: 1024u64,
+        max_tex: 2048u64,
         ark_dir: .None,
         map_name: "TheIsland",
         ue_x: -113927.0f32,
@@ -95,7 +95,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         } else if a == "--bench" && i + 1u64 < args.len() {
             cfg.bench_frames = parse_u64_or(args[i + 1u64], 0u64); i += 2u64
         } else if a == "--max-tex" && i + 1u64 < args.len() {
-            cfg.max_tex = parse_u64_or(args[i + 1u64], 1024u64); i += 2u64
+            cfg.max_tex = parse_u64_or(args[i + 1u64], 2048u64); i += 2u64
         } else if a == "--ark-dir" && i + 1u64 < args.len() {
             cfg.ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
         } else if a == "--map" && i + 1u64 < args.len() {
