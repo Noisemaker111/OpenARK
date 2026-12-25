@@ -1154,11 +1154,65 @@ pub fn try_decompile_snippet(root: str, target: str, query: str) -> Option<Vec<s
     if snip.is_empty() { .None } else { .Some(move snip) }
 }
 
+/// `len:mtime` of a file, so a cached decompile dies with the image, PDB or decompiler it came from.
+priv fn file_stamp(path: str) -> Option<str> needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return .None }
+    .Some("${st.len}:${st.modified.ns}")
+}
+
+/// One cache file per query under `~/.cache/openark/pdb-src`; `.None` when anything cannot be stamped.
+fn src_cache_entry(bin: str, img: FastImage, target: str, query: str, wants_json: bool) -> Option<(str, str)> needs { std.sys.Env, std.sys.Fs } {
+    let home = home_dir()
+    if home.is_empty() { return .None }
+    let .Some(b) = file_stamp(bin) else { return .None }
+    let .Some(e) = file_stamp(img.exe) else { return .None }
+    let .Some(p) = file_stamp(img.pdb) else { return .None }
+    let parts: Vec<str> = []
+    for i in 0u64..query.len() {
+        let b = query.byte(i)
+        let plain = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+        parts.push(if plain { query[i..i + 1u64].clone() } else { "-$b-" })
+    }
+    let name = std.text.join(parts, "")
+    if name.len() > 180u64 { return .None }
+    let dir = std.path.join(home, ".cache/openark/pdb-src")
+    let kind = if wants_json { "json" } else { "c" }
+    .Some((std.path.join(dir, "$target-$name.$kind"), "$b $e $p ${img.exe}"))
+}
+
+fn src_cache_read(path: str, stamp: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    let head = "$stamp\n"
+    if !text.starts_with(head) { return .None }
+    .Some(text[head.len()..text.len()].clone())
+}
+
+/// Best effort: a box where the cache cannot be written still decompiles.
+fn src_cache_write(path: str, stamp: str, out: str) needs { std.sys.Env, std.sys.Fs } {
+    let cache = std.path.join(home_dir(), ".cache")
+    let openark = std.path.join(cache, "openark")
+    for dir in [cache, openark.clone(), std.path.join(openark, "pdb-src")] {
+        let _ = try std.sys.Fs.create_dir_mode(dir, 0o755u32)
+    }
+    let body = "$stamp\n$out"
+    let _ = try std.sys.Fs.write_atomic(path, std.bytes.of_str(body).view_of())
+}
+
 priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, wants_json: bool) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let .Some(bin) = find_binary_decompile() else { return .None }
     let .Some(img) = resolve_fast_image(root, target) else { return .None }
     if target == "server" && !wants_json {
         print_port_header(root, query)
+    }
+    let entry = src_cache_entry(bin, img, target, query, wants_json)
+    if entry is .Some((path, stamp)) {
+        if src_cache_read(path, stamp) is .Some(out) {
+            let text = if wants_json { "${out.trim()}\n" } else { "// decompiled from ${img.exe} by binary-decompile (cached)\n${out.trim()}\n" }
+            return .Some(emit_pdb_output(text, out_file, target))
+        }
     }
     let timer = std.time.Timer.start()
     let timeout_ns = fast_timeout_ns()
@@ -1199,6 +1253,7 @@ priv fn try_fast_src(root: str, target: str, query: str, out_file: Option<str>, 
         return .None
     }
     let ms = timer.elapsed_ms()
+    if entry is .Some((path, stamp)) { src_cache_write(path, stamp, out) }
     let text = if wants_json {
         "${out.trim()}\n"
     } else {
