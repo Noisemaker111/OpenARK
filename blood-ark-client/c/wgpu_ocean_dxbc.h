@@ -16,9 +16,11 @@
  * @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FScreenVS */
 static const char *ARK_HW_DEPTH_RESOLVE_FS =
     "@group(0) @binding(0) var t_hw_dep: texture_depth_2d;\n"
+    "@group(0) @binding(1) var t_vm_dep: texture_depth_2d;\n"
     "struct DOut { @location(0) dep: f32, @location(1) hzb: f32, };\n"
     "@fragment fn fs_hw_depth_resolve(@builtin(position) pos: vec4<f32>) -> DOut {\n"
-    "  let d = textureLoad(t_hw_dep, vec2<i32>(pos.xy), 0);\n"
+    "  let p = vec2<i32>(pos.xy);\n"
+    "  let d = min(textureLoad(t_hw_dep, p, 0), textureLoad(t_vm_dep, p, 0));\n"
     "  return DOut(d, 1.0 - d);\n"
     "}\n";
 
@@ -43,6 +45,7 @@ typedef struct {
     WGPUPipelineLayout res_pipe_layout;
     WGPURenderPipeline res_pipeline;
     WGPUBindGroup res_bg;
+    WGPUBindGroup res_bg_vm;
     int init_attempted;
 } ArkOceanDxbc;
 static ArkOceanDxbc g_ocean_dx;
@@ -50,6 +53,7 @@ static ArkOceanDxbc g_ocean_dx;
 /* @derived PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset */
 static void ark_ocean_dxbc_release_targets(void) {
     if (g_ocean_dx.res_bg) { g_api.wgpuBindGroupRelease(g_ocean_dx.res_bg); g_ocean_dx.res_bg = NULL; }
+    if (g_ocean_dx.res_bg_vm) { g_api.wgpuBindGroupRelease(g_ocean_dx.res_bg_vm); g_ocean_dx.res_bg_vm = NULL; }
 }
 
 /* @derived PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset */
@@ -180,11 +184,16 @@ static void ark_ocean_dxbc_rebuild_ps_bg(void) {
 static void ark_ocean_dxbc_create_target_bgs(void) {
     ark_ocean_dxbc_release_targets();
     if (!g_host.device || !g_ocean_dx.res_bgl || !g_host.depth_view) return;
-    WGPUBindGroupEntry e = WGPU_BIND_GROUP_ENTRY_INIT;
-    e.binding = 0u; e.textureView = g_host.depth_view;
+    WGPUBindGroupEntry e[2] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
+    e[0].binding = 0u; e[0].textureView = g_host.depth_view;
+    e[1].binding = 1u; e[1].textureView = g_host.depth_view;
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    bgd.layout = g_ocean_dx.res_bgl; bgd.entryCount = 1u; bgd.entries = &e;
+    bgd.layout = g_ocean_dx.res_bgl; bgd.entryCount = 2u; bgd.entries = e;
     g_ocean_dx.res_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    if (g_host.vm_depth_view) {
+        e[1].textureView = g_host.vm_depth_view;
+        g_ocean_dx.res_bg_vm = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    }
 }
 
 /* Packs a MAT_OCEAN mesh upload into UE4 FLocalVertexFactory 80-byte vertices for MM_CheapDistantWater VS[4]:
@@ -357,10 +366,12 @@ static void ark_ocean_dxbc_init(void) {
         WGPUShaderSourceWGSL rs = WGPU_SHADER_SOURCE_WGSL_INIT; rs.code = sv(ARK_HW_DEPTH_RESOLVE_FS);
         WGPUShaderModuleDescriptor rmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; rmd.nextInChain = &rs.chain;
         g_ocean_dx.res_fs_mod = g_api.wgpuDeviceCreateShaderModule(g_host.device, &rmd);
-        WGPUBindGroupLayoutEntry re = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-        re.binding = 0u; re.visibility = WGPUShaderStage_Fragment;
-        re.texture.sampleType = WGPUTextureSampleType_Depth; re.texture.viewDimension = WGPUTextureViewDimension_2D;
-        WGPUBindGroupLayoutDescriptor rbld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; rbld.entryCount = 1u; rbld.entries = &re;
+        WGPUBindGroupLayoutEntry re[2] = { WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT };
+        re[0].binding = 0u; re[0].visibility = WGPUShaderStage_Fragment;
+        re[0].texture.sampleType = WGPUTextureSampleType_Depth; re[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+        re[1].binding = 1u; re[1].visibility = WGPUShaderStage_Fragment;
+        re[1].texture.sampleType = WGPUTextureSampleType_Depth; re[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+        WGPUBindGroupLayoutDescriptor rbld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; rbld.entryCount = 2u; rbld.entries = re;
         g_ocean_dx.res_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &rbld);
         if (g_ocean_dx.res_fs_mod && g_ocean_dx.res_bgl) {
             WGPUBindGroupLayout rbgls[2] = { g_ocean_dx.res_bgl, g_eye.vs_bgl };
@@ -457,24 +468,27 @@ static uint32_t ark_ocean_dxbc_encode(WGPUCommandEncoder enc, const uint8_t *cam
     g_api.wgpuRenderPassEncoderDrawIndexed(p, ms->index_count, 1u, 0u, 0, 0u);
     g_api.wgpuRenderPassEncoderEnd(p);
     g_api.wgpuRenderPassEncoderRelease(p);
+    return 1u;
+}
 
-    /* Resolve hardware depth_view (now including Ocean!) -> gbuf_depth_view & hzb_view */
-    if (g_ocean_dx.res_pipeline && g_ocean_dx.res_bg && ark_eye_vs_bg(0) && g_eye.vs_vbo && g_host.gbuf_depth_view && g_ssr.hzb_view) {
-        WGPURenderPassColorAttachment rca[2] = { WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT, WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT };
-        rca[0].view = g_host.gbuf_depth_view; rca[0].loadOp = WGPULoadOp_Clear; rca[0].storeOp = WGPUStoreOp_Store;
-        rca[1].view = g_ssr.hzb_view;         rca[1].loadOp = WGPULoadOp_Clear; rca[1].storeOp = WGPUStoreOp_Store;
-        WGPURenderPassDescriptor rrpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-        rrpd.colorAttachmentCount = 2u; rrpd.colorAttachments = rca;
-        WGPURenderPassEncoder rp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rrpd);
-        g_api.wgpuRenderPassEncoderSetPipeline(rp, g_ocean_dx.res_pipeline);
-        g_api.wgpuRenderPassEncoderSetBindGroup(rp, 0u, g_ocean_dx.res_bg, 0u, NULL);
-        g_api.wgpuRenderPassEncoderSetBindGroup(rp, 1u, ark_eye_vs_bg(0), 0u, NULL);
-        g_api.wgpuRenderPassEncoderSetVertexBuffer(rp, 0u, g_eye.vs_vbo, 0u, WGPU_WHOLE_SIZE);
-        g_api.wgpuRenderPassEncoderDraw(rp, 3u, 1u, 0u, 0u);
-        g_api.wgpuRenderPassEncoderEnd(rp);
-        g_api.wgpuRenderPassEncoderRelease(rp);
-        return 2u;
-    }
+/* Resolves hardware depth_view (and vm_depth_view when has_vm != 0) -> gbuf_depth_view & hzb_view.
+ * @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FScreenVS */
+static uint32_t ark_ocean_dxbc_resolve_depth(WGPUCommandEncoder enc, int has_vm) {
+    WGPUBindGroup rbg = (has_vm && g_ocean_dx.res_bg_vm) ? g_ocean_dx.res_bg_vm : g_ocean_dx.res_bg;
+    if (!g_ocean_dx.res_pipeline || !rbg || !ark_eye_vs_bg(0) || !g_eye.vs_vbo || !g_host.gbuf_depth_view || !g_ssr.hzb_view) return 0u;
+    WGPURenderPassColorAttachment rca[2] = { WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT, WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT };
+    rca[0].view = g_host.gbuf_depth_view; rca[0].loadOp = WGPULoadOp_Clear; rca[0].storeOp = WGPUStoreOp_Store;
+    rca[1].view = g_ssr.hzb_view;         rca[1].loadOp = WGPULoadOp_Clear; rca[1].storeOp = WGPUStoreOp_Store;
+    WGPURenderPassDescriptor rrpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rrpd.colorAttachmentCount = 2u; rrpd.colorAttachments = rca;
+    WGPURenderPassEncoder rp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rrpd);
+    g_api.wgpuRenderPassEncoderSetPipeline(rp, g_ocean_dx.res_pipeline);
+    g_api.wgpuRenderPassEncoderSetBindGroup(rp, 0u, rbg, 0u, NULL);
+    g_api.wgpuRenderPassEncoderSetBindGroup(rp, 1u, ark_eye_vs_bg(0), 0u, NULL);
+    g_api.wgpuRenderPassEncoderSetVertexBuffer(rp, 0u, g_eye.vs_vbo, 0u, WGPU_WHOLE_SIZE);
+    g_api.wgpuRenderPassEncoderDraw(rp, 3u, 1u, 0u, 0u);
+    g_api.wgpuRenderPassEncoderEnd(rp);
+    g_api.wgpuRenderPassEncoderRelease(rp);
     return 1u;
 }
 

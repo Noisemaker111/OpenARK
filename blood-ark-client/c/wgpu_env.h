@@ -227,6 +227,7 @@ static void ark_env_update_frame_cbs(
 
     /* Real cooked MM_CheapDistantWater & M_Sky_Panning_Clouds2 DXBC constant buffers */
     ark_ocean_dxbc_update_cb(u_f, camx, camy, camz, u_f[39]);
+    ark_world_dxbc_update_cb(u_f, g_host.preview_enabled ? g_host.preview_vp_mat : NULL);
     if (g_host.sky_clouds_ready) {
         float c_boost = (2.10f + fminf(pp_ts_bright, 3.0f) * 0.45f) * (hdr_ae * 1.02f);
         float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 1.0f));

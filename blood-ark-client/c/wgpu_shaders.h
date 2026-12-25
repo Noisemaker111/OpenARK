@@ -26,56 +26,6 @@ static const char *ARK_DEPTH_ADAPTER_WGSL =
     "}\n"
     "@fragment fn fs_depth(f: SOut) -> @location(0) f32 { return f.clip.z; }\n";
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0
- * Pure UE 4.5 5-MRT G-buffer geometry/texture pack (masked foliage cutout runs in real cooked DXBC Early-Z pass). */
-static const char *ARK_GBUF_WORLD_WGSL =
-    "struct FrameData { vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
-    "  horizon_col: vec4<f32>, zenith_col: vec4<f32>, proj_sh: mat4x4<f32>, sun_color: vec4<f32>,\n"
-    "  atmo_params: vec4<f32>, water_params: vec4<f32>, fire_lights: array<vec4<f32>, 4>, uw_tint: vec4<f32>, };\n"
-    "struct MatData { flags: vec4<f32>, tuning: vec4<f32>, emis: vec4<f32>, };\n"
-    "@group(0) @binding(0) var<uniform> u: FrameData; @group(0) @binding(1) var t_dep: texture_depth_2d; @group(0) @binding(2) var s_cmp: sampler_comparison;\n"
-    "@group(1) @binding(0) var t_diff: texture_2d<f32>; @group(1) @binding(1) var t_norm: texture_2d<f32>; @group(1) @binding(2) var s_lin: sampler; @group(1) @binding(3) var<uniform> mat: MatData;\n"
-    "struct GOut { @location(0) rt0_nrm: vec4<f32>, @location(1) rt1_alb: vec4<f32>, @location(2) rt2_msk: vec4<f32>, @location(3) rt3_dir: vec4<f32>, @location(4) rt4_dep: f32, };\n"
-    "struct BOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32>, };\n"
-    "@vertex fn vs_backdrop(@builtin(vertex_index) vid: u32) -> BOut {\n"
-    "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n"
-    "  return BOut(vec4<f32>(p[vid], 1.0, 1.0), p[vid]);\n"
-    "}\n"
-    "@fragment fn fs_backdrop(f: BOut) -> GOut {\n"
-    "  let _u = u.cam_pos.w; _ = _u;\n"
-    "  return GOut(vec4<f32>(0.5, 1.0, 0.5, 1.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, 1.0), 1.0);\n"
-    "}\n"
-    "struct VIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) tangent: vec4<f32>, @location(3) uv: vec2<f32>, @location(4) color: vec3<f32>, @location(5) mat_id: u32,\n"
-    "  @location(6) r0: vec4<f32>, @location(7) r1: vec4<f32>, @location(8) r2: vec4<f32>, @location(9) tint: vec4<f32>, };\n"
-    "struct VOut { @builtin(position) clip: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) wn: vec3<f32>, @location(2) wt: vec4<f32>, @location(3) uv: vec2<f32>, @location(4) col: vec3<f32>, };\n"
-    "@vertex fn vs_gbuf_world(v: VIn) -> VOut {\n"
-    "  let wp = vec3<f32>(dot(v.r0.xyz, v.pos)+v.r0.w, dot(v.r1.xyz, v.pos)+v.r1.w, dot(v.r2.xyz, v.pos)+v.r2.w);\n"
-    "  let wn = normalize(vec3<f32>(dot(v.r0.xyz, v.normal), dot(v.r1.xyz, v.normal), dot(v.r2.xyz, v.normal)));\n"
-    "  let wt = normalize(vec3<f32>(dot(v.r0.xyz, v.tangent.xyz), dot(v.r1.xyz, v.tangent.xyz), dot(v.r2.xyz, v.tangent.xyz)));\n"
-    "  return VOut(u.vp * vec4<f32>(wp, 1.0), wp, wn, vec4<f32>(wt, v.tangent.w), v.uv, v.color * v.tint.rgb);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_world(f: VOut, @builtin(front_facing) is_front: bool) -> GOut {\n"
-    "  let ds = textureSample(t_diff, s_lin, f.uv);\n"
-    "  let ds_lin = ds.rgb * ds.rgb * mix(vec3<f32>(1.0), ds.rgb, vec3<f32>(0.5 * 0.5));\n"
-    "  let diff_lin = mix(f.col, ds_lin * f.col, clamp(mat.flags.x, 0.0, 1.0));\n"
-    "  let ns = (textureSample(t_norm, s_lin, f.uv).xy * 2.0 - vec2<f32>(1.0)) * mat.tuning.y;\n"
-    "  let n_base = normalize(f.wn) * (f32(is_front) * 2.0 - 1.0);\n"
-    "  let t_vec = normalize(f.wt.xyz); let b_vec = cross(n_base, t_vec) * f.wt.w;\n"
-    "  let nz = sqrt(max(1.0 - dot(ns, ns), 0.0));\n"
-    "  let wn = normalize(mix(n_base, normalize(t_vec * ns.x + b_vec * ns.y + n_base * nz), clamp(mat.flags.y, 0.0, 1.0)));\n"
-    "  let em = mat.emis.rgb * mat.tuning.z * mix(1.0, ds.a, clamp(mat.emis.a, 0.0, 1.0)) * diff_lin;\n"
-    "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), mat.flags.w), vec4<f32>(diff_lin, 1.0), vec4<f32>(0.0, mat.tuning.x, 0.0, mat.tuning.w), vec4<f32>(em, 1.0), f.clip.z);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_beam(f: VOut) -> @location(3) vec4<f32> {\n"
-    "  let ds = textureSample(t_diff, s_lin, f.uv);\n"
-    "  let mask = clamp(ds.a * mat.flags.w, 0.0, 1.0);\n"
-    "  return vec4<f32>(ds.rgb * ds.rgb * mat.emis.rgb * f.col * mat.tuning.z, mask * mask);\n"
-    "}\n"
-    "@fragment fn fs_gbuf_translucent(f: VOut) -> @location(3) vec4<f32> {\n"
-    "  let ds = textureSample(t_diff, s_lin, f.uv);\n"
-    "  return vec4<f32>(ds.rgb * ds.rgb * mat.emis.rgb * f.col * mat.tuning.z, clamp(ds.a * mat.flags.w, 0.0, 1.0));\n"
-    "}\n";
-
 /* @derived maps/theislandsubmaps/landscapesublevel.umap MI_NewIsland material: cooked layer textures and parameters.
  * Landscape 5-MRT G-buffer pack: weight blend of the bound layers, no lighting/fog/tonemapping math.
  * Stands in for MI_NewIsland's compiled base-pass shader, which is not transpiled yet. */

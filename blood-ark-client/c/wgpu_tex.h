@@ -36,10 +36,13 @@ static int32_t create_gpu_texture_2d_ex(
     size_t len,
     int allow_bc3_mips,
     WGPUTexture *out_tex,
-    WGPUTextureView *out_view
+    WGPUTextureView *out_view,
+    WGPUTextureView *out_srgb_view
 ) {
+    if (out_srgb_view) *out_srgb_view = NULL;
     if (!g_host.device || !pixels || width == 0 || height == 0) return -1;
     WGPUTextureFormat wfmt = WGPUTextureFormat_RGBA8Unorm;
+    WGPUTextureFormat srgb_fmt = WGPUTextureFormat_Undefined;
     uint32_t bpr = 0;
     uint32_t rows = height;
     size_t expected = 0;
@@ -47,6 +50,7 @@ static int32_t create_gpu_texture_2d_ex(
 
     if (fmt_code == ARK_TEX_RGBA8) {
         wfmt = WGPUTextureFormat_RGBA8Unorm;
+        srgb_fmt = WGPUTextureFormat_RGBA8UnormSrgb;
         bpr = width * 4u;
         rows = height;
         expected = (size_t)bpr * (size_t)rows;
@@ -58,11 +62,13 @@ static int32_t create_gpu_texture_2d_ex(
     } else if (fmt_code == ARK_TEX_BC1) {
         if (!g_host.has_bc || (width & 3u) != 0 || (height & 3u) != 0) return -2;
         wfmt = WGPUTextureFormat_BC1RGBAUnorm;
+        srgb_fmt = WGPUTextureFormat_BC1RGBAUnormSrgb;
         expected = ark_bc_mip_bytes(fmt_code, width, height, &bpr, &rows);
         is_bc = 1;
     } else if (fmt_code == ARK_TEX_BC3 || fmt_code == ARK_TEX_BC3_OPAQUE) {
         if (!g_host.has_bc || (width & 3u) != 0 || (height & 3u) != 0) return -2;
         wfmt = WGPUTextureFormat_BC3RGBAUnorm;
+        srgb_fmt = WGPUTextureFormat_BC3RGBAUnormSrgb;
         if (fmt_code == ARK_TEX_BC3_OPAQUE) allow_bc3_mips = 1;
         expected = ark_bc_mip_bytes(ARK_TEX_BC3, width, height, &bpr, &rows);
         is_bc = 1;
@@ -108,12 +114,25 @@ static int32_t create_gpu_texture_2d_ex(
     td.dimension = WGPUTextureDimension_2D;
     td.format = wfmt;
     td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+    if (out_srgb_view && srgb_fmt != WGPUTextureFormat_Undefined) {
+        td.viewFormatCount = 1u;
+        td.viewFormats = &srgb_fmt;
+    }
     WGPUTexture tex = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
     if (!tex) return -5;
     WGPUTextureView view = g_api.wgpuTextureCreateView(tex, NULL);
     if (!view) {
         g_api.wgpuTextureRelease(tex);
         return -6;
+    }
+    if (out_srgb_view && srgb_fmt != WGPUTextureFormat_Undefined) {
+        WGPUTextureViewDescriptor svd = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+        svd.format = srgb_fmt;
+        svd.dimension = WGPUTextureViewDimension_2D;
+        svd.mipLevelCount = mip_count;
+        svd.arrayLayerCount = 1u;
+        svd.aspect = WGPUTextureAspect_All;
+        *out_srgb_view = g_api.wgpuTextureCreateView(tex, &svd);
     }
 
     WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -213,7 +232,21 @@ static int32_t create_gpu_texture_2d(
     WGPUTexture *out_tex,
     WGPUTextureView *out_view
 ) {
-    return create_gpu_texture_2d_ex(fmt_code, width, height, pixels, len, 0, out_tex, out_view);
+    return create_gpu_texture_2d_ex(fmt_code, width, height, pixels, len, 0, out_tex, out_view, NULL);
+}
+
+/* @derived FTexture2DResource::InitRHI (ShooterGame.pdb) */
+static int32_t create_gpu_texture_2d_srgb(
+    uint32_t fmt_code,
+    uint32_t width,
+    uint32_t height,
+    const uint8_t *pixels,
+    size_t len,
+    WGPUTexture *out_tex,
+    WGPUTextureView *out_view,
+    WGPUTextureView *out_srgb_view
+) {
+    return create_gpu_texture_2d_ex(fmt_code, width, height, pixels, len, 0, out_tex, out_view, out_srgb_view);
 }
 
 #endif /* OPENARK_WGPU_TEX_H */

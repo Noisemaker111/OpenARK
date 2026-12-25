@@ -99,7 +99,7 @@ static int32_t land_set_texture(uint32_t slot, uint32_t fmt_code, uint32_t width
     if (!g_host.device) return -1;
     WGPUTexture tex = NULL;
     WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d_ex(fmt_code, width, height, pixels, len, 1, &tex, &view);
+    int32_t rc = create_gpu_texture_2d_ex(fmt_code, width, height, pixels, len, 1, &tex, &view, NULL);
     if (rc != 0) return rc;
     if (g_land.view[slot]) g_api.wgpuTextureViewRelease(g_land.view[slot]);
     if (g_land.tex[slot]) g_api.wgpuTextureRelease(g_land.tex[slot]);
