@@ -1,36 +1,60 @@
 {
   "client": "OpenARK client",
-  "matched": 18,
+  "matched": 10,
   "total": 20,
   "matching_features": [
-    "pose.footpaw_beach.camera_and_resolution",
-    "pose.footpaw_beach.render_targets",
-    "pose.footpaw_beach.cooked_dxbc_passes_landscape_sky_water",
-    "pose.footpaw_beach.cooked_dxbc_passes_shadows_lighting",
-    "pose.footpaw_beach.cooked_dxbc_passes_post_process",
-    "pose.footpaw_beach.mi_new_island_cb4",
-    "pose.footpaw_beach.mm_cheap_distant_water_cb3",
-    "pose.footpaw_beach.deferred_light_sun",
-    "pose.footpaw_beach.skylight_ibl_sh",
-    "pose.footpaw_beach.atmospheric_fog",
-    "pose.footpaw_beach.eye_adaptation",
-    "pose.footpaw_beach.tonemap_film_curve",
-    "pose.footpaw_beach.world_slice_geometry",
-    "pose.footpaw_beach.zero_handwritten_shaders",
-    "pose.footpaw_ocean.skylight_and_eye_adaptation",
-    "pose.footpaw_ocean.camera_and_passes",
-    "pose.footpaw_ocean.ocean_water_and_lighting",
-    "pose.footpaw_ocean.tonemap_and_world_slice"
+    "stock_beach.resolution_1080p",
+    "stock_beach.sky_color_match",
+    "stock_beach.foreground_sand_color_match",
+    "stock_beach.exposure_mean_luminance",
+    "stock_ocean.resolution_1080p",
+    "stock_ocean.sky_color_match",
+    "stock_ocean.foreground_sand_color_match",
+    "stock_ocean.exposure_mean_luminance",
+    "engine.cooked_shaders_clean_and_lut",
+    "engine.pure_blood_c_budget"
   ],
   "failing_features": [
     {
-      "id": "pose.footpaw_beach.tonemap_lut_strip",
-      "detail": "lut_strip_loaded=false"
+      "id": "stock_beach.midground_foliage_color_match",
+      "detail": "blood=[0.631,0.609,0.438] stock=[0.556,0.547,0.475] (tol 0.05)"
     },
     {
-      "id": "client.pure_blood_c_budget",
-      "detail": "non_vendored_c_lines=7075 (target <= 800)"
+      "id": "stock_beach.shadow_depth_p10",
+      "detail": "blood=0.3882 stock=0.2745 (tol 0.06)"
+    },
+    {
+      "id": "stock_beach.highlight_peak_p90",
+      "detail": "blood=0.8431 stock=0.9725 (tol 0.06)"
+    },
+    {
+      "id": "stock_beach.contrast_dynamic_range",
+      "detail": "blood=[0.215,0.201,0.242] stock=[0.282,0.242,0.262] (tol 0.05)"
+    },
+    {
+      "id": "stock_beach.structural_correlation_32x18",
+      "detail": "corr=0.7902 (target >= 0.85 vs real stock)"
+    },
+    {
+      "id": "stock_beach.pixel_mae_32x18",
+      "detail": "mae=0.0913 (target <= 0.06 vs real stock)"
+    },
+    {
+      "id": "stock_ocean.ocean_horizon_color_match",
+      "detail": "blood=[0.676,0.683,0.589] stock=[0.776,0.751,0.679] (tol 0.05)"
+    },
+    {
+      "id": "stock_ocean.shadow_depth_p10",
+      "detail": "blood=0.4667 stock=0.3294 (tol 0.06)"
+    },
+    {
+      "id": "stock_ocean.highlight_peak_p90",
+      "detail": "blood=0.8902 stock=1 (tol 0.06)"
+    },
+    {
+      "id": "stock_ocean.structural_correlation_32x18",
+      "detail": "corr=0.7229 (target >= 0.85 vs real stock)"
     }
   ],
-  "recorded_at": "2026-12-25T10:19:16.180Z"
+  "recorded_at": "2026-12-25T12:43:51.905Z"
 }

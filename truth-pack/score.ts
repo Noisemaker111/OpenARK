@@ -2,19 +2,23 @@
 /**
  * OpenARK Client Truth Pack Scorer
  *
- * Replays locked Stock ARK exact-pose recordings against our Blood client build
- * in seconds and prints:
+ * Renders our Blood client at the exact locked poses from REAL Stock ARK (`ShooterGame.exe`)
+ * captures (`s25-stock-footpaw-beach.png`, `s25-stock-footpaw-ocean.png`), compares the
+ * rendered 1920x1080 frames directly against the real stock captures, and prints:
  *   OpenARK client: N of M recorded features match
  *
- * Builders cannot edit this file or truth-pack/recordings/* (refused by `door`).
+ * Builders cannot edit this file or truth-pack/* (cryptographically locked by `door`).
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { compareGrids, computeFrameMetrics, type FrameMetrics } from "./png_metrics.ts";
 
-interface PoseRecording {
+interface StockPoseRecording {
+  schema: string;
+  source: string;
   name: string;
   map: string;
   width: number;
@@ -28,13 +32,8 @@ interface PoseRecording {
   fov_deg: number;
   time_of_day: number;
   stock_fps: number;
-  expected_gpu_inputs: Record<string, any>;
-  expected_world_slice: {
-    min_tiles: number;
-    min_prop_batches: number;
-    min_prop_instances: number;
-    min_drawn_tris: number;
-  };
+  stock_png_sha256: string;
+  stock_frame: FrameMetrics;
 }
 
 interface FeatureResult {
@@ -134,37 +133,24 @@ function ensureClientBinary(): string {
 
 interface RunPoseResult {
   rc: number;
-  stdout: string;
-  stderr: string;
+  frame: FrameMetrics | null;
   gpu: Record<string, any> | null;
   fps: number;
-  tiles: number;
-  propBatches: number;
-  propInstances: number;
-  drawnTris: number;
   handwrittenCount: number;
   wgpuErrors: number;
 }
 
-interface RunBothResult {
-  beach: RunPoseResult;
-  ocean: RunPoseResult;
-}
-
-function parsePoseOutput(rc: number, stdout: string, stderr: string, outJson: string): RunPoseResult {
+function parsePoseOutput(rc: number, stdout: string, stderr: string, outPng: string, outJson: string): RunPoseResult {
   const combined = `${stdout}\n${stderr}`;
+  const frame = fs.existsSync(outPng) ? computeFrameMetrics(outPng) : null;
   const gpu = fs.existsSync(outJson) ? JSON.parse(fs.readFileSync(outJson, "utf8")) : null;
   const fps = Number(/fps=([0-9.]+)/.exec(combined)?.[1] ?? 0);
-  const tiles = Number(/tiles=(\d+)/.exec(combined)?.[1] ?? 0);
-  const propBatches = Number(/prop_batches=(\d+)/.exec(combined)?.[1] ?? 0);
-  const propInstances = Number(/prop_instances=(\d+)/.exec(combined)?.[1] ?? 0);
-  const drawnTris = Number(/drawn_tris=(\d+)/.exec(combined)?.[1] ?? 0);
   const handwrittenCount = (combined.match(/\[NOT-1:1\]\[HANDWRITTEN\]/g) ?? []).length;
   const wgpuErrors = (combined.match(/wgpu.*(?:validation|error)|Validation Error/gi) ?? []).length;
-  return { rc, stdout, stderr, gpu, fps, tiles, propBatches, propInstances, drawnTris, handwrittenCount, wgpuErrors };
+  return { rc, frame, gpu, fps, handwrittenCount, wgpuErrors };
 }
 
-function poseArgs(pose: PoseRecording, outPng: string): string[] {
+function poseArgs(pose: StockPoseRecording, outPng: string): string[] {
   return [
     "slice", outPng,
     "--ue-pos", `${pose.ue_x},${pose.ue_y},${pose.ue_z}`,
@@ -181,7 +167,7 @@ function poseArgs(pose: PoseRecording, outPng: string): string[] {
   ];
 }
 
-function runBothPoses(exe: string, beach: PoseRecording, ocean: PoseRecording): RunBothResult {
+function runBothPoses(exe: string, beach: StockPoseRecording, ocean: StockPoseRecording): { beach: RunPoseResult; ocean: RunPoseResult } {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-tp-both-"));
   const bPng = path.join(tmpDir, "beach.png");
   const bJson = path.join(tmpDir, "beach-gpu.json");
@@ -193,7 +179,6 @@ function runBothPoses(exe: string, beach: PoseRecording, ocean: PoseRecording): 
     const bArgs = poseArgs(beach, bPng);
     const oArgs = poseArgs(ocean, oPng);
     if (process.platform === "win32") {
-      // Single GPU lease for both poses so compute never double-queues under load.
       const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
       const psCmd = [
         `$env:OPENARK_DUMP_GPU_INPUTS=${q(bJson)}`,
@@ -217,15 +202,15 @@ function runBothPoses(exe: string, beach: PoseRecording, ocean: PoseRecording): 
       const bOut = fs.existsSync(bLog) ? fs.readFileSync(bLog, "utf8") : (r.stderr ?? "");
       const oOut = fs.existsSync(oLog) ? fs.readFileSync(oLog, "utf8") : (r.stderr ?? "");
       return {
-        beach: parsePoseOutput(brc, bOut, "", bJson),
-        ocean: parsePoseOutput(orc, oOut, "", oJson),
+        beach: parsePoseOutput(brc, bOut, "", bPng, bJson),
+        ocean: parsePoseOutput(orc, oOut, "", oPng, oJson),
       };
     } else {
       const rb = spawnSync(exe, bArgs, { cwd: ROOT, encoding: "utf8", timeout: 90_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, OPENARK_DUMP_GPU_INPUTS: bJson } });
       const ro = spawnSync(exe, oArgs, { cwd: ROOT, encoding: "utf8", timeout: 90_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, OPENARK_DUMP_GPU_INPUTS: oJson } });
       return {
-        beach: parsePoseOutput(rb.status ?? 1, rb.stdout ?? "", rb.stderr ?? "", bJson),
-        ocean: parsePoseOutput(ro.status ?? 1, ro.stdout ?? "", ro.stderr ?? "", oJson),
+        beach: parsePoseOutput(rb.status ?? 1, rb.stdout ?? "", rb.stderr ?? "", bPng, bJson),
+        ocean: parsePoseOutput(ro.status ?? 1, ro.stdout ?? "", ro.stderr ?? "", oPng, oJson),
       };
     }
   } finally {
@@ -233,12 +218,8 @@ function runBothPoses(exe: string, beach: PoseRecording, ocean: PoseRecording): 
   }
 }
 
-function checkPasses(gpu: Record<string, any> | null, names: string[]): { ok: boolean; detail: string } {
-  if (!gpu?.passes_ready) return { ok: false, detail: "missing GPU trace passes_ready" };
-  const missing = names.filter((n) => gpu.passes_ready[n] !== true);
-  return missing.length === 0
-    ? { ok: true, detail: `${names.length}/${names.length} cooked DXBC passes ready` }
-    : { ok: false, detail: `not ready: ${missing.join(", ")}` };
+function fmtRgb(rgb?: number[]): string {
+  return rgb ? `[${rgb.map((v) => v.toFixed(3)).join(",")}]` : "missing";
 }
 
 function main() {
@@ -246,190 +227,126 @@ function main() {
   const verbose = process.argv.includes("--verbose");
   const t0 = Date.now();
 
-  const beach: PoseRecording = JSON.parse(fs.readFileSync(path.join(REC_DIR, "footpaw-beach.json"), "utf8"));
-  const ocean: PoseRecording = JSON.parse(fs.readFileSync(path.join(REC_DIR, "footpaw-ocean.json"), "utf8"));
+  const beach: StockPoseRecording = JSON.parse(fs.readFileSync(path.join(REC_DIR, "footpaw-beach.json"), "utf8"));
+  const ocean: StockPoseRecording = JSON.parse(fs.readFileSync(path.join(REC_DIR, "footpaw-ocean.json"), "utf8"));
   const exe = ensureClientBinary();
-
   const { beach: bRun, ocean: oRun } = runBothPoses(exe, beach, ocean);
-  const bExp = beach.expected_gpu_inputs;
-  const oExp = ocean.expected_gpu_inputs;
-  const bGpu = bRun.gpu;
-  const oGpu = oRun.gpu;
+
+  const bStock = beach.stock_frame;
+  const oStock = ocean.stock_frame;
+  const bf = bRun.frame;
+  const of = oRun.frame;
+  const bCmp = bf ? compareGrids(bf.grid_rgb, bStock.grid_rgb) : { mae: 1, corr: 0 };
+  const oCmp = of ? compareGrids(of.grid_rgb, oStock.grid_rgb) : { mae: 1, corr: 0 };
 
   const features: FeatureResult[] = [];
   const add = (id: string, pass: boolean, detail: string) => features.push({ id, pass, detail });
 
-  // 1. Camera & resolution at locked footpaw-beach pose
+  // --- Footpaw Beach: direct comparison against REAL Stock ARK s25-stock-footpaw-beach.png ---
   add(
-    "pose.footpaw_beach.camera_and_resolution",
-    Boolean(bGpu && bGpu.schema === "openark-gpu-inputs-v1" &&
-      bGpu.resolution?.[0] === beach.width && bGpu.resolution?.[1] === beach.height &&
-      approxVec(bGpu.camera_pos, bExp.camera_pos, 0.05)),
-    bGpu ? `res=${bGpu.resolution?.join("x")} cam=${JSON.stringify(bGpu.camera_pos)}` : `no GPU trace (rc=${bRun.rc})`,
+    "stock_beach.resolution_1080p",
+    Boolean(bRun.rc === 0 && bf && bf.width === bStock.width && bf.height === bStock.height),
+    bf ? `${bf.width}x${bf.height} vs stock ${bStock.width}x${bStock.height}` : `render failed (rc=${bRun.rc})`,
+  );
+  add(
+    "stock_beach.sky_color_match",
+    Boolean(bf && approxVec(bf.sky_rgb, bStock.sky_rgb, 0.05)),
+    `blood=${fmtRgb(bf?.sky_rgb)} stock=${fmtRgb(bStock.sky_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_beach.foreground_sand_color_match",
+    Boolean(bf && approxVec(bf.bot_rgb, bStock.bot_rgb, 0.05)),
+    `blood=${fmtRgb(bf?.bot_rgb)} stock=${fmtRgb(bStock.bot_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_beach.midground_foliage_color_match",
+    Boolean(bf && approxVec(bf.mid_rgb, bStock.mid_rgb, 0.05)),
+    `blood=${fmtRgb(bf?.mid_rgb)} stock=${fmtRgb(bStock.mid_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_beach.exposure_mean_luminance",
+    Boolean(bf && approxEq(bf.lum_mean, bStock.lum_mean, 0.05)),
+    bf ? `blood=${bf.lum_mean} stock=${bStock.lum_mean} (tol 0.05)` : "missing",
+  );
+  add(
+    "stock_beach.shadow_depth_p10",
+    Boolean(bf && approxEq(bf.lum_p10, bStock.lum_p10, 0.06)),
+    bf ? `blood=${bf.lum_p10} stock=${bStock.lum_p10} (tol 0.06)` : "missing",
+  );
+  add(
+    "stock_beach.highlight_peak_p90",
+    Boolean(bf && approxEq(bf.lum_p90, bStock.lum_p90, 0.06)),
+    bf ? `blood=${bf.lum_p90} stock=${bStock.lum_p90} (tol 0.06)` : "missing",
+  );
+  add(
+    "stock_beach.contrast_dynamic_range",
+    Boolean(bf && approxVec(bf.std_rgb, bStock.std_rgb, 0.05)),
+    `blood=${fmtRgb(bf?.std_rgb)} stock=${fmtRgb(bStock.std_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_beach.structural_correlation_32x18",
+    Boolean(bf && bCmp.corr >= 0.85),
+    `corr=${bCmp.corr} (target >= 0.85 vs real stock)`,
+  );
+  add(
+    "stock_beach.pixel_mae_32x18",
+    Boolean(bf && bCmp.mae <= 0.06),
+    `mae=${bCmp.mae} (target <= 0.06 vs real stock)`,
   );
 
-  // 2. Render targets
-  const rtKeys = Object.keys(bExp.render_targets);
-  const rtBad = bGpu?.render_targets
-    ? rtKeys.filter((k) => bGpu.render_targets[k] !== bExp.render_targets[k])
-    : rtKeys;
+  // --- Footpaw Ocean: direct comparison against REAL Stock ARK s25-stock-footpaw-ocean.png ---
   add(
-    "pose.footpaw_beach.render_targets",
-    rtBad.length === 0,
-    rtBad.length === 0 ? `${rtKeys.length}/${rtKeys.length} RT formats match` : `mismatch: ${rtBad.join(", ")}`,
+    "stock_ocean.resolution_1080p",
+    Boolean(oRun.rc === 0 && of && of.width === oStock.width && of.height === oStock.height),
+    of ? `${of.width}x${of.height} vs stock ${oStock.width}x${oStock.height}` : `render failed (rc=${oRun.rc})`,
+  );
+  add(
+    "stock_ocean.sky_color_match",
+    Boolean(of && approxVec(of.sky_rgb, oStock.sky_rgb, 0.05)),
+    `blood=${fmtRgb(of?.sky_rgb)} stock=${fmtRgb(oStock.sky_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_ocean.foreground_sand_color_match",
+    Boolean(of && approxVec(of.bot_rgb, oStock.bot_rgb, 0.05)),
+    `blood=${fmtRgb(of?.bot_rgb)} stock=${fmtRgb(oStock.bot_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_ocean.ocean_horizon_color_match",
+    Boolean(of && approxVec(of.mid_rgb, oStock.mid_rgb, 0.05)),
+    `blood=${fmtRgb(of?.mid_rgb)} stock=${fmtRgb(oStock.mid_rgb)} (tol 0.05)`,
+  );
+  add(
+    "stock_ocean.exposure_mean_luminance",
+    Boolean(of && approxEq(of.lum_mean, oStock.lum_mean, 0.05)),
+    of ? `blood=${of.lum_mean} stock=${oStock.lum_mean} (tol 0.05)` : "missing",
+  );
+  add(
+    "stock_ocean.shadow_depth_p10",
+    Boolean(of && approxEq(of.lum_p10, oStock.lum_p10, 0.06)),
+    of ? `blood=${of.lum_p10} stock=${oStock.lum_p10} (tol 0.06)` : "missing",
+  );
+  add(
+    "stock_ocean.highlight_peak_p90",
+    Boolean(of && approxEq(of.lum_p90, oStock.lum_p90, 0.06)),
+    of ? `blood=${of.lum_p90} stock=${oStock.lum_p90} (tol 0.06)` : "missing",
+  );
+  add(
+    "stock_ocean.structural_correlation_32x18",
+    Boolean(of && oCmp.corr >= 0.85),
+    `corr=${oCmp.corr} (target >= 0.85 vs real stock)`,
   );
 
-  // 3-5. All 23 cooked UE 4.5 DXBC passes cut by pipeline family
-  const p1 = checkPasses(bGpu, ["mi_new_island", "mm_cheap_distant_water", "m_sky_panning_clouds2", "world_ism_opq", "world_ism_msk", "world_fx_particle"]);
-  add("pose.footpaw_beach.cooked_dxbc_passes_landscape_sky_water", p1.ok, p1.detail);
-  const p2 = checkPasses(bGpu, ["shadow_ism_dxbc", "shadow_land_dxbc", "shadow_msk_dxbc", "shadow_proj_pcf16", "deferred_light", "point_light", "skylight", "ssao"]);
-  add("pose.footpaw_beach.cooked_dxbc_passes_shadows_lighting", p2.ok, p2.detail);
-  const p3 = checkPasses(bGpu, ["atmo_fog", "ssr", "reflection_apply", "exp_height_fog", "bloom", "lensflare", "eye_adapt", "tonemap", "fxaa"]);
-  add("pose.footpaw_beach.cooked_dxbc_passes_post_process", p3.ok, p3.detail);
-
-  // 6. MI_NewIsland cooked cb4
-  const land = bGpu?.mi_new_island_cb4;
-  const landExp = bExp.mi_new_island_cb4;
+  // --- Engine & Pure-Blood invariants ---
+  const lutOk = Boolean(bRun.gpu?.tonemap?.lut_strip_loaded === true);
   add(
-    "pose.footpaw_beach.mi_new_island_cb4",
-    Boolean(land?.loaded && approxEq(land.diff_mult, landExp.diff_mult, 0.01) &&
-      approxEq(land.spec_def, landExp.spec_def, 0.002) && approxEq(land.wet_rgh, landExp.wet_rgh, 0.01) &&
-      approxEq(land.far_sand, landExp.far_sand, 0.5)),
-    land ? `diff=${land.diff_mult} spec=${land.spec_def} wet=${land.wet_rgh} sand=${land.far_sand}` : "missing",
+    "engine.cooked_shaders_clean_and_lut",
+    bRun.rc === 0 && oRun.rc === 0 && bRun.handwrittenCount === 0 && oRun.handwrittenCount === 0 &&
+      bRun.wgpuErrors === 0 && oRun.wgpuErrors === 0 && lutOk,
+    `handwritten=${bRun.handwrittenCount + oRun.handwrittenCount} wgpu_errors=${bRun.wgpuErrors + oRun.wgpuErrors} lut_strip=${lutOk}`,
   );
-
-  // 7. MM_CheapDistantWater cooked cb3
-  const wat = bGpu?.mm_cheap_distant_water_cb3;
-  const watExp = bExp.mm_cheap_distant_water_cb3;
-  add(
-    "pose.footpaw_beach.mm_cheap_distant_water_cb3",
-    Boolean(wat?.loaded && approxVec(wat.var_b, watExp.var_b, 0.005) && approxVec(wat.macro, watExp.macro, 0.01) &&
-      approxEq(wat.tile_a, watExp.tile_a, 0.1) && approxEq(wat.spec, watExp.spec, 0.01) && approxEq(wat.rough, watExp.rough, 0.01)),
-    wat ? `tile_a=${wat.tile_a} spec=${wat.spec} rough=${wat.rough}` : "missing",
-  );
-
-  // 8. DeferredLight noon sun
-  const dl = bGpu?.deferred_light;
-  const dlExp = bExp.deferred_light;
-  add(
-    "pose.footpaw_beach.deferred_light_sun",
-    Boolean(dl && dl.shadow_enabled === true && approxEq(dl.dir_mult, dlExp.dir_mult, 0.05) &&
-      approxVec(dl.sun_dir, dlExp.sun_dir, 0.01) && approxVec(dl.sun_radiance_rgb, dlExp.sun_radiance_rgb, 1.0)),
-    dl ? `dir_mult=${dl.dir_mult} shadow=${dl.shadow_enabled}` : "missing",
-  );
-
-  // 9. SkyLight IBL & 4-band SH
-  const sl = bGpu?.skylight;
-  const slExp = bExp.skylight;
-  add(
-    "pose.footpaw_beach.skylight_ibl_sh",
-    Boolean(sl && approxEq(sl.capture_ibl_intensity, slExp.capture_ibl_intensity, 0.02) &&
-      approxVec(sl.sh_r, slExp.sh_r, 0.05) && approxVec(sl.sh_g, slExp.sh_g, 0.05) && approxVec(sl.sh_b, slExp.sh_b, 0.05)),
-    sl ? `ibl=${sl.capture_ibl_intensity}` : "missing",
-  );
-
-  // 10. AtmosphericFog
-  const af = bGpu?.atmospheric_fog;
-  const afExp = bExp.atmospheric_fog;
-  add(
-    "pose.footpaw_beach.atmospheric_fog",
-    Boolean(af && approxEq(af.eff_fog_mult, afExp.eff_fog_mult, 0.02) &&
-      approxEq(af.eff_dist_scale, afExp.eff_dist_scale, 0.02) && approxEq(af.eff_start_km, afExp.eff_start_km, 0.01) &&
-      approxVec(af.sky_rad_rgb, afExp.sky_rad_rgb, 2.0)),
-    af ? `fog_mult=${af.eff_fog_mult} start_km=${af.eff_start_km}` : "missing",
-  );
-
-  // 11. EyeAdaptation
-  const ea = bGpu?.eye_adaptation;
-  const eaExp = bExp.eye_adaptation;
-  add(
-    "pose.footpaw_beach.eye_adaptation",
-    Boolean(ea && approxEq(ea.low_pct, eaExp.low_pct, 0.02) && approxEq(ea.high_pct, eaExp.high_pct, 0.02) &&
-      approxEq(ea.ae_min, eaExp.ae_min, 0.01) && approxEq(ea.ae_max, eaExp.ae_max, 0.1) &&
-      approxEq(ea.speed_up, eaExp.speed_up, 0.1) && approxEq(ea.speed_down, eaExp.speed_down, 0.1)),
-    ea ? `ae_min=${ea.ae_min} ae_max=${ea.ae_max}` : "missing",
-  );
-
-  // 12. Tonemap film curve
-  const tm = bGpu?.tonemap;
-  const tmExp = bExp.tonemap;
-  add(
-    "pose.footpaw_beach.tonemap_film_curve",
-    Boolean(tm && approxEq(tm.sat, tmExp.sat, 0.02) && approxEq(tm.contrast, tmExp.contrast, 0.01) &&
-      approxEq(tm.bloom_int, tmExp.bloom_int, 0.05) && approxEq(tm.bloom_thr, tmExp.bloom_thr, 0.05) &&
-      approxEq(tm.vignette, tmExp.vignette, 0.02) && approxEq(tm.eff_expo, tmExp.eff_expo, 0.02) &&
-      approxVec(tm.film_cm0_cd2_cm1_ch3, tmExp.film_cm0_cd2_cm1_ch3, 0.02) && approxVec(tm.film_ch1_ch2, tmExp.film_ch1_ch2, 0.02)),
-    tm ? `sat=${tm.sat} bloom=${tm.bloom_int} vig=${tm.vignette}` : "missing",
-  );
-
-  // 13. Tonemap 3D color grading LUT strip (honest gap if false)
-  add(
-    "pose.footpaw_beach.tonemap_lut_strip",
-    Boolean(tm?.lut_strip_loaded === true),
-    `lut_strip_loaded=${tm?.lut_strip_loaded ?? false}`,
-  );
-
-  // 14. World slice real cooked UMAP geometry
-  const ws = beach.expected_world_slice;
-  add(
-    "pose.footpaw_beach.world_slice_geometry",
-    bRun.tiles >= ws.min_tiles && bRun.propBatches >= ws.min_prop_batches &&
-      bRun.propInstances >= ws.min_prop_instances && bRun.drawnTris >= ws.min_drawn_tris,
-    `tiles=${bRun.tiles} batches=${bRun.propBatches} instances=${bRun.propInstances} tris=${bRun.drawnTris}`,
-  );
-
-  // 15. Zero handwritten shaders & zero WebGPU validation errors
-  add(
-    "pose.footpaw_beach.zero_handwritten_shaders",
-    bRun.rc === 0 && bRun.handwrittenCount === 0 && bRun.wgpuErrors === 0,
-    `handwritten=${bRun.handwrittenCount} wgpu_errors=${bRun.wgpuErrors}`,
-  );
-
-  // 16. Footpaw ocean SkyLight IBL & EyeAdaptation parity (100% deterministic; live FPS stays informational)
-  const oSl = oGpu?.skylight;
-  const oEa = oGpu?.eye_adaptation;
-  add(
-    "pose.footpaw_ocean.skylight_and_eye_adaptation",
-    Boolean(oSl && approxEq(oSl.capture_ibl_intensity, oExp.skylight.capture_ibl_intensity, 0.02) &&
-      oEa && approxEq(oEa.ae_min, oExp.eye_adaptation.ae_min, 0.01) && approxEq(oEa.ae_max, oExp.eye_adaptation.ae_max, 0.1)),
-    oSl ? `ibl=${oSl.capture_ibl_intensity} ae_min=${oEa?.ae_min}` : "missing",
-  );
-
-  // 17. Second locked pose: footpaw-ocean camera & all 23 cooked DXBC passes
-  const all23 = Object.keys(oExp.passes_ready);
-  const oPasses = checkPasses(oGpu, all23);
-  add(
-    "pose.footpaw_ocean.camera_and_passes",
-    Boolean(oRun.rc === 0 && oGpu && oGpu.resolution?.[0] === ocean.width && oGpu.resolution?.[1] === ocean.height && oPasses.ok),
-    oPasses.detail,
-  );
-
-  // 18. Footpaw ocean water + lighting + fog parity
-  const oWat = oGpu?.mm_cheap_distant_water_cb3;
-  const oDl = oGpu?.deferred_light;
-  const oAf = oGpu?.atmospheric_fog;
-  add(
-    "pose.footpaw_ocean.ocean_water_and_lighting",
-    Boolean(oWat?.loaded && approxEq(oWat.tile_a, oExp.mm_cheap_distant_water_cb3.tile_a, 0.1) &&
-      oDl?.shadow_enabled === true && approxVec(oDl.sun_dir, oExp.deferred_light.sun_dir, 0.01) &&
-      oAf && approxEq(oAf.eff_fog_mult, oExp.atmospheric_fog.eff_fog_mult, 0.02)),
-    oWat ? `water_loaded=${oWat.loaded} sun_shadow=${oDl?.shadow_enabled}` : "missing",
-  );
-
-  // 19. Footpaw ocean tonemap film curve & UMAP world slice geometry (100% deterministic)
-  const oTm = oGpu?.tonemap;
-  const oWs = ocean.expected_world_slice;
-  add(
-    "pose.footpaw_ocean.tonemap_and_world_slice",
-    Boolean(oTm && approxEq(oTm.sat, oExp.tonemap.sat, 0.02) && approxEq(oTm.vignette, oExp.tonemap.vignette, 0.02) &&
-      oRun.tiles >= oWs.min_tiles && oRun.propBatches >= oWs.min_prop_batches && oRun.propInstances >= oWs.min_prop_instances && oRun.drawnTris >= oWs.min_drawn_tris),
-    oTm ? `sat=${oTm.sat} tiles=${oRun.tiles} tris=${oRun.drawnTris}` : "missing",
-  );
-
-  // 20. Pure-Blood C FFI budget (<= 800 non-vendored C lines)
   const cLines = countNonVendoredCLines();
   add(
-    "client.pure_blood_c_budget",
+    "engine.pure_blood_c_budget",
     cLines <= 800,
     `non_vendored_c_lines=${cLines} (target <= 800)`,
   );
@@ -437,12 +354,15 @@ function main() {
   const matched = features.filter((f) => f.pass).length;
   const total = features.length;
   const elapsedMs = Date.now() - t0;
-
   const telemetry = {
     beach_fps: Number(bRun.fps.toFixed(1)),
     beach_stock_fps: beach.stock_fps,
     ocean_fps: Number(oRun.fps.toFixed(1)),
     ocean_stock_fps: ocean.stock_fps,
+    beach_corr: bCmp.corr,
+    beach_mae: bCmp.mae,
+    ocean_corr: oCmp.corr,
+    ocean_mae: oCmp.mae,
   };
 
   if (jsonMode) {
@@ -450,7 +370,7 @@ function main() {
     return;
   }
 
-  console.log(`OpenARK client: ${matched} of ${total} recorded features match (${(elapsedMs / 1000).toFixed(2)}s; info fps: beach=${telemetry.beach_fps}/${telemetry.beach_stock_fps}, ocean=${telemetry.ocean_fps}/${telemetry.ocean_stock_fps})`);
+  console.log(`OpenARK client: ${matched} of ${total} recorded features match (${(elapsedMs / 1000).toFixed(2)}s; vs real stock PNGs: beach corr=${bCmp.corr} mae=${bCmp.mae}, ocean corr=${oCmp.corr} mae=${oCmp.mae})`);
   if (verbose) {
     for (const f of features) {
       console.log(`  [${f.pass ? "PASS" : "FAIL"}] ${f.id} — ${f.detail}`);
