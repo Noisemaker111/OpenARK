@@ -487,7 +487,9 @@ pub fn try_load_slice_cache_to_gpu(
         let vlen = ve - vs
         let v0 = if vlen >= 8u64 { std.bytes.load_u64_le(d, vs) } else { 0u64 }
         let v1 = if vlen >= 16u64 { std.bytes.load_u64_le(d, ve - 8u64) } else { 0u64 }
-        let k1 = (idx_cnt.to_u64() << 32u64) ^ (vlen << 1u64) ^ msk_b
+        let cx = ((min_x + max_x) * 0.5f32 / 256.0f32).to_i32().to_u64() & 0xFFFFu64
+        let cz = ((min_z + max_z) * 0.5f32 / 256.0f32).to_i32().to_u64() & 0xFFFFu64
+        let k1 = (idx_cnt.to_u64() << 32u64) ^ (vlen << 1u64) ^ msk_b ^ (cx << 16u64) ^ (cz << 48u64)
         let k2 = (d_idx_u.to_u64() << 32u64) ^ n_idx_u.to_u64() ^ v0 ^ (v1 << 7u64)
         let found = -1i64
         for gi in 0u64..g_keys.len() {
@@ -723,9 +725,10 @@ pub fn decode_upload_and_cache_world_slice(
         // holds ALL tall trees (BigPalm, Ceiba, Kapok, Redwood) & large cliffs (they are disjoint, not duplicates!).
         // Stream full far-horizon forests across horizon_radius_uu + 300m (1.35km) and near sublevels across prop_radius_uu
         let is_underwater_sub = contains_nocase(rel, "underwater_")
+        let cam_underwater = view_ue_z < -14250.0f32
         let scan_r = if is_far_pass { horizon_radius_uu + 30000.0f32 } else { prop_radius_uu }
-        let max_m = if is_far_pass { 96u64 } else if is_underwater_sub { 14u64 } else if ui < 3u64 { 192u64 } else { 96u64 }
-        let max_inst = if is_far_pass { 4500u64 } else if is_underwater_sub { 240u64 } else { 2400u64 }
+        let max_m = if is_far_pass { 112u64 } else if is_underwater_sub && !cam_underwater { 14u64 } else if ui < 3u64 { 220u64 } else { 112u64 }
+        let max_inst = if is_far_pass { 4500u64 } else if is_underwater_sub && !cam_underwater { 240u64 } else { 2400u64 }
         let loaded: Option<Vec<InstancedPropBatch>> = if is_clutter {
             .Some(clutter.clone())
         } else {
@@ -743,8 +746,8 @@ pub fn decode_upload_and_cache_world_slice(
             for bi in 0..batches.len() {
                 if slot >= max_prop_slots { break }
                 let b = batches[bi]
-                // For coastal underwater sublevels, skip deep abyssal seabed clutter invisible from shore
-                if is_underwater_sub && b.max_y < terrain.sea_y_m - 6.0f32 { continue }
+                // For above-water coastal views, skip deep abyssal seabed clutter invisible from shore
+                if is_underwater_sub && !cam_underwater && b.max_y < terrain.sea_y_m - 6.0f32 { continue }
                 if !slice_upload_mesh(slot, b.gpu_mesh) { continue }
                 let inst_bytes = if b.pigment_contrib > 0.01f32 {
                     apply_landscape_pigment_map_bytes(vista, layer_pigment_rgbs.view_of(), b.pigment_contrib, b.instance_count, b.instance_mat4x3_bytes.view_of())

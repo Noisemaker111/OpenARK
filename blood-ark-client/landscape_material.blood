@@ -112,6 +112,14 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
                 scale_param: "SharedCliffs01 Scale", far_scale_param: "SharedCliffs02 Far Scale", spec_param: "SharedCliffs02 Specular",
                 world_uv: true, normal_in_ag: false, height_blend: true,
             })
+        "Snow_LayerInfo" | "Deep_Snow_LayerInfo" =>
+            src("snow/t_shallowsnow_bc", "snow/t_shallowsnow_n", "snow/t_shallowsnow_bc", "Snow Scale", "Far Snow Scale")
+        "Ice_LayerInfo" =>
+            src("snow/t_shallowsnow_bc", "snow/t_shallowsnow_n", "snow/t_shallowsnow_bc", "Ice Scale", "Far Ice Scale")
+        "DeadGrass_LayerInfo" =>
+            packed("snow/t_deadgrass_bc", "snow/t_deadgrass_mnr", "snow/t_deadgrass_bc", "Dead Grass Scale", "Far Dead Grass Scale", "")
+        "Forest_Floor_LayerInfo" =>
+            packed("snow/t_forestfloor_bc", "snow/t_forestfloor_mnr", "snow/t_forestfloor_bc", "Forest Floor Scale", "Far Forest Floor Scale", "")
         _ => .None
     }
 }
@@ -456,6 +464,11 @@ priv fn land_layer_mi_mask_idx(layer: str) -> u32 {
         "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_02_LayerInfo" => 11u32
         "Shared_Cliffs_02_LayerInfo" => 12u32
         "Shared_WetDirt_01_LayerInfo" => 16u32
+        "Snow_LayerInfo" => 18u32
+        "Deep_Snow_LayerInfo" => 19u32
+        "Ice_LayerInfo" => 20u32
+        "DeadGrass_LayerInfo" => 21u32
+        "Forest_Floor_LayerInfo" => 22u32
         _ => 0u32
     }
 }
