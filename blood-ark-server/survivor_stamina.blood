@@ -17,6 +17,11 @@ pub struct StaminaRules {
     pub moving_recovery_multiplier: f32,
     pub depletion_delay: f32,
     pub weight_power: f32,
+    /// Food and water each point of stamina costs when spent, and again when it comes back.
+    pub spend_food: f32,
+    pub spend_water: f32,
+    pub recover_food: f32,
+    pub recover_water: f32,
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::OnJumped (0x0057a6b0), UPrimalCharacterStatusComponent JumpStaminaConsumption
@@ -36,6 +41,7 @@ pub fn StaminaRules.empty() -> StaminaRules {
     StaminaRules {
         walk_speed: 0.0f32, running_modifier: 0.0f32, crouch_speed: 0.0f32, running_rate: 0.0f32, swimming_rate: 0.0f32,
         recovery_rate: 0.0f32, dehydrated_recovery_rate: 0.0f32, moving_recovery_multiplier: 0.0f32, depletion_delay: 0.0f32, weight_power: 0.0f32,
+        spend_food: 0.0f32, spend_water: 0.0f32, recover_food: 0.0f32, recover_water: 0.0f32,
     }
 }
 
@@ -78,6 +84,7 @@ pub fn ArkServer.load_stamina_rules(mut srv: ArkServer) needs { std.sys.Fs } {
         srv.not_1to1("survivor-stamina", "cooked survivor movement values were not read: no stamina drain or weight slowdown")
         return
     }
+    let extra = read_cooked_class_f32(roots, status, "StaminaRecoveryExtraResourceDecreaseMultiplier") ?? 1.0f32
     srv.environment.stamina = StaminaRules {
         walk_speed: walk ?? 0.0f32,
         running_modifier: run ?? 0.0f32,
@@ -89,6 +96,10 @@ pub fn ArkServer.load_stamina_rules(mut srv: ArkServer) needs { std.sys.Fs } {
         moving_recovery_multiplier: moving ?? 0.0f32,
         depletion_delay: delay ?? 0.0f32,
         weight_power: power ?? 0.0f32,
+        spend_food: extra * (read_cooked_class_f32(roots, status, "StaminaConsumptionDecreaseFoodMultiplier") ?? 0.0f32),
+        spend_water: extra * (read_cooked_class_f32(roots, status, "StaminaConsumptionDecreaseWaterMultiplier") ?? 0.0f32),
+        recover_food: extra * (read_cooked_class_f32(roots, status, "StaminaRecoveryDecreaseFoodMultiplier") ?? 0.0f32),
+        recover_water: extra * (read_cooked_class_f32(roots, status, "StaminaRecoveryDecreaseWaterMultiplier") ?? 0.0f32),
     }
 }
 
@@ -141,9 +152,19 @@ fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue LastDepletedStatusValuesTimes
 fn ArkServer.spend_stamina(mut srv: ArkServer, ai: u64, amount: f32) {
     if !(srv.actors.stamina[ai] > 0.0f32) { return }
+    let taken = std.f32.min(amount, srv.actors.stamina[ai])
+    srv.tire(ai, taken * srv.environment.stamina.spend_food, taken * srv.environment.stamina.spend_water)
     let left = srv.actors.stamina[ai] - amount
     srv.actors.stamina[ai] = std.f32.max(0.0f32, left)
     if !(left > 0.0f32) { srv.environment.depleted_at.insert(ai, srv.world_time_secs()) }
+}
+
+/// Takes the food and water that spending or recovering stamina costs.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) StaminaConsumptionDecreaseFoodMultiplier
+priv fn ArkServer.tire(mut srv: ArkServer, ai: u64, food: f32, water: f32) {
+    if ai >= srv.gameplay.len() { return }
+    srv.gameplay.food[ai] = std.f32.max(srv.gameplay.food[ai] - food, 0.0f32)
+    srv.gameplay.water[ai] = std.f32.max(srv.gameplay.water[ai] - water, 0.0f32)
 }
 
 /// Running and swimming drain stamina, a jump costs a fixed amount, and it comes back at rest.
@@ -173,6 +194,8 @@ pub fn ArkServer.step_survivor_stamina(mut srv: ArkServer, dt: f32) {
             if srv.environment.depleted_at.lookup(ai) is .Some(at) && srv.world_time_secs() - at < rules.depletion_delay.to_f64() { continue }
             let rate = if srv.gameplay.water[ai] > 0.0f32 { rules.recovery_rate } else { rules.dehydrated_recovery_rate }
             let gain = rate * max * dt * (if moving { rules.moving_recovery_multiplier } else { 1.0f32 })
+            let back = std.f32.min(max - srv.actors.stamina[ai], gain)
+            srv.tire(ai, back * rules.recover_food, back * rules.recover_water)
             srv.actors.stamina[ai] = std.f32.min(max, srv.actors.stamina[ai] + gain)
         }
     }

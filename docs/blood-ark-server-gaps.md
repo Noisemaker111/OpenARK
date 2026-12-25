@@ -73,7 +73,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    its cooked amount (harvesting by the node rule's share), and a broken one leaves the hand until
    repaired (`swings.blood`). A slowed, winded or
    overloaded survivor's `ServerMove` is cut to that speed; an unhindered one is not speed-checked.
-   Missing: stamina spent on crafting, the food and water that stamina use costs,
+   Spending stamina and getting it back both cost food and water at the cooked rates.
+   Missing: stamina spent on crafting, the food that healing costs,
    starvation's effect on recovery, the status icons, and slowdown while swimming or falling.
    Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
    their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of

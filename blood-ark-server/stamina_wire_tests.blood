@@ -40,12 +40,15 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         srv.actors.stamina[ai] = 100.0f32
         srv.actors.health[ai] = 100.0f32
         srv.gameplay.water[ai] = 100.0f32
+        srv.gameplay.food[ai] = 100.0f32
 
         srv.actors.flags[ai] = FLAG_SPRINT
         srv.actors.vx[ai] = 800.0f32
         srv.actors.mode[ai] = MODE_WALKING
         srv.step_survivor_stamina(2.0f32)
         assert std.f32.abs(srv.actors.stamina[ai] - 93.0f32) < 0.01f32
+        // The 7 spent cost their cooked share of food (0.04) and water (0.26), three quarters of each.
+        assert std.f32.abs(srv.gameplay.food[ai] - 99.79f32) < 0.01f32 && std.f32.abs(srv.gameplay.water[ai] - 98.635f32) < 0.01f32
         srv.step_survivor_stamina(30.0f32)
         assert srv.actors.stamina[ai] == 0.0f32
         // Spent: nothing comes back for three seconds, then a fifth of the maximum a second at rest.
