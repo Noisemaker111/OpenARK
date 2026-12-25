@@ -95,7 +95,6 @@ pub struct PeerSession {
     pub last_harvest_tick: u64
     pub view_pitch: f32
     pub viewing_container: NetworkGuid
-    pub is_viewing_inventory: bool
 }
 
 pub struct ArkServer {
@@ -651,7 +650,6 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
         viewing_container: NetworkGuid.invalid(),
-        is_viewing_inventory: false,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -788,7 +786,6 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
         viewing_container: NetworkGuid.invalid(),
-        is_viewing_inventory: false,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -891,7 +888,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     // Sync unconscious dino inventories into SoA taming food columns (only touches unconscious dinos!)
     for i in 0..n {
-        if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 && i < srv.inventories.len() {
+        if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 && i < srv.inventories.len() {
             sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
         }
     }
