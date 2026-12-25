@@ -694,13 +694,13 @@ priv fn ArkServer.strike_corpse(mut srv: ArkServer, di: u64, class: u64, damage_
     .Some(move gain)
 }
 
-/// A swing at a corpse with item `kind`. `.None` when the corpse or tool is not in cooked content.
+/// A swing at a corpse with item `kind`, its damage scaled by the item's rolled `factor`. `.None` when the corpse or tool is not in cooked content.
 /// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing
-pub fn ArkServer.swing_at_corpse(mut srv: ArkServer, di: u64, kind: u16, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
+pub fn ArkServer.swing_at_corpse(mut srv: ArkServer, di: u64, kind: u16, factor: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
     let .Some(class) = srv.death_class(srv.gameplay.species_id[di]) else { return .None }
     let .Some(t) = srv.weapon_tool(kind) else { return .None }
     let damage_type = srv.harvest.tools[t].damage_type.clone()
-    let damage = srv.harvest.tools[t].damage
+    let damage = srv.harvest.tools[t].damage * factor
     let quantity = srv.harvest.tools[t].quantity
     let empty = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32 }
     if !srv.swing_harvests(class, damage_type.clone()) { return .Some(move empty) }
@@ -746,15 +746,15 @@ priv fn ArkServer.strike_built_in(mut srv: ArkServer, node_idx: u64, kind: u16, 
 /// A swing with `kind` (`ITEM_NONE`: bare hands) at a node. A sickle also reaps every usable
 /// bush around it.
 /// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing (usable components inside MeleeAttackHarvetUsableComponentsRadius)
-pub fn ArkServer.swing_at_node(mut srv: ArkServer, node_idx: u64, kind: u16, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
+pub fn ArkServer.swing_at_node(mut srv: ArkServer, node_idx: u64, kind: u16, factor: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
     let .Some(class) = srv.harvest_class(node_idx) else { return srv.strike_built_in(node_idx, kind, rate) }
     let .Some(t) = srv.weapon_tool(kind) else { return srv.strike_built_in(node_idx, kind, rate) }
     let damage_type = srv.harvest.tools[t].damage_type.clone()
-    let damage = srv.harvest.tools[t].damage
+    let damage = srv.harvest.tools[t].damage * factor
     let quantity = srv.harvest.tools[t].quantity
     if !srv.harvest.tools[t].usable_type.is_empty() && srv.harvest.classes[class].usable {
         let reap = srv.harvest.tools[t].usable_type.clone()
-        let force = srv.harvest.tools[t].usable_damage
+        let force = srv.harvest.tools[t].usable_damage * factor
         let radius = srv.harvest.tools[t].usable_radius
         let around = srv.foliage.nodes_within(srv.foliage.nodes[node_idx].x, srv.foliage.nodes[node_idx].y, srv.foliage.nodes[node_idx].z, radius)
         let total = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32 }

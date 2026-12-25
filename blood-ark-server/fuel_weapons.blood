@@ -56,8 +56,8 @@ priv fn ArkServer.chainsaw_swing(mut srv: ArkServer, pi: u64, ai: u64, kind: u16
             let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
             // The saw's own cooked harvest multiplier applies there; fixtures take hatchet yields.
             let cooked = srv.harvest_class(node) is .Some(_)
-            let gain = if cooked { srv.swing_at_node(node, kind, mults.harvest_mult) } else {
-                srv.swing_at_node(node, ITEM_STONE_HATCHET, mults.harvest_mult * srv.ranged.profiles[p].stats.harvest)
+            let gain = if cooked { srv.swing_at_node(node, kind, srv.inventories[ai].held_damage_factor(), mults.harvest_mult) } else {
+                srv.swing_at_node(node, ITEM_STONE_HATCHET, srv.inventories[ai].held_damage_factor(), mults.harvest_mult * srv.ranged.profiles[p].stats.harvest)
             }
             if gain is .Some(g) { srv.take_harvest(pi, ai, g) }
         }

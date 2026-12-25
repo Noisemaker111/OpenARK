@@ -33,7 +33,7 @@ test "a dino class without its own constant loads as itself and survives a save"
         let hide = 0u32
         for _ in 0..64 {
             if srv.gameplay.tame_food_count[at] == 0u32 { break }
-            let .Some(gain) = srv.swing_at_corpse(at, hatchet, 1.0f32) else { assert false; return }
+            let .Some(gain) = srv.swing_at_corpse(at, hatchet, 1.0f32, 1.0f32) else { assert false; return }
             for i in 0..gain.items.len() {
                 if gain.items[i].0 == ITEM_HIDE { hide += gain.items[i].1 }
             }
@@ -101,21 +101,23 @@ test "a harvested rock waits its own cooked replenish time and survives a save" 
 
         // Cooked tools on that node: metal takes more than stone, bare hands take nothing but hurt
         // nobody on rock, and a sickle reaps nothing from it.
-        let stone = swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet")
-        let metal = swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalHatchet")
+        let stone = swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet", 1.0f32)
+        let metal = swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalHatchet", 1.0f32)
         assert stone > 0u32 && metal > stone
-        assert swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponSickle") == 0u32
+        // A better rolled tool hits harder and so takes more each swing.
+        assert swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet", 2.0f32) > stone
+        assert swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponSickle", 1.0f32) == 0u32
     }
 }
 
 /// Items eight fresh swings of one tool take from node 0.
-fn swung(mut srv: ArkServer, tool: str) -> u32 needs { std.sys.Fs } {
+fn swung(mut srv: ArkServer, tool: str, factor: f32) -> u32 needs { std.sys.Fs } {
     let kind = item_kind_for_package(tool)
     let total = 0u32
     for _ in 0..8 {
         srv.foliage.nodes[0].depleted = 0u8
         srv.foliage.nodes[0].harvest_hits = 0u16
-        if srv.swing_at_node(0u64, kind, 1.0f32) is .Some(gain) {
+        if srv.swing_at_node(0u64, kind, factor, 1.0f32) is .Some(gain) {
             for i in 0..gain.items.len() { total = total + gain.items[i].1 }
         }
     }

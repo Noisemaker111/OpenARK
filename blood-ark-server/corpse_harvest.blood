@@ -19,7 +19,7 @@ pub fn ArkServer.try_harvest_nearby_corpse(
         let ddy = srv.actors.py[di] - srv.actors.py[ai]
         if ddx * ddx + ddy * ddy <= 360.0f32 * 360.0f32 {
             // The species' own death harvest table; the fixed meat and hide below is for fixtures.
-            if srv.swing_at_corpse(di, weapon_kind, srv.multipliers.harvest_mult) is .Some(gain) {
+            if srv.swing_at_corpse(di, weapon_kind, srv.inventories[ai].held_damage_factor(), srv.multipliers.harvest_mult) is .Some(gain) {
                 srv.take_harvest(pi, ai, gain)
                 return true
             }
