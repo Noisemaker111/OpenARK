@@ -43,10 +43,10 @@ static void ark_env_init_ocean_mat(MeshSlot *om) {
     om->mat_data.o[2][2] = 0.08f;
     om->mat_data.o[2][3] = 0.08f;
     /* o[3]: depth half-absorption m, sky refl HDR clamp, RGBM env base/alpha scale */
-    om->mat_data.o[3][0] = 0.35f;
+    om->mat_data.o[3][0] = 0.20f;
     om->mat_data.o[3][1] = 2.65f;
-    om->mat_data.o[3][2] = 0.06f;
-    om->mat_data.o[3][3] = 0.14f;
+    om->mat_data.o[3][2] = 0.04f;
+    om->mat_data.o[3][3] = 0.10f;
     /* o[4]: shallow albedo gain, Fresnel body atten, Fresnel alpha scale, azimuth epsilon */
     om->mat_data.o[4][0] = 0.08f;
     om->mat_data.o[4][1] = 0.72f;
@@ -198,7 +198,7 @@ static void ark_env_update_frame_cbs(
         int clear_truesky     = (pp_atmo_vis < 0.5f && pp_ts_haze < 0.05f) ? 1 : 0;
         float eff_dist_scale  = clear_truesky ? 1.0f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
         float eff_fog_mult    = clear_truesky ? 0.48f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
-        float eff_start_km    = clear_truesky ? 0.12f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
+        float eff_start_km    = clear_truesky ? 0.18f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
         float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
         memcpy(&af_cb1[0], inv_vp, 64u);
@@ -237,8 +237,8 @@ static void ark_env_update_frame_cbs(
     /* Pass 2.7 SSR + FReflectionApplyPS001 + FExponentialHeightFogPS<1> CBs (VP at u_f[0..15]) */
     ark_ssr_update_cb(
         u_f, inv_vp, camx, camy, camz, sx, sy, sz,
-        hr * 2.70f, hg * 2.70f, hb * 2.70f,
-        zr * 2.10f, zg * 2.10f, zb * 2.10f,
+        hr * 2.60f, hg * 2.60f, hb * 2.60f,
+        zr * 2.00f, zg * 2.00f, zb * 2.00f,
         sun_nr * pp_ts_r, sun_ng * pp_ts_g, sun_nb * pp_ts_b
     );
     {
@@ -256,6 +256,7 @@ static void ark_env_update_frame_cbs(
         fog_cb0[15] = 4.0f;
         fog_cb0[16] = start_m * 4.0f;
         ark_fog_update_cb(inv_vp, camx, camy, camz, fog_cb0, fog_dens > 0.0001f);
+        ark_pt_update_cb(u_f, inv_vp, camx, camy, camz);
     }
     {
         /* Exact FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue (rva 0x39a1a80)

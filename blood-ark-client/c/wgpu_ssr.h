@@ -440,9 +440,9 @@ static void ark_ssr_update_env_cube(
                     if (dy >= 0.0f) {
                         float hl = sqrtf(dx * dx + dz * dz);
                         float az = (hl > 0.001f) ? fmaxf(0.0f, (dx * sdx + dz * sdz) / hl) : 0.0f;
-                        float mie = 0.08f + az * az * (1.0f - dy) * 2.5f;
+                        float mie = 0.03f + az * az * (1.0f - dy) * 2.8f;
                         float se = sqrtf(dy);
-                        float za = 0.22f + 0.78f * az;
+                        float za = 0.12f + 0.88f * az;
                         r = ((hr * mie) * (1.0f - se) + zr * za * se) * mg;
                         g = ((hg * mie) * (1.0f - se) + zg * za * se) * mg;
                         b = ((hb * mie) * (1.0f - se) + zb * za * se) * mg;

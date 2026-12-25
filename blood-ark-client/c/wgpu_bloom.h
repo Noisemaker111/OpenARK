@@ -24,6 +24,7 @@ typedef struct {
     uint32_t w[ARK_BLOOM_STAGES], h[ARK_BLOOM_STAGES];
 } ArkBloom;
 static ArkBloom g_bloom;
+#include "wgpu_lensflare.h"
 
 /// @derived UE4 ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process (PostProcessWeightedSampleSum.cpp Compute1DGaussianFilterKernel)
 static uint32_t ark_bloom_kernel(float radius, float *offsets, float *weights) {
@@ -45,6 +46,7 @@ static uint32_t ark_bloom_kernel(float radius, float *offsets, float *weights) {
 
 /// @derived UE4 ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process (PostProcessing.cpp bloom stage targets)
 static void ark_bloom_release_targets(void) {
+    ark_lf_release_targets();
     for (uint32_t i = 0; i < ARK_BLOOM_STAGES; i++) {
         for (uint32_t a = 0; a < 2u; a++) {
             if (g_bloom.bg[i][a]) { g_api.wgpuBindGroupRelease(g_bloom.bg[i][a]); g_bloom.bg[i][a] = NULL; }
@@ -76,6 +78,7 @@ static int32_t ark_bloom_create_targets(uint32_t width, uint32_t height) {
         g_bloom.ping_view[i] = g_api.wgpuTextureCreateView(g_bloom.ping_tex[i], NULL);
         g_bloom.out_view[i] = g_api.wgpuTextureCreateView(g_bloom.out_tex[i], NULL);
     }
+    ark_lf_create_targets(g_bloom.w[0], g_bloom.h[0]);
     return 0;
 }
 
@@ -197,12 +200,14 @@ static void ark_bloom_create_bind_groups(void) {
             g_bloom.bg[st][a] = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bd);
         }
     }
+    ark_lf_create_bind_groups(g_bloom.out_view[0], g_bloom.out_view[2]);
 }
 
 /* cooked: 5 rows of { BloomNSize, tint.r, tint.g, tint.b } for N = 1..5. */
 /// @derived UE4 ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process (cooked FPostProcessSettings Bloom1..5 Size and Tint)
 static void ark_bloom_write(const float *cooked) {
     if (!g_bloom.weights_cb[0][0]) return;
+    ark_lf_write_from_bloom(cooked);
     for (uint32_t st = 0; st < ARK_BLOOM_STAGES; st++) {
         uint32_t m = ARK_BLOOM_STAGES - 1u - st;
         const float *row = cooked + m * 4u;
@@ -250,7 +255,7 @@ static uint32_t ark_bloom_encode(WGPUCommandEncoder enc) {
         ark_bloom_pass(enc, g_bloom.ping_view[m], g_bloom.stage_pipe[st][0], g_bloom.bg[st][0]);
         ark_bloom_pass(enc, g_bloom.out_view[m], g_bloom.stage_pipe[st][1], g_bloom.bg[st][1]);
     }
-    return ARK_BLOOM_STAGES * 3u;
+    return ARK_BLOOM_STAGES * 3u + ark_lf_encode(enc);
 }
 
 /* FPostProcessTonemapPS0 inputs: t0 = BloomDirtMask, t1 = scene, t2 = bloom, t3 = LUT. */
@@ -268,7 +273,7 @@ static void rebuild_tonemap_bg(void) {
         te[5].binding = 19; te[5].sampler = g_host.clamp_sampler;
         te[6].binding = 32; te[6].textureView = g_bloom.dirt_view ? g_bloom.dirt_view : g_host.default_black_view;
         te[7].binding = 33; te[7].textureView = g_host.gbuf_dir_view;
-        te[8].binding = 34; te[8].textureView = (g_bloom.out_view[0] && g_host.bloom_setup_pipeline) ? g_bloom.out_view[0] : g_host.default_black_view;
+        te[8].binding = 34; te[8].textureView = (g_lf.out_view && g_lf.base_pipe && g_lf.flare_pipe && g_host.bloom_setup_pipeline) ? g_lf.out_view : ((g_bloom.out_view[0] && g_host.bloom_setup_pipeline) ? g_bloom.out_view[0] : g_host.default_black_view);
         te[9].binding = 35; te[9].textureView = g_host.lut_3d_view;
         WGPUBindGroupDescriptor tbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
         tbgd.layout = g_host.tonemap_bgl; tbgd.entryCount = 10; tbgd.entries = te;

@@ -7,6 +7,7 @@
 #define OPENARK_WGPU_FOG_H
 
 #include "wgpu_eye.h"
+#include "wgpu_point_light.h"
 
 static struct {
     WGPUShaderModule shader;
@@ -21,6 +22,7 @@ static struct {
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1> */
 static void ark_fog_release(void) {
+    ark_pt_release();
     ark_eye_release();
     if (g_fog.bg) g_api.wgpuBindGroupRelease(g_fog.bg);
     if (g_fog.cb1) g_api.wgpuBufferRelease(g_fog.cb1);
@@ -34,6 +36,7 @@ static void ark_fog_release(void) {
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1> */
 static void ark_fog_rebuild_bg(void) {
+    ark_pt_rebuild_bg();
     ark_eye_rebuild_bg();
     if (!g_host.device || !g_fog.bgl || !g_fog.cb0 || !g_fog.cb1 || !g_ssr.hzb_view) return;
     if (g_fog.bg) { g_api.wgpuBindGroupRelease(g_fog.bg); g_fog.bg = NULL; }
@@ -52,6 +55,7 @@ static void ark_fog_rebuild_bg(void) {
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1>, FHeightFogVS */
 static void ark_fog_init(void) {
+    ark_pt_init();
     if (!g_host.device || g_fog.pipeline) return;
     char root[512], path[640], err[256];
     if (ark_dxbc_find_ark_root(root, sizeof(root)) != 0) return;
@@ -169,7 +173,7 @@ static void ark_fog_update_cb(
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1> */
 static uint32_t ark_fog_encode(WGPUCommandEncoder enc) {
-    uint32_t draws = ark_eye_encode(enc);
+    uint32_t draws = ark_pt_encode(enc) + ark_eye_encode(enc);
     if (!g_fog.active || !g_fog.pipeline || !g_fog.bg || !g_host.gbuf_dir_view) return draws;
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = g_host.gbuf_dir_view; ca.loadOp = WGPULoadOp_Load; ca.storeOp = WGPUStoreOp_Store;
