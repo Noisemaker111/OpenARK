@@ -53,6 +53,7 @@ priv fn cmd_render_umg(
         umg_hud.hud_state.show_status_bars = show_hud
         umg_hud.hud_state.show_hotbar = show_hud
         if show_preview {
+            let _ = gpu_world_init()
             umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 0u32, 0.35f32, 1024u64)
         }
         let tab = if lo == "crafting" { 1u32 } else { 0u32 }
@@ -203,6 +204,13 @@ priv fn cmd_render_umg(
     let env_fx = EnvironmentFx.none()
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+    if show_preview {
+        let env_p = gpu_env_init([])
+        let eye_p = gpu_eye_frame_state([])
+        let id4: Vec<f32> = [1.0f32,0.0f32,0.0f32,0.0f32, 0.0f32,1.0f32,0.0f32,0.0f32, 0.0f32,0.0f32,1.0f32,0.0f32, 0.0f32,0.0f32,0.0f32,1.0f32]
+        gpu_env_write_frame_cbs(env_p, uni_buf.view_of(), id4.view_of())
+        gpu_eye_update_frame_cbs(mut eye_p, uni_buf.view_of(), id4.view_of())
+    }
 
     let aligned_bpr = bk.readback_layout.aligned_bpr()
     let bgra_len = aligned_bpr * height.to_u64()
