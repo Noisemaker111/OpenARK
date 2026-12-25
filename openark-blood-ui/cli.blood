@@ -1,0 +1,719 @@
+namespace openark_ui
+
+pub fn has_flag(args: Vec<str>, flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
+pub fn find_flag_value(args: Vec<str>, flag: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == flag && i + 1u64 < args.len() {
+            return .Some(args[i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Prints the OpenARK Blood desktop app version without launching a GUI window.
+pub fn run_version_cli() -> u8 needs { std.sys.Stdio } {
+    let line = "OpenARK ${APP_VERSION}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Prints concise CLI usage without opening a GUI window (`--help` / `-h`).
+pub fn run_help_cli() -> u8 needs { std.sys.Stdio } {
+    let text = """
+OpenARK ${APP_VERSION} — ARK launcher and server browser
+
+Usage:
+  OpenARK.exe [--page play|servers|mods|host|settings] [--dry-run]
+  OpenARK.exe --version | --help
+  OpenARK.exe --status
+  OpenARK.exe --verify-fixes|--install-fixes|--uninstall-fixes [--ark-dir D] [--steam-root S]
+  OpenARK.exe --dry-run-launch [--server host:port] [--engine auto|steam|blood-client] [--map MapName]
+  OpenARK.exe --dry-run-host [--name Name] [--map MapName] [--mods csv] [--game-port P] [--query-port P] [--rcon-port P]
+  OpenARK.exe --dry-run-studio --mod-id <id> [--mode mod-gallery|validate-mod]
+  OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
+  OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
+  OpenARK.exe --drive tree|state|act <click:<label>|key:<name>|type:<text>>... [--page p] [--live]
+  OpenARK.exe --rcon-test
+  OpenARK.exe --verify-live-host [--map MapName]
+  OpenARK.exe --verify-audit-pack [--mods id1,id2,...]
+  OpenARK.exe --screenshot-play <out.png> [--offline]
+  OpenARK.exe --screenshot-servers <out.png> [--offline]
+  OpenARK.exe --screenshot-mods <out.png> [--live]
+  OpenARK.exe --screenshot-host <out.png> [--live] | --screenshot-host-live <out.png>
+  OpenARK.exe --screenshot-settings <out.png>
+  OpenARK.exe --screenshot-all <out_dir> [--offline]
+"""
+    let bytes = std.bytes.of_str(text)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Prints live public ARK community servers + UDP A2S pings + read-only Steam/ARK/Workshop + GitHub release as JSON.
+pub fn run_status_cli() -> u8
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let snap = run_live_snapshot(1500u64)
+    let json = format_status_json(snap)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Prints exact Steam launch URI & OpenARK game arguments as JSON without spawning Steam or `ShooterGame.exe`.
+/// Accepts `--server host:port` / `steam://connect/...` / `openark://join/...` (or uses the first saved/live server).
+pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
+{
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+
+    let sv_opt: Option<ServerInfo> = .None
+    let uri_pw: Option<str> = .None
+    if find_flag_value(args, "--server") is .Some(sel) {
+        if parse_server_address_input(sel) is .Ok(parsed) {
+            uri_pw = parsed.password
+            sv_opt = .Some(server_from_saved_config(SavedServerConfig {
+                host: parsed.host
+                game_port: parsed.game_port
+                query_port: parsed.query_port
+                name: sel
+                map: ""
+            }))
+        }
+    }
+    if sv_opt.is_none() && cfg.saved_servers.len() > 0u64 {
+        sv_opt = .Some(server_from_saved_config(cfg.saved_servers[0]))
+    }
+    let sv = match move sv_opt {
+        .Some(s) => s
+        .None => {
+            let pubs = fetch_public_ark_servers(std.sys.Env.var("OPENARK_DIRECTORY_URL"))
+            if pubs.len() > 0u64 {
+                server_from_public_record(pubs[0], false)
+            } else {
+                server_from_saved_config(SavedServerConfig {
+                    host: "127.0.0.1"
+                    game_port: 7777u16
+                    query_port: 27015u16
+                    name: "Local ARK Server"
+                    map: "The Island"
+                })
+            }
+        }
+    }
+
+    let pw: Option<str> = match find_flag_value(args, "--password") {
+        .Some(p) => .Some(p)
+        .None => uri_pw
+    }
+    if find_flag_value(args, "--map") is .Some(m_override) {
+        if !m_override.trim().is_empty() {
+            sv.map = m_override.trim()
+            sv.map_upper = ascii_upper(sv.map)
+        }
+    }
+    let engine: LaunchEngine = match find_flag_value(args, "--engine") {
+        .Some(e) => {
+            let low = ascii_lower(e.trim())
+            if low == "blood-client" || low == "blood" {
+                .BloodClient
+            } else if low == "steam" {
+                .Steam
+            } else {
+                .Auto
+            }
+        }
+        .None => .Auto
+    }
+    let client_tool = detect_blood_ark_client()
+    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let plan = build_launch_plan(
+        sv,
+        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
+        pw,
+        now_ms,
+        "dry-run-${now_ms}",
+    )
+    let bc_plan: Option<BloodClientLaunchPlan> = match build_blood_client_launch_plan(sv, client_tool, det.ark_dir) {
+        .Ok(bp) => .Some(bp)
+        .Err(_) => .None
+    }
+    let json = format_launch_plan_json(plan, bc_plan, engine)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Validates and prints the local Blood ARK Server launch command, RCON preview, and detection info as JSON
+/// without spawning any server process (`--dry-run-host`).
+pub fn run_dry_run_host_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let hosts_path = resolve_hosts_path()
+    let store = match hosts_path {
+        .Some(p) => load_hosts_from(p)
+        .None => HostPresetsStore {}
+    }
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let preset = if store.active_preset < store.presets.len() {
+        store.presets[store.active_preset].clone_preset()
+    } else {
+        HostPreset {}
+    }
+    let panel_url: Option<str> = match store.remote_panel_url {
+        .Some(u) => .Some(u)
+        .None => cfg.host_panel_url.clone()
+    }
+
+    let err_out: Option<str> = .None
+    if find_flag_value(args, "--name") is .Some(v) { preset.server_name = v }
+    if find_flag_value(args, "--map") is .Some(v) { preset.map = v }
+    if find_flag_value(args, "--save-dir") is .Some(v) { preset.save_dir = v }
+    if find_flag_value(args, "--rcon-cmd") is .Some(v) { preset.rcon_command = v }
+    if find_flag_value(args, "--panel-url") is .Some(v) { panel_url = .Some(v) }
+    if find_flag_value(args, "--game-port") is .Some(v) {
+        match parse_host_port_str("UDP Game Port", v) {
+            .Ok(p) => { preset.game_port = p }
+            .Err(e) => { err_out = .Some(e) }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--query-port") is .Some(v) {
+            match parse_host_port_str("A2S Query Port", v) {
+                .Ok(p) => { preset.query_port = p }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--rcon-port") is .Some(v) {
+            match parse_host_port_str("RCON Port", v) {
+                .Ok(p) => { preset.rcon_port = p }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--max-players") is .Some(v) {
+            match parse_host_max_players(v) {
+                .Ok(n) => { preset.max_players = n }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--mods") is .Some(v) {
+            match parse_workshop_mod_ids_csv(v) {
+                .Ok(ids) => { preset.mod_ids = move ids }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+
+    let tool = detect_blood_ark_server()
+    let json = match err_out {
+        .Some(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", e)
+            }
+            w.finish()
+        }
+        .None => {
+            match build_host_launch_plan(preset, tool, panel_url) {
+                .Ok(plan) => format_host_launch_plan_json(plan, hosts_path)
+                .Err(e) => {
+                    let w = std.json.Writer.with_capacity(256u64)
+                    w.object { mut w =>
+                        w.field_bool("ok", false)
+                        w.field_bool("dry_run", true)
+                        w.field_str("error", e)
+                    }
+                    w.finish()
+                }
+            }
+        }
+    }
+    let failed = json.contains("\"ok\":false")
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if failed { 2u8 } else { 0u8 }
+}
+
+/// Strictly validates `--mod-id <id>` and prints the safe `openark-blood-studio.exe` launch plan as JSON
+/// without spawning Studio (`--dry-run-studio --mod-id 731604991 [--mode mod-gallery|validate-mod]`).
+pub fn run_dry_run_studio_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let mod_id_raw = find_flag_value(args, "--mod-id") ?? ""
+    let mode: StudioInspectMode = if has_flag(args, "--validate-mod") {
+        .ValidateMod
+    } else if find_flag_value(args, "--mode") is .Some(m) {
+        let low = ascii_lower(m.trim())
+        if low == "validate-mod" {
+            .ValidateMod
+        } else if low == "mod-gallery" {
+            .ModGallery
+        } else {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", "Invalid Studio mode '${m}'. Allowed modes: mod-gallery, validate-mod.")
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    } else {
+        .ModGallery
+    }
+
+    let out_png = find_flag_value(args, "--out")
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let studio_tool = detect_blood_studio()
+
+    let (json, exit_code) = match build_studio_launch_plan(mod_id_raw, mode, studio_tool, det.ark_dir, out_png) {
+        .Ok(plan) => (format_studio_launch_plan_json(plan), 0u8)
+        .Err(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", e)
+            }
+            (w.finish(), 2u8)
+        }
+    }
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    exit_code
+}
+
+/// Runs the live loopback TCP Valve Source RCON smoke test (`--rcon-test`) and prints JSON.
+pub fn run_rcon_test_cli() -> u8
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+{
+    let (json, code) = match run_rcon_loopback_smoke() {
+        .Ok(rep) => (format_rcon_smoke_json(rep), 0u8)
+        .Err(err) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("rcon_test", true)
+                w.field_str("error", err)
+            }
+            (w.finish(), 2u8)
+        }
+    }
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    code
+}
+
+/// Runs the end-to-end live lifecycle check against staged `blood-ark-server.exe` (`--verify-live-host`)
+/// on ephemeral loopback ports + temporary save directory, verifying A2S_INFO/A2S_RULES, Source RCON
+/// (`ListPlayers`, `SaveWorld`, `DoExit`), live stdout/stderr log tail, clean exit, and temp cleanup.
+pub fn run_verify_live_host_cli(args: Vec<str>) -> u8
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let cfg = LiveHostVerifyConfig {}
+    if find_flag_value(args, "--game-port") is .Some(v) {
+        if parse_host_port_str("UDP Game Port", v) is .Ok(p) { cfg.game_port = p }
+    }
+    if find_flag_value(args, "--query-port") is .Some(v) {
+        if parse_host_port_str("A2S Query Port", v) is .Ok(p) { cfg.query_port = p }
+    }
+    if find_flag_value(args, "--rcon-port") is .Some(v) {
+        if parse_host_port_str("RCON Port", v) is .Ok(p) { cfg.rcon_port = p }
+    }
+    if find_flag_value(args, "--map") is .Some(v) {
+        if validate_host_map_name(v) is .Ok(m) { cfg.map = m }
+    }
+    let rep = run_verify_live_host(cfg)
+    let ok = rep.ok
+    let json = format_verify_live_host_json(rep)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if ok { 0u8 } else { 2u8 }
+}
+
+/// Runs `openark-blood-studio.exe audit-pack --mods <csv> --json` live via direct `CreateProcessW`
+/// (zero shell, strictly validated numeric mod IDs) and prints structured JSON proof (`--verify-audit-pack`).
+pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let raw_mods = find_flag_value(args, "--mods") ?? "731604991,761535755,1404697612"
+    let mod_ids = match parse_workshop_mod_ids_csv(raw_mods) {
+        .Ok(ids) => ids
+        .Err(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("verify_audit_pack", true)
+                w.field_str("status", "ERROR")
+                w.field_str("error", e)
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    }
+
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let studio_tool = detect_blood_studio()
+
+    let rep = match build_audit_pack_plan(mod_ids, studio_tool, det.ark_dir) {
+        .Ok(plan) => execute_audit_pack_plan(plan, 60000u32)
+        .Err(e) => ModPackAuditSummary {
+            ok: false
+            status: "ERROR"
+            passed: false
+            error: e
+            studio_bin_source: studio_tool.source.clone()
+        }
+    }
+
+    let ok = rep.ok
+    let json = format_verify_audit_pack_json(rep)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if ok { 0u8 } else { 2u8 }
+}
+
+pub fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-play" || a == "--screenshot-settings" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+            i += 2u64
+            continue
+        }
+        let low = ascii_lower(a.trim())
+        if low.starts_with("steam://connect/") || low.starts_with("openark://join/") {
+            return .Some(a.clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-play" || a == "--screenshot-settings" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+            i += 2u64
+            continue
+        }
+        let low = ascii_lower(a.trim())
+        if low.starts_with("openark://cluster/") {
+            return .Some(a.clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Validates and imports an `openark://cluster/...` URI or Cluster JSON from the CLI (`--import-cluster`),
+/// optionally persisting into `user_servers.json` when not in `--dry-run` mode, and outputs structured JSON.
+pub fn run_import_cluster_cli(raw_input: str, dry_run: bool) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let bundle = match parse_cluster_import_input(raw_input) {
+        .Ok(b) => b
+        .Err(err_msg) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_str("error", err_msg)
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    }
+
+    let persisted = false
+    let has_explicit_store_path = std.sys.Env.var("OPENARK_USER_SERVERS_PATH").is_some()
+    if !dry_run || has_explicit_store_path {
+        if resolve_user_servers_path() is .Some(usp) {
+            let store = load_user_servers_from(usp)
+            for sv in bundle.servers {
+                store.upsert_saved(sv.clone_entry())
+            }
+            persisted = save_user_servers_to(usp, store)
+        }
+    }
+
+    let share_uri = encode_cluster_share_uri(bundle)
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_bool("ok", true)
+        w.field_bool("dry_run", dry_run)
+        w.field_bool("persisted", persisted)
+        w.field_str("cluster_name", bundle.cluster_name)
+        w.field_u64("server_count", bundle.servers.len())
+        w.field_str("share_uri", share_uri)
+        w.field_array("servers") { mut w =>
+            for sv in bundle.servers {
+                w.object { mut w =>
+                    w.field_str("host", sv.host)
+                    w.field_u64("game_port", sv.game_port.to_u64())
+                    w.field_u64("query_port", sv.query_port.to_u64())
+                    w.field_str("name", sv.name)
+                    w.field_str("map", sv.map)
+                }
+            }
+        }
+    }
+    let out_line = "${w.finish()}\n"
+    let bytes = std.bytes.of_str(out_line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Validates `--join <uri>` (accepting `steam://connect/IP:Port`, `openark://join/IP:Port`, or `host:port`),
+/// probes live UDP A2S server info immediately, records in `user_servers.json` `recent_servers`, and
+/// launches Steam (or outputs structured JSON without launching when `--dry-run` is passed).
+pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let parsed = match parse_server_address_input(uri) {
+        .Ok(p) => p
+        .Err(err_msg) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_str("uri", uri)
+                w.field_str("error", err_msg)
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    }
+
+    let a2s_reply = query_server_live(parsed.host, parsed.query_port, 1800u64)
+    let sv = server_from_saved_config(SavedServerConfig {
+        host: parsed.host.clone()
+        game_port: parsed.game_port
+        query_port: parsed.query_port
+        name: "${parsed.host}:${parsed.game_port}"
+        map: ""
+    })
+    if a2s_reply is .Some(rep) {
+        sv.online = true
+        sv.a2s_verified = true
+        sv.queried = true
+        if !rep.info.server_name.is_empty() {
+            sv.name = rep.info.server_name.clone()
+            sv.subtitle = rep.info.server_name.clone()
+        }
+        if !rep.info.map_pretty.is_empty() {
+            sv.map = rep.info.map_pretty.clone()
+            sv.map_upper = ascii_upper(rep.info.map_pretty)
+        }
+        sv.players = rep.info.players
+        sv.max_players = rep.info.max_players
+        sv.ping_ms = rep.info.ping_ms
+        sv.has_password = rep.info.locked
+        if rep.rules is .Some(rules) {
+            if rules.day is .Some(d) { sv.day = d }
+            if rules.is_pve is .Some(pve) { sv.is_pvp = !pve }
+            if rules.battleye is .Some(be) { sv.battleye = be }
+            if rules.stream_origin.is_some() || rules.friends_salt.is_some() {
+                sv.runs_openark = true
+            }
+        }
+    }
+
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let pw: Option<str> = match find_flag_value(args, "--password") {
+        .Some(p) => .Some(p)
+        .None => parsed.password
+    }
+    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let plan = build_launch_plan(
+        sv,
+        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
+        pw,
+        now_ms,
+        "cli-join-${now_ms}",
+    )
+
+    // Persist to user_servers.json Recently Joined on real join (or whenever OPENARK_USER_SERVERS_PATH is explicitly set in tests)
+    let has_explicit_store_path = std.sys.Env.var("OPENARK_USER_SERVERS_PATH").is_some()
+    if !dry_run || has_explicit_store_path {
+        if resolve_user_servers_path() is .Some(usp) {
+            let store = load_user_servers_from(usp)
+            store.record_recent(RecentServerEntry {
+                host: sv.host.clone()
+                game_port: sv.game_port
+                query_port: sv.query_port
+                name: sv.name.clone()
+                map: sv.map.clone()
+                joined_unix_ms: now_ms
+            })
+            let _ = save_user_servers_to(usp, store)
+        }
+    }
+
+    let exec_res = execute_launch_plan(plan, det.ark_dir, dry_run)
+    let w = std.json.Writer.with_capacity(1024u64)
+    let exit_code: u8 = 0u8
+    w.object { mut w =>
+        match exec_res {
+            .Ok(msg) => {
+                w.field_bool("ok", true)
+                w.field_str("message", msg)
+            }
+            .Err(err) => {
+                w.field_bool("ok", false)
+                w.field_str("error", err)
+                exit_code = 3u8
+            }
+        }
+        w.field_bool("dry_run", dry_run)
+        w.field_str("uri", uri)
+        w.field_str("scheme", parsed.scheme)
+        w.field_bool("a2s_verified", sv.a2s_verified)
+        w.field_str("server_name", sv.name)
+        w.field_str("host", sv.host)
+        w.field_u64("game_port", sv.game_port.to_u64())
+        w.field_u64("query_port", sv.query_port.to_u64())
+        w.field_str("map", sv.map)
+        w.field_u64("players", sv.players)
+        w.field_u64("max_players", sv.max_players)
+        w.field_u64("ping_ms", sv.ping_ms)
+        w.field_bool("password_required", sv.has_password)
+        w.field_str("mode", plan.mode)
+        w.field_str("steam_uri", plan.redacted_uri)
+        w.field_str("openark_uri", format_openark_invite_string(sv))
+        w.field_bool("uses_password", plan.uses_password)
+    }
+    let out_line = "${w.finish()}\n"
+    let bytes = std.bytes.of_str(out_line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    exit_code
+}
+
+/// `--verify-fixes` / `--install-fixes` / `--uninstall-fixes [--ark-dir D] [--steam-root S]`: the Settings
+/// buttons without a window, as JSON. `--ark-dir` alone never touches Steam's launch options.
+pub fn run_fixes_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
+{
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let local_app_data = std.sys.Env.var("LOCALAPPDATA")
+    let explicit = find_flag_value(args, "--ark-dir")
+    let steam_root = find_flag_value(args, "--steam-root")
+    let ark_dir = match move explicit {
+        .Some(d) => d
+        .None => {
+            let det = detect_steam_install_with_override(local_app_data, cfg.custom_ark_dir)
+            if steam_root.is_none() { steam_root = det.steam_root.clone() }
+            det.ark_dir.clone() ?? ""
+        }
+    }
+    let outcome: Result<str, str> = if has_flag(args, "--install-fixes") {
+        match install_latest_fixes(ark_dir, steam_root, local_app_data) {
+            .Ok(sum) => .Ok(sum.message)
+            .Err(e) => .Err(e)
+        }
+    } else if has_flag(args, "--uninstall-fixes") {
+        match uninstall_openark_patch(ark_dir, steam_root) {
+            .Ok(sum) => .Ok(sum.message)
+            .Err(e) => .Err(e)
+        }
+    } else {
+        .Ok("Checked")
+    }
+    let report = verify_openark_patch(ark_dir)
+    let ok = match outcome {
+        .Ok(_) => has_flag(args, "--uninstall-fixes") || report.ok
+        .Err(_) => false
+    }
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_bool("ok", ok)
+        w.field_str("ark_dir", ark_dir)
+        match outcome {
+            .Ok(message) => w.field_str("message", message)
+            .Err(e) => w.field_str("error", e)
+        }
+        w.field_bool("installed", report.installed)
+        w.field_u64("checked_files", report.checked_files)
+        if report.payload_version is .Some(v) { w.field_u64("payload_version", v) }
+        w.field_array("issues") { mut w =>
+            for issue in report.issues { w.str(issue) }
+        }
+    }
+    let line = "${w.finish()}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if ok { 0u8 } else { 2u8 }
+}
+
+/// A bare word that is not a link: a subcommand of the old launcher (`install`, `update live`, ...).
+/// Opening a window for it would hang a script that waits for the answer.
+pub fn find_unknown_command(args: Vec<str>) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--page" || a == "--steam-root" || a == "--game-dir" || a == "--stream-dir" || a == "--payload-dir" {
+            i += 2u64
+            continue
+        }
+        if !a.starts_with("-") { return .Some(a.clone()) }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn run_unknown_command_cli(word: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("OpenARK ${APP_VERSION} has no '${word}' command. Run OpenARK.exe --help.")
+    2u8
+}

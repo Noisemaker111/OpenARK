@@ -269,6 +269,7 @@ test "github releases and steam workshop json parsers extract live metadata" {
     assert meta.payload_size == 8559616u64
     assert meta.payload_sha256 == "aaaa"
 
+    assert !APP_VERSION.contains("-") && !APP_VERSION.contains("+")
     assert !is_newer_release_tag("v0.1.20", "v0.4.0-blood")
     assert !is_newer_release_tag("v0.4.0", "v0.4.0-blood")
     assert is_newer_release_tag("v0.4.1", "v0.4.0-blood")
@@ -404,64 +405,6 @@ test "vdf launch options round trip preserves unrelated apps, casing, and user f
     assert reparsed.get_launch_options("346110") is .Some(a2) && a2.contains("-NoBattlEye")
     assert reparsed.remove_launch_options("346110")
     assert reparsed.get_launch_options("346110").is_none()
-}
-
-test "transactional patcher install, bad-hash abort, verify, tamper detection, and uninstall restore" {
-    provide { std.sys.Host, WinHostSys } {
-        let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p4-patch")? } catch { std.sys.IoError { .. } => { assert false; return } }
-        defer std.r#test.TempDir.close_quiet(move tmp)
-        let root = tmp.path()
-        let ark_dir = "${root}\\ARK"
-        let win64 = "${ark_dir}\\ShooterGame\\Binaries\\Win64"
-        let steam_root = "${root}\\Steam"
-        let vdf_dir = "${steam_root}\\userdata\\987654\\config"
-        let vdf_path = "${vdf_dir}\\localconfig.vdf"
-
-        let _ = try { std.sys.Fs.make_dir_all(win64)? } catch { std.sys.IoError { .. } => { assert false; return } }
-        let _ = try { std.sys.Fs.make_dir_all(vdf_dir)? } catch { std.sys.IoError { .. } => { assert false; return } }
-        let _ = try { std.sys.Fs.write("${win64}\\ShooterGame.exe", std.bytes.of_str("MZ_FAKE_ARK"))? } catch { std.sys.IoError { .. } => { assert false; return } }
-        let _ = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("USER_RESHADE_SHIM"))? } catch { std.sys.IoError { .. } => { assert false; return } }
-        let orig_vdf = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"346110\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-high -USEALLAVAILABLECORES\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
-        let _ = try { std.sys.Fs.write(vdf_path, std.bytes.of_str(orig_vdf))? } catch { std.sys.IoError { .. } => { assert false; return } }
-
-        let d3d_bytes = std.bytes.of_str("MZ_OPENARK_LOADER_V1")
-        let d3d_sha = sha256_bytes_hex(d3d_bytes.view_of())
-        let pay_bytes = std.bytes.of_str("MZ_OPENARK_PAYLOAD_V1042")
-        let pay_sha = sha256_bytes_hex(pay_bytes.view_of())
-
-        let bad_res = install_openark_patch(
-            ark_dir,
-            .Some(steam_root.clone()),
-            1042u64,
-            [PatchPayloadFile { rel_path: "d3d11.dll", data: d3d_bytes, expected_sha256: "0000000000000000000000000000000000000000000000000000000000000000" }],
-        )
-        assert bad_res is .Err(_)
-        let untouched = fs_try_read_text("${win64}\\d3d11.dll") ?? ""
-        assert untouched == "USER_RESHADE_SHIM"
-
-        let ok_res = install_openark_patch(
-            ark_dir,
-            .Some(steam_root.clone()),
-            1042u64,
-            [
-                PatchPayloadFile { rel_path: "d3d11.dll", data: std.bytes.of_str("MZ_OPENARK_LOADER_V1"), expected_sha256: d3d_sha },
-                PatchPayloadFile { rel_path: "ark-payload/payload-v1042.dll", data: pay_bytes, expected_sha256: pay_sha },
-            ],
-        )
-        assert ok_res is .Ok(sum) && sum.files_written == 4u64 && sum.vdfs_updated == 1u64
-
-        let v_ok = verify_openark_patch(ark_dir)
-        assert v_ok.ok && v_ok.installed && v_ok.checked_files == 4u64
-        let tampered = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("CORRUPTED"))?; true } catch { std.sys.IoError { .. } => false }
-        assert tampered
-        let v_bad = verify_openark_patch(ark_dir)
-        assert !v_bad.ok && v_bad.issues.len() >= 1u64
-
-        let un_res = uninstall_openark_patch(ark_dir, .Some(steam_root))
-        assert un_res is .Ok(usum) && usum.files_restored == 1u64 && usum.vdfs_updated == 1u64
-        let restored = fs_try_read_text("${win64}\\d3d11.dll") ?? ""
-        assert restored == "USER_RESHADE_SHIM"
-    }
 }
 
 priv fn serve_one_http_response(listen_fd: std.os.Fd, body: Vec<u8>) needs { std.sys.Net } {
@@ -1509,7 +1452,7 @@ test "host server join local uri, output log tail buffer, and in-memory-only rco
     let _ = move cmds
 }
 
-test "live host verify report JSON, temp path redaction, and in-memory RCON password validation" {
+test "live host temp path redaction and in-memory RCON password validation" {
     // 1. In-memory RCON password validation
     assert validate_host_rcon_password("openark-admin-pass-42").is_ok()
     assert validate_host_rcon_password("bad\ncontrol").is_err()
@@ -1535,51 +1478,6 @@ test "live host verify report JSON, temp path redaction, and in-memory RCON pass
     assert s.pending_host_start is .Some(plan) && !plan.command_preview.contains("ephemeral-secret-pw")
     assert s.pending_host_start_rcon_pw is .Some(pw) && pw == "ephemeral-secret-pw"
     let _ = move cmds
-
-    // 4. Structured --verify-live-host JSON formatting
-    let rep = LiveHostVerifyReport {
-        ok: true
-        server_bin_source: "blood_bins"
-        pid: 4242u32
-        game_port: 18777u16
-        query_port: 28015u16
-        rcon_port: 28020u16
-        map: "Fjordur"
-        boot_ready: true
-        boot_ms: 42u64
-        a2s_info_ok: true
-        a2s_server_name: "OpenARK Live Verify — Fjordur - (v361.7)"
-        a2s_map: "Fjordur"
-        a2s_players: 0u64
-        a2s_max_players: 70u64
-        a2s_ping_ms: 1u64
-        a2s_rules_ok: true
-        a2s_rules_mods: 1u64
-        rcon_auth_rejection_ok: true
-        rcon_list_players_ok: true
-        rcon_list_players_reply: "No Players Connected"
-        rcon_save_world_ok: true
-        rcon_save_world_reply: "World Saved"
-        rcon_do_exit_ok: true
-        rcon_do_exit_reply: "Exiting..."
-        save_file_created: true
-        log_lines: [
-            "RCON-LISTEN ok: tcp://127.0.0.1:28020",
-            "READY blood-ark-server map=Fjordur game=127.0.0.1:18777 query=127.0.0.1:28015",
-        ]
-        process_exited_cleanly: true
-        process_alive_after: false
-        temp_dir_cleaned: true
-        total_ms: 210u64
-    }
-    let js = format_verify_live_host_json(rep)
-    assert js.contains("\"ok\":true")
-    assert js.contains("\"verify_live_host\":true")
-    assert js.contains("\"list_players_reply\":\"No Players Connected\"")
-    assert js.contains("\"save_world_reply\":\"World Saved\"")
-    assert js.contains("\"process_exited_cleanly\":true")
-    assert js.contains("\"process_alive_after\":false")
-    assert js.contains("\"temp_dir_cleaned\":true")
 }
 
 test "audit-pack plan builder, JSON parser (CLEAN & CONFLICTS), UI transitions, and responsive server paging" {
@@ -1867,4 +1765,89 @@ test "drive key names map to the app's key bindings" {
     assert drive_key("enter") is .Some(.Enter)
     assert drive_key("3") is .Some(.Char { .. })
     assert drive_key("warp") is .None
+}
+
+test "transactional patcher install, bad-hash abort, verify, tamper detection, and uninstall restore" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p4-patch")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        let ark_dir = "${root}\\ARK"
+        let win64 = "${ark_dir}\\ShooterGame\\Binaries\\Win64"
+        let steam_root = "${root}\\Steam"
+        let vdf_dir = "${steam_root}\\userdata\\987654\\config"
+        let vdf_path = "${vdf_dir}\\localconfig.vdf"
+
+        let _ = try { std.sys.Fs.make_dir_all(win64)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.make_dir_all(vdf_dir)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write("${win64}\\ShooterGame.exe", std.bytes.of_str("MZ_FAKE_ARK"))? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("USER_RESHADE_SHIM"))? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let orig_vdf = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"346110\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-high -USEALLAVAILABLECORES\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+        let _ = try { std.sys.Fs.write(vdf_path, std.bytes.of_str(orig_vdf))? } catch { std.sys.IoError { .. } => { assert false; return } }
+
+        let d3d_bytes = std.bytes.of_str("MZ_OPENARK_LOADER_V1")
+        let d3d_sha = sha256_bytes_hex(d3d_bytes.view_of())
+        let pay_bytes = std.bytes.of_str("MZ_OPENARK_PAYLOAD_V1042")
+        let pay_sha = sha256_bytes_hex(pay_bytes.view_of())
+
+        let bad_res = install_openark_patch(
+            ark_dir,
+            .Some(steam_root.clone()),
+            1042u64,
+            [PatchPayloadFile { rel_path: "d3d11.dll", data: d3d_bytes, expected_sha256: "0000000000000000000000000000000000000000000000000000000000000000" }],
+        )
+        assert bad_res is .Err(_)
+        let untouched = fs_try_read_text("${win64}\\d3d11.dll") ?? ""
+        assert untouched == "USER_RESHADE_SHIM"
+
+        let ok_res = install_openark_patch(
+            ark_dir,
+            .Some(steam_root.clone()),
+            1042u64,
+            [
+                PatchPayloadFile { rel_path: "d3d11.dll", data: std.bytes.of_str("MZ_OPENARK_LOADER_V1"), expected_sha256: d3d_sha },
+                PatchPayloadFile { rel_path: "ark-payload/payload-v1042.dll", data: pay_bytes, expected_sha256: pay_sha.clone() },
+                PatchPayloadFile { rel_path: "ark-payload/payload-v1042.manifest.json", data: std.bytes.of_str("{\"version\":1042,\"sha256\":\"${pay_sha}\"}"), expected_sha256: "" },
+            ],
+        )
+        assert ok_res is .Ok(sum) && sum.files_written == 5u64 && sum.vdfs_updated == 1u64 && sum.payload_version == 1042u64
+
+        let v_ok = verify_openark_patch(ark_dir)
+        assert v_ok.ok && v_ok.installed && v_ok.checked_files == 5u64
+
+        // A newer installed payload is kept, and the record is the old launcher's object form.
+        let older = install_openark_patch(ark_dir, .None, 1001u64, [PatchPayloadFile { rel_path: "d3d11.dll", data: std.bytes.of_str("MZ_OLDER"), expected_sha256: "" }])
+        assert older is .Err(_)
+        let record = fs_try_read_text("${win64}\\${PATCHER_RECEIPT_FILE}") ?? ""
+        assert record.contains("\"files\": {") && record.contains("\"ark-payload/payload-v1042.dll\": {")
+        let tampered = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("CORRUPTED"))?; true } catch { std.sys.IoError { .. } => false }
+        assert tampered
+        let v_bad = verify_openark_patch(ark_dir)
+        assert !v_bad.ok && v_bad.issues.len() >= 1u64
+
+        let un_res = uninstall_openark_patch(ark_dir, .Some(steam_root))
+        assert un_res is .Ok(usum) && usum.files_restored == 1u64 && usum.vdfs_updated == 1u64
+        let restored = fs_try_read_text("${win64}\\d3d11.dll") ?? ""
+        assert restored == "USER_RESHADE_SHIM"
+    }
+}
+
+test "the release feed's signed bundle is picked by highest version and its payload is checked" {
+    let body = "[{\"draft\":false,\"assets\":[{\"name\":\"openark-bundle-v1020.zip\",\"digest\":\"sha256:aa\",\"browser_download_url\":\"https://x/1020\",\"size\":3}]},{\"draft\":false,\"assets\":[{\"name\":\"openark-bundle-v1021.zip\",\"digest\":\"sha256:bb\",\"browser_download_url\":\"https://x/1021\",\"size\":4}]},{\"draft\":true,\"assets\":[{\"name\":\"openark-bundle-v1099.zip\",\"digest\":\"sha256:cc\",\"browser_download_url\":\"https://x/1099\",\"size\":5}]}]"
+    let .Some(found) = parse_client_bundle(body) else { assert false; return }
+    assert found.code == 1021u64 && found.url == "https://x/1021" && found.sha256 == "bb"
+    assert parse_client_bundle("not json").is_none()
+    assert bundle_files(std.bytes.of_str("not a zip").view_of(), 1021u64) is .Err(_)
+    assert find_unknown_command(["--page", "mods"]).is_none()
+    assert find_unknown_command(["--game-dir", "C:\\ARK", "update", "live"]) is .Some(w) && w == "update"
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-tiny")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        assert tiny_launch_args(dir, ["-arkjoin=a:1"]) is .Ok(.None)
+        let _ = try { std.sys.Fs.write("${dir}\\.ark-patcher-stream.json", std.bytes.of_str("{\"stream_origin_url\":\"steam://depot/346111/7\"}"))? } catch { std.sys.IoError { .. } => { assert false; return } }
+        assert tiny_launch_args(dir, ["-arkjoin=a:1"]) is .Ok(.Some(args)) && args.len() == 2u64 && args[0] == "-arkstream=steam://depot/346111/7"
+    }
+    assert parse_game_options("FPS fixes\nSkip splash screen\n")[0u64] == false
+    assert encode_game_options("Live updates\n", [false, true, true, true, true, true, true, true, true]) == "Live updates\nFPS fixes\n"
 }

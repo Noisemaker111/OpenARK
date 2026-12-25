@@ -1,6 +1,8 @@
 namespace openark_ui
 
-pub const APP_VERSION: str = "v0.4.6-blood"
+/// Plain `vX.Y.Z`, no suffix: the public v0.1.20 launcher runs the downloaded exe's `--version` and
+/// refuses one that reports less than the release tag (`v0.4.6-blood` sorts below `v0.4.6`).
+pub const APP_VERSION: str = "v0.4.6"
 
 pub const INBOX_TAG_STEAM: u32 = 1u32
 pub const INBOX_TAG_SERVER: u32 = 2u32

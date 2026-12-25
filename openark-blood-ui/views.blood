@@ -449,7 +449,7 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
             v.row("add_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                 v.col("add_titles", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                     v.text("h", "ADD SERVER / DIRECT CONNECT", st_display(mut v, 22.0, c_ink()))
-                    v.text("sub", "Probe via live UDP A2S and save any ARK server to Your Servers", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+                    v.text("sub", "Checks that the server is up, then saves it to Your Servers", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
                 }
                 let close_st = v.style(ui.Style { hover_bg: .Some(c_raised()), radius: 2.0, pad: ui.Insets.xy(8.0, 4.0) })
                 v.row("add_x", ui.Box { w: .Hug, h: .Hug, style: close_st }) { mut v =>
@@ -486,7 +486,7 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
                 if !s.add_error.is_empty() {
                     v.text("err", s.add_error, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_bad()))
                 } else if s.add_probing {
-                    v.text("pr", "Querying live map, players, ping, and mods via UDP A2S…", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_cyan()))
+                    v.text("pr", "Checking map, players, ping and mods…", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_cyan()))
                 } else if !s.add_input.trim().is_empty() {
                     match parse_server_address_input(s.add_input) {
                         .Ok(parsed) => {
@@ -498,7 +498,7 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
                                 "Direct address"
                             }
                             let pw_sfx = if parsed.password.is_some() { " · password attached" } else { "" }
-                            v.text("ok_prev", "✓ ${scheme_lbl}: ${parsed.host}:${parsed.game_port} (A2S ${parsed.query_port}${pw_sfx})", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_good()))
+                            v.text("ok_prev", "✓ ${scheme_lbl}: ${parsed.host}:${parsed.game_port} (query ${parsed.query_port}${pw_sfx})", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_good()))
                         }
                         .Err(e) => {
                             v.text("hint", e, st_body(mut v, 11.5, ui.FACE_REGULAR, c_warn()))
@@ -526,9 +526,9 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
 
             v.row("add_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 draw_outline_btn(mut v, "add_cancel", "Cancel", .CloseAddServerModal)
-                let save_lbl = if s.add_probing { "Probing…" } else { "Probe & Save" }
+                let save_lbl = if s.add_probing { "Checking…" } else { "Check & Save" }
                 draw_outline_btn(mut v, "add_ok", save_lbl, .AddServerSubmit)
-                let join_lbl = if s.add_probing { "PROBING…" } else { "PROBE & JOIN" }
+                let join_lbl = if s.add_probing { "CHECKING…" } else { "CHECK & JOIN" }
                 draw_primary_btn(mut v, "add_join", join_lbl, .AddServerJoinSubmit)
             }
         }
@@ -652,7 +652,7 @@ priv fn draw_cluster_modal(s: AppState, mut v: ui.View<Msg>) {
                         }
                     }
                 } else {
-                    v.text("hint", "Imported servers are saved to user_servers.json and probed live over UDP A2S.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                    v.text("hint", "Imported servers are added to Your Servers and checked right away.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
                 }
             }
 
@@ -809,7 +809,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                             "Live public ARK server"
                         }
                         let loc_sfx = if !sv.country.is_empty() { "  ·  ${sv.country}" } else { "" }
-                        let a2s_sfx = if sv.a2s_verified { "  ·  A2S verified" } else { "" }
+                        let a2s_sfx = if sv.a2s_verified { "  ·  online now" } else { "" }
                         v.text("recent", "${origin_lbl}  ·  ${sv.host}:${sv.query_port}${loc_sfx}${a2s_sfx}", st_body(mut v, if wide { 14.0 } else { 12.5 }, ui.FACE_REGULAR, c_ink2()))
                         v.text("map_title", sv.map_upper, st_display(mut v, if wide { 62.0 } else { 46.0 }, c_ink()))
 
@@ -843,7 +843,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                         // Action bar: JOIN (Steam) + Blood Client + Copy invite + Favorite + Browse
                         v.row("actions", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: if wide { 8.0 } else { 4.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
                             draw_primary_btn(mut v, "btn_join", "JOIN", .JoinSelected)
-                            draw_blood_client_btn(mut v, "btn_blood_cli", if wide { "Launch Blood Client" } else { "Blood Client" }, s.client_tool.found, .JoinWithBloodClient)
+                            if s.client_tool.found { draw_blood_client_btn(mut v, "btn_blood_cli", "Blood Client", true, .JoinWithBloodClient) }
                             draw_copy_invite_btn(mut v, "btn_invite", copied)
                             let star_st = v.style(ui.Style {
                                 bg: .Some(ui.Color.from_rgb(0x0B0F12u32, 0.72))
@@ -859,15 +859,6 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                             draw_outline_btn(mut v, "btn_browse_all", "Browse Public Servers", .OpenPage(.Servers))
                         }
 
-                        if wide {
-                            v.space()
-                            let eng_msg = if s.client_tool.found {
-                                "Dual launch ready: Steam (${format_invite_string(sv)}) or native Blood ARK Client (${tool_source_label(s.client_tool.source)})."
-                            } else {
-                                "Steam launch ready (${format_invite_string(sv)}). Stage blood-ark-client.exe to enable native Blood Client launch."
-                            }
-                            v.text("eng_note", eng_msg, st_mono(mut v, 11.5, c_ink3()))
-                        }
                     } else {
                         // Clean loading / offline first-run state
                         let top_msg = if s.public_loaded { "No live servers loaded yet" } else { "Loading live public ARK: Survival Evolved servers…" }
@@ -898,7 +889,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                     let all_st = v.style(ui.Style { hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.06)), radius: 2.0, pad: ui.Insets.xy(5.0, 2.0) })
                     v.row("all_link", ui.Box { w: .Hug, h: .Hug, style: all_st }) { mut v =>
                         v.on_click(.OpenPage(.Servers))
-                        let cnt_lbl = if s.servers.len() > 0u64 { "${s.servers.len()} live →" } else { "Browse →" }
+                        let cnt_lbl = if s.servers.len() > 0u64 { "See all ${s.servers.len()} →" } else { "Browse →" }
                         v.text("lbl", cnt_lbl, st_body(mut v, if wide { 13.0 } else { 12.0 }, ui.FACE_MEDIUM, c_amber()))
                     }
                 }
@@ -1180,8 +1171,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 draw_filter_pill(mut v, "f_oa", "OpenARK", s.only_openark, .ToggleOpenArkFilter)
                 if wide && s.servers.len() > 0u64 {
                     v.space()
-                    draw_mod_status_pill(mut v, "sv_a2s_pill", "${a2s_verified_cnt} LIVE A2S VERIFIED", c_good())
-                    draw_mod_status_pill(mut v, "sv_pub_pill", "PUBLIC DIRECTORY · PING-WEIGHTED", c_cyan())
+                    draw_mod_status_pill(mut v, "sv_a2s_pill", "${a2s_verified_cnt} ONLINE NOW", c_good())
                 }
             }
 
@@ -1307,9 +1297,9 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         if s.is_recent_server(sel_i) { draw_tag(mut v, "irec", "Recent", c_cyan()) }
                     }
                     let addr_line = if !sel.country.is_empty() {
-                        "${sel.host}:${sel.game_port}  ·  A2S ${sel.query_port}  ·  ${sel.country}"
+                        "${sel.host}:${sel.game_port}  ·  query ${sel.query_port}  ·  ${sel.country}"
                     } else {
-                        "${sel.host}:${sel.game_port}  ·  A2S ${sel.query_port}"
+                        "${sel.host}:${sel.game_port}  ·  query ${sel.query_port}"
                     }
                     v.text("addr", addr_line, st_mono(mut v, if wide { 12.0 } else { 11.0 }, c_ink3()))
 
@@ -1325,8 +1315,8 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
 
                     v.row("insp_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                         draw_primary_btn(mut v, "i_join", "JOIN", .JoinSelected)
-                        if wide {
-                            draw_blood_client_btn(mut v, "i_bc", "Blood Client", s.client_tool.found, .JoinWithBloodClient)
+                        if wide && s.client_tool.found {
+                            draw_blood_client_btn(mut v, "i_bc", "Blood Client", true, .JoinWithBloodClient)
                         }
                         draw_copy_invite_btn(mut v, "i_inv", copied)
                         let fs = v.style(ui.Style {
@@ -1341,7 +1331,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         }
                     }
 
-                    if !wide {
+                    if !wide && s.client_tool.found {
                         let bc_row_st = v.style(ui.Style {
                             bg: .Some(if s.client_tool.found { c_cyan_dim() } else { c_bg() })
                             hover_bg: .Some(c_raised_hover())
@@ -1352,7 +1342,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         })
                         v.row("i_bc_narrow", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: bc_row_st }) { mut v =>
                             v.on_click(.JoinWithBloodClient)
-                            let bcl = if s.client_tool.found { "Launch via Blood ARK Client" } else { "Blood ARK Client (not staged)" }
+                            let bcl = "Launch via Blood ARK Client"
                             v.text("t", bcl, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, if s.client_tool.found { c_cyan() } else { c_ink3() }))
                         }
                     }
@@ -1403,7 +1393,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         v.text("ml", "SERVER MODS", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
                         v.space()
                         let dl_str = if sel.mod_ids.len() == 0u64 {
-                            if sel.a2s_verified { "Vanilla / 0 mods" } else { "Probe via A2S" }
+                            if sel.a2s_verified { "Vanilla / 0 mods" } else { "Not checked yet" }
                         } else if sel.download_mb > 0u64 {
                             "${sel.download_mb} MB to get"
                         } else {
@@ -1417,7 +1407,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         let empty_m = if sel.a2s_verified {
                             "No Steam Workshop mods advertised by this server."
                         } else {
-                            "Click any server row to run a live UDP A2S ping & mod check."
+                            "Click a server to check its ping and mods."
                         }
                         v.text("no_m", empty_m, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                     } else {
@@ -1597,37 +1587,6 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     let p_end = if p_start + MODS_PER_PAGE < total_m { p_start + MODS_PER_PAGE } else { total_m }
 
     v.col("mods_page", ui.Box { w: .Fill, h: .Fill, gap: sec_gap, style: pad }) { mut v =>
-        // Compact top built-in OpenARK client features strip
-        v.col("builtin", ui.Box { w: .Fill, h: .Hug, gap: if wide { 8.0 } else { 6.0 } }) { mut v =>
-            v.row("bh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline }) { mut v =>
-                v.text("t", "BUILT INTO OPENARK", st_display(mut v, if wide { 19.0 } else { 16.0 }, c_ink()))
-                v.text("s", "client tools included on every server — no Workshop install needed", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
-            }
-            v.row("b_cards", ui.Box { w: .Fill, h: .Fixed(if wide { 80.0 } else { 66.0 }), gap: if wide { 16.0 } else { 12.0 } }) { mut v =>
-                for i in 0..4u64 {
-                    let f = FEATURES[i]
-                    let card_st = v.style(ui.Style {
-                        bg: .Some(c_panel())
-                        hover_bg: .Some(c_panel_hover())
-                        border: .Some(c_line())
-                        border_w: 1.0
-                        radius: 2.0
-                        clip_children: true
-                    })
-                    v.row_ix(i, ui.Box { w: .Fill, h: .Fill, align: .Center, style: card_st }) { mut v =>
-                        v.on_click(.OpenFeature(i))
-                        v.canvas_static("art", ui.Size { w: if wide { 86.0 } else { 72.0 }, h: if wide { 78.0 } else { 64.0 } }) { mut c =>
-                            paint_feature_preview(mut c, if wide { 86.0 } else { 72.0 }, if wide { 78.0 } else { 64.0 }, i)
-                        }
-                        v.col("tx", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
-                            v.text("nm", f.title, st_display_semi(mut v, if wide { 16.5 } else { 14.5 }, c_ink()))
-                            v.text("ln", trunc_label(f.line, if wide { 60u64 } else { 34u64 }), st_body(mut v, if wide { 12.0 } else { 10.5 }, ui.FACE_REGULAR, c_ink2()))
-                        }
-                    }
-                }
-            }
-        }
-
         // Interactive Selected Server Mod Sync & Queue Summary Bar
         let sync_col = if sync.required == 0u64 {
             c_cyan()
@@ -1673,11 +1632,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                     } else {
                         ""
                     }
-                    let ws_path_lbl = match s.steam.steam_root {
-                        .Some(_) => "steamapps\\workshop\\content\\346110"
-                        .None => "Steam Workshop folder"
-                    }
-                    v.text("sync_sub", "Local Steam Workshop (read-only): ${inst_count} installed${disk_txt} in ${ws_path_lbl}.", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
+                    v.text("sync_sub", "On this PC: ${inst_count} mods${disk_txt}. Subscribe in the Steam Workshop to add more.", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                 }
 
                 // Right-side one-click batch actions (including one-click Audit Mod Pack)
@@ -1697,9 +1652,11 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         radius: 2.0
                         pad: ui.Insets.xy(11.0, 6.0)
                     })
-                    v.row("btn_audit_pack", ui.Box { w: .Hug, h: .Hug, align: .Center, style: audit_btn_st }) { mut v =>
-                        v.on_click(.AuditModPack)
-                        v.text("t", audit_lbl, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_cyan()))
+                    if s.studio_tool.found {
+                        v.row("btn_audit_pack", ui.Box { w: .Hug, h: .Hug, align: .Center, style: audit_btn_st }) { mut v =>
+                            v.on_click(.AuditModPack)
+                            v.text("t", audit_lbl, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_cyan()))
+                        }
                     }
 
                     let copy_lbl = if s.copied_mod_ids {
@@ -1724,7 +1681,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
         v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: if wide { 13.0 } else { 9.0 } }) { mut v =>
             v.row("wh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 v.text("t", "WORKSHOP MODS", st_display(mut v, if wide { 20.0 } else { 17.0 }, c_ink()))
-                draw_filter_pill(mut v, "mt_sel", "Server Sync (${sync.required})", s.mod_tab == .SelectedServer, .SetModTab(.SelectedServer))
+                draw_filter_pill(mut v, "mt_sel", "This server (${sync.required})", s.mod_tab == .SelectedServer, .SetModTab(.SelectedServer))
                 draw_filter_pill(mut v, "mt_miss", "Missing (${sync.missing})", s.mod_tab == .Missing, .SetModTab(.Missing))
                 draw_filter_pill(mut v, "mt_pc", "Installed on PC (${inst_count})", s.mod_tab == .Installed, .SetModTab(.Installed))
                 draw_filter_pill(mut v, "mt_all", "All Discovered (${s.mods.len()})", s.mod_tab == .AllDiscovered, .SetModTab(.AllDiscovered))
@@ -1752,8 +1709,8 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         .AllDiscovered => "No Workshop mods discovered yet"
                     }
                     let em_body = match s.mod_tab {
-                        .SelectedServer => "This server runs vanilla ARK or did not advertise MOD*_s rules over A2S. Pick a modded server in Servers or switch to Installed on PC."
-                        .Missing => "You have every required Workshop mod detected locally in workshop/content/346110."
+                        .SelectedServer => "This server runs vanilla ARK or does not list its mods. Pick a modded server in Servers or switch to Installed on PC."
+                        .Missing => "Every mod this server needs is already on this PC."
                         .Installed => "Subscribe to mods on Steam Workshop or join a modded server and they will appear here automatically."
                         .AllDiscovered => "Refresh live servers or check your ARK folder in Settings."
                     }
@@ -1796,7 +1753,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
 
             if show_audit_card {
                 draw_mod_pack_audit_card(s, mut v, wide)
-            } else if wide {
+            } else if wide && s.studio_tool.found {
                 let foot_st = v.style(ui.Style {
                     bg: .Some(ui.Color.from_rgb(0x0C1318u32, 0.94))
                     border: .Some(if s.studio_tool.found { c_cyan() } else { c_line() })
@@ -1814,7 +1771,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                                 draw_mod_status_pill(mut v, "sf_pill", "OPTIONAL COMPANION", c_ink3())
                             }
                         }
-                        v.text("sf_sub", "Click Audit Mod Pack to sweep installed mods for load-order conflicts (audit-pack --mods <csv> --json), or Inspect Mod on any installed card for cooked 3D asset galleries.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+                        v.text("sf_sub", "Audit Mod Pack looks for installed mods that change the same files. Inspect Mod shows a mod's models.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
                     }
                     v.row("sf_stats", ui.Box { w: .Hug, h: .Hug, gap: 22.0, align: .Center }) { mut v =>
                         draw_stat_cell(mut v, "sfs_req", "SERVER MODS", "${sync.required}", c_ink())
@@ -1871,7 +1828,7 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                 let origin_txt = if on_selected {
                     "ID ${m.id}  ·  Required by server"
                 } else if m.installed {
-                    "ID ${m.id}  ·  workshop/content/346110"
+                    "ID ${m.id}  ·  On this PC"
                 } else {
                     "ID ${m.id}  ·  Steam Workshop"
                 }
@@ -1886,11 +1843,11 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                 v.text("sz", sz_suffix, st_mono(mut v, if wide { 13.0 } else { 11.5 }, if is_missing_req { c_amber() } else { c_ink2() }))
                 if wide {
                     let sync_note = if is_missing_req {
-                        "Queued for Steam Workshop sync before join"
+                        "Subscribe in the Steam Workshop before joining"
                     } else if m.installed && studio_found {
-                        "Ready for Steam join & Studio cooked asset inspection"
+                        "Ready to join"
                     } else if m.installed {
-                        "Verified locally in Steam Workshop content directory"
+                        "Ready to join"
                     } else {
                         "Available via Steam Workshop subscription"
                     }
@@ -1912,7 +1869,7 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                     v.on_click(.CopySingleModId(m.id))
                     v.text("c", if copied_id { "Copied ✓" } else { "Copy ID" }, st_body(mut v, btn_fs, ui.FACE_MEDIUM, if copied_id { c_good() } else { c_ink2() }))
                 }
-                if m.installed {
+                if m.installed && studio_found {
                     let st_btn = v.style(ui.Style {
                         bg: .Some(if studio_found { c_cyan_dim() } else { c_bg() })
                         hover_bg: .Some(c_raised_hover())
@@ -2096,11 +2053,10 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
             v.row("host_head", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
                 v.col("hl_title", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
                     v.row("ht_tags", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        draw_tag(mut v, "open_src_tag", "OPEN-SOURCE SELF-HOST CONTROL PANEL", c_amber())
                         if s.server_tool.found {
-                            draw_mod_status_pill(mut v, "bin_ok", "blood-ark-server.exe READY · ${tool_source_label(s.server_tool.source)}", c_good())
+                            draw_mod_status_pill(mut v, "bin_ok", "SERVER READY · ${tool_source_label(s.server_tool.source)}", c_good())
                         } else {
-                            draw_mod_status_pill(mut v, "bin_miss", "blood-ark-server.exe NOT FOUND (DRY-RUN READY)", c_warn())
+                            draw_mod_status_pill(mut v, "bin_miss", "SERVER NOT INCLUDED IN THIS DOWNLOAD", c_warn())
                         }
                     }
                     v.text("h1", "HOST AN OPENARK SERVER", st_display(mut v, if wide { 36.0 } else { 26.0 }, c_ink()))
@@ -2136,9 +2092,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                 v.col("host_cfg_card", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, gap: sec_gap, style: cfg_card_st }) { mut v =>
                     v.col("cfg_fields", ui.Box { w: .Fill, h: .Hug, gap: if wide { 14.0 } else { 9.0 } }) { mut v =>
                         v.row("cfg_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                            v.text("ch", "LOCAL BLOOD ARK SERVER CONFIGURATION", st_display(mut v, if wide { 19.0 } else { 16.0 }, c_ink()))
-                            v.space()
-                            v.text("cp", "%APPDATA%\\OpenARK\\hosts.json", st_mono(mut v, 11.0, c_ink3()))
+                            v.text("ch", "SERVER SETUP", st_display(mut v, if wide { 19.0 } else { 16.0 }, c_ink()))
                         }
 
                         // Map Selector Pills (TheIsland, Ragnarok, ScorchedEarth_P, Aberration_P, Extinction, Valguero_P, Fjordur, Custom)
@@ -2256,51 +2210,23 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                             v.text("h_err", s.host_error, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_bad()))
                         }
 
-                        if wide {
-                            // Crisp network & discovery readiness summary panel on 1080p displays
-                            let info_box_st = v.style(ui.Style {
-                                bg: .Some(ui.Color.from_rgb(0x0B1014u32, 0.90))
-                                border: .Some(c_line())
-                                border_w: 1.0
-                                radius: 2.0
-                                pad: ui.Insets.xy(16.0, 14.0)
-                            })
-                            v.col("host_net_summary", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: info_box_st }) { mut v =>
-                                v.row("ns_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                                    v.text("t", "NETWORK & SELF-HOST READINESS", st_display_semi(mut v, 14.0, c_ink()))
-                                    v.space()
-                                    v.text("m", "Direct CreateProcessW launch · Zero shell injection", st_mono(mut v, 10.5, c_good()))
-                                }
-                                v.row("ns_grid", ui.Box { w: .Fill, h: .Hug, gap: 20.0 }) { mut v =>
-                                    draw_stat_cell(mut v, "ns_m", "MAP", pretty_ark_map(active_map_raw), c_cyan())
-                                    draw_stat_cell(mut v, "ns_gp", "UDP GAME", s.host_game_port_input, c_ink())
-                                    draw_stat_cell(mut v, "ns_qp", "A2S QUERY", s.host_query_port_input, c_ink())
-                                    draw_stat_cell(mut v, "ns_rp", "RCON TCP", s.host_rcon_port_input, c_amber())
-                                    draw_stat_cell(mut v, "ns_mp", "CAPACITY", "${s.host_max_players_input} players", c_good())
-                                }
-                                v.text("ns_paths", "Auto-detects blood-ark-server.exe in app folder, ~/.cache/blood-bins/, or system PATH. Open UDP game & A2S query ports on your router to let friends join.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
-                            }
-                        }
                     }
 
                     // Bottom Action Bar
                     v.row("cfg_acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        if s.host_running {
+                        if !s.server_tool.found {
+                            v.text("nobin", "To host from this PC, put blood-ark-server.exe next to OpenARK.exe.", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                        } else if s.host_running {
                             draw_small_btn(mut v, "btn_stop", "STOP SERVER", false, true, .HostStopServer)
                             draw_small_btn(mut v, "btn_restart", "Restart", true, false, .HostRestartServer)
                         } else {
                             draw_primary_btn(mut v, "btn_start", "START SERVER", .HostStartServer)
                         }
-                        if wide {
-                            draw_blood_client_btn(mut v, "btn_join_bc", "Join (Blood Client)", s.client_tool.found, .HostJoinBloodClient)
-                            draw_outline_btn(mut v, "btn_join_local", "Join Steam", .HostJoinLocal)
-                            draw_outline_btn(mut v, "btn_dry", "Dry-Run", .HostDryRunPreview)
-                        } else {
-                            draw_small_btn(mut v, "btn_join_bc", "Blood Client", s.client_tool.found, false, .HostJoinBloodClient)
-                            draw_small_btn(mut v, "btn_join_local", "Steam", false, false, .HostJoinLocal)
-                            draw_small_btn(mut v, "btn_dry", "Dry-Run", false, false, .HostDryRunPreview)
+                        if s.server_tool.found {
+                            if s.client_tool.found { draw_small_btn(mut v, "btn_join_bc", "Blood Client", true, false, .HostJoinBloodClient) }
+                            draw_small_btn(mut v, "btn_join_local", "Join Steam", false, false, .HostJoinLocal)
+                            draw_small_btn(mut v, "btn_stat", "Status", false, false, .HostCheckStatus)
                         }
-                        draw_small_btn(mut v, "btn_stat", "Status", false, false, .HostCheckStatus)
                         v.space()
                         draw_small_btn(mut v, "btn_save", "Save Preset", false, false, .HostSavePreset)
                         if s.hosts_store.presets.len() > 1u64 {
@@ -2330,9 +2256,9 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                     })
 
                     // Card 1: Local Runtime Status, Launch Preview & Live Server Output Log Tail
-                    v.col("rt_card", ui.Box { w: .Fill, h: .Hug, gap: if wide { 8.0 } else { 6.0 }, style: r_card_st }) { mut v =>
+                    if s.server_tool.found { v.col("rt_card", ui.Box { w: .Fill, h: .Hug, gap: if wide { 8.0 } else { 6.0 }, style: r_card_st }) { mut v =>
                         v.row("rt_h", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                            v.text("t", "LOCAL RUNTIME & SERVER LOG TAIL", st_display(mut v, if wide { 17.0 } else { 14.5 }, c_ink()))
+                            v.text("t", "SERVER LOG", st_display(mut v, if wide { 17.0 } else { 14.5 }, c_ink()))
                             v.space()
                             if s.host_running {
                                 let pid_lbl = match s.host_pid {
@@ -2361,7 +2287,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                         let log_lines = s.host_log_buf.tail_window(s.host_log_scroll, log_max_rows)
                         v.col("log_wrap", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                             v.row("log_hdr", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                                v.text("lt", "STDOUT / STDERR TAIL (${s.host_log_buf.lines.len()} lines)", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_ink3()))
+                                v.text("lt", "OUTPUT (${s.host_log_buf.lines.len()} lines)", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_ink3()))
                                 v.space()
                                 draw_filter_pill(mut v, "lg_up", "▲", false, .HostLogScrollUp)
                                 draw_filter_pill(mut v, "lg_dn", "▼", false, .HostLogScrollDown)
@@ -2369,7 +2295,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                             }
                             v.col("log_box", ui.Box { w: .Fill, h: .Fixed(if wide { 98.0 } else { 42.0 }), gap: 2.0, style: cmd_box_st }) { mut v =>
                                 if log_lines.len() == 0u64 {
-                                    v.text("lg_em", "Start blood-ark-server.exe to stream live stdout/stderr output here.", st_mono(mut v, 10.5, c_ink3()))
+                                    v.text("lg_em", "Start the server to see its output here.", st_mono(mut v, 10.5, c_ink3()))
                                 } else {
                                     for li in 0..log_lines.len() {
                                         v.text("lgl_${li}", trunc_label(log_lines[li], if wide { 86u64 } else { 48u64 }), st_mono(mut v, 10.5, c_ink2()))
@@ -2380,27 +2306,25 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
 
                         v.row("rt_acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             let bc_rt_lbl = if wide { "Blood Client 127.0.0.1:${s.host_game_port_input}" } else { "Blood :${s.host_game_port_input}" }
-                            draw_small_btn(mut v, "btn_rt_bc", bc_rt_lbl, s.client_tool.found, false, .HostJoinBloodClient)
+                            if s.client_tool.found { draw_small_btn(mut v, "btn_rt_bc", bc_rt_lbl, true, false, .HostJoinBloodClient) }
                             draw_small_btn(mut v, "btn_rt_join", "Steam :${s.host_query_port_input}", false, false, .HostJoinLocal)
                             let cp_lbl = if s.host_copied_kind == 1u8 { "Copied ✓" } else { "Copy Cmd" }
                             draw_small_btn(mut v, "btn_cp_cmd", cp_lbl, s.host_copied_kind == 1u8, false, .HostCopyCommand)
                             draw_small_btn(mut v, "btn_cl_share", "Cluster Share", false, false, .OpenClusterModal)
                         }
-                    }
+                    } }
 
                     // Card 2: Live Valve Source RCON TCP Console (password strictly in-memory only)
                     v.col("rcon_card", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, gap: if wide { 8.0 } else { 6.0 }, style: r_card_st }) { mut v =>
                         v.col("rcon_top", ui.Box { w: .Fill, h: .Hug, gap: if wide { 8.0 } else { 5.0 } }) { mut v =>
                             v.row("rc_h", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                                v.text("t", "LIVE SOURCE RCON CONSOLE", st_display(mut v, if wide { 17.0 } else { 14.5 }, c_ink()))
+                                v.text("t", "RCON CONSOLE", st_display(mut v, if wide { 17.0 } else { 14.5 }, c_ink()))
                                 if s.host_rcon_sending {
                                     draw_mod_status_pill(mut v, "rc_st", "SENDING…", c_amber())
                                 } else if !s.host_rcon_last_error.is_empty() {
                                     draw_mod_status_pill(mut v, "rc_st", "ERROR", c_bad())
                                 } else if s.host_rcon_connected {
                                     draw_mod_status_pill(mut v, "rc_st", "CONNECTED", c_good())
-                                } else {
-                                    draw_mod_status_pill(mut v, "rc_st", "TCP READY", c_cyan())
                                 }
                                 v.space()
                                 v.text("p", "${s.host_rcon_host_input}:${s.host_rcon_port_input}", st_mono(mut v, 11.0, c_amber()))
@@ -2645,15 +2569,15 @@ priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
             // Row 2: OpenARK patch status + Install / Repair + Verify files
             let patch_sub = if s.steam.d3d11_installed {
                 match s.steam.payload_active_version {
-                    .Some(pv) => "Loader d3d11.dll active  ·  signed payload v${pv}"
-                    .None => "Loader d3d11.dll present  ·  payload awaiting first run"
+                    .Some(pv) => "Installed  ·  version ${pv}"
+                    .None => "Installed  ·  finishes setting up the first time ARK starts"
                 }
             } else {
-                "OpenARK loader not installed in Win64"
+                "Not installed yet"
             }
             v.row("pc_patch", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
                 v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "OpenARK patch", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
+                    v.text("t", "OpenARK game fixes", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
                     v.text("d", patch_sub, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, if s.steam.d3d11_installed { c_good() } else { c_ink3() }))
                 }
                 draw_small_btn(mut v, "btn_install", "Install / Repair", true, false, .InstallOrRepairPatch)
@@ -2665,8 +2589,8 @@ priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
             let ver_sub = match s.update_staged_tag {
                 .Some(st) => "${APP_VERSION}  ·  ${st} staged (restart to apply)"
                 .None => match s.release {
-                    .Some(r) => "${APP_VERSION}  ·  Latest: ${r.tag} (${r.source})"
-                    .None => if s.update_checked { "${APP_VERSION}  (release feed offline)" } else { APP_VERSION }
+                    .Some(r) => if is_newer_release_tag(r.tag, APP_VERSION) { "${APP_VERSION}  ·  ${r.tag} is available" } else { "${APP_VERSION}  ·  up to date" }
+                    .None => if s.update_checked { "${APP_VERSION}  ·  could not check for updates" } else { APP_VERSION }
                 }
             }
             v.row("pc_ver", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
@@ -2696,7 +2620,7 @@ priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
             v.rect("pd4", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
 
             // Row 5: Companion Blood Tools (Client, Server, Studio)
-            v.col("pc_tools", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: row_st }) { mut v =>
+            if s.client_tool.found || s.server_tool.found || s.studio_tool.found { v.col("pc_tools", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: row_st }) { mut v =>
                 v.text("t", "Companion Blood tools", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
                 v.row("tool_pills", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     if s.client_tool.found {
@@ -2716,20 +2640,23 @@ priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            v.rect("pd5", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+            v.rect("pd5", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st }) }
 
             // Row 6: Uninstall OpenARK (safe 2-step confirmation)
             v.row("pc_rm", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
                 v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                     v.text("t", "Uninstall OpenARK", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    let rm_sub = if s.uninstall_confirm_armed {
+                    let rm_sub = if s.steam.ark_kind == "tiny" {
+                        "A Tiny Install is its own folder: delete that folder to remove it."
+                    } else if s.uninstall_confirm_armed {
                         "Removes managed files & restores Steam LaunchOptions."
                     } else {
                         "Puts your Steam copy of ARK back the way it was."
                     }
                     v.text("d", rm_sub, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, if s.uninstall_confirm_armed { c_warn() } else { c_ink3() }))
                 }
-                if s.uninstall_confirm_armed {
+                if s.steam.ark_kind == "tiny" {
+                } else if s.uninstall_confirm_armed {
                     draw_small_btn(mut v, "btn_rm_ok", "Confirm uninstall", false, true, .ConfirmUninstallPatch)
                     draw_small_btn(mut v, "btn_rm_no", "Cancel", false, false, .CancelUninstallPatch)
                 } else {

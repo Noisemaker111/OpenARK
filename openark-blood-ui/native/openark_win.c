@@ -32,6 +32,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+// A desktop app, not a console program: double-clicking OpenARK.exe must not open a terminal window.
+#pragma comment(linker, "/SUBSYSTEM:WINDOWS")
+#pragma comment(linker, "/ENTRY:mainCRTStartup")
+
+// Command-line flags (`--version`, `--status`, ...) still print when run from a terminal. Pipes and
+// redirects already carry handles; only a bare terminal launch needs the parent's console.
+__attribute__((constructor)) static void openark_win_attach_parent_console(void) {
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (out == NULL || out == INVALID_HANDLE_VALUE) {
+        (void)AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 static wchar_t *utf8_to_wide(const uint8_t *s, size_t len) {
     if (s == NULL || len == 0u) {
         wchar_t *empty = (wchar_t *)calloc(1u, sizeof(wchar_t));

@@ -152,7 +152,7 @@ pub fn paint_ark_backdrop(mut c: ui.canvas.Ctx, w: f32, h: f32, accent_rgb: u32,
 
     // Floating ARK Obelisk + sky beam
     let ox = w * obelisk_x
-    let oy = h * 0.26
+    let oy = std.num.max(h * 0.26, 40.0) // the spire reaches 38 above this; short art must not spill into the header
     let beam_hi = ui.Color.from_rgb(accent_rgb, 0.55)
     let beam_lo = ui.Color.from_rgb(accent_rgb, 0.0)
     c.tri(ui.canvas.Pt.new(ox - 2.0, 0.0), ui.canvas.Pt.new(ox + 2.0, 0.0), ui.canvas.Pt.new(ox + 18.0, h * 0.72), beam_lo, beam_lo, beam_hi, 0u32)

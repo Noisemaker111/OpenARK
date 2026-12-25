@@ -308,6 +308,12 @@ pub fn parse_payload_state_version(raw: str) -> Option<u64> {
     if v > 0u64 { .Some(v) } else { .None }
 }
 
+priv fn launcher_prefers_tiny(path: str) -> bool needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text(path) else { return false }
+    let bytes = std.bytes.of_str(raw)
+    try { std.json.Cursor.new(bytes.view_of()).bool_or("tiny_install", false)? } catch { std.json.Bad { .. } => false }
+}
+
 /// Read-only snapshot of Steam, ARK (`ShooterGame`), OpenARK `d3d11.dll`/payload status, and installed Workshop mods.
 pub struct SteamDetection {
     pub steam_root: Option<str>
@@ -502,6 +508,10 @@ pub fn detect_steam_install_with_override(
             }
         }
     }
+
+    // A player who switched Tiny Install on in the v0.1.x launcher keeps playing from it.
+    let prefer_tiny = tiny_dir.is_some() && local_app_data is .Some(lad) && launcher_prefers_tiny(win_join(lad, "OpenARK\\launcher.json"))
+    if prefer_tiny { full_dir = .None }
 
     let ark_dir: Option<str> = .None
     let ark_kind: str = "none"

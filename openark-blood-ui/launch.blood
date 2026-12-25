@@ -587,6 +587,24 @@ pub fn execute_blood_client_launch(
     }
 }
 
+/// Arguments for a Tiny Install (its own folder, made by the v0.1.x launcher), or `.Ok(.None)` for a
+/// normal install. Tiny runs its own `ShooterGame.exe` with `-arkstream=`; Steam only starts the full
+/// game, so a damaged Tiny record is an error instead of a Steam launch.
+pub fn tiny_launch_args(ark_dir: str, game_args: Vec<str>) -> Result<Option<Vec<str>>, str> needs { std.sys.Fs } {
+    let record = "${ark_dir}\\.ark-patcher-stream.json"
+    if !fs_path_exists(record) { return .Ok(.None) }
+    let damaged = "Your Tiny Install record is damaged: ${record}"
+    let .Some(raw) = fs_try_read_text(record) else { return .Err(damaged) }
+    let bytes = std.bytes.of_str(raw)
+    let origin = std.json.Cursor.new(bytes.view_of()).str_or("stream_origin_url", "") catch {
+        std.json.Bad { .. } => return .Err(damaged)
+    }
+    if origin.is_empty() { return .Err(damaged) }
+    let args: Vec<str> = ["-arkstream=${origin}"]
+    for a in game_args { args.push(a.clone()) }
+    .Ok(.Some(args))
+}
+
 /// Serializes both Steam and Blood ARK Client launch plans as safe JSON for `--dry-run-launch`
 /// (always uses `redacted_uri`, never logs passwords).
 pub fn format_launch_plan_json(
@@ -635,8 +653,18 @@ pub fn execute_launch_plan(
     ark_dir: Option<str>,
     dry_run: bool,
 ) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let tiny: Option<Vec<str>> = match ark_dir {
+        .Some(dir) => match tiny_launch_args(dir, plan.game_args) {
+            .Ok(args) => args
+            .Err(why) => return .Err(why)
+        }
+        .None => .None
+    }
     if dry_run {
-        return .Ok("Dry-run launch ready: ${plan.redacted_uri}")
+        return match tiny {
+            .Some(args) => .Ok("Dry-run launch ready: Tiny Install ${std.text.join(args, " ")}")
+            .None => .Ok("Dry-run launch ready: ${plan.redacted_uri}")
+        }
     }
     if plan.join_request_json is .Some(jjson) {
         if ark_dir is .Some(adir) {
@@ -651,6 +679,16 @@ pub fn execute_launch_plan(
                 if !win_move_replace(tmp_path, req_path) {
                     let _ = fs_try_remove(tmp_path)
                 }
+            }
+        }
+    }
+    if tiny is .Some(args) {
+        if ark_dir is .Some(adir) {
+            let win64 = "${adir}\\ShooterGame\\Binaries\\Win64"
+            let exe = "${win64}\\ShooterGame.exe"
+            return match win_spawn_process(exe, format_windows_cmdline(exe, args), win64, false) {
+                .Ok(_) => .Ok("Started your Tiny Install of ARK for ${plan.server_name}")
+                .Err(rc) => .Err("Could not start the Tiny Install's ShooterGame.exe (Windows error ${rc}).")
             }
         }
     }

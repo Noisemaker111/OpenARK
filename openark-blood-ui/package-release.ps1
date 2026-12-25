@@ -14,7 +14,8 @@ Never modifies Steam or `~/.xwin/splat`.
 #>
 [CmdletBinding()]
 param(
-    [string]$SourceDir = $PSScriptRoot,
+    # Empty means this script's folder: Windows PowerShell 5.1 has no $PSScriptRoot in param defaults under -File.
+    [string]$SourceDir = "",
     [string]$BuildDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-build"),
     [string]$ReleaseDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-release"),
     [switch]$SkipTests
@@ -42,6 +43,7 @@ function Assert-ZeroPersonalLeaks {
     }
 }
 
+if (-not $SourceDir) { $SourceDir = $PSScriptRoot }
 $SourceDir = (Resolve-Path $SourceDir).Path
 $backendPath = Join-Path $SourceDir "backend.blood"
 if (-not (Test-Path $backendPath)) {

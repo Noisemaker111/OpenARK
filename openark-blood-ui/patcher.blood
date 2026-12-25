@@ -518,10 +518,11 @@ pub struct SteamVdfReceiptEntry {
     pub managed_flags_applied: Vec<str>
 }
 
+/// `.ark-patcher-state.json`, in the schema the v0.1.20 launcher wrote (`installer/src/manifest.rs`):
+/// `files` and `steam_users` are objects, so installs made by either app verify and uninstall in both.
 pub struct PatchReceipt {
-    pub schema_version: u64 = 1u64
     pub version: str = APP_VERSION
-    pub payload_version: u64 = 0u64
+    pub installed_unix_secs: u64 = 0u64
     pub files: Vec<PatchReceiptFile> = []
     pub steam_users: Vec<SteamVdfReceiptEntry> = []
 }
@@ -564,31 +565,34 @@ priv fn receipt_path_in_win64(win64: str) -> str {
 priv fn encode_receipt_json(r: PatchReceipt) -> str {
     let w = std.json.Writer.with_capacity(2048u64)
     w.object { mut w =>
-        w.field_u64("schema_version", r.schema_version)
-        w.field_str("version", r.version)
-        w.field_u64("payload_version", r.payload_version)
-        w.field_array("files") { mut w =>
+        w.field_u64("schema_version", 1u64)
+        w.field_str("game", "ase")
+        w.field_object("perf") { mut w =>
+            w.field_u64("installed_unix_secs", r.installed_unix_secs)
+            w.field_str("version", r.version)
+            w.field_array("launch_flags") { mut w => w.str("-NoBattlEye") }
+        }
+        w.field_null("stream")
+        w.field_object("files") { mut w =>
             for f in r.files {
-                w.object { mut w =>
+                w.field_object(ascii_lower(f.rel_path)) { mut w =>
                     w.field_str("rel_path", f.rel_path)
                     w.field_str("sha256", f.sha256)
                     w.field_u64("bytes", f.bytes)
-                    match f.preexisting_backup {
-                        .Some(b) => w.field_str("preexisting_backup", b)
-                        .None => { w.key("preexisting_backup"); w.null() }
-                    }
+                    if f.preexisting_backup is .Some(b) { w.field_str("preexisting_backup", b) }
+                    w.field_array("owners") { mut w => w.str("perf") }
                 }
             }
         }
-        w.field_array("steam_users") { mut w =>
+        w.field_object("steam_users") { mut w =>
             for u in r.steam_users {
-                w.object { mut w =>
+                w.field_object(u.account_id) { mut w =>
                     w.field_str("account_id", u.account_id)
                     w.field_str("vdf_path", u.vdf_path)
                     w.field_str("backup_path", u.backup_path)
                     match u.original_launch_options {
                         .Some(o) => w.field_str("original_launch_options", o)
-                        .None => { w.key("original_launch_options"); w.null() }
+                        .None => w.field_null("original_launch_options")
                     }
                     w.field_array("managed_flags_applied") { mut w =>
                         for fl in u.managed_flags_applied { w.str(fl) }
@@ -603,70 +607,55 @@ priv fn encode_receipt_json(r: PatchReceipt) -> str {
 }
 
 priv fn parse_receipt_json(raw: str) -> Result<PatchReceipt, str> {
-    let bytes = std.bytes.of_str(raw)
-    let cur = std.json.Cursor.new(bytes.view_of())
-    let sv = try { cur.u64_or("schema_version", 1u64)? } catch { std.json.Bad { .. } => return .Err("Corrupted patcher receipt JSON") }
-    let ver = json_opt_str_field(cur, "version") ?? ""
-    let pver = try { cur.u64_or("payload_version", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
-
-    let files: Vec<PatchReceiptFile> = []
-    let f_opt = try { cur.opt_field("files")? } catch { std.json.Bad { .. } => .None }
-    if f_opt is .Some(fc) {
-        let ac = fc
-        loop {
-            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
-            let .Some(item) = next else { break }
-            let rel = try { item.str_or("rel_path", "")? } catch { std.json.Bad { .. } => continue }
-            let sha = json_opt_str_field(item, "sha256") ?? ""
-            let sz = try { item.u64_or("bytes", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
-            let bak = json_opt_str_field(item, "preexisting_backup")
-            if !rel.is_empty() {
-                files.push(PatchReceiptFile { rel_path: rel, sha256: sha, bytes: sz, preexisting_backup: bak })
+    try {
+        let bytes = std.bytes.of_str(raw)
+        let cur = std.json.Cursor.new(bytes.view_of())
+        let out = PatchReceipt {}
+        if cur.opt_field("perf")? is .Some(perf) {
+            if perf.kind()? == std.json.Kind.Object {
+                out.version = perf.str_or("version", "")?
+                out.installed_unix_secs = perf.u64_or("installed_unix_secs", 0u64)?
             }
         }
-    }
-
-    let users: Vec<SteamVdfReceiptEntry> = []
-    let u_opt = try { cur.opt_field("steam_users")? } catch { std.json.Bad { .. } => .None }
-    if u_opt is .Some(uc) {
-        let ac = uc
+        let fc = cur.field("files")?
         loop {
-            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
-            let .Some(item) = next else { break }
-            let acc = try { item.str_or("account_id", "")? } catch { std.json.Bad { .. } => continue }
-            let vp = json_opt_str_field(item, "vdf_path") ?? ""
-            let bp = json_opt_str_field(item, "backup_path") ?? ""
-            let orig = json_opt_str_field(item, "original_launch_options")
-            let flags: Vec<str> = []
-            let fl_opt = try { item.opt_field("managed_flags_applied")? } catch { std.json.Bad { .. } => .None }
-            if fl_opt is .Some(flc) {
-                let fac = flc
-                loop {
-                    let fnx = try { fac.next_elem()? } catch { std.json.Bad { .. } => break }
-                    let .Some(fi) = fnx else { break }
-                    let fs = try { fi.as_str()? } catch { std.json.Bad { .. } => continue }
-                    if !fs.is_empty() { flags.push(fs) }
+            let .Some(member) = fc.next_field()? else { break }
+            let item = member.value
+            let rel = item.str_or("rel_path", "")?
+            if rel.is_empty() || rel.contains("..") { return .Err("The OpenARK patch record names an unsafe file: ${rel}") }
+            out.files.push(PatchReceiptFile {
+                rel_path: rel
+                sha256: item.str_or("sha256", "")?
+                bytes: item.u64_or("bytes", 0u64)?
+                preexisting_backup: json_opt_str_field(item, "preexisting_backup")
+            })
+        }
+        if cur.opt_field("steam_users")? is .Some(users) {
+            let uc = users
+            loop {
+                let .Some(member) = uc.next_field()? else { break }
+                let item = member.value
+                let flags: Vec<str> = []
+                if item.opt_field("managed_flags_applied")? is .Some(list) {
+                    let lc = list
+                    loop {
+                        let .Some(flag) = lc.next_elem()? else { break }
+                        flags.push(flag.as_str()?)
+                    }
                 }
-            }
-            if !acc.is_empty() && !vp.is_empty() {
-                users.push(SteamVdfReceiptEntry {
-                    account_id: acc
-                    vdf_path: vp
-                    backup_path: bp
-                    original_launch_options: orig
+                out.steam_users.push(SteamVdfReceiptEntry {
+                    account_id: item.str_or("account_id", "")?
+                    vdf_path: item.str_or("vdf_path", "")?
+                    backup_path: item.str_or("backup_path", "")?
+                    original_launch_options: json_opt_str_field(item, "original_launch_options")
                     managed_flags_applied: flags
                 })
             }
         }
+        .Ok(out)
+    } catch {
+        std.json.Bad { .. } => .Err("The OpenARK patch record (.ark-patcher-state.json) is damaged.")
     }
-
-    .Ok(PatchReceipt {
-        schema_version: sv
-        version: ver
-        payload_version: pver
-        files
-        steam_users: users
-    })
 }
 
 priv fn load_receipt(win64: str) -> Result<Option<PatchReceipt>, str> needs { std.sys.Fs } {
@@ -860,16 +849,27 @@ priv fn generate_perf_config_json() -> str {
     "{\n  \"schema_version\": 1,\n  \"product\": \"client-perf\",\n  \"game\": \"ase\",\n  \"managed_by\": \"ark-patcher\",\n  \"version\": \"${APP_VERSION}\",\n  \"perf_hooks\": true,\n  \"hot_reload\": true\n}\n"
 }
 
-/// Transactionally installs or repairs OpenARK's client shim (`d3d11.dll`, payload, `ark-payload/state.json`,
-/// `ark-perf.json`, and Steam `localconfig.vdf` `-NoBattlEye`).
-/// Pre-validates every file's SHA-256 before writing, backs up preexisting non-OpenARK files as `.ark-patcher.bak`,
-/// verifies every written file on disk, and rolls back on any mid-transaction failure.
+/// `(highest_version, active_version)` from the loader's `ark-payload\state.json`; zeros when absent.
+pub fn read_loader_versions(win64: str) -> (u64, u64) needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text("${win64}\\ark-payload\\state.json") else { return (0u64, 0u64) }
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let highest = try { cur.u64_or("highest_version", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    let active = try { cur.u64_or("active_version", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    (std.num.max(highest, active), active)
+}
+
+/// Transactionally installs or repairs OpenARK's client files (`d3d11.dll`, the signed payload pair,
+/// `ark_symbols.bin`, `ark-payload/state.json`, `ark-perf.json`, Steam `-NoBattlEye`). Every file is
+/// SHA-256 checked before anything is written, a preexisting non-OpenARK file is kept as
+/// `.ark-patcher.bak`, files that already match are left alone (so repair works while ARK runs),
+/// a newer installed payload is never downgraded, and a failure rolls the whole write back.
 pub fn install_openark_patch(
     ark_dir: str,
     steam_root: Option<str>,
     payload_version: u64,
     files: Vec<PatchPayloadFile>,
-) -> Result<PatchActionSummary, str> needs { std.sys.Fs, WinHostSys } {
+) -> Result<PatchActionSummary, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
     if files.len() == 0u64 {
         return .Err("No patch files provided to install.")
     }
@@ -894,20 +894,15 @@ pub fn install_openark_patch(
         }
     }
 
+    let (highest, active) = read_loader_versions(win64)
+    if payload_version > 0u64 && highest > payload_version {
+        return .Err("A newer OpenARK patch (v${highest}) is already installed; kept it.")
+    }
+
     let receipt = match load_receipt(win64) {
         .Ok(.Some(r)) => r
         .Ok(.None) => PatchReceipt {}
         .Err(e) => return .Err(e)
-    }
-
-    // Preserve prior active payload version as rollback target in state.json.
-    let prev_ver: u64 = 0u64
-    if fs_try_read_text("${win64}\\ark-payload\\state.json") is .Some(old_state_raw) {
-        if !old_state_raw.is_empty() {
-            if parse_payload_state_version(old_state_raw) is .Some(v) {
-                if v != payload_version { prev_ver = v }
-            }
-        }
     }
 
     // Assemble complete list of files to write (payloads + generated state.json + ark-perf.json).
@@ -921,20 +916,16 @@ pub fn install_openark_patch(
             expected_sha256: pf.expected_sha256.clone()
         })
     }
-    if payload_version > 0u64 {
-        let st_str = generate_loader_state_json(payload_version, prev_ver)
-        let st_bytes = std.bytes.of_str(st_str)
+    if payload_version > 0u64 && payload_version != active {
         stage_list.push(PatchPayloadFile {
             rel_path: "ark-payload/state.json"
-            data: st_bytes
+            data: std.bytes.of_str(generate_loader_state_json(payload_version, active))
             expected_sha256: ""
         })
     }
-    let perf_str = generate_perf_config_json()
-    let perf_bytes = std.bytes.of_str(perf_str)
     stage_list.push(PatchPayloadFile {
         rel_path: PERF_CONFIG_FILE
-        data: perf_bytes
+        data: std.bytes.of_str(generate_perf_config_json())
         expected_sha256: ""
     })
 
@@ -946,45 +937,44 @@ pub fn install_openark_patch(
         let dest = "${win64}\\${rel_win}"
         let existing_idx = find_receipt_file_idx(receipt.files, item.rel_path)
         let existed_before = fs_path_exists(dest)
+        let want = sha256_bytes_hex(item.data.view_of())
+        let same = existed_before && (sha256_file_hex(dest) is .Ok(pair) && pair.0 == want)
         let preexisting_bak: Option<str> = match existing_idx {
             .Some(ei) => receipt.files[ei].preexisting_backup.clone()
             .None => .None
         }
         let created_bak: Option<str> = .None
 
-        // Backup preexisting non-OpenARK file before overwriting
-        if existing_idx.is_none() && existed_before {
-            let bak_rel = "${item.rel_path}.ark-patcher.bak"
-            let bak_full = "${win64}\\${bak_rel.replace("/", "\\")}"
-            if !fs_path_exists(bak_full) {
-                let copied = try { std.sys.Fs.copy_file(dest, bak_full)?; true } catch { std.sys.IoError { .. } => false }
-                if !copied {
-                    rollback_tx(rollback_log)
-                    return .Err("Failed backing up preexisting ${dest}; rolled back.")
+        if !same {
+            // Backup preexisting non-OpenARK file before overwriting
+            if existing_idx.is_none() && existed_before {
+                let bak_rel = "${item.rel_path}.ark-patcher.bak"
+                let bak_full = "${win64}\\${bak_rel.replace("/", "\\")}"
+                if !fs_path_exists(bak_full) {
+                    let copied = try { std.sys.Fs.copy_file(dest, bak_full)?; true } catch { std.sys.IoError { .. } => false }
+                    if !copied {
+                        rollback_tx(rollback_log)
+                        return .Err("Failed backing up preexisting ${dest}; rolled back.")
+                    }
+                    created_bak = .Some(bak_full)
                 }
-                created_bak = .Some(bak_full)
+                preexisting_bak = .Some(bak_rel)
             }
-            preexisting_bak = .Some(bak_rel)
-        }
-
-        let want_opt: Option<str> = if item.expected_sha256.is_empty() { .None } else { .Some(item.expected_sha256.clone()) }
-        let wrote_hash = match atomic_write_verified(dest, item.data.view_of(), want_opt) {
-            .Ok(h) => h
-            .Err(e) => {
+            if atomic_write_verified(dest, item.data.view_of(), .Some(want.clone())) is .Err(e) {
                 rollback_tx(rollback_log)
                 return .Err("${e} (rolled back)")
             }
+            rollback_log.push(TxRollbackItem {
+                full_path: dest
+                created_backup_path: created_bak
+                existed_before
+            })
+            files_written += 1u64
         }
-        rollback_log.push(TxRollbackItem {
-            full_path: dest
-            created_backup_path: created_bak
-            existed_before
-        })
-        files_written += 1u64
 
         let rec_entry = PatchReceiptFile {
             rel_path: item.rel_path.replace("\\", "/")
-            sha256: wrote_hash
+            sha256: want
             bytes: item.data.len()
             preexisting_backup: preexisting_bak
         }
@@ -995,9 +985,7 @@ pub fn install_openark_patch(
     }
 
     receipt.version = APP_VERSION
-    if payload_version > 0u64 {
-        receipt.payload_version = payload_version
-    }
+    receipt.installed_unix_secs = (std.time.wall_ns() / 1_000_000_000i64).to_u64()
 
     let vdfs_updated = match sync_vdfs_for_receipt(steam_root, ["-NoBattlEye"], mut receipt) {
         .Ok(n) => n
@@ -1007,8 +995,7 @@ pub fn install_openark_patch(
         }
     }
 
-    let receipt_json = encode_receipt_json(receipt)
-    let rbytes = std.bytes.of_str(receipt_json)
+    let rbytes = std.bytes.of_str(encode_receipt_json(receipt))
     match atomic_write_verified(receipt_path_in_win64(win64), rbytes.view_of(), .None) {
         .Ok(_) => {}
         .Err(e) => {
@@ -1017,17 +1004,19 @@ pub fn install_openark_patch(
         }
     }
 
+    let (_, now_active) = read_loader_versions(win64)
     .Ok(PatchActionSummary {
         files_written
         files_removed: 0u64
         files_restored: 0u64
         vdfs_updated
-        payload_version: receipt.payload_version
-        message: "Installed OpenARK (${files_written} files verified, ${vdfs_updated} Steam config updated)."
+        payload_version: now_active
+        message: "Installed OpenARK (${files_written} files written, ${vdfs_updated} Steam config updated)."
     })
 }
 
-/// Verifies every managed file in `.ark-patcher-state.json` against its recorded SHA-256 and byte length.
+/// Checks the loader, the payload `state.json` points at (against its signed manifest's SHA-256) and,
+/// when this PC has a patch record, every file in it. Works for Tiny Install, which keeps its own record.
 pub fn verify_openark_patch(ark_dir: str) -> VerifyReport needs { std.sys.Fs } {
     let issues: Vec<str> = []
     let win64 = match validate_ark_dir(ark_dir) {
@@ -1038,56 +1027,78 @@ pub fn verify_openark_patch(ark_dir: str) -> VerifyReport needs { std.sys.Fs } {
         }
     }
     let receipt = match load_receipt(win64) {
-        .Ok(.Some(r)) => r
-        .Ok(.None) => {
-            let has_d3d = fs_path_exists("${win64}\\d3d11.dll")
-            if has_d3d {
-                issues.push("d3d11.dll exists without an OpenARK receipt; run Install / Repair to manage it cleanly.")
-            } else {
-                issues.push("OpenARK patch is not installed in ${win64}.")
-            }
-            return VerifyReport { ok: false, installed: false, checked_files: 0u64, payload_version: .None, issues }
-        }
+        .Ok(r) => r
         .Err(e) => {
             issues.push(e)
             return VerifyReport { ok: false, installed: true, checked_files: 0u64, payload_version: .None, issues }
         }
     }
+    if !fs_path_exists("${win64}\\d3d11.dll") {
+        issues.push("OpenARK is not installed in ${win64}.")
+        return VerifyReport { ok: false, installed: false, checked_files: 0u64, payload_version: .None, issues }
+    }
 
+    let (_, active) = read_loader_versions(win64)
     let checked: u64 = 0u64
-    for rf in receipt.files {
-        let full = "${win64}\\${rf.rel_path.replace("/", "\\")}"
-        if !fs_path_exists(full) {
-            issues.push("Missing managed file: ${rf.rel_path}")
-            continue
-        }
-        match sha256_file_hex(full) {
-            .Ok(pair) => {
+    match receipt {
+        .Some(rec) => {
+            for rf in rec.files {
+                let full = "${win64}\\${rf.rel_path.replace("/", "\\")}"
+                if !fs_path_exists(full) {
+                    // An older payload the loader replaced and cleaned up is not damage.
+                    let retired = rf.rel_path.starts_with("ark-payload/payload-v") && !rf.rel_path.starts_with("ark-payload/payload-v${active}.")
+                    if !retired { issues.push("Missing file: ${rf.rel_path}") }
+                    continue
+                }
                 checked += 1u64
-                if pair.0 != ascii_lower(rf.sha256) {
-                    issues.push("Modified file (SHA-256 mismatch): ${rf.rel_path}")
-                } else if pair.1 != rf.bytes {
-                    issues.push("Size mismatch for ${rf.rel_path} (expected ${rf.bytes} B, got ${pair.1} B)")
+                // The running loader rewrites these when it takes a signed update.
+                let low = ascii_lower(rf.rel_path)
+                if low == "ark-payload/state.json" || low == "ark_symbols.bin" { continue }
+                match sha256_file_hex(full) {
+                    .Ok(pair) => {
+                        if pair.0 != ascii_lower(rf.sha256) {
+                            issues.push("Changed file: ${rf.rel_path}")
+                        }
+                    }
+                    .Err(e) => issues.push(e)
                 }
             }
-            .Err(e) => issues.push(e)
+        }
+        .None => {
+            checked = if active > 0u64 { 3u64 } else { 1u64 }
         }
     }
 
-    let pver: Option<u64> = if receipt.payload_version > 0u64 { .Some(receipt.payload_version) } else { .None }
+    if active > 0u64 {
+        let dll = "${win64}\\ark-payload\\payload-v${active}.dll"
+        let manifest = "${win64}\\ark-payload\\payload-v${active}.manifest.json"
+        if !payload_pair_matches(dll, manifest) {
+            issues.push("Payload v${active} is missing or does not match its signed manifest.")
+        }
+    }
+
     VerifyReport {
         ok: issues.len() == 0u64
         installed: true
         checked_files: checked
-        payload_version: pver
+        payload_version: if active > 0u64 { .Some(active) } else { .None }
         issues
     }
 }
 
+/// True when `manifest`'s `sha256` is the hash of `dll`. The loader checks the Ed25519 signature.
+pub fn payload_pair_matches(dll: str, manifest: str) -> bool needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text(manifest) else { return false }
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let want = cur.str_or("sha256", "") catch { std.json.Bad { .. } => return false }
+    !want.is_empty() && (sha256_file_hex(dll) is .Ok(pair) && pair.0 == ascii_lower(want))
+}
+
 /// Safely uninstalls OpenARK from `ark_dir`:
-/// - Deletes ONLY receipt-tracked files
+/// - Deletes receipt-tracked files and what the loader added to `ark-payload`
 /// - Restores any preexisting `.ark-patcher.bak` files back to their original names
-/// - Prunes strictly empty `ark-payload` directory
+/// - Prunes a strictly empty `ark-payload` directory
 /// - Restores Steam `localconfig.vdf` `LaunchOptions` (preserving all user flags verbatim)
 /// - Removes `.ark-patcher-state.json`.
 pub fn uninstall_openark_patch(
@@ -1100,7 +1111,12 @@ pub fn uninstall_openark_patch(
     }
     let receipt = match load_receipt(win64) {
         .Ok(.Some(r)) => r
-        .Ok(.None) => return .Err("No OpenARK patch receipt found in ${win64}; nothing to uninstall.")
+        .Ok(.None) => {
+            if fs_path_exists("${ark_dir}\\.ark-patcher-stream.json") {
+                return .Err("This is a Tiny Install in its own folder; your Steam copy of ARK was never changed. Delete ${ark_dir} to remove it.")
+            }
+            return .Err("OpenARK has no install record in ${win64}; nothing to uninstall.")
+        }
         .Err(e) => return .Err(e)
     }
 
@@ -1127,8 +1143,18 @@ pub fn uninstall_openark_patch(
         }
     }
 
+    // What the loader created after install: newer payloads, run copies, its state and logs.
+    let payload_dir = "${win64}\\ark-payload"
+    let entries = try { std.sys.Fs.list(payload_dir)? } catch { std.sys.IoError { .. } => [] }
+    for ent in entries {
+        let low = ascii_lower(ent.name)
+        let ours = low.starts_with("payload-v") || low.starts_with("run-v") || low.starts_with("ark_symbols") || low == "state.json" || low == "last-error.json" || low == "swap-now.txt"
+        if ours && fs_try_remove("${payload_dir}\\${ent.name}") {
+            files_removed += 1u64
+        }
+    }
     // Prune strictly empty ark-payload folder if present (RemoveDirectoryW refuses non-empty dirs).
-    let _ = win_remove_empty_dir("${win64}\\ark-payload")
+    let _ = win_remove_empty_dir(payload_dir)
 
     let vdfs_updated = match sync_vdfs_for_receipt(steam_root, [], mut receipt) {
         .Ok(n) => n

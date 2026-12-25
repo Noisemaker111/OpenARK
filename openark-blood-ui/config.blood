@@ -347,6 +347,61 @@ pub fn AppConfig.clone_cfg(cfg: AppConfig) -> AppConfig {
     }
 }
 
+/// The nine in-game switches as the game reads them (`helpers/ark-contracts/src/client_options.rs`):
+/// `%LOCALAPPDATA%\OpenARK\options.txt` lists the labels that are OFF. Same order as `SETTINGS`.
+pub const GAME_OPTION_LABELS: [str; 9] = ["FPS fixes", "Graphics fixes", "Faster loading", "Server browser fixes", "Dino collision", "Arrow registration", "Building fixes", "Skip splash screen", "Mod download panel"]
+
+/// `OPENARK_OPTIONS_PATH` override (tests) or `%LOCALAPPDATA%\OpenARK\options.txt`.
+pub fn resolve_game_options_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_OPTIONS_PATH") is .Some(p) {
+        let trimmed = p.trim()
+        if !trimmed.is_empty() { return .Some(trimmed) }
+    }
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(lad) {
+        let trimmed = lad.trim()
+        if !trimmed.is_empty() { return .Some("${trimmed}\\OpenARK\\options.txt") }
+    }
+    .None
+}
+
+/// Switch states as written in `options.txt`: a listed label is off, everything else is on.
+pub fn parse_game_options(raw: str) -> [bool; 9] {
+    let on: [bool; 9] = [true, true, true, true, true, true, true, true, true]
+    for line in raw.lines() {
+        for i in 0..9u64 {
+            if line.trim() == GAME_OPTION_LABELS[i] { on[i] = false }
+        }
+    }
+    on
+}
+
+/// `options.txt` for `toggles`, keeping lines this app does not own (the in-game "Live updates" choice).
+pub fn encode_game_options(previous: str, toggles: [bool; 9]) -> str {
+    let out = ""
+    for line in previous.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let ours = for i in 0..9u64 {
+            if t == GAME_OPTION_LABELS[i] { break true }
+        } else { false }
+        if !ours {
+            out.push(t)
+            out.push("\n")
+        }
+    }
+    for i in 0..9u64 {
+        if !toggles[i] {
+            out.push(GAME_OPTION_LABELS[i])
+            out.push("\n")
+        }
+    }
+    out
+}
+
+pub fn save_game_options_to(path: str, toggles: [bool; 9]) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(path, encode_game_options(fs_try_read_text(path) ?? "", toggles))
+}
+
 /// Resolves config file path: `OPENARK_CONFIG_PATH` override (tests) or `%LOCALAPPDATA%\OpenARK\config.json`.
 pub fn resolve_config_path() -> Option<str> needs { std.sys.Env } {
     if std.sys.Env.var("OPENARK_CONFIG_PATH") is .Some(p) {

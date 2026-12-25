@@ -1,0 +1,161 @@
+namespace openark_ui
+
+/// The signed client bundle a release publishes on its `payload-vX.Y.Z` entry:
+/// `openark-bundle-v<code>.zip` holding `d3d11.dll`, `ark_symbols.bin` and the signed payload pair.
+pub struct ClientBundle {
+    pub code: u64
+    pub url: str
+    pub sha256: str
+    pub size: u64
+}
+
+priv fn bundle_code_of(name: str) -> u64 {
+    let prefix = "openark-bundle-v"
+    if !name.starts_with(prefix) || !name.ends_with(".zip") { return 0u64 }
+    let digits = name[prefix.len()..(name.len() - 4u64)].clone()
+    try { std.num.parse_u64(digits)? } catch {
+        std.Malformed { .. } => 0u64
+        std.Overflow { .. } => 0u64
+    }
+}
+
+/// Highest bundle on any published release, only when GitHub reports its SHA-256 digest.
+pub fn parse_client_bundle(body: str) -> Option<ClientBundle> {
+    try {
+        let bytes = std.bytes.of_str(body)
+        let releases = std.json.Cursor.new(bytes.view_of())
+        let best: Option<ClientBundle> = .None
+        let best_code: u64 = 0u64
+        loop {
+            let .Some(rel) = releases.next_elem()? else { break }
+            if rel.bool_or("draft", true)? { continue }
+            let .Some(list) = rel.opt_field("assets")? else { continue }
+            let assets = list
+            loop {
+                let .Some(asset) = assets.next_elem()? else { break }
+                let code = bundle_code_of(asset.str_or("name", "")?)
+                let digest = json_opt_str_field(asset, "digest") ?? ""
+                if code <= best_code || !digest.starts_with("sha256:") { continue }
+                best_code = code
+                best = .Some(ClientBundle {
+                    code
+                    url: asset.str_or("browser_download_url", "")?
+                    sha256: digest[7..digest.len()].clone()
+                    size: asset.u64_or("size", 0u64)?
+                })
+            }
+        }
+        best
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+pub fn fetch_client_bundle() -> Option<ClientBundle> needs { WinHostSys } {
+    let headers = "Accept: application/vnd.github+json\r\n"
+    match win_https_request(HttpRequest { method: "GET", url: GITHUB_BUNDLE_API, headers, body: "", timeout_ms: 8000u32, max_bytes: 4194304u64 }) {
+        .Some(reply) if reply.status == 200u64 => parse_client_bundle(reply.body)
+        _ => .None
+    }
+}
+
+priv fn bundle_entry(archive: zip.Archive, name: str) -> Result<PatchPayloadFile, str> {
+    try {
+        .Ok(PatchPayloadFile { rel_path: name.clone(), data: archive.bytes(name, zip.Options.default())?, expected_sha256: "" })
+    } catch {
+        _ => .Err("The downloaded OpenARK files are incomplete (${name}).")
+    }
+}
+
+/// Unpacks a verified bundle zip into the files to write under `Win64`, payload pair checked first.
+pub fn bundle_files(data: [u8], code: u64) -> Result<Vec<PatchPayloadFile>, str> {
+    let archive = try { zip.Archive.from_bytes(data)? } catch {
+        _ => return .Err("The downloaded OpenARK files are not a valid zip.")
+    }
+    let out: Vec<PatchPayloadFile> = []
+    for name in ["d3d11.dll", "ark_symbols.bin", "payload-v${code}.dll", "payload-v${code}.manifest.json"] {
+        match bundle_entry(archive, name) {
+            .Ok(file) => {
+                if name.starts_with("payload-v") { file.rel_path = "ark-payload/${name}" }
+                out.push(move file)
+            }
+            .Err(e) => return .Err(e)
+        }
+    }
+    let manifest = out[3].data.view_of()
+    let want = std.json.Cursor.new(manifest).str_or("sha256", "") catch {
+        std.json.Bad { .. } => return .Err("The downloaded payload manifest is damaged.")
+    }
+    if want.is_empty() || sha256_bytes_hex(out[2].data.view_of()) != ascii_lower(want) {
+        return .Err("The downloaded payload does not match its signed manifest.")
+    }
+    .Ok(out)
+}
+
+priv fn already_current(move message: str, payload_version: u64) -> PatchActionSummary {
+    PatchActionSummary { files_written: 0u64, files_removed: 0u64, files_restored: 0u64, vdfs_updated: 0u64, payload_version, message }
+}
+
+/// Fetches the newest bundle and installs it: the Settings button and `--install-fixes` both run this.
+pub fn install_latest_fixes(ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>)
+    -> Result<PatchActionSummary, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let .Some(bundle) = fetch_client_bundle() else {
+        return .Err("Could not reach the OpenARK release feed. Check your connection and try again.")
+    }
+    let download_dir = match local_app_data {
+        .Some(lad) => "${lad}\\OpenARK\\downloads"
+        .None => "${ark_dir}\\OpenARK-downloads"
+    }
+    install_client_fixes(ark_dir, steam_root, bundle, download_dir)
+}
+
+/// Install / Repair: brings `ark_dir` to the newest published client fixes. Downloads nothing when the
+/// installed files are at least as new and check out. A Tiny Install keeps its own record, so only its
+/// files are written (no Steam launch options).
+pub fn install_client_fixes(
+    ark_dir: str,
+    steam_root: Option<str>,
+    bundle: ClientBundle,
+    download_dir: str,
+) -> Result<PatchActionSummary, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let win64 = match validate_ark_dir(ark_dir) {
+        .Ok(w) => w
+        .Err(e) => return .Err(e)
+    }
+    let tiny = fs_try_read_text("${ark_dir}\\.ark-patcher-stream.json").is_some()
+    let recorded = fs_try_read_text("${win64}\\${PATCHER_RECEIPT_FILE}").is_some()
+    let (highest, _) = read_loader_versions(win64)
+    if (tiny || recorded) && highest >= bundle.code && verify_openark_patch(ark_dir).ok {
+        return .Ok(already_current("OpenARK v${highest} is installed and its files check out.", highest))
+    }
+
+    let zip_path = "${download_dir}\\openark-bundle-v${bundle.code}.zip"
+    if download_verified_asset(bundle.url, zip_path, bundle.sha256, MAX_RELEASE_ASSET_BYTES, 60000u32) is .Err(e) {
+        return .Err(e)
+    }
+    let data = try { std.sys.Fs.read(zip_path)? } catch { std.sys.IoError { .. } => return .Err("Could not read ${zip_path}.") }
+    let _ = fs_try_remove(zip_path)
+    let files = match bundle_files(data.view_of(), bundle.code) {
+        .Ok(f) => move f
+        .Err(e) => return .Err(e)
+    }
+
+    if tiny {
+        for file in files {
+            let dest = "${win64}\\${file.rel_path.replace("/", "\\")}"
+            // Keep a newer payload the game already took; restore only what is missing.
+            if highest > bundle.code && fs_try_read_text(dest).is_some() { continue }
+            if atomic_write_verified(dest, file.data.view_of(), .None) is .Err(e) { return .Err(e) }
+        }
+        return .Ok(already_current("Repaired the Tiny Install's OpenARK files.", std.num.max(highest, bundle.code)))
+    }
+    if highest > bundle.code {
+        let loader: Vec<PatchPayloadFile> = []
+        for file in move files {
+            if file.rel_path == "d3d11.dll" { loader.push(move file) }
+        }
+        return install_openark_patch(ark_dir, steam_root, 0u64, loader)
+    }
+    install_openark_patch(ark_dir, steam_root, bundle.code, files)
+}

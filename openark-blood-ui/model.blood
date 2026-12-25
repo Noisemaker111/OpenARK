@@ -427,6 +427,7 @@ pub struct AppState {
     pub studio_tool: DetectedTool = DetectedTool {}
     pub config: AppConfig = AppConfig {}
     pub config_dirty: bool = false
+    pub game_options_dirty: bool = false
     pub user_servers: UserServersStore = UserServersStore {}
     pub user_servers_dirty: bool = false
     pub hosts_store: HostPresetsStore = HostPresetsStore {}
@@ -3067,6 +3068,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.toggles[i] = !s.toggles[i]
                 s.config.toggles[i] = s.toggles[i]
                 s.config_dirty = true
+                s.game_options_dirty = true
             }
         }
         .CheckUpdates => {
@@ -3086,33 +3088,29 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.status_kind = 4u64
             s.banner_is_error = false
         }
-        .BrowseArkFolder => {
-            s.browse_folder_requested = true
-        }
+        .BrowseArkFolder => { s.browse_folder_requested = true }
         .InstallOrRepairPatch => {
             s.uninstall_confirm_armed = false
             s.patch_install_requested = true
-            s.banner_text = "Staging & verifying OpenARK patch files..."
+            s.banner_text = "Checking and installing OpenARK's game files..."
             s.banner_is_error = false
             s.status_kind = 10u64
         }
         .VerifyPatchFiles => {
             s.uninstall_confirm_armed = false
             s.patch_verify_requested = true
-            s.banner_text = "Verifying OpenARK SHA-256 checksums..."
+            s.banner_text = "Checking OpenARK's game files..."
             s.banner_is_error = false
             s.status_kind = 10u64
         }
         .RequestUninstallPatch => {
             s.uninstall_confirm_armed = true
         }
-        .CancelUninstallPatch => {
-            s.uninstall_confirm_armed = false
-        }
+        .CancelUninstallPatch => { s.uninstall_confirm_armed = false }
         .ConfirmUninstallPatch => {
             s.uninstall_confirm_armed = false
             s.patch_uninstall_requested = true
-            s.banner_text = "Removing OpenARK patch and restoring Steam LaunchOptions..."
+            s.banner_text = "Removing OpenARK and restoring your Steam launch options..."
             s.banner_is_error = false
             s.status_kind = 10u64
         }

@@ -45,7 +45,7 @@ priv fn packed_text(bytes: Vec<u8>, at: u32, len: u32) -> str {
     let from = at.to_u64()
     let end = from + len.to_u64()
     if len == 0u32 || end > bytes.len() { return "" }
-    std.text.from_utf8_slice(bytes.items.slice_u8(from, end)) catch { std.Malformed { .. } => "" }
+    std.text.from_utf8_slice(bytes.items.slice_u8(from, end)) catch { std.Malformed { .. } => "<invalid utf-8>" }
 }
 
 /// Whether node `j` sits anywhere under `outer` (a card's title is several levels down).
