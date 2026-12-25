@@ -362,3 +362,11 @@ pub fn parse_ue_bool(raw: str) -> bool {
         .None => false
     }
 }
+
+/// The class a script's text names. A path that names a Blueprint gives its GeneratedClass, `<name>_C`.
+/// @derived ShooterGameServer.pdb UVictoryCore::StringReferenceToClass (0x12a0ef0)
+pub fn ArkNativeHost.class_from_reference(host: ArkNativeHost, raw: str) -> Option<str> {
+    let .Some(named) = host.normalize_class_reference(raw) else { return .None }
+    let generated = "${named}_C"
+    if host.memory.classes.contains(ascii_lower(generated)) { .Some(generated) } else { .Some(named) }
+}

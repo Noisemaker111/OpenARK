@@ -726,7 +726,7 @@ pub fn call_world_ops_thunk(
             .Some(.Bool(ok))
         }
         "stringreferencetoclass" | "bploadclass" => {
-            .Some(.Class(host.normalize_class_reference(arg_at(args, 0).as_str_value())))
+            .Some(.Class(host.class_from_reference(arg_at(args, 0).as_str_value())))
         }
         "classtostringreference" => {
             let path = match arg_at(args, 0) {

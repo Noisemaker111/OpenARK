@@ -76,6 +76,10 @@ priv fn ArkServer.want_worn_buffs(mut srv: ArkServer, pi: u64, viewer: u64, mut 
         let package = srv.environment.worn_buffs[g].1.clone()
         srv.want_buff(pi, viewer, package, "WornBuff_${kind}", mut out)
     }
+    for b in 0..srv.spawn_buffs.len() {
+        let package = srv.spawn_buffs[b].clone()
+        srv.want_buff(pi, viewer, package.clone(), "SpawnBuff_${class_name_of(package)}", mut out)
+    }
     let eaten = srv.food_buff_packages(viewer)
     for i in 0..eaten.len() {
         let package = eaten[i].clone()

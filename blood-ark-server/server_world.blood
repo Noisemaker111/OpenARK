@@ -191,6 +191,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.restore_depleted_nodes(depleted_nodes_from_save(parsed))
     srv.restore_ground_eggs()
     srv.load_cryo_pods(parsed)
+    srv.load_sleeper_pitches(parsed)
     srv.world_save = .Some(move parsed)
     // Snap walking actors to current collision ground height if terrain is loaded
     for i in 0..srv.actors.len() {
@@ -200,11 +201,6 @@ pub fn ArkServer.load_world_from_save_file(
             if srv.actors.pz[i] < gz {
                 srv.actors.pz[i] = gz
             }
-        }
-    }
-    for i in 0..srv.actors.len() {
-        if srv.is_sleeper(i) {
-            srv.actors.pz[i] += SLEEPER_LIFT
         }
     }
     .Some(HydratedWorldState {

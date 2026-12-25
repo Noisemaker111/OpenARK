@@ -139,6 +139,10 @@ pub struct ArkServer {
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
     pub mod_actors: Vec<ModActor>
+    /// Buffs the mods' own scripts put on every survivor who spawns, by package.
+    pub spawn_buffs: Vec<str>
+    /// Saved pitch of every survivor not woken yet, by actor row.
+    pub sleeper_pitch: Map<u64, f32>
     pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
@@ -393,6 +397,8 @@ pub fn ArkServer.new(
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
         mod_actors: Vec.new<ModActor>(),
+        spawn_buffs: Vec.new<str>(),
+        sleeper_pitch: Map.new<u64, f32>(),
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,

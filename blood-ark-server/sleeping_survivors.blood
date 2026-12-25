@@ -7,6 +7,57 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) FindGoodSpot, SetActorLocation Z + 1
 pub const SLEEPER_LIFT: f32 = 1.0f32
 
+/// The survivor's mesh hangs this far down its capsule's axis, and its capsule is this tall.
+/// @derived ShooterGame/Content PlayerPawnTest CharacterMesh0 RelativeLocation.Z -88.02314, CollisionCylinder CapsuleHalfHeight 86
+priv const PAWN_MESH_DROP: f32 = 88.02314f32
+priv const PAWN_HALF_HEIGHT: f32 = 86.0f32
+/// @derived ShooterGame/Content PlayerPawnTest CollisionCylinder CapsuleRadius 45
+priv const PAWN_RADIUS: f32 = 45.0f32
+
+/// A walking capsule floats this far off its floor; outside the band it is put in the middle.
+/// @derived UE4.5 UCharacterMovementComponent::AdjustFloorHeight MIN_FLOOR_DIST 1.9, MAX_FLOOR_DIST 2.4
+priv const FLOOR_GAP_MIN: f32 = 1.9f32
+priv const FLOOR_GAP_MAX: f32 = 2.4f32
+
+/// How far below the body's feet the ground is looked for.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) LineTraceSingle to Z - 120
+priv const WAKE_TRACE: f32 = 120.0f32
+
+/// Keeps how far each saved survivor's body leans.
+/// @derived ShooterGameServer.pdb UWorld::SaveToFile actor rotation
+fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
+    srv.sleeper_pitch.clear()
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] != KIND_PLAYER || srv.gameplay.save_object_index[i] < 0i64 { continue }
+        let at = srv.gameplay.save_object_index[i].to_u64()
+        if at < save.objects.len() && save.objects[at].location is .Some(l) { let _ = srv.sleeper_pitch.insert(i, l.pitch) }
+    }
+}
+
+/// Stands a returning survivor up: over the feet of the body, on the ground below them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) mesh location into DoFindGoodSpot (0x004cedb0), ground + 1, half height, SetActorLocation Z + 1
+fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
+    let .Some(pitch) = srv.sleeper_pitch.remove(ai) else { return }
+    let lean = pitch * (std.f32.PI / 180.0f32)
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let back = PAWN_MESH_DROP * std.f32.sin(lean)
+    let feet = Vec3.new(
+        srv.actors.px[ai] + back * std.f32.cos(yaw),
+        srv.actors.py[ai] + back * std.f32.sin(yaw),
+        srv.actors.pz[ai] - PAWN_MESH_DROP * std.f32.cos(lean),
+    )
+    srv.actors.px[ai] = feet.x
+    srv.actors.py[ai] = feet.y
+    let .Some(hit) = srv.collision.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) else {
+        srv.actors.pz[ai] = feet.z + 1.0f32 + PAWN_HALF_HEIGHT + 1.0f32
+        return
+    }
+    // The capsule's round end meets a slope before its lowest point would.
+    let touching = hit.impact_point.z + PAWN_HALF_HEIGHT + PAWN_RADIUS * (1.0f32 / std.f32.max(hit.normal.z, 0.01f32) - 1.0f32)
+    let gap = hit.impact_point.z + 1.0f32 + PAWN_HALF_HEIGHT + 1.0f32 - touching
+    srv.actors.pz[ai] = touching + (if gap < FLOOR_GAP_MIN || gap > FLOOR_GAP_MAX { CHARACTER_FLOOR_DIST } else { gap })
+}
+
 /// Whether actor `ai` is a living survivor nobody is playing.
 /// @derived ShooterGameServer.pdb AShooterCharacter::SetSleeping (0x00b2c0c0) on AShooterGameMode::Logout
 fn ArkServer.is_sleeper(srv: ArkServer, ai: u64) -> bool {
@@ -68,7 +119,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
         layout: move layout,
     })
     let spawn = ActorSpawnHeader.dynamic(
-        guid, srv.sleeper_archetype(ai), Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]),
+        guid, srv.sleeper_archetype(ai), Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + SLEEPER_LIFT),
         Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
     )
     let ch = ActorChannel.new(srv.take_channel(pi), guid, srv.layout_char)

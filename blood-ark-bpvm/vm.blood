@@ -2149,7 +2149,7 @@ priv fn eval_node(
             let ct = node.fast_u8
             let val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
             if ct == CAST_OBJECT_TO_BOOL {
-                .Bool(val.as_object().is_some())
+                .Bool(match val { .Class(c) => c.is_some(), other => other.as_object().is_some() }) // a UClass is an object too
             } else if ct == CAST_INTERFACE_TO_BOOL {
                 match val {
                     .Interface { object, .. } => .Bool(object.is_some())

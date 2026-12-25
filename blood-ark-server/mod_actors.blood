@@ -9,6 +9,10 @@ priv const MOD_SINGLETON_AT: Vec3 = Vec3 { x: 2.0f32, y: 1.0f32, z: 5.0f32 }
 /// Longest a mod's start-up delays are followed.
 priv const MOD_START_SECONDS: i32 = 30i32
 
+/// How long a mod's script gets to act on a survivor who just spawned.
+/// @derived SPlusGlobalActor_C.ExecuteUbergraph_SPlusGlobalActor: K2_SetTimer(ApplyGlobalBuffEvent, 2.0)
+priv const SPAWN_BUFF_SECONDS: i32 = 5i32
+
 /// One such actor.
 pub struct ModActor {
     pub guid: NetworkGuid
@@ -66,6 +70,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     }
     if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
     let .Some(raw) = read_cooked_package(roots, package) else { return }
+    srv.learn_spawn_buffs(roots, mut rt, class, raw)
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
     for i in 0..pkg.imports.len() {
         let index = -1i32 - i.to_i64().to_i32()
@@ -79,6 +84,70 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         let .Some(at) = made else { continue }
         let spawned = import_package_path(pkg, index)
         if read_cooked_class_bool(roots, spawned, "bReplicates") == .Some(true) { srv.add_mod_actor(spawned, at) }
+    }
+}
+
+/// Every `/Game/` class path written out in a package's script, as its package.
+/// @derived ShooterGameServer.pdb UVictoryCore::StringReferenceToClass
+priv fn script_class_paths(raw: Vec<u8>) -> Vec<str> {
+    let paths = Vec.new<str>()
+    let from = 0u64
+    for k in 0u64..raw.len() {
+        let c = raw[k]
+        if c < 0x21u8 || c >= 0x7fu8 {
+            if k > from + 6u64 && raw[from] == 0x2fu8 {
+                let path: str = std.text.from_utf8_lossy(raw[from..k])
+                if path.starts_with("/Game/") {
+                    let package: str = package_of_class_path(path)
+                    if package.len() < path.len() { paths.push(package) }
+                }
+            }
+            from = k + 1u64
+        }
+    }
+    paths
+}
+
+/// Spawns a survivor in the singleton's runtime and keeps the buffs its script puts on them: every
+/// survivor who joins gets the same.
+/// @derived ShooterGameServer.pdb AShooterGameMode::OnShooterCharacterSpawned
+priv fn ArkServer.learn_spawn_buffs(mut srv: ArkServer, roots: ArkMapRoots, mut rt: ServerBpRuntime, class: str, raw: Vec<u8>) needs { std.sys.Fs } {
+    let mode = rt.host.singleton_game_mode
+    let paths = script_class_paths(raw)
+    let ran: Result<blood_ark_bpvm.ObjectId, str> = try {
+        // The script names its buffs as text, so the class loads when the script asks for it.
+        for i in 0..paths.len() {
+            // A cast needs the parents too, down to the native class.
+            let cur = paths[i].clone()
+            while resolve_game_uasset_path(roots, cur) is .Some(file) {
+                let _ = rt.load_uasset_file(file)?
+                let .Some(cooked) = read_cooked_class(roots, cur) else { break }
+                cur = cooked.parent.clone()
+            }
+        }
+        let survivor = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
+        let told = rt.vm.broadcast_multicast_delegate(mut rt.host, mode, "OnShooterCharacterSpawned", [.Object(.Some(survivor))])?
+        if told > 0u64 {
+            for _ in 0..SPAWN_BUFF_SECONDS { let _ = rt.vm.tick_world_events(mut rt.host, 1.0f32)? }
+        }
+        .Ok(survivor)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+        e => .Err("$e")
+    }
+    let survivor = match ran {
+        .Ok(id) => id
+        .Err(detail) => {
+            srv.not_1to1("bp:$class", detail)
+            return
+        }
+    }
+    let .Some(given) = rt.host.buff_actors.get_view(survivor.id) else { return }
+    for b in 0..given.len() {
+        let .Some(o) = rt.host.memory.objects.get_view(given[b].id) else { continue }
+        for i in 0..paths.len() {
+            if class_name_of(paths[i]) == o.class_name && !srv.spawn_buffs.contains(paths[i]) { srv.spawn_buffs.push(paths[i].clone()) }
+        }
     }
 }
 

@@ -83,6 +83,7 @@ fn ArkServer.spawn_initial_channels(
 
     // 5. ShooterCharacter (ch 7)
     if !srv.departed.contains(actor_idx) {
+        if returning { srv.wake_survivor(actor_idx) }
         srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
         srv.name_possessed_pawn(pi)
     }
