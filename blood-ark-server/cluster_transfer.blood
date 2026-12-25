@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 7u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 8u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -161,11 +161,7 @@ pub struct DinoTransferRecord {
     pub max_food: f32
     pub max_weight: f32
     pub melee_damage_mult: f32
-    pub stat_pts_hp: u16
-    pub stat_pts_stam: u16
-    pub stat_pts_food: u16
-    pub stat_pts_weight: u16
-    pub stat_pts_melee: u16
+    pub wild_points: [u16; 7]
     pub saddle_item_kind: u16
     pub saddle_armor: f32
     pub items: Vec<TransferredItem>
@@ -494,11 +490,7 @@ pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
     push_f32(mut b, rec.max_food)
     push_f32(mut b, rec.max_weight)
     push_f32(mut b, rec.melee_damage_mult)
-    b.push_u16_le(rec.stat_pts_hp)
-    b.push_u16_le(rec.stat_pts_stam)
-    b.push_u16_le(rec.stat_pts_food)
-    b.push_u16_le(rec.stat_pts_weight)
-    b.push_u16_le(rec.stat_pts_melee)
+    for k in 0..7u64 { b.push_u16_le(rec.wild_points[k]) }
     b.push_u16_le(rec.saddle_item_kind)
     push_f32(mut b, rec.saddle_armor)
     push_transferred_items(mut b, rec.items)
@@ -536,11 +528,9 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
     let max_food = read_f32_at(raw, mut pos)?
     let max_weight = read_f32_at(raw, mut pos)?
     let melee_damage_mult = read_f32_at(raw, mut pos)?
-    let stat_pts_hp = read_u16_at(raw, mut pos)?
-    let stat_pts_stam = read_u16_at(raw, mut pos)?
-    let stat_pts_food = read_u16_at(raw, mut pos)?
-    let stat_pts_weight = read_u16_at(raw, mut pos)?
-    let stat_pts_melee = read_u16_at(raw, mut pos)?
+    let wild_points: [u16; 7] = [0u16; 7]
+    let kept = if std.bytes.load_u16_le(raw, 4u64) >= 8u16 { 7u64 } else { 5u64 }
+    for k in 0..kept { wild_points[k] = read_u16_at(raw, mut pos)? }
     let saddle_item_kind = read_u16_at(raw, mut pos)?
     let saddle_armor = read_f32_at(raw, mut pos)?
     let items = read_transferred_items_at(raw, mut pos)?
@@ -584,11 +574,7 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
         max_food,
         max_weight,
         melee_damage_mult,
-        stat_pts_hp,
-        stat_pts_stam,
-        stat_pts_food,
-        stat_pts_weight,
-        stat_pts_melee,
+        wild_points,
         saddle_item_kind,
         saddle_armor,
         items: move items,

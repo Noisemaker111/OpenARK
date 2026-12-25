@@ -26,6 +26,17 @@ priv fn spawn_drain(cfd: std.os.Fd, game: std.sys.SocketAddr, mut conn: NetConne
     for i in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game, out[i].bytes.view_of())? }
 }
 
+/// One stat point for every level above the first, each raising the cooked percentage of health.
+priv fn spawn_levelled(srv: ArkServer, d: u64) -> bool {
+    let points = srv.gameplay.wild_points[d]
+    let spent = 0i32
+    for k in 0..7u64 { spent += points[k].to_u32().to_i32() }
+    let base = srv.species_stats.get_stats(srv.gameplay.species_id[d]).max_health
+    let health = base * (1.0f32 + 0.2f32 * points[0].to_u32().to_f32())
+    let level = srv.gameplay.base_level[d]
+    level >= 1i32 && level <= 30i32 && spent == level - 1i32 && std.f32.abs(srv.actors.max_health[d] - health) < 0.5f32
+}
+
 /// A box zone over flat ground, filled from the cooked generic land table.
 priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { std.sys.Fs } {
     // Only the table under test is read, not the island's 888 managers.
@@ -120,6 +131,7 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
             let d = first[i]
             assert srv.metadata[d].class_name.ends_with("_Character_BP_C")
             assert srv.gameplay.stasis[d] == 1u8 && srv.actors.health[d] > 0.0f32
+            assert spawn_levelled(srv, d)
         }
 
         // Hunted out after the boot fill: nothing returns before the 45 s interval, then one group.
@@ -207,7 +219,9 @@ test "spawned wild dinos are saved, and the restarted server counts them instead
         again.collision = srv.collision
         again.wild = std.mem.replace(mut srv.wild, WildSpawner.off())
         spawn_test_zone(mut again, center, 6u32)
-        assert again.zone_population(again.wild, 0u64).len() == 6u64
+        let kept = again.zone_population(again.wild, 0u64)
+        assert kept.len() == 6u64
+        for i in 0..kept.len() { assert spawn_levelled(again, kept[i]) }
         let rows = again.actors.len()
         spawn_run(mut again, 3u64)
         assert again.actors.len() == rows

@@ -166,7 +166,7 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
             egg_id: srv.world_events.next_egg_id, species_id: species.to_u16(), actor_guid: NetworkGuid.invalid(),
             x: spot.x, y: spot.y, z: spot.z, incubation_progress: 0.0f32, incubation_duration_secs: 10000.0f32,
             egg_health: 100.0f32, min_temp_c: degrees + 1.0f32, max_temp_c: degrees + 100.0f32,
-            inherited: roll_inherited_dino_stats(0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, mut 1u64),
+            inherited: roll_inherited_dino_stats([0u16; 7], [0u16; 7], mut 1u64),
             mother_dino_id1: 0u32, family: Family.none(), colors: 0u64, father_dino_id1: 0u32, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: 0u64,
             owner_name: "Sow", tribe_name: "Tribe of Sow", hatched: false, spoiled: false, gestating: false, save_object_index: -1i64,
         })

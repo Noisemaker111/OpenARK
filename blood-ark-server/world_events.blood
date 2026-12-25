@@ -52,11 +52,7 @@ pub fn WorldEventGuidRegistry.egg_guid(reg: WorldEventGuidRegistry, species_id: 
 
 @derive(Copy, Eq, Show)
 pub struct InheritedDinoStats {
-    pub hp_pts: u16
-    pub stam_pts: u16
-    pub food_pts: u16
-    pub weight_pts: u16
-    pub melee_pts: u16
+    pub points: [u16; 7]
     pub mutations: u8
 }
 
@@ -175,33 +171,16 @@ priv fn pick_inherited_stat(a: u16, b: u16, r: u64) -> u16 {
 }
 
 /// Stock ARK stat inheritance (55% chance of picking higher parent stat per stat + rare +2 mutation).
-pub fn roll_inherited_dino_stats(
-    m_hp: u16, m_st: u16, m_fd: u16, m_wt: u16, m_ml: u16,
-    f_hp: u16, f_st: u16, f_fd: u16, f_wt: u16, f_ml: u16,
-    mut rng: u64,
-) -> InheritedDinoStats {
-    let r0 = we_next_rand(mut rng)
-    let r1 = we_next_rand(mut rng)
-    let r2 = we_next_rand(mut rng)
-    let r3 = we_next_rand(mut rng)
-    let r4 = we_next_rand(mut rng)
-    let r5 = we_next_rand(mut rng)
-    let hp = pick_inherited_stat(m_hp, f_hp, r0 >> 16u64)
-    let st = pick_inherited_stat(m_st, f_st, r1 >> 16u64)
-    let fd = pick_inherited_stat(m_fd, f_fd, r2 >> 16u64)
-    let wt = pick_inherited_stat(m_wt, f_wt, r3 >> 16u64)
-    let ml = pick_inherited_stat(m_ml, f_ml, r4 >> 16u64)
-    let muts = 0u8
-    // 5% deterministic mutation chance (+2 stat points to one stat)
-    if ((r5 >> 16u64) % 100u64) < 5u64 {
-        muts = 1u8
-        let which = (r5 >> 24u64) % 5u64
-        if which == 0u64 { hp += 2u16 }
-        else if which == 1u64 { st += 2u16 }
-        else if which == 2u64 { fd += 2u16 }
-        else if which == 3u64 { wt += 2u16 }
-        else { ml += 2u16 }
+pub fn roll_inherited_dino_stats(mother: [u16; 7], father: [u16; 7], mut rng: u64) -> InheritedDinoStats {
+    let points: [u16; 7] = [0u16; 7]
+    for k in 0..7u64 { points[k] = pick_inherited_stat(mother[k], father[k], we_next_rand(mut rng) >> 16u64) }
+    let roll = we_next_rand(mut rng)
+    let mutations = 0u8
+    // 5% deterministic mutation chance (+2 points to one stat other than speed)
+    if ((roll >> 16u64) % 100u64) < 5u64 {
+        mutations = 1u8
+        points[(roll >> 24u64) % 6u64] += 2u16
     }
-    InheritedDinoStats { hp_pts: hp, stam_pts: st, food_pts: fd, weight_pts: wt, melee_pts: ml, mutations: muts }
+    InheritedDinoStats { points, mutations }
 }
 

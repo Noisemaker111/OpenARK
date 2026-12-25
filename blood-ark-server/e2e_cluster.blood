@@ -214,8 +214,8 @@ pub fn run_cluster_transfer_e2e(
     srv_a.gameplay.is_tamed[0] = 1u8
     srv_a.gameplay.targeting_team[0] = srv_a.gameplay.targeting_team[pai_a]
     srv_a.gameplay.base_level[0] = 150i32
-    srv_a.gameplay.stat_pts_hp[0] = 38u16
-    srv_a.gameplay.stat_pts_melee[0] = 42u16
+    srv_a.gameplay.wild_points[0][0u64] = 38u16
+    srv_a.gameplay.wild_points[0][4u64] = 42u16
     srv_a.actors.max_health[0] = 9500.0f32
     srv_a.actors.health[0] = 9500.0f32
     srv_a.metadata[0].class_name = rex_st.class_name.clone()
@@ -288,7 +288,7 @@ pub fn run_cluster_transfer_e2e(
             && srv_b.gameplay.is_tamed[ni] != 0u8
             && srv_b.gameplay.dino_id1[ni] == rex_id1
             && srv_b.gameplay.dino_id2[ni] == rex_id2
-            && srv_b.gameplay.stat_pts_melee[ni] == 42u16
+            && srv_b.gameplay.wild_points[ni][4u64] == 42u16
             && transferred_dino_saddle_kind == ITEM_REX_SADDLE
             && srv_b.metadata[ni].tamed_name == "ClusterRex"
     }
@@ -371,8 +371,8 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
         srv.gameplay.species_id[idx] = SPECIES_REX
         srv.gameplay.is_tamed[idx] = 1u8
         srv.gameplay.is_female[idx] = if idx == 0u64 { 1u8 } else { 0u8 }
-        srv.gameplay.stat_pts_hp[idx] = 35u16
-        srv.gameplay.stat_pts_melee[idx] = 40u16
+        srv.gameplay.wild_points[idx][0u64] = 35u16
+        srv.gameplay.wild_points[idx][4u64] = 40u16
         srv.metadata[idx].class_name = rex_st.class_name.clone()
     }
     // Wild Dodo target at x=430

@@ -340,11 +340,11 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
         srv1.gameplay.follow_target_idx[i] = -1i32
         srv1.gameplay.mating_progress[i] = 0.0f32
         srv1.gameplay.next_allowed_mating_time[i] = 0.0f32
-        srv1.gameplay.stat_pts_hp[i] = if i == 0u64 { 30u16 } else { 40u16 }
-        srv1.gameplay.stat_pts_stam[i] = if i == 0u64 { 20u16 } else { 25u16 }
-        srv1.gameplay.stat_pts_food[i] = 15u16
-        srv1.gameplay.stat_pts_weight[i] = 22u16
-        srv1.gameplay.stat_pts_melee[i] = if i == 0u64 { 35u16 } else { 45u16 }
+        srv1.gameplay.wild_points[i][0u64] = if i == 0u64 { 30u16 } else { 40u16 }
+        srv1.gameplay.wild_points[i][1u64] = if i == 0u64 { 20u16 } else { 25u16 }
+        srv1.gameplay.wild_points[i][2u64] = 15u16
+        srv1.gameplay.wild_points[i][3u64] = 22u16
+        srv1.gameplay.wild_points[i][4u64] = if i == 0u64 { 35u16 } else { 45u16 }
         srv1.metadata[i].class_name = rex_st.class_name.clone()
         srv1.metadata[i].tamer_string = "BreederJon"
         srv1.metadata[i].tribe_name = "RexBreeders"
@@ -436,8 +436,8 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     assert srv2.gameplay.is_tamed[baby_idx] == 1u8
     assert srv2.gameplay.targeting_team[baby_idx] == TEAM_PLAYER_BASE + 77i32
     assert srv2.metadata[baby_idx].tribe_name == "RexBreeders"
-    assert srv2.gameplay.stat_pts_hp[baby_idx] >= 30u16
-    assert srv2.gameplay.stat_pts_melee[baby_idx] >= 35u16
+    assert srv2.gameplay.wild_points[baby_idx][0u64] >= 30u16
+    assert srv2.gameplay.wild_points[baby_idx][4u64] >= 35u16
     assert srv2.gameplay.base_level[baby_idx] > 100i32
     // Continue ticking so baby matures into an adult!
     for _ in 0..90 {

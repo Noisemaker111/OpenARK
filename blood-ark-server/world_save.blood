@@ -589,12 +589,8 @@ pub fn sync_live_world_into_save_indexed(
             ws_set_f32(mut save, mut idx, obj_idx, "NextAllowedMatingTime", 0i32, gp.next_allowed_mating_time[i])
             ws_set_bool(mut save, mut idx, obj_idx, "bIsBaby", 0i32, gp.is_baby[i] != 0u8)
             ws_set_f32(mut save, mut idx, obj_idx, "BabyAge", 0i32, gp.baby_age[i])
-            let spts = Vec.with_capacity<u16>(5u64)
-            spts.push(gp.stat_pts_hp[i])
-            spts.push(gp.stat_pts_stam[i])
-            spts.push(gp.stat_pts_food[i])
-            spts.push(gp.stat_pts_weight[i])
-            spts.push(gp.stat_pts_melee[i])
+            let spts = Vec.with_capacity<u16>(7u64)
+            for k in 0..7u64 { spts.push(gp.wild_points[i][k]) }
             ws_set_u16_array(mut save, mut idx, obj_idx, "WildStatPoints", spts)
         }
         if i < metadata.len() {
@@ -778,13 +774,11 @@ pub fn sync_world_events_into_save_indexed(
         ws_set_bool(mut save, mut idx, obj_idx, "bEggHatched", 0i32, e.hatched)
         ws_set_bool(mut save, mut idx, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
         ws_set_bool(mut save, mut idx, obj_idx, "bEggGestation", 0i32, e.gestating)
-        let inh_arr = Vec.with_capacity<u16>(6u64)
-        inh_arr.push(e.inherited.hp_pts)
-        inh_arr.push(e.inherited.stam_pts)
-        inh_arr.push(e.inherited.food_pts)
-        inh_arr.push(e.inherited.weight_pts)
-        inh_arr.push(e.inherited.melee_pts)
+        // Five points, the mutation count, then oxygen and speed, so older saves keep their order.
+        let inh_arr = Vec.with_capacity<u16>(8u64)
+        for k in 0..5u64 { inh_arr.push(e.inherited.points[k]) }
         inh_arr.push(e.inherited.mutations.to_u16())
+        for k in 5u64..7u64 { inh_arr.push(e.inherited.points[k]) }
         ws_set_u16_array(mut save, mut idx, obj_idx, "InheritedStats", inh_arr)
         if !e.hatched && !e.spoiled {
             eggs_synced += 1u64
@@ -854,13 +848,9 @@ pub fn hydrate_world_events_from_save(
             let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
             let eg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${sp_id}_$eid")
             let inh_arr = ws_read_u16_array(save, obj, "InheritedStats")
-            let inh = InheritedDinoStats {
-                hp_pts: if inh_arr.len() > 0u64 { inh_arr[0] } else { 0u16 },
-                stam_pts: if inh_arr.len() > 1u64 { inh_arr[1] } else { 0u16 },
-                food_pts: if inh_arr.len() > 2u64 { inh_arr[2] } else { 0u16 },
-                weight_pts: if inh_arr.len() > 3u64 { inh_arr[3] } else { 0u16 },
-                melee_pts: if inh_arr.len() > 4u64 { inh_arr[4] } else { 0u16 },
-                mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 },
+            let inh = InheritedDinoStats { points: [0u16; 7], mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 } }
+            for k in 0u64..std.num.min(inh_arr.len(), 8u64) {
+                if k != 5u64 { inh.points[if k < 5u64 { k } else { k - 1u64 }] = inh_arr[k] }
             }
             ev.eggs.push(FertilizedEggActor {
                 egg_id: eid,
@@ -1386,13 +1376,7 @@ pub fn hydrate_full_world_from_save(
             }
             gprow.baby_age = ws_read_f32(save, obj, "BabyAge", 0i32) ?? (if gprow.is_baby != 0u8 { 0.0f32 } else { 1.0f32 })
             let spts = ws_read_u16_array(save, obj, "WildStatPoints")
-            if spts.len() >= 5u64 {
-                gprow.stat_pts_hp = spts[0]
-                gprow.stat_pts_stam = spts[1]
-                gprow.stat_pts_food = spts[2]
-                gprow.stat_pts_weight = spts[3]
-                gprow.stat_pts_melee = spts[4]
-            }
+            for k in 0u64..std.num.min(spts.len(), 7u64) { gprow.wild_points[k] = spts[k] }
         }
         gprow.ai_state = if dead {
             AI_STATE_DEAD

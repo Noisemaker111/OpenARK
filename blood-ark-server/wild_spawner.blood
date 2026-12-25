@@ -16,8 +16,6 @@ const TAMED_DISTANCE_CM: f32 = 4000.0f32
 const STRUCTURE_DISTANCE_CM: f32 = 6000.0f32
 /// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheSpawnPointMinimumFloorNormal
 const MIN_FLOOR_NORMAL: f32 = 0.8f32
-/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode difficulty value 1: levels 1 to 30
-const WILD_LEVELS: u32 = 30u32
 /// Work per tick, so filling an empty island never stalls the server.
 /// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone staggered zone timers
 const ZONES_PER_TICK: u64 = 16u64
@@ -400,7 +398,7 @@ pub fn ArkServer.load_spawn_zones(mut srv: ArkServer) needs { std.sys.Fs } {
     w.enabled = !w.zones.is_empty()
     w.started_tick = srv.tick_count
     srv.wild = move w
-    srv.not_1to1("wild-spawns-partial", "levels are 1-30 evenly; no spawn-point overrides, extent test or thinning of overfull zones")
+    srv.not_1to1("wild-spawns-partial", "levels use difficulty value 1; no spawn-point overrides, extent test or thinning of overfull zones")
 }
 
 /// Puts one wild dino of a loaded species into the world and returns its actor row.
@@ -434,6 +432,8 @@ pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, wat
     let inv_guid = srv.guid_cache.get_or_assign_dynamic(guid, "PrimalInventory1")
     srv.inventories.push(ActorInventory.new(new_idx, inv_guid, st.max_weight))
     srv.metadata.push(ActorMetadata.wild(st.class_name))
+    let points = srv.roll_wild_points(species, level)
+    srv.apply_stat_points(new_idx, points)
     new_idx
 }
 
@@ -493,7 +493,7 @@ priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, 
         return false
     }
     if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, z)) { return false }
-    let level = 1i32 + (w.roll() * WILD_LEVELS.to_f32()).to_i32()
+    let level = srv.roll_species_level(species, w.roll(), w.roll())
     let ai = srv.spawn_wild_dino(species, Vec3.new(x, y, z), surface, level, w.roll() * 360.0f32)
     // Asleep until the next stasis pass finds a survivor near it.
     srv.gameplay.stasis[ai] = 1u8

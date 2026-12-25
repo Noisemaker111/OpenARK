@@ -129,11 +129,7 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMate (inherited stats, egg or gestation)
 priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFacts, seed: u64) {
     let gp_roll = seed
-    let inherited = roll_inherited_dino_stats(
-        srv.gameplay.stat_pts_hp[f], srv.gameplay.stat_pts_stam[f], srv.gameplay.stat_pts_food[f], srv.gameplay.stat_pts_weight[f], srv.gameplay.stat_pts_melee[f],
-        srv.gameplay.stat_pts_hp[m], srv.gameplay.stat_pts_stam[m], srv.gameplay.stat_pts_food[m], srv.gameplay.stat_pts_weight[m], srv.gameplay.stat_pts_melee[m],
-        mut gp_roll,
-    )
+    let inherited = roll_inherited_dino_stats(srv.gameplay.wild_points[f], srv.gameplay.wild_points[m], mut gp_roll)
     let (family, colors) = srv.offspring(f, m, gp_roll)
     let species = srv.gameplay.species_id[f]
     let id = srv.world_events.next_egg_id
@@ -247,18 +243,13 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     let y = srv.world_events.eggs[ei].y
     let z = srv.world_events.eggs[ei].z
     let inh = srv.world_events.eggs[ei].inherited
-    let level = 1i32 + (inh.hp_pts + inh.stam_pts + inh.food_pts + inh.weight_pts + inh.melee_pts).to_i32()
+    let level = 1i32
+    for k in 0..7u64 { level += inh.points[k].to_u32().to_i32() }
     let floor = srv.collision.ground_z_at(x, y, z + 150.0f32, z)
     let water = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -200.0f32
     let i = srv.spawn_wild_dino(egg, Vec3.new(x, y, floor), water, level, 0.0f32)
-    let max_hp = st.max_health + inh.hp_pts.to_f32() * st.health_per_level_wild
-    let max_stam = st.max_stamina * (1.0f32 + inh.stam_pts.to_f32() * 0.1f32)
-    let max_food = st.max_food * (1.0f32 + inh.food_pts.to_f32() * 0.1f32)
-    let max_weight = st.max_weight * (1.0f32 + inh.weight_pts.to_f32() * 0.04f32)
-    srv.actors.stamina[i] = max_stam
-    srv.actors.max_stamina[i] = max_stam
-    srv.actors.health[i] = max_hp * BABY_HEALTH_SHARE
-    srv.actors.max_health[i] = max_hp
+    srv.apply_stat_points(i, inh.points)
+    srv.actors.health[i] = srv.actors.max_health[i] * BABY_HEALTH_SHARE
     srv.actors.max_walk_speed[i] = st.walk_speed * 0.65f32
     srv.gameplay.is_tamed[i] = 1u8
     srv.gameplay.is_baby[i] = 1u8
@@ -266,15 +257,7 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     srv.gameplay.ai_state[i] = AI_STATE_IDLE
     srv.gameplay.targeting_team[i] = srv.world_events.eggs[ei].owner_tribe_id
     srv.gameplay.taming_team_id[i] = srv.world_events.eggs[ei].owner_tribe_id
-    srv.gameplay.food[i] = max_food * 0.5f32
-    srv.gameplay.max_food[i] = max_food
-    srv.gameplay.max_weight[i] = max_weight
-    srv.gameplay.melee_damage_mult[i] = 1.0f32 + inh.melee_pts.to_f32() * 0.05f32
-    srv.gameplay.stat_pts_hp[i] = inh.hp_pts
-    srv.gameplay.stat_pts_stam[i] = inh.stam_pts
-    srv.gameplay.stat_pts_food[i] = inh.food_pts
-    srv.gameplay.stat_pts_weight[i] = inh.weight_pts
-    srv.gameplay.stat_pts_melee[i] = inh.melee_pts
+    srv.gameplay.food[i] = srv.gameplay.max_food[i] * 0.5f32
     srv.metadata[i].family = srv.world_events.eggs[ei].family.duplicate()
     srv.metadata[i].colors = srv.world_events.eggs[ei].colors
     srv.metadata[i].tamed_name = "Baby_${st.class_name}"

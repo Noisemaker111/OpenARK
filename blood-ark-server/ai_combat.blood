@@ -284,11 +284,7 @@ pub struct ActorGameplay {
     pub next_allowed_mating_time: f32
     pub is_baby: u8
     pub baby_age: f32
-    pub stat_pts_hp: u16
-    pub stat_pts_stam: u16
-    pub stat_pts_food: u16
-    pub stat_pts_weight: u16
-    pub stat_pts_melee: u16
+    pub wild_points: [u16; 7]
 }
 
 pub fn make_actor_gameplay_row(
@@ -392,11 +388,7 @@ pub fn make_actor_gameplay_row(
         next_allowed_mating_time: 0.0f32,
         is_baby: 0u8,
         baby_age: 1.0f32,
-        stat_pts_hp: ((lvl - 1i32) / 5i32).to_u16(),
-        stat_pts_stam: ((lvl - 1i32) / 5i32).to_u16(),
-        stat_pts_food: ((lvl - 1i32) / 5i32).to_u16(),
-        stat_pts_weight: ((lvl - 1i32) / 5i32).to_u16(),
-        stat_pts_melee: ((lvl - 1i32) / 5i32).to_u16(),
+        wild_points: [0u16; 7],
     }
 }
 

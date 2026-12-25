@@ -67,6 +67,7 @@ pub struct DinoRules {
     pub required_affinity: f32
     pub required_affinity_per_level: f32
     pub food_drain_per_sec: f32
+    pub levels: LevelRules
     /// Torpor lost per second before the max-torpor exponent.
     pub torpor_recovery: f32
     pub torpor_increase_per_level: f32
@@ -314,6 +315,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         torpor_recovery: -chain_f32(status, "RecoveryRateStatusValue", 2i32, 0.0f32) * chain_f32(status, "KnockedOutTorpidityRecoveryRateMultiplier", 0i32, 3.0f32),
         torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.0f32),
         foods: move foods,
+        levels: load_level_rules(body, status),
     })
 }
 

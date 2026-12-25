@@ -183,11 +183,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         max_food: srv.gameplay.max_food[dino_idx],
         max_weight: srv.gameplay.max_weight[dino_idx],
         melee_damage_mult: srv.gameplay.melee_damage_mult[dino_idx],
-        stat_pts_hp: srv.gameplay.stat_pts_hp[dino_idx],
-        stat_pts_stam: srv.gameplay.stat_pts_stam[dino_idx],
-        stat_pts_food: srv.gameplay.stat_pts_food[dino_idx],
-        stat_pts_weight: srv.gameplay.stat_pts_weight[dino_idx],
-        stat_pts_melee: srv.gameplay.stat_pts_melee[dino_idx],
+        wild_points: srv.gameplay.wild_points[dino_idx],
         saddle_item_kind: srv.gameplay.saddle_item_kind[dino_idx],
         saddle_armor: srv.gameplay.saddle_armor[dino_idx],
         tame_flags: srv.gameplay.tame_flags[dino_idx],
@@ -284,11 +280,7 @@ pub fn ArkServer.download_dino_from_cluster(
     row.is_female = record.is_female
     row.is_baby = record.is_baby
     row.baby_age = record.baby_age
-    row.stat_pts_hp = record.stat_pts_hp
-    row.stat_pts_stam = record.stat_pts_stam
-    row.stat_pts_food = record.stat_pts_food
-    row.stat_pts_weight = record.stat_pts_weight
-    row.stat_pts_melee = record.stat_pts_melee
+    row.wild_points = record.wild_points
     row.saddle_item_kind = record.saddle_item_kind
     row.saddle_armor = record.saddle_armor
     row.tame_flags = record.tame_flags

@@ -55,6 +55,15 @@ colours from them. Lines read back from our own saves; a stock server has never 
 Body colours and body sliders from the creation screen are kept and saved. Female characters are still
 shown with the male body, and hair and beard styles are not kept.
 
+## Wild levels
+
+Wild dinos used to have level-1 health, stamina and weight whatever their level said, with made-up
+point counts behind them. They now roll the level from `DinoBaseLevelWeightEntries` and spend one
+point per level as `UPrimalCharacterStatusComponent::SetBaseLevel` does (`level_stats.blood`).
+Hatching uses the same arithmetic, which also fixes a hatchling of a loaded species getting 0.2
+health per inherited point instead of 20 percent. Dinos already in a save keep the stats they were
+saved with. Wild speed points raise nothing, as cooked.
+
 ## Flyers and small verbs
 
 Landing a flyer now works the stock way: the server names the spot, the rider's client flies down and
