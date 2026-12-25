@@ -149,6 +149,7 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
         return .Some(srv.may_open_structure(si, ai))
     }
     if srv.structures.find_death_bag_by_inv_guid(inv_guid).is_some() { return .Some(true) }
+    if srv.bosses.terminal_by_inv(inv_guid) is .Some(t) { return .Some(srv.terminal_access(ai, t)) }
     for ci in 0..srv.world_events.crates.len() {
         if srv.world_events.crates[ci].inv_guid == inv_guid {
             let level = if ai < srv.gameplay.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
@@ -229,12 +230,20 @@ fn ArkServer.sync_peer_inventory_items(
         if !equipped_only {
             srv.peers[pi].viewing_container = target_inv
             if !srv.peers[pi].blood_compat {
-                sent_n += srv.send_container_blueprints(pi, si)
+                let k = srv.structures.structures[si].kind.to_u64()
+                if k < srv.container_blueprints.len() { sent_n += srv.send_blueprint_entries(pi, target_inv, srv.container_blueprints[k].clone()) }
             }
         }
     } else if srv.structures.find_death_bag_by_inv_guid(target_inv) is .Some(bi) {
         sent_n = srv.send_inventory_entries(pi, target_inv, srv.structures.death_bags[bi].inventory, equipped_only)
+    } else if srv.bosses.terminal_by_inv(target_inv) is .Some(t) {
+        sent_n = srv.send_inventory_entries(pi, target_inv, srv.bosses.terminals[t].inventory, equipped_only)
+        if !equipped_only {
+            srv.peers[pi].viewing_container = target_inv
+            sent_n += srv.send_blueprint_entries(pi, target_inv, srv.bosses.blueprints.clone())
+        }
     } else if srv.find_inventory_actor_by_guid(target_inv) is .Some(oi) {
+        srv.roll_death_loot(oi)
         sent_n = srv.send_inventory_entries(pi, target_inv, srv.inventories[oi], equipped_only)
     } else {
         for ci in 0..srv.world_events.crates.len() {
@@ -254,13 +263,10 @@ fn ArkServer.sync_peer_inventory_items(
 /// Stock empties the local bag at the start of every snapshot, then subtracts the cooked
 /// default count when drawing storage. Replicate the actual non-removable entries alongside items.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80), ServerRequestItems (0x0075e070), FItemNetInfo::NetSerialize (0x007a3760)
-priv fn ArkServer.send_container_blueprints(mut srv: ArkServer, pi: u64, si: u64) -> u64 {
-    let k = srv.structures.structures[si].kind.to_u64()
-    if k >= srv.container_blueprints.len() { return 0u64 }
-    let inv_guid = srv.structures.structures[si].inv_guid
+priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: NetworkGuid, listed: Vec<(NetworkGuid, u32)>) -> u64 {
     let sent = 0u64
-    for i in 0..srv.container_blueprints[k].len() {
-        let (guid, flags) = srv.container_blueprints[k][i]
+    for i in 0..listed.len() {
+        let (guid, flags) = listed[i]
         let fields = Vec.new<RepPropValue>()
         fields.push(.Object { v: guid })
         fields.push(.UInt32 { v: inv_guid.val })

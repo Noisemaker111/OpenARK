@@ -57,6 +57,7 @@ priv fn ArkServer.folders_at(srv: ArkServer, at: InventoryRef) -> Vec<CustomFold
         .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { inv.folders.clone() } else { Vec.new<CustomFolder>() }
         .Bag { i } => srv.structures.death_bags[i].inventory.folders.clone()
         .Crate { i } => srv.world_events.crates[i].inventory.folders.clone()
+        .Terminal { i } => srv.bosses.terminals[i].inventory.folders.clone()
     }
 }
 
@@ -72,6 +73,7 @@ priv fn ArkServer.set_folders_at(mut srv: ArkServer, at: InventoryRef, move fold
         }
         .Bag { i } => srv.structures.death_bags[i].inventory.folders = move folders
         .Crate { i } => srv.world_events.crates[i].inventory.folders = move folders
+        .Terminal { i } => srv.bosses.terminals[i].inventory.folders = move folders
     }
 }
 

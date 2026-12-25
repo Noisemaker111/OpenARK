@@ -1,0 +1,150 @@
+/// Obelisk tributes and boss arenas read from The Island, driven by a headless stock-protocol client
+/// over loopback UDP.
+namespace blood_ark_server
+
+priv fn boss_tribute_of(srv: ArkServer, stem: str) -> u64 {
+    for i in 0..srv.bosses.tributes.len() {
+        if item_spec(srv.bosses.tributes[i].kind).blueprint_path.ends_with(".${stem}_C") { return i }
+    }
+    assert false
+    0u64
+}
+
+test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother in the cooked arena and returns" {
+    provide { std.sys.Host } {
+        let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+        let local = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip: lo, port }
+        let srv = ArkServer.new("Boss parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+
+        // The map and the Blueprints: three terminals, nine portals, three arenas, levels 30/50/70.
+        assert srv.bosses.terminals.len() == 3u64 && srv.bosses.arenas.len() == 3u64 && srv.bosses.tributes.len() == 9u64
+        let spider = boss_tribute_of(srv, "PrimalItem_BossTribute_Spider_Easy")
+        let alpha = boss_tribute_of(srv, "PrimalItem_BossTribute_Spider_Hard")
+        assert srv.bosses.tributes[spider].craft_level == 30i32 && srv.bosses.tributes[alpha].craft_level == 70i32
+        assert srv.bosses.tributes[spider].countdown_secs == 31.0f32 && srv.bosses.tributes[spider].radius == 1440.0f32
+        let kind = srv.bosses.tributes[spider].kind
+        let .Some(ri) = srv.recipes.index_of(kind) else { assert false; return }
+        assert srv.recipes.recipes[ri].ingredients.len() == 3u64
+        let .Some(hard) = srv.recipes.index_of(srv.bosses.tributes[alpha].kind) else { assert false; return }
+        assert srv.recipes.recipes[hard].ingredients.len() == 7u64
+
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Raider", "76561198000000781", false)?
+        let .Some(ai) = srv.peers[0].player_actor_idx else { assert false; return }
+        srv.peers[0].blood_compat = false // only a stock client is sent level actors
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let t = 0u64
+        let inv_guid = srv.bosses.terminals[t].inv_guid
+        let at = srv.bosses.terminals[t].pos
+        srv.place_actor(ai, at)
+        // A tame of the tribe beside the terminal comes along.
+        srv.gameplay.is_tamed[0] = 1u8
+        srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
+        srv.place_actor(0u64, Vec3.new(at.x + 300.0f32, at.y, at.z))
+        srv.replicate_terminals(0u64)
+        assert srv.terminal_access(ai, t)
+
+        let tick = 400u64
+        for i in 0..srv.recipes.recipes[ri].ingredients.len() {
+            let ing = srv.recipes.recipes[ri].ingredients[i]
+            let _ = srv.inventories[ai].add_item(ing.kind, ing.qty, -1i32)
+            for k in 0..srv.inventories[ai].items.len() {
+                if srv.inventories[ai].items[k].kind != ing.kind { continue }
+                let args = encode_server_transfer_to_remote_args(inv_guid, srv.inventories[ai].items[k].id, false, 1i32)
+                send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", args, mut pm, cache)?
+                srv.poll_udp(qfd, gfd, tick + i)
+                break
+            }
+            assert srv.bosses.terminals[t].inventory.count_kind(ing.kind) == ing.qty
+        }
+
+        // The portal's entry in the terminal's list; level 30 is needed to make it.
+        let portal = encode_server_craft_item_args(inv_guid, ItemNetId { item_id1: inv_guid.val, item_id2: spider.to_u32() + 1u32 })
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", portal.clone(), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 410u64)
+        assert srv.bosses.fights.is_empty() && !srv.bosses.terminals[t].inventory.items.is_empty()
+        srv.gameplay.extra_level[ai] = 40u16
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", portal.clone(), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 411u64)
+        assert srv.bosses.fights.len() == 1u64 && srv.bosses.terminals[t].inventory.items.is_empty()
+
+        srv.step_bosses(30.0f32)
+        assert srv.bosses.fights[0].stage == 0u8
+        srv.step_bosses(1.1f32)
+        let arena = srv.bosses.tributes[spider].arena
+        let spawn = srv.bosses.arenas[arena].player_spawn
+        assert srv.bosses.fights[0].stage == 1u8 && srv.bosses.fights[0].tames.len() == 1u64
+        assert srv.actors.px[ai] == spawn.x && srv.actors.pz[ai] == spawn.z && srv.actors.px[0] == spawn.x
+        let boss = srv.bosses.fights[0].boss
+        assert srv.metadata[boss].class_name == "SpiderL_Character_BP_Easy_C"
+        assert srv.actors.max_health[boss] > 1000.0f32 && srv.actors.px[boss] == srv.bosses.arenas[arena].boss_spawn.x
+
+        srv.actors.health[boss] = 0.0f32
+        srv.gameplay.is_dead[boss] = 1u8
+        srv.step_bosses(0.1f32)
+        assert srv.bosses.victories == 1u64 && !srv.bosses.tributes[spider].reward_engrams.is_empty()
+        for e in 0..srv.bosses.tributes[spider].reward_engrams.len() {
+            assert srv.inventories[ai].unlocked_engrams.contains(srv.bosses.tributes[spider].reward_engrams[e])
+        }
+        let trophy = srv.bosses.tributes[spider].reward_items[0]
+        assert srv.inventories[ai].count_kind(trophy) == 1u32
+        // The body holds what the boss's death inventory rolls.
+        srv.roll_death_loot(boss)
+        assert srv.inventories[boss].count_kind(ITEM_ELEMENT) == 20u32
+
+        srv.step_bosses(61.0f32)
+        assert srv.bosses.fights.is_empty()
+        assert srv.actors.px[ai] == at.x && srv.actors.pz[ai] == at.z + 500.0f32 && srv.actors.px[0] == at.x
+        assert srv.bosses.arenas[arena].free_at > srv.world_time_secs() + 590.0
+    }
+}
+
+test "atomic .arkprofile Tek Engram merge deduplicates and round-trips byte-exact" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("boss_prof_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(tmp.path(), "76561198000999111.arkprofile")
+
+        let prof = ArkProfile.new_minimal("76561198000999111", 999111u64, "TekRider", "TekRider", .None, "TheIsland")
+        let batch1: Vec<str> = [
+            item_spec(ITEM_TEK_REPLICATOR).blueprint_path,
+            item_spec(ITEM_TEK_RIFLE).blueprint_path,
+            item_spec(ITEM_TEK_GENERATOR).blueprint_path,
+        ]
+        let added1 = prof.add_unlocked_engram_blueprints(batch1)?
+        assert added1 == 3u64
+        // Re-adding overlap only inserts genuinely new Tek Engrams
+        let batch2: Vec<str> = [
+            item_spec(ITEM_TEK_RIFLE).blueprint_path,
+            item_spec(ITEM_TEK_TELEPORTER).blueprint_path,
+        ]
+        let added2 = prof.add_unlocked_engram_blueprints(batch2)?
+        assert added2 == 1u64
+
+        let written = write_ark_profile_atomic(path, prof)?
+        assert written > 0u64
+        assert !std.sys.Fs.exists("$path.tmp")?
+
+        let raw = std.sys.Fs.read(path)?
+        let reloaded = parse_ark_profile(raw.view_of())?
+        assert write_ark_profile(reloaded) == raw
+        assert reloaded.engram_blueprints().len() == 4u64
+        assert reloaded.has_engram_blueprint("TekReplicator")
+        assert reloaded.has_engram_blueprint("TekRifle")
+        assert reloaded.has_engram_blueprint("TekGenerator")
+        assert reloaded.has_engram_blueprint("TekTeleporter")
+    }
+}
+

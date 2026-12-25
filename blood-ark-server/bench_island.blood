@@ -1095,10 +1095,6 @@ pub struct LiveCluster4DriverReport {
     pub udp_packets_tx: u64
     pub udp_packets_rx: u64
     pub cluster_transfers_ok: bool
-    pub boss_arena_victory_ok: bool
-    pub boss_arena_return_ok: bool
-    pub boss_profile_tek_ok: bool
-    pub boss_status_reply: str
 }
 
 priv fn spawn_cluster4_clients_for_node(
@@ -1242,26 +1238,16 @@ pub fn run_live_cluster4_driver(
         std.sys.Clock.sleep(std.time.millis(25i64))
     }
 
-    // 2. Prep & summon live Boss Arena encounter (Gamma Megapithecus + 19 bred Boss Rexes) on Map 0!
-    let prep_reply = live_rcon_exec(lo, target.nodes[0].rcon_port, target.rcon_password, "PrepBossRaid blue megapithecus 19") ?? ""
-    let boss_prepped = prep_reply.contains("BOSS_RAID_PREPPED")
-    if boss_prepped && !c0.is_empty() && c0[0].stage == 4u8 {
-        let breq = BossSummonRequest { obelisk_id: OBELISK_BLUE, boss_kind: BOSS_MEGAPITHECUS, difficulty: BOSS_DIFF_GAMMA }
-        bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_boss_summon_args(breq))
-    }
-
-    // 3. Drive live 30 Hz gameplay across all 40 clients + 2 cross-cluster transfers until Boss victory + return!
+    // 2. Drive live 30 Hz gameplay across all 40 clients + 2 cross-cluster transfers.
     let xfer01_up = false
     let xfer01_dn = false
     let xfer23_up = false
     let xfer23_dn = false
-    let boss_done = false
-    let boss_status = ""
     let min_ticks = if target.duration_ticks > 0u64 { target.duration_ticks } else { 480u64 }
     let max_ticks = if min_ticks < 660u64 { 660u64 } else { min_ticks }
     for t in 0..max_ticks {
         let tf = (t + 1u64).to_f32() * FIXED_DT_30HZ
-        step_cluster4_node_clients(mut c0, g0, t, tf, boss_prepped && !boss_done, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        step_cluster4_node_clients(mut c0, g0, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
         step_cluster4_node_clients(mut c1, g1, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
         step_cluster4_node_clients(mut c2, g2, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
         step_cluster4_node_clients(mut c3, g3, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
@@ -1275,18 +1261,10 @@ pub fn run_live_cluster4_driver(
             bench_send_pc_rpc(mut c3[0], g3, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_download_character_args("76561198030000001"))
             xfer23_dn = true
         }
-        // Poll Boss Arena completion every 30 ticks (~1s) once fight is underway
-        if boss_prepped && !boss_done && t >= 240u64 && (t % 30u64) == 0u64 {
-            let st = live_rcon_exec(lo, target.nodes[0].rcon_port, target.rcon_password, "BossStatus") ?? ""
-            boss_status = st.clone()
-            if st.contains("victories=1") && st.contains("returns=1") {
-                boss_done = true
-                // Cross-cluster transfer 2: victorious BossLeader from Map 0 (TheIsland) -> Map 1 (Ragnarok)!
-                if !c0.is_empty() && c0[0].stage == 4u8 {
-                    bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(c0[0].char_guid))
-                    xfer01_up = true
-                }
-            }
+        // Cross-cluster transfer 2: a survivor from Map 0 (TheIsland) -> Map 1 (Ragnarok).
+        if t == 240u64 && !c0.is_empty() && c0[0].stage == 4u8 {
+            bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(c0[0].char_guid))
+            xfer01_up = true
         }
         if xfer01_up && !xfer01_dn && !c1.is_empty() && c1[0].stage == 4u8 {
             if (t % 15u64) == 5u64 {
@@ -1294,16 +1272,13 @@ pub fn run_live_cluster4_driver(
                 xfer01_dn = true
             }
         }
-        if boss_done && xfer01_dn && xfer23_dn && t >= min_ticks {
+        if xfer01_dn && xfer23_dn && t >= min_ticks {
             break
         }
         std.sys.Clock.sleep(std.time.millis(33i64))
     }
 
-    if boss_status.is_empty() || !boss_done {
-        boss_status = live_rcon_exec(lo, target.nodes[0].rcon_port, target.rcon_password, "BossStatus") ?? ""
-    }
-    // Ensure transfer 2 ran even if boss finished on final tick
+    // Ensure transfer 2 ran even on a short run
     if !xfer01_up && !c0.is_empty() && c0[0].stage == 4u8 {
         bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(c0[0].char_guid))
         xfer01_up = true
@@ -1324,26 +1299,6 @@ pub fn run_live_cluster4_driver(
         let first_line = aot_r.lines().get_cloned(0u64) ?? aot_r.clone()
         aot_replies.push(move first_line)
         save_oks.push(sw_r.contains("World Saved"))
-    }
-
-    // Verify atomic `.arkprofile` Tek Engram unlocks on disk for Map 0's victorious survivor!
-    let boss_profile_tek_ok = if !target.island_save_dir.is_empty() {
-        let ppath = std.path.join(target.island_save_dir, "76561198010000001.arkprofile")
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ppath)?) } catch { std.sys.IoError { .. } => .None }
-        if raw_opt is .Some(raw) {
-            let p_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
-            if p_opt is .Some(prof) {
-                prof.has_engram_blueprint("TekReplicator")
-                    && prof.has_engram_blueprint("TekRifle")
-                    && prof.has_engram_blueprint("TekTeleporter")
-            } else {
-                false
-            }
-        } else {
-            false
-        }
-    } else {
-        boss_status.contains("profile_saves=")
     }
 
     let j0 = 0u64
@@ -1380,10 +1335,6 @@ pub fn run_live_cluster4_driver(
         udp_packets_tx: tx_tot,
         udp_packets_rx: rx_tot,
         cluster_transfers_ok: xfer01_up && xfer01_dn && xfer23_up && xfer23_dn,
-        boss_arena_victory_ok: boss_status.contains("victories=1") && boss_status.contains("trophies=1"),
-        boss_arena_return_ok: boss_status.contains("returns=1") && boss_status.contains("returned_players=1"),
-        boss_profile_tek_ok,
-        boss_status_reply: move boss_status,
     }
 }
 

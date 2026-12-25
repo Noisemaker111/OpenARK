@@ -1,0 +1,45 @@
+/// What a wild creature's body holds: its class's cooked `DeathInventoryTemplates` (a boss's
+/// Element, an apex creature's trophy), rolled the first time someone looks.
+namespace blood_ark_server
+
+/// Species to (loot rules index, chance), and the bodies already rolled.
+/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates, DeathInventoryChanceToUse
+pub struct DeathLoot {
+    pub species: Map<u32, (u64, f32)>
+    pub rolled: Set<u64>
+}
+
+/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates
+pub fn DeathLoot.empty() -> DeathLoot {
+    DeathLoot { species: Map.new<u32, (u64, f32)>(), rolled: Set.new<u64>() }
+}
+
+/// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates (first listed template)
+pub fn ArkServer.load_death_loot(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(srv.dino_registry.roots.clone(), package, mut chain)
+    let .Some((c, v)) = chain_value(chain, "DeathInventoryTemplates", 0i32) else { return }
+    let .Struct { props } = v else { return }
+    let listed = array_of(prop_named(chain[c].pkg, props, "AssociatedObjects"))
+    if listed.is_empty() { return }
+    let .Object { index } = listed[0] else { return }
+    let template = import_package_path(chain[c].pkg, index)
+    srv.load_crate_rules(template.clone())
+    let .Some(ri) = srv.crate_rules(template) else { return }
+    srv.death_loot.species.insert(species.to_u32(), (ri, chain_f32(chain, "DeathInventoryChanceToUse", 0i32, 1.0f32)))
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Die replaces the corpse inventory from its death template
+pub fn ArkServer.roll_death_loot(mut srv: ArkServer, i: u64) {
+    if i >= srv.gameplay.len() || i >= srv.inventories.len() { return }
+    if srv.gameplay.is_dead[i] == 0u8 || srv.gameplay.is_tamed[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER { return }
+    let .Some((ri, chance)) = srv.death_loot.species.lookup(srv.gameplay.species_id[i].to_u32()) else { return }
+    if !srv.death_loot.rolled.insert(i) { return }
+    let rng = srv.world_events.rng_state
+    let used = crate_frand(mut rng) < chance
+    srv.world_events.rng_state = rng
+    if !used { return }
+    let inv = srv.inventories[i].clone()
+    srv.roll_crate_loot(ri, mut inv)
+    srv.inventories[i] = move inv
+}

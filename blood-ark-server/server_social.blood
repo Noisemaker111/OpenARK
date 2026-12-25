@@ -83,37 +83,6 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
     delivered
 }
 
-/// Validates Obelisk proximity & artifacts and initiates a Boss Arena encounter for peer `pi`.
-pub fn ArkServer.trigger_boss_summon(
-    mut srv: ArkServer,
-    pi: u64,
-    req: BossSummonRequest,
-    bypass_tribute_and_distance: bool,
-) -> BossSummonOutcome {
-    if pi >= srv.peers.len() {
-        return .Rejected { reason: "invalid peer" }
-    }
-    let .Some(ai) = srv.peers[pi].player_actor_idx else {
-        return .Rejected { reason: "peer has no player actor" }
-    }
-    let outcome = start_boss_arena_encounter(
-        mut srv.boss_arena,
-        req,
-        ai,
-        bypass_tribute_and_distance,
-        mut srv.actors,
-        mut srv.gameplay,
-        mut srv.inventories,
-        mut srv.metadata,
-        srv.species_stats,
-        mut srv.guid_cache,
-    )
-    if outcome is .Started { boss_name, participants_count, .. } {
-        let _ = srv.broadcast_server_chat("Boss Encounter started: $boss_name ($participants_count participants teleported to arena)!", true)
-    }
-    outcome
-}
-
 /// `TotalEngramPoints`, `FreeEngramPoints` and `EngramItemBlueprints` as this survivor has them.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerUnlockEngram, UPrimalCharacterStatusComponent::ServerApplyLevelUp
 fn ArkServer.set_engram_state(srv: ArkServer, ai: u64, mut ps_vals: Vec<RepPropValue>) {

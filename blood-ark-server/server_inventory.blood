@@ -10,6 +10,7 @@ pub enum InventoryRef {
     Structure { i: u64 }
     Bag { i: u64 }
     Crate { i: u64 }
+    Terminal { i: u64 }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
@@ -19,6 +20,7 @@ fn ArkServer.inventory_ref(srv: ArkServer, guid: NetworkGuid) -> Option<Inventor
     if srv.structures.find_death_bag_by_inv_guid(guid) is .Some(i) { return .Some(.Bag { i }) }
     if srv.world_events.find_crate_by_inv_guid(guid) is .Some(i) { return .Some(.Crate { i }) }
     if srv.find_inventory_actor_by_guid(guid) is .Some(i) { return .Some(.Actor { i }) }
+    if srv.bosses.terminal_by_inv(guid) is .Some(i) { return .Some(.Terminal { i }) }
     .None
 }
 
@@ -31,6 +33,7 @@ fn ArkServer.inventory_of_actor(srv: ArkServer, pi: u64, owner: NetworkGuid) -> 
     }
     if srv.structures.find_death_bag_by_actor_guid(owner) is .Some(i) { return .Some(srv.structures.death_bags[i].inv_guid) }
     if srv.world_events.find_crate_by_actor_guid(owner) is .Some(i) { return .Some(srv.world_events.crates[i].inv_guid) }
+    if srv.bosses.terminal_by_actor(owner) is .Some(i) { return .Some(srv.bosses.terminals[i].inv_guid) }
     if srv.find_dino_actor_by_guid(pi, owner) is .Some(i) && i < srv.inventories.len() {
         return .Some(srv.inventories[i].inv_guid)
     }
@@ -51,6 +54,7 @@ fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<ActorInv
         }
         .Bag { i } => .Some(srv.structures.death_bags[i].inventory.clone())
         .Crate { i } => .Some(srv.world_events.crates[i].inventory.clone())
+        .Terminal { i } => .Some(srv.bosses.terminals[i].inventory.clone())
     }
 }
 
@@ -71,6 +75,7 @@ priv fn ArkServer.spoil_profile_at(srv: ArkServer, at: InventoryRef) -> (SpoilPr
         }
         .Bag { .. } => (SpoilProfile.none(), true)
         .Crate { .. } => (SpoilProfile.none(), true)
+        .Terminal { .. } => (SpoilProfile.none(), true)
     }
 }
 
@@ -116,6 +121,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
             srv.world_events.crates[i].inventory = move inv
             let _ = srv.world_events.check_crate_empty_cleanup(i)
         }
+        .Terminal { i } => srv.bosses.terminals[i].inventory = move inv
     }
 }
 
@@ -187,6 +193,7 @@ fn ArkServer.transfer_item(
         let want = if qty == 0u32 || qty > have { have } else { qty }
         if !dst.container_can_add(capacity, src.items[found].kind, want) { return .None }
     }
+    if to is .Terminal { .. } && dst.items.len() >= TERMINAL_MAX_ITEMS { return .None }
     if from is .Actor { i } && srv.saddle_in_use(i, item_id) { return .None }
     let .Some(moved) = src.move_stack(mut dst, item_id, qty, slot_index, srv.workshop_mods) else { return .None }
     let _ = srv.refresh_copy(from, mut src)

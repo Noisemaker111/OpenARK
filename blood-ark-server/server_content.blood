@@ -108,6 +108,10 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     srv.load_structure_rules(roots)
     srv.load_compost_rule()
+    srv.load_boss_world()
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
+        srv.load_death_loot(species, package_of_class_path(species_asset(species).bp_package))
+    }
     srv.load_device_specs(roots)
     srv.respawns.roots = roots.clone()
     srv.engrams = load_engram_book(roots)

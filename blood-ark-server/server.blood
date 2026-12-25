@@ -129,10 +129,10 @@ pub struct ArkServer {
     pub turrets: GunnerSeats
     pub held: HeldItems
     pub departed: Set<u64>
-    pub boss_arena: BossArenaState
+    pub bosses: BossWorld
+    pub death_loot: DeathLoot
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
-    pub cave_artifacts: CaveArtifactState
     pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
@@ -220,7 +220,6 @@ pub struct ArkServer {
     pub total_cluster_downloads: u64
     pub rcon_commands_handled: u64
     pub total_chat_messages: u64
-    pub total_boss_victories: u64
     pub total_tek_teleports: u64
     pub total_tek_turret_shots: u64
     pub total_artifacts_picked_up: u64
@@ -288,8 +287,6 @@ pub fn ArkServer.new(
     let item_guids = SurvivalItemGuidRegistry.register_all(mut guid_cache)
     let struct_guids = StructureGuidRegistry.register_all(mut guid_cache)
     let event_guids = WorldEventGuidRegistry.register_all(mut guid_cache)
-    let boss_arena = BossArenaState.new(mut guid_cache)
-    let cave_artifacts = CaveArtifactState.new(mut guid_cache)
     let ws_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "WorldSettings_0")
     let gs_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterGameState_0")
 
@@ -375,10 +372,10 @@ pub fn ArkServer.new(
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
-        boss_arena: move boss_arena,
+        bosses: BossWorld.empty(),
+        death_loot: DeathLoot.empty(),
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
-        cave_artifacts: move cave_artifacts,
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
@@ -464,7 +461,6 @@ pub fn ArkServer.new(
         total_cluster_downloads: 0u64,
         rcon_commands_handled: 0u64,
         total_chat_messages: 0u64,
-        total_boss_victories: 0u64,
         total_tek_teleports: 0u64,
         engrams: EngramBook.empty(),
         recipes: RecipeBook.empty(),
@@ -852,7 +848,6 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_wild_spawner(dt)
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
-    let _ = srv.cave_artifacts.step_respawns(dt)
     if srv.explorer_notes.player_progress.len() > 0u64 {
         srv.explorer_notes.step_buffs(dt)
     }
@@ -880,43 +875,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_dung(dt)
     srv.step_composters(dt)
     srv.step_breeding(dt)
-    // Tick active Obelisk Boss Arena encounter (phases, minions, victory Element/Tek rewards & return)
-    let boss_ev = step_boss_arena_tick(
-        mut srv.boss_arena,
-        mut srv.actors,
-        mut srv.gameplay,
-        mut srv.inventories,
-        mut srv.metadata,
-        srv.species_stats,
-        mut srv.guid_cache,
-        dt,
-    )
-    if boss_ev.victory_now {
-        srv.total_boss_victories += 1u64
-        let trophy_nm = if boss_ev.victory_trophy_kind != ITEM_NONE { item_name(boss_ev.victory_trophy_kind) } else { "Trophy" }
-        let _ = srv.tribes.append_log(boss_ev.victory_tribe_id, "Defeated ${boss_ev.victory_boss_name} (+${boss_ev.victory_element} Element, $trophy_nm)!")
-        for vi in 0..boss_ev.victory_player_indices.len() {
-            let pai = boss_ev.victory_player_indices[vi]
-            srv.pending_profile_saves.push(pai)
-            for pi in 0..srv.peers.len() {
-                if srv.peers[pi].player_actor_idx == .Some(pai) {
-                    let ig = srv.peers[pi].inv_comp_guid
-                    for ki in 0..srv.inventories[pai].items.len() {
-                        let ik = srv.inventories[pai].items[ki].kind
-                        if ik == ITEM_ELEMENT || (boss_ev.victory_trophy_kind != ITEM_NONE && ik == boss_ev.victory_trophy_kind) {
-                            let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[pai], ki, ClientAddItemOptions { equip_item: false, show_hud: true })
-                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
-                        }
-                    }
-                    for te in 0..boss_ev.victory_tek_engrams.len() {
-                        let eg = srv.item_guids.guid_for(boss_ev.victory_tek_engrams[te])
-                        let _ = srv.send_pc_rpc(pi, "ClientNotifyUnlockedEngram", encode_client_notify_unlocked_engram_args(eg, true))
-                    }
-                }
-            }
-        }
-        let _ = srv.broadcast_server_chat("VICTORY! ${boss_ev.victory_boss_name} defeated (+${boss_ev.victory_element} Element, $trophy_nm & Tek Engrams)!", true)
-    }
+    srv.step_bosses(dt)
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
         for i in 0..n {

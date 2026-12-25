@@ -71,9 +71,7 @@ pub fn ArkServer.boot_from_map_dir_named(
     // cooked SupplyCrate, Fertilized Egg, Obelisk/Boss, & Tek structure assets!
     let _ = srv.species_stats.load_cooked_from_map_dir(map_dir, mut srv.bp_runtime)
     let _ = srv.world_events.load_cooked_from_map_dir(map_dir)
-    let _ = srv.boss_arena.load_cooked_from_map_dir(map_dir)
     let _ = srv.tek_cooked.load_cooked_from_map_dir(map_dir)
-    let _ = srv.cave_artifacts.load_cooked_from_map_dir(map_dir)
     let _ = srv.explorer_notes.load_cooked(resolve_ark_map_roots(map_dir))
     srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
     // Snap walking actors to real loaded terrain/static ground height
@@ -138,6 +136,11 @@ pub fn ArkServer.load_world_from_save_file(
     loaded_sw.snaps = std.mem.take(mut srv.structures.snaps)
     srv.structures = move loaded_sw
     srv.world_events = move loaded_ev
+    for i in 0..srv.world_events.eggs.len() {
+        let class_name = srv.world_events.eggs[i].species_class.clone()
+        if class_name.is_empty() { continue }
+        if srv.ensure_dino_species(class_name) is .Some(id) { srv.world_events.eggs[i].species_id = id }
+    }
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
     srv.restore_depleted_nodes(depleted_nodes_from_save(parsed))
     srv.world_save = .Some(move parsed)

@@ -1,0 +1,344 @@
+/// Mods, explorer note and marine end-to-end harness.
+namespace blood_ark_server
+
+// ============================================================================
+// Slice 10 End-to-End Verification (`run_slice10_e2e`)
+// ============================================================================
+
+@derive(Copy, Eq, Show)
+pub struct Slice10E2eReport {
+    pub map_dir_booted: bool
+    pub mods_loaded: u64
+    pub item_overrides_loaded: u64
+    pub a2s_rules_mods_ok: bool
+    pub stack_override_ok: bool
+    pub structure_pickup_ok: bool
+    pub cooked_notes_buffs_loaded: u64
+    pub explorer_note_xp_boost_ok: bool
+    pub explorer_note_profile_persist_ok: bool
+    pub aquatic_3d_bounds_ok: bool
+    pub aquatic_predator_aggro_ok: bool
+}
+
+/// End-to-end verification for Slice 10:
+/// 1. Real Workshop `--mods` manifest + cooked `.uasset` loader + live `A2S_RULES` (`MOD0_s`, `MOD1_s`)
+///    + stack-size override + S+ structure pickup rule
+/// 2. Explorer Note unlock + 2x XP-boost buff active (verified via XP gain) + `.arkprofile` persistence
+/// 3. 3D Underwater Swimming AI (`Megalodon`, `Coelacanth`, `Mosasaurus`) strictly bounded inside
+///    `[seabed_z, water_z]` + underwater predator aggro vs surface break-off!
+pub fn run_slice10_e2e(
+    map_dir: str,
+    mods_dir: str,
+    mods_csv: str,
+) -> Slice10E2eReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_s10_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let qfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let qport = std.sys.Net.local_port(qfd)?
+
+    let gfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let gport = std.sys.Net.local_port(gfd)?
+
+    let actors = spawn_dino_herd(8u64)
+    let srv = ArkServer.new("OpenARK Slice10 Modded", "TheIsland", gport, move actors)
+    srv.on_fixture = true
+    srv.set_max_players(70u64)
+    srv.save_dir = tmp.path()
+
+    let map_booted = false
+    if !map_dir.is_empty() {
+        let mb: Option<MapBootSummary> = try {
+            .Some(srv.boot_from_map_dir_named(map_dir, "TheIsland", 1u64, 4u64, 16u64)?)
+        } catch { UmapError { .. } => .None }
+        if mb.is_some() { map_booted = true }
+    }
+    // A map boot loads the explorer notes itself.
+    if !map_booted { let _ = srv.explorer_notes.load_cooked_from_map_dir(map_dir) }
+
+    // 1. Load Workshop mods (`731604991,761535755` or provided CSV) & query live A2S_RULES over UDP!
+    let eff_csv = if mods_csv.is_empty() { "731604991,761535755" } else { mods_csv.clone() }
+    let _ = srv.load_workshop_mods(mods_dir, map_dir, eff_csv)
+    // When offline without real mod files on disk, seed S+/UltraStacks override entries
+    // ONLY when the disk folder is absent; with a real ARK install they come directly from real `.uasset`s!
+    if srv.workshop_mods.item_overrides.len() == 0u64 {
+        srv.workshop_mods.item_overrides.insert(ITEM_STONE, ModItemOverride {
+            item_kind: ITEM_STONE,
+            max_stack: 10_000u32,
+            weight_each: 0.05f32,
+            has_weight_override: true,
+            source_mod_id: 761535755u64,
+            override_asset: "PrimalItemResource_Stone_US",
+        })
+    }
+    if !srv.workshop_mods.structure_rules.active {
+        srv.workshop_mods.structure_rules = ModStructureRules {
+            active: true,
+            allow_pickup: true,
+            relax_ground_snap: true,
+            allow_snap_rotation: true,
+            allow_color_sets: true,
+            health_mult: 1.0f32,
+            extra_structure_count: 1u64,
+            source_mod_id: 731604991u64,
+        }
+        srv.structures.mod_rules = srv.workshop_mods.structure_rules
+    }
+
+    let qcli = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move qcli)
+    std.sys.Net.set_nonblocking(qcli, true)?
+    let qaddr = std.sys.SocketAddr.V4 { ip: lo, port: qport }
+    let _ = std.sys.Net.send_to(qcli, qaddr, build_a2s_challenge_query(86u8, -1i32).view_of())?
+    let rules_opt: Option<Vec<A2sRule>> = .None
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for _ in 0..16 {
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
+        rx.clear()
+        let di_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(qcli, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if di_opt is .Some(di) {
+            if di.len >= 9u64 {
+                let raw = rx.view_of()
+                if raw[4] == 65u8 {
+                    let ch = std.bytes.load_i32_le(raw, 5u64)
+                    let _ = std.sys.Net.send_to(qcli, qaddr, build_a2s_challenge_query(86u8, ch).view_of())?
+                } else if parse_a2s_rules(raw) is .Some(rs) {
+                    rules_opt = .Some(move rs)
+                    break
+                }
+            }
+        }
+    }
+    let a2s_rules_mods_ok = match rules_opt {
+        .Some(rs) => {
+            let saw0 = false
+            let saw1 = false
+            let saw_active = false
+            for ri in 0..rs.len() {
+                if rs[ri].key == "MOD0_s" && rs[ri].value.starts_with("731604991") { saw0 = true }
+                if rs[ri].key == "MOD1_s" && rs[ri].value.starts_with("761535755") { saw1 = true }
+                if rs[ri].key == "HASACTIVEMODS_i" && rs[ri].value == "1" { saw_active = true }
+            }
+            saw0 && saw1 && saw_active
+        }
+        .None => false
+    }
+
+    // Join 1 live UDP survivor ("ModExplorer")
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+    let cfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let conn = NetConnection.new_ark_client()
+    let pm = PackageMapClient.new()
+    let cache = NetGuidCache.new()
+    let _ = std.sys.Net.send_to(cfd, game_addr, build_ark_preconnect(ARK_BUILD_ID).view_of())?
+    let stage = 1u8
+    let pc_guid = NetworkGuid.invalid()
+    for _ in 0..60 {
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
+        rx.clear()
+        let cdi_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if cdi_opt is .Some(di) {
+            if stage == 1u8 && di.len == 8u64 {
+                let h = ControlMessage.Hello {
+                    is_little_endian: 1u8, client_info: "",
+                    remote_min_version: ARK_ENGINE_MIN_NET_VERSION, remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+                    project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID,
+                }
+                let _ = try { conn.send_bunch(h.to_bunch(true))?; true } catch { NetError { .. } => false }
+                let pkts = conn.flush_net()
+                for pi in 0..pkts.len() { let _ = std.sys.Net.send_to(cfd, game_addr, pkts[pi].bytes.view_of())? }
+                stage = 2u8
+            } else {
+                let pkt_opt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+                if pkt_opt is .Some(pkt) {
+                    for bi in 0..pkt.delivered_bunches.len() {
+                        let b = pkt.delivered_bunches[bi].dup()
+                        if b.ch_type == CH_TYPE_CONTROL && b.ch_index == CONTROL_CHANNEL_INDEX {
+                            let msgs_opt: Option<Vec<ControlMessage>> = try { .Some(decode_control_bunch(b)?) } catch { NetError { .. } => .None }
+                            if msgs_opt is .Some(msgs) {
+                                for mi in 0..msgs.len() {
+                                    match msgs[mi] {
+                                        .Challenge { .. } => {
+                                            if stage == 2u8 {
+                                                let lg = ControlMessage.Login {
+                                                    client_response: "OK", request_url: "TheIsland?Name=ModExplorer",
+                                                    unique_id: .Some("76561198000010001"), flags: 0u8,
+                                                }
+                                                let _ = try { conn.send_bunch(lg.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                                let pkts = conn.flush_net()
+                                                for pi in 0..pkts.len() { let _ = std.sys.Net.send_to(cfd, game_addr, pkts[pi].bytes.view_of())? }
+                                                stage = 3u8
+                                            }
+                                        }
+                                        .Welcome { .. } => {
+                                            if stage == 3u8 {
+                                                let _ = try {
+                                                    conn.send_bunch(ControlMessage.Netspeed { net_speed: 60_000i32 }.to_bunch(false))?
+                                                    conn.send_bunch(ControlMessage.Join { join_token: 1001u64 }.to_bunch(false))?
+                                                    true
+                                                } catch { NetError { .. } => false }
+                                                let pkts = conn.flush_net()
+                                                for pi in 0..pkts.len() { let _ = std.sys.Net.send_to(cfd, game_addr, pkts[pi].bytes.view_of())? }
+                                                stage = 4u8
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                            let d = srv.layout_pc.default_values()
+                            let dec_opt: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc_guid, false, srv.layout_pc, srv.pc_net_cache, srv.mv_net_cache, mut d, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+                            if dec_opt is .Some(dec) {
+                                if dec.spawn is .Some(sp) { pc_guid = sp.actor_guid }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if stage == 4u8 && !srv.peers.is_empty() && srv.peers[0].player_actor_idx.is_some() && pc_guid.is_valid() { break }
+    }
+    let .Some(pai) = srv.peers[0].player_actor_idx else {
+        return Slice10E2eReport {
+            map_dir_booted: map_booted, mods_loaded: srv.workshop_mods.mods.len(),
+            item_overrides_loaded: srv.workshop_mods.item_overrides.len(),
+            a2s_rules_mods_ok, stack_override_ok: false, structure_pickup_ok: false,
+            cooked_notes_buffs_loaded: srv.explorer_notes.cooked_buff_uassets_loaded,
+            explorer_note_xp_boost_ok: false, explorer_note_profile_persist_ok: false,
+            aquatic_3d_bounds_ok: false, aquatic_predator_aggro_ok: false,
+        }
+    }
+
+    // 1b. Verify UltraStacks stack-size override (add 300 Stone + 250 Stone -> single stack of 550 > stock 100!)
+    srv.grant_player_item_and_replicate(0u64, pai, ITEM_STONE, 300u32)
+    srv.grant_player_item_and_replicate(0u64, pai, ITEM_STONE, 250u32)
+    let stone_stacks = 0u64
+    let stone_qty = 0u32
+    for ki in 0..srv.inventories[pai].items.len() {
+        if srv.inventories[pai].items[ki].kind == ITEM_STONE {
+            stone_stacks += 1u64
+            stone_qty += srv.inventories[pai].items[ki].quantity
+        }
+    }
+    let stack_override_ok = stone_stacks == 1u64 && stone_qty == 550u32
+
+    // 1c. Verify S+ structure pickup via live UDP `ServerMultiUse(..., MULTI_USE_PICKUP_STRUCTURE)`!
+    let sx = srv.actors.px[pai] + 250.0f32
+    let sy = srv.actors.py[pai]
+    let sz = srv.collision.ground_z_at(sx, sy, 50_000.0f32, 0.0f32)
+    let p_res = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_STONE_FOUNDATION,
+        build_location: Vec3.new(sx, sy, sz),
+        build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32,
+        want_snap: false,
+        owner_tribe_id: srv.gameplay.targeting_team[pai],
+        owner_steam_id: srv.peers[0].handshake.steam_id,
+    }, "ModExplorer", "Tribe of ModExplorer", srv.collision, mut srv.guid_cache)
+    let struct_guid = match p_res {
+        .Placed { actor_guid, .. } => actor_guid
+        .Rejected { .. } => NetworkGuid.invalid()
+    }
+    let picked = srv.structures.pickup_structure(struct_guid, srv.gameplay.targeting_team[pai], srv.peers[0].handshake.steam_id)
+    if picked is .Some(pk) {
+        srv.total_structures_picked_up += 1u64
+        srv.grant_player_item_and_replicate(0u64, pai, pk, 1u32)
+    }
+    let structure_pickup_ok = picked == .Some(ITEM_STONE_FOUNDATION)
+        && srv.structures.active_count() == 0u64
+        && srv.inventories[pai].count_kind(ITEM_STONE_FOUNDATION) >= 1u32
+
+    // 2. Explorer Note unlock at its cooked chest + XP boost + `.arkprofile` persistence & reload!
+    let chest = if srv.explorer_notes.chests.is_empty() { ExplorerChest { index: 0i32, x: 0.0f32, y: 0.0f32, z: 0.0f32, special: false } } else { srv.explorer_notes.chests[0] }
+    srv.actors.px[pai] = chest.x + 30_000.0f32
+    srv.actors.py[pai] = chest.y
+    srv.actors.pz[pai] = chest.z
+    let too_far = srv.unlock_explorer_note_for_peer(0u64, chest.index, false).is_none()
+    srv.actors.px[pai] = chest.x
+    let xp_before_note = srv.gameplay.xp[pai]
+    let note_unlock = srv.unlock_explorer_note_for_peer(0u64, chest.index, false)
+    let xp_after_note = srv.gameplay.xp[pai]
+    let gained_boosted = srv.award_player_xp(0u64, pai, 25.0f32)
+    let explorer_note_xp_boost_ok = too_far && note_unlock.is_some()
+        && xp_after_note >= xp_before_note + 99.0f32
+        && f32_abs(gained_boosted - 25.0f32 * srv.explorer_notes.active_xp_mult(srv.peers[0].handshake.steam_id) * srv.multipliers.xp_mult) < 0.5f32
+    // Persist profile & load into a fresh ArkServer to verify ExplorerNoteIndices + boost timer survive!
+    let sid = srv.peers[0].handshake.steam_id
+    srv.save_peer_profile(sid, "ModExplorer", srv.gameplay.xp[pai])
+    let srv_reload = ArkServer.new("OpenARK Slice10 Reload", "TheIsland", 0u16, spawn_dino_herd(2u64))
+    srv_reload.save_dir = tmp.path()
+    let loaded_prof = srv_reload.load_peer_profile_from_disk(sid, 0u64)
+    let explorer_note_profile_persist_ok = loaded_prof
+        && srv_reload.explorer_notes.has_unlocked(sid, chest.index)
+        && srv_reload.explorer_notes.boost_remaining_secs(sid) > 590.0f32
+
+    // 3. 3D Underwater Swimming AI (`Megalodon`, `Coelacanth`, `Mosasaurus`) bounded in [seabed, water_z]!
+    let water_z = 2000.0f32
+    let ocean_x = 1000.0f32
+    let ocean_y = 1000.0f32
+    let seabed = srv.collision.ground_z_at(ocean_x, ocean_y, water_z, -500.0f32)
+    let marine_ids = spawn_marine_ecosystem(
+        mut srv.actors, mut srv.gameplay, mut srv.inventories, mut srv.metadata,
+        srv.species_stats, ocean_x, ocean_y, water_z, seabed, 9u64,
+    )
+    // Put survivor underwater near Megalodon (index 0 of marine_ids) so predator aggros in 3D!
+    let mega_idx = marine_ids[0]
+    srv.actors.px[pai] = srv.actors.px[mega_idx] + 700.0f32
+    srv.actors.py[pai] = srv.actors.py[mega_idx]
+    srv.actors.pz[pai] = (seabed + water_z) * 0.5f32
+    srv.actors.water_z[pai] = water_z
+    srv.actors.mode[pai] = MODE_SWIMMING
+    srv.actors.health[pai] = 5000.0f32
+    srv.actors.max_health[pai] = 5000.0f32
+    let bounds_ok = true
+    let saw_aggro = false
+    for _ in 0..45 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+        if srv.gameplay.ai_state[mega_idx] == AI_STATE_AGGRO_CHASE || srv.gameplay.ai_state[mega_idx] == AI_STATE_MELEE_ATTACK {
+            saw_aggro = true
+        }
+        for mi in 0..marine_ids.len() {
+            let idx = marine_ids[mi]
+            let z = srv.actors.pz[idx]
+            let fl = srv.actors.floor_z[idx]
+            if z > water_z + 1.0f32 || z < fl - 1.0f32 {
+                bounds_ok = false
+            }
+        }
+    }
+    // Now lift survivor above water surface and confirm Megalodon breaks off & stays below water_z!
+    srv.actors.pz[pai] = water_z + 500.0f32
+    srv.actors.mode[pai] = MODE_FLYING
+    srv.actors.vz[pai] = 0.0f32
+    for _ in 0..5 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+    }
+    let broke_off = srv.gameplay.ai_state[mega_idx] != AI_STATE_AGGRO_CHASE
+        && srv.gameplay.ai_state[mega_idx] != AI_STATE_MELEE_ATTACK
+        && srv.actors.pz[mega_idx] <= water_z
+
+    Slice10E2eReport {
+        map_dir_booted: map_booted,
+        mods_loaded: srv.workshop_mods.mods.len(),
+        item_overrides_loaded: srv.workshop_mods.item_overrides.len(),
+        a2s_rules_mods_ok,
+        stack_override_ok,
+        structure_pickup_ok,
+        cooked_notes_buffs_loaded: srv.explorer_notes.cooked_buff_uassets_loaded,
+        explorer_note_xp_boost_ok,
+        explorer_note_profile_persist_ok,
+        aquatic_3d_bounds_ok: bounds_ok,
+        aquatic_predator_aggro_ok: saw_aggro && broke_off,
+    }
+}

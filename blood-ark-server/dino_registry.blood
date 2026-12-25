@@ -190,6 +190,8 @@ pub fn ArkServer.ensure_dino_species(mut srv: ArkServer, class_name: str) -> Opt
     srv.species_stats.entries.push(row)
     srv.load_wild_team(species_id, package.clone())
     srv.load_breeding_facts(roots, species_id, package.clone())
+    srv.note_boss_barred(species_id, package.clone())
+    srv.load_death_loot(species_id, package.clone())
     if read_cooked_class_bool(roots, package.clone(), "bIsFlyerDino") ?? false { srv.species_stats.flyers.push(species_id) }
     if read_cooked_class_bool(roots, package.clone(), "bIsWaterDino") ?? false { srv.species_stats.swimmers.push(species_id) }
 

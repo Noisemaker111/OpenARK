@@ -269,6 +269,7 @@ priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
         .Structure { i } => if srv.structures.structures[i].inventory is .Some(inv) { srv.bulk_stacks(inv, folder, name_filter) } else { Vec.new<ItemNetId>() }
         .Bag { i } => srv.bulk_stacks(srv.structures.death_bags[i].inventory, folder, name_filter)
         .Crate { i } => srv.bulk_stacks(srv.world_events.crates[i].inventory, folder, name_filter)
+        .Terminal { i } => srv.bulk_stacks(srv.bosses.terminals[i].inventory, folder, name_filter)
     }
     for k in 0..ids.len() {
         let show_hud = from is .Crate { .. }
@@ -372,6 +373,7 @@ priv fn ArkServer.swap_items(mut srv: ArkServer, pi: u64, ai: u64, comp: Network
         }
         .Bag { i } => srv.structures.death_bags[i].inventory.swap_stacks(a, b)
         .Crate { i } => srv.world_events.crates[i].inventory.swap_stacks(a, b)
+        .Terminal { i } => srv.bosses.terminals[i].inventory.swap_stacks(a, b)
     }
     if !swapped { return }
     let args = Vec.with_capacity<RepPropValue>(3u64)

@@ -1,1011 +1,522 @@
-/// Obelisk Terminals & Boss Arena Encounters (`boss_arena.blood`).
-///
-/// Implements real cooked `TheIsland` Obelisk terminal & Boss Arena lifecycle:
-/// - **Real `TheIsland` Obelisk Terminals**: Green (`TributeTerminal_Green`), Blue
-///   (`TributeTerminal_Blue`), and Red (`TributeTerminal_Red`) with stock cooked UE4 world
-///   coordinates and live read-only `.umap`/`.uasset` inspection (`Obelisks.umap`,
-///   `DinoCharacterStatusComponent_BP_SpiderBoss.uasset`, `DinoCharacterStatusComponent_BP_Gorilla.uasset`).
-/// - **Artifact / Tribute Validation**: validates required artifacts in player inventory
-///   (Hunter + Clever + Massive for Broodmother Lysrix; Pack + Devourer + Brute for Megapithecus),
-///   consumes tributes on summon, and gathers all nearby tribe players + tamed dinos inside the
-///   Obelisk teleport dome (`OBELISK_TELEPORT_RADIUS_CM = 2500 cm`).
-/// - **Boss Arena Group Teleport & Multi-Phase AI**: teleports tribe + tamed dinos into the
-///   Broodmother (`BossArena_01`) or Megapithecus (`BossArena_Gorilla`) arena, records exact
-///   return coordinates, runs 3-phase boss AI (`Phase 1` 100-65% HP, `Phase 2` 65-30% enraged,
-///   `Phase 3` <30% frenzy) with periodic `Araneomorphus` / `Gigantopithecus` minion spawns.
-/// - **Element & Tek Engram Rewards + Safe Return Teleport**: on boss defeat, awards Element
-///   (`PrimalItemResource_Element`) + unlocks Tek Engrams (`TekReplicator`, `TekRifle`,
-///   `TekHelmet`, `TekRexSaddle`) replicated via `ClientNotifyUnlockedEngram(..., true)`, then
-///   safely teleports surviving players & tamed dinos back to their saved Obelisk coordinates!
+/// Obelisk terminals and boss arenas, read from The Island's cooked map and Blueprints: the tribute
+/// items the world settings add to each terminal, what each one costs and summons, the arena points
+/// the level places, and the rewards the boss class gives.
 namespace blood_ark_server
 
-// ============================================================================
-// 1. Real Cooked `TheIsland` Obelisks, Boss Kinds & Difficulty Tiers
-// ============================================================================
+priv const BOSS_MAP: str = "/Game/Maps/TheIslandSubMaps/TheIsland"
+/// @derived cooked PrimalInventoryBP_TributeTerminal_Base MaxInventoryItems
+const TERMINAL_MAX_ITEMS: u64 = 50u64
 
-pub const OBELISK_GREEN: u8 = 0u8
-pub const OBELISK_BLUE: u8 = 1u8
-pub const OBELISK_RED: u8 = 2u8
+priv const STAGE_GATHER: u8 = 0u8
+priv const STAGE_FIGHT: u8 = 1u8
+priv const STAGE_WON: u8 = 2u8
 
-pub const BOSS_BROODMOTHER: u8 = 0u8
-pub const BOSS_MEGAPITHECUS: u8 = 1u8
-
-pub const BOSS_DIFF_GAMMA: u8 = 0u8
-pub const BOSS_DIFF_BETA: u8 = 1u8
-pub const BOSS_DIFF_ALPHA: u8 = 2u8
-
-pub const OBELISK_INTERACT_RADIUS_CM: f32 = 3000.0f32
-pub const OBELISK_TELEPORT_RADIUS_CM: f32 = 2500.0f32
-pub const DEFAULT_BOSS_TIME_LIMIT_SECS: f32 = 900.0f32
-pub const DEFAULT_BOSS_RETURN_DELAY_SECS: f32 = 5.0f32
-pub const MAX_BOSS_MINIONS: u64 = 12u64
-
-@derive(Eq, Show)
-pub struct ObeliskTerminal {
-    pub obelisk_id: u8
+/// @derived TheIsland.umap TributeTerminal_* actors
+pub struct BossTerminal {
     pub name: str
-    pub blueprint_path: str
     pub actor_guid: NetworkGuid
+    pub inv_guid: NetworkGuid
     pub pos: Vec3
-    pub loaded_from_umap: bool
+    pub inventory: ActorInventory
 }
 
-/// Real cooked `TheIsland` Obelisk terminal positions (UE4 cm) and blueprint paths.
-pub fn stock_island_obelisks(mut guid_cache: NetGuidCache) -> Vec<ObeliskTerminal> {
-    let out = Vec.with_capacity<ObeliskTerminal>(3u64)
-    let g_bp = "/Game/PrimalEarth/Structures/TributeTerminal_Green.TributeTerminal_Green_C"
-    let b_bp = "/Game/PrimalEarth/Structures/TributeTerminal_Blue.TributeTerminal_Blue_C"
-    let r_bp = "/Game/PrimalEarth/Structures/TributeTerminal_Red.TributeTerminal_Red_C"
-    let g_guid = guid_cache.register_static_path(g_bp, Guid.zero())
-    let b_guid = guid_cache.register_static_path(b_bp, Guid.zero())
-    let r_guid = guid_cache.register_static_path(r_bp, Guid.zero())
-    out.push(ObeliskTerminal {
-        obelisk_id: OBELISK_GREEN,
-        name: "GreenObelisk",
-        blueprint_path: g_bp,
-        actor_guid: g_guid,
-        pos: Vec3.new(84_600.0f32, 72_200.0f32, -10_400.0f32),
-        loaded_from_umap: false,
-    })
-    out.push(ObeliskTerminal {
-        obelisk_id: OBELISK_BLUE,
-        name: "BlueObelisk",
-        blueprint_path: b_bp,
-        actor_guid: b_guid,
-        pos: Vec3.new(-194_400.0f32, -195_900.0f32, 34_100.0f32),
-        loaded_from_umap: false,
-    })
-    out.push(ObeliskTerminal {
-        obelisk_id: OBELISK_RED,
-        name: "RedObelisk",
-        blueprint_path: r_bp,
-        actor_guid: r_guid,
-        pos: Vec3.new(-258_000.0f32, 238_000.0f32, -11_200.0f32),
-        loaded_from_umap: false,
-    })
+/// One `PrimalItem_BossTribute_*`, with its teleporter's and arena manager's numbers.
+/// @derived cooked PrimalItem_BossTribute1 CraftingActorToSpawn, BossArenaManagerClass; BossTeleporter TeleportRadius
+pub struct BossTribute {
+    pub kind: u16
+    pub craft_level: i32
+    pub teleport_level: i32
+    pub boss_species: u16
+    pub arena: u64
+    pub radius: f32
+    pub max_players: u64
+    pub max_dinos: u64
+    pub countdown_secs: f32
+    pub reward_engrams: Vec<u16>
+    pub reward_items: Vec<u16>
+}
+
+/// @derived TheIsland.umap BossArenaManager_* actors; cooked BossArenaManager defaults
+pub struct BossArena {
+    pub manager: str
+    pub player_spawn: Vec3
+    pub boss_spawn: Vec3
+    pub boss_level: i32
+    pub fight_secs: f32
+    pub home_secs: f32
+    pub cooldown_secs: f32
+    pub empty_reset_secs: f32
+    pub return_offset: Vec3
+    /// World seconds from which it can be summoned again.
+    pub free_at: f64
+}
+
+/// @derived cooked BossArenaManager fight lifecycle
+pub struct BossFight {
+    pub arena: u64
+    pub terminal: u64
+    pub tribute: u64
+    pub team: i32
+    pub stage: u8
+    pub left: f32
+    pub empty_secs: f32
+    pub boss: u64
+    pub players: Vec<u64>
+    pub tames: Vec<u64>
+}
+
+/// @derived TheIsland.umap tribute terminals and arena managers
+pub struct BossWorld {
+    pub terminals: Vec<BossTerminal>
+    pub tributes: Vec<BossTribute>
+    pub arenas: Vec<BossArena>
+    pub fights: Vec<BossFight>
+    /// The terminals' engram entries: one per tribute, in order.
+    pub blueprints: Vec<(NetworkGuid, u32)>
+    /// (client id, terminal) whose actor channel that client has.
+    pub open: Vec<(i32, u64)>
+    /// Species a cooked arena teleporter refuses (`Dino_Character_BP_NoBossArena`).
+    pub barred: Vec<u16>
+    pub victories: u64
+}
+
+/// @derived TheIsland.umap tribute terminals and arena managers
+pub fn BossWorld.empty() -> BossWorld {
+    BossWorld {
+        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(),
+        fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), open: Vec.new<(i32, u64)>(),
+        barred: Vec.new<u16>(), victories: 0u64,
+    }
+}
+
+/// @derived TheIsland.umap InventoryComponentAppends, TributeTerminal_* inventory
+pub fn BossWorld.terminal_by_inv(b: BossWorld, guid: NetworkGuid) -> Option<u64> {
+    if !guid.is_valid() { return .None }
+    for i in 0..b.terminals.len() {
+        if b.terminals[i].inv_guid == guid { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived TheIsland.umap TributeTerminal_* actors
+pub fn BossWorld.terminal_by_actor(b: BossWorld, guid: NetworkGuid) -> Option<u64> {
+    if !guid.is_valid() { return .None }
+    for i in 0..b.terminals.len() {
+        if b.terminals[i].actor_guid == guid { return .Some(i) }
+    }
+    .None
+}
+
+priv fn object_refs_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<i32> {
+    let out = Vec.new<i32>()
+    let items = array_of(v)
+    for i in 0..items.len() {
+        if items[i] is .Object { index } { out.push(index) }
+    }
     out
 }
 
-@derive(Eq, Show)
-pub struct BossEncounterSpec {
-    pub boss_kind: u8
-    pub difficulty: u8
-    pub name: str
-    pub arena_map_name: str
-    pub boss_species_id: u16
-    pub minion_species_id: u16
-    pub arena_spawn_center: Vec3
-    pub boss_spawn_pos: Vec3
-    pub boss_hp: f32
-    pub boss_damage: f32
-    pub art1_kind: u16
-    pub art2_kind: u16
-    pub art3_kind: u16
-    pub element_reward: u32
-    pub trophy_item_kind: u16
-    pub tek_engrams: Vec<u16>
+priv fn cooked_class_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
+    let package = import_package_path(pkg, index)
+    "$package.${import_object_name(pkg, index)}"
 }
 
-pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
-    let diff_mult = if difficulty == BOSS_DIFF_ALPHA {
-        3.0f32
-    } else if difficulty == BOSS_DIFF_BETA {
-        1.8f32
+/// The first export of class `class_prefix` whose outer is export `owner` (1-based).
+priv fn export_under(pkg: blood_ark_core.UassetPackage, owner: u64, class_prefix: str) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        if pkg.exports[i].outer.to_i64() != owner.to_u32().to_i32().to_i64() { continue }
+        if pkg.class_of(pkg.exports[i]).starts_with(class_prefix) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn located_at(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64) -> Option<Vec3> {
+    let .Some(root) = export_under(pkg, actor + 1u64, "SceneComponent") else { return .None }
+    let .Some(props) = cooked_export_props(pkg, raw, root) else { return .None }
+    let .Some(v) = prop_named(pkg, props, "RelativeLocation") else { return .None }
+    cooked_vec3(v)
+}
+
+/// The position of the level point actor a manager property names.
+priv fn point_of(pkg: blood_ark_core.UassetPackage, raw: [u8], props: blood_ark_core.PropertyList, name: str) -> Option<Vec3> {
+    let .Some(.Object { index }) = prop_named(pkg, props, name) else { return .None }
+    if index <= 0i32 { return .None }
+    located_at(pkg, raw, (index - 1i32).to_u64())
+}
+
+/// Reads The Island's terminals, tributes and arenas. Every tribute's boss species loads here, so a
+/// tick never reads a file.
+/// @derived TheIsland.umap PrimalWorldSettings InventoryComponentAppends, BossArenaManager_* PlayerTeleportPos, BossSpawnPos
+pub fn ArkServer.load_boss_world(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    let file = "${roots.content_root}/Maps/TheIslandSubMaps/TheIsland.umap"
+    let opened: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(file)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = opened else { return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let world = BossWorld.empty()
+    let classes = Vec.new<str>()
+    let items = Vec.new<str>()
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "PrimalWorldSettings" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let appends = array_of(prop_named(pkg, props, "InventoryComponentAppends"))
+        for r in 0..appends.len() {
+            let .Struct { props: row } = appends[r] else { continue }
+            let into = object_refs_of(prop_named(pkg, row, "InventoryComponentClasses"))
+            for k in 0..into.len() { classes.push(import_object_name(pkg, into[k])) }
+            let added = object_refs_of(prop_named(pkg, row, "AddItems"))
+            for k in 0..added.len() { items.push(cooked_class_path(pkg, added[k])) }
+        }
+    }
+    // The client checks a level actor's package by its cooked GUID.
+    let guid: Guid = try { parse_umap_header(raw.view_of())?.summary.package_guid } catch { UmapError { .. } => Guid.zero() }
+    for i in 0..pkg.exports.len() {
+        let class = pkg.class_of(pkg.exports[i])
+        if class.starts_with("BossArenaManager_") {
+            srv.read_boss_arena(mut world, pkg, raw.view_of(), i, class.clone())
+        }
+        if !class.starts_with("TributeTerminal_") { continue }
+        let .Some(c) = export_under(pkg, i + 1u64, "PrimalInventoryBP_") else { continue }
+        // The Tek cave's terminal is not one the world settings add tributes to.
+        if !classes.contains(pkg.class_of(pkg.exports[c])) { continue }
+        let .Some(pos) = located_at(pkg, raw.view_of(), i) else { continue }
+        let name = pkg.name(pkg.exports[i].object_name)
+        let actor = srv.guid_cache.register_static_path("$BOSS_MAP.TheIsland:PersistentLevel.$name", guid)
+        let inv_guid = srv.guid_cache.get_or_assign_static(actor, pkg.name(pkg.exports[c].object_name), .None)
+        let inventory = ActorInventory.new(0u64, inv_guid, 0.0f32)
+        world.terminals.push(BossTerminal { name: move name, actor_guid: actor, inv_guid, pos, inventory: move inventory })
+    }
+    for i in 0..items.len() { srv.read_boss_tribute(mut world, roots, items[i].clone()) }
+    world.barred = std.mem.take(mut srv.bosses.barred)
+    srv.bosses = move world
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
+        srv.note_boss_barred(species, package_of_class_path(species_asset(species).bp_package))
+    }
+}
+
+priv fn ArkServer.read_boss_arena(mut srv: ArkServer, mut world: BossWorld, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, class: str) needs { std.sys.Fs } {
+    let .Some(props) = cooked_export_props(pkg, raw, i) else { return }
+    let .Some(player_spawn) = point_of(pkg, raw, props, "PlayerTeleportPos") else { return }
+    let .Some(boss_spawn) = point_of(pkg, raw, props, "BossSpawnPos") else { return }
+    let package = import_package_path(pkg, pkg.exports[i].class_index)
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(srv.dino_registry.roots.clone(), package, mut chain)
+    let offset = match chain_value(chain, "ReturnTeleportPosOffset", 0i32) { .Some((_, v)) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
+    world.arenas.push(BossArena {
+        manager: class.clone(), player_spawn, boss_spawn,
+        // Boss level runs from the zero- to the four-difficulty value; official servers sit at one.
+        boss_level: chain_f32(chain, "ZeroDifficultyBossLevel", 0i32, 1.0f32).to_i32(),
+        fight_secs: chain_f32(chain, "ArenaKillAllPlayersAfterTime", 0i32, 900.0f32),
+        home_secs: chain_f32(chain, "TeleportToHomeTime", 0i32, 60.0f32),
+        cooldown_secs: chain_f32(chain, "SummonCooldown", 0i32, 600.0f32),
+        empty_reset_secs: chain_f32(chain, "TimeToResetWhenNoActivePlayers", 0i32, 10.0f32),
+        return_offset: offset,
+        free_at: 0.0,
+    })
+}
+
+priv fn reward_kinds(chain: Vec<ChainLink>, prop: str) -> Vec<u16> {
+    let out = Vec.new<u16>()
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return out }
+    let refs = object_refs_of(.Some(v))
+    for i in 0..refs.len() {
+        let kind = item_kind_for_class_path(cooked_class_path(chain[c].pkg, refs[i]))
+        if kind != ITEM_NONE { out.push(kind) }
+    }
+    out
+}
+
+priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, roots: ArkMapRoots, item: str) needs { std.sys.Fs } {
+    let kind = item_kind_for_class_path(item.clone())
+    if kind == ITEM_NONE { return }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots.clone(), package_of_class_path(item.clone()), mut chain)
+    let gate = Vec.new<ChainLink>()
+    push_class_chain(roots.clone(), chain_object(chain, "CraftingActorToSpawn"), mut gate)
+    let boss_package = chain_object(gate, "OverrideBossClass")
+    let manager = chain_object(chain, "BossArenaManagerClass")
+    if boss_package.is_empty() || manager.is_empty() { return }
+    let arena = for i in 0..world.arenas.len() {
+        if manager.ends_with("/${world.arenas[i].manager[0u64..world.arenas[i].manager.len() - 2u64]}") { break i }
+    } else { world.arenas.len() }
+    if arena >= world.arenas.len() { return }
+    let boss = Vec.new<ChainLink>()
+    push_class_chain(roots.clone(), boss_package.clone(), mut boss)
+    let stem_at = for i in 0..boss_package.len() {
+        if boss_package.byte(boss_package.len() - 1u64 - i) == 47u8 { break boss_package.len() - i }
+    } else { 0u64 }
+    let class_name = "${boss_package[stem_at..boss_package.len()]}_C"
+    let .Some(species) = srv.ensure_dino_species(class_name) else { return }
+    world.tributes.push(BossTribute {
+        kind,
+        craft_level: chain_int(chain, "CraftingMinLevelRequirement", 0i32),
+        teleport_level: chain_int(gate, "MinimumPlayerLevelToTeleport", 0i32),
+        boss_species: species,
+        arena,
+        radius: chain_f32(gate, "TeleportRadius", 0i32, 0.0f32),
+        max_players: chain_int(gate, "MaxPlayerTeleports", 0i32).to_u32().to_u64(),
+        max_dinos: chain_int(gate, "MaxDinoTeleports", 0i32).to_u32().to_u64(),
+        countdown_secs: chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32),
+        reward_engrams: reward_kinds(boss, "DeathGiveEngramClasses"),
+        reward_items: reward_kinds(boss, "DeathGiveItemClasses"),
+    })
+    let path = item_spec(kind).blueprint_path
+    let entry = srv.guid_cache.register_static_path(path.clone(), Guid.zero())
+    // Engram entry flags, as a station's cooked list carries them.
+    world.blueprints.push((entry, 3u32))
+}
+
+/// The survivor may use terminal `t` once their client has its actor.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing
+pub fn ArkServer.terminal_access(srv: ArkServer, ai: u64, t: u64) -> bool {
+    for p in 0..srv.peers.len() {
+        if srv.peers[p].player_actor_idx != .Some(ai) { continue }
+        return srv.bosses.open.contains((srv.peers[p].handshake.client_id, t))
+    }
+    false
+}
+
+/// Gives a nearby peer each terminal's actor and inventory component, once.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) level actor channel
+pub fn ArkServer.replicate_terminals(mut srv: ArkServer, pi: u64) {
+    if srv.bosses.terminals.is_empty() || srv.peers[pi].blood_compat { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let client = srv.peers[pi].handshake.client_id
+    for t in 0..srv.bosses.terminals.len() {
+        if srv.bosses.open.contains((client, t)) { continue }
+        let pos = srv.bosses.terminals[t].pos
+        if !srv.in_net_range(ai, pos.x, pos.y, pos.z, NET_CULL_DIST_SQ) { continue }
+        let actor = srv.bosses.terminals[t].actor_guid
+        let layout = build_inventory_component_layout()
+        let values = layout.default_values()
+        let inv_layout = build_inventory_component_layout()
+        let inv_values = inv_layout.default_values()
+        let _ = inv_layout.set_by_name(mut inv_values, "bIsActive", .Bool { v: true })
+        let _ = inv_layout.set_by_name(mut inv_values, "bReplicates", .Bool { v: true })
+        let shadow = RepState.new(inv_layout)
+        let subs = Vec.new<SubobjectRepEntry>()
+        subs.push(SubobjectRepEntry {
+            guid: srv.bosses.terminals[t].inv_guid, class_guid: srv.stock_guids.inventory_component_class,
+            stably_named: true, layout: move inv_layout, live_values: move inv_values, rep_state: move shadow,
+        })
+        let channel = ActorChannel.new(srv.take_channel(pi), actor, build_inventory_component_layout())
+        let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+        if (try {
+            channel.replicate_properties_and_subobjects(
+                ActorSpawnHeader.stably_named(actor), Vec.new<NetworkGuid>(), layout, values, mut subs, flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            if srv.queue_peer_bunch(pi, move b, ex) { srv.bosses.open.push((client, t)) }
+        }
+    }
+}
+
+priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
+    srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32()
+}
+
+/// `ServerCraftItem` at a terminal: a tribute craft takes the cooked artifacts and trophies from the
+/// terminal and opens the portal.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0); cooked PrimalItem_BossTribute1
+pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) {
+    if !srv.terminal_access(ai, t) || ai >= srv.gameplay.len() { return }
+    let inv_guid = srv.bosses.terminals[t].inv_guid
+    let listed = item.item_id1 == inv_guid.val && item.item_id2 >= 1u32 && item.item_id2.to_u64() <= srv.bosses.tributes.len()
+    let found = for i in 0..srv.bosses.tributes.len() {
+        if (listed && item.item_id2.to_u64() == i + 1u64) || (!listed && srv.bosses.tributes[i].kind.to_u32() == item.item_id1) { break i }
+    } else { srv.bosses.tributes.len() }
+    if found >= srv.bosses.tributes.len() { return }
+    let kind = srv.bosses.tributes[found].kind
+    let arena = srv.bosses.tributes[found].arena
+    let busy = for i in 0..srv.bosses.fights.len() {
+        if srv.bosses.fights[i].arena == arena { break true }
+    } else { false }
+    let why = if srv.survivor_level(ai) < srv.bosses.tributes[found].craft_level {
+        "level too low"
+    } else if busy {
+        "the arena is in use"
+    } else if srv.world_time_secs() < srv.bosses.arenas[arena].free_at {
+        "the arena is resetting"
     } else {
-        1.0f32
+        ""
     }
-    let tek = Vec.new<u16>()
-    tek.push(ITEM_TEK_REPLICATOR)
-    tek.push(ITEM_TEK_GENERATOR)
-    if boss_kind == BOSS_BROODMOTHER {
-        tek.push(ITEM_TEK_HELMET)
-        tek.push(ITEM_AUTO_TURRET_TEK)
-        if difficulty >= BOSS_DIFF_BETA {
-            tek.push(ITEM_TEK_RIFLE)
-            tek.push(ITEM_TEK_TELEPORTER)
+    if !why.is_empty() {
+        srv.log_net("[net-boss] pi=$pi refused ${item_name(kind)}: $why")
+        return
+    }
+    let .Some(ri) = srv.recipes.index_of(kind) else { return }
+    if !srv.bosses.terminals[t].inventory.has_ingredients(srv.recipes.recipes[ri]) {
+        srv.log_net("[net-boss] pi=$pi refused ${item_name(kind)}: missing tribute")
+        return
+    }
+    let inv = srv.bosses.terminals[t].inventory.clone()
+    for i in 0..srv.recipes.recipes[ri].ingredients.len() {
+        let need = srv.recipes.recipes[ri].ingredients[i]
+        let _ = inv.consume_kind(need.kind, need.qty)
+    }
+    srv.commit_inventory(.Terminal { i: t }, move inv, .Some(pi), false)
+    srv.bosses.fights.push(BossFight {
+        arena, terminal: t, tribute: found, team: srv.gameplay.targeting_team[ai], stage: STAGE_GATHER,
+        left: srv.bosses.tributes[found].countdown_secs, empty_secs: 0.0f32, boss: 0u64,
+        players: Vec.new<u64>(), tames: Vec.new<u64>(),
+    })
+    srv.log_net("[net-boss] pi=$pi opened ${item_name(kind)}")
+}
+
+/// Remembers a species whose Blueprint descends from the class a teleporter refuses.
+/// @derived cooked BossTeleporter PreventTeleportingDinoClasses (Dino_Character_BP_NoBossArena)
+pub fn ArkServer.note_boss_barred(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let cur = package.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        if cur.ends_with("/Dino_Character_BP_NoBossArena") {
+            srv.bosses.barred.push(species)
+            return
         }
-        let elem = if difficulty == BOSS_DIFF_ALPHA {
-            74u32
-        } else if difficulty == BOSS_DIFF_BETA {
-            28u32
-        } else {
-            10u32
-        }
-        let trophy = if difficulty == BOSS_DIFF_ALPHA {
-            ITEM_TROPHY_BROODMOTHER_ALPHA
-        } else if difficulty == BOSS_DIFF_BETA {
-            ITEM_TROPHY_BROODMOTHER_BETA
-        } else {
-            ITEM_TROPHY_BROODMOTHER_GAMMA
-        }
-        let diff_label = if difficulty == BOSS_DIFF_ALPHA { "Alpha" } else if difficulty == BOSS_DIFF_BETA { "Beta" } else { "Gamma" }
-        return BossEncounterSpec {
-            boss_kind,
-            difficulty,
-            name: "$diff_label Broodmother Lysrix",
-            arena_map_name: "BossArena_01",
-            boss_species_id: SPECIES_BROODMOTHER,
-            minion_species_id: SPECIES_ARANEOMORPHUS,
-            arena_spawn_center: Vec3.new(240_000.0f32, -220_000.0f32, -18_000.0f32),
-            boss_spawn_pos: Vec3.new(240_850.0f32, -220_000.0f32, -18_000.0f32),
-            boss_hp: 324_000.0f32 * diff_mult,
-            boss_damage: 140.0f32 * (0.75f32 + 0.25f32 * diff_mult),
-            art1_kind: ITEM_ARTIFACT_HUNTER,
-            art2_kind: ITEM_ARTIFACT_CLEVER,
-            art3_kind: ITEM_ARTIFACT_MASSIVE,
-            element_reward: elem,
-            trophy_item_kind: trophy,
-            tek_engrams: move tek,
-        }
-    }
-    // Megapithecus
-    tek.push(ITEM_TEK_RIFLE)
-    tek.push(ITEM_TEK_TELEPORTER)
-    if difficulty >= BOSS_DIFF_BETA {
-        tek.push(ITEM_TEK_REX_SADDLE)
-        tek.push(ITEM_AUTO_TURRET_TEK)
-    }
-    let elem = if difficulty == BOSS_DIFF_ALPHA {
-        110u32
-    } else if difficulty == BOSS_DIFF_BETA {
-        55u32
-    } else {
-        20u32
-    }
-    let trophy = if difficulty == BOSS_DIFF_ALPHA {
-        ITEM_TROPHY_GORILLA_ALPHA
-    } else if difficulty == BOSS_DIFF_BETA {
-        ITEM_TROPHY_GORILLA_BETA
-    } else {
-        ITEM_TROPHY_GORILLA_GAMMA
-    }
-    let diff_label = if difficulty == BOSS_DIFF_ALPHA { "Alpha" } else if difficulty == BOSS_DIFF_BETA { "Beta" } else { "Gamma" }
-    BossEncounterSpec {
-        boss_kind: BOSS_MEGAPITHECUS,
-        difficulty,
-        name: "$diff_label Megapithecus",
-        arena_map_name: "BossArena_Gorilla",
-        boss_species_id: SPECIES_MEGAPITHECUS,
-        minion_species_id: SPECIES_GIGANTOPITHECUS,
-        arena_spawn_center: Vec3.new(-240_000.0f32, 220_000.0f32, -18_000.0f32),
-        boss_spawn_pos: Vec3.new(-239_150.0f32, 220_000.0f32, -18_000.0f32),
-        boss_hp: 180_000.0f32 * diff_mult,
-        boss_damage: 185.0f32 * (0.75f32 + 0.25f32 * diff_mult),
-        art1_kind: ITEM_ARTIFACT_PACK,
-        art2_kind: ITEM_ARTIFACT_DEVOURER,
-        art3_kind: ITEM_ARTIFACT_BRUTE,
-        element_reward: elem,
-        trophy_item_kind: trophy,
-        tek_engrams: move tek,
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        cur = parent_blueprint_package(pkg)
     }
 }
 
-// ============================================================================
-// 2. Boss Summon RPC Wire Codec (`ServerProcessNetExecCommand`)
-// ============================================================================
-
-@derive(Copy, Eq, Show)
-pub struct BossSummonRequest {
-    pub obelisk_id: u8
-    pub boss_kind: u8
-    pub difficulty: u8
+fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
+    srv.actors.px[i] = at.x
+    srv.actors.py[i] = at.y
+    srv.actors.pz[i] = at.z
+    srv.actors.floor_z[i] = at.z
+    srv.actors.vx[i] = 0.0f32
+    srv.actors.vy[i] = 0.0f32
+    srv.actors.vz[i] = 0.0f32
+    srv.actors.mode[i] = MODE_WALKING
+    srv.gameplay.home_x[i] = at.x
+    srv.gameplay.home_y[i] = at.y
+    srv.gameplay.home_z[i] = at.z
+    srv.gameplay.target_actor_idx[i] = -1i32
 }
 
-pub fn encode_boss_summon_args(req: BossSummonRequest) -> Vec<RepPropValue> {
-    let params = Vec.with_capacity<RepPropValue>(10u64)
-    params.push(.Int32 { v: req.obelisk_id.to_i32() })
-    params.push(.Int32 { v: req.boss_kind.to_i32() })
-    params.push(.Int32 { v: req.difficulty.to_i32() })
-    params.push(.Float { v: 0.0f32 })
-    params.push(.Float { v: 0.0f32 })
-    params.push(.Float { v: 0.0f32 })
-    params.push(.Object { v: NetworkGuid.invalid() })
-    params.push(.Object { v: NetworkGuid.invalid() })
-    params.push(.Object { v: NetworkGuid.invalid() })
-    params.push(.Str { v: "" })
-    let args = Vec.with_capacity<RepPropValue>(3u64)
-    args.push(.Object { v: NetworkGuid.invalid() })
-    args.push(.Name { v: .Dynamic { text: "BossSummon", number: 0i32 } })
-    args.push(.Struct { fields: move params })
-    args
-}
-
-pub fn parse_boss_summon_rpc(args: Vec<RepPropValue>) -> Option<BossSummonRequest> {
-    if args.len() < 3u64 { return .None }
-    let cmd_name = match args[1] {
-        .Name { v } => match v {
-            .Dynamic { text, .. } => text.clone()
-            _ => return .None
-        }
-        _ => return .None
+priv fn ArkServer.living(srv: ArkServer, list: Vec<u64>) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..list.len() {
+        if list[i] < srv.gameplay.len() && srv.gameplay.is_dead[list[i]] == 0u8 { out.push(list[i]) }
     }
-    if cmd_name != "BossSummon" {
+    out
+}
+
+/// The portal closes: the tribe's survivors of level and their tames inside its radius go to the
+/// arena, and the boss appears.
+/// @derived cooked BossTeleporter TeleportRadius, MaxPlayerTeleports, MaxDinoTeleports, MinimumPlayerLevelToTeleport
+priv fn ArkServer.enter_arena(mut srv: ArkServer, mut fight: BossFight) -> bool {
+    let t = fight.tribute
+    let at = srv.bosses.terminals[fight.terminal].pos
+    let reach = srv.bosses.tributes[t].radius * srv.bosses.tributes[t].radius
+    for i in 0..srv.gameplay.len() {
+        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.targeting_team[i] != fight.team { continue }
+        let dx = srv.actors.px[i] - at.x
+        let dy = srv.actors.py[i] - at.y
+        if dx * dx + dy * dy > reach { continue }
+        if srv.actors.kind[i] == KIND_PLAYER {
+            if fight.players.len() < srv.bosses.tributes[t].max_players && srv.survivor_level(i) >= srv.bosses.tributes[t].teleport_level { fight.players.push(i) }
+        } else if srv.gameplay.is_tamed[i] != 0u8 && !srv.bosses.barred.contains(srv.gameplay.species_id[i]) && fight.tames.len() < srv.bosses.tributes[t].max_dinos {
+            fight.tames.push(i)
+        }
+    }
+    if fight.players.is_empty() { return false }
+    let arena = fight.arena
+    let spawn = srv.bosses.arenas[arena].player_spawn
+    for k in 0..fight.players.len() { srv.place_actor(fight.players[k], spawn) }
+    for k in 0..fight.tames.len() { srv.place_actor(fight.tames[k], spawn) }
+    let home = srv.bosses.arenas[arena].boss_spawn
+    fight.boss = srv.spawn_wild_dino(srv.bosses.tributes[t].boss_species, home, home.z - 100_000.0f32, srv.bosses.arenas[arena].boss_level, 0.0f32)
+    srv.gameplay.target_actor_idx[fight.boss] = fight.players[0].to_u32().to_i32()
+    srv.gameplay.ai_state[fight.boss] = AI_STATE_AGGRO_CHASE
+    fight.stage = STAGE_FIGHT
+    fight.left = srv.bosses.arenas[arena].fight_secs
+    true
+}
+
+/// The boss is down: every survivor still in the arena gets the cooked engrams and trophy.
+/// @derived cooked APrimalDinoCharacter::DeathGiveEngramClasses, DeathGiveItemClasses
+priv fn ArkServer.reward_arena(mut srv: ArkServer, fight: BossFight) {
+    let t = fight.tribute
+    let alive = srv.living(fight.players)
+    for k in 0..alive.len() {
+        let ai = alive[k]
+        let inv = srv.inventories[ai].clone()
+        for e in 0..srv.bosses.tributes[t].reward_engrams.len() {
+            let _ = inv.unlock_engram(srv.bosses.tributes[t].reward_engrams[e])
+        }
+        for r in 0..srv.bosses.tributes[t].reward_items.len() {
+            let _ = inv.add_item(srv.bosses.tributes[t].reward_items[r], 1u32, -1i32)
+        }
+        srv.commit_inventory(.Actor { i: ai }, move inv, .None, true)
+        srv.pending_profile_saves.push(ai)
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].player_actor_idx != .Some(ai) { continue }
+            for e in 0..srv.bosses.tributes[t].reward_engrams.len() {
+                let engram = srv.item_guids.guid_for(srv.bosses.tributes[t].reward_engrams[e])
+                let _ = srv.send_pc_rpc(pi, "ClientNotifyUnlockedEngram", encode_client_notify_unlocked_engram_args(engram, true))
+            }
+        }
+    }
+    srv.bosses.victories += 1u64
+}
+
+priv fn ArkServer.leave_arena(mut srv: ArkServer, fight: BossFight) {
+    let back = srv.bosses.terminals[fight.terminal].pos.add(srv.bosses.arenas[fight.arena].return_offset)
+    let players = srv.living(fight.players)
+    for k in 0..players.len() { srv.place_actor(players[k], back) }
+    let tames = srv.living(fight.tames)
+    for k in 0..tames.len() { srv.place_actor(tames[k], back) }
+    srv.bosses.arenas[fight.arena].free_at = srv.world_time_secs() + srv.bosses.arenas[fight.arena].cooldown_secs.to_f64()
+}
+
+priv fn ArkServer.remove_boss(mut srv: ArkServer, boss: u64) {
+    if boss >= srv.gameplay.len() || srv.gameplay.is_dead[boss] != 0u8 { return }
+    srv.actors.health[boss] = 0.0f32
+    srv.gameplay.is_dead[boss] = 1u8
+    srv.gameplay.ai_state[boss] = AI_STATE_DEAD
+    srv.actors.mode[boss] = MODE_NONE
+}
+
+/// One tick of one fight; `.None` once it is over.
+priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32) -> Option<BossFight> {
+    fight.left = fight.left - dt
+    if fight.stage == STAGE_GATHER {
+        if fight.left > 0.0f32 { return .Some(move fight) }
+        return if srv.enter_arena(mut fight) { .Some(move fight) } else { .None }
+    }
+    if fight.stage == STAGE_WON {
+        if fight.left > 0.0f32 { return .Some(move fight) }
+        srv.leave_arena(fight)
         return .None
     }
-    if args[2] is .Struct { fields } {
-        if fields.len() >= 3u64 {
-            let ob = match fields[0] { .Int32 { v } => v.to_u8(), _ => OBELISK_GREEN }
-            let bk = match fields[1] { .Int32 { v } => v.to_u8(), _ => BOSS_BROODMOTHER }
-            let df = match fields[2] { .Int32 { v } => v.to_u8(), _ => BOSS_DIFF_GAMMA }
-            return .Some(BossSummonRequest { obelisk_id: ob, boss_kind: bk, difficulty: df })
-        }
+    if srv.gameplay.is_dead[fight.boss] != 0u8 || srv.actors.health[fight.boss] <= 0.0f32 {
+        srv.reward_arena(fight)
+        fight.stage = STAGE_WON
+        fight.left = srv.bosses.arenas[fight.arena].home_secs
+        return .Some(move fight)
     }
-    .None
+    let alive = srv.living(fight.players)
+    fight.empty_secs = if alive.is_empty() { fight.empty_secs + dt } else { 0.0f32 }
+    if fight.left <= 0.0f32 {
+        for k in 0..alive.len() { let _ = srv.kill_player_actor(alive[k]) }
+    }
+    if fight.left <= 0.0f32 || fight.empty_secs >= srv.bosses.arenas[fight.arena].empty_reset_secs {
+        srv.remove_boss(fight.boss)
+        srv.leave_arena(fight)
+        return .None
+    }
+    .Some(move fight)
 }
 
-// ============================================================================
-// 3. Active Boss Arena State & Cooked Asset Loader
-// ============================================================================
-
-@derive(Copy, Eq, Show)
-pub struct SavedReturnPoint {
-    pub actor_idx: u64
-    pub is_player: bool
-    pub pos: Vec3
-    pub floor_z: f32
-}
-
-pub const ARENA_STATE_IDLE: u8 = 0u8
-pub const ARENA_STATE_ACTIVE: u8 = 1u8
-pub const ARENA_STATE_VICTORY_WAIT: u8 = 2u8
-
-@derive(Eq, Show)
-pub struct ActiveBossEncounter {
-    pub boss_kind: u8
-    pub difficulty: u8
-    pub obelisk_id: u8
-    pub tribe_id: i32
-    pub boss_name: str
-    pub boss_actor_idx: u64
-    pub boss_phase: u8 // 1, 2, or 3
-    pub phase2_triggered: bool
-    pub phase3_triggered: bool
-    pub minion_indices: Vec<u64>
-    pub minion_spawn_timer: f32
-    pub participants: Vec<SavedReturnPoint>
-    pub time_remaining_secs: f32
-    pub victory_return_timer: f32
-    pub state: u8
-    pub element_reward: u32
-    pub trophy_item_kind: u16
-    pub tek_engrams: Vec<u16>
-    pub rewards_granted: bool
-}
-
-pub struct BossArenaState {
-    pub obelisks: Vec<ObeliskTerminal>
-    pub active: Option<ActiveBossEncounter>
-    pub cooked_obelisks_loaded: u64
-    pub cooked_boss_cdo_loaded: u64
-    pub cooked_arenas_loaded: u64
-    pub cooked_trophies_loaded: u64
-    pub cooked_broodmother_hp: Option<f32>
-    pub cooked_megapithecus_hp: Option<f32>
-    pub return_delay_secs: f32
-    pub time_limit_secs: f32
-    pub total_encounters_started: u64
-    pub total_victories: u64
-    pub total_wipes: u64
-    pub total_minions_spawned: u64
-    pub total_returns_completed: u64
-    pub total_trophies_awarded: u64
-    pub last_surviving_players_returned: u64
-    pub last_surviving_dinos_returned: u64
-}
-
-pub fn BossArenaState.new(mut guid_cache: NetGuidCache) -> BossArenaState {
-    BossArenaState {
-        obelisks: stock_island_obelisks(mut guid_cache),
-        active: .None,
-        cooked_obelisks_loaded: 0u64,
-        cooked_boss_cdo_loaded: 0u64,
-        cooked_arenas_loaded: 0u64,
-        cooked_trophies_loaded: 0u64,
-        cooked_broodmother_hp: .None,
-        cooked_megapithecus_hp: .None,
-        return_delay_secs: DEFAULT_BOSS_RETURN_DELAY_SECS,
-        time_limit_secs: DEFAULT_BOSS_TIME_LIMIT_SECS,
-        total_encounters_started: 0u64,
-        total_victories: 0u64,
-        total_wipes: 0u64,
-        total_minions_spawned: 0u64,
-        total_returns_completed: 0u64,
-        total_trophies_awarded: 0u64,
-        last_surviving_players_returned: 0u64,
-        last_surviving_dinos_returned: 0u64,
+/// @derived cooked BossTeleporter DeactivateAfterTime; BossArenaManager timers
+pub fn ArkServer.step_bosses(mut srv: ArkServer, dt: f32) {
+    if srv.bosses.fights.is_empty() { return }
+    let fights = std.mem.take(mut srv.bosses.fights)
+    for i in 0..fights.len() {
+        if srv.step_fight(fights[i].clone(), dt) is .Some(f) { srv.bosses.fights.push(move f) }
     }
-}
-
-pub fn BossArenaState.find_obelisk_by_guid(ba: BossArenaState, guid: NetworkGuid) -> Option<u8> {
-    if !guid.is_valid() { return .None }
-    for i in 0..ba.obelisks.len() {
-        if ba.obelisks[i].actor_guid == guid {
-            return .Some(ba.obelisks[i].obelisk_id)
-        }
-    }
-    .None
-}
-
-pub fn BossArenaState.obelisk_pos(ba: BossArenaState, obelisk_id: u8) -> Vec3 {
-    for i in 0..ba.obelisks.len() {
-        if ba.obelisks[i].obelisk_id == obelisk_id {
-            return ba.obelisks[i].pos
-        }
-    }
-    Vec3.new(84_600.0f32, 72_200.0f32, -10_400.0f32)
-}
-
-/// Checks whether `inv` holds all 3 required Cave Artifacts for `boss_kind` (`BOSS_BROODMOTHER`
-/// or `BOSS_MEGAPITHECUS`), returning `(eligible, missing_artifact_kinds)`.
-pub fn BossArenaState.check_tribute_eligibility(_ba: BossArenaState, inv: ActorInventory, boss_kind: u8) -> (bool, Vec<u16>) {
-    let spec = boss_encounter_spec(boss_kind, BOSS_DIFF_GAMMA)
-    let missing = Vec.new<u16>()
-    if inv.count_kind(spec.art1_kind) < 1u32 { missing.push(spec.art1_kind) }
-    if inv.count_kind(spec.art2_kind) < 1u32 { missing.push(spec.art2_kind) }
-    if inv.count_kind(spec.art3_kind) < 1u32 { missing.push(spec.art3_kind) }
-    (missing.is_empty(), move missing)
-}
-
-/// Inspects real read-only cooked `Obelisks.umap` & Boss Status CDOs (`SpiderBoss`, `Gorilla`)
-/// when `--map-dir` points to a real ARK install!
-pub fn BossArenaState.load_cooked_from_map_dir(mut ba: BossArenaState, map_dir: str) -> u64 needs { std.sys.Fs } {
-    let roots = resolve_ark_map_roots(map_dir)
-    let loaded = 0u64
-
-    // 1. Inspect real cooked `TributeTerminal_{Green,Blue,Red}.uasset` packages!
-    let ob_uassets = [
-        "/Game/PrimalEarth/Structures/TributeTerminal_Green",
-        "/Game/PrimalEarth/Structures/TributeTerminal_Blue",
-        "/Game/PrimalEarth/Structures/TributeTerminal_Red",
-    ]
-    for oi in 0..3 {
-        if resolve_game_uasset_path(roots, ob_uassets[oi]) is .Some(disk_p) {
-            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk_p)?) } catch { std.sys.IoError { .. } => .None }
-            if raw_opt is .Some(raw) {
-                let hdr_ok = try {
-                    let _ = parse_umap_header(raw.view_of())?
-                    true
-                } catch {
-                    UmapError { .. } => false
-                }
-                if hdr_ok {
-                    ba.obelisks[oi].loaded_from_umap = true
-                    ba.cooked_obelisks_loaded += 1u64
-                    loaded += 1u64
-                }
-            }
-        }
-    }
-
-    // 2. Inspect real cooked SpiderBoss & Gorilla Status CDOs for authentic boss base HP
-    let spider_path_opt = resolve_game_uasset_path(roots, "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_SpiderBoss")
-    if spider_path_opt is .Some(sp_disk) {
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(sp_disk)?) } catch { std.sys.IoError { .. } => .None }
-        if raw_opt is .Some(raw) {
-            let st = SpeciesStatTable.stock().get_stats(SPECIES_BROODMOTHER)
-            if apply_cooked_status_cdo_props(raw.view_of(), mut st) && st.max_health > 10_000.0f32 {
-                ba.cooked_broodmother_hp = .Some(st.max_health)
-                ba.cooked_boss_cdo_loaded += 1u64
-                loaded += 1u64
-            }
-        }
-    }
-    let gorilla_path_opt = resolve_game_uasset_path(roots, "/Game/PrimalEarth/Dinos/Gorilla/DinoCharacterStatusComponent_BP_Gorilla")
-    if gorilla_path_opt is .Some(gp_disk) {
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(gp_disk)?) } catch { std.sys.IoError { .. } => .None }
-        if raw_opt is .Some(raw) {
-            let st = SpeciesStatTable.stock().get_stats(SPECIES_MEGAPITHECUS)
-            if apply_cooked_status_cdo_props(raw.view_of(), mut st) && st.max_health > 10_000.0f32 {
-                ba.cooked_megapithecus_hp = .Some(st.max_health)
-                ba.cooked_boss_cdo_loaded += 1u64
-                loaded += 1u64
-            }
-        }
-    }
-    // 3. Inspect real cooked Boss Arena `.umap` packages (`BossArena_01.umap`, `BossArena_Gorilla.umap`, `Obelisks.umap`)
-    //    and BossArenaManager `.uasset`s (bounded header read only — never loads lightmap bulk!).
-    let arena_umaps = ["BossArena_01.umap", "BossArena_Gorilla.umap", "Obelisks.umap"]
-    for ai in 0..3 {
-        let found_u = false
-        for di in 0..roots.submaps_dirs.len() {
-            if found_u { break }
-            let cand = std.path.join(roots.submaps_dirs[di], arena_umaps[ai])
-            let file_len = try { std.sys.Fs.lstat(cand)?.len } catch { std.sys.IoError { .. } => 0u64 }
-            if file_len < 64u64 { continue }
-            let fd_opt: Option<std.os.Fd> = try {
-                .Some(std.sys.Fs.open(cand, std.sys.OpenHow.Read)?)
-            } catch { std.sys.IoError { .. } => .None }
-            let .Some(fd) = fd_opt else { continue }
-            defer std.sys.Fs.close_quiet(move fd)
-            let probe_len = if file_len < 32768u64 { file_len } else { 32768u64 }
-            let probe_opt: Option<Vec<u8>> = try {
-                .Some(std.sys.Fs.read_exact_at(fd, 0u64, probe_len)?)
-            } catch { std.sys.IoError { .. } => .None }
-            if probe_opt is .Some(probe) {
-                let hdr_ok = try {
-                    let sum = parse_umap_summary(probe.view_of())?
-                    sum.total_header_size > 0i32 && sum.export_count > 0i32
-                } catch {
-                    UmapError { .. } => false
-                }
-                if hdr_ok {
-                    ba.cooked_arenas_loaded += 1u64
-                    loaded += 1u64
-                    found_u = true
-                }
-            }
-        }
-    }
-    let mgr_uassets = [
-        "/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_Spider",
-        "/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_Gorilla",
-    ]
-    for mi in 0..2 {
-        if resolve_game_uasset_path(roots, mgr_uassets[mi]) is .Some(mp) {
-            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mp)?) } catch { std.sys.IoError { .. } => .None }
-            if raw_opt is .Some(raw) {
-                let hdr_ok = try { let _ = parse_umap_header(raw.view_of())?; true } catch { UmapError { .. } => false }
-                if hdr_ok {
-                    ba.cooked_arenas_loaded += 1u64
-                    loaded += 1u64
-                }
-            }
-        }
-    }
-    // 4. Inspect real cooked Boss Trophy `.uasset` packages (Gamma/Beta/Alpha Broodmother & Megapithecus)
-    let trophy_uassets = [
-        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Gamma",
-        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Beta",
-        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Alpha",
-        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Gamma",
-        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Beta",
-        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Alpha",
-    ]
-    for ti in 0..6 {
-        if resolve_game_uasset_path(roots, trophy_uassets[ti]) is .Some(tp) {
-            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(tp)?) } catch { std.sys.IoError { .. } => .None }
-            if raw_opt is .Some(raw) {
-                let hdr_ok = try { let _ = parse_umap_header(raw.view_of())?; true } catch { UmapError { .. } => false }
-                if hdr_ok {
-                    ba.cooked_trophies_loaded += 1u64
-                    loaded += 1u64
-                }
-            }
-        }
-    }
-    loaded
-}
-
-// ============================================================================
-// 4. Encounter Lifecycle: Validate, Teleport, Multi-Phase AI, Rewards & Return
-// ============================================================================
-
-@derive(Eq, Show)
-pub enum BossSummonOutcome {
-    Started { boss_actor_idx: u64, participants_count: u64, boss_name: str }
-    Rejected { reason: str }
-}
-
-/// Validates tribute artifacts + Obelisk proximity, consumes artifacts, teleports tribe players
-/// and nearby tamed dinos into the Boss Arena, and spawns the Boss actor!
-pub fn start_boss_arena_encounter(
-    mut ba: BossArenaState,
-    req: BossSummonRequest,
-    summoner_idx: u64,
-    bypass_tribute_and_distance: bool,
-    mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-    mut invs: Vec<ActorInventory>,
-    mut meta: Vec<ActorMetadata>,
-    species_stats: SpeciesStatTable,
-    mut guid_cache: NetGuidCache,
-) -> BossSummonOutcome {
-    if ba.active.is_some() {
-        return .Rejected { reason: "boss arena encounter already in progress" }
-    }
-    if summoner_idx >= actors.len() || summoner_idx >= gp.len() || summoner_idx >= invs.len() {
-        return .Rejected { reason: "invalid summoner actor" }
-    }
-    let ob_pos = ba.obelisk_pos(req.obelisk_id)
-    let sum_pos = Vec3.new(actors.px[summoner_idx], actors.py[summoner_idx], actors.pz[summoner_idx])
-    if !bypass_tribute_and_distance {
-        let dx = sum_pos.x - ob_pos.x
-        let dy = sum_pos.y - ob_pos.y
-        if dx * dx + dy * dy > OBELISK_INTERACT_RADIUS_CM * OBELISK_INTERACT_RADIUS_CM {
-            return .Rejected { reason: "too far from Obelisk terminal" }
-        }
-    }
-
-    let spec = boss_encounter_spec(req.boss_kind, req.difficulty)
-    if !bypass_tribute_and_distance {
-        if invs[summoner_idx].count_kind(spec.art1_kind) < 1u32
-            || invs[summoner_idx].count_kind(spec.art2_kind) < 1u32
-            || invs[summoner_idx].count_kind(spec.art3_kind) < 1u32
-        {
-            return .Rejected { reason: "missing required Obelisk artifacts for ${spec.name}" }
-        }
-        let _ = invs[summoner_idx].consume_kind(spec.art1_kind, 1u32)
-        let _ = invs[summoner_idx].consume_kind(spec.art2_kind, 1u32)
-        let _ = invs[summoner_idx].consume_kind(spec.art3_kind, 1u32)
-        gp.weight[summoner_idx] = invs[summoner_idx].total_weight()
-    }
-
-    let tribe_id = gp.targeting_team[summoner_idx]
-    let participants = Vec.new<SavedReturnPoint>()
-    let gather_center = if bypass_tribute_and_distance { sum_pos } else { ob_pos }
-    let r2 = OBELISK_TELEPORT_RADIUS_CM * OBELISK_TELEPORT_RADIUS_CM
-
-    for i in 0..actors.len() {
-        if i >= gp.len() || gp.is_dead[i] != 0u8 { continue }
-        let is_p = actors.kind[i] == KIND_PLAYER
-        let is_tribe_dino = !is_p && gp.is_tamed[i] != 0u8 && gp.targeting_team[i] == tribe_id
-        let is_tribe_player = is_p && (i == summoner_idx || gp.targeting_team[i] == tribe_id)
-        if !is_tribe_player && !is_tribe_dino { continue }
-        let dx = actors.px[i] - gather_center.x
-        let dy = actors.py[i] - gather_center.y
-        if i != summoner_idx && dx * dx + dy * dy > r2 { continue }
-        participants.push(SavedReturnPoint {
-            actor_idx: i,
-            is_player: is_p,
-            pos: Vec3.new(actors.px[i], actors.py[i], actors.pz[i]),
-            floor_z: actors.floor_z[i],
-        })
-    }
-
-    // Teleport all gathered tribe players + tamed dinos into the Boss Arena!
-    // Front-line tamed dinos form up between the tribe and the Boss so tank Rexes hold aggro.
-    let arena_c = spec.arena_spawn_center
-    let tank_target_idx: i32 = summoner_idx.to_i32()
-    let found_tank = false
-    for k in 0..participants.len() {
-        let ai = participants[k].actor_idx
-        let angle = k.to_f32() * 0.65f32
-        let tx = if participants[k].is_player {
-            arena_c.x - 280.0f32 + std.f32.cos(angle) * 120.0f32
-        } else {
-            if !found_tank {
-                tank_target_idx = ai.to_i32()
-                found_tank = true
-            }
-            arena_c.x + 220.0f32 + std.f32.cos(angle) * 260.0f32
-        }
-        let ty = arena_c.y + std.f32.sin(angle) * (if participants[k].is_player { 140.0f32 } else { 300.0f32 })
-        actors.px[ai] = tx
-        actors.py[ai] = ty
-        actors.pz[ai] = arena_c.z
-        actors.floor_z[ai] = arena_c.z
-        actors.vx[ai] = 0.0f32
-        actors.vy[ai] = 0.0f32
-        actors.vz[ai] = 0.0f32
-        actors.mode[ai] = MODE_WALKING
-        gp.home_x[ai] = tx
-        gp.home_y[ai] = ty
-        gp.home_z[ai] = arena_c.z
-    }
-
-    // Spawn the Boss actor into WorldActor.SoA + ActorGameplay.SoA!
-    let bst = species_stats.get_stats(spec.boss_species_id)
-    let boss_hp = if req.boss_kind == BOSS_BROODMOTHER {
-        if ba.cooked_broodmother_hp is .Some(chp) {
-            let mult = if req.difficulty == BOSS_DIFF_ALPHA { 3.0f32 } else if req.difficulty == BOSS_DIFF_BETA { 1.8f32 } else { 1.0f32 }
-            chp * mult
-        } else {
-            spec.boss_hp
-        }
-    } else if ba.cooked_megapithecus_hp is .Some(chp) {
-        let mult = if req.difficulty == BOSS_DIFF_ALPHA { 3.0f32 } else if req.difficulty == BOSS_DIFF_BETA { 1.8f32 } else { 1.0f32 }
-        chp * mult
-    } else {
-        spec.boss_hp
-    }
-    let boss_idx = actors.len()
-    let boss_aid = boss_idx.to_u32() + 1u32
-    let bpos = spec.boss_spawn_pos
-    actors.push(WorldActor {
-        actor_id: boss_aid,
-        px: bpos.x,
-        py: bpos.y,
-        pz: bpos.z,
-        vx: 0.0f32,
-        vy: 0.0f32,
-        vz: 0.0f32,
-        ax: 0.0f32,
-        ay: 0.0f32,
-        az: 0.0f32,
-        yaw: 180.0f32,
-        stamina: bst.max_stamina,
-        max_stamina: bst.max_stamina,
-        health: boss_hp,
-        max_health: boss_hp,
-        max_walk_speed: bst.walk_speed,
-        floor_z: bpos.z,
-        water_z: bpos.z - 2000.0f32,
-        ai_phase: boss_aid,
-        mode: MODE_WALKING,
-        flags: FLAG_NONE,
-        exhausted: 0u8,
-        kind: KIND_DINO,
-    })
-    let brow = make_actor_gameplay_row(bst, bpos.x, bpos.y, bpos.z, 124i32, false, boss_aid)
-    brow.targeting_team = TEAM_WILD_CARNIVORE
-    brow.base_melee_damage = spec.boss_damage
-    brow.ai_state = AI_STATE_AGGRO_CHASE
-    brow.target_actor_idx = tank_target_idx
-    gp.push(brow)
-    let bg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "Boss_${spec.boss_species_id}_$boss_aid")
-    let big = guid_cache.get_or_assign_dynamic(bg, "PrimalInventory1")
-    invs.push(ActorInventory.new(boss_idx, big, 5000.0f32))
-    meta.push(ActorMetadata {
-        class_name: bst.class_name.clone(),
-        player_name: "",
-        tamed_name: spec.name.clone(),
-        tamer_string: "",
-        tribe_name: "",
-        steam_id: 0u64,
-        colors: 0u64,
-        family: Family.none(),
-        care: Care.none(),
-    })
-
-    let p_count = participants.len()
-    // Command all teleported tribe-tamed dinos (e.g. Rex squad) to immediately engage the Boss!
-    for k in 0..participants.len() {
-        if !participants[k].is_player {
-            let di = participants[k].actor_idx
-            gp.target_actor_idx[di] = boss_idx.to_i32()
-            gp.ai_state[di] = AI_STATE_AGGRO_CHASE
-            gp.ai_state_timer[di] = 30.0f32
-        }
-    }
-    let bname = spec.name.clone()
-    ba.active = .Some(ActiveBossEncounter {
-        boss_kind: req.boss_kind,
-        difficulty: req.difficulty,
-        obelisk_id: req.obelisk_id,
-        tribe_id,
-        boss_name: spec.name.clone(),
-        boss_actor_idx: boss_idx,
-        boss_phase: 1u8,
-        phase2_triggered: false,
-        phase3_triggered: false,
-        minion_indices: Vec.new<u64>(),
-        minion_spawn_timer: 1.0f32,
-        participants: move participants,
-        time_remaining_secs: ba.time_limit_secs,
-        victory_return_timer: ba.return_delay_secs,
-        state: ARENA_STATE_ACTIVE,
-        element_reward: spec.element_reward,
-        trophy_item_kind: spec.trophy_item_kind,
-        tek_engrams: move spec.tek_engrams,
-        rewards_granted: false,
-    })
-    ba.total_encounters_started += 1u64
-    .Started { boss_actor_idx: boss_idx, participants_count: p_count, boss_name: move bname }
-}
-
-priv fn spawn_boss_minion(
-    minion_species_id: u16,
-    around: Vec3,
-    slot_num: u64,
-    target_idx: i32,
-    mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-    mut invs: Vec<ActorInventory>,
-    mut meta: Vec<ActorMetadata>,
-    species_stats: SpeciesStatTable,
-    mut guid_cache: NetGuidCache,
-) -> u64 {
-    let mst = species_stats.get_stats(minion_species_id)
-    let angle = slot_num.to_f32() * 1.1f32
-    let mx = around.x + std.f32.cos(angle) * 280.0f32
-    let my = around.y + std.f32.sin(angle) * 280.0f32
-    let idx = actors.len()
-    let aid = idx.to_u32() + 1u32
-    actors.push(WorldActor {
-        actor_id: aid,
-        px: mx,
-        py: my,
-        pz: around.z,
-        vx: 0.0f32,
-        vy: 0.0f32,
-        vz: 0.0f32,
-        ax: 0.0f32,
-        ay: 0.0f32,
-        az: 0.0f32,
-        yaw: 180.0f32,
-        stamina: mst.max_stamina,
-        max_stamina: mst.max_stamina,
-        health: mst.max_health,
-        max_health: mst.max_health,
-        max_walk_speed: mst.walk_speed,
-        floor_z: around.z,
-        water_z: around.z - 2000.0f32,
-        ai_phase: aid,
-        mode: MODE_WALKING,
-        flags: FLAG_NONE,
-        exhausted: 0u8,
-        kind: KIND_DINO,
-    })
-    let mrow = make_actor_gameplay_row(mst, mx, my, around.z, 50i32, false, aid)
-    mrow.targeting_team = TEAM_WILD_CARNIVORE
-    mrow.ai_state = AI_STATE_AGGRO_CHASE
-    mrow.target_actor_idx = target_idx
-    gp.push(mrow)
-    let mg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "BossMinion_$aid")
-    let mig = guid_cache.get_or_assign_dynamic(mg, "PrimalInventory1")
-    invs.push(ActorInventory.new(idx, mig, mst.max_weight))
-    meta.push(ActorMetadata.wild(mst.class_name))
-    idx
-}
-
-@derive(Eq, Show)
-pub struct BossTickEvents {
-    pub phase_changed_to: u8
-    pub minions_spawned: u64
-    pub victory_now: bool
-    pub returned_to_obelisk: bool
-    pub timed_out: bool
-    pub party_wiped: bool
-    pub victory_tribe_id: i32
-    pub victory_boss_name: str
-    pub victory_element: u32
-    pub victory_trophy_kind: u16
-    pub victory_tek_engrams: Vec<u16>
-    pub victory_player_indices: Vec<u64>
-    pub surviving_players_returned: u64
-    pub surviving_dinos_returned: u64
-}
-
-pub fn BossTickEvents.none() -> BossTickEvents {
-    BossTickEvents {
-        phase_changed_to: 0u8,
-        minions_spawned: 0u64,
-        victory_now: false,
-        returned_to_obelisk: false,
-        timed_out: false,
-        party_wiped: false,
-        victory_tribe_id: 0i32,
-        victory_boss_name: "",
-        victory_element: 0u32,
-        victory_trophy_kind: ITEM_NONE,
-        victory_tek_engrams: Vec.new<u16>(),
-        victory_player_indices: Vec.new<u64>(),
-        surviving_players_returned: 0u64,
-        surviving_dinos_returned: 0u64,
-    }
-}
-
-/// Steps the active Boss Arena encounter (multi-phase AI transitions, minion wave spawning,
-/// boss defeat detection, Element + Tek Engram reward granting, and safe return teleport!).
-pub fn step_boss_arena_tick(
-    mut ba: BossArenaState,
-    mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-    mut invs: Vec<ActorInventory>,
-    mut meta: Vec<ActorMetadata>,
-    species_stats: SpeciesStatTable,
-    mut guid_cache: NetGuidCache,
-    dt: f32,
-) -> BossTickEvents {
-    let ev = BossTickEvents.none()
-    let enc_opt = std.mem.take(mut ba.active)
-    let .Some(enc) = enc_opt else { return ev }
-
-    let bi = enc.boss_actor_idx
-    if enc.state == ARENA_STATE_ACTIVE {
-        enc.time_remaining_secs = enc.time_remaining_secs - dt
-        let boss_dead = bi >= actors.len() || bi >= gp.len() || gp.is_dead[bi] != 0u8 || actors.health[bi] <= 0.0f32
-        if boss_dead {
-            enc.state = ARENA_STATE_VICTORY_WAIT
-            if !enc.rewards_granted {
-                enc.rewards_granted = true
-                ev.victory_now = true
-                ev.victory_tribe_id = enc.tribe_id
-                ev.victory_boss_name = enc.boss_name.clone()
-                ev.victory_element = enc.element_reward
-                ev.victory_trophy_kind = enc.trophy_item_kind
-                ev.victory_tek_engrams = enc.tek_engrams.clone()
-                ba.total_victories += 1u64
-                for k in 0..enc.participants.len() {
-                    if enc.participants[k].is_player {
-                        let pai = enc.participants[k].actor_idx
-                        if pai < invs.len() && pai < gp.len() && gp.is_dead[pai] == 0u8 {
-                            let _ = invs[pai].add_item(ITEM_ELEMENT, enc.element_reward, -1i32)
-                            if enc.trophy_item_kind != ITEM_NONE {
-                                let _ = invs[pai].add_item(enc.trophy_item_kind, 1u32, -1i32)
-                                ba.total_trophies_awarded += 1u64
-                            }
-                            for te in 0..enc.tek_engrams.len() {
-                                let _ = invs[pai].unlock_engram(enc.tek_engrams[te])
-                            }
-                            gp.weight[pai] = invs[pai].total_weight()
-                            ev.victory_player_indices.push(pai)
-                        }
-                    }
-                }
-            }
-            // Kill leftover minions on boss death
-            for mi in 0..enc.minion_indices.len() {
-                let m_idx = enc.minion_indices[mi]
-                if m_idx < actors.len() && m_idx < gp.len() {
-                    actors.health[m_idx] = 0.0f32
-                    gp.is_dead[m_idx] = 1u8
-                    gp.ai_state[m_idx] = AI_STATE_DEAD
-                    actors.mode[m_idx] = MODE_NONE
-                }
-            }
-        } else if enc.time_remaining_secs <= 0.0f32 {
-            // Timeout -> safely return surviving participants and despawn boss/minions
-            ev.timed_out = true
-            ev.returned_to_obelisk = true
-            let (sp, sd) = return_boss_participants(enc, mut actors, mut gp)
-            ev.surviving_players_returned = sp
-            ev.surviving_dinos_returned = sd
-            ba.last_surviving_players_returned = sp
-            ba.last_surviving_dinos_returned = sd
-            ba.total_returns_completed += 1u64
-            ba.active = .None
-            return ev
-        } else {
-            // Check for full-party wipe (all players & tamed dinos dead -> clean up encounter)
-            let any_alive = for k in 0..enc.participants.len() {
-                let ai = enc.participants[k].actor_idx
-                if ai < gp.len() && gp.is_dead[ai] == 0u8 { break true }
-            } else {
-                false
-            }
-            if !any_alive {
-                ev.party_wiped = true
-                let (_, _) = return_boss_participants(enc, mut actors, mut gp)
-                ba.total_wipes += 1u64
-                ba.active = .None
-                return ev
-            }
-            // Multi-phase HP thresholds (Phase 2 at <= 65% HP, Phase 3 at <= 30% HP)
-            let hp_frac = if actors.max_health[bi] > 0.0f32 {
-                actors.health[bi] / actors.max_health[bi]
-            } else {
-                0.0f32
-            }
-            let target_idx: i32 = for k in 0..enc.participants.len() {
-                let ai = enc.participants[k].actor_idx
-                if !enc.participants[k].is_player && ai < gp.len() && gp.is_dead[ai] == 0u8 { break ai.to_i32() }
-            } else {
-                for k in 0..enc.participants.len() {
-                    let ai = enc.participants[k].actor_idx
-                    if ai < gp.len() && gp.is_dead[ai] == 0u8 { break ai.to_i32() }
-                } else {
-                    -1i32
-                }
-            }
-            let minion_sp = if enc.boss_kind == BOSS_BROODMOTHER { SPECIES_ARANEOMORPHUS } else { SPECIES_GIGANTOPITHECUS }
-            let boss_pos = Vec3.new(actors.px[bi], actors.py[bi], actors.pz[bi])
-
-            if !enc.phase2_triggered && hp_frac <= 0.65f32 {
-                enc.phase2_triggered = true
-                enc.boss_phase = 2u8
-                ev.phase_changed_to = 2u8
-                actors.max_walk_speed[bi] = actors.max_walk_speed[bi] * 1.25f32
-                gp.base_melee_damage[bi] = gp.base_melee_damage[bi] * 1.2f32
-                for w in 0..2 {
-                    if enc.minion_indices.len() < MAX_BOSS_MINIONS {
-                        let mi = spawn_boss_minion(minion_sp, boss_pos, enc.minion_indices.len() + w, target_idx, mut actors, mut gp, mut invs, mut meta, species_stats, mut guid_cache)
-                        enc.minion_indices.push(mi)
-                        ev.minions_spawned += 1u64
-                        ba.total_minions_spawned += 1u64
-                    }
-                }
-            }
-            if !enc.phase3_triggered && hp_frac <= 0.30f32 {
-                enc.phase3_triggered = true
-                enc.boss_phase = 3u8
-                ev.phase_changed_to = 3u8
-                actors.max_walk_speed[bi] = actors.max_walk_speed[bi] * 1.2f32
-                gp.base_melee_damage[bi] = gp.base_melee_damage[bi] * 1.25f32
-                for w in 0..3 {
-                    if enc.minion_indices.len() < MAX_BOSS_MINIONS {
-                        let mi = spawn_boss_minion(minion_sp, boss_pos, enc.minion_indices.len() + w, target_idx, mut actors, mut gp, mut invs, mut meta, species_stats, mut guid_cache)
-                        enc.minion_indices.push(mi)
-                        ev.minions_spawned += 1u64
-                        ba.total_minions_spawned += 1u64
-                    }
-                }
-            }
-
-            // Periodic Phase-1+ minion spawn timer
-            enc.minion_spawn_timer = enc.minion_spawn_timer - dt
-            if enc.minion_spawn_timer <= 0.0f32 {
-                enc.minion_spawn_timer = if enc.boss_phase >= 3u8 { 8.0f32 } else { 15.0f32 }
-                if enc.minion_indices.len() < MAX_BOSS_MINIONS {
-                    let mi = spawn_boss_minion(minion_sp, boss_pos, enc.minion_indices.len(), target_idx, mut actors, mut gp, mut invs, mut meta, species_stats, mut guid_cache)
-                    enc.minion_indices.push(mi)
-                    ev.minions_spawned += 1u64
-                    ba.total_minions_spawned += 1u64
-                }
-            }
-        }
-    } else if enc.state == ARENA_STATE_VICTORY_WAIT {
-        enc.victory_return_timer = enc.victory_return_timer - dt
-        if enc.victory_return_timer <= 0.0f32 {
-            let (sp, sd) = return_boss_participants(enc, mut actors, mut gp)
-            ev.surviving_players_returned = sp
-            ev.surviving_dinos_returned = sd
-            ba.last_surviving_players_returned = sp
-            ba.last_surviving_dinos_returned = sd
-            ba.total_returns_completed += 1u64
-            ev.returned_to_obelisk = true
-            ba.active = .None
-            return ev
-        }
-    }
-
-    ba.active = .Some(move enc)
-    ev
-}
-
-priv fn return_boss_participants(
-    enc: ActiveBossEncounter,
-    mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-) -> (u64, u64) {
-    // Teleport every surviving participant back to their exact saved Obelisk coordinates!
-    let surviving_players = 0u64
-    let surviving_dinos = 0u64
-    for k in 0..enc.participants.len() {
-        let p = enc.participants[k]
-        let ai = p.actor_idx
-        if ai < actors.len() && ai < gp.len() && gp.is_dead[ai] == 0u8 {
-            actors.px[ai] = p.pos.x
-            actors.py[ai] = p.pos.y
-            actors.pz[ai] = p.pos.z
-            actors.floor_z[ai] = p.floor_z
-            actors.vx[ai] = 0.0f32
-            actors.vy[ai] = 0.0f32
-            actors.vz[ai] = 0.0f32
-            actors.mode[ai] = MODE_WALKING
-            gp.home_x[ai] = p.pos.x
-            gp.home_y[ai] = p.pos.y
-            gp.home_z[ai] = p.pos.z
-            gp.target_actor_idx[ai] = -1i32
-            if p.is_player {
-                surviving_players += 1u64
-            } else {
-                gp.ai_state[ai] = AI_STATE_TAMED_FOLLOW
-                surviving_dinos += 1u64
-            }
-        }
-    }
-    // Clean up boss & minions
-    if enc.boss_actor_idx < actors.len() && enc.boss_actor_idx < gp.len() {
-        gp.is_dead[enc.boss_actor_idx] = 1u8
-        actors.mode[enc.boss_actor_idx] = MODE_NONE
-    }
-    for mi in 0..enc.minion_indices.len() {
-        let idx = enc.minion_indices[mi]
-        if idx < actors.len() && idx < gp.len() {
-            gp.is_dead[idx] = 1u8
-            actors.mode[idx] = MODE_NONE
-        }
-    }
-    (surviving_players, surviving_dinos)
 }

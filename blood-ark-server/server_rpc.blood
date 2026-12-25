@@ -20,6 +20,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 srv.craft_in_structure(pi, ai, si, item_id)
                 return
             }
+            if srv.bosses.terminal_by_inv(req_inv) is .Some(t) {
+                srv.craft_at_terminal(pi, ai, t, item_id)
+                return
+            }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() { return }
             let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
@@ -128,7 +132,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if to is .Bag { .. } { return }
             if to is .Crate { .. } { return }
             if to is .Structure { i: si } && !srv.may_open_structure(si, ai) { return }
-            if to is .Actor { .. } {
+            if to is .Actor { .. } || to is .Terminal { .. } {
                 if srv.inventory_access(ai, remote_inv_guid) != .Some(true) { return }
             }
             let .Some(moved) = srv.transfer_item(pi, .Actor { i: ai }, to, item_id, q, -1i32, false) else { return }
@@ -314,7 +318,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } {
             if rpc.function_name == "ServerActorCloseRemoteInventory" {
                 if srv.peers[pi].viewing_container == v { srv.peers[pi].viewing_container = NetworkGuid.invalid() }
-            } else if srv.structures.find_storage_by_inv_guid(v).is_some() {
+            } else if srv.structures.find_storage_by_inv_guid(v).is_some() || srv.bosses.terminal_by_inv(v).is_some() {
                 if srv.peers[pi].player_actor_idx is .Some(ai) {
                     if srv.inventory_access(ai, v) == .Some(true) { srv.peers[pi].viewing_container = v }
                 }
@@ -403,19 +407,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 }
                 return
             }
-            // 2b. Cave Artifact Pedestal pickup (`ArtifactCrate_1..6`)!
-            if srv.cave_artifacts.find_by_guid(for_obj) is .Some(ped_idx) {
-                let _ = srv.pickup_cave_artifact_for_peer(pi, ped_idx, use_idx != MULTI_USE_PICKUP_ARTIFACT)
-                return
-            }
-            // 3. Obelisk Tribute Terminal Boss Summon (`TributeTerminal_Green/Blue/Red`)!
-            if srv.boss_arena.find_obelisk_by_guid(for_obj) is .Some(ob_id) {
-                let u = if use_idx < 0i32 { 0u8 } else { use_idx.to_u8() }
-                let bk = (u / 3u8) % 2u8
-                let diff = u % 3u8
-                let _ = srv.trigger_boss_summon(pi, BossSummonRequest { obelisk_id: ob_id, boss_kind: bk, difficulty: diff }, false)
-                return
-            }
             if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE || use_idx == MULTI_USE_REPAIR {
                 srv.take_down_structure(pi, ai, for_obj, use_idx)
                 return
@@ -496,10 +487,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     let _ = srv.download_dino_from_cluster(pi, sid, dino_id1, dino_id2)
                 }
             }
-            return
-        }
-        if parse_boss_summon_rpc(rpc.args) is .Some(breq) {
-            let _ = srv.trigger_boss_summon(pi, breq, false)
             return
         }
         if parse_tek_net_exec_rpc(rpc.args) is .Some(tek_cmd) {

@@ -9,7 +9,7 @@
 /// 3. Real `TheIsland` Obelisk Terminals (Green/Blue/Red coordinates), artifact tribute validation,
 ///    Broodmother & Megapithecus Boss Arena group teleport, 3-phase boss AI + minion spawns,
 ///    Element & Tek Engram rewards, and safe return teleport.
-/// 4. Live loopback TCP RCON + multi-client UDP gameplay E2E (`run_slice8_rcon_chat_boss_e2e`).
+/// 4. Live loopback TCP RCON + multi-client UDP gameplay E2E (`run_slice8_rcon_chat_e2e`).
 namespace blood_ark_server
 
 test "rcon protocol: frame codec round-trip, truncation/oversize rejection & all 11 admin commands" {
@@ -176,111 +176,9 @@ test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & at
     }
 }
 
-test "boss arena: obelisk coordinates, tribute validation, megapithecus phases, element/tek rewards & return" {
-    let gc = NetGuidCache.new()
-    let ba = BossArenaState.new(mut gc)
-    ba.return_delay_secs = 0.05f32
-    let st_table = SpeciesStatTable.stock()
-
-    // Real cooked TheIsland Obelisk coordinates verified
-    assert ba.obelisks.len() == 3u64
-    let blue_pos = ba.obelisk_pos(OBELISK_BLUE)
-    assert blue_pos.x < -190_000.0f32 && blue_pos.z > 30_000.0f32
-
-    // Build 1 player + 1 tribe-tamed Rex at Blue Obelisk
-    let actors = WorldActor.SoA.with_capacity(4u64)
-    let gp = ActorGameplay.SoA.with_capacity(4u64)
-    let invs = Vec.new<ActorInventory>()
-    let meta = Vec.new<ActorMetadata>()
-
-    let pst = st_table.get_stats(SPECIES_PLAYER)
-    actors.push(WorldActor {
-        actor_id: 1u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32,
-        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32,
-        stamina: pst.max_stamina, max_stamina: pst.max_stamina,
-        health: pst.max_health, max_health: pst.max_health,
-        max_walk_speed: pst.walk_speed, floor_z: 0.0f32, water_z: -200.0f32,
-        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
-    })
-    let prow = make_actor_gameplay_row(pst, 0.0f32, 0.0f32, 0.0f32, 100i32, true, 1u32)
-    prow.targeting_team = 1_000_050_009i32
-    gp.push(prow)
-    invs.push(ActorInventory.new(0u64, NetworkGuid.invalid(), 500.0f32))
-    meta.push(ActorMetadata.player("Raider", 76561198000999001u64, "BossHunters"))
-
-    let rst = st_table.get_stats(SPECIES_REX)
-    actors.push(WorldActor {
-        actor_id: 2u32, px: blue_pos.x + 180.0f32, py: blue_pos.y, pz: blue_pos.z,
-        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32,
-        stamina: rst.max_stamina, max_stamina: rst.max_stamina,
-        health: 25_000.0f32, max_health: 25_000.0f32,
-        max_walk_speed: rst.walk_speed, floor_z: blue_pos.z, water_z: -200.0f32,
-        ai_phase: 1u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
-    })
-    let rrow = make_actor_gameplay_row(rst, blue_pos.x + 180.0f32, blue_pos.y, blue_pos.z, 224i32, false, 2u32)
-    rrow.is_tamed = 1u8
-    rrow.targeting_team = 1_000_050_009i32
-    gp.push(rrow)
-    invs.push(ActorInventory.new(1u64, NetworkGuid.invalid(), 1000.0f32))
-    meta.push(ActorMetadata.wild(rst.class_name))
-
-    let req = BossSummonRequest { obelisk_id: OBELISK_BLUE, boss_kind: BOSS_MEGAPITHECUS, difficulty: BOSS_DIFF_BETA }
-
-    // 1. Too far from Blue Obelisk -> rejected
-    assert start_boss_arena_encounter(mut ba, req, 0u64, false, mut actors, mut gp, mut invs, mut meta, st_table, mut gc) is .Rejected { .. }
-
-    // 2. At Blue Obelisk without artifacts -> rejected
-    actors.px[0] = blue_pos.x
-    actors.py[0] = blue_pos.y
-    actors.pz[0] = blue_pos.z
-    actors.floor_z[0] = blue_pos.z
-    assert start_boss_arena_encounter(mut ba, req, 0u64, false, mut actors, mut gp, mut invs, mut meta, st_table, mut gc) is .Rejected { .. }
-
-    // 3. Supply Pack + Devourer + Brute artifacts -> accepted, consumed, tribe+Rex teleported into Gorilla arena!
-    let _ = invs[0].add_item(ITEM_ARTIFACT_PACK, 1u32, -1i32)
-    let _ = invs[0].add_item(ITEM_ARTIFACT_DEVOURER, 1u32, -1i32)
-    let _ = invs[0].add_item(ITEM_ARTIFACT_BRUTE, 1u32, -1i32)
-    let started = start_boss_arena_encounter(mut ba, req, 0u64, false, mut actors, mut gp, mut invs, mut meta, st_table, mut gc)
-    let boss_idx = match started {
-        .Started { boss_actor_idx, participants_count, .. } => {
-            assert participants_count == 2u64
-            boss_actor_idx
-        }
-        .Rejected { .. } => { assert false; return }
-    }
-    assert invs[0].count_kind(ITEM_ARTIFACT_PACK) == 0u32
-    assert actors.px[0] < -200_000.0f32 && actors.px[1] < -200_000.0f32
-
-    // 4. Multi-phase AI transitions + Gigantopithecus minion spawns
-    actors.health[boss_idx] = actors.max_health[boss_idx] * 0.60f32
-    let ev2 = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
-    assert ev2.phase_changed_to == 2u8 && ev2.minions_spawned == 2u64
-
-    actors.health[boss_idx] = actors.max_health[boss_idx] * 0.25f32
-    let ev3 = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
-    assert ev3.phase_changed_to == 3u8 && ev3.minions_spawned == 3u64
-
-    // 5. Boss defeated -> 55 Element (Beta Megapithecus) + Tek Replicator/Rifle/Rex Saddle + safe return!
-    actors.health[boss_idx] = 0.0f32
-    gp.is_dead[boss_idx] = 1u8
-    let ev_win = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
-    assert ev_win.victory_now && ev_win.victory_element == 55u32
-    assert invs[0].count_kind(ITEM_ELEMENT) == 55u32
-    assert invs[0].has_engram(ITEM_TEK_REPLICATOR) && invs[0].has_engram(ITEM_TEK_RIFLE) && invs[0].has_engram(ITEM_TEK_REX_SADDLE)
-
-    let returned = false
-    for _ in 0..4 {
-        let ev_r = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
-        if ev_r.returned_to_obelisk { returned = true }
-    }
-    assert returned && ba.active.is_none()
-    assert f32_abs(actors.px[0] - blue_pos.x) < 1.0f32
-    assert f32_abs(actors.px[1] - (blue_pos.x + 180.0f32)) < 1.0f32
-}
-
-test "slice 8 e2e: live loopback TCP RCON + UDP tribes, chat & Obelisk Boss Arena encounter" {
+test "slice 8 e2e: live loopback TCP RCON + UDP tribes and chat" {
     provide { std.sys.Host } {
-    let rep = run_slice8_rcon_chat_boss_e2e("") catch {
+    let rep = run_slice8_rcon_chat_e2e("") catch {
         std.sys.IoError { .. } => { assert false; return }
     }
     assert rep.rcon_bad_auth_rejected_ok
@@ -295,9 +193,5 @@ test "slice 8 e2e: live loopback TCP RCON + UDP tribes, chat & Obelisk Boss Aren
     assert rep.tribe_create_invite_join_ok
     assert rep.arktribe_reloaded_ok
     assert rep.tribe_chat_routing_ok
-    assert rep.boss_summon_teleport_ok
-    assert rep.boss_phases_and_minions_ok
-    assert rep.boss_victory_element_and_tek_ok
-    assert rep.boss_safe_return_ok
     }
 }

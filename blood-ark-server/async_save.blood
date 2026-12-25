@@ -246,6 +246,7 @@ priv fn clone_fertilized_egg(e: FertilizedEggActor) -> FertilizedEggActor {
     FertilizedEggActor {
         egg_id: e.egg_id,
         species_id: e.species_id,
+        species_class: e.species_class.clone(),
         actor_guid: e.actor_guid,
         x: e.x,
         y: e.y,

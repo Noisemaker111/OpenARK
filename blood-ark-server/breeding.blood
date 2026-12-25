@@ -146,6 +146,7 @@ priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFa
     srv.world_events.eggs.push(FertilizedEggActor {
         egg_id: id,
         species_id: species,
+        species_class: srv.species_stats.get_stats(species).class_name,
         actor_guid: guid,
         x, y, z,
         incubation_progress: 0.0f32,

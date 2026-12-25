@@ -60,6 +60,8 @@ pub struct InheritedDinoStats {
 pub struct FertilizedEggActor {
     pub egg_id: u32
     pub species_id: u16
+    /// Saved in place of the id: ids past the built-in ones follow load order.
+    pub species_class: str
     pub actor_guid: NetworkGuid
     pub x: f32
     pub y: f32

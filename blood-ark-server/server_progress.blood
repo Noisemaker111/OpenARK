@@ -17,41 +17,6 @@ pub fn ArkServer.award_player_xp(mut srv: ArkServer, pi: u64, ai: u64, base_xp: 
     gained
 }
 
-/// Executes a Cave Artifact pedestal pickup for peer `pi` and replicates the artifact item.
-pub fn ArkServer.pickup_cave_artifact_for_peer(
-    mut srv: ArkServer,
-    pi: u64,
-    pedestal_idx: u64,
-    check_distance: bool,
-) -> ArtifactPickupOutcome {
-    if pi >= srv.peers.len() {
-        return .Rejected { reason: "unknown peer" }
-    }
-    let .Some(ai) = srv.peers[pi].player_actor_idx else {
-        return .Rejected { reason: "peer has no player actor" }
-    }
-    if ai >= srv.actors.len() || ai >= srv.inventories.len() {
-        return .Rejected { reason: "invalid player actor" }
-    }
-    let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    let outcome = srv.cave_artifacts.try_pickup(pedestal_idx, ppos, mut srv.inventories[ai], check_distance)
-    if outcome is .PickedUp { artifact_kind, .. } {
-        srv.total_artifacts_picked_up += 1u64
-        if ai < srv.gameplay.len() {
-            srv.gameplay.weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
-        }
-        let ig = srv.peers[pi].inv_comp_guid
-        for ki in 0..srv.inventories[ai].items.len() {
-            if srv.inventories[ai].items[ki].kind == artifact_kind {
-                let add_args = srv.encode_client_add_item_for_peer(pi, ig, srv.inventories[ai], ki, ClientAddItemOptions { equip_item: false, show_hud: true })
-                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
-                break
-            }
-        }
-    }
-    outcome
-}
-
 fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
     let pc_ch = srv.peers[pi].pc_channel.ch_index
     let pc_guid = srv.peers[pi].pc_guid

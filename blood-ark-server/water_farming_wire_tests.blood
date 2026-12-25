@@ -169,7 +169,7 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
     let degrees = srv.climate.temperature_at(middle, srv.day_time_secs)
     for spot in [middle, Vec3.new(fx + 3000.0f32, fy, middle.z)] {
         srv.world_events.eggs.push(FertilizedEggActor {
-            egg_id: srv.world_events.next_egg_id, species_id: species.to_u16(), actor_guid: NetworkGuid.invalid(),
+            egg_id: srv.world_events.next_egg_id, species_id: species.to_u16(), species_class: "", actor_guid: NetworkGuid.invalid(),
             x: spot.x, y: spot.y, z: spot.z, incubation_progress: 0.0f32, incubation_duration_secs: 10000.0f32,
             egg_health: 100.0f32, min_temp_c: degrees + 1.0f32, max_temp_c: degrees + 100.0f32,
             inherited: roll_inherited_dino_stats([0u16; 7], [0u16; 7], mut 1u64),

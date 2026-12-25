@@ -114,6 +114,19 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    crates, event crates, other maps, and a check that a stock client draws them (the crate
    replication layout is this server's own).
 
+7. **Obelisks and boss arenas** (`boss_arena.blood`, `death_loot.blood`, TheIsland): the three obelisk
+   terminals are the map's own, listing the nine tribute portals its world settings add. A portal
+   takes its cooked artifacts and apex trophies from the terminal, needs level 30, 50 or 70, waits
+   31 s, then sends the tribe's survivors and tames within 14 m (10 and 20 at most, refused classes
+   left behind) to the level's arena points, where the boss class of that difficulty appears. Winning
+   gives the boss's engrams and flag, leaves its Element in the body and returns everyone after 60 s;
+   the arena then rests 600 s, and at 900 s the survivors die. Any wild creature's body now holds its
+   cooked death inventory (apex trophies). Missing: the portal and boss bar on the client, the boss
+   scripts in the Blueprints (webs, minions, the Dragon's flight), the arena's kill of structures and
+   loose items, the Tek cave, terminal contents over a restart, and cluster transfer at an obelisk
+   terminal. When every survivor is dead the tames are sent back (stock's arena reset was not read).
+   No stock client has opened a terminal.
+
 ## Reported from live stock-client runs, not reproduced here
 
 - Two craft requests intermittently produced nothing (also seen with a campfire). One cause found in

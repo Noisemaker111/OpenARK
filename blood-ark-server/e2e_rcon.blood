@@ -1,14 +1,12 @@
-/// RCON, chat and boss end-to-end harness.
+/// RCON and chat end-to-end harness.
 namespace blood_ark_server
 
 /// Complete Slice 8 live loopback TCP RCON + UDP gameplay E2E report.
 @derive(Copy, Eq, Show)
-pub struct Slice8RconChatBossE2eReport {
+pub struct Slice8RconChatE2eReport {
     pub rcon_port: u16
     pub game_port: u16
     pub map_dir_booted: bool
-    pub cooked_obelisks_loaded: u64
-    pub cooked_boss_cdo_loaded: u64
     pub rcon_bad_auth_rejected_ok: bool
     pub rcon_auth_ok: bool
     pub rcon_list_players_ok: bool
@@ -21,10 +19,6 @@ pub struct Slice8RconChatBossE2eReport {
     pub tribe_create_invite_join_ok: bool
     pub arktribe_reloaded_ok: bool
     pub tribe_chat_routing_ok: bool
-    pub boss_summon_teleport_ok: bool
-    pub boss_phases_and_minions_ok: bool
-    pub boss_victory_element_and_tek_ok: bool
-    pub boss_safe_return_ok: bool
 }
 
 fn rcon_exchange_step(
@@ -115,9 +109,9 @@ fn drain_slice8_client_pc_rpcs(
 /// - Real `TheIsland` Green Obelisk tribute validation, tribe+dino Boss Arena teleport into
 ///   Broodmother Lysrix (`BossArena_01`), multi-phase boss AI + Araneomorphus minion spawns,
 ///   Element + Tek Engram (`ClientNotifyUnlockedEngram`) victory rewards & safe return teleport!
-pub fn run_slice8_rcon_chat_boss_e2e(
+pub fn run_slice8_rcon_chat_e2e(
     map_dir: str,
-) -> Slice8RconChatBossE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+) -> Slice8RconChatE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_s8_")?
     defer {
         let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false }
@@ -147,7 +141,6 @@ pub fn run_slice8_rcon_chat_boss_e2e(
     srv.save_dir = save_dir.clone()
     srv.dynamic_config_path = dyn_cfg.clone()
     srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
-    srv.boss_arena.return_delay_secs = 0.05f32
     let map_booted = false
     if !map_dir.is_empty() {
         let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir(map_dir, 1u64, 0u64, 16u64)?) } catch { UmapError { .. } => .None }
@@ -273,90 +266,7 @@ pub fn run_slice8_rcon_chat_boss_e2e(
         .None => false
     }
 
-    // 3. Real Obelisk Boss Arena Encounter: move Alice, Bob & tamed Rex to Green Obelisk,
-    //    give Hunter/Clever/Massive artifacts, summon Broodmother via UDP, clear phases & win!
-    let green_pos = srv.boss_arena.obelisk_pos(OBELISK_GREEN)
-    srv.actors.px[pai_a] = green_pos.x
-    srv.actors.py[pai_a] = green_pos.y
-    srv.actors.pz[pai_a] = green_pos.z
-    srv.actors.floor_z[pai_a] = green_pos.z
-    srv.actors.px[pai_b] = green_pos.x + 120.0f32
-    srv.actors.py[pai_b] = green_pos.y
-    srv.actors.pz[pai_b] = green_pos.z
-    srv.actors.floor_z[pai_b] = green_pos.z
-    // Make dino[0] a tribe-tamed Rex standing on the Green Obelisk pad!
-    srv.actors.px[0] = green_pos.x - 150.0f32
-    srv.actors.py[0] = green_pos.y
-    srv.actors.pz[0] = green_pos.z
-    srv.actors.floor_z[0] = green_pos.z
-    srv.gameplay.species_id[0] = SPECIES_REX
-    srv.gameplay.is_tamed[0] = 1u8
-    srv.gameplay.is_dead[0] = 0u8
-    srv.gameplay.targeting_team[0] = alice_tid
-
-    let _ = srv.inventories[pai_a].add_item(ITEM_ARTIFACT_HUNTER, 1u32, -1i32)
-    let _ = srv.inventories[pai_a].add_item(ITEM_ARTIFACT_CLEVER, 1u32, -1i32)
-    let _ = srv.inventories[pai_a].add_item(ITEM_ARTIFACT_MASSIVE, 1u32, -1i32)
-
-    let _ = try {
-        let breq = BossSummonRequest { obelisk_id: OBELISK_GREEN, boss_kind: BOSS_BROODMOTHER, difficulty: BOSS_DIFF_GAMMA }
-        let (b_boss, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerProcessNetExecCommand", encode_boss_summon_args(breq), mut pm_a, cache_a)?
-        conn_a.send_bunch(move b_boss)?
-        true
-    } catch { NetError { .. } => false }
-    let op_bs = conn_a.flush_net()
-    for oi in 0..op_bs.len() { let _ = std.sys.Net.send_to(cfd_a, game_addr, op_bs[oi].bytes.view_of())? }
-    srv.poll_udp(qfd, gfd, 5u64)
-
-    let boss_idx = match srv.boss_arena.active {
-        .Some(enc) => enc.boss_actor_idx
-        .None => 0u64
-    }
-    let boss_summon_teleport_ok = srv.boss_arena.active.is_some()
-        && srv.inventories[pai_a].count_kind(ITEM_ARTIFACT_HUNTER) == 0u32
-        && srv.actors.px[pai_a] > 200_000.0f32
-        && srv.actors.px[pai_b] > 200_000.0f32
-        && srv.actors.px[0] > 200_000.0f32
-
-    // Drive Broodmother through Phase 2 (<= 65% HP) and Phase 3 (<= 30% HP) to spawn minions!
-    if boss_summon_teleport_ok {
-        srv.actors.health[boss_idx] = srv.actors.max_health[boss_idx] * 0.50f32
-        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-        srv.actors.health[boss_idx] = srv.actors.max_health[boss_idx] * 0.20f32
-        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-    }
-    let boss_phases_and_minions_ok = match srv.boss_arena.active {
-        .Some(enc) => enc.boss_phase == 3u8 && enc.minion_indices.len() >= 5u64
-        .None => false
-    }
-
-    // Defeat Broodmother -> verify Element + Tek Engrams + safe return teleport to Green Obelisk!
-    if boss_summon_teleport_ok {
-        srv.actors.health[boss_idx] = 0.0f32
-        srv.gameplay.is_dead[boss_idx] = 1u8
-        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-        let _ = srv.flush_peer(0u64, gfd)
-        // Step past return_delay_secs (0.05s) so group teleports safely back to Green Obelisk!
-        for _ in 0..6 {
-            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-            if srv.boss_arena.active.is_none() {
-                break
-            }
-        }
-    }
-    let (_, a_tek_unlocks) = drain_slice8_client_pc_rpcs(cfd_a, mut conn_a, mut pm_a, mut cache_a, pc_a, layout_pc, pc_nc, mv_nc)
-    let boss_victory_element_and_tek_ok = srv.total_boss_victories >= 1u64
-        && srv.inventories[pai_a].count_kind(ITEM_ELEMENT) >= 10u32
-        && srv.inventories[pai_b].count_kind(ITEM_ELEMENT) >= 10u32
-        && srv.inventories[pai_a].has_engram(ITEM_TEK_REPLICATOR)
-        && srv.inventories[pai_a].has_engram(ITEM_TEK_HELMET)
-        && a_tek_unlocks >= 2u64
-    let boss_safe_return_ok = srv.boss_arena.active.is_none()
-        && f32_abs(srv.actors.px[pai_a] - green_pos.x) < 1.0f32
-        && f32_abs(srv.actors.py[pai_a] - green_pos.y) < 1.0f32
-        && f32_abs(srv.actors.px[0] - (green_pos.x - 150.0f32)) < 1.0f32
-
-    // 4. RCON `SaveWorld` + `DoExit`!
+    // 3. RCON `SaveWorld` + `DoExit`!
     let sw_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 9i32, RCON_SERVERDATA_EXECCOMMAND, "SaveWorld")?
     let rcon_save_world_ok = (match sw_r { .Some(f) => f.body.contains("World Saved"), .None => false })
         && std.sys.Fs.exists(save_path)?
@@ -364,12 +274,10 @@ pub fn run_slice8_rcon_chat_boss_e2e(
     let rcon_do_exit_ok = (match ex_r { .Some(f) => f.body.contains("Exiting"), .None => false })
         && srv.shutdown_requested
 
-    Slice8RconChatBossE2eReport {
+    Slice8RconChatE2eReport {
         rcon_port: rport,
         game_port: gport,
         map_dir_booted: map_booted,
-        cooked_obelisks_loaded: srv.boss_arena.cooked_obelisks_loaded,
-        cooked_boss_cdo_loaded: srv.boss_arena.cooked_boss_cdo_loaded,
         rcon_bad_auth_rejected_ok,
         rcon_auth_ok,
         rcon_list_players_ok,
@@ -382,9 +290,5 @@ pub fn run_slice8_rcon_chat_boss_e2e(
         tribe_create_invite_join_ok,
         arktribe_reloaded_ok,
         tribe_chat_routing_ok,
-        boss_summon_teleport_ok,
-        boss_phases_and_minions_ok,
-        boss_victory_element_and_tek_ok,
-        boss_safe_return_ok,
     }
 }
