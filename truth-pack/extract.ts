@@ -867,7 +867,14 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
     const rdc = path.join(captureDir, `${row.scene}.rdc`);
     if (!fs.existsSync(rdc)) continue;
     console.error(`Extracting raw stock capture [public]: ${row.scene} ...`);
-    publicScenes.push(extractOneScene(captureDir, row.scene, row, shaderNames));
+    const ex = extractOneScene(captureDir, row.scene, row, shaderNames);
+    const vp = ex.cbuffers.view_world_pos_ue;
+    const loc = ex.engine_state.location_ue;
+    if (!vp || Math.hypot(vp[0] - loc[0], vp[1] - loc[1]) > 5000) {
+      console.error(`Skipping ${row.scene}: RenderDoc View pose ${JSON.stringify(vp)} mismatches engine_state ${JSON.stringify(loc)} (wakeup transition)`);
+      continue;
+    }
+    publicScenes.push(ex);
   }
 
   const heldoutJsonlPath = path.join(heldoutDir, "scenes.jsonl");
@@ -925,7 +932,7 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
   }
 
   const byName = new Map(publicScenes.map((s) => [s.name, s]));
-  const home = byName.get("home");
+  const dayRef = byName.get("home") ?? byName.get("big-base");
   const homeNight = byName.get("home-night");
   const homeInv = byName.get("home-inventory");
   const underwater = byName.get("underwater");
@@ -939,24 +946,24 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
 
   const cross_scene = {
     day_vs_night_sun_ratio:
-      home && homeNight && sum3(homeNight.cbuffers.sun_radiance_rgb) > 0
-        ? round4(sum3(home.cbuffers.sun_radiance_rgb) / sum3(homeNight.cbuffers.sun_radiance_rgb))
-        : home && homeNight
-          ? round4(sum3(home.cbuffers.sun_radiance_rgb))
+      dayRef && homeNight && sum3(homeNight.cbuffers.sun_radiance_rgb) > 0
+        ? round4(sum3(dayRef.cbuffers.sun_radiance_rgb) / sum3(homeNight.cbuffers.sun_radiance_rgb))
+        : dayRef && homeNight
+          ? round4(sum3(dayRef.cbuffers.sun_radiance_rgb))
           : null,
-    day_sun_sum: home ? round4(sum3(home.cbuffers.sun_radiance_rgb)) : null,
+    day_sun_sum: dayRef ? round4(sum3(dayRef.cbuffers.sun_radiance_rgb)) : null,
     night_sun_sum: homeNight ? round4(sum3(homeNight.cbuffers.sun_radiance_rgb)) : null,
-    day_sky_sh_l0: round4(shL0(home)),
+    day_sky_sh_l0: round4(shL0(dayRef)),
     night_sky_sh_l0: round4(shL0(homeNight)),
-    hud_ui_draws_home: home?.passes.shader_invocations.slate_ui ?? null,
+    hud_ui_draws_home: dayRef?.passes.shader_invocations.slate_ui ?? null,
     hud_ui_draws_inventory: homeInv?.passes.shader_invocations.slate_ui ?? null,
     inventory_ui_draw_delta:
-      home && homeInv
-        ? homeInv.passes.shader_invocations.slate_ui - home.passes.shader_invocations.slate_ui
+      dayRef && homeInv
+        ? homeInv.passes.shader_invocations.slate_ui - dayRef.passes.shader_invocations.slate_ui
         : null,
-    surface_eye_z: home?.cbuffers.view_world_pos_ue?.[2] ?? null,
+    surface_eye_z: dayRef?.cbuffers.view_world_pos_ue?.[2] ?? null,
     underwater_eye_z: underwater?.cbuffers.view_world_pos_ue?.[2] ?? null,
-    noon_sun_elev_z: home?.cbuffers.sun_dir_ue?.[2] ?? null,
+    noon_sun_elev_z: dayRef?.cbuffers.sun_dir_ue?.[2] ?? null,
     dusk_sun_elev_z: snow?.cbuffers.sun_dir_ue?.[2] ?? null,
   };
 

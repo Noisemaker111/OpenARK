@@ -23,7 +23,8 @@
  *      instanced draws (offline `slice` renders 280 m radius vs stock full-map streaming)
  *   6. cross_scene invariants: directional & order-of-magnitude physical deltas across scenes
  *   7. pixel-level stock reference gate (64x36 box-filtered RGB vs captured stock `*-frames.png`):
- *      - master anti-spoof gate: gridVar >= 16, max(lumaNcc, rgbNcc) >= 0.05, rgbMae <= 100
+ *      - master anti-spoof gate: gridVar >= 16, horizNcc (row-demeaned 2D horizontal correlation) >= 0.12,
+ *        max(lumaNcc, rgbNcc) >= 0.05, rgbMae <= 100
  *      - visual_parity features: lumaNcc >= 0.50, rgbMae <= 45 (dynamic foliage/clouds/exposure)
  *
  * Usage:
@@ -77,6 +78,8 @@ interface PixelMatchResult {
   reason: string;
   lumaNcc: number;
   rgbNcc: number;
+  horizNcc: number;
+  gradXNcc: number;
   rgbMae: number;
 }
 
@@ -323,12 +326,13 @@ function inspectRenderedPng(pngPath: string, expectedW: number, expectedH: numbe
 }
 
 function comparePixelGrids(png: PngIntegrity, pixelRef: any): PixelMatchResult {
-  if (!png.ok || !png.grid64x36) return { ok: false, reason: png.reason, lumaNcc: 0, rgbNcc: 0, rgbMae: 255 };
-  if (!pixelRef?.rgb_b64) return { ok: false, reason: "stock_pixel_ref_missing", lumaNcc: 0, rgbNcc: 0, rgbMae: 255 };
+  if (!png.ok || !png.grid64x36) return { ok: false, reason: png.reason, lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255 };
+  if (!pixelRef?.rgb_b64) return { ok: false, reason: "stock_pixel_ref_missing", lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255 };
   const ref = Buffer.from(pixelRef.rgb_b64, "base64");
   const cli = png.grid64x36;
-  if (ref.length !== cli.length) return { ok: false, reason: "pixel_grid_size_mismatch", lumaNcc: 0, rgbNcc: 0, rgbMae: 255 };
+  if (ref.length !== cli.length) return { ok: false, reason: "pixel_grid_size_mismatch", lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255 };
 
+  const GW = 64, GH = 36;
   const n = cli.length / 3;
   const la = new Float64Array(n), lb = new Float64Array(n);
   let sa = 0, sb = 0, mae = 0, sumCA = 0, sumCB = 0;
@@ -360,17 +364,43 @@ function comparePixelGrids(png: PngIntegrity, pixelRef: any): PixelMatchResult {
   const rgbNcc = vaC > 1e-6 && vbC > 1e-6 ? covC / Math.sqrt(vaC * vbC) : 0;
   const rgbMae = mae / cli.length;
 
+  // Row-demeaned 2D horizontal structural NCC (defeats any 1D vertical sky/ground gradient + noise spoof!)
+  let covH = 0, vaH = 0, vbH = 0;
+  let covGx = 0, vaGx = 0, vbGx = 0;
+  for (let y = 0; y < GH; y++) {
+    let rma = 0, rmb = 0;
+    for (let x = 0; x < GW; x++) {
+      rma += la[y * GW + x];
+      rmb += lb[y * GW + x];
+    }
+    rma /= GW;
+    rmb /= GW;
+    for (let x = 0; x < GW; x++) {
+      const da = la[y * GW + x] - rma, db = lb[y * GW + x] - rmb;
+      covH += da * db; vaH += da * da; vbH += db * db;
+    }
+    for (let x = 0; x < GW - 1; x++) {
+      const ga = la[y * GW + x + 1] - la[y * GW + x];
+      const gb = lb[y * GW + x + 1] - lb[y * GW + x];
+      covGx += ga * gb; vaGx += ga * ga; vbGx += gb * gb;
+    }
+  }
+  const horizNcc = vaH > 1e-6 && vbH > 1e-6 ? covH / Math.sqrt(vaH * vbH) : 0;
+  const gradXNcc = vaGx > 1e-6 && vbGx > 1e-6 ? covGx / Math.sqrt(vaGx * vbGx) : 0;
+
   const bestNcc = Math.max(lumaNcc, rgbNcc);
-  if (bestNcc < 0.05 || rgbMae > 100.0) {
+  if (horizNcc < 0.12 || bestNcc < 0.05 || rgbMae > 100.0) {
     return {
       ok: false,
-      reason: `pixel_mismatch_ncc_${lumaNcc.toFixed(3)}_rgbNcc_${rgbNcc.toFixed(3)}_mae_${rgbMae.toFixed(1)}`,
+      reason: `pixel_mismatch_hNcc_${horizNcc.toFixed(3)}_ncc_${lumaNcc.toFixed(3)}_mae_${rgbMae.toFixed(1)}`,
       lumaNcc,
       rgbNcc,
+      horizNcc,
+      gradXNcc,
       rgbMae,
     };
   }
-  return { ok: true, reason: "ok", lumaNcc, rgbNcc, rgbMae };
+  return { ok: true, reason: "ok", lumaNcc, rgbNcc, horizNcc, gradXNcc, rgbMae };
 }
 
 function parseKeyValNumbers(line: string): Record<string, number> {
@@ -833,7 +863,7 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
       const dinos = (run.sliceStats.live_raptors ?? 0) + (run.sliceStats.live_dodos ?? 0) + (run.sliceStats.wild_dinos ?? 0);
       add("scene_geometry", "creatures.wild_creatures_drawn", valid && dinos > 0, `client_dinos=${dinos}`);
     }
-    if (sc.name === "big-base" || sc.name === "home") {
+    if (sc.name === "big-base") {
       const structs = run.sliceStats.structures ?? run.sliceStats.placed_structures ?? 0;
       add("scene_geometry", `${sc.name}.placed_structures_drawn`, valid && structs > 0, `client_structures=${structs}`);
     }
@@ -862,7 +892,7 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   // 5. CROSS-SCENE PHYSICAL & UI INVARIANTS
   // ==========================================================================
   const cs = stock.cross_scene ?? {};
-  const homeRun = pubRuns.get("home");
+  const homeRun = pubRuns.get("home") ?? pubRuns.get("big-base");
   const nightRun = pubRuns.get("home-night");
   const invRun = pubRuns.get("home-inventory");
   const uwRun = pubRuns.get("underwater");
@@ -1024,6 +1054,12 @@ console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_dra
     writeTestPng(cb16Png, 1920, 1080, (x, y) => (((x >> 4) + (y >> 4)) & 1 ? [240, 240, 240] : [15, 15, 15]));
     const cb120Png = path.join(tmpDir, "checkerboard120.png");
     writeTestPng(cb120Png, 1920, 1080, (x, y) => ((Math.floor(x / 120) + Math.floor(y / 120)) & 1 ? [235, 225, 210] : [25, 35, 45]));
+    const skyGradNoisePng = path.join(tmpDir, "sky_grad_noise.png");
+    writeTestPng(skyGradNoisePng, 1920, 1080, (x, y) => {
+      const h = ((((x >> 3) * 374761393 + (y >> 3) * 668265263) ^ ((x >> 3) * (y >> 3))) & 15) - 7;
+      const b: [number, number, number] = y < 540 ? [140, 185, 235] : [65, 85, 55];
+      return [Math.max(0, Math.min(255, b[0] + h)), Math.max(0, Math.min(255, b[1] + h)), Math.max(0, Math.min(255, b[2] + h))];
+    });
 
     const stubs: [string, string | null][] = [
       ["do_nothing", null],
@@ -1032,6 +1068,7 @@ console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_dra
       ["thumbnail_32x18", thumbPng],
       ["checkerboard_16px_1080p", cb16Png],
       ["checkerboard_120px_1080p", cb120Png],
+      ["sky_ground_gradient_noise_1080p", skyGradNoisePng],
     ];
     for (const [label, pngFile] of stubs) {
       const exe = makeStub(label, pngFile);
@@ -1041,6 +1078,38 @@ console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_dra
         const leaked = res.features.filter((f) => f.pass).slice(0, 10).map((f) => `${f.id} (${f.detail})`);
         throw new Error(`Stub '${label}' scored ${res.matched}/${res.total} (must be 0):\n  ${leaked.join("\n  ")}`);
       }
+    }
+    // Also test a --tod/--ue-pos-aware 2-band sky/ground gradient + +-7 noise stub
+    const nightGradPng = path.join(tmpDir, "night_grad_noise.png");
+    writeTestPng(nightGradPng, 1920, 1080, (x, y) => {
+      const h = ((((x >> 3) * 374761393 + (y >> 3) * 668265263) ^ ((x >> 3) * (y >> 3))) & 15) - 7;
+      const b: [number, number, number] = y < 540 ? [12, 16, 28] : [6, 8, 10];
+      return [Math.max(0, Math.min(255, b[0] + h)), Math.max(0, Math.min(255, b[1] + h)), Math.max(0, Math.min(255, b[2] + h))];
+    });
+    const uwGradPng = path.join(tmpDir, "uw_grad_noise.png");
+    writeTestPng(uwGradPng, 1920, 1080, (x, y) => {
+      const h = ((((x >> 3) * 374761393 + (y >> 3) * 668265263) ^ ((x >> 3) * (y >> 3))) & 15) - 7;
+      const b: [number, number, number] = y < 540 ? [15, 55, 85] : [10, 35, 55];
+      return [Math.max(0, Math.min(255, b[0] + h)), Math.max(0, Math.min(255, b[1] + h)), Math.max(0, Math.min(255, b[2] + h))];
+    });
+    const todAwareExe = path.join(tmpDir, "tod_aware_gradient_noise_1080p.mjs");
+    fs.writeFileSync(
+      todAwareExe,
+      `import fs from "node:fs";
+const out = process.argv[3];
+const tod = Number(process.argv[process.argv.indexOf("--tod") + 1] ?? 12);
+const pos = (process.argv[process.argv.indexOf("--ue-pos") + 1] ?? "0,0,0").split(",").map(Number);
+const src = pos[2] < -16000 ? ${JSON.stringify(uwGradPng)} : (tod >= 21 || tod <= 5 ? ${JSON.stringify(nightGradPng)} : ${JSON.stringify(skyGradNoisePng)});
+if (out) fs.copyFileSync(src, out);
+if (process.env.OPENARK_DUMP_GPU_INPUTS) fs.writeFileSync(process.env.OPENARK_DUMP_GPU_INPUTS, ${JSON.stringify(spoofTrace)});
+console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_draws=1000 drawn_instances=5000 drawn_tris=9000000");
+`,
+    );
+    const todRes = await scoreBinary(todAwareExe, stock, heldoutScenes);
+    console.log(`stub[tod_aware_gradient_noise_1080p]: ${todRes.matched} of ${todRes.total} recorded features match`);
+    if (todRes.matched !== 0) {
+      const leaked = todRes.features.filter((f) => f.pass).slice(0, 10).map((f) => `${f.id} (${f.detail})`);
+      throw new Error(`Stub 'tod_aware_gradient_noise_1080p' scored ${todRes.matched}/${todRes.total} (must be 0):\n  ${leaked.join("\n  ")}`);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
