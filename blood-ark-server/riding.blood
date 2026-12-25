@@ -252,7 +252,8 @@ pub fn request_dismount_dino(
 
     actors.px[rider_idx] = land.x
     actors.py[rider_idx] = land.y
-    actors.pz[rider_idx] = land.z
+    // The landing spot is at feet height; a survivor is simulated at its capsule centre.
+    actors.pz[rider_idx] = land.z + SURVIVOR_CAPSULE_HALF_HEIGHT
     actors.floor_z[rider_idx] = land.z
     actors.vx[rider_idx] = 0.0f32
     actors.vy[rider_idx] = 0.0f32

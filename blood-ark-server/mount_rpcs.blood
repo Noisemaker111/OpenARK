@@ -183,12 +183,15 @@ fn ArkServer.hand_over_control(mut srv: ArkServer, pi: u64) {
         srv.peers[pi].dino_guids[slot]
     } else { srv.peers[pi].char_guid }
     srv.peers[pi].view.ridden = want
+    if want is .None { srv.peers[pi].view.resync_moves = 60u32 }
     // Naming the mount's movement component tells the client which NetGUID to send moves on.
     if want is .Some(_) { srv.send_move_reply(pi, 0.0f32, .None) }
     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(target, ViewTargetTransitionParams.instant()))
     let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(target))
 }
 
+/// Which of this client's actor channels carries dino `di`.
+/// @derived ShooterGameServer.pdb UNetConnection::ActorChannels (one channel per replicated actor per connection)
 fn ArkServer.dino_slot_of_actor(srv: ArkServer, pi: u64, di: u64) -> Option<u64> {
     for k in 0..srv.peers[pi].dino_actor_indices.len() {
         if srv.peers[pi].dino_actor_indices[k] == di && k < srv.peers[pi].dino_guids.len() { return .Some(k) }
@@ -208,6 +211,21 @@ fn ArkServer.handle_mount_move(mut srv: ArkServer, pi: u64, di: u64, rpc: Decode
     true
 }
 
+/// A client that just got off a mount does not know where it was put down: hold that spot and
+/// correct it until its moves agree, instead of following it back into the creature's body.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ClearRidingDino moves the pawn; ServerMoveHandleClientError corrects the client
+fn ArkServer.awaiting_resync(mut srv: ArkServer, pi: u64, off_by: f32) -> bool {
+    if srv.peers[pi].view.ridden is .Some(_) { return true }
+    if srv.peers[pi].view.resync_moves == 0u32 { return false }
+    if off_by <= 50.0f32 {
+        srv.peers[pi].view.resync_moves = 0u32
+        return false
+    }
+    srv.peers[pi].view.resync_moves = srv.peers[pi].view.resync_moves - 1u32
+    true
+}
+
+/// @derived cooked class default CapsuleComponent CapsuleHalfHeight of the dino Blueprint
 fn ArkServer.mount_half_height(srv: ArkServer, di: u64) -> f32 {
     character_collision_shape(srv.character_shapes, srv.gameplay.species_id[di]).half_height
 }

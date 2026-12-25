@@ -234,6 +234,13 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     send_all(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 4u64)
     assert srv.gameplay.mounted_dino_idx[pai] == -1i32
+    // The rider stands on the ground, and a client still reporting the saddle does not move them.
+    let stood = Vec3.new(srv.actors.px[pai], srv.actors.py[pai], srv.actors.floor_z[pai] + SURVIVOR_CAPSULE_HALF_HEIGHT)
+    srv.replicate_tick(gfd)
+    let seat = step
+    seat.client_loc = Vec3.new(stood.x, stood.y, stood.z + 200.0f32)
+    srv.handle_server_move(0u64, seat)
+    assert srv.actors.pz[pai] == stood.z
     assert srv.actors.mode[0] != MODE_FLYING
     assert srv.gameplay.saddle_item_kind[0] == ITEM_NONE
     assert srv.inventories[pai].count_kind(ITEM_PTERO_SADDLE) == 1u32

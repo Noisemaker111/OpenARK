@@ -79,6 +79,8 @@ pub struct PeerView {
     pub death_told: bool
     /// The mount this client has been given control of.
     pub ridden: Option<u64>
+    /// Moves left in which a client that just got off a mount is corrected to where it stands.
+    pub resync_moves: u32
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (empty channel table)
@@ -97,6 +99,7 @@ pub fn PeerView.new() -> PeerView {
         weapon_archetype: NetworkGuid.invalid(),
         death_told: false,
         ridden: .None,
+        resync_moves: 0u32,
     }
 }
 

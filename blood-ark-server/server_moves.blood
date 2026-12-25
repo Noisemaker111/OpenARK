@@ -32,6 +32,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         auth_pos = Vec3.new(mr.dino_pos.x, mr.dino_pos.y, mr.dino_pos.z + half)
         auth_vel = mr.vel
         blocked = mr.blocked
+    } else if srv.awaiting_resync(pi, mv.client_loc.sub(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])).len()) {
+        auth_pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        blocked = true
     } else {
         let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         let req = mv.client_loc

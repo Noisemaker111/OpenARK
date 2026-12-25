@@ -36,28 +36,11 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     if actor_idx < srv.metadata.len() && !srv.metadata[actor_idx].tribe_name.is_empty() {
         let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
     }
-    if actor_idx < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[actor_idx] >= 0i32 {
-        let di = srv.gameplay.mounted_dino_idx[actor_idx].to_u64()
-        let dg = srv.dino_guid_for_actor(di)
-        if dg.is_valid() {
-            let _ = srv.layout_char.set_by_name(mut vals, "MountedDino", .Object { v: dg })
-            let _ = srv.layout_char.set_by_name(mut vals, "AttachmentReplication.AttachParent", .Object { v: dg })
-        }
-    }
     srv.set_drag_props(srv.layout_char, mut vals, actor_idx)
     srv.set_look_props(mut vals, actor_idx)
+    // A rider is carried by the dino's `Rider`. `MountedDino` is a shoulder pet: a stock client
+    // told the ridden dino is one pins it to the survivor and stops its movement.
     vals
-}
-
-priv fn ArkServer.dino_guid_for_actor(srv: ArkServer, dino_idx: u64) -> NetworkGuid {
-    for pi in 0..srv.peers.len() {
-        for k in 0..srv.peers[pi].dino_actor_indices.len() {
-            if srv.peers[pi].dino_actor_indices[k] == dino_idx && k < srv.peers[pi].dino_guids.len() {
-                return srv.peers[pi].dino_guids[k]
-            }
-        }
-    }
-    NetworkGuid.invalid()
 }
 
 priv fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> NetworkGuid {
