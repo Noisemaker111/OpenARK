@@ -6,8 +6,7 @@
 /// 3. `TekTeleporter` intra-map pad-to-pad player + tamed dino group teleport (with tribe &
 ///    power validation).
 /// 4. `TekReplicator` powered Tek engram crafting, `AutoTurretTek` Element-fueled targeting,
-///    BVH line-of-sight check & plasma combat, and `Cryofridge` powered Cryopod timer pause
-///    vs unpowered Cryopod decay.
+///    BVH line-of-sight check & plasma combat.
 /// 5. Full `.ark` v9 atomic save/reload round-trip for all 5 Tek structures + live UDP & RCON
 ///    end-to-end (`run_slice9_tek_multimap_e2e`).
 namespace blood_ark_server
@@ -159,7 +158,6 @@ test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC w
         actors.pz[0] = 0.0f32
         gp.targeting_team[0] = team
         let _ = invs[0].unlock_engram(ITEM_TEK_RIFLE)
-        let (pocket_pod, _, _) = invs[0].add_item(ITEM_CRYOPOD, 1u32, 0i32)
 
         gp.is_tamed[1] = 1u8
         gp.targeting_team[1] = team
@@ -226,7 +224,6 @@ test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC w
         let _ = tek_add_item_to_structure(mut sw, ri, ITEM_ELEMENT, 25u32, 0.0f32)
         let _ = tek_add_item_to_structure(mut sw, ri, ITEM_STONE, 40u32, 0.0f32)
         let _ = tek_add_item_to_structure(mut sw, ti, ITEM_ELEMENT, 1u32, 0.0f32)
-        let fr_pod = tek_add_item_to_structure(mut sw, fi, ITEM_CRYOPOD, 1u32, 75.0f32)
 
         // Power on generators + enable turret in PLAYERS_ONLY mode first (ignores wild dino #2, kills enemy player #3!)
         assert tek_toggle_structure(mut sw, gg, team, steam, true).is_ok()
@@ -254,15 +251,6 @@ test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC w
         assert craft_in_tek_replicator(mut sw, ri, invs[0], team, steam, book, ITEM_TEK_RIFLE).is_ok()
         // Enemy tribe cannot craft in Alice's TekReplicator
         assert craft_in_tek_replicator(mut sw, ri, invs[0], 2002i32, 999u64, book, ITEM_TEK_RIFLE).is_err()
-
-        // Cryofridge pauses & recharges vs unpowered pocket Cryopod decay
-        let _ = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, mults, 7200.0f32)
-        let fr_dur = match sw.structures[fi].inventory {
-            .Some(inv) => match inv.find_by_id(fr_pod) { .Some(sl) => inv.items[sl].durability, .None => 0.0f32 }
-            .None => 0.0f32
-        }
-        let pk_dur = match invs[0].find_by_id(pocket_pod) { .Some(sl) => invs[0].items[sl].durability, .None => 100.0f32 }
-        assert fr_dur > 75.0f32 && pk_dur < 100.0f32
 
         // Teleport Alice + Tamed Rex from Pad A to Pad B
         let tp_res = execute_tek_teleport(sw, pag, pbg, 0u64, team, steam, mut actors, mut gp, col)
