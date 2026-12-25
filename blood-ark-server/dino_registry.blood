@@ -22,6 +22,8 @@ pub struct DinoRegistry {
     /// The food catalog and team table every species' rules are read against.
     pub food: Vec<FoodItemFacts>
     pub teams: Vec<TeamRule>
+    /// The game data's `NamedTeamDefinitions`, read once.
+    pub named_teams: Vec<str>
 }
 
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
@@ -33,6 +35,7 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
         species: Vec.new<DinoSpecies>(),
         food: Vec.new<FoodItemFacts>(),
         teams: Vec.new<TeamRule>(),
+        named_teams: Vec.new<str>(),
     }
 }
 

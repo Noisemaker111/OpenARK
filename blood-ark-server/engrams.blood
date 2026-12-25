@@ -364,16 +364,15 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
     book
 }
 
-/// Each species' class-default `TargetingTeamNameOverride` as an index into the game data's
-/// `NamedTeamDefinitions`. A species or install without one is left out.
+/// The names in the game data's `NamedTeamDefinitions`, in order. Decoding the game data's defaults takes
+/// tens of milliseconds, so a server reads this once and keeps it.
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
-pub fn load_wild_teams(roots: ArkMapRoots, species: Vec<(u16, SpeciesAsset)>) -> Vec<(u16, i32)> needs { std.sys.Fs } {
-    let out = Vec.new<(u16, i32)>()
-    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
-    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return out }
-    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return out }
-    let game_data = class_defaults(mut pk, roots, ClassRef { file, index })
+pub fn load_named_teams(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs } {
     let teams = Vec.new<str>()
+    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
+    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return teams }
+    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return teams }
+    let game_data = class_defaults(mut pk, roots, ClassRef { file, index })
     for i in 0..game_data.len() {
         if game_data[i].name != "NamedTeamDefinitions" { continue }
         let owner = game_data[i].file
@@ -390,6 +389,16 @@ pub fn load_wild_teams(roots: ArkMapRoots, species: Vec<(u16, SpeciesAsset)>) ->
             }
         }
     }
+    teams
+}
+
+/// Each species' class-default `TargetingTeamNameOverride` as an index into `teams`
+/// (`load_named_teams`). A species or install without one is left out.
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+pub fn load_wild_teams(roots: ArkMapRoots, teams: Vec<str>, species: Vec<(u16, SpeciesAsset)>) -> Vec<(u16, i32)> needs { std.sys.Fs } {
+    let out = Vec.new<(u16, i32)>()
+    if teams.is_empty() { return out }
+    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
     for s in 0..species.len() {
         let .Some(bp) = open_package(mut pk, roots, species[s].1.bp_package.clone()) else { continue }
         let .Some(cls) = pk.files[bp].top_level.lookup(species[s].1.class_name.clone()) else { continue }

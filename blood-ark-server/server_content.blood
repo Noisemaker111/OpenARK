@@ -54,8 +54,8 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     let teams = load_team_rules(roots)
     srv.dino_registry.roots = roots.clone()
-    srv.dino_registry.food = load_food_items(roots)
-    srv.dino_registry.teams = load_team_rules(roots)
+    srv.dino_registry.food = food_items.clone()
+    srv.dino_registry.teams = teams.clone()
     srv.load_armor_rules()
     srv.load_survivor_environment()
     srv.load_climate(roots)
@@ -168,7 +168,8 @@ priv fn ArkServer.load_wild_teams_from(mut srv: ArkServer, roots: ArkMapRoots) n
         let id = srv.species_stats.entries[i].species_id
         if srv.dino_asset(id) is .Some(asset) { species.push((id, move asset)) }
     }
-    let teams = load_wild_teams(roots, species)
+    srv.read_named_teams(roots)
+    let teams = load_wild_teams(roots, srv.dino_registry.named_teams, species)
     for t in 0..teams.len() { srv.set_wild_team(teams[t].0, teams[t].1) }
     for id in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
         let pkg = species_asset(id).bp_package
@@ -193,8 +194,18 @@ fn ArkServer.load_wild_team(mut srv: ArkServer, species_id: u16, package: str) n
     let .Some(asset) = srv.dino_asset(species_id) else { return }
     let one = Vec.new<(u16, SpeciesAsset)>()
     one.push((species_id, move asset))
-    let teams = load_wild_teams(srv.dino_registry.roots.clone(), one)
+    let roots = srv.dino_registry.roots.clone()
+    srv.read_named_teams(roots)
+    let teams = load_wild_teams(roots, srv.dino_registry.named_teams, one)
     for t in 0..teams.len() { srv.set_wild_team(teams[t].0, teams[t].1) }
+}
+
+/// Fills the game data's named teams the first time a species needs them.
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+fn ArkServer.read_named_teams(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    if srv.dino_registry.named_teams.is_empty() {
+        srv.dino_registry.named_teams = load_named_teams(roots)
+    }
 }
 
 fn ArkServer.note_foliage_depleted(mut srv: ArkServer) {
