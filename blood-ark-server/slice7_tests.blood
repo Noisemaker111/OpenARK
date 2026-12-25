@@ -214,8 +214,8 @@ test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection
     let cfg_other = ClusterConfig.new(tmp.path(), "WrongCluster", "srv_c")
 
     let items = Vec.new<TransferredItem>()
-    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, cryo_species_id: 0u16, cryo_level: 0i32, cryo_name: "", spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false })
-    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, cryo_species_id: SPECIES_REX, cryo_level: 224i32, cryo_name: "AlphaRex", spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false })
+    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, cryo_species_id: 0u16, cryo_level: 0i32, cryo_name: "", spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE })
+    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, cryo_species_id: SPECIES_REX, cryo_level: 224i32, cryo_name: "AlphaRex", spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE })
     let engs = Vec.new<u16>()
     engs.push(ITEM_REX_SADDLE)
     engs.push(ITEM_CRYOPOD)

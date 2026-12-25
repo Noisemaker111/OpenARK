@@ -30,6 +30,10 @@ pub struct InventoryItem {
     pub next_spoil: f64
     pub last_spoil: f64
     pub clip: WeaponClip
+    /// The cooked skin worn on it (`ItemSkinTemplate`) and weapon attachment (`ItemCustomClass`),
+    /// by item kind; `ITEM_NONE` is none.
+    pub skin: u16
+    pub accessory: u16
 }
 
 pub const ITEM_LONGNECK_RIFLE: u16 = 192u16

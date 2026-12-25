@@ -1,0 +1,492 @@
+/// Stock `FItemNetInfo` on the wire.
+namespace blood_ark_server
+
+// ============================================================================
+// 5. Stock FItemNetInfo::NetSerialize (0x007a3760) Wire Codec
+// ============================================================================
+
+/// Wire-accurate stock ARK v361.7 `FItemNetInfo` matching `FItemNetInfo::NetSerialize` (`0x007a3760`).
+@derive(Eq, Show)
+pub struct StockItemNetInfo {
+    pub item_archetype: NetworkGuid
+    pub item_id1: u32
+    pub item_id2: u32
+    pub item_quantity: u32
+    pub custom_item_id: i32
+    pub slot_index: i32
+    pub creation_time: f64
+    pub custom_item_name: str
+    pub custom_item_description: str
+    pub is_blueprint: bool
+    pub is_engram: bool
+    pub allow_removal_from_inventory: bool
+    pub hide_from_inventory_display: bool
+    pub durability: f32
+    pub default_durability: f32
+    pub item_rating: f32
+    pub item_quality_index: u8
+    pub use_item_stats: bool
+    pub item_stat_values: [u16; 8]
+    pub has_init_data: bool
+    pub init_gender: str
+    pub init_sample_id: str
+    pub init_player_name: str
+    pub next_spoil: f64
+    pub last_spoil: f64
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u32, slot_idx: i32) -> StockItemNetInfo {
+    StockItemNetInfo {
+        item_archetype: archetype,
+        item_id1: id1,
+        item_id2: id2,
+        item_quantity: qty,
+        custom_item_id: 0i32,
+        slot_index: slot_idx,
+        creation_time: 0.0,
+        custom_item_name: "",
+        custom_item_description: "",
+        is_blueprint: false,
+        is_engram: false,
+        allow_removal_from_inventory: true,
+        hide_from_inventory_display: false,
+        durability: 0.0f32,
+        default_durability: 0.0f32,
+        item_rating: 0.0f32,
+        item_quality_index: 0u8,
+        use_item_stats: false,
+        item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+        has_init_data: false,
+        init_gender: "",
+        init_sample_id: "",
+        init_player_name: "",
+        next_spoil: 0.0,
+        last_spoil: 0.0,
+    }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_u8(mut w: BitWriter, val: u8, def_val: u8) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_u8(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_u8(mut r: BitReader, buf: [u8], def_val: u8) -> u8 fails { NetError } {
+    if r.read_bit(buf)? { r.read_u8(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_u16(mut w: BitWriter, val: u16, def_val: u16) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_u16(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_u16(mut r: BitReader, buf: [u8], def_val: u16) -> u16 fails { NetError } {
+    if r.read_bit(buf)? { r.read_u16(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb DefaultPack<unsigned_int> (0x007a2410)
+priv fn write_default_pack_u32(mut w: BitWriter, val: u32, def_val: u32) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_int_packed(val) }
+}
+
+/// @derived ShooterGameServer.pdb DefaultPack<unsigned_int> (0x007a2410)
+priv fn read_default_pack_u32(mut r: BitReader, buf: [u8], def_val: u32) -> u32 fails { NetError } {
+    if r.read_bit(buf)? { r.read_int_packed(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_i32(mut w: BitWriter, val: i32, def_val: i32) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_i32(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_i32(mut r: BitReader, buf: [u8], def_val: i32) -> i32 fails { NetError } {
+    if r.read_bit(buf)? { r.read_i32(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_f32(mut w: BitWriter, val: f32, def_val: f32) {
+    let diff = val.to_bits() != def_val.to_bits()
+    w.write_bit(diff)
+    if diff { w.write_f32(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_f32(mut r: BitReader, buf: [u8], def_val: f32) -> f32 fails { NetError } {
+    if r.read_bit(buf)? { r.read_f32(buf)? } else { def_val }
+}
+
+/// Zero bit; else "relative to base" bit, sign bit, packed whole seconds and 1/32 s in 5 bits.
+/// @derived ShooterGameServer.pdb PackTime (0x007a25f0)
+priv fn write_pack_time(mut w: BitWriter, val: f64, base: f64) {
+    w.write_bit(val == 0.0)
+    if val == 0.0 { return }
+    let delta = val - base
+    let magnitude = if delta < 0.0 { -delta } else { delta }
+    let relative = magnitude < val
+    w.write_bit(relative)
+    let v = if relative { delta } else { val }
+    w.write_bit(v < 0.0)
+    let a = if v < 0.0 { -v } else { v }
+    let whole = std.f64.floor(a)
+    w.write_int_packed(whole.to_u32())
+    w.write_u64_bits(((a - whole) * 32.0).to_u64(), 5u64)
+}
+
+/// @derived ShooterGameServer.pdb PackTime (0x007a25f0)
+priv fn read_pack_time(mut r: BitReader, buf: [u8], base: f64) -> f64 fails { NetError } {
+    if r.read_bit(buf)? { return 0.0 }
+    let relative = r.read_bit(buf)?
+    let negative = r.read_bit(buf)?
+    let whole = r.read_int_packed(buf)?.to_f64()
+    let v = whole + r.read_u64_bits(buf, 5u64)?.to_f64() / 32.0
+    let signed = if negative { -v } else { v }
+    if relative { base + signed } else { signed }
+}
+
+/// Serializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`)
+/// and `UPrimalItem::InitFromNetInfo` (`0x007a7630`), which decodes `ItemQuantity = wire + 1` and
+/// `TempSlotIndex = wire - 1` (so wire `0` encodes qty=1 and non-hotbar slot=-1 in 1 zero bit).
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) {
+    info.write_attached(NetworkGuid.invalid(), NetworkGuid.invalid(), mut w, mut pm, cache)
+}
+
+/// `write_to` for an item wearing a skin (`ItemSkinTemplate`) or a weapon attachment
+/// (`ItemCustomClass`); an invalid guid is no class.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760), ClassPack (0x007a2450)
+pub fn StockItemNetInfo.write_attached(
+    info: StockItemNetInfo,
+    skin: NetworkGuid,
+    custom: NetworkGuid,
+    mut w: BitWriter,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) {
+    pm.write_object_ref(mut w, info.item_archetype, cache)
+    w.write_u32(info.item_id1)
+    w.write_u32(info.item_id2)
+    let wire_qty = if info.item_quantity > 0u32 { info.item_quantity - 1u32 } else { 0u32 }
+    write_default_pack_u32(mut w, wire_qty, 0u32)
+    write_default_pack_i32(mut w, info.custom_item_id, 0i32)
+    write_default_pack_i32(mut w, info.slot_index + 1i32, 0i32)
+    write_pack_time(mut w, info.creation_time, 0.0)
+    let has_text = !info.custom_item_name.is_empty() || !info.custom_item_description.is_empty()
+    w.write_bit(has_text)
+    if has_text {
+        w.write_fstring(info.custom_item_name)
+        w.write_fstring(info.custom_item_description)
+    }
+    write_pack_time(mut w, 0.0, 0.0) // UploadEarliestValidTime
+    w.write_bit(false) // SteamUserItemID array present
+    let flags = 0u64
+    if info.is_blueprint { flags = flags | 1u64 }
+    if info.is_engram { flags = flags | 2u64 }
+    if info.allow_removal_from_inventory { flags = flags | 32u64 }
+    if info.hide_from_inventory_display { flags = flags | 64u64 }
+    w.write_u64_bits(flags, 11u64)
+    w.write_bit(false) // bHasCraftData
+    w.write_bit(false) // bHasCrafterName
+    w.write_bit(false) // WeaponClipAmmo == default
+    let has_dur = info.durability != 0.0f32 || info.item_rating != 0.0f32 || info.item_quality_index != 0u8 || custom.is_valid()
+    w.write_bit(has_dur)
+    if has_dur {
+        write_default_pack_f32(mut w, info.durability, info.default_durability)
+        write_default_pack_f32(mut w, info.item_rating, 0.0f32)
+        write_default_pack_u32(mut w, 0u32, 0u32) // ExpirationTimeUTC
+        write_default_pack_u8(mut w, info.item_quality_index, 0u8)
+        w.write_bit(custom.is_valid()) // ClassPack(ItemCustomClass)
+        if custom.is_valid() { pm.write_object_ref(mut w, custom, cache) }
+    }
+    if info.use_item_stats {
+        for i in 0..8 {
+            write_default_pack_u16(mut w, info.item_stat_values[i], 0u16)
+        }
+    }
+    w.write_bit(skin.is_valid()) // bHasColorsOrSkin
+    if skin.is_valid() {
+        for _ in 0..6 { write_default_pack_u16(mut w, 0u16, 0u16) } // ItemColorID
+        w.write_bit(true) // ClassPack(ItemSkinTemplate)
+        pm.write_object_ref(mut w, skin, cache)
+    }
+    // @derived ShooterGameServer.pdb operator<<(FArchive&, FCustomItemData&) (0x007a2df0)
+    // `PrimalItem_StartingNote_C` (`bUseBPDrawItemIcon=1`, `bIgnoreDrawingItemButtonIcon=1`) requires
+    // an `InitData` `FCustomItemData` entry (strings=[Gender, NumID, PlayName], floats=[0.0; 9]) so
+    // `BPPreInitializeItem` populates `LocalItemIcon` instead of drawing a solid white square.
+    w.write_bit(info.has_init_data) // bHasCustomData
+    if info.has_init_data {
+        w.write_u32(1u32) // CustomItemDatas.ArrayNum = 1
+        w.write_u64_bits(7u64, 7u64) // bits 0=Name, 1=Strings, 2=Floats
+        w.write_net_name(.Dynamic { text: "InitData", number: 0i32 })
+        w.write_u32(3u32) // CustomDataStrings.ArrayNum = 3
+        w.write_fstring(info.init_gender)
+        w.write_fstring(info.init_sample_id)
+        w.write_fstring(info.init_player_name)
+        w.write_u32(9u32) // CustomDataFloats.ArrayNum = 9
+        for _ in 0..9 {
+            w.write_f32(0.0f32)
+        }
+        w.write_u32(0u32) // CustomItemColors.ArrayNum = 0
+        w.write_int_packed(0u32) // CustomResourceRequirements.ArrayNum = 0 (vtable+0x48 SerializeIntPacked)
+    }
+    let spoils = info.next_spoil != 0.0 || info.last_spoil != 0.0
+    w.write_bit(spoils) // bHasSpoilingTime
+    if spoils {
+        write_pack_time(mut w, info.next_spoil, info.creation_time)
+        write_pack_time(mut w, info.last_spoil, info.creation_time)
+    }
+}
+
+/// Deserializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`)
+/// and `UPrimalItem::InitFromNetInfo` (`0x007a7630`).
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.read_from(
+    mut r: BitReader,
+    buf: [u8],
+    pm: PackageMapClient,
+    use_item_stats: bool,
+    default_durability: f32,
+) -> StockItemNetInfo fails { NetError } {
+    let (info, _, _) = StockItemNetInfo.read_attached(mut r, buf, pm, use_item_stats, default_durability)?
+    info
+}
+
+/// `read_from` that also returns the skin and attachment classes.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.read_attached(
+    mut r: BitReader,
+    buf: [u8],
+    pm: PackageMapClient,
+    use_item_stats: bool,
+    default_durability: f32,
+) -> (StockItemNetInfo, NetworkGuid, NetworkGuid) fails { NetError } {
+    let skin = NetworkGuid.invalid()
+    let custom = NetworkGuid.invalid()
+    let item_archetype = pm.read_object_ref(mut r, buf)?
+    let item_id1 = r.read_u32(buf)?
+    let item_id2 = r.read_u32(buf)?
+    let item_quantity = read_default_pack_u32(mut r, buf, 0u32)? + 1u32
+    let custom_item_id = read_default_pack_i32(mut r, buf, 0i32)?
+    let slot_index = read_default_pack_i32(mut r, buf, 0i32)? - 1i32
+    let creation_time = read_pack_time(mut r, buf, 0.0)?
+    let custom_item_name = ""
+    let custom_item_description = ""
+    if r.read_bit(buf)? {
+        custom_item_name = r.read_fstring(buf)?
+        custom_item_description = r.read_fstring(buf)?
+    }
+    let _upload_time = read_pack_time(mut r, buf, 0.0)?
+    if r.read_bit(buf)? {
+        let scnt = r.read_u32(buf)?.to_u64()
+        for _ in 0..scnt { let _ = r.read_u64(buf)? }
+    }
+    let flags = r.read_u64_bits(buf, 11u64)?
+    let is_blueprint = (flags & 1u64) != 0u64
+    let is_engram = (flags & 2u64) != 0u64
+    let allow_removal_from_inventory = (flags & 32u64) != 0u64
+    let hide_from_inventory_display = (flags & 64u64) != 0u64
+    if r.read_bit(buf)? { let _ = r.read_fstring(buf)? }
+    if r.read_bit(buf)? { let _ = r.read_fstring(buf)? }
+    if r.read_bit(buf)? { let _ = r.read_u32(buf)? }
+    let durability = 0.0f32
+    let item_rating = 0.0f32
+    let item_quality_index = 0u8
+    if r.read_bit(buf)? {
+        durability = read_default_pack_f32(mut r, buf, default_durability)?
+        item_rating = read_default_pack_f32(mut r, buf, 0.0f32)?
+        let _exp = read_default_pack_u32(mut r, buf, 0u32)?
+        item_quality_index = read_default_pack_u8(mut r, buf, 0u8)?
+        if r.read_bit(buf)? { custom = pm.read_object_ref(mut r, buf)? }
+    }
+    let stats = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    if use_item_stats {
+        for i in 0..8 {
+            stats[i] = read_default_pack_u16(mut r, buf, 0u16)?
+        }
+    }
+    if r.read_bit(buf)? {
+        for _ in 0..6 { let _ = read_default_pack_u16(mut r, buf, 0u16)? }
+        if r.read_bit(buf)? { skin = pm.read_object_ref(mut r, buf)? }
+    }
+    let has_init_data = false
+    let init_gender = ""
+    let init_sample_id = ""
+    let init_player_name = ""
+    if r.read_bit(buf)? {
+        let ccount = r.read_u32(buf)?.to_u64()
+        for _ in 0..ccount {
+            let cbits = r.read_u64_bits(buf, 7u64)?
+            let is_init = false
+            if (cbits & 1u64) != 0u64 {
+                let cn = r.read_net_name(buf)?
+                if cn is .Dynamic { text, .. } {
+                    is_init = text == "InitData"
+                }
+            }
+            if (cbits & 2u64) != 0u64 {
+                let sc = r.read_u32(buf)?.to_u64()
+                for si in 0..sc {
+                    let s = r.read_fstring(buf)?
+                    if is_init {
+                        if si == 0u64 { init_gender = move s }
+                        else if si == 1u64 { init_sample_id = move s }
+                        else if si == 2u64 { init_player_name = move s }
+                    }
+                }
+                if is_init && sc >= 3u64 { has_init_data = true }
+            }
+            if (cbits & 4u64) != 0u64 {
+                let fc = r.read_u32(buf)?.to_u64()
+                for _ in 0..fc { let _ = r.read_f32(buf)? }
+            }
+            if (cbits & 8u64) != 0u64 {
+                let oc = r.read_u32(buf)?.to_u64()
+                for _ in 0..oc { let _ = pm.read_object_ref(mut r, buf)? }
+            }
+            if (cbits & 16u64) != 0u64 {
+                let cc = r.read_u32(buf)?.to_u64()
+                for _ in 0..cc { let _ = pm.read_object_ref(mut r, buf)? }
+            }
+            if (cbits & 32u64) != 0u64 {
+                let nc = r.read_u32(buf)?.to_u64()
+                for _ in 0..nc { let _ = r.read_net_name(buf)? }
+            }
+            if (cbits & 64u64) != 0u64 {
+                let dc = r.read_u32(buf)?.to_u64()
+                for _ in 0..dc { let _ = r.read_u64(buf)? }
+            }
+        }
+        let col_cnt = r.read_u32(buf)?.to_u64()
+        for _ in 0..col_cnt { let _ = r.read_u32(buf)? }
+        let _req_cnt = r.read_int_packed(buf)?
+    }
+    let next_spoil = 0.0
+    let last_spoil = 0.0
+    if r.read_bit(buf)? {
+        next_spoil = read_pack_time(mut r, buf, creation_time)?
+        last_spoil = read_pack_time(mut r, buf, creation_time)?
+    }
+    let info = StockItemNetInfo {
+        item_archetype,
+        item_id1,
+        item_id2,
+        item_quantity,
+        custom_item_id,
+        slot_index,
+        creation_time,
+        custom_item_name: move custom_item_name,
+        custom_item_description: move custom_item_description,
+        is_blueprint,
+        is_engram,
+        allow_removal_from_inventory,
+        hide_from_inventory_display,
+        durability,
+        default_durability,
+        item_rating,
+        item_quality_index,
+        use_item_stats,
+        item_stat_values: stats,
+        has_init_data,
+        init_gender: move init_gender,
+        init_sample_id: move init_sample_id,
+        init_player_name: move init_player_name,
+        next_spoil,
+        last_spoil,
+    }
+    (info, skin, custom)
+}
+
+/// The server's item record may end in an array of its skin and attachment classes: returns the
+/// length without it and the two guids.
+/// @derived ShooterGameServer.pdb FItemNetInfo ItemSkinTemplate, ItemCustomClass
+pub fn item_attachment_fields(fields: Vec<RepPropValue>) -> (u64, NetworkGuid, NetworkGuid) {
+    let n = fields.len()
+    let none = NetworkGuid.invalid()
+    if n > 0u64 && fields[n - 1u64] is .Array { items } && items.len() == 2u64
+        && items[0] is .Object { v: skin } && items[1] is .Object { v: custom }
+    {
+        return (n - 1u64, skin, custom)
+    }
+    (n, none, none)
+}
+
+/// Builds a stock v361.7 `FItemNetInfo` 9-field `RepPropValue` for `FItemNetInfo::NetSerialize`
+/// (`0x007a3760`), carrying exact `bIsBlueprint`, `bIsEngram`, `bAllowRemovalFromInventory`,
+/// `bUseItemStats`, and explicit `ItemDurability`.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn ActorInventory.to_stock_item_net_info_prop(
+    inv: ActorInventory,
+    idx: u64,
+    reg: SurvivalItemGuidRegistry,
+) -> RepPropValue {
+    inv.to_stock_item_net_info_prop_for(idx, reg, "Survivor")
+}
+
+/// Builds a stock v361.7 `FItemNetInfo` `RepPropValue` for `FItemNetInfo::NetSerialize`
+/// (`0x007a3760`), attaching `InitData` `FCustomItemData` (12 fields) for the non-engram
+/// Specimen Implant (`PrimalItem_StartingNote_C`) so stock `BPPreInitializeItem` populates
+/// `LocalItemIcon` instead of drawing a solid white square.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn ActorInventory.to_stock_item_net_info_prop_for(
+    inv: ActorInventory,
+    idx: u64,
+    reg: SurvivalItemGuidRegistry,
+    player_name: str,
+) -> RepPropValue {
+    let it = inv.items[idx]
+    let use_stats = item_uses_stats(it.kind)
+    let flags = 0u32
+    if it.is_blueprint { flags = flags | 1u32 }
+    if it.is_engram { flags = flags | 2u32 }
+    if it.allow_removal { flags = flags | 32u32 }
+    if reg.sends_stats(it.kind) { flags = flags | 65536u32 }
+    let dur = if !it.is_engram && it.durability > 0.0f32 {
+        it.durability
+    } else if !it.is_engram && use_stats {
+        if it.is_blueprint { item_max_durability(it.kind) } else { 0.0f32 }
+    } else {
+        0.0f32
+    }
+    // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
+    // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
+    let def_dur = if dur > 0.0f32 || use_stats { -1.0f32 } else { 0.0f32 }
+    let spoils = it.last_spoil > 0.0
+    let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram
+    let fields = Vec.with_capacity<RepPropValue>(if is_implant { 14u64 } else { 11u64 })
+    fields.push(.Object { v: reg.guid_for(it.kind) })
+    fields.push(.UInt32 { v: it.id.item_id1 })
+    fields.push(.UInt32 { v: it.id.item_id2 })
+    fields.push(.UInt32 { v: it.quantity })
+    fields.push(.Int32 { v: it.slot_index })
+    fields.push(.Int32 { v: 0i32 })
+    fields.push(.UInt32 { v: flags })
+    fields.push(.Float { v: dur })
+    fields.push(.Float { v: def_dur })
+    if is_implant {
+        let pname = if player_name.is_empty() { "Survivor" } else { player_name.clone() }
+        fields.push(.Str { v: "Male" })
+        fields.push(.Str { v: "${it.id.item_id1}" })
+        fields.push(.Str { v: move pname })
+    }
+    if spoils {
+        fields.push(.Double { v: it.next_spoil })
+        fields.push(.Double { v: it.last_spoil })
+    }
+    if it.skin != ITEM_NONE || it.accessory != ITEM_NONE {
+        let worn = Vec.with_capacity<RepPropValue>(2u64)
+        worn.push(.Object { v: reg.guid_for(it.skin) })
+        worn.push(.Object { v: reg.guid_for(it.accessory) })
+        fields.push(.Array { items: move worn })
+    }
+    .Struct { fields: move fields }
+}

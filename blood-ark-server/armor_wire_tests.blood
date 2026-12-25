@@ -1,5 +1,6 @@
 /// Armor, weak points, the Simple Pistol, the Longneck's tranquilizer dart, the Tek rifle and the
-/// rocket launcher, driven by headless stock-protocol clients over loopback UDP.
+/// rocket launcher, then skins and weapon attachments, driven by headless stock-protocol clients over
+/// loopback UDP.
 namespace blood_ark_server
 
 fn gear_kind(name: str) -> u16 {
@@ -44,6 +45,7 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     let .Some(vai) = srv.peers[1].player_actor_idx else { assert false; return }
     let pc_nc = build_player_controller_net_cache()
     add_ammo_choice_rpc(mut pc_nc)
+    add_inventory_rpcs(mut pc_nc)
     let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout())
     let vpc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, vpc_guid, build_player_controller_layout())
 
@@ -216,7 +218,103 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     fly(mut srv, spot, 90u64)
     assert target_hp - srv.actors.health[0] > 1000.0f32
     assert bystander - srv.actors.health[vai] > 100.0f32
+
+    // The gunner stood inside their own rocket blast; a dead or knocked-out survivor drags nothing.
+    srv.gameplay.is_dead[pai] = 0u8
+    srv.gameplay.unconscious[pai] = 0u8
+
+    // A flashlight dragged onto the Longneck swaps the weapon in hand for its cooked variant.
+    let lamp_kind = gear_kind("PrimalItemWeaponAttachment_Flashlight")
+    let skin_kind = gear_kind("PrimalItemSkin_SantaHat")
+    assert lamp_kind != ITEM_NONE && skin_kind != ITEM_NONE
+    let (lamp, _, _) = srv.inventories[pai].add_item(lamp_kind, 1u32, -1i32)
+    let (skin, _, _) = srv.inventories[pai].add_item(skin_kind, 1u32, -1i32)
+    let (helmet, _, _) = srv.inventories[pai].add_item(hat_kind, 1u32, -1i32)
+    let _ = try {
+        let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestInventoryUseItem", encode_server_use_item_args(inv_guid, rifle), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_ranged(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 14u64)
+    let bare = srv.peers[0].view.weapon_archetype
+    let darts = srv.inventories[pai].count_kind(ITEM_TRANQ_DART) + rounds_of(srv, pai, rifle).to_u32()
+    // Dragging a dart back on takes the flashlight off; both share the item's one custom class.
+    let drags = [(lamp, rifle), (dart, rifle), (lamp, rifle), (helmet, skin)]
+    for i in 0..4u64 {
+        let from = if i == 2u64 { item_of(srv, pai, lamp_kind) } else { drags[i].0 }
+        let _ = try {
+            let drag = Vec.new<RepPropValue>()
+            drag.push(.Object { v: inv_guid })
+            drag.push(from.to_prop_value())
+            drag.push(drags[i].1.to_prop_value())
+            drag.push(.Int32 { v: 0i32 })
+            let (b, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestInventoryUseItemWithItem", drag, mut pm, ccache)?
+            conn.send_bunch(move b)?
+            true
+        } catch { NetError { .. } => false }
+        send_ranged(cfd, game_addr, mut conn)
+        srv.poll_udp(qfd, gfd, 15u64 + i)
+        if i == 1u64 {
+            assert worn_on(srv, pai, rifle) == (ITEM_NONE, ITEM_NONE) && srv.inventories[pai].count_kind(lamp_kind) == 1u32
+        }
     }
+    assert worn_on(srv, pai, rifle) == (ITEM_NONE, lamp_kind)
+    assert worn_on(srv, pai, helmet) == (skin_kind, ITEM_NONE)
+    assert srv.inventories[pai].count_kind(lamp_kind) == 0u32 && srv.inventories[pai].count_kind(skin_kind) == 0u32
+    assert srv.inventories[pai].count_kind(ITEM_TRANQ_DART) + rounds_of(srv, pai, rifle).to_u32() == darts
+    let lit = srv.peers[0].view.weapon_archetype
+    assert lit != bare
+    // The client is told of both classes in the item it gets back.
+    let cls = srv.item_guids.guid_for(lamp_kind)
+    let w = BitWriter.new()
+    StockItemNetInfo.basic(cls, 1u32, 2u32, 1u32, -1i32).write_attached(srv.item_guids.guid_for(skin_kind), cls, mut w, mut pm, ccache)
+    let _ = try {
+        let back = BitReader.new(w.buf.len(), w.num_bits)?
+        let (_, got_skin, got_custom) = StockItemNetInfo.read_attached(mut back, w.buf.view_of(), pm, false, 0.0f32)?
+        assert got_skin == srv.item_guids.guid_for(skin_kind) && got_custom == cls
+        true
+    } catch { NetError { .. } => { assert false; false } }
+
+    // Its switch turns the light on and off again.
+    for i in 0..2u64 {
+        let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_LONGNECK_RIFLE, "ServerToggleAccessory", Vec.new<RepPropValue>())?; true } catch { NetError { .. } => false }
+        send_ranged(cfd, game_addr, mut conn)
+        srv.poll_udp(qfd, gfd, 19u64 + i)
+        let on = (srv.ranged.lit.lookup(0u64) ?? 0u32) == srv.peers[0].weapon_guid.val
+        assert on == (i == 0u64)
+    }
+
+    // Both come off again over their own calls.
+    let off = [("ServerRequestRemoveWeaponAccessoryOnly", rifle), ("ServerRequestRemoveItemSkin", helmet)]
+    for i in 0..2u64 {
+        let _ = try {
+            let args = Vec.new<RepPropValue>()
+            args.push(.Object { v: inv_guid })
+            args.push(off[i].1.to_prop_value())
+            let (b, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, off[i].0, args, mut pm, ccache)?
+            conn.send_bunch(move b)?
+            true
+        } catch { NetError { .. } => false }
+        send_ranged(cfd, game_addr, mut conn)
+        srv.poll_udp(qfd, gfd, 21u64 + i)
+    }
+    assert worn_on(srv, pai, rifle) == (ITEM_NONE, ITEM_NONE) && worn_on(srv, pai, helmet) == (ITEM_NONE, ITEM_NONE)
+    assert srv.inventories[pai].count_kind(lamp_kind) == 1u32 && srv.inventories[pai].count_kind(skin_kind) == 1u32
+    assert srv.peers[0].view.weapon_archetype != lit
+    }
+}
+
+fn item_of(srv: ArkServer, ai: u64, kind: u16) -> ItemNetId {
+    for i in 0..srv.inventories[ai].items.len() {
+        if srv.inventories[ai].items[i].kind == kind { return srv.inventories[ai].items[i].id }
+    }
+    ItemNetId { item_id1: 0u32, item_id2: 0u32 }
+}
+
+fn worn_on(srv: ArkServer, ai: u64, id: ItemNetId) -> (u16, u16) {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return (ITEM_NONE, ITEM_NONE) }
+    (srv.inventories[ai].items[slot].skin, srv.inventories[ai].items[slot].accessory)
 }
 
 fn body_at(srv: ArkServer, ai: u64) -> Vec3 {

@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 175 dispatched, 163 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 179 dispatched, 159 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -167,11 +167,20 @@ characters). Missing: folders on the Ark data screen's inventory, text on items 
 word filter, use-on-item, structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, SelectedCustomItemAction, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, SelectedCustomItemAction, VerifyStructurePlacementItemData
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
-### 3. Weapons, ammo and projectiles (23 RPCs)
+### 3. Weapons, ammo and projectiles (22 RPCs)
+
+Weapon attachments and item skins work (`item_attach.blood`): dragging a scope, holo scope,
+flashlight, laser or silencer onto a gun it is cooked for swaps the held weapon for that variant,
+dragging a skin onto its item dresses it, both come off again over the stock calls, and the
+accessory switch turns lights and scopes on and off. An attachment and special ammunition share the
+item's one custom class, so choosing tranquilizer darts takes a scope off, as the stock binary does.
+Skins and attachments save with the world and travel between cluster servers. Missing: other players
+do not see them, skin looks and per-skin weapon variants, silencers do not change who hears a shot,
+skins are only obtainable by admin give, and no stock client.
 
 Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
 Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
@@ -216,7 +225,7 @@ formula. No stock client has fired or worn these yet.
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType
 - `APrimalWeaponElectronicBinoculars`: SetActivateNightVision
 - `AShooterCharacter`: DetachGrapHookCable, NetEndClimbingLadder, ReleaseGrapHookCable, StartSurfaceCameraForPassenger, StopFireBallista
-- `AShooterWeapon`: SetColorizeRegion, StartSecondaryAction, StopSecondaryAction, ToggleAccessory
+- `AShooterWeapon`: SetColorizeRegion, StartSecondaryAction, StopSecondaryAction
 - `AShooterWeapon_Activated`: ActivateWeapon, CancelActivation, PreFire
 - `AShooterWeapon_ChainSaw`: StopFireAnim (animation only)
 - `AShooterWeapon_Climb`: PerformTurn, ReleaseClimbingAnchor, RequestClimbMove, SetClimbingLeftArm

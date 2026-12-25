@@ -1,0 +1,187 @@
+/// Item skins and weapon attachments: dragging one onto an item, taking it off again, and the
+/// attachment's switch. What goes on what is read from the dragged item's cooked class.
+namespace blood_ark_server
+
+/// A dragged skin or attachment's cooked rules.
+priv struct WornRule {
+    skin: bool
+    /// Classes it goes on, subclasses included (`ItemSkinUseOnItemClasses`, `SupportDragOntoItemClass`).
+    bases: Vec<str>
+    /// Classes it goes on exactly (`SupportDragOntoItemClasses`).
+    exact: Vec<str>
+    prevent: Vec<str>
+}
+
+/// @derived UE4.5 cooked UPrimalItem::MyItemType
+priv fn item_type_of(chain: Vec<ChainLink>) -> str {
+    let .Some((c, v)) = chain_value(chain, "MyItemType", 0i32) else { return "" }
+    if v is .Enum { v: n } { return chain[c].pkg.name(n) }
+    if v is .Name { v: n } { return chain[c].pkg.name(n) }
+    ""
+}
+
+/// `None` when `kind` is neither a skin nor a weapon attachment.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource (0x00821080)
+priv fn worn_rule(roots: ArkMapRoots, kind: u16) -> Option<WornRule> needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package_of_class_path(item_spec(kind).blueprint_path), mut chain)
+    let ty = item_type_of(chain)
+    if ty.ends_with("::Skin") {
+        return .Some(WornRule {
+            skin: true,
+            bases: chain_packages(chain, "ItemSkinUseOnItemClasses"),
+            exact: Vec.new<str>(),
+            prevent: chain_packages(chain, "ItemSkinPreventOnItemClasses"),
+        })
+    }
+    if !ty.ends_with("::WeaponAttachment") { return .None }
+    .Some(WornRule {
+        skin: false,
+        bases: chain_packages(chain, "SupportDragOntoItemClass"),
+        exact: chain_packages(chain, "SupportDragOntoItemClasses"),
+        prevent: Vec.new<str>(),
+    })
+}
+
+/// Whether the class in `package` is, or derives from, one of `bases`.
+/// @derived UE4.5 UStruct::IsChildOf over the cooked parent classes
+priv fn is_child_class(roots: ArkMapRoots, package: str, bases: Vec<str>) -> bool needs { std.sys.Fs } {
+    let cur = package.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let low = ascii_lower_str(cur)
+        for i in 0..bases.len() {
+            if ascii_lower_str(bases[i]) == low { return true }
+        }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        cur = parent_blueprint_package(pkg)
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource class lists
+priv fn WornRule.fits(rule: WornRule, roots: ArkMapRoots, item_package: str) -> bool needs { std.sys.Fs } {
+    let low = ascii_lower_str(item_package)
+    for i in 0..rule.exact.len() {
+        if ascii_lower_str(rule.exact[i]) == low { return true }
+    }
+    !is_child_class(roots, item_package, rule.prevent) && is_child_class(roots, item_package, rule.bases)
+}
+
+/// Sends the client the item as it now is, and respawns the weapon if it is the one in hand.
+/// @derived ShooterGameServer.pdb UPrimalItem::UpdatedItem (ClientAddActorItem), AShooterCharacter::GiveWeapon
+priv fn ArkServer.worn_changed(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    srv.resend_item(pi, ai, slot)
+    if srv.inventories[ai].equipped_item_id == .Some(id) {
+        let kind = srv.inventories[ai].items[slot].kind
+        let iprop = srv.weapon_item_prop(pi, ai, slot)
+        srv.equip_stock_weapon_kind(pi, kind, iprop)
+    }
+}
+
+/// Puts the skin or attachment of a dragged pair on the other item. False when neither is one, so
+/// the drag means something else.
+/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0), UPrimalItem::Used
+pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    if ai >= srv.inventories.len() || args.len() < 3u64 { return false }
+    if ai < srv.gameplay.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8) { return false }
+    let .Some(first) = parse_item_net_id(args[1].dup()) else { return false }
+    let .Some(second) = parse_item_net_id(args[2].dup()) else { return false }
+    let .Some(a) = srv.inventories[ai].find_by_id(first) else { return false }
+    let .Some(b) = srv.inventories[ai].find_by_id(second) else { return false }
+    if a == b { return false }
+    let roots = srv.dino_registry.roots.clone()
+    let (rule, worn, target) = match worn_rule(roots.clone(), srv.inventories[ai].items[a].kind) {
+        .Some(r) => (r, a, b),
+        .None => match worn_rule(roots.clone(), srv.inventories[ai].items[b].kind) {
+            .Some(r) => (r, b, a),
+            .None => return false,
+        },
+    }
+    let source = srv.inventories[ai].items[worn]
+    let item = srv.inventories[ai].items[target]
+    if source.is_blueprint || source.is_engram || item.is_blueprint || item.is_engram { return true }
+    // A skinned item takes no second skin; a new attachment replaces the one on it.
+    if rule.skin && item.skin != ITEM_NONE { return true }
+    if !rule.skin && item.accessory == source.kind { return true }
+    if !rule.fits(roots, package_of_class_path(item_spec(item.kind).blueprint_path)) { return true }
+    if rule.skin {
+        srv.inventories[ai].items[target].skin = source.kind
+    } else {
+        // Chosen ammunition and an attachment share `ItemCustomClass`: the special rounds come out.
+        if item.clip.ammo_kind != ITEM_NONE {
+            srv.unload_weapon(pi, ai, item.id)
+            srv.inventories[ai].items[target].clip = WeaponClip.empty()
+        }
+        srv.inventories[ai].items[target].accessory = source.kind
+    }
+    let inv_guid = srv.peers[pi].inv_comp_guid
+    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(source.id, 1u32) else { return true }
+    if left == 0u32 {
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, source.id, false))
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, source.id, left.to_i32()))
+    }
+    if !rule.skin && item.accessory != ITEM_NONE { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
+    srv.worn_changed(pi, ai, item.id)
+    true
+}
+
+/// Takes the skin, the attachment or both off an item and returns them to the inventory.
+/// @derived ShooterGameServer.pdb UPrimalItem::ServerRemoveItemSkin (0x00814590), ServerRemoveItemSkinOnly (0x00814fc0), ServerRemoveWeaponAccessoryOnly (0x008159f0)
+pub fn ArkServer.take_off_worn(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, skin: bool, accessory: bool) needs { std.sys.Fs } {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    let item = srv.inventories[ai].items[slot]
+    let take_skin = skin && item.skin != ITEM_NONE
+    let take_accessory = accessory && item.accessory != ITEM_NONE
+    if !take_skin && !take_accessory { return }
+    if take_skin { srv.inventories[ai].items[slot].skin = ITEM_NONE }
+    if take_accessory { srv.inventories[ai].items[slot].accessory = ITEM_NONE }
+    if take_skin { srv.grant_player_item_and_replicate(pi, ai, item.skin, 1u32) }
+    if take_accessory { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
+    srv.worn_changed(pi, ai, id)
+}
+
+/// The weapon Blueprint an attachment turns the held weapon item into.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00) AmmoSupportDragOntoWeaponItemWeaponTemplates
+pub fn ArkServer.attachment_archetype(mut srv: ArkServer, weapon_kind: u16, accessory: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
+    if accessory == ITEM_NONE { return .None }
+    let roots = srv.dino_registry.roots.clone()
+    let weapon = ammo_variant(roots, package_of_class_path(item_spec(accessory).blueprint_path), package_of_class_path(item_spec(weapon_kind).blueprint_path))?
+    let class = class_name_of(weapon.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(weapon, class, Guid.zero())
+    .Some(archetype)
+}
+
+/// Switches the held weapon's flashlight, laser or scope on or off, when its cooked class has one.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ToggleAccessory (0x00f47130), CanToggleAccessory (bHasToggleableAccessory)
+pub fn ArkServer.toggle_accessory(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    let item = srv.inventories[ai].items[slot]
+    let roots = srv.dino_registry.roots.clone()
+    let weapon_item = package_of_class_path(item_spec(item.kind).blueprint_path)
+    let weapon: Option<str> = if item.accessory == ITEM_NONE { .None } else {
+        ammo_variant(roots.clone(), package_of_class_path(item_spec(item.accessory).blueprint_path), weapon_item.clone())
+    }
+    let package = weapon ?? read_cooked_class_reference(roots.clone(), weapon_item, "WeaponTemplate")
+    if package.is_empty() || !(read_cooked_class_bool(roots, package, "bHasToggleableAccessory") ?? false) { return }
+    let held = srv.peers[pi].weapon_guid
+    // A new weapon actor starts with it off.
+    let on = (srv.ranged.lit.lookup(pi) ?? 0u32) != held.val
+    srv.ranged.lit.insert(pi, if on { held.val } else { 0u32 })
+    let vals = srv.peers[pi].weapon_channel.rep_state.values.clone()
+    let _ = srv.layout_weapon.set_by_name(mut vals, "bIsAccessoryActive", .Bool { v: on })
+    let spawn = ActorSpawnHeader.dynamic(held, srv.peers[pi].view.weapon_archetype, Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    if (try {
+        srv.peers[pi].weapon_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_weapon, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}

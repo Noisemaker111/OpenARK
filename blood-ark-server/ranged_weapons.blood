@@ -47,11 +47,14 @@ pub struct RangedState {
     pub torpor: Vec<PendingTorpor>
     pub launched: u64
     bodies: Vec<CreatureBodies>
+    /// The weapon actor whose attachment each peer has switched on.
+    pub lit: Map<u64, u32>
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::LastFireTime, AShooterProjectile actors and timed torpor modifiers, none live at start
 pub fn RangedState.new() -> RangedState {
     RangedState {
+        lit: Map.new<u64, u32>(),
         profiles: Vec.new<RangedProfile>(),
         shooters: Map.new<u64, ShooterState>(),
         projectiles: Vec.new<LiveProjectile>(),
@@ -200,6 +203,8 @@ pub fn ArkServer.ranged_archetype(mut srv: ArkServer, pi: u64, weapon_kind: u16)
     let ammo = srv.inventories[ai].items[slot].clip.ammo_kind
     if !is_gun_item(weapon_kind) && !is_launcher_item(weapon_kind) && !is_chainsaw(weapon_kind) && !is_flamethrower(weapon_kind) && ammo == ITEM_NONE { return .None }
     let .Some(p) = srv.ranged_profile(weapon_kind, ammo) else { return .None }
+    // Stock keeps one override, so there is an attachment only without special ammunition.
+    if srv.attachment_archetype(weapon_kind, srv.inventories[ai].items[slot].accessory) is .Some(worn) { return .Some(worn) }
     let package = srv.ranged.profiles[p].weapon_package.clone()
     let class = srv.ranged.profiles[p].weapon_class.clone()
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
@@ -508,6 +513,10 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
         return true
     }
     if srv.handle_gps_rpc(pi, ai, name) { return true }
+    if name == "ServerToggleAccessory" {
+        srv.toggle_accessory(pi, ai)
+        return true
+    }
     if srv.held_slot(ai).is_none() { return false }
     if srv.handle_fuel_weapon_rpc(pi, ai, srv.held_kind(ai), name) { return true }
     if name == "ServerStartReload" {
@@ -564,6 +573,9 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
     let loaded = srv.ranged.profiles[old].stats
     if loaded.ammo_kind == chosen { return }
     srv.inventories[ai].items[weapon].clip = WeaponClip { rounds: 0u16, ammo_kind: chosen }
+    // Ammunition with its own weapon class takes the slot an attachment was in.
+    let special = if srv.ranged_profile(item.kind, chosen) is .Some(p) { srv.ranged.profiles[p].variant } else { false }
+    if special && item.accessory != ITEM_NONE { srv.take_off_worn(pi, ai, item.id, false, true) }
     if loaded.consume_on_reload && !loaded.full_reload_single && item.clip.rounds > 0u16 {
         srv.grant_player_item_and_replicate(pi, ai, loaded.ammo_kind, item.clip.rounds.to_u32())
     }

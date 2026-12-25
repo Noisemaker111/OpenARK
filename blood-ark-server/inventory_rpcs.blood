@@ -99,6 +99,13 @@ pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     unload.push(RpcParamDef { name: "inventoryComp", ty: .Object })
     unload.push(RpcParamDef { name: "itemID", ty: item })
     c.add_rpc(320u32, "ServerRequestRemoveWeaponClipAmmo", 0x00220CC0u32, move unload)
+    for k in 0..3 {
+        let off = Vec.with_capacity<RpcParamDef>(2u64)
+        off.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+        off.push(RpcParamDef { name: "ItemId", ty: item })
+        let (index, name) = if k == 0 { (317u32, "ServerRequestRemoveItemSkin") } else if k == 1 { (318u32, "ServerRequestRemoveItemSkinOnly") } else { (319u32, "ServerRequestRemoveWeaponAccessoryOnly") }
+        c.add_rpc(index, name, 0x00220CC0u32, move off)
+    }
     let all = Vec.with_capacity<RpcParamDef>(2u64)
     all.push(RpcParamDef { name: "CurrentCustomFolderFilter", ty: .Str })
     all.push(RpcParamDef { name: "CurrentNameFilter", ty: .Str })
@@ -141,12 +148,17 @@ priv fn arg_text(args: Vec<RepPropValue>, i: u64) -> str {
     if i < args.len() && args[i] is .Str { v } { v.clone() } else { "" }
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRemoveItemSkin_Implementation (0x00e57b50)
+priv fn is_worn_removal(name: str) -> bool {
+    name == "ServerRequestRemoveItemSkin" || name == "ServerRequestRemoveItemSkinOnly" || name == "ServerRequestRemoveWeaponAccessoryOnly"
+}
+
 /// Handles the inventory verbs; false when `rpc` is none of them.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20)
 pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     if srv.handle_folder_rpc(pi, rpc) { return true }
     let name = rpc.function_name.clone()
-    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory" || name == "ServerRemovePawnItem" || name == "ServerRequestRemoveWeaponClipAmmo"
+    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory" || name == "ServerRemovePawnItem" || name == "ServerRequestRemoveWeaponClipAmmo" || is_worn_removal(name.clone())
     if !ours { return false }
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -162,7 +174,11 @@ pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         return true
     }
     let .Some(comp) = arg_guid(args, 0) else { return true }
-    if name == "ServerRequestRemoveWeaponClipAmmo" {
+    if is_worn_removal(name.clone()) {
+        if comp == srv.peers[pi].inv_comp_guid && arg_item(args, 1) is .Some(item) {
+            srv.take_off_worn(pi, ai, item, name != "ServerRequestRemoveWeaponAccessoryOnly", name != "ServerRequestRemoveItemSkinOnly")
+        }
+    } else if name == "ServerRequestRemoveWeaponClipAmmo" {
         // Only the survivor's own guns: unloading one left in a box is not built.
         if comp == srv.peers[pi].inv_comp_guid && arg_item(args, 1) is .Some(item) { srv.unload_weapon(pi, ai, item) }
     } else if name == "ServerTransferAllToRemoteInventory" {

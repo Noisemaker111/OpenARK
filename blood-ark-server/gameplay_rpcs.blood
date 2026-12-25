@@ -1149,7 +1149,7 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_engram: true,
         allow_removal: false,
         next_spoil: 0.0,
-        last_spoil: 0.0, clip: WeaponClip.empty(),
+        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE,
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1196,7 +1196,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
         next_spoil: 0.0,
-        last_spoil: 0.0, clip: WeaponClip.empty(),
+        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE,
     })
     (id, qty, true)
 }
@@ -1243,7 +1243,7 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_engram: false,
             allow_removal: false,
             next_spoil: 0.0,
-            last_spoil: 0.0, clip: WeaponClip.empty(),
+            last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE,
         })
     }
     // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with
@@ -1420,71 +1420,6 @@ pub fn ActorInventory.to_item_net_info(inv: ActorInventory, idx: u64, reg: Survi
         slot_index: it.slot_index,
         item_rating: (it.durability * 10.0f32).to_i32(),
     }
-}
-
-/// Builds a stock v361.7 `FItemNetInfo` 9-field `RepPropValue` for `FItemNetInfo::NetSerialize`
-/// (`0x007a3760`), carrying exact `bIsBlueprint`, `bIsEngram`, `bAllowRemovalFromInventory`,
-/// `bUseItemStats`, and explicit `ItemDurability`.
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
-pub fn ActorInventory.to_stock_item_net_info_prop(
-    inv: ActorInventory,
-    idx: u64,
-    reg: SurvivalItemGuidRegistry,
-) -> RepPropValue {
-    inv.to_stock_item_net_info_prop_for(idx, reg, "Survivor")
-}
-
-/// Builds a stock v361.7 `FItemNetInfo` `RepPropValue` for `FItemNetInfo::NetSerialize`
-/// (`0x007a3760`), attaching `InitData` `FCustomItemData` (12 fields) for the non-engram
-/// Specimen Implant (`PrimalItem_StartingNote_C`) so stock `BPPreInitializeItem` populates
-/// `LocalItemIcon` instead of drawing a solid white square.
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
-pub fn ActorInventory.to_stock_item_net_info_prop_for(
-    inv: ActorInventory,
-    idx: u64,
-    reg: SurvivalItemGuidRegistry,
-    player_name: str,
-) -> RepPropValue {
-    let it = inv.items[idx]
-    let use_stats = item_uses_stats(it.kind)
-    let flags = 0u32
-    if it.is_blueprint { flags = flags | 1u32 }
-    if it.is_engram { flags = flags | 2u32 }
-    if it.allow_removal { flags = flags | 32u32 }
-    if reg.sends_stats(it.kind) { flags = flags | 65536u32 }
-    let dur = if !it.is_engram && it.durability > 0.0f32 {
-        it.durability
-    } else if !it.is_engram && use_stats {
-        if it.is_blueprint { item_max_durability(it.kind) } else { 0.0f32 }
-    } else {
-        0.0f32
-    }
-    // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
-    // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
-    let def_dur = if dur > 0.0f32 || use_stats { -1.0f32 } else { 0.0f32 }
-    let spoils = it.last_spoil > 0.0
-    let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram
-    let fields = Vec.with_capacity<RepPropValue>(if is_implant { 14u64 } else { 11u64 })
-    fields.push(.Object { v: reg.guid_for(it.kind) })
-    fields.push(.UInt32 { v: it.id.item_id1 })
-    fields.push(.UInt32 { v: it.id.item_id2 })
-    fields.push(.UInt32 { v: it.quantity })
-    fields.push(.Int32 { v: it.slot_index })
-    fields.push(.Int32 { v: 0i32 })
-    fields.push(.UInt32 { v: flags })
-    fields.push(.Float { v: dur })
-    fields.push(.Float { v: def_dur })
-    if is_implant {
-        let pname = if player_name.is_empty() { "Survivor" } else { player_name.clone() }
-        fields.push(.Str { v: "Male" })
-        fields.push(.Str { v: "${it.id.item_id1}" })
-        fields.push(.Str { v: move pname })
-    }
-    if spoils {
-        fields.push(.Double { v: it.next_spoil })
-        fields.push(.Double { v: it.last_spoil })
-    }
-    .Struct { fields: move fields }
 }
 
 /// The item in `inv` that the dino's cooked food table rates highest.

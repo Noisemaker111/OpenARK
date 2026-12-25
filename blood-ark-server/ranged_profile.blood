@@ -152,7 +152,7 @@ fn class_name_of(package: str) -> str {
 /// is indexed by the weapon item's place in the ammunition's item list, else the single pair
 /// applies. `None` when this ammunition does not go on this weapon.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00): SupportDragOntoItemClasses.Find -> AmmoSupportDragOntoWeaponItemWeaponTemplates[index], else AmmoSupportDragOntoWeaponItemWeaponTemplate
-priv fn ammo_variant(roots: ArkMapRoots, package: str, item_package: str) -> Option<str> needs { std.sys.Fs } {
+fn ammo_variant(roots: ArkMapRoots, package: str, item_package: str) -> Option<str> needs { std.sys.Fs } {
     let ammo = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut ammo)
     let item = ascii_lower_str(item_package)
@@ -167,7 +167,7 @@ priv fn ammo_variant(roots: ArkMapRoots, package: str, item_package: str) -> Opt
 }
 
 /// @derived UE4.5 cooked TArray<TSubclassOf> property (ShooterGame/Content PrimalItemAmmo_*)
-priv fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
+fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
     let out = Vec.new<str>()
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
