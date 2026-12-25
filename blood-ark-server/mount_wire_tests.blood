@@ -261,6 +261,20 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     }
     assert srv.gameplay.poop_in[pai] > 0.0f32 && srv.gameplay.poop_in[pai] <= 30.0f32
 
+    // Use on water: ashore nothing happens, standing in the sea fills up and plays the drink.
+    add_anim_rpcs(mut pawn_nc)
+    srv.collision.has_water_plane = true
+    for (sea, full) in [(-1000.0f32, false), (50.0f32, true)] {
+        srv.collision.ocean_water_z = srv.actors.pz[pai] - SURVIVOR_CAPSULE_HALF_HEIGHT + sea
+        srv.gameplay.water[pai] = 10.0f32
+        assert call_of(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, "ServerCheckDrinkingWater", Vec.new<RepPropValue>(), mut pm, ccache)
+        srv.poll_udp(qfd, gfd, 4u64)
+        srv.replicate_tick(gfd)
+        assert (srv.gameplay.water[pai] == srv.gameplay.max_water[pai]) == full
+        assert replies(cfd, mut conn, CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout(), pawn_nc, mut pm, mut ccache).contains("ClientPlayAnimation") == full
+    }
+    srv.collision.has_water_plane = false
+
     // The respawn screen of a travelling character asks for beds by its own id.
     let bed_nc = build_player_state_net_cache()
     add_ark_survivor_ps_rpcs(mut bed_nc)

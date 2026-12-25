@@ -148,7 +148,7 @@ fn ArkServer.multicast_pawn_rpc(mut srv: ArkServer, pi: u64, name: str, args: Ve
 
 /// The net guid of a cooked montage asset.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
-priv fn ArkServer.montage_guid(mut srv: ArkServer, package: str) -> NetworkGuid {
+fn ArkServer.montage_guid(mut srv: ArkServer, package: str) -> NetworkGuid {
     let start = package.len()
     while start > 0u64 && package.byte(start - 1u64) != 47u8 { start = start - 1u64 }
     let name = package[start..package.len()].clone()

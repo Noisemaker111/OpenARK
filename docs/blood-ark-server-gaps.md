@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 199 dispatched, 139 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 200 dispatched, 138 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 76 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -34,11 +34,12 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 3. **Dino behaviour beyond the controller numbers**: sight, wander, follow and alert distances, reach,
    speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Damage
    builds stock aggro that packmates share by distance and that fades after the cooked grace period,
-   dinos turn on whoever angered them most, and they pick among their damaging `AttackInfos` by
+   dinos turn on whoever angered them most, a hurt survivor's tribe dinos within 22 m take that anger
+   too (neutral and aggressive ones come to defend; unchecked against the real game), and they pick among their damaging `AttackInfos` by
    cooked weight, range, interval and tamed/untamed limits (`dino_aggro.blood`). Missing: the
    behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
    grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
-   under the aggro (taken as equal), tames assisting an attacked owner, the six-entry aggro cap,
+   under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
@@ -56,11 +57,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Missing: fog matinees, weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box,
-   drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
+   craft progress and queue counts on the client, crafting speed bonuses,
    other breathing buffs (a worn SCUBA tank gives air, and the wearer's client is given the mask,
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
    does not enforce the flippers' slower walk, and other players do not see the buffs),
    other buffs (`APrimalBuff`) than these and the food ones below. Falling follows the client's movement mode.
+   Pressing use while standing in water fills the survivor up and plays the cooked drinking montage
+   (`environment_temperature.blood`); unchecked on a stock client.
    Eating, drinking and medicine (`consumables.blood`): any item with cooked
    `UseItemAddCharacterStatusValues` can be used, on yourself or on a creature's inventory, and its
    health, stamina, torpor, oxygen, food and water arrive at the cooked rates, one use of each value

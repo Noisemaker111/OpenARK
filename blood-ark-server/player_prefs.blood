@@ -66,6 +66,12 @@ pub fn ArkServer.handle_pawn_pref_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         srv.request_drag(pi)
         return true
     }
+    if rpc.function_name == "ServerCheckDrinkingWater" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        srv.drink_from_water(pi)
+        return true
+    }
     if rpc.function_name == "ServerTryPoop" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64

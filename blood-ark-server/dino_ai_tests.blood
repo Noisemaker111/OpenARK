@@ -157,3 +157,25 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         assert list.of(0i32) == 0.0f32
     }
 }
+
+test "hurting a survivor brings their nearby neutral tames down on the attacker, not passive or far ones" {
+    let (actors, gp) = herd(6u64)
+    for i in 1..gp.len() { gp.targeting_team[i] = 77i32 }
+    gp.targeting_team[0] = 77i32
+    gp.targeting_team[6] = 1i32
+    for i in 1..6u64 {
+        gp.is_tamed[i] = 1u8
+        gp.stance[i] = STANCE_NEUTRAL
+    }
+    gp.stance[2] = STANCE_PASSIVE
+    actors.px[4] = 5000.0f32
+    let _ = apply_final_damage(mut actors, mut gp, 0u64, 6i32, actors.max_health[0] * 0.2f32, 0.0f32)
+    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[1] == 6i32
+    // A passive tame grows angry but stays put; one past 2200 hears nothing.
+    assert gp.aggro[2].of(6i32) > 0.0f32 && gp.target_actor_idx[2] != 6i32
+    assert gp.aggro[4].of(6i32) == 0.0f32 && gp.target_actor_idx[4] != 6i32
+    // Damage with no attacker (drowning, cold) stirs nobody.
+    gp.aggro[5] = AggroList.empty()
+    let _ = apply_final_damage(mut actors, mut gp, 0u64, -1i32, 1.0f32, 0.0f32)
+    assert gp.aggro[5].of(6i32) == 0.0f32
+}

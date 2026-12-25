@@ -510,6 +510,7 @@ pub fn apply_final_damage(
         gp.bp_attacker[victim_idx] = attacker_idx
     }
     let dmg = if held { 0.0f32 } else { dmg }
+    defend_survivor(actors, mut gp, victim_idx, attacker_idx, dmg)
     let hp = actors.health[victim_idx] - dmg
     let killed = hp <= 0.0f32
     if killed {
