@@ -273,7 +273,7 @@ fn ArkServer.sync_peer_inventory_items(
             srv.peers[pi].viewing_container = target_inv
             if !srv.peers[pi].blood_compat {
                 let k = srv.structures.structures[si].kind.to_u64()
-                if k < srv.container_blueprints.len() { sent_n += srv.send_blueprint_entries(pi, target_inv, srv.container_blueprints[k].clone(), srv.saved_recipes(si)) }
+                if k < srv.container_blueprints.len() { sent_n += srv.send_blueprint_entries(pi, target_inv, srv.container_blueprints[k].clone(), srv.structure_recipes(si)) }
             }
         }
     } else if srv.structures.find_death_bag_by_inv_guid(target_inv) is .Some(bi) {
@@ -282,8 +282,9 @@ fn ArkServer.sync_peer_inventory_items(
         sent_n = srv.send_inventory_entries(pi, target_inv, srv.bosses.terminals[t].inventory, equipped_only)
         if !equipped_only {
             srv.peers[pi].viewing_container = target_inv
-            let listed = if srv.bosses.terminals[t].tek { srv.bosses.cave_blueprints.clone() } else { srv.bosses.blueprints.clone() }
-            sent_n += srv.send_blueprint_entries(pi, target_inv, listed, Vec.new<NetworkGuid>())
+            let listed = srv.bosses.listed_at(t)
+            let saved = srv.saved_recipes(srv.bosses.terminals[t].inventory)
+            sent_n += srv.send_blueprint_entries(pi, target_inv, listed, saved)
         }
     } else if srv.find_inventory_actor_by_guid(target_inv) is .Some(oi) {
         srv.roll_death_loot(oi)
@@ -304,14 +305,17 @@ fn ArkServer.sync_peer_inventory_items(
     srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$equipped_only sent=$sent_n")
 }
 
-/// The classes of the recipes saved in a structure, which go out as the items they are.
+/// The classes of the recipes saved in an inventory, which go out as the items they are.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems bIsEngram
-priv fn ArkServer.saved_recipes(srv: ArkServer, si: u64) -> Vec<NetworkGuid> {
+priv fn ArkServer.saved_recipes(srv: ArkServer, inv: ActorInventory) -> Vec<NetworkGuid> {
     let out = Vec.new<NetworkGuid>()
-    if srv.structures.structures[si].inventory is .Some(inv) {
-        for i in 0..inv.items.len() { if inv.items[i].is_engram { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
-    }
+    for i in 0..inv.items.len() { if inv.items[i].is_engram { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
     out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems bIsEngram
+priv fn ArkServer.structure_recipes(srv: ArkServer, si: u64) -> Vec<NetworkGuid> {
+    if srv.structures.structures[si].inventory is .Some(inv) { srv.saved_recipes(inv) } else { Vec.new<NetworkGuid>() }
 }
 
 /// Stock empties the local bag at the start of every snapshot, then subtracts the cooked
@@ -322,21 +326,7 @@ priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: 
     for i in 0..listed.len() {
         let (guid, flags) = listed[i]
         if saved.contains(guid) { continue }
-        let fields = Vec.new<RepPropValue>()
-        fields.push(.Object { v: guid })
-        fields.push(.UInt32 { v: inv_guid.val })
-        fields.push(.UInt32 { v: i.to_u32() + 1u32 })
-        fields.push(.UInt32 { v: 1u32 })
-        fields.push(.Int32 { v: -1i32 })
-        fields.push(.Int32 { v: 0i32 })
-        fields.push(.UInt32 { v: flags })
-        fields.push(.Float { v: 0.0f32 })
-        fields.push(.Float { v: 0.0f32 })
-        let args = Vec.new<RepPropValue>()
-        args.push(.Object { v: inv_guid })
-        args.push(.Struct { fields: move fields })
-        args.push(.Bool { v: false })
-        args.push(.Bool { v: true })
+        let args = listed_recipe_args(inv_guid, listed_recipe_id(inv_guid, i), guid, flags)
         if srv.send_pc_rpc(pi, "ClientAddActorItem", args) { sent += 1u64 }
     }
     sent

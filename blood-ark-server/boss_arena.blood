@@ -96,6 +96,9 @@ pub struct BossWorld {
     pub fights: Vec<BossFight>
     /// The terminals' engram entries: one per tribute, in order.
     pub blueprints: Vec<(NetworkGuid, u32)>
+    /// What an obelisk's own inventory class makes, listed before the tributes.
+    pub makes: Vec<(NetworkGuid, u32)>
+    pub make_kinds: Vec<u16>
     /// (client id, terminal) whose actor channel that client has.
     pub open: Vec<(i32, u64)>
     /// Species a cooked arena teleporter refuses (`Dino_Character_BP_NoBossArena`).
@@ -112,7 +115,7 @@ pub struct BossWorld {
 pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
         terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(), lair: DragonLair.none(), flights: Vec.new<DragonFlight>(),
-        fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), open: Vec.new<(i32, u64)>(),
+        fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), makes: Vec.new<(NetworkGuid, u32)>(), make_kinds: Vec.new<u16>(), open: Vec.new<(i32, u64)>(),
         barred: Vec.new<u16>(), victories: 0u64, cave: TekCave.none(), cave_blueprints: Vec.new<(NetworkGuid, u32)>(),
     }
 }
@@ -124,6 +127,15 @@ pub fn BossWorld.terminal_by_inv(b: BossWorld, guid: NetworkGuid) -> Option<u64>
         if b.terminals[i].inv_guid == guid { return .Some(i) }
     }
     .None
+}
+
+/// Every recipe terminal `t` lists, in stock's order.
+/// @derived cooked PrimalInventoryBP_TributeTerminal_Base DefaultInventoryItems, TheIsland.umap InventoryComponentAppends AddItems
+fn BossWorld.listed_at(b: BossWorld, t: u64) -> Vec<(NetworkGuid, u32)> {
+    if b.terminals[t].tek { return b.cave_blueprints.clone() }
+    let out = b.makes.clone()
+    for i in 0..b.blueprints.len() { out.push(b.blueprints[i]) }
+    out
 }
 
 /// @derived TheIsland.umap TributeTerminal_* actors
@@ -227,6 +239,16 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
             name: move name, actor_guid: actor, inv_guid, pos, inventory: move inventory, tek,
             package: import_package_path(pkg, pkg.exports[i].class_index), component: pkg.name(pkg.exports[c].object_name), saved: .None,
         })
+    }
+    let made_at: str = for t in 0..world.terminals.len() {
+        if !world.terminals[t].tek { break world.terminals[t].package.clone() }
+    } else { "" }
+    if !made_at.is_empty() {
+        let own = read_cooked_container_blueprints(roots, made_at)
+        for i in 0..own.len() {
+            world.makes.push((srv.guid_cache.register_static_path(own[i].blueprint_path.clone(), Guid.zero()), own[i].flags))
+            world.make_kinds.push(roots.item_kind_of_class(own[i].blueprint_path.clone()))
+        }
     }
     for i in 0..items.len() { srv.read_boss_tribute(mut world, roots, items[i].clone()) }
     let entrances = Vec.new<ChainLink>()
@@ -350,7 +372,9 @@ pub fn ArkServer.load_saved_terminals(mut srv: ArkServer, save: ArkSave) {
             let inv_guid = srv.guid_cache.assign_component(actor, srv.bosses.terminals[t].component)
             srv.bosses.terminals[t].actor_guid = actor
             srv.bosses.terminals[t].inv_guid = inv_guid
-            srv.bosses.terminals[t].inventory = ActorInventory.new(0u64, inv_guid, 0.0f32)
+            let (held, _) = hydrate_inventory_from_save_object(save, obj, 500_000u64 + t, 0.0f32, srv.item_guids)
+            held.inv_guid = inv_guid
+            srv.bosses.terminals[t].inventory = move held
             srv.bosses.terminals[t].pos = Vec3.new(at.x, at.y, at.z)
             srv.bosses.terminals[t].saved = .Some(SavedTerminal {
                 at,
@@ -399,14 +423,8 @@ priv fn ArkServer.open_saved_terminal(mut srv: ArkServer, pi: u64, t: u64, saved
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded, NotifyItemRemoved CurrentItemCount
 fn ArkServer.set_terminal_inventory(mut srv: ArkServer, t: u64, inv: ActorInventory) {
     let changed = srv.bosses.terminals[t].inventory.held_count() != inv.held_count()
-    let count = inv.held_count()
     srv.bosses.terminals[t].inventory = inv.clone()
-    if !changed || srv.bosses.terminals[t].saved.is_none() { return }
-    let actor = srv.bosses.terminals[t].actor_guid
-    for pi in 0..srv.peers.len() {
-        if !srv.bosses.open.contains((srv.peers[pi].handshake.client_id, t)) { continue }
-        if !srv.send_property(pi, actor, "CurrentItemCount", ws_bytes_i32(count)) { srv.log_net("[net-boss] pi=$pi could not send terminal $t's item count") }
-    }
+    if changed { srv.tell_item_count(.Terminal { i: t }, inv.held_count()) }
 }
 
 /// Gives a nearby peer each terminal's actor and inventory component, once.
@@ -459,17 +477,29 @@ priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0); cooked PrimalItem_BossTribute1
 pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) {
     if !srv.terminal_access(ai, t) || ai >= srv.gameplay.len() { return }
-    let inv_guid = srv.bosses.terminals[t].inv_guid
-    // A terminal's listed entries count its own tributes: portals at an obelisk, entrances at the cave.
+    // A terminal's listed entries count what it makes itself, then its own tributes: portals at an
+    // obelisk, entrances at the cave.
     let tek = srv.bosses.terminals[t].tek
-    let nth = 0u32
+    let own = if tek { 0u64 } else { srv.bosses.makes.len() }
+    // A recipe the save holds is known by its saved id, any other by its place in the list.
+    let held: u16 = if srv.bosses.terminals[t].inventory.find_by_id(item) is .Some(k) { srv.bosses.terminals[t].inventory.items[k].kind } else { ITEM_NONE }
+    let named = srv.nth_listed_recipe(.Terminal { i: t }, item)
+    if held != ITEM_NONE && !tek && srv.bosses.make_kinds.contains(held) {
+        srv.make_at_terminal(pi, ai, t, held)
+        return
+    }
+    if named is .Some(n) && n < own {
+        srv.make_at_terminal(pi, ai, t, srv.bosses.make_kinds[n])
+        return
+    }
+    let nth = own
     let found = srv.bosses.tributes.len()
     for i in 0..srv.bosses.tributes.len() {
         if (srv.bosses.tributes[i].cave >= 0i32) != tek { continue }
-        nth += 1u32
-        let listed = item.item_id1 == inv_guid.val && item.item_id2 == nth
+        let listed = named == .Some(nth)
+        nth += 1u64
         let kind = srv.bosses.tributes[i].kind
-        if listed || (item.item_id1 != inv_guid.val && kind != ITEM_NONE && kind.to_u32() == item.item_id1) { found = i; break }
+        if listed || (kind != ITEM_NONE && (kind == held || (named.is_none() && held == ITEM_NONE && kind.to_u32() == item.item_id1))) { found = i; break }
     }
     if found >= srv.bosses.tributes.len() { return }
     let kind = srv.bosses.tributes[found].kind
@@ -502,12 +532,23 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
             return
         }
     }
-    let inv = srv.bosses.terminals[t].inventory.clone()
+    let spent = Vec.new<(ItemNetId, u32)>()
     for i in 0..needs.len() {
-        let need = needs[i]
-        let _ = inv.consume_ingredient(need, need.qty)
+        let used = srv.bosses.terminals[t].inventory.consume_ingredient(needs[i], needs[i].qty)
+        for k in 0..used.len() { spent.push(used[k]) }
     }
-    srv.commit_inventory(.Terminal { i: t }, move inv, .Some(pi), false)
+    // A terminal keeps no queue: the portal opens as soon as it is paid for.
+    let at: InventoryRef = .Terminal { i: t }
+    let job = CraftJob { kind, count: 1u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: true }
+    let first = Vec.new<CraftStep>()
+    first.push(.Started { job, spent: move spent, next: false })
+    srv.tell_craft_steps(at, first)
+    srv.queue_sound(at)
+    let nothing = CraftResult { crafted_kind: kind, crafted_id: ItemNetId { item_id1: 0u32, item_id2: 0u32 }, crafted_qty: 0u32, was_new_stack: false, xp_gained: 0.0f32 }
+    let last = Vec.new<CraftStep>()
+    last.push(.Made { job, result: nothing })
+    last.push(.Ended { job })
+    srv.tell_craft_steps(at, last)
     if tek {
         srv.open_tek_cave(srv.bosses.tributes[found].cave)
         srv.log_net("[net-boss] pi=$pi opened the Tek cave")
@@ -519,6 +560,21 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
         players: Vec.new<u64>(), tames: Vec.new<u64>(),
     })
     srv.log_net("[net-boss] pi=$pi opened ${item_name(kind)}")
+}
+
+/// Makes one of the items a terminal's own class lists, from what lies in the terminal.
+/// @derived cooked PrimalInventoryBP_TributeTerminal_Base OnlyAllowCraftingItemClasses; ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
+priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, kind: u16) {
+    if ai >= srv.inventories.len() || kind == ITEM_NONE || !srv.inventories[ai].has_engram(kind) {
+        srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: engram not learned")
+        return
+    }
+    let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let _ = srv.bosses.terminals[t].inventory.unlock_engram(kind)
+    match srv.bosses.terminals[t].inventory.queue_craft(srv.recipes, kind, crafter) {
+        .Ok(_) => srv.begin_crafts(.Terminal { i: t })
+        .Err(why) => srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: $why")
+    }
 }
 
 /// Remembers a species whose Blueprint descends from the class a teleporter refuses.
