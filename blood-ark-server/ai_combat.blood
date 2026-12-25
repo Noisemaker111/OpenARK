@@ -1348,35 +1348,32 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[4]", .Float { v: gp.max_food[idx] })
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[5]", .Float { v: gp.max_water[idx] })
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[7]", .Float { v: gp.max_weight[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues", .Float { v: actors.max_health[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[1]", .Float { v: actors.max_stamina[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[2]", .Float { v: gp.max_torpor[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[3]", .Float { v: gp.max_oxygen[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[4]", .Float { v: gp.max_food[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[5]", .Float { v: gp.max_water[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[7]", .Float { v: gp.max_weight[idx] })
+    // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP BaseLevelMaxStatusValues
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[1]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[2]", .Float { v: 200.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[3]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[4]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[5]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[7]", .Float { v: 100.0f32 })
     let melee_v = gp.melee_damage_mult[idx] - 1.0f32
     let speed_v = gp.speed_mult[idx] - 1.0f32
     let craft_v = gp.crafting_skill_mult[idx] - 1.0f32
     if melee_v != 0.0f32 {
         let _ = layout.set_by_name(mut vals, "MaxStatusValues[8]", .Float { v: melee_v })
         let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[8]", .Float { v: melee_v })
-        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[8]", .Float { v: melee_v })
     }
     if speed_v != 0.0f32 {
         let _ = layout.set_by_name(mut vals, "MaxStatusValues[9]", .Float { v: speed_v })
         let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[9]", .Float { v: speed_v })
-        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[9]", .Float { v: speed_v })
     }
     if gp.fortitude[idx] != 0.0f32 {
         let _ = layout.set_by_name(mut vals, "MaxStatusValues[10]", .Float { v: gp.fortitude[idx] })
         let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[10]", .Float { v: gp.fortitude[idx] })
-        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[10]", .Float { v: gp.fortitude[idx] })
     }
     if craft_v != 0.0f32 {
         let _ = layout.set_by_name(mut vals, "MaxStatusValues[11]", .Float { v: craft_v })
         let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[11]", .Float { v: craft_v })
-        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[11]", .Float { v: craft_v })
     }
     let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: gp.extra_level[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: gp.xp[idx] })
@@ -1388,5 +1385,9 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: gp.water[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: gp.temperature[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: gp.weight[idx] })
+    // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[7] HighThresholdStatusStateValues[0]=0.85 (Encumbered)
+    if gp.max_weight[idx] > 0.0f32 && gp.weight[idx] >= gp.max_weight[idx] * 0.85f32 {
+        let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })
+    }
     vals
 }

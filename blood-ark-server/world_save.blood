@@ -990,30 +990,37 @@ pub fn hydrate_full_world_from_save(
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
         gprow.dino_id2 = (id2_opt ?? 0u64).to_u32()
         gprow.max_oxygen = ws_read_f32(save, status_obj, "MaxStatusValues", 3i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen)
+        gprow.oxygen = ws_read_f32(save, status_obj, "CurrentStatusValues", 3i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 3i32) ?? gprow.oxygen)
         gprow.max_food = ws_read_f32(save, status_obj, "MaxStatusValues", 4i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 4i32) ?? gprow.max_food)
         gprow.max_water = ws_read_f32(save, status_obj, "MaxStatusValues", 5i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water)
         gprow.fortitude = ws_read_f32(save, status_obj, "CurrentStatusValues", 10i32)
             ?? (ws_read_f32(save, status_obj, "MaxStatusValues", 10i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 10i32) ?? gprow.fortitude))
         gprow.max_weight = ws_read_f32(save, status_obj, "MaxStatusValues", 7i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight)
-        let saved_melee: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 8i32) {
-            .Some(v) => .Some(v)
-            .None => ws_read_f32(save, status_obj, "MaxStatusValues", 8i32)
+        let saved_melee: Option<f32> = if is_player_obj {
+            match ws_read_f32(save, status_obj, "CurrentStatusValues", 8i32) {
+                .Some(v) => .Some(v)
+                .None => ws_read_f32(save, status_obj, "MaxStatusValues", 8i32)
+            }
+        } else {
+            ws_read_f32(save, status_obj, "MaxStatusValues", 8i32)
         }
         gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32)
             ?? (match saved_melee { .Some(v) => 1.0f32 + v, .None => gprow.melee_damage_mult })
-        let saved_speed: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 9i32) {
-            .Some(v) => .Some(v)
-            .None => ws_read_f32(save, status_obj, "MaxStatusValues", 9i32)
-        }
-        if saved_speed is .Some(sp_v) {
-            gprow.speed_mult = 1.0f32 + sp_v
-        }
-        let saved_craft: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 11i32) {
-            .Some(v) => .Some(v)
-            .None => ws_read_f32(save, status_obj, "MaxStatusValues", 11i32)
-        }
-        if saved_craft is .Some(cr_v) {
-            gprow.crafting_skill_mult = 1.0f32 + cr_v
+        if is_player_obj {
+            let saved_speed: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 9i32) {
+                .Some(v) => .Some(v)
+                .None => ws_read_f32(save, status_obj, "MaxStatusValues", 9i32)
+            }
+            if saved_speed is .Some(sp_v) {
+                gprow.speed_mult = 1.0f32 + sp_v
+            }
+            let saved_craft: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 11i32) {
+                .Some(v) => .Some(v)
+                .None => ws_read_f32(save, status_obj, "MaxStatusValues", 11i32)
+            }
+            if saved_craft is .Some(cr_v) {
+                gprow.crafting_skill_mult = 1.0f32 + cr_v
+            }
         }
         gprow.stance = (ws_read_i64(save, obj, "TamedAggressionLevel", 0i32) ?? STANCE_NEUTRAL.to_i64()).to_u8()
         load_tame_settings(save, obj, mut gprow)
