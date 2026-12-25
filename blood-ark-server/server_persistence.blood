@@ -94,8 +94,12 @@ priv fn ArkServer.prepare_peer_profile_write(
             SaveError { .. } => false
         }
     }
+    let order_pid = match prof.player_data_id() {
+        .Some(id) => if id > 0u64 && id != steam_id && id < 0x1_0000_0000u64 { id.to_u32() } else { player_data_id(steam_id) }
+        .None => player_data_id(steam_id)
+    }
     let _ = try {
-        srv.store_order_groups(player_data_id(steam_id), mut prof)?
+        srv.store_order_groups(order_pid, mut prof)?
         true
     } catch {
         SaveError { .. } => false
@@ -326,7 +330,11 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     if !notes.is_empty() || boost > 0.0f32 {
         srv.explorer_notes.restore_player(steam_id, notes, boost)
     }
-    srv.restore_order_groups(player_data_id(steam_id), prof)
+    let order_pid = match prof.player_data_id() {
+        .Some(id) => if id > 0u64 && id != steam_id && id < 0x1_0000_0000u64 { id.to_u32() } else { player_data_id(steam_id) }
+        .None => player_data_id(steam_id)
+    }
+    srv.restore_order_groups(order_pid, prof)
     srv.profiles.insert(steam_id, move prof)
     true
 }

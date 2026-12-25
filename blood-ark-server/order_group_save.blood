@@ -139,9 +139,10 @@ priv fn ArkServer.read_order_groups(mut srv: ArkServer, player_id: u32, prof: Ar
     }
     let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else { return }
     let st = st_prop.as_struct_props()?
-    let .Some(selected) = st.find_cloned("CurrentlySelectedDinoOrderGroup") else { return }
     let s = srv.order_groups.slot(player_id)
-    srv.order_groups.survivors[s].selected = selected.as_i32() ?? 0i32
+    if st.find_cloned("CurrentlySelectedDinoOrderGroup") is .Some(selected) {
+        srv.order_groups.survivors[s].selected = selected.as_i32() ?? 0i32
+    }
     for i in 0..st.props.len() {
         let slot = st.props[i].index
         if slot >= 0i32 && slot.to_u64() < ITEM_SLOTS {

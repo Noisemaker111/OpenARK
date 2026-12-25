@@ -173,6 +173,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.metadata = move hydrated.metadata
     srv.structures = move loaded_sw
     srv.world_events = move loaded_ev
+    srv.apply_hydrated_wild_stats()
     for i in 0..srv.world_events.eggs.len() {
         let class_name = srv.world_events.eggs[i].species_class.clone()
         if class_name.is_empty() { continue }

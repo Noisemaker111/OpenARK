@@ -135,7 +135,8 @@ fn hydrate_inventory_from_save_object(
         .Some(ii) => save.objects[ii]
         .None => obj
     }
-    let inv_max_w = ws_read_f32(save, src, "MaxInventoryWeight", 0i32) ?? max_weight
+    let saved_inv_max_w = ws_read_f32(save, src, "MaxInventoryWeight", 0i32) ?? 0.0f32
+    let inv_max_w = if saved_inv_max_w > 0.0f32 { saved_inv_max_w } else { max_weight }
     let inv = ActorInventory.new(owner_actor_idx, NetworkGuid.invalid(), inv_max_w)
     let loaded = 0u64
     let engrams = ws_read_u16_array(save, src, "UnlockedEngrams")

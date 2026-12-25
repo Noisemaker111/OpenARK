@@ -109,7 +109,10 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.TribeId", .Int32 { v: ps_tribe_id })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "UniqueID", .UniqueNetId { v: .Some("$sid") })
     srv.set_engram_state(actor_idx, mut ps_vals)
+    srv.set_item_slot_props(pi, mut ps_vals)
+    let saved_engram_bps = Vec.new<str>()
     if prof_opt is .Some(p) {
+        saved_engram_bps = p.engram_blueprints()
         if p.is_female() is .Some(fem) {
             let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bIsFemale", .Bool { v: fem })
         }
@@ -155,6 +158,32 @@ fn ArkServer.spawn_initial_channels(
 
     // 7. Every dino in net range of this survivor, each with its `PrimalInventory1`.
     srv.update_dino_relevancy(pi)
+
+    // 8. Replicate full saved `.arkprofile` EngramItemBlueprints after initial actor spawns so the
+    //    large NetGUID export wave never starves dino relevancy opens.
+    if !saved_engram_bps.is_empty() {
+        let bp_vals = Vec.with_capacity<RepPropValue>(saved_engram_bps.len())
+        for bi in 0..saved_engram_bps.len() {
+            let pkg = package_of_class_path(saved_engram_bps[bi].clone())
+            if !pkg.is_empty() {
+                let g = srv.group_class_guid(pkg)
+                if g.is_valid() { bp_vals.push(.Object { v: g }) }
+            }
+        }
+        if !bp_vals.is_empty() {
+            let eng_vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+            let _ = srv.layout_ps.set_by_name(mut eng_vals, "EngramItemBlueprints", .Array { items: move bp_vals })
+            let eng_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+            if (try {
+                srv.peers[pi].ps_channel.replicate_properties(
+                    ps_spawn, Vec.new<NetworkGuid>(), srv.layout_ps, eng_vals, eng_flags,
+                    mut srv.peers[pi].package_map, srv.guid_cache,
+                )?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
+        }
+    }
 }
 
 /// Hands peer `pi` its pawn: possession, then the way it faces, once resetting the camera.

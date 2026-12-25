@@ -905,7 +905,10 @@ pub fn hydrate_full_world_from_save(
         let max_hp = ws_read_f32(save, status_obj, "MaxStatusValues", 0i32) ?? (ws_read_f32(save, obj, "MaxHealth", 0i32) ?? (if hp > sp_stats.max_health { hp } else { sp_stats.max_health }))
         let stam = ws_read_f32(save, status_obj, "CurrentStatusValues", 1i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 1i32) ?? sp_stats.max_stamina)
         let torp = ws_read_f32(save, status_obj, "CurrentStatusValues", 2i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 2i32) ?? 0.0f32)
-        let max_torp = ws_read_f32(save, status_obj, "MaxStatusValues", 2i32) ?? (ws_read_f32(save, obj, "MaxTorpor", 0i32) ?? sp_stats.max_torpor)
+        let saved_max_torp: Option<f32> = match ws_read_f32(save, status_obj, "MaxStatusValues", 2i32) {
+            .Some(v) => .Some(v)
+            .None => ws_read_f32(save, obj, "MaxTorpor", 0i32)
+        }
         let food = ws_read_f32(save, status_obj, "CurrentStatusValues", 4i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 4i32) ?? sp_stats.max_food)
         let water = ws_read_f32(save, status_obj, "CurrentStatusValues", 5i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 5i32) ?? sp_stats.max_water)
         let sleeping = ws_read_bool(save, obj, "bIsSleeping", 0i32) ?? false
@@ -965,7 +968,7 @@ pub fn hydrate_full_world_from_save(
         gprow.extra_level = extra_lvl
         gprow.xp = xp
         gprow.torpor = torp
-        gprow.max_torpor = max_torp
+        if saved_max_torp is .Some(mt) { gprow.max_torpor = mt }
         gprow.food = food
         gprow.water = water
         gprow.unconscious = if sleeping { 1u8 } else { 0u8 }
@@ -1006,7 +1009,17 @@ pub fn hydrate_full_world_from_save(
             }
             gprow.baby_age = ws_read_f32(save, obj, "BabyAge", 0i32) ?? (if gprow.is_baby != 0u8 { 0.0f32 } else { 1.0f32 })
             let spts = ws_read_u16_array(save, obj, "WildStatPoints")
-            for k in 0u64..std.num.min(spts.len(), 7u64) { gprow.wild_points[k] = spts[k] }
+            if !spts.is_empty() {
+                for k in 0u64..std.num.min(spts.len(), 7u64) { gprow.wild_points[k] = spts[k] }
+            } else {
+                // Real `.ark` saves store wild level-up points as ByteProperty `NumberOfLevelUpPointsApplied[EPrimalCharacterStatusValue]` on `MyCharacterStatusComponent`.
+                let stat_indices: [i32; 7] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32]
+                for k in 0u64..7u64 {
+                    if ws_read_u64(save, status_obj, "NumberOfLevelUpPointsApplied", stat_indices[k]) is .Some(pt) {
+                        gprow.wild_points[k] = pt.to_u16()
+                    }
+                }
+            }
         }
         gprow.ai_state = if dead {
             AI_STATE_DEAD

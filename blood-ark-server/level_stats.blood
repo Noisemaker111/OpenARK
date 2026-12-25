@@ -191,6 +191,36 @@ pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7])
     if i < srv.inventories.len() { srv.inventories[i].max_weight = weight }
 }
 
+/// Applies hydrated `NumberOfLevelUpPointsApplied` (`wild_points`) to each non-player dino's
+/// max stats and inventory max weight without overwriting current live vitals from the save.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeStatusValues
+pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
+    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    for i in 0..n {
+        if srv.actors.kind[i] == KIND_PLAYER { continue }
+        let points = srv.gameplay.wild_points[i]
+        let any = false
+        for k in 0u64..7u64 { if points[k] > 0u16 { any = true } }
+        if !any { continue }
+        let species = srv.gameplay.species_id[i]
+        let st = srv.species_stats.get_stats(species)
+        let rules = srv.level_rules(species)
+        let health = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
+        let stamina = st.max_stamina + rules.raise(POINT_STAMINA, st.max_stamina, points)
+        let food = st.max_food + rules.raise(POINT_FOOD, st.max_food, points)
+        let weight = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
+        let oxygen = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
+        if health > srv.actors.max_health[i] { srv.actors.max_health[i] = health }
+        if stamina > srv.actors.max_stamina[i] { srv.actors.max_stamina[i] = stamina }
+        if food > srv.gameplay.max_food[i] { srv.gameplay.max_food[i] = food }
+        if oxygen > srv.gameplay.max_oxygen[i] { srv.gameplay.max_oxygen[i] = oxygen }
+        if weight > srv.gameplay.max_weight[i] { srv.gameplay.max_weight[i] = weight }
+        if i < srv.inventories.len() && srv.gameplay.max_weight[i] > srv.inventories[i].max_weight {
+            srv.inventories[i].max_weight = srv.gameplay.max_weight[i]
+        }
+    }
+}
+
 /// What one point buys a survivor, by `EPrimalCharacterStatusValue`, as the cooked
 /// `PlayerCharacterStatusComponent_BP` and its parents say.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10)
