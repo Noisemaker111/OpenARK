@@ -109,8 +109,9 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
         if !srv.queue_peer_bunch(pi, move b, ex) { return }
     }
     let components = Vec.new<NetworkGuid>()
-    for d in 0..srv.foliage.depleted_indices.len() {
-        let guid = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()].component_guid
+    for i in 0..srv.foliage.nodes.len() {
+        let guid = srv.foliage.nodes[i].component_guid
+        if i > 0u64 && srv.foliage.nodes[i - 1u64].component_guid == guid { continue }
         if srv.foliage_actor_of(guid) != actor || components.contains(guid) { continue }
         components.push(guid)
     }
@@ -121,7 +122,7 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
         for i in idx..end {
             let count = srv.respawns.sizes.lookup(components[i].val) ?? 0u32
             let words = ((count + 31u32) / 32u32).to_u64()
-            if words == 0u64 { continue }
+            if words == 0u64 || words > 4096u64 { continue }
             let ism = build_instanced_mesh_layout()
             let live = Vec.with_capacity<RepPropValue>(1u64)
             live.push(.Array { items: srv.hidden_words(components[i], words) })
