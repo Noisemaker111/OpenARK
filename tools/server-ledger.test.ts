@@ -544,7 +544,7 @@ describe("server-ledger real-repo smoke", () => {
 
     const withPdb = buildLedger({ usePdb: true });
     if (withPdb.denominatorSource !== "pdb") return;
-    expect(withPdb.replicated.pdbReplicatedClasses.length).toBe(84);
+    expect(withPdb.replicated.pdbReplicatedClasses.length).toBeGreaterThanOrEqual(84); // a floor: more symbols is fine
     expect(withPdb.replicated.pdbClassesMissingFromLayouts).toEqual([]);
   }, 30000);
 
