@@ -144,6 +144,7 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         tamer_string: m.tamer_string.clone(),
         tribe_name: m.tribe_name.clone(),
         steam_id: m.steam_id,
+        colors: m.colors,
     }
 }
 
@@ -186,6 +187,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         tek_turret_shots_fired: s.tek_turret_shots_fired,
         bp_fuel_mult_override: s.bp_fuel_mult_override,
         bp_object_id: s.bp_object_id,
+        dyes: s.dyes,
         save_object_index: s.save_object_index,
         inventory: move inv_c,
         turret: s.turret,

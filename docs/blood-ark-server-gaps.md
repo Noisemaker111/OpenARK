@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 179 dispatched, 159 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 180 dispatched, 158 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -142,13 +142,21 @@ flown one of these landings.
 - `APrimalDinoCharacter`: GiveDefaultWeapon, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
-### 2. Inventory, items and repair (18 RPCs)
+### 2. Inventory, items and repair (17 RPCs)
 
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
 in the inventory, take the cooked share of the full repair time and pay
 `RepairResourceRequirementMultiplier` of the missing share when done; metal gear repairs only at the
 station the item names. Cancelling a craft queue works (stock keeps the unit in hand).
+Dyes work (`paint.blood`): dragging one onto a paintbrush, armour or weapon loads that colour in the
+region the item allows (the brush refills), and the loaded paintbrush paints a region of your tribe's
+tame or building over the stock paint call, wearing the brush by its cooked amount. Tames take the
+colour set stock derives from the game's dye list; colours save with the world and travel between
+cluster servers, and creatures loaded from a stock save now show their colours. Missing: other players
+do not see dyed armour, painted pictures and canvas uploads (`Paint`, painting streams), the spray
+painter, taking a coat off, natural colours on newly spawned creatures, painting from a brush left in
+a box, and no stock client.
 The Industrial Grinder works (`grinder.blood`) over the commands its menu really sends
 (`ServerProcessNetExecCommand` `Grind` / `GrindStack` / `GrindAllItems`), with the yields, caps and
 chitin/polymer swaps its Blueprint cooks. `ServerGrindItemInRemoteInventory` stays undispatched: the
@@ -167,7 +175,7 @@ characters). Missing: folders on the Ark data screen's inventory, text on items 
 word filter, use-on-item, structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, SelectedCustomItemAction, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithTransform, SelectedCustomItemAction, VerifyStructurePlacementItemData
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 

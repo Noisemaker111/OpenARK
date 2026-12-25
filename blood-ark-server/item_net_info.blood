@@ -159,16 +159,17 @@ priv fn read_pack_time(mut r: BitReader, buf: [u8], base: f64) -> f64 fails { Ne
 /// `TempSlotIndex = wire - 1` (so wire `0` encodes qty=1 and non-hotbar slot=-1 in 1 zero bit).
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
 pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) {
-    info.write_attached(NetworkGuid.invalid(), NetworkGuid.invalid(), mut w, mut pm, cache)
+    info.write_attached(NetworkGuid.invalid(), NetworkGuid.invalid(), 0u32, mut w, mut pm, cache)
 }
 
 /// `write_to` for an item wearing a skin (`ItemSkinTemplate`) or a weapon attachment
-/// (`ItemCustomClass`); an invalid guid is no class.
+/// (`ItemCustomClass`), or carrying dyes; an invalid guid is no class.
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760), ClassPack (0x007a2450)
 pub fn StockItemNetInfo.write_attached(
     info: StockItemNetInfo,
     skin: NetworkGuid,
     custom: NetworkGuid,
+    dyes: u32,
     mut w: BitWriter,
     mut pm: PackageMapClient,
     cache: NetGuidCache,
@@ -213,11 +214,11 @@ pub fn StockItemNetInfo.write_attached(
             write_default_pack_u16(mut w, info.item_stat_values[i], 0u16)
         }
     }
-    w.write_bit(skin.is_valid()) // bHasColorsOrSkin
-    if skin.is_valid() {
-        for _ in 0..6 { write_default_pack_u16(mut w, 0u16, 0u16) } // ItemColorID
-        w.write_bit(true) // ClassPack(ItemSkinTemplate)
-        pm.write_object_ref(mut w, skin, cache)
+    w.write_bit(skin.is_valid() || dyes != 0u32) // bHasColorsOrSkin
+    if skin.is_valid() || dyes != 0u32 {
+        for part in 0..PAINT_REGIONS { write_default_pack_u16(mut w, dye_color_id(dye_at(dyes, part)), 0u16) } // ItemColorID
+        w.write_bit(skin.is_valid()) // ClassPack(ItemSkinTemplate)
+        if skin.is_valid() { pm.write_object_ref(mut w, skin, cache) }
     }
     // @derived ShooterGameServer.pdb operator<<(FArchive&, FCustomItemData&) (0x007a2df0)
     // `PrimalItem_StartingNote_C` (`bUseBPDrawItemIcon=1`, `bIgnoreDrawingItemButtonIcon=1`) requires
@@ -257,11 +258,11 @@ pub fn StockItemNetInfo.read_from(
     use_item_stats: bool,
     default_durability: f32,
 ) -> StockItemNetInfo fails { NetError } {
-    let (info, _, _) = StockItemNetInfo.read_attached(mut r, buf, pm, use_item_stats, default_durability)?
+    let (info, _, _, _) = StockItemNetInfo.read_attached(mut r, buf, pm, use_item_stats, default_durability)?
     info
 }
 
-/// `read_from` that also returns the skin and attachment classes.
+/// `read_from` that also returns the skin and attachment classes and the dyes.
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
 pub fn StockItemNetInfo.read_attached(
     mut r: BitReader,
@@ -269,8 +270,9 @@ pub fn StockItemNetInfo.read_attached(
     pm: PackageMapClient,
     use_item_stats: bool,
     default_durability: f32,
-) -> (StockItemNetInfo, NetworkGuid, NetworkGuid) fails { NetError } {
+) -> (StockItemNetInfo, NetworkGuid, NetworkGuid, u32) fails { NetError } {
     let skin = NetworkGuid.invalid()
+    let dyes = 0u32
     let custom = NetworkGuid.invalid()
     let item_archetype = pm.read_object_ref(mut r, buf)?
     let item_id1 = r.read_u32(buf)?
@@ -315,7 +317,7 @@ pub fn StockItemNetInfo.read_attached(
         }
     }
     if r.read_bit(buf)? {
-        for _ in 0..6 { let _ = read_default_pack_u16(mut r, buf, 0u16)? }
+        for part in 0..PAINT_REGIONS { dyes = with_dye(dyes, part, dye_number_of_color(read_default_pack_u16(mut r, buf, 0u16)?)) }
         if r.read_bit(buf)? { skin = pm.read_object_ref(mut r, buf)? }
     }
     let has_init_data = false
@@ -403,21 +405,21 @@ pub fn StockItemNetInfo.read_attached(
         next_spoil,
         last_spoil,
     }
-    (info, skin, custom)
+    (info, skin, custom, dyes)
 }
 
-/// The server's item record may end in an array of its skin and attachment classes: returns the
-/// length without it and the two guids.
-/// @derived ShooterGameServer.pdb FItemNetInfo ItemSkinTemplate, ItemCustomClass
-pub fn item_attachment_fields(fields: Vec<RepPropValue>) -> (u64, NetworkGuid, NetworkGuid) {
+/// The server's item record may end in an array of its skin and attachment classes and its dyes:
+/// returns the length without it, the two guids and the dyes.
+/// @derived ShooterGameServer.pdb FItemNetInfo ItemSkinTemplate, ItemCustomClass, ItemColorID
+pub fn item_attachment_fields(fields: Vec<RepPropValue>) -> (u64, NetworkGuid, NetworkGuid, u32) {
     let n = fields.len()
     let none = NetworkGuid.invalid()
-    if n > 0u64 && fields[n - 1u64] is .Array { items } && items.len() == 2u64
-        && items[0] is .Object { v: skin } && items[1] is .Object { v: custom }
+    if n > 0u64 && fields[n - 1u64] is .Array { items } && items.len() == 3u64
+        && items[0] is .Object { v: skin } && items[1] is .Object { v: custom } && items[2] is .UInt32 { v: dyes }
     {
-        return (n - 1u64, skin, custom)
+        return (n - 1u64, skin, custom, dyes)
     }
-    (n, none, none)
+    (n, none, none, 0u32)
 }
 
 /// Builds a stock v361.7 `FItemNetInfo` 9-field `RepPropValue` for `FItemNetInfo::NetSerialize`
@@ -482,10 +484,11 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
         fields.push(.Double { v: it.next_spoil })
         fields.push(.Double { v: it.last_spoil })
     }
-    if it.skin != ITEM_NONE || it.accessory != ITEM_NONE {
-        let worn = Vec.with_capacity<RepPropValue>(2u64)
+    if it.skin != ITEM_NONE || it.accessory != ITEM_NONE || it.dyes != 0u32 {
+        let worn = Vec.with_capacity<RepPropValue>(3u64)
         worn.push(.Object { v: reg.guid_for(it.skin) })
         worn.push(.Object { v: reg.guid_for(it.accessory) })
+        worn.push(.UInt32 { v: it.dyes })
         fields.push(.Array { items: move worn })
     }
     .Struct { fields: move fields }

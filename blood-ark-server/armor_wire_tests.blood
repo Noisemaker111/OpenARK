@@ -268,10 +268,10 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     // The client is told of both classes in the item it gets back.
     let cls = srv.item_guids.guid_for(lamp_kind)
     let w = BitWriter.new()
-    StockItemNetInfo.basic(cls, 1u32, 2u32, 1u32, -1i32).write_attached(srv.item_guids.guid_for(skin_kind), cls, mut w, mut pm, ccache)
+    StockItemNetInfo.basic(cls, 1u32, 2u32, 1u32, -1i32).write_attached(srv.item_guids.guid_for(skin_kind), cls, 0u32, mut w, mut pm, ccache)
     let _ = try {
         let back = BitReader.new(w.buf.len(), w.num_bits)?
-        let (_, got_skin, got_custom) = StockItemNetInfo.read_attached(mut back, w.buf.view_of(), pm, false, 0.0f32)?
+        let (_, got_skin, got_custom, _) = StockItemNetInfo.read_attached(mut back, w.buf.view_of(), pm, false, 0.0f32)?
         assert got_skin == srv.item_guids.guid_for(skin_kind) && got_custom == cls
         true
     } catch { NetError { .. } => { assert false; false } }

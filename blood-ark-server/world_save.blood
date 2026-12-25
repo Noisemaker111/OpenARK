@@ -13,40 +13,6 @@
 /// - **Crash-safe atomic checkpointing**: writes `.ark` files atomically via `std.sys.Fs.write_atomic`.
 namespace blood_ark_server
 
-/// Per-actor string metadata aligned 1:1 with `WorldActor.SoA` indices (kept out of the SoA hot
-/// loop so `step_ai_and_status_tick` remains 0 heap allocations).
-@derive(Eq, Show)
-pub struct ActorMetadata {
-    pub class_name: str
-    pub player_name: str
-    pub tamed_name: str
-    pub tamer_string: str
-    pub tribe_name: str
-    pub steam_id: u64
-}
-
-pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
-    ActorMetadata {
-        class_name: class_name.clone(),
-        player_name: "",
-        tamed_name: "",
-        tamer_string: "",
-        tribe_name: "",
-        steam_id: 0u64,
-    }
-}
-
-pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) -> ActorMetadata {
-    ActorMetadata {
-        class_name: "ShooterCharacter",
-        player_name: player_name.clone(),
-        tamed_name: "",
-        tamer_string: "",
-        tribe_name: tribe_name.clone(),
-        steam_id,
-    }
-}
-
 /// Summary returned after an atomic `.ark` v9 world checkpoint.
 @derive(Eq, Show)
 pub struct WorldCheckpointSummary {
@@ -208,10 +174,20 @@ fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_nam
 
 /// @derived UE4 UByteProperty tag naming no enum
 fn ws_set_u8(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, v: u8) {
+    ws_set_u8_at(mut save, mut idx, obj_idx, prop_name, 0i32, v)
+}
+
+/// @derived UE4 UByteProperty tag naming no enum, static array element
+fn ws_set_u8_at(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u8) {
     let none = ws_intern_name_idx(mut save, mut idx, "None")
     let value = Vec.with_capacity<u8>(1u64)
     value.push(v)
-    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "ByteProperty", 0i32, .Byte { enum_name: none }, move value)
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "ByteProperty", arr_index, .Byte { enum_name: none }, move value)
+}
+
+/// @derived UE4 FInt16Property save tag and little-endian value
+fn ws_set_i16_at(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "Int16Property", arr_index, .None, ws_bytes_u16(v))
 }
 
 fn ws_set_u16(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
@@ -425,6 +401,7 @@ fn upsert_item_save_object(
             ws_set_u32(mut save, mut idx, oi, "BloodClipAmmoKind", 0i32, it.clip.ammo_kind.to_u32())
             ws_set_u32(mut save, mut idx, oi, "BloodItemSkin", 0i32, it.skin.to_u32())
             ws_set_u32(mut save, mut idx, oi, "BloodItemAccessory", 0i32, it.accessory.to_u32())
+            ws_set_u32(mut save, mut idx, oi, "BloodItemDyes", 0i32, it.dyes)
             ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
@@ -461,6 +438,7 @@ fn upsert_item_save_object(
     ws_set_u32(mut save, mut idx, new_idx, "BloodClipAmmoKind", 0i32, it.clip.ammo_kind.to_u32())
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemSkin", 0i32, it.skin.to_u32())
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemAccessory", 0i32, it.accessory.to_u32())
+    ws_set_u32(mut save, mut idx, new_idx, "BloodItemDyes", 0i32, it.dyes)
     ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
@@ -629,6 +607,7 @@ pub fn sync_live_world_into_save_indexed(
             if !metadata[i].tribe_name.is_empty() {
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
             }
+            save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
         }
 
         // Persist actor inventory items as real `is_item = 1` SaveObjects linked by `InventoryItems`
@@ -1022,6 +1001,7 @@ pub fn sync_structures_into_save_indexed(
             ws_set_f32(mut save, mut idx, obj_idx, "TekTurretRangeCm", 0i32, s.tek_turret_range_cm)
             ws_set_u64(mut save, mut idx, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
         }
+        save_structure_dyes(mut save, mut idx, obj_idx, s.dyes)
         save_turret_state(mut save, mut idx, obj_idx, s.turret)
         save_crop_state(mut save, mut idx, obj_idx, s.crop)
         if s.pin_code != 0i32 || ws_find_prop(save, save.objects[obj_idx], "CurrentPinCode", 0i32).is_some() {
@@ -1154,6 +1134,7 @@ pub fn hydrate_structures_from_save(
             tek_turret_shots_fired: ws_read_u64(save, obj, "TekTurretShotsFired", 0i32) ?? 0u64,
             bp_fuel_mult_override: 0.0f32,
             bp_object_id: 0u64,
+            dyes: read_structure_dyes(save, obj),
             save_object_index: oi.to_i64(),
             inventory: move inv_opt,
             turret: load_turret_state(save, obj),
@@ -1241,6 +1222,7 @@ fn hydrate_inventory_from_save_object(
             },
             skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
             accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
+            dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
         })
         if eq {
             inv.equipped_item_id = .Some(iid)
@@ -1431,6 +1413,7 @@ pub fn hydrate_full_world_from_save(
             tamer_string: move tamer_str,
             tribe_name: move tribe_str,
             steam_id,
+            colors: read_dino_colors(save, obj),
         })
 
         if is_player_obj {

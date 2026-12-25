@@ -1,0 +1,41 @@
+namespace blood_ark_server
+
+/// Per-actor string metadata aligned 1:1 with `WorldActor.SoA` indices (kept out of the SoA hot
+/// loop so `step_ai_and_status_tick` remains 0 heap allocations).
+@derive(Eq, Show)
+pub struct ActorMetadata {
+    pub class_name: str
+    pub player_name: str
+    pub tamed_name: str
+    pub tamer_string: str
+    pub tribe_name: str
+    pub steam_id: u64
+    /// A creature's `ColorSetIndices`, a byte a region (`paint.blood`).
+    pub colors: u64
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
+pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
+    ActorMetadata {
+        class_name: class_name.clone(),
+        player_name: "",
+        tamed_name: "",
+        tamer_string: "",
+        tribe_name: "",
+        steam_id: 0u64,
+        colors: 0u64,
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayerName, LinkedPlayerDataID, TribeName
+pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) -> ActorMetadata {
+    ActorMetadata {
+        class_name: "ShooterCharacter",
+        player_name: player_name.clone(),
+        tamed_name: "",
+        tamer_string: "",
+        tribe_name: tribe_name.clone(),
+        steam_id,
+        colors: 0u64,
+    }
+}

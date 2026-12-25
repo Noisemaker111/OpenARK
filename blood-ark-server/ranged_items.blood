@@ -34,6 +34,8 @@ pub struct InventoryItem {
     /// by item kind; `ITEM_NONE` is none.
     pub skin: u16
     pub accessory: u16
+    /// Dyes loaded on it, five bits a region (`paint.blood`).
+    pub dyes: u32
 }
 
 pub const ITEM_LONGNECK_RIFLE: u16 = 192u16

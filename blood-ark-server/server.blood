@@ -243,6 +243,7 @@ pub struct ArkServer {
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
     pub ranged: RangedState
+    pub paint: PaintState
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
@@ -470,6 +471,7 @@ pub fn ArkServer.new(
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         ranged: RangedState.new(),
+        paint: PaintState.new(),
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),

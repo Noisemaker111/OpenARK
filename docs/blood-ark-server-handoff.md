@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-25
 
-**179 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**180 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -33,6 +33,12 @@ buffs from the cooked files and answers the stock unlock call. Not done: other m
 
 Guns take their cooked attachments, items take skins, and both come off again. Other players do not
 see them and no stock client has used any of it.
+
+## Dyes and paint
+
+Load a dye onto a paintbrush and paint your tribe's creatures and buildings; armour and weapons take
+dyes too. Colours save and travel. Painted pictures (canvas uploads) are not built, other players do
+not see dyed armour, and no stock client has used it.
 
 ## Flyers and small verbs
 

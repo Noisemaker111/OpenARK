@@ -195,6 +195,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         follow_level: srv.gameplay.follow_level[dino_idx],
         passive_flee: srv.gameplay.passive_flee[dino_idx],
         mating_enabled: srv.gameplay.mating_enabled[dino_idx],
+        colors: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].colors } else { 0u64 },
         items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_time_secs(), utc_now_secs()),
     }
     let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
@@ -318,6 +319,7 @@ pub fn ArkServer.download_dino_from_cluster(
         tamer_string: record.tamer_string.clone(),
         tribe_name: if ai < srv.metadata.len() && !srv.metadata[ai].tribe_name.is_empty() { srv.metadata[ai].tribe_name.clone() } else { record.tribe_name.clone() },
         steam_id: owner_steam_id,
+        colors: record.colors,
     })
     srv.total_cluster_downloads += 1u64
     .Some(new_idx)

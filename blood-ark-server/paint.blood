@@ -1,0 +1,303 @@
+/// Dyes and painting: a dye dragged onto a paintbrush or armour loads that colour, and the loaded
+/// paintbrush paints a tame or a building. An item's and a building's colours are kept as dye
+/// numbers (`MasterDyeList` place plus one, five bits a region), a creature's as the colour set
+/// indices stock replicates (a byte a region).
+namespace blood_ark_server
+
+pub const PAINT_REGIONS: i32 = 6i32
+
+pub struct PaintState {
+    /// World seconds each creature (actor index) and building (structure id) was last painted.
+    pub dino_painted_at: Map<u64, f64>
+    pub structure_painted_at: Map<u32, f64>
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::LastColorizationTime, APrimalStructure::LastColorizationTime
+pub fn PaintState.new() -> PaintState {
+    PaintState { dino_painted_at: Map.new<u64, f64>(), structure_painted_at: Map.new<u32, f64>() }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::ItemColorID[6], APrimalStructure::StructureColors[6]
+pub fn dye_at(dyes: u32, part: i32) -> u32 {
+    (dyes >> (5u32 * part.to_u32())) & 31u32
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem_Dye::Used (0x00857280) ItemColorID[region]
+pub fn with_dye(dyes: u32, part: i32, dye: u32) -> u32 {
+    let shift = 5u32 * part.to_u32()
+    (dyes - (dyes & (31u32 << shift))) | (dye << shift)
+}
+
+/// The `ColorSetIndices` value of a dye on a creature.
+/// @derived ShooterGameServer.pdb UPrimalItem::StaticGetDinoColorSetIndexForItemColorID (0x007f2a10): 201 + MasterDyeList index
+pub fn dino_color_of_dye(dye: u32) -> u8 {
+    (200u32 + dye).to_u8()
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ColorSetIndices[6]
+pub fn color_at(colors: u64, part: i32) -> u8 {
+    ((colors >> (8u64 * part.to_u64())) & 255u64).to_u8()
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ForceUpdateColorSets_Implementation (0x00625870)
+pub fn with_color(colors: u64, part: i32, color: u8) -> u64 {
+    let shift = 8u64 * part.to_u64()
+    (colors - (colors & (255u64 << shift))) | (color.to_u64() << shift)
+}
+
+/// Whether the cooked class default of `prop[index]` is set, on the class or the nearest parent that
+/// writes it; off where none does.
+/// @derived UE4.5 tagged property inheritance over the cooked class defaults
+priv fn cooked_flag(roots: ArkMapRoots, class_path: str, prop: str, index: i32) -> bool needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package_of_class_path(class_path), mut chain)
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if p.array_index != index || chain[c].pkg.name(p.name) != prop { continue }
+            if p.tag is .Bool { value } { return value != 0u8 }
+            if p.value is .Byte { v: n } { return n != 0u8 }
+            if p.value is .BoolItem { v: n } { return n != 0u8 }
+            return false
+        }
+    }
+    false
+}
+
+/// Uses a dragged dye on the other item of the pair. False when neither is a dye.
+/// @derived ShooterGameServer.pdb UPrimalItem_Dye::CanUseWithItemSource (0x00856d20), UPrimalItem_Dye::Used (0x00857280) bUseItemColor, bRestoreDurabilityWhenColorized
+pub fn ArkServer.dye_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    if ai >= srv.inventories.len() || args.len() < 4u64 { return false }
+    if ai < srv.gameplay.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8) { return false }
+    let .Some(first) = parse_item_net_id(args[1].dup()) else { return false }
+    let .Some(second) = parse_item_net_id(args[2].dup()) else { return false }
+    let .Some(a) = srv.inventories[ai].find_by_id(first) else { return false }
+    let .Some(b) = srv.inventories[ai].find_by_id(second) else { return false }
+    let (from, onto) = if dye_number(srv.inventories[ai].items[a].kind) != 0u32 { (a, b) } else { (b, a) }
+    let source = srv.inventories[ai].items[from]
+    let dye = dye_number(source.kind)
+    if dye == 0u32 || a == b { return false }
+    let item = srv.inventories[ai].items[onto]
+    let part: i32 = if args[3] is .Int32 { v } { v } else { -1i32 }
+    if source.is_blueprint || source.is_engram || item.is_blueprint || item.is_engram { return true }
+    if part < 0i32 || part >= PAINT_REGIONS { return true }
+    let roots = srv.dino_registry.roots.clone()
+    let class = item_spec(item.kind).blueprint_path
+    if !cooked_flag(roots.clone(), class.clone(), "bUseItemColors", 0i32) || !cooked_flag(roots.clone(), class.clone(), "bUseItemColor", part) { return true }
+    srv.inventories[ai].items[onto].dyes = with_dye(item.dyes, part, dye)
+    if cooked_flag(roots, class, "bRestoreDurabilityWhenColorized", 0i32) {
+        srv.inventories[ai].items[onto].durability = item_max_durability(item.kind)
+    }
+    let inv_guid = srv.peers[pi].inv_comp_guid
+    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(source.id, 1u32) else { return true }
+    if left == 0u32 {
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, source.id, false))
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, source.id, left.to_i32()))
+    }
+    srv.worn_changed(pi, ai, item.id)
+    true
+}
+
+/// The loaded paintbrush a paint call names: its inventory slot and region 0's dye.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AllowColoringBy (0x0053cd30) WeaponTemplate, UseDecreaseDurability, ItemColorID[0]
+priv fn ArkServer.loaded_brush(srv: ArkServer, ai: u64, id: ItemNetId) -> Option<(u64, u32)> needs { std.sys.Fs } {
+    let slot = srv.inventories[ai].find_by_id(id)?
+    let item = srv.inventories[ai].items[slot]
+    let dye = dye_at(item.dyes, 0i32)
+    if item.is_blueprint || item.is_engram || dye == 0u32 || item.durability <= 0.0f32 { return .None }
+    let roots = srv.dino_registry.roots.clone()
+    let package = package_of_class_path(item_spec(item.kind).blueprint_path)
+    if read_cooked_class_reference(roots.clone(), package.clone(), "WeaponTemplate").is_empty() { return .None }
+    if (read_cooked_class_f32(roots, package, "UseDecreaseDurability") ?? 0.0f32) <= 0.0f32 { return .None }
+    .Some((slot, dye))
+}
+
+/// Takes one painting off the brush; the paint runs out below its cooked threshold.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestUseItemWithActor (0x00681080) min(UseDecreaseDurability, ItemDurability - UseDecreaseDurabilityMin), UPrimalItem::AddItemDurability ClearColorDurabilityThreshold
+priv fn ArkServer.wear_brush(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) needs { std.sys.Fs } {
+    let item = srv.inventories[ai].items[slot]
+    let roots = srv.dino_registry.roots.clone()
+    let package = package_of_class_path(item_spec(item.kind).blueprint_path)
+    let step = read_cooked_class_f32(roots.clone(), package.clone(), "UseDecreaseDurability") ?? 0.0f32
+    let floor = read_cooked_class_f32(roots.clone(), package.clone(), "UseDecreaseDurabilityMin") ?? 0.0f32
+    let clears_at = read_cooked_class_f32(roots, package, "ClearColorDurabilityThreshold") ?? 0.0f32
+    let left = item.durability - std.f32.min(step, item.durability - floor)
+    srv.inventories[ai].items[slot].durability = left
+    if left < clears_at { srv.inventories[ai].items[slot].dyes = with_dye(item.dyes, 0i32, 0u32) }
+    srv.worn_changed(pi, ai, item.id)
+}
+
+/// Tames and buildings are painted by their own team; a PvP server also lets anyone else.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AllowColoringBy, APrimalStructure::AllowColoringBy (bServerPVE, TargetingTeam)
+priv fn ArkServer.may_paint(srv: ArkServer, ai: u64, owner: i32) -> bool {
+    !srv.a2s_state.is_pve || srv.gameplay.targeting_team[ai] == owner
+}
+
+/// Creature reach: within its body's size and 200 units more.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AllowColoringBy distance <= bounds extent + 200
+priv fn ArkServer.paint_dino(mut srv: ArkServer, pi: u64, ai: u64, di: u64, brush: u64, dye: u32, part: i32) needs { std.sys.Fs } {
+    if di >= srv.gameplay.len() || di >= srv.metadata.len() { return }
+    if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 || !srv.may_paint(ai, srv.gameplay.targeting_team[di]) { return }
+    let (at, shape) = srv.body_of(di)
+    let dx = at.x - srv.actors.px[ai]
+    let dy = at.y - srv.actors.py[ai]
+    let dz = at.z - srv.actors.pz[ai]
+    let extent = std.f32.sqrt(2.0f32 * shape.radius * shape.radius + shape.half_height * shape.half_height)
+    if std.f32.sqrt(dx * dx + dy * dy + dz * dz) > extent + 200.0f32 { return }
+    let now = srv.world_time_secs()
+    if now - (srv.paint.dino_painted_at.lookup(di) ?? -1.0) < 1.0 { return }
+    let roots = srv.dino_registry.roots.clone()
+    if srv.dino_registry.package_of(srv.metadata[di].class_name.clone()) is .Some(package)
+        && cooked_flag(roots, package, "PreventColorizationRegions", part) { return }
+    let color = dino_color_of_dye(dye)
+    srv.paint.dino_painted_at.insert(di, now)
+    srv.metadata[di].colors = with_color(srv.metadata[di].colors, part, color)
+    for q in 0..srv.peers.len() {
+        let args = Vec.with_capacity<RepPropValue>(2u64)
+        args.push(.Int32 { v: part })
+        args.push(.Int32 { v: color.to_u32().to_i32() })
+        let _ = srv.send_dino_rpc(q, di, "ForceUpdateColorSets", args)
+    }
+    srv.wear_brush(pi, ai, brush)
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60) AllowStructureColorSets, LastColorizationTime
+priv fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, brush: u64, dye: u32, part: i32) needs { std.sys.Fs } {
+    let st = srv.structures.structures[si]
+    if !srv.may_paint(ai, st.owner_tribe_id) { return }
+    let spec = structure_spec(st.kind)
+    let dx = st.x - srv.actors.px[ai]
+    let dy = st.y - srv.actors.py[ai]
+    let dz = st.z - srv.actors.pz[ai]
+    let station = cooked_station(st.kind)
+    let extent = match station {
+        .Some(c) => std.f32.sqrt(c.half_x * c.half_x + c.half_y * c.half_y + c.half_z * c.half_z),
+        .None => 0.0f32,
+    }
+    // Pieces with no cooked extent are one 300-unit building grid cell.
+    let reach = (if extent > 0.0f32 { extent } else { 260.0f32 }) + 200.0f32
+    if std.f32.sqrt(dx * dx + dy * dy + dz * dz) > reach { return }
+    let now = srv.world_time_secs()
+    if now - (srv.paint.structure_painted_at.lookup(st.structure_id) ?? -1.0) < 1.0 { return }
+    if !cooked_flag(srv.dino_registry.roots.clone(), spec.blueprint_path.clone(), "AllowStructureColorSets", part) { return }
+    srv.paint.structure_painted_at.insert(st.structure_id, now)
+    srv.structures.structures[si].dyes = with_dye(st.dyes, part, dye)
+    srv.wear_brush(pi, ai, brush)
+}
+
+/// The paint wheel's pick: `AdditionalData` is the region the loaded brush paints.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventoryUseItemWithActor_Implementation (0x00e56f20)
+pub fn ArkServer.use_item_with_actor(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || args.len() < 4u64 { return }
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    let .Some(target) = arg_guid(args, 0) else { return }
+    let .Some(comp) = arg_guid(args, 1) else { return }
+    let .Some(id) = arg_item(args, 2) else { return }
+    let part: i32 = if args[3] is .Int32 { v } { v } else { -1i32 }
+    // Only a brush the survivor carries.
+    if comp != srv.peers[pi].inv_comp_guid || part < 0i32 || part >= PAINT_REGIONS { return }
+    let .Some((brush, dye)) = srv.loaded_brush(ai, id) else { return }
+    for slot in 0..srv.peers[pi].dino_guids.len() {
+        if srv.peers[pi].dino_guids[slot] != target { continue }
+        if slot < srv.peers[pi].dino_actor_indices.len() { srv.paint_dino(pi, ai, srv.peers[pi].dino_actor_indices[slot], brush, dye, part) }
+        return
+    }
+    if srv.structures.find_by_guid(target) is .Some(si) { srv.paint_structure(pi, ai, si, brush, dye, part) }
+}
+
+/// An item used on another item (dye, skin, attachment, ammunition) or on something in the world;
+/// false when the call is neither.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventoryUseItemWithItem, ServerRequestInventoryUseItemWithActor
+pub fn ArkServer.handle_item_pair_rpc(mut srv: ArkServer, pi: u64, function_name: str, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
+    let on_item = function_name == "ServerRequestInventoryUseItemWithItem"
+    if !on_item && !(function_name == "ServerRequestInventoryUseItemWithActor") { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if !on_item {
+        srv.use_item_with_actor(pi, args)
+    } else if !srv.dye_dragged_item(pi, args.clone()) && !srv.wear_dragged_item(pi, args.clone()) {
+        srv.choose_ammo(pi, args)
+    }
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps bUsingStructureColors, StructureColors
+pub fn set_paint_values(layout: RepLayout, mut vals: Vec<RepPropValue>, dyes: u32) {
+    if dyes == 0u32 { return }
+    let _ = layout.set_by_name(mut vals, "bUsingStructureColors", .Bool { v: true })
+    let names = ["StructureColors", "StructureColors[1]", "StructureColors[2]", "StructureColors[3]", "StructureColors[4]", "StructureColors[5]"]
+    for part in 0..PAINT_REGIONS {
+        let color = dye_color_id(dye_at(dyes, part)).to_u32().to_i32().to_i16()
+        let _ = layout.set_by_name(mut vals, names[part.to_u64()], .Int16 { v: color })
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps ColorSetIndices
+pub fn ArkServer.set_dino_colors(srv: ArkServer, mut vals: Vec<RepPropValue>, actor_idx: u64) {
+    if actor_idx >= srv.metadata.len() || srv.metadata[actor_idx].colors == 0u64 { return }
+    let names = ["ColorSetIndices", "ColorSetIndices[1]", "ColorSetIndices[2]", "ColorSetIndices[3]", "ColorSetIndices[4]", "ColorSetIndices[5]"]
+    for part in 0..PAINT_REGIONS {
+        let _ = srv.layout_dino.set_by_name(mut vals, names[part.to_u64()], .Byte { v: color_at(srv.metadata[actor_idx].colors, part) })
+    }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ForceUpdateColorSets 187
+pub fn add_paint_dino_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(2u64)
+    p.push(RpcParamDef { name: "ColorRegion", ty: .Int32 })
+    p.push(RpcParamDef { name: "ColorSet", ty: .Int32 })
+    c.add_rpc(187u32, "ForceUpdateColorSets", 0x04024CC0u32, move p)
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerRequestInventoryUseItemWithActor 309
+pub fn add_paint_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(4u64)
+    p.push(RpcParamDef { name: "anActor", ty: .Object })
+    p.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    p.push(RpcParamDef { name: "ItemID1", ty: .Struct { kind: .ItemNetId } })
+    p.push(RpcParamDef { name: "AdditionalData", ty: .Int32 })
+    c.add_rpc(309u32, "ServerRequestInventoryUseItemWithActor", 0x00220CC0u32, move p)
+}
+
+/// A creature's colour regions as the `.ark` keeps them.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ColorSetIndices SaveGame ByteProperty[6]
+pub fn save_dino_colors(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, colors: u64) {
+    for part in 0..PAINT_REGIONS {
+        let color = color_at(colors, part)
+        if color == 0u8 && ws_find_prop(save, save.objects[obj_idx], "ColorSetIndices", part) is .None { continue }
+        ws_set_u8_at(mut save, mut idx, obj_idx, "ColorSetIndices", part, color)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ColorSetIndices SaveGame ByteProperty[6]
+pub fn read_dino_colors(save: ArkSave, obj: SaveObject) -> u64 {
+    let colors = 0u64
+    for part in 0..PAINT_REGIONS {
+        let color = ws_read_u64(save, obj, "ColorSetIndices", part) ?? 0u64
+        colors = with_color(colors, part, color.to_u8())
+    }
+    colors
+}
+
+/// A building's colours as the `.ark` keeps them: `ItemColorID`s.
+/// @derived ShooterGameServer.pdb APrimalStructure::StructureColors SaveGame Int16Property[6]
+pub fn save_structure_dyes(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, dyes: u32) {
+    for part in 0..PAINT_REGIONS {
+        let color = dye_color_id(dye_at(dyes, part))
+        if color == 0u16 && ws_find_prop(save, save.objects[obj_idx], "StructureColors", part) is .None { continue }
+        ws_set_i16_at(mut save, mut idx, obj_idx, "StructureColors", part, color)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::StructureColors SaveGame Int16Property[6]
+pub fn read_structure_dyes(save: ArkSave, obj: SaveObject) -> u32 {
+    let dyes = 0u32
+    for part in 0..PAINT_REGIONS {
+        let color = ws_read_u64(save, obj, "StructureColors", part) ?? 0u64
+        dyes = with_dye(dyes, part, dye_number_of_color(color.to_u16()))
+    }
+    dyes
+}

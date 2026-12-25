@@ -71,7 +71,7 @@ priv fn WornRule.fits(rule: WornRule, roots: ArkMapRoots, item_package: str) -> 
 
 /// Sends the client the item as it now is, and respawns the weapon if it is the one in hand.
 /// @derived ShooterGameServer.pdb UPrimalItem::UpdatedItem (ClientAddActorItem), AShooterCharacter::GiveWeapon
-priv fn ArkServer.worn_changed(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
+fn ArkServer.worn_changed(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     srv.resend_item(pi, ai, slot)
     if srv.inventories[ai].equipped_item_id == .Some(id) {

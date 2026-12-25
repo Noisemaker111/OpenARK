@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 pub const ITEM_COOKED_GEAR_FIRST: u16 = 197u16
-pub const ITEM_COOKED_GEAR_LAST: u16 = 842u16
+pub const ITEM_COOKED_GEAR_LAST: u16 = 868u16
 
 /// One cooked item: `slot` is its `EPrimalEquipmentType` (255 for none), `family` 1 for a
 /// `ShooterWeapon_Instant` gun, 2 for a `ShooterWeapon_Projectile` launcher, 3 for a `PrimalWeaponBow`, 8 for a tool only held, then the base armor, durability and insulation stats.
@@ -668,11 +668,132 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
     if kind == 840u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_WitchHat.PrimalItemSkin_WitchHat_C", weight: 0.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
     if kind == 841u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemSkin_Hatchet_Santiago.PrimalItemSkin_Hatchet_Santiago_C", weight: 0.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
     if kind == 842u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemSkin_Spear_Santiago.PrimalItemSkin_Spear_Santiago_C", weight: 0.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 843u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Black.PrimalItemDye_Black_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 844u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Blue.PrimalItemDye_Blue_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 845u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Brown.PrimalItemDye_Brown_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 846u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Cyan.PrimalItemDye_Cyan_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 847u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Forest.PrimalItemDye_Forest_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 848u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Green.PrimalItemDye_Green_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 849u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Magenta.PrimalItemDye_Magenta_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 850u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Orange.PrimalItemDye_Orange_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 851u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Parchment.PrimalItemDye_Parchment_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 852u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Pink.PrimalItemDye_Pink_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 853u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Purple.PrimalItemDye_Purple_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 854u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Red.PrimalItemDye_Red_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 855u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Royalty.PrimalItemDye_Royalty_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 856u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Silver.PrimalItemDye_Silver_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 857u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Sky.PrimalItemDye_Sky_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 858u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Tan.PrimalItemDye_Tan_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 859u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Tangerine.PrimalItemDye_Tangerine_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 860u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_White.PrimalItemDye_White_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 861u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Yellow.PrimalItemDye_Yellow_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 862u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_ActuallyMagenta.PrimalItemDye_ActuallyMagenta_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 863u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Brick.PrimalItemDye_Brick_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 864u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Cantaloupe.PrimalItemDye_Cantaloupe_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 865u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Mud.PrimalItemDye_Mud_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 866u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Navy.PrimalItemDye_Navy_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 867u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Olive.PrimalItemDye_Olive_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
+    if kind == 868u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/PrimalItemDye_Slate.PrimalItemDye_Slate_C", weight: 0.10f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32, melee: 0.00f32 }) }
     .None
 }
 
 pub const STRUCT_COOKED_STATION_FIRST: u16 = 28u16
 pub const STRUCT_COOKED_STATION_LAST: u16 = 88u16
+
+/// A dye item's number (its `MasterDyeList` place plus one), 0 for anything else.
+/// @derived ShooterGame/Content COREMEDIA_PrimalGameData_BP MasterDyeList
+pub fn dye_number(kind: u16) -> u32 {
+    if kind == 843u16 { return 1u32 }
+    if kind == 844u16 { return 2u32 }
+    if kind == 845u16 { return 3u32 }
+    if kind == 846u16 { return 4u32 }
+    if kind == 847u16 { return 5u32 }
+    if kind == 848u16 { return 6u32 }
+    if kind == 849u16 { return 7u32 }
+    if kind == 850u16 { return 8u32 }
+    if kind == 851u16 { return 9u32 }
+    if kind == 852u16 { return 10u32 }
+    if kind == 853u16 { return 11u32 }
+    if kind == 854u16 { return 12u32 }
+    if kind == 855u16 { return 13u32 }
+    if kind == 856u16 { return 14u32 }
+    if kind == 857u16 { return 15u32 }
+    if kind == 858u16 { return 16u32 }
+    if kind == 859u16 { return 17u32 }
+    if kind == 860u16 { return 18u32 }
+    if kind == 861u16 { return 19u32 }
+    if kind == 862u16 { return 20u32 }
+    if kind == 863u16 { return 21u32 }
+    if kind == 864u16 { return 22u32 }
+    if kind == 865u16 { return 23u32 }
+    if kind == 866u16 { return 24u32 }
+    if kind == 867u16 { return 25u32 }
+    if kind == 868u16 { return 26u32 }
+    0u32
+}
+
+/// The `ItemColorID` of dye number `dye`, 0 for none.
+/// @derived ShooterGame/Content BASE_PrimalGameData_BP MasterItemList
+pub fn dye_color_id(dye: u32) -> u16 {
+    if dye == 1u32 { return 65u16 }
+    if dye == 2u32 { return 61u16 }
+    if dye == 3u32 { return 67u16 }
+    if dye == 4u32 { return 68u16 }
+    if dye == 5u32 { return 360u16 }
+    if dye == 6u32 { return 60u16 }
+    if dye == 7u32 { return 69u16 }
+    if dye == 8u32 { return 64u16 }
+    if dye == 9u32 { return 361u16 }
+    if dye == 10u32 { return 362u16 }
+    if dye == 11u32 { return 63u16 }
+    if dye == 12u32 { return 59u16 }
+    if dye == 13u32 { return 363u16 }
+    if dye == 14u32 { return 364u16 }
+    if dye == 15u32 { return 365u16 }
+    if dye == 16u32 { return 366u16 }
+    if dye == 17u32 { return 367u16 }
+    if dye == 18u32 { return 66u16 }
+    if dye == 19u32 { return 62u16 }
+    if dye == 20u32 { return 403u16 }
+    if dye == 21u32 { return 404u16 }
+    if dye == 22u32 { return 405u16 }
+    if dye == 23u32 { return 406u16 }
+    if dye == 24u32 { return 407u16 }
+    if dye == 25u32 { return 408u16 }
+    if dye == 26u32 { return 409u16 }
+    0u16
+}
+
+/// @derived ShooterGame/Content BASE_PrimalGameData_BP MasterItemList
+pub fn dye_number_of_color(color: u16) -> u32 {
+    if color == 65u16 { return 1u32 }
+    if color == 61u16 { return 2u32 }
+    if color == 67u16 { return 3u32 }
+    if color == 68u16 { return 4u32 }
+    if color == 360u16 { return 5u32 }
+    if color == 60u16 { return 6u32 }
+    if color == 69u16 { return 7u32 }
+    if color == 64u16 { return 8u32 }
+    if color == 361u16 { return 9u32 }
+    if color == 362u16 { return 10u32 }
+    if color == 63u16 { return 11u32 }
+    if color == 59u16 { return 12u32 }
+    if color == 363u16 { return 13u32 }
+    if color == 364u16 { return 14u32 }
+    if color == 365u16 { return 15u32 }
+    if color == 366u16 { return 16u32 }
+    if color == 367u16 { return 17u32 }
+    if color == 66u16 { return 18u32 }
+    if color == 62u16 { return 19u32 }
+    if color == 403u16 { return 20u32 }
+    if color == 404u16 { return 21u32 }
+    if color == 405u16 { return 22u32 }
+    if color == 406u16 { return 23u32 }
+    if color == 407u16 { return 24u32 }
+    if color == 408u16 { return 25u32 }
+    if color == 409u16 { return 26u32 }
+    0u32
+}
 
 /// What the server does with a cooked structure beyond placing and damaging it.
 pub const ROLE_CRAFT: u8 = 0u8

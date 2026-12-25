@@ -24,6 +24,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
             build_stock_structure_values(layout, st, capacity)
         }
+        if !compat { set_paint_values(layout, mut svals, st.dyes) }
         if !compat && is_manned_turret(st.kind) { srv.add_seat_values(mut layout, mut svals, st.structure_id) }
         let archetype = srv.struct_guids.archetype_for(st.kind)
         let sspawn = ActorSpawnHeader.dynamic(

@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 5u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 6u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -98,6 +98,8 @@ pub struct TransferredItem {
     /// Skin and weapon attachment (version 5).
     pub skin: u16
     pub accessory: u16
+    /// Loaded dyes (version 6).
+    pub dyes: u32
 }
 
 /// Complete cross-cluster survivor snapshot (profile stats, engrams, inventory & cryopods).
@@ -173,6 +175,8 @@ pub struct DinoTransferRecord {
     pub follow_level: u8
     pub passive_flee: u8
     pub mating_enabled: u8
+    /// `ColorSetIndices`, a byte a region (version 6).
+    pub colors: u64
 }
 
 @derive(Eq, Show)
@@ -230,6 +234,7 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         b.push_u16_le(it.clip.ammo_kind)
         b.push_u16_le(it.skin)
         b.push_u16_le(it.accessory)
+        b.push_u32_le(it.dyes)
     }
 }
 
@@ -301,11 +306,13 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let worn = std.bytes.load_u16_le(raw, 4u64) >= 5u16
         let skin = if worn { read_u16_at(raw, mut pos)? } else { ITEM_NONE }
         let accessory = if worn { read_u16_at(raw, mut pos)? } else { ITEM_NONE }
+        let dyes = if std.bytes.load_u16_le(raw, 4u64) >= 6u16 { read_u32_at(raw, mut pos)? } else { 0u32 }
         out.push(TransferredItem {
             kind,
             clip,
             skin,
             accessory,
+            dyes,
             quantity,
             slot_index,
             durability,
@@ -494,6 +501,7 @@ pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
     push_f32(mut b, rec.saddle_armor)
     push_transferred_items(mut b, rec.items)
     for v in [rec.tame_flags, rec.targeting_range, rec.follow_level, rec.passive_flee, rec.mating_enabled] { b.push_byte(v) }
+    b.push_u64_le(rec.colors)
     wrap_with_checksum(CLUSTER_RECORD_DINO, b.view_of())
 }
 
@@ -537,7 +545,9 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
     if std.bytes.load_u16_le(raw, 4u64) >= 4u16 {
         for k in 0..5u64 { menu[k] = read_u8_at(raw, mut pos)? }
     }
+    let colors = if std.bytes.load_u16_le(raw, 4u64) >= 6u16 { read_u64_at(raw, mut pos)? } else { 0u64 }
     DinoTransferRecord {
+        colors,
         tame_flags: menu[0],
         targeting_range: menu[1],
         follow_level: menu[2],
@@ -806,6 +816,7 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory, world_now: f64, utc_n
             is_blueprint: it.is_blueprint,
             skin: it.skin,
             accessory: it.accessory,
+            dyes: it.dyes,
         })
     }
     out
@@ -825,7 +836,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
                 id: it.id, kind: it.kind, quantity: it.quantity, slot_index: it.slot_index,
                 durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint, clip: it.clip,
                 is_engram: it.is_engram, allow_removal: it.allow_removal,
-                next_spoil: it.next_spoil, last_spoil: it.last_spoil, skin: it.skin, accessory: it.accessory,
+                next_spoil: it.next_spoil, last_spoil: it.last_spoil, skin: it.skin, accessory: it.accessory, dyes: it.dyes,
             })
         }
     }
@@ -1006,7 +1017,7 @@ pub fn transferred_copy(t: TransferredItem) -> TransferredItem {
     TransferredItem {
         kind: t.kind, quantity: t.quantity, slot_index: t.slot_index, durability: t.durability, equipped: t.equipped,
         cryo_species_id: t.cryo_species_id, cryo_level: t.cryo_level, cryo_name: t.cryo_name.clone(),
-        spoil_utc: t.spoil_utc, spoil_period: t.spoil_period, clip: t.clip, is_blueprint: t.is_blueprint, skin: t.skin, accessory: t.accessory,
+        spoil_utc: t.spoil_utc, spoil_period: t.spoil_period, clip: t.clip, is_blueprint: t.is_blueprint, skin: t.skin, accessory: t.accessory, dyes: t.dyes,
     }
 }
 

@@ -125,7 +125,7 @@ fn ArkServer.store_on_ark(mut srv: ArkServer, account: u64, it: InventoryItem, t
         kind: it.kind, quantity: take, slot_index: -1i32, durability: it.durability, equipped: false,
         cryo_species_id: SPECIES_PLAYER, cryo_level: 0i32, cryo_name: "",
         spoil_utc: if it.last_spoil > 0.0 { utc + (it.next_spoil - world_now) } else { 0.0 },
-        spoil_period: it.last_spoil, clip: it.clip, is_blueprint: it.is_blueprint, skin: it.skin, accessory: it.accessory,
+        spoil_period: it.last_spoil, clip: it.clip, is_blueprint: it.is_blueprint, skin: it.skin, accessory: it.accessory, dyes: it.dyes,
     }
     let .Some((id1, id2)) = cluster_add_ark_item(srv.cluster_cfg, account, it.id.item_id1, it.id.item_id2, item) else { return .None }
     .Some((id1, id2, move item))

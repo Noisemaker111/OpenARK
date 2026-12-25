@@ -171,3 +171,134 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
     assert played
     }
 }
+
+priv fn dye_kind(number: u32) -> u16 {
+    for kind in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
+        if dye_number(kind) == number { return kind }
+    }
+    ITEM_NONE
+}
+
+priv fn paint_item(srv: ArkServer, ai: u64, id: ItemNetId) -> (u32, f32) {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return (0u32, 0.0f32) }
+    (srv.inventories[ai].items[slot].dyes, srv.inventories[ai].items[slot].durability)
+}
+
+test "over UDP a dye loads a paintbrush that paints a tame and a storage box, and the colours are saved" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_paint")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Paint parity", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000781", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        add_ammo_choice_rpc(mut nc)
+        add_inventory_rpcs(mut nc)
+        let team = srv.gameplay.targeting_team[ai]
+        let at = Vec3.new(srv.actors.px[ai] + 120.0f32, srv.actors.py[ai], srv.actors.pz[ai])
+        let dino = srv.spawn_wild_dino(SPECIES_DODO, at, -200.0f32, 5i32, 0.0f32)
+        srv.gameplay.is_tamed[dino] = 1u8
+        srv.gameplay.targeting_team[dino] = team
+        let box = gap_box(mut srv, ai, Vec3.new(at.x, at.y + 150.0f32, at.z))
+        let polls = 1u64
+        for _ in 0..40 {
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+            srv.replicate_tick(gfd)
+            if !srv.peers[0].dino_guids.is_empty() && !srv.peers[0].structure_guids.is_empty() { break }
+        }
+        assert !srv.peers[0].dino_guids.is_empty()
+        let dino_guid = srv.peers[0].dino_guids[0]
+        let box_guid = srv.structures.structures[box].actor_guid
+
+        // MasterDyeList[11] is red; BASE_PrimalGameData_BP lists it as item colour 59.
+        let red = 12u32
+        assert dye_color_id(red) == 59u16
+        let kind = gear_kind("PrimalItem_WeaponPaintbrush")
+        let (brush, _, _) = srv.inventories[ai].add_item(kind, 1u32, -1i32)
+        let (dye, _, _) = srv.inventories[ai].add_item(dye_kind(red), 3u32, -1i32)
+        let own = srv.peers[0].inv_comp_guid
+        let drag = Vec.new<RepPropValue>()
+        drag.push(.Object { v: own })
+        drag.push(dye.to_prop_value())
+        drag.push(brush.to_prop_value())
+        drag.push(.Int32 { v: 0i32 })
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItemWithItem", drag, mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert paint_item(srv, ai, brush) == (red, item_max_durability(kind))
+        assert srv.inventories[ai].count_kind(dye_kind(red)) == 2u32
+
+        // Regions 4 of the tame, 0 of the box; each coat wears the brush its cooked 10.
+        let targets = [(dino_guid, 4i32), (box_guid, 0i32)]
+        for i in 0..2u64 {
+            let args = Vec.new<RepPropValue>()
+            args.push(.Object { v: targets[i].0 })
+            args.push(.Object { v: own })
+            args.push(brush.to_prop_value())
+            args.push(.Int32 { v: targets[i].1 })
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItemWithActor", args, mut pm, cache)?
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+        }
+        assert color_at(srv.metadata[dino].colors, 4i32) == 212u8
+        assert dye_at(srv.structures.structures[box].dyes, 0i32) == red
+        assert paint_item(srv, ai, brush).1 == item_max_durability(kind) - 20.0f32
+
+        // On a PvE server another team's tame stays as it is.
+        srv.a2s_state.is_pve = true
+        srv.gameplay.targeting_team[dino] = team + 1i32
+        srv.paint = PaintState.new()
+        let args = Vec.new<RepPropValue>()
+        args.push(.Object { v: dino_guid })
+        args.push(.Object { v: own })
+        args.push(brush.to_prop_value())
+        args.push(.Int32 { v: 5i32 })
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItemWithActor", args, mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert color_at(srv.metadata[dino].colors, 5i32) == 0u8
+
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let back = ArkServer.new("Paint restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded
+        assert (for i in 0..back.metadata.len() { if color_at(back.metadata[i].colors, 4i32) == 212u8 { break true } } else { false })
+        assert (for i in 0..back.structures.structures.len() { if dye_at(back.structures.structures[i].dyes, 0i32) == red { break true } } else { false })
+        assert (for i in 0..back.inventories.len() {
+            if (for k in 0..back.inventories[i].items.len() { if back.inventories[i].items[k].dyes == red { break true } } else { false }) { break true }
+        } else { false })
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}
+
+priv fn gap_box(mut srv: ArkServer, ai: u64, at: Vec3) -> u64 {
+    let req = PlaceStructureRequest {
+        kind: STRUCT_STORAGE_BOX, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
+    }
+    assert srv.structures.place_structure(req, "Ember", "Tribe of Ember", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    srv.structures.structures.len() - 1u64
+}

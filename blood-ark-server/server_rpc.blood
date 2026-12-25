@@ -54,12 +54,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         }
         return
     }
-    if rpc.function_name == "ServerRequestInventoryUseItemWithItem" {
-        srv.total_gameplay_rpcs += 1u64
-        srv.peers[pi].gameplay_rpcs_handled += 1u64
-        if !srv.wear_dragged_item(pi, rpc.args.clone()) { srv.choose_ammo(pi, rpc.args) }
-        return
-    }
+    if srv.handle_item_pair_rpc(pi, rpc.function_name.clone(), rpc.args.clone()) { return }
     if rpc.function_name == "ServerRequestInventoryUseItem" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64

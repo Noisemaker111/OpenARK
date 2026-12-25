@@ -507,6 +507,8 @@ pub struct PlacedStructure {
     pub tek_turret_cooldown: f32
     pub tek_turret_shots_fired: u64
     pub bp_fuel_mult_override: f32
+    /// Painted colours, five bits a region (`paint.blood`).
+    pub dyes: u32
     pub bp_object_id: u64
     pub save_object_index: i64
     pub inventory: Option<ActorInventory>
@@ -1214,6 +1216,7 @@ pub fn StructureWorld.place_structure(
         tek_turret_shots_fired: 0u64,
         bp_fuel_mult_override: 0.0f32,
         bp_object_id: 0u64,
+        dyes: 0u32,
         save_object_index: -1i64,
         inventory: move inv_opt,
         last_ally_secs: 0.0,
