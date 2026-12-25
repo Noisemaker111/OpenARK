@@ -24,7 +24,7 @@ static const char *ARK_SSR_PREP_WGSL =
     "  let px = vec2<i32>(pos.xy);\n"
     "  let r = textureLoad(t_nrm, px, 0).a;\n"
     "  let d = textureLoad(t_dep, px, 0).r;\n"
-    "  let sss = sqrt(max(textureLoad(t_alb, px, 0).rgb, vec3<f32>(0.0))) * 0.5;\n"
+    "  let sss = sqrt(max(textureLoad(t_alb, px, 0).rgb, vec3<f32>(0.0))) * (0.25 * 0.5);\n"
     "  return POut(vec4<f32>(r, sss.x, sss.y, sss.z), 1.0 - d);\n"
     "}\n";
 

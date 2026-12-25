@@ -1,4 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 32a).
+/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 34b).
  * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
  * hermetic across Linux and Windows without system GPU dev packages.
  * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU

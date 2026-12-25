@@ -64,7 +64,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         time_of_day: 12.0f32,
         anim_time: 0.42f32,
         slice_radius_uu: 28000.0f32,
-        horizon_radius_uu: 105000.0f32,
+        horizon_radius_uu: 160000.0f32,
         prop_radius_uu: 52000.0f32,
         include_far: true,
         cache_dir: "",
@@ -122,7 +122,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         } else if (a == "--slice-radius" || a == "--radius") && i + 1u64 < args.len() {
             cfg.slice_radius_uu = parse_f32_or(args[i + 1u64], 28000.0f32); i += 2u64
         } else if a == "--horizon-radius" && i + 1u64 < args.len() {
-            cfg.horizon_radius_uu = parse_f32_or(args[i + 1u64], 105000.0f32); i += 2u64
+            cfg.horizon_radius_uu = parse_f32_or(args[i + 1u64], 160000.0f32); i += 2u64
         } else if a == "--prop-radius" && i + 1u64 < args.len() {
             cfg.prop_radius_uu = parse_f32_or(args[i + 1u64], 28000.0f32); has_prop_r = true; i += 2u64
         } else if a == "--no-far" {
@@ -264,7 +264,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         cfg.ue_x, cfg.ue_y, cfg.ue_z, cfg.eye_offset_z,
         cfg.yaw_deg, cfg.pitch_deg, cfg.fov_deg,
         slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z,
-        slice.world_scale, cfg.width, cfg.height, 1650.0f32,
+        slice.world_scale, cfg.width, cfg.height, 2750.0f32,
     )
 
     // Optional Mod Studio 1:1 asset drop directly onto real cooked terrain ahead of the camera

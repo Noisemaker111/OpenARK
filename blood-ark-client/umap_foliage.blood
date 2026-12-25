@@ -600,8 +600,11 @@ pub fn load_seekfree_umap_instanced_props_ring(
         let mat_tg = Vec.with_capacity<f32>(mat_refs.len())
         let mat_tb = Vec.with_capacity<f32>(mat_refs.len())
         let mat_foliage = Vec.with_capacity<bool>(mat_refs.len())
+        let mat_trunk = Vec.with_capacity<bool>(mat_refs.len())
         for mi_r in 0..mat_refs.len() {
             let mm = resolve_mic_material(fd, pkg, file_size, content_root, mat_refs[mi_r], max_tex)
+            let mname_r = pkg.resolve_object_name(mat_refs[mi_r])
+            let is_trk = contains_nocase(mname_r, "trunk") || contains_nocase(mname_r, "bark")
             mat_diff.push(move mm.diff_tex)
             mat_norm.push(move mm.norm_tex)
             mat_bboard.push(mm.is_billboard)
@@ -610,7 +613,8 @@ pub fn load_seekfree_umap_instanced_props_ring(
             mat_tr.push(mm.diffuse_mult[0])
             mat_tg.push(mm.diffuse_mult[1])
             mat_tb.push(mm.diffuse_mult[2])
-            mat_foliage.push(mm.is_foliage_mat)
+            mat_foliage.push(mm.is_foliage_mat && !is_trk)
+            mat_trunk.push(is_trk)
         }
         let is_foliage_mesh = contains_nocase(sm.object_name, "palm")
             || contains_nocase(sm.object_name, "plant")
@@ -732,7 +736,8 @@ pub fn load_seekfree_umap_instanced_props_ring(
                     match mat_norm[mslot] { .Some(nt) => .Some(nt.clone()), .None => .None }
                 } else { .None }
 
-                let is_foliage_sec = is_foliage_mesh || (mslot < mat_foliage.len() && mat_foliage[mslot])
+                let is_trunk_sec = mslot < mat_trunk.len() && mat_trunk[mslot]
+                let is_foliage_sec = !is_trunk_sec && (is_foliage_mesh || (mslot < mat_foliage.len() && mat_foliage[mslot]))
                 let has_diff = diff_copy.is_some()
                 // Never draw an untextured opaque canopy proxy/card on foliage meshes (prevents white/grey cones)
                 if is_foliage_sec && !has_diff { continue }

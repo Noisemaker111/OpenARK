@@ -165,22 +165,22 @@ static void ark_env_update_frame_cbs(
     float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
     sky_cb1[46 * 4 + 3] = 1.0f;
     sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
-    float sky_gain = 0.65f + 0.30f * fminf(amb_sc, 1.2f);
-    float base_r = (hr * 0.42f + zr * 0.58f) * sky_gain;
-    float base_g = (hg * 0.42f + zg * 0.58f) * sky_gain;
-    float base_b = (hb * 0.42f + zb * 0.58f) * sky_gain;
-    /* SkyLightComponent0 [16443]: bLowerHemisphereIsBlack=false -> softer SH dipole preserves warm lower-hemisphere bounce */
-    sky_cb1[115 * 4 + 0] = sun_nr * 0.07f * sx;
-    sky_cb1[115 * 4 + 1] = sun_nr * 0.07f * sy + (zr - hr) * 0.14f;
-    sky_cb1[115 * 4 + 2] = sun_nr * 0.07f * sz;
+    float sky_gain = 0.56f + 0.24f * fminf(amb_sc, 1.2f);
+    float base_r = (hr * 0.48f + zr * 0.52f) * sky_gain;
+    float base_g = (hg * 0.48f + zg * 0.52f) * sky_gain;
+    float base_b = (hb * 0.48f + zb * 0.52f) * sky_gain;
+    /* SkyLightComponent0 [16443]: directional SH hemisphere contrast preserves deep rock/trunk shadows */
+    sky_cb1[115 * 4 + 0] = sun_nr * 0.14f * sx;
+    sky_cb1[115 * 4 + 1] = sun_nr * 0.14f * sy + (zr - hr) * 0.22f;
+    sky_cb1[115 * 4 + 2] = sun_nr * 0.14f * sz;
     sky_cb1[115 * 4 + 3] = base_r;
-    sky_cb1[116 * 4 + 0] = sun_ng * 0.07f * sx;
-    sky_cb1[116 * 4 + 1] = sun_ng * 0.07f * sy + (zg - hg) * 0.14f;
-    sky_cb1[116 * 4 + 2] = sun_ng * 0.07f * sz;
+    sky_cb1[116 * 4 + 0] = sun_ng * 0.14f * sx;
+    sky_cb1[116 * 4 + 1] = sun_ng * 0.14f * sy + (zg - hg) * 0.22f;
+    sky_cb1[116 * 4 + 2] = sun_ng * 0.14f * sz;
     sky_cb1[116 * 4 + 3] = base_g;
-    sky_cb1[117 * 4 + 0] = sun_nb * 0.07f * sx;
-    sky_cb1[117 * 4 + 1] = sun_nb * 0.07f * sy + (zb - hb) * 0.14f;
-    sky_cb1[117 * 4 + 2] = sun_nb * 0.07f * sz;
+    sky_cb1[117 * 4 + 0] = sun_nb * 0.14f * sx;
+    sky_cb1[117 * 4 + 1] = sun_nb * 0.14f * sy + (zb - hb) * 0.22f;
+    sky_cb1[117 * 4 + 2] = sun_nb * 0.14f * sz;
     sky_cb1[117 * 4 + 3] = base_b;
     if (g_host.skylight_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb0, 0, sky_cb0, sizeof(sky_cb0));
     if (g_host.skylight_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb1, 0, sky_cb1, sizeof(sky_cb1));
