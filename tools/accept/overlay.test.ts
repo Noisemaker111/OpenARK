@@ -62,6 +62,9 @@ describe("thin rig overlay", () => {
     expect(() => assertThinSlot(join(home, "rig-1"))).toThrow(/not thin: 3\.00 GiB.*\n.*TheIsland\.umap/);
     expect(syncOverlay(src, dst).reclaimed).toBe(3 * 1024 ** 3);
     expect(assertThinSlot(join(home, "rig-1"))).toBeLessThan(1024 ** 2);
+    // What the rig's ARK unpacked for itself during play is not a copy of the player's content.
+    put(dst, "ShooterGame/Content/PrimalEarth/Unpacked.uasset", "x", 3 * 1024 ** 3);
+    expect(assertThinSlot(join(home, "rig-1"), undefined, { dir: dst, src })).toBeLessThan(1024 ** 2);
   });
 
   test("replacing a linked file by rename leaves the player's bytes alone", () => {

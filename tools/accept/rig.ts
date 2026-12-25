@@ -15,8 +15,9 @@
 // - Slots: %LOCALAPPDATA%\OpenARK-accept\rig-1 and rig-2 (OPENARK_ACCEPT_RIG moves it). Each slot has its own
 //   ARK (Stream) overlay, appdata, saves, logs, payload, loader, rig.json and lease.json. Game content is hardlinked
 //   from Jon's Tiny (junctioned when the rig is on another volume, e.g. V:\OpenARK-accept), never copied; a slot with
-//   over 2 GiB of its own files fails `prepare`/`install`. Both slots share one stream cache (<rig>\stream-cache) that
-//   fills on demand and is dropped past 8 GiB. Jon's Tiny is only ever read.
+//   over 2 GiB of its own files fails `prepare`/`install` (what the slot's own ARK unpacked from the stream stays and
+//   does not count). Both slots share one stream cache (<rig>\stream-cache) that fills on demand and is dropped past
+//   8 GiB. Jon's Tiny is only ever read.
 // - Lease: every launch (`up`), stage (`install`/`stagePair`) and stop (`down`) requires an active, unexpired
 //   RigLease from `acquire(owner, ttl)` (default 30 min, max 2 h — no forever-hold API exists). A dead pid or
 //   expired lease is taken over and logged. A second caller gets `held by <owner> (<branch>) since <t>, free at <t>`
@@ -256,7 +257,7 @@ export function prepareSlot(slot: RigSlotName, refresh = false, opts: { srcTiny?
   // Saved server passwords (DPAPI, this Windows user): the rig joins Jon's passworded cluster like his app does. Copied, never written back.
   const pw = join(LOCAL, "OpenARK", "server-passwords.dpapi");
   if (existsSync(pw)) copyFileSync(pw, join(app, "server-passwords.dpapi"));
-  const real = assertThinSlot(sp.home);
+  const real = assertThinSlot(sp.home, undefined, { dir: sp.dir, src });
   say(`[${slot}] rig ready: ${sp.dir} (${(real / 2 ** 20).toFixed(0)} MiB of its own)`);
   return sp;
 }

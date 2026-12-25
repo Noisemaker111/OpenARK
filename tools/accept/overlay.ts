@@ -7,7 +7,7 @@ import {
   copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync,
   symlinkSync, unlinkSync, utimesSync, type Stats,
 } from "node:fs";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -168,13 +168,26 @@ export function realUsage(dir: string): Usage {
 
 const gib = (n: number) => `${(n / GiB).toFixed(2)} GiB`;
 
-/** Throws, naming the largest offenders, when a slot really holds more than a thin overlay. */
-export function assertThinSlot(slotHome: string, limit: number = SLOT_MAX_REAL_BYTES): number {
-  const u = realUsage(slotHome);
-  if (u.bytes <= limit) return u.bytes;
-  const top = u.files.sort((a, b) => b.bytes - a.bytes).slice(0, 8).map((f) => `  ${gib(f.bytes)}  ${f.path}`);
+/**
+ * Throws, naming the largest offenders, when a slot really holds more than a thin overlay. With `overlay`, what the
+ * slot's own ARK unpacked from the stream into its content folders (the materializer: absent from the player's folder,
+ * or newer than theirs, as in `syncOverlay`) is not a copy of their content and does not count: a play session writes
+ * over ten GiB of it, and refusing it cost a `--refresh` and a cold join every time.
+ */
+export function assertThinSlot(slotHome: string, limit: number = SLOT_MAX_REAL_BYTES, overlay?: { dir: string; src: string }): number {
+  const unpacked = (path: string): boolean => {
+    if (!overlay) return false;
+    const rel = relative(overlay.dir, path).replaceAll("\\", "/");
+    if (!/^(shootergame|engine)\/(content|seekfreecontent)\//i.test(rel)) return false;
+    const theirs = statSync(join(overlay.src, rel), { throwIfNoEntry: false });
+    return !theirs || statSync(path).mtimeMs > theirs.mtimeMs + 2000;
+  };
+  const files = realUsage(slotHome).files.filter((f) => !unpacked(f.path));
+  const bytes = files.reduce((sum, f) => sum + f.bytes, 0);
+  if (bytes <= limit) return bytes;
+  const top = files.sort((a, b) => b.bytes - a.bytes).slice(0, 8).map((f) => `  ${gib(f.bytes)}  ${f.path}`);
   throw new Error(
-    `rig slot ${slotHome} is not thin: ${gib(u.bytes)} of real files (limit ${gib(limit)}); game content must be linked, not copied. rig.ts prepare --refresh rebuilds the content. Largest:\n${top.join("\n")}`,
+    `rig slot ${slotHome} is not thin: ${gib(bytes)} of real files (limit ${gib(limit)}); game content must be linked, not copied. rig.ts prepare --refresh rebuilds the content. Largest:\n${top.join("\n")}`,
   );
 }
 
