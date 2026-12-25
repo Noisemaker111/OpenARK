@@ -275,10 +275,10 @@ priv fn ssr_build_cube(mut st: GpuSsrState, key: [f32]) needs { WgpuFfi } {
                     let invl = 1.0f32 / std.f32.sqrt(dx * dx + dy * dy + dz * dz)
                     dx = dx * invl; dy = dy * invl; dz = dz * invl
                     let off = (y * sz_m + x).to_u64() * 4u64
+                    let hl = std.f32.sqrt(dx * dx + dz * dz)
+                    let az0 = if hl > 0.001f32 { (dx * sdx + dz * sdz) / hl } else { 0.0f32 }
+                    let az = if az0 > 0.0f32 { az0 } else { 0.0f32 }
                     if dy >= 0.0f32 {
-                        let hl = std.f32.sqrt(dx * dx + dz * dz)
-                        let az0 = if hl > 0.001f32 { (dx * sdx + dz * sdz) / hl } else { 0.0f32 }
-                        let az = if az0 > 0.0f32 { az0 } else { 0.0f32 }
                         let mie = 0.55f32 + az * az * (1.0f32 - dy) * 3.2f32
                         let se = std.f32.sqrt(dy)
                         let za = 0.45f32 + 0.55f32 * az
@@ -288,7 +288,18 @@ priv fn ssr_build_cube(mut st: GpuSsrState, key: [f32]) needs { WgpuFfi } {
                             buf[off + c] = (cl * 255.0f32 + 0.5f32).to_u8()
                         }
                     } else {
-                        buf[off + 0u64] = 0u8; buf[off + 1u64] = 0u8; buf[off + 2u64] = 0u8
+                        // Continuous horizon-to-lower-hemisphere transition (UE4 SkyLight reflection capture
+                        // does not cliff to black at dy=0, which otherwise causes dark zebra striping on ocean waves).
+                        let mie0 = 0.55f32 + az * az * 3.2f32
+                        let t_dn = if -dy < 0.18f32 { -dy / 0.18f32 } else { 1.0f32 }
+                        let fade = 1.0f32 - t_dn * 0.92f32
+                        let tint: Vec<f32> = [0.35f32, 0.72f32, 1.0f32]
+                        for c in 0u64..3u64 {
+                            let h0 = (key[3u64 + c] * mie0) * mg / 3.0f32
+                            let val = h0 * fade * (1.0f32 - t_dn * (1.0f32 - tint[c]))
+                            let cl = if val < 0.0f32 { 0.0f32 } else if val > 1.0f32 { 1.0f32 } else { val }
+                            buf[off + c] = (cl * 255.0f32 + 0.5f32).to_u8()
+                        }
                     }
                     buf[off + 3u64] = 255u8
                 }
@@ -330,8 +341,8 @@ pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp:
             }
         }
         rcb1[47u64 * 4u64 + 3u64] = 1.0f32
-        rcb1[114u64 * 4u64 + 0u64] = 78.0f32; rcb1[114u64 * 4u64 + 1u64] = 60.0f32
-        rcb1[114u64 * 4u64 + 2u64] = 33.5f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
+        rcb1[114u64 * 4u64 + 0u64] = 24.0f32; rcb1[114u64 * 4u64 + 1u64] = 24.0f32
+        rcb1[114u64 * 4u64 + 2u64] = 21.0f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
         let _ = wgpu_write_f32s(st.ibl_cb1, rcb1.view_of())
     }
 
