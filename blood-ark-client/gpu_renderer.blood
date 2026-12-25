@@ -33,6 +33,8 @@ pub struct GpuMeshSlot {
     pub dxbc_bg: u64
     pub fx_vs_cb2: u64
     pub fx_vs_bg: u64
+    pub has_inst0: bool
+    pub fx_vs_dirty: bool
     pub alpha_cutoff: f32
     pub roughness: f32
     pub spec_strength: f32
@@ -188,6 +190,7 @@ pub struct GpuRenderer {
     pub inst_cpu: Vec<Vec<u8>>
     pub sh_inst_buf: Vec<u64>
     pub sh_inst_count: Vec<u32>
+    pub fx_inst0: Vec<f32>
 }
 
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
@@ -198,7 +201,7 @@ priv fn gpu_mesh_slot_empty() -> GpuMeshSlot {
         local_radius: 1.0f32, vis_inst_buf: 0u64, vis_inst_count: 0u32, has_inst_cpu: false,
         diff_tex: 0u64, diff_view: 0u64, diff_srgb_view: 0u64, norm_tex: 0u64, norm_view: 0u64,
         pool_diff_idx: -1i32, pool_norm_idx: -1i32,
-        mat_buf: 0u64, mat_bg: 0u64, dxbc_cb3: 0u64, dxbc_bg: 0u64, fx_vs_cb2: 0u64, fx_vs_bg: 0u64,
+        mat_buf: 0u64, mat_bg: 0u64, dxbc_cb3: 0u64, dxbc_bg: 0u64, fx_vs_cb2: 0u64, fx_vs_bg: 0u64, has_inst0: false, fx_vs_dirty: false,
         alpha_cutoff: 0.0f32, roughness: 0.78f32, spec_strength: 0.25f32, normal_strength: 1.0f32,
         emissive_boost: 0.0f32, emissive_r: 0.0f32, emissive_g: 0.0f32, emissive_b: 0.0f32, emissive_use_alpha: 0.0f32,
         slot_kind: 0u32, has_bounds: false,
@@ -252,6 +255,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         inst_cpu: Vec.new<Vec<u8>>(),
         sh_inst_buf: Vec.filled(MAX_GPU_MESH_SLOTS * 3u64, 0u64),
         sh_inst_count: Vec.filled(MAX_GPU_MESH_SLOTS * 3u64, 0u32),
+        fx_inst0: Vec.filled(MAX_GPU_MESH_SLOTS * 12u64, 0.0f32),
     }
 }
 
@@ -614,6 +618,14 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
                 out.push_u32_le(0u32); out.push_u32_le(sc.to_bits()); out.push_u32_le(0u32); out.push_u32_le(py.to_bits())
                 out.push_u32_le((-sy).to_bits()); out.push_u32_le(0u32); out.push_u32_le(cy.to_bits()); out.push_u32_le(pz.to_bits())
                 out.push_u32_le(tr.to_bits()); out.push_u32_le(tg.to_bits()); out.push_u32_le(tb.to_bits()); out.push_u32_le(1.0f32.to_bits())
+                if i == 0u64 {
+                    let b0 = idx * 12u64
+                    r.fx_inst0[b0 + 0u64] = cy;    r.fx_inst0[b0 + 1u64] = 0.0f32; r.fx_inst0[b0 + 2u64] = sy;     r.fx_inst0[b0 + 3u64] = px
+                    r.fx_inst0[b0 + 4u64] = 0.0f32; r.fx_inst0[b0 + 5u64] = sc;    r.fx_inst0[b0 + 6u64] = 0.0f32; r.fx_inst0[b0 + 7u64] = py
+                    r.fx_inst0[b0 + 8u64] = -sy;   r.fx_inst0[b0 + 9u64] = 0.0f32; r.fx_inst0[b0 + 10u64] = cy;    r.fx_inst0[b0 + 11u64] = pz
+                    r.meshes[idx].has_inst0 = true
+                    r.meshes[idx].fx_vs_dirty = true
+                }
             }
             let _ = WgpuFfi.write_buffer(r.meshes[idx].inst_buf, 0u64, out.view_of())
             r.meshes[idx].inst_count = count

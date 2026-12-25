@@ -62,6 +62,8 @@ pub fn pack_slate_dxbc_verts(verts: [u8], shader_kind: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(vcnt * 64u64)
     let f0 = 0.0f32.to_bits()
     let f1 = 1.0f32.to_bits()
+    let fm2 = (-2.0f32).to_bits()
+    let f4 = 4.0f32.to_bits()
     for i in 0..vcnt {
         let base = i * 48u64
         let pu0 = std.bytes.load_u32_le(verts, base + 0u64)
@@ -81,16 +83,16 @@ pub fn pack_slate_dxbc_verts(verts: [u8], shader_kind: u32) -> Vec<u8> {
         out.push_u32_le(pu3)
         out.push_u32_le(if use_pzw { p2 } else { f1 })
         out.push_u32_le(if use_pzw { p3 } else { f1 })
-        // in1: Pos2, in2: MatUV2
+        // in1: Pos2 (NDC -1..1), in2: ClipOrigin (-2,-2) so ClipExtents (4,0,0,4) covers all NDC [-1,1]x[-1,1]
         out.push_u32_le(pu0)
         out.push_u32_le(pu1)
+        out.push_u32_le(fm2)
+        out.push_u32_le(fm2)
+        // in3: ClipExtents4 (ExtX=(4,0), ExtY=(0,4)) — exact FSlateElementVS / TSlateElementPS clip test
+        out.push_u32_le(f4)
         out.push_u32_le(f0)
         out.push_u32_le(f0)
-        // in3: ClipRect4
-        out.push_u32_le(f1)
-        out.push_u32_le(f0)
-        out.push_u32_le(f0)
-        out.push_u32_le(f1)
+        out.push_u32_le(f4)
         // in4: Color4
         out.push_u32_le(c0)
         out.push_u32_le(c1)
