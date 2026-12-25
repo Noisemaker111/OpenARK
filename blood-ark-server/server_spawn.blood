@@ -281,7 +281,11 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     }
 
     let status_vals = if actor_idx < srv.gameplay.len() {
-        build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor_idx)
+        let sv = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor_idx)
+        let (hypo, hyper) = srv.insulation(actor_idx)
+        if hypo != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HypoCharacterInsulationValue", .Float { v: hypo }) }
+        if hyper != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HyperCharacterInsulationValue", .Float { v: hyper }) }
+        sv
     } else {
         build_initial_player_status_values(
             srv.layout_player_status,

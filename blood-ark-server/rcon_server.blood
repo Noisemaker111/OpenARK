@@ -551,6 +551,18 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
         } else if key == "overrideofficialdifficulty" {
             official = fv
             applied += 1u64
+        } else if key.starts_with("perlevelstatsmultiplier_player[") && key.ends_with("]") {
+            let idx_s = key[31u64..(key.len() - 1u64)].clone()
+            if rcon_parse_f64(idx_s) is .Some(idx_d) {
+                let k = idx_d.to_i64()
+                if k >= 0i64 && k < 12i64 {
+                    if srv.player_levels is .Some(rules) {
+                        rules.stat_mult[k.to_u64()] = fv
+                        srv.player_levels = .Some(move rules)
+                        applied += 1u64
+                    }
+                }
+            }
         }
     }
     if offset > 0.0f32 || official > 0.0f32 { srv.multipliers.difficulty = difficulty_value(offset, official) }
