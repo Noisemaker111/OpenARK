@@ -203,6 +203,7 @@ pub struct PlayerLevelRules {
 
 const PLAYER_STATUS_BLUEPRINT: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
 
+/// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP AmountMaxGainedPerLevelUpValue, CanLevelUpValue
 pub fn ArkServer.load_player_level_rules(mut srv: ArkServer) needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
     if roots.content_root.is_empty() { return }

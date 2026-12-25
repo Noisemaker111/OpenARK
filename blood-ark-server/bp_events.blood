@@ -24,6 +24,7 @@ pub struct BpEvents {
     priv reported_tick_errors: u64
 }
 
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::bHasBPAdjustDamage: nothing is bound until a cooked class is read
 pub fn BpEvents.new() -> BpEvents {
     BpEvents { checked: Set.new<u64>(), damage_classes: Map.new<u64, str>(), objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), packages: Set.new<str>(), tek_class: "", tek_seen_revision: std.u64.MAX, damage_calls: 0u64, damage_changed: 0u64, errors: Vec.new<(str, str)>(), reported_tick_errors: 0u64 }
 }
@@ -83,6 +84,7 @@ pub fn ServerBpRuntime.adjust_damage(mut rt: ServerBpRuntime, species: u16, acto
 }
 
 /// `BP_EVENTS` line for the RCON `BpAotStats` reply and the boot log.
+/// @derived ShooterGameServer.pdb FRCONClientConnection::ProcessRCONPacket text reply
 pub fn ServerBpRuntime.format_events(rt: ServerBpRuntime) -> str {
     let names = Vec.new<str>()
     for species in 0u64..65536u64 {
@@ -95,6 +97,7 @@ pub fn ServerBpRuntime.format_events(rt: ServerBpRuntime) -> str {
 }
 
 /// Loads the cooked Blueprints behind the live events for every species the server already knows.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/*_Character_BP and Structures/StorageBox_TekGenerator
 pub fn ArkServer.load_bp_events(mut srv: ArkServer) needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
     if roots.content_root.is_empty() { return }
@@ -121,6 +124,7 @@ const TEK_GENERATOR_BLUEPRINT: str = "/Game/PrimalEarth/Structures/StorageBox_Te
 
 /// Walks a species' Blueprint parents and, when any of them overrides `BPAdjustDamage`, loads the
 /// whole chain so its hits run through it.
+/// @derived ShooterGame/Content Dinos/*_Character_BP parent chain: a BPAdjustDamage function export
 pub fn ArkServer.load_damage_event(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
     if !srv.bp_runtime.events.checked.insert(species.to_u64()) { return }
     let roots = srv.dino_registry.roots.clone()
@@ -172,6 +176,7 @@ pub fn ArkServer.load_damage_event(mut srv: ArkServer, species: u16, package: st
 
 /// Binds every standing Tek Generator that has no Blueprint instance yet to its cooked
 /// `BPGetFuelConsumptionMultiplier`, and reports whatever Blueprint runs failed since last tick.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier
 pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
     if !srv.bp_runtime.events.tek_class.is_empty() && srv.bp_runtime.events.tek_seen_revision != srv.structures.rep_revision {
         srv.bp_runtime.events.tek_seen_revision = srv.structures.rep_revision

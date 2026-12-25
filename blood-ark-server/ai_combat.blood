@@ -144,6 +144,7 @@ priv fn parse_bp_ini_f32(host: blood_ark_bpvm.ArkNativeHost, section: str, optio
 
 /// Effective gameplay multipliers: the Blueprint host's `GameUserSettings.ini` `[ServerSettings]`
 /// values over `base`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitOptions reads GameUserSettings.ini [ServerSettings] multipliers
 pub fn eval_ini_multipliers(rt: ServerBpRuntime, base: GameplayMultipliers) -> GameplayMultipliers {
     let out = base
     if parse_bp_ini_f32(rt.host, "ServerSettings", "TamingSpeedMultiplier") is .Some(v) {
