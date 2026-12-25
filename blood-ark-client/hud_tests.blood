@@ -25,6 +25,14 @@ test "resolve_cooked_primal_item_icon resolves real cooked ARK ItemIcon uasset p
     assert resolve_cooked_primal_item_icon("PrimalItemResource_Wood_C") is .Some(("Wood", pw)) && pw.ends_with("Wood_Icon.uasset")
     assert resolve_cooked_primal_item_icon("PrimalItemResource_Flint_C") is .Some(("Flint", pfl)) && pfl.ends_with("Flint_Icon.uasset")
     assert resolve_cooked_primal_item_icon("PrimalItemResource_Fibers_C") is .Some(("Fiber", pfi)) && pfi.ends_with("Fiber_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItem_WeaponCrossbow_C") is .Some(("Crossbow", pcb)) && pcb.ends_with("ForgedCrossbow_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItem_WeaponGun_C") is .Some(("SimplePistol", pgn)) && pgn.ends_with("Pistol_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemConsumable_WaterskinCraftable_C") is .Some(("Waterskin", pws)) && pws.ends_with("Waterskin_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemStructure_StorageBox_Small_C") is .Some(("StorageBox", psb)) && psb.ends_with("SmallStorage_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemStructure_ThatchFloor_C") is .Some(("ThatchFloor", ptf)) && ptf.ends_with("ThatchFloor_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemStructure_WoodFloor_C") is .Some(("WoodFloor", pwf)) && pwf.ends_with("WoodFloor_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemStructure_StoneFloor_C") is .Some(("StoneFloor", psf)) && psf.ends_with("StoneFloor_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemStructure_WoodDoor_C") is .Some(("WoodDoor", pwd)) && pwd.ends_with("WoodDoor_Icon.uasset")
 }
 
 test "sync_hud_from_live_session populates only real hotbar slots and computes XP pct" {

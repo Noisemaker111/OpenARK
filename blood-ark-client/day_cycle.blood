@@ -450,6 +450,17 @@ pub fn eval_truesky_sequence_clouds(seq_bytes: [u8], daytime_01: f32) -> Option<
     .Some((cov, edge))
 }
 
+/// Effective directional light brightness (`Intensity * luminance(LightColor)`), matching UE4's
+/// `ULightComponent::GetColoredLightBrightness` so night keyframes (`Intensity=36, LightColor~0.002`)
+/// reflect actual nocturnal luminance rather than raw scalar intensity.
+/// @derived ULightComponent::GetColoredLightBrightness (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn effective_dir_light_intensity(raw_intensity: f32, r: f32, g: f32, b: f32) -> f32 {
+    let luma = 0.2126f32 * r + 0.7152f32 * g + 0.0722f32 * b
+    let clamped = if luma < 0.0f32 { 0.0f32 } else { luma }
+    raw_intensity * clamped
+}
+
 /// Evaluates `Matinee_DayTime`, `Matinee_MasterDayCycle`, `AtmosphericFogComponent0.bVisible`,
 /// and `TheIsland_LessFog_Manual` directly from `theisland.umap` at `time_of_day_hours`.
 /// @derived Matinee_MasterDayCycle / Matinee_DayTime / TrueSkySequenceActor_0 (SeekFree theisland.umap)
@@ -622,7 +633,16 @@ pub fn sample_theisland_day_cycle(seekfree_root: str, time_of_day_hours: f32) ->
             }
         }
     }
+    out.dir_intensity = effective_dir_light_intensity(out.dir_intensity, out.dir_color_r, out.dir_color_g, out.dir_color_b)
     out
+}
+
+test "effective_dir_light_intensity scales raw Matinee Intensity by LightColor luminance" {
+    let noon = effective_dir_light_intensity(30.0f32, 1.0f32, 1.0f32, 1.0f32)
+    let midnight = effective_dir_light_intensity(36.0f32, 0.0016869f32, 0.0019634f32, 0.0041162f32)
+    assert noon > 29.9f32 && noon < 30.1f32
+    assert midnight > 0.05f32 && midnight < 0.10f32
+    assert noon > midnight
 }
 
 test "ue4_euler_to_quat and eval_sun_dir_from_euler_track match TheIsland noon DirectionalLight" {

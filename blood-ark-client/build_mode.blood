@@ -64,8 +64,9 @@ pub fn snap_build_pose(structs: Map<u32, ReplicatedStructureState>, kind: u16, a
     let is_foundation = kind <= STRUCT_KIND_STONE_FOUNDATION
     let is_wall = (kind >= STRUCT_KIND_THATCH_WALL && kind <= STRUCT_KIND_STONE_WALL)
         || (kind >= STRUCT_KIND_THATCH_DOORFRAME && kind <= STRUCT_KIND_STONE_DOORFRAME)
-    if !is_foundation && !is_wall { return aim }
-    let reach = if is_foundation { BUILD_FOUNDATION_SNAP_CM } else { BUILD_WALL_SNAP_CM }
+    let is_ceiling = kind >= STRUCT_KIND_THATCH_CEILING && kind <= STRUCT_KIND_STONE_CEILING
+    if !is_foundation && !is_wall && !is_ceiling { return aim }
+    let reach = if is_foundation || is_ceiling { BUILD_FOUNDATION_SNAP_CM } else { BUILD_WALL_SNAP_CM }
     let best_d2 = reach * reach
     let found = false
     let px = 0.0f32; let py = 0.0f32; let pz = 0.0f32; let pyaw = 0.0f32
@@ -83,6 +84,26 @@ pub fn snap_build_pose(structs: Map<u32, ReplicatedStructureState>, kind: u16, a
         }
     }
     if !found { return aim }
+    if is_ceiling {
+        // Snap ceiling centered directly above the foundation (wall height 250 uu) when within half a tile,
+        // or onto the adjacent 300 uu ceiling grid edge.
+        let ceil_z = if std.f32.abs(aim.z - (pz + 250.0f32)) <= 80.0f32 { pz + 250.0f32 } else { aim.z }
+        if best_d2 <= (BUILD_GRID_CM * 0.5f32) * (BUILD_GRID_CM * 0.5f32) {
+            return BuildPose { x: px, y: py, z: ceil_z, yaw_deg: pyaw, snapped: true }
+        }
+        let (clx, cly) = rotate_cm(aim.x - px, aim.y - py, -pyaw)
+        let cedge: u32 = if std.f32.abs(clx) >= std.f32.abs(cly) {
+            if clx >= 0.0f32 { 0u32 } else { 2u32 }
+        } else {
+            if cly >= 0.0f32 { 1u32 } else { 3u32 }
+        }
+        let (cox, coy): (f32, f32) = if cedge == 0u32 { (BUILD_GRID_CM, 0.0f32) }
+            else if cedge == 1u32 { (0.0f32, BUILD_GRID_CM) }
+            else if cedge == 2u32 { (-BUILD_GRID_CM, 0.0f32) }
+            else { (0.0f32, -BUILD_GRID_CM) }
+        let (cwx, cwy) = rotate_cm(cox, coy, pyaw)
+        return BuildPose { x: px + cwx, y: py + cwy, z: ceil_z, yaw_deg: pyaw, snapped: true }
+    }
     let (lx, ly) = rotate_cm(aim.x - px, aim.y - py, -pyaw)
     let edge: u32 = if std.f32.abs(lx) >= std.f32.abs(ly) {
         if lx >= 0.0f32 { 0u32 } else { 2u32 }
@@ -304,4 +325,24 @@ pub fn LiveUdpSession.send_place_item_rpc(
         std.sys.IoError { .. } => 0u64
     }
     sent > 0u64
+}
+
+test "snap_build_pose snaps ceilings above foundations and onto adjacent 300 uu grid edges" {
+    let structs: Map<u32, ReplicatedStructureState> = Map.new()
+    structs.insert(1u32, ReplicatedStructureState {
+        actor_guid: 1u32, inv_comp_guid: 0u32, structure_id: 1u32, kind: STRUCT_KIND_WOOD_FOUNDATION,
+        class_name: "WoodFloor_C", px: 1000.0f32, py: 2000.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
+        health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32,
+        is_door_open: false, is_activated: false, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let center = snap_build_pose(structs, STRUCT_KIND_WOOD_CEILING, BuildPose { x: 1005.0f32, y: 2005.0f32, z: 350.0f32, yaw_deg: 15.0f32, snapped: false })
+    assert center.snapped
+    assert std.f32.abs(center.x - 1000.0f32) < 0.5f32
+    assert std.f32.abs(center.y - 2000.0f32) < 0.5f32
+    assert std.f32.abs(center.z - 350.0f32) < 0.5f32
+    let edge = snap_build_pose(structs, STRUCT_KIND_WOOD_CEILING, BuildPose { x: 1280.0f32, y: 2010.0f32, z: 355.0f32, yaw_deg: 0.0f32, snapped: false })
+    assert edge.snapped
+    assert std.f32.abs(edge.x - 1300.0f32) < 0.5f32
+    assert std.f32.abs(edge.y - 2000.0f32) < 0.5f32
+    assert std.f32.abs(edge.z - 350.0f32) < 0.5f32
 }
