@@ -1,4 +1,5 @@
-/// Which dinos, structures and other survivors each client has a channel for. Stock looks spatialised
+/// Which dinos and other survivors each client has a channel for (`structure_relevancy.blood` has the
+/// structures). Stock looks spatialised
 /// actors up in an octree with a box around the viewer (`VIEW_HALF_SIZE_CM`); other actors are relevant
 /// inside their own `NetCullDistanceSquared`. It holds the channel a further `RelevantTimeout`, then closes it (the client destroys the actor) and spawns it again
 /// when the viewer comes back.
@@ -38,19 +39,19 @@ struct Waiting {
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::IsNetReady
-priv fn ArkServer.open_budget(srv: ArkServer, pi: u64) -> u64 {
+fn ArkServer.open_budget(srv: ArkServer, pi: u64) -> u64 {
     if srv.peers[pi].conn.queued_bunches_len() < NET_BACKLOG_BUNCHES { ACTOR_OPENS_PER_TICK } else { 0u64 }
 }
 
 /// @derived ShooterGameServer.pdb AActor::GetNetPriority (nearer actors first)
-priv fn nearest_first(mut waiting: Vec<Waiting>) {
+fn nearest_first(mut waiting: Vec<Waiting>) {
     waiting.sort_by { a, b =>
         if a.dist_sq < b.dist_sq { .Less } else if a.dist_sq > b.dist_sq { .Greater } else if a.index < b.index { .Less } else if a.index > b.index { .Greater } else { .Equal }
     }
 }
 
 /// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570)
-priv fn ArkServer.dist_sq_from(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f32) -> f32 {
+fn ArkServer.dist_sq_from(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f32) -> f32 {
     let dx = srv.actors.px[viewer] - x
     let dy = srv.actors.py[viewer] - y
     let dz = srv.actors.pz[viewer] - z
@@ -73,6 +74,7 @@ pub struct PeerView {
     /// What this client last got of each open dino's status component, by dino slot.
     pub dino_status: Vec<RepState>
     pub structure_seen: Vec<u64>
+    pub structure_sleep: StructureSleep
     pub pawns: Vec<SeenPawn>
     /// Other survivors' `ShooterPlayerState` channels; stock keeps player states always relevant.
     pub players: Vec<ActorChannel>
@@ -106,6 +108,7 @@ pub fn PeerView.new() -> PeerView {
         dino_seen: Vec.new<u64>(),
         dino_status: Vec.new<RepState>(),
         structure_seen: Vec.new<u64>(),
+        structure_sleep: StructureSleep.new(),
         pawns: Vec.new<SeenPawn>(),
         players: Vec.new<ActorChannel>(),
         sleepers: Vec.new<SeenSleeper>(),
@@ -135,17 +138,23 @@ pub fn NetConnection.channel_idle(conn: NetConnection, ch_index: u32) -> bool {
     true
 }
 
-/// A channel index no open or still-closing channel of this client holds.
-/// @derived ShooterGameServer.pdb UNetConnection::CreateChannel
+/// The lowest channel index no open or still-closing channel of this client holds.
+/// @derived ShooterGameServer.pdb UNetConnection::CreateChannel (0x025f61b0) first empty entry of Channels
 pub fn ArkServer.take_channel(mut srv: ArkServer, pi: u64) -> u32 {
+    let best: Option<u64> = .None
+    let lowest = srv.peers[pi].view.next_channel
     for i in 0..srv.peers[pi].view.free_channels.len() {
         let ch = srv.peers[pi].view.free_channels[i]
-        if srv.peers[pi].conn.channel_idle(ch) {
-            let last = srv.peers[pi].view.free_channels.len() - 1u64
-            srv.peers[pi].view.free_channels[i] = srv.peers[pi].view.free_channels[last]
-            let _ = srv.peers[pi].view.free_channels.pop() catch { std.NotFound { .. } => 0u32 }
-            return ch
+        if ch < lowest && srv.peers[pi].conn.channel_idle(ch) {
+            lowest = ch
+            best = .Some(i)
         }
+    }
+    if best is .Some(i) {
+        let last = srv.peers[pi].view.free_channels.len() - 1u64
+        srv.peers[pi].view.free_channels[i] = srv.peers[pi].view.free_channels[last]
+        let _ = srv.peers[pi].view.free_channels.pop() catch { std.NotFound { .. } => 0u32 }
+        return lowest
     }
     let ch = srv.peers[pi].view.next_channel
     srv.peers[pi].view.next_channel = ch + 1u32
@@ -509,90 +518,4 @@ pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
     for i in 0..now.len() {
         let _ = srv.open_dino_channel(pi, now[i])
     }
-}
-
-/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
-fn ArkServer.structure_in_view(srv: ArkServer, viewer: u64, si: u64) -> bool {
-    let st = srv.structures.structures[si]
-    let k = st.kind.to_u64()
-    let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
-    let range = if k < srv.structures.net_ranges.len() { srv.structures.net_ranges[k] } else { 0.0f32 }
-    let radius = if k < srv.structures.stasis_radii.len() { srv.structures.stasis_radii[k] } else { 0.0f32 }
-    in_view_box(from, Vec3.new(st.x, st.y, st.z - st.lift), stasis_extent(radius, st.yaw), range)
-}
-
-/// Gives every structure in range a channel and closes destroyed or long-gone ones; returns the
-/// slots opened now, which still need their spawn bunch.
-/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) RelevantTime
-pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<u64> {
-    let opened = Vec.new<u64>()
-    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return opened }
-    let n = srv.structures.structures.len()
-    let open = Vec.with_capacity<bool>(n)
-    for _ in 0..n { open.push(false) }
-    for k in 0..srv.peers[pi].structure_indices.len() {
-        let si = srv.peers[pi].structure_indices[k]
-        if si == NO_ACTOR { continue }
-        let gone = si >= n || srv.structures.structures[si].destroyed
-        if !gone && srv.structure_in_view(viewer, si) { srv.peers[pi].view.structure_seen[k] = srv.tick_count }
-        if gone || srv.tick_count >= srv.peers[pi].view.structure_seen[k] + RELEVANT_TIMEOUT_TICKS {
-            // Stock destroys the client's copy when a channel closes without dormancy.
-            let close = srv.peers[pi].structure_channels[k].build_close_bunch(false)
-            let ch = close.ch_index
-            let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
-            srv.peers[pi].view.free_channels.push(ch)
-            srv.peers[pi].structure_indices[k] = NO_ACTOR
-            srv.peers[pi].structure_guids[k] = NetworkGuid.invalid()
-        } else if si < n {
-            open[si] = true
-        }
-    }
-    let budget = srv.open_budget(pi)
-    if budget == 0u64 { return opened }
-    let waiting = Vec.new<Waiting>()
-    for si in 0..n {
-        if open[si] || srv.structures.structures[si].destroyed { continue }
-        let st = srv.structures.structures[si]
-        if !srv.structure_in_view(viewer, si) { continue }
-        waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, st.x, st.y, st.z), index: si })
-    }
-    nearest_first(mut waiting)
-    // Open floor structures before pieces placed on them so `PlacedOnFloorStructure` resolves to the spawned floor actor.
-    // @derived ShooterGameServer.pdb APrimalStructure::PlacedOnFloorStructure
-    let ordered = Vec.with_capacity<Waiting>(waiting.len())
-    for i in 0..waiting.len() {
-        if !srv.structures.structures[waiting[i].index].placed_on_floor_guid.is_valid() { ordered.push(waiting[i]) }
-    }
-    for i in 0..waiting.len() {
-        if srv.structures.structures[waiting[i].index].placed_on_floor_guid.is_valid() { ordered.push(waiting[i]) }
-    }
-    for i in 0..ordered.len() {
-        if i >= budget { break }
-        let si = ordered[i].index
-        let st = srv.structures.structures[si]
-        let slot = 0u64
-        while slot < srv.peers[pi].structure_indices.len() && srv.peers[pi].structure_indices[slot] != NO_ACTOR { slot += 1u64 }
-        let layout = if srv.peers[pi].blood_compat {
-            build_structure_rep_layout()
-        } else {
-            stock_layout_for(st.kind)
-        }
-        let ch = ActorChannel.new(srv.take_channel(pi), st.actor_guid, layout)
-        if !srv.peers[pi].blood_compat {
-            seed_structure_cdo(layout, st, mut ch.rep_state.values)
-        }
-        if slot == srv.peers[pi].structure_indices.len() {
-            srv.peers[pi].structure_channels.push(move ch)
-            srv.peers[pi].structure_indices.push(si)
-            srv.peers[pi].structure_guids.push(st.actor_guid)
-            srv.peers[pi].view.structure_seen.push(srv.tick_count)
-        } else {
-            srv.peers[pi].structure_channels[slot] = move ch
-            srv.peers[pi].structure_indices[slot] = si
-            srv.peers[pi].structure_guids[slot] = st.actor_guid
-            srv.peers[pi].view.structure_seen[slot] = srv.tick_count
-        }
-        opened.push(slot)
-    }
-    opened
 }
