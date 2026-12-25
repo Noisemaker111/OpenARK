@@ -675,7 +675,7 @@ export interface UpOpts {
   mods?: string;
   /** Env for the game process (payload switches such as ARK_*=0 for an A/B; never a code edit). */
   env?: Record<string, string>;
-  /** The whole client on Unreal's null renderer (`-arkheadless`): nothing is drawn and the GPU is untouched; server work needs no more. */
+  /** The whole client on Unreal's null renderer (`-arkheadless`, player hooks kept): nothing is drawn and the GPU is untouched; server work needs no more. */
   headless?: boolean;
 }
 
@@ -685,7 +685,7 @@ export interface UpOpts {
  * 13+ min inside MessageBoxExt and only a client restart recovered it, Dec 18). */
 export function launchArgsOf(o: UpOpts): string[] {
   if (o.mods && !o.map) throw new Error("--mods needs --map (a local listen world)");
-  return ["--unattended", ...(o.map ? ["--map", o.map] : []), ...(o.mods ? ["--mods", o.mods] : []), ...(o.headless ? ["--switches", "-arkheadless"] : [])];
+  return ["--unattended", ...(o.map ? ["--map", o.map] : []), ...(o.mods ? ["--mods", o.mods] : []), ...(o.headless ? ["--switches", "-arkheadless -arkplayerhooks"] : [])];
 }
 
 /** `K=V` pairs from repeated `--opt K=V` flags. */
