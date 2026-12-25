@@ -117,6 +117,14 @@ pub fn install() {
             _ => crate::log(&format!("headless: could not turn off {name}")),
         }
     }
+    // The inventory screen's preview scene captures its sky light, and this reads the
+    // filtered cube back to the CPU: the null renderer returns no pixels and the read
+    // asserts (ReflectionEnvironmentDiffuseIrradiance.cpp:370). Nothing is lit here.
+    let irradiance = "?ComputeDiffuseIrradiance@@YAXAEAVFRHICommandListImmediate@@W4Type@ERHIFeatureLevel@@V?$TRefCountPtr@VFRHITexture@@@@HPEAV?$TSHVectorRGB@$02@@@Z";
+    match s.rva(irradiance).map(|r| (base + r as usize) as *mut u8) {
+        Some(f) if unsafe { crate::ue::patch_bytes(f, &[0xc3]) } => {}
+        _ => crate::log("headless: could not skip ComputeDiffuseIrradiance"),
+    }
     // `-arkoffpc`: the VPS client (tools/bench/winclient.sh). It runs on the Goldberg
     // Steam emulator, whose workshop answers make `InstallSubscriptions` (Steam init, in
     // PreInit) walk items without end and allocate until killed (8 GB in 60 s,
