@@ -191,7 +191,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     // enable full cooked UMG HUD shaders when `--connect` or `--show-hud` is active (init_flags=0).
     let need_umg = cfg.show_hud || !cfg.connect_str.is_empty()
     let t_init0 = std.sys.Clock.now()
-    let init_rc = ArkWgpuHost.init_opts(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
+    let init_rc = init_gpu_renderer(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
     let t_init1 = std.sys.Clock.now()
     if init_rc != 0i32 {
         write_line("error: ark_wgpu_init_opts failed with code $init_rc")

@@ -1,0 +1,621 @@
+/// Pure-Blood UE 4.5 DXBC (Shader Model 4/5) container parser, signature decoder,
+/// SM4/SM5 operand decoder, and shader metadata inspector (`vs_5_0`, `ps_5_0`, `cs_5_0`).
+namespace blood_ark_client
+
+// ---- Operand component modes ----
+pub const DXBC_COMP_NONE: u32 = 0u32
+pub const DXBC_COMP_ONE: u32 = 1u32
+pub const DXBC_COMP_MASK: u32 = 2u32
+pub const DXBC_COMP_SWIZZLE: u32 = 3u32
+pub const DXBC_COMP_SELECT: u32 = 4u32
+
+// ---- Operand types ----
+pub const DXBC_OTY_TEMP: u32 = 0u32
+pub const DXBC_OTY_INPUT: u32 = 1u32
+pub const DXBC_OTY_OUTPUT: u32 = 2u32
+pub const DXBC_OTY_INDEXABLE_TEMP: u32 = 3u32
+pub const DXBC_OTY_IMM32: u32 = 4u32
+pub const DXBC_OTY_IMM64: u32 = 5u32
+pub const DXBC_OTY_SAMPLER: u32 = 6u32
+pub const DXBC_OTY_RESOURCE: u32 = 7u32
+pub const DXBC_OTY_CB: u32 = 8u32
+pub const DXBC_OTY_ICB: u32 = 9u32
+pub const DXBC_OTY_PRIM_ID: u32 = 11u32
+pub const DXBC_OTY_OUT_DEPTH: u32 = 12u32
+pub const DXBC_OTY_NULL: u32 = 13u32
+pub const DXBC_OTY_UAV: u32 = 30u32
+pub const DXBC_OTY_TGSM: u32 = 31u32
+pub const DXBC_OTY_THREAD_ID: u32 = 32u32
+pub const DXBC_OTY_THREAD_GROUP_ID: u32 = 33u32
+pub const DXBC_OTY_THREAD_ID_IN_GROUP: u32 = 34u32
+pub const DXBC_OTY_THREAD_ID_IN_GROUP_FLATTENED: u32 = 36u32
+pub const DXBC_OTY_OUT_DEPTH_GE: u32 = 38u32
+pub const DXBC_OTY_OUT_DEPTH_LE: u32 = 39u32
+
+// ---- Operand modifiers ----
+pub const DXBC_MOD_NONE: u8 = 0u8
+pub const DXBC_MOD_NEG: u8 = 1u8
+pub const DXBC_MOD_ABS: u8 = 2u8
+pub const DXBC_MOD_ABS_NEG: u8 = 3u8
+
+// ---- SM4/SM5 opcodes ----
+pub const DXBC_OP_ADD: u32 = 0u32
+pub const DXBC_OP_AND: u32 = 1u32
+pub const DXBC_OP_BREAK: u32 = 2u32
+pub const DXBC_OP_BREAKC: u32 = 3u32
+pub const DXBC_OP_CASE: u32 = 6u32
+pub const DXBC_OP_CONTINUE: u32 = 7u32
+pub const DXBC_OP_CONTINUEC: u32 = 8u32
+pub const DXBC_OP_DEFAULT: u32 = 10u32
+pub const DXBC_OP_DERIV_RTX: u32 = 11u32
+pub const DXBC_OP_DERIV_RTY: u32 = 12u32
+pub const DXBC_OP_DISCARD: u32 = 13u32
+pub const DXBC_OP_DIV: u32 = 14u32
+pub const DXBC_OP_DP2: u32 = 15u32
+pub const DXBC_OP_DP3: u32 = 16u32
+pub const DXBC_OP_DP4: u32 = 17u32
+pub const DXBC_OP_ELSE: u32 = 18u32
+pub const DXBC_OP_ENDIF: u32 = 21u32
+pub const DXBC_OP_ENDLOOP: u32 = 22u32
+pub const DXBC_OP_ENDSWITCH: u32 = 23u32
+pub const DXBC_OP_EQ: u32 = 24u32
+pub const DXBC_OP_EXP: u32 = 25u32
+pub const DXBC_OP_FRC: u32 = 26u32
+pub const DXBC_OP_FTOI: u32 = 27u32
+pub const DXBC_OP_FTOU: u32 = 28u32
+pub const DXBC_OP_GE: u32 = 29u32
+pub const DXBC_OP_IADD: u32 = 30u32
+pub const DXBC_OP_IF: u32 = 31u32
+pub const DXBC_OP_IEQ: u32 = 32u32
+pub const DXBC_OP_IGE: u32 = 33u32
+pub const DXBC_OP_ILT: u32 = 34u32
+pub const DXBC_OP_IMAD: u32 = 35u32
+pub const DXBC_OP_IMAX: u32 = 36u32
+pub const DXBC_OP_IMIN: u32 = 37u32
+pub const DXBC_OP_IMUL: u32 = 38u32
+pub const DXBC_OP_INE: u32 = 39u32
+pub const DXBC_OP_INEG: u32 = 40u32
+pub const DXBC_OP_ISHL: u32 = 41u32
+pub const DXBC_OP_ISHR: u32 = 42u32
+pub const DXBC_OP_ITOF: u32 = 43u32
+pub const DXBC_OP_LD: u32 = 45u32
+pub const DXBC_OP_LOG: u32 = 47u32
+pub const DXBC_OP_LOOP: u32 = 48u32
+pub const DXBC_OP_LT: u32 = 49u32
+pub const DXBC_OP_MAD: u32 = 50u32
+pub const DXBC_OP_MIN: u32 = 51u32
+pub const DXBC_OP_MAX: u32 = 52u32
+pub const DXBC_OP_CUSTOMDATA: u32 = 53u32
+pub const DXBC_OP_MOV: u32 = 54u32
+pub const DXBC_OP_MOVC: u32 = 55u32
+pub const DXBC_OP_MUL: u32 = 56u32
+pub const DXBC_OP_NE: u32 = 57u32
+pub const DXBC_OP_NOP: u32 = 58u32
+pub const DXBC_OP_NOT: u32 = 59u32
+pub const DXBC_OP_OR: u32 = 60u32
+pub const DXBC_OP_RESINFO: u32 = 61u32
+pub const DXBC_OP_RET: u32 = 62u32
+pub const DXBC_OP_RETC: u32 = 63u32
+pub const DXBC_OP_ROUND_NE: u32 = 64u32
+pub const DXBC_OP_ROUND_NI: u32 = 65u32
+pub const DXBC_OP_ROUND_PI: u32 = 66u32
+pub const DXBC_OP_ROUND_Z: u32 = 67u32
+pub const DXBC_OP_RSQ: u32 = 68u32
+pub const DXBC_OP_SAMPLE: u32 = 69u32
+pub const DXBC_OP_SAMPLE_C: u32 = 70u32
+pub const DXBC_OP_SAMPLE_C_LZ: u32 = 71u32
+pub const DXBC_OP_SAMPLE_L: u32 = 72u32
+pub const DXBC_OP_SAMPLE_B: u32 = 74u32
+pub const DXBC_OP_SQRT: u32 = 75u32
+pub const DXBC_OP_SWITCH: u32 = 76u32
+pub const DXBC_OP_SINCOS: u32 = 77u32
+pub const DXBC_OP_ULT: u32 = 79u32
+pub const DXBC_OP_UGE: u32 = 80u32
+pub const DXBC_OP_UMAD: u32 = 82u32
+pub const DXBC_OP_UMAX: u32 = 83u32
+pub const DXBC_OP_UMIN: u32 = 84u32
+pub const DXBC_OP_USHR: u32 = 85u32
+pub const DXBC_OP_UTOF: u32 = 86u32
+pub const DXBC_OP_XOR: u32 = 87u32
+pub const DXBC_OP_DCL_RESOURCE: u32 = 88u32
+pub const DXBC_OP_DCL_CB: u32 = 89u32
+pub const DXBC_OP_DCL_SAMPLER: u32 = 90u32
+pub const DXBC_OP_DCL_TEMPS: u32 = 104u32
+pub const DXBC_OP_DCL_INDEXABLE_TEMP: u32 = 105u32
+pub const DXBC_OP_GATHER4: u32 = 109u32
+pub const DXBC_OP_DERIV_RTX_COARSE: u32 = 122u32
+pub const DXBC_OP_DERIV_RTX_FINE: u32 = 123u32
+pub const DXBC_OP_DERIV_RTY_COARSE: u32 = 124u32
+pub const DXBC_OP_DERIV_RTY_FINE: u32 = 125u32
+pub const DXBC_OP_RCP: u32 = 129u32
+pub const DXBC_OP_BFI: u32 = 140u32
+pub const DXBC_OP_DCL_THREAD_GROUP: u32 = 155u32
+pub const DXBC_OP_DCL_UAV_TYPED: u32 = 156u32
+pub const DXBC_OP_DCL_TGSM_STRUCTURED: u32 = 160u32
+pub const DXBC_OP_STORE_UAV_TYPED: u32 = 164u32
+pub const DXBC_OP_LD_STRUCTURED: u32 = 167u32
+pub const DXBC_OP_STORE_STRUCTURED: u32 = 168u32
+pub const DXBC_OP_SYNC: u32 = 190u32
+
+pub struct DxbcBindMap {
+    pub cb_group: u32
+    pub cb_binding_base: u32
+    pub tex_group: u32
+    pub tex_binding_base: u32
+    pub samp_group: u32
+    pub samp_binding_base: u32
+    pub entry_name: str
+    pub use_explicit_bindings: bool
+    pub preserve_cb_layout: bool
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn DxbcBindMap.default_map() -> DxbcBindMap {
+    DxbcBindMap {
+        cb_group: 0u32,
+        cb_binding_base: 0u32,
+        tex_group: 0u32,
+        tex_binding_base: 32u32,
+        samp_group: 0u32,
+        samp_binding_base: 16u32,
+        entry_name: "dxbc_main",
+        use_explicit_bindings: false,
+        preserve_cb_layout: true,
+    }
+}
+
+pub struct DxbcInfo {
+    pub stage: u32
+    pub major: u32
+    pub minor: u32
+    pub num_instrs: u32
+    pub num_temps: u32
+    pub cb_mask: u32
+    pub tex_mask: u64
+    pub samp_mask: u32
+    pub cb_sizes: Vec<u32>
+    pub in_count: u32
+    pub out_count: u32
+    pub dxbc_bytes: u32
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn DxbcInfo.empty() -> DxbcInfo {
+    DxbcInfo {
+        stage: 0u32,
+        major: 0u32,
+        minor: 0u32,
+        num_instrs: 0u32,
+        num_temps: 0u32,
+        cb_mask: 0u32,
+        tex_mask: 0u64,
+        samp_mask: 0u32,
+        cb_sizes: Vec.filled(16u64, 0u32),
+        in_count: 0u32,
+        out_count: 0u32,
+        dxbc_bytes: 0u32,
+    }
+}
+
+pub struct DxbcSigElem {
+    pub name: str
+    pub sem_idx: u32
+    pub sys_val: u32
+    pub comp_type: u32
+    pub reg: u32
+    pub mask: u8
+    pub rw_mask: u8
+}
+
+@derive(Copy)
+pub struct DxbcIndex {
+    pub rep: u32
+    pub imm: u32
+    pub has_rel: bool
+    pub rel_ty: u32
+    pub rel_reg: u32
+    pub rel_sel: u8
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn DxbcIndex.zero() -> DxbcIndex {
+    DxbcIndex { rep: 0u32, imm: 0u32, has_rel: false, rel_ty: 0u32, rel_reg: 0u32, rel_sel: 0u8 }
+}
+
+@derive(Copy)
+pub struct DxbcOp {
+    pub ty: u32
+    pub comp_kind: u32
+    pub mask: u8
+    pub swiz0: u8
+    pub swiz1: u8
+    pub swiz2: u8
+    pub swiz3: u8
+    pub sel: u8
+    pub mod_bits: u8
+    pub n_imm: u32
+    pub imm0: u32
+    pub imm1: u32
+    pub imm2: u32
+    pub imm3: u32
+    pub n_idx: u32
+    pub idx0: DxbcIndex
+    pub idx1: DxbcIndex
+    pub idx2: DxbcIndex
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn DxbcOp.zero() -> DxbcOp {
+    let z = DxbcIndex.zero()
+    DxbcOp {
+        ty: 0u32,
+        comp_kind: 0u32,
+        mask: 0u8,
+        swiz0: 0u8,
+        swiz1: 0u8,
+        swiz2: 0u8,
+        swiz3: 0u8,
+        sel: 0u8,
+        mod_bits: 0u8,
+        n_imm: 0u32,
+        imm0: 0u32,
+        imm1: 0u32,
+        imm2: 0u32,
+        imm3: 0u32,
+        n_idx: 0u32,
+        idx0: z,
+        idx1: z,
+        idx2: z,
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_op_swiz(op: DxbcOp, lane: u32) -> u8 {
+    match lane {
+        0u32 => op.swiz0
+        1u32 => op.swiz1
+        2u32 => op.swiz2
+        _ => op.swiz3
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_op_imm(op: DxbcOp, lane: u32) -> u32 {
+    match lane {
+        0u32 => op.imm0
+        1u32 => op.imm1
+        2u32 => op.imm2
+        _ => op.imm3
+    }
+}
+
+pub struct DxbcCsState {
+    pub tg_x: u32
+    pub tg_y: u32
+    pub tg_z: u32
+    pub uav_mask: u32
+    pub tgsm_stride: Vec<u32>
+    pub tgsm_count: Vec<u32>
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn DxbcCsState.empty() -> DxbcCsState {
+    DxbcCsState {
+        tg_x: 0u32,
+        tg_y: 0u32,
+        tg_z: 0u32,
+        uav_mask: 0u32,
+        tgsm_stride: Vec.filled(8u64, 0u32),
+        tgsm_count: Vec.filled(8u64, 0u32),
+    }
+}
+
+/// Returns `Some(total_bytes)` if `buf[off..]` begins with a valid DXBC container header.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_container_len_at(buf: [u8], off: u64) -> Option<u64> {
+    if off + 32u64 > buf.len() { return .None }
+    if buf[off] != 68u8 || buf[off + 1u64] != 88u8 || buf[off + 2u64] != 66u8 || buf[off + 3u64] != 67u8 {
+        return .None
+    }
+    if std.bytes.load_u32_le(buf, off + 20u64) != 1u32 { return .None }
+    let total = std.bytes.load_u32_le(buf, off + 24u64).to_u64()
+    if total < 32u64 || off + total > buf.len() { return .None }
+    .Some(total)
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_container_len(buf: [u8]) -> Option<u64> {
+    dxbc_container_len_at(buf, 0u64)
+}
+
+/// Finds a 4CC chunk inside a DXBC container slice, returning `(payload_offset, payload_size)`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_find_chunk(dxbc: [u8], c0: u8, c1: u8, c2: u8, c3: u8) -> Option<(u64, u64)> {
+    if dxbc.len() < 32u64 { return .None }
+    let n_raw = std.bytes.load_u32_le(dxbc, 28u64)
+    let n = if n_raw > 64u32 { 64u64 } else { n_raw.to_u64() }
+    if 32u64 + n * 4u64 > dxbc.len() { return .None }
+    for i in 0..n {
+        let off = std.bytes.load_u32_le(dxbc, 32u64 + i * 4u64).to_u64()
+        if off + 8u64 > dxbc.len() { return .None }
+        if dxbc[off] == c0 && dxbc[off + 1u64] == c1 && dxbc[off + 2u64] == c2 && dxbc[off + 3u64] == c3 {
+            let sz = std.bytes.load_u32_le(dxbc, off + 4u64).to_u64()
+            if off + 8u64 + sz > dxbc.len() { return .None }
+            return .Some((off + 8u64, sz))
+        }
+    }
+    .None
+}
+
+/// Parses an `ISGN` or `OSGN` signature chunk into `DxbcSigElem` entries.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_parse_sig(dxbc: [u8], chunk_off: u64, chunk_len: u64) -> Vec<DxbcSigElem> {
+    let out: Vec<DxbcSigElem> = []
+    if chunk_len < 8u64 || chunk_off + chunk_len > dxbc.len() { return out }
+    let cnt_raw = std.bytes.load_u32_le(dxbc, chunk_off)
+    let cnt = if cnt_raw > 32u32 { 32u64 } else { cnt_raw.to_u64() }
+    if 8u64 + cnt * 24u64 > chunk_len { return out }
+    for i in 0..cnt {
+        let e = chunk_off + 8u64 + i * 24u64
+        let noff = std.bytes.load_u32_le(dxbc, e).to_u64()
+        let name_b = std.bytes.Bytes.new()
+        if noff < chunk_len {
+            let k = 0u64
+            while noff + k < chunk_len && k < 47u64 {
+                let b = dxbc[chunk_off + noff + k]
+                if b == 0u8 { break }
+                name_b.push_byte(b)
+                k += 1u64
+            }
+        }
+        let name = try { name_b.to_str()? } catch { std.Malformed { .. } => "" }
+        let sem_idx = std.bytes.load_u32_le(dxbc, e + 4u64)
+        let sys_val = std.bytes.load_u32_le(dxbc, e + 8u64)
+        let comp_type = std.bytes.load_u32_le(dxbc, e + 12u64)
+        let reg = std.bytes.load_u32_le(dxbc, e + 16u64)
+        let mask = dxbc[e + 20u64]
+        let rw_mask = dxbc[e + 21u64]
+        if reg > 31u32 {
+            sys_val = std.bytes.load_u32_le(dxbc, e + 4u64)
+            comp_type = std.bytes.load_u32_le(dxbc, e + 8u64)
+            reg = std.bytes.load_u32_le(dxbc, e + 12u64)
+        }
+        out.push(DxbcSigElem { name, sem_idx, sys_val, comp_type, reg, mask, rw_mask })
+    }
+    out
+}
+
+/// Decodes one SM4/SM5 operand from `words[base + at .. base + ilen]`, advancing `at`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_decode_operand(words: [u32], base: u64, ilen: u64, mut at: u64) -> Option<DxbcOp> {
+    if at >= ilen || base + at >= words.len() { return .None }
+    let op = DxbcOp.zero()
+    let tok = words[base + at]
+    at += 1u64
+    let nc = tok & 3u32
+    if nc == 0u32 {
+        op.comp_kind = DXBC_COMP_NONE
+    } else if nc == 1u32 {
+        op.comp_kind = DXBC_COMP_ONE
+        op.mask = 1u8
+    } else if nc == 2u32 {
+        let mode = (tok >> 2u32) & 3u32
+        if mode == 0u32 {
+            op.comp_kind = DXBC_COMP_MASK
+            op.mask = ((tok >> 4u32) & 0xfu32).to_u8()
+        } else if mode == 1u32 {
+            op.comp_kind = DXBC_COMP_SWIZZLE
+            op.swiz0 = ((tok >> 4u32) & 3u32).to_u8()
+            op.swiz1 = ((tok >> 6u32) & 3u32).to_u8()
+            op.swiz2 = ((tok >> 8u32) & 3u32).to_u8()
+            op.swiz3 = ((tok >> 10u32) & 3u32).to_u8()
+        } else if mode == 2u32 {
+            op.comp_kind = DXBC_COMP_SELECT
+            op.sel = ((tok >> 4u32) & 3u32).to_u8()
+        } else {
+            return .None
+        }
+    } else {
+        return .None
+    }
+    op.ty = (tok >> 12u32) & 0xffu32
+    let dims = (tok >> 20u32) & 3u32
+    let ext = (tok >> 31u32) & 1u32
+    while ext != 0u32 {
+        if at >= ilen || base + at >= words.len() { return .None }
+        let e = words[base + at]
+        at += 1u64
+        if (e & 0x3fu32) == 1u32 {
+            op.mod_bits = ((e >> 6u32) & 0xffu32).to_u8()
+        }
+        ext = (e >> 31u32) & 1u32
+    }
+    if op.ty == DXBC_OTY_IMM32 || op.ty == DXBC_OTY_IMM64 {
+        let n_comp = if op.comp_kind == DXBC_COMP_ONE { 1u64 } else { 4u64 }
+        let n_words = if op.ty == DXBC_OTY_IMM64 { n_comp * 2u64 } else { n_comp }
+        if at + n_words > ilen || base + at + n_words > words.len() { return .None }
+        op.n_imm = if n_words > 4u64 { 4u32 } else { n_words.to_u32() }
+        for i in 0..n_words {
+            let v = words[base + at]
+            at += 1u64
+            if i == 0u64 { op.imm0 = v }
+            else if i == 1u64 { op.imm1 = v }
+            else if i == 2u64 { op.imm2 = v }
+            else if i == 3u64 { op.imm3 = v }
+        }
+    }
+    op.n_idx = if dims > 3u32 { 3u32 } else { dims }
+    for d in 0..dims.to_u64() {
+        let rep = (tok >> (22u32 + 3u32 * d.to_u32())) & 7u32
+        let di = DxbcIndex.zero()
+        di.rep = rep
+        if rep == 0u32 {
+            if at >= ilen || base + at >= words.len() { return .None }
+            di.imm = words[base + at]
+            at += 1u64
+        } else if rep == 1u32 {
+            if at + 2u64 > ilen || base + at + 2u64 > words.len() { return .None }
+            let hi = words[base + at]
+            let lo = words[base + at + 1u64]
+            at += 2u64
+            if hi != 0u32 { return .None }
+            di.imm = lo
+            di.rep = 0u32
+        } else if rep == 2u32 || rep == 3u32 {
+            if rep == 3u32 {
+                if at >= ilen || base + at >= words.len() { return .None }
+                di.imm = words[base + at]
+                at += 1u64
+            }
+            let .Some(rel) = dxbc_decode_operand(words, base, ilen, mut at) else { return .None }
+            di.has_rel = true
+            di.rel_ty = rel.ty
+            di.rel_reg = if rel.n_idx > 0u32 { rel.idx0.imm } else { 0u32 }
+            di.rel_sel = if rel.comp_kind == DXBC_COMP_SELECT {
+                rel.sel
+            } else if rel.comp_kind == DXBC_COMP_SWIZZLE {
+                rel.swiz0
+            } else {
+                0u8
+            }
+        } else {
+            return .None
+        }
+        if d == 0u64 { op.idx0 = di }
+        else if d == 1u64 { op.idx1 = di }
+        else if d == 2u64 { op.idx2 = di }
+    }
+    .Some(op)
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_is_decl_op(op: u32) -> bool {
+    (op >= 88u32 && op <= 106u32) || (op >= 143u32 && op <= 162u32) || op == 206u32
+}
+
+/// Loads the `u32` token stream from a `SHEX` or `SHDR` chunk payload (`sh_off + 8..`).
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_load_tokens(dxbc: [u8], sh_off: u64, sh_sz: u64) -> Vec<u32> {
+    if sh_sz < 8u64 || sh_off + sh_sz > dxbc.len() { return [] }
+    let nwords_raw = std.bytes.load_u32_le(dxbc, sh_off + 4u64).to_u64()
+    let max_words = sh_sz / 4u64
+    let nwords = if nwords_raw > max_words { max_words } else { nwords_raw }
+    let tlen = if nwords > 2u64 { nwords - 2u64 } else { 0u64 }
+    let out = Vec.with_capacity<u32>(tlen)
+    for i in 0..tlen {
+        out.push(std.bytes.load_u32_le(dxbc, sh_off + 8u64 + i * 4u64))
+    }
+    out
+}
+
+/// Inspects a DXBC container and returns its stage, version, resource masks, and counts.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_inspect(dxbc: [u8]) -> Option<DxbcInfo> {
+    let .Some(total) = dxbc_container_len(dxbc) else { return .None }
+    let slice = dxbc[0u64..total]
+    let info = DxbcInfo.empty()
+    info.dxbc_bytes = total.to_u32()
+
+    let sh_opt = dxbc_find_chunk(slice, 83u8, 72u8, 69u8, 88u8) // SHEX
+    let sh_loc = match sh_opt {
+        .Some(v) => v
+        .None => {
+            let .Some(v2) = dxbc_find_chunk(slice, 83u8, 72u8, 68u8, 82u8) else { return .None } // SHDR
+            v2
+        }
+    }
+    let sh_off = sh_loc.0
+    let sh_sz = sh_loc.1
+    if sh_sz < 8u64 { return .None }
+    let ver = std.bytes.load_u32_le(slice, sh_off)
+    info.stage = (ver >> 16u32) & 0xffffu32
+    info.major = (ver >> 4u32) & 0xfu32
+    info.minor = ver & 0xfu32
+
+    if dxbc_find_chunk(slice, 73u8, 83u8, 71u8, 78u8) is .Some(is_loc) { // ISGN
+        info.in_count = dxbc_parse_sig(slice, is_loc.0, is_loc.1).len().to_u32()
+    }
+    if dxbc_find_chunk(slice, 79u8, 83u8, 71u8, 78u8) is .Some(os_loc) { // OSGN
+        info.out_count = dxbc_parse_sig(slice, os_loc.0, os_loc.1).len().to_u32()
+    }
+
+    let toks = dxbc_load_tokens(slice, sh_off, sh_sz)
+    let tv = toks.view_of()
+    let tlen = tv.len()
+    let pos = 0u64
+    while pos < tlen {
+        let tok = tv[pos]
+        let op = tok & 0x7ffu32
+        if op == DXBC_OP_CUSTOMDATA {
+            if pos + 1u64 >= tlen { break }
+            let clen = tv[pos + 1u64].to_u64()
+            if clen == 0u64 || pos + clen > tlen { break }
+            pos += clen
+            continue
+        }
+        let ilen = ((tok >> 24u32) & 0x7fu32).to_u64()
+        if ilen == 0u64 || pos + ilen > tlen { break }
+        if op == DXBC_OP_DCL_CB && ilen >= 4u64 {
+            let at = 1u64
+            if dxbc_decode_operand(tv, pos, ilen, mut at) is .Some(d) {
+                if d.n_idx >= 1u32 {
+                    let slot = d.idx0.imm
+                    let sz = if d.n_idx >= 2u32 { d.idx1.imm } else { 16u32 }
+                    if slot < 16u32 {
+                        info.cb_mask = info.cb_mask | (1u32 << slot)
+                        info.cb_sizes[slot.to_u64()] = sz
+                    }
+                }
+            }
+        } else if op == DXBC_OP_DCL_RESOURCE && ilen >= 3u64 {
+            let at = 1u64
+            if dxbc_decode_operand(tv, pos, ilen, mut at) is .Some(d) {
+                if d.n_idx >= 1u32 && d.idx0.imm < 64u32 {
+                    info.tex_mask = info.tex_mask | (1u64 << d.idx0.imm.to_u64())
+                }
+            }
+        } else if op == DXBC_OP_DCL_SAMPLER && ilen >= 3u64 {
+            let at = 1u64
+            if dxbc_decode_operand(tv, pos, ilen, mut at) is .Some(d) {
+                if d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
+                    info.samp_mask = info.samp_mask | (1u32 << d.idx0.imm)
+                }
+            }
+        } else if op == DXBC_OP_DCL_TEMPS && ilen >= 2u64 {
+            info.num_temps = tv[pos + 1u64]
+        } else if !dxbc_is_decl_op(op) && op != DXBC_OP_NOP {
+            info.num_instrs += 1u32
+        }
+        pos += ilen
+    }
+    .Some(info)
+}
+
+/// Pre-scans SM5 compute shader declarations (`dcl_thread_group`, `dcl_uav_typed`, `dcl_tgsm_structured`).
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_cs_prescan_decl(mut cs: DxbcCsState, words: [u32], pos: u64, ilen: u64, op: u32) {
+    if op == DXBC_OP_DCL_THREAD_GROUP && ilen >= 4u64 {
+        let tx = words[pos + 1u64]
+        let ty = words[pos + 2u64]
+        let tz = words[pos + 3u64]
+        cs.tg_x = if tx != 0u32 { tx } else { 1u32 }
+        cs.tg_y = if ty != 0u32 { ty } else { 1u32 }
+        cs.tg_z = if tz != 0u32 { tz } else { 1u32 }
+    } else if op == DXBC_OP_DCL_UAV_TYPED && ilen >= 3u64 {
+        let at = 1u64
+        if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
+            if d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
+                cs.uav_mask = cs.uav_mask | (1u32 << d.idx0.imm)
+            }
+        }
+    } else if op == DXBC_OP_DCL_TGSM_STRUCTURED && ilen >= 5u64 {
+        let at = 1u64
+        if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
+            if d.n_idx >= 1u32 && d.idx0.imm < 8u32 && at + 1u64 < ilen {
+                let slot = d.idx0.imm.to_u64()
+                cs.tgsm_stride[slot] = words[pos + at]
+                cs.tgsm_count[slot] = words[pos + at + 1u64]
+            }
+        }
+    }
+}

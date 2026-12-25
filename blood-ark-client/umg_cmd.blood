@@ -29,7 +29,7 @@ priv fn cmd_render_umg(
         write_line("error: GpuBookkeeper init failed for ${width}x${height}")
         return 2u8
     }
-    let init_rc = ArkWgpuHost.init(width, height)
+    let init_rc = init_gpu_renderer(width, height, 0u32)
     if init_rc != 0i32 {
         write_line("error: ark_wgpu_init failed with code $init_rc")
         return 3u8

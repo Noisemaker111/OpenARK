@@ -407,7 +407,7 @@ priv fn cmd_showcase(
     eye: math.Vec3,
     target: math.Vec3,
     props: Vec<ShowcaseProp>,
-) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
     if props.is_empty() {
         write_line("error: showcase requires at least one --prop")
         return 2u8
@@ -417,7 +417,7 @@ priv fn cmd_showcase(
         write_line("error: GpuBookkeeper init failed for ${width}x${height}")
         return 2u8
     }
-    let init_rc = ArkWgpuHost.init(width, height)
+    let init_rc = init_gpu_renderer(width, height, 0u32)
     if init_rc != 0i32 {
         write_line("error: ark_wgpu_init(${width}x${height}) failed with code $init_rc")
         return 3u8
@@ -1353,7 +1353,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
         return 2u8
     }
-    let init_rc = ArkWgpuHost.init(cfg.width, cfg.height)
+    let init_rc = init_gpu_renderer(cfg.width, cfg.height, 0u32)
     if init_rc != 0i32 {
         write_line("error: ark_wgpu_init failed with code $init_rc")
         return 3u8
@@ -2476,7 +2476,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 }
 
 
-/// CLI entrypoint for `blood-ark-client` (`render-umg`, `island`, `audio-check`, live client).
 /// @derived FEngineLoop::Init / UGameEngine::Init (ShooterGame.pdb)
 pub fn main() -> u8 {
     provide { std.sys.Host, ArkWgpuHost, ArkWin32Host, ArkAudioHost } {

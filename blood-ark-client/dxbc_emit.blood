@@ -1,0 +1,1278 @@
+/// Pure-Blood UE 4.5 DXBC (SM4/SM5) -> WGSL emitter supporting `vs_5_0`, `ps_5_0`, and `cs_5_0`
+/// (including compute TGSM `var<workgroup>`, `workgroupBarrier`, storage UAV `textureStore`,
+/// `switch`/`case`/`default`, `gather4` with signed immediate texel offsets, and `SV_IsFrontFace`).
+namespace blood_ark_client
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_ch_of(c: u32) -> str {
+    match c & 3u32 {
+        0u32 => "x"
+        1u32 => "y"
+        2u32 => "z"
+        _ => "w"
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_mask_count(mask: u8) -> u32 {
+    let n = 0u32
+    for i in 0..4u32 {
+        if (mask & (1u8 << i.to_u8())) != 0u8 { n += 1u32 }
+    }
+    if n != 0u32 { n } else { 4u32 }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_push_mask_suffix(mut sb: std.bytes.Bytes, mask: u8) {
+    if mask == 0u8 { return }
+    sb.push_byte(46u8) // '.'
+    for i in 0..4u32 {
+        if (mask & (1u8 << i.to_u8())) != 0u8 {
+            sb.push_str(dxbc_ch_of(i))
+        }
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_push_swiz_for_mask(mut sb: std.bytes.Bytes, op: DxbcOp, dst_mask: u8) {
+    sb.push_byte(46u8) // '.'
+    for i in 0..4u32 {
+        if (dst_mask & (1u8 << i.to_u8())) == 0u8 { continue }
+        let c = if op.comp_kind == DXBC_COMP_SWIZZLE {
+            dxbc_op_swiz(op, i).to_u32()
+        } else if op.comp_kind == DXBC_COMP_SELECT {
+            op.sel.to_u32()
+        } else if op.comp_kind == DXBC_COMP_ONE {
+            0u32
+        } else {
+            i
+        }
+        sb.push_str(dxbc_ch_of(c))
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_f32_lit(mut sb: std.bytes.Bytes, bits: u32) {
+    let f = std.f32.from_bits(bits)
+    if std.f32.is_nan(f) {
+        sb.push_str("0.0")
+        return
+    }
+    if f > 3.4e38f32 {
+        sb.push_str("3.4e38")
+        return
+    }
+    if f < -3.4e38f32 {
+        sb.push_str("-3.4e38")
+        return
+    }
+    let s = std.text.show(f)
+    sb.push_str(s)
+    if !s.contains(".") && !s.contains("e") && !s.contains("E") {
+        sb.push_str(".0")
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_index_expr(mut sb: std.bytes.Bytes, ix: DxbcIndex) {
+    if !ix.has_rel {
+        sb.push_u64(ix.imm.to_u64())
+        sb.push_byte(117u8) // 'u'
+        return
+    }
+    let base = if ix.rel_ty == DXBC_OTY_INPUT { "v_in" } else { "r" }
+    sb.push_str("(bitcast<u32>(")
+    sb.push_str(base)
+    sb.push_u64(ix.rel_reg.to_u64())
+    sb.push_byte(46u8)
+    sb.push_str(dxbc_ch_of(ix.rel_sel.to_u32()))
+    sb.push_str(") + ")
+    sb.push_u64(ix.imm.to_u64())
+    sb.push_str("u)")
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_first_lane(mask: u8) -> u32 {
+    for i in 0..4u32 {
+        if (mask & (1u8 << i.to_u8())) != 0u8 { return i }
+    }
+    0u32
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_push_i32_lit(mut sb: std.bytes.Bytes, bits: u32) {
+    let v = bits.to_i32()
+    sb.push_i64(v.to_i64())
+    sb.push_byte(105u8) // 'i'
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_push_u32_lit(mut sb: std.bytes.Bytes, bits: u32) {
+    sb.push_u64(bits.to_u64())
+    sb.push_byte(117u8) // 'u'
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_vec_ctor_f(mut sb: std.bytes.Bytes, op: DxbcOp, dst_mask: u8, as_int: bool, as_uint: bool) {
+    let nc = dxbc_mask_count(dst_mask)
+    if as_int || as_uint {
+        let ct = if as_int { "i32" } else { "u32" }
+        if op.ty == DXBC_OTY_IMM32 {
+            if nc == 1u32 {
+                let i0 = dxbc_first_lane(dst_mask)
+                let val = if op.comp_kind == DXBC_COMP_ONE { op.imm0 } else { dxbc_op_imm(op, i0) }
+                if as_int { dxbc_push_i32_lit(mut sb, val) } else { dxbc_push_u32_lit(mut sb, val) }
+            } else {
+                sb.push_str("vec")
+                sb.push_u64(nc.to_u64())
+                sb.push_str("<")
+                sb.push_str(ct)
+                sb.push_str(">(")
+                let first = true
+                for i in 0..4u32 {
+                    if (dst_mask & (1u8 << i.to_u8())) == 0u8 { continue }
+                    if !first { sb.push_str(", ") }
+                    first = false
+                    let val = if op.comp_kind == DXBC_COMP_ONE { op.imm0 } else { dxbc_op_imm(op, i) }
+                    if as_int { dxbc_push_i32_lit(mut sb, val) } else { dxbc_push_u32_lit(mut sb, val) }
+                }
+                sb.push_str(")")
+            }
+            return
+        }
+        if nc == 1u32 {
+            sb.push_str("bitcast<")
+            sb.push_str(ct)
+            sb.push_str(">(")
+        } else {
+            sb.push_str("bitcast<vec")
+            sb.push_u64(nc.to_u64())
+            sb.push_str("<")
+            sb.push_str(ct)
+            sb.push_str(">>(")
+        }
+        let raw = op
+        raw.mod_bits = DXBC_MOD_NONE
+        dxbc_emit_vec_ctor_f(mut sb, raw, dst_mask, false, false)
+        sb.push_str(")")
+        return
+    }
+
+    let wrap_neg = op.mod_bits == DXBC_MOD_NEG || op.mod_bits == DXBC_MOD_ABS_NEG
+    let wrap_abs = op.mod_bits == DXBC_MOD_ABS || op.mod_bits == DXBC_MOD_ABS_NEG
+    if wrap_neg { sb.push_str("(-") }
+    if wrap_abs { sb.push_str("abs(") }
+
+    if op.ty == DXBC_OTY_TEMP {
+        sb.push_str("r")
+        sb.push_u64(op.idx0.imm.to_u64())
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_INPUT {
+        sb.push_str("v_in")
+        sb.push_u64(op.idx0.imm.to_u64())
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_OUTPUT {
+        sb.push_str("v_out")
+        sb.push_u64(op.idx0.imm.to_u64())
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_CB {
+        sb.push_str("cb")
+        sb.push_u64(op.idx0.imm.to_u64())
+        sb.push_str("[")
+        dxbc_emit_index_expr(mut sb, op.idx1)
+        sb.push_str("]")
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_IMM32 {
+        if nc == 1u32 {
+            let i0 = dxbc_first_lane(dst_mask)
+            let val = if op.comp_kind == DXBC_COMP_ONE { op.imm0 } else { dxbc_op_imm(op, i0) }
+            dxbc_emit_f32_lit(mut sb, val)
+        } else {
+            sb.push_str("vec")
+            sb.push_u64(nc.to_u64())
+            sb.push_str("<f32>(")
+            let first = true
+            for i in 0..4u32 {
+                if (dst_mask & (1u8 << i.to_u8())) == 0u8 { continue }
+                if !first { sb.push_str(", ") }
+                first = false
+                let val = if op.comp_kind == DXBC_COMP_ONE { op.imm0 } else { dxbc_op_imm(op, i) }
+                dxbc_emit_f32_lit(mut sb, val)
+            }
+            sb.push_str(")")
+        }
+    } else if op.ty == DXBC_OTY_INDEXABLE_TEMP {
+        sb.push_str("x")
+        sb.push_u64(op.idx0.imm.to_u64())
+        sb.push_str("[")
+        dxbc_emit_index_expr(mut sb, op.idx1)
+        sb.push_str("]")
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_OUT_DEPTH {
+        sb.push_str("out_depth")
+    } else if op.ty == DXBC_OTY_THREAD_ID {
+        sb.push_str("v_cs_tid")
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_THREAD_GROUP_ID {
+        sb.push_str("v_cs_gid")
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_THREAD_ID_IN_GROUP {
+        sb.push_str("v_cs_lid")
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else if op.ty == DXBC_OTY_THREAD_ID_IN_GROUP_FLATTENED {
+        sb.push_str("v_cs_flat")
+        dxbc_push_swiz_for_mask(mut sb, op, dst_mask)
+    } else {
+        if nc == 1u32 { sb.push_str("0.0") }
+        else if nc == 2u32 { sb.push_str("vec2<f32>(0.0)") }
+        else if nc == 3u32 { sb.push_str("vec3<f32>(0.0)") }
+        else { sb.push_str("vec4<f32>(0.0)") }
+    }
+
+    if wrap_abs { sb.push_str(")") }
+    if wrap_neg { sb.push_str(")") }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_is_depth_out(dst: DxbcOp) -> bool {
+    dst.ty == DXBC_OTY_OUT_DEPTH || dst.ty == DXBC_OTY_OUT_DEPTH_GE || dst.ty == DXBC_OTY_OUT_DEPTH_LE
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_dst_mask_of(dst: DxbcOp) -> u8 {
+    if dxbc_is_depth_out(dst) { return 1u8 }
+    if dst.comp_kind == DXBC_COMP_MASK && dst.mask != 0u8 { return dst.mask }
+    if dst.comp_kind == DXBC_COMP_ONE { return 1u8 }
+    0xfu8
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_dst_base(mut sb: std.bytes.Bytes, dst: DxbcOp) {
+    if dxbc_is_depth_out(dst) {
+        sb.push_str("out_depth")
+        return
+    }
+    if dst.ty == DXBC_OTY_TEMP {
+        sb.push_str("r")
+        sb.push_u64(dst.idx0.imm.to_u64())
+    } else if dst.ty == DXBC_OTY_OUTPUT {
+        sb.push_str("v_out")
+        sb.push_u64(dst.idx0.imm.to_u64())
+    } else if dst.ty == DXBC_OTY_INDEXABLE_TEMP {
+        sb.push_str("x")
+        sb.push_u64(dst.idx0.imm.to_u64())
+        sb.push_str("[")
+        dxbc_emit_index_expr(mut sb, dst.idx1)
+        sb.push_str("]")
+    } else {
+        sb.push_str("dummy_sink")
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_dst_lhs(mut sb: std.bytes.Bytes, dst: DxbcOp) {
+    if dxbc_is_depth_out(dst) {
+        sb.push_str("out_depth")
+        return
+    }
+    let m = dxbc_dst_mask_of(dst)
+    dxbc_emit_dst_base(mut sb, dst)
+    if m == 0xfu8 { return }
+    dxbc_push_mask_suffix(mut sb, m)
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_dst_needs_swiz_tmp(dst: DxbcOp, mask: u8) -> bool {
+    if dxbc_is_depth_out(dst) { return false }
+    let nc = dxbc_mask_count(mask)
+    nc > 1u32 && nc < 4u32
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_assign_open(mut sb: std.bytes.Bytes, dst: DxbcOp, sat: bool, mask: u8) {
+    if dxbc_dst_needs_swiz_tmp(dst, mask) {
+        sb.push_str("{ let _dv = ")
+    } else {
+        dxbc_emit_dst_lhs(mut sb, dst)
+        sb.push_str(" = ")
+    }
+    if sat { sb.push_str("clamp(") }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_assign_close(mut sb: std.bytes.Bytes, dst: DxbcOp, sat: bool, mask: u8) {
+    if sat {
+        let nc = dxbc_mask_count(mask)
+        if nc == 1u32 {
+            sb.push_str(", 0.0, 1.0)")
+        } else {
+            sb.push_str(", vec")
+            sb.push_u64(nc.to_u64())
+            sb.push_str("<f32>(0.0), vec")
+            sb.push_u64(nc.to_u64())
+            sb.push_str("<f32>(1.0))")
+        }
+    }
+    if dxbc_dst_needs_swiz_tmp(dst, mask) {
+        sb.push_str("; ")
+        let ti = 0u32
+        for i in 0..4u32 {
+            if (mask & (1u8 << i.to_u8())) == 0u8 { continue }
+            dxbc_emit_dst_base(mut sb, dst)
+            sb.push_byte(46u8)
+            sb.push_str(dxbc_ch_of(i))
+            sb.push_str(" = _dv.")
+            sb.push_str(dxbc_ch_of(ti))
+            sb.push_str("; ")
+            ti += 1u32
+        }
+        sb.push_str("}\n")
+    } else {
+        sb.push_str(";\n")
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_bool_vec_to_mask_bits(mut sb: std.bytes.Bytes, mask: u8) {
+    let nc = dxbc_mask_count(mask)
+    if nc == 1u32 {
+        sb.push_str("bitcast<f32>(select(0u, 0xffffffffu, ")
+    } else {
+        sb.push_str("bitcast<vec")
+        sb.push_u64(nc.to_u64())
+        sb.push_str("<f32>>(select(vec")
+        sb.push_u64(nc.to_u64())
+        sb.push_str("<u32>(0u), vec")
+        sb.push_u64(nc.to_u64())
+        sb.push_str("<u32>(0xffffffffu), ")
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_tex_sample_args(mut sb: std.bytes.Bytes, coord: DxbcOp, dim: u32) {
+    if dim == 5u32 || dim == 6u32 {
+        dxbc_emit_vec_ctor_f(mut sb, coord, 0x7u8, false, false)
+    } else {
+        dxbc_emit_vec_ctor_f(mut sb, coord, 0x3u8, false, false)
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_push_indent(mut sb: std.bytes.Bytes, indent: u64) {
+    for _ in 0..indent {
+        sb.push_byte(32u8)
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_cs_emit_header(mut sb: std.bytes.Bytes, cs: DxbcCsState, uav_grp: u32, uav_base: u32, entry: str) {
+    for i in 0..16u32 {
+        if (cs.uav_mask & (1u32 << i)) != 0u32 {
+            sb.push_str("@group($uav_grp) @binding(${uav_base + i}) var u$i: texture_storage_2d<rgba16float, write>;\n")
+        }
+    }
+    for i in 0..8u64 {
+        if cs.tgsm_count[i] > 0u32 && cs.tgsm_stride[i] >= 4u32 {
+            let nfloats = cs.tgsm_count[i] * (cs.tgsm_stride[i] / 4u32)
+            sb.push_str("var<workgroup> g$i: array<f32, $nfloats>;\n")
+        }
+    }
+    let tx = if cs.tg_x != 0u32 { cs.tg_x } else { 1u32 }
+    let ty = if cs.tg_y != 0u32 { cs.tg_y } else { 1u32 }
+    let tz = if cs.tg_z != 0u32 { cs.tg_z } else { 1u32 }
+    sb.push_str("@compute @workgroup_size($tx, $ty, $tz) fn $entry(\n")
+    sb.push_str("  @builtin(global_invocation_id) _cs_tid: vec3<u32>,\n")
+    sb.push_str("  @builtin(workgroup_id) _cs_gid: vec3<u32>,\n")
+    sb.push_str("  @builtin(local_invocation_id) _cs_lid: vec3<u32>,\n")
+    sb.push_str("  @builtin(local_invocation_index) _cs_flat: u32\n")
+    sb.push_str(") {\n")
+    sb.push_str("  let v_cs_tid = vec4<f32>(bitcast<f32>(_cs_tid.x), bitcast<f32>(_cs_tid.y), bitcast<f32>(_cs_tid.z), 0.0);\n")
+    sb.push_str("  let v_cs_gid = vec4<f32>(bitcast<f32>(_cs_gid.x), bitcast<f32>(_cs_gid.y), bitcast<f32>(_cs_gid.z), 0.0);\n")
+    sb.push_str("  let v_cs_lid = vec4<f32>(bitcast<f32>(_cs_lid.x), bitcast<f32>(_cs_lid.y), bitcast<f32>(_cs_lid.z), 0.0);\n")
+    sb.push_str("  let v_cs_flat = vec4<f32>(bitcast<f32>(_cs_flat), 0.0, 0.0, 0.0);\n")
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_cs_emit_op(mut sb: std.bytes.Bytes, cs: DxbcCsState, op: u32, ops: [DxbcOp]) -> bool {
+    let nops = ops.len()
+    if op == DXBC_OP_SYNC {
+        sb.push_str("workgroupBarrier();\n")
+        return true
+    }
+    if op == DXBC_OP_LD_STRUCTURED && nops >= 4u64 && ops[3u64].ty == DXBC_OTY_TGSM && ops[3u64].idx0.imm < 8u32 {
+        let g = ops[3u64].idx0.imm
+        let stride = cs.tgsm_stride[g.to_u64()]
+        let sf = if stride >= 4u32 { stride / 4u32 } else { 1u32 }
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        sb.push_str("{ let _gi = ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 1u8, false, true)
+        sb.push_str(" * ${sf}u + (")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], 1u8, false, true)
+        sb.push_str(" >> 2u); ")
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 {
+            sb.push_str("g$g[_gi]")
+        } else {
+            sb.push_str("vec$nc<f32>(")
+            for c in 0..nc {
+                if c != 0u32 { sb.push_str(", ") }
+                sb.push_str("g$g[_gi + ${c}u]")
+            }
+            sb.push_str(")")
+        }
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        sb.push_str(" }\n")
+        return true
+    }
+    if op == DXBC_OP_STORE_STRUCTURED && nops >= 4u64 && ops[0u64].ty == DXBC_OTY_TGSM && ops[0u64].idx0.imm < 8u32 {
+        let g = ops[0u64].idx0.imm
+        let stride = cs.tgsm_stride[g.to_u64()]
+        let sf = if stride >= 4u32 { stride / 4u32 } else { 1u32 }
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        sb.push_str("{ let _gi = ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 1u8, false, true)
+        sb.push_str(" * ${sf}u + (")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], 1u8, false, true)
+        sb.push_str(" >> 2u); ")
+        if nc == 1u32 {
+            sb.push_str("g$g[_gi] = ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, false)
+            sb.push_str(";")
+        } else {
+            sb.push_str("let _sv = ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, false)
+            sb.push_str("; ")
+            for c in 0..nc {
+                let ch = dxbc_ch_of(c)
+                sb.push_str("g$g[_gi + ${c}u] = _sv.$ch; ")
+            }
+        }
+        sb.push_str(" }\n")
+        return true
+    }
+    if op == DXBC_OP_STORE_UAV_TYPED && nops >= 3u64 && ops[0u64].ty == DXBC_OTY_UAV {
+        let u = ops[0u64].idx0.imm
+        sb.push_str("textureStore(u$u, ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x3u8, true, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], 0xfu8, false, false)
+        sb.push_str(");\n")
+        return true
+    }
+    false
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_alu_op(mut sb: std.bytes.Bytes, op: u32, ops: [DxbcOp], sat: bool, indent: u64) -> bool {
+    let nops = ops.len()
+    if op == DXBC_OP_MOV && nops >= 2u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if (op == DXBC_OP_ADD || op == DXBC_OP_MUL || op == DXBC_OP_DIV) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let sym = if op == DXBC_OP_ADD { " + " } else if op == DXBC_OP_MUL { " * " } else { " / " }
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        sb.push_str("(")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+        sb.push_str(sym)
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, false)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if op == DXBC_OP_MAD && nops >= 4u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        sb.push_str("fma(")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, false)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if (op == DXBC_OP_DP2 || op == DXBC_OP_DP3 || op == DXBC_OP_DP4) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let dm = if op == DXBC_OP_DP2 { 0x3u8 } else if op == DXBC_OP_DP3 { 0x7u8 } else { 0xfu8 }
+        let nc = dxbc_mask_count(m)
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        if nc > 1u32 { sb.push_str("vec$nc<f32>(") }
+        sb.push_str("dot(")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], dm, false, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], dm, false, false)
+        sb.push_str(")")
+        if nc > 1u32 { sb.push_str(")") }
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if (op == DXBC_OP_MIN || op == DXBC_OP_MAX) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        sb.push_str(if op == DXBC_OP_MIN { "min(" } else { "max(" })
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, false)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if (op == DXBC_OP_EXP || op == DXBC_OP_LOG || op == DXBC_OP_SQRT || op == DXBC_OP_RSQ || op == DXBC_OP_FRC
+        || op == DXBC_OP_ROUND_NE || op == DXBC_OP_ROUND_NI || op == DXBC_OP_ROUND_PI || op == DXBC_OP_ROUND_Z
+        || op == DXBC_OP_DERIV_RTX || op == DXBC_OP_DERIV_RTX_COARSE || op == DXBC_OP_DERIV_RTX_FINE
+        || op == DXBC_OP_DERIV_RTY || op == DXBC_OP_DERIV_RTY_COARSE || op == DXBC_OP_DERIV_RTY_FINE
+        || op == DXBC_OP_RCP) && nops >= 2u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        if op == DXBC_OP_RCP {
+            let nc = dxbc_mask_count(m)
+            if nc == 1u32 { sb.push_str("(1.0 / ") } else { sb.push_str("(vec$nc<f32>(1.0) / ") }
+            dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+            sb.push_str(")")
+        } else {
+            let fn_name = if op == DXBC_OP_LOG { "log2" }
+                else if op == DXBC_OP_SQRT { "sqrt" }
+                else if op == DXBC_OP_RSQ { "inverseSqrt" }
+                else if op == DXBC_OP_FRC { "fract" }
+                else if op == DXBC_OP_ROUND_NE { "round" }
+                else if op == DXBC_OP_ROUND_NI { "floor" }
+                else if op == DXBC_OP_ROUND_PI { "ceil" }
+                else if op == DXBC_OP_ROUND_Z { "trunc" }
+                else if op == DXBC_OP_DERIV_RTX || op == DXBC_OP_DERIV_RTX_COARSE || op == DXBC_OP_DERIV_RTX_FINE { "dpdx" }
+                else if op == DXBC_OP_DERIV_RTY || op == DXBC_OP_DERIV_RTY_COARSE || op == DXBC_OP_DERIV_RTY_FINE { "dpdy" }
+                else { "exp2" }
+            sb.push_str(fn_name)
+            sb.push_str("(")
+            dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+            sb.push_str(")")
+        }
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if op == DXBC_OP_SINCOS && nops >= 3u64 {
+        let m0 = if ops[0u64].ty != DXBC_OTY_NULL { dxbc_dst_mask_of(ops[0u64]) } else { dxbc_dst_mask_of(ops[1u64]) }
+        let nc0 = dxbc_mask_count(m0)
+        if nc0 == 1u32 { sb.push_str("{ let _sc_a = ") } else { sb.push_str("{ let _sc_a: vec$nc0<f32> = ") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m0, false, false)
+        sb.push_str(";\n")
+        if ops[0u64].ty != DXBC_OTY_NULL {
+            dxbc_push_indent(mut sb, indent + 2u64)
+            dxbc_emit_assign_open(mut sb, ops[0u64], sat, m0)
+            sb.push_str("sin(_sc_a)")
+            dxbc_emit_assign_close(mut sb, ops[0u64], sat, m0)
+        }
+        if ops[1u64].ty != DXBC_OTY_NULL {
+            let m1 = dxbc_dst_mask_of(ops[1u64])
+            dxbc_push_indent(mut sb, indent + 2u64)
+            dxbc_emit_assign_open(mut sb, ops[1u64], sat, m1)
+            sb.push_str("cos(_sc_a)")
+            dxbc_emit_assign_close(mut sb, ops[1u64], sat, m1)
+        }
+        dxbc_push_indent(mut sb, indent)
+        sb.push_str("}\n")
+        return true
+    }
+    false
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_int_cmp_op(mut sb: std.bytes.Bytes, op: u32, ops: [DxbcOp], sat: bool, indent: u64) -> bool {
+    let nops = ops.len()
+    if (op == DXBC_OP_LT || op == DXBC_OP_GE || op == DXBC_OP_EQ || op == DXBC_OP_NE) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let cmp = if op == DXBC_OP_LT { " < " } else if op == DXBC_OP_GE { " >= " } else if op == DXBC_OP_EQ { " == " } else { " != " }
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        dxbc_emit_bool_vec_to_mask_bits(mut sb, m)
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+        sb.push_str(cmp)
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, false)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if (op == DXBC_OP_ILT || op == DXBC_OP_IGE || op == DXBC_OP_IEQ || op == DXBC_OP_INE) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let cmp = if op == DXBC_OP_ILT { " < " } else if op == DXBC_OP_IGE { " >= " } else if op == DXBC_OP_IEQ { " == " } else { " != " }
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        dxbc_emit_bool_vec_to_mask_bits(mut sb, m)
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, true, false)
+        sb.push_str(cmp)
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, true, false)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if (op == DXBC_OP_ULT || op == DXBC_OP_UGE) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        dxbc_emit_bool_vec_to_mask_bits(mut sb, m)
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, true)
+        sb.push_str(if op == DXBC_OP_ULT { " < " } else { " >= " })
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if (op == DXBC_OP_AND || op == DXBC_OP_OR || op == DXBC_OP_XOR) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        let bop = if op == DXBC_OP_AND { " & " } else if op == DXBC_OP_OR { " | " } else { " ^ " }
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>(") } else { sb.push_str("bitcast<vec$nc<f32>>(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, true)
+        sb.push_str(bop)
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if op == DXBC_OP_NOT && nops >= 2u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>(~(") } else { sb.push_str("bitcast<vec$nc<f32>>(~(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, true)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if (op == DXBC_OP_IADD || op == DXBC_OP_ISHL || op == DXBC_OP_USHR || op == DXBC_OP_ISHR) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        let is_signed = op == DXBC_OP_ISHR || op == DXBC_OP_IADD
+        let rhs_signed = op == DXBC_OP_IADD
+        let iop = if op == DXBC_OP_IADD { " + " } else if op == DXBC_OP_ISHL { " << " } else { " >> " }
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>(") } else { sb.push_str("bitcast<vec$nc<f32>>(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, is_signed, !is_signed)
+        sb.push_str(iop)
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, rhs_signed, !rhs_signed)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if op == DXBC_OP_BFI && nops >= 5u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        let ut = if nc == 1u32 { "u32" } else if nc == 2u32 { "vec2<u32>" } else if nc == 3u32 { "vec3<u32>" } else { "vec4<u32>" }
+        let ft = if nc == 1u32 { "f32" } else if nc == 2u32 { "vec2<f32>" } else if nc == 3u32 { "vec3<f32>" } else { "vec4<f32>" }
+        sb.push_str("{ let _bw=")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, true)
+        sb.push_str("; let _bo=")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+        sb.push_str("; let _bi=")
+        dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, true)
+        sb.push_str("; let _bb=")
+        dxbc_emit_vec_ctor_f(mut sb, ops[4u64], m, false, true)
+        sb.push_str("; let _bm=(($ut(1u)<<(_bw&$ut(31u)))-$ut(1u))<<(_bo&$ut(31u)); ")
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        sb.push_str("bitcast<$ft>((_bb&~_bm)|((_bi<<(_bo&$ut(31u)))&_bm))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        sb.push_str(" }\n")
+        return true
+    }
+    if op == DXBC_OP_IMUL && nops >= 4u64 {
+        if ops[1u64].ty != DXBC_OTY_NULL {
+            let m = dxbc_dst_mask_of(ops[1u64])
+            let nc = dxbc_mask_count(m)
+            dxbc_emit_assign_open(mut sb, ops[1u64], false, m)
+            if nc == 1u32 { sb.push_str("bitcast<f32>(") } else { sb.push_str("bitcast<vec$nc<f32>>(") }
+            dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, true, false)
+            sb.push_str(" * ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, true, false)
+            sb.push_str(")")
+            dxbc_emit_assign_close(mut sb, ops[1u64], false, m)
+        }
+        if ops[0u64].ty != DXBC_OTY_NULL {
+            if ops[1u64].ty != DXBC_OTY_NULL { dxbc_push_indent(mut sb, indent) }
+            let m = dxbc_dst_mask_of(ops[0u64])
+            let nc = dxbc_mask_count(m)
+            dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+            if nc == 1u32 { sb.push_str("0.0") } else { sb.push_str("vec$nc<f32>(0.0)") }
+            dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        }
+        return true
+    }
+    if (op == DXBC_OP_IMAD || op == DXBC_OP_UMAD) && nops >= 4u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        let is_s = op == DXBC_OP_IMAD
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>((") } else { sb.push_str("bitcast<vec$nc<f32>>((") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, is_s, !is_s)
+        sb.push_str(" * ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, is_s, !is_s)
+        sb.push_str(") + ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, is_s, !is_s)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if (op == DXBC_OP_IMAX || op == DXBC_OP_IMIN || op == DXBC_OP_UMAX || op == DXBC_OP_UMIN) && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        let is_s = op == DXBC_OP_IMAX || op == DXBC_OP_IMIN
+        let fn_name = if op == DXBC_OP_IMAX || op == DXBC_OP_UMAX { "max" } else { "min" }
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>($fn_name(") } else { sb.push_str("bitcast<vec$nc<f32>>($fn_name(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, is_s, !is_s)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, is_s, !is_s)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if op == DXBC_OP_INEG && nops >= 2u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>(-(") } else { sb.push_str("bitcast<vec$nc<f32>>(-(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, true, false)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if op == DXBC_OP_MOVC && nops >= 4u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        sb.push_str("select(")
+        dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, true)
+        if nc == 1u32 { sb.push_str(" != 0u)") } else { sb.push_str(" != vec$nc<u32>(0u))") }
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if (op == DXBC_OP_FTOI || op == DXBC_OP_FTOU) && nops >= 2u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        let ct = if op == DXBC_OP_FTOI { "i32" } else { "u32" }
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 { sb.push_str("bitcast<f32>($ct(") } else { sb.push_str("bitcast<vec$nc<f32>>(vec$nc<$ct>(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, false, false)
+        sb.push_str("))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    if (op == DXBC_OP_ITOF || op == DXBC_OP_UTOF) && nops >= 2u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        if nc == 1u32 { sb.push_str("f32(") } else { sb.push_str("vec$nc<f32>(") }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], m, op == DXBC_OP_ITOF, op == DXBC_OP_UTOF)
+        sb.push_str(")")
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    false
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_tex_op(
+    mut sb: std.bytes.Bytes,
+    op: u32,
+    ops: [DxbcOp],
+    sat: bool,
+    tex_dim: [u32],
+    has_tex_off: bool,
+    tex_off_u: i32,
+    tex_off_v: i32,
+) -> bool {
+    let nops = ops.len()
+    if (op == DXBC_OP_SAMPLE || op == DXBC_OP_SAMPLE_L || op == DXBC_OP_SAMPLE_B) && nops >= 4u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let tslot = ops[2u64].idx0.imm
+        let sslot = ops[3u64].idx0.imm
+        let dim = if tslot < 64u32 { tex_dim[tslot.to_u64()] } else { 2u32 }
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        if op == DXBC_OP_SAMPLE_L && nops >= 5u64 {
+            sb.push_str("textureSampleLevel(t$tslot, s$sslot, ")
+            dxbc_emit_tex_sample_args(mut sb, ops[1u64], dim)
+            sb.push_str(", ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[4u64], 1u8, false, false)
+            sb.push_str(")")
+            dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
+        } else if op == DXBC_OP_SAMPLE_B && nops >= 5u64 {
+            sb.push_str("textureSampleBias(t$tslot, s$sslot, ")
+            dxbc_emit_tex_sample_args(mut sb, ops[1u64], dim)
+            sb.push_str(", ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[4u64], 1u8, false, false)
+            sb.push_str(")")
+            dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
+        } else {
+            sb.push_str("textureSample(t$tslot, s$sslot, ")
+            dxbc_emit_tex_sample_args(mut sb, ops[1u64], dim)
+            sb.push_str(")")
+            dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
+        }
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if op == DXBC_OP_GATHER4 && nops >= 4u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let tslot = ops[2u64].idx0.imm
+        let sslot = ops[3u64].idx0.imm
+        let comp = if ops[3u64].swiz0 < 4u8 { ops[3u64].swiz0.to_u32() } else { 0u32 }
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        sb.push_str("textureGather($comp, t$tslot, s$sslot, ")
+        dxbc_emit_tex_sample_args(mut sb, ops[1u64], 2u32)
+        if has_tex_off {
+            sb.push_str(", vec2<i32>($tex_off_u, $tex_off_v)")
+        }
+        sb.push_str(")")
+        dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if op == DXBC_OP_LD && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let tslot = ops[2u64].idx0.imm
+        dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
+        sb.push_str("textureLoad(t$tslot, ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x3u8, true, false)
+        sb.push_str(", ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x4u8, true, false)
+        sb.push_str(")")
+        dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
+        dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
+        return true
+    }
+    if op == DXBC_OP_RESINFO && nops >= 3u64 {
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let tslot = ops[2u64].idx0.imm
+        let nc = dxbc_mask_count(m)
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 {
+            sb.push_str("f32(textureDimensions(t$tslot).x)")
+        } else {
+            let sw = if nc == 2u32 { "xy" } else if nc == 3u32 { "xyz" } else { "xyzw" }
+            sb.push_str("vec$nc<f32>(vec4<f32>(vec2<f32>(textureDimensions(t$tslot)), 1.0, f32(textureNumLevels(t$tslot))).$sw)")
+        }
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        return true
+    }
+    false
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_emit_header(
+    mut sb: std.bytes.Bytes,
+    info: DxbcInfo,
+    ins: [DxbcSigElem],
+    outs: [DxbcSigElem],
+    tex_dim: [u32],
+    idx_temp_sz: [u32],
+    cs_st: DxbcCsState,
+    cb_grp: u32,
+    cb_base: u32,
+    tex_grp: u32,
+    tex_base: u32,
+    samp_grp: u32,
+    samp_base: u32,
+    entry: str,
+) {
+    let stage_s = if info.stage == 0u32 { "ps" } else if info.stage == 1u32 { "vs" } else { "cs" }
+    sb.push_str("// Auto-transpiled from cooked UE 4.5 DXBC (${stage_s}_${info.major}_${info.minor}, ${info.num_instrs} ops)\n")
+    for i in 0..16u32 {
+        if (info.cb_mask & (1u32 << i)) != 0u32 {
+            let sz_raw = info.cb_sizes[i.to_u64()]
+            let sz = if sz_raw != 0u32 { sz_raw } else { 64u32 }
+            sb.push_str("@group($cb_grp) @binding(${cb_base + i}) var<uniform> cb$i: array<vec4<f32>, $sz>;\n")
+        }
+    }
+    for i in 0..64u32 {
+        if (info.tex_mask & (1u64 << i.to_u64())) != 0u64 {
+            let d = tex_dim[i.to_u64()]
+            let t_type = if d == 5u32 { "texture_3d<f32>" }
+                else if d == 6u32 { "texture_cube<f32>" }
+                else if d == 8u32 { "texture_2d_array<f32>" }
+                else { "texture_2d<f32>" }
+            sb.push_str("@group($tex_grp) @binding(${tex_base + i}) var t$i: $t_type;\n")
+        }
+    }
+    for i in 0..16u32 {
+        if (info.samp_mask & (1u32 << i)) != 0u32 {
+            sb.push_str("@group($samp_grp) @binding(${samp_base + i}) var s$i: sampler;\n")
+        }
+    }
+
+    if info.stage == 0u32 || info.stage == 1u32 {
+        let in_seen = 0u32
+        sb.push_str("struct DxbcIn {\n")
+        for i in 0..ins.len() {
+            let e = ins[i]
+            if e.reg < 32u32 {
+                if (in_seen & (1u32 << e.reg)) != 0u32 { continue }
+                in_seen = in_seen | (1u32 << e.reg)
+            }
+            if info.stage == 0u32 && e.sys_val == 1u32 {
+                sb.push_str("  @builtin(position) in${e.reg}: vec4<f32>,\n")
+            } else if info.stage == 0u32 && e.sys_val == 9u32 {
+                sb.push_str("  @builtin(front_facing) in${e.reg}: bool,\n")
+            } else {
+                sb.push_str("  @location(${e.reg}) in${e.reg}: vec4<f32>,\n")
+            }
+        }
+        sb.push_str("};\n")
+        let out_seen = 0u32
+        sb.push_str("struct DxbcOut {\n")
+        for i in 0..outs.len() {
+            let e = outs[i]
+            if e.reg < 32u32 {
+                if (out_seen & (1u32 << e.reg)) != 0u32 { continue }
+                out_seen = out_seen | (1u32 << e.reg)
+            }
+            if info.stage == 1u32 && e.sys_val == 1u32 {
+                sb.push_str("  @builtin(position) out${e.reg}: vec4<f32>,\n")
+            } else {
+                sb.push_str("  @location(${e.reg}) out${e.reg}: vec4<f32>,\n")
+            }
+        }
+        sb.push_str("};\n")
+        let attr = if info.stage == 0u32 { "@fragment" } else { "@vertex" }
+        sb.push_str("$attr fn $entry(dx_in: DxbcIn) -> DxbcOut {\n")
+    } else {
+        dxbc_cs_emit_header(mut sb, cs_st, tex_grp, 48u32, entry)
+    }
+
+    let in_decl = 0u32
+    for i in 0..ins.len() {
+        let e = ins[i]
+        if e.reg < 32u32 {
+            if (in_decl & (1u32 << e.reg)) != 0u32 { continue }
+            in_decl = in_decl | (1u32 << e.reg)
+        }
+        if info.stage == 0u32 && e.sys_val == 9u32 {
+            sb.push_str("  var v_in${e.reg}: vec4<f32> = select(vec4<f32>(0.0), vec4<f32>(bitcast<f32>(0xffffffffu)), dx_in.in${e.reg});\n")
+        } else {
+            sb.push_str("  var v_in${e.reg}: vec4<f32> = dx_in.in${e.reg};\n")
+        }
+    }
+    let out_decl = 0u32
+    for i in 0..outs.len() {
+        let e = outs[i]
+        if e.reg < 32u32 {
+            if (out_decl & (1u32 << e.reg)) != 0u32 { continue }
+            out_decl = out_decl | (1u32 << e.reg)
+        }
+        sb.push_str("  var v_out${e.reg}: vec4<f32> = vec4<f32>(0.0);\n")
+    }
+    for i in 0..info.num_temps {
+        sb.push_str("  var r$i: vec4<f32> = vec4<f32>(0.0);\n")
+    }
+    for i in 0..16u64 {
+        if idx_temp_sz[i] > 0u32 {
+            sb.push_str("  var x$i: array<vec4<f32>, ${idx_temp_sz[i]}>;\n")
+        }
+    }
+    sb.push_str("  var out_depth: f32 = 0.0;\n")
+    sb.push_str("  var dummy_sink: vec4<f32> = vec4<f32>(0.0);\n")
+    sb.push_str("  var _dxbc_discard: bool = false;\n")
+}
+
+/// Transpiles a real cooked UE 4.5 DXBC SM4/SM5 container into WGSL source text.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_to_wgsl(dxbc: [u8], bind_map: DxbcBindMap) -> Option<(str, DxbcInfo)> {
+    let .Some(total) = dxbc_container_len(dxbc) else { return .None }
+    let slice = dxbc[0u64..total]
+    let .Some(info) = dxbc_inspect(slice) else { return .None }
+
+    let sh_loc = match dxbc_find_chunk(slice, 83u8, 72u8, 69u8, 88u8) {
+        .Some(v) => v
+        .None => {
+            let .Some(v2) = dxbc_find_chunk(slice, 83u8, 72u8, 68u8, 82u8) else { return .None }
+            v2
+        }
+    }
+    if sh_loc.1 < 8u64 { return .None }
+
+    let ins: Vec<DxbcSigElem> = match dxbc_find_chunk(slice, 73u8, 83u8, 71u8, 78u8) {
+        .Some(loc) => dxbc_parse_sig(slice, loc.0, loc.1)
+        .None => []
+    }
+    let outs: Vec<DxbcSigElem> = match dxbc_find_chunk(slice, 79u8, 83u8, 71u8, 78u8) {
+        .Some(loc) => dxbc_parse_sig(slice, loc.0, loc.1)
+        .None => []
+    }
+
+    let cb_grp = if bind_map.use_explicit_bindings { bind_map.cb_group } else { 0u32 }
+    let cb_base = if bind_map.use_explicit_bindings { bind_map.cb_binding_base } else { 0u32 }
+    let tex_grp = if bind_map.use_explicit_bindings { bind_map.tex_group } else { 0u32 }
+    let tex_base = if bind_map.use_explicit_bindings { bind_map.tex_binding_base } else { 32u32 }
+    let samp_grp = if bind_map.use_explicit_bindings { bind_map.samp_group } else { 0u32 }
+    let samp_base = if bind_map.use_explicit_bindings { bind_map.samp_binding_base } else { 16u32 }
+    let entry = if bind_map.entry_name.is_empty() { "dxbc_main" } else { bind_map.entry_name }
+
+    let tex_dim = Vec.filled(64u64, 3u32)
+    let idx_temp_sz = Vec.filled(16u64, 0u32)
+    let cs_st = DxbcCsState.empty()
+    let toks = dxbc_load_tokens(slice, sh_loc.0, sh_loc.1)
+    let tv = toks.view_of()
+    let tlen = tv.len()
+
+    let pos = 0u64
+    while pos < tlen {
+        let tok = tv[pos]
+        let op = tok & 0x7ffu32
+        if op == DXBC_OP_CUSTOMDATA {
+            if pos + 1u64 >= tlen { break }
+            let clen = tv[pos + 1u64].to_u64()
+            if clen == 0u64 || pos + clen > tlen { break }
+            pos += clen
+            continue
+        }
+        let ilen = ((tok >> 24u32) & 0x7fu32).to_u64()
+        if ilen == 0u64 || pos + ilen > tlen { break }
+        if op == DXBC_OP_DCL_RESOURCE {
+            let dim = (tok >> 11u32) & 0x1fu32
+            let at = 1u64
+            if dxbc_decode_operand(tv, pos, ilen, mut at) is .Some(d) {
+                if d.n_idx >= 1u32 && d.idx0.imm < 64u32 {
+                    tex_dim[d.idx0.imm.to_u64()] = dim
+                }
+            }
+        } else if op == DXBC_OP_DCL_INDEXABLE_TEMP && ilen >= 4u64 {
+            let slot = tv[pos + 1u64]
+            let cnt = tv[pos + 2u64]
+            if slot < 16u32 { idx_temp_sz[slot.to_u64()] = cnt }
+        } else if info.stage == 5u32 {
+            dxbc_cs_prescan_decl(mut cs_st, tv, pos, ilen, op)
+        }
+        pos += ilen
+    }
+
+    let sb = std.bytes.Bytes.with_capacity(4096u64)
+    dxbc_emit_header(
+        mut sb, info, ins.view_of(), outs.view_of(), tex_dim.view_of(), idx_temp_sz.view_of(),
+        cs_st, cb_grp, cb_base, tex_grp, tex_base, samp_grp, samp_base, entry,
+    )
+
+    let indent = 2u64
+    let last_was_ret = false
+    let sw_depth = 0u64
+    let sw_in_case = Vec.filled(16u64, false)
+    let sw_saw_default = Vec.filled(16u64, false)
+    let sw_case_pending = Vec.filled(16u64, false)
+    let ops: Vec<DxbcOp> = Vec.with_capacity<DxbcOp>(8u64)
+
+    pos = 0u64
+    while pos < tlen {
+        let tok = tv[pos]
+        let op = tok & 0x7ffu32
+        if op == DXBC_OP_CUSTOMDATA {
+            if pos + 1u64 >= tlen { break }
+            let clen = tv[pos + 1u64].to_u64()
+            if clen == 0u64 || pos + clen > tlen { break }
+            pos += clen
+            continue
+        }
+        let ilen = ((tok >> 24u32) & 0x7fu32).to_u64()
+        if ilen == 0u64 || pos + ilen > tlen { break }
+        if dxbc_is_decl_op(op) || op == DXBC_OP_NOP {
+            pos += ilen
+            continue
+        }
+        let ctrl = (tok >> 11u32) & 0x1fffu32
+        let sat = ((tok >> 13u32) & 1u32) != 0u32
+        let at = 1u64
+        let ext = (tok >> 31u32) & 1u32
+        let has_tex_off = false
+        let tex_off_u = 0i32
+        let tex_off_v = 0i32
+        while ext != 0u32 && at < ilen {
+            let e = tv[pos + at]
+            at += 1u64
+            if (e & 0x3fu32) == 1u32 {
+                let u4_raw = ((e >> 9u32) & 0xfu32).to_i32()
+                let u4 = if u4_raw >= 8i32 { u4_raw - 16i32 } else { u4_raw }
+                let v4_raw = ((e >> 13u32) & 0xfu32).to_i32()
+                let v4 = if v4_raw >= 8i32 { v4_raw - 16i32 } else { v4_raw }
+                if u4 != 0i32 || v4 != 0i32 {
+                    has_tex_off = true
+                    tex_off_u = u4
+                    tex_off_v = v4
+                }
+            }
+            ext = (e >> 31u32) & 1u32
+        }
+        ops.clear()
+        while at < ilen && ops.len() < 8u64 {
+            let .Some(dec) = dxbc_decode_operand(tv, pos, ilen, mut at) else { return .None }
+            ops.push(dec)
+        }
+
+        if (op == DXBC_OP_ELSE || op == DXBC_OP_ENDIF || op == DXBC_OP_ENDLOOP) && indent >= 4u64 {
+            indent -= 2u64
+        }
+        if op == DXBC_OP_ENDSWITCH && sw_depth > 0u64 {
+            let sd = sw_depth - 1u64
+            if sw_case_pending[sd] {
+                sb.push_str(": {}\n")
+                sw_case_pending[sd] = false
+            }
+            if sw_in_case[sd] {
+                if indent >= 4u64 { indent -= 2u64 }
+                dxbc_push_indent(mut sb, indent)
+                sb.push_str("}\n")
+                sw_in_case[sd] = false
+            }
+            if !sw_saw_default[sd] {
+                dxbc_push_indent(mut sb, indent)
+                sb.push_str("default: {}\n")
+            }
+            if indent >= 4u64 { indent -= 2u64 }
+            dxbc_push_indent(mut sb, indent)
+            sb.push_str("}\n")
+            sw_depth -= 1u64
+            pos += ilen
+            continue
+        }
+        if (op == DXBC_OP_CASE || op == DXBC_OP_DEFAULT) && sw_depth > 0u64 {
+            let sd = sw_depth - 1u64
+            if sw_in_case[sd] {
+                if indent >= 4u64 { indent -= 2u64 }
+                dxbc_push_indent(mut sb, indent)
+                sb.push_str("}\n")
+                sw_in_case[sd] = false
+            }
+            if !sw_case_pending[sd] {
+                dxbc_push_indent(mut sb, indent)
+                if op == DXBC_OP_DEFAULT {
+                    sb.push_str("default")
+                    sw_saw_default[sd] = true
+                } else {
+                    sb.push_str("case ")
+                    if ops.len() >= 1u64 { dxbc_emit_vec_ctor_f(mut sb, ops[0u64], 1u8, true, false) }
+                    else { sb.push_str("0i") }
+                }
+                sw_case_pending[sd] = true
+            } else {
+                if op == DXBC_OP_DEFAULT {
+                    sb.push_str(", default")
+                    sw_saw_default[sd] = true
+                } else {
+                    sb.push_str(", ")
+                    if ops.len() >= 1u64 { dxbc_emit_vec_ctor_f(mut sb, ops[0u64], 1u8, true, false) }
+                    else { sb.push_str("0i") }
+                }
+            }
+            pos += ilen
+            continue
+        }
+        if sw_depth > 0u64 && sw_case_pending[sw_depth - 1u64] {
+            sb.push_str(": {\n")
+            sw_case_pending[sw_depth - 1u64] = false
+            sw_in_case[sw_depth - 1u64] = true
+            indent += 2u64
+        }
+        dxbc_push_indent(mut sb, indent)
+
+        let ov = ops.view_of()
+        if op == DXBC_OP_RET {
+            if indent == 2u64 { last_was_ret = true }
+            if info.stage == 0u32 || info.stage == 1u32 {
+                if info.stage == 0u32 {
+                    sb.push_str("if (_dxbc_discard) { discard; }\n")
+                    dxbc_push_indent(mut sb, indent)
+                }
+                sb.push_str("var dx_out: DxbcOut;\n")
+                let out_ret = 0u32
+                for i in 0..outs.len() {
+                    let r = outs[i].reg
+                    if r < 32u32 {
+                        if (out_ret & (1u32 << r)) != 0u32 { continue }
+                        out_ret = out_ret | (1u32 << r)
+                    }
+                    dxbc_push_indent(mut sb, indent)
+                    sb.push_str("dx_out.out$r = v_out$r;\n")
+                }
+                dxbc_push_indent(mut sb, indent)
+                sb.push_str("return dx_out;\n")
+            } else {
+                sb.push_str("return;\n")
+            }
+        } else if op == DXBC_OP_DISCARD && ov.len() >= 1u64 {
+            let nz = ((ctrl >> 7u32) & 1u32) != 0u32
+            sb.push_str("if (bitcast<u32>(")
+            dxbc_emit_vec_ctor_f(mut sb, ov[0u64], 1u8, false, false)
+            sb.push_str(if nz { ") != 0u) { _dxbc_discard = true; }\n" } else { ") == 0u) { _dxbc_discard = true; }\n" })
+        } else if op == DXBC_OP_IF && ov.len() >= 1u64 {
+            let nz = ((ctrl >> 7u32) & 1u32) != 0u32
+            sb.push_str("if (bitcast<u32>(")
+            dxbc_emit_vec_ctor_f(mut sb, ov[0u64], 1u8, false, false)
+            sb.push_str(if nz { ") != 0u) {\n" } else { ") == 0u) {\n" })
+            indent += 2u64
+        } else if op == DXBC_OP_ELSE {
+            sb.push_str("} else {\n")
+            indent += 2u64
+        } else if op == DXBC_OP_ENDIF || op == DXBC_OP_ENDLOOP {
+            sb.push_str("}\n")
+        } else if op == DXBC_OP_SWITCH && ov.len() >= 1u64 {
+            sb.push_str("switch (")
+            dxbc_emit_vec_ctor_f(mut sb, ov[0u64], 1u8, true, false)
+            sb.push_str(") {\n")
+            if sw_depth < 16u64 {
+                sw_in_case[sw_depth] = false
+                sw_saw_default[sw_depth] = false
+                sw_case_pending[sw_depth] = false
+                sw_depth += 1u64
+            }
+            indent += 2u64
+        } else if op == DXBC_OP_LOOP {
+            sb.push_str("loop {\n")
+            indent += 2u64
+        } else if op == DXBC_OP_BREAK {
+            sb.push_str("break;\n")
+        } else if op == DXBC_OP_CONTINUE {
+            sb.push_str("continue;\n")
+        } else if op == DXBC_OP_BREAKC && ov.len() >= 1u64 {
+            let nz = ((ctrl >> 7u32) & 1u32) != 0u32
+            sb.push_str("if (bitcast<u32>(")
+            dxbc_emit_vec_ctor_f(mut sb, ov[0u64], 1u8, false, false)
+            sb.push_str(if nz { ") != 0u) { break; }\n" } else { ") == 0u) { break; }\n" })
+        } else if op == DXBC_OP_CONTINUEC && ov.len() >= 1u64 {
+            let nz = ((ctrl >> 7u32) & 1u32) != 0u32
+            sb.push_str("if (bitcast<u32>(")
+            dxbc_emit_vec_ctor_f(mut sb, ov[0u64], 1u8, false, false)
+            sb.push_str(if nz { ") != 0u) { continue; }\n" } else { ") == 0u) { continue; }\n" })
+        } else if dxbc_emit_alu_op(mut sb, op, ov, sat, indent) {
+        } else if dxbc_emit_int_cmp_op(mut sb, op, ov, sat, indent) {
+        } else if dxbc_emit_tex_op(mut sb, op, ov, sat, tex_dim.view_of(), has_tex_off, tex_off_u, tex_off_v) {
+        } else if info.stage == 5u32 && dxbc_cs_emit_op(mut sb, cs_st, op, ov) {
+        } else {
+            sb.push_str("// skipped SM5 op=$op (nops=${ov.len()})\n")
+        }
+        if op != DXBC_OP_RET { last_was_ret = false }
+        pos += ilen
+    }
+
+    if (info.stage == 0u32 || info.stage == 1u32) && !last_was_ret {
+        if info.stage == 0u32 { sb.push_str("  if (_dxbc_discard) { discard; }\n") }
+        sb.push_str("  var dx_out_end: DxbcOut;\n")
+        let out_end = 0u32
+        for i in 0..outs.len() {
+            let r = outs[i].reg
+            if r < 32u32 {
+                if (out_end & (1u32 << r)) != 0u32 { continue }
+                out_end = out_end | (1u32 << r)
+            }
+            sb.push_str("  dx_out_end.out$r = v_out$r;\n")
+        }
+        sb.push_str("  return dx_out_end;\n")
+    }
+    sb.push_str("}\n")
+
+    let wgsl = try { sb.to_str()? } catch { std.Malformed { .. } => return .None }
+    .Some((wgsl, info))
+}

@@ -58,7 +58,7 @@ static int ark_land_read_range(FILE *fp, uint64_t off, void *dst, size_t len) {
 #ifdef _WIN32
     if (_fseeki64(fp, (__int64)off, SEEK_SET) != 0) return -1;
 #else
-    if (fseeko(fp, (off_t)off, SEEK_SET) != 0) return -1;
+    if (fseek(fp, (long)off, SEEK_SET) != 0) return -1;
 #endif
     return fread(dst, 1, len, fp) == len ? 0 : -2;
 }

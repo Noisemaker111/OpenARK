@@ -1,0 +1,460 @@
+/// Pure-Blood ARK shader cache discovery, `GlobalShaderCache-PCD3D_SM5.bin` + `.uasset`
+/// DXBC container extraction, on-disk per-shader `.dxbc` cache, and temporary C-ABI exports
+/// (removed once all `wgpu_*.h` passes migrate to Blood).
+namespace blood_ark_client
+
+/// Finds the read-only local ARK install root containing `Engine/GlobalShaderCache-PCD3D_SM5.bin`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_find_ark_root() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let cands: Vec<str> = []
+    if std.sys.Env.var("ARK_DIR") is .Some(v) {
+        if !v.is_empty() { cands.push(v) }
+    }
+    cands.push("C:/Program Files (x86)/Steam/steamapps/common/ARK (Stream)")
+    cands.push("C:/Program Files (x86)/Steam/steamapps/common/ARK")
+    cands.push("D:/SteamLibrary/steamapps/common/ARK")
+    cands.push("D:/SteamLibrary/steamapps/common/ARK (Stream)")
+    for i in 0..cands.len() {
+        let root = cands[i]
+        let probe = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+        let ok = try { std.sys.Fs.exists(probe)? } catch { std.sys.IoError { .. } => false }
+        if ok {
+            return .Some(root.clone())
+        }
+    }
+    .None
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_sanitize_name(name: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(name.len())
+    let raw = std.bytes.of_str(name)
+    let limit = if raw.len() > 120u64 { 120u64 } else { raw.len() }
+    for i in 0..limit {
+        let ch = raw[i]
+        let ok = (ch >= 97u8 && ch <= 122u8)
+            || (ch >= 65u8 && ch <= 90u8)
+            || (ch >= 48u8 && ch <= 57u8)
+            || ch == 95u8
+            || ch == 45u8
+        b.push_byte(if ok { ch } else { 95u8 })
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => "shader" }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_disk_cache_path(cache_path: str, shader_name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let gsc_sz = try { std.sys.Fs.lstat(cache_path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+    if gsc_sz == 0u64 { return .None }
+    let safe = dxbc_sanitize_name(shader_name)
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(la) {
+        if !la.is_empty() {
+            let dir = "$la\\OpenARK\\cache"
+            let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+            return .Some("$dir\\gsc_${gsc_sz}_${safe}.dxbc")
+        }
+    }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if !home.is_empty() {
+            let dir = "$home/.cache/openark/dxbc"
+            let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+            return .Some("$dir/gsc_${gsc_sz}_${safe}.dxbc")
+        }
+    }
+    .None
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_bytes_eq_at(buf: [u8], off: u64, needle: [u8]) -> bool {
+    if off + needle.len() > buf.len() { return false }
+    for i in 0..needle.len() {
+        if buf[off + i] != needle[i] { return false }
+    }
+    true
+}
+
+/// Extracts a named shader's DXBC container from `Engine/GlobalShaderCache-PCD3D_SM5.bin`,
+/// using the per-shader disk cache (`gsc_<size>_<name>.dxbc`) for sub-millisecond warm loads.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_find_in_global_cache(cache_path: str, shader_name: str) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
+    let dcache = dxbc_disk_cache_path(cache_path, shader_name)
+    if dcache is .Some(cp) {
+        let cached_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cp)?) } catch { std.sys.IoError { .. } => .None }
+        if cached_opt is .Some(cbuf) {
+            if dxbc_container_len(cbuf.view_of()) is .Some(tot) {
+                if tot == cbuf.len() { return .Some(move cbuf) }
+            }
+        }
+    }
+    let buf = try { std.sys.Fs.read(cache_path)? } catch { std.sys.IoError { .. } => return .None }
+    let bv = buf.view_of()
+    let needle = std.bytes.of_str(shader_name)
+    let nv = needle.view_of()
+    let nlen = nv.len()
+    let fsz = bv.len()
+    if nlen == 0u64 || nlen >= fsz { return .None }
+    let n0 = nv[0u64]
+    let i = 0u64
+    while i + nlen < fsz {
+        if bv[i] == n0 && dxbc_bytes_eq_at(bv, i, nv) {
+            let next_b = bv[i + nlen]
+            let is_digit = next_b >= 48u8 && next_b <= 57u8
+            if !is_digit {
+                let search_end = if i + nlen + 512u64 < fsz { i + nlen + 512u64 } else { fsz }
+                let j = i + nlen
+                while j + 32u64 <= search_end {
+                    if bv[j] == 68u8 {
+                        if dxbc_container_len_at(bv, j) is .Some(total) {
+                            let out = buf.slice(j, j + total)
+                            if dcache is .Some(cp) {
+                                let _ = try { std.sys.Fs.write(cp, out.clone())? } catch { std.sys.IoError { .. } => () }
+                            }
+                            return .Some(move out)
+                        }
+                    }
+                    j += 1u64
+                }
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Extracts the Nth DXBC container matching stage/size/resource criteria from a cooked `.uasset`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_find_in_uasset(
+    uasset_path: str,
+    want_stage: i32,
+    min_cbs: u32,
+    min_tex: u32,
+    min_shex: u32,
+    max_shex: u32,
+    match_index: u32,
+) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let buf = try { std.sys.Fs.read(uasset_path)? } catch { std.sys.IoError { .. } => return .None }
+    let bv = buf.view_of()
+    let fsz = bv.len()
+    let seen = 0u32
+    let i = 0u64
+    while i + 32u64 <= fsz {
+        if bv[i] != 68u8 {
+            i += 1u64
+            continue
+        }
+        let .Some(total) = dxbc_container_len_at(bv, i) else {
+            i += 1u64
+            continue
+        }
+        let sub = bv[i..(i + total)]
+        let sh_loc = match dxbc_find_chunk(sub, 83u8, 72u8, 69u8, 88u8) {
+            .Some(v) => v
+            .None => {
+                match dxbc_find_chunk(sub, 83u8, 72u8, 68u8, 82u8) {
+                    .Some(v2) => v2
+                    .None => {
+                        i += 1u64
+                        continue
+                    }
+                }
+            }
+        }
+        if sh_loc.1 < 8u64 {
+            i += 1u64
+            continue
+        }
+        let ver = std.bytes.load_u32_le(sub, sh_loc.0)
+        let stage = ((ver >> 16u32) & 0xffffu32).to_i32()
+        if want_stage >= 0i32 && stage != want_stage {
+            i += 1u64
+            continue
+        }
+        if min_shex > 0u32 && sh_loc.1 < min_shex.to_u64() {
+            i += 1u64
+            continue
+        }
+        if max_shex > 0u32 && sh_loc.1 > max_shex.to_u64() {
+            i += 1u64
+            continue
+        }
+        if min_cbs > 0u32 || min_tex > 0u32 {
+            let .Some(info) = dxbc_inspect(sub) else {
+                i += 1u64
+                continue
+            }
+            let nc = 0u32
+            for b in 0..16u32 {
+                if (info.cb_mask & (1u32 << b)) != 0u32 { nc += 1u32 }
+            }
+            let nt = 0u32
+            for b in 0..64u64 {
+                if (info.tex_mask & (1u64 << b)) != 0u64 { nt += 1u32 }
+            }
+            if nc < min_cbs || nt < min_tex {
+                i += 1u64
+                continue
+            }
+        }
+        if seen == match_index {
+            return .Some(buf.slice(i, i + total))
+        }
+        seen += 1u32
+        i += total
+    }
+    .None
+}
+
+// ============================================================================
+// Pure-Blood DXBC Preloader (feeds transpiled WGSL into legacy C passes until Waves 3-6 delete them)
+// ============================================================================
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_pack_info_vec(info: DxbcInfo) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(112u64)
+    b.push_u32_le(info.stage)
+    b.push_u32_le(info.major)
+    b.push_u32_le(info.minor)
+    b.push_u32_le(info.num_instrs)
+    b.push_u32_le(info.num_temps)
+    b.push_u32_le(info.cb_mask)
+    b.push_u64_le(info.tex_mask)
+    b.push_u32_le(info.samp_mask)
+    for i in 0..16u64 {
+        b.push_u32_le(info.cb_sizes[i])
+    }
+    b.push_u32_le(info.in_count)
+    b.push_u32_le(info.out_count)
+    b.push_u32_le(info.dxbc_bytes)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_register_one(key: str, dx: [u8], bm: DxbcBindMap) needs { ArkWgpuHost } {
+    if dxbc_to_wgsl(dx, bm) is .Some((wgsl, info)) {
+        let kb = std.bytes.of_str(key)
+        let wb = std.bytes.of_str(wgsl)
+        let ib = dxbc_pack_info_vec(info)
+        let _ = ArkWgpuHost.dxbc_register(kb.view_of(), wb.view_of(), ib.view_of())
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_bm(entry: str, expl: bool, cg: u32, cb: u32, tg: u32, tb: u32, sg: u32, sb: u32) -> DxbcBindMap {
+    DxbcBindMap {
+        cb_group: cg, cb_binding_base: cb, tex_group: tg, tex_binding_base: tb,
+        samp_group: sg, samp_binding_base: sb, entry_name: entry.clone(),
+        use_explicit_bindings: expl, preserve_cb_layout: true,
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_find_gsc_cached(
+    cache_path: str,
+    shader_name: str,
+    mut gsc_mem: Option<Vec<u8>>,
+) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
+    let dcache = dxbc_disk_cache_path(cache_path, shader_name)
+    if dcache is .Some(cp) {
+        let cached_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cp)?) } catch { std.sys.IoError { .. } => .None }
+        if cached_opt is .Some(cbuf) {
+            if dxbc_container_len(cbuf.view_of()) is .Some(tot) {
+                if tot == cbuf.len() { return .Some(move cbuf) }
+            }
+        }
+    }
+    if gsc_mem.is_none() {
+        gsc_mem = try { .Some(std.sys.Fs.read(cache_path)?) } catch { std.sys.IoError { .. } => .None }
+    }
+    let .Some(buf) = gsc_mem else { return .None }
+    let bv = buf.view_of()
+    let needle = std.bytes.of_str(shader_name)
+    let nv = needle.view_of()
+    let nlen = nv.len()
+    let fsz = bv.len()
+    if nlen == 0u64 || nlen >= fsz { return .None }
+    let n0 = nv[0u64]
+    let i = 0u64
+    while i + nlen < fsz {
+        if bv[i] == n0 && dxbc_bytes_eq_at(bv, i, nv) {
+            let next_b = bv[i + nlen]
+            if !(next_b >= 48u8 && next_b <= 57u8) {
+                let search_end = if i + nlen + 512u64 < fsz { i + nlen + 512u64 } else { fsz }
+                let j = i + nlen
+                while j + 32u64 <= search_end {
+                    if bv[j] == 68u8 {
+                        if dxbc_container_len_at(bv, j) is .Some(total) {
+                            let out = buf.slice(j, j + total)
+                            if dcache is .Some(cp) {
+                                let _ = try { std.sys.Fs.write(cp, out.clone())? } catch { std.sys.IoError { .. } => () }
+                            }
+                            return .Some(move out)
+                        }
+                    }
+                    j += 1u64
+                }
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_reg_gsc(
+    gsc_path: str,
+    name: str,
+    entry: str,
+    bm: DxbcBindMap,
+    mut gsc_mem: Option<Vec<u8>>,
+) needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
+    if dxbc_find_gsc_cached(gsc_path, name, mut gsc_mem) is .Some(dx) {
+        dxbc_register_one("GSC:$name|$entry", dx.view_of(), bm)
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_reg_raw(path: str, off: u64, len: u64, entry: str, bm: DxbcBindMap) needs { std.sys.Fs, ArkWgpuHost } {
+    let bytes_opt: Option<Vec<u8>> = try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        let res = try std.sys.Fs.read_exact_at(fd, off, len)
+        std.sys.Fs.close_quiet(move fd)
+        match res {
+            .Ok(data) => .Some(move data)
+            .Err(_) => .None
+        }
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    if bytes_opt is .Some(dx) {
+        dxbc_register_one("RAW:$entry:$len", dx.view_of(), bm)
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_def_bm(entry: str) -> DxbcBindMap {
+    dxbc_bm(entry, false, 0u32, 0u32, 0u32, 32u32, 0u32, 16u32)
+}
+
+/// Transpiles all cooked UE 4.5 DXBC shaders in pure Blood and registers them for GPU pipeline creation.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let rb = std.bytes.of_str(root)
+    let _ = ArkWgpuHost.dxbc_set_root(rb.view_of())
+    let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+    let gsc_mem: Option<Vec<u8>> = .None
+
+    // Deferred lighting, shadow projection, skylight, atmo fog, tonemap, FXAA, bloom, SSAO
+    dxbc_reg_gsc(gsc, "FShadowProjectionPS3false", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FShadowProjectionPS1false", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "TDeferredLightPSfalsefalsefalsefalsefalse", "fs_lit_dxbc", dxbc_def_bm("fs_lit_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "TDeferredLightPSfalsetruefalsefalsefalse", "fs_pt_dxbc", dxbc_def_bm("fs_pt_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "TDynamicSkyLightDiffusePS", "fs_sky_dxbc", dxbc_def_bm("fs_sky_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>", "fs_atmo_dxbc", dxbc_def_bm("fs_atmo_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessTonemapPS0", "fs_tm_dxbc", dxbc_def_bm("fs_tm_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessAntiAliasingPS3", "fs_fxaa_dxbc", dxbc_def_bm("fs_fxaa_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessBloomSetupPS", "fs_bloom_setup_dxbc", dxbc_def_bm("fs_bloom_setup_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessDownsamplePS1", "fs_downsample_dxbc", dxbc_def_bm("fs_downsample_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessAmbientOcclusionSetupPSTRUEFALSE", "fs_ssao_setup_dxbc", dxbc_def_bm("fs_ssao_setup_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessAmbientOcclusionPS1000", "fs_ssao_dxbc", dxbc_def_bm("fs_ssao_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessBasePassAOPS", "fs_basepass_ao_dxbc", dxbc_def_bm("fs_basepass_ao_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessScreenSpaceReflectionsPS121", "fs_ssr_dxbc", dxbc_def_bm("fs_ssr_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FReflectionApplyPS001", "fs_ra_dxbc", dxbc_def_bm("fs_ra_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FExponentialHeightFogPS<1>", "fs_fog_dxbc", dxbc_def_bm("fs_fog_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FHeightFogVS", "vs_fog_dxbc", dxbc_bm("vs_fog_dxbc", true, 0u32, 1u32, 0u32, 32u32, 0u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessLensFlareBasePS", "fs_lfb", dxbc_def_bm("fs_lfb"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessLensFlaresPS", "fs_lf", dxbc_def_bm("fs_lf"), mut gsc_mem)
+
+    // Eye adaptation, LUT blender, and shared fullscreen VS shaders
+    dxbc_reg_gsc(gsc, "FPostProcessTonemapVS", "vs_tm_dxbc", dxbc_bm("vs_tm_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessBloomSetupVS", "vs_bloom_setup_dxbc", dxbc_bm("vs_bloom_setup_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessDownsampleVS", "vs_downsample_dxbc", dxbc_bm("vs_downsample_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessVS", "vs_pp_dxbc", dxbc_bm("vs_pp_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FScreenVS", "vs_screen_dxbc", dxbc_bm("vs_screen_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "TDeferredLightVS<false>", "vs_dl_dxbc", dxbc_bm("vs_dl_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FShadowProjectionVS", "vs_shproj_dxbc", dxbc_bm("vs_shproj_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FWriteToSliceVS", "vs_lut_dxbc", dxbc_bm("vs_lut_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FFXAAVS", "vs_fxaa_dxbc", dxbc_bm("vs_fxaa_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessHistogramCS", "cs_hist_dxbc", dxbc_def_bm("cs_hist_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessHistogramReducePS", "fs_hr_dxbc", dxbc_def_bm("fs_hr_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FPostProcessEyeAdaptationPS", "fs_eye_dxbc", dxbc_def_bm("fs_eye_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FLUTBlenderPS<1>", "fs_lut_dxbc", dxbc_def_bm("fs_lut_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FLUTBlenderPS<2>", "fs_lut2_dxbc", dxbc_def_bm("fs_lut2_dxbc"), mut gsc_mem)
+
+    // Bruneton 4-order atmosphere precompute shaders
+    dxbc_reg_gsc(gsc, "FAtmospherePrecomputeVS", "vs_atmo_pre2", dxbc_bm("vs_atmo_pre2", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
+    let atmo_ps: Vec<str> = [
+        "FAtmosphereTransmittancePS", "FAtmosphereIrradiance1PS", "FAtmosphereInscatter1PS",
+        "FAtmosphereCopyInscatter1PS", "FAtmosphereInscatterSPS", "FAtmosphereIrradianceNPS",
+        "FAtmosphereInscatterNPS", "FAtmosphereCopyIrradiancePS", "FAtmosphereCopyInscatterNPS",
+    ]
+    for i in 0..atmo_ps.len() {
+        dxbc_reg_gsc(gsc, atmo_ps[i], "fs_pre", dxbc_def_bm("fs_pre"), mut gsc_mem)
+    }
+
+    // Bloom TFilterPS<n><combine> permutations present in GlobalShaderCache
+    for n in 1..=32u32 {
+        for c in 0..=1u32 {
+            let fnm = "TFilterPS${n}${c}"
+            dxbc_reg_gsc(gsc, fnm, "fs", dxbc_def_bm("fs"), mut gsc_mem)
+        }
+    }
+
+    // Slate / UMG shaders
+    if !skip_ui {
+        dxbc_reg_gsc(gsc, "FSlateElementVS", "vs_slate_dxbc", dxbc_bm("vs_slate_dxbc", true, 1u32, 0u32, 0u32, 32u32, 0u32, 16u32), mut gsc_mem)
+        let slate_ps: Vec<str> = [
+            "TSlateElementPSDefaultfalsetruefalsefalse",
+            "TSlateElementPSDistanceFieldFontfalsetruetruefalse",
+            "TSlateElementPSFontfalsetruefalsefalse",
+            "TSlateElementPSBorderfalsetruefalsefalse",
+        ]
+        for i in 0..slate_ps.len() {
+            dxbc_reg_gsc(gsc, slate_ps[i], "fs_umg_ui", dxbc_def_bm("fs_umg_ui"), mut gsc_mem)
+        }
+        let pba = "$root/ShooterGame/Content/PrimalEarth/UI/PanelBackgroundAnimation.uasset"
+        if dxbc_find_in_uasset(pba, 0i32, 3u32, 3u32, 0u32, 0u32, 1u32) is .Some(dx) {
+            dxbc_register_one("UA:PanelBackgroundAnimation.uasset:0:1|fs_umg_panel_bg", dx.view_of(), dxbc_def_bm("fs_umg_panel_bg"))
+        }
+    }
+
+    // Sky-dome clouds & Ocean uasset shaders
+    let sky_ua = "$root/Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset"
+    if dxbc_find_in_uasset(sky_ua, 1i32, 1u32, 0u32, 500u32, 10000u32, 0u32) is .Some(dx) {
+        dxbc_register_one("UA:M_Sky_Panning_Clouds2.uasset:1:0|vs_sky_dxbc", dx.view_of(), dxbc_bm("vs_sky_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
+    }
+    if dxbc_find_in_uasset(sky_ua, 0i32, 1u32, 1u32, 2000u32, 20000u32, 0u32) is .Some(dx) {
+        dxbc_register_one("UA:M_Sky_Panning_Clouds2.uasset:0:0|fs_sky_dxbc", dx.view_of(), dxbc_def_bm("fs_sky_dxbc"))
+    }
+    let oc_ua = "$root/ShooterGame/Content/PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset"
+    if dxbc_find_in_uasset(oc_ua, 1i32, 1u32, 0u32, 500u32, 10000u32, 4u32) is .Some(dx) {
+        dxbc_register_one("UA:MM_CheapDistantWater.uasset:1:4|vs_ocean_dxbc", dx.view_of(), dxbc_bm("vs_ocean_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
+    }
+    if dxbc_find_in_uasset(oc_ua, 0i32, 1u32, 1u32, 2000u32, 30000u32, 0u32) is .Some(dx) {
+        dxbc_register_one("UA:MM_CheapDistantWater.uasset:0:0|fs_ocean_dxbc", dx.view_of(), dxbc_def_bm("fs_ocean_dxbc"))
+    }
+
+    // Cooked landscape, world ISM, shadow, and particle DXBC at exact package offsets
+    let land_umap = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/landscapesublevel.umap"
+    dxbc_reg_raw(land_umap, 269593313u64, 1672u64, "vs_land_dxbc", dxbc_bm("vs_land_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
+    dxbc_reg_raw(land_umap, 269603525u64, 30152u64, "fs_land_dxbc", dxbc_def_bm("fs_land_dxbc"))
+
+    let c3 = "$root/ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap"
+    let dp = "$root/Engine/Content/EngineMaterials/DefaultParticle.uasset"
+    let bush = "$root/ShooterGame/Content/PrimalEarth/Environment/Shared/Vegetation/Bushes/Large_Bush/sphere_bushe_leaf_matinst_3.uasset"
+    dxbc_reg_raw(c3, 47021648u64, 2112u64, "vs_ism_dxbc", dxbc_bm("vs_ism_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
+    dxbc_reg_raw(c3, 49078729u64, 3772u64, "fs_world_opq_dxbc", dxbc_def_bm("fs_world_opq_dxbc"))
+    dxbc_reg_raw(c3, 54991596u64, 4888u64, "fs_world_msk_dxbc", dxbc_def_bm("fs_world_msk_dxbc"))
+    dxbc_reg_raw(dp, 95731u64, 2760u64, "vs_fx_dxbc", dxbc_bm("vs_fx_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32))
+    dxbc_reg_raw(dp, 119661u64, 1464u64, "fs_fx_dxbc", dxbc_def_bm("fs_fx_dxbc"))
+    dxbc_reg_raw(c3, 49365239u64, 1828u64, "vs_sh_ism_dxbc", dxbc_bm("vs_sh_ism_dxbc", true, 0u32, 0u32, 0u32, 32u32, 0u32, 16u32))
+    dxbc_reg_raw(c3, 49217092u64, 908u64, "vs_sh_land_dxbc", dxbc_bm("vs_sh_land_dxbc", true, 0u32, 0u32, 0u32, 32u32, 0u32, 16u32))
+    dxbc_reg_raw(bush, 68171u64, 584u64, "fs_sh_msk_dxbc", dxbc_bm("fs_sh_msk_dxbc", true, 2u32, 0u32, 0u32, 0u32, 0u32, 2u32))
+}
+
+/// Initializes the GPU renderer after preloading all pure-Blood DXBC->WGSL shaders.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
+    dxbc_preload_legacy_shaders((flags & 1u32) != 0u32)
+    ArkWgpuHost.init_opts(width, height, flags)
+}

@@ -91,6 +91,8 @@ pub extern service ArkWgpuHost {
     fn present_window(uniforms: [u8]) -> i32 = "ark_wgpu_present_window"
     fn adapter_name(mut out: [u8]) -> u64 = "ark_wgpu_adapter_name"
     fn shutdown() -> i32 = "ark_wgpu_shutdown"
+    fn dxbc_set_root(root: [u8]) -> i32 = "ark_wgpu_dxbc_set_root"
+    fn dxbc_register(key: [u8], wgsl: [u8], info: [u8]) -> i32 = "ark_wgpu_dxbc_register"
 }
 
 /// Reads back the exact hardware draw-call, frustum-cull, instance, and triangle counters from the last submitted frame.

@@ -1,9 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 50a: 62 DXBC shaders — cooked FPostProcessHistogramCS cs_5_0 compute shader; ARK_EYE_HIST_WGSL deleted, 0 hand-written scene/shadow/post-process/UI shaders).
- * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
- * hermetic across Linux and Windows without system GPU dev packages.
- * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU
- * RGBA8 / BC1 / BC3 / BC5 diffuse + normal-map textures + sampler bind groups,
- * tangent-space normal-mapped PBR shading, headless BGRA readback, and Win32 surface hooks. */
+/* wgpu-native v29 dynamic-load 3D shim (migrating into pure Blood). */
 #define WGPU_SKIP_DECLARATIONS
 #include <stdint.h>
 #include <stddef.h>
@@ -13,7 +8,102 @@
 #include <math.h>
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
-#include "dxbc_wgsl.h"
+
+/* Temporary pre-registered WGSL table fed by pure-Blood DXBC->WGSL (`dxbc_decode.blood`, `dxbc_emit.blood`, `dxbc_cache.blood`). */
+typedef struct ArkDxbcBindMap {
+    uint32_t cb_group, cb_binding_base, tex_group, tex_binding_base, samp_group, samp_binding_base;
+    const char *entry_name;
+    uint32_t use_explicit_bindings, preserve_cb_layout;
+} ArkDxbcBindMap;
+typedef struct ArkDxbcInfo {
+    uint32_t stage, major, minor, num_instrs, num_temps, cb_mask;
+    uint64_t tex_mask;
+    uint32_t samp_mask, cb_sizes[16], in_count, out_count, dxbc_bytes;
+} ArkDxbcInfo;
+#define ARK_DXBC_REG_MAX 128u
+static struct {
+    char root[1024];
+    char key[ARK_DXBC_REG_MAX][128];
+    char *wgsl[ARK_DXBC_REG_MAX];
+    ArkDxbcInfo info[ARK_DXBC_REG_MAX];
+    uint32_t count;
+} g_dxbc_reg;
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ int32_t ark_wgpu_dxbc_set_root(const uint8_t *root, size_t len) {
+    size_t n = (len < sizeof(g_dxbc_reg.root) - 1u) ? len : (sizeof(g_dxbc_reg.root) - 1u);
+    if (root && n > 0u) memcpy(g_dxbc_reg.root, root, n);
+    g_dxbc_reg.root[n] = '\0';
+    return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ int32_t ark_wgpu_dxbc_register(const uint8_t *key, size_t klen, const uint8_t *wgsl, size_t wlen, const uint8_t *info, size_t ilen) {
+    if (!key || klen == 0u || !wgsl || wlen == 0u || ilen < sizeof(ArkDxbcInfo)) return -1;
+    uint32_t idx = g_dxbc_reg.count;
+    for (uint32_t i = 0u; i < g_dxbc_reg.count; i++) {
+        if (strlen(g_dxbc_reg.key[i]) == klen && memcmp(g_dxbc_reg.key[i], key, klen) == 0) { idx = i; break; }
+    }
+    if (idx >= ARK_DXBC_REG_MAX) return -2;
+    size_t kn = (klen < 127u) ? klen : 127u;
+    memcpy(g_dxbc_reg.key[idx], key, kn); g_dxbc_reg.key[idx][kn] = '\0';
+    free(g_dxbc_reg.wgsl[idx]);
+    g_dxbc_reg.wgsl[idx] = (char *)malloc(wlen + 1u);
+    if (!g_dxbc_reg.wgsl[idx]) return -3;
+    memcpy(g_dxbc_reg.wgsl[idx], wgsl, wlen); g_dxbc_reg.wgsl[idx][wlen] = '\0';
+    memcpy(&g_dxbc_reg.info[idx], info, sizeof(ArkDxbcInfo));
+    if (idx == g_dxbc_reg.count) g_dxbc_reg.count++;
+    return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ static int ark_dxbc_find_ark_root(char *out_buf, size_t out_cap) {
+    if (!g_dxbc_reg.root[0] || !out_buf || out_cap < 4u) return -2;
+    snprintf(out_buf, out_cap, "%s", g_dxbc_reg.root);
+    return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ static int ark_dxbc_reg_find_prefix(const char *k) {
+    for (uint32_t i = 0u; i < g_dxbc_reg.count; i++) {
+        if (strcmp(g_dxbc_reg.key[i], k) == 0 && g_dxbc_reg.wgsl[i]) return (int)i;
+    }
+    return -1;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ static int ark_dxbc_find_in_global_cache(const char *cp, const char *sn, uint8_t **out, size_t *olen) {
+    (void)cp;
+    char tag[128]; snprintf(tag, sizeof(tag), "GSC:%s", sn);
+    int hit = -1;
+    size_t tl = strlen(tag);
+    for (uint32_t i = 0u; i < g_dxbc_reg.count; i++) {
+        if (strncmp(g_dxbc_reg.key[i], tag, tl) == 0 && g_dxbc_reg.key[i][tl] == '|') { hit = (int)i; break; }
+    }
+    if (hit < 0) return -5;
+    *out = (uint8_t *)malloc(tl + 1u); if (!*out) return -4;
+    memcpy(*out, tag, tl + 1u); *olen = g_dxbc_reg.info[hit].dxbc_bytes; return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ static int ark_dxbc_find_in_uasset(const char *up, int ws, uint32_t mc, uint32_t mt, uint32_t mns, uint32_t mxs, uint32_t mi, uint8_t **out, size_t *olen) {
+    (void)mc; (void)mt; (void)mns; (void)mxs;
+    const char *base = strrchr(up, '/'); const char *b2 = strrchr(up, '\\');
+    if (b2 && (!base || b2 > base)) base = b2;
+    base = base ? (base + 1) : up;
+    char tag[128]; snprintf(tag, sizeof(tag), "UA:%s:%d:%u", base, ws, mi);
+    int hit = -1; size_t tl = strlen(tag);
+    for (uint32_t i = 0u; i < g_dxbc_reg.count; i++) {
+        if (strncmp(g_dxbc_reg.key[i], tag, tl) == 0 && g_dxbc_reg.key[i][tl] == '|') { hit = (int)i; break; }
+    }
+    if (hit < 0) return -5;
+    *out = (uint8_t *)malloc(tl + 1u); if (!*out) return -4;
+    memcpy(*out, tag, tl + 1u); *olen = g_dxbc_reg.info[hit].dxbc_bytes; return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin */ static int ark_dxbc_to_wgsl(const uint8_t *dx, size_t dxl, const ArkDxbcBindMap *bm, char **ow, ArkDxbcInfo *oi, char *eb, size_t ec) {
+    const char *en = (bm && bm->entry_name && bm->entry_name[0]) ? bm->entry_name : "dxbc_main";
+    char k[128];
+    if (dxl >= 4u && (memcmp(dx, "GSC:", 4u) == 0 || memcmp(dx, "UA:", 3u) == 0)) {
+        snprintf(k, sizeof(k), "%s|%s", (const char *)dx, en);
+    } else {
+        snprintf(k, sizeof(k), "RAW:%s:%zu", en, dxl);
+    }
+    int idx = ark_dxbc_reg_find_prefix(k);
+    if (idx < 0) { if (eb && ec) snprintf(eb, ec, "unregistered blood dxbc key=%s", k); return -3; }
+    size_t wl = strlen(g_dxbc_reg.wgsl[idx]);
+    *ow = (char *)malloc(wl + 1u); if (!*ow) return -20;
+    memcpy(*ow, g_dxbc_reg.wgsl[idx], wl + 1u);
+    if (oi) *oi = g_dxbc_reg.info[idx];
+    return 0;
+}
 
 #ifdef _WIN32
 #include <windows.h>
@@ -80,12 +170,6 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 #define ARK_TEX_RGBA8_SRGB 4u
 
 #include "wgpu_api.h"
-
-/* ALL 3D scene, shadow, lighting, post-process, and Slate/UMG UI shaders are extracted and
- * transpiled to WGSL at runtime from real cooked UE 4.5 DXBC by c/dxbc_wgsl.c (wgpu_shaders.h deleted). */
-
-/* PanelBackgroundAnimation.uasset UI material shader (TSlateMaterialShaderPSDefaultfalse ps_5_0 DXBC)
- * is extracted and transpiled to WGSL at runtime by c/dxbc_wgsl.c. */
 
 typedef struct {
     WGPUTexture tex;
@@ -207,7 +291,6 @@ typedef struct {
     WGPUBindGroupLayout ssao_setup_bgl;
     WGPUBindGroupLayout ssao_bgl;
     WGPUBindGroupLayout basepass_ao_bgl;
-    WGPUBindGroupLayout frame_bgl;
     WGPUBindGroupLayout mat_bgl;
     WGPUBindGroupLayout umg_bgl;
     WGPUBindGroupLayout umg_panel_bg_bgl;
@@ -288,13 +371,11 @@ typedef struct {
     WGPUBindGroup ssao_bg;
     WGPUBindGroup basepass_ao_bg;
     WGPUBuffer umg_cb0_buf;
-    WGPUBuffer uniform_buf;
     WGPUBuffer identity_inst_buf;
     WGPUBuffer readback_buf;
     WGPUSampler linear_sampler;
     WGPUSampler clamp_sampler;
     WGPUSampler nearest_sampler;
-    WGPUSampler shadow_sampler;
     WGPUTexture shadow_tex;
     WGPUTextureView shadow_view;
     WGPUTexture shadow_r32_tex;
@@ -322,14 +403,11 @@ typedef struct {
     uint8_t umg_pba_ready;
     uint8_t umg_pba_dxbc_loaded;
     /* Real cooked 3D Survivor CharacterViewPanel preview viewport resources */
-    WGPUBuffer preview_uniform_buf;
-    WGPUBindGroup preview_frame_bg;
     uint32_t preview_enabled;
     float preview_vp[4]; /* x, y, w, h in pixels */
     float preview_vp_mat[16];
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
-    WGPUBindGroup frame_bg;
     WGPUSurface surface;
     MeshSlot meshes[MAX_MESH_SLOTS];
     PoolTexSlot tex_pool[MAX_TEX_POOL];
@@ -841,16 +919,11 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.nearest_sampler) g_api.wgpuSamplerRelease(g_host.nearest_sampler);
     if (g_host.clamp_sampler) g_api.wgpuSamplerRelease(g_host.clamp_sampler);
     if (g_host.linear_sampler) g_api.wgpuSamplerRelease(g_host.linear_sampler);
-    if (g_host.shadow_sampler) g_api.wgpuSamplerRelease(g_host.shadow_sampler);
     if (g_host.shadow_r32_view) g_api.wgpuTextureViewRelease(g_host.shadow_r32_view);
     if (g_host.shadow_r32_tex) g_api.wgpuTextureRelease(g_host.shadow_r32_tex);
     if (g_host.shadow_view) g_api.wgpuTextureViewRelease(g_host.shadow_view);
     if (g_host.shadow_tex) g_api.wgpuTextureRelease(g_host.shadow_tex);
-    if (g_host.preview_frame_bg) g_api.wgpuBindGroupRelease(g_host.preview_frame_bg);
-    if (g_host.preview_uniform_buf) g_api.wgpuBufferRelease(g_host.preview_uniform_buf);
-    if (g_host.frame_bg) g_api.wgpuBindGroupRelease(g_host.frame_bg);
     if (g_host.identity_inst_buf) g_api.wgpuBufferRelease(g_host.identity_inst_buf);
-    if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
     if (g_host.basepass_ao_pipeline) g_api.wgpuRenderPipelineRelease(g_host.basepass_ao_pipeline);
     if (g_host.ssao_pipeline) g_api.wgpuRenderPipelineRelease(g_host.ssao_pipeline);
     if (g_host.ssao_setup_pipeline) g_api.wgpuRenderPipelineRelease(g_host.ssao_setup_pipeline);
@@ -944,7 +1017,6 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.umg_panel_bg_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.umg_panel_bg_bgl);
     if (g_host.umg_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.umg_bgl);
     if (g_host.mat_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.mat_bgl);
-    if (g_host.frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.frame_bgl);
     if (g_host.umg_panel_bg_shader) g_api.wgpuShaderModuleRelease(g_host.umg_panel_bg_shader);
     if (g_host.umg_border_shader) g_api.wgpuShaderModuleRelease(g_host.umg_border_shader);
     if (g_host.umg_font_shader) g_api.wgpuShaderModuleRelease(g_host.umg_font_shader);
@@ -1276,28 +1348,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
         }
     }
 
-    /* Main pass @group(0): frame uniforms + 2048x2048 depth shadow map + comparison sampler */
     double t3 = prof ? prof_now_ms() : 0.0;
-    WGPUBindGroupLayoutEntry frame_entries[3] = {
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-    };
-    frame_entries[0].binding = 0;
-    frame_entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
-    frame_entries[0].buffer.type = WGPUBufferBindingType_Uniform;
-    frame_entries[1].binding = 1;
-    frame_entries[1].visibility = WGPUShaderStage_Fragment;
-    frame_entries[1].texture.sampleType = WGPUTextureSampleType_Depth;
-    frame_entries[1].texture.viewDimension = WGPUTextureViewDimension_2D;
-    frame_entries[2].binding = 2;
-    frame_entries[2].visibility = WGPUShaderStage_Fragment;
-    frame_entries[2].sampler.type = WGPUSamplerBindingType_Comparison;
-    WGPUBindGroupLayoutDescriptor frame_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    frame_bgld.entryCount = 3;
-    frame_bgld.entries = frame_entries;
-    g_host.frame_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &frame_bgld);
-
     /* @group(1): diffuse texture + normal texture + linear sampler + material params */
     WGPUBindGroupLayoutEntry mat_entries[4] = {
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
@@ -1566,13 +1617,7 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
         if (!g_host.umg_panel_bg_pipeline) return -66;
     }
 
-    WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    ubd.size = FRAME_UNIFORM_BUF_SIZE;
-    ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-    g_host.uniform_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
-    g_host.preview_uniform_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
-
-    /* 2048x2048 Depth32Float Directional Shadow Map + R32Float Depth Export + Linear Comparison PCF Sampler */
+    /* 2048x2048 Depth32Float Directional Shadow Map + R32Float Depth Export */
     WGPUTextureDescriptor shtd = WGPU_TEXTURE_DESCRIPTOR_INIT;
     shtd.size = (WGPUExtent3D){ SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1 };
     shtd.mipLevelCount = 1;
@@ -1590,56 +1635,6 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     if (!g_host.shadow_r32_tex) return -135;
     g_host.shadow_r32_view = g_api.wgpuTextureCreateView(g_host.shadow_r32_tex, NULL);
     if (!g_host.shadow_r32_view) return -136;
-
-    WGPUSamplerDescriptor shsamp = WGPU_SAMPLER_DESCRIPTOR_INIT;
-    shsamp.addressModeU = WGPUAddressMode_ClampToEdge;
-    shsamp.addressModeV = WGPUAddressMode_ClampToEdge;
-    shsamp.addressModeW = WGPUAddressMode_ClampToEdge;
-    shsamp.magFilter = WGPUFilterMode_Linear;
-    shsamp.minFilter = WGPUFilterMode_Linear;
-    shsamp.mipmapFilter = WGPUMipmapFilterMode_Nearest;
-    shsamp.compare = WGPUCompareFunction_LessEqual;
-    shsamp.maxAnisotropy = 1;
-    g_host.shadow_sampler = g_api.wgpuDeviceCreateSampler(g_host.device, &shsamp);
-    if (!g_host.shadow_sampler) return -134;
-
-    WGPUBindGroupEntry frame_bges[3] = {
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-    };
-    frame_bges[0].binding = 0;
-    frame_bges[0].buffer = g_host.uniform_buf;
-    frame_bges[0].offset = 0;
-    frame_bges[0].size = FRAME_UNIFORM_BUF_SIZE;
-    frame_bges[1].binding = 1;
-    frame_bges[1].textureView = g_host.shadow_view;
-    frame_bges[2].binding = 2;
-    frame_bges[2].sampler = g_host.shadow_sampler;
-    WGPUBindGroupDescriptor frame_bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    frame_bgd.layout = g_host.frame_bgl;
-    frame_bgd.entryCount = 3;
-    frame_bgd.entries = frame_bges;
-    g_host.frame_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &frame_bgd);
-
-    WGPUBindGroupEntry pframe_bges[3] = {
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-    };
-    pframe_bges[0].binding = 0;
-    pframe_bges[0].buffer = g_host.preview_uniform_buf;
-    pframe_bges[0].offset = 0;
-    pframe_bges[0].size = FRAME_UNIFORM_BUF_SIZE;
-    pframe_bges[1].binding = 1;
-    pframe_bges[1].textureView = g_host.shadow_view;
-    pframe_bges[2].binding = 2;
-    pframe_bges[2].sampler = g_host.shadow_sampler;
-    WGPUBindGroupDescriptor pframe_bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    pframe_bgd.layout = g_host.frame_bgl;
-    pframe_bgd.entryCount = 3;
-    pframe_bgd.entries = pframe_bges;
-    g_host.preview_frame_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &pframe_bgd);
 
     /* Linear repeating sampler + 1x1 default white diffuse & flat normal fallback textures */
     WGPUSamplerDescriptor samp = WGPU_SAMPLER_DESCRIPTOR_INIT;
@@ -2406,13 +2401,8 @@ int32_t ark_wgpu_set_preview_viewport(
     g_host.preview_vp[1] = y;
     g_host.preview_vp[2] = w;
     g_host.preview_vp[3] = h;
-    if (g_host.preview_enabled && g_host.device && g_host.preview_uniform_buf && uni && ulen >= 192u) {
-        uint8_t ucopy[FRAME_UNIFORM_BUF_SIZE];
-        memset(ucopy, 0, sizeof(ucopy));
-        size_t cpy_len = ulen > sizeof(ucopy) ? sizeof(ucopy) : ulen;
-        memcpy(ucopy, uni, cpy_len);
-        memcpy(g_host.preview_vp_mat, ucopy, 64u);
-        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.preview_uniform_buf, 0, ucopy, sizeof(ucopy));
+    if (g_host.preview_enabled && g_host.device && uni && ulen >= 64u) {
+        memcpy(g_host.preview_vp_mat, uni, 64u);
     }
     return 0;
 }
@@ -2556,7 +2546,7 @@ static void build_ortho_light_vp_c(
 }
 
 static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {
-    if (!g_host.device || !g_host.frame_bg || !target_view || !uni || ulen < 192u) return -1;
+    if (!g_host.device || !target_view || !uni || ulen < 192u) return -1;
     uint8_t ucopy[FRAME_UNIFORM_BUF_SIZE];
     memset(ucopy, 0, sizeof(ucopy));
     size_t cpy_len = ulen > sizeof(ucopy) ? sizeof(ucopy) : ulen;
@@ -2585,7 +2575,6 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         };
         memcpy(ucopy + 288u, def_ext, sizeof(def_ext));
     }
-    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, ucopy, sizeof(ucopy));
 
     float vp_mat[16], light_vp_mat[16];
     memcpy(vp_mat, ucopy, 64u);
