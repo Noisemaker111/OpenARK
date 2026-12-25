@@ -281,11 +281,13 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         // Use on water: ashore nothing happens, standing in the sea fills the survivor up.
         let pawn = srv.peers[0].char_guid
         let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
+        let pawn_nc = build_shooter_character_net_cache()
+        pawn_nc.add_rpc(177u32, "ServerCheckDrinkingWater", 0x00220CC0u32, Vec.new<RpcParamDef>())
         srv.collision.has_water_plane = true
         for (sea, full) in [(-1000.0f32, false), (50.0f32, true)] {
             srv.collision.ocean_water_z = srv.actors.pz[ai] - SURVIVOR_CAPSULE_HALF_HEIGHT + sea
             srv.gameplay.water[ai] = 10.0f32
-            send_slice9_pc_rpc(cfd, mut conn, game, mut pawn_ch, build_shooter_character_net_cache(), pawn, "ServerCheckDrinkingWater", Vec.new<RepPropValue>(), mut pm, cache)?
+            send_slice9_pc_rpc(cfd, mut conn, game, mut pawn_ch, pawn_nc, pawn, "ServerCheckDrinkingWater", Vec.new<RepPropValue>(), mut pm, cache)?
             polls += 1u64
             srv.poll_udp(qfd, gfd, polls)
             assert (srv.gameplay.water[ai] == srv.gameplay.max_water[ai]) == full

@@ -34,7 +34,6 @@ pub fn build_shooter_character_net_cache() -> ClassNetCache {
     c.add_rpc(118u32, "ServerDinoOrder", 0x00220CC0u32, move p_118)
     c.add_rpc(142u32, "ClientClearTribeRequest", 0x01020CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(146u32, "ClientPlayHarvestAnim", 0x01020CC0u32, Vec.new<RpcParamDef>())
-    c.add_rpc(177u32, "ServerCheckDrinkingWater", 0x00220CC0u32, Vec.new<RpcParamDef>())
     let p_178 = Vec.with_capacity<RpcParamDef>(2u64)
     p_178.push(RpcParamDef { name: "bOnlyIfDefaultWeapon", ty: .Bool })
     p_178.push(RpcParamDef { name: "bClientRequestNextWeaponID", ty: .Bool })
