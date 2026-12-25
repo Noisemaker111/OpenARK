@@ -430,7 +430,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
     if !inv.has_all(cost) { return }
     let seconds = std.f64.max((facts.full_seconds * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: facts.resource_multiplier }
+    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: facts.resource_multiplier, blueprint: .None }
     match at {
         .Actor { i } => srv.inventories[i].craft_queue.push(job)
         .Structure { i } => {

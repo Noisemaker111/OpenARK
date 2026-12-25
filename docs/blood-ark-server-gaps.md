@@ -102,8 +102,9 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    does (`item_quality.blood`): each entry's cooked quality range times the crate's multipliers and
    the game difficulty, a random value per cooked item stat, the rating and colour tier. The stats
    show on the client, are saved and cross servers, and change armor, insulation, weapon and tool
-   damage and durability. Missing: a looted blueprint still crafts a plain item, crafted, harvested
-   and tamed-saddle items have no quality roll, weight and clip-size stats do nothing, and no stock
+   damage and durability. A looted blueprint crafts items of its own quality, needing no engram and
+   costing more by its rating (`calcResourceQuantityRequired`); craft time does not scale with it.
+   Missing: harvested and tamed-saddle items have no quality roll, weight and clip-size stats do nothing, and no stock
    client has been shown a quality item. Also missing: additional item sets, random points inside a volume, dinos guarding cave
    crates, event crates, other maps, and a check that a stock client draws them (the crate
    replication layout is this server's own).

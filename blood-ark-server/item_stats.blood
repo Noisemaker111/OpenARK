@@ -17,6 +17,136 @@ pub struct StatRule {
 
 /// @derived cooked PrimalGameData_BP ItemQualityDefinitions QualityRandomMultiplierThreshold
 pub const QUALITY_TIERS: [f32; 6] = [0.00f32, 1.25f32, 2.50f32, 4.50f32, 7.00f32, 10.00f32]
+/// @derived cooked PrimalGameData_BP ItemQualityDefinitions CraftingResourceRequirementsMultiplier
+pub const QUALITY_COSTS: [f32; 6] = [1.00f32, 1.33f32, 1.67f32, 2.00f32, 2.50f32, 3.50f32]
+
+/// What a blueprint of `kind` adds to its cost per point of rating, and the power it raises that to.
+/// @derived ShooterGame/Content PrimalItem* ResourceRequirementRatingScale, ...IncreasePercentage, ...RatingPower
+pub fn cooked_craft_scale(kind: u16) -> (f32, f32) {
+    if kind == 12u16 { return (1f32, 1f32) }
+    if kind == 13u16 { return (1f32, 1f32) }
+    if kind == 14u16 { return (1f32, 1f32) }
+    if kind == 16u16 { return (1f32, 1f32) }
+    if kind == 36u16 { return (1f32, 1f32) }
+    if kind == 37u16 { return (1f32, 1f32) }
+    if kind == 38u16 { return (1f32, 1f32) }
+    if kind == 39u16 { return (1f32, 1f32) }
+    if kind == 40u16 { return (1f32, 1f32) }
+    if kind == 41u16 { return (1f32, 1f32) }
+    if kind == 42u16 { return (1f32, 1f32) }
+    if kind == 53u16 { return (1f32, 1f32) }
+    if kind == 54u16 { return (1f32, 1f32) }
+    if kind == 55u16 { return (1f32, 1f32) }
+    if kind == 67u16 { return (1f32, 1f32) }
+    if kind == 197u16 { return (1f32, 1f32) }
+    if kind == 198u16 { return (1f32, 1f32) }
+    if kind == 199u16 { return (1f32, 1f32) }
+    if kind == 200u16 { return (1f32, 1f32) }
+    if kind == 201u16 { return (1f32, 1f32) }
+    if kind == 204u16 { return (1f32, 1f32) }
+    if kind == 205u16 { return (1f32, 1f32) }
+    if kind == 206u16 { return (1f32, 1f32) }
+    if kind == 207u16 { return (1f32, 1f32) }
+    if kind == 208u16 { return (1f32, 1f32) }
+    if kind == 213u16 { return (1f32, 1f32) }
+    if kind == 214u16 { return (1f32, 1f32) }
+    if kind == 216u16 { return (1f32, 1f32) }
+    if kind == 218u16 { return (1f32, 1f32) }
+    if kind == 219u16 { return (1f32, 1f32) }
+    if kind == 220u16 { return (1f32, 1f32) }
+    if kind == 221u16 { return (1f32, 1f32) }
+    if kind == 222u16 { return (1f32, 1f32) }
+    if kind == 223u16 { return (1f32, 1f32) }
+    if kind == 224u16 { return (1f32, 1f32) }
+    if kind == 226u16 { return (1f32, 1f32) }
+    if kind == 227u16 { return (1f32, 1f32) }
+    if kind == 228u16 { return (1f32, 1f32) }
+    if kind == 229u16 { return (1f32, 1f32) }
+    if kind == 230u16 { return (1f32, 1f32) }
+    if kind == 231u16 { return (1f32, 1f32) }
+    if kind == 232u16 { return (1f32, 1f32) }
+    if kind == 233u16 { return (1f32, 1f32) }
+    if kind == 234u16 { return (1f32, 1f32) }
+    if kind == 235u16 { return (1f32, 1f32) }
+    if kind == 236u16 { return (1f32, 1f32) }
+    if kind == 237u16 { return (1f32, 1f32) }
+    if kind == 238u16 { return (1f32, 1f32) }
+    if kind == 239u16 { return (1f32, 1f32) }
+    if kind == 240u16 { return (1f32, 1f32) }
+    if kind == 241u16 { return (1f32, 1f32) }
+    if kind == 242u16 { return (1f32, 1f32) }
+    if kind == 243u16 { return (1f32, 1f32) }
+    if kind == 244u16 { return (1f32, 1f32) }
+    if kind == 245u16 { return (1f32, 1f32) }
+    if kind == 246u16 { return (1f32, 1f32) }
+    if kind == 247u16 { return (1f32, 1f32) }
+    if kind == 248u16 { return (1f32, 1f32) }
+    if kind == 249u16 { return (1f32, 1f32) }
+    if kind == 250u16 { return (1f32, 1f32) }
+    if kind == 251u16 { return (1f32, 1f32) }
+    if kind == 252u16 { return (1f32, 1f32) }
+    if kind == 253u16 { return (1f32, 1f32) }
+    if kind == 254u16 { return (1f32, 1f32) }
+    if kind == 255u16 { return (1f32, 1f32) }
+    if kind == 256u16 { return (1f32, 1f32) }
+    if kind == 257u16 { return (1f32, 1f32) }
+    if kind == 258u16 { return (1f32, 1f32) }
+    if kind == 259u16 { return (1f32, 1f32) }
+    if kind == 260u16 { return (1f32, 1f32) }
+    if kind == 261u16 { return (1f32, 1f32) }
+    if kind == 262u16 { return (1f32, 1f32) }
+    if kind == 263u16 { return (1f32, 1f32) }
+    if kind == 264u16 { return (1f32, 1f32) }
+    if kind == 265u16 { return (1f32, 1f32) }
+    if kind == 266u16 { return (1f32, 1f32) }
+    if kind == 267u16 { return (1f32, 1f32) }
+    if kind == 268u16 { return (1f32, 1f32) }
+    if kind == 269u16 { return (1f32, 1f32) }
+    if kind == 270u16 { return (1f32, 1f32) }
+    if kind == 271u16 { return (1f32, 1f32) }
+    if kind == 272u16 { return (0.75f32, 1f32) }
+    if kind == 273u16 { return (1f32, 1f32) }
+    if kind == 275u16 { return (1f32, 1f32) }
+    if kind == 276u16 { return (1f32, 1f32) }
+    if kind == 288u16 { return (1f32, 1f32) }
+    if kind == 289u16 { return (1f32, 1f32) }
+    if kind == 290u16 { return (1f32, 1f32) }
+    if kind == 291u16 { return (1f32, 1f32) }
+    if kind == 292u16 { return (1f32, 1f32) }
+    if kind == 343u16 { return (1f32, 1f32) }
+    if kind == 344u16 { return (1f32, 1f32) }
+    if kind == 345u16 { return (1f32, 1f32) }
+    if kind == 346u16 { return (1f32, 1f32) }
+    if kind == 347u16 { return (1f32, 1f32) }
+    if kind == 348u16 { return (1f32, 1f32) }
+    if kind == 349u16 { return (1f32, 1f32) }
+    if kind == 350u16 { return (1f32, 1f32) }
+    if kind == 351u16 { return (1f32, 1f32) }
+    if kind == 352u16 { return (1f32, 1f32) }
+    if kind == 353u16 { return (1f32, 1f32) }
+    if kind == 354u16 { return (1f32, 1f32) }
+    if kind == 409u16 { return (1f32, 1f32) }
+    if kind == 410u16 { return (1f32, 1f32) }
+    if kind == 411u16 { return (1f32, 1f32) }
+    if kind == 413u16 { return (1f32, 1f32) }
+    if kind == 414u16 { return (1f32, 1f32) }
+    if kind == 415u16 { return (1f32, 1f32) }
+    if kind == 416u16 { return (1f32, 1f32) }
+    if kind == 452u16 { return (1f32, 1f32) }
+    if kind == 453u16 { return (1f32, 1f32) }
+    if kind == 462u16 { return (1f32, 1f32) }
+    if kind == 463u16 { return (1f32, 1f32) }
+    if kind == 464u16 { return (1f32, 1f32) }
+    if kind == 465u16 { return (1f32, 1f32) }
+    if kind == 468u16 { return (0.3f32, 1f32) }
+    if kind == 469u16 { return (0.3f32, 1f32) }
+    if kind == 473u16 { return (1f32, 1f32) }
+    if kind == 474u16 { return (1f32, 1f32) }
+    if kind == 477u16 { return (1f32, 1f32) }
+    if kind == 483u16 { return (1f32, 1f32) }
+    if kind == 489u16 { return (1f32, 1f32) }
+    (0.5f32, 1.0f32)
+}
 
 /// The rule of stat `stat` on item `kind`, when that item uses it.
 /// @derived ShooterGame/Content PrimalItem* ItemStatInfos, native defaults from FItemStatInfo::FItemStatInfo

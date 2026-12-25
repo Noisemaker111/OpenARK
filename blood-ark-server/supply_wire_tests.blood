@@ -105,5 +105,26 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
         if found is .Some(at) && back.world_events.crates[c].inventory.items[at].roll == it.roll { break true }
     } else { false }
     assert kept
+
+    // A looted blueprint crafts its own quality, at the cost its rating adds, with no engram.
+    let book = load_recipe_book(srv.dino_registry.roots.clone())
+    let rng = 7u64
+    let roll = roll_item(ITEM_STONE_PICK, 4.0f32, 0.5f32, mut rng)
+    let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 10_000.0f32)
+    let (bp, _, _) = inv.add_item(ITEM_STONE_PICK, 1u32, -1i32)
+    if inv.find_by_id(bp) is .Some(at) {
+        inv.items[at].is_blueprint = true
+        inv.items[at].roll = roll
+    }
+    let .Some(ri) = book.index_of(ITEM_STONE_PICK) else { assert false; return }
+    let cost = blueprint_cost(book.recipes[ri], ITEM_STONE_PICK, roll)
+    assert cost[2].1 > book.recipes[ri].ingredients[2].qty
+    for j in 0..cost.len() { let _ = inv.add_item(cost[j].0, cost[j].1, -1i32) }
+    assert inv.queue_blueprint(book, bp, 1u64) is .Ok(_)
+    let made = inv.step_craft_queue(book, WorkshopModState.empty(), 1000.0)
+    assert made.len() == 1u64
+    let .Some(at) = inv.find_by_id(made[0].result.crafted_id) else { assert false; return }
+    assert inv.items[at].roll == roll && !inv.items[at].is_blueprint && inv.items[at].durability > item_max_durability(ITEM_STONE_PICK)
+    assert inv.count_kind(cost[2].0) == 0u32
     }
 }

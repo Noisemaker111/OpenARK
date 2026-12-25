@@ -18,6 +18,8 @@ pub struct CraftJob {
     /// The worn stack this entry repairs, and its cooked resource multiplier, instead of a craft.
     pub repair: Option<ItemNetId>
     pub multiplier: f32
+    /// The rolled blueprint being made from, whose quality the result takes.
+    pub blueprint: Option<ItemNetId>
 }
 
 /// Craft time of one `kind`: cooked `BlueprintTimeToCraft` over an inventory crafting speed of 1.
@@ -42,13 +44,13 @@ pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kin
     let .Some(ri) = book.index_of(kind) else { return .Err("no cooked recipe") }
     if !inv.has_ingredients(book.recipes[ri]) { return .Err("missing ingredients") }
     for i in 0..inv.craft_queue.len() {
-        if inv.craft_queue[i].kind == kind && inv.craft_queue[i].crafter == crafter && inv.craft_queue[i].repair.is_none() {
+        if inv.craft_queue[i].kind == kind && inv.craft_queue[i].crafter == crafter && inv.craft_queue[i].repair.is_none() && inv.craft_queue[i].blueprint.is_none() {
             inv.craft_queue[i].count = inv.craft_queue[i].count.saturating_add(1u16)
             return .Ok(true)
         }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
-    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32 })
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .None })
     .Ok(true)
 }
 
@@ -65,6 +67,59 @@ pub struct CraftDone {
     pub result: CraftResult
     /// A repair changed a stack's durability rather than making one.
     pub repaired: bool
+}
+
+/// Whether `item` is a blueprint that carries a quality roll.
+/// @derived ShooterGameServer.pdb UPrimalItem::bIsBlueprint, ItemStatValues
+pub fn ActorInventory.is_rolled_blueprint(inv: ActorInventory, item: ItemNetId) -> bool {
+    let .Some(at) = inv.find_by_id(item) else { return false }
+    inv.items[at].is_blueprint && !inv.items[at].is_engram && inv.items[at].roll != ItemRoll.none()
+}
+
+/// Queues a unit of a rolled blueprint; it needs the blueprint's own cost and no engram.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), UPrimalItem::AddToCraftQueue
+pub fn ActorInventory.queue_blueprint(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId, crafter: u64) -> Result<bool, str> {
+    if !inv.is_rolled_blueprint(item) { return .Err("not a blueprint here") }
+    let .Some(at) = inv.find_by_id(item) else { return .Err("not a blueprint here") }
+    let kind = inv.items[at].kind
+    let .Some(ri) = book.index_of(kind) else { return .Err("no cooked recipe") }
+    if !inv.has_all(blueprint_cost(book.recipes[ri], kind, inv.items[at].roll)) { return .Err("missing ingredients") }
+    for i in 0..inv.craft_queue.len() {
+        if inv.craft_queue[i].blueprint == .Some(item) && inv.craft_queue[i].crafter == crafter {
+            inv.craft_queue[i].count = inv.craft_queue[i].count.saturating_add(1u16)
+            return .Ok(true)
+        }
+    }
+    if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .Some(item) })
+    .Ok(true)
+}
+
+/// Pays for and makes one item of the blueprint's quality.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20)
+priv fn ActorInventory.finish_blueprint(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId) -> Option<CraftResult> {
+    let .Some(at) = inv.find_by_id(item) else { return .None }
+    let kind = inv.items[at].kind
+    let roll = inv.items[at].roll
+    let .Some(ri) = book.index_of(kind) else { return .None }
+    let cost = blueprint_cost(book.recipes[ri], kind, roll)
+    if !inv.has_all(cost) { return .None }
+    let deltas = Vec.new<(ItemNetId, u32)>()
+    for i in 0..cost.len() {
+        let (res, qty) = cost[i]
+        let used = inv.consume_kind(res, qty)
+        for k in 0..used.len() { deltas.push(used[k]) }
+    }
+    let out_slot = if book.recipes[ri].slots { inv.find_free_hotbar_slot() } else { -1i32 }
+    let (id, qty, is_new) = inv.add_item(kind, book.recipes[ri].output_qty, out_slot)
+    if inv.find_by_id(id) is .Some(made) {
+        inv.items[made].roll = roll
+        inv.items[made].durability = item_rolled_durability(kind, roll)
+    }
+    .Some(CraftResult {
+        crafted_kind: kind, crafted_id: id, crafted_qty: qty, was_new_stack: is_new,
+        xp_gained: book.recipes[ri].craft_xp, consumed_deltas: move deltas,
+    })
 }
 
 /// Advances the head job by `seconds`. A unit whose ingredients are gone drops its whole entry.
@@ -84,7 +139,11 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
             inv.drop_head_job()
             continue
         }
-        match inv.craft_kind_modded(book, job.kind, mods) {
+        let made = match job.blueprint {
+            .Some(item) => inv.finish_blueprint(book, item)
+            .None => inv.craft_kind_modded(book, job.kind, mods)
+        }
+        match made {
             .Some(cr) => {
                 done.push(CraftDone { crafter: job.crafter, result: move cr, repaired: false })
                 if job.count > 1u16 {
@@ -130,7 +189,7 @@ priv fn ActorInventory.finish_repair(mut inv: ActorInventory, book: RecipeBook, 
 pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, inv: ActorInventory) {
     if inv.craft_queue.is_empty() && ws_find_prop(save, save.objects[obj_idx], "BloodCraftKind", 0i32).is_none() { return }
     for i in 0..CRAFT_QUEUE_ENTRIES {
-        let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32 } }
+        let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32, blueprint: .None } }
         let at = i.to_u32().to_i32()
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftKind", at, job.kind)
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftCount", at, job.count)
@@ -138,6 +197,8 @@ pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64
         ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftOwner", at, job.crafter)
         let repair = job.repair ?? ItemNetId { item_id1: 0u32, item_id2: 0u32 }
         ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftRepair", at, (repair.item_id1.to_u64() << 32u64) | repair.item_id2.to_u64())
+        let blueprint = job.blueprint ?? ItemNetId { item_id1: 0u32, item_id2: 0u32 }
+        ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftBlueprint", at, (blueprint.item_id1.to_u64() << 32u64) | blueprint.item_id2.to_u64())
         ws_set_f64_at(mut save, mut idx, obj_idx, "BloodCraftRepairShare", at, job.multiplier.to_f64())
     }
 }
@@ -150,12 +211,14 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
         let count = (ws_read_u64(save, obj, "BloodCraftCount", at) ?? 0u64).to_u16()
         if kind == ITEM_NONE || count == 0u16 { continue }
         let remaining = match ws_find_prop(save, obj, "BloodCraftRemaining", at) { .Some(.Float { v }) => v, _ => CRAFT_MIN_SECONDS }
+        let from = ws_read_u64(save, obj, "BloodCraftBlueprint", at) ?? 0u64
+        let blueprint: Option<ItemNetId> = if from == 0u64 { .None } else { .Some(ItemNetId { item_id1: (from >> 32u64).to_u32(), item_id2: (from & 0xFFFF_FFFFu64).to_u32() }) }
         let packed = ws_read_u64(save, obj, "BloodCraftRepair", at) ?? 0u64
         let repair: Option<ItemNetId> = if packed == 0u64 { .None } else {
             .Some(ItemNetId { item_id1: (packed >> 32u64).to_u32(), item_id2: (packed & 0xFFFF_FFFFu64).to_u32() })
         }
         let multiplier: f32 = match ws_find_prop(save, obj, "BloodCraftRepairShare", at) { .Some(.Float { v }) => v.to_f32(), _ => 0.0f32 }
-        inv.craft_queue.push(CraftJob { kind, count, remaining, crafter: ws_read_u64(save, obj, "BloodCraftOwner", at) ?? 0u64, repair, multiplier })
+        inv.craft_queue.push(CraftJob { kind, count, remaining, crafter: ws_read_u64(save, obj, "BloodCraftOwner", at) ?? 0u64, repair, multiplier, blueprint })
     }
 }
 
@@ -224,9 +287,14 @@ fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 /// A craft asked for from a survivor's own or a tame's inventory.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
-fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16) {
+fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16, item: ItemNetId) {
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    match srv.inventories[target_ai].queue_craft(srv.recipes, kind, crafter) {
+    let queued = if srv.inventories[target_ai].is_rolled_blueprint(item) {
+        srv.inventories[target_ai].queue_blueprint(srv.recipes, item, crafter)
+    } else {
+        srv.inventories[target_ai].queue_craft(srv.recipes, kind, crafter)
+    }
+    match queued {
         .Ok(_) => srv.log_net("[net-craft] pi=$pi queued ${item_name(kind)}")
         .Err(why) => srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: $why")
     }
@@ -276,7 +344,7 @@ pub fn ActorInventory.clear_craft_queue(mut inv: ActorInventory) {
     if inv.craft_queue.is_empty() { return }
     let head = inv.craft_queue[0]
     inv.craft_queue.clear()
-    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter, repair: head.repair, multiplier: head.multiplier })
+    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter, repair: head.repair, multiplier: head.multiplier, blueprint: head.blueprint })
 }
 
 /// The survivor's own inventory, or a structure's or tame's they may use.

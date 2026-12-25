@@ -34,7 +34,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 ITEM_NONE
             }
             srv.note_recipe_gap(recipe_kind)
-            srv.queue_player_craft(pi, ai, target_ai, recipe_kind)
+            srv.queue_player_craft(pi, ai, target_ai, recipe_kind, item_id)
         }
         return
     }

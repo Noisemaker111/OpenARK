@@ -45,6 +45,7 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     srv.note_recipe_gap(recipe_kind)
     if recipe_kind == ITEM_NONE { return }
     let kind = srv.structures.structures[si].kind
+    let rolled = if srv.structures.structures[si].inventory is .Some(sinv) { sinv.is_rolled_blueprint(item_id) } else { false }
     let res: Result<bool, str> = if kind == STRUCT_TEK_REPLICATOR {
         craft_in_tek_replicator(mut srv.structures, si, srv.inventories[ai], team, steam_id, srv.recipes, recipe_kind)
     } else if !is_structure_friendly(srv.structures.structures[si], team, steam_id) {
@@ -53,11 +54,15 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
         .Err("this station does not craft that item")
     } else if !srv.station_running(si) {
         .Err("station is switched off")
-    } else if !srv.inventories[ai].has_engram(recipe_kind) {
+    } else if !rolled && !srv.inventories[ai].has_engram(recipe_kind) {
         .Err("engram not learned")
     } else if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(sinv) {
-        let _ = sinv.unlock_engram(recipe_kind)
-        let out = sinv.queue_craft(srv.recipes, recipe_kind, steam_id)
+        let out = if rolled {
+            sinv.queue_blueprint(srv.recipes, item_id, steam_id)
+        } else {
+            let _ = sinv.unlock_engram(recipe_kind)
+            sinv.queue_craft(srv.recipes, recipe_kind, steam_id)
+        }
         srv.structures.structures[si].inventory = .Some(move sinv)
         out
     } else {

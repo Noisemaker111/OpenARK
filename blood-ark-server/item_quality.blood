@@ -97,6 +97,22 @@ pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
     if plain == 0.0f32 { 1.0f32 } else { rule.modifier(value) / plain }
 }
 
+/// What crafting from a blueprint with `roll` costs: each cooked ingredient grown by the rating and
+/// the tier's multiplier, floored, never under one.
+/// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
+pub fn blueprint_cost(recipe: CookedRecipe, kind: u16, roll: ItemRoll) -> Vec<(u16, u32)> {
+    let (share, power) = cooked_craft_scale(kind)
+    let tier = std.num.min(roll.quality.to_u64(), QUALITY_COSTS.len() - 1u64)
+    let factor = if roll.rating > 0.0f32 { std.f32.pow(1.0f32 + QUALITY_COSTS[tier] * share * roll.rating, power) } else { 1.0f32 }
+    let out = Vec.new<(u16, u32)>()
+    for i in 0..recipe.ingredients.len() {
+        let ing = recipe.ingredients[i]
+        let qty = std.f32.floor(ing.qty.to_f32() * factor).to_u32()
+        out.push((ing.kind, std.num.max(qty, 1u32)))
+    }
+    out
+}
+
 /// The damage factor of the weapon or tool in hand.
 /// @derived ShooterGameServer.pdb AShooterWeapon damage scaled by UPrimalItem::GetItemStatModifier(WeaponDamagePercent)
 pub fn ActorInventory.held_damage_factor(inv: ActorInventory) -> f32 {
