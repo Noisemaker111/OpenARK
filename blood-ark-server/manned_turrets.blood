@@ -208,6 +208,7 @@ priv fn ArkServer.fire_turret(mut srv: ArkServer, pi: u64, ai: u64, k: u64, orig
     let package = srv.ranged.profiles[p].projectile_package.clone()
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.ready_creature_bodies(from)
     srv.ranged.launched += 1u64
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
     let s = srv.ranged.profiles[p].stats

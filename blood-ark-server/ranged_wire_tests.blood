@@ -263,7 +263,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
     let unhurt = srv.actors.health[0]
     let _ = try {
-        let (a, _) = pawn_ch.build_client_rpc_bunch(pawn_nc, pawn, "ServerFireBallistaProjectile", [RepPropValue.Vector { v: Vec3.new(seat.x, prey.y, prey.z) }, .Vector { v: Vec3.new(1.0f32, 0.0f32, 0.0f32) }], mut pm, ccache)?
+        let (a, _) = pawn_ch.build_client_rpc_bunch(pawn_nc, pawn, "ServerFireBallistaProjectile", [RepPropValue.Vector { v: Vec3.new(seat.x, prey.y, prey.z + 20.0f32) }, .Vector { v: Vec3.new(1.0f32, 0.0f32, 0.0f32) }], mut pm, ccache)?
         conn.send_bunch(move a)?
         true
     } catch { NetError { .. } => false }

@@ -31,12 +31,22 @@ pub struct PendingTorpor {
     pub left: f32
 }
 
+/// One species' physics bodies, read when a shot first leaves near it.
+priv struct CreatureBodies {
+    species: u16
+    shapes: Vec<HitShape>
+}
+
+/// Farther than this from the muzzle, a creature's bodies wait for a nearer shot.
+priv const BODY_READ_RANGE: f32 = 30000.0f32
+
 pub struct RangedState {
     pub profiles: Vec<RangedProfile>
     pub shooters: Map<u64, ShooterState>
     pub projectiles: Vec<LiveProjectile>
     pub torpor: Vec<PendingTorpor>
     pub launched: u64
+    bodies: Vec<CreatureBodies>
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::LastFireTime, AShooterProjectile actors and timed torpor modifiers, none live at start
@@ -46,6 +56,7 @@ pub fn RangedState.new() -> RangedState {
         shooters: Map.new<u64, ShooterState>(),
         projectiles: Vec.new<LiveProjectile>(),
         torpor: Vec.new<PendingTorpor>(),
+        bodies: Vec.new<CreatureBodies>(),
         launched: 0u64,
     }
 }
@@ -414,6 +425,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let package = srv.ranged.profiles[p].projectile_package.clone()
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.ready_creature_bodies(from)
     srv.ranged.launched += 1u64
     srv.log_net("[net-shot] launch x=${from.x} y=${from.y} z=${from.z} dir=${dir.x / len},${dir.y / len},${dir.z / len} speed=${std.f32.min(speed, top)}")
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
@@ -569,6 +581,56 @@ priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
     srv.blast(ai, at, s.blast_damage, s.blast_radius, s.blast_armor, structure)
 }
 
+/// Where a projectile's step first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
+/// its movement capsule; a lying (unconscious) one also answers on the capsule, as the reference pose
+/// is a standing one.
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
+fn ArkServer.projectile_entry(srv: ArkServer, j: u64, start: Vec3, delta: Vec3) -> Option<f32> {
+    let (center, shape) = srv.body_of(j)
+    // No creature's body reaches this far from its centre.
+    let reach = std.f32.sqrt(delta.len_sq()) + 4000.0f32
+    if center.sub(start).len_sq() > reach * reach { return .None }
+    let capsule = melee_capsule_contact(start, delta, center, shape, 0.0f32)
+    if srv.actors.kind[j] == KIND_PLAYER { return capsule }
+    let .Some(row) = srv.creature_bodies(srv.gameplay.species_id[j]) else { return capsule }
+    if srv.ranged.bodies[row].shapes.is_empty() { return capsule }
+    let body = hit_shapes_entry(srv.ranged.bodies[row].shapes, center, srv.actors.yaw[j], start, delta)
+    if srv.gameplay.unconscious[j] == 0u8 { return body }
+    match (body, capsule) {
+        (.Some(a), .Some(b)) => .Some(std.f32.min(a, b))
+        (.Some(a), .None) => .Some(a)
+        (.None, other) => other
+    }
+}
+
+/// @derived ShooterGame/Content *_PhysicsAsset of the species' skeletal mesh
+priv fn ArkServer.creature_bodies(srv: ArkServer, species: u16) -> Option<u64> {
+    for i in 0..srv.ranged.bodies.len() {
+        if srv.ranged.bodies[i].species == species { return .Some(i) }
+    }
+    .None
+}
+
+/// As a shot leaves `from`, reads the physics bodies of every species it could reach, once each;
+/// without them a creature answers on its movement capsule.
+/// @derived ShooterGame/Content *_PhysicsAsset of the species' skeletal mesh
+pub fn ArkServer.ready_creature_bodies(mut srv: ArkServer, from: Vec3) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    for j in 0..srv.actors.len() {
+        if srv.actors.kind[j] == KIND_PLAYER || j >= srv.gameplay.len() { continue }
+        let species = srv.gameplay.species_id[j]
+        if srv.creature_bodies(species).is_some() { continue }
+        let dx = srv.actors.px[j] - from.x
+        let dy = srv.actors.py[j] - from.y
+        if dx * dx + dy * dy > BODY_READ_RANGE * BODY_READ_RANGE { continue }
+        let shapes = if srv.dino_asset(species) is .Some(asset) && !roots.content_root.is_empty() { load_hit_shapes(roots.clone(), asset.bp_package) } else { Vec.new<HitShape>() }
+        if shapes.is_empty() {
+            srv.not_1to1("creature-bodies:$species", "no readable physics asset; shots hit its movement capsule")
+        }
+        srv.ranged.bodies.push(CreatureBodies { species, shapes })
+    }
+}
+
 /// Flies every projectile one tick and pays out torpor still owed.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
 pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
@@ -587,8 +649,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         for j in 0..srv.actors.len() {
             // A grenade carries no impact damage and passes survivors and creatures.
             if s.bounciness > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
-            let (center, shape) = srv.body_of(j)
-            if melee_capsule_contact(shot.pos, delta, center, shape, 0.0f32) is .Some(t) {
+            if srv.projectile_entry(j, shot.pos, delta) is .Some(t) {
                 if t < best_t { best_t = t; actor = .Some(j) }
             }
         }

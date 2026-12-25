@@ -162,7 +162,7 @@ priv fn export_ref(v: blood_ark_core.PropertyValue) -> Option<u64> {
 }
 
 /// @derived UE4.5 FArrayProperty
-priv fn array_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.PropertyValue> {
+fn array_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.PropertyValue> {
     if v is .Some(.Array { items }) { return items.clone() }
     Vec.new<blood_ark_core.PropertyValue>()
 }

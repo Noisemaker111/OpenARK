@@ -180,7 +180,7 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Fixed in the payload: the headless client crashed when The Island's sun shadows drew (the shader and culling patches expect real Direct3D).
 - Fixed, with a wire test: no bow or gun could fire. A reload or equip sent `ClientSetClipAmmo` with `bOnlyUpdateItem` set, so the held weapon's own clip stayed empty. A hook on the client showed the clip going from 0 to 1 after the fix, and a Longneck then fired tranquilizer darts.
 - Null-renderer limit: a bow cannot be shot headless, because the animation that shows the nocked arrow never runs.
-- Open: a projectile only hits a creature's movement capsule. A Phiomia's drawn body sits above its 60 cm capsule, so a dart aimed at the middle of it flies over; stock hits the mesh's physics bodies.
+- Fixed, with a wire test: shots flew over a creature's drawn body. Projectiles now hit the bodies of each creature's cooked physics asset in its reference pose (a lying creature also answers on its capsule); melee still uses the capsule.
 - Open: the darted Phiomias took damage and torpor on the server (`--verbose-net` logs each shot's end) but none was seen to fall unconscious, so the stock pass did not reach taming, riding, whistles, order groups or the tame menu.
 - Not tried against stock: electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 

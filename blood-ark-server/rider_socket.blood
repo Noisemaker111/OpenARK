@@ -1,4 +1,4 @@
-/// Where a socket on a cooked dino skeleton sits, from the mesh's reference pose.
+/// Where a socket or a physics body of a cooked dino skeleton sits, from the mesh's reference pose.
 namespace blood_ark_server
 
 /// A position and turn in mesh component space.
@@ -19,6 +19,7 @@ pub struct RigPose {
     mesh_loc: Vec3
     mesh_yaw: f32
     mesh_scale: Vec3
+    physics: str
 }
 
 /// @derived UE4.5 native FVector/FRotator tagged struct payload (three little-endian floats)
@@ -152,6 +153,7 @@ pub fn load_rig_pose(roots: ArkMapRoots, dino: str) -> Option<RigPose> needs { s
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
     let bones = Vec.new<BonePose>()
     let skeleton = ""
+    let physics = ""
     for i in 0..pkg.exports.len() {
         let ex = pkg.exports[i]
         if import_object_name(pkg, ex.class_index) != "SkeletalMesh" { continue }
@@ -171,6 +173,9 @@ pub fn load_rig_pose(roots: ArkMapRoots, dino: str) -> Option<RigPose> needs { s
                 if pkg.name(props.props[j].name) == "Skeleton" && props.props[j].value is .Object { index } {
                     skeleton = import_package_path(pkg, index)
                 }
+                if pkg.name(props.props[j].name) == "PhysicsAsset" && props.props[j].value is .Object { index } {
+                    physics = import_package_path(pkg, index)
+                }
             }
         }
     }
@@ -184,7 +189,18 @@ pub fn load_rig_pose(roots: ArkMapRoots, dino: str) -> Option<RigPose> needs { s
     let rot = match mesh_property(roots, dino, "RelativeRotation") { .Some((_, v)) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
     let mesh_scale = match mesh_property(roots, dino, "RelativeScale3D") { .Some((_, v)) => cooked_vec3(v) ?? Vec3.new(1.0f32, 1.0f32, 1.0f32), .None => Vec3.new(1.0f32, 1.0f32, 1.0f32) }
     // FRotator serializes as (Pitch, Yaw, Roll).
-    .Some(RigPose { bones, sockets, mesh_loc, mesh_yaw: rot.y, mesh_scale })
+    .Some(RigPose { bones, sockets, mesh_loc, mesh_yaw: rot.y, mesh_scale, physics })
+}
+
+/// A mesh component space point relative to the actor's position.
+/// @derived UE4.5 USkeletalMeshComponent relative transform under ACharacter's capsule
+priv fn RigPose.to_actor(rig: RigPose, p: Vec3) -> Vec3 {
+    let x = p.x * rig.mesh_scale.x
+    let y = p.y * rig.mesh_scale.y
+    let rad = rig.mesh_yaw * (std.f32.PI / 180.0f32)
+    let c = std.f32.cos(rad)
+    let s = std.f32.sin(rad)
+    Vec3.new(rig.mesh_loc.x + c * x - s * y, rig.mesh_loc.y + s * x + c * y, rig.mesh_loc.z + p.z * rig.mesh_scale.z)
 }
 
 /// Socket `name` relative to the actor's position: x ahead, y right, z up from the capsule centre.
@@ -194,15 +210,143 @@ pub fn RigPose.socket(rig: RigPose, name: str) -> Option<Vec3> {
         if rig.sockets[i].0 != name { continue }
         for b in 0..rig.bones.len() {
             if rig.bones[b].name != rig.sockets[i].1 { continue }
-            let p = bone_point(rig.bones[b], rig.sockets[i].2)
-            let x = p.x * rig.mesh_scale.x
-            let y = p.y * rig.mesh_scale.y
-            let rad = rig.mesh_yaw * (std.f32.PI / 180.0f32)
-            let c = std.f32.cos(rad)
-            let s = std.f32.sin(rad)
-            return .Some(Vec3.new(rig.mesh_loc.x + c * x - s * y, rig.mesh_loc.y + s * x + c * y, rig.mesh_loc.z + p.z * rig.mesh_scale.z))
+            return .Some(rig.to_actor(bone_point(rig.bones[b], rig.sockets[i].2)))
         }
         return .None
     }
     .None
+}
+
+/// One body of a creature's physics asset: a capsule from `a` to `b` (a sphere when they meet),
+/// relative to the actor's position: x ahead, y right, z up from the capsule centre.
+pub struct HitShape {
+    pub a: Vec3
+    pub b: Vec3
+    pub radius: f32
+}
+
+/// A physics element's own placement on its bone (`Center`, `Orientation`).
+/// @derived UE4.5 FKSphylElem, FKSphereElem, FKBoxElem GetTransform
+priv fn element_pose(pkg: blood_ark_core.UassetPackage, elem: blood_ark_core.PropertyList) -> BonePose {
+    let q: Vec<u8> = match prop_named(pkg, elem, "Orientation") {
+        .Some(.Binary { bytes }) => bytes.clone()
+        .Some(.Raw { bytes }) => bytes.clone()
+        _ => Vec.new<u8>()
+    }
+    let turned = q.len() == 16u64
+    BonePose {
+        name: "",
+        qx: if turned { f32_le(q, 0u64) } else { 0.0f32 },
+        qy: if turned { f32_le(q, 4u64) } else { 0.0f32 },
+        qz: if turned { f32_le(q, 8u64) } else { 0.0f32 },
+        qw: if turned { f32_le(q, 12u64) } else { 1.0f32 },
+        pos: if prop_named(pkg, elem, "Center") is .Some(v) { cooked_vec3(v) ?? Vec3.zero() } else { Vec3.zero() },
+        scale: Vec3.new(1.0f32, 1.0f32, 1.0f32),
+    }
+}
+
+/// Adds the capsule reaching `half` either side of the element's centre along `axis`.
+/// @derived UE4.5 FKSphylElem (axis Z, half length Length / 2)
+priv fn push_shape(rig: RigPose, bone: u64, elem: BonePose, axis: Vec3, half: f32, radius: f32, mut out: Vec<HitShape>) {
+    let a = rig.to_actor(bone_point(rig.bones[bone], bone_point(elem, axis.scale(half))))
+    let b = rig.to_actor(bone_point(rig.bones[bone], bone_point(elem, axis.scale(-half))))
+    out.push(HitShape { a, b, radius: radius * rig.bones[bone].scale.x * rig.mesh_scale.x })
+}
+
+/// The dino's physics asset bodies in the reference pose; empty when it has no readable one. A box
+/// stands in as the capsule along its longest side.
+/// @derived ShooterGame/Content *_PhysicsAsset BodySetup.BoneName, AggGeom SphylElems, SphereElems, BoxElems
+pub fn load_hit_shapes(roots: ArkMapRoots, dino: str) -> Vec<HitShape> needs { std.sys.Fs } {
+    let out = Vec.new<HitShape>()
+    let .Some(rig) = load_rig_pose(roots, dino) else { return out }
+    let .Some(raw) = read_cooked_package(roots, rig.physics.clone()) else { return out }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    let up = Vec3.new(0.0f32, 0.0f32, 1.0f32)
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "BodySetup" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let .Some(.Name { v }) = prop_named(pkg, props, "BoneName") else { continue }
+        let name = pkg.name(v)
+        let found: Option<u64> = .None
+        for b in 0..rig.bones.len() {
+            if rig.bones[b].name == name { found = .Some(b) }
+        }
+        let .Some(bone) = found else { continue }
+        let .Some(.Struct { props: geom }) = prop_named(pkg, props, "AggGeom") else { continue }
+        let capsules = array_of(prop_named(pkg, geom, "SphylElems"))
+        for k in 0..capsules.len() {
+            let .Struct { props: e } = capsules[k] else { continue }
+            let half = (if prop_named(pkg, e, "Length") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 }) * 0.5f32
+            push_shape(rig, bone, element_pose(pkg, e), up, half, (if prop_named(pkg, e, "Radius") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 }), mut out)
+        }
+        let spheres = array_of(prop_named(pkg, geom, "SphereElems"))
+        for k in 0..spheres.len() {
+            let .Struct { props: e } = spheres[k] else { continue }
+            push_shape(rig, bone, element_pose(pkg, e), up, 0.0f32, (if prop_named(pkg, e, "Radius") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 }), mut out)
+        }
+        let boxes = array_of(prop_named(pkg, geom, "BoxElems"))
+        for k in 0..boxes.len() {
+            let .Struct { props: e } = boxes[k] else { continue }
+            let x = (if prop_named(pkg, e, "X") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 })
+            let y = (if prop_named(pkg, e, "Y") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 })
+            let z = (if prop_named(pkg, e, "Z") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 })
+            let along_x = x >= y && x >= z
+            let axis = if along_x { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else if y >= z { Vec3.new(0.0f32, 1.0f32, 0.0f32) } else { up }
+            let long = std.f32.max(x, std.f32.max(y, z))
+            let side = (x + y + z - long) * 0.25f32
+            push_shape(rig, bone, element_pose(pkg, e), axis, std.f32.max(long * 0.5f32 - side, 0.0f32), side, mut out)
+        }
+    }
+    out
+}
+
+/// The share of `delta` travelled from `start` before first touching the capsule.
+/// @derived UE4.5 line versus FKSphylElem (LineCheck of a segment against a swept sphere)
+priv fn capsule_entry(start: Vec3, delta: Vec3, shape: HitShape) -> Option<f32> {
+    let ba = shape.b.sub(shape.a)
+    let oa = start.sub(shape.a)
+    let baba = ba.len_sq()
+    let near = if baba > 0.0f32 { std.f32.min(std.f32.max(oa.dot(ba) / baba, 0.0f32), 1.0f32) } else { 0.0f32 }
+    let r2 = shape.radius * shape.radius
+    if oa.sub(ba.scale(near)).len_sq() <= r2 { return .Some(0.0f32) }
+    let dd = delta.len_sq()
+    if dd <= 0.0f32 { return .None }
+    let best = 2.0f32
+    let bard = ba.dot(delta)
+    let baoa = ba.dot(oa)
+    let a = baba * dd - bard * bard
+    if a > 0.0f32 {
+        let b = baba * delta.dot(oa) - baoa * bard
+        let h = b * b - a * (baba * oa.len_sq() - baoa * baoa - r2 * baba)
+        if h >= 0.0f32 {
+            let t = (-b - std.f32.sqrt(h)) / a
+            let along = baoa + t * bard
+            if t >= 0.0f32 && along > 0.0f32 && along < baba { best = t }
+        }
+    }
+    for end in [shape.a, shape.b] {
+        let oc = start.sub(end)
+        let b = delta.dot(oc)
+        let h = b * b - dd * (oc.len_sq() - r2)
+        if h < 0.0f32 { continue }
+        let t = (-b - std.f32.sqrt(h)) / dd
+        if t >= 0.0f32 && t < best { best = t }
+    }
+    if best <= 1.0f32 { .Some(best) } else { .None }
+}
+
+/// The first body a segment touches on a creature standing at `at`, facing `yaw` degrees.
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70), a mesh physics body hit
+pub fn hit_shapes_entry(shapes: Vec<HitShape>, at: Vec3, yaw: f32, start: Vec3, delta: Vec3) -> Option<f32> {
+    let rad = yaw * (std.f32.PI / 180.0f32)
+    let c = std.f32.cos(rad)
+    let s = std.f32.sin(rad)
+    let rel = start.sub(at)
+    let from = Vec3.new(rel.x * c + rel.y * s, rel.y * c - rel.x * s, rel.z)
+    let step = Vec3.new(delta.x * c + delta.y * s, delta.y * c - delta.x * s, delta.z)
+    let best = 2.0f32
+    for i in 0..shapes.len() {
+        if capsule_entry(from, step, shapes[i]) is .Some(t) && t < best { best = t }
+    }
+    if best <= 1.0f32 { .Some(best) } else { .None }
 }

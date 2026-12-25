@@ -269,6 +269,18 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     srv.gameplay.unconscious[other] = 0u8
     let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
     assert srv.gameplay.dragging[pai] == -1i32
+
+    // A Phiomia's drawn body stands above its 60 cm movement capsule: a shot across the top of its
+    // back meets a physics body and passes over the capsule, and one well above it meets neither.
+    let phiomia = load_hit_shapes(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/Dinos/Phiomia/Phiomia_Character_BP")
+    let capsule = CharacterCollisionShape.native()
+    capsule.radius = 60.0f32
+    capsule.half_height = 60.0f32
+    let across = Vec3.new(0.0f32, 2000.0f32, 0.0f32)
+    let back = Vec3.new(0.0f32, -1000.0f32, 90.0f32)
+    assert hit_shapes_entry(phiomia, Vec3.zero(), 0.0f32, back, across).is_some()
+    assert melee_capsule_contact(back, across, Vec3.zero(), capsule, 0.0f32).is_none()
+    assert hit_shapes_entry(phiomia, Vec3.zero(), 0.0f32, Vec3.new(0.0f32, -1000.0f32, 600.0f32), across).is_none()
     }
 }
 
