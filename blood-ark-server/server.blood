@@ -196,6 +196,8 @@ pub struct ArkServer {
     pub verbose_net: bool
     pub net_log: Vec<str>
     pub last_now_ms: u64
+    /// `--record-net`: inputs go to the log for `--replay-net`.
+    pub record_net: bool
     pub handshake_cfg: HandshakeConfig
     pub peers: Vec<PeerSession>
     pub next_client_id: i32
@@ -439,6 +441,7 @@ pub fn ArkServer.new(
         verbose_net: false,
         net_log: Vec.new<str>(),
         last_now_ms: 0u64,
+        record_net: false,
         handshake_cfg: HandshakeConfig.stock_ark(),
         peers: Vec.new<PeerSession>(),
         next_client_id: 1i32,
@@ -1100,6 +1103,7 @@ pub fn ArkServer.poll_udp_ms(
                 }
                 if kind == "sns_connect_request" {
                     let pi = srv.find_or_create_peer(info.addr)
+                    srv.record_input("$pi", if reconnected { "reopen" } else { "open" }, "$client_steam_id")
                     if reconnected {
                         srv.reset_peer_session(pi)
                     }
@@ -1111,6 +1115,7 @@ pub fn ArkServer.poll_udp_ms(
                 } else if closed {
                     for pi in 0..srv.peers.len() {
                         if srv.peers[pi].addr == info.addr {
+                            srv.record_input("$pi", "close", "")
                             srv.disconnect_peer(pi)
                             break
                         }
@@ -1131,6 +1136,7 @@ pub fn ArkServer.poll_udp_ms(
                 }
                 let sent_any = false
                 for pki in 0..payloads.len() {
+                    srv.record_datagram(pi, payloads[pki].view_of())
                     if srv.process_ue_datagram(pi, payloads[pki].view_of(), game_fd) > 0u64 {
                         sent_any = true
                     }
@@ -1149,6 +1155,7 @@ pub fn ArkServer.poll_udp_ms(
             .PassThroughRaw => {
                 let pi = srv.find_or_create_peer(info.addr)
                 srv.peers[pi].silent_ms = 0u64
+                srv.record_datagram(pi, rx.view_of())
                 let _ = srv.process_ue_datagram(pi, rx.view_of(), game_fd)
             }
         }

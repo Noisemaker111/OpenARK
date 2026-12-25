@@ -1,0 +1,160 @@
+/// Play a session once with the real client, then check fixes against it without the game.
+/// `--record-net` puts every input the server gets among its log lines as `[rec] <tick> <ms> <peer> <kind> [data]`;
+/// `--replay-net <log>` feeds those back on the recorded ticks and clock. Replay from a copy of the save the recording
+/// started from, with the same map, content and settings (tools/accept/replay.ts does both).
+namespace blood_ark_server
+
+/// Ticks run after the last recorded input, so what it started finishes.
+const REPLAY_SETTLE_TICKS: u64 = 150u64
+
+struct RecordedInput {
+    tick: u64,
+    now_ms: u64,
+    peer: str,
+    kind: str,
+    data: str,
+}
+
+pub fn ArkServer.record_input(mut srv: ArkServer, peer: str, kind: str, data: str) {
+    if srv.record_net {
+        // Not `log_net`: its per-tick cap would drop input.
+        srv.net_log.push("[rec] ${srv.tick_count} ${srv.last_now_ms} $peer $kind $data")
+    }
+}
+
+pub fn ArkServer.record_datagram(mut srv: ArkServer, pi: u64, bytes: [u8]) {
+    if !srv.record_net { return }
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2u64)
+    for i in 0..bytes.len() {
+        push_hex_nibble(mut out, bytes[i] >> 4u8)
+        push_hex_nibble(mut out, bytes[i] & 0xFu8)
+    }
+    let hex = out.to_str() catch { std.Malformed { .. } => "" }
+    srv.record_input("$pi", "data", hex)
+}
+
+priv fn push_hex_nibble(mut out: std.bytes.Bytes, nib: u8) {
+    out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib })
+}
+
+priv fn hex_digit(ch: u8) -> u8 {
+    if ch <= 57u8 { ch - 48u8 } else { ch - 87u8 }
+}
+
+priv fn replay_number(s: str) -> u64 {
+    let n = 0u64
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch < 48u8 || ch > 57u8 { break }
+        n = n * 10u64 + (ch - 48u8).to_u64()
+    }
+    n
+}
+
+priv fn parse_recorded_inputs(log: str) -> Vec<RecordedInput> {
+    let out = Vec.new<RecordedInput>()
+    let lines = log.split("\n")
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if !line.starts_with("[rec] ") { continue }
+        let parts = line.split(" ")
+        if parts.len() < 5u64 { continue }
+        let data = if parts.len() < 6u64 {
+            ""
+        } else {
+            // An admin command keeps its spaces.
+            let rest = Vec.new<str>()
+            for j in 5u64..parts.len() { rest.push(parts[j].clone()) }
+            std.text.join(rest, " ")
+        }
+        out.push(RecordedInput {
+            tick: replay_number(parts[1]),
+            now_ms: replay_number(parts[2]),
+            peer: parts[3].clone(),
+            kind: parts[4].clone(),
+            data,
+        })
+    }
+    out
+}
+
+/// The stand-in address of recorded peer `peer`: replies go to a loopback port nothing listens on.
+priv fn replay_peer_addr(peer: str) -> std.sys.SocketAddr {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    std.sys.SocketAddr.V4 { ip: lo, port: (40_000u64 + replay_number(peer)).to_u16() }
+}
+
+fn ArkServer.replay_input(mut srv: ArkServer, input: RecordedInput, game_fd: std.os.Fd) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    if input.kind == "rcon" {
+        let _ = execute_rcon_command(mut srv, input.data.clone())
+        return
+    }
+    let pi = srv.find_or_create_peer(replay_peer_addr(input.peer))
+    if input.kind == "data" {
+        srv.peers[pi].silent_ms = 0u64
+        let bytes = std.bytes.Bytes.with_capacity(input.data.len() / 2u64)
+        let i = 0u64
+        while i + 1u64 < input.data.len() {
+            bytes.push_byte((hex_digit(input.data.byte(i)) << 4u8) | hex_digit(input.data.byte(i + 1u64)))
+            i += 2u64
+        }
+        let _ = srv.process_ue_datagram(pi, bytes.view_of(), game_fd)
+    } else if input.kind == "open" || input.kind == "reopen" {
+        if input.kind == "reopen" { srv.reset_peer_session(pi) }
+        srv.peers[pi].blood_compat = false
+        srv.peers[pi].package_map.use_stock_item_net_info = true
+        let steam_id = replay_number(input.data)
+        if steam_id != 0u64 { srv.peers[pi].handshake.steam_id = steam_id }
+    } else if input.kind == "close" {
+        srv.disconnect_peer(pi)
+    }
+}
+
+/// Runs a recorded session to its end, printing the server's log. False when the log holds no recorded input.
+pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.Fd) -> bool needs { blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let text: Option<str> = try { .Some(std.sys.Fs.read_text(log_path)?) } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+    let .Some(log) = text else {
+        write_line("FAIL replay: cannot read $log_path")
+        return false
+    }
+    let inputs = parse_recorded_inputs(log)
+    if inputs.is_empty() {
+        write_line("FAIL replay: no [rec] lines in $log_path (record with --record-net)")
+        return false
+    }
+    let last = inputs[inputs.len() - 1u64].tick + REPLAY_SETTLE_TICKS
+    let started = std.sys.Clock.now()
+    let next = 0u64
+    let now_ms = inputs[0].now_ms - std.num.min(inputs[0].now_ms, inputs[0].tick * 33u64)
+    while srv.tick_count <= last {
+        // The recorded clock at input ticks, evenly spread between them.
+        if next < inputs.len() && inputs[next].now_ms > now_ms {
+            let ahead = if inputs[next].tick > srv.tick_count { inputs[next].tick - srv.tick_count } else { 0u64 }
+            now_ms += (inputs[next].now_ms - now_ms) / (ahead + 1u64)
+        } else if next >= inputs.len() {
+            now_ms += 33u64
+        }
+        srv.drop_silent_peers(now_ms)
+        srv.last_now_ms = now_ms
+        let _ = srv.flush_pending_profile_saves()
+        while next < inputs.len() && inputs[next].tick <= srv.tick_count {
+            srv.replay_input(inputs[next], game_fd)
+            next += 1u64
+        }
+        srv.time_depleted_nodes()
+        let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.replicate_tick_ms(game_fd, now_ms)
+        for li in 0..srv.net_log.len() {
+            write_line(srv.net_log[li])
+        }
+        srv.net_log.clear()
+        srv.tick_count += 1u64
+    }
+    let ms = (std.sys.Clock.now() - started) / 1_000_000u64
+    write_line("REPLAY ok: inputs=${inputs.len()} ticks=${srv.tick_count} in $ms ms")
+    true
+}

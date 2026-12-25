@@ -9,5 +9,6 @@ Jon's pure-Blood ARK: Survival Evolved stack: 1:1 native client (`blood-ark-clie
 - Keep 1:1 parity by decoding real read-only cooked `.uasset`, `.umap`, and `.ark` files and executing real UE4 Slate/UMG/DXBC shaders and Kismet bytecode.
 - Verify UI against capture-once references with `visual-hillclimb`, and keep live gameplay verified against real stock `ShooterGame.exe` on loopback.
 - Test as a player, never by setting server state: `bun tools/accept/rig.ts drive` (rig game) and `OpenARK.exe --drive` (app).
+- Server features: play once with the real client on `bun tools/accept/replay.ts record`, then fix and re-check with `replay.ts run` (no game; ~16 s to load the island, under 1 s of play). Record again only for what the recording does not cover.
 - Land on `main` via `door`, checkpointing every 20-30 minutes. Before landing, a server change gets `blood check`, one wire test and the stock layout fingerprints (re-pin one when you add a call), run side by side (check has its own `--db`; two builds cannot share a store); the whole server suite runs after landing (`door status` shows it).
 - Never modify Jon's Steam install or touch the 6 live `ark-map@*` production servers without Jon's call.

@@ -289,6 +289,7 @@ pub fn RconServer.poll(
                             }
                             continue
                         }
+                        srv.record_input("-", "rcon", frame.body.clone())
                         let out_text = execute_rcon_command(mut srv, frame.body)
                         rs.total_commands += 1u64
                         cmds_run += 1u64

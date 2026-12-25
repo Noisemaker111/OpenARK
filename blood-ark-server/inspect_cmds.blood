@@ -1,0 +1,67 @@
+/// `inspect-profile` and `inspect-tribe`: print what a saved player or tribe file holds.
+namespace blood_ark_server
+
+fn cmd_inspect_profile(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL $path: could not read file")
+            return 1u8
+        }
+    }
+    let prof = parse_ark_profile(raw.view_of()) catch {
+        SaveError { detail } => {
+            write_line("FAIL $path: $detail")
+            return 1u8
+        }
+    }
+    let exact = write_ark_profile(prof) == raw
+    let sid = match prof.unique_id() {
+        .Some(u) => u.id
+        .None => "-"
+    }
+    let pname = prof.player_name() ?? "-"
+    let cname = prof.character_name() ?? "-"
+    let pid = prof.player_data_id() ?? 0u64
+    let ver = prof.saved_player_data_version() ?? 0i32
+    let lvl = prof.extra_character_level() ?? 0u16
+    let xp = prof.experience_points() ?? 0.0f32
+    let ep = prof.total_engram_points() ?? 0i32
+    let tid = prof.tribe_id() ?? 0i32
+    let fem = prof.is_female() ?? false
+    let engrams = prof.engram_blueprints()
+    let stats = prof.level_up_points_applied()
+    write_line("OK $path (${raw.len()} B, v$ver, roundtrip=$exact)")
+    write_line("  steam=$sid id=$pid player=$pname char=$cname female=$fem tribe=$tid lvl=$lvl xp=${fmt_fixed2(xp.to_f64())} ep=$ep engrams=${engrams.len()} hp_pts=${stats[0]}")
+    if exact { 0u8 } else { 1u8 }
+}
+
+fn cmd_inspect_tribe(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL $path: could not read file")
+            return 1u8
+        }
+    }
+    let tribe = parse_ark_tribe(raw.view_of()) catch {
+        SaveError { detail } => {
+            write_line("FAIL $path: $detail")
+            return 1u8
+        }
+    }
+    let exact = write_ark_tribe(tribe) == raw
+    let tid = tribe.tribe_id() ?? 0i32
+    let tname = tribe.tribe_name() ?? "-"
+    let owner = tribe.owner_player_data_id() ?? 0u32
+    let members = tribe.members_player_names()
+    let member_ids = tribe.members_player_data_ids()
+    let logs = tribe.tribe_log()
+    let lidx = tribe.log_index() ?? 0i32
+    let valid = tribe.has_valid_tribe_id()
+    write_line("OK $path (${raw.len()} B, valid_id=$valid, roundtrip=$exact)")
+    write_line("  tribe=$tname id=$tid owner=$owner members=${members.len()}/${member_ids.len()} logs=${logs.len()} log_idx=$lidx")
+    if exact { 0u8 } else { 1u8 }
+}
