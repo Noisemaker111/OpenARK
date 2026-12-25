@@ -2,6 +2,7 @@
 /// atomic `.ark` save.
 namespace blood_ark_server
 
+@tag("game-files")
 test "cooked spoil times, products and container multipliers come from the read-only assets" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -43,6 +44,7 @@ test "cooked spoil times, products and container multipliers come from the read-
     }
 }
 
+@tag("game-files")
 test "stock UDP preserving bin slows spoiling, stacks split and merge, and timers survive a restart" {
     provide { std.sys.Host } {
         let ok = try { check_spoiling_protocol()?; true }
@@ -165,6 +167,7 @@ priv fn meat_timer(srv: ArkServer, now: f64) -> (f64, f64) {
     (0.0, 0.0)
 }
 
+@tag("game-files")
 test "food keeps spoiling while uploaded and never comes back fresh" {
     provide { std.sys.Host } {
         let book = load_spoil_book(find_ark_content_roots(""))

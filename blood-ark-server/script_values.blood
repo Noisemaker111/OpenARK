@@ -243,6 +243,7 @@ pub fn ArkServer.with_script_values(srv: ArkServer, i: u64, native: Vec<RepPropV
     .Some((facts.layout.clone(), move vals, RepState { values: move known }))
 }
 
+@tag("game-files")
 test "a species sends what its own Blueprints declare, on from the native handles" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")

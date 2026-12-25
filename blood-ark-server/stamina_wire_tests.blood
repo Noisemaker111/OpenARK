@@ -8,6 +8,7 @@ priv fn walk_to(at: Vec3, stamp: f32, flags: u8) -> ServerMoveArgs {
     }
 }
 
+@tag("game-files")
 test "sprinting drains cooked stamina, it recovers after the delay and a full load pins the survivor" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -101,6 +102,7 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
     }
 }
 
+@tag("game-files")
 test "over UDP a rider starts a Pachy's cooked charge, which spends stamina and rams a wild creature" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

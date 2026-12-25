@@ -257,6 +257,7 @@ priv fn wire_whistle(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd:
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
 }
 
+@tag("game-files")
 test "a headless client sees whistles, structures, foliage going and coming back, range, and another survivor" {
     provide { std.sys.Host } {
         let ran = try { play_world_wire()?; true } catch { std.sys.IoError { .. } => false }

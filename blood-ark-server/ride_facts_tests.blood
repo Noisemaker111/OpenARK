@@ -1,6 +1,7 @@
 /// A cooked dino with no table row of its own: saddled and ridden from its Blueprint.
 namespace blood_ark_server
 
+@tag("game-files")
 test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, and stops when overloaded" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Ride", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
@@ -65,6 +66,7 @@ test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, 
     }
 }
 
+@tag("game-files")
 test "a cooked megalodon is swum in three dimensions, stays in the water, and leaves its rider swimming" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Swim", "TheIsland", 17796u16, WorldActor.SoA.with_capacity(0u64))
@@ -135,6 +137,7 @@ test "a cooked megalodon is swum in three dimensions, stays in the water, and le
     }
 }
 
+@tag("game-files")
 test "a cooked manta leaps out of the water from the saddle for stamina and falls back in" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Leap", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))

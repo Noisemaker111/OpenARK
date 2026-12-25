@@ -2,6 +2,7 @@
 /// loopback UDP.
 namespace blood_ark_server
 
+@tag("game-files")
 test "over UDP a stock client saddles a Ptero, rides it into the air, attacks and lands" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -2,6 +2,7 @@
 /// loopback UDP, then saved and reloaded.
 namespace blood_ark_server
 
+@tag("game-files")
 test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a rifle, and ammo and wear persist" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

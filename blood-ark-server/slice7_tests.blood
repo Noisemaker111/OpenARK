@@ -17,6 +17,7 @@ priv fn cooked_mount(srv: ArkServer, species: u16) -> MountProfile needs { std.s
     load_mount_profile(srv.dino_registry.roots, species, asset.bp_package) ?? MountProfile.unread()
 }
 
+@tag("game-files")
 test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar & ptero 3D flight physics" {
     provide { std.sys.Host } {
     let cooked = ArkServer.new("Mounts", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
@@ -299,6 +300,7 @@ test "live two-server loopback UDP cluster transfer: upload on Server A -> claim
     }
 }
 
+@tag("game-files")
 test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ark v9 save/reload" {
     provide { std.sys.Host } {
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_s7_breed_") catch { std.sys.IoError { .. } => { assert false; return } }

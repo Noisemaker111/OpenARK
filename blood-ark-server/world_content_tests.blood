@@ -1,6 +1,7 @@
 /// Species loaded on first sight, and structure damage and repair from cooked content.
 namespace blood_ark_server
 
+@tag("game-files")
 test "a dino class without its own constant loads as itself and survives a save" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Species", "TheIsland", 17790u16, WorldActor.SoA.with_capacity(0u64))
@@ -42,6 +43,7 @@ test "a dino class without its own constant loads as itself and survives a save"
     }
 }
 
+@tag("game-files")
 test "a wooden wall takes cooked health, adjusted weapon damage and a paid repair" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Walls", "TheIsland", 17791u16, WorldActor.SoA.with_capacity(0u64))
@@ -61,6 +63,7 @@ test "a wooden wall takes cooked health, adjusted weapon damage and a paid repai
     }
 }
 
+@tag("game-files")
 test "a harvested rock waits its own cooked replenish time and survives a save" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Rocks", "TheIsland", 17792u16, WorldActor.SoA.with_capacity(0u64))
@@ -178,6 +181,7 @@ priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
     assert back.foliage.nodes[0].depleted == 1u8 && back.foliage.nodes[0].regrow_timer == 4321.0f32
 }
 
+@tag("game-files")
 test "gfi gives the item itself, never a map's reskin of it" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Gfi", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
