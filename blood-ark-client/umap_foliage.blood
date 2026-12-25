@@ -174,7 +174,13 @@ pub fn should_keep_foliage_instance(
     if contains_nocase(mesh_name, "mangrove") || contains_nocase(mesh_name, "cypress") {
         return inst_y_m >= sea_y_m - 2.5f32
     }
-    // Keep genuine shoreline palms & driftwood while filtering genuinely submerged trees
+    // Fallen beach logs & driftwood lie half-buried in wet shoreline sand right at the water's edge
+    if contains_nocase(mesh_name, "landed") || contains_nocase(mesh_name, "cutted")
+        || contains_nocase(mesh_name, "drift") || contains_nocase(mesh_name, "log")
+    {
+        return inst_y_m >= sea_y_m - 0.50f32
+    }
+    // Keep genuine shoreline palms while filtering genuinely submerged trees
     terrain_y_m >= sea_y_m - 0.12f32 && inst_y_m >= sea_y_m - 0.12f32
 }
 
@@ -631,6 +637,9 @@ pub fn load_seekfree_umap_instanced_props_ring(
             || contains_nocase(sm.object_name, "fern")
             || contains_nocase(sm.object_name, "bush")
             || contains_nocase(sm.object_name, "grass")
+            || contains_nocase(sm.object_name, "flower")
+            || contains_nocase(sm.object_name, "bamboo")
+            || contains_nocase(sm.object_name, "palmleaf")
 
         // Pre-pack vertex buffers for all available real StaticMesh LODs
         let lod_vbs = Vec.with_capacity<Vec<u8>>(sm.lods.len())
@@ -679,10 +688,10 @@ pub fn load_seekfree_umap_instanced_props_ring(
 
             let cluster_dist = std.f32.sqrt(c_min_dist2)
             // Authentic UE4 HISM CullDistance using world-scaled radius (never unscaled local_r_m, which
-            // falsely culled 6x-7.5x scaled AfricanOlive_SM trees!): small grass/pebbles cull at 100m and
-            // medium shrubs/ferns at 200m (matching cooked InstanceEndCullDistance=20000 in e2_near_wip),
-            // while all scaled ridge trees, palms, cliffs, boulders & ruins stay visible to the horizon!
-            if cluster_max_r_m < 1.2f32 && cluster_dist > 100.0f32 {
+            // falsely culled 6x-7.5x scaled AfricanOlive_SM trees!): small grass/flowers/dry palm leaves cull
+            // at 140m (matching cooked EndCullDistance=14000 in e2_near_wip) and medium shrubs/ferns at 200m
+            // (matching cooked EndCullDistance=20000 in e2_near_wip), while all scaled ridge trees stay visible!
+            if cluster_max_r_m < 1.2f32 && cluster_dist > 140.0f32 {
                 continue
             }
             if cluster_max_r_m < 3.8f32 && cluster_dist > 200.0f32 {

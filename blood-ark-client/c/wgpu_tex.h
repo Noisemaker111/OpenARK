@@ -6,6 +6,8 @@
 #ifndef OPENARK_WGPU_TEX_H
 #define OPENARK_WGPU_TEX_H
 
+#define ARK_TEX_BC3_OPAQUE 5u
+
 /* Computes exact byte size of one mip level for BC1/BC3/BC5 block-compressed textures.
  * @derived FTexture2DResource::InitRHI (ShooterGame.pdb) */
 static size_t ark_bc_mip_bytes(uint32_t fmt_code, uint32_t mw, uint32_t mh, uint32_t *out_bpr, uint32_t *out_rows) {
@@ -22,13 +24,17 @@ static size_t ark_bc_mip_bytes(uint32_t fmt_code, uint32_t mw, uint32_t mh, uint
 /* Uploads a 2D texture to WebGPU. For BC1/BC3/BC5, detects contiguous cooked UE 4.5 mip chains
  * packed by `decode_texture2d_raw_at` (mip 0 followed by mip 1..N down to 4x4) and uploads every
  * cooked mip level directly to hardware so 2048px landscape/prop textures render alias-free.
+ * `allow_bc3_mips` (or `ARK_TEX_BC3_OPAQUE`) enables full BC3 mip chains for opaque DXT5 textures
+ * (all 11 LB_HeightBlend landscape diffuse layers whose alpha stores height, plus opaque props)
+ * while keeping alpha-masked foliage on mip 0 so DXT5 box-filtering never erodes cutout alpha.
  * @derived FTexture2DResource::InitRHI (ShooterGame.pdb) */
-static int32_t create_gpu_texture_2d(
+static int32_t create_gpu_texture_2d_ex(
     uint32_t fmt_code,
     uint32_t width,
     uint32_t height,
     const uint8_t *pixels,
     size_t len,
+    int allow_bc3_mips,
     WGPUTexture *out_tex,
     WGPUTextureView *out_view
 ) {
@@ -54,10 +60,11 @@ static int32_t create_gpu_texture_2d(
         wfmt = WGPUTextureFormat_BC1RGBAUnorm;
         expected = ark_bc_mip_bytes(fmt_code, width, height, &bpr, &rows);
         is_bc = 1;
-    } else if (fmt_code == ARK_TEX_BC3) {
+    } else if (fmt_code == ARK_TEX_BC3 || fmt_code == ARK_TEX_BC3_OPAQUE) {
         if (!g_host.has_bc || (width & 3u) != 0 || (height & 3u) != 0) return -2;
         wfmt = WGPUTextureFormat_BC3RGBAUnorm;
-        expected = ark_bc_mip_bytes(fmt_code, width, height, &bpr, &rows);
+        if (fmt_code == ARK_TEX_BC3_OPAQUE) allow_bc3_mips = 1;
+        expected = ark_bc_mip_bytes(ARK_TEX_BC3, width, height, &bpr, &rows);
         is_bc = 1;
     } else if (fmt_code == ARK_TEX_BC5) {
         if (!g_host.has_bc || (width & 3u) != 0 || (height & 3u) != 0) return -2;
@@ -70,9 +77,9 @@ static int32_t create_gpu_texture_2d(
     if (len < expected) return -4;
 
     uint32_t mip_count = 1u;
-    /* Upload full cooked BC1 (opaque diffuse) and BC5 (normal) mip chains; keep BC3 (DXT5 alpha-masked
-     * foliage) at mip 0 so box-filtered DXT5 mips never erode masked palm/pine alpha below 0.3333. */
-    if (is_bc && fmt_code != ARK_TEX_BC3) {
+    /* Upload full cooked BC1, BC5, and opaque BC3 mip chains; keep alpha-masked BC3 foliage at
+     * mip 0 so box-filtered DXT5 mips never erode masked palm/pine alpha below 0.3333. */
+    if (is_bc && (fmt_code != ARK_TEX_BC3 || allow_bc3_mips)) {
         size_t off = expected;
         uint32_t mw = width, mh = height;
         while (mip_count < 12u && (mw > 4u || mh > 4u)) {
@@ -194,6 +201,19 @@ static int32_t create_gpu_texture_2d(
     *out_tex = tex;
     *out_view = view;
     return 0;
+}
+
+/* @derived FTexture2DResource::InitRHI (ShooterGame.pdb) */
+static int32_t create_gpu_texture_2d(
+    uint32_t fmt_code,
+    uint32_t width,
+    uint32_t height,
+    const uint8_t *pixels,
+    size_t len,
+    WGPUTexture *out_tex,
+    WGPUTextureView *out_view
+) {
+    return create_gpu_texture_2d_ex(fmt_code, width, height, pixels, len, 0, out_tex, out_view);
 }
 
 #endif /* OPENARK_WGPU_TEX_H */

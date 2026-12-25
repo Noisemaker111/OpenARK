@@ -29,13 +29,22 @@ pub struct LandLayerSource {
     pub spec_param: str
     pub world_uv: bool
     pub normal_in_ag: bool
+    pub height_blend: bool
 }
 
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
 priv fn src(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
     .Some(LandLayerSource {
         diff: diff.clone(), norm: norm.clone(), far: far.clone(),
-        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: false,
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: false, height_blend: true,
+    })
+}
+
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+priv fn src_weight(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
+    .Some(LandLayerSource {
+        diff: diff.clone(), norm: norm.clone(), far: far.clone(),
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: false, height_blend: false,
     })
 }
 
@@ -43,7 +52,7 @@ priv fn src(diff: str, norm: str, far: str, scale_param: str, far_scale_param: s
 priv fn src_spec(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str, spec_param: str) -> Option<LandLayerSource> {
     .Some(LandLayerSource {
         diff: diff.clone(), norm: norm.clone(), far: far.clone(),
-        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: spec_param.clone(), world_uv: false, normal_in_ag: false,
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: spec_param.clone(), world_uv: false, normal_in_ag: false, height_blend: true,
     })
 }
 
@@ -51,21 +60,24 @@ priv fn src_spec(diff: str, norm: str, far: str, scale_param: str, far_scale_par
 priv fn packed(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
     .Some(LandLayerSource {
         diff: diff.clone(), norm: norm.clone(), far: far.clone(),
-        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: true,
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: true, height_blend: true,
     })
 }
 
 /// Cooked sources for a `LayerInfo` object name; `.None` for layers with no texture row yet.
+/// `LB_HeightBlend` vs `LB_WeightBlend` matches export `[3445] MaterialExpressionLandscapeLayerBlend_3`
+/// in `Maps/TheIslandSubMaps/LandscapeSublevel.umap`.
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
 pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
     let far_sand = "beach/beach_sands_01_far_new"
     let far_dirt = "beach/sandsdirt_01_far_d_new"
     match layer {
-        // Wet and black sand have only tint parameters; they sample the base sand set.
-        "Beach_Sands_01_LayerInfo" | "Beach_Sands_Wet_LayerInfo" =>
+        "Beach_Sands_01_LayerInfo" =>
             src("beach/beach_sands_01_d_new", "beach/beach_sands_01_n", far_sand, "BeachSands01 Scale", "FarSand Scale")
+        "Beach_Sands_Wet_LayerInfo" =>
+            src_weight("beach/beach_sands_01_d_new", "beach/beach_sands_01_n", far_sand, "BeachSands01 Scale", "FarSand Scale")
         "Beach_Sands_02_LayerInfo" =>
-            src("beach/beachsands02_d_new", "beach/beachsands02_n", far_sand, "BeachSands02 Scale", "FarSand Scale")
+            src_weight("beach/beachsands02_d_new", "beach/beachsands02_n", far_sand, "BeachSands02 Scale", "FarSand Scale")
         "Beach_Sands_Dirt_01_LayerInfo" =>
             src("beach/sandsdirt/sandsdirt_d_new", "beach/sandsdirt/sandsdirt_n", far_dirt, "BeachSandsDirt01 Scale", "FarSand Scale")
         "Beach_Sands_Dirt_02_LayerInfo" =>
@@ -75,14 +87,14 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
         "Shared_Grass_01_LayerInfo" =>
             src("shared/grass01_d", "shared/grass01_n", "shared/fargrass_d", "SharedGrass01 Scale", "FarGrass Scale")
         "Shared_WetDirt_01_LayerInfo" =>
-            src("shared/wetdirt_01_d", "shared/wetdirt_01_n", "shared/wetdirt_01_far_d", "Shared_WetDirt_01 Scale", "Shared_WetDirt_01 Scale-Far")
+            src_weight("shared/wetdirt_01_d", "shared/wetdirt_01_n", "shared/wetdirt_01_far_d", "Shared_WetDirt_01 Scale", "Shared_WetDirt_01 Scale-Far")
         "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" =>
             src_spec("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "shared/cliffs_01_d", "GroundPebbles01 Scale", "Ground Pebbles 01 Scale", "GroundPebbles01 Specular")
         "Jungle_Leaves_01_LayerInfo" =>
             .Some(LandLayerSource {
                 diff: "jungle/ground_leaves01_d", norm: "jungle/ground_leaves01_n", far: "jungle/farjungleleaves_bc",
                 scale_param: "JungleLeaves01 Scale", far_scale_param: "FarFoliage Scale", spec_param: "",
-                world_uv: true, normal_in_ag: false,
+                world_uv: true, normal_in_ag: false, height_blend: true,
             })
         "Jungle_Pebbles_01_LayerInfo" =>
             src("jungle/ground_pebbles01_d", "jungle/ground_pebbles01_n", "", "JunglePebbles01 Scale", "")
@@ -90,7 +102,7 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
             .Some(LandLayerSource {
                 diff: "shared/cliffs_01_d", norm: "shared/cliffs_01_n", far: "shared/cliffs_01_d",
                 scale_param: "SharedCliffs01 Scale", far_scale_param: "SharedCliffs01 Far Scale", spec_param: "SharedCliffs01 Specular",
-                world_uv: true, normal_in_ag: false,
+                world_uv: true, normal_in_ag: false, height_blend: true,
             })
         "Shared_Cliffs_02_LayerInfo" =>
             .Some(LandLayerSource {
@@ -98,7 +110,7 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
                 norm: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_N",
                 far: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_d",
                 scale_param: "SharedCliffs01 Scale", far_scale_param: "SharedCliffs02 Far Scale", spec_param: "SharedCliffs02 Specular",
-                world_uv: true, normal_in_ag: false,
+                world_uv: true, normal_in_ag: false, height_blend: true,
             })
         _ => .None
     }
@@ -431,6 +443,7 @@ pub fn land_uniform(
         let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 })
             + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
             + (if s.world_uv { 4.0f32 } else { 0.0f32 })
+            + (if s.height_blend { 8.0f32 } else { 0.0f32 })
         push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
     }
     std.bytes.Bytes.into_vec(move out)

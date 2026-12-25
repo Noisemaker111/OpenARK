@@ -247,3 +247,31 @@ test "terrain LOD3 horizon tier and coastal/far sublevel selectors cover Footpaw
     }
     assert has_e2_far && has_d2_far
 }
+
+test "MI_NewIsland LB_HeightBlend flags, opaque BC3 mip format code, and fallen beach log shoreline rules match cooked assets" {
+    // Export [3445] MaterialExpressionLandscapeLayerBlend_3 in LandscapeSublevel.umap:
+    // LB_HeightBlend layers read their real cooked DXT5 alpha heightmap; LB_WeightBlend layers blend linearly.
+    let .Some(bs1) = land_layer_source("Beach_Sands_01_LayerInfo") else { assert false; return }
+    let .Some(bs2) = land_layer_source("Beach_Sands_02_LayerInfo") else { assert false; return }
+    let .Some(bsw) = land_layer_source("Beach_Sands_Wet_LayerInfo") else { assert false; return }
+    let .Some(gr1) = land_layer_source("Shared_Grass_01_LayerInfo") else { assert false; return }
+    let .Some(jl1) = land_layer_source("Jungle_Leaves_01_LayerInfo") else { assert false; return }
+    let .Some(wd1) = land_layer_source("Shared_WetDirt_01_LayerInfo") else { assert false; return }
+    let .Some(cf1) = land_layer_source("Shared_Cliffs_01_LayerInfo") else { assert false; return }
+    assert bs1.height_blend && !bs1.world_uv
+    assert !bs2.height_blend
+    assert !bsw.height_blend
+    assert gr1.height_blend && !gr1.world_uv
+    assert jl1.height_blend && jl1.world_uv
+    assert !wd1.height_blend
+    assert cf1.height_blend && cf1.world_uv
+    assert GPU_TEX_BC3_OPAQUE == 5u32
+
+    // Fallen shoreline logs (TrunkLanded, LandedPalm, CuttedPalm) stay grounded down to -0.50m in wet sand
+    // while deeply submerged logs and submerged upright palms remain culled.
+    let sea_y = -14.46f32
+    assert should_keep_foliage_instance("TrunkLanded_01_SM", sea_y - 0.35f32, sea_y - 0.30f32, sea_y)
+    assert should_keep_foliage_instance("LandedPalm_SM", sea_y - 0.42f32, sea_y - 0.38f32, sea_y)
+    assert !should_keep_foliage_instance("TrunkLanded_01_SM", sea_y - 0.85f32, sea_y - 0.80f32, sea_y)
+    assert !should_keep_foliage_instance("SM_PalmTree_02", sea_y - 0.35f32, sea_y - 0.30f32, sea_y)
+}
