@@ -176,5 +176,14 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     srv.step_survivor_environment(1.0f32)
     assert std.f32.abs(srv.gameplay.oxygen[ai] - 0.3f32 * full) < 0.1f32
     assert srv.actors.health[ai] == drowned
+
+    // A worn SCUBA tank feeds air under water and wears by its cooked amount.
+    let tank = item_kind_from_blueprint_name("PrimalItemArmor_ScubaShirt_SuitWithTank_C")
+    let (id, _, _) = srv.inventories[ai].add_item(tank, 1u32, -1i32)
+    assert srv.toggle_worn_armor(0u64, ai, id)
+    srv.actors.water_z[ai] = srv.actors.pz[ai] + 500.0f32
+    srv.step_survivor_environment(100.0f32)
+    assert srv.gameplay.oxygen[ai] == full
+    assert std.f32.abs(srv.inventories[ai].items[srv.inventories[ai].find_by_id(id) ?? 0u64].durability - (45.0f32 - 2.5f32)) < 0.01f32
     }
 }

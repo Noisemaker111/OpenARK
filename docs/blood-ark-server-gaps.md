@@ -57,7 +57,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box,
    drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
-   SCUBA and other breathing buffs,
+   other breathing buffs (a worn SCUBA tank gives air; the mask and flippers can be worn but their
+   cooked buffs, which the client needs for sight and swim speed, are not sent),
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
    costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while

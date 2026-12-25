@@ -257,7 +257,8 @@ for (const path of [...lootItems].sort()) {
   if (stem.startsWith("PrimalItemArmor_")) {
     const slot = slots.indexOf(value(text, "MyEquipmentType")?.match(/::(\w+)/)?.[1] ?? "Hat");
     const armor = stat(text, 1);
-    if (slot >= 0 && armor > 0) Object.assign(row, { slot, armor, hypo: stat(text, 5), hyper: stat(text, 7) });
+    // Diving gear has no armor rating; the buff it gives while worn is why it is put on.
+    if (slot >= 0 && (armor > 0 || value(text, "EquippedBuff"))) Object.assign(row, { slot, armor, hypo: stat(text, 5), hyper: stat(text, 7) });
   }
   rows.push(row);
 }
