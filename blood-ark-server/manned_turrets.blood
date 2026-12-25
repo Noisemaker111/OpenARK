@@ -216,7 +216,7 @@ priv fn ArkServer.fire_turret(mut srv: ArkServer, pi: u64, ai: u64, k: u64, orig
 
 /// A gun turret's client traced its own shot; the server checks it like any reported hit.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerNotifyBallistaShot_Implementation FHitResult ImpactPoint, Actor
-priv fn ArkServer.turret_hit(mut srv: ArkServer, ai: u64, k: u64, impact: RepPropValue, dir: Vec3) needs { std.sys.Fs } {
+priv fn ArkServer.turret_hit(mut srv: ArkServer, ai: u64, k: u64, impact: RepPropValue) needs { std.sys.Fs } {
     let .Struct { fields } = impact else { return }
     if fields.len() != 15u64 { return }
     let .Vector { v: point } = fields[5] else { return }
@@ -226,7 +226,8 @@ priv fn ArkServer.turret_hit(mut srv: ArkServer, ai: u64, k: u64, impact: RepPro
     let eye = srv.eye_of(ai)
     let ray = point.sub(eye)
     let dist = std.f32.sqrt(ray.len_sq())
-    if dist <= 0.0f32 || dist > s.range || dir.dot(ray) / dist < s.view_dot { return }
+    // DealDamageOnServer accepts up to InstantFireTraceRange + 500 and checks no aim cone.
+    if dist <= 0.0f32 || dist > s.range + 500.0f32 { return }
     srv.confirm_hit(ai, p, eye, point, target, "")
 }
 
@@ -265,7 +266,7 @@ fn ArkServer.handle_turret_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> 
     } else if name == "ServerFireBallistaProjectile" && rpc.args.len() == 2u64 {
         if rpc.args[0] is .Vector { v: origin } && rpc.args[1] is .Vector { v: dir } { srv.fire_turret(pi, ai, k, origin, dir) }
     } else if name == "ServerNotifyBallistaShot" && rpc.args.len() == 2u64 {
-        if rpc.args[1] is .Vector { v: dir } { srv.turret_hit(ai, k, rpc.args[0].dup(), dir) }
+        srv.turret_hit(ai, k, rpc.args[0].dup())
     } else if name == "ServerPlayFireBallistaAnimation" {
         srv.show_turret_fire(pi)
     } else if name == "ServerSetBallistaNewRotation" && rpc.args.len() == 2u64 {

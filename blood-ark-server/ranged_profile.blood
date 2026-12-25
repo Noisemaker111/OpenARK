@@ -355,10 +355,11 @@ pub fn load_turret_profile(roots: ArkMapRoots, key: u32, turret_package: str, in
     let blast_type = ""
     if projectile.is_empty() {
         s.damage = chain_f32(turret, "ShootingDamageAmount", 0i32, 0.0f32)
-        // Native `FInstantWeaponData` range, leeway and view cone, as for hand guns.
-        s.range = 29400.0f32
-        s.leeway = 200.0f32
-        s.view_dot = 0.8f32
+        // APrimalStructureTurretBallista::APrimalStructureTurretBallista InstantFireTraceRange 5700.
+        s.range = chain_f32(turret, "InstantFireTraceRange", 0i32, 5700.0f32)
+        // APrimalStructureTurretBallista::DealDamageOnServer (0x00a57b30) pads each half extent of
+        // the target's box by clamp(0.1 * half, 100, 250); 100 is what every target under 10 m gets.
+        s.leeway = 100.0f32
         type_package = chain_object(turret, "ShootingDamageType")
     } else {
         let body = Vec.new<ChainLink>()
