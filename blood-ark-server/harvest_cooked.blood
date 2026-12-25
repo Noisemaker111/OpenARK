@@ -99,7 +99,19 @@ pub struct HarvestBook {
     pub tools: Vec<HarvestTool>
     /// Damage and effectiveness a node has banked towards its next yield.
     pub banked: Map<u32, (f32, f32)>
+    /// Index into `classes` per species' `DeathHarvestingComponent`, `-1` when it names none.
+    pub deaths: Map<u32, i32>
+    /// Health and banks of the corpses being worked, by actor.
+    pub corpses: Map<u32, CorpseWork>
     pub seed: u64
+}
+
+@derive(Copy, Eq, Show)
+pub struct CorpseWork {
+    pub species: u16
+    pub health: f32
+    pub damage_bank: f32
+    pub effect_bank: f32
 }
 
 /// What one strike gave.
@@ -118,6 +130,8 @@ pub fn HarvestBook.empty() -> HarvestBook {
         types: Vec.new<HarvestDamageType>(),
         tools: Vec.new<HarvestTool>(),
         banked: Map.new<u32, (f32, f32)>(),
+        deaths: Map.new<u32, i32>(),
+        corpses: Map.new<u32, CorpseWork>(),
         seed: 0x9E3779B97F4A7C15u64,
     }
 }
@@ -528,13 +542,20 @@ priv fn give_one(
     gain.items.push((kind, amount))
 }
 
-/// One strike of `damage` and damage type `ty` on a node: the first rule taking the type scales
+/// What a strike left behind.
+pub struct Struck {
+    pub gain: HarvestGain
+    pub health: f32
+    pub damage_bank: f32
+    pub effect_bank: f32
+}
+
+/// One strike of `damage` and damage type `ty` on a node or corpse: the first rule taking the type scales
 /// the damage, every `interval / (server rate * 4)` of it is one yield, and a node that empties
 /// without having yielded gives its parting items.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ReceiveComponentDamage (0x00748890), ApplyHarvestDamageEntryDamage (0x00749a50)
-priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
-    let node = srv.foliage.nodes[node_idx]
-    if node.depleted != 0u8 || damage_type.is_empty() || damage <= 0.0f32 { return .None }
+priv fn ArkServer.work_harvest(mut srv: ArkServer, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32, health: f32, banked: (f32, f32)) -> Option<Struck> needs { std.sys.Fs } {
+    if damage_type.is_empty() || damage <= 0.0f32 || health <= 0.0f32 { return .None }
     let ti = srv.damage_type_at(damage_type)
     let chosen = -1i64
     let override_at = -1i64
@@ -563,15 +584,6 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
         (srv.harvest.classes[class].rules[r].damage, srv.harvest.classes[class].rules[r].quantity, srv.harvest.classes[class].rules[r].effectiveness)
     }
 
-    let max_health = srv.harvest.classes[class].health * (if srv.harvest.classes[class].scales_with_size { node.scale } else { 1.0f32 })
-    let health = node.health
-    let banked = srv.harvest.banked.lookup(node.node_id) ?? (0.0f32, 0.0f32)
-    let fresh = node.harvest_hits == 0u16 || node.health >= node.max_health
-    if fresh {
-        health = max_health
-        banked = (0.0f32, 0.0f32)
-        srv.foliage.nodes[node_idx].max_health = max_health
-    }
     let dealt = rule_damage * damage
     let cap = if srv.harvest.classes[class].clamp { health } else { health * 3.5f32 }
     if dealt > cap { dealt = cap }
@@ -585,7 +597,8 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
         damage_bank = damage_bank - step
     }
 
-    let gain = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32 }
+    let left = health - dealt
+    let gain = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: left <= 0.0f32, self_damage: 0.0f32 }
     let yields = (rolls.to_f32() * rule_quantity * quantity).to_u32()
     let chain = if use_fallback { srv.harvest.types[ti].fallback.clone() } else { srv.harvest.types[ti].chain.clone() }
     let own_entries = override_at >= 0i64 && !srv.harvest.types[ti].overrides[override_at.to_u64()].entries.is_empty()
@@ -603,10 +616,6 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
         damage_bank = 0.0f32
         effect_bank = 0.0f32
     }
-    srv.harvest.banked.insert(node.node_id, (damage_bank, effect_bank))
-
-    let left = health - dealt
-    gain.depleted_now = srv.foliage.set_node_health(node_idx, left)
     if gain.depleted_now && yields == 0u32 {
         let low = srv.harvest.classes[class].give_min
         let span = (srv.harvest.classes[class].give_max - low).to_f32()
@@ -616,7 +625,99 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
         }
     }
     if srv.harvest.types[ti].hurts_attacker { gain.self_damage = srv.harvest.classes[class].self_damage }
+    .Some(Struck { gain: move gain, health: left, damage_bank, effect_bank })
+}
+
+/// A strike on a foliage node, whose health is the class's `MaxHarvestHealth` at the instance's size.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::SetAttachedTo (0x00744250), Reset
+priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
+    let node = srv.foliage.nodes[node_idx]
+    if node.depleted != 0u8 { return .None }
+    let max_health = srv.harvest.classes[class].health * (if srv.harvest.classes[class].scales_with_size { node.scale } else { 1.0f32 })
+    let health = node.health
+    let banked = srv.harvest.banked.lookup(node.node_id) ?? (0.0f32, 0.0f32)
+    if node.harvest_hits == 0u16 || node.health >= node.max_health {
+        health = max_health
+        banked = (0.0f32, 0.0f32)
+        srv.foliage.nodes[node_idx].max_health = max_health
+    }
+    let .Some(struck) = srv.work_harvest(class, damage_type, damage, quantity, rate, health, banked) else { return .None }
+    srv.harvest.banked.insert(node.node_id, (struck.damage_bank, struck.effect_bank))
+    let _ = srv.foliage.set_node_health(node_idx, struck.health)
+    .Some(move struck.gain)
+}
+
+/// The harvesting class a creature's corpse carries.
+/// @derived cooked APrimalDinoCharacter::DeathHarvestingComponent (PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
+fn ArkServer.death_class(mut srv: ArkServer, species_id: u16) -> Option<u64> needs { std.sys.Fs } {
+    let key = species_id.to_u32()
+    if srv.harvest.deaths.lookup(key) is .Some(at) {
+        return if at < 0i32 { .None } else { .Some(at.to_u32().to_u64()) }
+    }
+    let roots = srv.dino_registry.roots.clone()
+    let found = -1i32
+    if !roots.content_root.is_empty() {
+        if srv.dino_asset(species_id) is .Some(asset) {
+            let links = Vec.new<ChainLink>()
+            push_class_chain(roots.clone(), asset.bp_package.clone(), mut links)
+            let package = chain_object(links, "DeathHarvestingComponent")
+            for i in 0..srv.harvest.classes.len() {
+                if srv.harvest.classes[i].package == package { found = i.to_u32().to_i32() }
+            }
+            if found < 0i32 && !package.is_empty() {
+                if load_harvest_class(roots.clone(), package) is .Some(class) {
+                    found = srv.harvest.classes.len().to_u32().to_i32()
+                    srv.harvest.classes.push(move class)
+                }
+            }
+        }
+    }
+    srv.harvest.deaths.insert(key, found)
+    if found < 0i32 { .None } else { .Some(found.to_u32().to_u64()) }
+}
+
+/// A strike of tool `t` on the corpse of actor `di`; emptying it ends its harvest.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TakeDamage routes a corpse's damage to its DeathHarvestingComponent
+priv fn ArkServer.strike_corpse(mut srv: ArkServer, di: u64, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
+    let species = srv.gameplay.species_id[di]
+    let key = di.to_u32()
+    let held = srv.harvest.corpses.lookup(key) ?? CorpseWork { species, health: -1.0f32, damage_bank: 0.0f32, effect_bank: 0.0f32 }
+    let fresh = held.species != species || held.health <= 0.0f32
+    let health = if fresh { srv.harvest.classes[class].health } else { held.health }
+    let banked = if fresh { (0.0f32, 0.0f32) } else { (held.damage_bank, held.effect_bank) }
+    let .Some(struck) = srv.work_harvest(class, damage_type, damage, quantity, rate, health, banked) else { return .None }
+    srv.harvest.corpses.insert(key, CorpseWork { species, health: struck.health, damage_bank: struck.damage_bank, effect_bank: struck.effect_bank })
+    if struck.health <= 0.0f32 { srv.gameplay.tame_food_count[di] = 0u32 }
+    let gain = move struck.gain
+    // A corpse is not a map node: nothing regrows.
+    gain.depleted_now = false
     .Some(move gain)
+}
+
+/// A swing at a corpse with item `kind`. `.None` when the corpse or tool is not in cooked content.
+/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing
+pub fn ArkServer.swing_at_corpse(mut srv: ArkServer, di: u64, kind: u16, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
+    let .Some(class) = srv.death_class(srv.gameplay.species_id[di]) else { return .None }
+    let .Some(t) = srv.weapon_tool(kind) else { return .None }
+    let damage_type = srv.harvest.tools[t].damage_type.clone()
+    let damage = srv.harvest.tools[t].damage
+    let quantity = srv.harvest.tools[t].quantity
+    let empty = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32 }
+    if !srv.swing_harvests(class, damage_type.clone()) { return .Some(move empty) }
+    match srv.strike_corpse(di, class, damage_type, damage, quantity, rate) {
+        .Some(gain) => .Some(move gain),
+        .None => .Some(move empty),
+    }
+}
+
+/// A mounted creature's bite on a corpse.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack on a DeathHarvestingComponent
+pub fn ArkServer.bite_corpse(mut srv: ArkServer, di: u64, species_id: u16, slot: u64, attack_damage: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
+    let .Some(class) = srv.death_class(srv.gameplay.species_id[di]) else { return .None }
+    let .Some(t) = srv.dino_tool(species_id, slot) else { return .None }
+    let damage_type = srv.harvest.tools[t].damage_type.clone()
+    if !srv.swing_harvests(class, damage_type.clone()) { return .None }
+    srv.strike_corpse(di, class, damage_type, attack_damage, 1.0f32, rate)
 }
 
 /// Whether a swing or bite of `damage_type` takes anything from this class at all.

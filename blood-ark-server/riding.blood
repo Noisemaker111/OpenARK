@@ -514,6 +514,8 @@ pub struct MountAttackOutcome {
     pub foliage_depleted: bool
     /// The node bitten, left for the server to harvest from cooked content; `-1` for none.
     pub node: i64
+    /// Likewise a corpse bitten.
+    pub corpse: i64
     pub item1_kind: u16
     pub item1_qty: u32
     pub item2_kind: u16
@@ -535,6 +537,7 @@ priv fn empty_mount_attack(attack_kind: u8, species_id: u16) -> MountAttackOutco
         harvested_node: false,
         foliage_depleted: false,
         node: -1i64,
+        corpse: -1i64,
         item1_kind: ITEM_NONE,
         item1_qty: 0u32,
         item2_kind: ITEM_NONE,
@@ -645,6 +648,10 @@ pub fn perform_mount_attack(
             let dx = actors.px[j] - dpos.x
             let dy = actors.py[j] - dpos.y
             if dx * dx + dy * dy > r2 { continue }
+            if foliage.cooked {
+                out.corpse = j.to_i64()
+                return out
+            }
             gp.tame_food_count[j] = gp.tame_food_count[j] - 1u32
             out.item1_kind = ITEM_RAW_MEAT
             out.item1_qty = (2.0f32 * mults.harvest_mult + 0.5f32).to_u32()

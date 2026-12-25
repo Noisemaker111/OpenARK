@@ -243,10 +243,11 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 What a node gives is the cooked game's (`harvest_cooked.blood`): its harvesting component's health,
 items, weights and quantities, and the striking weapon's damage, damage type and harvest multiplier,
 for bare hands (which hurt on wood), every held tool, the chainsaw, the sickle's reaping of bushes,
-picking bushes and ground stones by hand, and a ridden creature's own bite. The random rolls are
+picking bushes and ground stones by hand, and a ridden creature's own bite. A creature's corpse
+yields from its species' death harvest table the same way. The random rolls are
 this server's, so single swings differ from stock. Missing: tool durability lost per swing, the
-survivor's melee damage stat, per-resource server multipliers, corpse yields (still a built-in
-table), and foliage with no harvesting component still uses the built-in table and timer.
+survivor's melee damage stat, per-resource server multipliers, corpse size and level scaling, and
+foliage with no harvesting component still uses the built-in table and timer.
 
 ### 5. Tribes, alliances and social (0 RPCs)
 
@@ -271,7 +272,7 @@ A dead survivor is told so and gets the spawn screen when the client asks to be 
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
 real client. Respawn gives the player a new pawn and leaves the old one as a lootable corpse for its
 cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
-save and restart (`player_remains.blood`). Missing: corpse harvesting and ragdoll, a corpse or cache
+save and restart (`player_remains.blood`). Missing: harvesting a survivor's corpse and ragdoll, a corpse or cache
 for a survivor killed while logged out, and weapons or armour shown on the corpse.
 Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their cooked cooldown
 (300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
