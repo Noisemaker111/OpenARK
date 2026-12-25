@@ -20,8 +20,7 @@ pub fn ContainerProcessState.empty() -> ContainerProcessState {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580), GetCurrentNumInventoryItems (0x0077bf80)
-pub fn ActorInventory.container_can_add(inv: ActorInventory, capacity: i32, kind: u16, qty: u32) -> bool {
-    let max_stack = item_spec(kind).max_stack
+pub fn ActorInventory.container_can_add(inv: ActorInventory, capacity: i32, kind: u16, qty: u32, max_stack: u32) -> bool {
     if kind == ITEM_NONE || qty == 0u32 || qty > max_stack { return false }
     if capacity <= 0i32 || inv.items.len() < capacity.to_u64() { return true }
     for i in 0..inv.items.len() {
@@ -40,11 +39,12 @@ pub fn add_property_multicast_rpc(mut c: ClassNetCache) {
     c.add_rpc(24u32, "PropertyServerToClients", 0x00024cc0u32, move params)
 }
 
-/// `bHasFuel` and `bIsPowered` replicate only in a structure's opening bunch; stock pushes each later
+/// `bHasFuel`, `bIsPowered` and the locks replicate only in a structure's opening bunch; stock pushes each later
 /// change to the controllers that see it. Without them it offers no way to light a fire or turn on a turret.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshFuelState (0x009be2e0), AActor::MulticastProperty (0x02476490)
 pub fn ArkServer.multicast_structure_flag(mut srv: ArkServer, si: u64, name: str) {
-    let value = if name == "bIsPowered" { srv.structures.structures[si].processor.powered } else { srv.structures.structures[si].processor.has_fuel }
+    let s = srv.structures.structures[si]
+    let value = if name == "bIsPowered" { s.processor.powered } else if name == "bIsLocked" { s.locked } else if name == "bIsPinLocked" { s.pin_locked } else { s.processor.has_fuel }
     srv.multicast_structure_value(si, name, [if value { 1u8 } else { 0u8 }])
 }
 
@@ -193,7 +193,7 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
         if s.processor.fuel_remaining <= 0.0 {
             let residue = s.processor.residue
             if residue != ITEM_NONE {
-                if inv.container_can_add(spec.capacity, residue, 1u32) {
+                if inv.container_can_add(spec.capacity, residue, 1u32, item_spec(residue).max_stack) {
                     let _ = inv.add_item(residue, 1u32, -1i32)
                     changed = true
                 }

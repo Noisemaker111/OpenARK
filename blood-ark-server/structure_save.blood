@@ -122,6 +122,10 @@ pub fn sync_structures_into_save_indexed(
         if s.pin_code != 0i32 || ws_find_prop(save, save.objects[obj_idx], "CurrentPinCode", 0i32).is_some() {
             ws_set_i32(mut save, mut idx, obj_idx, "CurrentPinCode", 0i32, s.pin_code)
         }
+        if s.inventory.is_some() {
+            ws_set_bool(mut save, mut idx, obj_idx, "bIsLocked", 0i32, s.locked)
+            ws_set_bool(mut save, mut idx, obj_idx, "bIsPinLocked", 0i32, s.pin_locked)
+        }
         if s.inventory is .Some(inv) {
             if structure_spec(s.kind).category == STRUCT_CAT_STORAGE && (s.processor.active || ws_find_prop(save, save.objects[obj_idx], "BloodAutoCraftKind", 0i32).is_some()) {
                 ws_set_bool(mut save, mut idx, obj_idx, "bContainerActivated", 0i32, s.processor.active)
@@ -263,6 +267,8 @@ pub fn hydrate_structures_from_save(
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             pin_code: (ws_read_i64(save, obj, "CurrentPinCode", 0i32) ?? 0i64).to_i32(),
             locked: ws_read_bool(save, obj, "bIsLocked", 0i32) ?? false,
+            // Checkpoints written before the flag was kept have a code and no flag.
+            pin_locked: ws_read_bool(save, obj, "bIsPinLocked", 0i32) ?? ((ws_read_i64(save, obj, "CurrentPinCode", 0i32) ?? 0i64) > 0i64),
             is_door_open: (ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false) || ((ws_read_i64(save, obj, "DoorOpenState", 0i32) ?? 0i64) != 0i64),
             destroyed: false,
             tek_enabled: ws_read_bool(save, obj, "bTekEnabled", 0i32) ?? false,

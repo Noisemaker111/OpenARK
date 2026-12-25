@@ -239,10 +239,11 @@ flown one of these landings.
 
 ### 2. Inventory, items and repair (16 RPCs)
 
-An unlocked box with no PIN opens for anyone, as stock allows. Its panel gets the items, folders, craft queue and
+An unlocked box with no PIN opens for anyone, unless its cooked inventory is for its tribe only
+(`bRemoteInventoryOnlyAllowTribe`). Its tribe can lock and unlock it and take its PIN off; both locks are saved and shown. Its panel gets the items, folders, craft queue and
 item count stock sends; a stack moved whole keeps its id, and one taken back returns to its remembered hotbar slot
 (`remote_inventory.blood`). A mod's `Remap_Items` classes are what the client is told an item is, with that class's
-spoil time (`mod_item_classes.blood`). A fired arrow sticks where it hit and goes to
+spoil time, stack size and weight (`mod_item_classes.blood`). A fired arrow sticks where it hit and goes to
 the nearest conscious survivor within its cooked radius, unless it broke (`stuck_arrows.blood`); in the one recorded
 shot the real server gave five back for one, cause unknown, and ours gives one. Missing: `UploadEarliestValidTime` on items.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,

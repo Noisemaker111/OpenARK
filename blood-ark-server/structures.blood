@@ -527,8 +527,9 @@ pub struct PlacedStructure {
     pub last_ally_secs: f64
     /// Four-digit access code; 0 when none is set.
     pub pin_code: i32
-    /// `bIsLocked`: only its tribe may open it.
+    /// `bIsLocked` and `bIsPinLocked`: either keeps other tribes out.
     pub locked: bool
+    pub pin_locked: bool
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.
@@ -1321,6 +1322,7 @@ pub fn StructureWorld.commit_placement(
         last_named_secs: -1.0,
         pin_code: 0i32,
         locked: false,
+        pin_locked: false,
         processor: ContainerProcessState.empty(),
         turret: TurretState.new(),
         crop: CropState.bare(),

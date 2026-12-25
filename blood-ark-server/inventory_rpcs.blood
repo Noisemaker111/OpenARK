@@ -460,7 +460,9 @@ priv fn ArkServer.request_pin(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     if setting {
         if !friendly { return }
         srv.structures.structures[si].pin_code = pin
+        srv.structures.structures[si].pin_locked = true
         srv.environment.forget_pin_users(sid)
+        srv.multicast_structure_flag(si, "bIsPinLocked")
         return
     }
     let code = srv.structures.structures[si].pin_code
@@ -497,11 +499,45 @@ priv fn SurvivorEnvironment.forget_pin_users(mut env: SurvivorEnvironment, struc
     env.pin_users = move kept
 }
 
-/// Anyone, while it is neither locked nor behind a PIN; then its tribe, or someone who has entered the PIN.
+/// The structure's tribe; anyone else only where the cooked inventory lets other tribes in, and then
+/// while nothing is locked or after entering its PIN.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::CanOpen (0x009b8920), RemoteInventoryAllowViewing (0x009ba6c0)
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650) bRemoteInventoryOnlyAllowTribe
 pub fn ArkServer.may_open_structure(srv: ArkServer, si: u64, ai: u64) -> bool {
-    if !srv.structures.structures[si].locked && srv.structures.structures[si].pin_code == 0i32 { return true }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
-    is_structure_friendly(srv.structures.structures[si], team, steam) || srv.environment.pin_validated(srv.structures.structures[si].structure_id, steam)
+    if is_structure_friendly(srv.structures.structures[si], team, steam) { return true }
+    let kind = srv.structures.structures[si].kind.to_u64()
+    if kind < srv.container_tribe_only.len() && srv.container_tribe_only[kind] { return false }
+    (!srv.structures.structures[si].locked && !srv.structures.structures[si].pin_locked) || srv.environment.pin_validated(srv.structures.structures[si].structure_id, steam)
+}
+
+/// `APrimalStructureItemContainer::TryMultiUse` indexes: lock or unlock, and remove the PIN.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) cases 0x259, 0x25b
+pub const MULTI_USE_TOGGLE_LOCK: i32 = 0x259i32
+pub const MULTI_USE_CLEAR_PIN: i32 = 0x25bi32
+
+/// Locks, unlocks or takes the PIN off a container; false leaves the use to others. A container
+/// changes its lock at most once in 0.4 s.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) LastLockStateChangeTime
+fn ArkServer.lock_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+    if use_idx != MULTI_USE_TOGGLE_LOCK && use_idx != MULTI_USE_CLEAR_PIN { return false }
+    let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
+    let .Some(si) = found else { return false }
+    if srv.structures.structures[si].inventory.is_none() { return false }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if !is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam) { return true }
+    let sid = srv.structures.structures[si].structure_id
+    let now = srv.world_time_secs()
+    if srv.environment.lock_changes.lookup(sid) is .Some(last) && now - last <= 0.4 { return true }
+    srv.environment.lock_changes.insert(sid, now)
+    if use_idx == MULTI_USE_TOGGLE_LOCK {
+        srv.structures.structures[si].locked = !srv.structures.structures[si].locked
+    } else {
+        srv.structures.structures[si].pin_locked = false
+        srv.structures.structures[si].pin_code = 0i32
+        srv.multicast_structure_flag(si, "bIsPinLocked")
+    }
+    srv.multicast_structure_flag(si, "bIsLocked")
+    true
 }

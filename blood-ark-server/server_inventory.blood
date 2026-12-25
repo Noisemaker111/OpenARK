@@ -203,7 +203,7 @@ fn ArkServer.transfer_item(
         let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
         let have = src.items[found].quantity
         let want = if qty == 0u32 || qty > have { have } else { qty }
-        if !dst.container_can_add(capacity, src.items[found].kind, want) { return .None }
+        if !dst.container_can_add(capacity, src.items[found].kind, want, srv.workshop_mods.effective_max_stack(src.items[found].kind)) { return .None }
     }
     if to is .Terminal { .. } && dst.items.len() >= TERMINAL_MAX_ITEMS { return .None }
     if from is .Actor { i } && srv.saddle_in_use(i, item_id) { return .None }

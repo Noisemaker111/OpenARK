@@ -149,11 +149,18 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         assert loaded_left == 0u16 && srv.inventories[ai].count_kind(ammo) == 5u32
         let _ = srv.inventories[ai].remove_by_id(held, 1u32)
 
+        // The owner locks the box and, sooner than 0.4 s later, cannot change it again; then unlocks it.
+        let steps: [(f64, bool); 3] = [(1.0, true), (0.1, true), (1.0, false)]
+        for i in 0..3u64 {
+            srv.world_time_offset += steps[i].0
+            assert srv.lock_multi_use(ai, box_actor, MULTI_USE_TOGGLE_LOCK) && srv.structures.structures[box].locked == steps[i].1
+        }
+
         // The owner sets a PIN. As an outsider: a wrong code locks tries out, then the right one opens.
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, 4321i32, true), mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        assert srv.structures.structures[box].pin_code == 4321i32
+        assert srv.structures.structures[box].pin_code == 4321i32 && srv.structures.structures[box].pin_locked
         srv.structures.structures[box].owner_tribe_id = team + 7i32
         srv.structures.structures[box].owner_steam_id = 1u64
         assert !srv.may_open_structure(box, ai)
@@ -168,6 +175,14 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         assert srv.may_open_structure(box, ai)
+        // An outsider can neither lock the box nor take its PIN off, and its tribe can keep it to itself.
+        srv.world_time_offset += 1.0
+        assert srv.lock_multi_use(ai, box_actor, MULTI_USE_CLEAR_PIN) && srv.structures.structures[box].pin_locked
+        let kind = srv.structures.structures[box].kind.to_u64()
+        while srv.container_tribe_only.len() <= kind { srv.container_tribe_only.push(false) }
+        srv.container_tribe_only[kind] = true
+        assert !srv.may_open_structure(box, ai)
+        srv.container_tribe_only[kind] = false
         // Not the owner: setting a new code is refused.
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestSetPin", pin_args(box_actor, 1i32, true), mut pm, cache)?
         polls += 1u64

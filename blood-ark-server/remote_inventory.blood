@@ -44,26 +44,16 @@ fn ArkServer.handle_remote_view_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc
     true
 }
 
-/// Whether the cooked inventory of an actor class crafts through a queue.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::bUseCraftQueue, UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
-pub fn read_cooked_uses_queue(roots: ArkMapRoots, class_path: str) -> bool needs { std.sys.Fs } {
-    let .Some((tpl, props, path)) = cooked_inventory_template(roots, class_path) else { return false }
+/// One flag of a container's cooked inventory: the structure's own override, else its component class.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::bUseCraftQueue, bRemoteInventoryOnlyAllowTribe, UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
+pub fn read_cooked_container_bool(roots: ArkMapRoots, class_path: str, flag: str) -> Option<bool> needs { std.sys.Fs } {
+    let .Some((tpl, props, path)) = cooked_inventory_template(roots, class_path) else { return .None }
     if props is .Some(own) {
         for i in 0..own.props.len() {
-            if tpl.name_is(own.props[i].name, "bUseCraftQueue") && own.props[i].tag is .Bool { value } { return value != 0u8 }
+            if tpl.name_is(own.props[i].name, flag) && own.props[i].tag is .Bool { value } { return .Some(value != 0u8) }
         }
     }
-    let found = false
-    let _ = walk_class_defaults(roots, path) { pkg, list =>
-        for i in 0..list.props.len() {
-            if pkg.name_is(list.props[i].name, "bUseCraftQueue") && list.props[i].tag is .Bool { value } {
-                found = value != 0u8
-                return true
-            }
-        }
-        false
-    }
-    found
+    read_cooked_class_bool(roots, path, flag)
 }
 
 /// The queue of a station whose panel is opening; an inventory without one is not mentioned.
