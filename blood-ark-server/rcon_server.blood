@@ -349,6 +349,33 @@ priv fn rcon_split_first_word(s: str) -> (str, str) {
     (head, tail)
 }
 
+/// `GiveExpToPlayer <player id or SteamID> <amount>`: the experience goes to the survivor, no server multiplier.
+/// @derived ShooterGameServer.pdb UShooterCheatManager::GiveExpToPlayer (FindPlayerControllerFromPlayerID, AShooterPlayerController::AddExperience)
+priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
+    let tokens = Vec.new<str>()
+    let parts = rest.split(" ")
+    for i in 0..parts.len() {
+        let t = parts[i].trim()
+        if !t.is_empty() {
+            tokens.push(t)
+        }
+    }
+    if tokens.len() < 2u64 { return "Usage: GiveExpToPlayer <PlayerID> <amount>" }
+    let .Some(id) = rcon_parse_u64(tokens[0]) else { return "Invalid player id" }
+    let .Some(amount) = rcon_parse_u64(tokens[1]) else { return "Invalid amount" }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        if srv.player_id(pi).to_u64() != id && srv.peers[pi].handshake.steam_id != id { continue }
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { break }
+        if ai >= srv.gameplay.len() { break }
+        srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + amount.to_f32()
+        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        srv.not_1to1("giveexp-no-direct-message", "stock also tells the player 'Server admin gave you N exp'")
+        return "Admin gave $amount exp to $id"
+    }
+    "No player with id $id"
+}
+
 priv fn rcon_parse_u64(s: str) -> Option<u64> {
     let res: Option<u64> = try {
         .Some(std.num.parse_u64(s.trim())?)
@@ -581,6 +608,10 @@ pub fn execute_rcon_command(
             }
         }
         return "Destroyed $destroyed wild dinos"
+    }
+
+    if verb == "giveexptoplayer" {
+        return srv.rcon_give_exp(rest)
     }
 
     if verb == "giveitemnum" || verb == "gfi" {

@@ -72,7 +72,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
 
         // Two Fortitude level-ups over the stock RPC: 2 points each, 2 insulation a point, times 1.125.
         let status = srv.peers[0].inv_comp_guid
-        srv.gameplay.xp[ai] = 1000.0f32 // past the cooked ramp's second level
+        assert execute_rcon_command(mut srv, "GiveExpToPlayer ${srv.player_id(0u64)} 1000").contains("gave") && srv.gameplay.xp[ai] == 1000.0f32 // past the cooked ramp's second level
         for _ in 0..2 {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestLevelUp", encode_server_request_level_up_args(status, 10u8), mut pm, cache)?
         }
