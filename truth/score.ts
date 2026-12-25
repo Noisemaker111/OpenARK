@@ -4,6 +4,7 @@
 //
 //   bun truth/score.ts                    the score
 //   bun truth/score.ts --why <text>       what each matching feature name still gets wrong
+//   bun truth/score.ts --json            the score as one JSON line, every feature with its family, for HQ
 //   bun truth/score.ts --base <commit>    also refuses (exit 1) any feature that commit matches and this checkout does not;
 //                                         `door` runs this on every server change
 //
@@ -137,6 +138,12 @@ async function main(args: string[]): Promise<number> {
     const now = scoreTree(treeOf(), pack);
     const why = flag("--why");
     if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
+    if (args.includes("--json")) {
+      // A feature's first word is its family: joining, shows, state, answers, every, walks, makes.
+      const features = Object.entries(now.features).map(([id, bad]) => ({ id, family: id.split(" ")[0], pass: bad === null }));
+      console.log(JSON.stringify({ product: "OpenARK server", matched: now.matched, total: now.total, features }));
+      return 0;
+    }
     const said = `ARK server: ${now.matched} of ${now.total} recorded features match`;
     const base = flag("--base");
     let lost: string[] = [];
