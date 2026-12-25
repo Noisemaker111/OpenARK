@@ -87,14 +87,12 @@ pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index:
     if pi == q || q >= srv.peers.len() { return }
     let me = srv.player_id(pi)
     let them = srv.player_id(q)
-    let my_name = srv.peers[pi].handshake.player_name.clone()
-    let their_name = srv.peers[q].handshake.player_name.clone()
+    let my_name = srv.survivor_name(pi)
+    let their_name = srv.survivor_name(q)
     if use_index == MULTI_USE_TRIBE_INVITE {
         if srv.tribes.tribe_id_for_player(me) is .Some(_) && !srv.may_invite(pi) { return }
         if srv.tribes.tribe_id_for_player(me) is .None {
-            if srv.tribes.create_tribe(me, my_name, "Tribe of $my_name") is .Ok(tid) {
-                srv.sync_peer_tribe_membership(pi, tid, "Tribe of $my_name")
-            }
+            let _ = srv.found_tribe(pi, "Tribe of $my_name")
         }
         let .Ok(tid) = srv.tribes.invite_player(me, them, srv.may_invite(pi)) else { return }
         let tribe_name = srv.tribes.tribe_name_for_id(tid) ?? ""
@@ -108,9 +106,8 @@ pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index:
             srv.not_1to1("tribe-merge", "a survivor already in a tribe cannot join another")
             return
         }
-        let .Ok(tname) = srv.tribes.accept_invite(me, my_name, tid) else { return }
-        srv.add_tribe_log(tid, "<RichColor Color=\"0, 1, 1, 1\">$my_name was added to the Tribe by $their_name!</>")
-        srv.sync_peer_tribe_membership(pi, tid, tname)
+        if srv.tribes.accept_invite(me, my_name, tid) is .Err(_) { return }
+        srv.joined_tribe(pi, tid, "<RichColor Color=\"0, 1, 1, 1\">$my_name was added to the Tribe by $their_name!</>")
     } else if use_index == MULTI_USE_TRIBE_REMOVE {
         srv.remove_tribe_member(pi, them)
     } else if use_index == MULTI_USE_TRIBE_PROMOTE {
@@ -123,13 +120,12 @@ pub fn ArkServer.tribe_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index:
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestRemovePlayerIndexFromMyTribe_Implementation (0x00effaf0), ClearTribe log
 priv fn ArkServer.remove_tribe_member(mut srv: ArkServer, pi: u64, target: u32) needs { std.sys.Fs } {
     let name = srv.tribes.member_name(target)
-    let my_name = srv.peers[pi].handshake.player_name.clone()
+    let my_name = srv.survivor_name(pi)
+    let .Some((mine, _)) = srv.my_tribe(pi) else { return }
+    let members = srv.tribes.member_ids(mine)
     let .Ok(tid) = srv.tribes.kick_member(srv.player_id(pi), target, srv.rank_allows_banish(pi, target)) else { return }
     srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 0, 1\">$name was removed from the Tribe by $my_name!</>")
-    if srv.find_peer_by_player_id(target) is .Some(tpi) {
-        let solo_name = "Tribe of ${srv.peers[tpi].handshake.player_name}"
-        srv.sync_peer_tribe_membership(tpi, TEAM_PLAYER_BASE + target.to_i32(), solo_name)
-    }
+    srv.left_tribe(tid, target, name, members)
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState::PromoteToTribeAdmin (0x00ef8fb0), ServerRequestDemotePlayerInMyTribe_Implementation (0x00f004c0)
@@ -212,7 +208,7 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
         for j in 0..held.len() { ranks.push(.Byte { v: held[j] }) }
         let settings = srv.tribes.tribes[ti].ark_tribe.government()
         government = settings.clone()
-        set_government = !srv.tribes.tribes[ti].ark_tribe.rank_groups().is_empty() || settings[1] != 0i32 || settings[2] != 0i32
+        set_government = srv.tribes.tribes[ti].ark_tribe.has_government()
         let list = srv.tribes.tribes[ti].ark_tribe.alliances()
         for j in 0..list.len() { alliances.push(list[j].value()) }
         let at_war = srv.tribes.tribes[ti].ark_tribe.wars()
@@ -246,7 +242,8 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
         let team = srv.gameplay.targeting_team[ai]
         let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
-        let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: team })
+        // A survivor who logs in still naming a tribe that is gone is told they have none.
+        if tribe_id == 0i32 { let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: 0i32 }) }
     }
     let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
@@ -260,11 +257,22 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
     }
 }
 
-/// The tribe log, oldest first, between the stock start and end calls.
+/// The tribe log, oldest first, between the stock start and end calls: at most once a second, and
+/// only when it has a line the client was not sent.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTribeLog_Implementation (0x00eac1b0)
 pub fn ArkServer.send_tribe_log(mut srv: ArkServer, pi: u64) {
     let .Some(tid) = srv.tribes.tribe_id_for_player(srv.player_id(pi)) else { return }
     let .Some(ti) = srv.tribes.find_tribe_idx(tid) else { return }
+    let me = srv.player_id(pi)
+    let index = srv.tribes.tribes[ti].ark_tribe.log_index() ?? 0i32
+    if srv.tribes.log_seen.lookup(me) is .Some(seen) {
+        if srv.last_now_ms <= seen.at_ms + 1_000u64 { return }
+        if seen.tribe_id == tid && seen.index == index {
+            srv.tribes.log_seen.insert(me, TribeLogSeen { at_ms: srv.last_now_ms, tribe_id: tid, index })
+            return
+        }
+    }
+    srv.tribes.log_seen.insert(me, TribeLogSeen { at_ms: srv.last_now_ms, tribe_id: tid, index })
     let lines = srv.tribes.tribes[ti].ark_tribe.tribe_log()
     let _ = srv.send_pc_rpc(pi, "ClientStartReceivingTribeLog", Vec.new<RepPropValue>())
     for i in 0..lines.len() {

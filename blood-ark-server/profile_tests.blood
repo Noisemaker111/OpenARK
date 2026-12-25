@@ -99,7 +99,7 @@ test ".arktribe byte-exact round-trip, member join, and FIFO TribeLog cap" {
     assert parsed.owner_player_data_id() == .Some(1042001u32)
     assert parsed.members_player_names().len() == 1u64
     assert parsed.members_player_data_ids().len() == 1u64
-    assert parsed.log_index() == .Some(1i32)
+    assert parsed.log_index() == .None && !parsed.has_government()
 
     let ok = try {
         parsed.add_member(1042002u32, "CoFounderBob")?
@@ -126,5 +126,5 @@ test ".arktribe byte-exact round-trip, member join, and FIFO TribeLog cap" {
     assert logs.len() == 3u64
     assert logs[0] == "Day 1, 00:05:00: CoFounderBob joined the Tribe!"
     assert logs[2] == "Day 1, 00:15:00: Built a Thatch Hut!"
-    assert parsed2.log_index() == .Some(4i32)
+    assert parsed2.log_index() == .Some(3i32)
 }

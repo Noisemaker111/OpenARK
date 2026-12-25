@@ -166,6 +166,7 @@ test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDama
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 2u64)
+    finish_switch(mut srv)
     let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
     srv.tick_count += 300u64
     let before = srv.actors.health[0]
@@ -201,4 +202,10 @@ test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDama
     assert srv.swing_at_structure(0u64, pai, ITEM_STONE_HATCHET)
     assert once > 0.0f32 && std.f32.abs(full - once - srv.structures.structures[0].health - 2.0f32 * once) < 0.01f32
     }
+}
+
+/// Lets a weapon switch run its time, so the new weapon is in hand.
+fn finish_switch(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.tick_count += 60u64
+    srv.step_held_weapons()
 }

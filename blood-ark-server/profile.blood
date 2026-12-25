@@ -1391,7 +1391,8 @@ pub fn write_ark_tribe(t: ArkTribe) -> Vec<u8> {
     write_ark_container(t.container)
 }
 
-/// @derived ShooterGameServer.pdb AShooterGameMode::LoadTribeData (0x00cf2d30)
+/// A tribe as a dedicated server founds it: no government set, nothing in its log.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AddNewTribe (0x00d00fc0)
 pub fn ArkTribe.new_minimal(
     tribe_id: i32,
     tribe_name: str,
@@ -1399,17 +1400,10 @@ pub fn ArkTribe.new_minimal(
     owner_name: str,
     map_name: str,
 ) -> ArkTribe {
-    let gov_props = Vec.new<StrProperty>()
-    gov_props.push(StrProperty.new_i32("TribeGovern_DinoOwnership", 1i32))
-    gov_props.push(StrProperty.new_i32("TribeGovern_StructureOwnership", 1i32))
-    let gov = StrProps { props: move gov_props, end: ArkStr.from_str("None") }
-
     let member_names = Vec.with_capacity<str>(1u64)
     member_names.push(owner_name.clone())
     let member_ids = Vec.with_capacity<u32>(1u64)
     member_ids.push(owner_player_data_id)
-    let logs = Vec.with_capacity<str>(1u64)
-    logs.push("Day 1, 00:00:00: $owner_name created the Tribe!")
 
     let td_props = Vec.new<StrProperty>()
     td_props.push(StrProperty.new_str("TribeName", tribe_name))
@@ -1417,10 +1411,6 @@ pub fn ArkTribe.new_minimal(
     td_props.push(StrProperty.new_i32("TribeId", tribe_id))
     td_props.push(StrProperty.new_string_array("MembersPlayerName", member_names))
     td_props.push(StrProperty.new_u32_array("MembersPlayerDataID", member_ids))
-    td_props.push(StrProperty.new_bool("bSetGovernment", true))
-    td_props.push(StrProperty.new_struct("TribeGovernment", "TribeGovernment", gov))
-    td_props.push(StrProperty.new_string_array("TribeLog", logs))
-    td_props.push(StrProperty.new_i32("LogIndex", 1i32))
     let td = StrProps { props: move td_props, end: ArkStr.from_str("None") }
 
     let root_props = Vec.new<StrProperty>()

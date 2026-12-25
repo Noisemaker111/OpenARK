@@ -433,7 +433,7 @@ priv fn ArkServer.remove_alliance_member(mut srv: ArkServer, pi: u64, alliance_i
         if a.admin_ids[i] != member { admins.push(a.admin_ids[i]) }
     }
     if ids.len() == a.member_ids.len() && admins.len() == a.admin_ids.len() { return }
-    let who = srv.peers[pi].handshake.player_name.clone()
+    let who = srv.survivor_name(pi)
     let line = "<RichColor Color=\"1, 0, 0, 1\">$who removed '$gone' Tribe from ${a.name} Alliance!</>"
     srv.add_tribe_log(tid, line.clone())
     for i in 0..ids.len() {
@@ -465,7 +465,7 @@ priv fn ArkServer.invite_to_alliance(mut srv: ArkServer, pi: u64, q: u64, slot: 
     if other == tid || srv.tribes_allied(tid, other) { return }
     let list = srv.tribes.tribes[ti].ark_tribe.alliances()
     if slot >= list.len() { return }
-    let inviter = srv.peers[pi].handshake.player_name.clone()
+    let inviter = srv.survivor_name(pi)
     let their_tribe = srv.tribes.tribes[other_ti].tribe_name.clone()
     srv.add_tribe_log(tid, "<RichColor Color=\"0, 1, 1, 1\">$inviter requested an Alliance with $their_tribe Tribe.</>")
     let args = Vec.with_capacity<RepPropValue>(4u64)
@@ -506,7 +506,7 @@ priv fn ArkServer.accept_alliance(mut srv: ArkServer, pi: u64, q: u64) {
     let new_name = srv.tribes.tribes[my_ti].tribe_name.clone()
     a.member_ids.push(new_id)
     a.member_names.push(new_name.clone())
-    let who = srv.peers[q].handshake.player_name.clone()
+    let who = srv.survivor_name(q)
     let line = "<RichColor Color=\"0, 1, 1, 1\">$who added '$new_name' Tribe to ${a.name} Alliance!</>"
     for i in 0..a.member_ids.len() { srv.add_tribe_log(a.member_ids[i].to_i32(), line.clone()) }
     let members = a.member_ids.clone()
@@ -740,6 +740,7 @@ pub fn ArkServer.handle_governance_rpc(mut srv: ArkServer, pi: u64, rpc: Decoded
             }
         }
     }
+    if srv.my_tribe(pi) is .Some((tid, _)) { srv.refresh_tribe_names(tid) }
     srv.save_tribes_now()
     true
 }

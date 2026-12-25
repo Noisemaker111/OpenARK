@@ -87,7 +87,7 @@ fn ArkServer.spawn_initial_channels(
     let prof_opt = srv.profiles.get_view(sid)
     let ps_player_name = match prof_opt { .Some(p) => p.player_name() ?? player_name.clone(), .None => player_name.clone() }
     let ps_char_name = match prof_opt { .Some(p) => p.character_name() ?? ps_player_name.clone(), .None => player_name.clone() }
-    let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? target_team, .None => target_team }
+    let ps_tribe_id = match prof_opt { .Some(p) => p.tribe_id() ?? 0i32, .None => 0i32 }
     if !srv.departed.contains(actor_idx) {
         if returning {
             srv.wake_survivor(actor_idx)

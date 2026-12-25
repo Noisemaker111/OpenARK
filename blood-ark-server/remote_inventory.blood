@@ -109,10 +109,15 @@ fn ArkServer.multicast_item_count(mut srv: ArkServer, si: u64) {
 fn ArkServer.finish_transfer(mut srv: ArkServer, pi: u64, taken: Option<ItemNetId>) {
     if srv.peers[pi].blood_compat { return }
     if taken is .Some(id) && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() { srv.restore_hotbar_slot(pi, ai, id) }
-    let args = Vec.with_capacity<RepPropValue>(2u64)
-    args.push(.Object { v: NetworkGuid.invalid() })
-    args.push(.Bool { v: false })
-    let _ = srv.send_pc_rpc(pi, "ClientPlayLocalSound", args)
+    srv.play_local_sound(pi)
+}
+
+/// Plays one of the game's interface sounds for one player; a dedicated server has none loaded, so
+/// the call names no sound.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientPlayLocalSound, UPrimalGameData sounds
+fn ArkServer.play_local_sound(mut srv: ArkServer, pi: u64) {
+    if srv.peers[pi].blood_compat { return }
+    let _ = srv.send_pc_rpc(pi, "ClientPlayLocalSound", [RepPropValue.Object { v: NetworkGuid.invalid() }, .Bool { v: false }].to_vec())
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory, UPrimalItem::AllowSlotting

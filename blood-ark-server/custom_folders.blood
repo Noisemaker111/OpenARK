@@ -191,16 +191,17 @@ priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: De
     let .Str { v: text } = rpc.args[0] else { return }
     let .UInt32 { v: extra } = rpc.args[3] else { return }
     let .Object { v: target } = rpc.args[5] else { return }
-    let class = srv.class_package(rpc.args[2]) ?? ""
+    let .Some(class) = srv.class_package(rpc.args[2]) else { return }
     if class.contains("Inventory") {
         srv.create_folder(pi, ai, target, text, extra)
     } else if srv.find_dino_actor_by_guid(pi, target) is .Some(i) {
         srv.rename_tame(ai, i, text)
     } else if srv.structures.find_by_guid(target) is .Some(i) {
         srv.name_structure(ai, i, text)
-    } else {
+    } else if class.contains("PrimalItem") {
         srv.not_1to1("edit-text", "item names are not stored")
     }
+    srv.play_local_sound(pi)
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation FString::Trim, Left, ClientAddFolderToInventoryComponent

@@ -218,6 +218,7 @@ fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
     if di < srv.metadata.len() {
         srv.metadata[di].tamer_string = ""
         srv.metadata[di].tribe_name = ""
+        srv.tell_tame_tribe(di)
     }
 }
 
@@ -233,6 +234,7 @@ fn ArkServer.claim_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
     let tribe = srv.metadata[me].tribe_name.clone()
     srv.metadata[di].tamer_string = if tribe.is_empty() { who.clone() } else { tribe.clone() }
     srv.metadata[di].tribe_name = tribe.clone()
+    srv.tell_tame_tribe(di)
     if srv.my_tribe(pi) is .Some((tid, _)) {
         let dino = srv.tame_log_name(di)
         srv.add_tribe_log(tid, "<RichColor Color=\"1, 0, 1, 1\">$who claimed '$dino'!</>")

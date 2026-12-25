@@ -33,9 +33,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     if srv.corpse_destroy_at(actor_idx) is .Some(at) {
         let _ = srv.layout_char.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
     }
-    if actor_idx < srv.metadata.len() && !srv.metadata[actor_idx].tribe_name.is_empty() {
-        let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
-    }
+    let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.pawn_tribe_name(actor_idx) })
     srv.set_drag_props(srv.layout_char, mut vals, actor_idx)
     srv.set_look_props(mut vals, actor_idx)
     // A rider is carried by the dino's `Rider`. `MountedDino` is a shoulder pet: a stock client

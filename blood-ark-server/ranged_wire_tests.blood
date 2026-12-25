@@ -317,6 +317,7 @@ fn pull() -> Vec<RepPropValue> {
 /// Takes in what the client sent; it then asks for a reload, and that ends.
 fn load_up(mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, now: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.poll_udp(qfd, gfd, now)
+    finish_switch(mut srv)
     srv.reload_held_weapon(0u64)
     srv.tick_count += 300u64
     srv.poll_udp(qfd, gfd, srv.last_now_ms / 1000u64)

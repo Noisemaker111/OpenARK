@@ -1,6 +1,11 @@
 /// Stock v361.7 RPC table of `ShooterCharacter`.
 namespace blood_ark_server
 
+/// The pawn the game spawns, `PlayerPawnTest_C`, has 14 fields more than `ShooterCharacter`. The count
+/// decides how many bits a call's index takes, so calls 80 to 94 are misread without it.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PlayerPawnTest_C FieldsBase 208, 14 fields
+pub const PLAYER_PAWN_MAX_INDEX: u32 = 222u32
+
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterCharacter` (FieldsBase=126, MaxIndex=208).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_shooter_character_net_cache() -> ClassNetCache {

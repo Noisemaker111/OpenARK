@@ -384,6 +384,15 @@ pub fn ArkTribe.government(t: ArkTribe) -> Vec<i32> {
     out
 }
 
+/// @derived ShooterGameServer.pdb FTribeData::bSetGovernment
+pub fn ArkTribe.has_government(t: ArkTribe) -> bool {
+    let .Some(td) = t.tribe_data() else { return false }
+    match td.find_cloned("bSetGovernment") {
+        .Some(p) => p.as_bool() ?? false
+        .None => false
+    }
+}
+
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestSetTribeGovernment (0x00eff100) bSetGovernment
 pub fn ArkTribe.set_government(mut t: ArkTribe, settings: Vec<i32>) fails { SaveError } {
     let names = government_names()

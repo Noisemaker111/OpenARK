@@ -237,7 +237,9 @@ A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays 
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.
 A rider can put their weapon away from the saddle.
-Missing: order groups have not been shown on a stock client, nor read back by a stock server; the
+Missing: a sprint asked for on a Troodon, Hesperornis, Ichthyornis or another dino whose Blueprint adds
+seven or more networked fields is misread (every dino is taken to have the common 243);
+order groups have not been shown on a stock client, nor read back by a stock server; the
 tribe rank pet orders, neuter, baby care and turret mode on a dino's radial menu (ride, dismount,
 mating, follow distance, targeting range, wandering, the other toggles, copy, unclaim and claim
 answer it, `dino_settings.blood`; ignore ally look, collect items and targeting range change nothing
@@ -423,8 +425,10 @@ foliage with no harvesting component still uses the built-in table and timer.
 
 ### 5. Tribes, alliances and social (0 RPCs)
 
-A lone survivor's team comes from their Steam ID. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
-membership survives a restart (`tribe_ownership.blood`). Stock invite, accept, remove and promote
+A lone survivor's team comes from their saved player id, or their Steam ID when they have none. Joining a tribe brings their structures and tames, leaving keeps them with the tribe, and
+membership survives a restart (`tribe_ownership.blood`). The last one out ends the tribe, deletes its file and
+keeps what it owned. Every member hears who joined or left, and the name over a survivor's head follows their tribe
+and rank group (`tribe_notices.blood`). The log is stamped with the world's day and sent only when it has a new line. Stock invite, accept, remove and promote
 from the radial menu on another survivor, the tribe manager's remove / promote / demote / rename /
 transfer calls, and the tribe log work over the stock protocol (`tribe_rpcs.blood`). Rank groups (add,
 edit, remove, assign), government settings, alliances (found, invite, join, promote, remove, leave) and
@@ -433,7 +437,7 @@ tribe wars (declare, accept, reject) follow stock's limits and permission rules 
 and demolishing. Each member's `PlayerState` carries the replicated `MyTribeData`, including ranks,
 government, alliances and wars. The online member list is answered at most once every 5 s, as stock
 does. No stock client has used any of the governance calls yet.
-Missing: join / leave pop-ups, merging, what a government setting or an alliance changes in the world
+Missing: clearing a pending tribe request when a survivor leaves, merging, what a government setting or an alliance changes in the world
 (ownership rules, turrets sparing allies), PvE damage opening up during a war, the per-structure and
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.

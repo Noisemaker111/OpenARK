@@ -294,14 +294,18 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         add_folder_rpcs(mut nc)
         let own = srv.peers[0].inv_comp_guid
         assert srv.inventory_of_actor(0u64, srv.peers[0].char_guid) == .Some(own)
-        let (_, inv_class, _) = srv.guid_cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", Guid.zero())
-        let (_, seen, _) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", Guid.zero())
-        assert seen.val != 0u32
+        let classes = Vec.new<NetworkGuid>()
+        for name in ["PrimalInventoryComponent", "PrimalDinoCharacter", "PrimalStructure"] {
+            let (_, class, _) = srv.guid_cache.register_class_and_archetype("/Script/ShooterGame", name, Guid.zero())
+            let (_, seen, _) = cache.register_class_and_archetype("/Script/ShooterGame", name, Guid.zero())
+            assert seen.val != 0u32
+            classes.push(class)
+        }
         srv.inventories[ai].items.clear()
         let (stone, _, _) = srv.inventories[ai].add_item(ITEM_STONE, 7u32, -1i32)
         let (wood, _, _) = srv.inventories[ai].add_item(ITEM_WOOD, 4u32, -1i32)
         for text in ["  Rocks  ", "Bits", "rocks"] {
-            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args(text.clone(), inv_class, own), mut pm, cache)?
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args(text.clone(), classes[0], own), mut pm, cache)?
         }
         srv.poll_udp(qfd, gfd, 2u64)
         srv.replicate_tick(gfd)
@@ -310,17 +314,14 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         for (folder, item) in [("Bits", stone), ("Bits", wood), ("rocks", stone)] {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: folder.clone() }, .Int32 { v: 1i32 }, item.to_prop_value()], mut pm, cache)?
         }
-        let ask = ServerRequestActorItemsArgs { for_inventory: own, inventory_items: true, is_first_spawn: false }.to_rpc_args()
-        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestActorItems", ask, mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestActorItems", ServerRequestActorItemsArgs { for_inventory: own, inventory_items: true, is_first_spawn: false }.to_rpc_args(), mut pm, cache)?
         srv.poll_udp(qfd, gfd, 3u64)
         srv.replicate_tick(gfd)
         assert read_folder_news(cfd, mut conn, pc, mut pm, mut cache) == "Rocks=1;Bits=1;"
-
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestDropAllItems", [RepPropValue.Str { v: "Rocks" }, .Str { v: "" }], mut pm, cache)?
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteItemFromCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
         srv.poll_udp(qfd, gfd, 4u64)
-        assert srv.inventories[ai].count_kind(ITEM_STONE) == 0u32 && srv.inventories[ai].count_kind(ITEM_WOOD) == 4u32
-        assert srv.inventories[ai].folders[1].item_ids.is_empty()
+        assert srv.inventories[ai].count_kind(ITEM_STONE) == 0u32 && srv.inventories[ai].count_kind(ITEM_WOOD) == 4u32 && srv.inventories[ai].folders[1].item_ids.is_empty()
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "rocks" }, .Int32 { v: 1i32 }], mut pm, cache)?
 
@@ -341,7 +342,7 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
         srv.actors.px[0] = srv.actors.px[ai] + 200.0f32
         srv.actors.py[0] = srv.actors.py[ai]
-        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args("Pebble the unstoppable dodo", NetworkGuid.invalid(), dino), mut pm, cache)?
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args("Pebble the unstoppable dodo", classes[1], dino), mut pm, cache)?
         srv.poll_udp(qfd, gfd, 6u64)
         assert srv.metadata[0].tamed_name == "Pebble the unstoppable d"
 
@@ -354,9 +355,8 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
                 owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: 1u64,
             }
             assert srv.structures.place_structure(req, "Ember", "", srv.collision, mut srv.guid_cache) is .Placed { .. }
-            let target = srv.structures.structures[at].actor_guid
             for text in [" Keep out\nof my very long and private base ", "ignored"] {
-                send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args(text.clone(), NetworkGuid.invalid(), target), mut pm, cache)?
+                send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args(text.clone(), classes[2], srv.structures.structures[at].actor_guid), mut pm, cache)?
             }
         }
         srv.poll_udp(qfd, gfd, 7u64)

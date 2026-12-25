@@ -345,6 +345,7 @@ pub fn ArkServer.new(
     add_whistle_rpcs(mut dino_net_cache)
 
     let char_net_cache = build_shooter_character_net_cache()
+    char_net_cache.max_field_index = PLAYER_PAWN_MAX_INDEX
     add_single_dino_order_rpcs(mut char_net_cache)
     add_alliance_invite_rpc(mut char_net_cache)
     // Stock v361.7 `AShooterCharacter` live gameplay C2S RPCs (ShooterGameServer.pdb).
@@ -364,6 +365,7 @@ pub fn ArkServer.new(
     char_net_cache.add_rpc(201u32, "ServerUpdateCurrentVoiceModeAsUInt32", 0x00220CC0u32, move p_vmode)
 
     add_tribe_request_rpc(mut char_net_cache)
+    add_tribe_notice_rpcs(mut ps_net_cache, mut char_net_cache, mut dino_net_cache)
     add_player_pref_rpcs(mut pc_net_cache, mut ps_net_cache, mut char_net_cache)
     add_turret_rpcs(mut char_net_cache, mut pc_net_cache)
     add_anim_rpcs(mut char_net_cache)

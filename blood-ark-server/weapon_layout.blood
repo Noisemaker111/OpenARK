@@ -12,7 +12,7 @@ pub fn build_shooter_weapon_layout() -> RepLayout {
 pub fn build_weapon_layout(clip_shown: bool) -> RepLayout {
     let l = RepLayout.new("ShooterWeapon")
     add_stock_actor_base_1_to_16(mut l)
-    l.add(17u16, "AssociatedMission", .Object, .None)
+    l.add(17u16, "AssociatedMission", .Object, .InitialOnly)
     l.add(18u16, "AssociatedItemNetInfo", .Struct { kind: .ItemNetInfo }, .None)
     l.add(19u16, "MyPawn", .Object, .None)
     l.add(20u16, "CurrentAmmo", .Int32, .OwnerOnly)

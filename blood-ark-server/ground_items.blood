@@ -73,9 +73,9 @@ pub fn ArkServer.step_ground_items(mut srv: ArkServer, dt: f32) {
 pub fn build_dropped_item_layout() -> RepLayout {
     let l = RepLayout.new("DroppedItem")
     add_stock_actor_base_1_to_16(mut l)
-    l.add(17u16, "MyItemInfo", .Struct { kind: .ItemNetInfo }, .None)
-    l.add(20u16, "DroppedByName", .Str, .None)
-    l.add(21u16, "DroppedItemDestructionTime", .Double, .None)
+    l.add(17u16, "MyItemInfo", .Struct { kind: .ItemNetInfo }, .InitialOnly)
+    l.add(20u16, "DroppedByName", .Str, .InitialOnly)
+    l.add(21u16, "DroppedItemDestructionTime", .Double, .InitialOnly)
     l
 }
 

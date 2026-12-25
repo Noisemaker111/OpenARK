@@ -71,6 +71,7 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         assert srv.inventories[ai].count_kind(grenade) == 3u32
+        finish_switch(mut srv)
         let _ = srv.step_simulation_tick(0.1f32)
         srv.tick_count += 90u64
 
@@ -172,6 +173,7 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(inv_guid, gps), mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
+        finish_switch(mut srv)
         assert srv.peers[0].view.weapon_archetype != srv.stock_guids.bp_weap_fists_archetype
         srv.actors.px[bi] = srv.actors.px[ai]
         srv.actors.py[bi] = srv.actors.py[ai] + 300.0f32

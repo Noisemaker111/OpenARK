@@ -1,0 +1,188 @@
+/// What clients are told as survivors join, leave and rename tribes: the name over each head, the
+/// joined and left notices, and the tribe requests that end with a change of team.
+namespace blood_ark_server
+
+/// When a survivor last asked for the tribe log, and what they were sent.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::LastTribeLogRequestTime, ServerTribeLogLastTribeID, ServerTribeLogLastLogIndex
+pub struct TribeLogSeen {
+    pub at_ms: u64
+    pub tribe_id: i32
+    pub index: i32
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerState NotifyPlayerJoinedTribe 60, NotifyPlayerLeftTribe 62, PrimalCharacter NetUpdateTribeName 88
+pub fn add_tribe_notice_rpcs(mut player_state: ClassNetCache, mut pawn: ClassNetCache, mut dino: ClassNetCache) {
+    player_state.add_rpc(60u32, "NotifyPlayerJoinedTribe", 0x0102_0CC0u32, two("ThePlayerName", .Str, "TribeName", .Str))
+    player_state.add_rpc(62u32, "NotifyPlayerLeftTribe", 0x0102_0CC0u32, two("ThePlayerName", .Str, "TribeName", .Str))
+    pawn.add_rpc(88u32, "NetUpdateTribeName", 0x0002_4CC0u32, one("NewTribeName", .Str))
+    dino.add_rpc(88u32, "NetUpdateTribeName", 0x0002_4CC0u32, one("NewTribeName", .Str))
+}
+
+/// The name of survivor `pi`, which tribes and their logs use; not the Steam name.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AddToTribe MyPlayerDataStruct.PlayerCharacterName
+pub fn ArkServer.survivor_name(srv: ArkServer, pi: u64) -> str {
+    let account = srv.peers[pi].handshake.player_name.clone()
+    match srv.profiles.get_view(srv.peers[pi].handshake.steam_id) {
+        .Some(p) => p.character_name() ?? account
+        .None => account
+    }
+}
+
+/// The team of survivor `pi` outside any tribe.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ClearTribe ChangeActorTeam(PlayerDataID)
+fn ArkServer.solo_team(srv: ArkServer, pi: u64) -> i32 {
+    let id = srv.player_id(pi)
+    if id != player_data_id(srv.peers[pi].handshake.steam_id) { id.to_i32() } else { TEAM_PLAYER_BASE + id.to_i32() }
+}
+
+/// The tribe name shown over a pawn: the tribe's, with the survivor's rank group. Empty outside a tribe.
+/// @derived ShooterGameServer.pdb AShooterCharacter::RefreshTribeName (0x00b79bf0), FTribeData::GetTribeNameWithRankGroup (0x00739380)
+fn ArkServer.pawn_tribe_name(srv: ArkServer, ai: u64) -> str {
+    if ai >= srv.gameplay.len() || ai >= srv.metadata.len() { return "" }
+    let .Some(ti) = srv.tribes.find_tribe_idx(srv.gameplay.targeting_team[ai]) else { return "" }
+    let name = srv.tribes.tribes[ti].tribe_name.clone()
+    match srv.rank_group_of(ti, srv.survivor_id(srv.metadata[ai].steam_id)) {
+        .Some(g) => "$name - ${g.name}"
+        .None => name
+    }
+}
+
+/// Tells everyone who sees survivor `pi` the name over their head, when it changed.
+/// @derived ShooterGameServer.pdb APrimalCharacter::UpdateTribeName (0x004d6b10) case-insensitive compare, NetUpdateTribeName
+fn ArkServer.refresh_tribe_name(mut srv: ArkServer, pi: u64) {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let id = srv.player_id(pi)
+    let name = srv.pawn_tribe_name(ai)
+    let shown = try { srv.tribes.shown_names.get(id)?.clone() } catch { std.NotFound { .. } => "" }
+    if shown.lower() == name.lower() { return }
+    let _ = srv.tribes.shown_names.insert(id, name.clone())
+    let _ = srv.send_char_rpc(pi, "NetUpdateTribeName", [RepPropValue.Str { v: name.clone() }].to_vec())
+    srv.multicast_pawn_rpc(pi, "NetUpdateTribeName", [RepPropValue.Str { v: name }].to_vec())
+}
+
+/// Refreshes the name over every connected member of tribe `tid`.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerTribeRequestAddRankGroup_Implementation RefreshTribeName for each pawn on the team
+fn ArkServer.refresh_tribe_names(mut srv: ArkServer, tid: i32) {
+    for q in 0..srv.peers.len() {
+        if srv.tribes.tribe_id_for_player(srv.player_id(q)) == .Some(tid) { srv.refresh_tribe_name(q) }
+    }
+}
+
+/// Tells everyone who sees tame `di` the tribe it now belongs to.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ChangeActorTeam (0x004d68d0) UpdateTribeName
+fn ArkServer.tell_tame_tribe(mut srv: ArkServer, di: u64) {
+    if di >= srv.metadata.len() { return }
+    let name = srv.metadata[di].tribe_name.clone()
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].blood_compat { continue }
+        let _ = srv.send_dino_rpc(q, di, "NetUpdateTribeName", [RepPropValue.Str { v: name.clone() }].to_vec())
+    }
+}
+
+/// Starts a joining survivor's requests afresh; their pawn opens with its tribe name.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::AShooterPlayerController LastTribeLogRequestTime, LastClientRequestTribeOnlineListTime
+fn ArkServer.reset_tribe_requests(mut srv: ArkServer, pi: u64, ai: u64) {
+    let id = srv.player_id(pi)
+    let _ = srv.tribes.log_seen.remove(id)
+    let _ = srv.tribes.online_asked_ms.remove(id)
+    let _ = srv.tribes.shown_names.insert(id, srv.pawn_tribe_name(ai))
+}
+
+/// Calls `name` with a survivor's name and a tribe's on player `pi`'s own state.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::NotifyPlayerJoinedTribe (0x0136f9e0), NotifyPlayerLeftTribe (0x0136fb40)
+priv fn ArkServer.notify_tribe_change(mut srv: ArkServer, pi: u64, name: str, survivor: str, tribe: str) {
+    if !srv.peers[pi].ps_channel.opened { return }
+    let ch = srv.peers[pi].ps_channel.ch_index
+    let guid = srv.peers[pi].ps_guid
+    let args = [RepPropValue.Str { v: survivor.clone() }, .Str { v: tribe.clone() }].to_vec()
+    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_actor_rpc_bunch(
+            ch, guid, srv.ps_net_cache, guid, NetworkGuid.invalid(), false, name, args,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?)
+    } catch { NetError { .. } => .None }
+    if built is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+/// Founds a tribe for survivor `pi`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AddNewTribe (0x00d00fc0), AShooterPlayerState::AddToTribe
+fn ArkServer.found_tribe(mut srv: ArkServer, pi: u64, name: str) -> Option<i32> needs { std.sys.Fs } {
+    let me = srv.survivor_name(pi)
+    let .Ok(tid) = srv.tribes.create_tribe(srv.player_id(pi), me, name) else { return .None }
+    srv.joined_tribe(pi, tid, "<RichColor Color=\"0, 1, 1, 1\">$me was added to the Tribe!</>")
+    .Some(tid)
+}
+
+/// What follows every new membership: the team, the notice to each member and the log line.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AddToTribe (0x00ef94f0) RefreshTribeName, NotifyPlayerJoinedTribe, AddToTribeLog
+fn ArkServer.joined_tribe(mut srv: ArkServer, pi: u64, tid: i32, line: str) needs { std.sys.Fs } {
+    let tribe = srv.tribes.tribe_name_for_id(tid) ?? ""
+    let me = srv.survivor_name(pi)
+    srv.sync_peer_tribe_membership(pi, tid, tribe.clone())
+    let members = srv.tribes.member_ids(tid)
+    for i in 0..members.len() {
+        if srv.find_peer_by_player_id(members[i]) is .Some(q) { srv.notify_tribe_change(q, "NotifyPlayerJoinedTribe", me, tribe) }
+    }
+    srv.add_tribe_log(tid, line)
+}
+
+/// What follows survivor `target` leaving tribe `tid`, whose members were `members`. The last one
+/// out ends the tribe: it is cleared a second time, and what it owned is theirs.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ClearTribe (0x00efae70), AShooterGameMode::RemovePlayerFromTribe (0x00d01f70), RemoveTribe (0x00d01180) ClearTribe, TransferTribalObjects
+fn ArkServer.left_tribe(mut srv: ArkServer, tid: i32, target: u32, name: str, members: Vec<u32>) needs { std.sys.Fs } {
+    let tribe = srv.tribes.tribe_name_for_id(tid) ?? ""
+    for i in 0..members.len() {
+        if srv.find_peer_by_player_id(members[i]) is .Some(q) { srv.notify_tribe_change(q, "NotifyPlayerLeftTribe", name, tribe) }
+    }
+    let ended = srv.tribes.member_ids(tid).is_empty()
+    if ended { srv.tribes.remove_tribe(srv.save_dir, tid) }
+    let .Some(pi) = srv.find_peer_by_player_id(target) else { return }
+    let solo = srv.solo_team(pi)
+    let own = "Tribe of $name"
+    if ended {
+        srv.notify_tribe_change(pi, "NotifyPlayerLeftTribe", name, tribe)
+        srv.hand_over_property(tid, solo, own)
+    }
+    srv.sync_peer_tribe_membership(pi, solo, own)
+    srv.not_1to1("tribe-leave-clear", "stock also clears the pending tribe request of a survivor who left")
+}
+
+/// Gives everything tribe `from` owned to team `to`.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::TransferTribalObjects from AShooterGameMode::RemoveTribe
+priv fn ArkServer.hand_over_property(mut srv: ArkServer, from: i32, to: i32, tribe_name: str) {
+    let moved = false
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].owner_tribe_id != from { continue }
+        srv.structures.structures[i].owner_tribe_id = to
+        srv.structures.structures[i].tribe_name = tribe_name.clone()
+        moved = true
+    }
+    if moved { srv.structures.rep_revision += 1u64 }
+    for di in 0..srv.gameplay.len() {
+        if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
+        srv.gameplay.targeting_team[di] = to
+        srv.gameplay.taming_team_id[di] = to
+        if di < srv.metadata.len() { srv.metadata[di].tribe_name = tribe_name.clone() }
+        srv.tell_tame_tribe(di)
+    }
+}
+
+/// @derived ShooterGameServer.pdb FTribeData::MembersPlayerDataID
+pub fn TribeManager.member_ids(tm: TribeManager, tid: i32) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return out }
+    for j in 0..tm.tribes[ti].members.len() { out.push(tm.tribes[ti].members[j].player_data_id) }
+    out
+}
+
+/// Forgets a tribe nobody is in, and its file.
+/// @derived ShooterGameServer.pdb AShooterGameMode::RemoveTribe (0x00d01180) IFileManager::Delete .arktribe
+fn TribeManager.remove_tribe(mut tm: TribeManager, save_dir: str, tid: i32) needs { std.sys.Fs } {
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return }
+    let _ = try { let _ = tm.tribes.swap_remove(ti)?; true } catch { std.NotFound { .. } => false }
+    if save_dir.is_empty() { return }
+    // A tribe that was never saved has no file.
+    let _ = try { std.sys.Fs.remove("$save_dir/$tid.arktribe")?; true } catch { std.sys.IoError { .. } => false }
+}

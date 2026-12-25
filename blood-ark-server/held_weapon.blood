@@ -153,7 +153,7 @@ fn ArkServer.step_held_weapons(mut srv: ArkServer) needs { std.sys.Fs } {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
         if state.away_at >= 0.0 && now >= state.away_at {
             srv.ranged.shooters.insert(pi, ShooterState.idle())
-            srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
+            srv.finish_weapon_switch(pi, ai)
         } else if state.loaded_at >= 0.0 && now >= state.loaded_at {
             state.loaded_at = -1.0
             srv.ranged.shooters.insert(pi, state)
@@ -182,10 +182,29 @@ fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) {
     for item_ref in mut srv.inventories[ai].items {
         if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
     }
+    srv.start_weapon_switch(pi)
+    srv.inventories[ai].equipped_item_id = .None
+}
+
+/// Starts putting away what is in survivor `pi`'s hands, fists included. Call it before the inventory
+/// names the next weapon: that one appears when the switch ends.
+/// @derived ShooterGameServer.pdb AShooterCharacter::StartWeaponSwitch (0x00b21060) StartUnequip, NextWeaponItemID, FinishWeaponSwitch after WeaponUnequipDelay
+fn ArkServer.start_weapon_switch(mut srv: ArkServer, pi: u64) {
+    if srv.ranged.shooters.lookup(pi) is .Some(state) && state.away_at >= 0.0 { return }
     let _ = srv.send_weapon_rpc(pi, "StartUnequip", Vec.new<RepPropValue>())
     srv.show_weapon_call(pi, srv.held_weapon_cache(pi), "StartUnequip", Vec.new<RepPropValue>())
-    srv.inventories[ai].equipped_item_id = .None
     let state = ShooterState.idle()
     state.away_at = srv.world_time_secs() + UNEQUIP_DELAY
     srv.ranged.shooters.insert(pi, state)
+}
+
+/// Puts the weapon the inventory names in survivor `pi`'s hands, or leaves them bare.
+/// @derived ShooterGameServer.pdb AShooterCharacter::FinishWeaponSwitch (0x00b21950) FindItem(NextWeaponItemID), GivePrimalItemWeapon
+priv fn ArkServer.finish_weapon_switch(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    if srv.inventories[ai].equipped_item_id is .Some(id) && srv.inventories[ai].find_by_id(id) is .Some(slot) {
+        let prop = srv.weapon_item_prop(pi, ai, slot)
+        srv.equip_stock_weapon_kind(pi, srv.inventories[ai].items[slot].kind, prop)
+    } else {
+        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
+    }
 }

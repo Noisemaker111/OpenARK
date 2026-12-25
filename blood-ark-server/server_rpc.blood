@@ -103,12 +103,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             if ai >= srv.inventories.len() { return }
             if srv.toggle_worn_armor(pi, ai, item_id) { return }
-            if srv.inventories[ai].equip_item(item_id) is .Some(eq_kind) {
-                if srv.inventories[ai].find_by_id(item_id) is .Some(slot) {
-                    let iprop = srv.weapon_item_prop(pi, ai, slot)
-                    srv.equip_stock_weapon_kind(pi, eq_kind, iprop)
-                }
-            }
+            let .Some(slot) = srv.inventories[ai].find_by_id(item_id) else { return }
+            if !item_spec(srv.inventories[ai].items[slot].kind).equippable { return }
+            srv.start_weapon_switch(pi)
+            let _ = srv.inventories[ai].equip_item(item_id)
         }
         return
     }
@@ -127,17 +125,15 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
                 let sp = item_spec(it.kind)
                 if sp.equippable {
+                    // Only a weapon the survivor carries comes to hand.
+                    if target_ai != ai { return }
                     // Stock `UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem` toggles
                     // equip/unequip on weapons/tools (`Stone Pick`, `Torch`, etc.) without consuming!
-                    if srv.inventories[target_ai].equipped_item_id == .Some(item_id) {
-                        for item_ref in mut srv.inventories[target_ai].items {
-                            if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
-                        }
-                        srv.inventories[target_ai].equipped_item_id = .None
-                        srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
-                    } else if srv.inventories[target_ai].equip_item(item_id) is .Some(eq_kind) {
-                        let iprop = srv.weapon_item_prop(pi, target_ai, slot)
-                        srv.equip_stock_weapon_kind(pi, eq_kind, iprop)
+                    if srv.inventories[ai].equipped_item_id == .Some(item_id) {
+                        srv.put_weapon_away(pi, ai)
+                    } else {
+                        srv.start_weapon_switch(pi)
+                        let _ = srv.inventories[ai].equip_item(item_id)
                     }
                     return
                 }

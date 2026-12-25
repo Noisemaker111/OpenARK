@@ -310,6 +310,10 @@ pub struct TribeManager {
     /// When each player data id last changed something in their tribe.
     pub changed_ms: Map<u32, u64>
     pub alliance_invites: Vec<AllianceInvite>
+    /// The last tribe log each player data id was sent.
+    pub log_seen: Map<u32, TribeLogSeen>
+    /// The tribe name last shown over each player data id's pawn.
+    pub shown_names: Map<u32, str>
 }
 
 pub fn TribeManager.new(map_name: str) -> TribeManager {
@@ -322,6 +326,8 @@ pub fn TribeManager.new(map_name: str) -> TribeManager {
         online_asked_ms: Map.new<u32, u64>(),
         changed_ms: Map.new<u32, u64>(),
         alliance_invites: Vec.new<AllianceInvite>(),
+        log_seen: Map.new<u32, TribeLogSeen>(),
+        shown_names: Map.new<u32, str>(),
     }
 }
 
