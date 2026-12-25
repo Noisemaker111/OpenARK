@@ -1,263 +1,1381 @@
 {
-  "schema": "openark-stock-client-v3",
-  "source": "real-stock-ark-shootergame-cooked-ue4",
-  "cooked_asset_anchors": {
-    "PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset": "0b630718a6b84383d060866d2c87f1ca5b97c4aedb0a14f3c00266cabfa1367e",
-    "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset": "65792a42471f716f7ab0a3dfa7168ef2dc8aa3c78075e2082f0d510b80b073de"
+  "schema": "openark-raw-stock-client-v4",
+  "source": "pure-stock-shootergame-renderdoc-d3d11",
+  "extracted_at": "2026-12-25T20:42:24.249Z",
+  "capture_provenance": {
+    "capture_dir": "~/.openark/truth-captures/pure-stock-v1",
+    "pure_stock_opt_registry_line": "opt_registry: 0/19 enabled, off=[hooks.root,visfix,vis_oracle,cpufix,cpufix.gc_incremental_purge,browserfix,graphics,hitreg,dino_collision,buildfix,loadfix,loadfix.stream_file,boot.mallocfix,boot.tickfix,boot.chunkmerge,chat,wheel,keep_world,cpufix.stream_fetch_ahead]",
+    "ark_all_opts_zero": true,
+    "scenes_jsonl_sha256": "f7923edd85b8b2b969b994fafae37d600ec1d0dcbb8e30c6f7fb7cb8da1f0556",
+    "scenes_jsonl_bytes": 18397,
+    "settings_sha256": "908fd114c1a912e42d9777a0ae0ede723ce2ad63f6a434a151f0dc6a0336e9f7",
+    "settings_bytes": 1449,
+    "log_proof_sha256": "19a0942134e9d82abbe0c0e59df34e1ec58eb4e12c477329543276a54cb458a3",
+    "log_proof_bytes": 26306,
+    "shader_names_sha256": "6d487b4c1be41038462566aae4ecd5fdad34702d5f8ae51b34ca3c15090b3418",
+    "settings": {
+      "bUseVSync": "false",
+      "ResolutionSizeX": "1920",
+      "ResolutionSizeY": "1080",
+      "WindowPosX": "-1",
+      "WindowPosY": "-1",
+      "FullscreenMode": "1",
+      "MasterAudioVolume": "0",
+      "MusicAudioVolume": "0",
+      "SFXAudioVolume": "0",
+      "VoiceAudioVolume": "0",
+      "CharacterAudioVolume": "0",
+      "UIScaling": "1",
+      "UIQuickbarScaling": "0.65",
+      "CameraShakeScale": "0.65",
+      "bThirdPersonPlayer": "false",
+      "TrueSkyQuality": "1",
+      "FOVMultiplier": "1.25",
+      "GroundClutterDensity": "1",
+      "bFilmGrain": "false",
+      "bMotionBlur": "true",
+      "LookLeftRightSensitivity": "1",
+      "LookUpDownSensitivity": "1",
+      "GraphicsQuality": "4",
+      "LODScalar": "1",
+      "bUseDistanceFieldAmbientOcclusion": "false",
+      "bUseSSAO": "true",
+      "bCameraViewBob": "true",
+      "bInvertLookY": "false"
+    }
   },
-  "gpu_scenes": [
+  "heldout": {
+    "dir": "~/.openark/truth-captures/pure-stock-v1-heldout",
+    "file": "~/.openark/truth-captures/pure-stock-v1-heldout/heldout_stock.json",
+    "sha256": "3228143df44d2e762c3f9ecbc26767331b995a12cb5cd2fd588ca3f9ec58d3ac",
+    "scene_count": 3
+  },
+  "scenes": [
     {
-      "name": "footpaw_beach_noon",
-      "ue_x": -113927,
-      "ue_y": 234913,
-      "ue_z": -14341.5137,
-      "eye_offset_z": 64,
-      "yaw_deg": -35,
-      "pitch_deg": 0,
-      "fov_deg": 90,
-      "time_of_day": 12
+      "name": "home",
+      "time_of_day": 12,
+      "raw_capture": {
+        "rdc_file": "home.rdc",
+        "rdc_bytes": 935009243,
+        "rdc_sha256": "c8d9260f8fc12aff80617cd824a4546375ad8104b636049dc10dae4ed693a38a",
+        "xml_file": "home.zip.xml",
+        "xml_bytes": 21110013,
+        "xml_sha256": "e363c1681f359a6c6b7119090e1f05f80af3afc2992cc1bd5911573035aacd47",
+        "png_file": "home-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "d22797ce9cdd53463d90222d0477773a43abda1297aa1d93ae45837090ea6b22"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          65751.1563,
+          249267.1563,
+          -14152.3447
+        ],
+        "rotation_pyr": [
+          -8,
+          50,
+          0
+        ],
+        "movement_mode": 1,
+        "hud_visible": false,
+        "hub_visible": false,
+        "player_hud_visible": false,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 25783,
+        "total_draws": 2974,
+        "instanced_draws": 1192,
+        "indirect_draws": 139,
+        "compute_dispatches": 76,
+        "unique_shaders": 334,
+        "depth_prepass_draws": 1823,
+        "base_pass_draws": 811,
+        "base_pass_triangles": 4018261,
+        "shadow_depth_draws": 183,
+        "shadow_depth_triangles": 1651417,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 4,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 2,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 1,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 5,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 0,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 19
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          -113927.8906,
+          234913.875,
+          -14284.1865
+        ],
+        "fov_horiz_deg": 90,
+        "fov_vert_deg": 58.7155,
+        "sun_radiance_rgb": [
+          30,
+          30,
+          30
+        ],
+        "sun_dir_ue": [
+          0.4962,
+          0,
+          0.8682
+        ],
+        "sky_sh_r": [
+          -0.0901,
+          -0.0995,
+          0.4091,
+          0.9954
+        ],
+        "sky_sh_g": [
+          -0.0262,
+          -0.0646,
+          0.5261,
+          1.1018
+        ],
+        "sky_sh_b": [
+          0.0728,
+          -0.0612,
+          0.7151,
+          1.1888
+        ],
+        "tonemap_sat": 1.06,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          2.33,
+          2.33,
+          2.33
+        ],
+        "tonemap_vignette": 0.33,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.5135
+      }
     },
     {
-      "name": "footpaw_beach_midnight",
-      "ue_x": -113927,
-      "ue_y": 234913,
-      "ue_z": -14341.5137,
-      "eye_offset_z": 64,
-      "yaw_deg": -35,
-      "pitch_deg": 0,
-      "fov_deg": 90,
-      "time_of_day": 0
+      "name": "home-inventory",
+      "time_of_day": 12,
+      "raw_capture": {
+        "rdc_file": "home-inventory.rdc",
+        "rdc_bytes": 1506080631,
+        "rdc_sha256": "3ae8c36b94846a99d629200534c10d72eac87638b69b99ea7619b353dcfd9015",
+        "xml_file": "home-inventory.zip.xml",
+        "xml_bytes": 23878839,
+        "xml_sha256": "7031fc912fe4d6472ccf58b49686846e07c2cddd38d7e13d898ca4bc68f047b7",
+        "png_file": "home-inventory-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "b846ccc17e360888f972b298c3b35406ba340f0ba814c0d0760ad53248924114"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          65738.8047,
+          249259.7031,
+          -14150.2617
+        ],
+        "rotation_pyr": [
+          -8,
+          50,
+          0
+        ],
+        "movement_mode": 1,
+        "hud_visible": false,
+        "hub_visible": true,
+        "player_hud_visible": true,
+        "slot_list_visible": false,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 6,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 26392,
+        "total_draws": 3161,
+        "instanced_draws": 2430,
+        "indirect_draws": 159,
+        "compute_dispatches": 81,
+        "unique_shaders": 355,
+        "depth_prepass_draws": 762,
+        "base_pass_draws": 917,
+        "base_pass_triangles": 3428744,
+        "shadow_depth_draws": 1018,
+        "shadow_depth_triangles": 4213794,
+        "shader_invocations": {
+          "hzb_build": 16,
+          "gpu_particles": 6,
+          "shadow_projection": 8,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 2,
+          "deferred_directional_light": 2,
+          "skylight_diffuse": 2,
+          "ssao": 2,
+          "ssr": 2,
+          "reflection_capture": 2,
+          "subsurface_scattering": 6,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 5,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 0,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 262
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          -400,
+          0,
+          100
+        ],
+        "fov_horiz_deg": null,
+        "fov_vert_deg": null,
+        "sun_radiance_rgb": [
+          4,
+          4,
+          4
+        ],
+        "sun_dir_ue": [
+          -0.2932,
+          0.7077,
+          0.6428
+        ],
+        "sky_sh_r": [
+          0,
+          0,
+          0.0187,
+          0.0428
+        ],
+        "sky_sh_g": [
+          0,
+          0,
+          0.0254,
+          0.0503
+        ],
+        "sky_sh_b": [
+          0,
+          0,
+          0.032,
+          0.0575
+        ],
+        "tonemap_sat": 0,
+        "tonemap_film_cm2": 0.6431,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          1,
+          0.01,
+          0,
+          0.6
+        ],
+        "tonemap_film_ch1_ch2": [
+          0,
+          0
+        ],
+        "tonemap_bloom_rgb": [
+          -0.0002,
+          0,
+          -0.0007
+        ],
+        "tonemap_vignette": 1,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.5135
+      }
+    },
+    {
+      "name": "home-night",
+      "time_of_day": 23.5,
+      "raw_capture": {
+        "rdc_file": "home-night.rdc",
+        "rdc_bytes": 1718496950,
+        "rdc_sha256": "4aac1dcc58710c62c8950a7987ba11ae47062b529755b25079a94cc9c5c1e1dd",
+        "xml_file": "home-night.zip.xml",
+        "xml_bytes": 20496243,
+        "xml_sha256": "24793c3ec8304e5ccd14a41fa85b69f072c8aa29700ed07adf9f87ad7a97be50",
+        "png_file": "home-night-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "ad3159a2914d35717205b30a17522dae649c0a148a67a0f78c8cdfab08863296"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          65745.9766,
+          249263.5313,
+          -14151.4727
+        ],
+        "rotation_pyr": [
+          -8,
+          50,
+          0
+        ],
+        "movement_mode": 1,
+        "hud_visible": true,
+        "hub_visible": false,
+        "player_hud_visible": true,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 22083,
+        "total_draws": 2919,
+        "instanced_draws": 2421,
+        "indirect_draws": 159,
+        "compute_dispatches": 86,
+        "unique_shaders": 311,
+        "depth_prepass_draws": 783,
+        "base_pass_draws": 931,
+        "base_pass_triangles": 4005426,
+        "shadow_depth_draws": 996,
+        "shadow_depth_triangles": 4248792,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 0,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 1,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 1,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 5,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 1,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 0,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 78
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          65745.9766,
+          249263.5313,
+          -14087.4727
+        ],
+        "fov_horiz_deg": 112.5,
+        "fov_vert_deg": 80.1841,
+        "sun_radiance_rgb": [
+          0.0607,
+          0.0707,
+          0.1482
+        ],
+        "sun_dir_ue": [
+          0.4417,
+          0,
+          0.8972
+        ],
+        "sky_sh_r": [
+          0.0008,
+          0.0007,
+          0.004,
+          0.003
+        ],
+        "sky_sh_g": [
+          0.0008,
+          0.0007,
+          0.0039,
+          0.003
+        ],
+        "sky_sh_b": [
+          0.0007,
+          0.0006,
+          0.0035,
+          0.0028
+        ],
+        "tonemap_sat": 1.06,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          0.4,
+          0.4,
+          0.4
+        ],
+        "tonemap_vignette": 0.33,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 2.2222
+      }
+    },
+    {
+      "name": "underwater",
+      "time_of_day": 12,
+      "raw_capture": {
+        "rdc_file": "underwater.rdc",
+        "rdc_bytes": 1272332501,
+        "rdc_sha256": "01616d8be2edc5c8012f36999bc83e42deb3c34c03c0085374f0fc59f215767e",
+        "xml_file": "underwater.zip.xml",
+        "xml_bytes": 13638654,
+        "xml_sha256": "a3ff6dd0d121f77397b7d19893a267caf5b4af852ab65e7867cf9125b743c14f",
+        "png_file": "underwater-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "a3bcce50d60340444e3b944cf685bf456b43f321a0c50da8fc1ceb02b7e0ba6c"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          60000,
+          285000,
+          -17500
+        ],
+        "rotation_pyr": [
+          -10,
+          90,
+          0
+        ],
+        "movement_mode": 4,
+        "hud_visible": true,
+        "hub_visible": false,
+        "player_hud_visible": true,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 13903,
+        "total_draws": 1418,
+        "instanced_draws": 887,
+        "indirect_draws": 159,
+        "compute_dispatches": 79,
+        "unique_shaders": 271,
+        "depth_prepass_draws": 351,
+        "base_pass_draws": 405,
+        "base_pass_triangles": 2961215,
+        "shadow_depth_draws": 461,
+        "shadow_depth_triangles": 3239532,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 3,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 1,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 1,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 0,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 0,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 75
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          60000.0078,
+          285000,
+          -17435.998
+        ],
+        "fov_horiz_deg": 112.5,
+        "fov_vert_deg": 80.1841,
+        "sun_radiance_rgb": [
+          30,
+          30,
+          30
+        ],
+        "sun_dir_ue": [
+          0.4961,
+          0,
+          0.8683
+        ],
+        "sky_sh_r": [
+          -0.0901,
+          -0.0995,
+          0.4091,
+          0.9954
+        ],
+        "sky_sh_g": [
+          -0.0262,
+          -0.0646,
+          0.5261,
+          1.1018
+        ],
+        "sky_sh_b": [
+          0.0728,
+          -0.0612,
+          0.7151,
+          1.1888
+        ],
+        "tonemap_sat": 0.8,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          2.33,
+          2.33,
+          2.33
+        ],
+        "tonemap_vignette": 0.87,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.5135
+      }
+    },
+    {
+      "name": "jungle",
+      "time_of_day": 12,
+      "raw_capture": {
+        "rdc_file": "jungle.rdc",
+        "rdc_bytes": 2121152913,
+        "rdc_sha256": "4bd7affe329fd138c173009cc2c06f0309971e2dd4a1617d8622c1080e3825f7",
+        "xml_file": "jungle.zip.xml",
+        "xml_bytes": 26064830,
+        "xml_sha256": "b7612190ce98b01a66164998d84766df86a5ec5f1e24b60eaa3d326b8f8d9456",
+        "png_file": "jungle-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "2a68efc1c0124a573ed65e83a506c966601e1261ad693d18f1da30e50bc40958"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          -64000,
+          128000,
+          5483.1069
+        ],
+        "rotation_pyr": [
+          0,
+          20,
+          0
+        ],
+        "movement_mode": 2,
+        "hud_visible": true,
+        "hub_visible": false,
+        "player_hud_visible": true,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 28282,
+        "total_draws": 3672,
+        "instanced_draws": 2271,
+        "indirect_draws": 237,
+        "compute_dispatches": 116,
+        "unique_shaders": 408,
+        "depth_prepass_draws": 1691,
+        "base_pass_draws": 1277,
+        "base_pass_triangles": 6484807,
+        "shadow_depth_draws": 465,
+        "shadow_depth_triangles": 2740858,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 7,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 2,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 1,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 5,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 1,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 75
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          -64000,
+          128000,
+          -1877.9973
+        ],
+        "fov_horiz_deg": 112.5,
+        "fov_vert_deg": 80.1841,
+        "sun_radiance_rgb": [
+          30,
+          30,
+          30
+        ],
+        "sun_dir_ue": [
+          0.4961,
+          0,
+          0.8683
+        ],
+        "sky_sh_r": [
+          -0.0901,
+          -0.0995,
+          0.4091,
+          0.9954
+        ],
+        "sky_sh_g": [
+          -0.0262,
+          -0.0646,
+          0.5261,
+          1.1018
+        ],
+        "sky_sh_b": [
+          0.0728,
+          -0.0612,
+          0.7151,
+          1.1888
+        ],
+        "tonemap_sat": 1.06,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          2.33,
+          2.33,
+          2.33
+        ],
+        "tonemap_vignette": 0.33,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.5135
+      }
+    },
+    {
+      "name": "creatures",
+      "time_of_day": 12,
+      "raw_capture": {
+        "rdc_file": "creatures.rdc",
+        "rdc_bytes": 1474661293,
+        "rdc_sha256": "bb5e9d72ed194418fffc56d1e6f81f3d352bd6bac6328b62597211007defe2cc",
+        "xml_file": "creatures.zip.xml",
+        "xml_bytes": 20135911,
+        "xml_sha256": "4759428bd85dba0534e4ccab4b7eeea0f13a4a0bf360a7b650f076f18059500c",
+        "png_file": "creatures-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "1909f05980a881b89d95c328b716c89aa4d647848f7da762254e4146b55da76f"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          -78000,
+          100000,
+          5599.6353
+        ],
+        "rotation_pyr": [
+          -5,
+          60,
+          0
+        ],
+        "movement_mode": 2,
+        "hud_visible": true,
+        "hub_visible": false,
+        "player_hud_visible": true,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 22825,
+        "total_draws": 2531,
+        "instanced_draws": 1417,
+        "indirect_draws": 237,
+        "compute_dispatches": 116,
+        "unique_shaders": 327,
+        "depth_prepass_draws": 1157,
+        "base_pass_draws": 634,
+        "base_pass_triangles": 4772437,
+        "shadow_depth_draws": 476,
+        "shadow_depth_triangles": 4716339,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 6,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 2,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 1,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 5,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 1,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 75
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          -78000,
+          100000.0078,
+          -1047.0474
+        ],
+        "fov_horiz_deg": 112.5,
+        "fov_vert_deg": 80.1841,
+        "sun_radiance_rgb": [
+          30,
+          30,
+          30
+        ],
+        "sun_dir_ue": [
+          0.4961,
+          0,
+          0.8683
+        ],
+        "sky_sh_r": [
+          -0.0901,
+          -0.0995,
+          0.4091,
+          0.9954
+        ],
+        "sky_sh_g": [
+          -0.0262,
+          -0.0646,
+          0.5261,
+          1.1018
+        ],
+        "sky_sh_b": [
+          0.0728,
+          -0.0612,
+          0.7151,
+          1.1888
+        ],
+        "tonemap_sat": 1.06,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          2.33,
+          2.33,
+          2.33
+        ],
+        "tonemap_vignette": 0.33,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.5135
+      }
+    },
+    {
+      "name": "snow",
+      "time_of_day": 20,
+      "raw_capture": {
+        "rdc_file": "snow.rdc",
+        "rdc_bytes": 1347931861,
+        "rdc_sha256": "2d4d166b9dc67839b7d8b47f01ada0412d077a55f85bf9ae3d0ec8ac04563816",
+        "xml_file": "snow.zip.xml",
+        "xml_bytes": 22104993,
+        "xml_sha256": "bd8a27c0eeae73f3e969498350d4ec684c701547133aa6b26d0ba76c53c25181",
+        "png_file": "snow-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "ee49a230abeb099bc4543cadd3f7ce00a4c38d562835c3530da6a023a2dc20fe"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          -120000,
+          -224000,
+          6372.3091
+        ],
+        "rotation_pyr": [
+          -3,
+          30,
+          0
+        ],
+        "movement_mode": 2,
+        "hud_visible": true,
+        "hub_visible": false,
+        "player_hud_visible": true,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 26170,
+        "total_draws": 2962,
+        "instanced_draws": 1374,
+        "indirect_draws": 237,
+        "compute_dispatches": 124,
+        "unique_shaders": 307,
+        "depth_prepass_draws": 1341,
+        "base_pass_draws": 653,
+        "base_pass_triangles": 3166316,
+        "shadow_depth_draws": 501,
+        "shadow_depth_triangles": 5474381,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 83,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 2,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 2,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 0,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 1,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 77
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          -120000,
+          -224000.0156,
+          -48.481
+        ],
+        "fov_horiz_deg": 112.5,
+        "fov_vert_deg": 80.1841,
+        "sun_radiance_rgb": [
+          30,
+          29.7418,
+          29.7418
+        ],
+        "sun_dir_ue": [
+          -0.9219,
+          0,
+          0.3874
+        ],
+        "sky_sh_r": [
+          -0.0907,
+          0.1622,
+          0.4027,
+          0.8314
+        ],
+        "sky_sh_g": [
+          -0.1038,
+          0.1524,
+          0.4937,
+          0.9618
+        ],
+        "sky_sh_b": [
+          -0.1214,
+          0.072,
+          0.6184,
+          1.0568
+        ],
+        "tonemap_sat": 1.06,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          2.33,
+          2.33,
+          2.33
+        ],
+        "tonemap_vignette": 0.33,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.2859
+      }
+    },
+    {
+      "name": "big-base",
+      "time_of_day": 12,
+      "raw_capture": {
+        "rdc_file": "big-base.rdc",
+        "rdc_bytes": 1615685300,
+        "rdc_sha256": "3835b6d207efa0bb4732222e4795e0830e67f747fbdf8cee377f200fbc0d655a",
+        "xml_file": "big-base.zip.xml",
+        "xml_bytes": 23984182,
+        "xml_sha256": "1218e85f528244aaa12582f67088582a6deaf099d6ca69bef10862b9fa625ad1",
+        "png_file": "big-base-frames.png",
+        "png_dims": [
+          1920,
+          1080
+        ],
+        "png_sha256": "c586b55a1557388baca01a4a66017e9201adb72457e2da5656b82e5deb5d7b74"
+      },
+      "engine_state": {
+        "map": "theisland",
+        "location_ue": [
+          -113927,
+          234913,
+          -14341.5137
+        ],
+        "rotation_pyr": [
+          0,
+          0,
+          0
+        ],
+        "movement_mode": 1,
+        "hud_visible": true,
+        "hub_visible": false,
+        "player_hud_visible": true,
+        "slot_list_visible": true,
+        "equipped_weapon": "WeapFists_C",
+        "own_inventory_items": 719
+      },
+      "render_targets": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "gbuffer_mrt_count": 6,
+        "gbuffer_formats": [
+          "DXGI_FORMAT_R16G16B16A16_FLOAT",
+          "DXGI_FORMAT_R10G10B10A2_UNORM",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS",
+          "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+        ],
+        "scene_depth_format": "DXGI_FORMAT_R32G8X24_TYPELESS",
+        "shadow_map_size": 2048,
+        "shadow_map_format": "DXGI_FORMAT_R16_TYPELESS",
+        "shadow_cascade_passes": 4,
+        "hzb_target": {
+          "width": 512,
+          "height": 256,
+          "format": "DXGI_FORMAT_R16_FLOAT"
+        },
+        "ssao_target": {
+          "width": 1920,
+          "height": 1080,
+          "format": "DXGI_FORMAT_R8_UNORM"
+        },
+        "hdr_post_format": "DXGI_FORMAT_R11G11B10_FLOAT",
+        "output_format": "DXGI_FORMAT_B8G8R8A8_TYPELESS"
+      },
+      "passes": {
+        "total_chunks": 26860,
+        "total_draws": 3400,
+        "instanced_draws": 2070,
+        "indirect_draws": 237,
+        "compute_dispatches": 116,
+        "unique_shaders": 359,
+        "depth_prepass_draws": 1555,
+        "base_pass_draws": 1004,
+        "base_pass_triangles": 5389152,
+        "shadow_depth_draws": 495,
+        "shadow_depth_triangles": 1995167,
+        "shader_invocations": {
+          "hzb_build": 8,
+          "gpu_particles": 18,
+          "shadow_projection": 4,
+          "distance_field_shadows": 3,
+          "tiled_deferred_light": 2,
+          "deferred_directional_light": 1,
+          "skylight_diffuse": 1,
+          "ssao": 1,
+          "ssr": 1,
+          "reflection_capture": 1,
+          "subsurface_scattering": 3,
+          "truesky_clouds": 6,
+          "translucent_distortion": 1,
+          "light_shafts": 5,
+          "bokeh_dof": 1,
+          "motion_blur": 3,
+          "eye_adaptation": 3,
+          "bloom": 11,
+          "lens_flare": 9,
+          "lut_blender": 0,
+          "tonemap": 1,
+          "temporal_aa": 1,
+          "slate_ui": 76
+        }
+      },
+      "cbuffers": {
+        "view_world_pos_ue": [
+          -113927,
+          234913,
+          -14277.5137
+        ],
+        "fov_horiz_deg": 112.5,
+        "fov_vert_deg": 80.1841,
+        "sun_radiance_rgb": [
+          30,
+          30,
+          30
+        ],
+        "sun_dir_ue": [
+          0.4961,
+          0,
+          0.8683
+        ],
+        "sky_sh_r": [
+          -0.0901,
+          -0.0995,
+          0.4091,
+          0.9954
+        ],
+        "sky_sh_g": [
+          -0.0262,
+          -0.0646,
+          0.5261,
+          1.1018
+        ],
+        "sky_sh_b": [
+          0.0728,
+          -0.0612,
+          0.7151,
+          1.1888
+        ],
+        "tonemap_sat": 1.06,
+        "tonemap_film_cm2": 1.075,
+        "tonemap_film_cm0_cd2_cm1_ch3": [
+          0.0494,
+          0.1449,
+          0.3173,
+          0.3342
+        ],
+        "tonemap_film_ch1_ch2": [
+          0.75,
+          0.166
+        ],
+        "tonemap_bloom_rgb": [
+          2.33,
+          2.33,
+          2.33
+        ],
+        "tonemap_vignette": 0.33,
+        "tonemap_dirt": 0,
+        "tonemap_exposure": 0.5135
+      }
     }
   ],
-  "gpu_expected": {
-    "resolution": [
-      1920,
-      1080
-    ],
-    "render_targets": {
-      "scene_color": "RGBA16Float",
-      "gbuf_a_normal": "RGBA8Unorm",
-      "gbuf_b_spec_metal_ao": "RGBA8Unorm",
-      "gbuf_c_basecolor": "RGBA8Unorm",
-      "gbuf_d_roughness": "RGBA8Unorm",
-      "gbuf_e_precomp_shadow": "RGBA8Unorm",
-      "scene_depth": "Depth24Plus",
-      "shadow_depth": "Depth32Float",
-      "shadow_r32": "R32Float",
-      "shadow_map_size": 2048,
-      "shadow_cascades": 3,
-      "output_color": "BGRA8Unorm"
-    },
-    "required_passes": [
-      "mi_new_island",
-      "mm_cheap_distant_water",
-      "m_sky_panning_clouds2",
-      "world_ism_opq",
-      "world_ism_msk",
-      "world_fx_particle",
-      "shadow_ism_dxbc",
-      "shadow_land_dxbc",
-      "shadow_msk_dxbc",
-      "shadow_proj_pcf16",
-      "deferred_light",
-      "point_light",
-      "skylight",
-      "ssao",
-      "atmo_fog",
-      "ssr",
-      "reflection_apply",
-      "exp_height_fog",
-      "bloom",
-      "lensflare",
-      "eye_adapt",
-      "tonemap",
-      "fxaa"
-    ],
-    "mi_new_island_cb4": {
-      "diff_mult": 0.75,
-      "spec_def": 0.015,
-      "wet_rgh": 0.2,
-      "far_sand": 128
-    },
-    "mm_cheap_distant_water_cb3": {
-      "tile_a": 20,
-      "spec": 0.5
-    },
-    "eye_adaptation": {
-      "ae_min": 0.995
-    },
-    "tonemap": {
-      "vignette": 0.33,
-      "lut_strip_loaded": true
-    }
-  },
-  "menus_hud": {
-    "required_icons": [
-      "PrimalItem_WeaponStonePick",
-      "PrimalItem_WeaponStoneHatchet",
-      "PrimalItem_WeaponTorch",
-      "PrimalItemStructure_Campfire",
-      "PrimalItem_WeaponSpear",
-      "PrimalItem_WeaponCrossbow",
-      "PrimalItem_WeaponGun",
-      "PrimalItem_TekRifle",
-      "PrimalItemConsumable_CookedMeat",
-      "PrimalItemConsumable_Berry_Mejoberry",
-      "PrimalItemConsumable_WaterskinCraftable",
-      "PrimalItemStructure_ThatchFloor",
-      "PrimalItemStructure_WoodFloor",
-      "PrimalItemStructure_StoneFloor"
-    ]
-  },
-  "biomes_poses": {
-    "fov_vert_rad": {
-      "70": 0.750416,
-      "90": 1.024779,
-      "100": 1.181112,
-      "110": 1.35354
-    },
-    "underwater_factor": [
-      0,
-      0.5,
-      1,
-      1
-    ],
-    "cameras": {
-      "footpaw_beach": {
-        "yaw": -35,
-        "pitch": 0,
-        "fov_y_rad": 1.024779,
-        "dir": [
-          0.819152,
-          0,
-          -0.573576
-        ]
-      },
-      "footpaw_ocean": {
-        "yaw": 12,
-        "pitch": -4,
-        "fov_y_rad": 1.024779,
-        "dir": [
-          0.975765,
-          -0.069756,
-          0.207405
-        ]
-      },
-      "redwood_forest": {
-        "yaw": 90,
-        "pitch": -5,
-        "fov_y_rad": 1.024779,
-        "dir": [
-          0,
-          -0.087156,
-          0.996195
-        ]
-      },
-      "deep_cave": {
-        "yaw": 180,
-        "pitch": -15,
-        "fov_y_rad": 1.024779,
-        "dir": [
-          -0.965926,
-          -0.258819,
-          0
-        ]
-      },
-      "aerial_vista": {
-        "yaw": -45,
-        "pitch": -25,
-        "fov_y_rad": 1.024779,
-        "dir": [
-          0.640856,
-          -0.422618,
-          -0.640856
-        ]
-      },
-      "night_beach": {
-        "yaw": 45,
-        "pitch": 10,
-        "fov_y_rad": 1.024779,
-        "dir": [
-          0.696364,
-          0.173648,
-          0.696364
-        ]
-      }
-    }
-  },
-  "combat_physics": {
-    "survivor_defaults": {
-      "health": 1,
-      "stamina": 1,
-      "oxygen": 1,
-      "food": 0.92,
-      "water": 0.94
-    },
-    "obelisks": [
-      "red",
-      "blue",
-      "green"
-    ],
-    "supply_drops": [
-      "white",
-      "green",
-      "blue",
-      "purple",
-      "yellow",
-      "red"
-    ]
-  },
-  "building": {
-    "structure_kinds": {
-      "PrimalItemStructure_ThatchFloor_C": 1,
-      "PrimalItemStructure_WoodFloor_C": 2,
-      "PrimalItemStructure_StoneFloor_C": 3,
-      "PrimalItemStructure_ThatchWall_C": 4,
-      "PrimalItemStructure_WoodWall_C": 5,
-      "PrimalItemStructure_StoneWall_C": 6,
-      "PrimalItemStructure_ThatchCeiling_C": 7,
-      "PrimalItemStructure_WoodCeiling_C": 8,
-      "PrimalItemStructure_StoneCeiling_C": 9,
-      "PrimalItemStructure_ThatchWallWithDoor_C": 10,
-      "PrimalItemStructure_WoodWallWithDoor_C": 11,
-      "PrimalItemStructure_StoneWallWithDoor_C": 12,
-      "PrimalItemStructure_StorageBox_Small_C": 13,
-      "PrimalItemStructure_Campfire_C": 14,
-      "PrimalItemStructure_WoodDoor_C": 15
-    },
-    "snaps": {
-      "foundation": {
-        "snapped": true,
-        "pos": [
-          1300,
-          2000,
-          100
-        ]
-      },
-      "wall": {
-        "snapped": true,
-        "pos": [
-          1150,
-          2000,
-          100
-        ]
-      },
-      "ceiling": {
-        "snapped": true,
-        "pos": [
-          1000,
-          2000,
-          350
-        ]
-      },
-      "doorframe": {
-        "snapped": true,
-        "pos": [
-          1000,
-          2150,
-          100
-        ]
-      }
-    }
+  "cross_scene": {
+    "day_vs_night_sun_ratio": 321.8884,
+    "day_sun_sum": 90,
+    "night_sun_sum": 0.2796,
+    "day_sky_sh_l0": 1.0953,
+    "night_sky_sh_l0": 0.0029,
+    "hud_ui_draws_home": 19,
+    "hud_ui_draws_inventory": 262,
+    "inventory_ui_draw_delta": 243,
+    "surface_eye_z": -14284.1865,
+    "underwater_eye_z": -17435.998,
+    "noon_sun_elev_z": 0.8682,
+    "dusk_sun_elev_z": 0.3874
   }
 }

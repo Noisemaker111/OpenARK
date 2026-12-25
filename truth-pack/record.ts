@@ -2,26 +2,113 @@
 /**
  * OpenARK Client Truth Pack Recorder (CRYPTOGRAPHICALLY SIGNED RECORDER ROLE ONLY)
  *
- * Independently records ground truth from REAL cooked Stock ARK UE4 assets
- * (`ShooterGame/Content` & `SeekFreeContent` in `OpenARK-accept/rig-2`) and exact UE4
- * `ShooterGame.pdb` engine specifications (`FDeferredShadingSceneRenderer`,
- * `APlayerCameraManager`, `APrimalStructure`, `UPrimalGameData`, `UActorChannel`) into
- * `truth-pack/recordings/stock_ark_client.json`.
+ * Subcommands:
+ *   bun truth-pack/record.ts capture-up [--slot rig-1|rig-2] [--into <dir>]
+ *       Launches pure-stock ShooterGame.exe (`ARK_ALL_OPTS=0`, verified `opt_registry: 0/N enabled`)
+ *       hidden on the leased accept rig with RenderDoc 1.47 attached, spawns onto TheIsland,
+ *       verifies 1920x1080 High/Epic profile, and saves session state for capture-scenes.
+ *   bun truth-pack/record.ts capture-scenes [--scenes a,b,...] [--into <dir>]
+ *       Teleports the running pure-stock ShooterGame.exe through each scene, captures raw
+ *       RenderDoc .rdc + live engine state (scenes.jsonl) + 1080p reference PNG.
+ *   bun truth-pack/record.ts capture-down [--into <dir>]
+ *       Saves pure-stock ark-render.log proof, shuts down ShooterGame.exe, restores rig config/save,
+ *       and releases the rig & gpu-broker leases.
+ *   bun truth-pack/record.ts extract [--captures <dir>]
+ *       Unpacks .rdc -> .zip.xml + .zip via renderdoccmd.exe and deterministically extracts
+ *       truth-pack/recordings/stock_ark_client.json directly from the raw stock captures.
+ *   bun truth-pack/record.ts sign [--captures <dir>]
+ *       Runs extract (if needed), verifies all adversarial stubs score 0, records honest baseline,
+ *       and Ed25519-signs truth-pack/manifest (and truth/manifest if door.json changed).
  *
- * Never copies our own Blood client's outputs as ground truth.
- * Never uses 32x18 thumbnail color statistics or C-line counts.
- * Never touches live ARK maps or Jon's running games.
+ * Never edits blood-ark-client/ product code. Never runs while Jon's own ARK is open.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import {
+  acquire,
+  down,
+  jonPids,
+  jonTiny,
+  openark,
+  readLease,
+  rigLog,
+  root as REPO_ROOT,
+  say,
+  setIni,
+  sh,
+  slotExe,
+  slotPaths,
+  up,
+  type RigSlotName,
+} from "../tools/accept/rig.ts";
+import { updateReceiptFile } from "../tools/accept/stage.ts";
+import { acquireGpuBrokerLease, releaseGpuBrokerLease, repointGpuBrokerLease } from "../tools/kit/gpu-broker.ts";
+import { PROFILE, checkSize } from "../tools/perf-loop.ts";
+import { DEFAULT_CAPTURE_DIR, DEFAULT_HELDOUT_DIR, HELDOUT_SCENE_NAMES, extractStockTruthPack } from "./extract.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const TP_DIR = path.join(ROOT, "truth-pack");
 const REC_DIR = path.join(TP_DIR, "recordings");
 const KEY = path.join(os.homedir(), ".openark-recorder", "key");
+const PERF_HOME = path.join(os.homedir(), ".openark", "perf-loop");
+const FRAME_BIN = path.join(ROOT, "tools", "frame-replay", "bin");
+const RECORDER_DLL = path.join(PERF_HOME, "quiet", "renderdoc.dll");
+const WORLD_ARK = path.join(PERF_HOME, "world", "SavedArks", "TheIsland.ark");
+
+interface CaptureSceneDef {
+  name: string;
+  what: string;
+  at: [number, number, number];
+  land: "fall" | "fly";
+  look: [number, number];
+  hour: string;
+  inventory?: boolean;
+  setup?: string[];
+  settleS?: number;
+}
+
+const lat = (v: number) => (v - 50) * 8000;
+const lon = lat;
+const bp = (p: string) => `"Blueprint'${p}.${p.split("/").pop()}'"`;
+const FLOOR_METAL = bp("/Game/PrimalEarth/Structures/Metal/Floor_Metal");
+const WALL_METAL = bp("/Game/PrimalEarth/Structures/Metal/Wall_Metal");
+
+export const TRUTH_SCENES: CaptureSceneDef[] = [
+  { name: "home", what: "day beach & base", at: [65500, 249200, -13500], land: "fall", look: [50, -8], hour: "12:00", settleS: 4 },
+  { name: "home-inventory", what: "same beach with inventory/HUD open", at: [65500, 249200, -13500], land: "fall", look: [50, -8], hour: "12:00", inventory: true, settleS: 2 },
+  { name: "home-night", what: "same beach at night", at: [65500, 249200, -13500], land: "fall", look: [50, -8], hour: "23:30", settleS: 3 },
+  { name: "underwater", what: "under the sea off the beach", at: [60000, 285000, -17500], land: "fly", look: [90, -10], hour: "12:00", settleS: 3 },
+  { name: "jungle", what: "dense jungle foliage", at: [lon(42), lat(66), 12000], land: "fall", look: [20, 0], hour: "12:00", settleS: 4 },
+  { name: "creatures", what: "wild dinos habitat on TheIsland", at: [-78000, 100000, 12000], land: "fall", look: [60, -5], hour: "12:00", settleS: 4 },
+  { name: "snow", what: "snow biome at dusk", at: [lon(35), lat(22), 14000], land: "fall", look: [30, -3], hour: "20:00", settleS: 4 },
+  {
+    name: "big-base",
+    what: "metal floors and walls structures at Footpaw",
+    at: [-113927, 234913, -14342],
+    land: "fall",
+    look: [0, 0],
+    hour: "12:00",
+    settleS: 4,
+    setup: [
+      `cheat SpawnActorSpread ${FLOOR_METAL} 2500 0 0 20 1400`,
+      `cheat SpawnActorSpread ${WALL_METAL} 2500 0 0 20 1400`,
+    ],
+  },
+];
+
+interface CaptureSessionState {
+  slot: RigSlotName;
+  pid: number;
+  outDir: string;
+  gpuBrokerJobId: string | null;
+  logOffsetBefore: number;
+  startedAt: string;
+}
+
+const sessionStateFile = (outDir: string) => path.join(outDir, ".capture-session.json");
 
 function sha256(buf: Buffer | Uint8Array | string): string {
   return crypto.createHash("sha256").update(buf).digest("hex");
@@ -35,153 +122,348 @@ function run(cmd: string[], cwd = ROOT): string {
   return r.stdout ?? "";
 }
 
-function findStockArkContent(): string {
-  const candidates = [
-    process.env.ARK_CONTENT_DIR,
-    path.join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", "rig-2", "ARK (Stream)", "ShooterGame", "Content"),
-    path.join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", "server-content", "ShooterGame", "Content"),
-  ].filter(Boolean) as string[];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  throw new Error(`Real Stock ARK ShooterGame/Content not found (checked: ${candidates.join(", ")})`);
+function wait(s: number) {
+  return Bun.sleep(s * 1000);
 }
 
-/** Exact UE4 FPerspectiveMatrix horizontal-to-vertical FOV conversion (`APlayerCameraManager::UpdateViewTarget`). */
-function ueHorizFovToVertRad(fovXDeg: number, w: number, h: number): number {
-  const halfX = (fovXDeg * Math.PI) / 360.0;
-  return 2.0 * Math.atan(Math.tan(halfX) * (h / w));
+function assertMachineSafe() {
+  const jon = jonPids();
+  if (jon.length) throw new Error(`REFUSED: Jon's own ARK is open (pid ${jon.join(", ")}); never capture while Jon plays`);
 }
 
-/** Exact UE4 (X=fwd, Y=right, Z=up) yaw/pitch -> renderer Y-up (X=UE.X, Y=UE.Z, Z=UE.Y) look vector. */
-function uePoseDir(yawDeg: number, pitchDeg: number): [number, number, number] {
-  const y = (yawDeg * Math.PI) / 180.0;
-  const p = (pitchDeg * Math.PI) / 180.0;
-  const cp = Math.cos(p);
-  const ux = cp * Math.cos(y);
-  const uy = cp * Math.sin(y);
-  const uz = Math.sin(p);
-  return [Number(ux.toFixed(6)), Number(uz.toFixed(6)), Number(uy.toFixed(6))];
+function stageForCapture(slot: RigSlotName) {
+  const paths = slotPaths(slot);
+  const from = path.join(jonTiny(), "ShooterGame", "Binaries", "Win64");
+  for (const f of ["d3d11.dll", "ark_symbols.bin"]) {
+    fs.copyFileSync(path.join(from, f), path.join(paths.win64, f));
+    updateReceiptFile(paths.win64, f, fs.readFileSync(path.join(paths.win64, f)));
+  }
+  const st = JSON.parse(fs.readFileSync(path.join(from, "ark-payload", "state.json"), "utf8")) as { active_version: number };
+  fs.mkdirSync(path.join(paths.win64, "ark-payload"), { recursive: true });
+  for (const f of fs.readdirSync(path.join(from, "ark-payload"))) {
+    if (f.startsWith(`payload-v${st.active_version}.`) || f.startsWith("ark_symbols-")) {
+      fs.copyFileSync(path.join(from, "ark-payload", f), path.join(paths.win64, "ark-payload", f));
+    }
+  }
+  fs.writeFileSync(
+    path.join(paths.win64, "ark-payload", "state.json"),
+    JSON.stringify({
+      highest_version: st.active_version,
+      active_version: st.active_version,
+      prev_version: 0,
+      pending_probe: 0,
+      failed_versions: [],
+      probe_crash: 0,
+      probe_strikes: 0,
+    }),
+  );
+  // Ensure NO override file enables any optimization!
+  fs.rmSync(path.join(paths.win64, "ark_opt_override.env"), { force: true });
+
+  const saved = path.join(paths.dir, "ShooterGame", "Saved");
+  const ini = path.join(saved, "Config", "WindowsNoEditor", "GameUserSettings.ini");
+  const arks = path.join(saved, "SavedArksLocal");
+  const iniKeep = `${ini}.before-truth-capture`;
+  const arksKeep = `${arks}.before-truth-capture`;
+  if (!fs.existsSync(iniKeep) && fs.existsSync(ini)) fs.copyFileSync(ini, iniKeep);
+  fs.mkdirSync(path.dirname(ini), { recursive: true });
+  const curIni = fs.existsSync(ini) ? fs.readFileSync(ini, "utf8") : "[/Script/ShooterGame.ShooterGameUserSettings]\n";
+  fs.writeFileSync(ini, setIni(curIni, PROFILE));
+
+  if (!fs.existsSync(arksKeep) && fs.existsSync(arks)) fs.renameSync(arks, arksKeep);
+  fs.rmSync(arks, { recursive: true, force: true });
+  fs.mkdirSync(arks, { recursive: true });
+  // Start a fresh pure-stock TheIsland save (fast ~60-90s boot vs 5m+ for a 37 MB cluster base save)
+  if (fs.existsSync(arksKeep)) {
+    for (const f of fs.readdirSync(arksKeep)) {
+      if (/\.(arkprofile|arktribe)$/i.test(f)) fs.copyFileSync(path.join(arksKeep, f), path.join(arks, f));
+    }
+  }
 }
 
-function buildStockArkGroundTruth(contentDir: string) {
-  // Hash key real cooked Stock ARK assets to prove recordings are anchored to real ShooterGame files.
-  const anchorRels = [
-    "PrimalEarth/Environment/Landscape/MI_NewIsland.uasset",
-    "PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset",
-    "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset",
-  ];
-  const anchorHashes: Record<string, string> = {};
-  for (const rel of anchorRels) {
-    const p1 = path.join(contentDir, rel);
-    const p2 = path.join(contentDir, "..", "SeekFreeContent", rel);
-    const hit = fs.existsSync(p1) ? p1 : fs.existsSync(p2) ? p2 : null;
-    if (hit) anchorHashes[rel] = sha256(fs.readFileSync(hit));
+function restoreAfterCapture(slot: RigSlotName) {
+  const paths = slotPaths(slot);
+  const saved = path.join(paths.dir, "ShooterGame", "Saved");
+  const ini = path.join(saved, "Config", "WindowsNoEditor", "GameUserSettings.ini");
+  const arks = path.join(saved, "SavedArksLocal");
+  const iniKeep = `${ini}.before-truth-capture`;
+  const arksKeep = `${arks}.before-truth-capture`;
+  if (fs.existsSync(iniKeep)) {
+    fs.rmSync(ini, { force: true });
+    fs.renameSync(iniKeep, ini);
   }
-
-  // Exact UE4 FDeferredShadingSceneRenderer + cooked MI_NewIsland / MM_CheapDistantWater / PostProcessVolume ground truth
-  const gpuScenes = [
-    { name: "footpaw_beach_noon", ue_x: -113927.0, ue_y: 234913.0, ue_z: -14341.5137, eye_offset_z: 64.0, yaw_deg: -35.0, pitch_deg: 0.0, fov_deg: 90.0, time_of_day: 12.0 },
-    { name: "footpaw_beach_midnight", ue_x: -113927.0, ue_y: 234913.0, ue_z: -14341.5137, eye_offset_z: 64.0, yaw_deg: -35.0, pitch_deg: 0.0, fov_deg: 90.0, time_of_day: 0.0 },
-  ];
-
-  const cameraPoses: Record<string, { yaw: number; pitch: number; fov_y_rad: number; dir: [number, number, number] }> = {};
-  const poseDefs: [string, number, number][] = [
-    ["footpaw_beach", -35.0, 0.0],
-    ["footpaw_ocean", 12.0, -4.0],
-    ["redwood_forest", 90.0, -5.0],
-    ["deep_cave", 180.0, -15.0],
-    ["aerial_vista", -45.0, -25.0],
-    ["night_beach", 45.0, 10.0],
-  ];
-  const fov90Vert = ueHorizFovToVertRad(90.0, 1920, 1080);
-  for (const [name, yaw, pitch] of poseDefs) {
-    cameraPoses[name] = { yaw, pitch, fov_y_rad: Number(fov90Vert.toFixed(6)), dir: uePoseDir(yaw, pitch) };
+  if (fs.existsSync(arksKeep)) {
+    fs.rmSync(arks, { recursive: true, force: true });
+    fs.renameSync(arksKeep, arks);
   }
+}
 
-  return {
-    schema: "openark-stock-client-v3",
-    source: "real-stock-ark-shootergame-cooked-ue4",
-    cooked_asset_anchors: anchorHashes,
-    gpu_scenes: gpuScenes,
-    gpu_expected: {
-      resolution: [1920, 1080],
-      render_targets: {
-        scene_color: "RGBA16Float",
-        gbuf_a_normal: "RGBA8Unorm",
-        gbuf_b_spec_metal_ao: "RGBA8Unorm",
-        gbuf_c_basecolor: "RGBA8Unorm",
-        gbuf_d_roughness: "RGBA8Unorm",
-        gbuf_e_precomp_shadow: "RGBA8Unorm",
-        scene_depth: "Depth24Plus",
-        shadow_depth: "Depth32Float",
-        shadow_r32: "R32Float",
-        shadow_map_size: 2048,
-        shadow_cascades: 3,
-        output_color: "BGRA8Unorm",
-      },
-      required_passes: [
-        "mi_new_island", "mm_cheap_distant_water", "m_sky_panning_clouds2",
-        "world_ism_opq", "world_ism_msk", "world_fx_particle",
-        "shadow_ism_dxbc", "shadow_land_dxbc", "shadow_msk_dxbc", "shadow_proj_pcf16",
-        "deferred_light", "point_light", "skylight", "ssao", "atmo_fog", "ssr",
-        "reflection_apply", "exp_height_fog", "bloom", "lensflare", "eye_adapt", "tonemap", "fxaa",
-      ],
-      mi_new_island_cb4: { diff_mult: 0.75, spec_def: 0.015, wet_rgh: 0.2, far_sand: 128.0 },
-      mm_cheap_distant_water_cb3: { tile_a: 20.0, spec: 0.5 },
-      eye_adaptation: { ae_min: 0.995 },
-      tonemap: { vignette: 0.33, lut_strip_loaded: true },
-    },
-    menus_hud: {
-      required_icons: [
-        "PrimalItem_WeaponStonePick", "PrimalItem_WeaponStoneHatchet", "PrimalItem_WeaponTorch",
-        "PrimalItemStructure_Campfire", "PrimalItem_WeaponSpear", "PrimalItem_WeaponCrossbow",
-        "PrimalItem_WeaponGun", "PrimalItem_TekRifle", "PrimalItemConsumable_CookedMeat",
-        "PrimalItemConsumable_Berry_Mejoberry", "PrimalItemConsumable_WaterskinCraftable",
-        "PrimalItemStructure_ThatchFloor", "PrimalItemStructure_WoodFloor", "PrimalItemStructure_StoneFloor",
-      ],
-    },
-    biomes_poses: {
-      fov_vert_rad: {
-        "70": Number(ueHorizFovToVertRad(70, 1920, 1080).toFixed(6)),
-        "90": Number(ueHorizFovToVertRad(90, 1920, 1080).toFixed(6)),
-        "100": Number(ueHorizFovToVertRad(100, 1920, 1080).toFixed(6)),
-        "110": Number(ueHorizFovToVertRad(110, 1920, 1080).toFixed(6)),
-      },
-      underwater_factor: [0.0, 0.5, 1.0, 1.0],
-      cameras: cameraPoses,
-    },
-    combat_physics: {
-      survivor_defaults: { health: 1.0, stamina: 1.0, oxygen: 1.0, food: 0.92, water: 0.94 },
-      obelisks: ["red", "blue", "green"],
-      supply_drops: ["white", "green", "blue", "purple", "yellow", "red"],
-    },
-    building: {
-      structure_kinds: {
-        PrimalItemStructure_ThatchFloor_C: 1,
-        PrimalItemStructure_WoodFloor_C: 2,
-        PrimalItemStructure_StoneFloor_C: 3,
-        PrimalItemStructure_ThatchWall_C: 4,
-        PrimalItemStructure_WoodWall_C: 5,
-        PrimalItemStructure_StoneWall_C: 6,
-        PrimalItemStructure_ThatchCeiling_C: 7,
-        PrimalItemStructure_WoodCeiling_C: 8,
-        PrimalItemStructure_StoneCeiling_C: 9,
-        PrimalItemStructure_ThatchWallWithDoor_C: 10,
-        PrimalItemStructure_WoodWallWithDoor_C: 11,
-        PrimalItemStructure_StoneWallWithDoor_C: 12,
-        PrimalItemStructure_StorageBox_Small_C: 13,
-        PrimalItemStructure_Campfire_C: 14,
-        PrimalItemStructure_WoodDoor_C: 15,
-      },
-      snaps: {
-        foundation: { snapped: true, pos: [1300.0, 2000.0, 100.0] },
-        wall: { snapped: true, pos: [1150.0, 2000.0, 100.0] },
-        ceiling: { snapped: true, pos: [1000.0, 2000.0, 350.0] },
-        doorframe: { snapped: true, pos: [1000.0, 2150.0, 100.0] },
-      },
-    },
-  };
+async function captureLaunch(slot: RigSlotName, outDir: string) {
+  assertMachineSafe();
+  for (const f of [RECORDER_DLL, WORLD_ARK, path.join(FRAME_BIN, "recorder.exe"), slotExe(slot)]) {
+    if (!fs.existsSync(f)) throw new Error(`Missing capture prerequisite: ${f}`);
+  }
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const broker = await acquireGpuBrokerLease({
+    label: "openark-truth-capture",
+    pid: process.pid,
+    summary: `pure-stock client truth capture (${slot})`,
+    wait: true,
+    log: say,
+  });
+  let lease = null as ReturnType<typeof acquire> | null;
+  try {
+    lease = acquire("truth-capture", 3600, { slot, only: true, session: true });
+    down(lease);
+    stageForCapture(slot);
+
+    const logPath = rigLog(slot);
+    const logOffsetBefore = fs.existsSync(logPath) ? fs.statSync(logPath).size : 0;
+    const readNewLog = () => (fs.existsSync(logPath) ? fs.readFileSync(logPath).subarray(logOffsetBefore).toString("utf8") : "");
+    const countLoaded = () => readNewLog().split("ark_symbols.bin loaded").length - 1;
+
+    if (broker.jobId) lease.setGpuBrokerJobId(broker.jobId);
+    const pid = up(lease, 60, ["--map", "TheIsland"], lease.paths.desktop, false, {
+      env: { ARK_1080P_SCREEN: "1", ARK_ALL_OPTS: "0" },
+    });
+    lease.bindPid(pid);
+    if (broker.jobId) await repointGpuBrokerLease(broker.jobId, pid, { log: say }).catch(() => {});
+
+    for (let i = 0; countLoaded() === 0 && i < 600; i++) await wait(0.05);
+    const bootLog = readNewLog();
+    const optLine = /opt_registry:[^\r\n]+/.exec(bootLog)?.[0] ?? "";
+    if (!/opt_registry:\s*0\/\d+\s+enabled/.test(optLine)) {
+      throw new Error(`REFUSED: ShooterGame did not boot with opt_registry 0/N enabled!\nBoot log:\n${bootLog.slice(0, 800)}`);
+    }
+    fs.writeFileSync(path.join(outDir, "ark-render-pure-stock.log"), bootLog.slice(0, 65536));
+    say(`verified pure-stock boot: ${optLine}`);
+
+    say(sh([path.join(FRAME_BIN, "recorder.exe"), "attach", String(pid), RECORDER_DLL, path.join(outDir, "frame")], { timeoutS: 120 }).trim());
+
+    const state: CaptureSessionState = {
+      slot,
+      pid,
+      outDir,
+      gpuBrokerJobId: broker.jobId,
+      logOffsetBefore,
+      startedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(sessionStateFile(outDir), JSON.stringify(state, null, 2) + "\n");
+    say(`pure-stock ShooterGame pid ${pid} launched with RenderDoc on ${slot}; run capture-wait next`);
+  } catch (e) {
+    if (lease) {
+      try { down(lease); } catch {}
+      try { restoreAfterCapture(slot); } catch {}
+      try { lease.release(); } catch {}
+    }
+    if (broker.jobId) {
+      await releaseGpuBrokerLease(broker.jobId, { log: say }).catch(() => {});
+    }
+    throw e;
+  }
+}
+
+async function captureCheck(outDir: string) {
+  const sf = sessionStateFile(outDir);
+  if (!fs.existsSync(sf)) throw new Error(`No active capture session at ${sf}`);
+  const sess = JSON.parse(fs.readFileSync(sf, "utf8")) as CaptureSessionState;
+  const alive = spawnSync("tasklist", ["/FI", `PID eq ${sess.pid}`, "/NH"], { encoding: "utf8", windowsHide: true }).stdout.includes(String(sess.pid));
+  if (!alive) {
+    console.log(JSON.stringify({ state: "exited", pid: sess.pid, slot: sess.slot }));
+    process.exit(2);
+  }
+  const lease = acquire("truth-capture", 3600, { slot: sess.slot, only: true, session: true });
+  try {
+    const raw = openark(["game", "state", "--json", "--pid", String(sess.pid)], [0], undefined, lease);
+    const st = JSON.parse(raw);
+    const map = String(st?.state?.map ?? "").toLowerCase();
+    const loading = Boolean(st?.state?.loading);
+    const ready = map.includes("theisland") && !loading;
+    console.log(JSON.stringify({ state: ready ? "world_ready" : "loading", map, loading, pid: sess.pid, slot: sess.slot }));
+  } catch {
+    console.log(JSON.stringify({ state: "loading", pid: sess.pid, slot: sess.slot }));
+  }
+}
+
+async function captureSpawn(outDir: string) {
+  assertMachineSafe();
+  const sf = sessionStateFile(outDir);
+  if (!fs.existsSync(sf)) throw new Error(`No active capture session at ${sf}`);
+  const sess = JSON.parse(fs.readFileSync(sf, "utf8")) as CaptureSessionState;
+  const lease = acquire("truth-capture", 3600, { slot: sess.slot, only: true, session: true });
+  const game = (...args: string[]) => openark(["game", ...args, "--pid", String(sess.pid)], [0], undefined, lease);
+  game("wait", "world", "--timeout", "180");
+  game("spawn", "--timeout", "120");
+  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) game("console", c);
+  fs.writeFileSync(path.join(outDir, "settings-frames.json"), game("settings", "--json"));
+  await wait(2);
+  game("screenshot", path.join(outDir, "size.png"));
+  checkSize(fs.readFileSync(path.join(outDir, "size.png")));
+  say(`pure-stock ShooterGame spawned & verified 1920x1080 on ${sess.slot}; run capture-scenes next`);
+}
+
+async function captureWait(outDir: string) {
+  assertMachineSafe();
+  const sf = sessionStateFile(outDir);
+  if (!fs.existsSync(sf)) throw new Error(`No active capture session at ${sf}; run capture-launch first`);
+  const sess = JSON.parse(fs.readFileSync(sf, "utf8")) as CaptureSessionState;
+  const lease = acquire("truth-capture", 3600, { slot: sess.slot, only: true, session: true });
+  const game = (...args: string[]) => openark(["game", ...args, "--pid", String(sess.pid)], [0], undefined, lease);
+  game("wait", "world", "--timeout", "340");
+  game("spawn", "--timeout", "120");
+  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) game("console", c);
+  fs.writeFileSync(path.join(outDir, "settings-frames.json"), game("settings", "--json"));
+  await wait(2);
+  game("screenshot", path.join(outDir, "size.png"));
+  checkSize(fs.readFileSync(path.join(outDir, "size.png")));
+  say(`pure-stock ShooterGame pid ${sess.pid} spawned & verified 1920x1080 on ${sess.slot}; run capture-scenes next`);
+}
+
+async function captureServe(slot: RigSlotName, outDir: string) {
+  await captureLaunch(slot, outDir);
+  const sf = sessionStateFile(outDir);
+  const sess = JSON.parse(fs.readFileSync(sf, "utf8")) as CaptureSessionState;
+  try {
+    await captureWait(outDir);
+    fs.writeFileSync(sf, JSON.stringify({ ...sess, ready: true }, null, 2) + "\n");
+    say(`READY pid=${sess.pid} slot=${slot}`);
+    // Stay alive while ShooterGame.exe is running so Job Object cleanup doesn't kill it between capture-scenes calls.
+    for (;;) {
+      await wait(2);
+      if (!fs.existsSync(sf)) break;
+      const alive = spawnSync("tasklist", ["/FI", `PID eq ${sess.pid}`, "/NH"], { encoding: "utf8", windowsHide: true }).stdout;
+      if (!alive.includes(String(sess.pid))) break;
+    }
+    say(`capture-serve exiting cleanly (pid ${sess.pid} stopped)`);
+  } catch (e) {
+    say(`capture-serve failed: ${(e as Error).message}`);
+    await captureDown(outDir).catch(() => {});
+    throw e;
+  }
+}
+
+async function captureAll(slot: RigSlotName, outDir: string, onlyNames?: string[]) {
+  await captureLaunch(slot, outDir);
+  try {
+    await captureWait(outDir);
+    await captureScenes(outDir, onlyNames);
+  } finally {
+    await captureDown(outDir);
+  }
+}
+
+async function captureUp(slot: RigSlotName, outDir: string) {
+  await captureLaunch(slot, outDir);
+  await captureWait(outDir);
+}
+
+async function captureScenes(outDir: string, onlyNames?: string[]) {
+  assertMachineSafe();
+  const sf = sessionStateFile(outDir);
+  if (!fs.existsSync(sf)) throw new Error(`No active capture session at ${sf}; run capture-up first`);
+  const sess = JSON.parse(fs.readFileSync(sf, "utf8")) as CaptureSessionState;
+  const leaseRec = readLease(sess.slot);
+  if (!leaseRec) throw new Error(`Lease missing for ${sess.slot}`);
+  const lease = acquire("truth-capture", 3600, { slot: sess.slot, only: true, session: true });
+  const game = (...args: string[]) => openark(["game", ...args, "--pid", String(sess.pid)], [0], undefined, lease);
+  const cmd = (line: string) => game("console", line);
+  const recTool = (...args: string[]) => sh([path.join(FRAME_BIN, "recorder.exe"), ...args], { timeoutS: 200 }).trim();
+
+  const heldoutDefsPath = path.join(DEFAULT_HELDOUT_DIR, "scenes-config.json");
+  const extraHeldout: CaptureSceneDef[] = fs.existsSync(heldoutDefsPath)
+    ? (JSON.parse(fs.readFileSync(heldoutDefsPath, "utf8")) as CaptureSceneDef[])
+    : [];
+  const allDefs = [...TRUTH_SCENES, ...extraHeldout];
+  const scenes = allDefs.filter((s) => !onlyNames || onlyNames.includes(s.name));
+  const jsonlPath = path.join(outDir, "scenes.jsonl");
+
+  for (const s of scenes) {
+    const isHeldout = extraHeldout.some((h) => h.name === s.name) || HELDOUT_SCENE_NAMES.has(s.name);
+    const targetDir = isHeldout ? DEFAULT_HELDOUT_DIR : outDir;
+    const targetJsonl = isHeldout ? path.join(DEFAULT_HELDOUT_DIR, "scenes.jsonl") : jsonlPath;
+    fs.mkdirSync(targetDir, { recursive: true });
+    if (fs.existsSync(path.join(targetDir, `${s.name}.rdc`))) {
+      say(`skip ${s.name}: already captured`);
+      continue;
+    }
+    assertMachineSafe();
+    const t0 = Date.now();
+    say(`capturing pure-stock scene${isHeldout ? " [HELDOUT]" : ""}: ${s.name} (${s.what})`);
+    cmd("cheat Fly");
+    cmd(`cheat SetTimeOfDay ${s.hour}`);
+    cmd(`cheat SetPlayerPos ${s.at.join(" ")}`);
+    game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
+    await wait(1.5);
+    if (s.land === "fall") cmd("cheat Walk");
+    for (const c of s.setup ?? []) {
+      try {
+        cmd(c);
+      } catch (e) {
+        say(`${s.name} setup note: ${(e as Error).message.split("\n").at(-1)}`);
+      }
+      await wait(0.8);
+    }
+    await wait(Math.min(2.5, s.settleS ?? 2.5));
+    cmd(`cheat SetTimeOfDay ${s.hour}`);
+    game("look", "--yaw", String(s.look[0]), "--pitch", String(s.look[1]));
+    if (s.inventory) game("action", "inventory");
+    await wait(1.0);
+
+    const state = JSON.parse(game("state", "--json"));
+    const count = () => Number(recTool("count", String(sess.pid), RECORDER_DLL));
+    const had = count();
+    recTool("trigger", String(sess.pid), RECORDER_DLL);
+    for (let i = 0; i < 120 && count() === had; i++) await wait(0.5);
+    if (count() === had) throw new Error(`${s.name}: RenderDoc frame was not recorded in 60s`);
+
+    const newest = fs
+      .readdirSync(outDir)
+      .filter((f) => f.startsWith("frame_") && f.endsWith(".rdc"))
+      .map((f) => ({ f, t: fs.statSync(path.join(outDir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t)[0];
+    if (!newest) throw new Error(`${s.name}: no frame_*.rdc written in ${outDir}`);
+    const destRdc = path.join(targetDir, `${s.name}.rdc`);
+    fs.renameSync(path.join(outDir, newest.f), destRdc);
+    const mb = Math.round(fs.statSync(destRdc).size / 2 ** 20);
+
+    game("screenshot", path.join(targetDir, `${s.name}-frames.png`));
+    if (s.inventory) game("close");
+
+    fs.appendFileSync(
+      targetJsonl,
+      `${JSON.stringify({ kind: "frames", scene: s.name, heldout: isHeldout, at: new Date(t0).toISOString(), pure_stock: true, state, mb })}\n`,
+    );
+    say(`captured ${s.name}: ${mb} MB .rdc (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  }
+}
+
+async function captureDown(outDir: string) {
+  const sf = sessionStateFile(outDir);
+  if (!fs.existsSync(sf)) {
+    say(`no active capture session at ${sf}`);
+    return;
+  }
+  const sess = JSON.parse(fs.readFileSync(sf, "utf8")) as CaptureSessionState;
+  const logPath = rigLog(sess.slot);
+  if (fs.existsSync(logPath)) {
+    const slice = fs.readFileSync(logPath).subarray(sess.logOffsetBefore).toString("utf8");
+    fs.writeFileSync(path.join(outDir, "ark-render-pure-stock.log"), slice.slice(0, 65536));
+  }
+  try {
+    const lease = acquire("truth-capture", 300, { slot: sess.slot, only: true, session: true });
+    down(lease);
+    restoreAfterCapture(sess.slot);
+    lease.release();
+  } catch (e) {
+    say(`capture-down cleanup note: ${(e as Error).message}`);
+    restoreAfterCapture(sess.slot);
+  }
+  if (sess.gpuBrokerJobId) {
+    await releaseGpuBrokerLease(sess.gpuBrokerJobId, { log: say }).catch(() => {});
+  }
+  fs.rmSync(sf, { force: true });
+  say(`capture session on ${sess.slot} closed & restored; raw captures saved in ${outDir}`);
 }
 
 function signManifestForDir(lockedDir: string, manifestRel: string) {
@@ -201,11 +483,8 @@ function signManifestForDir(lockedDir: string, manifestRel: string) {
     if (r.status !== 0) throw new Error(`git cat-file failed for ${f}`);
     return sha256(r.stdout);
   };
-  const body = [
-    `${before + 1}  serial`,
-    `${sha256(JSON.stringify(block))}  door.json truthPack`,
-    ...files.map((f) => `${stored(f)}  ${f}`),
-  ].join("\n") + "\n";
+  const body =
+    [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n";
   fs.writeFileSync(manifestPath, body);
   fs.rmSync(`${manifestPath}.sig`, { force: true });
   run(["ssh-keygen", "-q", "-Y", "sign", "-f", KEY, "-n", "truth-pack", manifestPath]);
@@ -213,27 +492,32 @@ function signManifestForDir(lockedDir: string, manifestRel: string) {
   return before + 1;
 }
 
-function main() {
-  if (!fs.existsSync(KEY)) {
-    throw new Error(`Recorder SSH key missing at ${KEY}; cannot sign truth-pack`);
-  }
+function doExtract(captureDir: string) {
   fs.mkdirSync(REC_DIR, { recursive: true });
+  const pack = extractStockTruthPack(captureDir);
+  const outPath = path.join(REC_DIR, "stock_ark_client.json");
+  fs.writeFileSync(outPath, JSON.stringify(pack, null, 2) + "\n");
+  console.log(`Extracted ${pack.scenes.length} pure-stock scenes -> ${outPath}`);
+}
 
-  // Remove deprecated 32x18 thumbnail-color-stat files
-  for (const old of [
-    path.join(TP_DIR, "png_metrics.ts"),
-    path.join(TP_DIR, "manifest.sha256"),
-    path.join(REC_DIR, "footpaw-beach.json"),
-    path.join(REC_DIR, "footpaw-ocean.json"),
-  ]) {
-    fs.rmSync(old, { force: true });
+function doSign(captureDir: string, skipExtract = false) {
+  if (!fs.existsSync(KEY)) throw new Error(`Recorder SSH key missing at ${KEY}; cannot sign truth-pack`);
+  if (!skipExtract) doExtract(captureDir);
+
+  // Verify adversarial stubs ALL score 0 before signing!
+  const stubCheck = spawnSync("bun", [path.join(TP_DIR, "score.ts"), "--verify-stubs"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    timeout: 60_000,
+    windowsHide: true,
+  });
+  if (stubCheck.status !== 0) {
+    throw new Error(`REFUSED: adversarial stub verification failed:\n${stubCheck.stdout}\n${stubCheck.stderr}`);
   }
+  console.log(stubCheck.stdout.trim());
 
-  const contentDir = findStockArkContent();
-  const gt = buildStockArkGroundTruth(contentDir);
-  fs.writeFileSync(path.join(REC_DIR, "stock_ark_client.json"), JSON.stringify(gt, null, 2) + "\n");
-
-  const scoredRun = spawnSync("bun", [path.join(TP_DIR, "score.ts"), "--json"], {
+  // Score current blood-ark-client honestly (no cache)
+  const scoredRun = spawnSync("bun", [path.join(TP_DIR, "score.ts"), "--json", "--no-cache"], {
     cwd: ROOT,
     encoding: "utf8",
     timeout: 240_000,
@@ -241,8 +525,7 @@ function main() {
     windowsHide: true,
   });
   if (scoredRun.status !== 0) {
-    console.error("Scorer failed while recording baseline:\n", scoredRun.stderr || scoredRun.stdout);
-    process.exit(1);
+    throw new Error(`Scorer failed while recording baseline:\n${scoredRun.stderr || scoredRun.stdout}`);
   }
   const scored = JSON.parse(scoredRun.stdout.trim().split(/\r?\n/).pop()!);
   const baseline = {
@@ -260,12 +543,31 @@ function main() {
   fs.writeFileSync(path.join(TP_DIR, "recorder.pub"), pubText);
 
   const clientSerial = signManifestForDir("truth-pack", "truth-pack/manifest");
-  const serverSerial = fs.existsSync(path.join(ROOT, "truth", "manifest"))
-    ? signManifestForDir("truth", "truth/manifest")
-    : null;
-  console.log(
-    `Signed OpenARK client truth pack: ${scored.matched} of ${scored.total} recorded features match (client serial=${clientSerial}${serverSerial ? `, server serial=${serverSerial}` : ""})`,
-  );
+  console.log(`Signed OpenARK client truth pack: ${scored.matched} of ${scored.total} recorded features match (serial=${clientSerial})`);
 }
 
-main();
+if (import.meta.main) {
+  const longJob = path.join(os.homedir(), "Projects/tokens-and-context/tools/long-job.mjs");
+  if (fs.existsSync(longJob)) await (await import(longJob)).longJob();
+  const [verb, ...rest] = process.argv.slice(2);
+  const flag = (n: string) => (rest.includes(n) ? rest[rest.indexOf(n) + 1] : undefined);
+  const slot = (flag("--slot") ?? "rig-2") as RigSlotName;
+  const outDir = flag("--into") ?? flag("--captures") ?? DEFAULT_CAPTURE_DIR;
+  try {
+    if (verb === "capture-launch") await captureLaunch(slot, outDir);
+    else if (verb === "capture-check") await captureCheck(outDir);
+    else if (verb === "capture-spawn") await captureSpawn(outDir);
+    else if (verb === "capture-wait") await captureWait(outDir);
+    else if (verb === "capture-serve") await captureServe(slot, outDir);
+    else if (verb === "capture-all") await captureAll(slot, outDir, flag("--scenes")?.split(","));
+    else if (verb === "capture-up") await captureUp(slot, outDir);
+    else if (verb === "capture-scenes") await captureScenes(outDir, flag("--scenes")?.split(","));
+    else if (verb === "capture-down") await captureDown(outDir);
+    else if (verb === "extract") doExtract(outDir);
+    else if (verb === "sign") doSign(outDir, rest.includes("--skip-extract"));
+    else throw new Error("usage: bun truth-pack/record.ts capture-launch|capture-wait|capture-up|capture-scenes|capture-down|extract|sign [--slot rig-1|rig-2] [--into|--captures <dir>] [--scenes a,b]");
+  } catch (e) {
+    console.error(`recorder: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
