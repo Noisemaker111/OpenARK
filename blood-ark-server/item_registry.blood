@@ -11,6 +11,8 @@ pub struct SurvivalItemGuidRegistry {
     pub cooked_stats: Map<u16, bool>
 }
 
+/// Every catalog item class as a static object ref, the way the stock package map writes one.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> SurvivalItemGuidRegistry {
     let m = Map.new<u16, NetworkGuid>()
     for k in 1u16..=MAX_ITEM_KIND {
@@ -23,6 +25,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
     SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>() }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn SurvivalItemGuidRegistry.guid_for(reg: SurvivalItemGuidRegistry, kind: u16) -> NetworkGuid {
     reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
 }
@@ -48,6 +51,7 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
 
 /// Whether `kind`'s `FItemNetInfo` carries stat values. Without its cooked class (no content, or
 /// reported by `cooked-item-stats`) the server's own durability list stands in.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) UPrimalItem::bUseItemStats
 pub fn SurvivalItemGuidRegistry.sends_stats(reg: SurvivalItemGuidRegistry, kind: u16) -> bool {
     reg.cooked_stats.lookup(kind) ?? item_uses_stats(kind)
 }
