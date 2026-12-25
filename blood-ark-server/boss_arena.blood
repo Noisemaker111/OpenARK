@@ -53,6 +53,13 @@ pub struct BossArena {
     pub cooldown_secs: f32
     pub empty_reset_secs: f32
     pub return_offset: Vec3
+    /// The manager as a client knows it, where it stands, how far its countdowns reach, and
+    /// whether it counts down the way home.
+    pub actor: NetworkGuid
+    pub at: Vec3
+    pub gather: f32
+    pub tells_return: bool
+    warned_at: f64
     /// World seconds from which it can be summoned again.
     pub free_at: f64
 }
@@ -90,12 +97,13 @@ pub struct BossWorld {
     /// The Dragon arena's flight paths, and each Dragon's flight.
     pub lair: DragonLair
     pub flights: Vec<DragonFlight>
+    pub countdowns_sent: u64
 }
 
 /// @derived TheIsland.umap tribute terminals and arena managers
 pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
-        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(), lair: DragonLair.none(), flights: Vec.new<DragonFlight>(),
+        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(), lair: DragonLair.none(), flights: Vec.new<DragonFlight>(), countdowns_sent: 0u64,
         fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), open: Vec.new<(i32, u64)>(),
         barred: Vec.new<u16>(), victories: 0u64, cave: TekCave.none(), cave_blueprints: Vec.new<(NetworkGuid, u32)>(),
     }
@@ -190,9 +198,12 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
     for i in 0..pkg.exports.len() {
         let class = pkg.class_of(pkg.exports[i])
         if class.starts_with("BossArenaManager_") {
-            srv.read_boss_arena(roots, mut world, pkg, raw.view_of(), i, class.clone())
+            srv.read_boss_arena(roots, mut world, pkg, raw.view_of(), i, class.clone(), guid)
         }
-        if class.starts_with("DungeonArenaManager_TekCave") { world.cave = srv.read_tek_cave(file, pkg, raw.view_of(), i) }
+        if class.starts_with("DungeonArenaManager_TekCave") {
+            world.cave = srv.read_tek_cave(file, BOSS_MAP, pkg, raw.view_of(), i)
+            world.cave.actor = srv.guid_cache.register_static_path("$BOSS_MAP.TheIsland:PersistentLevel.${pkg.name(pkg.exports[i].object_name)}", guid)
+        }
         if !class.starts_with("TributeTerminal_") { continue }
         let .Some(c) = export_under(pkg, i + 1u64, "PrimalInventoryBP_") else { continue }
         // The Tek cave's terminal lists its own entrances; the obelisks' come from the world settings.
@@ -223,7 +234,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
 }
 
 /// @derived TheIsland.umap BossArenaManager_* and its cooked class defaults
-priv fn ArkServer.read_boss_arena(mut srv: ArkServer, roots: ArkMapRoots, mut world: BossWorld, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, class: str) needs { std.sys.Fs } {
+priv fn ArkServer.read_boss_arena(mut srv: ArkServer, roots: ArkMapRoots, mut world: BossWorld, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, class: str, guid: Guid) needs { std.sys.Fs } {
     let .Some(props) = cooked_export_props(pkg, raw, i) else { return }
     let .Some(player_spawn) = point_of(pkg, raw, props, "PlayerTeleportPos") else { return }
     let .Some(boss_spawn) = point_of(pkg, raw, props, "BossSpawnPos") else { return }
@@ -231,8 +242,12 @@ priv fn ArkServer.read_boss_arena(mut srv: ArkServer, roots: ArkMapRoots, mut wo
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut chain)
     let offset = match chain_value(chain, "ReturnTeleportPosOffset", 0i32) { .Some((_, v)) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
+    let name = pkg.name(pkg.exports[i].object_name)
+    let actor = srv.guid_cache.register_static_path("$BOSS_MAP.TheIsland:PersistentLevel.$name", guid)
     world.arenas.push(BossArena {
-        manager: class.clone(), player_spawn, boss_spawn,
+        manager: class.clone(), player_spawn, boss_spawn, actor, at: located_at(pkg, raw, i) ?? player_spawn,
+        gather: chain_f32(chain, "TeleportActorsGatherRadius", 0i32, 0.0f32),
+        tells_return: read_cooked_class_bool(roots, package, "bNotifyPlayersOfReturn") ?? false, warned_at: 0.0,
         // Boss level runs from the zero- to the four-difficulty value; official servers sit at one.
         boss_level: chain_f32(chain, "ZeroDifficultyBossLevel", 0i32, 1.0f32).to_i32(),
         fight_secs: chain_f32(chain, "ArenaKillAllPlayersAfterTime", 0i32, 900.0f32),
@@ -543,6 +558,7 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
         return if srv.enter_arena(mut fight) { .Some(move fight) } else { .None }
     }
     if fight.stage == STAGE_WON {
+        if srv.bosses.arenas[fight.arena].tells_return { srv.warn_arena(fight.arena, "RemainTime", fight.left) }
         if fight.left > 0.0f32 { return .Some(move fight) }
         srv.leave_arena(fight)
         return .None
@@ -553,6 +569,7 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
         fight.left = srv.bosses.arenas[fight.arena].home_secs
         return .Some(move fight)
     }
+    srv.warn_arena(fight.arena, "TotalTime", fight.left)
     let alive = srv.living(fight.players)
     fight.empty_secs = if alive.is_empty() { fight.empty_secs + dt } else { 0.0f32 }
     if fight.left <= 0.0f32 {
@@ -564,6 +581,22 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
         return .None
     }
     .Some(move fight)
+}
+
+/// Twice a second, the countdown the manager shows every survivor in its reach.
+/// @derived cooked BossArenaManager::IssueTimeWarning, IssueReturnWarning: ServerOctreeOverlapActors TeleportActorsGatherRadius, "TotalTime", "RemainTime"
+priv fn ArkServer.warn_arena(mut srv: ArkServer, arena: u64, command: str, left: f32) {
+    let now = srv.world_time_secs()
+    if now - srv.bosses.arenas[arena].warned_at <= 0.5 || left < 0.0f32 { return }
+    srv.bosses.arenas[arena].warned_at = now
+    let at = srv.bosses.arenas[arena].at
+    let reach = srv.bosses.arenas[arena].gather
+    let manager = srv.bosses.arenas[arena].actor
+    for p in 0..srv.peers.len() {
+        let .Some(a) = srv.peers[p].player_actor_idx else { continue }
+        if a >= srv.gameplay.len() || Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a]).sub(at).len_sq() > reach * reach { continue }
+        srv.send_countdown(a, manager, command.clone(), std.f32.floor(left).to_i32(), 0i32, 0i32)
+    }
 }
 
 /// @derived cooked BossTeleporter DeactivateAfterTime; BossArenaManager timers

@@ -167,7 +167,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    fight. The red terminal also lists the Tek cave's three entrances (`tek_cave.blood`): each takes its
    cooked apex trophies and level, the cave's manager fills that difficulty's manual spawn zones, and
    the cave closes and kills everything inside after an hour, or once it is empty past the first
-   300 s. Missing: the portal and boss bar on the client, the Dragon's scream and its own wander-on-land walk (it lands where it first stood), flight by its called Dimorphodons and Pteranodons, the arena's kill of structures and loose items, the Tek cave's door, level events, time warnings and player and tame limits, terminal contents
+   300 s. Its door's matinee plays while
+   it is open, and survivors inside are sent the door's and then the hour's countdown; arenas send the
+   fight's time left and the return time. The kill and player volumes are tested element by element (a
+   sloped element is read as its full height). The boss health bar is the client's own, drawn from the
+   boss's replicated health (unchecked). Missing: the portal on the client, the Dragon's scream and its own wander-on-land walk (it lands where it first stood), flight by its called Dimorphodons and Pteranodons, the arena's kill of structures and loose items, the Tek cave's lighting by difficulty, level events, and player and tame limits, terminal contents
    over a restart, and cluster transfer at an obelisk terminal. When every survivor is dead the tames
    are sent back (stock's arena reset was not read). No stock client has opened a terminal, seen
    these attacks or entered the Tek cave.

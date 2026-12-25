@@ -26,11 +26,18 @@ const GROUPS_PER_TICK: u64 = 400u64
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis relevancy refresh
 const STASIS_EVERY_TICKS: u64 = 30u64
 
-/// A cooked brush volume: its vertex box and the outline seen from above.
-pub struct SpawnVolume {
+/// One convex element of a brush: its vertex box and its outline seen from above.
+pub struct BrushPiece {
     pub lo: Vec3
     pub hi: Vec3
     pub hull: Vec<(f32, f32)>
+}
+
+/// A cooked brush volume: the box around it and the convex elements it is made of.
+pub struct SpawnVolume {
+    pub lo: Vec3
+    pub hi: Vec3
+    pub pieces: Vec<BrushPiece>
     pub count_land: bool
     pub count_water: bool
 }
@@ -156,11 +163,20 @@ priv fn dist_sq_2d(a: (f32, f32), b: (f32, f32)) -> f32 {
     (a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)
 }
 
-/// @derived UE4.5 AVolume::EncompassesPoint
+/// @derived UE4.5 AVolume::EncompassesPoint: inside any one of the brush's convex elements
 pub fn SpawnVolume.holds(v: SpawnVolume, x: f32, y: f32, z: f32) -> bool {
     if x < v.lo.x || x > v.hi.x || y < v.lo.y || y > v.hi.y || z < v.lo.z || z > v.hi.z { return false }
-    for i in 0..v.hull.len() {
-        if turn(v.hull[i], v.hull[(i + 1u64) % v.hull.len()], (x, y)) < 0.0f32 { return false }
+    for i in 0..v.pieces.len() {
+        if piece_holds(v.pieces[i], x, y, z) { return true }
+    }
+    false
+}
+
+/// @derived UE4.5 FKConvexElem
+priv fn piece_holds(p: BrushPiece, x: f32, y: f32, z: f32) -> bool {
+    if x < p.lo.x || x > p.hi.x || y < p.lo.y || y > p.hi.y || z < p.lo.z || z > p.hi.z { return false }
+    for i in 0..p.hull.len() {
+        if turn(p.hull[i], p.hull[(i + 1u64) % p.hull.len()], (x, y)) < 0.0f32 { return false }
     }
     true
 }
@@ -284,24 +300,31 @@ fn read_volume(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: u64, brushes
     let scale = if prop_named(pkg, brush_props, "RelativeScale3D") is .Some(v) { cooked_vec3(v) ?? Vec3.new(1.0f32, 1.0f32, 1.0f32) } else { Vec3.new(1.0f32, 1.0f32, 1.0f32) }
     let .Some(.Struct { props: geom }) = prop_named(pkg, body_props, "AggGeom") else { return .None }
     let hulls = array_of(prop_named(pkg, geom, "ConvexElems"))
-    let flat = Vec.new<(f32, f32)>()
+    let pieces = Vec.new<BrushPiece>()
     let lo = Vec3.new(1.0e9f32, 1.0e9f32, 1.0e9f32)
     let hi = Vec3.new(-1.0e9f32, -1.0e9f32, -1.0e9f32)
     for h in 0..hulls.len() {
         let .Struct { props: hull } = hulls[h] else { continue }
         let points = array_of(prop_named(pkg, hull, "VertexData"))
+        let flat = Vec.new<(f32, f32)>()
+        let piece_lo = Vec3.new(1.0e9f32, 1.0e9f32, 1.0e9f32)
+        let piece_hi = Vec3.new(-1.0e9f32, -1.0e9f32, -1.0e9f32)
         for k in 0..points.len() {
             let .Some(p) = cooked_vec3(points[k].clone()) else { continue }
             let w = Vec3.new(at.x + p.x * scale.x, at.y + p.y * scale.y, at.z + p.z * scale.z)
             flat.push((w.x, w.y))
-            lo = Vec3.new(std.f32.min(lo.x, w.x), std.f32.min(lo.y, w.y), std.f32.min(lo.z, w.z))
-            hi = Vec3.new(std.f32.max(hi.x, w.x), std.f32.max(hi.y, w.y), std.f32.max(hi.z, w.z))
+            piece_lo = Vec3.new(std.f32.min(piece_lo.x, w.x), std.f32.min(piece_lo.y, w.y), std.f32.min(piece_lo.z, w.z))
+            piece_hi = Vec3.new(std.f32.max(piece_hi.x, w.x), std.f32.max(piece_hi.y, w.y), std.f32.max(piece_hi.z, w.z))
         }
+        if flat.is_empty() { continue }
+        lo = Vec3.new(std.f32.min(lo.x, piece_lo.x), std.f32.min(lo.y, piece_lo.y), std.f32.min(lo.z, piece_lo.z))
+        hi = Vec3.new(std.f32.max(hi.x, piece_hi.x), std.f32.max(hi.y, piece_hi.y), std.f32.max(hi.z, piece_hi.z))
+        pieces.push(BrushPiece { lo: piece_lo, hi: piece_hi, hull: hull_of(flat) })
     }
-    if flat.is_empty() { return .None }
+    if pieces.is_empty() { return .None }
     let land_only = tagged_bool(pkg, props, "bOnlyCountLandDinos") ?? false
     let water_only = tagged_bool(pkg, props, "bOnlyCountWaterDinos") ?? false
-    .Some(SpawnVolume { lo, hi, hull: hull_of(flat), count_land: !water_only, count_water: !land_only })
+    .Some(SpawnVolume { lo, hi, pieces, count_land: !water_only, count_water: !land_only })
 }
 
 /// The volume id of export `owner`, read once per map.

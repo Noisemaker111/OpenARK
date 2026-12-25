@@ -50,9 +50,12 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     hull.push((center.x + h, center.y + h))
     hull.push((center.x - h, center.y + h))
     srv.wild.volumes.clear()
+    let lo = Vec3.new(center.x - h, center.y - h, center.z - h)
+    let hi = Vec3.new(center.x + h, center.y + h, center.z + h)
+    let pieces = Vec.new<BrushPiece>()
+    pieces.push(BrushPiece { lo, hi, hull })
     srv.wild.volumes.push(SpawnVolume {
-        lo: Vec3.new(center.x - h, center.y - h, center.z - h), hi: Vec3.new(center.x + h, center.y + h, center.z + h),
-        hull, count_land: true, count_water: false,
+        lo, hi, pieces, count_land: true, count_water: false,
     })
     let count_volumes = Vec.new<u64>()
     count_volumes.push(0u64)

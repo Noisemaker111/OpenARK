@@ -104,7 +104,7 @@ priv fn cooked_text(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.Propert
 
 /// The level path of export `i`: package, world, level, actor.
 /// @derived UE4.5 UObject::GetPathName
-priv fn cooked_path(pkg: blood_ark_core.UassetPackage, package: str, i: u64) -> str {
+fn cooked_path(pkg: blood_ark_core.UassetPackage, package: str, i: u64) -> str {
     let out = pkg.name(pkg.exports[i].object_name)
     let outer = pkg.exports[i].outer
     for _ in 0..16u32 {
@@ -119,7 +119,7 @@ priv fn cooked_path(pkg: blood_ark_core.UassetPackage, package: str, i: u64) -> 
 
 /// The export an object property points at, when it is in this package.
 /// @derived UE4.5 FPackageIndex
-priv fn cooked_local(v: Option<blood_ark_core.PropertyValue>) -> Option<u64> {
+fn cooked_local(v: Option<blood_ark_core.PropertyValue>) -> Option<u64> {
     let .Some(.Object { index }) = v else { return .None }
     if index > 0i32 { .Some((index - 1i32).to_u32().to_u64()) } else { .None }
 }
@@ -216,7 +216,7 @@ pub struct WeatherChannel {
 
 /// Sends `vals` on this client's channel for the level actor at `path`; only changes go out.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (stably named level actors)
-priv fn ArkServer.send_level_actor(mut srv: ArkServer, pi: u64, path: str, layout: RepLayout, vals: Vec<RepPropValue>, open: bool, flags: ReplicationFlags) {
+fn ArkServer.send_level_actor(mut srv: ArkServer, pi: u64, path: str, layout: RepLayout, vals: Vec<RepPropValue>, open: bool, flags: ReplicationFlags) {
     let actor = srv.guid_cache.register_static_path(path.clone(), Guid.zero())
     let at = for k in 0..srv.peers[pi].view.weather.len() {
         if srv.peers[pi].view.weather[k].actor_guid == actor { break k }

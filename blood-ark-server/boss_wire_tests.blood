@@ -109,6 +109,7 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         }
         assert srv.bosses.specials.laid >= 12u64 && srv.bosses.specials.sprayed > 0u64
         assert webbed > 0.57f32 && webbed < 0.59f32
+        assert srv.bosses.countdowns_sent > 0u64 // "Arena Time Remaining"
         let last = srv.actors.len() - 1u64
         assert srv.metadata[last].class_name == "SpiderS_Character_BP_Aggressive_C" && srv.gameplay.targeting_team[last] == srv.gameplay.targeting_team[boss]
 
@@ -229,11 +230,23 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         let before = srv.actors.len()
         srv.craft_at_terminal(0u64, ai, cave, ItemNetId { item_id1: cave_inv.val, item_id2: 1u32 })
         assert srv.bosses.cave.active && srv.bosses.cave.easy.len() == 7u64 && srv.actors.len() > before
+        assert srv.gameplay.is_dead[ai] == 0u8 // the red terminal is outside the cave
+        // The door's matinee plays for this client.
+        srv.replicate_cave_door(0u64, ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false })
+        let door = srv.guid_cache.register_static_path(srv.bosses.cave.door.clone(), Guid.zero())
+        let shown: bool = for k in 0..srv.peers[0].view.weather.len() {
+            if srv.peers[0].view.weather[k].actor_guid == door { break true }
+        } else { false }
+        assert shown && srv.bosses.cave.door_secs > 300.0f32
+        let told = srv.bosses.countdowns_sent
         // Someone inside keeps it open until its hour is up; then everything inside dies.
-        srv.place_actor(ai, Vec3.new(srv.actors.px[before], srv.actors.py[before], srv.actors.pz[before]))
+        let low = srv.bosses.cave.kill[0].pieces[0] // the cave's lowest room
+        let deep = Vec3.new((low.lo.x + low.hi.x) * 0.5f32, (low.lo.y + low.hi.y) * 0.5f32, (low.lo.z + low.hi.z) * 0.5f32)
+        srv.place_actor(ai, deep)
+        srv.place_actor(before, deep)
         srv.world_time_offset += 400.0
         srv.step_tek_cave()
-        assert srv.bosses.cave.active && srv.gameplay.is_dead[ai] == 0u8
+        assert srv.bosses.cave.active && srv.gameplay.is_dead[ai] == 0u8 && srv.bosses.countdowns_sent > told
         srv.world_time_offset += 3600.0
         srv.step_tek_cave()
         assert !srv.bosses.cave.active && srv.gameplay.is_dead[ai] == 1u8 && srv.gameplay.is_dead[before] == 1u8

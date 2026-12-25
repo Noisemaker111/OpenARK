@@ -18,13 +18,18 @@ pub struct TekCave {
     pub active: bool
     since: f64
     held_since: f64
+    /// The manager as a client knows it, and the level matinee that opens and shuts its door.
+    pub actor: NetworkGuid
+    pub door: str
+    pub door_secs: f32
+    warned_at: f64
 }
 
 /// @derived cooked DungeonArenaManager, before the map is read
 pub fn TekCave.none() -> TekCave {
     TekCave {
         kill: Vec.new<SpawnVolume>(), inside: Vec.new<SpawnVolume>(), easy: Vec.new<str>(), medium: Vec.new<str>(), hard: Vec.new<str>(),
-        pre_secs: 0.0f32, total_secs: 0.0f32, reset_secs: 0.0f32, active: false, since: 0.0, held_since: 0.0,
+        pre_secs: 0.0f32, total_secs: 0.0f32, reset_secs: 0.0f32, active: false, since: -1.0, held_since: 0.0, actor: NetworkGuid.invalid(), door: "", door_secs: 0.0f32, warned_at: 0.0,
     }
 }
 
@@ -40,7 +45,7 @@ priv fn zone_names(map: str, pkg: blood_ark_core.UassetPackage, v: Option<blood_
 
 /// Reads the placed dungeon manager at export `i` of The Island.
 /// @derived TheIsland.umap DungeonArenaManager_TekCave_C_1 and its cooked class defaults
-pub fn ArkServer.read_tek_cave(srv: ArkServer, map: str, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> TekCave needs { std.sys.Fs } {
+pub fn ArkServer.read_tek_cave(srv: ArkServer, map: str, map_package: str, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> TekCave needs { std.sys.Fs } {
     let out = TekCave.none()
     let .Some(props) = cooked_export_props(pkg, raw, i) else { return out }
     let chain = Vec.new<ChainLink>()
@@ -57,6 +62,15 @@ pub fn ArkServer.read_tek_cave(srv: ArkServer, map: str, pkg: blood_ark_core.Uas
         let .Some(owner) = export_ref(v) else { continue }
         let .Some(volume) = read_volume(pkg, raw, owner, brushes, bodies) else { continue }
         if name.ends_with("KillVolume") { out.kill.push(move volume) } else { out.inside.push(move volume) }
+    }
+    // The level script plays this matinee when the manager is activated.
+    for d in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[d]) != "MatineeActor" || pkg.name(pkg.exports[d].object_name) != "DoorOpenMatinee" { continue }
+        let .Some(door) = cooked_export_props(pkg, raw, d) else { continue }
+        let .Some(data) = cooked_local(prop_named(pkg, door, "MatineeData")) else { continue }
+        let .Some(body) = cooked_export_props(pkg, raw, data) else { continue }
+        out.door_secs = map_f32(pkg, body, "InterpLength", 0.0f32)
+        out.door = cooked_path(pkg, map_package, d)
     }
     out
 }
@@ -86,9 +100,22 @@ pub fn ArkServer.read_cave_tribute(mut srv: ArkServer, mut world: BossWorld, roo
     world.cave_blueprints.push((entry, 3u32))
 }
 
-/// `ActivateArena`: the difficulty's zones are filled (`CheckIncreaseNPC`) and the clocks start.
-/// @derived cooked DungeonArenaManager::ActivateArena; ShooterGameServer.pdb ANPCZoneManager::CheckIncreaseNPC (0x003b0290)
+/// Destroys whoever and whatever living is in the cave.
+/// @derived TheIsland_C ActivateTekCave and EndTekCave ApplyDamage inside TogglePainVolume_9, KillAllOccupants pain volumes
+priv fn ArkServer.clear_cave(mut srv: ArkServer) {
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        if !any_holds(srv.bosses.cave.kill, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])) { continue }
+        srv.actors.health[i] = 0.0f32
+        srv.gameplay.is_dead[i] = 1u8
+    }
+}
+
+/// `ActivateArena`: what was left inside is cleared, the difficulty's zones are filled
+/// (`CheckIncreaseNPC`), the door starts to open and the clocks start.
+/// @derived cooked DungeonArenaManager::ActivateArena, TheIsland_C::ActivateTekCave; ShooterGameServer.pdb ANPCZoneManager::CheckIncreaseNPC (0x003b0290)
 pub fn ArkServer.open_tek_cave(mut srv: ArkServer, difficulty: i32) {
+    srv.clear_cave()
     let now = srv.world_time_secs()
     srv.bosses.cave.active = true
     srv.bosses.cave.since = now
@@ -112,6 +139,7 @@ pub fn ArkServer.step_tek_cave(mut srv: ArkServer) {
     if !srv.bosses.cave.active { return }
     let now = srv.world_time_secs()
     let elapsed = (now - srv.bosses.cave.since).to_f32()
+    srv.warn_cave(elapsed)
     let survivors = 0u64
     for i in 0..srv.actors.len() {
         if srv.actors.kind[i] != KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 { continue }
@@ -124,10 +152,68 @@ pub fn ArkServer.step_tek_cave(mut srv: ArkServer) {
     }
     if (now - srv.bosses.cave.held_since).to_f32() <= srv.bosses.cave.reset_secs { return }
     srv.bosses.cave.active = false
+    srv.clear_cave()
+}
+
+/// Twice a second, the countdown each survivor inside is shown: the door's first, then the hour's.
+/// @derived cooked DungeonArenaManager::IssueTimeWarning, ServerSendExecCommandToPlayer "PreTime" and "Time", GetNumEntitiesInCave
+priv fn ArkServer.warn_cave(mut srv: ArkServer, elapsed: f32) {
+    let now = srv.world_time_secs()
+    if now - srv.bosses.cave.warned_at <= 0.5 { return }
+    srv.bosses.cave.warned_at = now
+    let inside = Vec.new<u64>()
+    let players = 0i32
+    let dinos = 0i32
     for i in 0..srv.actors.len() {
         if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
-        if !any_holds(srv.bosses.cave.kill, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])) { continue }
-        srv.actors.health[i] = 0.0f32
-        srv.gameplay.is_dead[i] = 1u8
+        if !any_holds(srv.bosses.cave.inside, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])) { continue }
+        if srv.actors.kind[i] == KIND_PLAYER { players += 1i32; inside.push(i) } else { dinos += 1i32 }
     }
+    let early = elapsed < srv.bosses.cave.pre_secs
+    let left = std.f32.floor((if early { srv.bosses.cave.pre_secs } else { srv.bosses.cave.total_secs }) - elapsed).to_i32()
+    let manager = srv.bosses.cave.actor
+    for k in 0..inside.len() {
+        srv.send_countdown(inside[k], manager, if early { "PreTime" } else { "Time" }, left, if early { players } else { 0i32 }, if early { dinos } else { 0i32 })
+    }
+}
+
+/// `ServerSendExecCommandToPlayer`: the client has the manager's own script put the words up.
+/// @derived ShooterGameServer.pdb AActor::ServerSendExecCommandToPlayer (0x02475350) ClientProcessNetExecCommandUnreliableBP, FBPNetExecParams
+pub fn ArkServer.send_countdown(mut srv: ArkServer, actor: u64, manager: NetworkGuid, command: str, first: i32, second: i32, third: i32) {
+    let pi: u64 = for p in 0..srv.peers.len() {
+        if srv.peers[p].player_actor_idx == .Some(actor) { break p }
+    } else { srv.peers.len() }
+    if pi >= srv.peers.len() || srv.peers[pi].blood_compat { return }
+    let none = RepPropValue.Object { v: NetworkGuid.invalid() }
+    let params = [
+        RepPropValue.Int32 { v: first }, .Int32 { v: second }, .Int32 { v: third }, .Float { v: 0.0f32 }, .Float { v: 0.0f32 },
+        .Float { v: 0.0f32 }, none.clone(), none.clone(), none, .Str { v: "" },
+    ].to_vec()
+    if srv.send_pc_rpc(pi, "ClientProcessNetExecCommandUnreliableBP", [
+        RepPropValue.Object { v: manager }, .Name { v: .Dynamic { text: command.clone(), number: 0i32 } }, .Struct { fields: move params },
+    ].to_vec()) { srv.bosses.countdowns_sent += 1u64 }
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::ClientProcessNetExecCommandUnreliableBP parameters
+pub fn add_countdown_rpcs(mut c: ClassNetCache) {
+    let params = [
+        RpcParamDef { name: "forActor", ty: .Object }, RpcParamDef { name: "CommandName", ty: .Name },
+        RpcParamDef { name: "ExecParams", ty: .Struct { kind: .NetExecParams } },
+    ].to_vec()
+    c.add_rpc(60u32, "ClientProcessNetExecCommandUnreliableBP", 0x0102_0C40u32, move params)
+}
+
+/// The cave door for one client: the playing matinee, its position once a second.
+/// @derived TheIsland.umap DoorOpenMatinee MatineeData InterpLength, bClientDontPlayMatineeIfCompleted; ShooterGameServer.pdb AMatineeActor::GetLifetimeReplicatedProps (0x02666c40)
+pub fn ArkServer.replicate_cave_door(mut srv: ArkServer, pi: u64, flags: ReplicationFlags) {
+    if srv.peers[pi].blood_compat || srv.bosses.cave.door.is_empty() || srv.bosses.cave.since < 0.0 { return }
+    let elapsed = std.f32.floor((srv.world_time_secs() - srv.bosses.cave.since).to_f32())
+    let on = elapsed < srv.bosses.cave.door_secs
+    let layout = build_matinee_actor_layout()
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "PlayRate", .Float { v: 1.0f32 })
+    let _ = layout.set_by_name(mut vals, "InterpPosition", .Float { v: if on { elapsed } else { srv.bosses.cave.door_secs } })
+    let _ = layout.set_by_name(mut vals, "bIsPlaying", .Bool { v: on })
+    let path = srv.bosses.cave.door.clone()
+    srv.send_level_actor(pi, path, layout, vals, on, flags)
 }
