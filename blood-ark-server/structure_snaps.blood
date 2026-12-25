@@ -33,18 +33,24 @@ pub struct SnapFacts {
     pub lift: f32
     /// This piece's class package and its parents'.
     pub lineage: Vec<str>
-    pub shuns: Vec<SnapShun>
+    pub rules: Vec<SnapRule>
 }
 
-/// One entry of a snap point's `SnapToStructureTypesToExclude` / `SnapFromStructureTypesToExclude`.
-/// @derived ShooterGameServer.pdb FPrimalStructureSnapPoint
+/// One entry of a class list that keeps two pieces apart, on one snap point or (`CLASS_WIDE`) the
+/// whole class.
+/// @derived ShooterGameServer.pdb FPrimalStructureSnapPoint, APrimalStructure::SnapToStructureTypesToExclude
 @derive(Eq, Show)
-pub struct SnapShun {
+pub struct SnapRule {
     pub point: u64
-    /// The `From` list: pieces this point will not attach itself to.
+    /// Read when this piece is the new one snapping from the point, not the parent snapped to.
     pub from: bool
+    /// An `Include` / `OnlyAllow` list: the other piece must be on it.
+    pub only: bool
     pub class_package: str
 }
+
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation class lists
+const CLASS_WIDE: u64 = 0xffffffffffffffffu64
 
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation: a result on the parent itself is dropped
 const SAME_SPOT_CM: f32 = 10.0f32
@@ -100,28 +106,90 @@ priv fn read_snap(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Prope
     out
 }
 
-/// @derived UE4.5 TArray<TSubclassOf<APrimalStructure>> members of FPrimalStructureSnapPoint
-priv fn read_shuns(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, point: u64, mut out: Vec<SnapShun>) {
+/// @derived UE4.5 TArray<TSubclassOf<APrimalStructure>> cooked object array
+priv fn read_snap_list(pkg: blood_ark_core.UassetPackage, value: blood_ark_core.PropertyValue, point: u64, from: bool, only: bool, mut out: Vec<SnapRule>) {
+    let .Array { items } = value else { return }
+    for k in 0..items.len() {
+        if items[k] is .Object { index } { out.push(SnapRule { point, from, only, class_package: import_package_path(pkg, index) }) }
+    }
+}
+
+/// The lists `GetSnapToLocation` reads off a parent's snap point, and the new piece's `From` exclusions.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) FPrimalStructureSnapPoint +0x48, +0x58, +0x68
+priv fn read_point_rules(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, point: u64, mut out: Vec<SnapRule>) {
     for j in 0..props.props.len() {
         let name = pkg.name(props.props[j].name)
-        let from = name == "SnapFromStructureTypesToExclude"
-        if !from && name != "SnapToStructureTypesToExclude" { continue }
-        let .Array { items } = props.props[j].value.clone() else { continue }
-        for k in 0..items.len() {
-            if items[k] is .Object { index } { out.push(SnapShun { point, from, class_package: import_package_path(pkg, index) }) }
-        }
+        if name == "SnapToStructureTypesToExclude" { read_snap_list(pkg, props.props[j].value.clone(), point, false, false, mut out) }
+        if name == "SnapToStructureTypesToInclude" { read_snap_list(pkg, props.props[j].value.clone(), point, false, true, mut out) }
+        if name == "SnapFromStructureTypesToExclude" { read_snap_list(pkg, props.props[j].value.clone(), point, true, false, mut out) }
     }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation UObjectBaseUtility::IsA over each listed class
-priv fn shunned(of: SnapFacts, point: u64, from: bool, other: SnapFacts) -> bool {
-    for i in 0..of.shuns.len() {
-        if of.shuns[i].point != point || of.shuns[i].from != from { continue }
+priv fn admits(of: SnapFacts, point: u64, from: bool, other: SnapFacts) -> bool {
+    let limited = false
+    let listed = false
+    for i in 0..of.rules.len() {
+        if of.rules[i].point != point || of.rules[i].from != from { continue }
+        let is_it = false
         for c in 0..other.lineage.len() {
-            if other.lineage[c] == of.shuns[i].class_package { return true }
+            if other.lineage[c] == of.rules[i].class_package { is_it = true }
+        }
+        if of.rules[i].only {
+            limited = true
+            listed = listed || is_it
+        } else if is_it {
+            return false
         }
     }
-    false
+    !limited || listed
+}
+
+/// A point named after a mesh socket sits where the piece's `StructureMesh` puts that socket.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapPointLocation (0x00916050) StaticMeshSnapSocketName
+priv fn socket_point(roots: ArkMapRoots, package: str, socket: str) -> Option<Vec3> needs { std.sys.Fs } {
+    let mesh = ""
+    let at: Option<Vec3> = .None
+    let turn: Option<Vec3> = .None
+    let scale: Option<Vec3> = .None
+    let cur = package.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        for i in 0..pkg.exports.len() {
+            if pkg.name(pkg.exports[i].object_name) != "StructureMesh" { continue }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            for j in 0..props.props.len() {
+                let name = pkg.name(props.props[j].name)
+                if name == "StaticMesh" && mesh.is_empty() && props.props[j].value is .Object { index } { mesh = import_package_path(pkg, index) }
+                if name == "RelativeLocation" && at.is_none() { at = cooked_vec3(props.props[j].value.clone()) }
+                if name == "RelativeRotation" && turn.is_none() { turn = cooked_vec3(props.props[j].value.clone()) }
+                if name == "RelativeScale3D" && scale.is_none() { scale = cooked_vec3(props.props[j].value.clone()) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    let base = at ?? Vec3.zero()
+    let .Some(raw) = read_cooked_package(roots, mesh) else { return .Some(base) }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .Some(base) }
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "StaticMeshSocket" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let found = false
+        let offset = Vec3.zero()
+        for j in 0..props.props.len() {
+            let name = pkg.name(props.props[j].name)
+            if name == "SocketName" && props.props[j].value is .Name { v } && pkg.name(v) == socket { found = true }
+            if name == "RelativeLocation" { offset = cooked_vec3(props.props[j].value.clone()) ?? Vec3.zero() }
+        }
+        if !found { continue }
+        let size = scale ?? Vec3.new(1.0f32, 1.0f32, 1.0f32)
+        // Only the heading turns a building mesh under its socket points.
+        let (x, y) = rotate_xy_yaw(offset.x * size.x, offset.y * size.y, (turn ?? Vec3.zero()).y)
+        return .Some(Vec3.new(base.x + x, base.y + y, base.z + offset.z * size.z))
+    }
+    .Some(base)
 }
 
 /// How high the box middle sits above the origin: the mesh's own for boxed pieces, else by category.
@@ -154,11 +222,22 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     let .Some((c, v)) = chain_value(chain, "SnapPoints", 0i32) else { return .None }
     let .Array { items } = v else { return .None }
     let points = Vec.new<CookedSnap>()
-    let shuns = Vec.new<SnapShun>()
+    let rules = Vec.new<SnapRule>()
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
-        read_shuns(chain[c].pkg, props, points.len(), mut shuns)
-        points.push(read_snap(chain[c].pkg, props))
+        read_point_rules(chain[c].pkg, props, points.len(), mut rules)
+        let snap = read_snap(chain[c].pkg, props)
+        for j in 0..props.props.len() {
+            if chain[c].pkg.name(props.props[j].name) != "StaticMeshSnapSocketName" { continue }
+            let .Name { v } = props.props[j].value else { continue }
+            let socket = chain[c].pkg.name(v)
+            if socket != "None" && socket_point(roots, package, socket) is .Some(at) { snap.at = at }
+        }
+        points.push(snap)
+    }
+    for k in 0..3u64 {
+        let list = ["SnapToStructureTypesToExclude", "OnlyAllowStructureClassesToAttach", "OnlyAllowStructureClassesFromAttach"]
+        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, value, CLASS_WIDE, k == 2u64, k != 0u64, mut rules) }
     }
     let lineage = [package.clone()].to_vec()
     for k in 0..chain.len() { lineage.push(parent_blueprint_package(chain[k].pkg)) }
@@ -176,7 +255,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         needs_snap: read_cooked_class_bool(roots, package, "bRequiresSnapping") ?? false,
         lift,
         lineage,
-        shuns,
+        rules,
     })
 }
 
@@ -213,7 +292,7 @@ priv fn comes_first(a: Attachment, b: Attachment) -> bool {
 
 /// Every free place `req` can snap to among its owner's pieces, best first.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) flag, match group and range tests
-priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest, category: u8) -> Vec<Attachment> {
+priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Attachment> {
     let out = Vec.new<Attachment>()
     let want = req.build_location
     for i in 0..sw.structures.len() {
@@ -226,17 +305,17 @@ priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: Pl
         let base = Vec3.new(s.x, s.y, s.z - parent.lift)
         for j in 0..parent.points.len() {
             let theirs = parent.points[j]
-            if !theirs.attach_to || (facts.flags & theirs.to_flags) == 0u32 || (facts.flags & theirs.exclude_flags) != 0u32 || shunned(parent, j, false, facts) { continue }
+            if !theirs.attach_to || (facts.flags & theirs.to_flags) == 0u32 || (facts.flags & theirs.exclude_flags) != 0u32 || !admits(parent, j, false, facts) || !admits(parent, CLASS_WIDE, false, facts) { continue }
             let (tx, ty) = rotate_xy_yaw(theirs.at.x * parent.scale, theirs.at.y * parent.scale, s.yaw)
             for k in 0..facts.points.len() {
                 let mine = facts.points[k]
-                if !mine.attach_from || (theirs.group & mine.group) == 0u32 || shunned(facts, k, true, parent) { continue }
+                if !mine.attach_from || (theirs.group & mine.group) == 0u32 || !admits(facts, k, true, parent) || !admits(facts, CLASS_WIDE, true, parent) { continue }
                 let yaw = wrap_yaw_deg(s.yaw + facts.turn_offset + (if facts.turns { theirs.yaw + mine.yaw } else { 0.0f32 }))
                 let (mx, my) = rotate_xy_yaw(mine.at.x * facts.scale, mine.at.y * facts.scale, yaw)
                 let origin = Vec3.new(base.x + tx - mx, base.y + ty - my, base.z + theirs.at.z * parent.scale - mine.at.z * facts.scale)
                 if origin.sub(base).len_sq() < SAME_SPOT_CM * SAME_SPOT_CM { continue }
                 let distance = std.f32.sqrt(origin.sub(want).len_sq())
-                if distance > facts.max_range || sw.has_slot_overlap(category, origin.x, origin.y, origin.z + facts.lift) { continue }
+                if distance > facts.max_range || sw.has_slot_overlap(req.kind, origin.x, origin.y, origin.z + facts.lift) { continue }
                 let found = Attachment { distance, turn: heading_gap(yaw + theirs.extra_yaw, req.build_yaw), origin, yaw, parent_id: s.structure_id }
                 let at = 0u64
                 while at < out.len() && !comes_first(found, out[at]) { at += 1u64 }
@@ -266,7 +345,7 @@ pub fn StructureWorld.place_snapped(
 ) -> PlaceStructureOutcome {
     let k = req.kind.to_u64()
     let .Some(facts) = sw.snaps[k] else { return .Rejected { reason: "no snap points" } }
-    let found = sw.attachments(facts, req, structure_spec(req.kind).category)
+    let found = sw.attachments(facts, req)
     if !found.is_empty() {
         let cycle = req.snap_point_cycle.to_i64()
         let pick = if cycle > 0i64 && cycle.to_u64() < found.len() { cycle.to_u64() } else { 0u64 }

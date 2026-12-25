@@ -101,7 +101,7 @@ rows.sort((a, b) => a.path.localeCompare(b.path));
 
 // Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
 // kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
-const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15, manned: 16, foundation: 17, fixture: 18, hatchframe: 19 };
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15, manned: 16, foundation: 17, fixture: 18, hatchframe: 19, triFoundation: 20, triCeiling: 21 };
 const stationStructures: [string, number][] = [
   ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
   ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
@@ -380,14 +380,8 @@ for (const [stem, kind, half] of [
 }
 
 const vector = (s: string) => ["X", "Y", "Z"].map((k) => Number(s.match(new RegExp(`${k}=(-?[0-9.e+-]+)`))?.[1] ?? 0));
-/** A piece's simple-collision box about its actor origin: the `StructureMesh` component over its mesh's cooked `AggGeom`. */
-async function meshBox(path: string): Promise<{ half: number[]; lift: number }> {
-  const own: Record<string, string | undefined> = {};
-  for (const block of (await dump(path)).split(/^(?=\[)/m))
-    if (/^\[\d+\] StructureMesh : /.test(block))
-      for (const key of ["StaticMesh", "RelativeLocation", "RelativeRotation", "RelativeScale3D"]) own[key] ??= value(block, key);
-  const mesh = objectPath(own.StaticMesh);
-  if (!mesh) throw new Error(`${path} cooks no StructureMesh`);
+/** A mesh's simple collision as a box in its own space. */
+async function collisionBox(mesh: string): Promise<{ low: number[]; high: number[] }> {
   const text = await dump(mesh);
   const low = [Infinity, Infinity, Infinity];
   const high = [-Infinity, -Infinity, -Infinity];
@@ -417,14 +411,62 @@ async function meshBox(path: string): Promise<{ half: number[]; lift: number }> 
     include(min.map((v, i) => ((v + max[i]) / 2) * s[i] + t[i]), min.map((v, i) => (Math.abs(max[i] - v) / 2) * Math.abs(s[i])));
   }
   if (!Number.isFinite(low[0])) throw new Error(`${mesh} cooks no box or convex collision`);
-  const scale = own.RelativeScale3D ? vector(own.RelativeScale3D) : [1, 1, 1];
-  const yaw = (Number(own.RelativeRotation?.match(/Yaw=(-?[0-9.e+-]+)/)?.[1] ?? 0) * Math.PI) / 180;
-  const half = low.map((v, i) => ((high[i] - v) / 2) * Math.abs(scale[i]));
-  const [c, s] = [Math.abs(Math.cos(yaw)), Math.abs(Math.sin(yaw))];
-  return {
-    half: [c * half[0] + s * half[1], s * half[0] + c * half[1], half[2]],
-    lift: ((low[2] + high[2]) / 2) * scale[2] + (own.RelativeLocation ? vector(own.RelativeLocation)[2] : 0),
-  };
+  return { low, high };
+}
+
+/** `p` scaled, turned by a cooked `FRotator` as `FRotationMatrix` does, then moved: one component. */
+const place = (p: number[], c?: Record<string, string | undefined>) => {
+  if (!c) return p;
+  const scale = c.RelativeScale3D ? vector(c.RelativeScale3D) : [1, 1, 1];
+  const at = c.RelativeLocation ? vector(c.RelativeLocation) : [0, 0, 0];
+  const [pitch, yaw, roll] = ["Pitch", "Yaw", "Roll"].map((k) => (Number(c.RelativeRotation?.match(new RegExp(`${k}=(-?[0-9.e+-]+)`))?.[1] ?? 0) * Math.PI) / 180);
+  const [sp, cp, sy, cy, sr, cr] = [Math.sin(pitch), Math.cos(pitch), Math.sin(yaw), Math.cos(yaw), Math.sin(roll), Math.cos(roll)];
+  const axes = [
+    [cp * cy, cp * sy, sp],
+    [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp],
+    [-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp],
+  ];
+  return at.map((o, i) => o + axes.reduce((sum, axis, j) => sum + axis[i] * p[j] * scale[j], 0));
+};
+
+/**
+ * A piece's simple-collision box about its actor origin: `StructureMesh`, and a gate's `SecondDoor`,
+ * each under the scene component it hangs on.
+ */
+async function meshBox(path: string): Promise<{ half: number[]; lift: number; centre: number[] }> {
+  const blocks = new Map<string, Record<string, string | undefined>>();
+  const nodes = new Map<string, string>();
+  const keys = ["StaticMesh", "RelativeLocation", "RelativeRotation", "RelativeScale3D", "AttachParent"];
+  for (const block of (await dump(path)).split(/^(?=\[)/m)) {
+    const name = block.match(/^\[\d+\] (\S+) : /)?.[1];
+    if (!name) continue;
+    const variable = value(block, "VariableName")?.replaceAll('"', "");
+    const template = value(block, "ComponentTemplate")?.split(" ")[0];
+    if (variable && template && !nodes.has(variable)) nodes.set(variable, template);
+    const own = blocks.get(name) ?? {};
+    for (const key of keys) own[key] ??= value(block, key);
+    blocks.set(name, own);
+  }
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  const main = blocks.get("StructureMesh");
+  const parts = [{ mesh: main, root: blocks.get(main?.AttachParent?.split(" ")[0] ?? "") }];
+  if (nodes.has("SecondDoor")) parts.push({ mesh: blocks.get(nodes.get("SecondDoor")!), root: blocks.get(nodes.get("SecondDoorTransform") ?? "") });
+  for (const { mesh, root } of parts) {
+    const asset = objectPath(mesh?.StaticMesh);
+    if (!asset) throw new Error(`${path} cooks no StructureMesh`);
+    const box = await collisionBox(asset);
+    for (let corner = 0; corner < 8; corner++) {
+      const local = [0, 1, 2].map((i) => (corner & (1 << i) ? box.high[i] : box.low[i]));
+      const point = place(place(local, mesh), root);
+      for (let i = 0; i < 3; i++) {
+        low[i] = Math.min(low[i], point[i]);
+        high[i] = Math.max(high[i], point[i]);
+      }
+    }
+  }
+  const centre = low.map((v, i) => (v + high[i]) / 2);
+  return { half: low.map((v, i) => (high[i] - v) / 2), lift: centre[2], centre };
 }
 
 // Every other building piece, each boxed by its own cooked collision.
@@ -449,7 +491,36 @@ const pieces: [string, number][] = [
 ];
 for (const [stem, kind] of pieces) {
   await addStation(stem, kind);
-  Object.assign(stations[stations.length - 1], await meshBox(`/Game/PrimalEarth/Structures/${stem}`), { boxed: true });
+  const { half, lift } = await meshBox(`/Game/PrimalEarth/Structures/${stem}`);
+  Object.assign(stations[stations.length - 1], { half, lift, boxed: true });
+}
+// Stairs cook no simple collision: boxed as a wall-height cell of the grid.
+for (const stem of ["BuildingBases/StairSM_Wood", "BuildingBases/StairSM_Stone", "BuildingBases/StairSM_Metal", "TekTier/StairSM_Tek"]) {
+  await addStation(stem, role.fixture);
+  stations[stations.length - 1].half = [150, 150, 125];
+}
+// Triangle floors, ceilings and roofs.
+const plus = "/Game/PrimalEarth/StructuresPlus/Structures";
+for (const [folder, stem, tiers, kind] of [
+  ["Foundations/Triangle", "BP_TriFoundation", ["Wood", "Stone", "Metal", "Tek"], role.triFoundation],
+  ["Ceilings/Triangle", "BP_TriCeiling", ["Wood", "Stone", "Metal", "Tek", "Greenhouse"], role.triCeiling],
+  ["Roofs_Tri", "BP_TriRoof", ["Wood", "Stone", "Metal", "Tek", "Greenhouse"], role.triCeiling],
+] as [string, string, string[], number][]) {
+  for (const tier of tiers) {
+    const path = `${plus}/${folder}/${tier}/${stem}_${tier}`;
+    await addStation(path, kind);
+    const { half, lift } = await meshBox(path);
+    Object.assign(stations[stations.length - 1], { half, lift, boxed: true });
+  }
+}
+// What each door, window, gate and trapdoor covers when closed, about its hinge-side origin.
+const handDoors = [...(await Bun.file(`${import.meta.dir}/structures.blood`).text()).matchAll(/blueprint_path: "(\/Game\/[^".]+)\.(\w+_C)"/g)]
+  .filter((m) => /Door/.test(m[2]) && !/Doorframe/.test(m[2]))
+  .map((m) => ({ className: m[2], path: m[1] }));
+const doorBoxes: string[] = [];
+for (const door of [...handDoors, ...stations.filter((s) => s.role === role.door || s.role === role.window).map((s) => ({ className: s.className, path: s.path.split(".")[0] }))]) {
+  const { half, centre } = await meshBox(door.path);
+  doorBoxes.push(`    if class_name == "${door.className}" { return .Some(DoorBox { at: Vec3.new(${centre.map((n) => `${n.toFixed(2)}f32`).join(", ")}), half: Vec3.new(${half.map((n) => `${n.toFixed(2)}f32`).join(", ")}) }) }`);
 }
 
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
@@ -568,6 +639,19 @@ pub struct CookedStation {
     pub boxed: bool
     /// Placed against a wall, where the client traced it.
     pub mounted: bool
+}
+
+/// A closed door's collision: its box middle from the actor origin, in the actor's heading.
+@derive(Copy, Eq, Show)
+pub struct DoorBox {
+    pub at: Vec3
+    pub half: Vec3
+}
+
+/// @derived ShooterGame/Content door and gate StructureMesh, SecondDoor component transforms and mesh AggGeom
+pub fn cooked_door_box(class_name: str) -> Option<DoorBox> {
+${doorBoxes.join("\n")}
+    .None
 }
 
 /// @derived ShooterGame/Content PrimalEarth/Structures class defaults Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem

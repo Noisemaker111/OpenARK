@@ -262,13 +262,14 @@ formula. No stock client has fired or worn these yet.
 Thatch, wood, stone, metal and Tek foundations, walls, ceilings, doorframes and doors place, with
 roofs, sloped walls, windows, pillars, ramps, ladders, fence foundations, railings, gates and
 gateframes, hatchframes and trapdoors, metal and Tek catwalks, signs, standing and wall torches,
-greenhouse pieces, pipes and the stations. Not placeable yet: stairs (mesh-socket snapping) and
-triangle pieces. Ramps and stairs are not walkable surfaces to the server (it trusts the client
-there), a closed gate or trapdoor stops a player only in the client, and sign text is not kept. Snapping uses each piece's cooked `SnapPoints` as `GetSnapToLocation` does: flags,
-match groups, `bAllowSnapRotation`, the 400 cm range and the snap-point cycle (`structure_snaps.blood`);
-pipes and cables keep their own wiring rules. Point-level class exclude lists apply. Missing from stock's placement check:
-piece-level class lists and include lists, mesh-socket points, terrain and piece encroachment, and no stock client
-has placed on these points. Demolish refunds half the cooked cost and drops what rested on the piece
+greenhouse pieces, pipes, the stations, stairs and triangle foundations, ceilings and roofs.
+Ramps and stairs are not walkable surfaces to the server (it trusts the client there). A shut door,
+gate, trapdoor or window blocks movement and shelter across its cooked collision box, turned about
+the hinge. Sign text is not kept. Snapping uses each piece's cooked `SnapPoints` as
+`GetSnapToLocation` does: flags, match groups, `bAllowSnapRotation`, the 400 cm range, the
+snap-point cycle, mesh-socket points (stairs stacking) and the point and class include and exclude
+lists (`structure_snaps.blood`); pipes and cables keep their own wiring rules. Missing from stock's placement check: snap tags,
+terrain and piece encroachment, and no stock client has placed on these points. Demolish refunds half the cooked cost and drops what rested on the piece
 (one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
 the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino
 swings against structures, the "recently damaged" repair lockout, the stock trigger

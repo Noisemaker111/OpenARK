@@ -107,6 +107,8 @@ pub const ROLE_WINDOW: u8 = 15u8
 pub const ROLE_FOUNDATION: u8 = 17u8
 pub const ROLE_FIXTURE: u8 = 18u8
 pub const ROLE_HATCHFRAME: u8 = 19u8
+pub const ROLE_TRI_FOUNDATION: u8 = 20u8
+pub const ROLE_TRI_CEILING: u8 = 21u8
 
 /// Whether `child` closes the opening in `parent`: a window goes in a window wall, a door in a
 /// doorframe.
@@ -120,8 +122,8 @@ priv fn fits_opening(child: u16, parent: u16) -> bool {
 /// @derived ShooterGame/Content PrimalEarth/Structures BuildingBases parent classes, gen-gear.ts roles
 priv fn station_category(st: CookedStation) -> u8 {
     if st.role == ROLE_WALL || st.role == ROLE_WINDOW_WALL { STRUCT_CAT_WALL }
-    else if st.role == ROLE_CEILING || st.role == ROLE_HATCHFRAME { STRUCT_CAT_CEILING }
-    else if st.role == ROLE_FOUNDATION { STRUCT_CAT_FOUNDATION }
+    else if st.role == ROLE_CEILING || st.role == ROLE_HATCHFRAME || st.role == ROLE_TRI_CEILING { STRUCT_CAT_CEILING }
+    else if st.role == ROLE_FOUNDATION || st.role == ROLE_TRI_FOUNDATION { STRUCT_CAT_FOUNDATION }
     else if st.role == ROLE_DOORFRAME { STRUCT_CAT_DOORFRAME }
     else if st.role == ROLE_DOOR || st.role == ROLE_WINDOW { STRUCT_CAT_DOOR }
     else if st.role == ROLE_FIXTURE { STRUCT_CAT_FIXTURE }
@@ -360,7 +362,7 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             kind, item_kind: st.item_kind, category: station_category(st), tier: 1u8,
             class_name: st.class_name.clone(), blueprint_path: st.blueprint_path.clone(),
             max_health: st.health, half_x: st.half_x, half_y: st.half_y, half_z: st.half_z,
-            is_walkable_surface: station_category(st) == STRUCT_CAT_CEILING || st.role == ROLE_FOUNDATION, blocks_movement: st.role != ROLE_DOORFRAME && st.role != ROLE_FIXTURE && st.half_x > 0.0f32,
+            is_walkable_surface: station_category(st) == STRUCT_CAT_CEILING || station_category(st) == STRUCT_CAT_FOUNDATION, blocks_movement: st.role != ROLE_DOORFRAME && st.role != ROLE_FIXTURE && st.half_x > 0.0f32,
         }
     }
     StructureSpec {
@@ -731,11 +733,33 @@ priv fn is_hatch_frame(kind: u16) -> bool {
     if cooked_station(kind) is .Some(st) { st.role == ROLE_HATCHFRAME } else { false }
 }
 
-/// Gates and trapdoors: their boxes sit off their origins, so the client's own collision stops a
-/// player at a closed one.
+/// Gates and trapdoors: their boxes sit off their origins, so only a cooked box can stop a player.
 /// @derived cooked PrimalEarth/Structures Gate_SM and Ceiling_Door meshes, gen-gear.ts boxed pieces
 priv fn is_boxed(kind: u16) -> bool {
     if cooked_station(kind) is .Some(st) { st.boxed } else { false }
+}
+
+/// @derived ShooterGame/Content PrimalEarth/StructuresPlus Triangle foundations, ceilings and roofs
+pub fn is_triangle(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_TRI_FOUNDATION || st.role == ROLE_TRI_CEILING } else { false }
+}
+
+/// Whether `(lx, ly)` in a piece's own frame is over it: a square, or a triangle with its far side
+/// at `-half_x` and its corner at `+half_x`.
+/// @derived cooked BP_TriFoundation SnapPoints: side midpoints (-129.6, 0) and (0, +/-74.85)
+priv fn covers(kind: u16, spec: StructureSpec, lx: f32, ly: f32) -> bool {
+    if !is_triangle(kind) { return f32_abs(lx) <= FOUNDATION_HALF_CM + 4.0f32 && f32_abs(ly) <= FOUNDATION_HALF_CM + 4.0f32 }
+    f32_abs(lx) <= spec.half_x + 4.0f32 && f32_abs(ly) <= (spec.half_x - lx) * spec.half_y / (2.0f32 * spec.half_x) + 4.0f32
+}
+
+/// A shut door, gate or trapdoor's cooked collision box in the world: its centre and half sizes.
+/// The actor origin of a snapped door is its hinge, so the box is turned about it.
+/// @derived cooked PrimalEarth/Structures door StructureMesh AggGeom, gen-gear.ts cooked_door_box
+pub fn StructureWorld.door_box(sw: StructureWorld, s: PlacedStructure, class_name: str) -> Option<(Vec3, Vec3)> {
+    if !sw.has_snaps(s.kind) { return .None }
+    let .Some(solid) = cooked_door_box(class_name) else { return .None }
+    let (dx, dy) = rotate_xy_yaw(solid.at.x, solid.at.y, s.yaw)
+    .Some((Vec3.new(s.x + dx, s.y + dy, s.z - sw.lift_of(s.kind) + solid.at.z), solid.half))
 }
 
 /// Finds the highest walkable placed structure surface (`Foundation` or `Ceiling`) covering `(x, y)`
@@ -747,12 +771,13 @@ pub fn StructureWorld.surface_z_at(sw: StructureWorld, x: f32, y: f32, probe_z: 
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed { continue }
-        let category = structure_spec(s.kind).category
+        let spec = structure_spec(s.kind)
+        let category = spec.category
         if category != STRUCT_CAT_FOUNDATION && category != STRUCT_CAT_CEILING { continue }
         let (lx, ly) = world_to_local_xy(x, y, s.x, s.y, s.yaw)
-        if f32_abs(lx) <= FOUNDATION_HALF_CM + 4.0f32 && f32_abs(ly) <= FOUNDATION_HALF_CM + 4.0f32 {
+        if covers(s.kind, spec, lx, ly) {
             if f32_abs(lx) < HATCH_HALF_CM && f32_abs(ly) < HATCH_HALF_CM && is_hatch_frame(s.kind) { continue }
-            let hz = if category == STRUCT_CAT_FOUNDATION { 40.0f32 } else { 15.0f32 }
+            let hz = if is_triangle(s.kind) { spec.half_z } else if category == STRUCT_CAT_FOUNDATION { 40.0f32 } else { 15.0f32 }
             let top_z = s.z + hz
             if top_z <= probe_z + 60.0f32 && top_z > best_z {
                 best_z = top_z
@@ -772,25 +797,29 @@ pub fn StructureWorld.blocks_capsule(sw: StructureWorld, pos: Vec3, radius: f32,
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed { continue }
-        let category = structure_spec(s.kind).category
-        let is_wall = category == STRUCT_CAT_WALL
-        let is_closed_door = category == STRUCT_CAT_DOOR && !s.is_door_open && !is_boxed(s.kind)
-        let is_storage = s.kind == STRUCT_STORAGE_BOX
-        if !is_wall && !is_closed_door && !is_storage {
-            continue
-        }
-        let (hx, hy, hz) = if is_wall {
-            (18.0f32, 150.0f32, 125.0f32)
-        } else if is_closed_door {
-            (14.0f32, 75.0f32, 105.0f32)
+        let spec = structure_spec(s.kind)
+        let center = Vec3.new(s.x, s.y, s.z)
+        let half = if spec.category == STRUCT_CAT_WALL {
+            Vec3.new(18.0f32, 150.0f32, 125.0f32)
+        } else if spec.category == STRUCT_CAT_DOOR && !s.is_door_open {
+            if sw.door_box(s, spec.class_name) is .Some((at, size)) {
+                center = at
+                size
+            } else if is_boxed(s.kind) {
+                continue
+            } else {
+                Vec3.new(14.0f32, 75.0f32, 105.0f32)
+            }
+        } else if s.kind == STRUCT_STORAGE_BOX {
+            Vec3.new(60.0f32, 45.0f32, 50.0f32)
         } else {
-            (60.0f32, 45.0f32, 50.0f32)
-        }
-        if cap_max_z < s.z - hz || cap_min_z > s.z + hz {
             continue
         }
-        let (lx, ly) = world_to_local_xy(pos.x, pos.y, s.x, s.y, s.yaw)
-        if f32_abs(lx) < hx + radius && f32_abs(ly) < hy + radius {
+        if cap_max_z < center.z - half.z || cap_min_z > center.z + half.z {
+            continue
+        }
+        let (lx, ly) = world_to_local_xy(pos.x, pos.y, center.x, center.y, s.yaw)
+        if f32_abs(lx) < half.x + radius && f32_abs(ly) < half.y + radius {
             return true
         }
     }
@@ -828,7 +857,8 @@ pub fn resolve_move_with_structures(
     (pos, blocked)
 }
 
-fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32, y: f32, z: f32) -> bool {
+fn StructureWorld.has_slot_overlap(sw: StructureWorld, kind: u16, x: f32, y: f32, z: f32) -> bool {
+    let category = structure_spec(kind).category
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed { continue }
@@ -837,13 +867,15 @@ fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32, y: 
         let dy = s.y - y
         let dz = f32_abs(s.z - z)
         let d2 = dx * dx + dy * dy
+        // Triangles that share a side have their middles closer together than squares do.
+        let floor_gap = if is_triangle(kind) || is_triangle(s.kind) { 100.0f32 } else { 180.0f32 }
         if category == STRUCT_CAT_FOUNDATION && sp.category == STRUCT_CAT_FOUNDATION {
-            if d2 < 180.0f32 * 180.0f32 && dz < 160.0f32 { return true }
+            if d2 < floor_gap * floor_gap && dz < 160.0f32 { return true }
         } else if (category == STRUCT_CAT_WALL || category == STRUCT_CAT_DOORFRAME)
             && (sp.category == STRUCT_CAT_WALL || sp.category == STRUCT_CAT_DOORFRAME) {
             if d2 < 50.0f32 * 50.0f32 && dz < 180.0f32 { return true }
         } else if category == STRUCT_CAT_CEILING && sp.category == STRUCT_CAT_CEILING {
-            if d2 < 180.0f32 * 180.0f32 && dz < 80.0f32 { return true }
+            if d2 < floor_gap * floor_gap && dz < 80.0f32 { return true }
         } else if category == STRUCT_CAT_DOOR && sp.category == STRUCT_CAT_DOOR {
             if d2 < 45.0f32 * 45.0f32 && dz < 120.0f32 { return true }
         } else if category == STRUCT_CAT_FIXTURE && sp.category == STRUCT_CAT_FIXTURE {
@@ -1192,7 +1224,7 @@ pub fn StructureWorld.commit_placement(
     if !charge && sw.has_enemy_structure_nearby(final_x, final_y, req.owner_tribe_id, req.owner_steam_id) {
         return .Rejected { reason: "too close to enemy tribe structure" }
     }
-    if sw.has_slot_overlap(spec.category, final_x, final_y, final_z) {
+    if sw.has_slot_overlap(req.kind, final_x, final_y, final_z) {
         return .Rejected { reason: "overlapping existing structure" }
     }
 

@@ -48,7 +48,7 @@ priv fn kind_named(name: str) -> u16 {
     STRUCT_NONE
 }
 
-test "cooked snap points join floors, walls, doors, ramps, gates and hatches of every tier" {
+test "cooked snap points join floors, walls, doors, ramps, gates, hatches, triangles and stairs" {
     provide { std.sys.Host } {
     let roots = find_ark_content_roots("")
     let sw = StructureWorld.new()
@@ -77,8 +77,11 @@ test "cooked snap points join floors, walls, doors, ramps, gates and hatches of 
         ("Gate_Metal_C", 11u64, (180.0f32, 0.0f32, 230.0f32), (180.0f32, 0.0f32, 230.0f32), 0.0f32),
         ("Sign_Wall_Wood_C", 0u64, (0.0f32, -20.0f32, 150.0f32), (0.0f32, -20.0f32, 150.0f32), 0.0f32),
         ("StandingTorch_C", 0u64, (60.0f32, 60.0f32, 70.0f32), (60.0f32, 60.0f32, 60.0f32), 0.0f32),
+        ("BP_TriFoundation_Wood_C", 0u64, (-280.0f32, 0.0f32, 0.0f32), (-279.3f32, 0.0f32, 0.0f32), 180.0f32),
+        ("StairSM_Metal_C", 0u64, (0.0f32, 150.0f32, 60.0f32), (0.0f32, 142.2f32, 60.0f32), 90.0f32),
+        ("StairSM_Metal_C", 16u64, (297.0f32, 0.0f32, 366.0f32), (297.2f32, -1.2f32, 366.7f32), 90.0f32),
     ]
-    for n in 0u64..15u64 {
+    for n in 0u64..18u64 {
         let (name, beside, ask, want, yaw) = rows[n]
         let (x, y, z) = if n == 0u64 { (600.0f32, 0.0f32, col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)) }
             else { (sw.structures[beside].x, sw.structures[beside].y, sw.structures[beside].z - sw.lift_of(sw.structures[beside].kind)) }
@@ -96,6 +99,12 @@ test "cooked snap points join floors, walls, doors, ramps, gates and hatches of 
         assert std.f32.abs(at.0 - want.0) < 0.5f32 && std.f32.abs(at.1 - want.1) < 0.5f32
         assert std.f32.abs(at.2 - want.2) < 0.5f32 && std.f32.abs(p.yaw - yaw) < 0.5f32
     }
+    // A shut door or gate stops a player across its cooked box, which lies to one side of its hinge.
+    let in_door = Vec3.new(sw.structures[5].x - 97.0f32, sw.structures[5].y, sw.structures[5].z - sw.lift_of(kind_named("Door_Wood_SM_C")))
+    let in_gate = Vec3.new(sw.structures[12].x - 300.0f32, sw.structures[12].y, sw.structures[12].z - sw.lift_of(kind_named("Gate_Metal_C")))
+    assert sw.blocks_capsule(in_door, 10.0f32, 62.0f32) && sw.blocks_capsule(in_gate, 34.0f32, 62.0f32)
+    sw.structures[5].is_door_open = true
+    assert !sw.blocks_capsule(in_door, 10.0f32, 62.0f32)
     }
 }
 

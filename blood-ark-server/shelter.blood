@@ -32,12 +32,18 @@ pub fn ArkServer.shelter_blocked(srv: ArkServer, from: Vec3, delta: Vec3, radius
             || spec.category == STRUCT_CAT_CEILING || spec.category == STRUCT_CAT_DOORFRAME
             || (spec.category == STRUCT_CAT_DOOR && !s.is_door_open)
         if !solid { continue }
+        let center = Vec3.new(s.x, s.y, s.z)
+        let size = Vec3.new(spec.half_x, spec.half_y, spec.half_z)
+        if spec.category == STRUCT_CAT_DOOR && srv.structures.door_box(s, spec.class_name) is .Some((at, cooked)) {
+            center = at
+            size = cooked
+        }
         // Slab test in the piece's own frame.
-        let (ox, oy) = rotate_xy_yaw(from.x - s.x, from.y - s.y, -s.yaw)
+        let (ox, oy) = rotate_xy_yaw(from.x - center.x, from.y - center.y, -s.yaw)
         let (dx, dy) = rotate_xy_yaw(delta.x, delta.y, -s.yaw)
-        let origin = [ox, oy, from.z - s.z]
+        let origin = [ox, oy, from.z - center.z]
         let step = [dx, dy, delta.z]
-        let half = [spec.half_x + radius, spec.half_y + radius, spec.half_z + radius]
+        let half = [size.x + radius, size.y + radius, size.z + radius]
         let near = 0.0f32
         let far = 1.0f32
         let hit = true
