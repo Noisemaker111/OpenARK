@@ -114,7 +114,7 @@ priv fn chain_bool(chain: Vec<ChainLink>, prop: str, native: bool) -> bool {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if chain[c].pkg.name(p.name) == prop && p.tag is .Bool { value } { return value != 0u8 }
+            if chain[c].pkg.name_is(p.name, prop) && p.tag is .Bool { value } { return value != 0u8 }
         }
     }
     native
@@ -194,9 +194,8 @@ priv fn load_adjusters(roots: ArkMapRoots, package: str, mut out: Vec<(str, str,
 
 /// Reads the survivor's physics bodies and the global multipliers once.
 /// @derived ShooterGame/Content PrimalGameData_BP and Human_Male_TPV_Physics, read at first use
-pub fn ArkServer.load_armor_rules(mut srv: ArkServer) needs { std.sys.Fs } {
+pub fn ArkServer.load_armor_rules(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     if srv.armor.loaded { return }
-    let roots = srv.dino_registry.roots.clone()
     if roots.content_root.is_empty() { return }
     srv.armor.loaded = true
     let data = Vec.new<ChainLink>()

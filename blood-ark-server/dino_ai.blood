@@ -204,7 +204,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
     let (reach, melee) = first_attack(body)
     let (attacks, attack_count) = read_ai_attacks(body)
-    let poop_item = item_kind_for_package(package_of_class_path(chain_object(body, "PoopItemClass")))
+    let poop_item = roots.item_kind(package_of_class_path(chain_object(body, "PoopItemClass")))
     .Some(DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),

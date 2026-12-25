@@ -177,7 +177,7 @@ priv fn link_bool(chain: Vec<ChainLink>, prop: str, native: bool) -> bool {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if chain[c].pkg.name(p.name) != prop { continue }
+            if !chain[c].pkg.name_is(p.name, prop) { continue }
             if p.tag is .Bool { value } { return value != 0u8 }
         }
     }
@@ -194,7 +194,7 @@ priv fn harvest_number(v: blood_ark_core.PropertyValue) -> f32 {
 /// @derived UE4.5 tagged struct serialization
 priv fn member(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Option<blood_ark_core.PropertyValue> {
     for i in 0..props.props.len() {
-        if pkg.name(props.props[i].name) == name { return .Some(props.props[i].value.clone()) }
+        if pkg.name_is(props.props[i].name, name) { return .Some(props.props[i].value.clone()) }
     }
     .None
 }
@@ -372,7 +372,7 @@ priv fn load_weapon_tool(roots: ArkMapRoots, key: str, package: str) -> HarvestT
     for c in 0..links.len() {
         for i in 0..links[c].props.props.len() {
             let p = links[c].props.props[i]
-            if found || links[c].pkg.name(p.name) != "WeaponConfig" { continue }
+            if found || !links[c].pkg.name_is(p.name, "WeaponConfig") { continue }
             if p.value is .Struct { props } {
                 if member(links[c].pkg, props, "HarvestResourceMultiplier") is .Some(v) {
                     quantity = harvest_number(v)

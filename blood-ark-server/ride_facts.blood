@@ -37,7 +37,7 @@ priv fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> O
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
         if default_object_props(pkg, raw.view_of()) is .Some(props) {
             for i in 0..props.props.len() {
-                if pkg.name(props.props[i].name) != prop { continue }
+                if !pkg.name_is(props.props[i].name, prop) { continue }
                 if props.props[i].value is .Name { v } { return .Some(pkg.name(v)) }
             }
         }

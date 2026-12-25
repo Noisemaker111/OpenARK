@@ -98,11 +98,10 @@ pub fn ServerBpRuntime.format_events(rt: ServerBpRuntime) -> str {
 
 /// Loads the cooked Blueprints behind the live events for every species the server already knows.
 /// @derived ShooterGame/Content PrimalEarth/Dinos/*_Character_BP and Structures/StorageBox_TekGenerator
-pub fn ArkServer.load_bp_events(mut srv: ArkServer) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
+pub fn ArkServer.load_bp_events(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     if roots.content_root.is_empty() { return }
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
-        srv.load_damage_event(species, species_asset(species).bp_package)
+        srv.load_damage_event(roots, species, species_asset(species).bp_package)
     }
     if !srv.bp_runtime.events.tek_class.is_empty() { return }
     let .Some(path) = resolve_game_uasset_path(roots, TEK_GENERATOR_BLUEPRINT) else {
@@ -125,9 +124,8 @@ const TEK_GENERATOR_BLUEPRINT: str = "/Game/PrimalEarth/Structures/StorageBox_Te
 /// Walks a species' Blueprint parents and, when any of them overrides `BPAdjustDamage`, loads the
 /// whole chain so its hits run through it.
 /// @derived ShooterGame/Content Dinos/*_Character_BP parent chain: a BPAdjustDamage function export
-pub fn ArkServer.load_damage_event(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
+pub fn ArkServer.load_damage_event(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     if !srv.bp_runtime.events.checked.insert(species.to_u64()) { return }
-    let roots = srv.dino_registry.roots.clone()
     let chain = Vec.new<(str, Vec<u8>)>()
     let overrides = false
     let cur = package.clone()

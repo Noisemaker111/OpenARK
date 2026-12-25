@@ -94,10 +94,10 @@ priv fn chain_member(chain: Vec<ChainLink>, name: str, field: str) -> Option<(u6
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if chain[c].pkg.name(p.name) != name { continue }
+            if !chain[c].pkg.name_is(p.name, name) { continue }
             let .Struct { props } = p.value else { continue }
             for j in 0..props.props.len() {
-                if chain[c].pkg.name(props.props[j].name) == field { return .Some((c, props.props[j].value.clone())) }
+                if chain[c].pkg.name_is(props.props[j].name, field) { return .Some((c, props.props[j].value.clone())) }
             }
         }
     }
@@ -127,11 +127,11 @@ priv fn member_bool(chain: Vec<ChainLink>, name: str, field: str) -> bool {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if chain[c].pkg.name(p.name) != name { continue }
+            if !chain[c].pkg.name_is(p.name, name) { continue }
             let .Struct { props } = p.value else { continue }
             for j in 0..props.props.len() {
                 let f = props.props[j]
-                if chain[c].pkg.name(f.name) == field && f.tag is .Bool { value } { return value != 0u8 }
+                if chain[c].pkg.name_is(f.name, field) && f.tag is .Bool { value } { return value != 0u8 }
             }
         }
     }
@@ -175,7 +175,7 @@ fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if chain[c].pkg.name(p.name) != prop || !out.is_empty() { continue }
+            if !chain[c].pkg.name_is(p.name, prop) || !out.is_empty() { continue }
             if p.value is .Array { items } {
                 for k in 0..items.len() {
                     if items[k] is .Object { index } { out.push(import_package_path(chain[c].pkg, index)) }
@@ -243,7 +243,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     let base = Vec.new<ChainLink>()
     push_class_chain(roots, weapon_package, mut base)
     if base.is_empty() { return none }
-    let default_ammo = item_kind_for_package(chain_object(base, "WeaponAmmoItemTemplate"))
+    let default_ammo = roots.item_kind(chain_object(base, "WeaponAmmoItemTemplate"))
     let ammo = if ammo_kind == ITEM_NONE { default_ammo } else { ammo_kind }
     let cryo = weapon_kind == ITEM_CRYOPOD
     if ammo == ITEM_NONE && !cryo { return none }
@@ -381,9 +381,9 @@ pub fn turret_ammo_kinds(roots: ArkMapRoots, turret_package: str) -> Vec<u16> ne
     let turret = Vec.new<ChainLink>()
     push_class_chain(roots, turret_package, mut turret)
     let out = Vec.new<u16>()
-    out.push(item_kind_for_package(chain_object(turret, "AmmoItemTemplate")))
+    out.push(roots.item_kind(chain_object(turret, "AmmoItemTemplate")))
     let others = chain_packages(turret, "AlternateAmmoItemTemplates")
-    for k in 0..others.len() { out.push(item_kind_for_package(others[k].clone())) }
+    for k in 0..others.len() { out.push(roots.item_kind(others[k].clone())) }
     out
 }
 

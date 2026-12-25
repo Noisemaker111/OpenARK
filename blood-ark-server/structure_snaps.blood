@@ -78,7 +78,7 @@ priv struct Attachment {
 /// @derived UE4.5 FBoolProperty value kept in the property tag
 priv fn point_bool(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> bool {
     for j in 0..props.props.len() {
-        if pkg.name(props.props[j].name) == name && props.props[j].tag is .Bool { value } { return value != 0u8 }
+        if pkg.name_is(props.props[j].name, name) && props.props[j].tag is .Bool { value } { return value != 0u8 }
     }
     false
 }
@@ -157,7 +157,7 @@ priv fn socket_point(roots: ArkMapRoots, package: str, socket: str) -> Option<Ve
         let .Some(raw) = read_cooked_package(roots, cur) else { break }
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
         for i in 0..pkg.exports.len() {
-            if pkg.name(pkg.exports[i].object_name) != "StructureMesh" { continue }
+            if !pkg.name_is(pkg.exports[i].object_name, "StructureMesh") { continue }
             let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
             for j in 0..props.props.len() {
                 let name = pkg.name(props.props[j].name)
@@ -228,7 +228,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         read_point_rules(chain[c].pkg, props, points.len(), mut rules)
         let snap = read_snap(chain[c].pkg, props)
         for j in 0..props.props.len() {
-            if chain[c].pkg.name(props.props[j].name) != "StaticMeshSnapSocketName" { continue }
+            if !chain[c].pkg.name_is(props.props[j].name, "StaticMeshSnapSocketName") { continue }
             let .Name { v } = props.props[j].value else { continue }
             let socket = chain[c].pkg.name(v)
             if socket != "None" && socket_point(roots, package, socket) is .Some(at) { snap.at = at }

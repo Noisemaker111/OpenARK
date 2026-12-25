@@ -50,8 +50,7 @@ const OXYGEN_SHARE_PER_SECOND_BREATHING: f32 = 0.3f32
 const DROWN_SHARE_PER_SECOND: f32 = 0.08f32
 
 /// @derived ShooterGame/Content PlayerPawnTest_Male MaxFallSpeed, FallDamageMultiplier, WaterSubmergedDepthThreshold
-fn ArkServer.load_survivor_environment(mut srv: ArkServer) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
+fn ArkServer.load_survivor_environment(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     if roots.content_root.is_empty() { return }
     let pawn = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"
     let speed = read_cooked_class_f32(roots, pawn, "MaxFallSpeed")
@@ -64,13 +63,12 @@ fn ArkServer.load_survivor_environment(mut srv: ArkServer) needs { std.sys.Fs } 
     srv.environment.fall_damage_multiplier = multiplier ?? 0.0f32
     srv.environment.submerged_depth = depth ?? 0.0f32
     srv.load_stamina_rules()
-    srv.load_breathing_gear()
+    srv.load_breathing_gear(roots)
 }
 
 /// Diving gear is the worn gear with no armor rating; its buff says whether it holds air.
 /// @derived ShooterGame/Content Buff_SCUBA_Tank ValuesToAddPerSecond[3], DepleteInstigatorItemDurabilityPerSecond
-fn ArkServer.load_breathing_gear(mut srv: ArkServer) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
+fn ArkServer.load_breathing_gear(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     for kind in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
         let .Some(g) = cooked_gear(kind) else { continue }
         if g.slot >= 5u8 || g.armor > 0.0f32 { continue }

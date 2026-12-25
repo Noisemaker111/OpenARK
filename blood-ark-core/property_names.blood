@@ -1,0 +1,72 @@
+/// Name-table lookups a property parse makes for every tag, compared in place instead of copied.
+namespace blood_ark_core
+
+@derive(Copy)
+enum PropKind {
+    Bool, Byte, I8, I16, I32, I64, U16, U32, U64, F32, F64,
+    Name, Str, Object, Lazy, Asset, Delegate, Multicast, Struct, Array, Other
+}
+
+/// The property class a tag's type name stands for.
+/// @derived UE4.5 FPropertyTag::Type (UProperty class names in cooked name tables, PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
+fn prop_kind_of(ty: ArkStr) -> PropKind {
+    if ty.eq_ignore_ascii_case("BoolProperty") { return .Bool }
+    if ty.eq_ignore_ascii_case("ByteProperty") { return .Byte }
+    if ty.eq_ignore_ascii_case("Int8Property") { return .I8 }
+    if ty.eq_ignore_ascii_case("Int16Property") { return .I16 }
+    if ty.eq_ignore_ascii_case("IntProperty") { return .I32 }
+    if ty.eq_ignore_ascii_case("Int64Property") { return .I64 }
+    if ty.eq_ignore_ascii_case("UInt16Property") { return .U16 }
+    if ty.eq_ignore_ascii_case("UInt32Property") { return .U32 }
+    if ty.eq_ignore_ascii_case("UInt64Property") { return .U64 }
+    if ty.eq_ignore_ascii_case("FloatProperty") { return .F32 }
+    if ty.eq_ignore_ascii_case("DoubleProperty") { return .F64 }
+    if ty.eq_ignore_ascii_case("NameProperty") { return .Name }
+    if ty.eq_ignore_ascii_case("StrProperty") { return .Str }
+    if ty.eq_ignore_ascii_case("ObjectProperty")
+        || ty.eq_ignore_ascii_case("ClassProperty")
+        || ty.eq_ignore_ascii_case("WeakObjectProperty")
+        || ty.eq_ignore_ascii_case("InterfaceProperty") {
+        return .Object
+    }
+    if ty.eq_ignore_ascii_case("LazyObjectProperty") { return .Lazy }
+    if ty.eq_ignore_ascii_case("AssetObjectProperty") || ty.eq_ignore_ascii_case("AssetClassProperty") {
+        return .Asset
+    }
+    if ty.eq_ignore_ascii_case("DelegateProperty") { return .Delegate }
+    if ty.eq_ignore_ascii_case("MulticastDelegateProperty") { return .Multicast }
+    if ty.eq_ignore_ascii_case("StructProperty") { return .Struct }
+    if ty.eq_ignore_ascii_case("ArrayProperty") { return .Array }
+    .Other
+}
+
+/// Whether name-table entry `n` is `target`, ignoring case. False outside the table.
+/// @derived UE4.5 FName comparison ignores ASCII case
+fn entry_is(pkg: UassetPackage, n: NameRef, target: str) -> bool {
+    n.index >= 0i32 && n.index.to_u64() < pkg.names.len() && pkg.names[n.index.to_u64()].eq_ignore_ascii_case(target)
+}
+
+/// The property kind a type name stands for; `.None` outside the name table.
+/// @derived UE4.5 FPropertyTag::Type, an FName index into the package name table
+fn kind_at(pkg: UassetPackage, n: NameRef) -> Option<PropKind> {
+    if n.index < 0i32 || n.index.to_u64() >= pkg.names.len() { return .None }
+    .Some(prop_kind_of(pkg.names[n.index.to_u64()]))
+}
+
+/// `pkg.name(n) == target`, compared in place: a content load asks this for every property it passes.
+/// @derived UE4.5 FName::ToString: table text, then `_<Number - 1>` for a numbered name
+pub fn UassetPackage.name_is(pkg: UassetPackage, n: NameRef, target: str) -> bool {
+    if n.instance <= 0i32 && n.index >= 0i32 && n.index.to_u64() < pkg.names.len() {
+        if pkg.names[n.index.to_u64()] is .Narrow { bytes } {
+            let len = target.len()
+            let plain = for i in 0..len {
+                let t = target.byte(i)
+                // Latin-1 names widen to UTF-8, so only an ASCII target compares byte for byte.
+                if t == 0u8 || t >= 0x80u8 { break false }
+                if i >= bytes.len() || bytes[i] != t { return false }
+            } else { true }
+            if plain { return bytes.len() == len || bytes[len] == 0u8 }
+        }
+    }
+    pkg.name(n) == target
+}

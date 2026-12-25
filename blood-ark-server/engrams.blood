@@ -267,10 +267,10 @@ fn class_defaults(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Vec<Coo
 
 /// Which catalog item an engram entry unlocks.
 /// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/Engrams cooked UPrimalEngramEntry::BluePrintEntry
-priv fn entry_item_kind(pk: Packages, values: Vec<CookedProp>) -> u16 {
+priv fn entry_item_kind(roots: ArkMapRoots, pk: Packages, values: Vec<CookedProp>) -> u16 {
     for i in 0..values.len() {
         if values[i].name == "BluePrintEntry" {
-            if values[i].prop.value is .Object { index } { return item_kind_for_package(object_package(pk, values[i].file, index)) }
+            if values[i].prop.value is .Object { index } { return roots.item_kind(object_package(pk, values[i].file, index)) }
         }
     }
     ITEM_NONE
@@ -304,12 +304,12 @@ priv fn read_requirement_sets(mut pk: Packages, roots: ArkMapRoots, v: CookedPro
             if items[i] is .Struct { props } {
                 let members = Vec.new<u16>()
                 for j in 0..props.props.len() {
-                    if pk.files[v.file].pkg.name(props.props[j].name) != "EngramEntries" { continue }
+                    if !pk.files[v.file].pkg.name_is(props.props[j].name, "EngramEntries") { continue }
                     if props.props[j].value is .Array { items: entries } {
                         for k in 0..entries.len() {
                             if entries[k] is .Object { index } {
                                 let values = class_defaults(mut pk, roots, ClassRef { file: v.file, index })
-                                members.push(entry_item_kind(pk, values))
+                                members.push(entry_item_kind(roots, pk, values))
                             }
                         }
                     }
@@ -340,7 +340,7 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
             if game_data[i].prop.value is .Struct { props } {
                 let owner = game_data[i].file
                 for j in 0..props.props.len() {
-                    if pk.files[owner].pkg.name(props.props[j].name) != "ExperiencePointsForLevel" { continue }
+                    if !pk.files[owner].pkg.name_is(props.props[j].name, "ExperiencePointsForLevel") { continue }
                     if props.props[j].value is .Array { items } {
                         for k in 0..items.len() { book.level_xp.push(cooked_f32(items[k]) ?? 0.0f32) }
                     }
@@ -356,7 +356,7 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
     }
     for i in 0..classes.len() {
         let values = class_defaults(mut pk, roots, ClassRef { file: classes[i].file, index: classes[i].index })
-        let kind = entry_item_kind(pk, values)
+        let kind = entry_item_kind(roots, pk, values)
         if kind == ITEM_NONE || book.index_of(kind).is_some() { continue }
         let entry = read_engram(mut pk, roots, values, kind)
         book.entries.push(move entry)
@@ -381,7 +381,7 @@ pub fn load_named_teams(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs } {
                 let team = ""
                 if items[k] is .Struct { props } {
                     for j in 0..props.props.len() {
-                        if pk.files[owner].pkg.name(props.props[j].name) != "TeamName" { continue }
+                        if !pk.files[owner].pkg.name_is(props.props[j].name, "TeamName") { continue }
                         if props.props[j].value is .Name { v } { team = pk.files[owner].pkg.name(v) }
                     }
                 }

@@ -115,8 +115,12 @@ pub fn ascii_lower_byte(b: u8) -> u8 {
 }
 
 pub fn ascii_lower_str(s: str) -> str {
+    let same = 0u64
+    while same < s.len() && ascii_lower_byte(s.byte(same)) == s.byte(same) { same += 1u64 }
+    if same == s.len() { return s.clone() }
     let out = std.bytes.Bytes.with_capacity(s.len())
-    for i in 0..s.len() {
+    out.push_str(s[0u64..same])
+    for i in same..s.len() {
         out.push_byte(ascii_lower_byte(s.byte(i)))
     }
     out.to_str() catch { std.Malformed { .. } => s.clone() }

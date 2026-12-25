@@ -106,7 +106,7 @@ pub fn Climate.temperature_at(c: Climate, at: Vec3, day_secs: f32) -> f32 {
 /// @derived UE4.5 cooked export property by name
 fn prop_named(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Option<blood_ark_core.PropertyValue> {
     for i in 0..props.props.len() {
-        if pkg.name(props.props[i].name) == name { return .Some(props.props[i].value.clone()) }
+        if pkg.name_is(props.props[i].name, name) { return .Some(props.props[i].value.clone()) }
     }
     .None
 }

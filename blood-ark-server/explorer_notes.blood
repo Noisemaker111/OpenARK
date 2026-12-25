@@ -91,7 +91,7 @@ priv fn load_note_buff(roots: ArkMapRoots, package: str) -> Option<NoteBuff> nee
 /// @derived cooked FExplorerNoteEntry bDontRequireProximityToChest, bPreventXPBuff
 priv fn entry_flag(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> bool {
     for i in 0..props.props.len() {
-        if pkg.name(props.props[i].name) != name { continue }
+        if !pkg.name_is(props.props[i].name, name) { continue }
         if props.props[i].tag is .Bool { value } { return value != 0u8 }
     }
     false
@@ -117,7 +117,7 @@ priv fn read_chests(roots: ArkMapRoots, path: str, mut out: Vec<ExplorerChest>) 
         let .Some(body) = cooked_export_props(pkg, raw.view_of(), (root - 1i32).to_u64()) else { continue }
         let at: Option<Vec3> = .None
         for k in 0..body.props.len() {
-            if pkg.name(body.props[k].name) == "RelativeLocation" { at = cooked_vec3(body.props[k].value.clone()) }
+            if pkg.name_is(body.props[k].name, "RelativeLocation") { at = cooked_vec3(body.props[k].value.clone()) }
         }
         let .Some(spot) = at else { continue }
         let class_package = import_package_path(pkg, pkg.exports[i].class_index)

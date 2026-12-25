@@ -42,7 +42,7 @@ priv fn cooked_object_names(roots: ArkMapRoots, package_path: str, prop: str) ->
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
         if default_object_props(pkg, raw.view_of()) is .Some(props) {
             for i in 0..props.props.len() {
-                if pkg.name(props.props[i].name) != prop { continue }
+                if !pkg.name_is(props.props[i].name, prop) { continue }
                 if props.props[i].value is .Array { items } {
                     for k in 0..items.len() {
                         if items[k] is .Object { index } { out.push(import_object_name(pkg, index)) }

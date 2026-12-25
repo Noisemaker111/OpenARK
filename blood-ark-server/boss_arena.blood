@@ -153,8 +153,7 @@ priv fn point_of(pkg: blood_ark_core.UassetPackage, raw: [u8], props: blood_ark_
 /// Reads The Island's terminals, tributes and arenas. Every tribute's boss species loads here, so a
 /// tick never reads a file.
 /// @derived TheIsland.umap PrimalWorldSettings InventoryComponentAppends, BossArenaManager_* PlayerTeleportPos, BossSpawnPos
-pub fn ArkServer.load_boss_world(mut srv: ArkServer) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
+pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     if roots.content_root.is_empty() { return }
     let file = "${roots.content_root}/Maps/TheIslandSubMaps/TheIsland.umap"
     let opened: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(file)?) } catch { std.sys.IoError { .. } => .None }
@@ -180,7 +179,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer) needs { std.sys.Fs } {
     for i in 0..pkg.exports.len() {
         let class = pkg.class_of(pkg.exports[i])
         if class.starts_with("BossArenaManager_") {
-            srv.read_boss_arena(mut world, pkg, raw.view_of(), i, class.clone())
+            srv.read_boss_arena(roots, mut world, pkg, raw.view_of(), i, class.clone())
         }
         if !class.starts_with("TributeTerminal_") { continue }
         let .Some(c) = export_under(pkg, i + 1u64, "PrimalInventoryBP_") else { continue }
@@ -198,18 +197,18 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer) needs { std.sys.Fs } {
     world.specials = std.mem.replace(mut srv.bosses.specials, BossAttacks.new())
     srv.bosses = move world
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
-        srv.note_boss_barred(species, package_of_class_path(species_asset(species).bp_package))
+        srv.note_boss_barred(roots, species, package_of_class_path(species_asset(species).bp_package))
     }
 }
 
 /// @derived TheIsland.umap BossArenaManager_* and its cooked class defaults
-priv fn ArkServer.read_boss_arena(mut srv: ArkServer, mut world: BossWorld, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, class: str) needs { std.sys.Fs } {
+priv fn ArkServer.read_boss_arena(mut srv: ArkServer, roots: ArkMapRoots, mut world: BossWorld, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, class: str) needs { std.sys.Fs } {
     let .Some(props) = cooked_export_props(pkg, raw, i) else { return }
     let .Some(player_spawn) = point_of(pkg, raw, props, "PlayerTeleportPos") else { return }
     let .Some(boss_spawn) = point_of(pkg, raw, props, "BossSpawnPos") else { return }
     let package = import_package_path(pkg, pkg.exports[i].class_index)
     let chain = Vec.new<ChainLink>()
-    push_class_chain(srv.dino_registry.roots.clone(), package, mut chain)
+    push_class_chain(roots, package, mut chain)
     let offset = match chain_value(chain, "ReturnTeleportPosOffset", 0i32) { .Some((_, v)) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
     world.arenas.push(BossArena {
         manager: class.clone(), player_spawn, boss_spawn,
@@ -225,12 +224,12 @@ priv fn ArkServer.read_boss_arena(mut srv: ArkServer, mut world: BossWorld, pkg:
 }
 
 /// @derived cooked boss DeathGiveEngramClasses, DeathGiveItemClasses
-priv fn reward_kinds(chain: Vec<ChainLink>, prop: str) -> Vec<u16> {
+priv fn reward_kinds(roots: ArkMapRoots, chain: Vec<ChainLink>, prop: str) -> Vec<u16> {
     let out = Vec.new<u16>()
     let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return out }
     let refs = object_refs_of(.Some(v))
     for i in 0..refs.len() {
-        let kind = item_kind_for_class_path(cooked_class_path(chain[c].pkg, refs[i]))
+        let kind = roots.item_kind_of_class(cooked_class_path(chain[c].pkg, refs[i]))
         if kind != ITEM_NONE { out.push(kind) }
     }
     out
@@ -238,12 +237,12 @@ priv fn reward_kinds(chain: Vec<ChainLink>, prop: str) -> Vec<u16> {
 
 /// @derived cooked PrimalItem_BossTribute* and its BossTeleporter buff defaults
 priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, roots: ArkMapRoots, item: str) needs { std.sys.Fs } {
-    let kind = item_kind_for_class_path(item.clone())
+    let kind = roots.item_kind_of_class(item.clone())
     if kind == ITEM_NONE { return }
     let chain = Vec.new<ChainLink>()
-    push_class_chain(roots.clone(), package_of_class_path(item.clone()), mut chain)
+    push_class_chain(roots, package_of_class_path(item.clone()), mut chain)
     let gate = Vec.new<ChainLink>()
-    push_class_chain(roots.clone(), chain_object(chain, "CraftingActorToSpawn"), mut gate)
+    push_class_chain(roots, chain_object(chain, "CraftingActorToSpawn"), mut gate)
     let boss_package = chain_object(gate, "OverrideBossClass")
     let manager = chain_object(chain, "BossArenaManagerClass")
     if boss_package.is_empty() || manager.is_empty() { return }
@@ -252,14 +251,14 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
     } else { world.arenas.len() }
     if arena >= world.arenas.len() { return }
     let boss = Vec.new<ChainLink>()
-    push_class_chain(roots.clone(), boss_package.clone(), mut boss)
+    push_class_chain(roots, boss_package.clone(), mut boss)
     let stem_at = for i in 0..boss_package.len() {
         if boss_package.byte(boss_package.len() - 1u64 - i) == 47u8 { break boss_package.len() - i }
     } else { 0u64 }
     let class_name = "${boss_package[stem_at..boss_package.len()]}_C"
     // The gate names the exact package, so the content tree need not be searched for the class.
     if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move boss_package) }
-    let .Some(species) = srv.ensure_dino_species(class_name) else { return }
+    let .Some(species) = srv.dino_species_from(roots, class_name) else { return }
     world.tributes.push(BossTribute {
         kind,
         craft_level: chain_int(chain, "CraftingMinLevelRequirement", 0i32),
@@ -270,8 +269,8 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
         max_players: chain_int(gate, "MaxPlayerTeleports", 0i32).to_u32().to_u64(),
         max_dinos: chain_int(gate, "MaxDinoTeleports", 0i32).to_u32().to_u64(),
         countdown_secs: chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32),
-        reward_engrams: reward_kinds(boss, "DeathGiveEngramClasses"),
-        reward_items: reward_kinds(boss, "DeathGiveItemClasses"),
+        reward_engrams: reward_kinds(roots, boss, "DeathGiveEngramClasses"),
+        reward_items: reward_kinds(roots, boss, "DeathGiveItemClasses"),
     })
     let path = item_spec(kind).blueprint_path
     let entry = srv.guid_cache.register_static_path(path.clone(), Guid.zero())
@@ -380,18 +379,13 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
 
 /// Remembers a species whose Blueprint descends from the class a teleporter refuses.
 /// @derived cooked BossTeleporter PreventTeleportingDinoClasses (Dino_Character_BP_NoBossArena)
-pub fn ArkServer.note_boss_barred(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
-    let cur = package.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        if cur.ends_with("/Dino_Character_BP_NoBossArena") {
+pub fn ArkServer.note_boss_barred(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let line = cooked_class_ancestry(roots, package)
+    for i in 0..line.len() {
+        if line[i].ends_with("/dino_character_bp_nobossarena") {
             srv.bosses.barred.push(species)
             return
         }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
-        cur = parent_blueprint_package(pkg)
     }
 }
 

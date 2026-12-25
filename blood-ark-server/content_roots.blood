@@ -11,6 +11,9 @@ pub struct ArkMapRoots {
     pub submaps_dirs: Vec<str>
     /// Classes already read by `ArkMapRoots.with_classes`, by package path; empty means every read goes to disk.
     pub classes: Map<str, CookedClass>
+    /// Catalog items by lowercased package path and class path, and by class name; filled with `classes`.
+    pub item_kinds: Map<str, u16>
+    pub item_classes: Map<str, u16>
 }
 
 /// One cooked Blueprint class: its package tables, its class defaults and its parent package.
@@ -30,6 +33,8 @@ pub fn ArkMapRoots.empty() -> ArkMapRoots {
         seekfree_root: "",
         submaps_dirs: Vec.new<str>(),
         classes: Map.new<str, CookedClass>(),
+        item_kinds: Map.new<str, u16>(),
+        item_classes: Map.new<str, u16>(),
     }
 }
 
@@ -47,7 +52,18 @@ priv fn read_cooked_class(roots: ArkMapRoots, package_path: str) -> Option<Cooke
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 fn ArkMapRoots.with_classes(roots: ArkMapRoots) -> ArkMapRoots needs { std.sys.Fs } {
     let out = roots.clone()
-    for k in 1u16..=MAX_ITEM_KIND { out.add_class(package_of_class_path(item_spec(k).blueprint_path)) }
+    for k in 1u16..=MAX_ITEM_KIND {
+        let path = item_spec(k).blueprint_path
+        let package = package_of_class_path(path)
+        out.add_class(package)
+        let low = ascii_lower_str(path)
+        // The lowest kind wins a path two catalog rows share, as in `item_kind_for_package`.
+        for key in [ascii_lower_str(package), low.clone()] {
+            if !key.is_empty() && !out.item_kinds.contains(key) { out.item_kinds.insert(key.clone(), k) }
+        }
+        let class = after_last_dot(low)
+        if !class.is_empty() && !out.item_classes.contains(class) { out.item_classes.insert(move class, k) }
+    }
     for k in STRUCT_NONE..=MAX_STRUCT_KIND { out.add_class(package_of_class_path(structure_spec(k).blueprint_path)) }
     for s in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { out.add_class(package_of_class_path(species_asset(s).bp_package)) }
     out
@@ -63,6 +79,30 @@ fn ArkMapRoots.add_class(mut roots: ArkMapRoots, package_path: str) needs { std.
         roots.classes.insert(move cur, move class)
         cur = move parent
     }
+}
+
+/// What follows the last dot of a class path.
+/// @derived UE4.5 FObjectPropertyBase class path `<package>.<class>`
+priv fn after_last_dot(path: str) -> str {
+    for i in 0u64..path.len() {
+        let at = path.len() - i
+        if path.byte(at - 1u64) == 46u8 { return path[at..path.len()].clone() }
+    }
+    path.clone()
+}
+
+/// `item_kind_for_package` through the index of a content load.
+/// @derived UE4.5 FName comparison ignores ASCII case
+fn ArkMapRoots.item_kind(roots: ArkMapRoots, package_path: str) -> u16 {
+    if roots.item_kinds.is_empty() || package_path.is_empty() { return item_kind_for_package(package_path) }
+    roots.item_kinds.lookup(ascii_lower_str(package_path)) ?? ITEM_NONE
+}
+
+/// `item_kind_for_class_path` through the index of a content load.
+/// @derived UE4.5 FName comparison ignores ASCII case
+fn ArkMapRoots.item_kind_of_class(roots: ArkMapRoots, path: str) -> u16 {
+    if roots.item_classes.is_empty() { return item_kind_for_class_path(path) }
+    roots.item_classes.lookup(ascii_lower_str(after_last_dot(path))) ?? ITEM_NONE
 }
 
 /// Visits the class defaults of `package_path` and every parent, most derived first, until `visit`

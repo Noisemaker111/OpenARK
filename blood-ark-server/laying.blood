@@ -55,14 +55,14 @@ priv fn load_lay_facts_of(roots: ArkMapRoots, package: str) -> Option<LayFacts> 
         let weights = chain_value(dino, "EggWeightsToSpawn", 0i32)
         for k in 0..items.len() {
             let .Object { index } = items[k] else { continue }
-            let kind = item_kind_for_package(import_package_path(dino[c].pkg, index))
+            let kind = roots.item_kind(import_package_path(dino[c].pkg, index))
             if kind == ITEM_NONE { continue }
             let weight = 1.0f32
             if weights is .Some((_, .Array { items: w })) && k < w.len() { weight = cooked_f32(w[k]) ?? 1.0f32 }
             eggs.push((kind, weight, dropped_life_secs(roots, kind)))
         }
     }
-    let poop_alt = item_kind_for_package(package_of_class_path(chain_object(dino, "PoopAltItemClass")))
+    let poop_alt = roots.item_kind(package_of_class_path(chain_object(dino, "PoopAltItemClass")))
     let tank = status_chain(roots, package)
     let dung_min = chain_f32(tank, "PoopItemMinFoodConsumptionInterval", 0i32, 0.0f32)
     .Some(LayFacts {

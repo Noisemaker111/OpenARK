@@ -158,17 +158,30 @@ priv fn cooked_species_stats(roots: ArkMapRoots, species_id: u16, class_name: st
 /// when the content has no readable Blueprint for it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, UPrimalGameData class defaults by class name
 pub fn ArkServer.ensure_dino_species(mut srv: ArkServer, class_name: str) -> Option<u16> needs { std.sys.Fs } {
+    if srv.known_dino(class_name) is .Some(id) { return .Some(id) }
+    let roots = srv.dino_registry.roots.clone()
+    if srv.dino_registry.package_of(class_name.clone()) is .Some(package) { roots.add_class(package) }
+    srv.dino_species_from(roots, class_name)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData class defaults by class name
+priv fn ArkServer.known_dino(srv: ArkServer, class_name: str) -> Option<u16> {
     for i in 0..srv.species_stats.entries.len() {
         if srv.species_stats.entries[i].species_id != SPECIES_PLAYER && srv.species_stats.entries[i].class_name == class_name {
             return .Some(srv.species_stats.entries[i].species_id)
         }
     }
+    .None
+}
+
+/// `ensure_dino_species` with the classes a content load has already read.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, UPrimalGameData class defaults by class name
+fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_name: str) -> Option<u16> needs { std.sys.Fs } {
+    if srv.known_dino(class_name) is .Some(id) { return .Some(id) }
     let .Some(package) = srv.dino_registry.package_of(class_name.clone()) else {
         srv.not_1to1("dino-class:$class_name", "no cooked Blueprint; the dino stays in the save and is not spawned")
         return .None
     }
-    let roots = srv.dino_registry.roots.clone()
-    roots.add_class(package)
     let species_id = DINO_SPECIES_LAST + 1u16 + srv.dino_registry.species.len().to_u32().to_u16()
     let rules = load_dino_rules(roots, package.clone(), srv.dino_registry.food)
     let ai = load_dino_ai(roots, package.clone(), srv.dino_registry.teams)
@@ -192,13 +205,13 @@ pub fn ArkServer.ensure_dino_species(mut srv: ArkServer, class_name: str) -> Opt
     srv.stock_guids.add_dino(mut srv.guid_cache, species_id, asset.bp_package, asset.class_name, srv.dino_registry.species[srv.dino_registry.species.len() - 1u64].inventory_package.clone(), asset.inventory_class)
 
     srv.species_stats.entries.push(row)
-    srv.load_wild_team(species_id, package.clone())
-    srv.load_damage_event(species_id, package.clone())
+    srv.load_wild_team(roots, species_id, package.clone())
+    srv.load_damage_event(roots, species_id, package.clone())
     srv.load_breeding_facts(roots, species_id, package.clone())
     srv.load_lay_facts(roots, species_id, package.clone())
-    srv.note_boss_barred(species_id, package.clone())
+    srv.note_boss_barred(roots, species_id, package.clone())
     srv.load_attack_states(species_id, ai)
-    srv.load_death_loot(species_id, package.clone())
+    srv.load_death_loot(roots, species_id, package.clone())
     if read_cooked_class_bool(roots, package.clone(), "bIsFlyerDino") ?? false { srv.species_stats.flyers.push(species_id) }
     if read_cooked_class_bool(roots, package.clone(), "bIsWaterDino") ?? false { srv.species_stats.swimmers.push(species_id) }
 

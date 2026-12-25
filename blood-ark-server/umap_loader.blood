@@ -1215,14 +1215,13 @@ pub fn resolve_ark_map_roots_for_map(map_dir: str, map_name: str) -> ArkMapRoots
         }
     }
 
-    ArkMapRoots {
-        map_name: desc.canonical_name,
-        ue_pkg_prefix: move resolved_pkg_prefix,
-        content_root: move content_root,
-        seekfree_root: move seekfree_root,
-        submaps_dirs: move submaps_dirs,
-        classes: Map.new<str, CookedClass>(),
-    }
+    let out = ArkMapRoots.empty()
+    out.map_name = desc.canonical_name
+    out.ue_pkg_prefix = move resolved_pkg_prefix
+    out.content_root = move content_root
+    out.seekfree_root = move seekfree_root
+    out.submaps_dirs = move submaps_dirs
+    out
 }
 
 /// Cached local-space collision triangles decoded from one unique `UStaticMesh` (`UBodySetup`).

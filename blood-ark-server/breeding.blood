@@ -70,7 +70,7 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
     let .Object { index } = items[0] else { return .None }
     let egg = Vec.new<ChainLink>()
     let egg_package = import_package_path(dino[c].pkg, index)
-    facts.egg_item = item_kind_for_package(egg_package.clone())
+    facts.egg_item = roots.item_kind(egg_package.clone())
     push_class_chain(roots, egg_package, mut egg)
     // Stock spends the egg's 100 durability to hatch it.
     let spend = chain_f32(egg, "EggLoseDurabilityPerSecond", 0i32, 1.0f32) * chain_f32(egg, "ExtraEggLoseDurabilityPerSecondMultiplier", 0i32, 1.0f32)

@@ -56,7 +56,7 @@ priv fn read_cooked_class_f32_at(roots: ArkMapRoots, package_path: str, prop: st
         if default_object_props(pkg, raw.view_of()) is .Some(props) {
             for i in 0..props.props.len() {
                 let p = props.props[i]
-                if p.array_index == index && pkg.name(p.name) == prop { return cooked_f32(p.value) }
+                if p.array_index == index && pkg.name_is(p.name, prop) { return cooked_f32(p.value) }
             }
         }
         cur = parent_blueprint_package(pkg)

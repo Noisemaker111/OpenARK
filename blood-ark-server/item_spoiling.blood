@@ -62,7 +62,7 @@ pub fn load_spoil_book(roots: ArkMapRoots) -> SpoilBook needs { std.sys.Fs } {
     for k in 1u16..=MAX_ITEM_KIND {
         let package = package_of_class_path(item_spec(k).blueprint_path)
         let into_path = read_cooked_class_reference(roots, package, "SpoilingItem")
-        let into = if into_path.is_empty() { ITEM_NONE } else { item_kind_for_package(into_path) }
+        let into = if into_path.is_empty() { ITEM_NONE } else { roots.item_kind(into_path) }
         let seconds = read_cooked_class_f32(roots, package, "SpoilingTime") ?? 0.0f32
         // A product the catalog lacks would silently destroy food, so such a stack is kept instead.
         let unported = !into_path.is_empty() && into == ITEM_NONE

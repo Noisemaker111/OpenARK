@@ -204,8 +204,7 @@ pub struct PlayerLevelRules {
 const PLAYER_STATUS_BLUEPRINT: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
 
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP AmountMaxGainedPerLevelUpValue, CanLevelUpValue
-pub fn ArkServer.load_player_level_rules(mut srv: ArkServer) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
+pub fn ArkServer.load_player_level_rules(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     if roots.content_root.is_empty() { return }
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, PLAYER_STATUS_BLUEPRINT, mut chain)

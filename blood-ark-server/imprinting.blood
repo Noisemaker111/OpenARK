@@ -56,7 +56,7 @@ pub fn load_cuddle_foods(roots: ArkMapRoots) -> Vec<u16> needs { std.sys.Fs } {
     let .Some((c, .Array { items })) = chain_value(chain, "GlobalCuddleFoodList", 0i32) else { return out }
     for i in 0..items.len() {
         let .Object { index } = items[i] else { continue }
-        let kind = item_kind_for_package(import_package_path(chain[c].pkg, index))
+        let kind = roots.item_kind(import_package_path(chain[c].pkg, index))
         if kind != ITEM_NONE { out.push(kind) }
     }
     out

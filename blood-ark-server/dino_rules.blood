@@ -150,7 +150,7 @@ fn chain_value(chain: Vec<ChainLink>, prop: str, index: i32) -> Option<(u64, blo
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if p.array_index == index && chain[c].pkg.name(p.name) == prop { return .Some((c, p.value.clone())) }
+            if p.array_index == index && chain[c].pkg.name_is(p.name, prop) { return .Some((c, p.value.clone())) }
         }
     }
     .None

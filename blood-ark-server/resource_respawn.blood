@@ -91,7 +91,7 @@ fn harvest_class_of(roots: ArkMapRoots, names: Vec<str>) -> str needs { std.sys.
         if names.len() > 2u64 && (outer <= 0i32 || pk.files[0].pkg.name(pk.files[0].pkg.exports[(outer - 1i32).to_u64()].object_name) != names[1]) { continue }
         let .Some(props) = export_props(pk, 0u64, i) else { continue }
         for p in 0..props.props.len() {
-            if pk.files[0].pkg.name(props.props[p].name) != "AttachedComponentClass" { continue }
+            if !pk.files[0].pkg.name_is(props.props[p].name, "AttachedComponentClass") { continue }
             if props.props[p].value is .Object { index } { return object_package(pk, 0u64, index) }
         }
     }

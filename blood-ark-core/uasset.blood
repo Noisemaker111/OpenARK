@@ -81,7 +81,7 @@ pub fn ArkStr.from_str(s: str) -> ArkStr {
     .Wide { units: move units }
 }
 
-priv fn ascii_lower_byte(b: u8) -> u8 {
+fn ascii_lower_byte(b: u8) -> u8 {
     if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
 }
 
@@ -93,7 +93,9 @@ pub fn ArkStr.eq_ignore_ascii_case(s: ArkStr, target: str) -> bool {
                 return false
             }
             for i in 0..target.len() {
-                if ascii_lower_byte(bytes[i]) != ascii_lower_byte(target.byte(i)) {
+                let a = bytes[i]
+                let b = target.byte(i)
+                if a != b && ascii_lower_byte(a) != ascii_lower_byte(b) {
                     return false
                 }
             }
@@ -121,8 +123,12 @@ pub fn ArkStr.to_string_lossy(s: ArkStr) -> str {
     match s {
         .Empty => ""
         .Narrow { bytes } => {
+            // Nearly every name is plain ASCII up to its NUL: copy it whole.
+            let plain = 0u64
+            while plain < bytes.len() && bytes[plain] != 0u8 && bytes[plain] < 0x80u8 { plain += 1u64 }
             let out = std.bytes.Bytes.with_capacity(bytes.len())
-            for i in 0..bytes.len() {
+            out.push_bytes(bytes[0u64..plain])
+            for i in plain..bytes.len() {
                 let c = bytes[i]
                 if c == 0u8 {
                     break
@@ -266,12 +272,10 @@ priv fn BinReader.name(mut r: BinReader, data: [u8]) -> NameRef fails { UassetEr
 
 priv fn BinReader.bytes(mut r: BinReader, data: [u8], n: u64) -> Vec<u8> fails { UassetError } {
     r.ensure(n)?
-    let out = Vec.with_capacity<u8>(n)
-    for i in 0..n {
-        out.push(data[r.pos + i])
-    }
+    let out = std.bytes.Bytes.with_capacity(n)
+    out.push_bytes(data[r.pos..r.pos + n])
     r.pos += n
-    out
+    std.bytes.Bytes.into_vec(move out)
 }
 
 priv fn BinReader.count(mut r: BinReader, data: [u8]) -> u64 fails { UassetError } {
@@ -1432,43 +1436,6 @@ pub struct BodyCheck {
     pub first_diff: Option<u64>
 }
 
-@derive(Copy)
-priv enum PropKind {
-    Bool, Byte, I8, I16, I32, I64, U16, U32, U64, F32, F64,
-    Name, Str, Object, Lazy, Asset, Delegate, Multicast, Struct, Array, Other
-}
-
-priv fn prop_kind_of(ty: ArkStr) -> PropKind {
-    if ty.eq_ignore_ascii_case("BoolProperty") { return .Bool }
-    if ty.eq_ignore_ascii_case("ByteProperty") { return .Byte }
-    if ty.eq_ignore_ascii_case("Int8Property") { return .I8 }
-    if ty.eq_ignore_ascii_case("Int16Property") { return .I16 }
-    if ty.eq_ignore_ascii_case("IntProperty") { return .I32 }
-    if ty.eq_ignore_ascii_case("Int64Property") { return .I64 }
-    if ty.eq_ignore_ascii_case("UInt16Property") { return .U16 }
-    if ty.eq_ignore_ascii_case("UInt32Property") { return .U32 }
-    if ty.eq_ignore_ascii_case("UInt64Property") { return .U64 }
-    if ty.eq_ignore_ascii_case("FloatProperty") { return .F32 }
-    if ty.eq_ignore_ascii_case("DoubleProperty") { return .F64 }
-    if ty.eq_ignore_ascii_case("NameProperty") { return .Name }
-    if ty.eq_ignore_ascii_case("StrProperty") { return .Str }
-    if ty.eq_ignore_ascii_case("ObjectProperty")
-        || ty.eq_ignore_ascii_case("ClassProperty")
-        || ty.eq_ignore_ascii_case("WeakObjectProperty")
-        || ty.eq_ignore_ascii_case("InterfaceProperty") {
-        return .Object
-    }
-    if ty.eq_ignore_ascii_case("LazyObjectProperty") { return .Lazy }
-    if ty.eq_ignore_ascii_case("AssetObjectProperty") || ty.eq_ignore_ascii_case("AssetClassProperty") {
-        return .Asset
-    }
-    if ty.eq_ignore_ascii_case("DelegateProperty") { return .Delegate }
-    if ty.eq_ignore_ascii_case("MulticastDelegateProperty") { return .Multicast }
-    if ty.eq_ignore_ascii_case("StructProperty") { return .Struct }
-    if ty.eq_ignore_ascii_case("ArrayProperty") { return .Array }
-    .Other
-}
-
 priv fn is_binary_struct(name: ArkStr, byte_len: u64) -> bool {
     if byte_len == 4u64 && (name.eq_ignore_ascii_case("Color") || name.eq_ignore_ascii_case("PackedNormal")) {
         return true
@@ -1498,21 +1465,9 @@ priv fn is_binary_struct(name: ArkStr, byte_len: u64) -> bool {
     false
 }
 
-priv fn pkg_name_entry(pkg: UassetPackage, n: NameRef) -> Option<ArkStr> {
-    if n.index >= 0i32 && n.index.to_u64() < pkg.names.len() {
-        .Some(pkg.names[n.index.to_u64()].clone())
-    } else {
-        .None
-    }
-}
-
 /// `FLinkerLoad`'s rule: any name whose text is `"None"` (case-insensitive) ends the stream.
 pub fn UassetPackage.is_none_name(pkg: UassetPackage, n: NameRef) -> bool {
-    if pkg_name_entry(pkg, n) is .Some(s) {
-        s.eq_ignore_ascii_case("None")
-    } else {
-        false
-    }
+    entry_is(pkg, n, "None")
 }
 
 priv fn decode_item(pkg: UassetPackage, kind: PropKind, mut r: BinReader, data: [u8]) -> PropertyValue fails { UassetError } {
@@ -1552,10 +1507,7 @@ priv fn decode_item(pkg: UassetPackage, kind: PropKind, mut r: BinReader, data: 
 }
 
 priv fn decode_array_value(pkg: UassetPackage, inner: NameRef, raw: [u8]) -> Option<PropertyValue> {
-    let inner_str = match pkg_name_entry(pkg, inner) {
-        .Some(s) => s
-        .None => return .None
-    }
+    let .Some(kind) = kind_at(pkg, inner) else { return .None }
     let r = BinReader.new(raw.len())
     let count = try { r.count(raw)? } catch { UassetError { .. } => return .None }
     let payload_len = raw.len() - 4u64
@@ -1565,7 +1517,6 @@ priv fn decode_array_value(pkg: UassetPackage, inner: NameRef, raw: [u8]) -> Opt
         }
         return .None
     }
-    let kind = prop_kind_of(inner_str)
     match kind {
         .Bool => {
             if payload_len != count {
@@ -1643,11 +1594,7 @@ priv fn decode_array_value(pkg: UassetPackage, inner: NameRef, raw: [u8]) -> Opt
 }
 
 priv fn decode_value(pkg: UassetPackage, ty: NameRef, tag: PropertyTagExtra, move raw: Vec<u8>) -> PropertyValue {
-    let ty_str = match pkg_name_entry(pkg, ty) {
-        .Some(s) => s
-        .None => return .Raw { bytes: move raw }
-    }
-    let kind = prop_kind_of(ty_str)
+    let .Some(kind) = kind_at(pkg, ty) else { return .Raw { bytes: move raw } }
     let view = raw.view_of()
     match kind {
         .Bool => {
@@ -1674,8 +1621,8 @@ priv fn decode_value(pkg: UassetPackage, ty: NameRef, tag: PropertyTagExtra, mov
         }
         .Struct => {
             if tag is .Struct { struct_name } {
-                if pkg_name_entry(pkg, struct_name) is .Some(sn) {
-                    if is_binary_struct(sn, raw.len()) {
+                if struct_name.index >= 0i32 && struct_name.index.to_u64() < pkg.names.len() {
+                    if is_binary_struct(pkg.names[struct_name.index.to_u64()], raw.len()) {
                         return .Binary { bytes: move raw }
                     }
                     let r = BinReader.new(raw.len())
@@ -1728,17 +1675,16 @@ priv fn read_props_stream(pkg: UassetPackage, mut r: BinReader, data: [u8]) -> P
         let ty = r.name(data)?
         let size = r.i32(data)?
         let array_index = r.i32(data)?
-        let ty_str = match pkg_name_entry(pkg, ty) {
-            .Some(s) => s
-            .None => fail uerr("property at $at: type name ${ty.index} outside name table")
+        if ty.index < 0i32 || ty.index.to_u64() >= pkg.names.len() {
+            fail uerr("property at $at: type name ${ty.index} outside name table")
         }
-        let tag: PropertyTagExtra = if ty_str.eq_ignore_ascii_case("BoolProperty") {
+        let tag: PropertyTagExtra = if entry_is(pkg, ty, "BoolProperty") {
             .Bool { value: r.u8(data)? }
-        } else if ty_str.eq_ignore_ascii_case("ByteProperty") {
+        } else if entry_is(pkg, ty, "ByteProperty") {
             .Byte { enum_name: r.name(data)? }
-        } else if ty_str.eq_ignore_ascii_case("StructProperty") {
+        } else if entry_is(pkg, ty, "StructProperty") {
             .Struct { struct_name: r.name(data)? }
-        } else if ty_str.eq_ignore_ascii_case("ArrayProperty") {
+        } else if entry_is(pkg, ty, "ArrayProperty") {
             .Array { inner_type: r.name(data)? }
         } else {
             .None

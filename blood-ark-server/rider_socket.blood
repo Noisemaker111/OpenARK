@@ -132,10 +132,10 @@ priv fn mesh_property(roots: ArkMapRoots, dino: str, prop: str) -> Option<(blood
         let .Some(raw) = read_cooked_package(roots, cur) else { break }
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
         for i in 0..pkg.exports.len() {
-            if pkg.name(pkg.exports[i].object_name) != "CharacterMesh0" { continue }
+            if !pkg.name_is(pkg.exports[i].object_name, "CharacterMesh0") { continue }
             let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
             for j in 0..props.props.len() {
-                if pkg.name(props.props[j].name) == prop { return .Some((move pkg, props.props[j].value.clone())) }
+                if pkg.name_is(props.props[j].name, prop) { return .Some((move pkg, props.props[j].value.clone())) }
             }
         }
         cur = parent_blueprint_package(pkg)
@@ -170,10 +170,10 @@ pub fn load_rig_pose(roots: ArkMapRoots, dino: str) -> Option<RigPose> needs { s
         bones = read_bone_poses(pkg, body.native_bytes)
         if body.props is .Some(props) {
             for j in 0..props.props.len() {
-                if pkg.name(props.props[j].name) == "Skeleton" && props.props[j].value is .Object { index } {
+                if pkg.name_is(props.props[j].name, "Skeleton") && props.props[j].value is .Object { index } {
                     skeleton = import_package_path(pkg, index)
                 }
-                if pkg.name(props.props[j].name) == "PhysicsAsset" && props.props[j].value is .Object { index } {
+                if pkg.name_is(props.props[j].name, "PhysicsAsset") && props.props[j].value is .Object { index } {
                     physics = import_package_path(pkg, index)
                 }
             }

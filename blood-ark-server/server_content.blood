@@ -57,12 +57,12 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.dino_registry.roots = bare_roots.clone()
     srv.dino_registry.food = food_items.clone()
     srv.dino_registry.teams = teams.clone()
-    srv.load_armor_rules()
-    srv.load_survivor_environment()
+    srv.load_armor_rules(roots)
+    srv.load_survivor_environment(roots)
     srv.load_climate(roots)
     let _ = srv.explorer_notes.load_cooked(roots)
-    srv.load_bp_events()
-    srv.load_player_level_rules()
+    srv.load_bp_events(roots)
+    srv.load_player_level_rules(roots)
     srv.breeding.clear()
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
         srv.load_breeding_facts(roots, species, species_asset(species).bp_package)
@@ -114,9 +114,9 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     srv.load_structure_rules(roots)
     srv.load_compost_rule()
-    srv.load_boss_world()
+    srv.load_boss_world(roots)
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
-        srv.load_death_loot(species, package_of_class_path(species_asset(species).bp_package))
+        srv.load_death_loot(roots, species, package_of_class_path(species_asset(species).bp_package))
     }
     srv.load_device_specs(roots)
     srv.respawns.roots = move bare_roots
@@ -194,11 +194,10 @@ fn ArkServer.set_wild_team(mut srv: ArkServer, species_id: u16, team: i32) {
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents
-fn ArkServer.load_wild_team(mut srv: ArkServer, species_id: u16, package: str) needs { std.sys.Fs } {
+fn ArkServer.load_wild_team(mut srv: ArkServer, roots: ArkMapRoots, species_id: u16, package: str) needs { std.sys.Fs } {
     let .Some(asset) = srv.dino_asset(species_id) else { return }
     let one = Vec.new<(u16, SpeciesAsset)>()
     one.push((species_id, move asset))
-    let roots = srv.dino_registry.roots.clone()
     srv.read_named_teams(roots)
     let teams = load_wild_teams(roots, srv.dino_registry.named_teams, one)
     for t in 0..teams.len() { srv.set_wild_team(teams[t].0, teams[t].1) }

@@ -15,9 +15,9 @@ pub fn DeathLoot.empty() -> DeathLoot {
 }
 
 /// @derived cooked APrimalDinoCharacter::DeathInventoryTemplates (first listed template)
-pub fn ArkServer.load_death_loot(mut srv: ArkServer, species: u16, package: str) needs { std.sys.Fs } {
+pub fn ArkServer.load_death_loot(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
-    push_class_chain(srv.dino_registry.roots.clone(), package, mut chain)
+    push_class_chain(roots, package, mut chain)
     let .Some((c, v)) = chain_value(chain, "DeathInventoryTemplates", 0i32) else { return }
     let .Struct { props } = v else { return }
     let listed = array_of(prop_named(chain[c].pkg, props, "AssociatedObjects"))

@@ -54,7 +54,7 @@ priv fn cooked_flag(roots: ArkMapRoots, class_path: str, prop: str, index: i32) 
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]
-            if p.array_index != index || chain[c].pkg.name(p.name) != prop { continue }
+            if p.array_index != index || !chain[c].pkg.name_is(p.name, prop) { continue }
             if p.tag is .Bool { value } { return value != 0u8 }
             if p.value is .Byte { v: n } { return n != 0u8 }
             if p.value is .BoolItem { v: n } { return n != 0u8 }
