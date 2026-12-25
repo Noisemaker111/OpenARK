@@ -107,7 +107,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
             if i < srv.gameplay.len() {
                 let before_w = before.total_weight_modded(srv.workshop_mods)
                 let after_w = inv.total_weight_modded(srv.workshop_mods)
-                if i < srv.actors.len() && srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.weight[i] > 0.0f32 && std.f32.abs(srv.gameplay.weight[i] - before_w) > 0.01f32 {
+                if i < srv.actors.len() && srv.gameplay.weight[i] > 0.0f32 && std.f32.abs(srv.gameplay.weight[i] - before_w) > 0.01f32 {
                     srv.gameplay.weight[i] = std.f32.max(srv.gameplay.weight[i] + (after_w - before_w), 0.0f32)
                 } else {
                     srv.gameplay.weight[i] = after_w

@@ -474,12 +474,20 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0), APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers (0x009be8a0)
 pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilProfile needs { std.sys.Fs } {
     let out = SpoilProfile.none()
-    out.only_when_active = read_cooked_class_bool(roots, package_of_class_path(class_path), "bOnlyUseSpoilingMultipliersIfActivated") ?? false
-    let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
-    if override_props is .Some(props) {
-        if read_spoil_multipliers(pkg, props, mut out) { return out }
+    let pkg_path = package_of_class_path(class_path)
+    out.only_when_active = read_cooked_class_bool(roots, pkg_path.clone(), "bOnlyUseSpoilingMultipliersIfActivated") ?? false
+    // Tamed dinos name their inventory component class on `TamedInventoryComponentTemplate`
+    // (inheriting e.g. `DinoTamedInventoryComponent_BP_Base`'s 4x eatable spoil multiplier).
+    let tamed_inv = read_cooked_class_reference(roots, pkg_path, "TamedInventoryComponentTemplate")
+    let cur = if !tamed_inv.is_empty() {
+        package_of_class_path(tamed_inv)
+    } else {
+        let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
+        if override_props is .Some(props) {
+            if read_spoil_multipliers(pkg, props, mut out) { return out }
+        }
+        path
     }
-    let cur = path
     for _ in 0..12 {
         if cur.is_empty() { break }
         let .Some(raw) = read_cooked_package(roots, cur) else { break }
