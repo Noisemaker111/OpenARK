@@ -155,6 +155,7 @@ pub struct ArkServer {
     pub day_time_secs: f32
     pub utc_secs: u32
     pub day_clock: DayClock
+    pub game_rules: Vec<GameRule>
     pub shutdown_requested: bool
     pub dynamic_config_path: str
     pub world_save: Option<ArkSave>
@@ -423,6 +424,7 @@ pub fn ArkServer.new(
         day_time_secs: 43200.0f32,
         utc_secs: 0u32,
         day_clock: DayClock.native(),
+        game_rules: stock_game_rules(),
         shutdown_requested: false,
         dynamic_config_path: "",
         world_save: .None,
