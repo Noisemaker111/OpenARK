@@ -70,6 +70,19 @@ static struct {
     WGPUTexture red_tex;  WGPUTextureView red_view;
     WGPUTexture eye_tex[2]; WGPUTextureView eye_view[2];
 
+    /* 32nd & 33rd live transpiled DXBC shaders: FPostProcessTonemapVS (27 ops) & FPostProcessBloomSetupVS (12 ops) */
+    WGPUShaderModule vs_shader;
+    WGPUShaderModule bs_vs_shader;
+    WGPUBindGroupLayout vs_bgl;
+    WGPUBuffer vs_cb0;
+    WGPUBuffer vs_cb1;
+    WGPUBuffer vs_vbo;
+    WGPUBuffer vs_preview_vbo;
+    WGPUBindGroup vs_bg[2];
+    WGPUBindGroup vs_bg_one;
+    uint32_t frames;
+    float last_cam[3];
+
     WGPUShaderModule lut_shader;
     WGPUBindGroupLayout lut_bgl;
     WGPUPipelineLayout lut_pl;
@@ -111,10 +124,19 @@ static void ark_eye_rebuild_bg(void) {
 static void ark_eye_release(void) {
     ark_eye_release_bg();
     for (int i = 0; i < 2; i++) {
+        if (g_eye.vs_bg[i]) g_api.wgpuBindGroupRelease(g_eye.vs_bg[i]);
         if (g_eye.red_bg[i]) g_api.wgpuBindGroupRelease(g_eye.red_bg[i]);
         if (g_eye.eye_view[i]) g_api.wgpuTextureViewRelease(g_eye.eye_view[i]);
         if (g_eye.eye_tex[i]) g_api.wgpuTextureRelease(g_eye.eye_tex[i]);
     }
+    if (g_eye.vs_bg_one) g_api.wgpuBindGroupRelease(g_eye.vs_bg_one);
+    if (g_eye.vs_preview_vbo) g_api.wgpuBufferRelease(g_eye.vs_preview_vbo);
+    if (g_eye.vs_vbo) g_api.wgpuBufferRelease(g_eye.vs_vbo);
+    if (g_eye.vs_cb1) g_api.wgpuBufferRelease(g_eye.vs_cb1);
+    if (g_eye.vs_cb0) g_api.wgpuBufferRelease(g_eye.vs_cb0);
+    if (g_eye.vs_bgl) g_api.wgpuBindGroupLayoutRelease(g_eye.vs_bgl);
+    if (g_eye.bs_vs_shader) g_api.wgpuShaderModuleRelease(g_eye.bs_vs_shader);
+    if (g_eye.vs_shader) g_api.wgpuShaderModuleRelease(g_eye.vs_shader);
     if (g_eye.eye_bg) g_api.wgpuBindGroupRelease(g_eye.eye_bg);
     if (g_eye.red_view) g_api.wgpuTextureViewRelease(g_eye.red_view);
     if (g_eye.red_tex) g_api.wgpuTextureRelease(g_eye.red_tex);
@@ -201,6 +223,136 @@ static WGPUShaderModule ark_eye_build_lut_shader(
     return mod;
 }
 
+/* Loads Wildcard's real cooked FPostProcessTonemapVS (1312B DXBC, 27 SM5 ops) and builds its
+ * @group(1) eye-adaptation + vignette + DrawRectangleResources bind groups so Pass 3 (Tonemap)
+ * and Pass 2.9 (BloomSetup) read live GPU FPostProcessEyeAdaptationPS output directly.
+ * @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessTonemapVS */
+static void ark_eye_tonemap_vs_init(void) {
+    if (g_eye.vs_bgl || !g_host.device) return;
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.mipLevelCount = 1; td.sampleCount = 1; td.dimension = WGPUTextureDimension_2D;
+    td.format = WGPUTextureFormat_RGBA16Float;
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    td.size = (WGPUExtent3D){ 1u, 1u, 1u };
+    for (int i = 0; i < 2; i++) {
+        if (!g_eye.eye_tex[i]) {
+            g_eye.eye_tex[i] = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
+            if (g_eye.eye_tex[i]) g_eye.eye_view[i] = g_api.wgpuTextureCreateView(g_eye.eye_tex[i], NULL);
+        }
+    }
+    WGPUBindGroupLayoutEntry ve[3];
+    for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; ve[i] = init; ve[i].visibility = WGPUShaderStage_Vertex; }
+    ve[0].binding = 0;  ve[0].buffer.type = WGPUBufferBindingType_Uniform;
+    ve[1].binding = 1;  ve[1].buffer.type = WGPUBufferBindingType_Uniform;
+    ve[2].binding = 32; ve[2].texture.sampleType = WGPUTextureSampleType_UnfilterableFloat; ve[2].texture.viewDimension = WGPUTextureViewDimension_2D;
+    WGPUBindGroupLayoutDescriptor vbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; vbgld.entryCount = 3; vbgld.entries = ve;
+    g_eye.vs_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &vbgld);
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT; bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    bd.size = 34u * 16u; g_eye.vs_cb0 = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd);
+    bd.size = 3u * 16u;  g_eye.vs_cb1 = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd);
+    if (g_eye.vs_cb1) {
+        float cb1[12] = { 1.0f, 1.0f, 0.0f, 0.0f,  1.0f, 1.0f, 0.0f, 0.0f,  1.0f, 1.0f, 1.0f, 1.0f };
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.vs_cb1, 0, cb1, sizeof(cb1));
+    }
+    WGPUBufferDescriptor vbd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    vbd.size = 3u * 8u * sizeof(float); vbd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
+    g_eye.vs_vbo = g_api.wgpuDeviceCreateBuffer(g_host.device, &vbd);
+    g_eye.vs_preview_vbo = g_api.wgpuDeviceCreateBuffer(g_host.device, &vbd);
+    if (g_eye.vs_vbo && g_eye.vs_preview_vbo) {
+        float tri[24] = {
+            0.0f, 0.0f, 0.0f, 1.0f,  0.0f, 0.0f, 0.0f, 0.0f,
+            2.0f, 0.0f, 0.0f, 1.0f,  2.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 2.0f, 0.0f, 1.0f,  0.0f, 2.0f, 0.0f, 0.0f,
+        };
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.vs_vbo, 0, tri, sizeof(tri));
+        tri[2] = 0.9999f; tri[10] = 0.9999f; tri[18] = 0.9999f;
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.vs_preview_vbo, 0, tri, sizeof(tri));
+    }
+    if (g_eye.vs_bgl && g_eye.vs_cb0 && g_eye.vs_cb1) {
+        for (int i = 0; i < 3; i++) {
+            WGPUTextureView tv = (i < 2) ? g_eye.eye_view[i] : g_host.default_white_view;
+            if (!tv) continue;
+            WGPUBindGroupEntry be[3];
+            for (uint32_t j = 0; j < 3u; j++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be[j] = init; }
+            be[0].binding = 0;  be[0].buffer = g_eye.vs_cb0; be[0].size = 34u * 16u;
+            be[1].binding = 1;  be[1].buffer = g_eye.vs_cb1; be[1].size = 3u * 16u;
+            be[2].binding = 32; be[2].textureView = tv;
+            WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; bgd.layout = g_eye.vs_bgl; bgd.entryCount = 3; bgd.entries = be;
+            WGPUBindGroup bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+            if (i < 2) g_eye.vs_bg[i] = bg; else g_eye.vs_bg_one = bg;
+        }
+    }
+    char root[512];
+    if (ark_dxbc_find_ark_root(root, sizeof(root)) != 0) return;
+    char path[600];
+    snprintf(path, sizeof(path), "%s/Engine/GlobalShaderCache-PCD3D_SM5.bin", root);
+    uint8_t *dx = NULL; size_t dlen = 0;
+    if (ark_dxbc_find_in_global_cache(path, "FPostProcessTonemapVS", &dx, &dlen) == 0 && dx) {
+        ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm));
+        bm.entry_name = "vs_tm_dxbc"; bm.preserve_cb_layout = 1;
+        bm.use_explicit_bindings = 1; bm.cb_group = 1; bm.tex_group = 1; bm.samp_group = 1;
+        bm.cb_binding_base = 0; bm.samp_binding_base = 16; bm.tex_binding_base = 32;
+        char *wgsl = NULL; ArkDxbcInfo info; char err[256] = {0};
+        if (ark_dxbc_to_wgsl(dx, dlen, &bm, &wgsl, &info, err, sizeof(err)) == 0 && wgsl) {
+            WGPUShaderSourceWGSL w = WGPU_SHADER_SOURCE_WGSL_INIT; w.code = sv(wgsl);
+            WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; smd.nextInChain = &w.chain;
+            g_eye.vs_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
+            if (g_eye.vs_shader) {
+                fprintf(stderr, "[DXBC->WGSL] loaded FPostProcessTonemapVS (%uB DXBC, %u SM5 ops)\n",
+                        (unsigned)dlen, (unsigned)info.num_instrs);
+            }
+            free(wgsl);
+        }
+        free(dx);
+    }
+    dx = NULL; dlen = 0;
+    if (ark_dxbc_find_in_global_cache(path, "FPostProcessBloomSetupVS", &dx, &dlen) == 0 && dx) {
+        ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm));
+        bm.entry_name = "vs_bloom_setup_dxbc"; bm.preserve_cb_layout = 1;
+        bm.use_explicit_bindings = 1; bm.cb_group = 1; bm.tex_group = 1; bm.samp_group = 1;
+        bm.cb_binding_base = 1; bm.samp_binding_base = 16; bm.tex_binding_base = 32;
+        char *wgsl = NULL; ArkDxbcInfo info; char err[256] = {0};
+        if (ark_dxbc_to_wgsl(dx, dlen, &bm, &wgsl, &info, err, sizeof(err)) == 0 && wgsl) {
+            WGPUShaderSourceWGSL w = WGPU_SHADER_SOURCE_WGSL_INIT; w.code = sv(wgsl);
+            WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; smd.nextInChain = &w.chain;
+            g_eye.bs_vs_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
+            if (g_eye.bs_vs_shader) {
+                fprintf(stderr, "[DXBC->WGSL] loaded FPostProcessBloomSetupVS (%uB DXBC, %u SM5 ops)\n",
+                        (unsigned)dlen, (unsigned)info.num_instrs);
+            }
+            free(wgsl);
+        }
+        free(dx);
+    }
+}
+
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessTonemapVS */
+static WGPUBindGroup ark_eye_vs_bg(int force_one) {
+    if (!g_eye.vs_bg_one && g_eye.vs_bgl && g_eye.vs_cb0 && g_eye.vs_cb1 && g_host.default_white_view) {
+        WGPUBindGroupEntry be[3];
+        for (uint32_t j = 0; j < 3u; j++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be[j] = init; }
+        be[0].binding = 0;  be[0].buffer = g_eye.vs_cb0; be[0].size = 34u * 16u;
+        be[1].binding = 1;  be[1].buffer = g_eye.vs_cb1; be[1].size = 3u * 16u;
+        be[2].binding = 32; be[2].textureView = g_host.default_white_view;
+        WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; bgd.layout = g_eye.vs_bgl; bgd.entryCount = 3; bgd.entries = be;
+        g_eye.vs_bg_one = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    }
+    if (!force_one && g_eye.frames > 0u && g_eye.vs_bg[g_eye.ping & 1u]) return g_eye.vs_bg[g_eye.ping & 1u];
+    return g_eye.vs_bg_one ? g_eye.vs_bg_one : g_eye.vs_bg[0];
+}
+
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessTonemapVS */
+static void ark_eye_update_tonemap_vs(uint32_t w, uint32_t h) {
+    if (!g_eye.vs_cb0 || w == 0u || h == 0u) return;
+    float fw = (float)w, fh = (float)h;
+    float cb0[34 * 4]; memset(cb0, 0, sizeof(cb0));
+    cb0[0 * 4 + 0]  = fw; cb0[0 * 4 + 1] = fh; cb0[0 * 4 + 2] = 1.0f / fw; cb0[0 * 4 + 3] = 1.0f / fh;
+    cb0[14 * 4 + 1] = 1.0f / fw; cb0[14 * 4 + 2] = fh;
+    cb0[16 * 4 + 0] = fw * 0.5f; cb0[16 * 4 + 1] = fh * 0.5f; cb0[16 * 4 + 2] = fw * 0.5f; cb0[16 * 4 + 3] = fh * 0.5f;
+    cb0[33 * 4 + 0] = 1.0f; cb0[33 * 4 + 1] = 1.0f;
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.vs_cb0, 0, cb0, sizeof(cb0));
+}
+
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
 static void ark_eye_init(void) {
     if (g_eye.inited || !g_host.device || !g_host.clamp_sampler) return;
@@ -223,8 +375,10 @@ static void ark_eye_init(void) {
     if (g_eye.red_tex) g_eye.red_view = g_api.wgpuTextureCreateView(g_eye.red_tex, NULL);
     td.size = (WGPUExtent3D){ 1u, 1u, 1u };
     for (int i = 0; i < 2; i++) {
-        g_eye.eye_tex[i] = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
-        if (g_eye.eye_tex[i]) g_eye.eye_view[i] = g_api.wgpuTextureCreateView(g_eye.eye_tex[i], NULL);
+        if (!g_eye.eye_tex[i]) {
+            g_eye.eye_tex[i] = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
+            if (g_eye.eye_tex[i]) g_eye.eye_view[i] = g_api.wgpuTextureCreateView(g_eye.eye_tex[i], NULL);
+        }
     }
     if (!g_eye.hist_view || !g_eye.red_view || !g_eye.eye_view[0] || !g_eye.eye_view[1]) return;
 
@@ -488,8 +642,11 @@ static void ark_eye_set_lut_strip(const uint8_t *lut_rgba, size_t lut_len, uint3
 }
 
 /* @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue */
-static void ark_eye_update_cb(const float *eye_params3) {
+static void ark_eye_update_cb(const float *eye_params3, float camx, float camy, float camz) {
     if (!g_eye.hist_cb || !g_eye.red_cb0 || !g_eye.eye_cb0) return;
+    float dx = camx - g_eye.last_cam[0], dy = camy - g_eye.last_cam[1], dz = camz - g_eye.last_cam[2];
+    int cam_cut = (g_eye.frames == 0u || (dx * dx + dy * dy + dz * dz) > 4.0f) ? 1 : 0;
+    g_eye.last_cam[0] = camx; g_eye.last_cam[1] = camy; g_eye.last_cam[2] = camz;
     float hcb[4] = { eye_params3[8], eye_params3[9], 1.0f / 256.0f, 1.0f / 16.0f };
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.hist_cb, 0, hcb, sizeof(hcb));
     float rcb[19 * 4]; memset(rcb, 0, sizeof(rcb));
@@ -498,6 +655,7 @@ static void ark_eye_update_cb(const float *eye_params3) {
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.red_cb0, 0, rcb, sizeof(rcb));
     float ecb[21 * 4]; memset(ecb, 0, sizeof(ecb));
     memcpy(&ecb[18 * 4], eye_params3, 12u * sizeof(float));
+    if (cam_cut) ecb[19 * 4 + 1] = 100.0f; /* UE4 bCameraCut instant adaptation */
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.eye_cb0, 0, ecb, sizeof(ecb));
 }
 
@@ -534,6 +692,7 @@ static uint32_t ark_eye_encode(WGPUCommandEncoder enc) {
     g_api.wgpuRenderPassEncoderEnd(p2); g_api.wgpuRenderPassEncoderRelease(p2);
 
     g_eye.ping = cur;
+    g_eye.frames++;
     uint32_t draws = 3u;
     WGPURenderPipeline use_lp = (g_eye.lut_has_strip && g_eye.lut2_pipe && g_eye.lut2_bg) ? g_eye.lut2_pipe : g_eye.lut_pipe;
     WGPUBindGroup      use_bg = (g_eye.lut_has_strip && g_eye.lut2_pipe && g_eye.lut2_bg) ? g_eye.lut2_bg   : g_eye.lut_bg;
@@ -556,6 +715,23 @@ static uint32_t ark_eye_encode(WGPUCommandEncoder enc) {
         }
     }
     return draws;
+}
+
+/* Pass 3: Real Wildcard UE 4.5 DXBC FPostProcessTonemapVS + FPostProcessTonemapPS0 with live GPU EyeAdaptation.
+ * @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessTonemapVS, FPostProcessTonemapPS0 */
+static uint32_t ark_tonemap_encode(WGPUCommandEncoder enc, WGPUTextureView dst_view) {
+    if (!g_host.tonemap_pipeline || !g_host.tonemap_bg || !g_eye.vs_vbo) return 0u;
+    WGPURenderPassColorAttachment tca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    tca.view = dst_view; tca.loadOp = WGPULoadOp_Clear; tca.storeOp = WGPUStoreOp_Store;
+    WGPURenderPassDescriptor trpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; trpd.colorAttachmentCount = 1; trpd.colorAttachments = &tca;
+    WGPURenderPassEncoder tp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &trpd);
+    g_api.wgpuRenderPassEncoderSetPipeline(tp, g_host.tonemap_pipeline);
+    g_api.wgpuRenderPassEncoderSetBindGroup(tp, 0, g_host.tonemap_bg, 0, NULL);
+    g_api.wgpuRenderPassEncoderSetBindGroup(tp, 1, ark_eye_vs_bg(0), 0, NULL);
+    g_api.wgpuRenderPassEncoderSetVertexBuffer(tp, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
+    g_api.wgpuRenderPassEncoderDraw(tp, 3, 1, 0, 0);
+    g_api.wgpuRenderPassEncoderEnd(tp); g_api.wgpuRenderPassEncoderRelease(tp);
+    return 1u;
 }
 
 #endif /* OPENARK_WGPU_EYE_H */

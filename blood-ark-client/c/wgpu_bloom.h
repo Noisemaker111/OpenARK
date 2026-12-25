@@ -245,9 +245,20 @@ static void ark_bloom_pass(WGPUCommandEncoder enc, WGPUTextureView dst, WGPURend
 
 /* Setup (half res) -> 4 downsamples -> 5 x/y gaussian stages; returns the draw count. */
 /// @derived UE4 ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process (PostProcessing.cpp bloom downsample and gaussian chain)
-static uint32_t ark_bloom_encode(WGPUCommandEncoder enc) {
+static uint32_t ark_bloom_encode(WGPUCommandEncoder enc, WGPUBindGroup eye_bg, WGPUBuffer eye_vbo) {
     if (!g_host.bloom_setup_pipeline || !g_host.bloom_setup_bg || !g_host.downsample_pipeline || !g_bloom.bg[0][0] || !g_bloom.stage_pipe[0][0]) return 0u;
-    ark_bloom_pass(enc, g_bloom.mip_view[0], g_host.bloom_setup_pipeline, g_host.bloom_setup_bg);
+    {
+        WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        ca.view = g_bloom.mip_view[0]; ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;
+        WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rd.colorAttachmentCount = 1; rd.colorAttachments = &ca;
+        WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rd);
+        g_api.wgpuRenderPassEncoderSetPipeline(p, g_host.bloom_setup_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, g_host.bloom_setup_bg, 0, NULL);
+        if (eye_bg) g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, eye_bg, 0, NULL);
+        if (eye_vbo) g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, eye_vbo, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
+        g_api.wgpuRenderPassEncoderEnd(p); g_api.wgpuRenderPassEncoderRelease(p);
+    }
     for (uint32_t i = 0; i + 1u < ARK_BLOOM_STAGES; i++)
         ark_bloom_pass(enc, g_bloom.mip_view[i + 1u], g_host.downsample_pipeline, g_host.downsample_bg[i]);
     for (uint32_t st = 0; st < ARK_BLOOM_STAGES; st++) {

@@ -166,7 +166,6 @@ static const char *ARK_GBUF_LAND_WGSL =
     "  let wet_raw = clamp((lp.p0.x + lp.p1.z - f.wp.y) / max(lp.p1.z, 0.5), 0.0, 1.0);\n"
     "  let wet_w = wet_raw * wet_raw;\n"
     "  let wet_mul = clamp((1.0 - wet_w) + lp.p2.w, 0.0, 1.0);\n"
-    "  let wet_surf = clamp((1.0 - wet_mul) / max(1.0 - lp.p2.w, LAND_EPS), 0.0, 1.0);\n"
     "  let sub_w = clamp(lp.p0.x - f.wp.y, 0.0, 1.0);\n"
     "  let alb_lin = alb_srgb * alb_srgb * mix(vec3<f32>(1.0), alb_srgb, vec3<f32>(0.5 * 0.5)) * lp.p2.w * wet_mul * mix(1.0, 0.5, sub_w);\n"
     "  let t_vec = normalize(vec3<f32>(n_geo.y, -n_geo.x, 0.0));\n"
@@ -174,7 +173,7 @@ static const char *ARK_GBUF_LAND_WGSL =
     "  let nxy = nxy_raw * (1.0 - fade * (1.0 - 0.5 * 0.5));\n"
     "  let nz = sqrt(max(1.0 - dot(nxy, nxy), 0.0));\n"
     "  let wn = normalize(t_vec * nxy.x + b_vec * nxy.y + n_geo * nz);\n"
-    "  let rough = mix(mix(dry_rgh, clamp(dry_rgh * lp.p2.x, 0.0, 1.0), wet_surf), 1.0, sub_w);\n"
+    "  let rough = mix(mix(dry_rgh, clamp(dry_rgh * lp.p2.x, 0.0, 1.0), wet_w), 1.0, sub_w);\n"
     "  let spec = mix(dry_spec, clamp(dry_spec * lp.p2.z, 0.0, 1.0), wet_w) * (1.0 - sub_w);\n"
     "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), rough), vec4<f32>(alb_lin, 1.0), vec4<f32>(0.0, spec, 0.0, 0.1), vec4<f32>(0.0, 0.0, 0.0, 1.0), f.clip.z);\n"
     "}\n";

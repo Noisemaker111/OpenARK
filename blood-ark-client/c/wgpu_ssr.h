@@ -491,7 +491,7 @@ static void ark_ssr_update_cb(
             }
         }
         rcb1[47 * 4 + 3] = 1.0f; /* SpecularColor scale = 1.0 */
-        rcb1[114 * 4 + 0] = 3.0f; rcb1[114 * 4 + 1] = 3.0f; rcb1[114 * 4 + 2] = 3.0f; rcb1[114 * 4 + 3] = 1.0f;
+        rcb1[114 * 4 + 0] = 9.4f; rcb1[114 * 4 + 1] = 9.4f; rcb1[114 * 4 + 2] = 9.4f; rcb1[114 * 4 + 3] = 1.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_ssr.ibl_cb1, 0, rcb1, sizeof(rcb1));
     }
     float cb0[19 * 4]; memset(cb0, 0, sizeof(cb0));
