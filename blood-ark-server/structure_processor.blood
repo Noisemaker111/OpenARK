@@ -138,6 +138,17 @@ priv fn consume_container_ingredient(mut inv: ActorInventory, spec: ContainerPro
     false
 }
 
+/// Syncs initial `bHasFuel` from loaded inventory items before the first replication bunch.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BeginPlay bHasFuel
+pub fn PlacedStructure.sync_initial_fuel(mut s: PlacedStructure, spec: ContainerProcessor) {
+    if s.processor.has_fuel { return }
+    if s.inventory is .Some(inv) {
+        if container_fuel_available(spec, inv).is_some() {
+            s.processor.has_fuel = true
+        }
+    }
+}
+
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
 pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerProcessor, book: RecipeBook, seconds: f64, underwater: bool) -> bool {
     if s.destroyed || seconds <= 0.0 || !std.f64.is_finite(seconds) { return false }

@@ -22,6 +22,8 @@ pub struct ActorMetadata {
     pub owning_player_id: i32
     pub owning_player_name: str
     pub tamed_points: [u16; 7]
+    /// Pre-tamed-levelup `ReplicatedBaseLevelMaxStatusValues[0..9]` (wild + taming + imprint).
+    pub base_max_status: [f32; 10]
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -41,6 +43,7 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         owning_player_id: 0i32,
         owning_player_name: "",
         tamed_points: [0u16; 7],
+        base_max_status: [0.0f32; 10],
     }
 }
 
@@ -61,5 +64,6 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         owning_player_id: 0i32,
         owning_player_name: "",
         tamed_points: [0u16; 7],
+        base_max_status: [0.0f32; 10],
     }
 }

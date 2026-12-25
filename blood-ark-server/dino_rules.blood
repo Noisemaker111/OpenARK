@@ -18,8 +18,10 @@ pub struct TameParams {
     pub health_multiplier: f32
     pub health_add: f32
     pub health_taming_multiplier: f32
+    pub food_taming_multiplier: f32
     pub melee_add: f32
     pub melee_taming_multiplier: f32
+    pub speed_add: f32
     /// Food points per second lost while knocked out and wild; negative keeps the row's drain.
     pub asleep_food_drain: f32
     /// Cooked max torpor at this level over the level-1 max.
@@ -40,8 +42,10 @@ pub fn TameParams.native() -> TameParams {
         health_multiplier: 1.0f32,
         health_add: 0.0f32,
         health_taming_multiplier: 0.0f32,
+        food_taming_multiplier: 0.0f32,
         melee_add: 0.0f32,
         melee_taming_multiplier: 0.0f32,
+        speed_add: 0.0f32,
         asleep_food_drain: -1.0f32,
         torpor_scale: 1.0f32,
     }
@@ -326,8 +330,10 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         health_multiplier: chain_f32(status, "TamedBaseHealthMultiplier", 0i32, 1.0f32) * chain_f32(body, "ExtraTamedBaseHealthMultiplier", 0i32, 1.0f32),
         health_add: chain_f32(status, "TamingMaxStatAdditions", 0i32, 0.0f32),
         health_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 0i32, 0.0f32),
+        food_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 4i32, 0.0f32),
         melee_add: chain_f32(status, "TamingMaxStatAdditions", 8i32, 0.0f32),
         melee_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 8i32, 0.0f32),
+        speed_add: chain_f32(status, "TamingMaxStatAdditions", 9i32, 0.0f32),
         asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
         torpor_scale: 1.0f32,
     }

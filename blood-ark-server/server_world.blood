@@ -172,6 +172,14 @@ pub fn ArkServer.load_world_from_save_file(
     srv.inventories = move hydrated.inventories
     srv.metadata = move hydrated.metadata
     srv.structures = move loaded_sw
+    for si in 0..srv.structures.structures.len() {
+        let sk = srv.structures.structures[si].kind.to_u64()
+        if sk < srv.container_processors.len() {
+            if srv.container_processors[sk] is .Some(spec) {
+                srv.structures.structures[si].sync_initial_fuel(spec)
+            }
+        }
+    }
     srv.world_events = move loaded_ev
     srv.apply_hydrated_wild_stats()
     for i in 0..srv.world_events.eggs.len() {

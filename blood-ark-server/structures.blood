@@ -483,6 +483,7 @@ pub struct PlacedStructure {
     pub kind: u16
     pub actor_guid: NetworkGuid
     pub inv_guid: NetworkGuid
+    pub placed_on_floor_guid: NetworkGuid
     pub x: f32
     pub y: f32
     pub z: f32
@@ -1282,6 +1283,7 @@ pub fn StructureWorld.commit_placement(
         kind: req.kind,
         actor_guid,
         inv_guid,
+        placed_on_floor_guid: NetworkGuid.invalid(),
         x: final_x,
         y: final_y,
         z: final_z,

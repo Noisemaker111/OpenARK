@@ -978,7 +978,10 @@ pub fn hydrate_full_world_from_save(
         if is_player_obj || is_tamed { gprow.targeting_team = team }
         gprow.taming_team_id = taming_team
         gprow.taming_affinity = tame_aff
-        gprow.tame_ineffectiveness = ws_read_f32(save, obj, "TameIneffectivenessModifier", 0i32) ?? 0.0f32
+        gprow.tame_ineffectiveness = ws_read_f32(save, status_obj, "TamedIneffectivenessModifier", 0i32)
+            ?? (ws_read_f32(save, obj, "TamedIneffectivenessModifier", 0i32)
+                ?? (ws_read_f32(save, status_obj, "TameIneffectivenessModifier", 0i32)
+                    ?? (ws_read_f32(save, obj, "TameIneffectivenessModifier", 0i32) ?? 0.0f32)))
         gprow.required_tame_affinity = req_aff
         gprow.save_object_index = oi.to_i64()
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
@@ -1035,7 +1038,7 @@ pub fn hydrate_full_world_from_save(
 
         let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight)
         items_loaded += loaded_it
-        gprow.weight = inv.total_weight()
+        gprow.weight = ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) ?? inv.total_weight()
         gameplay.push(gprow)
         inventories.push(move inv)
         let tamed_pts: [u16; 7] = [0u16; 7]
@@ -1062,6 +1065,7 @@ pub fn hydrate_full_world_from_save(
             owning_player_id: (ws_read_i64(save, obj, "OwningPlayerID", 0i32) ?? 0i64).to_i32(),
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
             tamed_points: tamed_pts,
+            base_max_status: [0.0f32; 10],
         })
 
         if is_player_obj {

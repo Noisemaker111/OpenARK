@@ -209,21 +209,65 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         let species = srv.gameplay.species_id[i]
         let st = srv.species_stats.get_stats(species)
         let rules = srv.level_rules(species)
-        let health = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
-        let stamina = st.max_stamina + rules.raise(POINT_STAMINA, st.max_stamina, points)
-        let food = st.max_food + rules.raise(POINT_FOOD, st.max_food, points)
-        let weight_base = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
-        let wt_imprint = if i < srv.metadata.len() { imprint_factor(srv.metadata[i].care.quality) } else { 1.0f32 }
-        let wt_tamed_pts = if i < srv.metadata.len() { srv.metadata[i].tamed_points[POINT_WEIGHT].to_u32().to_f32() } else { 0.0f32 }
-        let weight = weight_base * wt_imprint * (1.0f32 + rules.tamed_gain[POINT_WEIGHT] * wt_tamed_pts)
-        let oxygen = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
-        if health > srv.actors.max_health[i] { srv.actors.max_health[i] = health }
-        if stamina > srv.actors.max_stamina[i] { srv.actors.max_stamina[i] = stamina }
-        if food > srv.gameplay.max_food[i] { srv.gameplay.max_food[i] = food }
-        if oxygen > srv.gameplay.max_oxygen[i] { srv.gameplay.max_oxygen[i] = oxygen }
+        let tp = if species.to_u64() < srv.dino_rules.len() {
+            match srv.dino_rules[species.to_u64()] { .Some(r) => r.params, .None => TameParams.native() }
+        } else { TameParams.native() }
+        let is_tamed = srv.gameplay.is_tamed[i] != 0u8
+        let eff = tp.effectiveness(srv.gameplay.tame_ineffectiveness[i])
+        let imp = if is_tamed && i < srv.metadata.len() { imprint_factor(srv.metadata[i].care.quality) } else { 1.0f32 }
+        // Flyers cannot level speed (CanLevelUpValue[9] == 0); stock excludes wasted speed points from BaseCharacterLevel.
+        if rules.levelled[POINT_SPEED] == 0u8 && points[POINT_SPEED] > 0u16 {
+            let sp_pts = points[POINT_SPEED].to_u32().to_i32()
+            if srv.gameplay.base_level[i] > sp_pts { srv.gameplay.base_level[i] -= sp_pts }
+        }
+        let hp_wild = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
+        let hp_base = if is_tamed {
+            let h = hp_wild * tp.health_multiplier + tp.health_add
+            let h2 = if tp.health_taming_multiplier > 0.0f32 { h * (1.0f32 + tp.health_taming_multiplier * eff) } else { h }
+            h2 * imp
+        } else { hp_wild }
+        let stam_base = st.max_stamina + rules.raise(POINT_STAMINA, st.max_stamina, points)
+        let food_wild = st.max_food + rules.raise(POINT_FOOD, st.max_food, points)
+        let food_base = if is_tamed {
+            let f = food_wild * imp
+            if tp.food_taming_multiplier > 0.0f32 { f * (1.0f32 + tp.food_taming_multiplier * eff) } else { f }
+        } else { food_wild }
+        let oxy_base = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
+        let tpts = if i < srv.metadata.len() { srv.metadata[i].tamed_points } else { [0u16; 7] }
+        let hp_max = hp_base * (1.0f32 + rules.tamed_gain[POINT_HEALTH] * tpts[POINT_HEALTH].to_u32().to_f32())
+        let stam_max = stam_base * (1.0f32 + rules.tamed_gain[POINT_STAMINA] * tpts[POINT_STAMINA].to_u32().to_f32())
+        let food_max = food_base * (1.0f32 + rules.tamed_gain[POINT_FOOD] * tpts[POINT_FOOD].to_u32().to_f32())
+        let oxy_max = oxy_base * (1.0f32 + rules.tamed_gain[POINT_OXYGEN] * tpts[POINT_OXYGEN].to_u32().to_f32())
+        let wt_wild = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
+        let wt_base = wt_wild * imp
+        let weight = wt_base * (1.0f32 + rules.tamed_gain[POINT_WEIGHT] * tpts[POINT_WEIGHT].to_u32().to_f32())
+        let melee_wild = 1.0f32 + rules.raise(POINT_MELEE, 0.0f32, points)
+        let melee_base = if is_tamed {
+            let m = melee_wild * imp + tp.melee_add
+            if tp.melee_taming_multiplier > 0.0f32 { m * (1.0f32 + tp.melee_taming_multiplier * eff) } else { m }
+        } else { melee_wild }
+        let melee_max = melee_base * (1.0f32 + rules.tamed_gain[POINT_MELEE] * tpts[POINT_MELEE].to_u32().to_f32())
+        let speed_base = if is_tamed { (1.0f32 + tp.speed_add) * imp - 1.0f32 } else { 0.0f32 }
+        let speed_max = (1.0f32 + speed_base) * (1.0f32 + rules.tamed_gain[POINT_SPEED] * tpts[POINT_SPEED].to_u32().to_f32())
+        if i < srv.metadata.len() {
+            srv.metadata[i].base_max_status = [
+                hp_base, stam_base, srv.gameplay.max_torpor[i], oxy_base, food_base,
+                srv.gameplay.max_water[i], 0.0f32, wt_base, melee_base - 1.0f32, speed_base,
+            ]
+        }
+        if hp_max > srv.actors.max_health[i] { srv.actors.max_health[i] = hp_max }
+        if stam_max > srv.actors.max_stamina[i] {
+            if srv.actors.stamina[i] >= srv.actors.max_stamina[i] - 0.01f32 { srv.actors.stamina[i] = stam_max }
+            srv.actors.max_stamina[i] = stam_max
+        }
+        if food_max > srv.gameplay.max_food[i] { srv.gameplay.max_food[i] = food_max }
+        if oxy_max > srv.gameplay.max_oxygen[i] {
+            if srv.gameplay.oxygen[i] >= srv.gameplay.max_oxygen[i] - 0.01f32 { srv.gameplay.oxygen[i] = oxy_max }
+            srv.gameplay.max_oxygen[i] = oxy_max
+        }
         if weight > srv.gameplay.max_weight[i] { srv.gameplay.max_weight[i] = weight }
-        let melee = 1.0f32 + rules.raise(POINT_MELEE, 1.0f32, points)
-        if melee > srv.gameplay.melee_damage_mult[i] { srv.gameplay.melee_damage_mult[i] = melee }
+        if melee_max > srv.gameplay.melee_damage_mult[i] { srv.gameplay.melee_damage_mult[i] = melee_max }
+        if speed_max > srv.gameplay.speed_mult[i] { srv.gameplay.speed_mult[i] = speed_max }
         if i < srv.inventories.len() && srv.gameplay.max_weight[i] > srv.inventories[i].max_weight {
             srv.inventories[i].max_weight = srv.gameplay.max_weight[i]
         }

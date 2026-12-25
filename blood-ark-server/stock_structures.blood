@@ -121,6 +121,9 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     }
     let owner = if s.tribe_name.is_empty() { s.owner_name.clone() } else { s.tribe_name.clone() }
     let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move owner })
+    if s.placed_on_floor_guid.is_valid() {
+        let _ = layout.set_by_name(mut vals, "PlacedOnFloorStructure", .Object { v: s.placed_on_floor_guid })
+    }
     let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
     let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
     let _ = layout.set_by_name(mut vals, "BedName", .Str { v: s.given_name.clone() })

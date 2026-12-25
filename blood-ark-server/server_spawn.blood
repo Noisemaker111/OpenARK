@@ -139,8 +139,10 @@ fn ArkServer.spawn_initial_channels(
             let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: tep })
             if p.purchased_engram_points() is .Some(pep) {
                 let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerState_PurchasedEngramPoints", .Int32 { v: pep })
-                let free = if tep > pep { tep - pep } else { 0i32 }
-                let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: free })
+                let granted = if srv.engrams.is_loaded() {
+                    if p.extra_character_level() is .Some(el) { srv.engrams.total_points(el) } else { tep }
+                } else { tep }
+                let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: granted - pep })
             }
         }
     }

@@ -154,6 +154,7 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         owning_player_id: m.owning_player_id,
         owning_player_name: m.owning_player_name.clone(),
         tamed_points: m.tamed_points,
+        base_max_status: m.base_max_status,
     }
 }
 
@@ -167,6 +168,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         kind: s.kind,
         actor_guid: s.actor_guid,
         inv_guid: s.inv_guid,
+        placed_on_floor_guid: s.placed_on_floor_guid,
         x: s.x,
         y: s.y,
         z: s.z,
