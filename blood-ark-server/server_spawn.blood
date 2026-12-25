@@ -247,6 +247,8 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     }
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileName", .Str { v: platform_name })
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileID", .UniqueNetId { v: .Some("$sid") })
+    // @derived ShooterGameServer.pdb AShooterCharacter::PossessedBy UniqueNetIdTypeHash
+    let _ = srv.layout_char.set_by_name(mut char_vals, "UniqueNetIdTypeHash", .UInt32 { v: (sid & 0xFFFF_FFFFu64).to_u32() })
     if actor_idx < srv.metadata.len() && srv.metadata[actor_idx].original_creation_time > 0.0 {
         let _ = srv.layout_char.set_by_name(mut char_vals, "UploadEarliestValidTime", .Double { v: srv.metadata[actor_idx].original_creation_time })
     }
