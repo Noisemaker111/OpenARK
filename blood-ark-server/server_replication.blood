@@ -41,6 +41,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
         let dg = srv.dino_guid_for_actor(di)
         if dg.is_valid() {
             let _ = srv.layout_char.set_by_name(mut vals, "MountedDino", .Object { v: dg })
+            let _ = srv.layout_char.set_by_name(mut vals, "AttachmentReplication.AttachParent", .Object { v: dg })
         }
     }
     srv.set_drag_props(srv.layout_char, mut vals, actor_idx)

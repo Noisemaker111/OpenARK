@@ -15,6 +15,10 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
 
     if ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
         let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
+        // A dino is simulated at its feet; the wire speaks capsule centres.
+        let half = srv.mount_half_height(di)
+        let feet = mv
+        feet.client_loc = Vec3.new(mv.client_loc.x, mv.client_loc.y, mv.client_loc.z - half)
         let mr = step_mounted_move(
             mut srv.actors,
             mut srv.gameplay,
@@ -22,10 +26,10 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             srv.structures,
             ai,
             di,
-            mv,
+            feet,
             FIXED_DT_30HZ,
         )
-        auth_pos = mr.dino_pos
+        auth_pos = Vec3.new(mr.dino_pos.x, mr.dino_pos.y, mr.dino_pos.z + half)
         auth_vel = mr.vel
         blocked = mr.blocked
     } else {
@@ -115,9 +119,6 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     let err_sq = auth_pos.sub(mv.client_loc).len_sq()
     let err_thresh = 64.0f32
     let needs_adjust = blocked || err_sq > err_thresh
-    let char_ch_idx = srv.peers[pi].char_channel.ch_index
-    let char_guid = srv.peers[pi].char_guid
-    let move_comp_guid = srv.peers[pi].move_comp_guid
     if needs_adjust {
         if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
             srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")
@@ -131,55 +132,53 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             base_relative: false,
             server_movement_mode: srv.actors.mode[ai],
         }
-        let rpc_res: Option<(Bunch, Vec<NetworkGuid>)> = try {
-            .Some(build_actor_rpc_bunch(
-                char_ch_idx,
-                char_guid,
-                srv.mv_net_cache,
-                move_comp_guid,
-                srv.stock_guids.movement_component_class,
-                true,
-                "ClientAdjustPosition",
-                adj.to_rpc_args(),
-                mut srv.peers[pi].package_map,
-                srv.guid_cache,
-            )?)
-        } catch {
-            NetError { .. } => .None
-        }
-        if rpc_res is .Some((b, ex)) {
-            if srv.queue_peer_bunch(pi, move b, ex) {
-                srv.peers[pi].adjustments_sent += 1u64
-            }
-        }
-    } else {
-        let ack_args = Vec.with_capacity<RepPropValue>(1u64)
-        ack_args.push(.Float { v: mv.timestamp })
-        let rpc_res: Option<(Bunch, Vec<NetworkGuid>)> = try {
-            .Some(build_actor_rpc_bunch(
-                char_ch_idx,
-                char_guid,
-                srv.mv_net_cache,
-                move_comp_guid,
-                srv.stock_guids.movement_component_class,
-                true,
-                "ClientAckGoodMove",
-                ack_args,
-                mut srv.peers[pi].package_map,
-                srv.guid_cache,
-            )?)
-        } catch {
-            NetError { .. } => .None
-        }
-        if rpc_res is .Some((b, ex)) {
-            if srv.queue_peer_bunch(pi, move b, ex) {
-                srv.peers[pi].acks_sent += 1u64
-            }
-        }
+        if srv.send_move_reply(pi, mv.timestamp, .Some(adj)) { srv.peers[pi].adjustments_sent += 1u64 }
+    } else if srv.send_move_reply(pi, mv.timestamp, .None) {
+        srv.peers[pi].acks_sent += 1u64
     }
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
+}
+
+/// `ClientAdjustPosition`, or `ClientAckGoodMove` when there is nothing to correct, addressed to
+/// the movement component of whatever this client controls: its survivor or its mount.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SendClientAdjustment
+fn ArkServer.send_move_reply(mut srv: ArkServer, pi: u64, timestamp: f32, adjust: Option<ClientAdjustPositionArgs>) -> bool {
+    let ch_idx = srv.peers[pi].char_channel.ch_index
+    let actor = srv.peers[pi].char_guid
+    let comp = srv.peers[pi].move_comp_guid
+    if srv.peers[pi].view.ridden is .Some(di) && srv.dino_slot_of_actor(pi, di) is .Some(k) {
+        ch_idx = srv.peers[pi].dino_channels[k].ch_index
+        actor = srv.peers[pi].dino_guids[k]
+        comp = srv.guid_cache.get_or_assign_static(actor, "CharMoveComp", .None)
+    }
+    let (name, args) = match adjust {
+        .Some(adj) => ("ClientAdjustPosition", adj.to_rpc_args())
+        .None => {
+            let ack = Vec.with_capacity<RepPropValue>(1u64)
+            ack.push(.Float { v: timestamp })
+            ("ClientAckGoodMove", ack)
+        }
+    }
+    let rpc_res: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_actor_rpc_bunch(
+            ch_idx,
+            actor,
+            srv.mv_net_cache,
+            comp,
+            srv.stock_guids.movement_component_class,
+            true,
+            name,
+            args,
+            mut srv.peers[pi].package_map,
+            srv.guid_cache,
+        )?)
+    } catch {
+        NetError { .. } => .None
+    }
+    if rpc_res is .Some((b, ex)) { return srv.queue_peer_bunch(pi, move b, ex) }
+    false
 }
 
 /// Builds a compact actor replication bunch (`[packed count][(packed actor_id, FRepMovement)...]`).

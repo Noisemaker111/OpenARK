@@ -157,13 +157,70 @@ fn ArkServer.ride_picked(mut srv: ArkServer, ai: u64, di: u64, use_idx: i32) -> 
     srv.mount_dino(ai, di)
 }
 
+/// The rider's own client possesses its mount: it predicts the movement, so it owns the pawn.
+/// Returns false for everyone else, who keeps watching a simulated dino.
+/// @derived ShooterGameServer.pdb APlayerController::Possess, APawn::PossessedBy (Owner, Controller, PlayerState, RemoteRole = ROLE_AutonomousProxy)
+fn ArkServer.own_mount(srv: ArkServer, pi: u64, di: u64, mut vals: Vec<RepPropValue>) -> bool {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] != di.to_i32() { return false }
+    let _ = srv.layout_dino.set_by_name(mut vals, "Owner", .Object { v: srv.peers[pi].pc_guid })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Controller", .Object { v: srv.peers[pi].pc_guid })
+    let _ = srv.layout_dino.set_by_name(mut vals, "PlayerState", .Object { v: srv.peers[pi].ps_guid })
+    let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
+    true
+}
+
+/// Restarts the client on whatever it now controls, after that actor's properties: a client
+/// restarted on a dino it still sees as simulated never sends a move for it.
+/// @derived ShooterGameServer.pdb APlayerController::Possess -> ClientRestart
+fn ArkServer.hand_over_control(mut srv: ArkServer, pi: u64) {
+    let want: Option<u64> = if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
+        .Some(srv.gameplay.mounted_dino_idx[ai].to_u64())
+    } else { .None }
+    if want == srv.peers[pi].view.ridden { return }
+    let target = if want is .Some(di) {
+        let .Some(slot) = srv.dino_slot_of_actor(pi, di) else { return }
+        srv.peers[pi].dino_guids[slot]
+    } else { srv.peers[pi].char_guid }
+    srv.peers[pi].view.ridden = want
+    // Naming the mount's movement component tells the client which NetGUID to send moves on.
+    if want is .Some(_) { srv.send_move_reply(pi, 0.0f32, .None) }
+    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(target, ViewTargetTransitionParams.instant()))
+    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(target))
+}
+
+fn ArkServer.dino_slot_of_actor(srv: ArkServer, pi: u64, di: u64) -> Option<u64> {
+    for k in 0..srv.peers[pi].dino_actor_indices.len() {
+        if srv.peers[pi].dino_actor_indices[k] == di && k < srv.peers[pi].dino_guids.len() { return .Some(k) }
+    }
+    .None
+}
+
+/// A possessed mount's `ServerMove` arrives on its own channel; its location is the capsule centre.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation
+fn ArkServer.handle_mount_move(mut srv: ArkServer, pi: u64, di: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let loc = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di] + srv.mount_half_height(di))
+    let .Some(mv) = parse_any_server_move_args(rpc.function_name, rpc.args, loc, srv.actors.mode[di]) else { return false }
+    if (srv.peers[pi].server_moves_handled % 30u64) == 0u64 {
+        srv.log_net("[net-move] pi=$pi mount ${rpc.function_name} loc=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z})")
+    }
+    srv.handle_server_move(pi, mv)
+    true
+}
+
+fn ArkServer.mount_half_height(srv: ArkServer, di: u64) -> f32 {
+    character_collision_shape(srv.character_shapes, srv.gameplay.species_id[di]).half_height
+}
+
 /// RPCs a client sends on a dino's channel; only the rider's own mount listens.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerClearRider, ServerRequestAttack, ServerRequestToggleFlight
 fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid, rpc: DecodedRpc) needs { std.sys.Fs } {
-    srv.log_net("[net-rpc] pi=$pi Dino::${rpc.function_name}")
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     let .Some(di) = srv.find_dino_actor_by_guid(pi, dino_guid) else { return }
-    if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] != di.to_i32() { return }
+    let riding = ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32()
+    if riding && srv.handle_mount_move(pi, di, rpc.clone()) { return }
+    srv.log_net("[net-rpc] pi=$pi Dino::${rpc.function_name}")
+    if !riding { return }
     // Holstering from the saddle arrives here too, and puts the rider's weapon away.
     if srv.handle_pawn_pref_rpc(pi, rpc.clone()) { return }
     // A rider's whistles arrive on the mount's channel; the mount itself does not obey them.

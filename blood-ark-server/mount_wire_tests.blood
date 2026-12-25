@@ -73,6 +73,20 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     // The client is told the saddle is worn; without that it never offers Ride.
     assert replies(cfd, mut conn, CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout(), pc_nc, mut pm, mut ccache).contains("worn item")
 
+    // The rider's client is handed the mount, and the moves it sends on the mount's channel drive it.
+    srv.replicate_tick(gfd)
+    assert replies(cfd, mut conn, CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout(), pc_nc, mut pm, mut ccache).contains("ClientRestart")
+    let move_guid = srv.guid_cache.get_or_assign_static(dino_guid, "CharMoveComp", .None)
+    let x0 = srv.actors.px[0]
+    let step = ServerMoveArgs {
+        timestamp: 1.0f32, in_accel: Vec3.new(1.0f32, 0.0f32, 0.0f32),
+        client_loc: Vec3.new(x0 + 8.0f32, srv.actors.py[0], srv.actors.pz[0] + srv.mount_half_height(0u64)),
+        compressed_move_flags: 0u8, client_roll: 0u8, view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
+    }
+    assert call_of(cfd, game_addr, mut conn, mut dino_ch, build_character_movement_net_cache(), move_guid, "ServerMove", step.to_rpc_args(), mut pm, ccache)
+    srv.poll_udp(qfd, gfd, 2u64)
+    assert srv.actors.px[0] > x0
+
     // A whistle from the saddle reaches the other tame, not the mount.
     assert execute_rcon_command(mut srv, "Summon Dilo_Character_BP_C").starts_with("Summoned")
     let other = srv.actors.len() - 1u64

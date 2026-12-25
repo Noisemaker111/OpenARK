@@ -77,6 +77,8 @@ pub struct PeerView {
     pub weapon_archetype: NetworkGuid
     /// The client has been told its survivor is dead.
     pub death_told: bool
+    /// The mount this client has been given control of.
+    pub ridden: Option<u64>
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (empty channel table)
@@ -94,6 +96,7 @@ pub fn PeerView.new() -> PeerView {
         observed: Vec.new<SeenActor>(),
         weapon_archetype: NetworkGuid.invalid(),
         death_told: false,
+        ridden: .None,
     }
 }
 
