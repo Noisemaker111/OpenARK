@@ -77,3 +77,74 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
     assert played
     }
 }
+
+test "over UDP a rider starts a Pachy's cooked charge, which spends stamina and rams a wild creature" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Charge parity", "TheIsland", port, spawn_dino_herd(2u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let (conn, pm, ccache, _, _, dino_guid) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ram", "76561198000000783", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let .Some(pachy) = srv.ensure_dino_species("Pachy_Character_BP_C") else { assert false; return }
+        srv.gameplay.species_id[0] = pachy
+        srv.metadata[0].class_name = "Pachy_Character_BP_C"
+        srv.gameplay.is_tamed[0] = 1u8
+        srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
+        srv.actors.mode[0] = MODE_WALKING
+        srv.actors.stamina[0] = 100.0f32
+        srv.actors.max_stamina[0] = 100.0f32
+        srv.actors.px[0] = srv.actors.px[ai]
+        srv.actors.py[0] = srv.actors.py[ai]
+        srv.actors.pz[0] = srv.actors.pz[ai]
+        let (saddle, _, _) = srv.inventories[0].add_item(153u16, 1u32, -1i32)
+        srv.saddle_dino(0u64, saddle)
+        assert srv.mount_dino(ai, 0u64)
+
+        let nc = build_dino_character_net_cache()
+        add_riding_rpcs(mut nc)
+        let ch = ActorChannel.new(CH_IDX_FIRST_DINO, dino_guid, build_dino_character_layout())
+        let (toggle, _) = ch.build_client_rpc_bunch(nc, dino_guid, "ServerToggleCharging", Vec.new<RepPropValue>(), mut pm, ccache)?
+        conn.send_bunch(move toggle)?
+        let out = conn.flush_net()
+        for i in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game, out[i].bytes.view_of())? }
+        srv.poll_udp(qfd, gfd, 2u64)
+        assert srv.charges.active.contains(0u64)
+        // ChargingActivationConsumesStamina 15, then 8 a second.
+        assert srv.actors.stamina[0] == 85.0f32
+
+        // A wild creature in the way takes ChargeBumpDamage 17 once, and 3.5 times that in torpor.
+        srv.gameplay.targeting_team[1] = 0i32
+        srv.actors.px[1] = srv.actors.px[0] + 60.0f32
+        srv.actors.py[1] = srv.actors.py[0]
+        srv.actors.pz[1] = srv.actors.pz[0]
+        srv.actors.health[1] = 500.0f32
+        srv.gameplay.max_torpor[1] = 500.0f32
+        srv.actors.vx[0] = 900.0f32
+        let torpor = srv.gameplay.torpor[1]
+        srv.step_charges(0.25f32)
+        srv.step_charges(0.1f32)
+        assert std.f32.abs(srv.actors.health[1] - 483.0f32) < 0.1f32
+        assert std.f32.abs(srv.gameplay.torpor[1] - torpor - 59.5f32) < 0.1f32
+        assert std.f32.abs(srv.actors.stamina[0] - 82.2f32) < 0.01f32
+        // Out of stamina, the charge ends.
+        srv.step_charges(20.0f32)
+        assert !srv.charges.active.contains(0u64) && srv.actors.stamina[0] == 0.0f32
+        true
+    } catch { std.sys.IoError { .. } => false, NetError { .. } => false }
+    assert played
+    }
+}

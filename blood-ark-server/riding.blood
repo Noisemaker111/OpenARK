@@ -322,7 +322,10 @@ pub fn step_mounted_move(
 
     // 2. Compute authoritative max speed & clamp single-frame request
     let speed_mult = if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }
-    let max_spd = if mode == MODE_FLYING {
+    let charging = prof.charge_speed > 0.0f32
+    let max_spd = if charging && mode != MODE_FLYING {
+        prof.charge_speed * speed_mult
+    } else if mode == MODE_FLYING {
         (if can_sprint { prof.fly_speed * 1.25f32 } else { prof.fly_speed }) * speed_mult
     } else if can_sprint {
         prof.sprint_speed * speed_mult
@@ -349,7 +352,8 @@ pub fn step_mounted_move(
             stam = 0.0f32
             exhausted = 1u8
         }
-    } else {
+    } else if !charging {
+        // A charge spends stamina on the server tick instead (`step_charges`).
         stam = stam + STAMINA_REGEN_PER_SEC * 1.4f32 * dt
         if stam > actors.max_stamina[dino_idx] {
             stam = actors.max_stamina[dino_idx]

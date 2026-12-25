@@ -130,6 +130,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID1", .UInt32 { v: srv.gameplay.dino_id1[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID2", .UInt32 { v: srv.gameplay.dino_id2[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsFlying", .Bool { v: srv.actors.mode[actor_idx] == MODE_FLYING })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsCharging", .Bool { v: srv.charges.active.contains(actor_idx) })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsFemale", .Bool { v: srv.gameplay.is_female[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "bEnableTamedMating", .Bool { v: srv.gameplay.mating_enabled[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "MatingProgress", .Float { v: srv.gameplay.mating_progress[actor_idx] })

@@ -161,6 +161,8 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
         }
     } else if rpc.function_name == "ServerRequestToggleFlight" {
         srv.toggle_flight(pi, ai)
+    } else if rpc.function_name == "ServerToggleCharging" {
+        srv.toggle_charging(di)
     } else if rpc.function_name == "ServerFinishedLanding" {
         srv.finish_landing(ai, di)
     } else if rpc.function_name == "ServerInterruptLanding" {
@@ -173,6 +175,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerRequestAttack 217, ServerRequestToggleFlight 219, landing 170, 172, 215, 216
 pub fn add_riding_rpcs(mut c: ClassNetCache) {
     add_attack_anim_rpc(mut c)
+    add_charge_rpc(mut c)
     add_paint_dino_rpc(mut c)
     let attack = Vec.with_capacity<RpcParamDef>(1u64)
     attack.push(RpcParamDef { name: "AttackIndex", ty: .Int32 })

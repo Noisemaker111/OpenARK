@@ -244,6 +244,7 @@ pub struct ArkServer {
     pub weapon_damage: Vec<Option<WeaponDamage>>
     pub ranged: RangedState
     pub paint: PaintState
+    pub charges: ChargeState
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
@@ -472,6 +473,7 @@ pub fn ArkServer.new(
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
+        charges: ChargeState.new(),
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),
@@ -819,6 +821,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
     srv.drag_tick()
+    srv.step_charges(dt)
     srv.step_corpses()
     // Tick harvestable foliage regrowth (only visits depleted nodes: O(depleted), 0 allocs!)
     srv.hold_crowded_respawns(dt)

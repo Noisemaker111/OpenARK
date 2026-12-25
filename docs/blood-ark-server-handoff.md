@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-25
 
-**180 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**181 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -39,6 +39,11 @@ see them and no stock client has used any of it.
 Load a dye onto a paintbrush and paint your tribe's creatures and buildings; armour and weapons take
 dyes too. Colours save and travel. Painted pictures (canvas uploads) are not built, other players do
 not see dyed armour, and no stock client has used it.
+
+## Charging
+
+Riders of creatures that can charge (Pachy, Doedicurus and the rest of the cooked list) start and stop
+it, spend stamina and ram what is in the way. No knock-back; no stock client has used it.
 
 ## Flyers and small verbs
 

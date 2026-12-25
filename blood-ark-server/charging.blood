@@ -1,0 +1,169 @@
+/// A ridden dino's charge: started and stopped over `ServerToggleCharging`, paid in stamina, faster
+/// while it lasts, and hurting what it runs into. Every number is the dino Blueprint's own.
+namespace blood_ark_server
+
+/// `APrimalDinoCharacter`'s cooked charge settings for the charge now running.
+@derive(Copy)
+pub struct ChargeFacts {
+    pub speed_mult: f32,
+    pub drain_per_sec: f32,
+    pub bump_damage: f32,
+    /// `UDamageType::DamageTorpidityIncreaseMultiplier` of `ChargeBumpDamageType`.
+    pub torpor_mult: f32,
+    /// Whether that damage type leaves armor any say (`GeneralDamageArmorEffectiveness`).
+    pub armor_applies: bool,
+    pub hits_structures: bool,
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging, nothing left to spend or hit
+fn ChargeFacts.spent() -> ChargeFacts {
+    ChargeFacts { speed_mult: 1.0f32, drain_per_sec: 0.0f32, bump_damage: 0.0f32, torpor_mult: 0.0f32, armor_applies: true, hits_structures: false }
+}
+
+pub struct ChargeState {
+    /// Simulated seconds, for `MinChargeInterval` and the once-per-0.4 s bump.
+    pub clock: f64,
+    pub active: Map<u64, ChargeFacts>,
+    pub ended_at: Map<u64, f64>,
+    pub rammed_at: Map<u64, f64>,
+    /// `ChargeBumpDamageType`'s structure scalers for each charger.
+    pub rams: Map<u64, WeaponDamage>,
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastChargeEndTime 0
+pub fn ChargeState.new() -> ChargeState {
+    ChargeState { clock: 0.0, active: Map.new<u64, ChargeFacts>(), ended_at: Map.new<u64, f64>(), rammed_at: Map.new<u64, f64>(), rams: Map.new<u64, WeaponDamage>() }
+}
+
+/// Seconds between two hits of one charge on the same target.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::NotifyBumpedPawn (0x006c24c0)
+const RAM_INTERVAL_SECS: f64 = 0.4
+
+/// Starts the ridden dino's charge, or ends the one running.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerToggleCharging_Implementation (0x0061ace0), StartCharging
+fn ArkServer.toggle_charging(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
+    if srv.charges.active.contains(di) {
+        srv.end_charging(di)
+        return
+    }
+    let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[di]) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    let pkg = asset.bp_package.clone()
+    if !(read_cooked_class_bool(roots, pkg, "bCanCharge") ?? false) { return }
+    if (read_cooked_class_bool(roots, pkg, "bChargingRequiresWalking") ?? false) && srv.actors.mode[di] != MODE_WALKING { return }
+    let interval = read_cooked_class_f32(roots, pkg, "MinChargeInterval") ?? 0.0f32
+    if srv.charges.clock - (srv.charges.ended_at.get(di) ?? -1000.0) < interval.to_f64() { return }
+    let needs_stamina = read_cooked_class_f32(roots, pkg, "ChargingActivationRequiresStamina") ?? 0.0f32
+    if needs_stamina > 0.0f32 && srv.actors.stamina[di] < needs_stamina { return }
+    srv.actors.stamina[di] = std.f32.max(0.0f32, srv.actors.stamina[di] - (read_cooked_class_f32(roots, pkg, "ChargingActivationConsumesStamina") ?? 0.0f32))
+
+    let facts = ChargeFacts {
+        speed_mult: read_cooked_class_f32(roots, pkg, "ChargeSpeedMultiplier") ?? 1.0f32,
+        drain_per_sec: read_cooked_class_f32(roots, pkg, "ChargingStaminaPerSecondDrain") ?? 0.0f32,
+        bump_damage: read_cooked_class_f32(roots, pkg, "ChargeBumpDamage") ?? 0.0f32,
+        torpor_mult: 0.0f32,
+        armor_applies: true,
+        hits_structures: read_cooked_class_bool(roots, pkg, "bChargeDamageStructures") ?? false,
+    }
+    let damage_type = read_cooked_class_reference(roots, pkg, "ChargeBumpDamageType")
+    if !damage_type.is_empty() {
+        facts.torpor_mult = read_cooked_class_f32(roots, damage_type, "DamageTorpidityIncreaseMultiplier") ?? 0.0f32
+        facts.armor_applies = (read_cooked_class_f32(roots, damage_type, "GeneralDamageArmorEffectiveness") ?? 1.0f32) > 0.0f32
+        srv.charges.rams.insert(di, damage_of_type(roots, damage_type, facts.bump_damage))
+    }
+    // `GetMaxSpeedModifier` multiplies a charge by the running modifier too.
+    srv.gameplay.ride[di].charge_speed = srv.gameplay.ride[di].sprint_speed * facts.speed_mult
+    srv.charges.active.insert(di, facts)
+    srv.not_1to1("charge-physics", "no knock-back, and a charge does not stop on a sharp turn or a wall")
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging (0x0061b5b0) bIsCharging, LastChargeEndTime
+fn ArkServer.end_charging(mut srv: ArkServer, di: u64) {
+    if !srv.charges.active.contains(di) { return }
+    let _ = srv.charges.active.remove(di)
+    srv.charges.ended_at.insert(di, srv.charges.clock)
+    if di < srv.gameplay.len() { srv.gameplay.ride[di].charge_speed = 0.0f32 }
+}
+
+/// Spends stamina for every running charge and lets it hit. A charge ends with its stamina, its
+/// rider or its dino.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick ChargingStaminaPerSecondDrain, NotifyBumpedPawn
+fn ArkServer.step_charges(mut srv: ArkServer, dt: f32) {
+    srv.charges.clock += dt.to_f64()
+    if srv.charges.active.is_empty() { return }
+    let running = Vec.new<(u64, ChargeFacts)>()
+    for di in 0..srv.gameplay.len() {
+        if srv.charges.active.contains(di) { running.push((di, srv.charges.active.get(di) ?? ChargeFacts.spent())) }
+    }
+    for k in 0..running.len() {
+        let (di, facts) = running[k]
+        if srv.gameplay.rider_actor_idx[di] < 0i32 || srv.gameplay.is_dead[di] != 0u8 || srv.gameplay.unconscious[di] != 0u8 {
+            srv.end_charging(di)
+            continue
+        }
+        srv.actors.stamina[di] = std.f32.max(0.0f32, srv.actors.stamina[di] - facts.drain_per_sec * dt)
+        if srv.actors.stamina[di] <= 0.0f32 {
+            srv.end_charging(di)
+            continue
+        }
+        let moving = srv.actors.vx[di] * srv.actors.vx[di] + srv.actors.vy[di] * srv.actors.vy[di] > 1.0f32
+        if moving && facts.bump_damage > 0.0f32 {
+            srv.ram_characters(di, facts)
+            if facts.hits_structures { srv.ram_structure(di) }
+        }
+    }
+}
+
+/// Whether `target` may be hit again, remembering this hit.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::NotifyBumpedPawn UWorld::TimeSince
+priv fn ArkServer.ram_ready(mut srv: ArkServer, target: u64) -> bool {
+    if srv.charges.clock - (srv.charges.rammed_at.get(target) ?? -1000.0) <= RAM_INTERVAL_SECS { return false }
+    srv.charges.rammed_at.insert(target, srv.charges.clock)
+    true
+}
+
+/// Every creature outside the charger's team whose capsule its own touches.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::NotifyBumpedPawn ChargeBumpDamage, ChargeBumpDamageType
+priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts) {
+    let (at, shape) = srv.body_of(di)
+    let team = srv.gameplay.targeting_team[di]
+    let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    let scale = mults.dino_damage_mult * srv.gameplay.melee_damage_mult[di]
+    for j in 0..srv.actors.len() {
+        if j == di || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.gameplay.targeting_team[j] == team || srv.departed.contains(j) { continue }
+        let (there, other) = srv.body_of(j)
+        let reach = shape.radius + other.radius
+        let dx = there.x - at.x
+        let dy = there.y - at.y
+        if dx * dx + dy * dy > reach * reach || std.f32.abs(there.z - at.z) > shape.half_height + other.half_height { continue }
+        if !srv.ram_ready(j) { continue }
+        let damage = facts.bump_damage * scale
+        let dealt = if facts.armor_applies { armor_reduce(mut srv.gameplay, j, damage) } else { damage }
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, j, di.to_i32(), dealt, facts.bump_damage * scale * facts.torpor_mult)
+        srv.total_weapon_hits += 1u64
+    }
+}
+
+/// The structure the charger has run into.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::NotifyBumpedStructure bChargeDamageStructures, ChargeBumpDamage
+priv fn ArkServer.ram_structure(mut srv: ArkServer, di: u64) {
+    let (at, shape) = srv.body_of(di)
+    let .Some(idx) = srv.structures.struck_by_swing(at.x, at.y, at.z, srv.actors.yaw[di], shape.radius) else { return }
+    let kind = srv.structures.structures[idx].kind.to_u64()
+    if kind >= srv.structure_profiles.len() { return }
+    // Structures share the bump timer, above every actor index.
+    if !srv.ram_ready(0x1_0000_0000u64 + idx) { return }
+    if !srv.charges.rams.contains(di) || !(srv.structure_profiles[kind] is .Some(_)) { return }
+    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[di]
+    let damage = 0.0f32
+    if srv.structure_profiles[kind] is .Some(profile) {
+        let weapon = try { srv.charges.rams.get(di)? } catch { std.NotFound { .. } => return }
+        damage = structure_damage_of(weapon, profile, friendly)
+    }
+    if damage > 0.0f32 { srv.damage_structure(idx, damage) }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerToggleCharging 223
+pub fn add_charge_rpc(mut c: ClassNetCache) {
+    c.add_rpc(223u32, "ServerToggleCharging", 0x00220CC0u32, Vec.new<RpcParamDef>())
+}
