@@ -79,7 +79,7 @@ pub fn rcon_decode_frame(buf: [u8]) -> (RconFrame, u64) fails { RconProtoError }
     (RconFrame { id, kind, body }, total)
 }
 
-priv fn rcon_password_matches(expected: str, supplied: str) -> bool {
+fn rcon_password_matches(expected: str, supplied: str) -> bool {
     if expected.is_empty() {
         return false
     }
@@ -545,6 +545,26 @@ pub fn execute_rcon_command(
             return "No Players Connected \n"
         }
         return "${std.text.join(lines, "\n")}\n"
+    }
+
+    if verb == "kickplayer" || verb == "banplayer" {
+        return srv.remove_player("", rest, verb == "banplayer")
+    }
+    if verb == "unbanplayer" { return srv.unban_player(rest) }
+    if verb == "allowplayertojoinnocheck" || verb == "disallowplayertojoinnocheck" {
+        return srv.allow_join(rest, verb == "allowplayertojoinnocheck")
+    }
+    if verb == "setmessageoftheday" {
+        srv.set_motd(rest)
+        return "Server received, But no response!! \n "
+    }
+    if verb == "showmessageoftheday" {
+        srv.show_motd()
+        return "Server received, But no response!! \n "
+    }
+    if verb == "serverchatto" {
+        let (who, message) = rcon_split_first_word(rest)
+        return if srv.direct_message(who, message) { "Server received, But no response!! \n " } else { "No player $who" }
     }
 
     if verb == "getchat" {

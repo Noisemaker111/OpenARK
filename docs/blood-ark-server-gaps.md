@@ -1,8 +1,8 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 185 dispatched, 153 not.**
-"Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
+Blood server compares in its dispatch. **338 stock server RPCs, 197 dispatched, 141 not.**
+"Dispatched" means the name is handled, not that the behaviour matches stock. 76 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
 Rank is a judgement of how much each blocks normal play, not a measurement.
@@ -408,7 +408,7 @@ cluster transfers. Missing: mutations (counts are sent as zero), and no stock cl
 
 - `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult
 
-### 7. Everything else (12 RPCs)
+### 7. Everything else (11 RPCs)
 
 Character verbs and movement extras. Dragging a knocked-out creature, a body or a logged-off sleeper
 works (`drag.blood`): cooked drag weight against the survivor's carry weight, PvE team rules with the
@@ -422,11 +422,18 @@ A new survivor keeps the body colours and bone sliders picked on the creation sc
 the profile, and the hair colour is told back before a haircut (`survivor_look.blood`). Missing: the
 female body, hair and beard styles, showing looks on other players' screens has no stock-client proof.
 
+Server administration works over the stock calls (`admin.blood`): `enablecheats` with the admin
+password, `cheat <command>` (the commands RCON runs), kick, ban and unban, the list of players who may
+join a full server, the message of the day, direct messages and the player list. The ban list, join
+list and message are kept beside the world save, and RCON has the same commands. Missing: stock's
+full console command set (only the RCON commands), `AllowedCheaterSteamIDs.txt`, admin logging,
+and no stock client.
+
 - `APrimalBuff`: RequestRelatedMissionData
 - `APrimalBuff_Grappled`: _SetGrappleState, _SuggestTetherLength, _SuggestTetherLengths, _SyncOwnerInputs
 - `APrimalCharacter`: CaptureDermis
 - `APrimalWheeledVehicleCharacter`: Honk
-- `AShooterPlayerController`: DataSetRPC, RemovePassenger, UnbanPlayer
+- `AShooterPlayerController`: DataSetRPC, RemovePassenger
 - `UCharacterMovementComponent`: JumpOutOfWater
 - `UWheeledVehicleMovementComponent`: UpdateState
 

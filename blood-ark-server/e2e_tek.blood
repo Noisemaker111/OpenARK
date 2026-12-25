@@ -20,6 +20,31 @@ pub struct Slice9TekMultiMapE2eReport {
     pub rcon_tek_save_ok: bool
 }
 
+/// The controller RPCs waiting on the wire that `nc` names, with their arguments.
+fn recv_pc_rpcs(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, nc: ClassNetCache, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<(str, Vec<RepPropValue>)> needs { std.sys.Net } {
+    let layout = build_player_controller_layout()
+    let seen = Vec.new<(str, Vec<RepPropValue>)>()
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, nc, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } { seen.push((rpc.function_name.clone(), rpc.args.clone())) }
+            }
+        }
+    }
+    seen
+}
+
 fn send_slice9_pc_rpc(
     cfd: std.os.Fd,
     mut conn: NetConnection,

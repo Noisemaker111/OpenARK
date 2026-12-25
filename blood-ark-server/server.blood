@@ -132,6 +132,7 @@ pub struct ArkServer {
     pub bosses: BossWorld
     pub consumption: Consumption
     pub food_buffs: FoodBuffs
+    pub admin: AdminState
     pub laying: Laying
     pub death_loot: DeathLoot
     pub tek_cooked: TekCookedRegistry
@@ -382,6 +383,7 @@ pub fn ArkServer.new(
         bosses: BossWorld.empty(),
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
+        admin: AdminState.empty(),
         laying: Laying.empty(),
         death_loot: DeathLoot.empty(),
         tek_cooked: TekCookedRegistry.empty(),
@@ -1049,6 +1051,7 @@ pub fn ArkServer.poll_udp_ms(
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.drop_silent_peers(now_ms)
+    srv.finish_kicks(now_ms)
     srv.last_now_ms = now_ms
     let now_secs = now_ms / 1000u64
     let rx = std.bytes.Bytes.with_capacity(2048u64)

@@ -2942,44 +2942,6 @@ pub fn validate_steam_auth_ticket(
     })
 }
 
-@derive(Eq, Show)
-pub struct HandshakeConfig {
-    pub min_net_version: i32
-    pub net_version: i32
-    pub expected_build_id: Option<u32>
-    pub expected_project_id: Option<Guid>
-    pub map_name: str
-    pub game_mode: str
-    pub active_event: str
-    pub world_modifier: str
-    pub active_mods: Vec<A2sModEntry>
-    pub battleye_enabled: bool
-    pub server_password: str
-    pub max_players: u64
-    pub no_steam_auth: bool
-    pub steam_auth_mode: SteamAuthMode
-}
-
-/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
-pub fn HandshakeConfig.stock_ark() -> HandshakeConfig {
-    HandshakeConfig {
-        min_net_version: ARK_ENGINE_MIN_NET_VERSION,
-        net_version: ARK_ENGINE_NET_VERSION_LINUX,
-        expected_build_id: .Some(ARK_BUILD_ID),
-        expected_project_id: .Some(ark_project_id()),
-        map_name: "/Game/Maps/TheIslandSubMaps/TheIsland",
-        game_mode: "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C",
-        active_event: "None",
-        world_modifier: "",
-        active_mods: Vec.new<A2sModEntry>(),
-        battleye_enabled: false,
-        server_password: "",
-        max_players: 70u64,
-        no_steam_auth: true,
-        steam_auth_mode: .LoopbackNoAuth,
-    }
-}
-
 @derive(Copy, Eq, Show)
 pub enum HandshakeState {
     AwaitingHello
@@ -3104,7 +3066,17 @@ pub fn HandshakeDriver.on_message(
                 out.push(.Disconnect { reason: "unexpected NMT_Login" })
                 return out
             }
-            if current_players >= cfg.max_players {
+            let claimed: u64 = if unique_id is .Some(s) { try { std.num.parse_u64(s)? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            } } else { drv.steam_id }
+            if cfg.banned.contains(claimed) || cfg.banned.contains(drv.steam_id) {
+                drv.state = .Rejected
+                out.push(.SendControl { msg: .Failure { error_msg: "You are banned from this server." } })
+                out.push(.Disconnect { reason: "banned" })
+                return out
+            }
+            if current_players >= cfg.max_players && !cfg.join_no_check.contains(claimed) {
                 drv.state = .Rejected
                 out.push(.SendControl { msg: .Failure { error_msg: "Server is full" } })
                 out.push(.Disconnect { reason: "Server is full" })

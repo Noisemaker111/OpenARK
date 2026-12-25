@@ -1,0 +1,312 @@
+/// Server administration over the stock protocol: `enablecheats <password>`, `cheat <command>`,
+/// kick, ban, the join-anyway list, the message of the day and direct messages. RCON runs the same
+/// commands.
+namespace blood_ark_server
+
+/// Field indices among `ShooterPlayerController`'s net fields: after the parent's 117, its own net
+/// functions and replicated properties in name order.
+/// @derived ShooterGameServer.pdb UClass::Link (0x01f84aa0) NetFields, AShooterPlayerController::CheckCheatsPassword
+priv const FIELD_CHECK_CHEATS_PASSWORD: u32 = 117u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientNotifyAdmin
+priv const FIELD_CLIENT_NOTIFY_ADMIN: u32 = 148u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientGetMessageOfTheDay
+priv const FIELD_CLIENT_GET_MOTD: u32 = 142u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientNotifyMessageOfTheDay
+priv const FIELD_CLIENT_NOTIFY_MOTD: u32 = 158u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientServerChatDirectMessage
+priv const FIELD_CLIENT_DIRECT_MESSAGE: u32 = 200u32
+/// @derived ShooterGameServer.pdb APlayerController::ClientMessage
+priv const FIELD_CLIENT_MESSAGE: u32 = 45u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAllowPlayerToJoinNoCheck
+priv const FIELD_SERVER_ALLOW_JOIN: u32 = 250u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerBanPlayer
+priv const FIELD_SERVER_BAN: u32 = 252u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerDisallowPlayerToJoinNoCheck
+priv const FIELD_SERVER_DISALLOW_JOIN: u32 = 264u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerGetMessageOfTheDay
+priv const FIELD_SERVER_GET_MOTD: u32 = 271u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerKickPlayer
+priv const FIELD_SERVER_KICK: u32 = 276u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerListPlayers
+priv const FIELD_SERVER_LIST: u32 = 277u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendDirectMessage
+priv const FIELD_SERVER_DIRECT_MESSAGE: u32 = 334u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSetMessageOfTheDay
+priv const FIELD_SERVER_SET_MOTD: u32 = 336u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerShowMessageOfTheDay
+priv const FIELD_SERVER_SHOW_MOTD: u32 = 340u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnbanPlayer
+priv const FIELD_SERVER_UNBAN: u32 = 355u32
+
+/// How long a kicked connection stays open so the reason reaches it.
+/// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer closes after sending the reason
+priv const KICK_CLOSE_MS: u64 = 500u64
+
+/// Who may administer, who may not join, who joins past a full server, and the daily message.
+/// @derived ShooterGameServer.pdb AShooterGameMode BannedList, PlayersJoinNoCheckList, [MessageOfTheDay]
+pub struct AdminState {
+    pub password: str
+    /// Connections that gave the password.
+    pub admins: Vec<u64>
+    pub motd: str
+    /// Directory the lists are kept in; empty keeps them in memory only.
+    pub dir: str
+    /// Connections being closed, with when to close them.
+    pub leaving: Vec<(u64, u64)>
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode BannedList
+pub fn AdminState.empty() -> AdminState {
+    AdminState { password: "", admins: Vec.new<u64>(), motd: "", dir: "", leaving: Vec.new<(u64, u64)>() }
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerController_ServerKickPlayer parameters
+pub fn add_admin_rpcs(mut c: ClassNetCache) {
+    let server = 0x0022_0CC0u32
+    let client = 0x0102_0CC0u32
+    let text = [RpcParamDef { name: "Message", ty: .Str }]
+    c.add_rpc(FIELD_CHECK_CHEATS_PASSWORD, "CheckCheatsPassword", server, [RpcParamDef { name: "pass", ty: .Str }].to_vec())
+    for (index, name) in [(FIELD_SERVER_KICK, "ServerKickPlayer"), (FIELD_SERVER_BAN, "ServerBanPlayer"), (FIELD_SERVER_UNBAN, "ServerUnbanPlayer")] {
+        c.add_rpc(index, name, server, [RpcParamDef { name: "PlayerSteamName", ty: .Str }, RpcParamDef { name: "PlayerSteamID", ty: .Str }].to_vec())
+    }
+    for (index, name) in [(FIELD_SERVER_ALLOW_JOIN, "ServerAllowPlayerToJoinNoCheck"), (FIELD_SERVER_DISALLOW_JOIN, "ServerDisallowPlayerToJoinNoCheck"), (FIELD_SERVER_SET_MOTD, "ServerSetMessageOfTheDay")] {
+        c.add_rpc(index, name, server, text.to_vec())
+    }
+    for (index, name) in [(FIELD_SERVER_GET_MOTD, "ServerGetMessageOfTheDay"), (FIELD_SERVER_SHOW_MOTD, "ServerShowMessageOfTheDay"), (FIELD_SERVER_LIST, "ServerListPlayers")] {
+        c.add_rpc(index, name, server, Vec.new<RpcParamDef>())
+    }
+    c.add_rpc(FIELD_SERVER_DIRECT_MESSAGE, "ServerSendDirectMessage", server, [RpcParamDef { name: "PlayerSteamID", ty: .Str }, RpcParamDef { name: "MessageText", ty: .Str }].to_vec())
+    c.add_rpc(FIELD_CLIENT_NOTIFY_ADMIN, "ClientNotifyAdmin", client, Vec.new<RpcParamDef>())
+    c.add_rpc(FIELD_CLIENT_GET_MOTD, "ClientGetMessageOfTheDay", client, text.to_vec())
+    c.add_rpc(FIELD_CLIENT_NOTIFY_MOTD, "ClientNotifyMessageOfTheDay", client, [RpcParamDef { name: "Message", ty: .Str }, RpcParamDef { name: "Duration", ty: .Float }].to_vec())
+    c.add_rpc(FIELD_CLIENT_DIRECT_MESSAGE, "ClientServerChatDirectMessage", client, [RpcParamDef { name: "MessageText", ty: .Str }, RpcParamDef { name: "MessageColor", ty: .Struct { kind: .LinearColor } }, RpcParamDef { name: "bIsBold", ty: .Bool }].to_vec())
+    c.add_rpc(FIELD_CLIENT_MESSAGE, "ClientMessage", client, [RpcParamDef { name: "S", ty: .Str }, RpcParamDef { name: "Type", ty: .Name }, RpcParamDef { name: "MsgLifeTime", ty: .Float }].to_vec())
+}
+
+/// Reads the ban list, the join-anyway list and the message of the day kept in `dir`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadBannedList, PlayersJoinNoCheckList
+pub fn ArkServer.load_admin_lists(mut srv: ArkServer, dir: str) needs { std.sys.Fs } {
+    srv.admin.dir = dir.clone()
+    srv.handshake_cfg.banned = read_id_list("$dir/BanList.txt")
+    srv.handshake_cfg.join_no_check = read_id_list("$dir/PlayersJoinNoCheckList.txt")
+    srv.admin.motd = try { std.text.from_utf8_lossy(std.sys.Fs.read("$dir/MessageOfTheDay.txt")?.view_of()) } catch { std.sys.IoError { .. } => "" }
+}
+
+/// One steam id a line.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadBannedList
+priv fn read_id_list(path: str) -> Vec<u64> needs { std.sys.Fs } {
+    let out = Vec.new<u64>()
+    let text = try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => "" }
+    let value = 0u64
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b >= 48u8 && b <= 57u8 { value = value.wrapping_mul(10u64).wrapping_add((b - 48u8).to_u64()) }
+        else if b == 10u8 && value != 0u64 {
+            out.push(value)
+            value = 0u64
+        }
+    }
+    if value != 0u64 { out.push(value) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveBannedList
+priv fn ArkServer.save_admin_file(mut srv: ArkServer, name: str, text: str) needs { std.sys.Fs } {
+    if srv.admin.dir.is_empty() { return }
+    std.sys.Fs.write_atomic("${srv.admin.dir}/$name", std.bytes.of_str(text).view_of()) catch {
+        std.sys.IoError { .. } => srv.log_net("[net-admin] could not write $name")
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveBannedList
+priv fn id_lines(ids: Vec<u64>) -> str {
+    let lines = Vec.new<str>()
+    for i in 0..ids.len() { lines.push("${ids[i]}\n") }
+    std.text.join(lines, "")
+}
+
+/// Puts `id` on or takes it off a list; `ban` picks the ban list, else the join-anyway list.
+/// @derived ShooterGameServer.pdb AShooterGameMode::BanPlayer, UnbanPlayer, AllowPlayerToJoinNoCheck, DisallowPlayerToJoinNoCheck
+priv fn ArkServer.list_player(mut srv: ArkServer, ban: bool, id: u64, on: bool) needs { std.sys.Fs } {
+    let held = if ban { srv.handshake_cfg.banned.clone() } else { srv.handshake_cfg.join_no_check.clone() }
+    let next = Vec.new<u64>()
+    for i in 0..held.len() {
+        if held[i] != id { next.push(held[i]) }
+    }
+    if on { next.push(id) }
+    let text = id_lines(next.clone())
+    if ban {
+        srv.handshake_cfg.banned = move next
+        srv.save_admin_file("BanList.txt", text)
+    } else {
+        srv.handshake_cfg.join_no_check = move next
+        srv.save_admin_file("PlayersJoinNoCheckList.txt", text)
+    }
+}
+
+/// The joined connection `who` names, by steam id or by player name.
+/// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer (PlayerSteamName, PlayerSteamID)
+priv fn ArkServer.joined_named(srv: ArkServer, who: str) -> Option<u64> {
+    if who.is_empty() { return .None }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        if "${srv.peers[pi].handshake.steam_id}" == who || srv.peers[pi].handshake.player_name == who { return .Some(pi) }
+    }
+    .None
+}
+
+/// Sends connection `pi` the reason and closes it shortly after.
+/// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer NMT_Failure, KickMessage
+priv fn ArkServer.turn_out(mut srv: ArkServer, pi: u64, reason: str) {
+    let msg: ControlMessage = .Failure { error_msg: reason.clone() }
+    let _ = srv.queue_peer_bunch(pi, msg.to_bunch(false), Vec.new<NetworkGuid>())
+    srv.admin.leaving.push((pi, srv.last_now_ms + KICK_CLOSE_MS))
+}
+
+/// Closes the kicked connections whose reason has had time to arrive.
+/// @derived ShooterGameServer.pdb UNetConnection::Close
+pub fn ArkServer.finish_kicks(mut srv: ArkServer, now_ms: u64) needs { std.sys.Fs } {
+    if srv.admin.leaving.is_empty() { return }
+    let waiting = std.mem.take(mut srv.admin.leaving)
+    for i in 0..waiting.len() {
+        let (pi, at) = waiting[i]
+        if now_ms < at { srv.admin.leaving.push((pi, at)) }
+        else if pi < srv.peers.len() { srv.disconnect_peer(pi) }
+    }
+}
+
+/// Kicks or bans the player `name`/`id` names; the reply is stock's "name Kicked" line.
+/// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer, BanPlayer "%s Kicked", "%s Banned"
+pub fn ArkServer.remove_player(mut srv: ArkServer, name: str, id: str, ban: bool) -> str needs { std.sys.Fs } {
+    let found: Option<u64> = if srv.joined_named(id) is .Some(pi) { .Some(pi) } else { srv.joined_named(name) }
+    let sid = match found { .Some(pi) => srv.peers[pi].handshake.steam_id, .None => read_u64_text(id) }
+    if ban && sid != 0u64 { srv.list_player(true, sid, true) }
+    let shown = match found { .Some(pi) => srv.peers[pi].handshake.player_name.clone(), .None => id.clone() }
+    if found is .Some(pi) { srv.turn_out(pi, if ban { "You are banned from this server." } else { "You have been kicked." }) }
+    else if !ban || sid == 0u64 { return "No player $id $name" }
+    let line = if ban { "$shown Banned" } else { "$shown Kicked" }
+    let _ = srv.broadcast_server_chat(line.clone(), false)
+    line
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::UnbanPlayer "%s Unbanned"
+pub fn ArkServer.unban_player(mut srv: ArkServer, id: str) -> str needs { std.sys.Fs } {
+    let sid = read_u64_text(id)
+    if sid == 0u64 { return "No player $id" }
+    srv.list_player(true, sid, false)
+    "$id Unbanned"
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::AllowPlayerToJoinNoCheck
+pub fn ArkServer.allow_join(mut srv: ArkServer, id: str, on: bool) -> str needs { std.sys.Fs } {
+    let sid = read_u64_text(id)
+    if sid == 0u64 { return "No player $id" }
+    srv.list_player(false, sid, on)
+    if on { "$id Allowed To Join (No Login Check)" } else { "$id Disallowed From Join (No Login Check)" }
+}
+
+/// The digits of `text` as a steam id; 0 when it is not one.
+/// @derived ShooterGameServer.pdb FCString::Atoi64 on PlayerSteamID
+priv fn read_u64_text(text: str) -> u64 {
+    try { std.num.parse_u64(text)? } catch {
+        std.Malformed { .. } => 0u64
+        std.Overflow { .. } => 0u64
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::SetMessageOfTheDay
+pub fn ArkServer.set_motd(mut srv: ArkServer, message: str) needs { std.sys.Fs } {
+    srv.admin.motd = message.clone()
+    srv.save_admin_file("MessageOfTheDay.txt", message)
+}
+
+/// Shows the message of the day to everyone joined.
+/// @derived ShooterGameServer.pdb AShooterGameMode::ShowMessageOfTheDay ClientNotifyMessageOfTheDay, [MessageOfTheDay] Duration
+pub fn ArkServer.show_motd(mut srv: ArkServer) {
+    if srv.admin.motd.is_empty() { return }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state == .Joined { srv.notify_motd(pi) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerReadMessageOFTheDay_Implementation, ClientNotifyMessageOfTheDay
+pub fn ArkServer.notify_motd(mut srv: ArkServer, pi: u64) {
+    if srv.admin.motd.is_empty() { return }
+    let message = srv.admin.motd.clone()
+    let _ = srv.send_pc_rpc(pi, "ClientNotifyMessageOfTheDay", [RepPropValue.Str { v: message }, .Float { v: MOTD_SECS }].to_vec())
+}
+
+/// How long the client keeps the message up when the config names no duration.
+/// @derived ShooterGameServer.pdb ServerReadMessageOFTheDay_Implementation [MessageOfTheDay] Duration default 10.0
+priv const MOTD_SECS: f32 = 10.0f32
+
+/// A server message only `who` sees.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendDirectMessage_Implementation
+pub fn ArkServer.direct_message(mut srv: ArkServer, who: str, message: str) -> bool {
+    let .Some(pi) = srv.joined_named(who) else { return false }
+    let white: RepPropValue = .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: 1.0f32 }, .Float { v: 1.0f32 }, .Float { v: 1.0f32 }].to_vec() }
+    srv.send_pc_rpc(pi, "ClientServerChatDirectMessage", [RepPropValue.Str { v: message.clone() }, white, .Bool { v: false }].to_vec())
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::ClientMessage
+priv fn ArkServer.console_line(mut srv: ArkServer, pi: u64, line: str) {
+    let _ = srv.send_pc_rpc(pi, "ClientMessage", [RepPropValue.Str { v: line.clone() }, .Name { v: .Dynamic { text: "Event", number: 0i32 } }, .Float { v: 0.0f32 }].to_vec())
+}
+
+/// Handles the admin and message-of-the-day calls; false for any other RPC. All but the password and
+/// reading the message of the day need the password first.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::CheckCheatsPassword_Implementation, HasValidAdminIP on each admin RPC
+pub fn ArkServer.handle_admin_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let name = rpc.function_name.clone()
+    let first = if rpc.args.len() > 0u64 && rpc.args[0] is .Str { v } { v.clone() } else { "" }
+    let second = if rpc.args.len() > 1u64 && rpc.args[1] is .Str { v } { v.clone() } else { "" }
+    if name == "CheckCheatsPassword" {
+        if !srv.admin.password.is_empty() && rcon_password_matches(srv.admin.password, first) {
+            if !srv.admin.admins.contains(pi) { srv.admin.admins.push(pi) }
+            let _ = srv.send_pc_rpc(pi, "ClientNotifyAdmin", Vec.new<RepPropValue>())
+        }
+        return true
+    }
+    if name == "ServerGetMessageOfTheDay" {
+        let message = srv.admin.motd.clone()
+        let _ = srv.send_pc_rpc(pi, "ClientGetMessageOfTheDay", [RepPropValue.Str { v: message }].to_vec())
+        return true
+    }
+    // The client's HUD asks for it once it is up.
+    if name == "ServerReadMessageOFTheDay" {
+        srv.notify_motd(pi)
+        return true
+    }
+    let admin_only = ["ServerCheat", "ServerKickPlayer", "ServerBanPlayer", "ServerUnbanPlayer", "ServerAllowPlayerToJoinNoCheck", "ServerDisallowPlayerToJoinNoCheck",
+        "ServerSetMessageOfTheDay", "ServerShowMessageOfTheDay", "ServerListPlayers", "ServerSendDirectMessage"]
+    let known: bool = for i in 0..10u64 { if admin_only[i] == name { break true } } else { false }
+    if !known { return false }
+    if !srv.admin.admins.contains(pi) { return true }
+    if name == "ServerCheat" {
+        let reply = execute_rcon_command(mut srv, first)
+        srv.console_line(pi, reply)
+    } else if name == "ServerKickPlayer" || name == "ServerBanPlayer" {
+        let line = srv.remove_player(first, second, name == "ServerBanPlayer")
+        srv.console_line(pi, line)
+    } else if name == "ServerUnbanPlayer" {
+        let line = srv.unban_player(second)
+        srv.console_line(pi, line)
+    } else if name == "ServerAllowPlayerToJoinNoCheck" || name == "ServerDisallowPlayerToJoinNoCheck" {
+        let line = srv.allow_join(first, name == "ServerAllowPlayerToJoinNoCheck")
+        srv.console_line(pi, line)
+    } else if name == "ServerSetMessageOfTheDay" {
+        srv.set_motd(first)
+    } else if name == "ServerShowMessageOfTheDay" {
+        srv.show_motd()
+    } else if name == "ServerListPlayers" {
+        for other in 0..srv.peers.len() {
+            if srv.peers[other].handshake.state != .Joined { continue }
+            let who = srv.peers[other].handshake.player_name.clone()
+            srv.console_line(pi, "$who, ${srv.peers[other].handshake.steam_id}")
+        }
+    } else {
+        let _ = srv.direct_message(first, second)
+    }
+    true
+}

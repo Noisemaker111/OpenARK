@@ -1,0 +1,45 @@
+/// What a login is checked against: versions, password, player limit, ban and join-anyway lists.
+namespace blood_ark_server
+
+@derive(Eq, Show)
+pub struct HandshakeConfig {
+    pub min_net_version: i32
+    pub net_version: i32
+    pub expected_build_id: Option<u32>
+    pub expected_project_id: Option<Guid>
+    pub map_name: str
+    pub game_mode: str
+    pub active_event: str
+    pub world_modifier: str
+    pub active_mods: Vec<A2sModEntry>
+    pub battleye_enabled: bool
+    pub server_password: str
+    pub max_players: u64
+    /// Steam ids refused at login, and those let in past a full server.
+    pub banned: Vec<u64>
+    pub join_no_check: Vec<u64>
+    pub no_steam_auth: bool
+    pub steam_auth_mode: SteamAuthMode
+}
+
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
+pub fn HandshakeConfig.stock_ark() -> HandshakeConfig {
+    HandshakeConfig {
+        min_net_version: ARK_ENGINE_MIN_NET_VERSION,
+        net_version: ARK_ENGINE_NET_VERSION_LINUX,
+        expected_build_id: .Some(ARK_BUILD_ID),
+        expected_project_id: .Some(ark_project_id()),
+        map_name: "/Game/Maps/TheIslandSubMaps/TheIsland",
+        game_mode: "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C",
+        active_event: "None",
+        world_modifier: "",
+        active_mods: Vec.new<A2sModEntry>(),
+        battleye_enabled: false,
+        server_password: "",
+        max_players: 70u64,
+        banned: Vec.new<u64>(),
+        join_no_check: Vec.new<u64>(),
+        no_steam_auth: true,
+        steam_auth_mode: .LoopbackNoAuth,
+    }
+}

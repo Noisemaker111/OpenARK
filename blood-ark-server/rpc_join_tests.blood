@@ -241,3 +241,72 @@ test "dispatch_post_join_pc_rpc drives complete post-join lifecycle and Island s
     // Region 0 (x=300, y=0) lands on the stone foundation deck at z=180!
     assert pt.z > 179.0f32 && pt.z < 181.0f32
 }
+
+test "over UDP the admin password unlocks the message of the day, cheats and a ban that holds" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_admin")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        let again = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move again)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        std.sys.Net.set_nonblocking(again, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Admin", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_admin_lists(tmp.path())
+        srv.admin.password = "hunter2"
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Warden", "76561198000000555", false)?
+        let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
+        let nc = build_player_controller_net_cache()
+        let _ = recv_pc_rpcs(cfd, mut conn, pc, nc, mut pm, mut cache)
+        let calls: [(str, str)] = [
+            ("ServerSetMessageOfTheDay", "Too early"), ("CheckCheatsPassword", "wrong"), ("ServerSetMessageOfTheDay", "Still locked"),
+            ("CheckCheatsPassword", "hunter2"), ("ServerSetMessageOfTheDay", "Wipe on Friday"), ("ServerReadMessageOFTheDay", ""),
+        ]
+        for i in 0..6u64 {
+            let (name, arg) = calls[i]
+            let args = if arg.is_empty() { Vec.new<RepPropValue>() } else { [RepPropValue.Str { v: arg.clone() }].to_vec() }
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, name, args, mut pm, cache)?
+            srv.poll_udp(qfd, gfd, 100u64)
+            if i == 2u64 { assert srv.admin.motd.is_empty() && srv.admin.admins.is_empty() }
+        }
+        assert srv.admin.admins.contains(0u64) && srv.admin.motd == "Wipe on Friday"
+        let heard = recv_pc_rpcs(cfd, mut conn, pc, nc, mut pm, mut cache)
+        let notified = 0u64
+        for i in 0..heard.len() {
+            let (name, args) = heard[i]
+            if name == "ClientNotifyAdmin" { notified += 1u64 }
+            if name == "ClientNotifyMessageOfTheDay" {
+                assert args[0] is .Str { v } && v == "Wipe on Friday"
+                notified += 10u64
+            }
+        }
+        assert notified == 11u64
+
+        // Banning the only player closes them, keeps the list on disk and refuses the next login.
+        let ban: [RepPropValue; 2] = [.Str { v: "Warden" }, .Str { v: "76561198000000555" }]
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerBanPlayer", ban.to_vec(), mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 101u64)
+        srv.poll_udp(qfd, gfd, 102u64)
+        assert srv.peers[0].handshake.state != .Joined && srv.admin.admins.is_empty()
+        let kept = std.text.from_utf8_lossy(std.sys.Fs.read("${tmp.path()}/BanList.txt")?.view_of())
+        assert kept == "76561198000000555\n"
+        let _ = connect_cluster_udp_client(again, mut srv, qfd, gfd, game, "Warden", "76561198000000555", false)?
+        for i in 0..srv.peers.len() { assert srv.peers[i].handshake.state != .Joined }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

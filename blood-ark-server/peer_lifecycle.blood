@@ -32,6 +32,10 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
         srv.a2s_state.players = move kept
         srv.log_net("[net-join] pi=$pi disconnect saved sid=$dsid name=$dname")
     }
+    let held = std.mem.take(mut srv.admin.admins)
+    for i in 0..held.len() {
+        if held[i] != pi { srv.admin.admins.push(held[i]) }
+    }
     srv.reset_peer_session(pi)
 }
 
