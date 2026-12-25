@@ -1041,6 +1041,18 @@ pub fn upload_ark_post_process_and_clouds(
             }
         }
     }
+
+    // Load real cooked LowResBlurredNoise.uasset for MM_CheapDistantWater DXBC t1 (ocean_fx kind=3)
+    let wn_noise_path = std.path.join(ark_root, "Engine/Content/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/LowResBlurredNoise.uasset")
+    let wn_noise_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(wn_noise_path)?) } catch { std.sys.IoError { .. } => .None }
+    if wn_noise_opt is .Some(nb) {
+        if (try decode_texture2d_raw(nb.view_of(), 1024u64)) is .Ok(ntex) {
+            let nw = ntex.top_mip.width
+            let nh = ntex.top_mip.height
+            let rgba = decode_texture_pixels(ntex.format, ntex.top_mip.raw_bytes.view_of(), nw, nh)
+            let _ = ArkWgpuHost.set_ocean_fx_tex(3u32, GPU_TEX_RGBA8, nw.to_u32(), nh.to_u32(), rgba.view_of())
+        }
+    }
 }
 
 /// Computes unit sun direction vector from `time_of_day_hours` in `[0.0 .. 24.0)` matching

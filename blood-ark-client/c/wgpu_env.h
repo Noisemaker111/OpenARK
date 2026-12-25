@@ -7,54 +7,6 @@
 #ifndef OPENARK_WGPU_ENV_H
 #define OPENARK_WGPU_ENV_H
 
-/* Initializes ocean slot material uniforms from cooked MM_CheapDistantWater.uasset parameters:
- * Albedo VarB=(0.003956, 0.002999, 0.01), Albedo Macro=(0.0553, 0.395, 0.154633),
- * Specular=0.5, Roughness=0.0, WaveTileA=20, WaveTileB=0.4, Normal Intensity=1.0, IOR 1.333 (F0=0.02).
- * @derived PrimalEarth/Environment/Water/mm_cheapdistantwater.uasset, bp_islandwaterplane.uasset */
-static void ark_env_init_ocean_mat(MeshSlot *om) {
-    /* flags: wave UV scales (m^-1) & scroll speeds from water_n.uasset dual-panner */
-    om->mat_data.flags[0] = 0.042f;
-    om->mat_data.flags[1] = 0.088f;
-    om->mat_data.flags[2] = 0.018f;
-    om->mat_data.flags[3] = 0.012f;
-    /* tuning: (wave_amp_m, normal_strength, max_opacity, depth_inv_m) */
-    om->mat_data.tuning[0] = 0.025f;
-    om->mat_data.tuning[1] = 0.28f;
-    om->mat_data.tuning[2] = 0.96f;
-    om->mat_data.tuning[3] = 0.22f;
-    /* emissive_col: shallow macro teal (Albedo Macro from MM_CheapDistantWater) + reflection gain */
-    om->mat_data.emissive_col[0] = 0.0553f;
-    om->mat_data.emissive_col[1] = 0.395f;
-    om->mat_data.emissive_col[2] = 0.154633f;
-    om->mat_data.emissive_col[3] = 1.0f;
-    /* o[0]: physical water Fresnel (IOR 1.333 -> F0=0.02, 1-F0=0.98), inv_two_pi, Specular=0.5 */
-    om->mat_data.o[0][0] = 0.02f;
-    om->mat_data.o[0][1] = 0.98f;
-    om->mat_data.o[0][2] = 0.15915494f;
-    om->mat_data.o[0][3] = 0.50f;
-    /* o[1]: Albedo VarB (deep water navy-slate from MM_CheapDistantWater) + Roughness=0.06 */
-    om->mat_data.o[1][0] = 0.003956f;
-    om->mat_data.o[1][1] = 0.002999f;
-    om->mat_data.o[1][2] = 0.010f;
-    om->mat_data.o[1][3] = 0.06f;
-    /* o[2]: open-water transition (depth_m > 0.10m), depth offset, cove ambient factor (HDR-scaled for EyeAdaptation), caustics weight */
-    om->mat_data.o[2][0] = 0.70f;
-    om->mat_data.o[2][1] = 0.10f;
-    om->mat_data.o[2][2] = 0.22f;
-    om->mat_data.o[2][3] = 0.20f;
-    /* o[3]: depth half-absorption m, sky refl HDR clamp, RGBM env base/alpha scale */
-    om->mat_data.o[3][0] = 0.20f;
-    om->mat_data.o[3][1] = 2.65f;
-    om->mat_data.o[3][2] = 0.04f;
-    om->mat_data.o[3][3] = 0.10f;
-    /* o[4]: shallow albedo gain, Fresnel body atten, Fresnel alpha scale, azimuth epsilon */
-    om->mat_data.o[4][0] = 0.08f;
-    om->mat_data.o[4][1] = 0.72f;
-    om->mat_data.o[4][2] = 0.88f;
-    om->mat_data.o[4][3] = 1e-4f;
-    om->mat_dirty = 1u;
-}
-
 /* Updates deferred lighting, skylight, atmospheric fog, sky clouds, and tonemap constant buffers
  * from cooked TheIsland Matinee_MasterDayCycle / Global_PostProcess_Blueprint_C / TrueSky data.
  * @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0 */
@@ -273,33 +225,19 @@ static void ark_env_update_frame_cbs(
         ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
     }
 
-    if (g_host.sky_clouds_cb && g_host.sky_clouds_ready) {
-        float sc_buf[52]; memset(sc_buf, 0, sizeof(sc_buf));
-        memcpy(&sc_buf[0], inv_vp, 64u);
-        sc_buf[16] = camx; sc_buf[17] = camy; sc_buf[18] = camz; sc_buf[19] = 1.0f;
-        sc_buf[20] = sx;   sc_buf[21] = sy;   sc_buf[22] = sz;   sc_buf[23] = 0.0f;
-        sc_buf[24] = dl_cb1[1 * 4 + 0] * 0.12f;
-        sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.12f;
-        sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.12f;
-        sc_buf[27] = 1.0f;
-        /* Bright sunlit TrueSky cumulus clouds scaled to pre-exposure HDR (TheIsland_LessFog_Manual cloudiness=0.609,
-         * edgeSharpness=0.5): bright white cumulus without tripping BloomIntensity=2.33 halo across palm trunks. */
+    /* Real cooked MM_CheapDistantWater & M_Sky_Panning_Clouds2 DXBC constant buffers */
+    ark_ocean_dxbc_update_cb(u_f, camx, camy, camz, u_f[39]);
+    if (g_host.sky_clouds_ready) {
         float c_boost = (2.10f + fminf(pp_ts_bright, 3.0f) * 0.45f) * (hdr_ae * 1.02f);
-        sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
-        sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
-        sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
-        sc_buf[31] = 1.0f;
-        float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 0.95f));
-        float edge = fmaxf(0.05f, fminf(g_host.cloud_params[1], 0.80f));
-        float thresh = fmaxf(0.24f, 1.0f - cov * 1.14f);
-        float inv_span = 1.0f / fmaxf((1.0f - thresh) * (0.48f + edge), 0.32f);
-        float tm = u_f[39];
-        sc_buf[32] = 0.999992f; sc_buf[33] = 200000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
-        sc_buf[36] = thresh;    sc_buf[37] = inv_span;  sc_buf[38] = 0.004f;      sc_buf[39] = 14.0f;
-        sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.94f; sc_buf[43] = 0.36f;
-        sc_buf[44] = 0.94f; sc_buf[45] = 0.96f; sc_buf[46] = 0.99f; sc_buf[47] = 0.0f;
-        sc_buf[48] = 1.08f; sc_buf[49] = 1.08f; sc_buf[50] = 1.06f; sc_buf[51] = 0.0f;
-        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.sky_clouds_cb, 0, sc_buf, sizeof(sc_buf));
+        float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 1.0f));
+        ark_sky_dxbc_update_cb(
+            u_f, camx, camy, camz, sx, sy, sz,
+            dl_cb1[1 * 4 + 0] * 0.12f, dl_cb1[1 * 4 + 1] * 0.12f, dl_cb1[1 * 4 + 2] * 0.12f,
+            g_host.cloud_col[0] * c_boost * pp_ts_r,
+            g_host.cloud_col[1] * c_boost * pp_ts_g,
+            g_host.cloud_col[2] * c_boost * pp_ts_b,
+            cov, u_f[39]
+        );
     }
 
     /* Exact UE 4.5 FPostProcessTonemapPS<0>::SetPS + FilmPostSetConstants (ShooterGame.exe rva 0x39dbfc0)

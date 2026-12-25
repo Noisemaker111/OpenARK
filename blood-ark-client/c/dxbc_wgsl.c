@@ -1043,11 +1043,9 @@ int ark_dxbc_to_wgsl(
                 if (in_seen & (1u << e->reg)) continue;
                 in_seen |= (1u << e->reg);
             }
-            if (info.stage == 0u && e->sys_val == 1u) {
-                sb_printf(&sb, "  @builtin(position) in%u: vec4<f32>,\n", e->reg);
-            } else {
-                sb_printf(&sb, "  @location(%u) in%u: vec4<f32>,\n", e->reg, e->reg);
-            }
+            if (info.stage == 0u && e->sys_val == 1u) sb_printf(&sb, "  @builtin(position) in%u: vec4<f32>,\n", e->reg);
+            else if (info.stage == 0u && e->sys_val == 9u) sb_printf(&sb, "  @builtin(front_facing) in%u: bool,\n", e->reg);
+            else sb_printf(&sb, "  @location(%u) in%u: vec4<f32>,\n", e->reg, e->reg);
         }
         sb_append(&sb, "};\n");
         sb_append(&sb, "struct DxbcOut {\n");
@@ -1077,7 +1075,8 @@ int ark_dxbc_to_wgsl(
             if (in_decl & (1u << ins[i].reg)) continue;
             in_decl |= (1u << ins[i].reg);
         }
-        sb_printf(&sb, "  var v_in%u: vec4<f32> = dx_in.in%u;\n", ins[i].reg, ins[i].reg);
+        if (info.stage == 0u && ins[i].sys_val == 9u) sb_printf(&sb, "  var v_in%u: vec4<f32> = select(vec4<f32>(0.0), vec4<f32>(bitcast<f32>(0xffffffffu)), dx_in.in%u);\n", ins[i].reg, ins[i].reg);
+        else sb_printf(&sb, "  var v_in%u: vec4<f32> = dx_in.in%u;\n", ins[i].reg, ins[i].reg);
     }
     for (uint32_t i = 0; i < nout; i++) {
         if (outs[i].reg < 32u) {
