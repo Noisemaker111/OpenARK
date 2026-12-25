@@ -157,6 +157,7 @@ pub fn drive_effects(s: AppState) -> Vec<str> {
     if s.pending_launch is .Some(_) { out.push("join") }
     if s.pending_blood_client_launch is .Some(_) { out.push("blood-client-launch") }
     if s.studio.pending_slice is .Some(_) { out.push("world-slice-launch") }
+    if s.studio.scan_requested { out.push("scan-studio-assets") }
     if s.pending_clipboard_copy is .Some(_) { out.push("copy") }
     if s.pending_add_probe is .Some(_) { out.push("add-server-probe") }
     if s.pending_probe_server is .Some(_) { out.push("server-probe") }
@@ -205,6 +206,7 @@ priv fn drive_state_json(s: AppState) -> str {
         w.field_str("studio_map", studio_map)
         w.field_str("studio_tod", studio_tod)
         w.field_str("studio_asset", s.studio.asset_input)
+        w.field_u64("studio_assets", s.studio.assets.len())
         w.field_bool("studio_show_hud", s.studio.show_hud)
         w.field_bool("studio_live_window", s.studio.live_window)
         w.field_bool("client_ready", s.client_tool.found)
@@ -254,6 +256,42 @@ priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
 priv fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
     let kind = scene.step_host_with(s, mut sh, draw_app)
     let _ = sh.present_offscreen(mut scene, kind, false)
+}
+
+/// Executes one semantic `--drive` action (`click:...`, `key:...`, `type:...`) on a headless scene.
+pub fn drive_step(mut state: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window, step: str) -> Result<(), str>
+    needs { ui.WindowHost }
+{
+    if step.starts_with("click:") {
+        let target = step[6u64..step.len()].clone()
+        match find_control(drive_nodes(scene), target) {
+            .Ok(id) => {
+                scene.input_with(mut state, .Activate { id: ui.Id { bits: id } }, draw_app, update_state)
+                draw_headless(mut state, mut scene, mut sh)
+                .Ok(())
+            }
+            .Err(why) => .Err("FAIL ${step}: ${why}")
+        }
+    } else if step.starts_with("key:") {
+        let name = step[4u64..step.len()].clone()
+        let .Some(key) = drive_key(name) else {
+            return .Err("FAIL ${step}: unknown key")
+        }
+        scene.input_with(mut state, .Key { key }, draw_app, update_state)
+        draw_headless(mut state, mut scene, mut sh)
+        .Ok(())
+    } else if step.starts_with("type:") {
+        let text = step[5u64..step.len()].clone()
+        for ch in text.chars() {
+            let shift = ch >= 65u32 && ch <= 90u32
+            let key: ui.KeyIn = if ch == 32u32 { .Space } else { .Char { ch } }
+            scene.input_with(mut state, .Key { key, mods: ui.Mods { shift } }, draw_app, update_state)
+            draw_headless(mut state, mut scene, mut sh)
+        }
+        .Ok(())
+    } else {
+        .Err("FAIL ${step}: unknown step (click:, key:, type:, tree, state)")
+    }
 }
 
 /// `--drive tree|state|act <step>...`. Steps: `click:<label or #id>`, `key:<name>`, `type:<text>`,
@@ -327,40 +365,128 @@ pub fn run_drive_cli(args: Vec<str>) -> u8
             if !print_line(drive_state_json(state)) { return 4u8 }
             continue
         }
-        if step.starts_with("click:") {
-            let target = step[6u64..step.len()].clone()
-            match find_control(drive_nodes(scene), target) {
-                .Ok(id) => {
-                    scene.input_with(mut state, .Activate { id: ui.Id { bits: id } }, draw_app, update_state)
-                    draw_headless(mut state, mut scene, mut sh)
-                }
-                .Err(why) => {
-                    let _ = print_line("FAIL ${step}: ${why}")
-                    return 1u8
-                }
-            }
-        } else if step.starts_with("key:") {
-            let name = step[4u64..step.len()].clone()
-            let .Some(key) = drive_key(name) else {
-                let _ = print_line("FAIL ${step}: unknown key")
+        match drive_step(mut state, mut scene, mut sh, step) {
+            .Ok(_) => {}
+            .Err(msg) => {
+                let _ = print_line(msg)
                 return 1u8
             }
-            scene.input_with(mut state, .Key { key }, draw_app, update_state)
-            draw_headless(mut state, mut scene, mut sh)
-        } else if step.starts_with("type:") {
-            let text = step[5u64..step.len()].clone()
-            for ch in text.chars() {
-                let shift = ch >= 65u32 && ch <= 90u32
-                let key: ui.KeyIn = if ch == 32u32 { .Space } else { .Char { ch } }
-                scene.input_with(mut state, .Key { key, mods: ui.Mods { shift } }, draw_app, update_state)
-                draw_headless(mut state, mut scene, mut sh)
-            }
-        } else {
-            let _ = print_line("FAIL ${step}: unknown step (click:, key:, type:, tree, state)")
-            return 1u8
         }
         let us = (std.sys.Clock.now() - started) / 1000u64
         if !print_line("ok ${step} (${us} us)") { return 4u8 }
     }
     0u8
+}
+
+test "headless --drive E2E public player flow: browse -> add IP & favorite -> live ping & mods -> Mod Studio slice & host" {
+    provide { ui.WindowHost, std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-drive-e2e-")? } catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+        defer { let _ = try { tmp.close()?; true } catch { std.sys.IoError { .. } => false } }
+
+        // Create a minimal real cooked-layout directory tree for the Mod Studio asset browser
+        let ark_root = tmp.path()
+        let camp_dir = "${ark_root}\\ShooterGame\\Content\\PrimalEarth\\Structures\\Campfire"
+        let dino_dir = "${ark_root}\\ShooterGame\\Content\\PrimalEarth\\Dinos\\Raptor"
+        let mod_dir = "${ark_root}\\ShooterGame\\Content\\Mods\\731604991"
+        let _ = try { std.sys.Fs.make_dir_all(camp_dir)?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.make_dir_all(dino_dir)?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.make_dir_all(mod_dir)?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.write("${camp_dir}\\CampFire_SM.uasset", [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8])?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.write("${camp_dir}\\CampFire_D.uasset", [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8])?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.write("${dino_dir}\\Raptor_Character_BP.uasset", [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8])?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { std.sys.Fs.write("${mod_dir}\\SPlus_Foundation_SM.uasset", [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8])?; true } catch { std.sys.IoError { .. } => false }
+
+        let scanned = scan_cooked_studio_assets(.Some(ark_root.clone()), .None, [731604991u64], 64u64)
+        // Filters out _D texture noise while keeping real structure, dino, and Workshop mod .uassets
+        assert scanned.len() == 3u64
+
+        let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+        let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+        let state = AppState {
+            page: .Play
+            client_tool: DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-client.exe"), source: "app_dir" }
+            server_tool: DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-server.exe"), source: "app_dir" }
+            studio_tool: DetectedTool { found: true, path: .Some("C:\\OpenARK\\openark-blood-studio.exe"), source: "app_dir" }
+        }
+        state.steam.ark_dir = .Some(ark_root.clone())
+        state.steam.installed_mods.push(InstalledModInfo { id: 731604991u64, name: "Structures Plus (S+)", local_bytes: 162_529_280u64, in_workshop_dir: true, in_game_mods_dir: true })
+        state.mods.push(ModEntry { id: 731604991u64, name: "Structures Plus (S+)", file_size: 162_529_280u64, size_text: "155 MB", installed: true, popular: true, accent_rgb: 0x2F9EB3u32 })
+
+        // 1. Public community servers arrive
+        apply_backend_event(mut state, .PublicServersReady([
+            PublicServerRecord { host: "203.0.113.10", game_port: 7777u16, query_port: 27015u16, name: "Aurora Community PvE", map_raw: "Fjordur", map_pretty: "Fjordur", players: 42u64, max_players: 70u64, is_pvp: false, has_password: false, battleye: false, online: true, country: "US" },
+            PublicServerRecord { host: "203.0.113.11", game_port: 7779u16, query_port: 27016u16, name: "Valhalla PvP", map_raw: "Ragnarok", map_pretty: "Ragnarok", players: 31u64, max_players: 100u64, is_pvp: true, has_password: false, battleye: false, online: true, country: "DE" },
+        ]))
+        apply_backend_event(mut state, .StudioAssetsReady(move scanned))
+
+        let scene = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        draw_headless(mut state, mut scene, mut sh)
+
+        // 2. Navigate to Servers, filter PvE, open + Add Server modal, add custom IP
+        assert drive_step(mut state, mut scene, mut sh, "click:SERVERS").is_ok()
+        assert state.page == .Servers
+        assert drive_step(mut state, mut scene, mut sh, "click:PvE").is_ok()
+        assert state.mode_filter == .Pve
+        assert drive_step(mut state, mut scene, mut sh, "click:+ Add Server").is_ok()
+        assert state.add_modal_open
+        assert drive_step(mut state, mut scene, mut sh, "type:203.0.113.55:27015").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Check & Save").is_ok()
+        assert drive_effects(state).contains("add-server-probe")
+
+        // 3. Deliver probed custom server + streamed live ping -> favorite it
+        let custom_key = server_key("203.0.113.55", 7777u16, 27015u16)
+        apply_backend_event(mut state, .AddedServerProbed {
+            host: "203.0.113.55", game_port: 7777u16, query_port: 27015u16
+            reply: .Some(LiveServerReply {
+                info: A2sInfo { server_name: "Custom Island PvE", map_raw: "TheIsland", map_pretty: "The Island", players: 18u64, max_players: 70u64, locked: false, vac: false, ping_ms: 24u64 }
+                rules: .Some(A2sRules { mods: [AdvertisedMod { id: 731604991u64, hash: "abc" }], friends_salt: .None, stream_origin: .None, day: .Some(99u64), is_pve: .Some(true), battleye: .Some(false) })
+            })
+            save_to_config: true, join_after_probe: false
+        })
+        apply_backend_event(mut state, .ServerPinged {
+            key: custom_key.clone()
+            info: A2sInfo { server_name: "Custom Island PvE", map_raw: "TheIsland", map_pretty: "The Island", players: 19u64, max_players: 70u64, locked: false, vac: false, ping_ms: 21u64 }
+        })
+        draw_headless(mut state, mut scene, mut sh)
+        assert state.servers[state.selected_server].ping_ms == 21u64
+        assert server_ping_text(state.servers[state.selected_server]) == "21 ms"
+
+        // Favorite the selected custom server from the Play hero or Servers inspector
+        assert drive_step(mut state, mut scene, mut sh, "click:PLAY").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:☆").is_ok()
+        assert state.is_favorite(state.selected_server)
+        assert drive_effects(state).contains("save-user-servers")
+
+        // 4. View Mods tab -> click Inspect Mod -> opens Mod Studio with mod selected
+        assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
+        assert state.page == .Mods
+        assert drive_step(mut state, mut scene, mut sh, "click:Inspect Mod").is_ok()
+        assert state.page == .Studio
+        assert state.studio.selected_mod is .Some(mid) && mid == 731604991u64
+
+        // 5. Browse real cooked assets in Studio -> filter Structures -> pick CampFire_SM -> launch world slice
+        assert drive_step(mut state, mut scene, mut sh, "click:Structures").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:CampFire_SM").is_ok()
+        assert state.studio.asset_input == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
+        assert drive_step(mut state, mut scene, mut sh, "click:Fjordur").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Noon (12:00)").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Show in-game HUD").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:LAUNCH WORLD SLICE").is_ok()
+        assert drive_effects(state).contains("world-slice-launch")
+        assert state.studio.pending_slice is .Some(ws) && ws.map_id == "Fjordur" && ws.drop_asset == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset" && ws.show_hud
+
+        // 6. Add installed Workshop mod to Host Server preset -> verify on Host Server tab
+        assert drive_step(mut state, mut scene, mut sh, "click:+ Host").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:HOST SERVER").is_ok()
+        assert state.page == .Host
+        assert state.host_mods_input.contains("731604991")
+        assert drive_effects(state).contains("save-hosts")
+    }
 }

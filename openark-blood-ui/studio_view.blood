@@ -215,7 +215,7 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                         v.row("st_asset_box", ui.Box { w: .Fill, h: .Fixed(field_h), gap: 4.0, align: .Center, style: ax_st }) { mut v =>
                             v.on_click(.Studio(.FocusField(.AssetPath)))
                             if s.studio.asset_input.is_empty() {
-                                v.text("ph", "e.g. PrimalEarth/Structures/Campfire/CampFire_SM.uasset", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                                v.text("ph", "Pick a cooked asset on the right, or enter a .uasset path", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
                             } else {
                                 v.text("val", trunc_label(s.studio.asset_input, if wide { 64u64 } else { 44u64 }), st_mono(mut v, 12.0, c_ink()))
                             }
@@ -244,6 +244,7 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                     draw_primary_btn(mut v, "st_launch", primary_lbl, .Studio(.LaunchSlice))
                     let cp_lbl = if s.studio.copied_cmd { "Copied ✓" } else { "Copy Slice Cmd" }
                     draw_outline_btn(mut v, "st_copy", cp_lbl, .Studio(.CopySliceCmd))
+                    draw_small_btn(mut v, "st_sync_host", "Sync from Host", false, false, .Studio(.SyncFromHost))
                     v.space()
                     if s.studio_tool.found && installed_mods.len() > 0u64 {
                         draw_small_btn(mut v, "st_audit", "Audit Mod Pack (${installed_mods.len()})", false, false, .AuditModPack)
@@ -280,19 +281,87 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                     v.text("ark_n", ark_note, st_body(mut v, 11.5, ui.FACE_REGULAR, if s.steam.ark_dir.is_some() { c_ink3() } else { c_warn() }))
                 }
 
+                // Real Cooked Asset Browser (scanned from ShooterGame/Content & installed Workshop mods)
+                let matching_assets = filter_studio_assets(s.studio.assets, s.studio.asset_filter, s.studio.asset_search)
+                v.col("st_browser_card", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: card_st }) { mut v =>
+                    v.row("bh", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.text("t", "COOKED ASSETS (${matching_assets.len()})", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
+                        v.space()
+                        draw_small_btn(mut v, "st_scan", "Rescan", false, false, .Studio(.ScanAssets))
+                    }
+                    v.row("b_filters", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                        draw_filter_pill(mut v, "af_all", "All", s.studio.asset_filter == .All, .Studio(.SetAssetFilter(.All)))
+                        draw_filter_pill(mut v, "af_dino", "Dinos", s.studio.asset_filter == .Dinos, .Studio(.SetAssetFilter(.Dinos)))
+                        draw_filter_pill(mut v, "af_str", "Structures", s.studio.asset_filter == .Structures, .Studio(.SetAssetFilter(.Structures)))
+                        draw_filter_pill(mut v, "af_wep", "Weapons", s.studio.asset_filter == .Weapons, .Studio(.SetAssetFilter(.Weapons)))
+                        draw_filter_pill(mut v, "af_mod", "Mods", s.studio.asset_filter == .ModAssets, .Studio(.SetAssetFilter(.ModAssets)))
+                        v.space()
+                        let sr_st = v.style(ui.Style {
+                            bg: .Some(c_bg())
+                            border: .Some(if s.studio.focus == .AssetSearch { c_cyan() } else { c_line_bright() })
+                            border_w: 1.0
+                            radius: 2.0
+                            pad: ui.Insets.xy(8.0, 4.0)
+                        })
+                        v.row("af_search", ui.Box { w: .Fixed(if wide { 190.0 } else { 126.0 }), h: .Fixed(26.0), gap: 4.0, align: .Center, style: sr_st }) { mut v =>
+                            v.on_click(.Studio(.FocusField(.AssetSearch)))
+                            if s.studio.asset_search.is_empty() {
+                                v.text("ph", "Filter assets…", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                            } else {
+                                v.text("val", trunc_label(s.studio.asset_search, 18u64), st_mono(mut v, 11.0, c_ink()))
+                            }
+                            if s.studio.focus == .AssetSearch {
+                                v.rect("caret", ui.Box { w: .Fixed(1.5), h: .Fixed(12.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+                            }
+                        }
+                    }
+                    if matching_assets.len() == 0u64 {
+                        let empty_msg = if s.studio.assets_scanned {
+                            "No cooked .uasset files match this filter."
+                        } else {
+                            "Click Rescan to list cooked .uasset meshes from your ARK folder & Workshop mods."
+                        }
+                        v.text("aem", empty_msg, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                    } else {
+                        let cap: u64 = if wide { 7u64 } else { 4u64 }
+                        let show_n = if matching_assets.len() < cap { matching_assets.len() } else { cap }
+                        for pos in 0..show_n {
+                            let ai = matching_assets[pos]
+                            let it = s.studio.assets[ai]
+                            let is_picked = s.studio.asset_input == it.rel_path
+                            let row_st = v.style(ui.Style {
+                                bg: .Some(if is_picked { c_raised() } else { c_bg() })
+                                hover_bg: .Some(c_panel_hover())
+                                border: .Some(if is_picked { c_amber() } else { c_line() })
+                                border_w: 1.0
+                                radius: 2.0
+                                pad: ui.Insets.xy(10.0, 5.0)
+                            })
+                            v.row_ix(ai, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                                v.on_click(.Studio(.PickAsset(ai)))
+                                v.col("ai", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                                    v.text("nm", trunc_label(it.name, if wide { 40u64 } else { 24u64 }), st_body(mut v, 12.0, ui.FACE_MEDIUM, if is_picked { c_amber() } else { c_ink() }))
+                                    v.text("rp", trunc_label(it.rel_path, if wide { 56u64 } else { 34u64 }), st_mono(mut v, 10.0, c_ink3()))
+                                }
+                                v.text("kd", it.kind.label(), st_mono(mut v, 10.0, c_cyan()))
+                            }
+                        }
+                    }
+                }
+
                 if s.mod_audit_running || s.mod_audit_report.is_some() {
                     draw_mod_pack_audit_card(s, mut v, wide)
                 } else {
-                    v.col("st_mods_card", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: card_st }) { mut v =>
+                    v.col("st_mods_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
                         v.row("mh", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                             v.text("t", "INSTALLED WORKSHOP MODS (${installed_mods.len()})", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
                             v.space()
                             draw_small_btn(mut v, "st_to_mods", "All Mods →", false, false, .OpenPage(.Mods))
                         }
                         if installed_mods.len() == 0u64 {
-                            v.text("em", "No Workshop mods detected on this PC yet. You can still test any cooked base-game .uasset above.", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                            v.text("em", "No Workshop mods detected on this PC yet. You can still test any cooked base-game .uasset above.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
                         } else {
-                            let cap: u64 = if wide { 6u64 } else { 4u64 }
+                            let cap: u64 = if wide { 4u64 } else { 2u64 }
                             let show_n = if installed_mods.len() < cap { installed_mods.len() } else { cap }
                             for pos in 0..show_n {
                                 let mi = installed_mods[pos]
@@ -304,14 +373,15 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                                     border: .Some(if is_sel { c_cyan() } else { c_line() })
                                     border_w: 1.0
                                     radius: 2.0
-                                    pad: ui.Insets.xy(10.0, 7.0)
+                                    pad: ui.Insets.xy(10.0, 6.0)
                                 })
-                                v.row_ix(mi, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                                v.row_ix(mi, ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: row_st }) { mut v =>
                                     v.on_click(.Studio(.SelectMod(m.id)))
-                                    v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-                                        v.text("nm", trunc_label(m.name, if wide { 36u64 } else { 22u64 }), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
-                                        v.text("id", "Mod ${m.id} · ${m.size_text}", st_mono(mut v, 10.5, c_ink3()))
+                                    v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                                        v.text("nm", trunc_label(m.name, if wide { 30u64 } else { 18u64 }), st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink()))
+                                        v.text("id", "Mod ${m.id} · ${m.size_text}", st_mono(mut v, 10.0, c_ink3()))
                                     }
+                                    draw_small_btn(mut v, "addh_${m.id}", "+ Host", false, false, .Studio(.AddModToHost(m.id)))
                                     if s.studio_tool.found {
                                         draw_small_btn(mut v, "val_${m.id}", "Validate", false, false, .Studio(.ValidateMod(m.id)))
                                     }

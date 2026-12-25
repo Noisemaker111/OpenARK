@@ -1,0 +1,193 @@
+namespace openark_ui
+
+/// Category filter for the Mod Studio cooked `.uasset` browser.
+@derive(Copy, Eq, Show)
+pub enum StudioAssetKind {
+    All
+    Dinos
+    Structures
+    Weapons
+    ModAssets
+}
+
+/// One real cooked `.uasset` discovered on disk under `ShooterGame/Content` or an installed Workshop mod.
+pub struct CookedAssetItem {
+    pub rel_path: str
+    pub name: str
+    pub kind: StudioAssetKind
+    pub mod_id: Option<u64>
+    pub size_bytes: u64
+}
+
+pub fn StudioAssetKind.label(k: StudioAssetKind) -> str {
+    match k {
+        .All => "All"
+        .Dinos => "Dinos"
+        .Structures => "Structures"
+        .Weapons => "Weapons"
+        .ModAssets => "Mods"
+    }
+}
+
+priv fn ends_with_ci(s: str, suffix: str) -> bool {
+    if s.len() < suffix.len() { return false }
+    ascii_lower(s).ends_with(ascii_lower(suffix))
+}
+
+priv fn is_non_mesh_uasset_stem(stem: str) -> bool {
+    let low = ascii_lower(stem)
+    low.ends_with("_d")
+        || low.ends_with("_n")
+        || low.ends_with("_m")
+        || low.ends_with("_mi")
+        || low.ends_with("_mic")
+        || low.ends_with("_mask")
+        || low.ends_with("_emissive")
+        || low.ends_with("_skeleton")
+        || low.ends_with("_physics")
+        || low.ends_with("_anim")
+        || low.ends_with("_montage")
+        || low.ends_with("_cue")
+        || low.ends_with("_sound")
+        || low.ends_with("_icon")
+        || low.starts_with("t_")
+        || low.starts_with("m_")
+        || low.starts_with("mi_")
+        || low.starts_with("mic_")
+}
+
+priv fn uasset_stem(filename: str) -> str {
+    if ends_with_ci(filename, ".uasset") && filename.len() > 7u64 {
+        return filename[0..(filename.len() - 7u64)].clone()
+    }
+    filename.clone()
+}
+
+priv fn scan_uasset_dir_recursive(
+    abs_dir: str,
+    rel_prefix: str,
+    kind: StudioAssetKind,
+    mod_id: Option<u64>,
+    depth: u64,
+    max_depth: u64,
+    max_items: u64,
+    mut out: Vec<CookedAssetItem>,
+) needs { std.sys.Fs } {
+    if depth > max_depth || out.len() >= max_items { return }
+    let entries = try { std.sys.Fs.list(abs_dir)? } catch { std.sys.IoError { .. } => return }
+    for ent in entries {
+        if out.len() >= max_items { break }
+        let name = ent.name
+        if name.is_empty() || name.starts_with(".") { continue }
+        let full = std.path.join(abs_dir, name)
+        let rel = if rel_prefix.is_empty() { name.clone() } else { "${rel_prefix}/${name}" }
+        if ent.kind is .Dir {
+            scan_uasset_dir_recursive(full, rel, kind, mod_id, depth + 1u64, max_depth, max_items, mut out)
+        } else if ends_with_ci(name, ".uasset") {
+            let stem = uasset_stem(name)
+            if is_non_mesh_uasset_stem(stem) { continue }
+            let sz = try { std.sys.Fs.lstat(full)?.len } catch { std.sys.IoError { .. } => 0u64 }
+            out.push(CookedAssetItem {
+                rel_path: rel
+                name: stem
+                kind
+                mod_id
+                size_bytes: sz
+            })
+        }
+    }
+}
+
+/// Scans real read-only cooked `.uasset` files from the player's ARK `ShooterGame/Content` folder
+/// (Dinos, Structures, Weapons) and installed Steam Workshop mods. Bounded to `max_items` so it
+/// completes in milliseconds on any install.
+pub fn scan_cooked_studio_assets(
+    ark_dir: Option<str>,
+    steam_root: Option<str>,
+    mod_ids: Vec<u64>,
+    max_items: u64,
+) -> Vec<CookedAssetItem> needs { std.sys.Fs } {
+    let out: Vec<CookedAssetItem> = []
+    let cap = if max_items == 0u64 { 120u64 } else { max_items }
+    let per_cat = cap / 4u64
+    let cat_cap = if per_cat < 16u64 { 16u64 } else { per_cat }
+
+    if ark_dir is .Some(adir) {
+        let content = std.path.join(std.path.join(adir, "ShooterGame"), "Content")
+        let pe = std.path.join(content, "PrimalEarth")
+        let s_lim = out.len() + cat_cap
+        scan_uasset_dir_recursive(std.path.join(pe, "Structures"), "PrimalEarth/Structures", .Structures, .None, 0u64, 3u64, s_lim, mut out)
+        let d_lim = out.len() + cat_cap
+        scan_uasset_dir_recursive(std.path.join(pe, "Dinos"), "PrimalEarth/Dinos", .Dinos, .None, 0u64, 3u64, d_lim, mut out)
+        let w_lim = out.len() + cat_cap
+        scan_uasset_dir_recursive(std.path.join(pe, "Weapons"), "PrimalEarth/Weapons", .Weapons, .None, 0u64, 3u64, w_lim, mut out)
+
+        // Installed mods unpacked under ShooterGame/Content/Mods/<id>
+        let mods_root = std.path.join(content, "Mods")
+        for mid in mod_ids {
+            if out.len() >= cap { break }
+            let mdir = std.path.join(mods_root, "${mid}")
+            scan_uasset_dir_recursive(mdir, "Mods/${mid}", .ModAssets, .Some(mid), 0u64, 3u64, cap, mut out)
+        }
+    }
+
+    // Fallback: Steam Workshop staging folder steamapps/workshop/content/346110/<id>
+    if steam_root is .Some(sr) {
+        let ws_root = std.path.join(std.path.join(std.path.join(std.path.join(sr, "steamapps"), "workshop"), "content"), "346110")
+        for mid in mod_ids {
+            if out.len() >= cap { break }
+            let already = for item in out {
+                if item.mod_id is .Some(ex) && ex == mid { break true }
+            } else { false }
+            if !already {
+                let mdir = std.path.join(ws_root, "${mid}")
+                scan_uasset_dir_recursive(mdir, "Mods/${mid}", .ModAssets, .Some(mid), 0u64, 3u64, cap, mut out)
+            }
+        }
+    }
+    out
+}
+
+/// Returns indices of scanned cooked assets matching the active category filter and search query.
+pub fn filter_studio_assets(items: Vec<CookedAssetItem>, kind: StudioAssetKind, query: str) -> Vec<u64> {
+    let q = ascii_lower(query.trim())
+    let out: Vec<u64> = []
+    for i in 0..items.len() {
+        let it = items[i]
+        if kind != .All && it.kind != kind { continue }
+        if !q.is_empty() {
+            let nm_ok = ascii_lower(it.name).contains(q)
+            let p_ok = ascii_lower(it.rel_path).contains(q)
+            if !nm_ok && !p_ok { continue }
+        }
+        out.push(i)
+    }
+    out
+}
+
+/// Appends `mod_id` to the Host Server preset's comma-separated `host_mods_input` if not already present.
+pub fn add_mod_id_to_host_preset(mut s: AppState, mod_id: u64) {
+    if mod_id == 0u64 { return }
+    let existing: Vec<u64> = match parse_workshop_mod_ids_csv(s.host_mods_input) {
+        .Ok(ids) => ids
+        .Err(_) => []
+    }
+    let dup = for ex in existing {
+        if ex == mod_id { break true }
+    } else { false }
+    if dup {
+        s.banner_text = "Mod ${mod_id} is already in your Host Server mod list."
+        s.banner_is_error = false
+        s.status_kind = 10u64
+        return
+    }
+    existing.push(mod_id)
+    s.host_mods_input = format_mod_ids_csv(existing)
+    if s.hosts_store.active_preset < s.hosts_store.presets.len() {
+        s.hosts_store.presets[s.hosts_store.active_preset].mod_ids = existing
+        s.hosts_dirty = true
+    }
+    s.banner_text = "Added Workshop Mod ${mod_id} to Host Server preset."
+    s.banner_is_error = false
+    s.status_kind = 10u64
+}

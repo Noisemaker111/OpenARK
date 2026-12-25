@@ -109,6 +109,7 @@ pub fn apply_pastes(mut state: AppState) -> bool needs { WinHostSys } {
                             .None => {}
                             .CustomMap => { state.studio.custom_map_input = append_text_scalar(state.studio.custom_map_input, ch, 64u64) }
                             .AssetPath => { state.studio.asset_input = append_text_scalar(state.studio.asset_input, ch, 240u64) }
+                            .AssetSearch => { state.studio.asset_search = append_text_scalar(state.studio.asset_search, ch, 80u64) }
                         }
                     }
                 }

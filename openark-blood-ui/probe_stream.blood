@@ -137,8 +137,10 @@ priv fn run_public_discovery_and_probes(
             let det = detect_steam_install_with_override(local_app_data.clone(), custom_ark_dir.clone())
             let mids: Vec<u64> = []
             for m in det.installed_mods { push_unique_id(mut mids, m.id) }
+            let scanned = scan_cooked_studio_assets(det.ark_dir.clone(), det.steam_root.clone(), mids, 120u64)
             let _ = sink.try_send(.SteamReady(move det))
             finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
+            let _ = sink.try_send(.StudioAssetsReady(move scanned))
 
             let tk_tools = reserve_ticket(inbox, ep)
             let st_cli = detect_local_tool_with_env("blood-ark-client.exe", tool_env.client_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())

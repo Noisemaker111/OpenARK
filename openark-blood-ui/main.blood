@@ -708,6 +708,7 @@ priv enum WorkerCmd {
     SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
     LaunchWorldSlice { plan: WorldSliceLaunchPlan, dry_run: bool }
+    ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str>, mod_ids: Vec<u64> }
     RunModPackAudit { plan: AuditPackPlan }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str> }
@@ -1114,6 +1115,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
                     }
+                    .ScanStudioAssets { ark_dir, steam_root, mod_ids } => {
+                        let items = scan_cooked_studio_assets(ark_dir, steam_root, mod_ids, 120u64)
+                        let _ = ev_sink.try_send(.StudioAssetsReady(move items))
+                    }
                     .RunModPackAudit { plan } => {
                         let tk = reserve_ticket(inbox, ep)
                         let rep = execute_audit_pack_plan(plan, 60000u32)
@@ -1298,27 +1303,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             if pending_hs is .Some(plan) {
                 let _ = cmd_sink.try_send(.StartHostServer { plan, rcon_password: pending_hs_pw, dry_run: dry_run_launch })
             }
-            let pending_hr: Option<PendingHostRestart> = std.mem.replace(mut state.pending_host_restart, .None)
-            if pending_hr is .Some(req) {
-                let _ = cmd_sink.try_send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run: dry_run_launch })
-            }
-            let pending_stop: Option<u32> = std.mem.replace(mut state.pending_host_stop_pid, .None)
-            if pending_stop is .Some(pid) {
-                let _ = cmd_sink.try_send(.StopHostServer { pid })
-            }
-            let pending_stat: Option<u32> = std.mem.replace(mut state.pending_host_status_pid, .None)
-            if pending_stat is .Some(pid) {
-                let _ = cmd_sink.try_send(.CheckHostServerStatus { pid })
-            }
-            let pending_rcon: Option<PendingRconExec> = std.mem.replace(mut state.pending_rcon_exec, .None)
-            if pending_rcon is .Some(req) {
-                let _ = cmd_sink.try_send(.SendRconCommand {
-                    host: req.host
-                    port: req.port
-                    password: req.password
-                    command: req.command
-                    timeout_ms: 3500u64
-                })
+            if std.mem.replace(mut state.pending_host_restart, .None) is .Some(req) { let _ = cmd_sink.try_send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.pending_host_stop_pid, .None) is .Some(pid) { let _ = cmd_sink.try_send(.StopHostServer { pid }) }
+            if std.mem.replace(mut state.pending_host_status_pid, .None) is .Some(pid) { let _ = cmd_sink.try_send(.CheckHostServerStatus { pid }) }
+            if std.mem.replace(mut state.pending_rcon_exec, .None) is .Some(req) {
+                let _ = cmd_sink.try_send(.SendRconCommand { host: req.host, port: req.port, password: req.password, command: req.command, timeout_ms: 3500u64 })
             }
             if state.host_running {
                 let now_ns = std.sys.Clock.now()
@@ -1329,6 +1318,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
             if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
             if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, dry_run: dry_run_launch }) }
+            if state.studio.scan_requested {
+                state.studio.scan_requested = false
+                let mids: Vec<u64> = []
+                for m in state.steam.installed_mods { push_unique_id(mut mids, m.id) }
+                let _ = cmd_sink.try_send(.ScanStudioAssets { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_ids: move mids })
+            }
             if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan }) }
 
             dispatch_tiny(mut state, tiny_sink, tiny_cancel, local_app_data, std.sys.Clock.now())
