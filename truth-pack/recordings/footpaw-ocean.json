@@ -1,0 +1,171 @@
+{
+  "name": "footpaw-ocean",
+  "map": "TheIsland",
+  "width": 1920,
+  "height": 1080,
+  "ue_x": -113927,
+  "ue_y": 234913,
+  "ue_z": -14341.513671875,
+  "eye_offset_z": 64,
+  "yaw_deg": 12,
+  "pitch_deg": -4,
+  "fov_deg": 90,
+  "time_of_day": 12,
+  "stock_fps": 151.6,
+  "expected_gpu_inputs": {
+    "schema": "openark-gpu-inputs-v1",
+    "resolution": [
+      1920,
+      1080
+    ],
+    "camera_pos": [
+      0,
+      1.602988,
+      0
+    ],
+    "render_targets": {
+      "scene_color": "RGBA16Float",
+      "gbuf_a_normal": "RGBA8Unorm",
+      "gbuf_b_spec_metal_ao": "RGBA8Unorm",
+      "gbuf_c_basecolor": "RGBA8Unorm",
+      "gbuf_d_roughness": "RGBA8Unorm",
+      "gbuf_e_precomp_shadow": "RGBA8Unorm",
+      "scene_depth": "Depth24Plus",
+      "shadow_depth": "Depth32Float",
+      "shadow_r32": "R32Float",
+      "shadow_map_size": 2048,
+      "shadow_cascades": 3,
+      "output_color": "BGRA8Unorm"
+    },
+    "passes_ready": {
+      "mi_new_island": true,
+      "mm_cheap_distant_water": true,
+      "m_sky_panning_clouds2": true,
+      "world_ism_opq": true,
+      "world_ism_msk": true,
+      "world_fx_particle": true,
+      "shadow_ism_dxbc": true,
+      "shadow_land_dxbc": true,
+      "shadow_msk_dxbc": true,
+      "shadow_proj_pcf16": true,
+      "deferred_light": true,
+      "point_light": true,
+      "skylight": true,
+      "ssao": true,
+      "atmo_fog": true,
+      "ssr": true,
+      "reflection_apply": true,
+      "exp_height_fog": true,
+      "bloom": true,
+      "lensflare": true,
+      "eye_adapt": true,
+      "tonemap": true,
+      "fxaa": true
+    },
+    "mi_new_island_cb4": {
+      "loaded": true,
+      "diff_mult": 0.75,
+      "spec_def": 0.015,
+      "wet_rgh": 0.2,
+      "far_sand": 128
+    },
+    "mm_cheap_distant_water_cb3": {
+      "loaded": true,
+      "var_b": [
+        0.003956,
+        0.002999,
+        0.01
+      ],
+      "macro": [
+        0.0553,
+        0.395,
+        0.154633
+      ],
+      "tile_a": 20,
+      "spec": 0.5,
+      "rough": 0
+    },
+    "deferred_light": {
+      "sun_radiance_rgb": [
+        147.419998,
+        131.564758,
+        97.477745
+      ],
+      "sun_dir": [
+        0.497335,
+        0.867558,
+        0.000001
+      ],
+      "dir_mult": 6.5,
+      "shadow_enabled": true
+    },
+    "skylight": {
+      "capture_ibl_intensity": 0.465173,
+      "pp_ibl_mult": 0.465173,
+      "sh_r": [
+        0.179041,
+        -0.441327,
+        0,
+        1.196071
+      ],
+      "sh_g": [
+        0.170856,
+        -0.771569,
+        0,
+        1.64544
+      ],
+      "sh_b": [
+        0.153463,
+        -1.311496,
+        0,
+        2.35102
+      ]
+    },
+    "atmospheric_fog": {
+      "b_visible": 0,
+      "ts_haze": 0.00001,
+      "eff_fog_mult": 0.34,
+      "eff_dist_scale": 1,
+      "eff_start_km": 0.07,
+      "sky_rad_rgb": [
+        256.895996,
+        255.366928,
+        240.840057
+      ]
+    },
+    "eye_adaptation": {
+      "low_pct": 0.75,
+      "high_pct": 0.76,
+      "ae_min": 0.995,
+      "ae_max": 6,
+      "speed_up": 3,
+      "speed_down": 3
+    },
+    "tonemap": {
+      "sat": 1.06,
+      "contrast": 0.075,
+      "bloom_int": 2.33,
+      "bloom_thr": 1.46,
+      "vignette": 0.33,
+      "dirt": 0,
+      "eff_expo": 1.005025,
+      "lut_strip_loaded": false,
+      "film_cm0_cd2_cm1_ch3": [
+        0.049395,
+        0.144893,
+        0.317302,
+        0.334169
+      ],
+      "film_ch1_ch2": [
+        0.700332,
+        -0.222217
+      ]
+    }
+  },
+  "expected_world_slice": {
+    "min_tiles": 80,
+    "min_prop_batches": 1000,
+    "min_prop_instances": 30000,
+    "min_drawn_tris": 3000000
+  }
+}

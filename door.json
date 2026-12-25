@@ -140,6 +140,14 @@
   "leak": {
     "public": true
   },
+  "truthPack": {
+    "when": [
+      "blood-ark-client/**"
+    ],
+    "score": "bun truth-pack/score.ts --json",
+    "baseline": "truth-pack/baseline.json",
+    "manifest": "truth-pack/manifest.sha256"
+  },
   "live": "~/Projects/OpenARK",
   "after": [
     { "when": ["blood-ark-server/**", "blood-ark-core/**"], "run": "cd blood-ark-server && blood pkg fetch && blood test", "okExit": [0], "maxMinutes": 30 },
