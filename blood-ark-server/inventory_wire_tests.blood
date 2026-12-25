@@ -343,12 +343,10 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         srv.peers[again].handshake.steam_id = srv.peers[0].handshake.steam_id
         srv.drop_other_sessions(again, srv.peers[0].handshake.steam_id)
         assert srv.peers[0].handshake.state != .Joined && srv.peers[again].handshake.state == .Joined
-        srv.peers[again].last_heard_ms = 1u64
-        srv.last_now_ms = 300_000u64
-        srv.drop_silent_peers()
+        srv.peers[again].silent_ms = 298_000u64
+        srv.drop_silent_peers(srv.last_now_ms + 60_000u64)
         assert srv.peers[again].handshake.state == .Joined
-        srv.last_now_ms = 300_001u64
-        srv.drop_silent_peers()
+        srv.drop_silent_peers(srv.last_now_ms + 60_000u64)
         assert srv.peers[again].handshake.state != .Joined
         true
     } catch { std.sys.IoError { .. } => false }

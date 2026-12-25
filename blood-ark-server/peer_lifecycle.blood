@@ -36,12 +36,15 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
 }
 
 /// Stock closes a connection that has sent nothing for `ConnectionTimeout`: a crashed client says
-/// no goodbye.
-/// @derived ShooterGameServer.pdb UNetConnection::Tick
-fn ArkServer.drop_silent_peers(mut srv: ArkServer) needs { std.sys.Fs } {
+/// no goodbye. Silence is counted in driver time, which a stalled server does not run up: one poll
+/// adds a second at most.
+/// @derived ShooterGameServer.pdb UNetConnection::Tick, UNetDriver::TickDispatch (0x02432170)
+fn ArkServer.drop_silent_peers(mut srv: ArkServer, now_ms: u64) needs { std.sys.Fs } {
+    let step = if now_ms > srv.last_now_ms { std.num.min(now_ms - srv.last_now_ms, 1_000u64) } else { 0u64 }
     for pi in 0..srv.peers.len() {
-        let heard = srv.peers[pi].last_heard_ms
-        if heard != 0u64 && srv.last_now_ms >= heard + CONNECTION_TIMEOUT_MS {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        srv.peers[pi].silent_ms += step
+        if srv.peers[pi].silent_ms >= CONNECTION_TIMEOUT_MS {
             srv.log_net("[net-join] pi=$pi timed out")
             srv.disconnect_peer(pi)
         }

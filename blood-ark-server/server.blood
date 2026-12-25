@@ -48,8 +48,8 @@ pub struct PeerSession {
     pub blood_compat: bool
     pub conn: NetConnection
     pub handshake: HandshakeDriver
-    /// Real time of the last datagram from this peer; 0 before the first.
-    pub last_heard_ms: u64
+    /// Driver time since this peer's last datagram.
+    pub silent_ms: u64
     pub package_map: PackageMapClient
     pub pending_exports: Vec<NetworkGuid>
     pub player_actor_idx: Option<u64>
@@ -547,7 +547,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
     srv.peers.push(PeerSession {
         addr,
         preconnect_ok: false,
-        last_heard_ms: 0u64,
+        silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
@@ -683,7 +683,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi] = PeerSession {
         addr: paddr,
         preconnect_ok: false,
-        last_heard_ms: 0u64,
+        silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
@@ -1062,8 +1062,8 @@ pub fn ArkServer.poll_udp_ms(
     game_fd: std.os.Fd,
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    srv.drop_silent_peers(now_ms)
     srv.last_now_ms = now_ms
-    srv.drop_silent_peers()
     let now_secs = now_ms / 1000u64
     let rx = std.bytes.Bytes.with_capacity(2048u64)
 
@@ -1145,7 +1145,7 @@ pub fn ArkServer.poll_udp_ms(
                     srv.log_net("[net-sns] warn seq=$wire_seq $w")
                 }
                 let pi = srv.find_or_create_peer(info.addr)
-                srv.peers[pi].last_heard_ms = now_ms
+                srv.peers[pi].silent_ms = 0u64
                 if srv.peers[pi].handshake.steam_id == 0u64 {
                     let sns_sid = srv.sns.peer_steam_id(info.addr)
                     if sns_sid != 0u64 {
@@ -1171,7 +1171,7 @@ pub fn ArkServer.poll_udp_ms(
             }
             .PassThroughRaw => {
                 let pi = srv.find_or_create_peer(info.addr)
-                srv.peers[pi].last_heard_ms = now_ms
+                srv.peers[pi].silent_ms = 0u64
                 let _ = srv.process_ue_datagram(pi, rx.view_of(), game_fd)
             }
         }
