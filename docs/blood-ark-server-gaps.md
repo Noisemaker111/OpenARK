@@ -256,7 +256,11 @@ formula. No stock client has fired or worn these yet.
 Thatch, wood, stone and metal foundations, walls, ceilings, doorframes and doors place, with roofs,
 sloped walls, windows, greenhouse pieces, pipes and the stations. Not placeable yet: pillars, ramps,
 ladders, fence foundations, gates, trapdoors and hatchframes, catwalks, signs, torches and Tek
-building pieces; snapping is this server's 300 cm grid, not the cooked snap points. Demolish refunds half the cooked cost and drops what rested on the piece
+building pieces. Snapping uses each piece's cooked `SnapPoints` as `GetSnapToLocation` does: flags,
+match groups, `bAllowSnapRotation`, the 400 cm range and the snap-point cycle (`structure_snaps.blood`);
+pipes and cables keep their own wiring rules. Missing from stock's placement check: the class
+include and exclude lists, mesh-socket points, terrain and piece encroachment, and no stock client
+has placed on these points. Demolish refunds half the cooked cost and drops what rested on the piece
 (one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
 the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino
 swings against structures, the "recently damaged" repair lockout, the stock trigger

@@ -135,6 +135,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.inventories = move hydrated.inventories
     srv.metadata = move hydrated.metadata
     loaded_sw.cooked_health = std.mem.take(mut srv.structures.cooked_health)
+    loaded_sw.snaps = std.mem.take(mut srv.structures.snaps)
     srv.structures = move loaded_sw
     srv.world_events = move loaded_ev
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()

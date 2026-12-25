@@ -22,8 +22,14 @@ priv fn farm_place(mut srv: ArkServer, ai: u64, class_name: str, at: Vec3) -> u6
 
 priv fn farm_room_piece(mut srv: ArkServer, ai: u64, kind: u16, at: Vec3, parent: Option<u64>, edge: i32) -> u64 {
     let parent_guid = if parent is .Some(p) { srv.structures.structures[p].actor_guid } else { NetworkGuid.invalid() }
+    // Asked where a client's preview would be: the named edge of a floor, else beside its parent.
+    let ask = if parent is .Some(p) {
+        let on = srv.structures.structures[p]
+        let (dx, dy) = if on.kind == STRUCT_WOOD_FOUNDATION { rotate_xy_yaw(142.0f32, 0.0f32, edge.to_f32() * 90.0f32) } else { (at.x - on.x, at.y - on.y) }
+        Vec3.new(on.x + dx, on.y + dy, on.z)
+    } else { at }
     let req = PlaceStructureRequest {
-        kind, build_location: at, build_yaw: 0.0f32, parent_guid, snap_point_cycle: edge, want_snap: false,
+        kind, build_location: ask, build_yaw: 0.0f32, parent_guid, snap_point_cycle: 0i32, want_snap: false,
         owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.metadata[ai].steam_id,
     }
     assert srv.structures.place_structure(req, "Sow", "Tribe of Sow", srv.collision, mut srv.guid_cache) is .Placed { .. }
@@ -298,15 +304,14 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         let base = farm_room_piece(mut srv, ai, STRUCT_WOOD_FOUNDATION, at, .None, 0i32)
         let fx = srv.structures.structures[base].x
         let fy = srv.structures.structures[base].y
-        let middle = Vec3.new(fx, fy, srv.structures.structures[base].z + 140.0f32)
+        let middle = Vec3.new(fx, fy, srv.structures.structures[base].z + 80.0f32)
         assert !srv.is_indoors_at(middle) && srv.open_to_sky(middle)
         for edge in 0..4i32 {
             let _ = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Wall_C"), at, .Some(base), edge)
         }
         let wall = srv.structures.structures.len() - 1u64
         let roof = farm_room_piece(mut srv, ai, farm_kind("Greenhouse_Ceiling_C"), middle, .Some(wall), 0i32)
-        srv.structures.structures[roof].x = fx
-        srv.structures.structures[roof].y = fy
+        assert std.f32.abs(srv.structures.structures[roof].x - fx) < 1.0f32 && std.f32.abs(srv.structures.structures[roof].y - fy) < 1.0f32
         assert srv.structures.structures[roof].z > middle.z && srv.is_indoors_at(middle) && srv.open_to_sky(middle)
         assert srv.greenhouse_count(middle, 20u32) == 5u32
         srv.structures.structures[roof].kind = STRUCT_WOOD_CEILING

@@ -63,6 +63,50 @@ test "the metal tier places: foundation, wall, ceiling, doorframe and door" {
     assert sw.structures[1].z > sw.structures[0].z && sw.structures[4].z > sw.structures[0].z
 }
 
+test "cooked snap points join floors, walls, a ceiling and a door" {
+    provide { std.sys.Host } {
+    let roots = find_ark_content_roots("")
+    let sw = StructureWorld.new()
+    for kind in STRUCT_NONE..=STRUCT_STONE_DOOR {
+        let spec = structure_spec(kind)
+        let facts: Option<SnapFacts> = if spec.blueprint_path.is_empty() { .None } else { load_snap_facts(roots, spec.blueprint_path, spec.category, spec.half_z) }
+        sw.snaps.push(move facts)
+    }
+    let cache = NetGuidCache.new()
+    let col = CollisionWorld.build_island_beach_fixture()
+    let asks = [
+        (STRUCT_WOOD_FOUNDATION, 600.0f32, 0.0f32, 0.0f32), (STRUCT_WOOD_FOUNDATION, 900.0f32, 20.0f32, 0.0f32),
+        (STRUCT_WOOD_WALL, 745.0f32, 0.0f32, 60.0f32), (STRUCT_WOOD_DOORFRAME, 600.0f32, 150.0f32, 60.0f32),
+        (STRUCT_WOOD_CEILING, 600.0f32, 0.0f32, 250.0f32), (STRUCT_WOOD_DOOR, 600.0f32, 150.0f32, 60.0f32),
+        (STRUCT_WOOD_WALL, 745.0f32, 0.0f32, 245.0f32),
+    ]
+    for n in 0u64..7u64 {
+        let (kind, x, y, up) = asks[n]
+        let floor = if n == 0u64 { col.ground_z_at(x, y, 400.0f32, 0.0f32) } else { sw.structures[0].z - sw.lift_of(STRUCT_WOOD_FOUNDATION) }
+        let req = PlaceStructureRequest {
+            kind, build_location: Vec3.new(x, y, floor + up), build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32, want_snap: true, owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+        }
+        assert sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache) is .Placed { .. }
+    }
+    // Stock actor origins from the first floor's: floors edge to edge, walls 7.5 inside the edge and
+    // turned along it, the ceiling on the wall top and the door hung on its hinge.
+    let want = [
+        (0.0f32, 0.0f32, 0.0f32, 0.0f32), (299.4f32, 0.0f32, 0.0f32, 0.0f32), (142.2f32, 0.0f32, 56.0f32, 0.0f32),
+        (0.0f32, 142.2f32, 56.0f32, 90.0f32), (0.0f32, 0.0f32, 244.0f32, 0.0f32), (57.0f32, 142.2f32, 50.75f32, 90.0f32),
+        (142.2f32, 0.0f32, 240.0f32, 0.0f32),
+    ]
+    let base = sw.structures[0]
+    for n in 0u64..7u64 {
+        let p = sw.structures[n]
+        let (x, y, z, yaw) = want[n]
+        let height = p.z - sw.lift_of(p.kind) - (base.z - sw.lift_of(base.kind))
+        assert std.f32.abs(p.x - base.x - x) < 0.5f32 && std.f32.abs(p.y - base.y - y) < 0.5f32
+        assert std.f32.abs(height - z) < 0.5f32 && std.f32.abs(p.yaw - yaw) < 0.5f32
+    }
+    }
+}
+
 test "stock container count is occupied stacks and capacity comes from the cooked inventory" {
     provide { std.sys.Host } {
         check_stock_container_counts()

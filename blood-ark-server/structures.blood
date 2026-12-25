@@ -574,6 +574,8 @@ pub struct StructureWorld {
     pub repairs: Vec<StructureRepair>
     /// Cooked class `Health` per structure kind; empty without content.
     pub cooked_health: Vec<f32>
+    /// Cooked snap points per structure kind; empty without content.
+    pub snaps: Vec<Option<SnapFacts>>
 }
 
 pub fn StructureWorld.new() -> StructureWorld {
@@ -590,6 +592,7 @@ pub fn StructureWorld.new() -> StructureWorld {
         rep_revision: 0u64,
         repairs: Vec.new<StructureRepair>(),
         cooked_health: Vec.new<f32>(),
+        snaps: Vec.new<Option<SnapFacts>>(),
     }
 }
 
@@ -667,7 +670,7 @@ priv fn deg_to_rad(deg: f32) -> f32 {
     deg * 0.0174532925f32
 }
 
-priv fn wrap_yaw_deg(yaw: f32) -> f32 {
+fn wrap_yaw_deg(yaw: f32) -> f32 {
     let y = yaw
     while y < 0.0f32 { y = y + 360.0f32 }
     while y >= 360.0f32 { y = y - 360.0f32 }
@@ -803,7 +806,7 @@ pub fn resolve_move_with_structures(
     (pos, blocked)
 }
 
-priv fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32, y: f32, z: f32) -> bool {
+fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32, y: f32, z: f32) -> bool {
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed { continue }
@@ -860,6 +863,7 @@ pub fn StructureWorld.place_structure(
     if !std.f32.is_finite(req.build_location.x) || !std.f32.is_finite(req.build_location.y) || !std.f32.is_finite(req.build_location.z) {
         return .Rejected { reason: "non-finite build location" }
     }
+    if sw.has_snaps(req.kind) { return sw.place_snapped(req, owner_name, tribe_name, col, mut guid_cache) }
 
     // 1. Resolve explicit parent structure if provided (verifying tribe ownership!)
     let explicit_parent: Option<u64> = if req.parent_guid.is_valid() {
@@ -1135,6 +1139,26 @@ pub fn StructureWorld.place_structure(
         }
     }
 
+    sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, Vec3.new(final_x, final_y, final_z), final_yaw, snapped, parent_id)
+}
+
+/// Refuses a piece on enemy ground or in a taken slot, else records it at `at` (the box middle).
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10), PlacedStructure spawn
+pub fn StructureWorld.commit_placement(
+    mut sw: StructureWorld,
+    req: PlaceStructureRequest,
+    owner_name: str,
+    tribe_name: str,
+    mut guid_cache: NetGuidCache,
+    at: Vec3,
+    final_yaw: f32,
+    snapped: bool,
+    parent_id: u32,
+) -> PlaceStructureOutcome {
+    let spec = structure_spec(req.kind)
+    let final_x = at.x
+    let final_y = at.y
+    let final_z = at.z
     // 3. Tribe enemy exclusion check & duplicate slot overlap check
     // A charge is for enemy walls, so enemy structures nearby do not refuse it.
     let charge = if cooked_station(req.kind) is .Some(c) { c.role == ROLE_EXPLOSIVE } else { false }

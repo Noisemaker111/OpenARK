@@ -128,6 +128,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
 priv fn ArkServer.load_structure_rules(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
     srv.structure_profiles.clear()
     srv.structures.cooked_health.clear()
+    srv.structures.snaps.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
         let spec = structure_spec(kind)
         let profile: Option<StructureProfile> = if spec.blueprint_path.is_empty() { .None } else { load_structure_profile(roots, spec.blueprint_path) }
@@ -136,6 +137,8 @@ priv fn ArkServer.load_structure_rules(mut srv: ArkServer, roots: ArkMapRoots) n
         }
         let health = if profile is .Some(p) { p.health } else { 0.0f32 }
         srv.structures.cooked_health.push(health)
+        let snaps: Option<SnapFacts> = if spec.blueprint_path.is_empty() || wired_kind(kind) { .None } else { load_snap_facts(roots, spec.blueprint_path, spec.category, spec.half_z) }
+        srv.structures.snaps.push(move snaps)
         srv.structure_profiles.push(move profile)
     }
     srv.weapon_damage.clear()
