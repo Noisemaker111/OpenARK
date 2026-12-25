@@ -1,0 +1,510 @@
+/// The Island Dragon in the air: it takes off as it appears, flies its arena's splines breathing
+/// fireballs, stops between the first two to call flyers, lands, and takes off again later. The
+/// rules are its own Blueprints (`Dragon_Character_BP_Boss`, `DinoAttackStateFollowSpline`,
+/// `DinoAttackStateMinionsDragon`); the paths are its arena map's.
+namespace blood_ark_server
+
+const DRAGON_ARENA_MAP: str = "/Maps/TheIslandSubMaps/BossArena_Dragon.umap"
+/// Samples along one spline segment.
+const SPLINE_STEPS: u64 = 64u64
+/// Ticks the ground AI stays held after the flight last asked.
+const HELD_SECS: f32 = 0.2f32
+
+/// One cooked flight path, as points along it and how far along each is.
+/// @derived BossArena_Dragon.umap SplineActor tagged Dragon_Spline, SplineComponent SplineInfo
+pub struct FlightPath {
+    pub order: i32
+    pub points: Vec<Vec3>
+    pub along: Vec<f32>
+}
+
+/// @derived BossArena_Dragon.umap flight splines and DragonTargetArea actors
+pub struct DragonLair {
+    pub paths: Vec<FlightPath>
+    /// `Minions_Spawn_Area` centres and radii.
+    pub areas: Vec<(Vec3, f32)>
+}
+
+/// What one Dragon class's cooked flight states say.
+/// @derived cooked DinoAttackStateFollowSpline, DinoAttackStateMinionsDragon, Dragon_AIController_Bp
+pub struct FlyerFacts {
+    pub species: u16
+    pub speed: f32
+    pub firing_speed: f32
+    pub turn: f32
+    pub min_gap: f32
+    pub max_gap: f32
+    pub shots: u32
+    pub splines: i32
+    pub step: f32
+    pub reach: f32
+    pub ground_secs: f32
+    pub min_health: f32
+    /// Indexes of its fireball and minion attack states.
+    pub fireball: u64
+    pub minions: u64
+}
+
+/// @derived cooked DinoAttackStateFollowSpline instance variables
+@derive(Copy)
+pub struct DragonFlight {
+    pub actor: u64
+    pub flying: bool
+    pub flown: bool
+    pub landing: bool
+    pub scream: bool
+    pub firing: bool
+    pub moving: bool
+    pub counter: i32
+    pub next: u64
+    pub path: u64
+    pub along: f32
+    pub goal: Vec3
+    pub speed: f32
+    pub moves: u32
+    pub shots: u32
+    pub gap: f32
+    pub last_shot: f64
+    pub landed_at: f64
+    /// Seconds into the call for minions; below zero when not calling.
+    pub calling: f32
+    pub home: Vec3
+    pub floor: f32
+}
+
+/// @derived cooked defaults before the arena map is read
+pub fn DragonLair.none() -> DragonLair {
+    DragonLair { paths: Vec.new<FlightPath>(), areas: Vec.new<(Vec3, f32)>() }
+}
+
+/// @derived UE4.5 FRotationMatrix axes of a Rotator (pitch, yaw, roll)
+priv fn rotated(p: Vec3, rot: Vec3) -> Vec3 {
+    let d = std.f32.PI / 180.0f32
+    let (sp, cp) = (std.f32.sin(rot.x * d), std.f32.cos(rot.x * d))
+    let (sy, cy) = (std.f32.sin(rot.y * d), std.f32.cos(rot.y * d))
+    let (sr, cr) = (std.f32.sin(rot.z * d), std.f32.cos(rot.z * d))
+    let x = Vec3.new(cp * cy, cp * sy, sp)
+    let y = Vec3.new(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp)
+    let z = Vec3.new(-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp)
+    x.scale(p.x).add(y.scale(p.y)).add(z.scale(p.z))
+}
+
+/// @derived UE4.5 FInterpCurve CIM_Curve cubic Hermite between keys one apart
+priv fn hermite(p0: Vec3, t0: Vec3, p1: Vec3, t1: Vec3, t: f32) -> Vec3 {
+    let t2 = t * t
+    let t3 = t2 * t
+    p0.scale(2.0f32 * t3 - 3.0f32 * t2 + 1.0f32)
+        .add(t0.scale(t3 - 2.0f32 * t2 + t))
+        .add(p1.scale(-2.0f32 * t3 + 3.0f32 * t2))
+        .add(t1.scale(t3 - t2))
+}
+
+/// @derived UE4.5 tagged FVector member of a struct property
+priv fn member_vec3(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Vec3 {
+    if prop_named(pkg, props, name) is .Some(v) { return cooked_vec3(v) ?? Vec3.zero() }
+    Vec3.zero()
+}
+
+/// @derived UE4.5 USplineComponent SplineInfo under its component transform
+priv fn read_path(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64, order: i32) -> Option<FlightPath> {
+    let c = export_under(pkg, actor + 1u64, "SplineComponent")?
+    let props = cooked_export_props(pkg, raw, c)?
+    let at = member_vec3(pkg, props, "RelativeLocation")
+    let turn = member_vec3(pkg, props, "RelativeRotation")
+    let .Struct { props: info } = prop_named(pkg, props, "SplineInfo")? else { return .None }
+    let keys = array_of(prop_named(pkg, info, "Points"))
+    let out = FlightPath { order, points: Vec.new<Vec3>(), along: Vec.new<f32>() }
+    let total = 0.0f32
+    for k in 1..keys.len() {
+        let .Struct { props: a } = keys[k - 1u64] else { return .None }
+        let .Struct { props: b } = keys[k] else { return .None }
+        let p0 = member_vec3(pkg, a, "OutVal")
+        let t0 = member_vec3(pkg, a, "LeaveTangent")
+        let p1 = member_vec3(pkg, b, "OutVal")
+        let t1 = member_vec3(pkg, b, "ArriveTangent")
+        for s in 0..=SPLINE_STEPS {
+            if s == 0u64 && k > 1u64 { continue }
+            let p = rotated(hermite(p0, t0, p1, t1, s.to_f32() / SPLINE_STEPS.to_f32()), turn).add(at)
+            if !out.points.is_empty() { total += std.f32.sqrt(p.sub(out.points[out.points.len() - 1u64]).len_sq()) }
+            out.points.push(p)
+            out.along.push(total)
+        }
+    }
+    if out.points.is_empty() { return .None }
+    .Some(out)
+}
+
+/// The arena's flight paths, in their tag order, and its minion areas.
+/// @derived BossArena_Dragon.umap; DinoAttackStateFollowSpline::FindDragonSplines SortActorsByTag
+pub fn read_dragon_lair(content_root: str) -> DragonLair needs { std.sys.Fs } {
+    let out = DragonLair.none()
+    let file = "$content_root$DRAGON_ARENA_MAP"
+    let opened: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(file)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = opened else { return out }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    let found = Vec.new<FlightPath>()
+    for i in 0..pkg.exports.len() {
+        let class = pkg.class_of(pkg.exports[i])
+        if class != "SplineActor" && class != "DragonTargetArea_BP_C" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let tags = array_of(prop_named(pkg, props, "Tags"))
+        if tags.is_empty() { continue }
+        let .Name { v: first } = tags[0u64] else { continue }
+        let tag = pkg.name(first)
+        if tag == "Minions_Spawn_Area" {
+            let .Some(root) = export_under(pkg, i + 1u64, "SphereComponent") else { continue }
+            let .Some(body) = cooked_export_props(pkg, raw.view_of(), root) else { continue }
+            let radius = if prop_named(pkg, props, "Radius") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 }
+            out.areas.push((member_vec3(pkg, body, "RelativeLocation"), radius))
+        } else if tag == "Dragon_Spline" && tags.len() > 1u64 {
+            let .Name { v: second } = tags[1u64] else { continue }
+            let order = match pkg.name(second) { "0" => 0i32, "1" => 1i32, "2" => 2i32, _ => 3i32 }
+            if read_path(pkg, raw.view_of(), i, order) is .Some(path) { found.push(move path) }
+        }
+    }
+    for order in 0i32..4i32 {
+        for k in 0..found.len() {
+            if found[k].order == order { out.paths.push(FlightPath { order, points: found[k].points.clone(), along: found[k].along.clone() }) }
+        }
+    }
+    out
+}
+
+/// @derived UE4.5 USplineComponent::GetWorldLocationAtDistanceAlongSpline
+pub fn FlightPath.at(path: FlightPath, distance: f32) -> Vec3 {
+    for i in 1..path.points.len() {
+        if path.along[i] < distance { continue }
+        let span = path.along[i] - path.along[i - 1u64]
+        let t = if span > 0.0f32 { std.f32.max((distance - path.along[i - 1u64]) / span, 0.0f32) } else { 0.0f32 }
+        return path.points[i - 1u64].add(path.points[i].sub(path.points[i - 1u64]).scale(t))
+    }
+    path.points[path.points.len() - 1u64]
+}
+
+/// Reads the flight of a Dragon boss class beside its other attack states; any other species has none.
+/// @derived cooked Dragon_Character_BP_Boss AttackInfos Follow_Spline ChildStateIndexes, Summon Minions
+pub fn ArkServer.load_flight(mut srv: ArkServer, species: u16) needs { std.sys.Fs } {
+    let .Some(asset) = srv.dino_asset(species) else { return }
+    if !asset.bp_package.contains("/Dragon/Dragon_Character_BP_Boss") { return }
+    let roots = srv.dino_registry.roots.clone()
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, asset.bp_package, mut body)
+    let .Some((_, infos)) = chain_value(body, "AttackInfos", 0i32) else { return }
+    let .Array { items } = infos else { return }
+    let follow: Option<u64> = .None
+    let call: Option<u64> = .None
+    for slot in 0..items.len() {
+        let state = attack_field(body, slot.to_u8(), "AttackStateTypeClass")
+        if state.ends_with("/DinoAttackStateFollowSpline") { follow = .Some(slot) }
+        if state.contains("/DinoAttackStateMinionsDragon") { call = .Some(slot) }
+    }
+    let .Some(f) = follow else { return }
+    let .Some(m) = call else { return }
+    let state = Vec.new<ChainLink>()
+    push_class_chain(roots, attack_field(body, f.to_u8(), "AttackStateTypeClass"), mut state)
+    // The fireball is a child state: it fires off the flight attack's own montage and projectile.
+    let fireball = srv.read_special(species, f.to_u8(), attack_child(body, f.to_u8()), SPECIAL_SPRAY)
+    let minions = srv.read_special(species, m.to_u8(), m.to_u8(), SPECIAL_MINIONS)
+    if !fireball.usable || !minions.usable {
+        srv.not_1to1("dragon-flight:$species", "its cooked fireball or minion state could not be read; the Dragon stays on the ground")
+        return
+    }
+    let controller = Vec.new<ChainLink>()
+    push_class_chain(roots, chain_object(body, "AIControllerClass"), mut controller)
+    let turn = if chain_value(state, "RotationSpeedOnSpline", 0i32) is .Some((_, v)) { (cooked_vec3(v) ?? Vec3.zero()).y } else { 0.0f32 }
+    srv.bosses.specials.flyers.push(FlyerFacts {
+        species,
+        speed: read_cooked_subobject_f32(roots, asset.bp_package, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32,
+        firing_speed: chain_f32(state, "FireProjectileFlyingSpeed", 0i32, 0.0f32),
+        turn,
+        min_gap: chain_f32(state, "MinRangedAttackInterval", 0i32, 0.0f32),
+        max_gap: chain_f32(state, "MaxRangedAttackInterval", 0i32, 0.0f32),
+        shots: cooked_count(state, "DefaultRangedAttackCounter"),
+        splines: cooked_count(state, "SplinesToUseCount").to_i32(),
+        step: chain_f32(state, "SplineDistanceIncrement", 0i32, 0.0f32),
+        reach: chain_f32(state, "AcceptanceRadius", 0i32, 0.0f32),
+        ground_secs: chain_f32(controller, "AttackLandInterval", 0i32, 0.0f32),
+        min_health: chain_f32(body, "MinimumHealthRequiredForFlight", 0i32, 0.0f32),
+        fireball: srv.bosses.specials.known.len(),
+        minions: srv.bosses.specials.known.len() + 1u64,
+    })
+    srv.bosses.specials.known.push(move fireball)
+    srv.bosses.specials.known.push(move minions)
+}
+
+/// @derived cooked FDinoAttackInfo ChildStateIndexes, the first
+priv fn attack_child(chain: Vec<ChainLink>, slot: u8) -> u8 {
+    let .Some((c, v)) = chain_value(chain, "AttackInfos", 0i32) else { return 0u8 }
+    let .Array { items } = v else { return 0u8 }
+    let .Struct { props } = items[slot.to_u64()] else { return 0u8 }
+    if prop_named(chain[c].pkg, props, "ChildStateIndexes") is .Some(.Array { items: children }) && !children.is_empty() {
+        if cooked_i32(children[0u64].clone()) is .Some(n) { return n.to_u8() }
+    }
+    0u8
+}
+
+/// The survivor the Dragon is after: its own target, else the nearest one living.
+/// @derived cooked Dragon_AIController_Bp NaturalTargetingRange 100000 while flying
+priv fn ArkServer.dragon_prey(mut srv: ArkServer, i: u64) -> Option<u64> {
+    let held = srv.gameplay.target_actor_idx[i]
+    if held >= 0i32 && held.to_u64() < srv.gameplay.len() && srv.gameplay.is_dead[held.to_u64()] == 0u8 { return .Some(held.to_u64()) }
+    let best: Option<u64> = .None
+    let near = 100_000.0f32 * 100_000.0f32
+    for p in 0..srv.peers.len() {
+        let .Some(a) = srv.peers[p].player_actor_idx else { continue }
+        if a >= srv.gameplay.len() || srv.gameplay.is_dead[a] != 0u8 { continue }
+        let dx = srv.actors.px[a] - srv.actors.px[i]
+        let dy = srv.actors.py[a] - srv.actors.py[i]
+        if dx * dx + dy * dy < near { near = dx * dx + dy * dy; best = .Some(a) }
+    }
+    if best is .Some(a) { srv.gameplay.target_actor_idx[i] = a.to_u32().to_i32() }
+    best
+}
+
+/// Keeps the ground AI from moving or swinging while the flight has the Dragon.
+/// @derived ShooterGameServer.pdb UPrimalAIState active state owns the pawn
+priv fn ArkServer.hold_dragon(mut srv: ArkServer, i: u64) {
+    srv.gameplay.cast_slot[i] = 0u8
+    srv.gameplay.cast_left[i] = std.f32.max(srv.gameplay.cast_left[i], HELD_SECS)
+    srv.gameplay.attack_cooldown[i] = std.f32.max(srv.gameplay.attack_cooldown[i], HELD_SECS)
+    if srv.gameplay.target_actor_idx[i] >= 0i32 { srv.gameplay.ai_state[i] = AI_STATE_AGGRO_CHASE }
+}
+
+/// Velocity toward `goal`, not past it this tick.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent flying MoveTo at MaxFlySpeed
+priv fn ArkServer.steer_dragon(mut srv: ArkServer, i: u64, goal: Vec3, speed: f32, dt: f32) {
+    let ray = goal.sub(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
+    let len = std.f32.sqrt(ray.len_sq())
+    let v = if len > 1.0f32 && dt > 0.0f32 { ray.scale(std.f32.min(speed, len / dt) / len) } else { Vec3.zero() }
+    srv.actors.vx[i] = v.x
+    srv.actors.vy[i] = v.y
+    srv.actors.vz[i] = v.z
+}
+
+/// @derived cooked DinoAttackStateFollowSpline RotationSpeedOnSpline, K2_SetFocalPoint
+priv fn ArkServer.turn_dragon(mut srv: ArkServer, i: u64, x: f32, y: f32, degrees: f32) {
+    if x == 0.0f32 && y == 0.0f32 { return }
+    let want = std.f32.atan2(y, x) * (180.0f32 / std.f32.PI)
+    let off = std.f32.rem_euclid(want - srv.actors.yaw[i] + 180.0f32, 360.0f32) - 180.0f32
+    let turn = std.f32.max(std.f32.min(off, degrees), -degrees)
+    srv.actors.yaw[i] = std.f32.rem_euclid(srv.actors.yaw[i] + turn, 360.0f32)
+}
+
+/// The next path in order; the flight is over when its count runs out.
+/// @derived cooked DinoAttackStateFollowSpline::GotoNextSpline
+priv fn ArkServer.next_path(srv: ArkServer, mut f: DragonFlight, facts: u64) {
+    f.counter -= 1i32
+    f.path = f.next
+    f.next = (f.next + 1u64) % srv.bosses.lair.paths.len()
+    f.moves = 0u32
+    f.shots = srv.bosses.specials.flyers[facts].shots
+    f.along = 0.0f32
+    if f.counter <= 0i32 {
+        f.flying = false
+        f.landing = true
+        f.flown = true
+        f.landed_at = srv.world_time_secs()
+    }
+}
+
+/// @derived cooked DinoAttackStateMinionsDragon::EndAnimationStateEvent: missing minions, random area
+priv fn ArkServer.call_minions(mut srv: ArkServer, mother: u64, s: u64, seed: u32) {
+    if srv.bosses.lair.areas.is_empty() { return }
+    let b = srv.brood_of(mother, 0u32, 0.0f32)
+    let alive = srv.living_minions(b)
+    let lays = srv.bosses.specials.known[s].lays
+    if alive >= lays { return }
+    let scale = std.f32.max(std.f32.min(srv.multipliers.difficulty, 4.0f32), 0.0f32)
+    let level = std.f32.floor(scale * srv.bosses.specials.known[s].level.to_f32()).to_i32()
+    for n in 0..lays - alive {
+        let roll = seed.wrapping_add(n.wrapping_mul(2246822519u32))
+        let (center, radius) = srv.bosses.lair.areas[(ai_hash_f32(roll) * srv.bosses.lair.areas.len().to_f32()).to_u64() % srv.bosses.lair.areas.len()]
+        let spot = Vec3.new(
+            center.x + radius * (ai_hash_f32(roll.wrapping_add(1u32)) * 2.0f32 - 1.0f32),
+            center.y + radius * (ai_hash_f32(roll.wrapping_add(2u32)) * 2.0f32 - 1.0f32),
+            center.z + radius * (ai_hash_f32(roll.wrapping_add(3u32)) * 2.0f32 - 1.0f32),
+        )
+        let species = srv.drawn_minion(s, ai_hash_f32(roll.wrapping_add(4u32)))
+        let m = srv.spawn_wild_dino(species, spot, spot.z - 100_000.0f32, level, srv.actors.yaw[mother])
+        srv.gameplay.targeting_team[m] = srv.gameplay.targeting_team[mother]
+        srv.gameplay.target_actor_idx[m] = srv.gameplay.target_actor_idx[mother]
+        if srv.gameplay.target_actor_idx[m] >= 0i32 { srv.gameplay.ai_state[m] = AI_STATE_AGGRO_CHASE }
+        srv.bosses.specials.broods[b].minions.push(m)
+        srv.bosses.specials.laid += 1u64
+    }
+}
+
+/// Takes off: `OnBegin` of the flight, its first path selected.
+/// @derived cooked DinoAttackStateFollowSpline::OnBeginEvent SetFlight, SplinesCounter, GotoNextSpline
+priv fn ArkServer.take_off(mut srv: ArkServer, mut f: DragonFlight, facts: u64) {
+    f.flying = true
+    f.landing = false
+    f.moving = false
+    f.counter = srv.bosses.specials.flyers[facts].splines + 1i32
+    f.last_shot = srv.world_time_secs()
+    f.speed = srv.bosses.specials.flyers[facts].speed
+    f.gap = srv.shot_gap(facts, f.actor.to_u32() ^ srv.tick_count.to_u32())
+    srv.next_path(mut f, facts)
+    srv.actors.mode[f.actor] = MODE_FLYING
+    srv.gameplay.fly_cap[f.actor] = srv.bosses.specials.flyers[facts].speed
+}
+
+/// @derived cooked DinoAttackStateFollowSpline RandomFloatInRange(Min, MaxRangedAttackInterval)
+priv fn ArkServer.shot_gap(srv: ArkServer, facts: u64, seed: u32) -> f32 {
+    let lo = srv.bosses.specials.flyers[facts].min_gap
+    lo + ai_hash_f32(seed) * (srv.bosses.specials.flyers[facts].max_gap - lo)
+}
+
+/// @derived cooked DinoAttackStateFollowSpline::TickRangedState, OnChildStateEndedEvent
+priv fn ArkServer.breathe(mut srv: ArkServer, mut f: DragonFlight, facts: u64, prey: u64) {
+    let i = f.actor
+    let ball = srv.bosses.specials.flyers[facts].fireball
+    if f.firing {
+        for c in 0..srv.bosses.specials.casts.len() {
+            if srv.bosses.specials.casts[c].actor == i { return }
+        }
+        f.firing = false
+        f.moves = 1u32
+        f.goal = srv.bosses.lair.paths[f.path].at(f.along)
+        f.moving = true
+        return
+    }
+    if f.shots == 0u32 || f.moves <= 1u32 || srv.world_time_secs() - f.last_shot <= f.gap.to_f64() { return }
+    f.speed = srv.bosses.specials.flyers[facts].firing_speed
+    let dx = srv.actors.px[prey] - srv.actors.px[i]
+    let dy = srv.actors.py[prey] - srv.actors.py[i]
+    let dz = srv.actors.pz[prey] - srv.actors.pz[i]
+    let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+    let rad = srv.actors.yaw[i] * (std.f32.PI / 180.0f32)
+    if len <= 1.0f32 || (std.f32.cos(rad) * dx + std.f32.sin(rad) * dy) / len <= 0.5f32 { return }
+    f.firing = true
+    f.shots -= 1u32
+    f.last_shot = srv.world_time_secs()
+    f.gap = srv.shot_gap(facts, i.to_u32() ^ srv.tick_count.to_u32())
+    srv.bosses.specials.casts.push(Cast { actor: i, attack: ball, secs: 0.0f32, next: 0.0f32, laid: false })
+}
+
+/// Back under gravity over the floor it took off from.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent MOVE_Falling after flight
+priv fn ArkServer.ground_dragon(mut srv: ArkServer, i: u64, floor: f32) {
+    srv.actors.mode[i] = MODE_FALLING
+    srv.actors.floor_z[i] = floor
+    srv.gameplay.fly_cap[i] = 0.0f32
+}
+
+/// One Dragon's tick.
+/// @derived cooked Dragon_Character_BP_Boss ReceiveTick (flies until it has flown; low health lands),
+/// Dragon_AIController_Bp::ShouldStayOnLand, DinoAttackStateFollowSpline::OnTickEvent
+priv fn ArkServer.fly_dragon(mut srv: ArkServer, mut f: DragonFlight, facts: u64, dt: f32) {
+    let i = f.actor
+    let low = srv.actors.health[i] <= srv.actors.max_health[i] * srv.bosses.specials.flyers[facts].min_health
+    let prey = srv.dragon_prey(i)
+    let now = srv.world_time_secs()
+    if !f.flying && !low && prey.is_some() && (!f.flown || now - f.landed_at >= srv.bosses.specials.flyers[facts].ground_secs.to_f64()) {
+        if !f.flown {
+            f.home = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+            f.floor = srv.actors.floor_z[i]
+        }
+        srv.take_off(mut f, facts)
+    }
+    if f.flying && low {
+        f.flying = false
+        f.landing = true
+        f.flown = true
+        f.scream = false
+        f.calling = -1.0f32
+        f.landed_at = now
+    }
+    if f.landing {
+        // Back down where it first stood.
+        srv.hold_dragon(i)
+        let left = f.home.sub(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
+        if left.len_sq() <= srv.bosses.specials.flyers[facts].reach * srv.bosses.specials.flyers[facts].reach {
+            f.landing = false
+            srv.ground_dragon(i, f.floor)
+            srv.gameplay.cast_left[i] = 0.0f32
+        } else {
+            srv.steer_dragon(i, f.home, srv.bosses.specials.flyers[facts].speed, dt)
+            srv.turn_dragon(i, left.x, left.y, srv.bosses.specials.flyers[facts].turn * dt)
+        }
+        return
+    }
+    if !f.flying { return }
+    srv.hold_dragon(i)
+    let seed = i.to_u32().wrapping_mul(2654435761u32) ^ srv.tick_count.to_u32()
+    if f.scream {
+        // It hangs where it is while it calls.
+        let s = srv.bosses.specials.flyers[facts].minions
+        let end = srv.bosses.specials.known[s].start + srv.bosses.specials.known[s].window
+        let before = f.calling
+        f.calling = std.f32.max(f.calling, 0.0f32) + dt
+        if before < end && f.calling >= end { srv.call_minions(i, s, seed) }
+        if f.calling >= srv.bosses.specials.known[s].length {
+            f.scream = false
+            f.calling = -1.0f32
+        }
+        srv.steer_dragon(i, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]), 0.0f32, dt)
+        return
+    }
+    let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+    let (_, shape) = srv.body_of(i)
+    let reach = srv.bosses.specials.flyers[facts].reach + shape.radius
+    if f.moving && f.goal.sub(here).len_sq() <= reach * reach { f.moving = false }
+    if f.along == 0.0f32 || !f.moving {
+        f.speed = srv.bosses.specials.flyers[facts].speed
+        f.goal = srv.bosses.lair.paths[f.path].at(f.along)
+        f.moving = true
+        f.moves += 1u32
+        let length = srv.bosses.lair.paths[f.path].along[srv.bosses.lair.paths[f.path].along.len() - 1u64]
+        if f.along >= length {
+            // The first path's end is where it screams for its flyers.
+            if f.counter == srv.bosses.specials.flyers[facts].splines && prey.is_some() { f.scream = true }
+            srv.next_path(mut f, facts)
+        } else {
+            f.along = std.f32.min(f.along + srv.bosses.specials.flyers[facts].step, length)
+        }
+    }
+    if f.flying && prey is .Some(p) { srv.breathe(mut f, facts, p) }
+    srv.steer_dragon(i, f.goal, f.speed, dt)
+    let degrees = srv.bosses.specials.flyers[facts].turn * dt
+    if (f.firing || srv.actors.vx[i] == 0.0f32) && prey is .Some(p) {
+        srv.turn_dragon(i, srv.actors.px[p] - here.x, srv.actors.py[p] - here.y, degrees)
+    } else {
+        srv.turn_dragon(i, srv.actors.vx[i], srv.actors.vy[i], degrees)
+    }
+}
+
+/// Flies every Dragon boss. Only species with a read flight are looked at.
+/// @derived cooked Dragon_Character_BP_Boss::ReceiveTick
+pub fn ArkServer.step_dragon_flight(mut srv: ArkServer, dt: f32) {
+    if srv.bosses.specials.flyers.is_empty() || srv.bosses.lair.paths.is_empty() { return }
+    for i in 0..srv.gameplay.len() {
+        let species = srv.gameplay.species_id[i]
+        let found: Option<u64> = for k in 0..srv.bosses.specials.flyers.len() {
+            if srv.bosses.specials.flyers[k].species == species { break .Some(k) }
+        } else { .None }
+        let .Some(facts) = found else { continue }
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        let at: u64 = for n in 0..srv.bosses.flights.len() {
+            if srv.bosses.flights[n].actor == i { break n }
+        } else {
+            srv.bosses.flights.push(DragonFlight {
+                actor: i, flying: false, flown: false, landing: false, scream: false, firing: false, moving: false,
+                counter: 0i32, next: 0u64, path: 0u64, along: 0.0f32, goal: Vec3.zero(), speed: 0.0f32, moves: 0u32,
+                shots: 0u32, gap: 0.0f32, last_shot: 0.0, landed_at: 0.0, calling: -1.0f32, home: Vec3.zero(), floor: 0.0f32,
+            })
+            srv.bosses.flights.len() - 1u64
+        }
+        let f = srv.bosses.flights[at]
+        if srv.gameplay.is_dead[i] != 0u8 {
+            if f.flying || f.landing {
+                f.flying = false
+                f.landing = false
+                srv.ground_dragon(i, f.floor)
+            }
+        } else {
+            srv.fly_dragon(mut f, facts, dt)
+        }
+        srv.bosses.flights[at] = f
+    }
+}

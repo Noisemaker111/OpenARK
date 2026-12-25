@@ -278,6 +278,8 @@ pub struct ActorGameplay {
     /// running one still holds the creature in place.
     pub cast_slot: u8
     pub cast_left: f32
+    /// Above 0, this creature's own flying speed limit (a boss on its flight path).
+    pub fly_cap: f32
     /// What buffs like `Buff_Webbed` leave of its speed.
     pub buff_speed: f32
     pub ride_tag: str
@@ -390,6 +392,7 @@ pub fn make_actor_gameplay_row(
         imprint_ride: 0.0f32,
         cast_slot: 0u8,
         cast_left: 0.0f32,
+        fly_cap: 0.0f32,
         buff_speed: 1.0f32,
         ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
@@ -1138,7 +1141,10 @@ pub fn step_world_tick_grounded_ai(
             continue
         }
 
-        let gz0 = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
+        // A boss on its authored flight path is in open air: no floor holds it up.
+        let gz0 = if gp.fly_cap[i] > 0.0f32 { -WORLD_HALF_EXTENT } else {
+            collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
+        }
         actors.floor_z[i] = gz0
 
         let px = clamp_f32(finite_or_zero(actors.px[i]), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
@@ -1214,8 +1220,9 @@ pub fn step_world_tick_grounded_ai(
             vy = vy + ay * dt
             vz = vz + az * dt
             let sp_sq = vx * vx + vy * vy + vz * vz
-            if sp_sq > MAX_FLY_SPEED * MAX_FLY_SPEED {
-                let sc = MAX_FLY_SPEED / std.f32.sqrt(sp_sq)
+            let fly_top = std.f32.max(MAX_FLY_SPEED, gp.fly_cap[i])
+            if sp_sq > fly_top * fly_top {
+                let sc = fly_top / std.f32.sqrt(sp_sq)
                 vx = vx * sc
                 vy = vy * sc
                 vz = vz * sc

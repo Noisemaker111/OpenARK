@@ -363,7 +363,7 @@ pub fn load_creature_profile(roots: ArkMapRoots, key: u32, projectile: str) -> (
     out.family = 8u8
     let s = out.stats
     let (type_package, blast_type) = read_projectile(roots, projectile.clone(), 0.0f32, mut s)
-    if type_package.is_empty() || s.damage <= 0.0f32 { return (none, "") }
+    if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) { return (none, "") }
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())
     out.projectile_package = projectile.clone()

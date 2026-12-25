@@ -595,7 +595,9 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
 priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
     let s = srv.ranged.profiles[p].stats
     let structure = srv.ranged.profiles[p].blast_structure.clone()
-    srv.blast(ai, at, s.blast_damage, s.blast_radius, s.blast_armor, structure)
+    // A creature's projectile carries its damage stat (`bScaleProjDamageByDinoDamage`).
+    let power = if ai < srv.actors.len() && srv.actors.kind[ai] != KIND_PLAYER { dino_power(srv.gameplay, ai) } else { 1.0f32 }
+    srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure)
 }
 
 /// Where a projectile's step first touches actor `j`. Stock weapons hit a creature's mesh bodies, not

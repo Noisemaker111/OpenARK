@@ -60,18 +60,19 @@ pub struct BossAttacks {
     known: Vec<SpecialAttack>
     casts: Vec<Cast>
     broods: Vec<Brood>
+    pub flyers: Vec<FlyerFacts>
     pub sprayed: u64
     pub laid: u64
 }
 
 /// @derived ShooterGameServer.pdb UPrimalAIState instances, none running at start
 pub fn BossAttacks.new() -> BossAttacks {
-    BossAttacks { known: Vec.new<SpecialAttack>(), casts: Vec.new<Cast>(), broods: Vec.new<Brood>(), sprayed: 0u64, laid: 0u64 }
+    BossAttacks { known: Vec.new<SpecialAttack>(), casts: Vec.new<Cast>(), broods: Vec.new<Brood>(), flyers: Vec.new<FlyerFacts>(), sprayed: 0u64, laid: 0u64 }
 }
 
 /// The value of `field` in the class's `AttackInfos[slot]`.
 /// @derived cooked APrimalDinoCharacter::AttackInfos
-priv fn attack_field(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
+fn attack_field(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
     let .Some((c, v)) = chain_value(chain, "AttackInfos", 0i32) else { return "" }
     let .Array { items } = v else { return "" }
     if slot.to_u64() >= items.len() { return "" }
@@ -178,13 +179,13 @@ priv fn attack_name(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
 
 /// A cooked `UChar` or `Int32` default.
 /// @derived cooked PrimalAIStateDinoSpiderMinions MinionMaxCount, BatchCount, AbsoluteMaxMinions (UChar)
-priv fn cooked_count(chain: Vec<ChainLink>, prop: str) -> u32 {
+fn cooked_count(chain: Vec<ChainLink>, prop: str) -> u32 {
     let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return 0u32 }
     match v { .Byte { v: b } => b.to_u32(), .I32 { v: n } => n.to_u32(), _ => 0u32 }
 }
 
 /// @derived cooked PrimalEarth attack state, its montage, projectile and damage type
-priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind: u8) -> SpecialAttack needs { std.sys.Fs } {
+fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot: u8, kind: u8) -> SpecialAttack needs { std.sys.Fs } {
     let out = SpecialAttack {
         species, slot, usable: false, length: 0.0f32, start: 0.0f32, window: 0.0f32, muzzle: Vec3.zero(),
         profile: 0u64, every: 0.0f32, lead: 0.0f32, aim_lift: 0.0f32, spread_pitch: 0.0f32, spread_yaw: 0.0f32,
@@ -195,7 +196,7 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, asset.bp_package, mut body)
     let state = Vec.new<ChainLink>()
-    push_class_chain(roots, attack_field(body, slot, "AttackStateTypeClass"), mut state)
+    push_class_chain(roots, attack_field(body, state_slot, "AttackStateTypeClass"), mut state)
     let (start, window, length) = montage_window(roots, attack_field(body, slot, "AttackAnimations"), chain_name(state, "AnimationCustomName"))
     if length <= 0.0f32 { return out }
     out.start = start
@@ -230,7 +231,7 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
         srv.read_minion_classes(state, mut out)
         if out.minions.is_empty() { return out }
         if chain_value(state, "SpawnFixedOffset", 0i32) is .Some((_, v)) { out.drop = cooked_vec3(v) ?? Vec3.zero() }
-        out.lays = cooked_count(state, "NumMinionsToSpawn")
+        out.lays = std.num.max(cooked_count(state, "NumMinionsToSpawn"), cooked_count(state, "NumOfMinionsToSpawn"))
         out.max_alive = cooked_count(state, "MinionMaxCount")
         out.max_total = cooked_count(state, "AbsoluteMaxMinions")
         out.level = cooked_count(state, "OverrideMinionBaseLevel").to_i32()
@@ -247,10 +248,11 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
 /// @derived ShooterGameServer.pdb UPrimalAIState of each AttackStateTypeClass, created once per controller
 pub fn ArkServer.load_attack_states(mut srv: ArkServer, species: u16, ai: Option<DinoAi>) needs { std.sys.Fs } {
     let .Some(a) = ai else { return }
+    srv.load_flight(species)
     for k in 0..a.attack_count.to_u64() {
         let kind = a.attacks[k].special
         if kind == SPECIAL_NONE { continue }
-        let read = srv.read_special(species, a.attacks[k].slot, kind)
+        let read = srv.read_special(species, a.attacks[k].slot, a.attacks[k].slot, kind)
         if !read.usable { srv.not_1to1("attack-state:$species:${a.attacks[k].slot}", "its cooked attack state could not be read; the attack is skipped") }
         srv.bosses.specials.known.push(move read)
     }
@@ -265,7 +267,7 @@ priv fn ArkServer.special_attack(srv: ArkServer, species: u16, slot: u8) -> Opti
 }
 
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::OnTick minion list, dead ones dropped
-priv fn ArkServer.brood_of(mut srv: ArkServer, mother: u64, batch: u32, cooldown: f32) -> u64 {
+fn ArkServer.brood_of(mut srv: ArkServer, mother: u64, batch: u32, cooldown: f32) -> u64 {
     for i in 0..srv.bosses.specials.broods.len() {
         if srv.bosses.specials.broods[i].mother == mother { return i }
     }
@@ -274,7 +276,7 @@ priv fn ArkServer.brood_of(mut srv: ArkServer, mother: u64, batch: u32, cooldown
 }
 
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::EndAnimationState living SpawnedMinions
-priv fn ArkServer.living_minions(srv: ArkServer, b: u64) -> u32 {
+fn ArkServer.living_minions(srv: ArkServer, b: u64) -> u32 {
     let alive = 0u32
     for k in 0..srv.bosses.specials.broods[b].minions.len() {
         let m = srv.bosses.specials.broods[b].minions[k]
@@ -309,7 +311,7 @@ priv fn ArkServer.muzzle_of(srv: ArkServer, i: u64, local: Vec3) -> Vec3 {
 }
 
 /// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex over MinionCharacterTypeClassesWeights
-priv fn ArkServer.drawn_minion(srv: ArkServer, s: u64, roll: f32) -> u16 {
+fn ArkServer.drawn_minion(srv: ArkServer, s: u64, roll: f32) -> u16 {
     let total = 0.0f32
     for i in 0..srv.bosses.specials.known[s].weights.len() { total += srv.bosses.specials.known[s].weights[i] }
     let seen = 0.0f32

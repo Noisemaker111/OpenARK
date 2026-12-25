@@ -155,7 +155,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    (`boss_attacks.blood`): web and acid sprays flown as real projectiles (web leaves `Buff_Webbed`,
    -58% speed for 10 s; acid adds torpor) and twelve level-100 spiders per egg lay, up to 24 alive.
    Megapithecus throws its cooked rock and calls twelve Mesopithecus or Gigantopithecus down from
-   above. The Dragon bites and breathes flame on the ground: a fireball every 0.1 s of the attack
+   above. The Dragon (`dragon_flight.blood`) takes off as it appears, flies two of its arena's three
+   cooked splines at 4000 with up to three lead fireballs each (slowing to 2000 to aim), stops after
+   the first to call its missing Dimorphodons and Pteranodons up to ten into the arena's spawn areas,
+   then lands; it flies again 90 s later unless under 15% health. On the ground it bites and breathes
+   flame: a fireball every 0.1 s of the attack
    that passes through whom it hits and leaves `Buff_OnFire` (2% of full health a second for 10 s).
    Flame goes at the target, not along the animated head. Shots leave bind-pose sockets, the lead and drop of a shot are our reading of the
    disassembly, the rock is only picked within melee reach (it cooks no start distance), a webbed
@@ -163,7 +167,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    fight. The red terminal also lists the Tek cave's three entrances (`tek_cave.blood`): each takes its
    cooked apex trophies and level, the cave's manager fills that difficulty's manual spawn zones, and
    the cave closes and kills everything inside after an hour, or once it is empty past the first
-   300 s. Missing: the portal and boss bar on the client, the Dragon's flight (so also its fireballs from the air and summoned Dimorphodons and Pteranodons), the arena's kill of structures and loose items, the Tek cave's door, level events, time warnings and player and tame limits, terminal contents
+   300 s. Missing: the portal and boss bar on the client, the Dragon's scream and its own wander-on-land walk (it lands where it first stood), flight by its called Dimorphodons and Pteranodons, the arena's kill of structures and loose items, the Tek cave's door, level events, time warnings and player and tame limits, terminal contents
    over a restart, and cluster transfer at an obelisk terminal. When every survivor is dead the tames
    are sent back (stock's arena reset was not read). No stock client has opened a terminal, seen
    these attacks or entered the Tek cave.

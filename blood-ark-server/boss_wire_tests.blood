@@ -149,13 +149,36 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         assert srv.bosses.specials.laid >= eggs + 12u64 && srv.bosses.specials.sprayed == thrown + 1u64 && hurt == 1.0f32
         srv.gameplay.is_dead[kong] = 1u8
 
-        // The Dragon's flame: a fireball every tenth of a second that flies through and sets alight.
+        // The Dragon takes off, breathes fireballs along two arena paths, calls ten flyers, lands.
         let dragon_tribute = boss_tribute_of(srv, "PrimalItem_BossTribute_Dragon_Easy")
-        let dragon = srv.spawn_wild_dino(srv.bosses.tributes[dragon_tribute].boss_species, Vec3.new(at.x + 3000.0f32, at.y, at.z), at.z - 100_000.0f32, 100i32, 180.0f32)
+        let lair = srv.bosses.tributes[dragon_tribute].arena
+        let nest = srv.bosses.arenas[lair].boss_spawn.add(Vec3.new(0.0f32, 0.0f32, 500.0f32))
+        let stand = srv.bosses.arenas[lair].player_spawn
+        assert srv.bosses.lair.paths.len() == 3u64 && srv.bosses.lair.areas.len() > 0u64
+        let dragon = srv.spawn_wild_dino(srv.bosses.tributes[dragon_tribute].boss_species, nest, nest.z - 100_000.0f32, 100i32, 0.0f32)
+        let balls = srv.bosses.specials.sprayed
+        let called = srv.bosses.specials.laid
+        let high = 0.0f32
+        for _ in 0..3600u64 {
+            srv.place_actor(ai, stand)
+            srv.actors.health[ai] = 1.0e9f32
+            srv.gameplay.is_dead[ai] = 0u8
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(0.0333f32)
+            high = std.f32.max(high, std.f32.sqrt(Vec3.new(srv.actors.px[dragon], srv.actors.py[dragon], srv.actors.pz[dragon]).sub(nest).len_sq()))
+            if srv.bosses.flights.len() > 0u64 && srv.bosses.flights[0u64].flown && !srv.bosses.flights[0u64].landing { break }
+        }
+        assert srv.bosses.flights.len() == 1u64 && srv.bosses.flights[0u64].flown && !srv.bosses.flights[0u64].landing
+        assert high > 10_000.0f32 && srv.actors.mode[dragon] != MODE_FLYING
+        assert srv.bosses.specials.sprayed >= balls + 2u64 && srv.bosses.specials.laid == called + 10u64
+
+        // On the ground: flame, a fireball every tenth of a second that flies through and sets alight.
         let breathed = srv.bosses.specials.sprayed
         let alight = 0.0f32
+        srv.ranged.projectiles.clear()
         for _ in 0..1800u64 {
-            srv.place_actor(ai, at)
+            srv.place_actor(dragon, nest)
+            srv.place_actor(ai, nest.add(Vec3.new(3000.0f32, 0.0f32, 0.0f32)))
             srv.gameplay.target_actor_idx[dragon] = ai.to_u32().to_i32()
             if srv.gameplay.ai_state[dragon] != AI_STATE_MELEE_ATTACK { srv.gameplay.ai_state[dragon] = AI_STATE_AGGRO_CHASE }
             srv.actors.health[ai] = 1.0e9f32

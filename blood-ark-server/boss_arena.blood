@@ -87,12 +87,15 @@ pub struct BossWorld {
     pub victories: u64
     pub cave: TekCave
     pub cave_blueprints: Vec<(NetworkGuid, u32)>
+    /// The Dragon arena's flight paths, and each Dragon's flight.
+    pub lair: DragonLair
+    pub flights: Vec<DragonFlight>
 }
 
 /// @derived TheIsland.umap tribute terminals and arena managers
 pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
-        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(),
+        terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(), lair: DragonLair.none(), flights: Vec.new<DragonFlight>(),
         fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), open: Vec.new<(i32, u64)>(),
         barred: Vec.new<u16>(), victories: 0u64, cave: TekCave.none(), cave_blueprints: Vec.new<(NetworkGuid, u32)>(),
     }
@@ -134,7 +137,7 @@ priv fn cooked_class_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str 
 
 /// The first export of class `class_prefix` whose outer is export `owner` (1-based).
 /// @derived cooked UPackage export table OuterIndex (actor components)
-priv fn export_under(pkg: blood_ark_core.UassetPackage, owner: u64, class_prefix: str) -> Option<u64> {
+fn export_under(pkg: blood_ark_core.UassetPackage, owner: u64, class_prefix: str) -> Option<u64> {
     for i in 0..pkg.exports.len() {
         if pkg.exports[i].outer.to_i64() != owner.to_u32().to_i32().to_i64() { continue }
         if pkg.class_of(pkg.exports[i]).starts_with(class_prefix) { return .Some(i) }
@@ -210,6 +213,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
             if listed[i] is .Object { index } { srv.read_cave_tribute(mut world, roots, cooked_class_path(entrances[c].pkg, index)) }
         }
     }
+    world.lair = read_dragon_lair(roots.content_root)
     world.barred = std.mem.take(mut srv.bosses.barred)
     world.specials = std.mem.replace(mut srv.bosses.specials, BossAttacks.new())
     srv.bosses = move world
@@ -565,6 +569,7 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
 /// @derived cooked BossTeleporter DeactivateAfterTime; BossArenaManager timers
 pub fn ArkServer.step_bosses(mut srv: ArkServer, dt: f32) {
     srv.step_boss_attacks(dt)
+    srv.step_dragon_flight(dt)
     srv.step_tek_cave()
     if srv.bosses.fights.is_empty() { return }
     let fights = std.mem.take(mut srv.bosses.fights)

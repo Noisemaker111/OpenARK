@@ -22,6 +22,8 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
     let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
     for j in 0..srv.actors.len() {
         if j != ai && !srv.can_be_shot(ai, j) { continue }
+        // A creature's blast spares its own side, itself included (the Dragon and its flyers).
+        if srv.actors.kind[ai] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { continue }
         if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
         let (center, shape) = srv.body_of(j)
         let reach = radius + shape.radius
