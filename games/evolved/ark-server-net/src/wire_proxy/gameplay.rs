@@ -21,6 +21,14 @@ struct Object {
     keys: HashMap<String, WireValue>,
 }
 
+impl Object {
+    /// A placed thing is known by its class and where it stands. What walks or is carried is not.
+    fn stays_put(&self) -> bool {
+        !["Character", "PlayerPawn", "Weap", "PlayerState", "Controller"].iter().any(|s| self.class.contains(s))
+            && !["DinoID1", "LinkedPlayerDataID"].iter().any(|k| self.keys.contains_key(*k))
+    }
+}
+
 #[derive(Default)]
 struct World {
     objects: HashMap<u32, Object>,
@@ -97,8 +105,7 @@ impl World {
             for (name, value) in &event.props {
                 if matches!(
                     name.as_str(),
-                    "StructureID"
-                        | "DinoID1"
+                    "DinoID1"
                         | "DinoID2"
                         | "LinkedPlayerDataID"
                         | "bIsSleeping"
@@ -245,8 +252,27 @@ impl World {
                         .zip(o.spawn_location)
                         .is_some_and(|(a, b)| a[..2] == b[..2] && (a[2] - b[2]).abs() <= 1.01);
             }
-            same("StructureID") || (same("DinoID1") && same("DinoID2")) || same("LinkedPlayerDataID")
+            if src.stays_put() {
+                // The real server numbers structures anew on every start, so StructureID says nothing across recordings.
+                // The wire rounds a position to a tenth.
+                return o.stays_put()
+                    && src
+                        .spawn_location
+                        .zip(o.spawn_location)
+                        .is_some_and(|(a, b)| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.11));
+            }
+            (same("DinoID1") && same("DinoID2")) || same("LinkedPlayerDataID")
         })
+    }
+
+    /// What an object of the recording is, for a reader who has only its number.
+    fn describe(&self, id: u32) -> String {
+        let Some(o) = self.objects.get(&id) else { return "never described in the recording".into() };
+        match (&o.component, o.spawn_location) {
+            (Some((parent, name)), _) => format!("{name} of {}", self.objects.get(parent).map_or("?", |p| p.class.as_str())),
+            (None, Some([x, y, z])) => format!("{} at {x:.0},{y:.0},{z:.0}", o.class),
+            (None, None) => o.class.clone(),
+        }
     }
 
     /// S2C RPC names recorded on `class` in `source` that this (live) world
@@ -580,7 +606,7 @@ impl Client<'_> {
                     break;
                 }
                 let mut reasons: Vec<String> =
-                    unresolved.iter().map(|g| format!("unresolved GUID {g}")).collect();
+                    unresolved.iter().map(|g| format!("unresolved GUID {g} ({})", original.describe(*g))).collect();
                 if let Some(class) = &ack_gate_class {
                     reasons.extend(missing_rpcs.iter().map(|rpc| {
                         format!("missing S2C rpc {class}::{rpc} before {name}")
@@ -714,6 +740,7 @@ pub fn replay_gameplay(
     let mut base = None;
     let mut count = 0;
     let mut skipped = 0;
+    let mut unsent = Vec::new();
     let mut waited_for_world = false;
     for (e, typed) in &events {
         original.observe(e, None);
@@ -766,6 +793,7 @@ pub fn replay_gameplay(
                 eprintln!("gameplay: unresolved {reason}");
             }
             skipped += 1;
+            unsent.push(reason);
             continue;
         }
         base.get_or_insert((time, clock::now()));
@@ -777,7 +805,7 @@ pub fn replay_gameplay(
         client.receive(left)?;
     }
     if skipped > 0 {
-        return Err(format!("incomplete: sent {count}/{total}, unresolved {skipped}"));
+        return Err(format!("incomplete: sent {count}/{total}, unresolved {skipped}: {}", unsent.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
     }
     Ok(count)
 }
@@ -924,6 +952,24 @@ mod tests {
         }
         assert_eq!(src.resolve(4, &dst), Some(22));
         dst.objects.insert(24, dst.objects[&22].clone());
+        assert_eq!(src.resolve(4, &dst), None);
+    }
+
+    #[test]
+    fn a_placed_structure_is_the_one_of_its_class_at_its_place() {
+        let mut src = World::default();
+        let mut dst = World::default();
+        actor(&mut src, 4, "PreservingBin_C", 2);
+        for (g, class) in [(8, "PreservingBin_C"), (10, "PreservingBin_C"), (12, "StorageBox_C")] {
+            actor(&mut dst, g, class, g);
+            dst.objects.get_mut(&g).unwrap().spawn_location = Some([2., 3., if g == 10 { 5. } else { 4. }]);
+        }
+        assert_eq!(src.resolve(4, &dst), None);
+        src.objects.get_mut(&4).unwrap().spawn_location = Some([2., 3., 4.]);
+        assert_eq!(src.resolve(4, &dst), Some(8));
+        dst.objects.insert(14, dst.objects[&8].clone());
+        assert_eq!(src.resolve(4, &dst), None);
+        dst.objects.retain(|g, _| *g == 10);
         assert_eq!(src.resolve(4, &dst), None);
     }
 

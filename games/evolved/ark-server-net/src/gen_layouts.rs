@@ -4474,8 +4474,8 @@ pub const EXTRA_GEN_CLASSES: &[GenClassSpec] = &[
 ];
 
 const P_SHOOTERWEAPON_CLIENTSETCLIPAMMO: &[GenParam] = &[
-    GenParam { name: "Ammo", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
-    GenParam { name: "bIsClip", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "NewClipAmmo", prop_class: "IntProperty", detail: "-", sub_fields: &[] },
+    GenParam { name: "bOnlyUpdateItem", prop_class: "BoolProperty", detail: "-", sub_fields: &[] },
 ];
 const P_SHOOTERWEAPON_CLIENTSPAWNMELEEEFFECTS: &[GenParam] = &[
     GenParam { name: "HitStart", prop_class: "StructProperty", detail: "Vector", sub_fields: &[] },
