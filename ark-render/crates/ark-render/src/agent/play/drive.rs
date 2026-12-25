@@ -156,6 +156,18 @@ fn own_inventory_of(pc: *mut c_void) -> Result<*mut c_void, AgentResponse> {
     if valid(inv.cast_const()) { Ok(inv) } else { Err(AgentResponse::err("survivor inventory component not ready yet; try again in the world")) }
 }
 
+/// What the survivor has on: the client keeps worn items apart from the bag.
+fn worn_classes(inv: *mut c_void) -> Vec<String> {
+    let arr = arr_at(inv.cast_const(), UPrimalInventoryComponent_EquippedItems);
+    let count = sane_count(arr.num).filter(|_| !arr.data.is_null()).unwrap_or(0);
+    (0..count as usize)
+        .filter_map(|i| {
+            let item = unsafe { *arr.data.add(i) };
+            valid(item.cast_const()).then(|| crate::agent::ui::class_name(item.addr()))
+        })
+        .collect()
+}
+
 /// Item pointers by `FItemNetID`, for the fields `ItemSnapshot` does not carry.
 fn slot_indices(inv: *mut c_void) -> std::collections::HashMap<u64, i32> {
     let arr = arr_at(inv.cast_const(), UPrimalInventoryComponent_InventoryItems);
@@ -413,7 +425,7 @@ pub(super) fn tree(f: &Fns, pc: *mut c_void) -> AgentResponse {
                 }
             }
             let engrams: Vec<&str> = items.iter().filter(|it| it.is_engram).map(|it| it.display_name.as_str()).collect();
-            own = json!({ "items": rows, "engrams": engrams });
+            own = json!({ "items": rows, "worn": worn_classes(inv), "engrams": engrams });
         }
     }
     let remote = remote_container_meta(f, pc).and_then(|(inv, meta)| {

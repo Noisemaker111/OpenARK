@@ -306,6 +306,17 @@ pub fn ArkServer.step_worn_armor(mut srv: ArkServer) {
     }
 }
 
+/// Tells the owner's client an item went on or came off. A client keeps what it wears apart from
+/// its bag, and adding an item it already holds changes nothing, so it is removed first.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem (0x00757bb0) RemoveItem then AddItem
+priv fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
+    let inv_guid = srv.peers[pi].inv_comp_guid
+    let it = srv.inventories[ai].items[at]
+    let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, it.id, false))
+    let args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], at, ClientAddItemOptions { equip_item: it.equipped, show_hud: false })
+    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+}
+
 /// Puts armor on, or takes it off when it is already worn. False when `id` is not armor.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem: one item per EPrimalEquipmentType
 pub fn ArkServer.toggle_worn_armor(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) -> bool {
@@ -318,14 +329,11 @@ pub fn ArkServer.toggle_worn_armor(mut srv: ArkServer, pi: u64, ai: u64, id: Ite
         let other = srv.inventories[ai].items[i]
         if i != at && other.equipped && worn_slot(other.kind) == .Some(slot) {
             srv.inventories[ai].items[i].equipped = false
-            srv.resend_item(pi, ai, i)
+            srv.move_worn(pi, ai, i)
         }
     }
-    let on = !item.equipped
-    srv.inventories[ai].items[at].equipped = on
-    let inv_guid = srv.peers[pi].inv_comp_guid
-    let args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], at, ClientAddItemOptions { equip_item: on, show_hud: false })
-    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+    srv.inventories[ai].items[at].equipped = !item.equipped
+    srv.move_worn(pi, ai, at)
     srv.gameplay.worn_armor[ai] = srv.inventories[ai].worn_armor(.None) * srv.armor.globals.general_rating
     true
 }
