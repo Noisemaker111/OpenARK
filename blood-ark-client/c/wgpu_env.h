@@ -70,8 +70,8 @@ static void ark_env_update_frame_cbs(
     /* Read real cooked Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 parameters */
     float pp_sat        = g_host.pp_cfg_set ? g_host.pp_cfg[0] : 1.06f;
     float pp_contrast   = g_host.pp_cfg_set ? g_host.pp_cfg[1] : 0.075f;
-    float pp_sh_r       = g_host.pp_cfg_set ? g_host.pp_cfg[2] : 0.615f;
-    float pp_sh_g       = g_host.pp_cfg_set ? g_host.pp_cfg[3] : 0.739474f;
+    float pp_sh_r       = g_host.pp_cfg_set ? g_host.pp_cfg[2] : 1.0f;
+    float pp_sh_g       = g_host.pp_cfg_set ? g_host.pp_cfg[3] : 1.0f;
     float pp_sh_b       = g_host.pp_cfg_set ? g_host.pp_cfg[4] : 1.0f;
     float pp_sh_amt     = g_host.pp_cfg_set ? g_host.pp_cfg[5] : 0.5f;
     float pp_bloom_int  = g_host.pp_cfg_set ? g_host.pp_cfg[6] : 2.33f;
@@ -143,7 +143,7 @@ static void ark_env_update_frame_cbs(
     dl_cb0[47 * 4 + 3] = 1.0f;
     float dl_cb1[6 * 4]; memset(dl_cb1, 0, sizeof(dl_cb1));
     float hdr_ae = (g_host.pp_cfg_set && pp_ae_max > 0.5f) ? pp_ae_max : 2.9f;
-    float sun_scale = ((sun_max > 0.5f) ? (pp_dir_mult * 4.35f) : (sun_max * pp_dir_mult)) * hdr_ae;
+    float sun_scale = ((sun_max > 0.5f) ? (pp_dir_mult * 3.78f) : (sun_max * pp_dir_mult)) * hdr_ae;
     dl_cb1[1 * 4 + 0] = sun_nr * sun_scale * pp_ts_r * 1.0f;
     dl_cb1[1 * 4 + 1] = sun_ng * sun_scale * pp_ts_g * 0.954286f;
     dl_cb1[1 * 4 + 2] = sun_nb * sun_scale * pp_ts_b * 0.857143f;
@@ -163,10 +163,11 @@ static void ark_env_update_frame_cbs(
     float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
     sky_cb1[46 * 4 + 3] = 1.0f;
     sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
-    float sky_gain = (0.33f + 0.14f * fminf(amb_sc, 1.2f)) * hdr_ae;
-    float base_r = (hr * 0.40f + zr * 0.60f) * sky_gain * 0.96f;
-    float base_g = (hg * 0.40f + zg * 0.60f) * sky_gain * 1.00f;
-    float base_b = (hb * 0.40f + zb * 0.60f) * sky_gain * 1.04f;
+    /* SkyLightComponent0 [16443]: bLowerHemisphereIsBlack=false includes warm ground bounce in L0 SH */
+    float sky_gain = (0.32f + 0.13f * fminf(amb_sc, 1.2f)) * hdr_ae;
+    float base_r = (hr * 0.45f + zr * 0.55f) * sky_gain * 1.06f;
+    float base_g = (hg * 0.45f + zg * 0.55f) * sky_gain * 1.00f;
+    float base_b = (hb * 0.45f + zb * 0.55f) * sky_gain * 0.92f;
     /* SkyLightComponent0 [16443]: directional SH hemisphere contrast preserves deep rock/trunk shadows */
     sky_cb1[115 * 4 + 0] = sun_nr * 0.06f * hdr_ae * sx;
     sky_cb1[115 * 4 + 1] = (sun_nr * 0.06f * sy + (zr - hr) * 0.14f) * hdr_ae;
@@ -197,7 +198,7 @@ static void ark_env_update_frame_cbs(
         float eff_dist_scale  = clear_truesky ? 1.0f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
         /* Sky dome (depth==1.0) in TAtmosphericFogPS always uses FogMultiplier=1.0; cb1[105].x scales
          * world-geometry aerial fog only. TheIsland.umap [3067] has bVisible=false & TrueSky Haze=9.99e-6. */
-        float eff_fog_mult    = clear_truesky ? 0.42f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.42f);
+        float eff_fog_mult    = clear_truesky ? 0.34f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.34f);
         float eff_start_km    = clear_truesky ? 0.07f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
         float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
@@ -227,7 +228,7 @@ static void ark_env_update_frame_cbs(
         uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
         /* Physical UE 4.5 4-order multi-scattering Bruneton SunColor scaled to pre-exposure HDR so sky sits
          * cleanly below BloomThreshold=1.46 without flooding midground palms/bushes with Bloom2/3/5 blue halo. */
-        float sky_rad = (24.2f + fminf(pp_ts_bright, 3.0f) * 6.8f) * (hdr_ae * 1.04f);
+        float sky_rad = (24.2f + fminf(pp_ts_bright, 3.0f) * 6.8f) * (hdr_ae * 1.00f);
         af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.96f;
         af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 1.00f;
         af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.05f;
@@ -269,6 +270,7 @@ static void ark_env_update_frame_cbs(
         };
         ark_eye_update_cb(eye_p, camx, camy, camz);
         ark_eye_update_tonemap_vs(g_host.width, g_host.height);
+        ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
     }
 
     if (g_host.sky_clouds_cb && g_host.sky_clouds_ready) {
@@ -282,7 +284,7 @@ static void ark_env_update_frame_cbs(
         sc_buf[27] = 1.0f;
         /* Bright sunlit TrueSky cumulus clouds scaled to pre-exposure HDR (TheIsland_LessFog_Manual cloudiness=0.609,
          * edgeSharpness=0.5): bright white cumulus without tripping BloomIntensity=2.33 halo across palm trunks. */
-        float c_boost = (2.10f + fminf(pp_ts_bright, 3.0f) * 0.45f) * (hdr_ae * 1.05f);
+        float c_boost = (2.10f + fminf(pp_ts_bright, 3.0f) * 0.45f) * (hdr_ae * 1.02f);
         sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
         sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
         sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
