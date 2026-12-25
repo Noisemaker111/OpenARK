@@ -208,7 +208,7 @@ fn ArkServer.handle_mount_move(mut srv: ArkServer, pi: u64, di: u64, rpc: Decode
     if (srv.peers[pi].server_moves_handled % 30u64) == 0u64 {
         srv.log_net("[net-move] pi=$pi mount ${rpc.function_name} loc=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z})")
     }
-    srv.handle_server_move(pi, mv)
+    srv.take_client_move(pi, di, rpc.function_name, mv)
     true
 }
 

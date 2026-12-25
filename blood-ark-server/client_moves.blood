@@ -1,0 +1,63 @@
+/// Which of a client's moves count: each once, in order.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.exe UCharacterMovementComponent MinTimeBetweenTimeStampResets (+0x4c0 = 0x43700000)
+const STAMP_RESET_SECS: f32 = 240.0f32
+
+/// The newest move a client has made with the body it controls. Another body starts from nothing.
+/// @derived ShooterGameServer.pdb FNetworkPredictionData_Server_Character::CurrentClientTimeStamp
+@derive(Copy, Eq, Show)
+pub struct MoveClock {
+    pub body: Option<u64>
+    pub stamp: f32
+}
+
+/// Whether a move stamped `stamp` is news. A client's clock starts over now and then; a move from
+/// before that is late, like any the server has already passed.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::VerifyClientTimeStamp (0x024d8f80)
+pub fn MoveClock.accepts(mut clock: MoveClock, body: u64, stamp: f32) -> bool {
+    if clock.body != .Some(body) { clock = MoveClock { body: .Some(body), stamp: 0.0f32 } }
+    let ahead = stamp - clock.stamp
+    let started_over = std.f32.abs(ahead) > STAMP_RESET_SECS * 0.5f32
+    let news = if started_over { ahead < 0.0f32 } else { ahead > 0.0f32 }
+    if news { clock.stamp = stamp }
+    news
+}
+
+/// Takes one `ServerMove*` call. A resent old move says when but not where, and is never answered:
+/// the move behind it carries the place.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670), ServerMoveOld_Implementation (0x024d7410)
+fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str, mv: ServerMoveArgs) needs { std.sys.Fs } {
+    if !srv.peers[pi].view.move_clock.accepts(body, mv.timestamp) { return }
+    if call.starts_with("ServerMoveOld") { return }
+    srv.handle_server_move(pi, mv)
+}
+
+/// What a move says the client stands on. A building's or a creature's mesh arrives as the actor it
+/// belongs to, because the client has no id for the mesh.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn move_base_arg(arg: RepPropValue) -> Option<NetworkGuid> {
+    match arg { .Object { v } => .Some(v), .NetworkGuid { v } => .Some(v), _ => .None }
+}
+
+test "a move counts once, and a clock that starts over is believed" {
+    let clock = MoveClock { body: .None, stamp: 0.0f32 }
+    assert clock.accepts(7u64, 7.1f32)
+    assert !clock.accepts(7u64, 7.1f32)
+    assert !clock.accepts(7u64, 7.05f32)
+    assert clock.accepts(7u64, 100.0f32)
+    assert clock.accepts(7u64, 200.0f32)
+    assert clock.accepts(7u64, 0.5f32)
+    assert !clock.accepts(7u64, 239.9f32)
+    assert clock.accepts(9u64, 0.2f32)
+}
+
+test "a move made standing on a building is a move" {
+    let mv = ServerMoveArgs {
+        timestamp: 7.2f32, in_accel: Vec3.zero(), client_loc: Vec3.new(1.0f32, 2.0f32, 3.0f32), compressed_move_flags: 0u8,
+        client_roll: 0u8, view: 0u32, client_movement_base: NetworkGuid { val: 42u32 }, client_movement_mode: MODE_WALKING,
+    }
+    let args = mv.to_rpc_args()
+    args[6] = .NetworkGuid { v: NetworkGuid { val: 42u32 } }
+    assert parse_server_move_args(args) == .Some(mv)
+}

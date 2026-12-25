@@ -100,6 +100,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    its cooked amount (harvesting by the node rule's share), and a broken one leaves the hand until
    repaired (`swings.blood`). A slowed, winded or
    overloaded survivor's `ServerMove` is cut to that speed; an unhindered one is not speed-checked.
+  A move counts once and in order (`client_moves.blood`), including one made standing on a building
+  or a creature; a position given relative to a moving base (a raft, a platform saddle) is still read as absolute.
    Spending stamina and getting it back both cost food and water at the cooked rates.
    Missing: stamina spent on crafting, the food that healing costs,
    starvation's effect on recovery, the status icons, and slowdown while swimming or falling.

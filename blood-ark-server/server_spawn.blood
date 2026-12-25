@@ -217,6 +217,7 @@ fn ArkServer.spawn_initial_channels(
 /// Hands peer `pi` its pawn: possession, then the way it faces, once resetting the camera.
 /// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0) RestartPlayer, APlayerController::Possess ClientRestart, AController::ClientSetRotation
 fn ArkServer.restart_player(mut srv: ArkServer, pi: u64, actor_idx: u64) {
+    srv.peers[pi].view.move_clock = MoveClock { body: .None, stamp: 0.0f32 }
     let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(srv.peers[pi].char_guid))
     let yaw = srv.actors.yaw[actor_idx]
     let _ = srv.send_pc_rpc(pi, "ClientSetRotation", encode_client_set_rotation_args(yaw, true))

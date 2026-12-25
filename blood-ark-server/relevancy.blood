@@ -93,6 +93,7 @@ pub struct PeerView {
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
     pub resync_moves: u32
+    pub move_clock: MoveClock
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (empty channel table)
@@ -115,6 +116,7 @@ pub fn PeerView.new() -> PeerView {
         death_told: false,
         ridden: .None,
         resync_moves: 0u32,
+        move_clock: MoveClock { body: .None, stamp: 0.0f32 },
     }
 }
 

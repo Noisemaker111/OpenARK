@@ -189,6 +189,10 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
     let guid: Guid = try { parse_umap_header(raw.view_of())?.summary.package_guid } catch { UmapError { .. } => Guid.zero() }
     for i in 0..pkg.exports.len() {
         let class = pkg.class_of(pkg.exports[i])
+        // The client has the map's own world settings already; the server only opens them by name.
+        if class == "PrimalWorldSettings" {
+            srv.ws_actor_guid = srv.guid_cache.register_static_path("$BOSS_MAP.TheIsland:PersistentLevel.${pkg.name(pkg.exports[i].object_name)}", guid)
+        }
         if class.starts_with("BossArenaManager_") {
             srv.read_boss_arena(roots, mut world, pkg, raw.view_of(), i, class.clone())
         }

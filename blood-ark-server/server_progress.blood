@@ -49,14 +49,18 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
         srv.peers[pi].gs_channel.rep_state = RepState.new(srv.layout_gs)
     }
 
-    // 1. WorldSettings (ch 2)
+    // 1. WorldSettings (ch 2). The map's own differ from what the client loaded in gravity alone.
     let ws_vals = srv.layout_ws.default_values()
-    let _ = srv.layout_ws.set_by_name(mut ws_vals, "Role", .Byte { v: 3u8 })
-    let _ = srv.layout_ws.set_by_name(mut ws_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_ws.set_by_name(mut ws_vals, "WorldGravityZ", .Float { v: GRAVITY_Z })
-    let _ = srv.layout_ws.set_by_name(mut ws_vals, "TimeDilation", .Float { v: 1.0f32 })
-    let _ = srv.layout_ws.set_by_name(mut ws_vals, "MatineeTimeDilation", .Float { v: 1.0f32 })
-    let ws_spawn = ActorSpawnHeader.dynamic(srv.ws_actor_guid, srv.stock_guids.world_settings_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let ws_spawn = if srv.ws_actor_guid.is_dynamic() {
+        let _ = srv.layout_ws.set_by_name(mut ws_vals, "Role", .Byte { v: 3u8 })
+        let _ = srv.layout_ws.set_by_name(mut ws_vals, "RemoteRole", .Byte { v: 1u8 })
+        let _ = srv.layout_ws.set_by_name(mut ws_vals, "TimeDilation", .Float { v: 1.0f32 })
+        let _ = srv.layout_ws.set_by_name(mut ws_vals, "MatineeTimeDilation", .Float { v: 1.0f32 })
+        ActorSpawnHeader.dynamic(srv.ws_actor_guid, srv.stock_guids.world_settings_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    } else {
+        ActorSpawnHeader.stably_named(srv.ws_actor_guid)
+    }
     if (try {
         srv.peers[pi].ws_channel.replicate_properties(
             ws_spawn, Vec.new<NetworkGuid>(), srv.layout_ws, ws_vals, sim_flags,

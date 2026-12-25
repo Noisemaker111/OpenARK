@@ -2399,7 +2399,7 @@ pub fn parse_server_move_args(args: Vec<RepPropValue>) -> Option<ServerMoveArgs>
     let compressed_move_flags = match args[3] { .Byte { v } => v, _ => return .None }
     let client_roll = match args[4] { .Byte { v } => v, _ => return .None }
     let view = match args[5] { .UInt32 { v } => v, _ => return .None }
-    let client_movement_base = match args[6] { .Object { v } => v, _ => return .None }
+    let .Some(client_movement_base) = move_base_arg(args[6]) else { return .None }
     let client_movement_mode = match args[8] { .Byte { v } => v, _ => return .None }
     .Some(ServerMoveArgs {
         timestamp,
@@ -2439,7 +2439,7 @@ pub fn parse_any_server_move_args(
         let compressed_move_flags = match args[7] { .Byte { v } => v, _ => return .None }
         let client_roll = match args[8] { .Byte { v } => v, _ => return .None }
         let view = match args[9] { .UInt32 { v } => v, _ => return .None }
-        let client_movement_base = match args[10] { .Object { v } => v, _ => return .None }
+        let .Some(client_movement_base) = move_base_arg(args[10]) else { return .None }
         let client_movement_mode = match args[12] { .Byte { v } => v, _ => return .None }
         return .Some(ServerMoveArgs {
             timestamp,
