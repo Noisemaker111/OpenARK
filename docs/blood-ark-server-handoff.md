@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-25
 
-**174 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**175 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -23,6 +23,11 @@
 - Dino order groups and hotbar defaults survive a server restart (survivor profile).
 - Custom inventory folders (saved in the world file), folder-limited transfer all and drop all.
 - Naming a tame from the text box, holstering to bare hands, repeated radial picks, aiming.
+
+## Explorer notes
+
+The six made-up notes are gone. The server reads The Island's note chests, the note list and both XP
+buffs from the cooked files and answers the stock unlock call. Not done: other maps, chest visuals.
 
 ## Flyers and small verbs
 

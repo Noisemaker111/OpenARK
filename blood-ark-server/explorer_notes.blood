@@ -1,0 +1,349 @@
+/// The Island's explorer notes: the cooked chests, which notes there are, what finding one gives,
+/// and the stock call a client makes when its survivor picks one up.
+namespace blood_ark_server
+
+/// How close to the note's chest the survivor must be.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote_Implementation (0x00eb3340) 20000.0
+pub const EXPLORER_NOTE_REACH_CM: f32 = 20000.0f32
+
+/// Notes the stock server unlocks from anywhere, besides those cooked
+/// `bDontRequireProximityToChest`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote_Implementation (0x00eb3340) 17-entry index list
+const EXPLORER_NOTES_FROM_ANYWHERE: [i32; 17] = [968, 998, 999, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013]
+
+/// One note chest placed in the map.
+@derive(Copy, Eq, Show)
+pub struct ExplorerChest {
+    pub index: i32
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    /// Cooked `CustomData`: gives the special XP buff.
+    pub special: bool
+}
+
+/// One XP buff: how long one find adds, and what it multiplies XP by.
+@derive(Copy, Eq, Show)
+pub struct NoteBuff {
+    pub seconds: f32
+    pub multiplier: f32
+}
+
+/// Per-survivor unlocked notes and running XP buffs (kept in `.arkprofile`).
+@derive(Eq, Show)
+pub struct PlayerExplorerProgress {
+    pub steam_id: u64
+    pub unlocked_notes: Vec<i32>
+    pub xp_boost_remaining_secs: f32
+    pub xp_boost_mult: f32
+    pub special_remaining_secs: f32
+    pub special_mult: f32
+}
+
+/// What one find gave.
+@derive(Eq, Show)
+pub struct ExplorerNoteUnlockOutcome {
+    pub note_id: i32
+    pub xp_awarded: f32
+    pub new_boost_remaining_secs: f32
+    pub xp_multiplier: f32
+}
+
+pub struct ExplorerNoteState {
+    pub chests: Vec<ExplorerChest>
+    /// Per `ExplorerNoteEntries` index: unlockable from anywhere, and gives no XP or buff.
+    pub anywhere: Vec<bool>
+    pub no_reward: Vec<bool>
+    pub xp_gain: f32
+    pub buff: NoteBuff
+    pub special: NoteBuff
+    pub player_progress: Map<u64, PlayerExplorerProgress>
+    pub cooked_buff_uassets_loaded: u64
+    pub total_unlocks: u64
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::ExplorerNoteEntries, empty until cooked content is read
+pub fn ExplorerNoteState.new() -> ExplorerNoteState {
+    ExplorerNoteState {
+        chests: Vec.new<ExplorerChest>(),
+        anywhere: Vec.new<bool>(),
+        no_reward: Vec.new<bool>(),
+        xp_gain: 0.0f32,
+        buff: NoteBuff { seconds: 0.0f32, multiplier: 1.0f32 },
+        special: NoteBuff { seconds: 0.0f32, multiplier: 1.0f32 },
+        player_progress: Map.new<u64, PlayerExplorerProgress>(),
+        cooked_buff_uassets_loaded: 0u64,
+        total_unlocks: 0u64,
+    }
+}
+
+/// @derived cooked PrimalBuff DeactivateAfterTime, XPEarningMultiplier (PrimalEarth/CoreBlueprints/Buffs/Buff_ExplorerNoteXP.uasset)
+priv fn load_note_buff(roots: ArkMapRoots, package: str) -> Option<NoteBuff> needs { std.sys.Fs } {
+    let links = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut links)
+    if links.is_empty() { return .None }
+    .Some(NoteBuff {
+        seconds: chain_f32(links, "DeactivateAfterTime", 0i32, 0.0f32),
+        multiplier: chain_f32(links, "XPEarningMultiplier", 0i32, 1.0f32),
+    })
+}
+
+/// @derived cooked FExplorerNoteEntry bDontRequireProximityToChest, bPreventXPBuff
+priv fn entry_flag(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> bool {
+    for i in 0..props.props.len() {
+        if pkg.name(props.props[i].name) != name { continue }
+        if props.props[i].tag is .Bool { value } { return value != 0u8 }
+    }
+    false
+}
+
+/// The `ExplorerChest_*` actors of one map package.
+/// @derived cooked Maps/TheIslandSubMaps/TheIsland_Ruins.umap ExplorerChest actors (ExplorerNoteIndex, RootComponent RelativeLocation)
+priv fn read_chests(roots: ArkMapRoots, path: str, mut out: Vec<ExplorerChest>) needs { std.sys.Fs } {
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let special = Map.new<str, bool>()
+    for i in 0..pkg.exports.len() {
+        if !pkg.class_of(pkg.exports[i]).starts_with("ExplorerChest_") { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let index = 0i32
+        let root = 0i32
+        for k in 0..props.props.len() {
+            let name = pkg.name(props.props[k].name)
+            if name == "ExplorerNoteIndex" { index = cooked_i32(props.props[k].value.clone()) ?? 0i32 }
+            if name == "RootComponent" { if props.props[k].value is .Object { index: at } { root = at } }
+        }
+        if root <= 0i32 { continue }
+        let .Some(body) = cooked_export_props(pkg, raw.view_of(), (root - 1i32).to_u64()) else { continue }
+        let at: Option<Vec3> = .None
+        for k in 0..body.props.len() {
+            if pkg.name(body.props[k].name) == "RelativeLocation" { at = cooked_vec3(body.props[k].value.clone()) }
+        }
+        let .Some(spot) = at else { continue }
+        let class_package = import_package_path(pkg, pkg.exports[i].class_index)
+        if !special.contains(class_package.clone()) {
+            let links = Vec.new<ChainLink>()
+            push_class_chain(roots, class_package.clone(), mut links)
+            let data = match chain_value(links, "CustomData", 0i32) { .Some((_, v)) => cooked_i32(v) ?? 0i32, .None => 0i32 }
+            special.insert(class_package.clone(), data != 0i32)
+        }
+        out.push(ExplorerChest { index, x: spot.x, y: spot.y, z: spot.z, special: special.lookup(class_package) ?? false })
+    }
+}
+
+/// Finds the cooked content for `map_dir` (or the installed server) and loads the notes from it.
+/// @derived cooked PrimalGameData ExplorerNoteEntries
+pub fn ExplorerNoteState.load_cooked_from_map_dir(mut st: ExplorerNoteState, map_dir: str) -> u64 needs { std.sys.Env, std.sys.Fs } {
+    st.load_cooked(find_ark_content_roots(map_dir))
+}
+
+/// Reads the note list, the two XP buffs and The Island's chests from cooked content; returns how
+/// many buffs loaded.
+/// @derived cooked PrimalGameData ExplorerNoteEntries, ExplorerNoteXPGain, ExplorerNoteXPBuff, SpecialExplorerNoteXPBuff
+pub fn ExplorerNoteState.load_cooked(mut st: ExplorerNoteState, roots: ArkMapRoots) -> u64 needs { std.sys.Fs } {
+    st.chests = Vec.new<ExplorerChest>()
+    st.anywhere = Vec.new<bool>()
+    st.no_reward = Vec.new<bool>()
+    st.cooked_buff_uassets_loaded = 0u64
+    let links = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut links)
+    if chain_value(links, "ExplorerNoteEntries", 0i32) is .Some((c, v)) {
+        if v is .Array { items } {
+            for i in 0..items.len() {
+                let .Struct { props } = items[i] else { continue }
+                let anywhere = entry_flag(links[c].pkg, props, "bDontRequireProximityToChest")
+                for k in 0..17 {
+                    if EXPLORER_NOTES_FROM_ANYWHERE[k] == i.to_u32().to_i32() { anywhere = true }
+                }
+                st.anywhere.push(anywhere)
+                st.no_reward.push(entry_flag(links[c].pkg, props, "bPreventXPBuff"))
+            }
+        }
+    }
+    st.xp_gain = chain_f32(links, "ExplorerNoteXPGain", 0i32, 0.0f32)
+    if load_note_buff(roots, chain_object(links, "ExplorerNoteXPBuff")) is .Some(buff) {
+        st.buff = buff
+        st.cooked_buff_uassets_loaded += 1u64
+    }
+    if load_note_buff(roots, chain_object(links, "SpecialExplorerNoteXPBuff")) is .Some(buff) {
+        st.special = buff
+        st.cooked_buff_uassets_loaded += 1u64
+    }
+    if !roots.content_root.is_empty() {
+        read_chests(roots, std.path.join(roots.content_root.clone(), "Maps/TheIslandSubMaps/TheIsland_Ruins.umap"), mut st.chests)
+    }
+    st.cooked_buff_uassets_loaded
+}
+
+pub fn ExplorerNoteState.has_unlocked(st: ExplorerNoteState, steam_id: u64, note_id: i32) -> bool {
+    if st.player_progress.get_view(steam_id) is .Some(prog) {
+        for i in 0..prog.unlocked_notes.len() {
+            if prog.unlocked_notes[i] == note_id { return true }
+        }
+    }
+    false
+}
+
+/// The running buffs' multipliers together; 1 with none.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) multiplies by each buff's XPEarningMultiplier
+pub fn ExplorerNoteState.active_xp_mult(st: ExplorerNoteState, steam_id: u64) -> f32 {
+    let mult = 1.0f32
+    if st.player_progress.get_view(steam_id) is .Some(prog) {
+        if prog.xp_boost_remaining_secs > 0.0f32 { mult = mult * prog.xp_boost_mult }
+        if prog.special_remaining_secs > 0.0f32 { mult = mult * prog.special_mult }
+    }
+    mult
+}
+
+/// Seconds left on the ordinary note buff.
+pub fn ExplorerNoteState.boost_remaining_secs(st: ExplorerNoteState, steam_id: u64) -> f32 {
+    if st.player_progress.get_view(steam_id) is .Some(prog) { prog.xp_boost_remaining_secs } else { 0.0f32 }
+}
+
+pub fn ExplorerNoteState.unlocked_note_ids(st: ExplorerNoteState, steam_id: u64) -> Vec<i32> {
+    if st.player_progress.get_view(steam_id) is .Some(prog) { prog.unlocked_notes.clone() } else { Vec.new<i32>() }
+}
+
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::IsPerMapExplorerNoteUnlocked, a fresh ledger
+priv fn ExplorerNoteState.progress_of(st: ExplorerNoteState, steam_id: u64) -> PlayerExplorerProgress {
+    if st.player_progress.get_view(steam_id) is .Some(prog) {
+        PlayerExplorerProgress {
+            steam_id,
+            unlocked_notes: prog.unlocked_notes.clone(),
+            xp_boost_remaining_secs: prog.xp_boost_remaining_secs,
+            xp_boost_mult: prog.xp_boost_mult,
+            special_remaining_secs: prog.special_remaining_secs,
+            special_mult: prog.special_mult,
+        }
+    } else {
+        PlayerExplorerProgress {
+            steam_id, unlocked_notes: Vec.new<i32>(),
+            xp_boost_remaining_secs: 0.0f32, xp_boost_mult: 1.0f32, special_remaining_secs: 0.0f32, special_mult: 1.0f32,
+        }
+    }
+}
+
+/// Restores a survivor's notes and ordinary buff from a loaded `.arkprofile`.
+pub fn ExplorerNoteState.restore_player(
+    mut st: ExplorerNoteState,
+    steam_id: u64,
+    unlocked_notes: Vec<i32>,
+    boost_remaining_secs: f32,
+) {
+    let rem = if std.f32.is_finite(boost_remaining_secs) && boost_remaining_secs > 0.0f32 { boost_remaining_secs } else { 0.0f32 }
+    st.player_progress.insert(steam_id, PlayerExplorerProgress {
+        steam_id,
+        unlocked_notes: unlocked_notes.clone(),
+        xp_boost_remaining_secs: rem,
+        xp_boost_mult: st.buff.multiplier,
+        special_remaining_secs: 0.0f32,
+        special_mult: st.special.multiplier,
+    })
+}
+
+/// Marks a note found; `rewarded` adds its buff's time (a second find of the same buff extends it).
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::UnlockPerMapExplorerNote; cooked PrimalBuff bAddExtendBuffTime
+pub fn ExplorerNoteState.record(mut st: ExplorerNoteState, steam_id: u64, note_id: i32, rewarded: bool, special: bool) {
+    let prog = st.progress_of(steam_id)
+    prog.unlocked_notes.push(note_id)
+    if rewarded && special {
+        prog.special_remaining_secs = prog.special_remaining_secs + st.special.seconds
+        prog.special_mult = st.special.multiplier
+    } else if rewarded {
+        prog.xp_boost_remaining_secs = prog.xp_boost_remaining_secs + st.buff.seconds
+        prog.xp_boost_mult = st.buff.multiplier
+    }
+    st.player_progress.insert(steam_id, move prog)
+    st.total_unlocks += 1u64
+}
+
+/// Ticks every running note buff down by `dt` seconds.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick DeactivateAfterTime
+pub fn ExplorerNoteState.step_buffs(mut st: ExplorerNoteState, dt: f32) {
+    let keys = st.player_progress.keys_view()
+    let running = Vec.new<u64>()
+    for i in 0..keys.len() {
+        if st.player_progress.get_view(keys[i]) is .Some(prog) {
+            if prog.xp_boost_remaining_secs > 0.0f32 || prog.special_remaining_secs > 0.0f32 { running.push(keys[i]) }
+        }
+    }
+    for i in 0..running.len() {
+        let prog = st.progress_of(running[i])
+        prog.xp_boost_remaining_secs = std.f32.max(prog.xp_boost_remaining_secs - dt, 0.0f32)
+        prog.special_remaining_secs = std.f32.max(prog.special_remaining_secs - dt, 0.0f32)
+        st.player_progress.insert(running[i], move prog)
+    }
+}
+
+/// The chest of `note_id` inside reach of a point, as whether it is a special one.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote_Implementation (0x00eb3340) chest search
+pub fn ExplorerNoteState.chest_in_reach(st: ExplorerNoteState, note_id: i32, x: f32, y: f32, z: f32) -> Option<bool> {
+    for i in 0..st.chests.len() {
+        let chest = st.chests[i]
+        if chest.index != note_id { continue }
+        let dx = chest.x - x
+        let dy = chest.y - y
+        let dz = chest.z - z
+        if dx * dx + dy * dy + dz * dz < EXPLORER_NOTE_REACH_CM * EXPLORER_NOTE_REACH_CM { return .Some(chest.special) }
+    }
+    .None
+}
+
+/// Unlocks note `note_id` for peer `pi` when the stock checks pass: the index exists, it is new,
+/// and its chest is in reach (some notes need no chest). Unless `avoid_buff`, gives its XP and XP
+/// buff, to the ridden creature as well.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote_Implementation (0x00eb3340)
+pub fn ArkServer.unlock_explorer_note_for_peer(mut srv: ArkServer, pi: u64, note_id: i32, avoid_buff: bool) -> Option<ExplorerNoteUnlockOutcome> needs { std.sys.Fs } {
+    if pi >= srv.peers.len() { return .None }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    if ai >= srv.actors.len() || note_id < 0i32 { return .None }
+    let note = note_id.to_u32().to_u64()
+    if note >= srv.explorer_notes.anywhere.len() { return .None }
+    let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
+        srv.metadata[ai].steam_id
+    } else {
+        srv.peers[pi].handshake.steam_id
+    }
+    if srv.explorer_notes.has_unlocked(steam_id, note_id) { return .None }
+    let mount = if ai < srv.gameplay.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
+    let body = if mount >= 0i32 { mount.to_u32().to_u64() } else { ai }
+    let special = false
+    if !srv.explorer_notes.anywhere[note] {
+        let .Some(found) = srv.explorer_notes.chest_in_reach(note_id, srv.actors.px[body], srv.actors.py[body], srv.actors.pz[body]) else { return .None }
+        special = found
+    }
+    let rewarded = !avoid_buff && !srv.explorer_notes.no_reward[note]
+    let gained = 0.0f32
+    if rewarded {
+        // The XP comes before the buff it starts.
+        gained = srv.award_player_xp(pi, ai, srv.explorer_notes.xp_gain)
+        if mount >= 0i32 && body < srv.gameplay.len() { srv.gameplay.xp[body] = srv.gameplay.xp[body] + srv.explorer_notes.xp_gain * srv.multipliers.xp_mult }
+    }
+    srv.explorer_notes.record(steam_id, note_id, rewarded, special)
+    srv.total_explorer_notes_unlocked += 1u64
+    let pname = srv.peers[pi].handshake.player_name.clone()
+    srv.save_peer_profile(steam_id, pname, srv.peers[pi].profile_xp)
+    .Some(ExplorerNoteUnlockOutcome {
+        note_id,
+        xp_awarded: gained,
+        new_boost_remaining_secs: srv.explorer_notes.boost_remaining_secs(steam_id),
+        xp_multiplier: srv.explorer_notes.active_xp_mult(steam_id),
+    })
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerUnlockPerMapExplorerNote 356
+pub fn add_explorer_note_rpc(mut c: ClassNetCache) {
+    c.add_rpc(356u32, "ServerUnlockPerMapExplorerNote", 0x00220CC0u32, [
+        RpcParamDef { name: "ExplorerNoteIndex", ty: .Int32 }, RpcParamDef { name: "bAvoidBuff", ty: .Bool },
+    ])
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote (RPC 356)
+fn ArkServer.handle_explorer_note_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name != "ServerUnlockPerMapExplorerNote" { return false }
+    if rpc.args.len() < 2u64 { return true }
+    let .Int32 { v: note_id } = rpc.args[0] else { return true }
+    let avoid_buff = if rpc.args[1] is .Bool { v } { v } else { false }
+    let _ = srv.unlock_explorer_note_for_peer(pi, note_id, avoid_buff)
+    true
+}

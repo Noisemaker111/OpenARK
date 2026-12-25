@@ -173,18 +173,20 @@ test "Slice 10: Cave Artifact pedestals pickup, unique rule, zero-alloc respawn 
     assert elig1 && miss1.is_empty()
 }
 
-test "Slice 10: Explorer Notes stacking 2x XP boost & .arkprofile persistence round-trip" {
+test "Slice 10: cooked explorer notes, their chests and XP buffs, and .arkprofile round-trip" {
     let notes = ExplorerNoteState.new()
+    provide { std.sys.Host } { assert notes.load_cooked_from_map_dir("") == 2u64 }
+    assert notes.anywhere.len() > 1000u64 && notes.chests.len() >= 230u64
+    assert notes.xp_gain == 100.0f32 && notes.buff.seconds == 600.0f32
+    assert notes.buff.multiplier == 2.0f32 && notes.special.multiplier == 4.0f32
+    let chest = notes.chests[0]
+    assert notes.chest_in_reach(chest.index, chest.x, chest.y, chest.z).is_some()
+    assert notes.chest_in_reach(chest.index, chest.x + 30_000.0f32, chest.y, chest.z).is_none()
+
     let sid = 76561198000055555u64
     assert f32_abs(notes.active_xp_mult(sid) - 1.0f32) < 0.01f32
-
-    let u1 = notes.unlock_note(sid, 0i32, 1.0f32)
-    assert u1.is_some()
-    // Duplicate unlock is idempotent (returns None)
-    assert notes.unlock_note(sid, 0i32, 1.0f32).is_none()
-    // Second distinct note stacks duration to 1200s
-    let u2 = notes.unlock_note(sid, 1i32, 1.0f32)
-    assert u2.is_some()
+    notes.record(sid, 0i32, true, false)
+    notes.record(sid, 1i32, true, false)
     assert f32_abs(notes.boost_remaining_secs(sid) - 1200.0f32) < 0.5f32
     assert f32_abs(notes.active_xp_mult(sid) - 2.0f32) < 0.01f32
 

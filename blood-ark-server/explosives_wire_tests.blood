@@ -196,6 +196,23 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         let pawn_nc = build_shooter_character_net_cache()
         add_anim_rpcs(mut pawn_nc)
         assert replies(watcher, mut conn_b, pawn_ch, pawn, build_shooter_character_layout(), pawn_nc, mut pm_b, mut cache_b).contains("ClientPlayAnimation")
+
+        // An explorer note: the stock call away from its chest gets nothing, beside it unlocks.
+        add_explorer_note_rpc(mut nc)
+        let chest = srv.explorer_notes.chests[0]
+        let found: Vec<RepPropValue> = [RepPropValue.Int32 { v: chest.index }, .Bool { v: false }]
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUnlockPerMapExplorerNote", found.clone(), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let sid = srv.peers[0].handshake.steam_id
+        assert !srv.explorer_notes.has_unlocked(sid, chest.index)
+        srv.actors.px[ai] = chest.x
+        srv.actors.py[ai] = chest.y
+        srv.actors.pz[ai] = chest.z
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerUnlockPerMapExplorerNote", found, mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.explorer_notes.has_unlocked(sid, chest.index) && srv.explorer_notes.boost_remaining_secs(sid) > 590.0f32
         true
     } catch { std.sys.IoError { .. } => false }
     assert played

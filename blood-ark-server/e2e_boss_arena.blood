@@ -63,6 +63,8 @@ pub fn run_slice10_e2e(
         } catch { UmapError { .. } => .None }
         if mb.is_some() { map_booted = true }
     }
+    // A map boot loads the explorer notes itself.
+    if !map_booted { let _ = srv.explorer_notes.load_cooked_from_map_dir(map_dir) }
 
     // 1. Load Workshop mods (`731604991,761535755` or provided CSV) & query live A2S_RULES over UDP!
     let eff_csv = if mods_csv.is_empty() { "731604991,761535755" } else { mods_csv.clone() }
@@ -285,14 +287,20 @@ pub fn run_slice10_e2e(
     let (elig_ok, missing_arts) = srv.boss_arena.check_tribute_eligibility(srv.inventories[pai], BOSS_BROODMOTHER)
     let artifact_boss_tribute_ok = elig_ok && missing_arts.is_empty()
 
-    // 3. Explorer Note unlock + 2x XP boost verification + `.arkprofile` persistence & reload!
+    // 3. Explorer Note unlock at its cooked chest + XP boost + `.arkprofile` persistence & reload!
+    let chest = if srv.explorer_notes.chests.is_empty() { ExplorerChest { index: 0i32, x: 0.0f32, y: 0.0f32, z: 0.0f32, special: false } } else { srv.explorer_notes.chests[0] }
+    srv.actors.px[pai] = chest.x + 30_000.0f32
+    srv.actors.py[pai] = chest.y
+    srv.actors.pz[pai] = chest.z
+    let too_far = srv.unlock_explorer_note_for_peer(0u64, chest.index, false).is_none()
+    srv.actors.px[pai] = chest.x
     let xp_before_note = srv.gameplay.xp[pai]
-    let note_unlock = srv.unlock_explorer_note_for_peer(0u64, 0i32)
+    let note_unlock = srv.unlock_explorer_note_for_peer(0u64, chest.index, false)
     let xp_after_note = srv.gameplay.xp[pai]
     let gained_boosted = srv.award_player_xp(0u64, pai, 25.0f32)
-    let explorer_note_xp_boost_ok = note_unlock.is_some()
+    let explorer_note_xp_boost_ok = too_far && note_unlock.is_some()
         && xp_after_note >= xp_before_note + 99.0f32
-        && f32_abs(gained_boosted - 50.0f32 * srv.multipliers.xp_mult) < 0.5f32
+        && f32_abs(gained_boosted - 25.0f32 * srv.explorer_notes.active_xp_mult(srv.peers[0].handshake.steam_id) * srv.multipliers.xp_mult) < 0.5f32
     // Persist profile & load into a fresh ArkServer to verify ExplorerNoteIndices + boost timer survive!
     let sid = srv.peers[0].handshake.steam_id
     srv.save_peer_profile(sid, "ModExplorer", srv.gameplay.xp[pai])
@@ -300,7 +308,7 @@ pub fn run_slice10_e2e(
     srv_reload.save_dir = tmp.path()
     let loaded_prof = srv_reload.load_peer_profile_from_disk(sid, 0u64)
     let explorer_note_profile_persist_ok = loaded_prof
-        && srv_reload.explorer_notes.has_unlocked(sid, 0i32)
+        && srv_reload.explorer_notes.has_unlocked(sid, chest.index)
         && srv_reload.explorer_notes.boost_remaining_secs(sid) > 590.0f32
 
     // 4. 3D Underwater Swimming AI (`Megalodon`, `Coelacanth`, `Mosasaurus`) bounded in [seabed, water_z]!

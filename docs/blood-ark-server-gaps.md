@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 174 dispatched, 164 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 175 dispatched, 163 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -294,11 +294,16 @@ cluster, where the client keeps the list itself; upload expiry (nothing
 expires here; stock's default is a day); of a tame's stats only health, stamina, food and melee are
 listed. "Drop all not ready for upload" throws the
 refused items into an item cache. No stock client has used any of it.
+Explorer notes are The Island's own (`explorer_notes.blood`): the note list, the two XP buffs and
+the note chests are read from the cooked files, a note opens when the survivor (or the creature they
+ride) is at its chest, and it pays the cooked XP and XP buff, kept in the survivor profile. Missing:
+other maps, the chest and buff visuals, and notes on a cluster transfer. No stock client has opened
+one.
 The taming list shows the tribe's creatures being tamed with their progress, and one can be taken off
 it until it is fed again (`taming_list.blood`). Missing: the species icon, and finished tames are not
 kept on the list.
 
-- `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoAncestors, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote
+- `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoAncestors, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult
 
 ### 7. Everything else (13 RPCs)
 

@@ -74,7 +74,7 @@ pub fn ArkServer.boot_from_map_dir_named(
     let _ = srv.boss_arena.load_cooked_from_map_dir(map_dir)
     let _ = srv.tek_cooked.load_cooked_from_map_dir(map_dir)
     let _ = srv.cave_artifacts.load_cooked_from_map_dir(map_dir)
-    let _ = srv.explorer_notes.load_cooked_from_map_dir(map_dir)
+    let _ = srv.explorer_notes.load_cooked(resolve_ark_map_roots(map_dir))
     srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
     // Snap walking actors to real loaded terrain/static ground height
     for i in 0..srv.actors.len() {

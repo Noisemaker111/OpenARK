@@ -52,36 +52,6 @@ pub fn ArkServer.pickup_cave_artifact_for_peer(
     outcome
 }
 
-/// Unlocks an Explorer Note for peer `pi`, granting instant XP + stacking 2x XP boost buff,
-/// and persists immediately to `.arkprofile` if `save_dir` is set.
-pub fn ArkServer.unlock_explorer_note_for_peer(
-    mut srv: ArkServer,
-    pi: u64,
-    note_id: i32,
-) -> Option<ExplorerNoteUnlockOutcome> needs { std.sys.Fs } {
-    if pi >= srv.peers.len() {
-        return .None
-    }
-    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
-    let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
-        srv.metadata[ai].steam_id
-    } else {
-        srv.peers[pi].handshake.steam_id
-    }
-    let out_opt = srv.explorer_notes.unlock_note(steam_id, note_id, srv.multipliers.xp_mult)
-    if out_opt is .Some(out) {
-        srv.total_explorer_notes_unlocked += 1u64
-        if ai < srv.gameplay.len() {
-            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + out.instant_xp_awarded
-            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
-        }
-        let pname = srv.peers[pi].handshake.player_name.clone()
-        srv.save_peer_profile(steam_id, pname, srv.peers[pi].profile_xp)
-        return .Some(out)
-    }
-    .None
-}
-
 fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
     let pc_ch = srv.peers[pi].pc_channel.ch_index
     let pc_guid = srv.peers[pi].pc_guid

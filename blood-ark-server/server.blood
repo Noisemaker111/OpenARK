@@ -335,6 +335,7 @@ pub fn ArkServer.new(
     add_player_pref_rpcs(mut pc_net_cache, mut ps_net_cache, mut char_net_cache)
     add_turret_rpcs(mut char_net_cache, mut pc_net_cache)
     add_anim_rpcs(mut char_net_cache)
+    add_explorer_note_rpc(mut pc_net_cache)
 
     let col = CollisionWorld.build_island_beach_fixture()
     let wb = col.compute_world_bounds()

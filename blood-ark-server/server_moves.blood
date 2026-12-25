@@ -177,25 +177,8 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             }
         }
     }
-    if (srv.peers[pi].server_moves_handled % 4u64) == 0u64 {
-        let note_unlocked = false
-        if srv.peers[pi].player_actor_idx is .Some(ai) {
-            if ai < srv.actors.len() {
-                let steam_id = srv.peers[pi].handshake.steam_id
-                let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-                if srv.explorer_notes.try_proximity_unlock(steam_id, ppos, srv.multipliers.xp_mult) is .Some(note_out) {
-                    srv.total_explorer_notes_unlocked += 1u64
-                    note_unlocked = true
-                    if ai < srv.gameplay.len() {
-                        srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + note_out.instant_xp_awarded
-                        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
-                    }
-                }
-            }
-        }
-        if note_unlocked || (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
-            srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
-        }
+    if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
+        srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
 }
 
