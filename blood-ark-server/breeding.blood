@@ -265,8 +265,6 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     srv.metadata[i].family = srv.world_events.eggs[ei].family.duplicate()
     srv.metadata[i].colors = srv.world_events.eggs[ei].colors
     srv.metadata[i].tamed_name = "Baby_${st.class_name}"
-    srv.metadata[i].tamer_string = srv.world_events.eggs[ei].owner_name.clone()
-    srv.metadata[i].tribe_name = srv.world_events.eggs[ei].tribe_name.clone()
     srv.metadata[i].steam_id = srv.world_events.eggs[ei].owner_steam_id
     srv.world_events.total_babies_hatched += 1u64
     srv.world_events.rep_revision += 1u64

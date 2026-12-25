@@ -419,7 +419,7 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     }
     assert found_saddled_mom
 
-    // 4. Finish incubation on reloaded srv2 -> baby Rex hatches with inherited stats & tribe ownership!
+    // 4. Finish incubation on reloaded srv2 -> baby Rex hatches with inherited stats, nobody's until claimed.
     srv2.load_breeding_facts(find_ark_content_roots(""), SPECIES_REX, species_asset(SPECIES_REX).bp_package)
     srv2.world_events.ambient_temp_override = .Some(33.0f32)
     srv2.world_events.baby_maturation_secs = .Some(2.0f32)
@@ -434,8 +434,8 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     let baby_idx = before_hatch
     assert srv2.gameplay.species_id[baby_idx] == SPECIES_REX
     assert srv2.gameplay.is_tamed[baby_idx] == 1u8
-    assert srv2.gameplay.targeting_team[baby_idx] == TEAM_PLAYER_BASE + 77i32
-    assert srv2.metadata[baby_idx].tribe_name == "RexBreeders"
+    assert srv2.gameplay.targeting_team[baby_idx] == UNCLAIMED_TEAM
+    assert srv2.metadata[baby_idx].tribe_name.is_empty()
     assert srv2.gameplay.wild_points[baby_idx][0u64] >= 30u16
     assert srv2.gameplay.wild_points[baby_idx][4u64] >= 35u16
     assert srv2.gameplay.base_level[baby_idx] > 100i32
