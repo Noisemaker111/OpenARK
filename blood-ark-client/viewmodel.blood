@@ -1429,10 +1429,9 @@ priv fn bind_torch_five_emitter_textures(
         let _ = upload_raw_texture_to_slot(smoke_slot, false, smt)
         let _ = ArkWgpuHost.mark_slot_kind(smoke_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
     }
-    if fb.heat_tex is .Some(ht) {
-        let _ = upload_raw_texture_to_slot(heat_slot, false, ht)
-        let _ = ArkWgpuHost.mark_slot_kind(heat_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
-    }
+    // Note: `fb.heat_tex` (`heatNormals_01.uasset`) is a screen-refraction normal map (Alpha=1, RG=0.5),
+    // not a color sprite — do not draw it through `DefaultParticle` color alpha-blending (`heat_slot`).
+    let _ = heat_slot
 }
 
 /// Loads a named `Texture2D` export directly from the SeekFree mesh bundle using header-only open

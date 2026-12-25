@@ -688,7 +688,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     }
 
     // Pass 4 UMG UI (skip empty render pass when no UI batches are active)
-    if r.umg.enabled && !r.umg.batches.is_empty() {
+    if r.umg.enabled && r.umg.batch_count > 0u64 {
         let up = ge_begin_c1(enc, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         fs.main_draw_calls += gpu_umg_draw_batches(r.umg, up, r.targets.width, r.targets.height)
         WgpuFfi.rpass_end(up)

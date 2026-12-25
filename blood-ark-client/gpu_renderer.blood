@@ -376,15 +376,22 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
     let spec = if ms.spec_strength < 0.0f32 { 0.0f32 } else if ms.spec_strength > 1.0f32 { 1.0f32 } else { ms.spec_strength }
     if is_fx {
         if fx_ps_bgl != 0u64 && r.world_h[26u64] != 0u64 && r.world_h[27u64] != 0u64 && r.lin_samp != 0u64 {
-            let cb2: Vec<f32> = [ms.emissive_r * ms.emissive_boost, ms.emissive_g * ms.emissive_boost, ms.emissive_b * ms.emissive_boost, 0.0f32]
+            let has_diff = ms.diff_view != 0u64 || (ms.pool_diff_idx >= 0i32 && ms.pool_diff_idx.to_u64() < MAX_GPU_TEX_POOL && r.tex_pool[ms.pool_diff_idx.to_u64()].active)
+            let cb2: Vec<f32> = if !has_diff {
+                let eb = ms.emissive_boost * ms.roughness * ms.roughness
+                [ms.emissive_r * eb, ms.emissive_g * eb, ms.emissive_b * eb, 0.0f32]
+            } else {
+                [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+            }
             let _ = wgpu_write_f32s(r.meshes[idx].dxbc_cb3, cb2.view_of())
             let blk = if r.def_blk_view != 0u64 { r.def_blk_view } else { r.def_wht_view }
+            let t0v = if has_diff { dsv } else { blk }
             let g = std.bytes.Bytes.with_capacity(224u64)
             wgpu_bg_push_buf(mut g, 0u32, r.world_h[26u64], 0u64, 51u64 * 16u64)
             wgpu_bg_push_buf(mut g, 1u32, r.world_h[27u64], 0u64, 10u64 * 16u64)
             wgpu_bg_push_buf(mut g, 2u32, r.meshes[idx].dxbc_cb3, 0u64, 16u64)
             wgpu_bg_push_samp(mut g, 16u32, r.lin_samp); wgpu_bg_push_samp(mut g, 17u32, r.lin_samp)
-            wgpu_bg_push_view(mut g, 32u32, dsv); wgpu_bg_push_view(mut g, 33u32, blk)
+            wgpu_bg_push_view(mut g, 32u32, t0v); wgpu_bg_push_view(mut g, 33u32, blk)
             r.meshes[idx].dxbc_bg = WgpuFfi.create_bg(fx_ps_bgl, g.view_of())
         }
     } else if ms.slot_kind == SLOT_KIND_WORLD && ms.alpha_cutoff > 0.01f32 {
