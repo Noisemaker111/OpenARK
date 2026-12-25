@@ -68,7 +68,7 @@ describe("discovery", () => {
 
   test("Cargo workspaces, OS-only packages and test features come from each Cargo.toml", () =>
     withDir((root) => {
-      write(root, "Cargo.toml", '[workspace]\nmembers = ["a", "lin"]\n[workspace.metadata.openark]\ntest-features = ["a/serde"]\n');
+      write(root, "Cargo.toml", '[workspace]\nmembers = ["a", "lin"]\n[workspace.metadata.openark]\ntest-features = ["a/serde"]\n[profile.fast]\ninherits = "release"\n');
       write(root, "a/Cargo.toml", '[package]\nname = "a"\n');
       write(root, "lin/Cargo.toml", '[package]\nname = "lin"\n[package.metadata.openark]\ntest-os = ["linux"]\n');
       write(root, "win/Cargo.toml", '[workspace]\n\n[workspace.metadata.openark]\ntest-os = ["windows"]\n\n[package]\nname = "win"\n');
@@ -80,6 +80,7 @@ describe("discovery", () => {
         ["win", null, []],
       ]);
       expect(cargoTestArgs(onWin[0]!)).toEqual(["test", "--manifest-path", "Cargo.toml", "--workspace", "--profile", "fast", "--features", "a/serde", "--exclude", "lin"]);
+      expect(cargoTestArgs(onWin[1]!)).toEqual(["test", "--manifest-path", "win/Cargo.toml", "--workspace"]);
       const onLinux = cargoWorkspaces(root, "linux");
       expect(onLinux[0]!.excluded).toEqual([]);
       expect(onLinux[1]!.skip).toBe("runs on windows only");

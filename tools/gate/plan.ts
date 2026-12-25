@@ -47,6 +47,8 @@ export interface CargoWorkspace {
   skip?: string;
   /** `[workspace.metadata.openark] test-features`: features the tests need (never `--all-features`: release-only ones need build env). */
   features: string[];
+  /** It defines `[profile.fast]`; cargo refuses the name where nobody did (the truth pack's own workspace, whose manifest is locked). */
+  fast: boolean;
   /** Repo-relative dirs of the packages in it. */
   packages: string[];
 }
@@ -54,6 +56,7 @@ export interface CargoWorkspace {
 interface Manifest {
   package?: { name?: string; metadata?: { openark?: { "test-os"?: string[] } } };
   workspace?: { members?: string[]; metadata?: { openark?: { "test-os"?: string[]; "test-features"?: string[] } } };
+  profile?: Record<string, unknown>;
 }
 
 function readManifest(file: string): Manifest {
@@ -70,7 +73,7 @@ export function cargoWorkspaces(root: string, os: GateOs = gateOs()): CargoWorks
     const dir = path.posix.dirname(manifest);
     const m = readManifest(path.join(root, manifest));
     const wsOs = m.workspace?.metadata?.openark?.["test-os"];
-    const ws: CargoWorkspace = { dir, manifest, excluded: [], packages: [], features: m.workspace?.metadata?.openark?.["test-features"] ?? [] };
+    const ws: CargoWorkspace = { dir, manifest, excluded: [], packages: [], fast: "fast" in (m.profile ?? {}), features: m.workspace?.metadata?.openark?.["test-features"] ?? [] };
     if (wsOs && !wsOs.includes(os)) ws.skip = `runs on ${wsOs.join("/")} only`;
     const memberDirs = (m.workspace?.members ?? []).map((d) => path.posix.join(dir, d));
     for (const memberDir of [dir, ...memberDirs]) {
@@ -122,7 +125,7 @@ function scanDocExamples(root: string, dir: string, out: string[]) {
 /** `cargo test` arguments shared by the build (`--no-run`) and the doctest run. */
 export function cargoTestArgs(ws: CargoWorkspace): string[] {
   return [
-    "test", "--manifest-path", ws.manifest, "--workspace", "--profile", "fast",
+    "test", "--manifest-path", ws.manifest, "--workspace", ...(ws.fast ? ["--profile", "fast"] : []),
     ...(ws.features.length ? ["--features", ws.features.join(",")] : []),
     ...ws.excluded.flatMap((e) => ["--exclude", e.name]),
   ];

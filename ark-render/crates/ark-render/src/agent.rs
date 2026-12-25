@@ -845,7 +845,7 @@ mod tests {
         assert_eq!(req_timeout(&AgentRequest::Spawn { timeout_ms: None }), Duration::from_secs(90));
         assert_eq!(req_timeout(&AgentRequest::BrowserList { filter: None, search: None, max_rows: None, show_password: None, timeout_ms: None }), Duration::from_secs(30));
         assert_eq!(req_timeout(&AgentRequest::Move(MoveInput { ms: 500, ..MoveInput::default() })), Duration::from_millis(15_500));
-        assert_eq!(req_timeout(&AgentRequest::LearnEngram { name: "Stone Pick".into() }), Duration::from_secs(30));
+        assert_eq!(req_timeout(&AgentRequest::LearnEngram { name: "Stone Pick".into() }), Duration::from_secs(4));
     }
 
     #[test]
