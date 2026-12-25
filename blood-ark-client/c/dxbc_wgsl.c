@@ -809,9 +809,11 @@ static void fmt_vec_ctor_f(StrBuf *sb, const DecOp *op, uint8_t dst_mask, int as
             emit_index_expr(sb, &op->idx[1]);
             sb_printf(sb, "]%s", sw);
             break;
-        case OTY_OUT_DEPTH:
-            sb_append(sb, "out_depth");
-            break;
+        case OTY_OUT_DEPTH: sb_append(sb, "out_depth"); break;
+        case 32: sb_printf(sb, "v_cs_tid%s", sw); break;
+        case 33: sb_printf(sb, "v_cs_gid%s", sw); break;
+        case 34: sb_printf(sb, "v_cs_lid%s", sw); break;
+        case 36: sb_printf(sb, "v_cs_flat%s", sw); break;
         default:
             sb_append(sb, (nc == 1u) ? "0.0" : (nc == 2u ? "vec2<f32>(0.0)" : (nc == 3u ? "vec3<f32>(0.0)" : "vec4<f32>(0.0)")));
             break;
@@ -913,6 +915,7 @@ static void emit_tex_sample_args(StrBuf *sb, const DecOp *coord, uint32_t dim) {
     }
 }
 
+#include "dxbc_compute.h"
 int ark_dxbc_to_wgsl(
     const uint8_t *dxbc,
     size_t dxbc_len,
@@ -964,12 +967,11 @@ int ark_dxbc_to_wgsl(
         if (bind_map->entry_name && bind_map->entry_name[0]) entry = bind_map->entry_name;
     }
 
-    /* Pre-scan resource dimensions & indexable temps */
+    /* Pre-scan resource dimensions, indexable temps, and compute TGSM/UAV declarations */
     uint32_t tex_dim[64];
-    for (int i = 0; i < 64; i++) tex_dim[i] = 3u; /* D3D10_SB_RESOURCE_DIMENSION_TEXTURE2D */
-    uint32_t idx_temp_sz[16];
-    memset(idx_temp_sz, 0, sizeof(idx_temp_sz));
-
+    for (int i = 0; i < 64; i++) tex_dim[i] = 3u;
+    uint32_t idx_temp_sz[16]; memset(idx_temp_sz, 0, sizeof(idx_temp_sz));
+    ArkDxbcCsState cs_st; memset(&cs_st, 0, sizeof(cs_st));
     uint32_t nwords = u32_le(sh + 4);
     if (nwords * 4u > sh_sz) nwords = (uint32_t)(sh_sz / 4u);
     const uint32_t *toks = (const uint32_t *)(sh + 8);
@@ -982,22 +984,18 @@ int ark_dxbc_to_wgsl(
             if (pos + 1u >= tlen) break;
             uint32_t clen = toks[pos + 1u];
             if (clen == 0u || pos + clen > tlen) break;
-            pos += clen;
-            continue;
+            pos += clen; continue;
         }
         uint32_t ilen = (tok >> 24) & 0x7fu;
         if (ilen == 0u || pos + ilen > tlen) break;
         if (op == OP_DCL_RESOURCE) {
-            uint32_t dim = (tok >> 11) & 0x1fu;
-            uint32_t at = 1;
-            DecOp d;
-            if (decode_operand(toks + pos, ilen, &at, &d) == 0 && d.n_idx >= 1u && d.idx[0].imm < 64u) {
-                tex_dim[d.idx[0].imm] = dim;
-            }
+            uint32_t dim = (tok >> 11) & 0x1fu; uint32_t at = 1; DecOp d;
+            if (decode_operand(toks + pos, ilen, &at, &d) == 0 && d.n_idx >= 1u && d.idx[0].imm < 64u) tex_dim[d.idx[0].imm] = dim;
         } else if (op == OP_DCL_INDEXABLE_TEMP && ilen >= 4u) {
-            uint32_t slot = toks[pos + 1u];
-            uint32_t cnt = toks[pos + 2u];
+            uint32_t slot = toks[pos + 1u]; uint32_t cnt = toks[pos + 2u];
             if (slot < 16u) idx_temp_sz[slot] = cnt;
+        } else if (info.stage == 5u) {
+            ark_dxbc_cs_prescan_decl(&cs_st, toks + pos, ilen, op);
         }
         pos += ilen;
     }
@@ -1063,7 +1061,7 @@ int ark_dxbc_to_wgsl(
         sb_printf(&sb, "%s fn %s(dx_in: DxbcIn) -> DxbcOut {\n",
             info.stage == 0u ? "@fragment" : "@vertex", entry);
     } else {
-        sb_printf(&sb, "@compute @workgroup_size(1) fn %s() {\n", entry);
+        ark_dxbc_cs_emit_header(&sb, &cs_st, tex_grp, 48u, entry);
     }
 
     /* Local IO mirrors and temporaries */
@@ -1579,6 +1577,7 @@ int ark_dxbc_to_wgsl(
             if (nc == 1u) sb_printf(&sb, "f32(textureDimensions(t%u).x)", tslot);
             else sb_printf(&sb, "vec%u<f32>(vec4<f32>(vec2<f32>(textureDimensions(t%u)), 1.0, f32(textureNumLevels(t%u))).%s)", nc, tslot, tslot, (nc == 2u ? "xy" : (nc == 3u ? "xyz" : "xyzw")));
             emit_assign_close_dst(&sb, &ops[0], 0, m);
+        } else if (info.stage == 5u && ark_dxbc_cs_emit_op(&sb, &cs_st, op, ops, nops)) {
         } else {
             sb_printf(&sb, "// skipped SM5 op=%u (nops=%u)\n", op, nops);
         }

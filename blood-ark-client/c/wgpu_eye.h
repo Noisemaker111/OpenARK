@@ -1,4 +1,5 @@
 /* Real cooked UE 4.5 DXBC Eye Adaptation & Color Grading LUT pipeline (Pass 2.85):
+ * - 62nd live transpiled DXBC shader: FPostProcessHistogramCS (2124B DXBC, 83 SM5 ops, cs_5_0 TGSM compute)
  * - 25th live transpiled DXBC shader: FPostProcessHistogramReducePS (788B DXBC, 22 SM5 ops)
  * - 26th live transpiled DXBC shader: FPostProcessEyeAdaptationPS (17572B DXBC, 555 SM5 ops)
  * - 27th live transpiled DXBC shader: FLUTBlenderPS<1> (732B DXBC, 13 SM5 ops) -> 16x16x16 3D LUT
@@ -9,40 +10,14 @@
 #ifndef OPENARK_WGPU_EYE_H
 #define OPENARK_WGPU_EYE_H
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FScreenVS, FPostProcessHistogramCS, FPostProcessHistogramReducePS
- * Lightweight 64-bin log-luminance histogram adapter (16x1 RGBA16Float = 64 bins) sampling HDR scene on cooked FScreenVS. */
-static const char *ARK_EYE_HIST_WGSL =
-    "struct HistCb { p: vec4<f32>, };\n"
-    "@group(0) @binding(0) var<uniform> hc: HistCb;\n"
-    "@group(0) @binding(1) var t_hdr: texture_2d<f32>;\n"
-    "@group(0) @binding(2) var s_lin: sampler;\n"
-    "@fragment fn fs_eye_hist(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n"
-    "  let bx = i32(pos.x) * 4;\n"
-    "  var acc = vec4<f32>(0.0);\n"
-    "  let scale = hc.p.x; let bias = hc.p.y; let inv_n = hc.p.z; let step_uv = hc.p.w;\n"
-    "  for (var y = 0; y < 16; y = y + 1) {\n"
-    "    for (var x = 0; x < 16; x = x + 1) {\n"
-    "      let uv = vec2<f32>((f32(x) + 0.5) * step_uv, (f32(y) + 0.5) * step_uv);\n"
-    "      let c = textureSampleLevel(t_hdr, s_lin, uv, 0.0).rgb;\n"
-    "      let luma = max(max(c.r, max(c.g, c.b)), 0.0001);\n"
-    "      let norm = clamp(log2(luma) * scale + bias, 0.0, 1.0);\n"
-    "      let b = i32(clamp(norm * 63.0, 0.0, 63.0));\n"
-    "      acc.x += f32(b == bx) * inv_n;\n"
-    "      acc.y += f32(b == (bx + 1)) * inv_n;\n"
-    "      acc.z += f32(b == (bx + 2)) * inv_n;\n"
-    "      acc.w += f32(b == (bx + 3)) * inv_n;\n"
-    "    }\n"
-    "  }\n"
-    "  return acc;\n"
-    "}\n";
-
 static struct {
     int inited;
     uint32_t ping;
+    uint32_t hist_gx, hist_gy, hist_rows;
     WGPUShaderModule hist_shader;
     WGPUBindGroupLayout hist_bgl;
     WGPUPipelineLayout hist_pl;
-    WGPURenderPipeline hist_pipe;
+    WGPUComputePipeline hist_pipe;
     WGPUBuffer hist_cb;
     WGPUBindGroup hist_bg;
 
@@ -51,6 +26,8 @@ static struct {
     WGPUPipelineLayout red_pl;
     WGPURenderPipeline red_pipe;
     WGPUBuffer red_cb0;
+    WGPUBuffer red_vs_cb1;
+    WGPUBindGroup red_vs_bg;
     WGPUBindGroup red_bg[2];
 
     WGPUShaderModule eye_shader;
@@ -121,23 +98,62 @@ static struct {
     int lut_done;
 } g_eye;
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramCS, FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
 static void ark_eye_release_bg(void) {
     if (g_eye.hist_bg) { g_api.wgpuBindGroupRelease(g_eye.hist_bg); g_eye.hist_bg = NULL; }
+    for (int i = 0; i < 2; i++) {
+        if (g_eye.red_bg[i]) { g_api.wgpuBindGroupRelease(g_eye.red_bg[i]); g_eye.red_bg[i] = NULL; }
+    }
+    if (g_eye.hist_view) { g_api.wgpuTextureViewRelease(g_eye.hist_view); g_eye.hist_view = NULL; }
+    if (g_eye.hist_tex) { g_api.wgpuTextureRelease(g_eye.hist_tex); g_eye.hist_tex = NULL; }
+    g_eye.hist_gx = 0u; g_eye.hist_gy = 0u; g_eye.hist_rows = 0u;
 }
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramCS, FPostProcessHistogramReducePS */
 static void ark_eye_rebuild_bg(void) {
     ark_eye_release_bg();
     if (!g_host.device || !g_eye.hist_bgl || !g_eye.hist_cb || !g_host.gbuf_dir_view || !g_host.clamp_sampler) return;
+    uint32_t w = g_host.width ? g_host.width : 1280u;
+    uint32_t h = g_host.height ? g_host.height : 720u;
+    uint32_t gx = (w + 31u) / 32u;
+    uint32_t gy = (h + 31u) / 32u;
+    if (gx < 1u) gx = 1u;
+    if (gy < 1u) gy = 1u;
+    uint32_t rows = gx * gy;
+    if (rows > 8192u) rows = 8192u;
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.mipLevelCount = 1; td.sampleCount = 1; td.dimension = WGPUTextureDimension_2D;
+    td.format = WGPUTextureFormat_RGBA16Float;
+    td.usage = WGPUTextureUsage_StorageBinding | WGPUTextureUsage_TextureBinding;
+    td.size = (WGPUExtent3D){ 16u, rows, 1u };
+    g_eye.hist_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
+    if (g_eye.hist_tex) g_eye.hist_view = g_api.wgpuTextureCreateView(g_eye.hist_tex, NULL);
+    if (!g_eye.hist_view) return;
+    g_eye.hist_gx = gx; g_eye.hist_gy = gy; g_eye.hist_rows = rows;
     WGPUBindGroupEntry he[3];
     for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; he[i] = init; }
-    he[0].binding = 0; he[0].buffer = g_eye.hist_cb; he[0].size = 16u;
-    he[1].binding = 1; he[1].textureView = g_host.gbuf_dir_view;
-    he[2].binding = 2; he[2].sampler = g_host.clamp_sampler;
+    he[0].binding = 0;  he[0].buffer = g_eye.hist_cb; he[0].size = 23u * 16u;
+    he[1].binding = 32; he[1].textureView = g_host.gbuf_dir_view;
+    he[2].binding = 48; he[2].textureView = g_eye.hist_view;
     WGPUBindGroupDescriptor hbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     hbgd.layout = g_eye.hist_bgl; hbgd.entryCount = 3; hbgd.entries = he;
     g_eye.hist_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &hbgd);
+    if (g_eye.red_bgl && g_eye.red_cb0 && g_eye.eye_view[0] && g_eye.eye_view[1]) {
+        for (int i = 0; i < 2; i++) {
+            WGPUBindGroupEntry rbe[4];
+            for (uint32_t j = 0; j < 4u; j++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; rbe[j] = init; }
+            rbe[0].binding = 0;  rbe[0].buffer = g_eye.red_cb0; rbe[0].size = 19u * 16u;
+            rbe[1].binding = 16; rbe[1].sampler = g_host.clamp_sampler;
+            rbe[2].binding = 32; rbe[2].textureView = g_eye.hist_view;
+            rbe[3].binding = 33; rbe[3].textureView = g_eye.eye_view[i];
+            WGPUBindGroupDescriptor rbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; rbgd.layout = g_eye.red_bgl; rbgd.entryCount = 4; rbgd.entries = rbe;
+            g_eye.red_bg[i] = g_api.wgpuDeviceCreateBindGroup(g_host.device, &rbgd);
+        }
+    }
+    if (g_eye.red_vs_cb1) {
+        float cb1[12] = { 1.0f, 1.0f, 0.0f, 0.0f,  1.0f, 2.0f / (float)rows, 0.0f, 0.0f,  1.0f, 1.0f, 1.0f, 1.0f };
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.red_vs_cb1, 0, cb1, sizeof(cb1));
+    }
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
@@ -194,11 +210,13 @@ static void ark_eye_release(void) {
     if (g_eye.eye_pl) g_api.wgpuPipelineLayoutRelease(g_eye.eye_pl);
     if (g_eye.eye_bgl) g_api.wgpuBindGroupLayoutRelease(g_eye.eye_bgl);
     if (g_eye.eye_shader) g_api.wgpuShaderModuleRelease(g_eye.eye_shader);
+    if (g_eye.red_vs_bg) g_api.wgpuBindGroupRelease(g_eye.red_vs_bg);
+    if (g_eye.red_vs_cb1) g_api.wgpuBufferRelease(g_eye.red_vs_cb1);
     if (g_eye.red_pipe) g_api.wgpuRenderPipelineRelease(g_eye.red_pipe);
     if (g_eye.red_pl) g_api.wgpuPipelineLayoutRelease(g_eye.red_pl);
     if (g_eye.red_bgl) g_api.wgpuBindGroupLayoutRelease(g_eye.red_bgl);
     if (g_eye.red_shader) g_api.wgpuShaderModuleRelease(g_eye.red_shader);
-    if (g_eye.hist_pipe) g_api.wgpuRenderPipelineRelease(g_eye.hist_pipe);
+    if (g_eye.hist_pipe) g_api.wgpuComputePipelineRelease(g_eye.hist_pipe);
     if (g_eye.hist_pl) g_api.wgpuPipelineLayoutRelease(g_eye.hist_pl);
     if (g_eye.hist_bgl) g_api.wgpuBindGroupLayoutRelease(g_eye.hist_bgl);
     if (g_eye.hist_shader) g_api.wgpuShaderModuleRelease(g_eye.hist_shader);
@@ -665,14 +683,12 @@ static void ark_eye_init(void) {
     char path[600];
     snprintf(path, sizeof(path), "%s/Engine/GlobalShaderCache-PCD3D_SM5.bin", root);
 
-    /* Create tiny fixed-size targets: 16x1 hist_tex, 16x2 red_tex, 2x 1x1 eye_tex ping-pong */
+    /* Create fixed-size reduce & eye-adaptation targets: 16x2 red_tex, 2x 1x1 eye_tex ping-pong
+     * (16 x hist_rows storage texture hist_tex is created dynamically in ark_eye_rebuild_bg for active viewport size). */
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.mipLevelCount = 1; td.sampleCount = 1; td.dimension = WGPUTextureDimension_2D;
     td.format = WGPUTextureFormat_RGBA16Float;
     td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
-    td.size = (WGPUExtent3D){ 16u, 1u, 1u };
-    g_eye.hist_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
-    if (g_eye.hist_tex) g_eye.hist_view = g_api.wgpuTextureCreateView(g_eye.hist_tex, NULL);
     td.size = (WGPUExtent3D){ 16u, 2u, 1u };
     g_eye.red_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
     if (g_eye.red_tex) g_eye.red_view = g_api.wgpuTextureCreateView(g_eye.red_tex, NULL);
@@ -683,34 +699,41 @@ static void ark_eye_init(void) {
             if (g_eye.eye_tex[i]) g_eye.eye_view[i] = g_api.wgpuTextureCreateView(g_eye.eye_tex[i], NULL);
         }
     }
-    if (!g_eye.hist_view || !g_eye.red_view || !g_eye.eye_view[0] || !g_eye.eye_view[1]) return;
+    if (!g_eye.red_view || !g_eye.eye_view[0] || !g_eye.eye_view[1]) return;
 
-    /* 1. Histogram builder pass on cooked FScreenVS */
-    WGPUShaderSourceWGSL hwg = WGPU_SHADER_SOURCE_WGSL_INIT; hwg.code = sv(ARK_EYE_HIST_WGSL);
-    WGPUShaderModuleDescriptor hsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; hsmd.nextInChain = &hwg.chain;
-    g_eye.hist_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &hsmd);
-    if (g_eye.hist_shader && g_eye.scr_vs_shader && g_eye.vs_bgl) {
-        WGPUBindGroupLayoutEntry he[3];
-        for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; he[i] = init; he[i].visibility = WGPUShaderStage_Fragment; }
-        he[0].binding = 0; he[0].buffer.type = WGPUBufferBindingType_Uniform;
-        he[1].binding = 1; he[1].texture.sampleType = WGPUTextureSampleType_Float; he[1].texture.viewDimension = WGPUTextureViewDimension_2D;
-        he[2].binding = 2; he[2].sampler.type = WGPUSamplerBindingType_Filtering;
-        WGPUBindGroupLayoutDescriptor hbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; hbgld.entryCount = 3; hbgld.entries = he;
-        g_eye.hist_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &hbgld);
-        WGPUBindGroupLayout hbgls[2] = { g_eye.hist_bgl, g_eye.vs_bgl };
-        WGPUPipelineLayoutDescriptor hpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; hpld.bindGroupLayoutCount = 2; hpld.bindGroupLayouts = hbgls;
-        g_eye.hist_pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &hpld);
-        WGPUBufferDescriptor hbd = WGPU_BUFFER_DESCRIPTOR_INIT; hbd.size = 16u; hbd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-        g_eye.hist_cb = g_api.wgpuDeviceCreateBuffer(g_host.device, &hbd);
-        WGPUVertexAttribute hva[2] = { { NULL, WGPUVertexFormat_Float32x4, 0u, 0u }, { NULL, WGPUVertexFormat_Float32x4, 16u, 1u } };
-        WGPUVertexBufferLayout hvbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT; hvbl.arrayStride = 32u; hvbl.stepMode = WGPUVertexStepMode_Vertex; hvbl.attributeCount = 2; hvbl.attributes = hva;
-        WGPUColorTargetState hct = WGPU_COLOR_TARGET_STATE_INIT; hct.format = WGPUTextureFormat_RGBA16Float; hct.writeMask = WGPUColorWriteMask_All;
-        WGPUFragmentState hfs = WGPU_FRAGMENT_STATE_INIT; hfs.module = g_eye.hist_shader; hfs.entryPoint = sv("fs_eye_hist"); hfs.targetCount = 1; hfs.targets = &hct;
-        WGPURenderPipelineDescriptor hrpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        hrpd.layout = g_eye.hist_pl; hrpd.vertex.module = g_eye.scr_vs_shader; hrpd.vertex.entryPoint = sv("vs_screen_dxbc");
-        hrpd.vertex.bufferCount = 1; hrpd.vertex.buffers = &hvbl;
-        hrpd.primitive.topology = WGPUPrimitiveTopology_TriangleList; hrpd.multisample.count = 1; hrpd.multisample.mask = 0xFFFFFFFFu; hrpd.fragment = &hfs;
-        g_eye.hist_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &hrpd);
+    /* 1. 62nd live cooked DXBC shader: FPostProcessHistogramCS (2124B, 83 SM5 ops, cs_5_0 TGSM compute) */
+    {
+        uint8_t *h_dx = NULL; size_t h_len = 0;
+        if (ark_dxbc_find_in_global_cache(path, "FPostProcessHistogramCS", &h_dx, &h_len) == 0 && h_dx) {
+            ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm)); bm.entry_name = "cs_hist_dxbc"; bm.preserve_cb_layout = 1;
+            char *wgsl = NULL; ArkDxbcInfo info; char err[256] = {0};
+            int rc = ark_dxbc_to_wgsl(h_dx, h_len, &bm, &wgsl, &info, err, sizeof(err));
+            free(h_dx);
+            if (rc == 0 && wgsl) {
+                WGPUShaderSourceWGSL hwg = WGPU_SHADER_SOURCE_WGSL_INIT; hwg.code = sv(wgsl);
+                WGPUShaderModuleDescriptor hsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; hsmd.nextInChain = &hwg.chain;
+                g_eye.hist_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &hsmd);
+                free(wgsl);
+            }
+            if (g_eye.hist_shader) {
+                fprintf(stderr, "[DXBC->WGSL] loaded FPostProcessHistogramCS (%uB DXBC, %u SM5 ops)\n",
+                        (unsigned)h_len, (unsigned)info.num_instrs);
+                WGPUBindGroupLayoutEntry he[3];
+                for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; he[i] = init; he[i].visibility = WGPUShaderStage_Compute; }
+                he[0].binding = 0;  he[0].buffer.type = WGPUBufferBindingType_Uniform;
+                he[1].binding = 32; he[1].texture.sampleType = WGPUTextureSampleType_Float; he[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+                he[2].binding = 48; he[2].storageTexture.access = WGPUStorageTextureAccess_WriteOnly; he[2].storageTexture.format = WGPUTextureFormat_RGBA16Float; he[2].storageTexture.viewDimension = WGPUTextureViewDimension_2D;
+                WGPUBindGroupLayoutDescriptor hbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; hbgld.entryCount = 3; hbgld.entries = he;
+                g_eye.hist_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &hbgld);
+                WGPUPipelineLayoutDescriptor hpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; hpld.bindGroupLayoutCount = 1; hpld.bindGroupLayouts = &g_eye.hist_bgl;
+                g_eye.hist_pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &hpld);
+                WGPUBufferDescriptor hbd = WGPU_BUFFER_DESCRIPTOR_INIT; hbd.size = 23u * 16u; hbd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+                g_eye.hist_cb = g_api.wgpuDeviceCreateBuffer(g_host.device, &hbd);
+                WGPUComputePipelineDescriptor cpd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+                cpd.layout = g_eye.hist_pl; cpd.compute.module = g_eye.hist_shader; cpd.compute.entryPoint = sv("cs_hist_dxbc");
+                g_eye.hist_pipe = g_api.wgpuDeviceCreateComputePipeline(g_host.device, &cpd);
+            }
+        }
     }
 
     /* 2. Real cooked UE 4.5 DXBC FPostProcessHistogramReducePS (22 SM5 ops) + FPostProcessVS */
@@ -750,15 +773,16 @@ static void ark_eye_init(void) {
             rrpd.layout = g_eye.red_pl; rrpd.vertex.module = g_eye.pp_vs_shader; rrpd.vertex.entryPoint = sv("vs_pp_dxbc"); rrpd.vertex.bufferCount = 1; rrpd.vertex.buffers = &rvbl;
             rrpd.primitive.topology = WGPUPrimitiveTopology_TriangleList; rrpd.multisample.count = 1; rrpd.multisample.mask = 0xFFFFFFFFu; rrpd.fragment = &rfs;
             g_eye.red_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &rrpd);
-            for (int i = 0; i < 2; i++) {
-                WGPUBindGroupEntry rbe[4];
-                for (uint32_t j = 0; j < 4u; j++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; rbe[j] = init; }
-                rbe[0].binding = 0;  rbe[0].buffer = g_eye.red_cb0; rbe[0].size = 19u * 16u;
-                rbe[1].binding = 16; rbe[1].sampler = g_host.clamp_sampler;
-                rbe[2].binding = 32; rbe[2].textureView = g_eye.hist_view;
-                rbe[3].binding = 33; rbe[3].textureView = g_eye.eye_view[i];
-                WGPUBindGroupDescriptor rbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; rbgd.layout = g_eye.red_bgl; rbgd.entryCount = 4; rbgd.entries = rbe;
-                g_eye.red_bg[i] = g_api.wgpuDeviceCreateBindGroup(g_host.device, &rbgd);
+            WGPUBufferDescriptor rvbd = WGPU_BUFFER_DESCRIPTOR_INIT; rvbd.size = 3u * 16u; rvbd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+            g_eye.red_vs_cb1 = g_api.wgpuDeviceCreateBuffer(g_host.device, &rvbd);
+            if (g_eye.red_vs_cb1 && g_eye.vs_bgl && g_eye.vs_cb0 && g_host.default_white_view) {
+                WGPUBindGroupEntry rvbe[3];
+                for (uint32_t j = 0; j < 3u; j++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; rvbe[j] = init; }
+                rvbe[0].binding = 0;  rvbe[0].buffer = g_eye.vs_cb0;     rvbe[0].size = 34u * 16u;
+                rvbe[1].binding = 1;  rvbe[1].buffer = g_eye.red_vs_cb1; rvbe[1].size = 3u * 16u;
+                rvbe[2].binding = 32; rvbe[2].textureView = g_host.default_white_view;
+                WGPUBindGroupDescriptor rvbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; rvbgd.layout = g_eye.vs_bgl; rvbgd.entryCount = 3; rvbgd.entries = rvbe;
+                g_eye.red_vs_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &rvbgd);
             }
         }
     }
@@ -940,17 +964,24 @@ static WGPUShaderModule ark_eye_pp_vs_shader(void) { return g_eye.pp_vs_shader; 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessVS */
 static WGPUBindGroupLayout ark_eye_vs_bgl(void) { return g_eye.vs_bgl; }
 
-/* @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue */
+/* @derived ShooterGame.exe FRCPassPostProcessHistogram::Process, FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue */
 static void ark_eye_update_cb(const float *eye_params3, float camx, float camy, float camz) {
     if (!g_eye.hist_cb || !g_eye.red_cb0 || !g_eye.eye_cb0) return;
     float dx = camx - g_eye.last_cam[0], dy = camy - g_eye.last_cam[1], dz = camz - g_eye.last_cam[2];
     int cam_cut = (g_eye.frames == 0u || (dx * dx + dy * dy + dz * dz) > 4.0f) ? 1 : 0;
     g_eye.last_cam[0] = camx; g_eye.last_cam[1] = camy; g_eye.last_cam[2] = camz;
-    float hcb[4] = { eye_params3[8], eye_params3[9], 1.0f / 256.0f, 1.0f / 16.0f };
+    uint32_t gx = g_eye.hist_gx ? g_eye.hist_gx : 1u;
+    uint32_t rows = g_eye.hist_rows ? g_eye.hist_rows : 1u;
+    float hcb[23 * 4]; memset(hcb, 0, sizeof(hcb));
+    hcb[20 * 4 + 0] = eye_params3[8];
+    hcb[20 * 4 + 1] = eye_params3[9];
+    hcb[21 * 4 + 0] = (float)(g_host.width ? g_host.width : 1280u);
+    hcb[21 * 4 + 1] = (float)(g_host.height ? g_host.height : 720u);
+    memcpy(&hcb[22 * 4 + 0], &gx, 4u);
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.hist_cb, 0, hcb, sizeof(hcb));
     float rcb[19 * 4]; memset(rcb, 0, sizeof(rcb));
-    rcb[0 * 4 + 3] = 1.0f;
-    uint32_t rows = 1u; memcpy(&rcb[18 * 4 + 0], &rows, 4u);
+    rcb[0 * 4 + 3] = 1.0f / (float)rows;
+    memcpy(&rcb[18 * 4 + 0], &rows, 4u);
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.red_cb0, 0, rcb, sizeof(rcb));
     float ecb[21 * 4]; memset(ecb, 0, sizeof(ecb));
     memcpy(&ecb[18 * 4], eye_params3, 12u * sizeof(float));
@@ -958,31 +989,31 @@ static void ark_eye_update_cb(const float *eye_params3, float camx, float camy, 
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.eye_cb0, 0, ecb, sizeof(ecb));
 }
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramCS, FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
 static uint32_t ark_eye_encode(WGPUCommandEncoder enc) {
-    if (!g_eye.hist_pipe || !g_eye.hist_bg || !g_eye.red_pipe || !g_eye.eye_pipe || !g_eye.eye_bg) return 0u;
+    if (!g_eye.hist_pipe || !g_eye.hist_bg || !g_eye.hist_gx || !g_eye.hist_gy || !g_eye.red_pipe || !g_eye.eye_pipe || !g_eye.eye_bg) return 0u;
     uint32_t prev = g_eye.ping & 1u;
     uint32_t cur  = prev ^ 1u;
     if (!g_eye.red_bg[prev]) return 0u;
+
+    WGPUComputePassDescriptor cpd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+    WGPUComputePassEncoder cp = g_api.wgpuCommandEncoderBeginComputePass(enc, &cpd);
+    g_api.wgpuComputePassEncoderSetPipeline(cp, g_eye.hist_pipe);
+    g_api.wgpuComputePassEncoderSetBindGroup(cp, 0, g_eye.hist_bg, 0, NULL);
+    g_api.wgpuComputePassEncoderDispatchWorkgroups(cp, g_eye.hist_gx, g_eye.hist_gy, 1u);
+    g_api.wgpuComputePassEncoderEnd(cp);
+    g_api.wgpuComputePassEncoderRelease(cp);
+
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;
     WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
 
-    ca.view = g_eye.hist_view;
-    WGPURenderPassEncoder p0 = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-    g_api.wgpuRenderPassEncoderSetPipeline(p0, g_eye.hist_pipe);
-    g_api.wgpuRenderPassEncoderSetBindGroup(p0, 0, g_eye.hist_bg, 0, NULL);
-    g_api.wgpuRenderPassEncoderSetBindGroup(p0, 1, ark_eye_vs_bg(1), 0, NULL);
-    g_api.wgpuRenderPassEncoderSetVertexBuffer(p0, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
-    g_api.wgpuRenderPassEncoderDraw(p0, 3, 1, 0, 0);
-    g_api.wgpuRenderPassEncoderEnd(p0); g_api.wgpuRenderPassEncoderRelease(p0);
-
     ca.view = g_eye.red_view;
     WGPURenderPassEncoder p1 = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
     g_api.wgpuRenderPassEncoderSetPipeline(p1, g_eye.red_pipe);
     g_api.wgpuRenderPassEncoderSetBindGroup(p1, 0, g_eye.red_bg[prev], 0, NULL);
-    g_api.wgpuRenderPassEncoderSetBindGroup(p1, 1, ark_eye_vs_bg(1), 0, NULL);
+    g_api.wgpuRenderPassEncoderSetBindGroup(p1, 1, g_eye.red_vs_bg ? g_eye.red_vs_bg : ark_eye_vs_bg(1), 0, NULL);
     g_api.wgpuRenderPassEncoderSetVertexBuffer(p1, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
     g_api.wgpuRenderPassEncoderDraw(p1, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(p1); g_api.wgpuRenderPassEncoderRelease(p1);
