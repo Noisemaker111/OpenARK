@@ -140,12 +140,66 @@ pub fn ArkServer.load_save_items(mut srv: ArkServer, save: ArkSave) needs { std.
         if !seen.contains(obj.class_name.index) {
             seen.insert(obj.class_name.index, true)
             let kind = srv.load_item_class(save.name_of(obj.class_name))
-            if kind != ITEM_NONE { srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind)) }
+            if kind != ITEM_NONE {
+                srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
+                let data = srv.read_cooked_records(package_of_class_path(srv.item_guids.class_path_of(kind)))
+                if !data.is_empty() { srv.item_guids.cooked_data.insert(kind, move data) }
+            }
         }
         if read_item_extras(save, obj, mut srv.guid_cache) is .Some(extras) {
             if ws_item_id(save, obj) is .Some(id) { srv.item_guids.extras.insert(id, extras) }
         }
     }
+}
+
+/// What `it` says beyond its class. A save leaves out data that equals the class's own.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo (0x007a6c00) CustomItemDatas, UStruct::SerializeTaggedProperties against the class defaults
+pub fn SurvivalItemGuidRegistry.extras_of(reg: SurvivalItemGuidRegistry, it: InventoryItem) -> Option<ItemExtras> {
+    let own = reg.extras.lookup(it.id)
+    if own is .Some(x) && !x.data.is_empty() { return .Some(x.clone()) }
+    let .Some(data) = reg.cooked_data.lookup(it.kind) else { return own.clone() }
+    match own {
+        .Some(x) => .Some(ItemExtras { custom_id: x.custom_id, description: x.description.clone(), data: data.clone() })
+        .None => .Some(ItemExtras { custom_id: 0i32, description: "", data: data.clone() })
+    }
+}
+
+/// The nearest `CustomItemDatas` up the class chain of `package`.
+/// @derived ShooterGameServer.pdb UPrimalItem::CustomItemDatas, FCustomItemData
+priv fn ArkServer.read_cooked_records(mut srv: ArkServer, package: str) -> Vec<CustomRecord> needs { std.sys.Fs } {
+    let out = Vec.new<CustomRecord>()
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(srv.dino_registry.roots, package, mut chain)
+    let .Some((c, v)) = chain_value(chain, "CustomItemDatas", 0i32) else { return out }
+    let .Array { items: rows } = v else { return out }
+    for r in 0..rows.len() {
+        let .Struct { props: row } = rows[r] else { continue }
+        let d = CustomRecord.empty()
+        for i in 0..row.props.len() {
+            let name = chain[c].pkg.name(row.props[i].name)
+            let value = row.props[i].value
+            if name == "CustomDataName" {
+                if value is .Name { v: n } { d.name = chain[c].pkg.name(n) }
+            } else if name == "CustomDataDoubles" {
+                let .Struct { props: one } = value else { continue }
+                for k in 0..one.props.len() {
+                    let .Array { items } = one.props[k].value else { continue }
+                    for j in 0..items.len() { if items[j] is .F64Bits { bits } { d.doubles.push(f64.from_bits(bits)) } }
+                }
+            } else if value is .Array { items } {
+                for j in 0..items.len() {
+                    match items[j] {
+                        .Str { v: text } => d.strings.push(blood_ark_core.ArkStr.to_string_lossy(text))
+                        .F32Bits { bits } => d.floats.push(std.f32.from_bits(bits))
+                        .Name { v: n } => d.names.push(chain[c].pkg.name(n))
+                        _ => srv.not_1to1("item-data-refs:$package", "the class's own item data points at other files; those are left out")
+                    }
+                }
+            }
+        }
+        out.push(move d)
+    }
+    out
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::CustomItemID, UPrimalItem::CustomItemDescription, UPrimalItem::CustomItemDatas

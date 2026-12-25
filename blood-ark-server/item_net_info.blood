@@ -596,7 +596,7 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     // A plain item at full durability is sent as its class's own; the client reads that off the class.
     let full = reg.full_durability(it.kind, ItemRoll.none())
     let def_dur = if full > 0.0f32 { full } else { -1.0f32 }
-    let saved = reg.extras.lookup(it.id)
+    let saved = reg.extras_of(it)
     let has_data = saved is .Some(x) && !x.data.is_empty()
     let spoils = it.last_spoil > 0.0
     let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram && !has_data
