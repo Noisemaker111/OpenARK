@@ -182,6 +182,8 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Null-renderer limit: a bow cannot be shot headless, because the animation that shows the nocked arrow never runs.
 - Fixed, with a wire test: shots flew over a creature's drawn body. Projectiles now hit the bodies of each creature's cooked physics asset in its reference pose (a lying creature also answers on its capsule); melee still uses the capsule.
 - Fixed, with a wire test: the client could drop the connection right after rejoining. It names an inventory it has no NetGUID for yet by path, and the server echoed the placeholder GUID back. The request now resolves to that actor's inventory, and a bare placeholder is never written.
+- Fixed, with a wire test: a client that crashed was never dropped, so its session kept driving the survivor beside the rejoined one. The same account joining again now ends the older session, and a connection silent for the game's `ConnectionTimeout` (300 s) is closed.
+- Seen on the null renderer only: clicking Respawn after a death left the stock client waiting on its loading movie (`FDefaultGameMoviePlayer::WaitForMovieToFinish`); restarting the client rejoins fine.
 - Open: the darted Phiomias took damage and torpor on the server (`--verbose-net` logs each shot's end) but none was seen to fall unconscious, so the stock pass did not reach taming, riding, whistles, order groups or the tame menu.
 - Not tried against stock: electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 

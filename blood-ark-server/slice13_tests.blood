@@ -64,7 +64,7 @@ priv fn build_rich_slice13_server(
     hs.steam_id = sid
     hs.player_name = "AsyncSurvivor"
     srv.peers.push(PeerSession {
-        addr: dummy_addr,
+        addr: dummy_addr, last_heard_ms: 0u64,
         preconnect_ok: true,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),

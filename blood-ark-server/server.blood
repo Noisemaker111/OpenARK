@@ -48,6 +48,8 @@ pub struct PeerSession {
     pub blood_compat: bool
     pub conn: NetConnection
     pub handshake: HandshakeDriver
+    /// Real time of the last datagram from this peer; 0 before the first.
+    pub last_heard_ms: u64
     pub package_map: PackageMapClient
     pub pending_exports: Vec<NetworkGuid>
     pub player_actor_idx: Option<u64>
@@ -530,7 +532,7 @@ pub fn ArkServer.configure_cluster(mut srv: ArkServer, cluster_dir: str, cluster
     srv.cluster_cfg = ClusterConfig.new(cluster_dir, cluster_id, server_tag)
 }
 
-priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -> u64 {
+fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -> u64 {
     for i in 0..srv.peers.len() {
         if srv.peers[i].addr == addr {
             return i
@@ -543,6 +545,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
     srv.peers.push(PeerSession {
         addr,
         preconnect_ok: false,
+        last_heard_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
@@ -670,7 +673,7 @@ fn ArkServer.log_net(mut srv: ArkServer, msg: str) {
 }
 
 /// @derived ShooterGameServer.pdb FSocketSteamOpenSource::Accept (0x0211b190)
-priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
+fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     let cid = srv.next_client_id
     srv.next_client_id += 1i32
     let nonce = (cid.to_u32().wrapping_mul(0x9E37_79B9u32)) ^ 0x5A5A_1234u32
@@ -678,6 +681,7 @@ priv fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi] = PeerSession {
         addr: paddr,
         preconnect_ok: false,
+        last_heard_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
@@ -1057,6 +1061,7 @@ pub fn ArkServer.poll_udp_ms(
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.last_now_ms = now_ms
+    srv.drop_silent_peers()
     let now_secs = now_ms / 1000u64
     let rx = std.bytes.Bytes.with_capacity(2048u64)
 
@@ -1127,26 +1132,7 @@ pub fn ArkServer.poll_udp_ms(
                 } else if closed {
                     for pi in 0..srv.peers.len() {
                         if srv.peers[pi].addr == info.addr {
-                            if srv.peers[pi].handshake.state == .Joined {
-                                let dsid = srv.peers[pi].handshake.steam_id
-                                let dname = srv.peers[pi].handshake.player_name.clone()
-                                let dxp = srv.peers[pi].profile_xp
-                                srv.save_peer_profile(dsid, dname, dxp)
-                                let _ = srv.flush_pending_profile_saves()
-                                if !srv.save_file_path.is_empty() {
-                                    srv.request_async_save(AsyncSaveOptions.autosave())
-                                }
-                                let kept_a2s = Vec.with_capacity<A2sPlayer>(srv.a2s_state.players.len())
-                                for ap in 0..srv.a2s_state.players.len() {
-                                    if srv.a2s_state.players[ap].name != dname {
-                                        let ap_p = srv.a2s_state.players[ap]
-                                        kept_a2s.push(A2sPlayer { name: ap_p.name.clone(), score: ap_p.score, duration_secs: ap_p.duration_secs })
-                                    }
-                                }
-                                srv.a2s_state.players = move kept_a2s
-                                srv.log_net("[net-join] pi=$pi disconnect saved sid=$dsid name=$dname")
-                            }
-                            srv.reset_peer_session(pi)
+                            srv.disconnect_peer(pi)
                             break
                         }
                     }
@@ -1157,6 +1143,7 @@ pub fn ArkServer.poll_udp_ms(
                     srv.log_net("[net-sns] warn seq=$wire_seq $w")
                 }
                 let pi = srv.find_or_create_peer(info.addr)
+                srv.peers[pi].last_heard_ms = now_ms
                 if srv.peers[pi].handshake.steam_id == 0u64 {
                     let sns_sid = srv.sns.peer_steam_id(info.addr)
                     if sns_sid != 0u64 {
@@ -1182,6 +1169,7 @@ pub fn ArkServer.poll_udp_ms(
             }
             .PassThroughRaw => {
                 let pi = srv.find_or_create_peer(info.addr)
+                srv.peers[pi].last_heard_ms = now_ms
                 let _ = srv.process_ue_datagram(pi, rx.view_of(), game_fd)
             }
         }

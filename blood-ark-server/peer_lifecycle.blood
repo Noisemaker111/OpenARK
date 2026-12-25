@@ -1,0 +1,61 @@
+/// How a joined connection ends: closed by the client, silent too long, or replaced by the same
+/// account joining again.
+namespace blood_ark_server
+
+/// `[/Script/OnlineSubsystemUtils.IpNetDriver] ConnectionTimeout` in the game's own config.
+/// @derived ShooterGame/Config/DefaultEngine.ini ConnectionTimeout=300.0
+priv const CONNECTION_TIMEOUT_MS: u64 = 300000u64
+
+/// Saves a joined player and frees the connection's session.
+/// @derived ShooterGameServer.pdb UNetConnection::CleanUp, AShooterGameMode::Logout
+fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    if srv.peers[pi].handshake.state == .Joined {
+        let dsid = srv.peers[pi].handshake.steam_id
+        let dname = srv.peers[pi].handshake.player_name.clone()
+        let dxp = srv.peers[pi].profile_xp
+        srv.save_peer_profile(dsid, dname, dxp)
+        let _ = srv.flush_pending_profile_saves()
+        if !srv.save_file_path.is_empty() {
+            srv.request_async_save(AsyncSaveOptions.autosave())
+        }
+        // One server-list row per connection: the same name may be rejoining right now.
+        let kept = Vec.with_capacity<A2sPlayer>(srv.a2s_state.players.len())
+        let dropped = false
+        for i in 0..srv.a2s_state.players.len() {
+            if !dropped && srv.a2s_state.players[i].name == dname {
+                dropped = true
+                continue
+            }
+            let row = srv.a2s_state.players[i]
+            kept.push(A2sPlayer { name: row.name.clone(), score: row.score, duration_secs: row.duration_secs })
+        }
+        srv.a2s_state.players = move kept
+        srv.log_net("[net-join] pi=$pi disconnect saved sid=$dsid name=$dname")
+    }
+    srv.reset_peer_session(pi)
+}
+
+/// Stock closes a connection that has sent nothing for `ConnectionTimeout`: a crashed client says
+/// no goodbye.
+/// @derived ShooterGameServer.pdb UNetConnection::Tick
+fn ArkServer.drop_silent_peers(mut srv: ArkServer) needs { std.sys.Fs } {
+    for pi in 0..srv.peers.len() {
+        let heard = srv.peers[pi].last_heard_ms
+        if heard != 0u64 && srv.last_now_ms >= heard + CONNECTION_TIMEOUT_MS {
+            srv.log_net("[net-join] pi=$pi timed out")
+            srv.disconnect_peer(pi)
+        }
+    }
+}
+
+/// A player whose game died rejoins long before the timeout. Two sessions cannot drive one
+/// survivor, so the older one ends as the new one arrives.
+/// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation
+fn ArkServer.drop_other_sessions(mut srv: ArkServer, pi: u64, steam_id: u64) needs { std.sys.Fs } {
+    if steam_id == 0u64 { return }
+    for other in 0..srv.peers.len() {
+        if other != pi && srv.peers[other].handshake.state == .Joined && srv.peers[other].handshake.steam_id == steam_id {
+            srv.disconnect_peer(other)
+        }
+    }
+}
