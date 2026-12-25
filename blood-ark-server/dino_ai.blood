@@ -28,6 +28,8 @@ pub struct DinoAi {
     /// Its behaviour tree for having an enemy is a flee tree.
     pub flees: bool
     pub hunts_players: bool
+    /// It looks around for prey (`bUseOverlapTargetCheck`); without it only anger gives it a target.
+    pub searches: bool
     /// Bit `n` set: it attacks wild dinos of named team `n` on sight.
     pub hunts: u64
     /// Against wild prey: a share of the sight range, and how far above or below it may stand.
@@ -79,6 +81,7 @@ pub fn DinoAi.unread() -> DinoAi {
         run_modifier: SPRINT_SPEED_MULT,
         flees: false,
         hunts_players: false,
+        searches: true,
         hunts: 0u64,
         wild_range_mult: 1.0f32,
         wild_above: 2000.0f32,
@@ -232,6 +235,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
+        searches: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseOverlapTargetCheck") ?? false,
         hunts,
         wild_range_mult: chain_f32(controller, "RangeTargetWildDinosMultiplier", 0i32, 1.0f32),
         wild_above: chain_f32(controller, "WildAboveDeltaZTargetingRange", 0i32, 2000.0f32),

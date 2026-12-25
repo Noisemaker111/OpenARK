@@ -227,6 +227,9 @@ test "a hit animal starts and its packmates only when their controller cooks it;
         assert sauropod.startle_for(true, false, 0.0f32).ends_with("/Sauropod-Startled-Lft_Montage")
         assert sauropod.startle_for(false, false, 0.0f32).ends_with("/Sauropod-Startled-Rit_Montage")
         assert sauropod.startle_cooldown == 60.0f32
+        let .Some(lystro) = read_dino_anims(roots, "/Game/PrimalEarth/Dinos/Lystrosaurus/Lystro_Character_BP") else { assert false; return }
+        assert lystro.graze.ends_with("/Lystrosaurus-Eat_Montage") && lystro.graze_min == 6.0f32 && lystro.graze_max == 15.0f32
+        assert lystro.graze_reach == 200.0f32 && lystro.graze_on == ["/Game/PrimalEarth/CoreBlueprints/HarvestComponents/SeedHarvestComponent"]
         // Row 0 is the survivor who hits the first of two neighbours.
         let (actors, gp) = herd(2u64)
         for i in 1..gp.len() {

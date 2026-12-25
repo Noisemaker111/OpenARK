@@ -364,6 +364,22 @@ pub fn FoliageHarvestGrid.depleted_count(grid: FoliageHarvestGrid) -> u64 {
 
 /// Finds the nearest non-depleted harvestable foliage node within `reach_cm` of `(px, py, pz)`
 /// by scanning only the 3x3 spatial hash cells around `(px, py)`.
+/// Standing nodes whose foot is within `half` of the point on every axis.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMultiInternalSimpleOctree FBoxCenterAndExtent
+pub fn FoliageHarvestGrid.nodes_in_box(grid: FoliageHarvestGrid, x: f32, y: f32, z: f32, half: f32) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    for cx in foliage_cell_coord(x - half, grid.cell_size)..=foliage_cell_coord(x + half, grid.cell_size) {
+        for cy in foliage_cell_coord(y - half, grid.cell_size)..=foliage_cell_coord(y + half, grid.cell_size) {
+            let .Some(bucket) = grid.cells.get_view(foliage_pack_cell(cx, cy)) else { continue }
+            for b in 0..bucket.len() {
+                let nd = grid.nodes[bucket[b].to_u64()]
+                if nd.depleted == 0u8 && f32_abs(nd.x - x) <= half && f32_abs(nd.y - y) <= half && f32_abs(nd.z - z) <= half { out.push(bucket[b]) }
+            }
+        }
+    }
+    out
+}
+
 pub fn FoliageHarvestGrid.find_nearest_in_range(
     grid: FoliageHarvestGrid,
     px: f32,

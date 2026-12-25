@@ -1,13 +1,15 @@
 /// Animations a creature plays for everyone who can see it besides its attacks: the start when it
-/// notices something, taking off and landing.
+/// notices something, taking off and landing, and a wild grazer feeding at a bush or tree.
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter StartledAnimationCooldown (0x1a90), LastStartledTime (0x1aa8)
 priv const STARTLE_COOLDOWN: f32 = 60.0f32
 priv const NEVER: f64 = -1000.0
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CheckForWildAmbientHarvesting (0x006bdec0) FBoxCenterAndExtent of twice the radius for a wild team
+priv const WILD_GRAZE_REACH: f32 = 2.0f32
 
 /// What one species cooks; an empty montage is never played.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StartledAnimationRightDefault, StartledAnimationLeft, StartledAnimations, FlyingStartledAnimation, EnterFlightAnim, ExitFlightAnim
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StartledAnimationRightDefault, StartledAnimationLeft, StartledAnimations, FlyingStartledAnimation, EnterFlightAnim, ExitFlightAnim, WildAmbientHarvestingAnimation
 pub struct DinoAnimFacts {
     pub startled: str
     pub startled_left: str
@@ -16,6 +18,14 @@ pub struct DinoAnimFacts {
     pub startle_cooldown: f32
     pub take_off: str
     pub land: str
+    pub graze: str
+    /// One montage per entry of `graze_on`, for a species without a single `graze`.
+    pub graze_each: Vec<str>
+    pub graze_on: Vec<str>
+    pub graze_reach: f32
+    /// Seconds between looks for food; 0 never grazes.
+    pub graze_min: f32
+    pub graze_max: f32
 }
 
 /// What one creature last did.
@@ -25,19 +35,22 @@ pub struct DinoAnimState {
     pub who: u32
     pub flying: bool
     pub startled_at: f64
+    pub graze_in: f32
 }
 
 pub struct DinoAnims {
     pub facts: Vec<Option<DinoAnimFacts>>
     pub rows: Vec<DinoAnimState>
+    /// World time of the last step.
+    pub at: f64
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastStartledTime
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastStartledTime, WildAmbientHarvestingTimer
 pub fn DinoAnims.empty() -> DinoAnims {
-    DinoAnims { facts: Vec.new<Option<DinoAnimFacts>>(), rows: Vec.new<DinoAnimState>() }
+    DinoAnims { facts: Vec.new<Option<DinoAnimFacts>>(), rows: Vec.new<DinoAnimState>(), at: 0.0 }
 }
 
-/// @derived cooked APrimalDinoCharacter class defaults (PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP.uasset)
+/// @derived cooked APrimalDinoCharacter class defaults (PrimalEarth/Dinos/Lystrosaurus/Lystro_Character_BP.uasset)
 pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts> needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut body)
@@ -50,6 +63,12 @@ pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts
         startle_cooldown: chain_f32(body, "StartledAnimationCooldown", 0i32, STARTLE_COOLDOWN),
         take_off: package_of_class_path(chain_object(body, "EnterFlightAnim")),
         land: package_of_class_path(chain_object(body, "ExitFlightAnim")),
+        graze: package_of_class_path(chain_object(body, "WildAmbientHarvestingAnimation")),
+        graze_each: chain_packages(body, "WildAmbientHarvestingAnimations"),
+        graze_on: chain_packages(body, "WildAmbientHarvestingComponentClasses"),
+        graze_reach: chain_f32(body, "WildAmbientHarvestingRadius", 0i32, 0.0f32),
+        graze_min: chain_f32(body, "CheckForWildAmbientHarvestingIntervalMin", 0i32, 0.0f32),
+        graze_max: chain_f32(body, "CheckForWildAmbientHarvestingIntervalMax", 0i32, 0.0f32),
     })
 }
 
@@ -92,14 +111,36 @@ priv fn ArkServer.show_dino_anim(mut srv: ArkServer, i: u64, montage: str, to_ow
     }
 }
 
+/// The montage a wild `i` grazes with where it stands, empty with nothing it eats in reach. A
+/// bush or tree counts from its foot, not its whole outline.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CheckForWildAmbientHarvesting (0x006bdec0) IsVisibleAndActive, IsA(WildAmbientHarvestingComponentClasses)
+priv fn ArkServer.graze_montage(mut srv: ArkServer, i: u64, f: DinoAnimFacts) -> str needs { std.sys.Fs } {
+    let near = srv.foliage.nodes_in_box(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i], f.graze_reach * WILD_GRAZE_REACH)
+    for n in 0..near.len() {
+        let .Some(class) = srv.harvest_class(near[n].to_u64()) else { continue }
+        let eats: Option<u64> = .None
+        for k in 0..f.graze_on.len() {
+            if !f.graze_on[k].is_empty() && srv.harvest.classes[class].chain.contains(f.graze_on[k]) { eats = .Some(k) }
+        }
+        let .Some(k) = eats else { continue }
+        if !f.graze.is_empty() || f.graze_each.is_empty() { return f.graze.clone() }
+        return f.graze_each[if k < f.graze_each.len() { k } else { 0u64 }].clone()
+    }
+    ""
+}
+
 /// A creature that notices something starts, at most once per cooldown; one that
-/// leaves or meets the ground plays that.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoCharacter::SetFlight (0x0065bfc0)
-pub fn ArkServer.step_dino_anims(mut srv: ArkServer) {
+/// leaves or meets the ground plays that; a conscious wild one with nothing to chase looks for
+/// food each time its timer runs out.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoCharacter::SetFlight (0x0065bfc0), APrimalDinoCharacter::Tick (0x005d6820) WildAmbientHarvestingTimer
+pub fn ArkServer.step_dino_anims(mut srv: ArkServer) needs { std.sys.Fs } {
     let now = srv.world_time_secs()
+    let dt = (now - srv.dino_anims.at).to_f32()
+    if dt <= 0.0f32 { return }
+    srv.dino_anims.at = now
     let n = std.num.min(srv.actors.len(), srv.gameplay.len())
     while srv.dino_anims.rows.len() < n {
-        srv.dino_anims.rows.push(DinoAnimState { who: 0u32, flying: false, startled_at: NEVER })
+        srv.dino_anims.rows.push(DinoAnimState { who: 0u32, flying: false, startled_at: NEVER, graze_in: 0.0f32 })
     }
     for i in 0..n {
         if srv.gameplay.stasis[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 { continue }
@@ -107,13 +148,14 @@ pub fn ArkServer.step_dino_anims(mut srv: ArkServer) {
         let target = srv.gameplay.target_actor_idx[i]
         let flying = srv.actors.mode[i] == MODE_FLYING
         if s.who != srv.gameplay.dino_id1[i] {
-            s = DinoAnimState { who: srv.gameplay.dino_id1[i], flying, startled_at: NEVER }
+            s = DinoAnimState { who: srv.gameplay.dino_id1[i], flying, startled_at: NEVER, graze_in: 0.0f32 }
         }
         let noticed = srv.gameplay.startled[i] != 0u8 && target >= 0i32
         srv.gameplay.startled[i] = 0u8
         let turned = flying != s.flying
         s.flying = flying
         let species = srv.gameplay.species_id[i].to_u64()
+        let grazes = false
         if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(f) {
             let awake = srv.gameplay.unconscious[i] == 0u8
             let ridden = srv.gameplay.rider_actor_idx[i] >= 0i32
@@ -123,6 +165,17 @@ pub fn ArkServer.step_dino_anims(mut srv: ArkServer) {
                 srv.show_dino_anim(i, f.startle_for(srv.on_left_of(i, target.to_u64()), flying, roll), true)
             }
             if turned && awake { srv.show_dino_anim(i, if flying { f.take_off.clone() } else { f.land.clone() }, !flying) }
+            if f.graze_min > 0.0f32 && awake && !ridden && srv.gameplay.is_tamed[i] == 0u8 {
+                if target >= 0i32 {
+                    s.graze_in = 0.0f32
+                } else {
+                    let due = s.graze_in > 0.0f32 && s.graze_in <= dt
+                    s.graze_in = s.graze_in - dt
+                    if s.graze_in <= 0.0f32 { s.graze_in = f.graze_min + (f.graze_max - f.graze_min) * roll }
+                    grazes = due
+                }
+            }
+            if grazes { srv.show_dino_anim(i, srv.graze_montage(i, f), false) }
         }
         srv.dino_anims.rows[i] = s
     }

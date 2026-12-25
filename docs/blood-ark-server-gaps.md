@@ -47,7 +47,9 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    cooked weight, range, interval and tamed/untamed limits (`dino_aggro.blood`). Wild flyers roll to
    take off and land at their own tree's intervals and chances, fly legs of their cooked length and
    height, and drop when killed or knocked out in the air (`wild_flight.blood`; they still flee and
-   attack from wherever they are, without taking off for it, and turn at once). Missing: the
+   attack from wherever they are, without taking off for it, and turn at once). Hunters no longer find sleeping creatures or ones far above or below, and one whose controller does not search
+   (`bUseOverlapTargetCheck`) only turns on what angers it. Missing: the prey choice Troodon and Hesperornis make in
+   their own Blueprint (`BPGetTargetingDesire`), so Troodons ignore Dodos and Hesperornis attack them. Also missing: the
    behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
    grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
@@ -234,7 +236,8 @@ mount carrying more than its weight stat does not move.
 Creature swings are now shown: every wild, tame and ridden attack sends the stock attack-animation
 call with one of the attack's cooked montages (`attack_anims.blood`); no stock client has watched one.
 A creature that spots something or is hit plays its cooked startled montage, at most once a minute, and
-a flyer its take-off and landing (`dino_anims.blood`). Missing: wild grazers feeding at bushes and trees.
+a flyer its take-off and landing; a wild grazer feeds when one of the plants it eats is in reach
+(`dino_anims.blood`). A plant counts from its foot, not its whole outline, and carcasses are not grazed.
 A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays the cooked stamina,
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.

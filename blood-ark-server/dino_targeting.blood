@@ -2,7 +2,8 @@
 /// fleeing. Returns the AI state to run.
 namespace blood_ark_server
 
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010)
+/// A sleeping creature's parts are out of the world, so no search finds it.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
 pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64, bosses: LivingBosses) -> u8 {
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
@@ -12,7 +13,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
     // Aggressive wild dinos & Bosses periodically scan nearby enemies (every 8 ticks, staggered).
     // Bosses & Boss minions engage BOTH players AND tribe-tamed dinos in the Boss Arena!
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
-    if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
+    if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
         if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
             let best_pi = -1i32
             let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
@@ -23,7 +24,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                 if near_x * near_x >= best_d2 { continue }
                 let near_y = actors.py[j] - my_y
                 if near_x * near_x + near_y * near_y >= best_d2 { continue }
-                if j == i || gp.is_dead[j] != 0u8 { continue }
+                if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 { continue }
                 let valid_prey = if is_boss_or_minion {
                     actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
                 } else if !gp.ai[i].cooked {
@@ -39,7 +40,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                     }
                     let dx = actors.px[j] - actors.px[i]
                     let dy = actors.py[j] - actors.py[i]
-                    let dz = if is_aquatic { actors.pz[j] - actors.pz[i] } else { 0.0f32 }
+                    let dz = actors.pz[j] - actors.pz[i]
                     let d2 = dx * dx + dy * dy + dz * dz
                     if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
                         // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
@@ -82,9 +83,10 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                 let dx = actors.px[j] - my_x
                 if dx * dx >= best_d2 { continue }
                 let dy = actors.py[j] - my_y
-                let d2 = dx * dx + dy * dy
+                let dz = actors.pz[j] - actors.pz[i]
+                let d2 = dx * dx + dy * dy + dz * dz
                 if d2 >= best_d2 { continue }
-                if j == i || gp.is_dead[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER {
+                if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER {
                     continue
                 }
                 let j_boss_hostile = gp.species_id[j] == SPECIES_BROODMOTHER
