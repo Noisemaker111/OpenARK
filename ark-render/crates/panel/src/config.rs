@@ -610,7 +610,7 @@ pub fn check(c: &Config) -> Result<(), String> {
     if g.extra_args.chars().any(|c| matches!(c, '"' | '\'' | '\\' | '$' | '`' | ';' | '&' | '|' | '<' | '>' | '*' | '?' | '[' | '(' | ')') || c.is_control()) {
         return Err("Extra switches can only be plain -Words".into());
     }
-    for (k, v) in &c.settings {
+    for (k, v) in c.settings.iter().chain(c.map_settings.values().flatten()) {
         // Values travel inside a map URL in single quotes and inside ini lines.
         if v.chars().any(|c| matches!(c, '?' | '\'' | '\\') || c.is_control()) {
             return Err(format!("{}: can't contain ? ' \\ or line breaks", k.rsplit('|').next().unwrap_or(k)));
@@ -1296,6 +1296,17 @@ pub mod tests {
             engine.contains("[/Script/OnlineSubsystemUtils.IpNetDriver]\nInitialConnectTimeout=1800.0\nConnectionTimeout=1800.0\nNetServerMaxTickRate=120\n"),
             "unexpected Engine.ini:\n{engine}"
         );
+    }
+
+    /// A per-map value lands inside a single-quoted shell word, like a cluster-wide one.
+    #[test]
+    fn a_per_map_value_cannot_break_out_of_the_map_url() {
+        let key = setting_key(GUS, SERVER_SETTINGS, "XPMultiplier");
+        for bad in ["x'; touch /tmp/p; '", "1?ServerAdminPassword=mine", "1\nextra=1"] {
+            let mut c = sample_config();
+            c.map_settings.entry("TheIsland".into()).or_default().insert(key.clone(), bad.into());
+            assert!(check(&c).is_err(), "check accepted a per-map {bad:?}");
+        }
     }
 
     #[test]

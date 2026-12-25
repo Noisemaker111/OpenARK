@@ -395,26 +395,21 @@ fn a_late_save_does_not_restore_a_removed_person() {
     assert!(app.cfg().people.iter().all(|p| p.id != HELPER));
 }
 
+fn manager(email: &str) -> Session {
+    Session { name: "pal".into(), email: Some(email.into()), picture: None, role: Role::Manager, since: crate::util::now_unix(), person: None, grants: vec![] }
+}
+
 #[test]
 fn until_roles_are_on_an_old_list_friend_keeps_what_they_had() {
     let mut c = crate::config::tests::sample_config();
     c.people = crate::people::from_email_lists(&["boss@dev.test".into()], &["pal@dev.test".into()]);
-    let who = |email: &str| crate::auth::Session {
-        name: "x".into(),
-        email: Some(email.into()),
-        picture: None,
-        role: crate::people::Role::Manager,
-        since: 0,
-        person: None,
-        grants: vec![],
-    };
     let run = crate::api::find("run").unwrap();
     c.friends_can_use_console = true;
     c.roles_on = false;
-    assert!(run.allowed(&who("pal@dev.test"), &c));
-    assert!(!run.allowed(&who("stranger@dev.test"), &c));
+    assert!(run.allowed(&manager("pal@dev.test"), &c));
+    assert!(!run.allowed(&manager("stranger@dev.test"), &c));
     c.roles_on = true;
-    assert!(!run.allowed(&who("pal@dev.test"), &c));
+    assert!(!run.allowed(&manager("pal@dev.test"), &c));
 }
 
 #[tokio::test]
@@ -425,16 +420,7 @@ async fn kept_friend_can_view_but_cannot_change_join_password() {
         c.roles_on = false;
         c.people = crate::people::from_email_lists(&["owner@example.com".into()], &["pal@example.com".into()]);
     }
-    let pal = Session {
-        name: "pal".into(),
-        email: Some("pal@example.com".into()),
-        picture: None,
-        role: Role::Manager,
-        since: crate::util::now_unix(),
-        person: None,
-        grants: vec![],
-    };
-    app.sessions.lock().unwrap().insert("pal".into(), pal);
+    app.sessions.lock().unwrap().insert("pal".into(), manager("pal@example.com"));
 
     // Viewing the join password remains allowed for an old-list friend while roles_on is false.
     let (view_status, view_body) = ask(&app, "pal", "GET", "/api/settings", "").await;
@@ -455,4 +441,14 @@ async fn kept_friend_can_view_but_cannot_change_join_password() {
         assert_eq!(ok_status, 200, "{body}: {ok_body}");
         assert_eq!(app.cfg().game.server_password, "sekretjoin");
     }
+}
+
+#[tokio::test]
+async fn the_sign_in_error_is_shown_as_text() {
+    let mut app = site("xss");
+    Arc::get_mut(&mut app).unwrap().google = Some(crate::auth::GoogleOAuth { client_id: "id".into(), client_secret: "secret".into(), redirect_uri: "https://example.com/auth/google/callback".into() });
+    let (status, page) = ask(&app, STRANGER, "GET", "/auth/google/callback?error=%3Cscript%3Ealert(1)%3C%2Fscript%3E", "").await;
+    assert_eq!(status, 403);
+    assert!(page.contains("&lt;script&gt;alert(1)"), "{page}");
+    assert!(!page.contains("<script>"), "{page}");
 }

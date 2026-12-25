@@ -185,7 +185,7 @@ pub async fn google_callback(State(app): State<Shared>, h: HeaderMap, Query(q): 
         return auth_error_page("Google sign-in unavailable", "Google sign-in is not configured on this server.");
     };
     if let Some(e) = q.error {
-        return auth_error_page("Sign-in cancelled", &format!("Google returned: {e}"));
+        return auth_error_page("Sign-in cancelled", &format!("Google returned: {}", html_escape(&e)));
     }
     let (Some(code), Some(state)) = (q.code, q.state) else {
         return auth_error_page("Invalid callback", "Missing authorization code or state.");
