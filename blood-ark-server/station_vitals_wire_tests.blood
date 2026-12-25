@@ -215,5 +215,22 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     srv.step_survivor_environment(100.0f32)
     assert srv.gameplay.oxygen[ai] == full
     assert std.f32.abs(srv.inventories[ai].items[srv.inventories[ai].find_by_id(id) ?? 0u64].durability - (45.0f32 - 2.5f32)) < 0.01f32
+
+    // Worn flippers put their cooked buff actor on the wearer's client; taking them off closes it.
+    let (feet, _, _) = srv.inventories[ai].add_item(item_kind_from_blueprint_name("PrimalItemArmor_ScubaBoots_Flippers_C"), 1u32, -1i32)
+    assert srv.toggle_worn_armor(0u64, ai, feet)
+    let flippers = srv.guid_cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_SCUBA_Flippers", "Buff_SCUBA_Flippers_C", Guid.zero()).2
+    let spawned = srv.peers[0].actor_spawns_sent
+    srv.replicate_observed_actors(0u64)
+    let buffs: u64 = for k in 0..srv.peers[0].view.observed.len() {
+        if srv.peers[0].view.observed[k].buff == flippers && srv.peers[0].view.observed[k].guid.is_valid() { break 1u64 }
+    } else { 0u64 }
+    assert buffs == 1u64 && srv.peers[0].actor_spawns_sent >= spawned + 2u64
+    srv.replicate_observed_actors(0u64)
+    assert srv.peers[0].actor_spawns_sent >= spawned + 2u64 && srv.toggle_worn_armor(0u64, ai, feet)
+    srv.replicate_observed_actors(0u64)
+    for k in 0..srv.peers[0].view.observed.len() {
+        assert !(srv.peers[0].view.observed[k].buff == flippers && srv.peers[0].view.observed[k].guid.is_valid())
+    }
     }
 }

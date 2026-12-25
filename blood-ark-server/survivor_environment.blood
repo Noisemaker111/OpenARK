@@ -33,11 +33,13 @@ pub struct SurvivorEnvironment {
     pub depleted_at: Map<u64, f64>,
     pub jumping: Set<u64>,
     pub breathing: Vec<BreathingGear>,
+    /// Gear whose cooked `EquippedBuff` the wearer's client runs, with the buff's package.
+    pub worn_buffs: Vec<(u16, str)>,
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
@@ -74,6 +76,7 @@ fn ArkServer.load_breathing_gear(mut srv: ArkServer) needs { std.sys.Fs } {
         if g.slot >= 5u8 || g.armor > 0.0f32 { continue }
         let buff = read_cooked_class_reference(roots, g.blueprint_path, "EquippedBuff")
         if buff.is_empty() { continue }
+        srv.environment.worn_buffs.push((kind, buff.clone()))
         let chain = Vec.new<ChainLink>()
         push_class_chain(roots, buff.clone(), mut chain)
         let air = chain_f32(chain, "ValuesToAddPerSecond", 3i32, 0.0f32)

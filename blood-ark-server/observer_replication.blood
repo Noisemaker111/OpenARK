@@ -8,6 +8,8 @@ pub struct SeenActor {
     pub ch: ActorChannel
     /// Velocity last sent, so only a bounce sends movement again.
     pub vel: Vec3
+    /// The buff class of one of the client's own worn buffs, else invalid.
+    pub buff: NetworkGuid
 }
 
 /// An actor a client should have open now.
@@ -20,6 +22,7 @@ priv struct Wanted {
     vel: Vec3
     team: i32
     weapon: bool
+    buff: bool
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) AActor handles of AShooterProjectile
@@ -39,7 +42,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
             if srv.peers[q].player_actor_idx == .Some(shot.owner) { break srv.peers[q].char_guid }
         } else { NetworkGuid.invalid() }
         let team = if shot.owner < srv.gameplay.len() { srv.gameplay.targeting_team[shot.owner] } else { 0i32 }
-        out.push(Wanted { guid: shot.guid, archetype: shot.archetype, pawn, at: shot.pos, vel: shot.vel, team, weapon: false })
+        out.push(Wanted { guid: shot.guid, archetype: shot.archetype, pawn, at: shot.pos, vel: shot.vel, team, weapon: false, buff: false })
     }
     for q in 0..srv.peers.len() {
         if q == pi || !srv.peers[q].weapon_guid.is_valid() || !srv.peers[q].view.weapon_archetype.is_valid() { continue }
@@ -51,10 +54,36 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
         out.push(Wanted {
             guid: srv.peers[q].weapon_guid, archetype: srv.peers[q].view.weapon_archetype, pawn: srv.peers[q].char_guid,
             at: Vec3.new(srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor]), vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[actor], weapon: true,
+            team: srv.gameplay.targeting_team[actor], weapon: true, buff: false,
         })
     }
     out
+}
+
+/// The buffs the client's own survivor's worn gear gives. An open one keeps its guid.
+/// @derived ShooterGame/Content PrimalItemArmor_ScubaBoots_Flippers EquippedBuff; ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) SetupForInstigator
+priv fn ArkServer.want_worn_buffs(mut srv: ArkServer, pi: u64, viewer: u64, mut out: Vec<Wanted>) {
+    let pawn = srv.peers[pi].char_guid
+    if viewer >= srv.inventories.len() || viewer >= srv.gameplay.len() || srv.gameplay.is_dead[viewer] != 0u8 || !pawn.is_valid() { return }
+    for g in 0..srv.environment.worn_buffs.len() {
+        let kind = srv.environment.worn_buffs[g].0
+        let worn = for i in 0..srv.inventories[viewer].items.len() {
+            let it = srv.inventories[viewer].items[i]
+            if it.kind == kind && it.equipped && it.durability > 0.0f32 { break true }
+        } else { false }
+        if !worn { continue }
+        let package = srv.environment.worn_buffs[g].1.clone()
+        let class = class_name_of(package.clone())
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+        let open: Option<NetworkGuid> = for k in 0..srv.peers[pi].view.observed.len() {
+            if srv.peers[pi].view.observed[k].guid.is_valid() && srv.peers[pi].view.observed[k].buff == archetype { break .Some(srv.peers[pi].view.observed[k].guid) }
+        } else { .None }
+        let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "WornBuff_${kind}_${srv.peers[pi].handshake.client_id}")
+        out.push(Wanted {
+            guid, archetype, pawn, at: Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer]), vel: Vec3.zero(),
+            team: srv.gameplay.targeting_team[viewer], weapon: false, buff: true,
+        })
+    }
 }
 
 /// Spawns, or re-sends the movement of, one observed actor as a simulated proxy.
@@ -62,12 +91,15 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
 priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wanted) {
     let layout = if want.weapon { srv.layout_weapon.clone() } else { build_projectile_layout() }
     let opening = !srv.peers[pi].view.observed[slot].ch.opened
+    // A buff only has to name who it is on; its client runs the rest from the cooked class.
     let vals = layout.default_values()
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: want.team })
     let _ = layout.set_by_name(mut vals, "Instigator", .Object { v: want.pawn })
-    if want.weapon {
+    if want.buff {
+        let _ = layout.set_by_name(mut vals, "Owner", .Object { v: want.pawn })
+    } else if want.weapon {
         let _ = layout.set_by_name(mut vals, "Owner", .Object { v: want.pawn })
         let _ = layout.set_by_name(mut vals, "MyPawn", .Object { v: want.pawn })
     } else {
@@ -79,7 +111,7 @@ priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wa
     }
     let spawn = ActorSpawnHeader.dynamic(want.guid, want.archetype, want.at, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     spawn.velocity = .Some(want.vel)
-    let flags = ReplicationFlags { net_initial: opening, net_owner: false, net_simulated: true, rep_physics: false }
+    let flags = ReplicationFlags { net_initial: opening, net_owner: want.buff, net_simulated: true, rep_physics: false }
     if (try {
         srv.peers[pi].view.observed[slot].ch.replicate_properties(
             spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
@@ -94,6 +126,7 @@ priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wa
 pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
     let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
     let wanted = srv.wanted_actors(pi, viewer)
+    srv.want_worn_buffs(pi, viewer, mut wanted)
     for k in 0..srv.peers[pi].view.observed.len() {
         let guid = srv.peers[pi].view.observed[k].guid
         if !guid.is_valid() { continue }
@@ -113,13 +146,13 @@ pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
             // A projectile's client simulates it; only a bounce or rest changes what it needs.
             let turned = want.vel.sub(srv.peers[pi].view.observed[slot].vel).len_sq() > 250000.0f32
                 || (want.vel.len_sq() == 0.0f32 && srv.peers[pi].view.observed[slot].vel.len_sq() > 0.0f32)
-            if !want.weapon && turned { srv.send_observed(pi, slot, want) }
+            if !want.weapon && !want.buff && turned { srv.send_observed(pi, slot, want) }
             continue
         }
         slot = 0u64
         while slot < srv.peers[pi].view.observed.len() && srv.peers[pi].view.observed[slot].guid.is_valid() { slot += 1u64 }
         let layout = if want.weapon { srv.layout_weapon.clone() } else { build_projectile_layout() }
-        let seen = SeenActor { guid: want.guid, ch: ActorChannel.new(srv.take_channel(pi), want.guid, layout), vel: want.vel }
+        let seen = SeenActor { guid: want.guid, ch: ActorChannel.new(srv.take_channel(pi), want.guid, layout), vel: want.vel, buff: if want.buff { want.archetype } else { NetworkGuid.invalid() } }
         if slot == srv.peers[pi].view.observed.len() { srv.peers[pi].view.observed.push(move seen) } else { srv.peers[pi].view.observed[slot] = move seen }
         srv.send_observed(pi, slot, want)
     }
