@@ -271,19 +271,66 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     srv.world_events.rep_revision += 1u64
 }
 
-/// Takes the best food this tame accepts from its own inventory when it has room for it.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CheckForAutoUseItem for tamed dino food
-priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64) {
+/// Box half-extent around a tame in which it finds a feeding trough, past its capsule radius: the
+/// 3000 cm of the food search plus the trough's own 16 cm sphere.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660), FeedingTroughBaseBP SphereComponent_1
+const TROUGH_REACH: f32 = 3016.0f32
+
+/// Standing troughs that still have an inventory.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::IsValidForDinoFeedingContainer_Implementation
+priv fn ArkServer.troughs(srv: ArkServer) -> Vec<u64> {
+    let found = Vec.new<u64>()
+    for s in 0..srv.structures.structures.len() {
+        let st = srv.structures.structures[s]
+        if !st.destroyed && st.inventory.is_some() && structure_inventory_component_name(st.kind).contains("Trough") { found.push(s) }
+    }
+    found
+}
+
+/// Eats one of the best food this tame accepts and has room for, from a trough of its own or an
+/// allied tribe in reach, else from its own inventory. Babies under a tenth grown and knocked-out
+/// tames cannot use a trough.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660), UPrimalInventoryComponent::CheckForAutoUseItem
+priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) {
     let species = srv.gameplay.species_id[i].to_u64()
-    if i >= srv.inventories.len() || species >= srv.dino_rules.len() || srv.inventories[i].items.is_empty() { return }
+    if species >= srv.dino_rules.len() { return }
     let .Some(rules) = srv.dino_rules[species] else { return }
+    let reach = Vec.new<u64>()
+    if srv.gameplay.unconscious[i] == 0u8 && (srv.gameplay.is_baby[i] == 0u8 || srv.gameplay.baby_age[i] >= 0.1f32) {
+        let team = srv.gameplay.targeting_team[i]
+        let half = TROUGH_REACH + character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).radius
+        for t in 0..troughs.len() {
+            let st = srv.structures.structures[troughs[t]]
+            if st.owner_tribe_id != team && !srv.tribes_allied(st.owner_tribe_id, team) { continue }
+            if std.f32.abs(st.x - srv.actors.px[i]) > half || std.f32.abs(st.y - srv.actors.py[i]) > half || std.f32.abs(st.z - srv.actors.pz[i]) > half { continue }
+            reach.push(troughs[t])
+        }
+    }
     for f in 0..rules.foods.len() {
         let food = rules.foods[f]
-        if srv.gameplay.food[i] + food.food > srv.gameplay.max_food[i] || srv.inventories[i].count_kind(food.kind) == 0u32 { continue }
-        let _ = srv.inventories[i].consume_kind(food.kind, 1u32)
+        if srv.gameplay.food[i] + food.food > srv.gameplay.max_food[i] { continue }
+        let ate = false
+        for t in 0..reach.len() {
+            if srv.eat_one(.Structure { i: reach[t] }, food.kind) {
+                ate = true
+                break
+            }
+        }
+        if !ate && !srv.eat_one(.Actor { i }, food.kind) { continue }
         srv.gameplay.food[i] = srv.gameplay.food[i] + food.food
         return
     }
+}
+
+/// Takes one item of `kind` out of an inventory and tells whoever has it open.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CheckForAutoUseItem
+priv fn ArkServer.eat_one(mut srv: ArkServer, at: InventoryRef, kind: u16) -> bool {
+    if at is .Actor { i } && i >= srv.inventories.len() { return false }
+    let .Some(inv) = srv.copy_inventory(at) else { return false }
+    if inv.count_kind(kind) == 0u32 { return false }
+    let _ = inv.consume_kind(kind, 1u32)
+    srv.commit_inventory(at, move inv, .None, false)
+    true
 }
 
 /// Babies eat far faster, starve if nobody fills their inventory, and grow up.
@@ -291,9 +338,10 @@ priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64) {
 priv fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     let feeding = srv.tick_count % 30u64 == 0u64
+    let troughs = if feeding { srv.troughs() } else { Vec.new<u64>() }
     for i in 0..n {
         if srv.gameplay.is_tamed[i] == 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
-        if feeding { srv.feed_tame(i) }
+        if feeding { srv.feed_tame(i, troughs.clone()) }
         if srv.gameplay.is_baby[i] == 0u8 { continue }
         let extra = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * (BABY_FOOD_RATE - 1.0f32) * dt
         srv.gameplay.food[i] = std.f32.max(srv.gameplay.food[i] - extra, 0.0f32)

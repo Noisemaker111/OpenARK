@@ -227,6 +227,27 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         let age = srv.gameplay.baby_age[chick]
         assert age > 0.0f32 && age <= 2.0f32 / bird.mature_secs + 0.000001f32
 
+        // A tribe's feeding trough in reach feeds the hen before her own meat does; the chick is too young for it.
+        let trough_kind = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+            if cooked_station(k) is .Some(st) && st.class_name == "FeedingTrough_C" { break k }
+        } else { STRUCT_NONE }
+        let req = PlaceStructureRequest {
+            kind: trough_kind, build_location: Vec3.new(srv.actors.px[hen] + 2000.0f32, srv.actors.py[hen], srv.actors.pz[hen]), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: srv.metadata[ai].steam_id,
+        }
+        assert srv.structures.place_structure(req, "Keeper", "Tribe of Keeper", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        let tr = srv.structures.structures.len() - 1u64
+        let .Some(placed) = srv.structures.structures[tr].inventory else { assert false; return }
+        let store = placed.clone()
+        let _ = store.add_item(meat, 3u32, -1i32)
+        srv.structures.structures[tr].inventory = .Some(store)
+        let _ = srv.inventories[hen].add_item(meat, 2u32, -1i32)
+        srv.gameplay.food[hen] = 100.0f32
+        brood_run(mut srv, 31u64)
+        let .Some(left) = srv.structures.structures[tr].inventory else { assert false; return }
+        assert left.count_kind(meat) < 3u32 && srv.inventories[hen].count_kind(meat) == 2u32
+        assert srv.gameplay.food[hen] > 100.0f32
+
         // A food wish takes that food from the last hot bar slot, once; a walk wish is met by walking.
         let cuddles = std.f32.floor(bird.imprint_secs / CUDDLE_INTERVAL_SECS.to_f32())
         assert cuddles >= 2.0f32 && srv.cuddle_foods.len() > 0u64

@@ -292,8 +292,9 @@ Also the Chemistry Bench, Industrial Forge, Grill and Cooker, Beer Barrel, firep
 trough, bookshelf, large storage box, tree tap, trophy bases, lamps, double doors and doorframes,
 giant trapdoors, wood cage, large walls, fence supports, spike walls, flags, table, gravestone,
 painting canvas, war map and tree platforms; every engram item and ingredient is in the catalog.
+Tames eat from their tribe's or an ally's feeding trough (babies from a tenth grown).
 Missing: elevators, seats, war drums, Modern and Tek beds, bear traps, sea mine, cannon, water
-tanks, flex pipes and wires; spikes do no damage, tames do not eat from the trough, the tree tap
+tanks, flex pipes and wires; spikes do no damage, the tree tap
 and beer barrel make nothing, trophies and paintings show nothing, and tree platforms only stand.
 Ramps and stairs are not walkable surfaces to the server (it trusts the client there). A shut door,
 gate, trapdoor or window blocks movement and shelter across its cooked collision box, turned about
