@@ -1985,9 +1985,7 @@ pub fn load_umap_file_with_assets(
         if !is_sm && !is_hism {
             continue
         }
-        if is_sm {
-            sm_found += 1u64
-        }
+        if is_sm { sm_found += 1u64 }
         if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len {
             continue
         }
@@ -2011,6 +2009,8 @@ pub fn load_umap_file_with_assets(
                 has_water_plane = true
                 ocean_water_z = wxf.translation.z
             }
+            // The sea's surface is a height, not a floor: the stock client wades and swims through it.
+            continue
         }
         if is_sm && !blocking {
             continue
