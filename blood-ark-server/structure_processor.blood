@@ -161,7 +161,7 @@ pub fn PlacedStructure.has_fuel_for(s: PlacedStructure, spec: ContainerProcessor
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
-pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerProcessor, book: RecipeBook, seconds: f64, underwater: bool) -> bool {
+pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerProcessor, book: RecipeBook, mods: WorkshopModState, seconds: f64, underwater: bool) -> bool {
     if s.destroyed || seconds <= 0.0 || !std.f64.is_finite(seconds) { return false }
     s.processor.cooldown_remaining -= seconds
     if s.processor.cooldown_remaining < 0.0 { s.processor.cooldown_remaining = 0.0 }
@@ -193,8 +193,8 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
         if s.processor.fuel_remaining <= 0.0 {
             let residue = s.processor.residue
             if residue != ITEM_NONE {
-                if inv.container_can_add(spec.capacity, residue, 1u32, item_spec(residue).max_stack) {
-                    let _ = inv.add_item(residue, 1u32, -1i32)
+                if inv.container_can_add(spec.capacity, residue, 1u32, mods.effective_max_stack(residue)) {
+                    let _ = inv.add_item_modded(residue, 1u32, -1i32, mods)
                     changed = true
                 }
                 s.processor.residue = ITEM_NONE
@@ -241,7 +241,7 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
                     if !consume_container_ingredient(mut replacement, spec, ing) { ok = false; break }
                 }
                 if ok {
-                    let _ = replacement.add_item(r.kind, r.output_qty, -1i32)
+                    let _ = replacement.add_item_modded(r.kind, r.output_qty, -1i32, mods)
                     inv = move replacement
                     changed = true
                 }

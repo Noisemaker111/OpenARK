@@ -342,7 +342,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) {
         if spec.auto_activate && !was_active && srv.structures.structures[si].has_fuel_for(spec) {
             srv.refresh_inventory(.Structure { i: si }, .None)
         }
-        if srv.structures.structures[si].step_processor(spec, srv.recipes, seconds, underwater) {
+        if srv.structures.structures[si].step_processor(spec, srv.recipes, srv.workshop_mods, seconds, underwater) {
             srv.structures.rep_revision += 1u64
             // Stacks the processor just made start their timers now.
             srv.refresh_inventory(.Structure { i: si }, .None)

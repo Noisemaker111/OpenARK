@@ -22,9 +22,12 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.
    The world save folder's own `Config/LinuxServer/` (or `WindowsServer/`) `GameUserSettings.ini` and
-   `Game.ini` are read at start for difficulty and the XP, taming, harvest, dino damage, player damage and
-   spoiling (`GlobalSpoilingTimeMultiplier`) multipliers. Every other setting in them is still ignored:
-   stack size, day length, breeding, crops, food and water drain, per-level stats, engram overrides.
+   `Game.ini` are read at start for `ServerPVE` (off unless set, as stock), difficulty, day and night speed, stack size and
+   the XP, taming, harvest, dino damage, player damage and spoiling (`GlobalSpoilingTimeMultiplier`)
+   multipliers. Every other setting in them is still ignored: breeding, crops, food and water drain,
+   per-level stats, engram overrides, structure pickup.
+   The clock runs at the level's own day matinee speed (`day_clock.blood`; The Island only, on other maps
+   the time of day stands still), and the day and time load from and go into the world save.
    Missing: other maps, spawner level multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
    decomposed dinos' rows. All 113 classes in the Island's spawn tables load, the untameable ants,
    leeches and ammonites included; no stock client has seen those.

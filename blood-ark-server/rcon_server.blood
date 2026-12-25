@@ -504,6 +504,12 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
         let eq = line.find("=") catch { std.NotFound { .. } => continue }
         let key = ascii_lower_str(line[0u64..eq].clone().trim())
         let val_s = line[(eq + 1u64)..line.len()].clone().trim()
+        if key == "serverpve" {
+            let on = ascii_lower_str(val_s)
+            srv.a2s_state.is_pve = on == "true" || on == "1"
+            applied += 1u64
+            continue
+        }
         let .Some(fv_d) = rcon_parse_f64(val_s) else { continue }
         let fv = fv_d.to_f32()
         if !std.f32.is_finite(fv) || fv <= 0.0f32 {
@@ -526,6 +532,18 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
             applied += 1u64
         } else if key == "globalspoilingtimemultiplier" {
             srv.spoil_book.server = fv
+            applied += 1u64
+        } else if key == "itemstacksizemultiplier" {
+            srv.workshop_mods.stack_multiplier = fv
+            applied += 1u64
+        } else if key == "daycyclespeedscale" {
+            srv.day_clock.cycle_speed = fv
+            applied += 1u64
+        } else if key == "daytimespeedscale" {
+            srv.day_clock.day_speed = fv
+            applied += 1u64
+        } else if key == "nighttimespeedscale" {
+            srv.day_clock.night_speed = fv
             applied += 1u64
         } else if key == "difficultyoffset" {
             offset = fv

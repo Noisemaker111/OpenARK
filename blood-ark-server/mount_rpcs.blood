@@ -58,7 +58,7 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
 priv fn ArkServer.give_mount_item(mut srv: ArkServer, pi: u64, di: u64, kind: u16, qty: u32) {
     if kind == ITEM_NONE || qty == 0u32 { return }
     let dig = srv.inventories[di].inv_guid
-    let (iid, total, is_new) = srv.inventories[di].add_item(kind, qty, -1i32)
+    let (iid, total, is_new) = srv.inventories[di].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
     if !dig.is_valid() { return }
     if !is_new {
         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(dig, iid, total.to_i32()))

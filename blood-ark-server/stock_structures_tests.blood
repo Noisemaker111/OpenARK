@@ -187,15 +187,15 @@ test "cooked fuel burners load the station recipe set and process different reso
             sw.structures[0].inventory = .Some(move inv)
             assert sw.structures[0].toggle_processor(spec, false)
             let duration = recipes.recipes[ri].seconds.to_f64()
-            let _ = sw.structures[0].step_processor(spec, recipes, duration / 2.0, false)
+            let _ = sw.structures[0].step_processor(spec, recipes, WorkshopModState.empty(), duration / 2.0, false)
             let .Some(mid) = sw.structures[0].inventory else { assert false; return }
             assert mid.count_kind(ITEM_WOOD) == 0u32 && mid.count_kind(expected) == 0u32 && mid.count_kind(ingredient) == qty
             assert sw.structures[0].processor.craft_remaining == duration / 2.0
-            let _ = sw.structures[0].step_processor(spec, recipes, duration / 2.0, false)
+            let _ = sw.structures[0].step_processor(spec, recipes, WorkshopModState.empty(), duration / 2.0, false)
             let .Some(done) = sw.structures[0].inventory else { assert false; return }
             assert done.count_kind(expected) == recipes.recipes[ri].output_qty
             assert done.count_kind(ingredient) == 0u32
-            let _ = sw.structures[0].step_processor(spec, recipes, spec.fuels[1].seconds - duration + 1.0, false)
+            let _ = sw.structures[0].step_processor(spec, recipes, WorkshopModState.empty(), spec.fuels[1].seconds - duration + 1.0, false)
             let .Some(cooled) = sw.structures[0].inventory else { assert false; return }
             assert cooled.count_kind(ITEM_CHARCOAL) == 1u32
             assert !sw.structures[0].processor.active
@@ -243,13 +243,13 @@ test "cooked Cooking Pot recipe accepts filled water subclasses and returns the 
         inv.items[at].durability = water.empty_durability
         sw.structures[0].inventory = .Some(move inv)
         assert sw.structures[0].toggle_processor(spec, false)
-        let _ = sw.structures[0].step_processor(spec, recipes, duration, false)
+        let _ = sw.structures[0].step_processor(spec, recipes, WorkshopModState.empty(), duration, false)
         let .Some(unfilled) = std.mem.take(mut sw.structures[0].inventory) else { assert false; return }
         assert unfilled.count_kind(ITEM_MEDICAL_BREW) == 0u32
         let .Some(slot) = unfilled.find_by_id(id) else { assert false; return }
         unfilled.items[slot].durability = water.max_durability
         sw.structures[0].inventory = .Some(move unfilled)
-        let _ = sw.structures[0].step_processor(spec, recipes, duration, false)
+        let _ = sw.structures[0].step_processor(spec, recipes, WorkshopModState.empty(), duration, false)
         let .Some(cooked) = sw.structures[0].inventory else { assert false; return }
         assert cooked.count_kind(ITEM_MEDICAL_BREW) == 1u32
         assert cooked.count_kind(ITEM_NARCOTIC) == 0u32 && cooked.count_kind(ITEM_TINTOBERRY) == 0u32

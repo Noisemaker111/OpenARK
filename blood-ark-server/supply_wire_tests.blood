@@ -19,6 +19,14 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     assert std.f32.abs(srv.drops.rules[ri].descent_secs - 142.857f32) < 0.01f32
     assert srv.drops.rules[ri].always_relevant && srv.drops.rules[ri].wear.health(199.0f32) == 100.0f32 && std.f32.abs(srv.drops.rules[ri].wear.health(246.0f32) - 80.0f32) < 0.01f32
 
+    // The level's own day matinee: the speeds the recorded real server's clock ran at, by night and by day.
+    srv.load_day_clock(srv.dino_registry.roots.clone())
+    assert std.f32.abs(srv.day_clock.rate_at(17_418.0f32) - 28.52f32) < 0.01f32 && std.f32.abs(srv.day_clock.rate_at(23_447.0f32) - 21.96f32) < 0.01f32
+    srv.day_number = 213i32
+    srv.day_time_secs = 86_390.0f32
+    srv.step_day_clock(1.0f32)
+    assert srv.day_number == 214i32 && std.f32.abs(srv.day_time_secs - 18.52f32) < 0.02f32
+
     // Nothing before the first volume's cooked delay; crates appear once the timers run.
     assert srv.world_events.crates.is_empty()
     for _ in 0..400 { srv.step_supply_drops(1.0f32) }
@@ -103,6 +111,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     let _ = srv.checkpoint_world_atomic() catch { std.sys.IoError { .. } => { assert false; return } }
     let back = ArkServer.new("Supply reload", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
     let _ = back.load_world_from_save_file(path, 0u64, 0u64) catch { SaveError { .. } => { assert false; return } }
+    assert back.day_number == 214i32 && back.day_time_secs == srv.day_time_secs
     let kept = for c in 0..back.world_events.crates.len() {
         let found = back.world_events.crates[c].inventory.find_by_id(it.id)
         if found is .Some(at) && back.world_events.crates[c].inventory.items[at].roll == it.roll { break true }
@@ -132,7 +141,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     }
 }
 
-test "over UDP a stock client far away is given a falling crate, told it landed and told each loss of health; the owner's Game.ini slows spoiling" {
+test "over UDP a stock client far away is given a falling crate, told it landed and told each loss of health; the owner's settings files are followed" {
     provide { std.sys.Host } {
         let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
         let local = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
@@ -154,7 +163,9 @@ test "over UDP a stock client far away is given a falling crate, told it landed 
         defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
         std.sys.Fs.make_dir_all("${tmp.path()}/Config/LinuxServer")?
         std.sys.write_text("${tmp.path()}/Config/LinuxServer/Game.ini", "[/script/shootergame.shootergamemode]\nGlobalSpoilingTimeMultiplier=2.5\n")?
-        assert srv.use_saved_settings(tmp.path()) == 1u64 && srv.spoil_book.server == 2.5f32
+        std.sys.write_text("${tmp.path()}/Config/LinuxServer/GameUserSettings.ini", "[ServerSettings]\nServerPVE=True\nNightTimeSpeedScale=2.0\nItemStackSizeMultiplier=3.0\n")?
+        assert srv.use_saved_settings(tmp.path()) == 4u64 && srv.spoil_book.server == 2.5f32 && srv.a2s_state.is_pve
+        assert srv.day_clock.night_speed == 2.0f32 && srv.workshop_mods.effective_max_stack(ITEM_STONE) == item_spec(ITEM_STONE).max_stack * 3u32 && srv.workshop_mods.effective_max_stack(ITEM_BOW) == 1u32
 
         let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, std.sys.SocketAddr.V4 { ip: lo, port }, "Watcher", "76561198000000782", false)?
         let level3 = "/Game/PrimalEarth/Structures/SupplyCrate_Level03"

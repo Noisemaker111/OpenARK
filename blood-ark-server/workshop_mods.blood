@@ -656,6 +656,8 @@ pub struct WorkshopModState {
     pub mods: Vec<LoadedWorkshopMod>
     pub item_overrides: Map<u16, ModItemOverride>
     pub structure_rules: ModStructureRules
+    /// The owner's `ItemStackSizeMultiplier`.
+    pub stack_multiplier: f32
 }
 
 pub fn WorkshopModState.empty() -> WorkshopModState {
@@ -664,6 +666,7 @@ pub fn WorkshopModState.empty() -> WorkshopModState {
         mods: Vec.new<LoadedWorkshopMod>(),
         item_overrides: Map.new<u16, ModItemOverride>(),
         structure_rules: ModStructureRules.stock(),
+        stack_multiplier: 1.0f32,
     }
 }
 
@@ -916,14 +919,20 @@ pub fn WorkshopModState.load_mods_list(
     warnings
 }
 
-/// Returns effective max stack size for `kind`, honoring loaded Workshop stack mods (e.g. UltraStacks).
+/// Most of `kind` one stack holds: the mod's or the item's own size times the owner's multiplier,
+/// rounded down. An item that does not stack still does not.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetMaxItemQuantity
 pub fn WorkshopModState.effective_max_stack(state: WorkshopModState, kind: u16) -> u32 {
     if state.item_overrides.get_view(kind) is .Some(ov) {
-        if ov.max_stack > 0u32 {
-            return ov.max_stack
-        }
+        if ov.max_stack > 0u32 { return state.multiplied_stack(ov.max_stack) }
     }
-    item_spec(kind).max_stack
+    state.multiplied_stack(item_spec(kind).max_stack)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::GetMaxItemQuantity
+priv fn WorkshopModState.multiplied_stack(state: WorkshopModState, size: u32) -> u32 {
+    if size < 2u32 { return size }
+    std.num.max(std.f32.floor(size.to_f32() * state.stack_multiplier).to_u32(), 1u32)
 }
 
 /// Returns effective per-unit weight for `kind`, honoring loaded Workshop weight overrides.

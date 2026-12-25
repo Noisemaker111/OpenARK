@@ -63,6 +63,8 @@ pub struct WorldSnapshot {
     pub save_dir: str
     pub map_name: str
     pub game_time_secs: f32
+    pub day: i32
+    pub day_secs: f32
     pub actors: WorldActor.SoA
     pub gameplay: ActorGameplay.SoA
     pub inventories: Vec<ActorInventory>
@@ -439,6 +441,8 @@ pub fn capture_world_snapshot(
         save_dir: srv.save_dir.clone(),
         map_name: srv.a2s_state.map_name.clone(),
         game_time_secs: srv.world_time_secs().to_f32(),
+        day: srv.day_number,
+        day_secs: srv.day_time_secs,
         actors: clone_world_actor_soa(srv.actors),
         gameplay: clone_actor_gameplay_soa(srv.gameplay),
         inventories: move invs,
@@ -640,6 +644,7 @@ pub fn run_async_save_worker_loop(
                         mut eggs,
                     )
                     stamp_cryo_pods(mut base_save, mut patch_idx, snap.pods)
+                    stamp_day_clock(mut base_save, mut patch_idx, snap.day, snap.day_secs)
 
                     // Record newly assigned object indices both locally and in the main-thread patch
                     for i in 0..n_act {

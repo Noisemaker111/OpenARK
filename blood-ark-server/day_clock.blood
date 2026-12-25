@@ -1,0 +1,129 @@
+/// The world's clock: how fast the level's own day matinee moves it, by day and by night, at the
+/// owner's speeds, and the day and time a world save resumes from.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterGameState::GetMatineePlayRate (0x00d8f890) daytime factor
+const DAYTIME_PLAY_RATE: f32 = 0.77f32
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap Matinee_DayTime CurrentTime track, 0 to 86400
+const DAY_SECS: f32 = 86400.0f32
+
+@derive(Copy, Show)
+pub struct DayClock {
+    /// Clock seconds per real second at speed 1 by night; 0 until the level's day matinee is read.
+    pub per_second: f32
+    pub day_start: f32
+    pub day_end: f32
+    /// The owner's `DayCycleSpeedScale`, `DayTimeSpeedScale` and `NightTimeSpeedScale`.
+    pub cycle_speed: f32
+    pub day_speed: f32
+    pub night_speed: f32
+}
+
+/// @derived ShooterGameServer.pdb ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd; AShooterGameState::AShooterGameState speed scales
+pub fn DayClock.native() -> DayClock {
+    DayClock { per_second: 0.0f32, day_start: 18900.0f32, day_end: 73440.0f32, cycle_speed: 1.0f32, day_speed: 1.0f32, night_speed: 1.0f32 }
+}
+
+/// Clock seconds one real second adds at `now`.
+/// @derived ShooterGameServer.pdb AShooterGameState::GetMatineePlayRate (0x00d8f890), ADayCycleManager::IsDaytime (0x00289d40)
+pub fn DayClock.rate_at(c: DayClock, now: f32) -> f32 {
+    let by_time = if now > c.day_start && now < c.day_end { DAYTIME_PLAY_RATE * c.day_speed } else { c.night_speed }
+    c.per_second * c.cycle_speed * by_time
+}
+
+/// A new day starts when the looping matinee brings the clock back past midnight.
+/// @derived ShooterGameServer.pdb ADayCycleManager::Tick DayNumber + 1 when CurrentTime falls below LastCurrentTime
+pub fn ArkServer.step_day_clock(mut srv: ArkServer, dt: f32) {
+    srv.day_time_secs += srv.day_clock.rate_at(srv.day_time_secs) * dt
+    if srv.day_time_secs >= DAY_SECS {
+        srv.day_time_secs -= DAY_SECS
+        srv.day_number += 1i32
+    }
+}
+
+/// @derived UE4.5 FFloatProperty on a map export
+priv fn export_f32(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Option<f32> {
+    let .Some(v) = prop_named(pkg, props, name) else { return .None }
+    cooked_f32(v)
+}
+
+/// Reads the level's day matinee: the actor whose `CurrentTime` track drives the day cycle manager.
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap Matinee_DayTime PlayRate, InterpTrackFloatProp CurrentTime; DayCycleManager
+priv fn read_day_clock(path: str, mut c: DayClock) needs { std.sys.Fs } {
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    for i in 0..pkg.exports.len() {
+        let class_name = pkg.class_of(pkg.exports[i])
+        if class_name == "DayCycleManager" {
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            let length = export_f32(pkg, props, "DayTimeLengthMultiplier") ?? 1.0f32
+            c.day_start = (export_f32(pkg, props, "DayTimeStart") ?? c.day_start) / length
+            c.day_end = (export_f32(pkg, props, "DayTimeEnd") ?? c.day_end) * length
+            continue
+        }
+        if class_name != "InterpTrackFloatProp" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let .Some(.Name { v: track }) = prop_named(pkg, props, "PropertyName") else { continue }
+        if pkg.name(track) != "CurrentTime" { continue }
+        let .Some(.Struct { props: curve }) = prop_named(pkg, props, "FloatTrack") else { continue }
+        let keys = struct_rows(prop_named(pkg, curve, "Points"))
+        if keys.len() != 2u64 { continue }
+        let secs = (export_f32(pkg, keys[1], "InVal") ?? 0.0f32) - (export_f32(pkg, keys[0], "InVal") ?? 0.0f32)
+        let clock = (export_f32(pkg, keys[1], "OutVal") ?? 0.0f32) - (export_f32(pkg, keys[0], "OutVal") ?? 0.0f32)
+        // Track, group, matinee data, matinee actor.
+        let at = i
+        for _ in 0..3 {
+            let outer = pkg.exports[at].outer
+            if outer <= 0i32 { break }
+            at = (outer - 1i32).to_u64()
+        }
+        if pkg.class_of(pkg.exports[at]) != "MatineeActor" || secs <= 0.0f32 { continue }
+        let .Some(actor) = cooked_export_props(pkg, raw.view_of(), at) else { continue }
+        c.per_second = (export_f32(pkg, actor, "PlayRate") ?? 1.0f32) * clock / secs
+    }
+}
+
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap
+fn ArkServer.load_day_clock(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    srv.day_clock.per_second = 0.0f32
+    if !roots.content_root.is_empty() && srv.a2s_state.map_name == "TheIsland" {
+        read_day_clock("${roots.content_root}/Maps/TheIslandSubMaps/TheIsland.umap", mut srv.day_clock)
+    }
+    if srv.day_clock.per_second <= 0.0f32 { srv.not_1to1("day-clock", "the level's day matinee was not read: the time of day stands still") }
+}
+
+/// The saved game state's day and time.
+/// @derived ShooterGameServer.pdb AShooterGameState DayNumber, DayTime (SaveGame), the matinee restored to the same position
+pub fn ArkServer.load_day_clock_from_save(mut srv: ArkServer, save: ArkSave) {
+    for oi in 0..save.objects.len() {
+        if save.objects[oi].is_item != 0i32 { continue }
+        if ws_find_prop(save, save.objects[oi], "DayNumber", 0i32) is .Some(.Int { v: day }) && ws_read_f32(save, save.objects[oi], "DayTime", 0i32) is .Some(secs) {
+            srv.day_number = day.to_i32()
+            srv.day_time_secs = secs
+            return
+        }
+    }
+}
+
+/// Writes the day and time back to the save's game state, adding one to a world that has none.
+/// @derived ShooterGameServer.pdb AShooterGameState DayNumber, DayTime (SaveGame)
+pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, secs: f32) {
+    let found = false
+    for oi in 0..save.objects.len() {
+        if save.objects[oi].is_item != 0i32 || ws_find_prop(save, save.objects[oi], "DayNumber", 0i32) is .None { continue }
+        ws_set_i32(mut save, mut idx, oi, "DayNumber", 0i32, day)
+        ws_set_f32(mut save, mut idx, oi, "DayTime", 0i32, secs)
+        found = true
+    }
+    if found { return }
+    let class_name = ws_intern_name_idx(mut save, mut idx, "ShooterGameState")
+    let names = Vec.with_capacity<NameRef>(1u64)
+    names.push(NameRef { index: class_name.index, instance: 1i32 })
+    let oi = save.objects.len()
+    save.objects.push(SaveObject {
+        guid: Guid.zero(), class_name, is_item: 0i32, names: move names, from_data_file: 0i32, data_file_index: 0i32,
+        location: .None, properties_offset: 0i32, trailing: 0i32, properties: Vec.new<SaveProperty>(), extra: Vec.new<u8>(),
+    })
+    ws_set_i32(mut save, mut idx, oi, "DayNumber", 0i32, day)
+    ws_set_f32(mut save, mut idx, oi, "DayTime", 0i32, secs)
+}

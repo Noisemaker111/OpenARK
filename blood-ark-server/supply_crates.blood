@@ -176,7 +176,7 @@ pub fn crate_class_path(package: str) -> str {
 }
 
 /// @derived UE4.5 FStructProperty array
-priv fn struct_rows(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.PropertyList> {
+fn struct_rows(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.PropertyList> {
     let out = Vec.new<blood_ark_core.PropertyList>()
     if v is .Some(.Array { items }) {
         for i in 0..items.len() {
