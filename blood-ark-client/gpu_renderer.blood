@@ -81,6 +81,8 @@ pub struct GpuRenderer {
     pub def_blk_view: u64
     pub def_nrm_tex: u64
     pub def_nrm_view: u64
+    pub foliage_ao_tex: u64
+    pub foliage_ao_view: u64
     pub ssao_rand_tex: u64
     pub ssao_rand_view: u64
     pub lut_3d_tex: u64
@@ -225,7 +227,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         meshes: move ms, max_slot_used: 0u64, tex_pool: move tp,
         lin_samp: 0u64, clamp_samp: 0u64, near_samp: 0u64,
         def_wht_tex: 0u64, def_wht_view: 0u64, def_blk_tex: 0u64, def_blk_view: 0u64,
-        def_nrm_tex: 0u64, def_nrm_view: 0u64, ssao_rand_tex: 0u64, ssao_rand_view: 0u64,
+        def_nrm_tex: 0u64, def_nrm_view: 0u64, foliage_ao_tex: 0u64, foliage_ao_view: 0u64, ssao_rand_tex: 0u64, ssao_rand_view: 0u64,
         lut_3d_tex: 0u64, lut_3d_view: 0u64, shadow_tex: 0u64, shadow_view: 0u64,
         shadow_r32_tex: 0u64, shadow_r32_view: 0u64, mat_bgl: 0u64, def_mat_buf: 0u64, def_mat_bg: 0u64,
         ident_inst_buf: 0u64, skylight_cb0: 0u64, skylight_cb1: 0u64,
@@ -406,15 +408,26 @@ pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFf
         }
     } else if ms.slot_kind == SLOT_KIND_WORLD && ms.alpha_cutoff > 0.01f32 {
         if msk_bgl != 0u64 && r.world_h[20u64] != 0u64 && r.world_h[21u64] != 0u64 && r.world_h[22u64] != 0u64 && r.lin_samp != 0u64 {
-            let c3: Vec<f32> = [0.0f32,0.0f32,0.0f32,0.0f32, 1.0f32,1.0f32,0.0f32,0.0f32, spec,rough,0.0f32,0.0f32, 0.0f32,1.0f32,1.0f32,0.0f32]
+            // Cooked MM_Foliage_Leaves / MM_Foliage_GroundClutter_MIC (c3_near_wip.umap 46568567):
+            // cb3[0]=emissive(0), cb3[1]=UV scale(1,1), cb3[2]=(desat, world_off, world_scale, pigment_contrib),
+            // cb3[3]=(spec, rough_max, rough_min, 0), cb3[4]=(1, 1, 0, 0)
+            let c3: Vec<f32> = [
+                0.0f32, 0.0f32, 0.0f32, 0.0f32,
+                1.0f32, 1.0f32, 0.0f32, 0.0f32,
+                0.25f32, 0.0f32, 1.0f32, 1.0f32,
+                spec, rough, rough, 0.0f32,
+                1.0f32, 1.0f32, 0.0f32, 0.0f32,
+            ]
             let _ = wgpu_write_f32s(r.meshes[idx].dxbc_cb3, c3.view_of())
-            let g = std.bytes.Bytes.with_capacity(256u64)
-            wgpu_bg_push_buf(mut g, 0u32, r.world_h[20u64], 0u64, 11u64 * 16u64)
+            let fao = if r.foliage_ao_view != 0u64 { r.foliage_ao_view } else { r.def_wht_view }
+            let g = std.bytes.Bytes.with_capacity(384u64)
+            wgpu_bg_push_buf(mut g, 0u32, r.world_h[20u64], 0u64, 10u64 * 16u64)
             wgpu_bg_push_buf(mut g, 1u32, r.world_h[21u64], 0u64, 130u64 * 16u64)
             wgpu_bg_push_buf(mut g, 2u32, r.world_h[22u64], 0u64, 12u64 * 16u64)
-            wgpu_bg_push_buf(mut g, 3u32, r.meshes[idx].dxbc_cb3, 0u64, 4u64 * 16u64)
-            wgpu_bg_push_samp(mut g, 16u32, r.lin_samp); wgpu_bg_push_samp(mut g, 17u32, r.lin_samp)
+            wgpu_bg_push_buf(mut g, 3u32, r.meshes[idx].dxbc_cb3, 0u64, 5u64 * 16u64)
+            for i in 0u32..4u32 { wgpu_bg_push_samp(mut g, 16u32 + i, r.lin_samp) }
             wgpu_bg_push_view(mut g, 32u32, nv); wgpu_bg_push_view(mut g, 33u32, dsv)
+            wgpu_bg_push_view(mut g, 34u32, fao); wgpu_bg_push_view(mut g, 35u32, r.def_wht_view)
             r.meshes[idx].dxbc_bg = WgpuFfi.create_bg(msk_bgl, g.view_of())
         }
     } else if opq_bgl != 0u64 && r.world_h[16u64] != 0u64 && r.world_h[17u64] != 0u64 && r.world_h[19u64] != 0u64 && r.lin_samp != 0u64 {
@@ -475,7 +488,11 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     let (wt, wv, _wsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, wpx.view_of(), false, false)
     let (bt, bv, _bsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, bpx.view_of(), false, false)
     let (nt, nv, _nsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, npx.view_of(), false, false)
+    // MM_cheaperTreeFoliage_MIC canopy self-shadowing (TheSSAOInfluence=0.65 * TheSSAOIntensity=0.9)
+    let fpx: Vec<u8> = [10u8, 32u8, 125u8, 255u8]
+    let (ft, fv, _fsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, fpx.view_of(), false, false)
     r.def_wht_tex = wt; r.def_wht_view = wv; r.def_blk_tex = bt; r.def_blk_view = bv; r.def_nrm_tex = nt; r.def_nrm_view = nv
+    r.foliage_ao_tex = ft; r.foliage_ao_view = fv
 
     // 64x64 SSAO random rotation texture
     let rpx = Vec.filled(64u64 * 64u64 * 4u64, 0u8)

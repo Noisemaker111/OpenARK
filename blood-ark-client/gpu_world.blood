@@ -164,7 +164,7 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
 
     st.ism_vs_mod = wd_compile(c3, 47021648u64, 2112u64, "vs_ism_dxbc", true)
     let opq_ps = wd_compile(c3, 49078729u64, 3772u64, "fs_world_opq_dxbc", false)
-    let msk_ps = wd_compile(c3, 54991596u64, 4888u64, "fs_world_msk_dxbc", false)
+    let msk_ps = wd_compile(c3, 46568567u64, 5564u64, "fs_world_msk_dxbc", false)
     let fx_vs = wd_compile(dp, 95731u64, 2760u64, "vs_fx_dxbc", true)
     let fx_ps = wd_compile(dp, 119661u64, 1464u64, "fs_fx_dxbc", false)
     if st.ism_vs_mod == 0u64 || opq_ps == 0u64 || msk_ps == 0u64 { return st }
@@ -179,10 +179,10 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
     for i in 0u32..3u32 { wgpu_bgl_push_tex(mut ob, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
     st.opq_ps_bgl = WgpuFfi.create_bgl(ob.view_of())
 
-    let mb = std.bytes.Bytes.with_capacity(192u64)
+    let mb = std.bytes.Bytes.with_capacity(288u64)
     for i in 0u32..4u32 { wgpu_bgl_push_buf(mut mb, i, WGPU_STAGE_FRAGMENT) }
-    for i in 0u32..2u32 { wgpu_bgl_push_samp(mut mb, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
-    for i in 0u32..2u32 { wgpu_bgl_push_tex(mut mb, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
+    for i in 0u32..4u32 { wgpu_bgl_push_samp(mut mb, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
+    for i in 0u32..4u32 { wgpu_bgl_push_tex(mut mb, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
     st.msk_ps_bgl = WgpuFfi.create_bgl(mb.view_of())
 
     let oplay = wgpu_create_pipeline_layout_2(st.opq_ps_bgl, st.ism_vs_bgl)
@@ -236,7 +236,7 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
 
     let c10 = Vec.filled(40u64, 0.0f32); c10[39u64] = 1.0f32; let _ = wgpu_write_f32s(st.opq_cb0, c10.view_of())
     let c12 = Vec.filled(48u64, 0.0f32); c12[39u64] = 1.0f32; let _ = wgpu_write_f32s(st.opq_cb2, c12.view_of()); let _ = wgpu_write_f32s(st.msk_cb2, c12.view_of())
-    let c11 = Vec.filled(44u64, 0.0f32); c11[43u64] = 1.0f32; let _ = wgpu_write_f32s(st.msk_cb0, c11.view_of())
+    let c11 = Vec.filled(44u64, 0.0f32); c11[39u64] = 1.0f32; c11[43u64] = 1.0f32; let _ = wgpu_write_f32s(st.msk_cb0, c11.view_of())
 
     // DefaultParticle VS[10] + PS[8] FX pipelines
     if fx_vs != 0u64 && fx_ps != 0u64 {

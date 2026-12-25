@@ -341,8 +341,8 @@ pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp:
             }
         }
         rcb1[47u64 * 4u64 + 3u64] = 1.0f32
-        rcb1[114u64 * 4u64 + 0u64] = 24.0f32; rcb1[114u64 * 4u64 + 1u64] = 24.0f32
-        rcb1[114u64 * 4u64 + 2u64] = 21.0f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
+        rcb1[114u64 * 4u64 + 0u64] = 38.0f32; rcb1[114u64 * 4u64 + 1u64] = 33.0f32
+        rcb1[114u64 * 4u64 + 2u64] = 25.0f32; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
         let _ = wgpu_write_f32s(st.ibl_cb1, rcb1.view_of())
     }
 
