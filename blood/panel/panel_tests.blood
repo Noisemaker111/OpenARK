@@ -1102,8 +1102,7 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     let saved = std.sys.Fs.read_text("/srv/ark/panel.json")?
                     assert saved.contains("TamingSpeedMultiplier") && saved.contains("15.0") && saved.contains("731604991")
                     let kv = std.sys.Fs.read_text("/srv/ark/maps/TheIsland/live-settings.kv")?
-                    assert kv.contains("XPMultiplier=3.0")
-                    assert kv.contains("TamingSpeedMultiplier=15.0")
+                    assert kv.contains("XPMultiplier=3.0") && kv.contains("TamingSpeedMultiplier=15.0")
                     assert kv.contains("PerLevelStatsMultiplier_Player[7]=3.0")
                     assert !kv.contains("serverPVE=")
                     assert kv.contains("OpenARKHiddenEngrams=") && kv.contains("EngramEntry_Bola_C")
@@ -1121,15 +1120,16 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     assert vstr(one.body, "cluster") == .Some("4")
                     let history = send(server, .Get, "/api/settings/history?limit=5", "helper-tok", "")
                     assert history.status == 200u16 && vitems(vget(history.body, "entries")).len() == 2u64
-                    let undone = send(server, .Post, "/api/settings/undo", "friend-tok", "{}")
-                    assert undone.status == 200u16
+                    assert send(server, .Post, "/api/settings/undo", "friend-tok", "{}").status == 200u16
                     assert vstr(send(server, .Post, "/api/v1/settings/get", "helper-tok", "{\"name\":\"XPMultiplier\"}").body, "cluster") == .Some("3.0")
                     assert send(server, .Post, "/api/v1/settings/set", "helper-tok", "{\"name\":\"XPMultiplier\",\"value\":\"9\"}").status == 403u16
                     assert send(server, .Post, "/api/v1/settings/set", "bearer", "{\"name\":\"NoSuchSetting\",\"value\":\"9\"}").status == 400u16
+                    // A per-map value lands inside a single-quoted shell word too: it obeys the same limits
+                    assert send(server, .Put, "/api/settings", "bearer", "{\"map_settings\":{\"TheIsland\":{\"GameUserSettings.ini|ServerSettings|XPMultiplier\":\"x'; touch /tmp/p; '\"}}}").status == 400u16
+                    assert !std.sys.Fs.read_text("/srv/ark/panel.json")?.contains("touch /tmp/p")
 
                     // 4. Mods add/remove/status
-                    let add = send(server, .Post, "/api/v1/mods/add", "bearer", "{\"id\":\"1428596566\"}")
-                    assert add.status == 200u16
+                    assert send(server, .Post, "/api/v1/mods/add", "bearer", "{\"id\":\"1428596566\"}").status == 200u16
                     let status1 = send(server, .Get, "/api/mods/status", "bearer", "")
                     assert vitems(vget(status1.body, "always_ours_violations")).len() == 1u64
                     assert send(server, .Post, "/api/v1/mods/remove", "bearer", "{\"id\":\"1428596566\"}").status == 200u16

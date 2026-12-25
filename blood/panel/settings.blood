@@ -207,11 +207,19 @@ priv fn check_cluster(c: Cluster) fails { CmdFail } {
     if has_any(cl_game_str(c, "extra_args"), "\"'\\$`;&|<>*?[()") {
         fail bad("Extra switches can only be plain -Words")
     }
-    let settings = cl_settings(c)
-    let keys = vkeys(settings)
-    for i in 0u64..keys.len() {
-        if has_any(vstr(settings, keys[i]) ?? "", "?'\\") {
-            fail bad("${setting_name_of(keys[i])}: can't contain ? ' \\ or line breaks")
+    // Cluster-wide and per-map values land in the same single-quoted map URL and ini lines.
+    let scopes: Vec<std.json.Value> = [cl_settings(c)]
+    let per_map = cl_map_settings(c)
+    let map_names = vkeys(per_map)
+    for i in 0u64..map_names.len() {
+        scopes.push(vget(per_map, map_names[i]))
+    }
+    for s in 0u64..scopes.len() {
+        let keys = vkeys(scopes[s])
+        for i in 0u64..keys.len() {
+            if has_any(vstr(scopes[s], keys[i]) ?? "", "?'\\") {
+                fail bad("${setting_name_of(keys[i])}: can't contain ? ' \\ or line breaks")
+            }
         }
     }
     let ids = cl_mods(c)
