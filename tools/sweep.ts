@@ -495,48 +495,8 @@ console.log(JSON.stringify({ ok: true, changed: input.diffs.length, mapsConfirme
   return { ms, changed: parsed.changed, mapsConfirmed: parsed.mapsConfirmed };
 }
 
-async function applyServerLibsSweep(opts: {
-  libsDir: string;
-  arkfixSha: string;
-  livemodsSha: string;
-  live: LiveSnapshot;
-  canaryMap?: string;
-  canaryWatchS: number;
-  gitSha: string;
-}): Promise<{
-  canaryMs: number;
-  waveMs: number;
-  binSyncMs: number;
-  canaryMap: string;
-  mapsUpdated: string[];
-}> {
-  const running = opts.live.maps.filter((m) => m.running);
-  for (const m of running) {
-    if (m.players.length > 0 && !m.arkfix.hot_swap) {
-      throw new Error(
-        `REFUSED: ${m.map} has ${m.players.length} player(s) online and does not support in-place hot-swap; shipping never handovers populated maps`,
-      );
-    }
-  }
-  const canary =
-    (opts.canaryMap ? running.find((m) => m.map === opts.canaryMap) : null) ??
-    running.find((m) => m.players.length === 0) ??
-    running[0];
-  if (!canary) throw new Error("no running maps found for server sweep");
-
-  const others = running.filter((m) => m.map !== canary.map).map((m) => m.map);
-  const input = JSON.stringify({
-    libsDir: opts.libsDir,
-    arkfixSha: opts.arkfixSha,
-    livemodsSha: opts.livemodsSha,
-    canary: canary.map,
-    others,
-    canaryWatchS: opts.canaryWatchS,
-    gitSha: opts.gitSha,
-  });
-
-  // Event-driven in-place swap on VPS using Linux inotify (`fs.watch`), zero polling loops!
-  const script = `node -e '
+/** Runs on the box: canary, then the other maps; any failure restores `gate/good/`. */
+export const SERVER_SWAP_SCRIPT = `node -e '
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const cfg = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -609,9 +569,13 @@ async function swapOne(map, touched) {
   const pid = Number(fs.readFileSync(dir + "/child.pid", "utf8").trim());
   if (!pid || !fs.existsSync("/proc/" + pid)) throw new Error(map + ": process not running");
   const goodDir = "/srv/ark/gate/good/" + map;
-  fs.mkdirSync(goodDir, { recursive: true });
-  if (fs.existsSync(dir + "/libarkfix.so")) atomicCopy(dir + "/libarkfix.so", goodDir + "/libarkfix.so");
-  if (fs.existsSync(dir + "/liblivemods.so")) atomicCopy(dir + "/liblivemods.so", goodDir + "/liblivemods.so");
+  // Record the pair only when this sweep replaces one of them: a map already on the target
+  // build must not turn that build into its own rollback copy.
+  if (sha(dir + "/libarkfix.so") !== cfg.arkfixSha || sha(dir + "/liblivemods.so") !== cfg.livemodsSha) {
+    fs.mkdirSync(goodDir, { recursive: true });
+    if (fs.existsSync(dir + "/libarkfix.so")) atomicCopy(dir + "/libarkfix.so", goodDir + "/libarkfix.so");
+    if (fs.existsSync(dir + "/liblivemods.so")) atomicCopy(dir + "/liblivemods.so", goodDir + "/liblivemods.so");
+  }
 
   const afBefore = readJson(dir + "/arkfix-loaded.json");
   const lmBefore = readJson(dir + "/livemods-loaded.json");
@@ -692,7 +656,48 @@ function rollbackMaps(maps) {
   }
 })();
 '`;
-  const r = await sshRun(script, { capture: true, input });
+
+async function applyServerLibsSweep(opts: {
+  libsDir: string;
+  arkfixSha: string;
+  livemodsSha: string;
+  live: LiveSnapshot;
+  canaryMap?: string;
+  canaryWatchS: number;
+  gitSha: string;
+}): Promise<{
+  canaryMs: number;
+  waveMs: number;
+  binSyncMs: number;
+  canaryMap: string;
+  mapsUpdated: string[];
+}> {
+  const running = opts.live.maps.filter((m) => m.running);
+  for (const m of running) {
+    if (m.players.length > 0 && !m.arkfix.hot_swap) {
+      throw new Error(
+        `REFUSED: ${m.map} has ${m.players.length} player(s) online and does not support in-place hot-swap; shipping never handovers populated maps`,
+      );
+    }
+  }
+  const canary =
+    (opts.canaryMap ? running.find((m) => m.map === opts.canaryMap) : null) ??
+    running.find((m) => m.players.length === 0) ??
+    running[0];
+  if (!canary) throw new Error("no running maps found for server sweep");
+
+  const others = running.filter((m) => m.map !== canary.map).map((m) => m.map);
+  const input = JSON.stringify({
+    libsDir: opts.libsDir,
+    arkfixSha: opts.arkfixSha,
+    livemodsSha: opts.livemodsSha,
+    canary: canary.map,
+    others,
+    canaryWatchS: opts.canaryWatchS,
+    gitSha: opts.gitSha,
+  });
+
+  const r = await sshRun(SERVER_SWAP_SCRIPT, { capture: true, input });
   let parsed: Record<string, unknown> | null = null;
   try {
     parsed = JSON.parse(String(r.stdout).trim()) as Record<string, unknown>;

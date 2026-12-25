@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   allocateNextClientVersion,
   checkAudienceGate,
   detectNonLiveGaps,
   diffWantedSettings,
   formatSweepReceipt,
+  SERVER_SWAP_SCRIPT,
 } from "./sweep.ts";
 import {
   PLAYER_FEEL_LIMITS,
@@ -205,5 +210,45 @@ describe("sweep safety gates & planners", () => {
     });
     expect(txt).toContain("PASS (WITHIN 30s BUDGET)");
     expect(txt).toContain("9.20s / 30s");
+  });
+});
+
+describe("server swap script (runs on the box)", () => {
+  test("a second sweep of the same build keeps the known-good libraries", () => {
+    const root = mkdtempSync(join(tmpdir(), "sweep-good-")).replaceAll("\\", "/");
+    try {
+      const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+      const dir = `${root}/maps/TheIsland`;
+      for (const d of [dir, `${root}/bin`, `${root}/releases`, `${root}/gate`, `${root}/staged`, `${root}/proc/42`]) mkdirSync(d, { recursive: true });
+      writeFileSync(`${dir}/child.pid`, "42");
+      // The live script, pointed at a made-up box.
+      const js = SERVER_SWAP_SCRIPT.slice("node -e '".length, -1).replaceAll("/srv/ark", root).replaceAll('"/proc/"', JSON.stringify(`${root}/proc/`));
+      const sweep = (running: [string, string], target: [string, string]) => {
+        writeFileSync(`${dir}/libarkfix.so`, running[0]);
+        writeFileSync(`${dir}/liblivemods.so`, running[1]);
+        writeFileSync(`${root}/staged/libarkfix.so`, target[0]);
+        writeFileSync(`${root}/staged/liblivemods.so`, target[1]);
+        // The map's own load receipts, as they stand once it has taken the target build.
+        writeFileSync(`${dir}/arkfix-loaded.json`, JSON.stringify({ ok: true, pid: 42, sha256: sha(target[0]) }));
+        writeFileSync(`${dir}/livemods-loaded.json`, JSON.stringify({ ok: true, pid: 42, sha256: sha(target[1]) }));
+        const input = JSON.stringify({ libsDir: `${root}/staged`, arkfixSha: sha(target[0]), livemodsSha: sha(target[1]), canary: "TheIsland", others: [], canaryWatchS: 0, gitSha: "test" });
+        const r = Bun.spawnSync([process.execPath, "-e", js], { stdin: Buffer.from(input) });
+        expect(r.stderr.toString()).toBe("");
+        expect(r.exitCode).toBe(0);
+      };
+      const good = () => ["libarkfix.so", "liblivemods.so"].map((f) => readFileSync(`${root}/gate/good/TheIsland/${f}`, "utf8"));
+
+      // First sweep to build B: the pair that ran before it is the known-good one.
+      sweep(["af-A", "lm-A"], ["af-B", "lm-B"]);
+      expect(good()).toEqual(["af-A", "lm-A"]);
+      // Again with the maps already on build B: nothing to swap, so nothing to re-record.
+      sweep(["af-B", "lm-B"], ["af-B", "lm-B"]);
+      expect(good()).toEqual(["af-A", "lm-A"]);
+      // A build that changes one library records the whole pair that ran before it.
+      sweep(["af-B", "lm-B"], ["af-B", "lm-C"]);
+      expect(good()).toEqual(["af-B", "lm-B"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
