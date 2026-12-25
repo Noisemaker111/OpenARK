@@ -122,7 +122,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     // 1. Opaque ISM shadow depth pipeline (fragment = NULL)
     let idesc = std.bytes.Bytes.with_capacity(320u64)
     wgpu_rpipe_push_hdr(mut idesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
-        true, WGPU_FMT_DEPTH32_FLOAT, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 2u32, 0u32, false)
+        true, WGPU_FMT_DEPTH16_UNORM, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 2u32, 0u32, false)
     idesc.push_u32_le(80u32); idesc.push_u32_le(WGPU_STEP_VERTEX); idesc.push_u32_le(5u32)
     for loc in 0u32..5u32 { idesc.push_u32_le(WGPU_VTX_FLOAT32X4); idesc.push_u32_le(loc * 16u32); idesc.push_u32_le(loc) }
     idesc.push_u32_le(64u32); idesc.push_u32_le(WGPU_STEP_INSTANCE); idesc.push_u32_le(7u32)
@@ -134,7 +134,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     // 2. Landscape shadow depth pipeline (fragment = NULL)
     let ldesc = std.bytes.Bytes.with_capacity(200u64)
     wgpu_rpipe_push_hdr(mut ldesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
-        true, WGPU_FMT_DEPTH32_FLOAT, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 1u32, 0u32, false)
+        true, WGPU_FMT_DEPTH16_UNORM, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 1u32, 0u32, false)
     ldesc.push_u32_le(64u32); ldesc.push_u32_le(WGPU_STEP_VERTEX); ldesc.push_u32_le(5u32)
     ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(0u32); ldesc.push_u32_le(0u32)
     ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(12u32); ldesc.push_u32_le(1u32)
@@ -185,7 +185,7 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
 
         let mdesc = std.bytes.Bytes.with_capacity(320u64)
         wgpu_rpipe_push_hdr(mut mdesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
-            true, WGPU_FMT_DEPTH32_FLOAT, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 2u32, 1u32, true)
+            true, WGPU_FMT_DEPTH16_UNORM, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 2u32, 1u32, true)
         mdesc.push_u32_le(80u32); mdesc.push_u32_le(WGPU_STEP_VERTEX); mdesc.push_u32_le(5u32)
         for loc in 0u32..5u32 { mdesc.push_u32_le(WGPU_VTX_FLOAT32X4); mdesc.push_u32_le(loc * 16u32); mdesc.push_u32_le(loc) }
         mdesc.push_u32_le(64u32); mdesc.push_u32_le(WGPU_STEP_INSTANCE); mdesc.push_u32_le(3u32)

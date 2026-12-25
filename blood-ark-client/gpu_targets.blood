@@ -12,6 +12,7 @@ pub struct GpuTargets {
     pub color_view: u64
     pub depth_tex: u64
     pub depth_view: u64
+    pub depth_sample_view: u64
     pub gbuf_nrm_tex: u64
     pub gbuf_nrm_view: u64
     pub gbuf_alb_tex: u64
@@ -26,6 +27,7 @@ pub struct GpuTargets {
     pub gbuf_e_view: u64
     pub vm_depth_tex: u64
     pub vm_depth_view: u64
+    pub vm_depth_sample_view: u64
     pub hdr_sky_tex: u64
     pub hdr_sky_view: u64
     pub light_atten_tex: u64
@@ -40,6 +42,8 @@ pub struct GpuTargets {
     pub rough_view: u64
     pub hzb_tex: u64
     pub hzb_view: u64
+    pub hdr_post_tex: u64
+    pub hdr_post_view: u64
     pub half_scene_tex: u64
     pub half_scene_view: u64
     pub half_scene_ds_cb: u64
@@ -69,14 +73,14 @@ pub struct GpuTargets {
 pub fn gpu_targets_empty() -> GpuTargets {
     GpuTargets {
         width: 0u32, height: 0u32,
-        color_tex: 0u64, color_view: 0u64, depth_tex: 0u64, depth_view: 0u64,
+        color_tex: 0u64, color_view: 0u64, depth_tex: 0u64, depth_view: 0u64, depth_sample_view: 0u64,
         gbuf_nrm_tex: 0u64, gbuf_nrm_view: 0u64, gbuf_alb_tex: 0u64, gbuf_alb_view: 0u64,
         gbuf_msk_tex: 0u64, gbuf_msk_view: 0u64, gbuf_dir_tex: 0u64, gbuf_dir_view: 0u64,
         gbuf_depth_tex: 0u64, gbuf_depth_view: 0u64, gbuf_e_tex: 0u64, gbuf_e_view: 0u64,
-        vm_depth_tex: 0u64, vm_depth_view: 0u64, hdr_sky_tex: 0u64, hdr_sky_view: 0u64,
+        vm_depth_tex: 0u64, vm_depth_view: 0u64, vm_depth_sample_view: 0u64, hdr_sky_tex: 0u64, hdr_sky_view: 0u64,
         light_atten_tex: 0u64, light_atten_view: 0u64, tonemap_tex: 0u64, tonemap_view: 0u64,
         ssao_setup_tex: 0u64, ssao_setup_view: 0u64, ssao_tex: 0u64, ssao_view: 0u64,
-        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64,
+        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64, hdr_post_tex: 0u64, hdr_post_view: 0u64,
         half_scene_tex: 0u64, half_scene_view: 0u64, half_scene_ds_cb: 0u64, half_scene_ds_bg: 0u64,
         readback_buf: 0u64, readback_size: 0u64,
         shadow_proj_bg0: 0u64, shadow_proj_bg1: 0u64, shadow_proj_bg2: 0u64,
@@ -107,14 +111,14 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.half_scene_view = gt_rel(t.half_scene_view); t.half_scene_tex = gt_rel(t.half_scene_tex)
     t.readback_buf = gt_rel(t.readback_buf); t.readback_size = 0u64
     t.color_view = gt_rel(t.color_view); t.color_tex = gt_rel(t.color_tex)
-    t.depth_view = gt_rel(t.depth_view); t.depth_tex = gt_rel(t.depth_tex)
+    t.depth_sample_view = gt_rel(t.depth_sample_view); t.depth_view = gt_rel(t.depth_view); t.depth_tex = gt_rel(t.depth_tex)
     t.gbuf_nrm_view = gt_rel(t.gbuf_nrm_view); t.gbuf_nrm_tex = gt_rel(t.gbuf_nrm_tex)
     t.gbuf_alb_view = gt_rel(t.gbuf_alb_view); t.gbuf_alb_tex = gt_rel(t.gbuf_alb_tex)
     t.gbuf_msk_view = gt_rel(t.gbuf_msk_view); t.gbuf_msk_tex = gt_rel(t.gbuf_msk_tex)
     t.gbuf_dir_view = gt_rel(t.gbuf_dir_view); t.gbuf_dir_tex = gt_rel(t.gbuf_dir_tex)
     t.gbuf_depth_view = gt_rel(t.gbuf_depth_view); t.gbuf_depth_tex = gt_rel(t.gbuf_depth_tex)
     t.gbuf_e_view = gt_rel(t.gbuf_e_view); t.gbuf_e_tex = gt_rel(t.gbuf_e_tex)
-    t.vm_depth_view = gt_rel(t.vm_depth_view); t.vm_depth_tex = gt_rel(t.vm_depth_tex)
+    t.vm_depth_sample_view = gt_rel(t.vm_depth_sample_view); t.vm_depth_view = gt_rel(t.vm_depth_view); t.vm_depth_tex = gt_rel(t.vm_depth_tex)
     t.hdr_sky_view = gt_rel(t.hdr_sky_view); t.hdr_sky_tex = gt_rel(t.hdr_sky_tex)
     t.light_atten_view = gt_rel(t.light_atten_view); t.light_atten_tex = gt_rel(t.light_atten_tex)
     t.tonemap_view = gt_rel(t.tonemap_view); t.tonemap_tex = gt_rel(t.tonemap_tex)
@@ -122,6 +126,7 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.ssao_view = gt_rel(t.ssao_view); t.ssao_tex = gt_rel(t.ssao_tex)
     t.rough_view = gt_rel(t.rough_view); t.rough_tex = gt_rel(t.rough_tex)
     t.hzb_view = gt_rel(t.hzb_view); t.hzb_tex = gt_rel(t.hzb_tex)
+    t.hdr_post_view = gt_rel(t.hdr_post_view); t.hdr_post_tex = gt_rel(t.hdr_post_tex)
 }
 
 /// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
@@ -140,15 +145,17 @@ pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuF
     let rtb = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING
     let (ct, cv) = gt_mk_rt(w, h, WGPU_FMT_BGRA8_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_COPY_SRC)
     t.color_tex = ct; t.color_view = cv
-    let (dt, dv) = gt_mk_rt(w, h, WGPU_FMT_DEPTH24_PLUS, rtb)
+    let (dt, dv) = gt_mk_rt(w, h, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, rtb)
     t.depth_tex = dt; t.depth_view = dv
-    let (nt, nv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb); t.gbuf_nrm_tex = nt; t.gbuf_nrm_view = nv
+    t.depth_sample_view = if dt != 0u64 { WgpuFfi.create_view(dt, 0u32, WGPU_VDIM_2D, 0u32, 1u32, 0u32, 1u32, WGPU_ASPECT_DEPTH_ONLY) } else { 0u64 }
+    let (nt, nv) = gt_mk_rt(w, h, WGPU_FMT_RGB10A2_UNORM, rtb); t.gbuf_nrm_tex = nt; t.gbuf_nrm_view = nv
     let (at, av) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.gbuf_alb_tex = at; t.gbuf_alb_view = av
     let (mt, mv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.gbuf_msk_tex = mt; t.gbuf_msk_view = mv
     let (drt, drv) = gt_mk_rt(w, h, WGPU_FMT_RGBA16_FLOAT, rtb | WGPU_TEX_COPY_SRC); t.gbuf_dir_tex = drt; t.gbuf_dir_view = drv
     let (gdt, gdv) = gt_mk_rt(w, h, WGPU_FMT_R32_FLOAT, rtb);  t.gbuf_depth_tex = gdt; t.gbuf_depth_view = gdv
     let (get, gev) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb); t.gbuf_e_tex = get; t.gbuf_e_view = gev
-    let (vt, vv) = gt_mk_rt(w, h, WGPU_FMT_DEPTH24_PLUS, rtb); t.vm_depth_tex = vt; t.vm_depth_view = vv
+    let (vt, vv) = gt_mk_rt(w, h, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, rtb); t.vm_depth_tex = vt; t.vm_depth_view = vv
+    t.vm_depth_sample_view = if vt != 0u64 { WgpuFfi.create_view(vt, 0u32, WGPU_VDIM_2D, 0u32, 1u32, 0u32, 1u32, WGPU_ASPECT_DEPTH_ONLY) } else { 0u64 }
     let (ht, hv) = gt_mk_rt(w, h, WGPU_FMT_RGBA16_FLOAT, rtb | WGPU_TEX_COPY_DST); t.hdr_sky_tex = ht; t.hdr_sky_view = hv
     let (lt, lv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.light_atten_tex = lt; t.light_atten_view = lv
     let (tt, tv) = gt_mk_rt(w, h, WGPU_FMT_BGRA8_UNORM, rtb);  t.tonemap_tex = tt; t.tonemap_view = tv
@@ -163,7 +170,8 @@ pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuF
         let _ = wgpu_write_f32s(t.half_scene_ds_cb, ds0.view_of())
     }
     let (rt, rv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);    t.rough_tex = rt; t.rough_view = rv
-    let (zt, zv) = gt_mk_rt(w, h, WGPU_FMT_R32_FLOAT, rtb);      t.hzb_tex = zt; t.hzb_view = zv
+    let (zt, zv) = gt_mk_rt(w, h, WGPU_FMT_R16_FLOAT, rtb);      t.hzb_tex = zt; t.hzb_view = zv
+    let (hpt, hpv) = gt_mk_rt(hw, hh, WGPU_FMT_RG11B10_UFLOAT, rtb); t.hdr_post_tex = hpt; t.hdr_post_view = hpv
     let bpr = ((w * 4u32) + 255u32) & 0xFFFFFF00u32
     t.readback_size = bpr.to_u64() * h.to_u64()
     t.readback_buf = WgpuFfi.create_buffer(t.readback_size, WGPU_BUF_COPY_DST | WGPU_BUF_MAP_READ)

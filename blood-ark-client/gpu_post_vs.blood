@@ -363,7 +363,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         p_h[37u64] = bgl; p_h[38u64] = pv_make_fs_pipe(pl, st.vs_shader, "vs_tm_dxbc", tonemap_ps, "fs_tm_dxbc", 32u32, 2u32, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
         let pd = std.bytes.Bytes.with_capacity(180u64)
         wgpu_rpipe_push_hdr(mut pd, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
-            true, WGPU_FMT_DEPTH24_PLUS, false, WGPU_CMP_GREATER, 0i32, 0.0f32, 1u32, 1u32, true)
+            true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, false, WGPU_CMP_GREATER, 0i32, 0.0f32, 1u32, 1u32, true)
         pd.push_u32_le(32u32); pd.push_u32_le(WGPU_STEP_VERTEX); pd.push_u32_le(2u32)
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(0u32); pd.push_u32_le(0u32)
         pd.push_u32_le(WGPU_VTX_FLOAT32X4); pd.push_u32_le(16u32); pd.push_u32_le(1u32)

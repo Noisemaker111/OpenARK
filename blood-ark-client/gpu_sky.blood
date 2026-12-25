@@ -301,14 +301,15 @@ pub fn gpu_sky_init() -> GpuSkyState needs { std.sys.Env, std.sys.Fs, WgpuFfi, A
 
     let desc = std.bytes.Bytes.with_capacity(512u64)
     wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
-        true, WGPU_FMT_DEPTH24_PLUS, false, WGPU_CMP_LESS_EQUAL, 0i32, 0.0f32, 1u32, 6u32, true)
+        true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, false, WGPU_CMP_LESS_EQUAL, 0i32, 0.0f32, 1u32, 6u32, true)
     desc.push_u32_le(80u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(5u32)
     for a in 0u32..5u32 {
         desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(a * 16u32); desc.push_u32_le(a)
     }
     wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true,
         WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
-    for _ in 1u32..6u32 {
+    wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGB10A2_UNORM, WGPU_WRITE_NONE, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    for _ in 2u32..6u32 {
         wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_NONE, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     }
     let vs_ep = std.bytes.of_str("vs_sky_dxbc")

@@ -26,7 +26,7 @@ priv fn ge_begin_c1(enc: u64, mut b: std.bytes.Bytes, view: u64, load: u32, cr: 
 /// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
 priv fn ge_begin_6mrt(enc: u64, mut r: GpuRenderer, dview: u64, clear_color: bool, clear_depth: bool) -> u64 needs { WgpuFfi } {
     r.scratch_rp.clear()
-    r.scratch_rp.push_u32_le(6u32); r.scratch_rp.push_u32_le(1u32)
+    r.scratch_rp.push_u32_le(6u32); r.scratch_rp.push_u32_le(2u32)
     let lo = if clear_color { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD }
     ge_push_ca(mut r.scratch_rp, r.targets.gbuf_dir_view, lo, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
     ge_push_ca(mut r.scratch_rp, r.targets.gbuf_nrm_view, lo, 0.5f32, 1.0f32, 0.5f32, 1.0f32)
@@ -117,7 +117,7 @@ priv fn ge_encode_fx(enc: u64, mut r: GpuRenderer, is_vm: bool, mut fs: FrameRen
     let dview = if is_vm && r.targets.vm_depth_view != 0u64 { r.targets.vm_depth_view } else { r.targets.depth_view }
     if dview == 0u64 { return }
     r.scratch_rp.clear()
-    r.scratch_rp.push_u32_le(1u32); r.scratch_rp.push_u32_le(1u32)
+    r.scratch_rp.push_u32_le(1u32); r.scratch_rp.push_u32_le(2u32)
     ge_push_ca(mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
     ge_push_da(mut r.scratch_rp, dview, WGPU_LOAD_LOAD, 1.0f32)
     let rp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
@@ -309,8 +309,9 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
         ge_sort_slots_f2b(mut msk_s, mut msk_d)
         let fmts = std.bytes.Bytes.with_capacity(24u64)
         fmts.push_u32_le(WGPU_FMT_RGBA16_FLOAT)
-        for _ in 1u32..6u32 { fmts.push_u32_le(WGPU_FMT_RGBA8_UNORM) }
-        let rb = WgpuFfi.begin_render_bundle(fmts.view_of(), WGPU_FMT_DEPTH24_PLUS)
+        fmts.push_u32_le(WGPU_FMT_RGB10A2_UNORM)
+        for _ in 2u32..6u32 { fmts.push_u32_le(WGPU_FMT_RGBA8_UNORM) }
+        let rb = WgpuFfi.begin_render_bundle(fmts.view_of(), WGPU_FMT_DEPTH32_FLOAT_STENCIL8)
         let b_draws = 0u32; let b_insts = 0u64; let b_tris = 0u64
         let opq_p = r.world_h[6u64]; let msk_p = r.world_h[7u64]; let vs_bg = r.world_h[14u64]
         if rb != 0u64 {
@@ -414,7 +415,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
         if r.sh_bnd[ci] == 0u64 || r.sh_bnd_hash[ci] != sh_h {
             if r.sh_bnd[ci] != 0u64 { let _ = WgpuFfi.release(r.sh_bnd[ci]); r.sh_bnd[ci] = 0u64 }
             if r.sh_msk_bnd[ci] != 0u64 { let _ = WgpuFfi.release(r.sh_msk_bnd[ci]); r.sh_msk_bnd[ci] = 0u64 }
-            let rb = WgpuFfi.begin_render_bundle(empty_fmts.view_of(), WGPU_FMT_DEPTH32_FLOAT)
+            let rb = WgpuFfi.begin_render_bundle(empty_fmts.view_of(), WGPU_FMT_DEPTH16_UNORM)
             let dc = 0u32; let lnd_s = Vec.new<u64>(); let msk_s = Vec.new<u64>()
             let cf = r.cached_c_frusts[ci]
             if rb != 0u64 {
@@ -455,7 +456,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
             r.sh_bnd_hash[ci] = sh_h; r.sh_bnd_draws[ci] = dc
             let mdc = 0u32
             if !msk_s.is_empty() && msk_p != 0u64 && msk_cb_bg != 0u64 && msk_vs_bg != 0u64 {
-                let mrb = WgpuFfi.begin_render_bundle(r32_fmt.view_of(), WGPU_FMT_DEPTH32_FLOAT)
+                let mrb = WgpuFfi.begin_render_bundle(r32_fmt.view_of(), WGPU_FMT_DEPTH16_UNORM)
                 if mrb != 0u64 {
                     WgpuFfi.rb_set_pipeline(mrb, msk_p); WgpuFfi.rb_set_bg(mrb, 1u32, msk_vs_bg); WgpuFfi.rb_set_bg(mrb, 2u32, msk_cb_bg)
                     for k in 0u64..msk_s.len() {
@@ -755,7 +756,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
             let eye_pv = gr_eye_vs_bg(r, false)
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], psl_bg, eye_pv, vbo)
             r.scratch_rp.clear()
-            r.scratch_rp.push_u32_le(1u32); r.scratch_rp.push_u32_le(1u32)
+            r.scratch_rp.push_u32_le(1u32); r.scratch_rp.push_u32_le(2u32)
             ge_push_ca(mut r.scratch_rp, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
             ge_push_da(mut r.scratch_rp, r.targets.depth_view, WGPU_LOAD_LOAD, 1.0f32)
             let ptp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())

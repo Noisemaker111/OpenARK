@@ -290,11 +290,12 @@ pub fn gpu_land_init() -> GpuLandState needs { std.sys.Env, std.sys.Fs, WgpuFfi,
 
     let desc = std.bytes.Bytes.with_capacity(400u64)
     wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
-        true, WGPU_FMT_DEPTH24_PLUS, true, WGPU_CMP_LESS, 0i32, 0.0f32, 1u32, 6u32, true)
+        true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, true, WGPU_CMP_LESS, 0i32, 0.0f32, 1u32, 6u32, true)
     desc.push_u32_le(96u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(6u32)
     for loc in 0u32..6u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(loc * 16u32); desc.push_u32_le(loc) }
     wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-    for _ in 1u32..6u32 { wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
+    wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGB10A2_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    for _ in 2u32..6u32 { wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
     let ve = std.bytes.of_str("vs_land_dxbc"); let fe = std.bytes.of_str("fs_land_dxbc")
     st.pipeline = WgpuFfi.create_render_pipeline(st.pipe_layout, st.vs_mod, ve.view_of(), st.ps_mod, fe.view_of(), desc.view_of())
 

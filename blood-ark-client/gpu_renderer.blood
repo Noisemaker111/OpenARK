@@ -471,8 +471,8 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     wgpu_bgl_push_buf(mut mb, 3u32, WGPU_STAGE_VERTEX | WGPU_STAGE_FRAGMENT)
     r.mat_bgl = WgpuFfi.create_bgl(mb.view_of())
 
-    // Stock ARK BaseScalability.ini [ShadowQuality@2]: r.Shadow.MaxResolution=1024
-    r.shadow_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    // Stock ARK shadow depth target: DXGI_FORMAT_R16_TYPELESS -> Depth16Unorm
+    r.shadow_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH16_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_view = WgpuFfi.create_view(r.shadow_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     r.shadow_r32_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_r32_view = WgpuFfi.create_view(r.shadow_r32_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
@@ -963,7 +963,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             b.push_u64_le(r.sky_clouds_view); b.push_u64_le(r.near_samp); b.push_u64_le(r.clamp_samp)
             b.push_u64_le(r.targets.gbuf_nrm_view); b.push_u64_le(r.targets.gbuf_msk_view); b.push_u64_le(r.targets.gbuf_alb_view)
             b.push_u64_le(r.targets.rough_view); b.push_u64_le(r.targets.gbuf_depth_view); b.push_u64_le(r.targets.hzb_view)
-            b.push_u64_le(r.targets.depth_view); b.push_u64_le(r.targets.vm_depth_view)
+            b.push_u64_le(r.targets.depth_sample_view); b.push_u64_le(r.targets.vm_depth_sample_view)
             b.push_u64_le(r.pvs_h[7u64]); b.push_u64_le(r.pvs_h[12u64]); b.push_u64_le(r.pvs_h[6u64]); b.push_u64_le(r.pvs_h[11u64]); b.push_u64_le(r.pvs_h[5u64])
             b.push_u64_le(oc_nrm); b.push_u64_le(r.wat_noise_view); b.push_u64_le(r.targets.hdr_sky_view)
             b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
