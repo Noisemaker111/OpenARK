@@ -414,6 +414,23 @@ pub fn ArkServer.use_dynamic_config(mut srv: ArkServer, path: str) -> u64 needs 
     match text { .Some(t) => apply_dynamic_config_ini(mut srv, t), .None => 0u64 }
 }
 
+/// Stock `GFI` takes any part of a class name, so `gfi StoneWall` is the stone wall and not stone;
+/// the shortest class holding the text wins.
+/// @derived ShooterGameServer.pdb UShooterCheatManager::GFI searches item class names
+priv fn gfi_item_kind(query: str) -> u16 {
+    let want = ascii_lower_str(query)
+    let best = ITEM_NONE
+    let best_len = 0u64
+    for k in 1u16..=MAX_ITEM_KIND {
+        let cls = ascii_lower_str(item_class_name(k))
+        if cls.contains(want) && (best == ITEM_NONE || cls.len() < best_len) {
+            best = k
+            best_len = cls.len()
+        }
+    }
+    if best == ITEM_NONE { item_kind_from_blueprint_name(query) } else { best }
+}
+
 /// `OverrideOfficialDifficulty` is the difficulty value itself (official servers use 5); without it
 /// `DifficultyOffset` runs from 0.5 to 4, and with neither the value is 1.
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame (0x00c8f9b0) DifficultyValueMin 0.5, DifficultyValueMax 4.0
@@ -585,7 +602,7 @@ pub fn execute_rcon_command(
             }
             id_u64.to_u16()
         } else {
-            let k = item_kind_from_blueprint_name(tokens[0])
+            let k = gfi_item_kind(tokens[0])
             if k == ITEM_NONE {
                 return "Unknown GFI blueprint: ${tokens[0]}"
             }

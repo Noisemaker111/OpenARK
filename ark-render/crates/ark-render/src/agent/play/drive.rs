@@ -25,7 +25,7 @@ const SYM_ADD_TO_SLOT: &str = "?ServerAddItemToSlot@UPrimalInventoryComponent@@Q
 const SYM_VIEW_POINT: &str = "?GetPlayerViewPoint@AShooterPlayerController@@UEBAXAEAVFVector@@AEAVFRotator@@@Z";
 const SYM_ACTOR_WORLD: &str = "?GetWorld@AActor@@UEBAPEAVUWorld@@XZ";
 const SYM_DINO_CLASS: &str = "?StaticClass@APrimalDinoCharacter@@SAPEAVUClass@@XZ";
-const SYM_CONTAINER_CLASS: &str = "?StaticClass@APrimalStructureItemContainer@@SAPEAVUClass@@XZ";
+const SYM_STRUCTURE_CLASS: &str = "?StaticClass@APrimalStructure@@SAPEAVUClass@@XZ";
 const SYM_ALL_ACTORS: &str = "?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z";
 
 /// How far `tree` lists dinos and containers (cm).
@@ -235,7 +235,16 @@ fn actor_row(actor: usize, from: Option<[f32; 3]>) -> Value {
     json!({ "class": crate::agent::ui::class_name(actor), "distance_cm": distance })
 }
 
-/// Every dino and item container in the world, nearest first.
+/// An actor's position (cm) and heading (degrees) from its root component's transform.
+fn place_of(actor: usize) -> (Option<[f32; 3]>, Option<f32>) {
+    let ptr = std::ptr::without_provenance::<c_void>(actor);
+    let root: *const c_void = read_or(ptr, AActor_RootComponent);
+    let yaw = at::<[f32; 4]>(root, USceneComponent_ComponentToWorld)
+        .map(|[x, y, z, w]| (2.0 * (w * z + x * y)).atan2(1.0 - 2.0 * (y * y + z * z)).to_degrees().round());
+    (crate::ue::actor_location(ptr).map(|p| p.map(f32::round)), yaw)
+}
+
+/// Every dino and structure in the world, nearest first.
 fn actors_near(pc: *mut c_void, eye: [f32; 3]) -> Vec<(f32, usize, bool)> {
     let p = pawn(pc);
     let (Some(world_of), Some(all)) = (game_fn::<GetWorldFn>(SYM_ACTOR_WORLD), game_fn::<AllActorsFn>(SYM_ALL_ACTORS)) else {
@@ -247,7 +256,7 @@ fn actors_near(pc: *mut c_void, eye: [f32; 3]) -> Vec<(f32, usize, bool)> {
     let world = unsafe { world_of(p) };
     let free = fns().and_then(|f| f.free);
     let mut out = Vec::new();
-    for (sym, is_dino) in [(SYM_DINO_CLASS, true), (SYM_CONTAINER_CLASS, false)] {
+    for (sym, is_dino) in [(SYM_DINO_CLASS, true), (SYM_STRUCTURE_CLASS, false)] {
         let Some(class) = game_fn::<StaticClassFn>(sym).map(|get| unsafe { get() }) else { continue };
         let mut arr = crate::ue::TArray::<*mut c_void>::empty();
         unsafe { all(world, class, &mut arr) };
@@ -274,7 +283,7 @@ fn aim_point(actor: usize, is_dino: bool) -> Option<[f32; 3]> {
     at::<[f32; 3]>(part, USceneComponent_Bounds).filter(|p| p.iter().all(|v| v.is_finite()) && *p != [0.0; 3]).or_else(|| crate::ue::actor_location(ptr))
 }
 
-/// `look-at:<class substring>`: turn to the nearest matching dino or container.
+/// `look-at:<class substring>`: turn to the nearest matching dino or structure.
 pub(super) fn look_at(pc: *mut c_void, query: &str) -> AgentResponse {
     let Some((eye, _)) = player_eye(pc) else { return AgentResponse::err("GetPlayerViewPoint not in this build's symbols") };
     let q = query.trim().to_ascii_lowercase();
@@ -282,7 +291,7 @@ pub(super) fn look_at(pc: *mut c_void, query: &str) -> AgentResponse {
     let Some((d, actor, is_dino)) = near.iter().find(|(_, a, _)| crate::agent::ui::class_name(*a).to_ascii_lowercase().contains(&q)) else {
         let mut seen: Vec<String> = near.iter().take(NEARBY_MAX).map(|(_, a, _)| crate::agent::ui::class_name(*a)).collect();
         seen.dedup();
-        return AgentResponse::err(format!("no dino or container matching {query:?}; nearest: {}", seen.join(", ")));
+        return AgentResponse::err(format!("no dino or structure matching {query:?}; nearest: {}", seen.join(", ")));
     };
     let Some(at) = aim_point(*actor, *is_dino) else {
         return AgentResponse::err("the actor has no position");
@@ -432,6 +441,11 @@ pub(super) fn tree(f: &Fns, pc: *mut c_void) -> AgentResponse {
                         row["level"] = json!(base + i32::from(extra));
                         row["max_health"] = json!(read12(status.cast_const(), UPrimalCharacterStatusComponent_MaxStatusValues)[0]);
                     }
+                } else {
+                    // Where the client drew the piece, so a snapped one can be checked against its parent.
+                    let (at, yaw) = place_of(actor);
+                    row["at"] = json!(at);
+                    row["yaw"] = json!(yaw);
                 }
                 row
             })

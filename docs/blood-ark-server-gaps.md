@@ -275,7 +275,8 @@ name a bed or container (32); item names are not kept, and no stock client has r
 `GetSnapToLocation` does: flags, match groups, `bAllowSnapRotation`, the 400 cm range, the
 snap-point cycle, mesh-socket points (stairs stacking) and the point and class include and exclude
 lists (`structure_snaps.blood`); pipes and cables keep their own wiring rules. Missing from stock's placement check: snap tags,
-terrain and piece encroachment, and no stock client has placed on these points. Demolish refunds half the cooked cost and drops what rested on the piece
+terrain and piece encroachment. A stock client has placed a metal foundation, walls, a doorframe,
+a door and a ceiling on them. Demolish refunds half the cooked cost and drops what rested on the piece
 (one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
 the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino
 swings against structures, the "recently damaged" repair lockout, the stock trigger
