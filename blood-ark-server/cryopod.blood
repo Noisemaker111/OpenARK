@@ -448,6 +448,11 @@ pub fn ArkServer.pack_pods(srv: ArkServer, move taken: Vec<TransferredItem>) -> 
     let items = move taken
     for i in 0..items.len() {
         if items[i].pod_id != 0u32 { items[i].pod = srv.pod_text_of(items[i].pod_id) }
+        // Another server numbers a class outside the catalog its own way, so it goes by name.
+        if items[i].kind > MAX_ITEM_KIND {
+            items[i].pod = after_last_dot(srv.item_guids.class_path_of(items[i].kind))
+            items[i].kind = ITEM_NONE
+        }
     }
     items
 }

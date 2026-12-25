@@ -174,7 +174,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
             init_sample_id: "100",
             init_player_name: "Survivor",
             next_spoil: 0.0,
-            last_spoil: 0.0, pod: .None,
+            last_spoil: 0.0, pod: .None, records: Vec.new<CustomRecord>(),
         }
         let bw_imp = BitWriter.new()
         imp_info.write_to(mut bw_imp, mut spm, cache)
@@ -220,7 +220,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
             init_sample_id: "",
             init_player_name: "",
             next_spoil: 0.0,
-            last_spoil: 0.0, pod: .None,
+            last_spoil: 0.0, pod: .None, records: Vec.new<CustomRecord>(),
         }
         let bw_pick = BitWriter.new()
         pick_info.write_to(mut bw_pick, mut spm, cache)

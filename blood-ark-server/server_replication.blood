@@ -180,7 +180,10 @@ fn ArkServer.queue_peer_bunch(mut srv: ArkServer, pi: u64, move bunch: Bunch, ex
         srv.peers[pi].conn.send_bunch(move bunch)?
         true
     } catch {
-        NetError { .. } => false
+        NetError { detail } => {
+            srv.not_1to1("bunch-not-sent", detail)
+            false
+        }
     }
     if ok {
         for i in 0..exports.len() {

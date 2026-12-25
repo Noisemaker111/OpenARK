@@ -182,17 +182,35 @@ fn InventoryItem.in_equipped_list(it: InventoryItem) -> bool {
     it.equipped && (worn_slot(it.kind) is .Some(_) || is_saddle_item(it.kind) || !item_spec(it.kind).equippable)
 }
 
+/// Stock fills the creation time only for a class that uses it, so within one list every other item goes
+/// out with the last one's.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo (0x007a6c00) FItemNetInfo::CreationTime left as it was
+priv fn carry_creation_time(mut args: Vec<RepPropValue>, mut last: f64) {
+    if args.len() < 2u64 { return }
+    let .Struct { fields } = args[1].clone() else { return }
+    if fields.len() < 6u64 { return }
+    if fields[5] is .Double { v } && v != 0.0 {
+        last = v
+        return
+    }
+    let carried = fields.clone()
+    carried[5] = .Double { v: last }
+    args[1] = .Struct { fields: move carried }
+}
+
 /// One `ClientAddActorItem` per entry of `inv` belonging to the requested list.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070)
 priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv: NetworkGuid, inv: ActorInventory, equipped_only: bool) -> u64 {
     let compat = pi < srv.peers.len() && srv.peers[pi].blood_compat
     let sent = 0u64
+    let dated = 0.0
     for ki in 0..inv.items.len() {
         let it = inv.items[ki]
         if it.in_equipped_list() != equipped_only { continue }
         // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
         if compat && it.is_engram { continue }
         let add_args = srv.encode_client_add_item_for_peer(pi, target_inv, inv, ki, ClientAddItemOptions { equip_item: equipped_only, show_hud: true })
+        if !compat { carry_creation_time(mut add_args, mut dated) }
         if srv.send_pc_rpc(pi, "ClientAddActorItem", add_args) { sent += 1u64 }
     }
     sent
@@ -255,7 +273,7 @@ fn ArkServer.sync_peer_inventory_items(
             srv.peers[pi].viewing_container = target_inv
             if !srv.peers[pi].blood_compat {
                 let k = srv.structures.structures[si].kind.to_u64()
-                if k < srv.container_blueprints.len() { sent_n += srv.send_blueprint_entries(pi, target_inv, srv.container_blueprints[k].clone()) }
+                if k < srv.container_blueprints.len() { sent_n += srv.send_blueprint_entries(pi, target_inv, srv.container_blueprints[k].clone(), srv.saved_recipes(si)) }
             }
         }
     } else if srv.structures.find_death_bag_by_inv_guid(target_inv) is .Some(bi) {
@@ -265,7 +283,7 @@ fn ArkServer.sync_peer_inventory_items(
         if !equipped_only {
             srv.peers[pi].viewing_container = target_inv
             let listed = if srv.bosses.terminals[t].tek { srv.bosses.cave_blueprints.clone() } else { srv.bosses.blueprints.clone() }
-            sent_n += srv.send_blueprint_entries(pi, target_inv, listed)
+            sent_n += srv.send_blueprint_entries(pi, target_inv, listed, Vec.new<NetworkGuid>())
         }
     } else if srv.find_inventory_actor_by_guid(target_inv) is .Some(oi) {
         srv.roll_death_loot(oi)
@@ -286,13 +304,24 @@ fn ArkServer.sync_peer_inventory_items(
     srv.log_net("[net-inv] pi=$pi sync_items inv=${target_inv.val} equipped=$equipped_only sent=$sent_n")
 }
 
+/// The classes of the recipes saved in a structure, which go out as the items they are.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems bIsEngram
+priv fn ArkServer.saved_recipes(srv: ArkServer, si: u64) -> Vec<NetworkGuid> {
+    let out = Vec.new<NetworkGuid>()
+    if srv.structures.structures[si].inventory is .Some(inv) {
+        for i in 0..inv.items.len() { if inv.items[i].is_engram { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
+    }
+    out
+}
+
 /// Stock empties the local bag at the start of every snapshot, then subtracts the cooked
 /// default count when drawing storage. Replicate the actual non-removable entries alongside items.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80), ServerRequestItems (0x0075e070), FItemNetInfo::NetSerialize (0x007a3760)
-priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: NetworkGuid, listed: Vec<(NetworkGuid, u32)>) -> u64 {
+priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: NetworkGuid, listed: Vec<(NetworkGuid, u32)>, saved: Vec<NetworkGuid>) -> u64 {
     let sent = 0u64
     for i in 0..listed.len() {
         let (guid, flags) = listed[i]
+        if saved.contains(guid) { continue }
         let fields = Vec.new<RepPropValue>()
         fields.push(.Object { v: guid })
         fields.push(.UInt32 { v: inv_guid.val })

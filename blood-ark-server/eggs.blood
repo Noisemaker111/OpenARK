@@ -105,7 +105,15 @@ pub fn ArkServer.adopted_egg(mut srv: ArkServer, item: TransferredItem) -> Trans
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130)
 pub fn ArkServer.adopt_eggs(mut srv: ArkServer, items: Vec<TransferredItem>) -> Vec<TransferredItem> needs { std.sys.Fs } {
     let out = Vec.with_capacity<TransferredItem>(items.len())
-    for i in 0..items.len() { out.push(srv.adopted_egg(items[i])) }
+    for i in 0..items.len() {
+        let item = srv.adopted_egg(items[i])
+        if item.kind == ITEM_NONE && !item.pod.is_empty() {
+            // A class outside the catalog travels by name.
+            item.kind = srv.load_item_class(item.pod.clone())
+            item.pod = ""
+        }
+        if item.kind != ITEM_NONE { out.push(move item) }
+    }
     out
 }
 

@@ -77,6 +77,8 @@ fn ArkServer.ark_account(srv: ArkServer, pi: u64, ai: u64) -> u64 {
 /// @derived ShooterGameServer.pdb UPrimalItem::CanBeArkTributeItem (0x0081a6d0) bPreventUpload, bCanBeArkTributeItem, bUseBPPreventUpload
 fn ArkServer.may_upload_item(srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
+    // An upload names its item by catalog number, which a class outside it does not have.
+    if kind > MAX_ITEM_KIND { return false }
     let package = package_of_class_path(item_spec(kind).blueprint_path)
     !(read_cooked_class_bool(roots, package.clone(), "bPreventUpload") ?? false)
         && (read_cooked_class_bool(roots, package.clone(), "bCanBeArkTributeItem") ?? true)

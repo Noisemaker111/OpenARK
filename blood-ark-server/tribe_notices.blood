@@ -146,7 +146,7 @@ fn ArkServer.left_tribe(mut srv: ArkServer, tid: i32, target: u32, name: str, me
         srv.hand_over_property(tid, solo, own)
     }
     srv.sync_peer_tribe_membership(pi, solo, own)
-    srv.not_1to1("tribe-leave-clear", "stock also clears the pending tribe request of a survivor who left")
+    if ended { let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", Vec.new<RepPropValue>()) }
 }
 
 /// Gives everything tribe `from` owned to team `to`.

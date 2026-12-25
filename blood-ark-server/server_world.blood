@@ -161,9 +161,10 @@ pub fn ArkServer.load_world_from_save_file(
     let parsed = parse_ark_save(raw.view_of())?
     srv.load_save_species(parsed)
     srv.load_save_structures(parsed)
-    let hydrated = hydrate_full_world_from_save(parsed, srv.species_stats, srv.item_guids.cooked_quantity, min_actors)
-    let (loaded_sw, structs_loaded, struct_items_loaded) = hydrate_structures_from_save(parsed, std.mem.replace(mut srv.structures, StructureWorld.new()), srv.item_guids.cooked_quantity, mut srv.guid_cache)
-    let (loaded_ev, crates_loaded, eggs_loaded, ev_items_loaded) = hydrate_world_events_from_save(parsed, srv.item_guids.cooked_quantity, mut srv.guid_cache)
+    srv.load_save_items(parsed)
+    let hydrated = hydrate_full_world_from_save(parsed, srv.species_stats, srv.item_guids, min_actors)
+    let (loaded_sw, structs_loaded, struct_items_loaded) = hydrate_structures_from_save(parsed, std.mem.replace(mut srv.structures, StructureWorld.new()), srv.item_guids, mut srv.guid_cache)
+    let (loaded_ev, crates_loaded, eggs_loaded, ev_items_loaded) = hydrate_world_events_from_save(parsed, srv.item_guids, mut srv.guid_cache)
     let p_cnt = hydrated.players_loaded
     let d_cnt = hydrated.dinos_loaded
     let i_cnt = hydrated.items_loaded + struct_items_loaded + ev_items_loaded
@@ -251,6 +252,7 @@ pub fn ArkServer.checkpoint_world_atomic(
     }
     let game_secs = srv.world_time_secs().to_f32()
     let patch_idx = SavePatchIndex.from_save(base_save)
+    patch_idx.loaded_items = srv.item_guids.loaded_class_names()
     let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
         mut base_save,
         mut patch_idx,

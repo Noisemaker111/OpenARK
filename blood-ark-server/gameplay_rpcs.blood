@@ -1218,9 +1218,9 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
     for si in 0..starters.len() {
         let _ = inv.unlock_engram(starters[si])
     }
-    for ei in 0..inv.unlocked_engrams.len() {
-        let _ = inv.ensure_engram_item(inv.unlocked_engrams[ei])
-    }
+    // A survivor out of the save has their recipes already; a new body gets one for each engram.
+    if inv.held_count().to_u64() != inv.items.len() { return }
+    for ei in 0..inv.unlocked_engrams.len() { let _ = inv.ensure_engram_item(inv.unlocked_engrams[ei]) }
 }
 
 /// Finds the first unoccupied survivor hotbar slot (`0..=9`), or `-1` if all 10 slots are in use.

@@ -160,7 +160,7 @@ pub fn sync_structures_into_save_indexed(
 pub fn hydrate_structures_from_save(
     save: ArkSave,
     move facts: StructureWorld,
-    class_quantity: Map<u16, u32>,
+    items: SurvivalItemGuidRegistry,
     mut guid_cache: NetGuidCache,
 ) -> (StructureWorld, u64, u64) {
     // Everything read from content stays; only what a save places is replaced.
@@ -185,7 +185,7 @@ pub fn hydrate_structures_from_save(
 
         // Check DeathBag first
         if ws_read_u64(save, obj, "DeathBagID", 0i32) is .Some(bid) {
-            items_loaded += hydrate_remains(mut sw, save, oi, bid.to_u32(), class_quantity, mut guid_cache)
+            items_loaded += hydrate_remains(mut sw, save, oi, bid.to_u32(), items, mut guid_cache)
             continue
         }
 
@@ -235,7 +235,7 @@ pub fn hydrate_structures_from_save(
             1_500.0f32
         }
         let inv_opt: Option<ActorInventory> = if has_inv {
-            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 100_000u64 + sid.to_u64(), inv_weight, class_quantity)
+            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 100_000u64 + sid.to_u64(), inv_weight, items)
             inv.inv_guid = ig
             items_loaded += loaded_it
             .Some(move inv)

@@ -276,9 +276,12 @@ spoil time, stack size and weight (`mod_item_classes.blood`). A fired arrow stic
 the nearest conscious survivor within its cooked radius, unless it broke (`stuck_arrows.blood`); in the one recorded
 shot the real server gave five back for one, cause unknown, and ours gives one. An item's creation time is sent only for classes that cook
 it or can spoil. A save leaves out whatever equals the class default, so a saved stack without a quantity holds its class's
-cooked `ItemQuantity` (15 wood) and an item without `SavedDurability` is broken. Missing: `UploadEarliestValidTime` on items; a mod item
-the catalog does not know loads as the stock item its name resembles (a Structures Plus wooden gateway becomes wood), the Longneck
-Rifle and Simple Pistol use 40 durability instead of their cooked 70 and 60, and a saved item's description, egg rating and custom data are not sent.
+cooked `ItemQuantity` (15 wood) and an item without `SavedDurability` is broken. An item the catalog does not know (a mod's, or a stock one it leaves out)
+keeps its own class: it is read from the content folder when a save or profile names it, shown to the client as itself with its saved
+description, custom id, rating and custom data, and written back by class name (`loaded_items.blood`). The recipes saved in a survivor or a
+station keep their ids. A stack over its class's limit is cut to it on load, as stock does. Missing: `UploadEarliestValidTime` on items;
+using, wearing or placing an item the catalog does not know; one whose files the server lacks is left out of the world, and so
+of the next save (logged as `item-class-unread`); the Longneck Rifle and Simple Pistol use 40 durability instead of their cooked 70 and 60.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
 in the inventory, take the cooked share of the full repair time and pay
@@ -452,7 +455,7 @@ tribe wars (declare, accept, reject) follow stock's limits and permission rules 
 and demolishing. Each member's `PlayerState` carries the replicated `MyTribeData`, including ranks,
 government, alliances and wars. The online member list is answered at most once every 5 s, as stock
 does. No stock client has used any of the governance calls yet.
-Missing: clearing a pending tribe request when a survivor leaves, merging, what a government setting or an alliance changes in the world
+Missing: merging, what a government setting or an alliance changes in the world
 (ownership rules, turrets sparing allies), PvE damage opening up during a war, the per-structure and
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.

@@ -98,12 +98,12 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     assert tribe_value(b.state, "MyTribeData.TribeId") == "0"
     assert srv.tribes.tribe_id_for_player(bob) == .None
     assert srv.gameplay.targeting_team[ai_b] != tid
-    assert b.told == "name Tribe of Alice;clear;NotifyPlayerJoinedTribe Bob;name Raiders;NotifyPlayerLeftTribe Bob;name ;"
+    assert b.told == "name Tribe of Alice;clear;NotifyPlayerJoinedTribe Bob;name Raiders;NotifyPlayerLeftTribe Bob;name ;clear;"
 
     // The last one out ends the tribe.
     a.told = ""
     governance_send(cfd_a, mut a, mut srv, qfd, gfd, "ServerRequestLeaveTribe", Vec.new<RepPropValue>())
-    assert a.told == "NotifyPlayerLeftTribe Alice;NotifyPlayerLeftTribe Alice;name ;"
+    assert a.told == "NotifyPlayerLeftTribe Alice;NotifyPlayerLeftTribe Alice;name ;clear;clear;"
     let none_left = TribeManager.new("TheIsland")
     assert srv.tribes.tribes.is_empty() && none_left.load_tribes_from_dir(dir)? == 0u64
 }

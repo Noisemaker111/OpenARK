@@ -1,0 +1,358 @@
+/// Item classes outside the built-in catalog, met in a save or a profile: a mod's, or a stock one the
+/// catalog leaves out. Each gets a kind past the catalog's for this run only, so a save names it by its
+/// class and never by that number.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UPrimalItem::ItemStatInfos, UPrimalItem::StaticClass
+pub struct LoadedItem {
+    pub class_path: str
+    pub durability: StatRule
+}
+
+/// What a saved item says that nothing else here keeps.
+/// @derived ShooterGameServer.pdb UPrimalItem::CustomItemID, UPrimalItem::CustomItemDescription, UPrimalItem::CustomItemDatas
+@derive(Eq, Show)
+pub struct ItemExtras {
+    pub custom_id: i32
+    pub description: str
+    pub data: Vec<CustomRecord>
+}
+
+/// One `FCustomItemData`.
+/// @derived ShooterGameServer.pdb FCustomItemData CustomDataName, CustomDataStrings, CustomDataFloats, CustomDataObjects, CustomDataClasses, CustomDataNames, CustomDataDoubles
+@derive(Eq, Show)
+pub struct CustomRecord {
+    pub name: str
+    pub strings: Vec<str>
+    pub floats: Vec<f32>
+    pub objects: Vec<NetworkGuid>
+    pub classes: Vec<NetworkGuid>
+    pub names: Vec<str>
+    pub doubles: Vec<f64>
+}
+
+/// @derived ShooterGameServer.pdb FCustomItemData::FCustomItemData
+pub fn CustomRecord.empty() -> CustomRecord {
+    CustomRecord { name: "", strings: Vec.new<str>(), floats: Vec.new<f32>(), objects: Vec.new<NetworkGuid>(), classes: Vec.new<NetworkGuid>(), names: Vec.new<str>(), doubles: Vec.new<f64>() }
+}
+
+/// The kind of an item class, or `ITEM_NONE` for one not read yet.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld: a saved object names its class
+pub fn SurvivalItemGuidRegistry.kind_of_class(reg: SurvivalItemGuidRegistry, class_name: str) -> u16 {
+    reg.by_class.lookup(ascii_lower_str(class_name)) ?? ITEM_NONE
+}
+
+/// @derived ShooterGameServer.pdb UObject::GetPathName of an item class
+pub fn SurvivalItemGuidRegistry.class_path_of(reg: SurvivalItemGuidRegistry, kind: u16) -> str {
+    if kind <= MAX_ITEM_KIND { return item_spec(kind).blueprint_path }
+    let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
+    if i < reg.loaded.len() { reg.loaded[i].class_path.clone() } else { "" }
+}
+
+/// Class names of the kinds past the catalog, in order.
+/// @derived ShooterGameServer.pdb UObject::GetClass: a saved object names its class
+pub fn SurvivalItemGuidRegistry.loaded_class_names(reg: SurvivalItemGuidRegistry) -> Vec<str> {
+    let out = Vec.with_capacity<str>(reg.loaded.len())
+    for i in 0..reg.loaded.len() { out.push(after_last_dot(reg.loaded[i].class_path)) }
+    out
+}
+
+/// The most durability an item of `kind` with `roll` holds.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10)
+pub fn SurvivalItemGuidRegistry.full_durability(reg: SurvivalItemGuidRegistry, kind: u16, roll: ItemRoll) -> f32 {
+    if kind <= MAX_ITEM_KIND { return item_rolled_durability(kind, roll) }
+    let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
+    if i < reg.loaded.len() { reg.loaded[i].durability.modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()]) } else { 0.0f32 }
+}
+
+/// `ItemStatInfos[2]` down the class chain; the native durability stat starts at 100.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemStatInfos, FItemStatInfo::GetItemStatModifier (0x00837db0)
+priv fn read_durability_rule(roots: ArkMapRoots, package: str) -> StatRule needs { std.sys.Fs } {
+    let names: [str; 4] = ["InitialValueConstant", "RandomizerRangeMultiplier", "StateModifierScale", "AbsoluteMaxValue"]
+    let values: [f32; 4] = [100.0f32, 0.0f32, 1.0f32, 0.0f32]
+    let found = [false, false, false, false]
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let stat = chain[c].props.props[i]
+            if stat.array_index != 2i32 || !chain[c].pkg.name_is(stat.name, "ItemStatInfos") { continue }
+            let .Struct { props } = stat.value else { continue }
+            for f in 0..props.props.len() {
+                for n in 0..4u64 {
+                    if found[n] || !chain[c].pkg.name_is(props.props[f].name, names[n]) { continue }
+                    if cooked_f32(props.props[f].value) is .Some(v) { values[n] = v; found[n] = true }
+                }
+            }
+        }
+    }
+    StatRule { base: 0.0f32, range: 0.0f32, power: 0.5f32, mult: values[1], scale: values[2], initial: values[0], rating: 1.0f32, max: values[3] }
+}
+
+/// The kind of `class_name`, reading its cooked class the first time it is met.
+/// @derived ShooterGameServer.pdb UPrimalItem::MaxItemQuantity, UPrimalItem::BaseItemWeight, UPrimalItem::SpoilingTime, UPrimalItem::bUseItemStats
+pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 needs { std.sys.Fs } {
+    let known = srv.item_guids.kind_of_class(class_name)
+    if known != ITEM_NONE { return known }
+    let .Some(package) = srv.dino_registry.package_of(class_name) else {
+        srv.not_1to1("item-class-unread:$class_name", "no content folder holds this item's class; it is left out")
+        return ITEM_NONE
+    }
+    let roots = srv.dino_registry.roots.clone()
+    let kind = MAX_ITEM_KIND + 1u16 + srv.item_guids.loaded.len().to_u32().to_u16()
+    let class_path = "$package.$class_name"
+    srv.item_guids.by_class.insert(ascii_lower_str(class_name), kind)
+    srv.item_guids.guids_by_kind.insert(kind, srv.guid_cache.register_static_path(class_path, Guid.zero()))
+    srv.item_guids.loaded.push(LoadedItem { class_path, durability: read_durability_rule(roots, package) })
+    srv.item_guids.note_quantity(kind, roots, package.clone())
+    srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, package.clone()))
+    srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
+    srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
+        item_kind: kind,
+        max_stack: std.num.max(read_cooked_class_i32(roots, package, "MaxItemQuantity") ?? 1i32, 1i32).to_u32(),
+        weight_each: read_cooked_class_f32(roots, package, "BaseItemWeight") ?? 0.0f32,
+        has_weight_override: true,
+        source_mod_id: 0u64,
+        override_asset: class_name.clone(),
+    })
+    if srv.spoil_book.rules.len() == kind.to_u64() {
+        let into_path = read_cooked_class_reference(roots, package, "SpoilingItem")
+        let into = if into_path.is_empty() { ITEM_NONE } else { srv.item_guids.kind_of_class(class_name_of(package_of_class_path(into_path))) }
+        // A product not read yet would silently destroy the stack, so it is kept instead.
+        let seconds = if !into_path.is_empty() && into == ITEM_NONE { 0.0f32 } else { read_cooked_class_f32(roots, package, "SpoilingTime") ?? 0.0f32 }
+        srv.spoil_book.rules.push(SpoilRule { seconds, into, ancestry: cooked_class_ancestry(roots, package) })
+    }
+    kind
+}
+
+/// Reads every item class the save names, and what its items say about themselves.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld creates each saved item from its class
+pub fn ArkServer.load_save_items(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    let seen = Map.new<i32, bool>()
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if obj.is_item != 1i32 { continue }
+        if !seen.contains(obj.class_name.index) {
+            seen.insert(obj.class_name.index, true)
+            let kind = srv.load_item_class(save.name_of(obj.class_name))
+            if kind != ITEM_NONE { srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind)) }
+        }
+        if read_item_extras(save, obj, mut srv.guid_cache) is .Some(extras) {
+            if ws_item_id(save, obj) is .Some(id) { srv.item_guids.extras.insert(id, extras) }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CustomItemID, UPrimalItem::CustomItemDescription, UPrimalItem::CustomItemDatas
+priv fn read_item_extras(save: ArkSave, obj: SaveObject, mut cache: NetGuidCache) -> Option<ItemExtras> {
+    let out = ItemExtras { custom_id: (ws_read_i64(save, obj, "CustomItemID", 0i32) ?? 0i64).to_i32(), description: "", data: Vec.new<CustomRecord>() }
+    for i in 0..obj.properties.len() {
+        let p = obj.properties[i]
+        if save.name_is(p.name, "CustomItemDescription") {
+            if decode_property(save, p) is .Str { v } { out.description = v }
+        } else if save.name_is(p.name, "CustomItemDatas") {
+            let rows = decode_struct_array(save, p.value) catch { SaveError { .. } => continue }
+            for r in 0..rows.len() { out.data.push(custom_record(save, rows[r], mut cache)) }
+        }
+    }
+    if out.custom_id == 0i32 && out.description.is_empty() && out.data.is_empty() { .None } else { .Some(move out) }
+}
+
+/// @derived ShooterGameServer.pdb FCustomItemData
+priv fn custom_record(save: ArkSave, fields: Vec<SaveProperty>, mut cache: NetGuidCache) -> CustomRecord {
+    let out = CustomRecord.empty()
+    for i in 0..fields.len() {
+        let name = save.name_of(fields[i].name)
+        let raw = fields[i].value
+        if name == "CustomDataName" {
+            if decode_property(save, fields[i]) is .Name { v } { out.name = v }
+        } else if name == "CustomDataDoubles" {
+            // `FCustomItemDoubles`, a struct of one array.
+            let one = std.bytes.Bytes.with_capacity(raw.len() + 4u64)
+            one.push_u32_le(1u32)
+            one.push_bytes(raw.view_of())
+            let rows = decode_struct_array(save, std.bytes.Bytes.into_vec(move one)) catch { SaveError { .. } => continue }
+            for r in 0..rows.len() {
+                for f in 0..rows[r].len() { out.doubles = saved_doubles(rows[r][f].value) }
+            }
+        } else if name == "CustomDataStrings" { out.strings = decode_string_array(raw) catch { SaveError { .. } => Vec.new<str>() } }
+        else if name == "CustomDataFloats" { out.floats = saved_floats(raw) }
+        else if name == "CustomDataNames" { out.names = saved_names(save, raw) }
+        else if name == "CustomDataObjects" { out.objects = saved_refs(save, raw, mut cache) }
+        else if name == "CustomDataClasses" { out.classes = saved_refs(save, raw, mut cache) }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem (a count, then the elements)
+priv fn saved_count(raw: Vec<u8>, size: u64) -> u64 {
+    if raw.len() < 4u64 { return 0u64 }
+    let n = std.bytes.load_i32_le(raw.view_of(), 0u64)
+    if n <= 0i32 || size == 0u64 { 0u64 } else { std.num.min(n.to_u64(), (raw.len() - 4u64) / size) }
+}
+
+/// @derived ShooterGameServer.pdb UFloatProperty::SerializeItem
+priv fn saved_floats(raw: Vec<u8>) -> Vec<f32> {
+    let out = Vec.new<f32>()
+    for i in 0..saved_count(raw, 4u64) { out.push(std.f32.from_bits(std.bytes.load_u32_le(raw.view_of(), 4u64 + i * 4u64))) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UDoubleProperty::SerializeItem
+priv fn saved_doubles(raw: Vec<u8>) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    for i in 0..saved_count(raw, 8u64) { out.push(f64.from_bits(std.bytes.load_u64_le(raw.view_of(), 4u64 + i * 8u64))) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UNameProperty::SerializeItem
+priv fn saved_names(save: ArkSave, raw: Vec<u8>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..saved_count(raw, 8u64) { out.push(save.name_of(saved_name_ref(raw, 4u64 + i * 8u64))) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb FArchive::operator<<(FName&) in a save: table index, instance
+priv fn saved_name_ref(raw: Vec<u8>, at: u64) -> NameRef {
+    NameRef { index: std.bytes.load_i32_le(raw.view_of(), at), instance: std.bytes.load_i32_le(raw.view_of(), at + 4u64) }
+}
+
+/// The files an array of saved references names; one to an object of the save has no path.
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem in a save: 0 and an object index, or 1 and a path name
+priv fn saved_refs(save: ArkSave, raw: Vec<u8>, mut cache: NetGuidCache) -> Vec<NetworkGuid> {
+    let out = Vec.new<NetworkGuid>()
+    let at = 4u64
+    for _ in 0..saved_count(raw, 8u64) {
+        if at + 8u64 > raw.len() { break }
+        let kind = std.bytes.load_i32_le(raw.view_of(), at)
+        if kind == 1i32 && at + 12u64 <= raw.len() {
+            out.push(cache.register_static_path(class_path_text(save.name_of(saved_name_ref(raw, at + 4u64))), Guid.zero()))
+            at += 12u64
+        } else {
+            out.push(NetworkGuid.invalid())
+            at += 8u64
+        }
+    }
+    out
+}
+
+/// `/Game/X.X_C` out of `BlueprintGeneratedClass /Game/X.X_C`.
+/// @derived ShooterGameServer.pdb UObject::GetFullName
+priv fn class_path_text(full: str) -> str {
+    let space = full.find(" ") catch { std.NotFound { .. } => return full.clone() }
+    full[space + 1u64..full.len()].clone()
+}
+
+/// The extras as the last part of a wire item record; `take_item_extras` is its other half.
+/// @derived ShooterGameServer.pdb FItemNetInfo::CustomItemDescription, FItemNetInfo::CustomItemDatas
+pub fn item_extras_value(x: ItemExtras) -> RepPropValue {
+    let rows = Vec.with_capacity<RepPropValue>(x.data.len())
+    for i in 0..x.data.len() {
+        let d = x.data[i]
+        let strings = Vec.new<RepPropValue>()
+        for k in 0..d.strings.len() { strings.push(.Str { v: d.strings[k].clone() }) }
+        let floats = Vec.new<RepPropValue>()
+        for k in 0..d.floats.len() { floats.push(.Float { v: d.floats[k] }) }
+        let objects = Vec.new<RepPropValue>()
+        for k in 0..d.objects.len() { objects.push(.Object { v: d.objects[k] }) }
+        let classes = Vec.new<RepPropValue>()
+        for k in 0..d.classes.len() { classes.push(.Object { v: d.classes[k] }) }
+        let names = Vec.new<RepPropValue>()
+        for k in 0..d.names.len() { names.push(.Str { v: d.names[k].clone() }) }
+        let doubles = Vec.new<RepPropValue>()
+        for k in 0..d.doubles.len() { doubles.push(.Double { v: d.doubles[k] }) }
+        let row = Vec.with_capacity<RepPropValue>(7u64)
+        row.push(.Str { v: d.name.clone() })
+        row.push(.Array { items: move strings })
+        row.push(.Array { items: move floats })
+        row.push(.Array { items: move objects })
+        row.push(.Array { items: move classes })
+        row.push(.Array { items: move names })
+        row.push(.Array { items: move doubles })
+        rows.push(.Array { items: move row })
+    }
+    let items = Vec.with_capacity<RepPropValue>(3u64)
+    items.push(.Int32 { v: x.custom_id })
+    items.push(.Str { v: x.description.clone() })
+    items.push(.Array { items: move rows })
+    .Array { items: move items }
+}
+
+/// The record without its extras, and the extras.
+/// @derived ShooterGameServer.pdb FItemNetInfo::CustomItemDescription, FItemNetInfo::CustomItemDatas
+pub fn take_item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, Option<ItemExtras>) {
+    let rest = fields.clone()
+    let n = fields.len()
+    if n == 0u64 { return (rest, .None) }
+    let .Array { items } = fields[n - 1u64].clone() else { return (rest, .None) }
+    if items.len() != 3u64 { return (rest, .None) }
+    let .Int32 { v: custom_id } = items[0].clone() else { return (rest, .None) }
+    let .Str { v: description } = items[1].clone() else { return (rest, .None) }
+    let .Array { items: rows } = items[2].clone() else { return (rest, .None) }
+    let data = Vec.with_capacity<CustomRecord>(rows.len())
+    for i in 0..rows.len() {
+        let .Array { items: row } = rows[i].clone() else { continue }
+        if row.len() != 7u64 { continue }
+        let d = CustomRecord.empty()
+        if row[0].clone() is .Str { v } { d.name = v }
+        for part in 1u64..7u64 {
+            let .Array { items: values } = row[part].clone() else { continue }
+            for k in 0..values.len() {
+                match values[k].clone() {
+                    .Str { v } => if part == 1u64 { d.strings.push(v) } else { d.names.push(v) }
+                    .Float { v } => d.floats.push(v)
+                    .Object { v } => if part == 3u64 { d.objects.push(v) } else { d.classes.push(v) }
+                    .Double { v } => d.doubles.push(v)
+                    _ => {}
+                }
+            }
+        }
+        data.push(move d)
+    }
+    let _ = try { rest.remove(n - 1u64)? } catch { std.NotFound { .. } => RepPropValue.UInt32 { v: 0u32 } }
+    (rest, .Some(ItemExtras { custom_id, description, data: move data }))
+}
+
+/// @derived ShooterGameServer.pdb operator<<(FArchive&, FCustomItemData&) (0x007a2df0): a bit for each part that is not empty
+pub fn write_custom_records(data: Vec<CustomRecord>, mut w: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) {
+    w.write_u32(data.len().to_u32())
+    for i in 0..data.len() {
+        let d = data[i]
+        let bits = 0u64
+        if !d.name.is_empty() { bits = bits | 1u64 }
+        if !d.strings.is_empty() { bits = bits | 2u64 }
+        if !d.floats.is_empty() { bits = bits | 4u64 }
+        if !d.objects.is_empty() { bits = bits | 8u64 }
+        if !d.classes.is_empty() { bits = bits | 16u64 }
+        if !d.names.is_empty() { bits = bits | 32u64 }
+        if !d.doubles.is_empty() { bits = bits | 64u64 }
+        w.write_u64_bits(bits, 7u64)
+        if !d.name.is_empty() { w.write_net_name(.Dynamic { text: d.name.clone(), number: 0i32 }) }
+        if !d.strings.is_empty() {
+            w.write_u32(d.strings.len().to_u32())
+            for k in 0..d.strings.len() { w.write_fstring(d.strings[k]) }
+        }
+        if !d.floats.is_empty() {
+            w.write_u32(d.floats.len().to_u32())
+            for k in 0..d.floats.len() { w.write_f32(d.floats[k]) }
+        }
+        if !d.objects.is_empty() {
+            w.write_u32(d.objects.len().to_u32())
+            for k in 0..d.objects.len() { pm.write_object_ref(mut w, d.objects[k], cache) }
+        }
+        if !d.classes.is_empty() {
+            w.write_u32(d.classes.len().to_u32())
+            for k in 0..d.classes.len() { pm.write_object_ref(mut w, d.classes[k], cache) }
+        }
+        if !d.names.is_empty() {
+            w.write_u32(d.names.len().to_u32())
+            for k in 0..d.names.len() { w.write_net_name(.Dynamic { text: d.names[k].clone(), number: 0i32 }) }
+        }
+        if !d.doubles.is_empty() {
+            w.write_u32(d.doubles.len().to_u32())
+            for k in 0..d.doubles.len() { w.write_u64_bits(d.doubles[k].to_bits(), 64u64) }
+        }
+    }
+    w.write_u32(0u32) // CustomItemColors.ArrayNum
+    w.write_int_packed(0u32) // CustomResourceRequirements.ArrayNum
+}

@@ -19,10 +19,18 @@ pub fn ContainerProcessState.empty() -> ContainerProcessState {
     ContainerProcessState { active: false, has_fuel: false, powered: false, fuel_remaining: 0.0, residue: ITEM_NONE, recipe: ITEM_NONE, craft_remaining: 0.0, cooldown_remaining: 0.0 }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580), GetCurrentNumInventoryItems (0x0077bf80)
+/// What an inventory holds besides the recipes it was made with, which take no room.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80) InventoryItems less DefaultInventoryItems
+pub fn ActorInventory.held_count(inv: ActorInventory) -> i32 {
+    let held = 0i32
+    for i in 0..inv.items.len() { if !inv.items[i].is_engram { held += 1i32 } }
+    held
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580)
 pub fn ActorInventory.container_can_add(inv: ActorInventory, capacity: i32, kind: u16, qty: u32, max_stack: u32) -> bool {
     if kind == ITEM_NONE || qty == 0u32 || qty > max_stack { return false }
-    if capacity <= 0i32 || inv.items.len() < capacity.to_u64() { return true }
+    if capacity <= 0i32 || inv.held_count() < capacity { return true }
     for i in 0..inv.items.len() {
         let it = inv.items[i]
         if it.kind == kind && !it.is_blueprint && it.quantity <= max_stack - qty { return true }

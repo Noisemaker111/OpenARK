@@ -39,10 +39,10 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
     }
 }
 
-/// Creatures, structures and anything a mod brings: the classes a world save can name.
+/// Creatures, structures, items and anything a mod brings: the classes a world save can name.
 /// @derived UE4.5 cooked package naming (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 fn is_saved_class_package(folder: str, stem: str) -> bool {
-    stem.contains("_Character") || folder.contains("/Structures") || folder.starts_with("/Game/Mods/")
+    stem.contains("_Character") || stem.starts_with("PrimalItem") || folder.contains("/Structures") || folder.starts_with("/Game/Mods/")
 }
 
 /// A base-game Blueprint wins over a mod's copy of the same class name, then the shorter path.

@@ -96,7 +96,7 @@ fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, team: i32, 
         srv.metadata[ai].tribe_name = tribe_name.clone()
     }
     srv.refresh_tribe_name(pi)
-    if was != team && srv.tribes.find_tribe_idx(team) is .Some(_) { let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", Vec.new<RepPropValue>()) }
+    if was != team { let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", Vec.new<RepPropValue>()) }
     if !srv.async_save_enabled {
         let _ = try {
             let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?

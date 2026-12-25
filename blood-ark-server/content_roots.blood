@@ -141,7 +141,7 @@ fn ArkMapRoots.add_class(mut roots: ArkMapRoots, package_path: str) needs { std.
 
 /// What follows the last dot of a class path.
 /// @derived UE4.5 FObjectPropertyBase class path `<package>.<class>`
-priv fn after_last_dot(path: str) -> str {
+fn after_last_dot(path: str) -> str {
     for i in 0u64..path.len() {
         let at = path.len() - i
         if path.byte(at - 1u64) == 46u8 { return path[at..path.len()].clone() }

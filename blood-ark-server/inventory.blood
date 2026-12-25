@@ -30,3 +30,11 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
         folders: Vec.new<CustomFolder>(),
     }
 }
+
+/// The learned engrams another run or server can read: a kind past the catalog is this run's own number.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::EngramItemBlueprints
+pub fn ActorInventory.catalog_engrams(inv: ActorInventory) -> Vec<u16> {
+    let out = Vec.with_capacity<u16>(inv.unlocked_engrams.len())
+    for i in 0..inv.unlocked_engrams.len() { if inv.unlocked_engrams[i] <= MAX_ITEM_KIND { out.push(inv.unlocked_engrams[i]) } }
+    out
+}

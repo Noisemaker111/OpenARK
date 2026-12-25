@@ -35,6 +35,8 @@ pub struct StockItemNetInfo {
     pub last_spoil: f64
     /// A filled cryopod's `Dino` custom data.
     pub pod: Option<PodData>
+    /// Saved `FCustomItemData` to send as it is.
+    pub records: Vec<CustomRecord>
 }
 
 /// What a filled cryopod's `FCustomItemData` named `Dino` holds.
@@ -70,6 +72,7 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         use_item_stats: false,
         item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
         pod: .None,
+        records: Vec.new<CustomRecord>(),
         has_init_data: false,
         init_gender: "",
         init_sample_id: "",
@@ -237,7 +240,7 @@ pub fn StockItemNetInfo.write_attached(
     // `PrimalItem_StartingNote_C` (`bUseBPDrawItemIcon=1`, `bIgnoreDrawingItemButtonIcon=1`) requires
     // an `InitData` `FCustomItemData` entry (strings=[Gender, NumID, PlayName], floats=[0.0; 9]) so
     // `BPPreInitializeItem` populates `LocalItemIcon` instead of drawing a solid white square.
-    w.write_bit(info.has_init_data || info.pod.is_some()) // bHasCustomData
+    w.write_bit(info.has_init_data || info.pod.is_some() || !info.records.is_empty()) // bHasCustomData
     if info.pod is .Some(pod) {
         w.write_u32(1u32)
         w.write_u64_bits(1u64 | 2u64 | 4u64 | 16u64 | 64u64, 7u64) // Name, Strings, Floats, Classes, Doubles
@@ -252,6 +255,8 @@ pub fn StockItemNetInfo.write_attached(
         for i in 0..pod.doubles.len() { w.write_u64_bits(pod.doubles[i].to_bits(), 64u64) }
         w.write_u32(0u32) // CustomItemColors.ArrayNum
         w.write_int_packed(0u32) // CustomResourceRequirements.ArrayNum
+    } else if !info.records.is_empty() {
+        write_custom_records(info.records, mut w, mut pm, cache)
     } else if info.has_init_data {
         w.write_u32(1u32) // CustomItemDatas.ArrayNum = 1
         w.write_u64_bits(7u64, 7u64) // bits 0=Name, 1=Strings, 2=Floats
@@ -447,6 +452,7 @@ pub fn StockItemNetInfo.read_attached(
         next_spoil,
         last_spoil,
         pod: move pod,
+        records: Vec.new<CustomRecord>(),
     }
     (info, skin, custom, dyes)
 }
@@ -510,13 +516,14 @@ pub fn take_pod_data(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, Option<Po
     (rest, .Some(move pod))
 }
 
-/// The struct fields without the quality array, the roll, the worn attachments and the pod data.
+/// The struct fields without the quality array, and the roll, the worn attachments, the pod data and the saved extras.
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) field groups
-pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, u32), Option<PodData>) {
-    let (bare, pod) = take_pod_data(fields)
+pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, u32), Option<PodData>, Option<ItemExtras>) {
+    let (full, pod) = take_pod_data(fields)
+    let (bare, extras) = take_item_extras(full)
     let (rest, roll) = take_item_roll(bare)
     let worn = item_attachment_fields(rest.clone())
-    (rest, roll, worn, move pod)
+    (rest, roll, worn, move pod, move extras)
 }
 
 /// `write_attached` for an item that may carry a roll.
@@ -525,6 +532,7 @@ pub fn StockItemNetInfo.write_rolled(
     info: StockItemNetInfo,
     roll: ItemRoll,
     move pod: Option<PodData>,
+    move extras: Option<ItemExtras>,
     skin: NetworkGuid,
     custom: NetworkGuid,
     dyes: u32,
@@ -534,6 +542,11 @@ pub fn StockItemNetInfo.write_rolled(
 ) {
     let rolled = info.clone()
     rolled.pod = move pod
+    if extras is .Some(x) {
+        rolled.custom_item_description = x.description.clone()
+        rolled.records = x.data.clone()
+        rolled.custom_item_id = x.custom_id
+    }
     rolled.item_quality_index = roll.quality
     rolled.item_rating = roll.rating
     rolled.item_stat_values = roll.stats
@@ -579,18 +592,14 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     if it.is_engram { flags = flags | 2u32 }
     if it.allow_removal { flags = flags | 32u32 }
     if reg.sends_stats(it.kind) { flags = flags | 65536u32 }
-    let dur = if !it.is_engram && it.durability > 0.0f32 {
-        it.durability
-    } else if !it.is_engram && use_stats {
-        if it.is_blueprint { item_rolled_durability(it.kind, it.roll) } else { 0.0f32 }
-    } else {
-        0.0f32
-    }
-    // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
-    // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
-    let def_dur = if dur > 0.0f32 || use_stats { -1.0f32 } else { 0.0f32 }
+    let dur = if it.durability > 0.0f32 || it.is_engram || !it.is_blueprint || !use_stats { it.durability } else { item_rolled_durability(it.kind, it.roll) }
+    // A plain item at full durability is sent as its class's own; the client reads that off the class.
+    let full = reg.full_durability(it.kind, ItemRoll.none())
+    let def_dur = if full > 0.0f32 { full } else { -1.0f32 }
+    let saved = reg.extras.lookup(it.id)
+    let has_data = saved is .Some(x) && !x.data.is_empty()
     let spoils = it.last_spoil > 0.0
-    let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram
+    let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram && !has_data
     let fields = Vec.with_capacity<RepPropValue>(if is_implant { 14u64 } else { 11u64 })
     fields.push(.Object { v: reg.guid_for(it.kind) })
     fields.push(.UInt32 { v: it.id.item_id1 })
@@ -619,5 +628,6 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
         worn.push(.UInt32 { v: it.dyes })
         fields.push(.Array { items: move worn })
     }
+    if saved is .Some(x) { fields.push(item_extras_value(x)) }
     .Struct { fields: move fields }
 }

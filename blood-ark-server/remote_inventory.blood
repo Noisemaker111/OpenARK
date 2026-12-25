@@ -67,7 +67,8 @@ fn ArkServer.send_craft_queue(mut srv: ArkServer, pi: u64, inventory: NetworkGui
         for q in 0..inv.craft_queue.len() {
             let job = inv.craft_queue[q]
             let own_id = if job.repair.is_some() { job.repair } else { job.blueprint }
-            let .Some(id) = (if own_id.is_some() { own_id } else { srv.listed_blueprint(kind, inventory, job.kind) }) else { continue }
+            let saved: Option<ItemNetId> = for k in 0..inv.items.len() { if inv.items[k].is_engram && inv.items[k].kind == job.kind { break .Some(inv.items[k].id) } } else { .None }
+            let .Some(id) = (if own_id.is_some() { own_id } else if saved.is_some() { saved } else { srv.listed_blueprint(kind, inventory, job.kind) }) else { continue }
             let fields = Vec.with_capacity<RepPropValue>(6u64)
             fields.push(id.to_prop_value())
             fields.push(.Int32 { v: job.count.to_i32() })
@@ -97,7 +98,7 @@ priv fn ArkServer.listed_blueprint(srv: ArkServer, kind: u64, inventory: Network
 /// Tells everyone who sees a box how many items it now holds.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded, NotifyItemRemoved CurrentItemCount, UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80)
 fn ArkServer.multicast_item_count(mut srv: ArkServer, si: u64) {
-    let count: u32 = if srv.structures.structures[si].inventory is .Some(inv) { inv.items.len().to_u32() } else { 0u32 }
+    let count: u32 = if srv.structures.structures[si].inventory is .Some(inv) { inv.held_count().to_u32() } else { 0u32 }
     let bytes = Vec.with_capacity<u8>(4u64)
     for b in 0u32..4u32 { bytes.push(((count >> (b * 8u32)) & 255u32).to_u8()) }
     srv.multicast_structure_value(si, "CurrentItemCount", bytes)

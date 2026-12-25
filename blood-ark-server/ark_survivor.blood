@@ -130,7 +130,7 @@ fn ArkServer.upload_current_survivor(mut srv: ArkServer, pi: u64, ai: u64) -> bo
         max_oxygen: srv.gameplay.max_oxygen[ai],
         speed_mult: srv.gameplay.speed_mult[ai],
         fortitude: srv.gameplay.fortitude[ai],
-        unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
+        unlocked_engrams: srv.inventories[ai].catalog_engrams(),
         items: Vec.new<TransferredItem>(),
     }
     // Stored first: a failed write takes nothing from the survivor.

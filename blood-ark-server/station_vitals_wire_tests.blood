@@ -112,7 +112,7 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
             let gc = NetGuidCache.new()
             let save = create_empty_ark_save("TheIsland")
             let _ = sync_structures_into_save(mut save, mut srv.structures)
-            let (loaded, _, _) = hydrate_structures_from_save(save, StructureWorld.new(), Map.new<u16, u32>(), mut gc)
+            let (loaded, _, _) = hydrate_structures_from_save(save, StructureWorld.new(), SurvivalItemGuidRegistry.register_all(mut gc), mut gc)
             let back: Option<CraftJob> = for k in 0..loaded.structures.len() {
                 if loaded.structures[k].structure_id != srv.structures.structures[si].structure_id { continue }
                 let .Some(linv) = loaded.structures[k].inventory else { break .None }

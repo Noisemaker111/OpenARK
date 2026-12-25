@@ -55,8 +55,8 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
         l.add(55u16, "bAutoActivateWhenNoPower", .Bool, .InitialOnly)
         l.add(56u16, "NetDestructionTime", .Double, .None)
         l.add(57u16, "LinkedPowerJunctionStructureID", .Int32, .InitialOnly)
-        l.add(58u16, "CurrentItemCount", .Int32, .None)
-        l.add(59u16, "MaxItemCount", .Int32, .None)
+        l.add(58u16, "CurrentItemCount", .Int32, .InitialOnly)
+        l.add(59u16, "MaxItemCount", .Int32, .InitialOnly)
     }
     l
 }
@@ -170,9 +170,7 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     let _ = layout.set_by_name(mut vals, "SignText", .Str { v: s.given_name.clone() })
     let _ = layout.set_by_name(mut vals, "BoxName", .Str { v: s.given_name.clone() })
     if s.inventory is .Some(inv) {
-        // Stock subtracts its default entries from InventoryItems.Num(). Our structure inventories
-        // store only real stacks, with default recipes kept separately from physical items.
-        let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: inv.items.len().to_i32() })
+        let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: inv.held_count() })
         let _ = layout.set_by_name(mut vals, "MaxItemCount", .Int32 { v: if capacity > 0i32 { capacity } else { 0i32 } })
         let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: s.processor.active })
         let _ = layout.set_by_name(mut vals, "bHasFuel", .Bool { v: s.processor.has_fuel })

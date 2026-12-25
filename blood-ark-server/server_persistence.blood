@@ -1,9 +1,10 @@
 /// Peer profiles, tribe files and asynchronous save requests.
 namespace blood_ark_server
 
+/// One flush sends at most 64 packets (32 KB), half of what a client's socket holds unread.
 /// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
 fn ArkServer.flush_peer(mut srv: ArkServer, pi: u64, game_fd: std.os.Fd) -> u64 needs { std.sys.Net } {
-    let out_pkts = srv.peers[pi].conn.flush_net_capped(16u64)
+    let out_pkts = srv.peers[pi].conn.flush_net_capped(64u64)
     let sent_cnt = 0u64
     let queue_drained = srv.peers[pi].conn.queued_bunches_len() == 0u64
     if queue_drained && !out_pkts.is_empty() && !srv.peers[pi].pending_exports.is_empty() {
@@ -28,6 +29,17 @@ fn ArkServer.flush_peer(mut srv: ArkServer, pi: u64, game_fd: std.os.Fd) -> u64 
         srv.peers[pi].ticks_since_tx = 0u32
     }
     sent_cnt
+}
+
+/// Whether a packet that carried only acknowledgements is answered at once: a client still
+/// connecting is, when something waits or its first message never came. A joined client's backlog
+/// leaves once a tick instead; answering each acknowledgement with more packets snowballs a join
+/// into one burst its socket drops.
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60), UNetConnection::Tick FlushNet
+fn ArkServer.reply_due(srv: ArkServer, pi: u64, packet_id: i32) -> bool {
+    if srv.peers[pi].handshake.state == .Joined { return false }
+    let missed_first = packet_id > 0i32 && srv.peers[pi].handshake.state == .AwaitingHello && srv.peers[pi].conn.control_in_reliable() == 0i32
+    missed_first || srv.peers[pi].conn.has_pending_data()
 }
 
 /// Builds/updates a survivor's in-memory `ArkProfile` (XP, Tek/standard Engrams, Explorer Notes)
@@ -66,10 +78,8 @@ priv fn ArkServer.prepare_peer_profile_write(
             if srv.peers[pi].player_actor_idx is .Some(ai) {
                 if ai < srv.inventories.len() {
                     for ei in 0..srv.inventories[ai].unlocked_engrams.len() {
-                        let sp = item_spec(srv.inventories[ai].unlocked_engrams[ei])
-                        if !sp.blueprint_path.is_empty() {
-                            engram_bps.push(sp.blueprint_path.clone())
-                        }
+                        let path = srv.item_guids.class_path_of(srv.inventories[ai].unlocked_engrams[ei])
+                        if !path.is_empty() { engram_bps.push(path) }
                     }
                 }
             }
@@ -318,9 +328,8 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     }
     if actor_idx < srv.inventories.len() {
         let bps = prof.engram_blueprints()
-        let names = ItemNames.new()
         for bi in 0..bps.len() {
-            let k = names.kind_of(bps[bi])
+            let k = srv.load_item_class(after_last_dot(bps[bi]))
             if k != ITEM_NONE {
                 let _ = srv.inventories[actor_idx].unlock_engram(k)
             }

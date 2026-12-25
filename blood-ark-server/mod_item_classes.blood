@@ -46,6 +46,13 @@ pub fn ArkServer.use_remapped_items(mut srv: ArkServer, roots: ArkMapRoots) need
             let stock = srv.item_guids.guid_for(kind)
             let now = srv.guid_cache.register_static_path("$to.${class_name_of(to)}", Guid.zero())
             srv.item_guids.guids_by_kind.insert(kind, now)
+            // Two mods can replace the same item: the later one wins, and the earlier class is itself again.
+            if srv.workshop_mods.item_overrides.get_view(kind) is .Some(earlier) {
+                if earlier.source_mod_id != 0u64 && srv.item_guids.kind_of_class(earlier.override_asset) == kind {
+                    let _ = srv.item_guids.by_class.remove(ascii_lower_str(earlier.override_asset))
+                }
+            }
+            srv.item_guids.by_class.insert(ascii_lower_str(class_name_of(to)), kind)
             // A station's own recipes name the replaced class too.
             for k in 0..srv.container_blueprints.len() {
                 for b in 0..srv.container_blueprints[k].len() {

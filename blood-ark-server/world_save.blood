@@ -60,6 +60,17 @@ priv struct SaveItemKey {
 pub struct SavePatchIndex {
     priv names: Map<str, i32>
     priv items: Map<SaveItemKey, u64>
+    /// Items the real server saved, which name no owner by number.
+    priv real_items: Map<ItemNetId, u64>
+    /// Class of each item kind past the catalog, which a save must name in full.
+    pub loaded_items: Vec<str>
+}
+
+/// @derived ShooterGameServer.pdb UObject::GetClass: a saved object names its class
+priv fn SavePatchIndex.item_class(idx: SavePatchIndex, kind: u16) -> str {
+    if kind <= MAX_ITEM_KIND { return item_class_name(kind) }
+    let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
+    if i < idx.loaded_items.len() { idx.loaded_items[i].clone() } else { "" }
 }
 
 pub fn SavePatchIndex.from_save(save: ArkSave) -> SavePatchIndex {
@@ -89,8 +100,13 @@ pub fn SavePatchIndex.from_save(save: ArkSave) -> SavePatchIndex {
         }
     }
     let items = Map.new<SaveItemKey, u64>()
+    let real_items = Map.new<ItemNetId, u64>()
     for oi in 0..save.objects.len() {
         if save.objects[oi].is_item == 1i32 {
+            if ws_find_prop(save, save.objects[oi], "ItemID1", 0i32) is .None {
+                if ws_item_id(save, save.objects[oi]) is .Some(id) { real_items.insert(id, oi) }
+                continue
+            }
             let o_owner = ws_read_i64(save, save.objects[oi], "OwnerActorObjectIndex", 0i32) ?? -1i64
             let id1 = ws_read_u64(save, save.objects[oi], "ItemID1", 0i32) ?? 0u64
             let id2 = ws_read_u64(save, save.objects[oi], "ItemID2", 0i32) ?? 0u64
@@ -100,7 +116,7 @@ pub fn SavePatchIndex.from_save(save: ArkSave) -> SavePatchIndex {
             }
         }
     }
-    SavePatchIndex { names: move names, items: move items }
+    SavePatchIndex { names: move names, items: move items, real_items: move real_items, loaded_items: Vec.new<str>() }
 }
 
 fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str) -> NameRef {
@@ -391,8 +407,7 @@ priv fn ws_set_item_roll(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u6
 /// @derived ShooterGameServer.pdb UPrimalItem save properties ItemQualityIndex, ItemRating, ItemStatValues[8]
 fn ws_read_item_roll(save: ArkSave, obj: SaveObject) -> ItemRoll {
     let roll = ItemRoll.none()
-    let .Some(quality) = ws_read_u64(save, obj, "ItemQualityIndex", 0i32) else { return roll }
-    roll.quality = quality.to_u8()
+    roll.quality = (ws_read_u64(save, obj, "ItemQualityIndex", 0i32) ?? 0u64).to_u8()
     roll.rating = ws_read_f32(save, obj, "ItemRating", 0i32) ?? 0.0f32
     for i in 0..8u64 { roll.stats[i] = (ws_read_u64(save, obj, "ItemStatValues", i.to_u32().to_i32()) ?? 0u64).to_u16() }
     roll
@@ -407,9 +422,24 @@ fn upsert_item_save_object(
     it: InventoryItem,
 ) -> i32 {
     let key = SaveItemKey { owner_obj_idx, id1: it.id.item_id1, id2: it.id.item_id2 }
-    if idx.items.lookup(key) is .Some(oi) {
+    let held: Option<u64> = match idx.items.lookup(key) {
+        .Some(oi) => .Some(oi)
+        .None => match idx.real_items.lookup(it.id) {
+            .Some(oi) => {
+                ws_set_i32(mut save, mut idx, oi, "OwnerActorObjectIndex", 0i32, owner_obj_idx)
+                ws_set_u32(mut save, mut idx, oi, "ItemID1", 0i32, it.id.item_id1)
+                ws_set_u32(mut save, mut idx, oi, "ItemID2", 0i32, it.id.item_id2)
+                idx.items.insert(key, oi)
+                .Some(oi)
+            }
+            .None => .None
+        }
+    }
+    if held is .Some(oi) {
         if oi < save.objects.len() {
-            ws_set_u16(mut save, mut idx, oi, "ItemKind", 0i32, it.kind)
+            // A recipe never changes.
+            if it.is_engram { return oi.to_i32() }
+            if it.kind <= MAX_ITEM_KIND { ws_set_u16(mut save, mut idx, oi, "ItemKind", 0i32, it.kind) }
             ws_set_u32(mut save, mut idx, oi, "ItemQuantity", 0i32, it.quantity)
             ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
             ws_set_f32(mut save, mut idx, oi, "ItemDurability", 0i32, it.durability)
@@ -429,7 +459,7 @@ fn upsert_item_save_object(
             return oi.to_i32()
         }
     }
-    let cls = item_class_name(it.kind)
+    let cls = idx.item_class(it.kind)
     let cls_ref = ws_intern_name_idx(mut save, mut idx, if cls.is_empty() { "PrimalItem" } else { cls })
     let new_idx = save.objects.len()
     let obj_names = Vec.with_capacity<NameRef>(1u64)
@@ -451,7 +481,8 @@ fn upsert_item_save_object(
     ws_set_i32(mut save, mut idx, new_idx, "OwnerActorObjectIndex", 0i32, owner_obj_idx)
     ws_set_u32(mut save, mut idx, new_idx, "ItemID1", 0i32, it.id.item_id1)
     ws_set_u32(mut save, mut idx, new_idx, "ItemID2", 0i32, it.id.item_id2)
-    ws_set_u16(mut save, mut idx, new_idx, "ItemKind", 0i32, it.kind)
+    if it.kind <= MAX_ITEM_KIND { ws_set_u16(mut save, mut idx, new_idx, "ItemKind", 0i32, it.kind) }
+    if it.is_engram { ws_set_bool(mut save, mut idx, new_idx, "bIsEngram", 0i32, true) }
     ws_set_u32(mut save, mut idx, new_idx, "ItemQuantity", 0i32, it.quantity)
     ws_set_i32(mut save, mut idx, new_idx, "SlotIndex", 0i32, it.slot_index)
     ws_set_f32(mut save, mut idx, new_idx, "ItemDurability", 0i32, it.durability)
@@ -637,10 +668,9 @@ pub fn sync_live_world_into_save_indexed(
         // Persist actor inventory items as real `is_item = 1` SaveObjects linked by `InventoryItems`
         if i < inventories.len() {
             let inv = inventories[i]
-            if !inv.items.is_empty() {
+            if !inv.items.is_empty() || ws_read_obj_index(save, save.objects[obj_idx], "MyInventoryComponent") is .Some(_) {
                 let item_refs = Vec.with_capacity<i32>(inv.items.len())
                 for ki in 0..inv.items.len() {
-                    if inv.items[ki].is_engram { continue }
                     let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), inv.items[ki])
                     item_refs.push(item_obj_idx)
                     items_synced += 1u64
@@ -650,7 +680,7 @@ pub fn sync_live_world_into_save_indexed(
             save_craft_queue(mut save, mut idx, obj_idx, inv)
             ws_set_custom_folders(mut save, mut idx, obj_idx, inv.folders)
             if actors.kind[i] == KIND_PLAYER && !inv.unlocked_engrams.is_empty() {
-                ws_set_u16_array(mut save, mut idx, obj_idx, "UnlockedEngrams", inv.unlocked_engrams.clone())
+                ws_set_u16_array(mut save, mut idx, obj_idx, "UnlockedEngrams", inv.catalog_engrams())
             }
         }
         actors_synced += 1u64
@@ -790,7 +820,7 @@ pub fn sync_world_events_into_save_indexed(
 /// Hydrates active `SupplyCrate`s and grounded `FertilizedEggActor`s from a parsed `.ark` v9 save.
 pub fn hydrate_world_events_from_save(
     save: ArkSave,
-    class_quantity: Map<u16, u32>,
+    items: SurvivalItemGuidRegistry,
     mut guid_cache: NetGuidCache,
 ) -> (WorldEventsState, u64, u64, u64) {
     let ev = WorldEventsState.new()
@@ -812,7 +842,7 @@ pub fn hydrate_world_events_from_save(
             let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
             let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$cid")
             let ig = guid_cache.get_or_assign_static(ag, crate_inventory_component(package), .None)
-            let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32, class_quantity)
+            let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32, items)
             inv.inv_guid = ig
             items_loaded += lit
             ev.crates.push(SupplyCrate {
@@ -860,7 +890,7 @@ pub fn hydrate_world_events_from_save(
 pub fn hydrate_full_world_from_save(
     save: ArkSave,
     species_table: SpeciesStatTable,
-    class_quantity: Map<u16, u32>,
+    items: SurvivalItemGuidRegistry,
     min_dinos: u64,
 ) -> HydratedWorldState {
     let actors = WorldActor.SoA.with_capacity(save.objects.len() + min_dinos)
@@ -1068,7 +1098,7 @@ pub fn hydrate_full_world_from_save(
             AI_STATE_WANDER
         }
 
-        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight, class_quantity)
+        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight, items)
         items_loaded += loaded_it
         gprow.weight = ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) ?? inv.total_weight()
         gameplay.push(gprow)

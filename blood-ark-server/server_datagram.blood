@@ -450,12 +450,7 @@ fn ArkServer.process_ue_datagram(
     if pkt.packet_id == srv.peers[pi].conn.in_packet_id && srv.peers[pi].conn.in_packet_id >= 0i32 {
         srv.peers[pi].conn.queue_ack(pkt.packet_id)
     }
-    let handshake_missing_seq1 = pkt.packet_id > 0i32
-        && srv.peers[pi].handshake.state == .AwaitingHello
-        && srv.peers[pi].conn.control_in_reliable() == 0i32
-    if had_bunches || srv.peers[pi].conn.has_pending_data() || handshake_missing_seq1 {
-        return srv.flush_peer(pi, game_fd)
-    }
+    if had_bunches || srv.reply_due(pi, pkt.packet_id) { return srv.flush_peer(pi, game_fd) }
     0u64
 }
 
