@@ -6,6 +6,8 @@
 #ifndef OPENARK_WGPU_FOG_H
 #define OPENARK_WGPU_FOG_H
 
+#include "wgpu_eye.h"
+
 static struct {
     WGPUShaderModule shader;
     WGPUBindGroupLayout bgl;
@@ -19,6 +21,7 @@ static struct {
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1> */
 static void ark_fog_release(void) {
+    ark_eye_release();
     if (g_fog.bg) g_api.wgpuBindGroupRelease(g_fog.bg);
     if (g_fog.cb1) g_api.wgpuBufferRelease(g_fog.cb1);
     if (g_fog.cb0) g_api.wgpuBufferRelease(g_fog.cb0);
@@ -31,6 +34,7 @@ static void ark_fog_release(void) {
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1> */
 static void ark_fog_rebuild_bg(void) {
+    ark_eye_rebuild_bg();
     if (!g_host.device || !g_fog.bgl || !g_fog.cb0 || !g_fog.cb1 || !g_ssr.hzb_view) return;
     if (g_fog.bg) { g_api.wgpuBindGroupRelease(g_fog.bg); g_fog.bg = NULL; }
     WGPUBindGroupEntry e[6];
@@ -137,6 +141,7 @@ static void ark_fog_init(void) {
     rpd.fragment = &fs;
     g_fog.pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &rpd);
     ark_fog_rebuild_bg();
+    ark_eye_init();
 }
 
 /* Uploads FExponentialHeightFogPS<1> constant buffers from cooked WeatherGlobalOutdoorrFog params.
@@ -164,7 +169,8 @@ static void ark_fog_update_cb(
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FExponentialHeightFogPS<1> */
 static uint32_t ark_fog_encode(WGPUCommandEncoder enc) {
-    if (!g_fog.active || !g_fog.pipeline || !g_fog.bg || !g_host.gbuf_dir_view) return 0u;
+    uint32_t draws = ark_eye_encode(enc);
+    if (!g_fog.active || !g_fog.pipeline || !g_fog.bg || !g_host.gbuf_dir_view) return draws;
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = g_host.gbuf_dir_view; ca.loadOp = WGPULoadOp_Load; ca.storeOp = WGPUStoreOp_Store;
     WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
@@ -175,7 +181,7 @@ static uint32_t ark_fog_encode(WGPUCommandEncoder enc) {
     g_api.wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(rp);
     g_api.wgpuRenderPassEncoderRelease(rp);
-    return 1u;
+    return draws + 1u;
 }
 
 #endif /* OPENARK_WGPU_FOG_H */

@@ -169,17 +169,18 @@ static void ark_env_update_frame_cbs(
     float base_r = (hr * 0.42f + zr * 0.58f) * sky_gain;
     float base_g = (hg * 0.42f + zg * 0.58f) * sky_gain;
     float base_b = (hb * 0.42f + zb * 0.58f) * sky_gain;
-    sky_cb1[115 * 4 + 0] = sun_nr * 0.14f * sx;
-    sky_cb1[115 * 4 + 1] = sun_nr * 0.14f * sy + (zr - hr) * 0.22f;
-    sky_cb1[115 * 4 + 2] = sun_nr * 0.14f * sz;
+    /* SkyLightComponent0 [16443]: bLowerHemisphereIsBlack=false -> softer SH dipole preserves warm lower-hemisphere bounce */
+    sky_cb1[115 * 4 + 0] = sun_nr * 0.07f * sx;
+    sky_cb1[115 * 4 + 1] = sun_nr * 0.07f * sy + (zr - hr) * 0.14f;
+    sky_cb1[115 * 4 + 2] = sun_nr * 0.07f * sz;
     sky_cb1[115 * 4 + 3] = base_r;
-    sky_cb1[116 * 4 + 0] = sun_ng * 0.14f * sx;
-    sky_cb1[116 * 4 + 1] = sun_ng * 0.14f * sy + (zg - hg) * 0.22f;
-    sky_cb1[116 * 4 + 2] = sun_ng * 0.14f * sz;
+    sky_cb1[116 * 4 + 0] = sun_ng * 0.07f * sx;
+    sky_cb1[116 * 4 + 1] = sun_ng * 0.07f * sy + (zg - hg) * 0.14f;
+    sky_cb1[116 * 4 + 2] = sun_ng * 0.07f * sz;
     sky_cb1[116 * 4 + 3] = base_g;
-    sky_cb1[117 * 4 + 0] = sun_nb * 0.14f * sx;
-    sky_cb1[117 * 4 + 1] = sun_nb * 0.14f * sy + (zb - hb) * 0.22f;
-    sky_cb1[117 * 4 + 2] = sun_nb * 0.14f * sz;
+    sky_cb1[117 * 4 + 0] = sun_nb * 0.07f * sx;
+    sky_cb1[117 * 4 + 1] = sun_nb * 0.07f * sy + (zb - hb) * 0.14f;
+    sky_cb1[117 * 4 + 2] = sun_nb * 0.07f * sz;
     sky_cb1[117 * 4 + 3] = base_b;
     if (g_host.skylight_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb0, 0, sky_cb0, sizeof(sky_cb0));
     if (g_host.skylight_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.skylight_cb1, 0, sky_cb1, sizeof(sky_cb1));
@@ -255,6 +256,16 @@ static void ark_env_update_frame_cbs(
         fog_cb0[15] = 4.0f;
         fog_cb0[16] = start_m * 4.0f;
         ark_fog_update_cb(inv_vp, camx, camy, camz, fog_cb0, fog_dens > 0.0001f);
+    }
+    {
+        /* Exact FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue (rva 0x39a1a80)
+         * from Default__Global_PostProcess_Blueprint_C: Low=75%, High=76%, Min=0.995, Max=2.9, Speed=3.0 */
+        float eye_p[12] = {
+            0.75f, 0.76f, pp_ae_min, pp_ae_max,
+            1.0f, 1.0f / 30.0f, 3.0f, 3.0f,
+            1.0f / 12.0f, 8.0f / 12.0f, 0.0f, 0.0f
+        };
+        ark_eye_update_cb(eye_p);
     }
 
     if (g_host.sky_clouds_cb && g_host.sky_clouds_ready) {
