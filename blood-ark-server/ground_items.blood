@@ -16,6 +16,9 @@ pub const DROPPED_ITEM_REACH: f32 = 500.0f32
 /// The use index that puts a dropped item in the user's inventory.
 /// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
 pub const MULTI_USE_PICK_UP: i32 = 100
+/// How far off a client is shown a dropped item, squared: 45 m.
+/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x002906e0) NetCullDistanceSquared = 2.025e+07
+const GROUND_ITEM_CULL_SQ: f32 = 20_250_000.0f32
 const DROPPED_ITEM_ARCHETYPE: str = "/Game/PrimalEarth/Test/DroppedItemGeneric.Default__DroppedItemGeneric_C"
 const COMPOST_ITEM_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Fertilizer_Compost"
 
@@ -113,7 +116,7 @@ priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
 pub fn ArkServer.replicate_ground_items(mut srv: ArkServer, pi: u64, viewer: u64) {
     for i in 0..srv.structures.ground.len() {
         let g_guid = srv.structures.ground[i].actor_guid
-        if !srv.in_net_range(viewer, srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z, NET_CULL_DIST_SQ) { continue }
+        if !srv.in_net_range(viewer, srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z, GROUND_ITEM_CULL_SQ) { continue }
         let slot = 0u64
         while slot < srv.peers[pi].view.remains.len() && srv.peers[pi].view.remains[slot].guid != g_guid { slot += 1u64 }
         if slot == srv.peers[pi].view.remains.len() { srv.open_ground_item(pi, i) } else { srv.peers[pi].view.remains[slot].seen = srv.tick_count }

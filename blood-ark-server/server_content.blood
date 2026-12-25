@@ -62,6 +62,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         srv.load_breeding_facts(roots, species, species_asset(species).bp_package)
         srv.load_lay_facts(roots, species, species_asset(species).bp_package)
         srv.load_dino_anims(roots, species, species_asset(species).bp_package)
+        srv.load_script_props(roots, species, species_asset(species).bp_package)
     }
     srv.dino_ai.clear()
     for species in 0u16..=DINO_SPECIES_LAST {

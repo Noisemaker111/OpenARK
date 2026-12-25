@@ -240,6 +240,10 @@ call with one of the attack's cooked montages (`attack_anims.blood`); no stock c
 A creature that spots something or is hit plays its cooked startled montage, at most once a minute, and
 a flyer its take-off and landing; a wild grazer feeds when one of the plants it eats is in reach
 (`dino_anims.blood`). A plant counts from its foot, not its whole outline, and carcasses are not grazed.
+- A creature's own Blueprint values reach the client as the world save has them (`script_values.blood`): wanted
+  taming food, harvest skills, last meal, and the size of its pack. Missing: values its script works out while
+  running (pack leader, climbing, pouncing, plate mode changes), changes after it comes into view, the values
+  of a creature born after the save, and byte, object and struct values.
 A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays the cooked stamina,
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.

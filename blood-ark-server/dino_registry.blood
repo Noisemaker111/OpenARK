@@ -267,6 +267,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     srv.load_breeding_facts(roots, species_id, package.clone())
     srv.load_lay_facts(roots, species_id, package.clone())
     srv.load_dino_anims(roots, species_id, package.clone())
+    srv.load_script_props(roots, species_id, package.clone())
     srv.note_boss_barred(roots, species_id, package.clone())
     srv.load_attack_states(species_id, ai)
     srv.load_death_loot(roots, species_id, package.clone())

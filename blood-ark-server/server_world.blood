@@ -202,6 +202,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.load_held_weapons(parsed)
     srv.load_day_clock_from_save(parsed)
     srv.load_sleeper_rests(parsed)
+    srv.load_script_values(parsed)
     srv.world_save = .Some(move parsed)
     // Snap walking actors to current collision ground height if terrain is loaded,
     // and mark submerged non-player actors as swimming.

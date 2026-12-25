@@ -284,6 +284,7 @@ pub struct ArkServer {
     pub respawns: ResourceRespawns
     pub harvest: HarvestBook
     pub dino_anims: DinoAnims
+    pub script_values: ScriptValues
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -534,6 +535,7 @@ pub fn ArkServer.new(
         respawns: ResourceRespawns.empty(),
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),
+        script_values: ScriptValues.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),

@@ -111,7 +111,7 @@ pub fn gear_catalog_spec(kind: u16) -> Option<ItemSpec> {
 }
 
 /// @derived UE4.5 UBoolProperty tag value (ShooterGame/Content damage types and physics assets)
-priv fn chain_bool(chain: Vec<ChainLink>, prop: str, native: bool) -> bool {
+fn chain_bool(chain: Vec<ChainLink>, prop: str, native: bool) -> bool {
     for c in 0..chain.len() {
         for i in 0..chain[c].props.props.len() {
             let p = chain[c].props.props[i]

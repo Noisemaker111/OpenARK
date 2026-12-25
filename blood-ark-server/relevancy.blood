@@ -382,14 +382,23 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     if inventory is .Some(sub) { d_subs.push(sub) }
     if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    let native = d_vals.len()
+    let layout = srv.layout_dino.clone()
+    if srv.with_script_values(ai, d_vals) is .Some((full, vals, known)) {
+        layout = move full
+        d_vals = move vals
+        d_ch.rep_state = move known
+    }
     if (try {
         d_ch.replicate_properties_and_subobjects(
-            d_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, d_vals, mut d_subs, flags,
+            d_spawn, Vec.new<NetworkGuid>(), layout, d_vals, mut d_subs, flags,
             mut srv.peers[pi].package_map, srv.guid_cache,
         )?
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
+    // Ticks carry the native properties only.
+    d_ch.rep_state.values.truncate(native)
     let at = if holds { 1u64 } else { 0u64 }
     let d_inv_guid = if holds { d_subs[0u64].guid } else { NetworkGuid.invalid() }
     let status_sent = if d_subs.len() > at { RepState { values: d_subs[at].rep_state.values.clone() } } else { RepState.new(build_status_component_layout()) }
