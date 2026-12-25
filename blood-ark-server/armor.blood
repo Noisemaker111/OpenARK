@@ -68,6 +68,16 @@ pub fn is_cooked_gun(kind: u16) -> bool {
     match cooked_gear(kind) { .Some(g) => g.family == 1u8, .None => false }
 }
 
+/// @derived ShooterGame/Content WeapChainSaw parent /Script/ShooterGame.ShooterWeapon_ChainSaw
+pub fn is_chainsaw(kind: u16) -> bool {
+    match cooked_gear(kind) { .Some(g) => g.family == 5u8, .None => false }
+}
+
+/// @derived ShooterGame/Content WeapFlamethrower parent /Script/ShooterGame.ShooterWeapon_FlameThrower
+pub fn is_flamethrower(kind: u16) -> bool {
+    match cooked_gear(kind) { .Some(g) => g.family == 6u8, .None => false }
+}
+
 /// @derived ShooterGame/Content WeapTekRifle, WeapRocketLauncher parent /Script/ShooterGame.ShooterWeapon_Projectile
 pub fn is_launcher_item(kind: u16) -> bool {
     kind == ITEM_TEK_RIFLE || (match cooked_gear(kind) { .Some(g) => g.family == 2u8, .None => false })

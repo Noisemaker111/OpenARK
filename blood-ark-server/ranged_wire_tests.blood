@@ -180,6 +180,38 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     srv.poll_udp(qfd, gfd, 12u64)
     assert std.f32.abs(full - srv.structures.structures[0].health - 280.0f32) < 0.1f32
 
+    // A chainsaw fills from one gasoline and a flamethrower from its ammunition; each call burns one.
+    let saw_kind: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST { if is_chainsaw(k) { break k } } else { ITEM_NONE }
+    let flame_kind: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST { if is_flamethrower(k) { break k } } else { ITEM_NONE }
+    let fuel = item_kind_for_package("/Game/ScorchedEarth/WeaponFlamethrower/PrimalItemAmmo_Flamethrower")
+    let _ = srv.inventories[pai].add_item(ITEM_GASOLINE, 2u32, -1i32)
+    let _ = srv.inventories[pai].add_item(fuel, 2u32, -1i32)
+    for (kind, ammo, away) in [(saw_kind, ITEM_GASOLINE, 130.0f32), (flame_kind, fuel, 600.0f32)] {
+        let (tool, _, _) = srv.inventories[pai].add_item(kind, 1u32, -1i32)
+        let _ = try {
+            let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestInventoryUseItem", encode_server_use_item_args(inv_guid, tool), mut pm, ccache)?
+            conn.send_bunch(move a)?
+            true
+        } catch { NetError { .. } => false }
+        send_ranged(cfd, game_addr, mut conn)
+        srv.poll_udp(qfd, gfd, 13u64)
+        let full_clip = rounds_of(srv, pai, tool)
+        assert full_clip > 1u16
+        assert srv.inventories[pai].count_kind(ammo) == 1u32
+        let facing = srv.actors.yaw[pai] * (std.f32.PI / 180.0f32)
+        srv.actors.px[0] = srv.actors.px[pai] + std.f32.cos(facing) * away
+        srv.actors.py[0] = srv.actors.py[pai] + std.f32.sin(facing) * away
+        srv.actors.pz[0] = srv.actors.pz[pai]
+        srv.tick_count += 300u64
+        let unhurt = srv.actors.health[0]
+        let call = if kind == saw_kind { "ServerHit" } else { "ServerTickShootFX" }
+        let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, kind, call, Vec.new<RepPropValue>())?; true } catch { NetError { .. } => false }
+        send_ranged(cfd, game_addr, mut conn)
+        srv.poll_udp(qfd, gfd, 14u64)
+        assert srv.actors.health[0] < unhurt
+        assert rounds_of(srv, pai, tool) == full_clip - 1u16
+    }
+
     // Loaded round, ammunition and wear survive a save and reload.
     let rounds = rounds_of(srv, pai, rifle)
     let worn = srv.inventories[pai].items[srv.inventories[pai].find_by_id(rifle) ?? 0u64].durability

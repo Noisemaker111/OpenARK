@@ -1,0 +1,126 @@
+/// The chainsaw and the flamethrower: the client says when each swing or burst happens, the server
+/// burns the fuel and works out what it touched.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterWeapon_ChainSaw ServerHit 57, ServerReloadWeapon 58; ShooterWeapon_FlameThrower 56, 58..62
+fn add_fuel_weapon_rpcs(mut c: ClassNetCache, chainsaw: bool) {
+    if chainsaw {
+        c.max_field_index = 60u32
+        c.add_rpc(57u32, "ServerHit", 0x00220CC0u32, Vec.new<RpcParamDef>())
+        c.add_rpc(58u32, "ServerReloadWeapon", 0x00220CC0u32, Vec.new<RpcParamDef>())
+        return
+    }
+    c.max_field_index = 63u32
+    c.add_rpc(56u32, "BeginShootFX", 0x00084CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(58u32, "ServerBeginShootFX", 0x00280CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(59u32, "ServerStopShootFX", 0x00280CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(60u32, "ServerTickShootFX", 0x00280CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(61u32, "StopShootFX", 0x00084CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(62u32, "TickShootFX", 0x00084CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// False for any call that is not one of these weapons'.
+/// @derived ShooterGameServer.pdb AShooterWeapon_ChainSaw::ServerHit_Implementation, AShooterWeapon_FlameThrower::ServerTickShootFX_Implementation
+fn ArkServer.handle_fuel_weapon_rpc(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, name: str) -> bool needs { std.sys.Fs } {
+    if is_chainsaw(kind) && name == "ServerHit" {
+        srv.chainsaw_swing(pi, ai, kind)
+    } else if is_chainsaw(kind) && name == "ServerReloadWeapon" {
+        srv.reload_held_weapon(pi)
+    } else if is_flamethrower(kind) && name == "ServerBeginShootFX" {
+        srv.show_weapon_fx(pi, "BeginShootFX")
+    } else if is_flamethrower(kind) && name == "ServerStopShootFX" {
+        srv.show_weapon_fx(pi, "StopShootFX")
+    } else if is_flamethrower(kind) && name == "ServerTickShootFX" {
+        srv.flame_tick(pi, ai)
+    } else {
+        return false
+    }
+    true
+}
+
+/// One bite of the chain: a creature in the way takes the damage, else a structure, else whatever
+/// resource stands in reach is cut with the cooked harvest multiplier.
+/// @derived ShooterGameServer.pdb AShooterWeapon_ChainSaw::FireWeapon, UseAmmo; cooked WeapChainSaw MeleeDamageAmount, WeaponConfig.HarvestResourceMultiplier
+priv fn ArkServer.chainsaw_swing(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) needs { std.sys.Fs } {
+    let .Some(p) = srv.spend_round(pi, ai) else { return }
+    if srv.trace_survivor_melee(ai, srv.peers[pi].view_pitch, kind) is .Some(victim) {
+        srv.weapon_strike(ai, victim, p)
+    } else {
+        let k = kind.to_u64()
+        let trace = if k < srv.melee_traces.len() { srv.melee_traces[k] } else { MeleeTraceSpec.native() }
+        let reach = trace.range + trace.radius
+        let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
+        if srv.structures.struck_by_swing(px, py, pz, srv.actors.yaw[ai], reach) is .Some(idx) {
+            srv.ranged_hit_structure(ai, idx, p)
+        } else if srv.foliage.find_nearest_in_range(px, py, pz, reach + 140.0f32) is .Some(node) {
+            // Wood comes off as a hatchet takes it; the chainsaw's own harvest table is not modelled.
+            let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+            if srv.foliage.harvest_node(node, ITEM_STONE_HATCHET, mults.harvest_mult * srv.ranged.profiles[p].stats.harvest) is .Some(out) {
+                srv.total_harvests += 1u64
+                if out.depleted_now { srv.note_foliage_depleted() }
+                if out.item1_kind != ITEM_NONE && out.item1_qty > 0u32 { srv.grant_player_item_and_replicate(pi, ai, out.item1_kind, out.item1_qty) }
+                if out.item2_kind != ITEM_NONE && out.item2_qty > 0u32 { srv.grant_player_item_and_replicate(pi, ai, out.item2_kind, out.item2_qty) }
+                if out.item3_kind != ITEM_NONE && out.item3_qty > 0u32 { srv.grant_player_item_and_replicate(pi, ai, out.item3_kind, out.item3_qty) }
+                srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + out.xp_gained * mults.xp_mult
+                srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+            }
+        }
+    }
+    srv.after_shot(pi, ai)
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage through UDamageType armor effectiveness
+priv fn ArkServer.weapon_strike(mut srv: ArkServer, ai: u64, victim: u64, p: u64) needs { std.sys.Fs } {
+    let raw = srv.ranged_damage(ai, p)
+    let armored = if srv.actors.kind[victim] == KIND_PLAYER { raw } else { armor_reduce(mut srv.gameplay, victim, raw) }
+    let dealt = srv.armored_damage(victim, armored, srv.ranged.profiles[p].stats.armor, "", false)
+    srv.ranged_hit(ai, victim, p, dealt)
+}
+
+/// One burst: everything inside the sweep in front of the survivor, out to the flame's reach, burns
+/// once unless the world stands between.
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::TickShootFX_Implementation DamageTestBoxExtentSide, FlameHurtMaxDistance, InstantDamageAmount
+priv fn ArkServer.flame_tick(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    let .Some(p) = srv.spend_round(pi, ai) else { return }
+    let s = srv.ranged.profiles[p].stats
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let pitch = srv.peers[pi].view_pitch * (std.f32.PI / 180.0f32)
+    let cp = std.f32.cos(pitch)
+    let aim = Vec3.new(cp * std.f32.cos(yaw), cp * std.f32.sin(yaw), std.f32.sin(pitch))
+    let eye = srv.eye_of(ai)
+    let delta = aim.scale(std.f32.max(s.range - s.sweep, 0.0f32))
+    for j in 0..srv.actors.len() {
+        if !srv.can_be_shot(ai, j) { continue }
+        let (center, shape) = srv.body_of(j)
+        if melee_capsule_contact(eye, delta, center, shape, s.sweep).is_none() { continue }
+        if srv.collision.raycast(eye, center.sub(eye), 0.98f32).is_some() { continue }
+        srv.weapon_strike(ai, j, p)
+    }
+    for k in 0..srv.structures.structures.len() {
+        if srv.structure_on_segment(eye, delta, k).is_some() { srv.ranged_hit_structure(ai, k, p) }
+    }
+    srv.show_weapon_fx(pi, "TickShootFX")
+    srv.after_shot(pi, ai)
+}
+
+/// Multicasts a weapon effect to the clients that have survivor `pi`'s weapon open.
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::BeginShootFX, StopShootFX, TickShootFX NetMulticast
+priv fn ArkServer.show_weapon_fx(mut srv: ArkServer, pi: u64, name: str) {
+    let guid = srv.peers[pi].weapon_guid
+    if !guid.is_valid() { return }
+    for q in 0..srv.peers.len() {
+        if q == pi { continue }
+        for k in 0..srv.peers[q].view.observed.len() {
+            if srv.peers[q].view.observed[k].guid != guid { continue }
+            let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+                .Some(build_actor_rpc_bunch(
+                    srv.peers[q].view.observed[k].ch.ch_index, guid, weapon_family_net_cache(6u8), guid, NetworkGuid.invalid(), false,
+                    name, Vec.new<RepPropValue>(), mut srv.peers[q].package_map, srv.guid_cache,
+                )?)
+            } catch { NetError { .. } => .None }
+            if built is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(q, move b, ex)
+            }
+        }
+    }
+}

@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 155 dispatched, 183 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 160 dispatched, 178 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -170,7 +170,7 @@ cooldown variant, and whether a PIN also locks out tribe members (here it does n
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
-### 3. Weapons, ammo and projectiles (40 RPCs)
+### 3. Weapons, ammo and projectiles (35 RPCs)
 
 Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
 Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
@@ -178,6 +178,13 @@ clip, reload, ammunition, durability, server-flown projectiles, checked hit repo
 explosions on creatures, survivors and structures. Guns, launchers, ammunition and armor come from
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
+
+The chainsaw and flamethrower work (`fuel_weapons.blood`): gasoline or flamethrower ammunition fills
+them, each swing or burst burns one unit and durability, the chainsaw hits creatures and structures
+for its cooked damage or cuts the resource in reach with its cooked 3x harvest, and the flame hits
+everything in its cooked sweep; others are sent the flame effect. Missing: the chainsaw's own harvest
+table (it takes wood as a hatchet does), setting targets on fire, a check that both can be learned on
+The Island (they are Scorched Earth engrams; only given items are proven), and any stock client.
 
 Worn armor (`armor.blood`) uses the cooked rating, the damage type's armor effectiveness, the four
 `PrimalGameData` multipliers and, for gun hits, the physics body of the reported bone; it wears by
@@ -199,9 +206,8 @@ formula. No stock client has fired or worn these yet.
 - `AShooterCharacter`: DetachGrapHookCable, FireBallistaProjectile, NetEndClimbingLadder, NotifyBallistaShot, PlayFireBallistaAnimation, ReleaseGrapHookCable, SetBallistaNewRotation, SetBallistaTargeting, StartSurfaceCameraForPassenger, StopFireBallista, SwitchBallistaAmmo, ToClientsPlayFireBallistaAnimation
 - `AShooterWeapon`: SetColorizeRegion, StartSecondaryAction, StopSecondaryAction, ToggleAccessory
 - `AShooterWeapon_Activated`: ActivateWeapon, CancelActivation, PreFire
-- `AShooterWeapon_ChainSaw`: Hit, ReloadWeapon, StopFireAnim
+- `AShooterWeapon_ChainSaw`: StopFireAnim (animation only)
 - `AShooterWeapon_Climb`: PerformTurn, ReleaseClimbingAnchor, RequestClimbMove, SetClimbingLeftArm
-- `AShooterWeapon_FlameThrower`: BeginShootFX, StopShootFX, TickShootFX
 - `AShooterWeapon_InstantCharging`: SetCharging
 - `AShooterWeapon_PlacerTransGPS`: AttachToSelf, SetFrequency
 

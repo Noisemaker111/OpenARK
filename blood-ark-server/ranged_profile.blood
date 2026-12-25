@@ -38,6 +38,10 @@ pub struct RangedStats {
     pub explodes_on_expiry: bool
     /// Speed kept off a surface; zero for a projectile that stops on impact.
     pub bounciness: f32
+    /// `WeaponConfig.HarvestResourceMultiplier` of a chainsaw.
+    pub harvest: f32
+    /// Half-width of a flamethrower's damage sweep.
+    pub sweep: f32
 }
 
 pub struct RangedProfile {
@@ -68,7 +72,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
             life_secs: 0.0f32, origin_error: 0.0f32, armor: ArmorFacts.native(),
             full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
-            bounciness: 0.0f32,
+            bounciness: 0.0f32, harvest: 1.0f32, sweep: 0.0f32,
         },
         structure: WeaponDamage { amount: 0.0f32, type_ancestry: Vec.new<str>(), no_friendly: false, target_scalers: Vec.new<(str, f32)>() },
         blast_structure: WeaponDamage { amount: 0.0f32, type_ancestry: Vec.new<str>(), no_friendly: false, target_scalers: Vec.new<(str, f32)>() },
@@ -100,6 +104,13 @@ priv fn chain_member(chain: Vec<ChainLink>, name: str, field: str) -> Option<(u6
 /// @derived UE4.5 cooked IntProperty and FloatProperty values (ShooterGame/Content WeaponConfig.AmmoPerClip, TimeBetweenShots)
 priv fn number(v: blood_ark_core.PropertyValue) -> Option<f32> {
     match cooked_i32(v) { .Some(n) => .Some(n.to_f32()), .None => cooked_f32(v) }
+}
+
+/// A weapon class's own damage default; 0 leaves the weapon unusable.
+/// @derived ShooterGame/Content WeapChainSaw MeleeDamageAmount, WeapFlamethrower InstantDamageAmount
+priv fn damage_default(found: Option<(u64, blood_ark_core.PropertyValue)>) -> f32 {
+    let .Some((_, v)) = found else { return 0.0f32 }
+    number(v) ?? 0.0f32
 }
 
 /// @derived UE4.5 cooked struct members (ShooterGame/Content WeapGun InstantConfig.HitDamage, WeaponConfig.AmmoPerClip)
@@ -252,10 +263,20 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     if ammo == weapon_kind && s.consume_on_use { s.consume_on_reload = false }
     let projectile = chain_object(weapon, "ProjectileClass")
     s.full_reload_single = member_bool(weapon, "WeaponConfig", "bFullReloadFromSingleItem")
-    out.family = if projectile.is_empty() { 1u8 } else if is_bow_item(weapon_kind) { 3u8 } else { 2u8 }
+    out.family = if is_chainsaw(weapon_kind) { 5u8 } else if is_flamethrower(weapon_kind) { 6u8 } else if projectile.is_empty() { 1u8 } else if is_bow_item(weapon_kind) { 3u8 } else { 2u8 }
     let type_package = ""
     let blast_type = ""
-    if projectile.is_empty() {
+    if out.family == 5u8 {
+        s.damage = damage_default(chain_value(weapon, "MeleeDamageAmount", 0i32))
+        s.harvest = member_f32(weapon, "WeaponConfig", "HarvestResourceMultiplier", 1.0f32)
+        type_package = chain_object(weapon, "MeleeDamageType")
+    } else if out.family == 6u8 {
+        s.damage = damage_default(chain_value(weapon, "InstantDamageAmount", 0i32))
+        // Native AShooterWeapon_FlameThrower: FlameHurtMaxDistance 500, DamageTestBoxExtentSide 60.
+        s.range = chain_f32(weapon, "FlameHurtMaxDistance", 0i32, 500.0f32)
+        s.sweep = chain_f32(weapon, "DamageTestBoxExtentSide", 0i32, 60.0f32)
+        type_package = chain_object(weapon, "DamageType")
+    } else if projectile.is_empty() {
         s.damage = member_f32(weapon, "InstantConfig", "HitDamage", 10.0f32)
         s.range = member_f32(weapon, "InstantConfig", "WeaponRange", 29400.0f32)
         s.leeway = member_f32(weapon, "InstantConfig", "ClientSideHitLeeway", 200.0f32)
