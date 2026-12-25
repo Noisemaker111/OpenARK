@@ -1,0 +1,105 @@
+/// The actors a mod keeps in the world for as long as the server runs: the ones its cooked game data
+/// names, and whatever their own `ReceiveBeginPlay` spawns. Every client gets a channel on each.
+namespace blood_ark_server
+
+/// Where the server puts a mod's extra singleton.
+/// @derived the six recordings of the real server: SPlusGlobalActor_C and ShinyCCA_C both spawn at (2, 1, 5)
+priv const MOD_SINGLETON_AT: Vec3 = Vec3 { x: 2.0f32, y: 1.0f32, z: 5.0f32 }
+
+/// Longest a mod's start-up delays are followed.
+priv const MOD_START_SECONDS: i32 = 30i32
+
+/// One such actor.
+pub struct ModActor {
+    pub guid: NetworkGuid
+    pub archetype: NetworkGuid
+    pub at: Vec3
+}
+
+/// Reads every loaded mod's singletons and starts them once, in a Blueprint runtime of their own, to
+/// learn what they spawn.
+/// @derived ShooterGameServer.pdb UPrimalGameData::ServerExtraWorldSingletonActorClasses (0x1e50)
+pub fn ArkServer.load_mod_actors(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    for m in 0..srv.workshop_mods.mods.len() {
+        let game_data = srv.workshop_mods.mods[m].primal_game_data_virtual.clone()
+        if game_data.is_empty() { continue }
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, package_of_class_path(game_data), mut chain)
+        let singletons = chain_packages(chain, "ServerExtraWorldSingletonActorClasses")
+        for i in 0..singletons.len() {
+            srv.add_mod_actor(singletons[i], MOD_SINGLETON_AT)
+            srv.start_mod_singleton(roots, singletons[i])
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor
+priv fn ArkServer.add_mod_actor(mut srv: ArkServer, package: str, at: Vec3) {
+    let class = class_name_of(package)
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ModActor_$class")
+    srv.mod_actors.push(ModActor { guid, archetype, at })
+}
+
+/// Runs the singleton's `ReceiveBeginPlay` and keeps the actors it spawned.
+/// @derived ShooterGameServer.pdb AActor::BeginPlay ReceiveBeginPlay
+priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    let class = class_name_of(package)
+    let .Some(path) = resolve_game_uasset_path(roots, package) else {
+        srv.not_1to1("bp:$class", "cooked Blueprint not found; what it spawns is missing")
+        return
+    }
+    let rt = ServerBpRuntime.new(false)
+    let ran: Result<bool, str> = try {
+        let _ = rt.load_uasset_file(path)?
+        let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
+        let _ = rt.call_function(id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
+        // A mod's start waits a few times before it is done.
+        for _ in 0..MOD_START_SECONDS {
+            if rt.host.latent_manager.pending_count() == 0 { break }
+            let _ = rt.vm.tick_world_events(mut rt.host, 1.0f32)?
+        }
+        .Ok(true)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+        e => .Err("$e")
+    }
+    if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
+    let .Some(raw) = read_cooked_package(roots, package) else { return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    for i in 0..pkg.imports.len() {
+        let index = -1i32 - i.to_i64().to_i32()
+        let name = import_object_name(pkg, index)
+        if !name.ends_with("_C") || name == class { continue }
+        let made: Option<Vec3> = for id in 1u64..=rt.host.memory.objects.len() {
+            let .Some(o) = rt.host.memory.objects.get_view(id) else { continue }
+            if o.class_name != name { continue }
+            if rt.host.transforms.lookup(id) is .Some(t) { break .Some(Vec3.new(t.translation.x, t.translation.y, t.translation.z)) }
+        } else { .None }
+        let .Some(at) = made else { continue }
+        let spawned = import_package_path(pkg, index)
+        if read_cooked_class_bool(roots, spawned, "bReplicates") == .Some(true) { srv.add_mod_actor(spawned, at) }
+    }
+}
+
+/// Opens peer `pi`'s channel on every mod actor it does not have yet.
+/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570) bAlwaysRelevant
+pub fn ArkServer.replicate_mod_actors(mut srv: ArkServer, pi: u64) {
+    while srv.peers[pi].view.mod_actors < srv.mod_actors.len() {
+        let i = srv.peers[pi].view.mod_actors
+        srv.peers[pi].view.mod_actors = i + 1u64
+        let layout = build_projectile_layout()
+        let vals = layout.default_values()
+        let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+        let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+        let guid = srv.mod_actors[i].guid
+        let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
+        let spawn = ActorSpawnHeader.dynamic(guid, srv.mod_actors[i].archetype, srv.mod_actors[i].at, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+        let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+        if (try {
+            ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+        }
+    }
+}

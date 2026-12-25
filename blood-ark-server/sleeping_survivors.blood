@@ -1,0 +1,122 @@
+/// Survivors whose player is away: their body lies asleep where it was left, under its own pawn
+/// class, for every client in view.
+namespace blood_ark_server
+
+/// `SetSleeping` puts a body back this far above the spot its capsule fits, so one read from the
+/// save lies a centimetre higher than it was saved.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) FindGoodSpot, SetActorLocation Z + 1
+pub const SLEEPER_LIFT: f32 = 1.0f32
+
+/// Whether actor `ai` is a living survivor nobody is playing.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SetSleeping (0x00b2c0c0) on AShooterGameMode::Logout
+fn ArkServer.is_sleeper(srv: ArkServer, ai: u64) -> bool {
+    if srv.actors.kind[ai] != KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || ai >= srv.gameplay.len() || ai >= srv.metadata.len() { return false }
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.departed.contains(ai) { return false }
+    for q in 0..srv.peers.len() { if srv.peers[q].player_actor_idx == .Some(ai) { return false } }
+    true
+}
+
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) dynamic actor NetGUID
+priv fn ArkServer.sleeper_guid(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+    srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Sleeper_${srv.actors.actor_id[ai]}")
+}
+
+/// The sleeper whose pawn is `guid`.
+/// @derived ShooterGameServer.pdb UPackageMapClient::GetObjectFromNetGUID
+fn ArkServer.sleeper_by_guid(srv: ArkServer, guid: NetworkGuid) -> Option<u64> {
+    let .Some(ent) = srv.guid_cache.get_cloned(guid) else { return .None }
+    if !ent.path_name.starts_with("Sleeper_") { return .None }
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] == KIND_PLAYER && ent.path_name == "Sleeper_${srv.actors.actor_id[i]}" { return .Some(i) }
+    }
+    .None
+}
+
+/// The archetype of the pawn class the body was saved as.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints PlayerPawnTest_Male, PlayerPawn_Male_Merperson
+priv fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+    let class = srv.metadata[ai].class_name.clone()
+    if !class.starts_with("PlayerPawn") || !class.ends_with("_C") { return srv.stock_guids.bp_player_pawn_archetype }
+    let package = "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}"
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    archetype
+}
+
+/// Opens sleeper `ai` on peer `pi`: its pawn, asleep, and the status its class shows others. The
+/// client asks for the inventory by path.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, AShooterCharacter::GetLifetimeReplicatedProps
+priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
+    let guid = srv.sleeper_guid(ai)
+    let none = NetworkGuid.invalid()
+    srv.inventories[ai].inv_guid = srv.guid_cache.get_or_assign_static(guid, "PrimalInventory1", .None)
+    let vals = srv.build_char_props(ai, none, srv.metadata[ai].player_name.clone())
+    let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_char.set_by_name(mut vals, "Instigator", .Object { v: guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
+    let _ = srv.layout_char.set_by_name(mut vals, "bIsSleeping", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentTorpor", .Float { v: srv.gameplay.torpor[ai] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxTorpor", .Float { v: srv.gameplay.max_torpor[ai] })
+    let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
+    let layout = build_status_component_layout()
+    subs.push(SubobjectRepEntry {
+        guid: srv.guid_cache.get_or_assign_static(guid, "PlayerCharacterStatus", .None),
+        class_guid: srv.stock_guids.status_component_class,
+        stably_named: true,
+        live_values: build_live_player_status_values(layout, srv.actors, srv.gameplay, ai),
+        rep_state: RepState.new(layout),
+        layout: move layout,
+    })
+    let spawn = ActorSpawnHeader.dynamic(
+        guid, srv.sleeper_archetype(ai), Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]),
+        Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
+    )
+    let ch = ActorChannel.new(srv.take_channel(pi), guid, srv.layout_char)
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        ch.replicate_properties_and_subobjects(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_char, vals, mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+    srv.peers[pi].view.sleepers.push(SeenSleeper { actor: ai, ch: move ch, seen: srv.tick_count })
+}
+
+/// One sleeping body as one client knows it.
+pub struct SeenSleeper {
+    pub actor: u64
+    pub ch: ActorChannel
+    pub seen: u64
+}
+
+/// Opens every sleeper that comes into peer `pi`'s view, and closes one that woke, died or was left
+/// behind.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+pub fn ArkServer.replicate_sleepers(mut srv: ArkServer, pi: u64) {
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
+    for ai in 0..srv.actors.len() {
+        if srv.actors.kind[ai] != KIND_PLAYER || !srv.is_sleeper(ai) || ai >= srv.inventories.len() { continue }
+        if !srv.in_view(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], 0.0f32) { continue }
+        let known = for k in 0..srv.peers[pi].view.sleepers.len() {
+            if srv.peers[pi].view.sleepers[k].actor == ai {
+                srv.peers[pi].view.sleepers[k].seen = srv.tick_count
+                break true
+            }
+        } else { false }
+        if !known { srv.open_sleeper(pi, ai) }
+    }
+    let k = 0u64
+    while k < srv.peers[pi].view.sleepers.len() {
+        let ai = srv.peers[pi].view.sleepers[k].actor
+        if srv.is_sleeper(ai) && srv.tick_count < srv.peers[pi].view.sleepers[k].seen + RELEVANT_TIMEOUT_TICKS {
+            k += 1u64
+            continue
+        }
+        let close = srv.peers[pi].view.sleepers[k].ch.build_close_bunch(false)
+        let ch = close.ch_index
+        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        let _ = srv.peers[pi].view.sleepers.remove(k) catch { std.NotFound { .. } => return }
+    }
+}

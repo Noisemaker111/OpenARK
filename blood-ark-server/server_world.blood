@@ -194,6 +194,11 @@ pub fn ArkServer.load_world_from_save_file(
             }
         }
     }
+    for i in 0..srv.actors.len() {
+        if srv.is_sleeper(i) {
+            srv.actors.pz[i] += SLEEPER_LIFT
+        }
+    }
     .Some(HydratedWorldState {
         actors: WorldActor.SoA.with_capacity(0u64),
         gameplay: ActorGameplay.SoA.with_capacity(0u64),

@@ -138,6 +138,7 @@ pub struct ArkServer {
     pub death_loot: DeathLoot
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
+    pub mod_actors: Vec<ModActor>
     pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
@@ -391,6 +392,7 @@ pub fn ArkServer.new(
         death_loot: DeathLoot.empty(),
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
+        mod_actors: Vec.new<ModActor>(),
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
@@ -551,6 +553,7 @@ pub fn ArkServer.load_workshop_mods(
     let warnings = srv.workshop_mods.load_mods_list(root, ids)
     srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
     srv.structures.mod_rules = srv.workshop_mods.structure_rules
+    srv.load_mod_actors(resolve_ark_map_roots(map_dir))
     warnings
 }
 

@@ -40,6 +40,7 @@ fn ArkServer.inventory_of_actor(srv: ArkServer, pi: u64, owner: NetworkGuid) -> 
     for p in 0..srv.peers.len() {
         if srv.peers[p].char_guid == owner { return .Some(srv.peers[p].inv_comp_guid) }
     }
+    if srv.sleeper_by_guid(owner) is .Some(i) && i < srv.inventories.len() { return .Some(srv.inventories[i].inv_guid) }
     .None
 }
 

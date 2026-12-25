@@ -72,6 +72,9 @@ pub struct PeerView {
     pub pawns: Vec<SeenPawn>
     /// Other survivors' `ShooterPlayerState` channels; stock keeps player states always relevant.
     pub players: Vec<ActorChannel>
+    pub sleepers: Vec<SeenSleeper>
+    /// How many of the server's mod actors this client has been given.
+    pub mod_actors: u64
     pub foliage: Vec<FoliageChannel>
     /// Level weather actors this client has a channel on.
     pub weather: Vec<WeatherChannel>
@@ -98,6 +101,8 @@ pub fn PeerView.new() -> PeerView {
         structure_seen: Vec.new<u64>(),
         pawns: Vec.new<SeenPawn>(),
         players: Vec.new<ActorChannel>(),
+        sleepers: Vec.new<SeenSleeper>(),
+        mod_actors: 0u64,
         foliage: Vec.new<FoliageChannel>(),
         weather: Vec.new<WeatherChannel>(),
         remains: Vec.new<SeenRemains>(),
