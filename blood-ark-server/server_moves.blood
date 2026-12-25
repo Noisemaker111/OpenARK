@@ -75,8 +75,8 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         // Placed structures work in feet space: step up onto foundations, stop at walls.
         let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
         let feet = Vec3.new(moved.x, moved.y, moved.z - 88.0f32)
-        if srv.structures.surface_z_at(feet.x, feet.y, feet.z + 90.0f32) is .Some(sz) {
-            if sz > feet.z {
+        if srv.structures.surface_z_at(feet.x, feet.y, feet.z + SURVIVOR_MAX_STEP_HEIGHT) is .Some(sz) {
+            if sz > feet.z && sz <= feet.z + SURVIVOR_MAX_STEP_HEIGHT {
                 let lift = sz - feet.z
                 feet = Vec3.new(feet.x, feet.y, sz)
                 moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
@@ -122,7 +122,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
 
     let err_sq = auth_pos.sub(mv.client_loc).len_sq()
     let err_thresh = 64.0f32
-    let needs_adjust = blocked || err_sq > err_thresh
+    let needs_adjust = err_sq > err_thresh
     if needs_adjust {
         if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
             srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")

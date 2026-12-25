@@ -149,6 +149,10 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         colors: m.colors,
         family: m.family.duplicate(),
         care: m.care.duplicate(),
+        last_ally_secs: m.last_ally_secs,
+        wild_random_scale: m.wild_random_scale,
+        owning_player_id: m.owning_player_id,
+        owning_player_name: m.owning_player_name.clone(),
     }
 }
 

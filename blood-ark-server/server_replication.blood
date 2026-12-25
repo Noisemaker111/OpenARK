@@ -156,6 +156,18 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         if owned || !srv.metadata[actor_idx].tribe_name.is_empty() {
             let _ = srv.layout_dino.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
         }
+        if srv.metadata[actor_idx].last_ally_secs > 0.0 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "LastInAllyRangeTime", .Double { v: srv.metadata[actor_idx].last_ally_secs })
+        }
+        if srv.metadata[actor_idx].wild_random_scale > 0.0f32 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "WildRandomScale", .Float { v: srv.metadata[actor_idx].wild_random_scale })
+        }
+        if srv.metadata[actor_idx].owning_player_id != 0i32 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: srv.metadata[actor_idx].owning_player_id })
+        }
+        if !srv.metadata[actor_idx].owning_player_name.is_empty() {
+            let _ = srv.layout_dino.set_by_name(mut vals, "OwningPlayerName", .Str { v: srv.metadata[actor_idx].owning_player_name.clone() })
+        }
     }
     srv.set_dino_colors(mut vals, actor_idx)
     srv.set_tame_setting_props(mut vals, actor_idx)

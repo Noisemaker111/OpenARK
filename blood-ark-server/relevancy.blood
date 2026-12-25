@@ -201,6 +201,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let slot = 0u64
     while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != NO_ACTOR { slot += 1u64 }
     let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
+    let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
     let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")
     if ai < srv.inventories.len() {
         srv.inventories[ai].inv_guid = d_inv_guid
@@ -208,6 +209,11 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let ch_idx = srv.take_dino_channel(pi)
     let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
     let d_vals = srv.build_dino_props(ai)
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+    let d_paint_guid = srv.guid_cache.get_or_assign_static(d_guid, "PaintingComponent", .None)
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "PaintingComponent", .Object { v: d_paint_guid })
     let d_spawn = ActorSpawnHeader.dynamic(
         d_guid,
         srv.stock_guids.dino_archetype(species),

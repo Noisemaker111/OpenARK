@@ -344,6 +344,10 @@ pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTran
         colors: record.colors,
         family: record.family.duplicate(),
         care: Care.none(),
+        last_ally_secs: 0.0,
+        wild_random_scale: 1.0f32,
+        owning_player_id: 0i32,
+        owning_player_name: "",
     })
     new_idx
 }

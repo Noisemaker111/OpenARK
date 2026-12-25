@@ -16,6 +16,11 @@ pub struct ActorMetadata {
     pub family: Family
     /// Its imprinting (`imprinting.blood`).
     pub care: Care
+    /// Saved `LastInAllyRangeTime`, `WildRandomScale`, `OwningPlayerID`, `OwningPlayerName`.
+    pub last_ally_secs: f64
+    pub wild_random_scale: f32
+    pub owning_player_id: i32
+    pub owning_player_name: str
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -30,6 +35,10 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         colors: 0u64,
         family: Family.none(),
         care: Care.none(),
+        last_ally_secs: 0.0,
+        wild_random_scale: 1.0f32,
+        owning_player_id: 0i32,
+        owning_player_name: "",
     }
 }
 
@@ -45,5 +54,9 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         colors: 0u64,
         family: Family.none(),
         care: Care.none(),
+        last_ally_secs: 0.0,
+        wild_random_scale: 1.0f32,
+        owning_player_id: 0i32,
+        owning_player_name: "",
     }
 }

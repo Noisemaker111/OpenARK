@@ -276,8 +276,8 @@ pub fn hydrate_structures_from_save(
             crop: load_crop_state(save, obj),
             processor: ContainerProcessState {
                 active: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
-                has_fuel: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
-                powered: false,
+                has_fuel: (ws_read_bool(save, obj, "bHasFuel", 0i32) ?? false) || (ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false),
+                powered: ws_read_bool(save, obj, "bIsPowered", 0i32) ?? false,
                 fuel_remaining: match ws_find_prop(save, obj, "CurrentFuelTimeCache", 0i32) { .Some(.Float { v }) => v, _ => 0.0 },
                 residue: (ws_read_u64(save, obj, "BloodFuelResidueKind", 0i32) ?? 0u64).to_u16(),
                 recipe: (ws_read_u64(save, obj, "BloodAutoCraftKind", 0i32) ?? 0u64).to_u16(),

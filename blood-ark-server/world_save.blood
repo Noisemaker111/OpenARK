@@ -1035,6 +1035,10 @@ pub fn hydrate_full_world_from_save(
             colors: read_dino_colors(save, obj),
             family: read_family(save, obj),
             care: read_care(save, obj, Vec3.new(loc.x, loc.y, loc.z)),
+            last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
+            wild_random_scale: ws_read_f32(save, obj, "WildRandomScale", 0i32) ?? 1.0f32,
+            owning_player_id: (ws_read_i64(save, obj, "OwningPlayerID", 0i32) ?? 0i64).to_i32(),
+            owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
         })
 
         if is_player_obj {
