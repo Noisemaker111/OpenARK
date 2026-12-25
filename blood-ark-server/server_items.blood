@@ -166,6 +166,12 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
     .Some(tamed_mate || srv.gameplay.unconscious[oi] != 0u8 || srv.gameplay.is_dead[oi] != 0u8)
 }
 
+/// Held weapons stay in `InventoryItems` (hotbar or bag); worn armor and saddles are `EquippedItems`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem EquippedItems
+fn InventoryItem.in_equipped_list(it: InventoryItem) -> bool {
+    it.equipped && (worn_slot(it.kind) is .Some(_) || is_saddle_item(it.kind) || !item_spec(it.kind).equippable)
+}
+
 /// One `ClientAddActorItem` per entry of `inv` belonging to the requested list.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070)
 priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv: NetworkGuid, inv: ActorInventory, equipped_only: bool) -> u64 {
@@ -173,10 +179,7 @@ priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv
     let sent = 0u64
     for ki in 0..inv.items.len() {
         let it = inv.items[ki]
-        // Held weapons stay in InventoryItems (hotbar/bag); worn armor and saddles belong
-        // in EquippedItems.
-        let in_equipped_list = it.equipped && (worn_slot(it.kind) is .Some(_) || !item_spec(it.kind).equippable)
-        if in_equipped_list != equipped_only { continue }
+        if it.in_equipped_list() != equipped_only { continue }
         // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
         if compat && it.is_engram { continue }
         let add_args = srv.encode_client_add_item_for_peer(pi, target_inv, inv, ki, ClientAddItemOptions { equip_item: equipped_only, show_hud: false })
@@ -189,6 +192,14 @@ priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
 fn ArkServer.send_requested_items(mut srv: ArkServer, pi: u64, inventory: NetworkGuid, include_inventory: bool) {
     let target = if inventory.is_valid() { inventory } else { srv.peers[pi].inv_comp_guid }
+    // Asked what an actor with nothing on wears, the server only says that it is done.
+    if !include_inventory && srv.inventory_ref(target) is .Some(at) && srv.copy_inventory(at) is .Some(inv) {
+        let worn = for i in 0..inv.items.len() { if inv.items[i].in_equipped_list() { break true } } else { false }
+        if !worn {
+            let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(target, true))
+            return
+        }
+    }
     srv.sync_peer_inventory_items(pi, target, !include_inventory)
     if target == srv.peers[pi].inv_comp_guid && include_inventory {
         srv.peers[pi].post_join.initial_items_sent = true

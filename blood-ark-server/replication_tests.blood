@@ -97,7 +97,7 @@ test "UActorChannel spawn, MustBeMappedGUIDs, FRepLayout Role/RemoteRole swap, a
     assert bunch1.reliable
     assert bunch1.has_guids
     assert bunch1.has_must_be_mapped_guids
-    assert exports1.len() >= 3u64
+    assert exports1.len() == 2u64 // the move component and the class; the pawn itself has no name to send
 
     // Decode on client: verifies NetGUID import + MustBeMappedGUIDs + spawn + Role/RemoteRole swap!
     let cli_pm = PackageMapClient.new()

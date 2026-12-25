@@ -14,16 +14,6 @@ fn subobject_guid_named(dec: DecodedActorBunch, cache: NetGuidCache, name: str) 
     .None
 }
 
-/// @derived ShooterGameServer.pdb UActorChannel::ReplicateSubobject (0x024fe580)
-fn first_subobject_guid(dec: DecodedActorBunch, actor_guid: NetworkGuid) -> Option<NetworkGuid> {
-    for bk in 0..dec.blocks.len() {
-        if dec.blocks[bk] is .Properties { target_guid, .. } {
-            if target_guid != actor_guid { return .Some(target_guid) }
-        }
-    }
-    .None
-}
-
 /// Counts a non-stock path and prints it the first time it is taken, verbose logging or not.
 pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
     if srv.shortcuts.record(key, detail) {

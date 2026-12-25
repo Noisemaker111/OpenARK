@@ -43,7 +43,6 @@ priv struct TestUdpClient {
     priv pc_guid: NetworkGuid
     priv char_guid: NetworkGuid
     priv move_comp_guid: NetworkGuid
-    priv inv_comp_guid: NetworkGuid
     priv dcm_props: Vec<RepPropValue>
     priv ps_props: Vec<RepPropValue>
     priv char_props: Vec<RepPropValue>
@@ -159,7 +158,6 @@ pub fn run_localhost_udp_e2e(
             pc_guid: NetworkGuid.invalid(),
             char_guid: NetworkGuid.invalid(),
             move_comp_guid: NetworkGuid.invalid(),
-            inv_comp_guid: NetworkGuid.invalid(),
             dcm_props: layout_dcm.default_values(),
             ps_props: layout_ps.default_values(),
             char_props: layout_char.default_values(),
@@ -204,7 +202,7 @@ pub fn run_localhost_udp_e2e(
                 let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, clients[ci].pc_guid, layout_pc)
                 let pc_g = clients[ci].pc_guid
                 let ch_g = clients[ci].char_guid
-                let inv_g = clients[ci].inv_comp_guid
+                let inv_g = NetworkGuid.invalid() // its own bag
                 let cam_args = ServerUpdateCameraArgs { cam_loc: Vec3.new(300.0f32, 0.0f32, 240.0f32), cam_pitch_and_yaw: 0i32 }.to_rpc_args()
                 let items_args = ServerRequestActorItemsArgs { for_inventory: inv_g, inventory_items: true, is_first_spawn: true }.to_rpc_args()
 
@@ -404,9 +402,6 @@ pub fn run_localhost_udp_e2e(
                                     if subobject_guid_named(dec, clients[ci].guid_cache, "CharMoveComp") is .Some(g) {
                                         clients[ci].move_comp_guid = g
                                     }
-                                    if subobject_guid_named(dec, clients[ci].guid_cache, "PrimalInventory1") is .Some(g) {
-                                        clients[ci].inv_comp_guid = g
-                                    }
                                 }
                             }
                             for bk in 0..dec.blocks.len() {
@@ -439,9 +434,9 @@ pub fn run_localhost_udp_e2e(
                                                     clients[ci].saw_wall_stop = true
                                                 }
                                             }
-                                        } else if rpc.function_name == "ClientRestart" || rpc.function_name == "ClientSetViewTarget" || rpc.function_name == "ClientSetHUD" || rpc.function_name == "ClientGotoState" || rpc.function_name == "ClientSetCameraMode" || rpc.function_name == "ClientEnableNetworkVoice" {
+                                        } else if rpc.function_name == "ClientRestart" || rpc.function_name == "ClientSetRotation" || rpc.function_name == "ClientEnableNetworkVoice" {
                                             clients[ci].client_spawn_rpcs += 1u64
-                                        } else if rpc.function_name == "ClientSetHUDAndInitUIScenes" {
+                                        } else if rpc.function_name == "ClientSetHUD" {
                                             clients[ci].hud_init_rpcs += 1u64
                                         } else if rpc.function_name == "ClientStartReceivingActorItems" || rpc.function_name == "ClientFinishedReceivingActorItems" {
                                             clients[ci].item_fence_rpcs += 1u64

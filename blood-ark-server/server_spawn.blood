@@ -3,13 +3,15 @@ namespace blood_ark_server
 
 /// Spawns initial UE 4.5 `UActorChannel`s (`WorldSettings`, `DayCycleManager`, `ShooterGameState`,
 /// `ShooterPlayerController`, `ShooterCharacter`, `ShooterPlayerState`, and nearby dinos) and
-/// queues the stock v361.7 post-join spawn RPC sequence on `ShooterPlayerController`.
+/// queues the stock v361.7 post-join spawn RPC sequence on `ShooterPlayerController`. `returning`:
+/// the survivor was already in the world.
 fn ArkServer.spawn_initial_channels(
     mut srv: ArkServer,
     pi: u64,
     actor_idx: u64,
     player_name: str,
     joined_now: u64,
+    returning: bool,
 ) {
     srv.assign_player_team(pi, actor_idx)
     let cid = srv.peers[pi].handshake.client_id
@@ -65,24 +67,24 @@ fn ArkServer.spawn_initial_channels(
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 
-    // 5. ShooterCharacter (ch 7)
+    // The controller's calls go out before the pawn they name has a channel.
     if srv.departed.contains(actor_idx) {
         srv.show_character_creation(pi)
     } else {
+        let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(srv.stock_guids.bp_shooter_hud_class))
+        if returning { let _ = srv.send_pc_rpc(pi, "ClientNotifyReconnected", encode_client_restart_args(char_guid)) }
+        srv.restart_player(pi, actor_idx)
+    }
+    let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(1_000_000i32))
+    let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
+    let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
+
+    // 5. ShooterCharacter (ch 7)
+    if !srv.departed.contains(actor_idx) {
         srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
-        // Stock `AController::Possess` sets `PC->Pawn` after the pawn actor channel is opened
-        // so `Pawn` resolves to the spawned `PlayerPawn` rather than an unspawned object path.
-        let pc_possess = srv.peers[pi].pc_channel.rep_state.values.clone()
-        let _ = srv.layout_pc.set_by_name(mut pc_possess, "Pawn", .Object { v: char_guid })
-        let possess_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
-        if (try {
-            srv.peers[pi].pc_channel.replicate_properties(
-                pc_spawn, Vec.new<NetworkGuid>(), srv.layout_pc, pc_possess, possess_flags,
-                mut srv.peers[pi].package_map, srv.guid_cache,
-            )?
-        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-            let _ = srv.queue_peer_bunch(pi, move b, ex)
-        }
+        srv.name_possessed_pawn(pi)
     }
 
     // 6. ShooterPlayerState (ch 6)
@@ -150,26 +152,33 @@ fn ArkServer.spawn_initial_channels(
     }
     // A returning tribe member gets the tribe back.
     srv.replicate_tribe_state(pi)
-    srv.send_order_groups(pi)
 
-    // 7. Stock post-join spawn RPC sequence on ShooterPlayerController (`AShooterGameMode::PostLogin`, `0x00ce2480`)
-    let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(1_000_000i32))
-    let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
-    let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
-    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
-    let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", encode_empty_rpc_args())
-    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
-    let _ = srv.send_pc_rpc(pi, "ClientSetCameraMode", encode_client_set_camera_mode_args("FirstPerson"))
-    let _ = srv.send_pc_rpc(pi, "ClientGotoState", encode_client_goto_state_args("Playing"))
-    let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
-    let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
-    let _ = srv.send_pc_rpc(pi, "ClientSendFolderData", srv.folder_data_args(pi, inv_comp_guid))
-    // `ClientSetHUD` / `ClientSetHUDAndInitUIScenes` wait for `ServerNotifyLoadedWorld`, so
-    // `AShooterHUD::InitUIScenes` runs after the final map `UWorld` viewport is laid out (otherwise
-    // `bInitializedUIScenes` latches true on an uninitialized HUD).
-
-    // 8. Every dino in net range of this survivor, each with its `PrimalInventory1`.
+    // 7. Every dino in net range of this survivor, each with its `PrimalInventory1`.
     srv.update_dino_relevancy(pi)
+}
+
+/// Hands peer `pi` its pawn: possession, then the way it faces, once resetting the camera.
+/// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0) RestartPlayer, APlayerController::Possess ClientRestart, AController::ClientSetRotation
+fn ArkServer.restart_player(mut srv: ArkServer, pi: u64, actor_idx: u64) {
+    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(srv.peers[pi].char_guid))
+    let yaw = srv.actors.yaw[actor_idx]
+    let _ = srv.send_pc_rpc(pi, "ClientSetRotation", encode_client_set_rotation_args(yaw, true))
+    let _ = srv.send_pc_rpc(pi, "ClientSetRotation", encode_client_set_rotation_args(yaw, false))
+}
+
+/// `APlayerController::Pawn` follows once the pawn's own channel is open: the client acknowledges
+/// possession when it can resolve it.
+/// @derived ShooterGameServer.pdb APlayerController::GetLifetimeReplicatedProps Pawn, UActorChannel::ReplicateActor (0x02427310)
+fn ArkServer.name_possessed_pawn(mut srv: ArkServer, pi: u64) {
+    let vals = srv.peers[pi].pc_channel.rep_state.values.clone()
+    let _ = srv.layout_pc.set_by_name(mut vals, "Pawn", .Object { v: srv.peers[pi].char_guid })
+    let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].pc_guid)
+    if (try {
+        srv.peers[pi].pc_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_pc, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(pi, move b, ex) }
 }
 
 /// Spawns peer `pi`'s own survivor pawn on its pawn channel.
@@ -189,8 +198,8 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
 
-    // 5. ShooterCharacter (ch 7, MustBeMappedGUIDs = [CharMoveComp, PlayerCharacterStatus, PrimalInventory1])
-    //    with initial stock v361.7 PrimalCharacterStatusComponent, PrimalInventoryComponent, and
+    // 5. ShooterCharacter (ch 7, MustBeMappedGUIDs = [CharMoveComp, PlayerCharacterStatus])
+    //    with initial stock v361.7 PrimalCharacterStatusComponent and
     //    CharacterMovementComponent subobject property blocks packed inside the bOpen bunch!
     let char_vals = srv.build_char_props(actor_idx, pc_guid, player_name)
     let _ = srv.layout_char.set_by_name(mut char_vals, "Instigator", .Object { v: char_guid })
@@ -234,14 +243,9 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
         live_values: move status_vals,
         rep_state: RepState.new(srv.layout_player_status),
     })
-    sub_entries.push(SubobjectRepEntry {
-        guid: inv_comp_guid,
-        class_guid: srv.stock_guids.inventory_component_class,
-        stably_named: true,
-        layout: build_inventory_component_layout(),
-        live_values: move inv_vals,
-        rep_state: RepState.new(srv.layout_inv),
-    })
+    // The inventory component starts as its class made it, so it has nothing to send: a client
+    // that wants it asks for it by path.
+    srv.peers[pi].inv_rep_state = RepState { values: inv_vals.clone() }
     sub_entries.push(SubobjectRepEntry {
         guid: move_comp_guid,
         class_guid: srv.stock_guids.movement_component_class,
@@ -257,8 +261,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
         )?
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         srv.peers[pi].status_rep_state = RepState { values: sub_entries[0].rep_state.values.clone() }
-        srv.peers[pi].inv_rep_state = RepState { values: sub_entries[1].rep_state.values.clone() }
-        srv.peers[pi].move_rep_state = RepState { values: sub_entries[2].rep_state.values.clone() }
+        srv.peers[pi].move_rep_state = RepState { values: sub_entries[1].rep_state.values.clone() }
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 }

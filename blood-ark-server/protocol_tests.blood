@@ -36,7 +36,6 @@ fn probe_join(
     let seen = ProbeSeen { actors: Vec.new<str>(), hud_classes: Vec.new<str>(), items: Vec.new<str>(), corpse_time: 0.0 }
     let pc_guid = NetworkGuid.invalid()
     let char_guid = NetworkGuid.invalid()
-    let inv_guid = NetworkGuid.invalid()
     let stage = 1u8
 
     let pre = build_ark_preconnect(ARK_BUILD_ID)
@@ -114,7 +113,6 @@ fn probe_join(
                         if is_pc { pc_guid = sp.actor_guid }
                         if ch == CH_IDX_SHOOTER_CHARACTER {
                             char_guid = sp.actor_guid
-                            if subobject_guid_named(d, cache, "PrimalInventory1") is .Some(g) { inv_guid = g }
                         }
                     }
                     if is_dino && ch == CH_IDX_FIRST_DINO && layout_dino.get_by_name(dino_props, "CorpseDestructionTime") is .Some(.Double { v }) {
@@ -136,9 +134,9 @@ fn probe_join(
                 }
             }
         }
-        if !possessed && pc_guid.is_valid() && char_guid.is_valid() && inv_guid.is_valid() {
+        if !possessed && pc_guid.is_valid() && char_guid.is_valid() {
             let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
-            let items_args = ServerRequestActorItemsArgs { for_inventory: inv_guid, inventory_items: true, is_first_spawn: true }.to_rpc_args()
+            let items_args = ServerRequestActorItemsArgs { for_inventory: NetworkGuid.invalid(), inventory_items: true, is_first_spawn: true }.to_rpc_args()
             let _ = try {
                 let (ack, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerAcknowledgePossession", encode_server_ack_possession_args(char_guid), mut pm, cache)?
                 let (req, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestActorItems", items_args, mut pm, cache)?

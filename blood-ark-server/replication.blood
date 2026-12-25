@@ -353,8 +353,8 @@ pub fn PackageMapClient.on_packet_naked(mut pm: PackageMapClient, packet_id: i32
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.queue_export(mut pm: PackageMapClient, guid: NetworkGuid, cache: NetGuidCache) {
-    if !guid.is_valid() || guid.is_default() || pm.acked_guids.contains(guid.val) {
-        return
+    if !guid.is_valid() || guid.is_default() || guid.is_dynamic() || pm.acked_guids.contains(guid.val) {
+        return // an object made at runtime has no name the other side could look up
     }
     if cache.contains(guid) && !pm.pending_bunch_exports.contains(guid) {
         pm.pending_bunch_exports.push(guid)
@@ -375,7 +375,7 @@ priv fn write_export_entry(
     }
     let entry_opt = cache.get_cloned(guid)
     let has_entry = entry_opt.is_some()
-    let should_export = !pm.acked_guids.contains(guid.val) && has_entry
+    let should_export = !pm.acked_guids.contains(guid.val) && has_entry && !guid.is_dynamic()
     let no_load = match entry_opt {
         .Some(e) => e.no_load || guid.is_dynamic()
         .None => guid.is_dynamic()

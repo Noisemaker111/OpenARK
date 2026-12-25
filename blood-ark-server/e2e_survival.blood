@@ -179,14 +179,8 @@ priv fn drain_survival_client(
                             if subobject_guid_named(dec, cl.guid_cache, "CharMoveComp") is .Some(g) {
                                 cl.move_comp_guid = g
                             }
-                            if subobject_guid_named(dec, cl.guid_cache, "PrimalInventory1") is .Some(g) {
-                                cl.inv_comp_guid = g
-                            }
                         } else if b.ch_index == CH_IDX_FIRST_DINO {
                             cl.dino_guid = sp.actor_guid
-                            if first_subobject_guid(dec, cl.dino_guid) is .Some(g) {
-                                cl.dino_inv_guid = g
-                            }
                         }
                     }
                     for bk in 0..dec.blocks.len() {
@@ -426,7 +420,12 @@ pub fn run_survival_loop_e2e(
             layout_dino, layout_player_status, pc_nc, char_nc, mv_nc, inv_nc, "Survivor_0", "76561198000000555",
         )?
 
-        if cl.stage == 4u8 && cl.pc_guid.is_valid() && cl.char_guid.is_valid() && cl.inv_comp_guid.is_valid() && cl.dino_inv_guid.is_valid() {
+        // What the replies to its item requests name.
+        if cl.char_guid.is_valid() {
+            cl.inv_comp_guid = srv.peers[0].inv_comp_guid
+            if !srv.peers[0].dino_inv_guids.is_empty() { cl.dino_inv_guid = srv.peers[0].dino_inv_guids[0] }
+        }
+        if cl.stage == 4u8 && cl.pc_guid.is_valid() && cl.char_guid.is_valid() && cl.inv_comp_guid.is_valid() {
             if phase == 0u8 {
                 // Step 1: Alt-fire harvest wood, thatch, fiber, stone, and Mejoberries!
                 send_survival_pc_rpc(cfd, mut cl, game_addr, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))?

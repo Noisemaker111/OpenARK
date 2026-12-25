@@ -1644,6 +1644,8 @@ priv struct PartialAssembly {
     priv next_seq: i32
 }
 
+const RELIABLE_WINDOW: u64 = 256u64
+
 pub struct ChannelState {
     pub ch_index: u32
     pub ch_type: u32
@@ -1653,6 +1655,8 @@ pub struct ChannelState {
     priv in_rec: Vec<Bunch>
     priv in_partial: Option<PartialAssembly>
     priv out_rec: Vec<SentReliableEntry>
+    /// Reliable bunches waiting for room in the window.
+    priv held: Vec<Bunch>
 }
 
 /// @derived ShooterGameServer.pdb UChannel::UChannel (0x024f83f0)
@@ -1666,6 +1670,7 @@ pub fn ChannelState.new(ch_index: u32, ch_type: u32) -> ChannelState {
         in_rec: Vec.new<Bunch>(),
         in_partial: .None,
         out_rec: Vec.new<SentReliableEntry>(),
+        held: Vec.new<Bunch>(),
     }
 }
 
@@ -1951,15 +1956,38 @@ pub fn NetConnection.max_single_bunch_bits(conn: NetConnection) -> u64 {
     payload_bytes * 8u64
 }
 
-/// Queues a bunch for transmission, splitting oversized bunches into `bPartial` chunks while
-/// never slicing a leading `ReceiveNetGUIDBunch` export entry mid-stream (`UChannel::SendBunch`).
-/// @derived ShooterGameServer.pdb UChannel::SendBunch (0x024f8b20)
+/// Queues a bunch for transmission. A channel with a full window of unacknowledged reliable bunches
+/// holds the rest, in order, until the client acknowledges some: none is ever lost.
+/// @derived ShooterGameServer.pdb UChannel::SendBunch (0x024f8b20) RELIABLE_BUFFER 256
 pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fails { NetError } {
-    let max_bits = conn.max_single_bunch_bits()
     let ci = conn.find_or_open_channel(bunch.ch_index, bunch.ch_type)
-    if bunch.reliable && conn.channels[ci].out_rec.len() >= 256u64 {
-        fail nerr("channel ${bunch.ch_index} reliable send buffer overflow")
+    if bunch.reliable && (!conn.channels[ci].held.is_empty() || conn.channels[ci].out_rec.len() >= RELIABLE_WINDOW) {
+        conn.channels[ci].held.push(move bunch)
+        return
     }
+    conn.frame_bunch(ci, move bunch)?
+}
+
+/// Sends what `send_bunch` held on each channel whose window has room again.
+/// @derived ShooterGameServer.pdb UChannel::ReceivedAcks
+priv fn NetConnection.release_held(mut conn: NetConnection) {
+    for ci in 0..conn.channels.len() {
+        if conn.channels[ci].held.is_empty() || conn.channels[ci].out_rec.len() >= RELIABLE_WINDOW { continue }
+        let room = RELIABLE_WINDOW - conn.channels[ci].out_rec.len()
+        let waiting = std.mem.take(mut conn.channels[ci].held)
+        for i in 0..waiting.len() {
+            if i >= room { conn.channels[ci].held.push(waiting[i].dup()); continue }
+            // Only an export block this server wrote wrongly cannot be framed.
+            let _ = try { conn.frame_bunch(ci, waiting[i].dup())?; true } catch { NetError { .. } => false }
+        }
+    }
+}
+
+/// Splits an oversized bunch into `bPartial` chunks while never slicing a leading
+/// `ReceiveNetGUIDBunch` export entry mid-stream.
+/// @derived ShooterGameServer.pdb UChannel::SendBunch (0x024f8b20)
+priv fn NetConnection.frame_bunch(mut conn: NetConnection, ci: u64, move bunch: Bunch) fails { NetError } {
+    let max_bits = conn.max_single_bunch_bits()
     let b = move bunch
     if b.num_bits <= max_bits {
         if b.reliable {
@@ -2022,29 +2050,7 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
             let is_first = frag_idx == 0u64
             let is_last = frag_idx + 1u64 == total_frags
             frag_idx += 1u64
-            let seq = if b.reliable {
-                conn.channels[ci].out_reliable += 1i32
-                conn.channels[ci].out_reliable
-            } else {
-                conn.out_unreliable_partial_seq += 1i32
-                conn.out_unreliable_partial_seq
-            }
-            conn.queued_bunches.push(Bunch {
-                ch_index: b.ch_index,
-                ch_type: b.ch_type,
-                ch_sequence: seq,
-                open: is_first && b.open,
-                close: is_last && b.close,
-                dormant: is_last && b.dormant,
-                reliable: b.reliable,
-                partial: total_frags > 1u64,
-                partial_initial: total_frags > 1u64 && is_first,
-                partial_final: total_frags > 1u64 && is_last,
-                has_guids: true,
-                has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
-                num_bits: batch_bits_vec[bi],
-                data: batch_data[bi].clone(),
-            })
+            conn.push_fragment(ci, b, is_first, is_last, total_frags > 1u64, true, batch_bits_vec[bi], batch_data[bi].clone())
         }
 
         let remaining = body_total
@@ -2055,29 +2061,7 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
             let is_first = frag_idx == 0u64
             let is_last = remaining == 0u64
             frag_idx += 1u64
-            let seq = if b.reliable {
-                conn.channels[ci].out_reliable += 1i32
-                conn.channels[ci].out_reliable
-            } else {
-                conn.out_unreliable_partial_seq += 1i32
-                conn.out_unreliable_partial_seq
-            }
-            conn.queued_bunches.push(Bunch {
-                ch_index: b.ch_index,
-                ch_type: b.ch_type,
-                ch_sequence: seq,
-                open: is_first && b.open,
-                close: is_last && b.close,
-                dormant: is_last && b.dormant,
-                reliable: b.reliable,
-                partial: total_frags > 1u64,
-                partial_initial: total_frags > 1u64 && is_first,
-                partial_final: total_frags > 1u64 && is_last,
-                has_guids: false,
-                has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
-                num_bits: take,
-                data: move chunk_data,
-            })
+            conn.push_fragment(ci, b, is_first, is_last, total_frags > 1u64, false, take, move chunk_data)
         }
         return
     }
@@ -2092,30 +2076,24 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
         let is_first = chunk_idx == 0u64
         let is_last = remaining == 0u64
         chunk_idx += 1u64
-        let seq = if b.reliable {
-            conn.channels[ci].out_reliable += 1i32
-            conn.channels[ci].out_reliable
-        } else {
-            conn.out_unreliable_partial_seq += 1i32
-            conn.out_unreliable_partial_seq
-        }
-        conn.queued_bunches.push(Bunch {
-            ch_index: b.ch_index,
-            ch_type: b.ch_type,
-            ch_sequence: seq,
-            open: is_first && b.open,
-            close: is_last && b.close,
-            dormant: is_last && b.dormant,
-            reliable: b.reliable,
-            partial: true,
-            partial_initial: is_first,
-            partial_final: is_last,
-            has_guids: false,
-            has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
-            num_bits: take,
-            data: move chunk_data,
-        })
+        conn.push_fragment(ci, b, is_first, is_last, true, false, take, move chunk_data)
     }
+}
+
+/// @derived ShooterGameServer.pdb UChannel::SendBunch (0x024f8b20)
+priv fn NetConnection.push_fragment(mut conn: NetConnection, ci: u64, b: Bunch, first: bool, last: bool, partial: bool, has_guids: bool, num_bits: u64, move data: Vec<u8>) {
+    let seq = if b.reliable {
+        conn.channels[ci].out_reliable += 1i32
+        conn.channels[ci].out_reliable
+    } else {
+        conn.out_unreliable_partial_seq += 1i32
+        conn.out_unreliable_partial_seq
+    }
+    conn.queued_bunches.push(Bunch {
+        ch_index: b.ch_index, ch_type: b.ch_type, ch_sequence: seq, open: first && b.open, close: last && b.close, dormant: last && b.dormant,
+        reliable: b.reliable, partial, partial_initial: partial && first, partial_final: partial && last,
+        has_guids, has_must_be_mapped_guids: first && b.has_must_be_mapped_guids, num_bits, data: move data,
+    })
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
@@ -2124,6 +2102,7 @@ pub fn NetConnection.has_pending_data(conn: NetConnection) -> bool {
         return true
     }
     for ci in 0..conn.channels.len() {
+        if !conn.channels[ci].held.is_empty() && conn.channels[ci].out_rec.len() < RELIABLE_WINDOW { return true }
         for ei in 0..conn.channels[ci].out_rec.len() {
             if !conn.channels[ci].out_rec[ei].acked && conn.channels[ci].out_rec[ei].needs_resend {
                 return true
@@ -2157,6 +2136,7 @@ pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
 /// so large initial partial-bunch bursts never overflow client UDP socket buffers.
 /// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
 pub fn NetConnection.flush_net_capped(mut conn: NetConnection, max_packets: u64) -> Vec<FramedPacket> {
+    conn.release_held()
     // Re-queue any NAKed reliable bunches first
     let resends = Vec.new<Bunch>()
     for ci in 0..conn.channels.len() {

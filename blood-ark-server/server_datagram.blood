@@ -201,7 +201,7 @@ fn ArkServer.process_ue_datagram(
                             })
                             cur_joined += 1u64
                             srv.save_peer_profile(steam_id, player_name.clone(), srv.peers[pi].profile_xp)
-                            srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined)
+                            srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined, existing_idx.is_some())
                         }
                         .Disconnect { reason } => {
                             srv.log_net("[net-ctrl] pi=$pi disconnect reason=$reason")

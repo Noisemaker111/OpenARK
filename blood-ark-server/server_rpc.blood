@@ -446,13 +446,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.not_1to1("rpc-unported:PlayerController::${rpc.function_name}", "received and ignored")
     }
     let action = dispatch_post_join_pc_rpc(mut srv.peers[pi].post_join, rpc)
-    if is_ack_poss && !srv.peers[pi].post_join.hud_init_sent {
-        srv.log_net("[net-rpc] pi=$pi ServerAcknowledgePossession -> InitStockHUD")
-        let hud_cls = srv.stock_guids.bp_shooter_hud_class
-        let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(hud_cls))
-        let _ = srv.send_pc_rpc(pi, "ClientSetHUDAndInitUIScenes", encode_client_set_hud_args(hud_cls))
+    if is_ack_poss && !srv.peers[pi].post_join.armed {
         srv.equip_stock_fists(pi)
-        srv.peers[pi].post_join.hud_init_sent = true
+        srv.peers[pi].post_join.armed = true
     }
     match action {
         .None => {}
@@ -464,8 +460,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let hud_cls = srv.stock_guids.bp_shooter_hud_class
             srv.restart_or_create(pi, char_guid)
             let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(hud_cls))
-            let _ = srv.send_pc_rpc(pi, "ClientSetHUDAndInitUIScenes", encode_client_set_hud_args(hud_cls))
-            srv.peers[pi].post_join.hud_init_sent = true
         }
         .SendActorItems { inventory_guid, include_inventory, .. } => { srv.send_requested_items(pi, inventory_guid, include_inventory) }
         .SendOwnedItems { owner, include_inventory } => { srv.send_owned_items(pi, owner, include_inventory) }

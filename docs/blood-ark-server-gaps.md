@@ -206,7 +206,7 @@ land, for all tames in earshot or one. An attack-target tame turns on what its s
 passive-flee tame runs from what hits it. Dino order groups (`dino_order_groups.blood`) add and
 remove classes and single tames, rename, clear and select, refresh the client, and limit radius
 whistles to the selected group. The ten groups and the selected one are saved in the survivor's
-`.arkprofile` under stock's property names (`order_group_save.blood`) and sent again at every join. A client saddles (`ServerEquipToRemoteInventory`), rides, takes off
+`.arkprofile` under stock's property names (`order_group_save.blood`) and sent when a client asks for them. A client saddles (`ServerEquipToRemoteInventory`), rides, takes off
 and lands (`ServerRequestToggleFlight`; the server names the spot under the flyer, the rider's client
 flies there and reports back, or calls it off) and attacks (`ServerRequestAttack`, weapon fire) over the
 stock RPCs (`mount_rpcs.blood`). Every mount reads one cooked profile (`ride_facts.blood`): speeds,

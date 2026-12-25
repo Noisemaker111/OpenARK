@@ -401,9 +401,8 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
 
     srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
-    let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
-    let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
-    let _ = srv.send_pc_rpc(pi, "ClientSetCameraMode", encode_client_set_camera_mode_args("FirstPerson"))
+    srv.name_possessed_pawn(pi)
+    srv.restart_player(pi, ai)
     srv.equip_stock_fists(pi)
 }
 

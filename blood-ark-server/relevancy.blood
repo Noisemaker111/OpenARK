@@ -116,7 +116,7 @@ pub fn NetConnection.channel_idle(conn: NetConnection, ch_index: u32) -> bool {
         if conn.queued_bunches[i].ch_index == ch_index { return false }
     }
     for i in 0..conn.channels.len() {
-        if conn.channels[i].ch_index == ch_index { return conn.channels[i].out_rec.is_empty() }
+        if conn.channels[i].ch_index == ch_index { return conn.channels[i].out_rec.is_empty() && conn.channels[i].held.is_empty() }
     }
     true
 }
@@ -190,7 +190,31 @@ pub fn ArkServer.dino_status_sub(mut srv: ArkServer, ai: u64, d_guid: NetworkGui
     })
 }
 
-/// Spawns one dino with its `PrimalInventory1` on a channel; false when its class is not cooked.
+/// The inventory a creature holds once it is tamed, unconscious or dead; one awake in the wild has
+/// none. A client builds it from this block, by class and with no path, which is what lets the player
+/// open an unconscious dino and feed it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter TamedInventoryComponentTemplate (0x1778), UPackageMapClient::ShouldSendFullPath (0x026172d0)
+pub fn ArkServer.dino_inventory_sub(mut srv: ArkServer, ai: u64) -> Option<SubobjectRepEntry> {
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return .None }
+    if srv.gameplay.is_tamed[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8 && srv.gameplay.is_dead[ai] == 0u8 { return .None }
+    let species = srv.gameplay.species_id[ai]
+    let .Some(asset) = srv.dino_asset(species) else { return .None }
+    if asset.inventory_class.is_empty() { return .None }
+    let guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoInventory_${srv.actors.actor_id[ai]}")
+    srv.inventories[ai].inv_guid = guid
+    let layout = build_inventory_component_layout()
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bIsActive", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "bReplicates", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "MaxInventoryWeight", .Float { v: srv.inventories[ai].max_weight })
+    let sent = RepState.new(layout)
+    .Some(SubobjectRepEntry {
+        guid, class_guid: srv.stock_guids.dino_inventory_class(species), stably_named: false,
+        layout: move layout, live_values: move vals, rep_state: move sent,
+    })
+}
+
+/// Spawns one dino on a channel; false when its class is not cooked.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let species = srv.gameplay.species_id[ai]
@@ -202,10 +226,6 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != NO_ACTOR { slot += 1u64 }
     let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
     let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
-    let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")
-    if ai < srv.inventories.len() {
-        srv.inventories[ai].inv_guid = d_inv_guid
-    }
     let ch_idx = srv.take_dino_channel(pi)
     let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
     let d_vals = srv.build_dino_props(ai)
@@ -220,27 +240,10 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         srv.dino_replicated_pos(ai),
         Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
     )
-    // Stock creates the dino's inventory from this subobject block, which is what lets the
-    // player open an unconscious dino and feed it.
     let d_subs = Vec.new<SubobjectRepEntry>()
-    let holds = !asset.inventory_class.is_empty()
-    if holds {
-        let inv_layout = build_inventory_component_layout()
-        let inv_vals = inv_layout.default_values()
-        let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
-        let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
-        let d_max_w = if ai < srv.inventories.len() { srv.inventories[ai].max_weight } else { 200.0f32 }
-        let _ = inv_layout.set_by_name(mut inv_vals, "MaxInventoryWeight", .Float { v: d_max_w })
-        let shadow = RepState.new(inv_layout)
-        d_subs.push(SubobjectRepEntry {
-            guid: d_inv_guid,
-            class_guid: srv.stock_guids.dino_inventory_class(species),
-            stably_named: false,
-            layout: move inv_layout,
-            live_values: move inv_vals,
-            rep_state: move shadow,
-        })
-    }
+    let inventory = srv.dino_inventory_sub(ai)
+    let holds = inventory.is_some()
+    if inventory is .Some(sub) { d_subs.push(sub) }
     if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
@@ -252,6 +255,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
     let at = if holds { 1u64 } else { 0u64 }
+    let d_inv_guid = if holds { d_subs[0u64].guid } else { NetworkGuid.invalid() }
     let status_sent = if d_subs.len() > at { RepState { values: d_subs[at].rep_state.values.clone() } } else { RepState.new(build_status_component_layout()) }
     if slot == srv.peers[pi].dino_actor_indices.len() {
         srv.peers[pi].dino_channels.push(move d_ch)

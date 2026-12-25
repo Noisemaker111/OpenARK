@@ -17,9 +17,9 @@ priv fn encode_player_open_bunch_for_test(
     let pc_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_1")
     let ps_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_1")
     let char_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_1")
-    let move_guid = cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
-    let status_guid = cache.get_or_assign_dynamic(char_guid, "PlayerCharacterStatus")
-    let inv_guid = cache.get_or_assign_dynamic(char_guid, "PrimalInventory1")
+    let move_guid = cache.get_or_assign_static(char_guid, "CharMoveComp", .None)
+    let status_guid = cache.get_or_assign_static(char_guid, "PlayerCharacterStatus", .None)
+    let inv_guid = cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
 
     let layout_char = build_shooter_character_layout()
     let layout_status = build_player_status_component_layout()

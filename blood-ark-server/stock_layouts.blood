@@ -18,7 +18,7 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x2761492Au32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0xCC7D9975u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x286A8470u32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x7352BA2Bu32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
@@ -466,7 +466,7 @@ pub fn build_player_controller_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_controller_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerController", 117u32, 362u32)
-    add_craft_queue_rpcs(mut c); add_travel_rpcs(mut c); add_admin_rpcs(mut c); add_cryopod_rpcs(mut c)
+    add_craft_queue_rpcs(mut c); add_travel_rpcs(mut c); add_admin_rpcs(mut c); add_cryopod_rpcs(mut c); add_join_rpcs(mut c)
     let p_35 = Vec.with_capacity<RpcParamDef>(1u64)
     p_35.push(RpcParamDef { name: "Cap", ty: .Int32 })
     c.add_rpc(35u32, "ClientCapBandwidth", 0x01020CC0u32, move p_35)

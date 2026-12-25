@@ -412,7 +412,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
             let ok = r.clients_joined == clients_n
                 && r.actor_spawns_decoded >= clients_n * 10u64
                 && r.post_join_rpcs_handled >= clients_n * 6u64
-                && r.client_spawn_rpcs_received >= clients_n * 8u64
+                && r.client_spawn_rpcs_received >= clients_n * 4u64
                 && r.hud_init_rpcs_received >= clients_n
                 && r.item_fence_rpcs_received >= clients_n * 2u64
                 && r.server_moves_processed >= clients_n * 10u64

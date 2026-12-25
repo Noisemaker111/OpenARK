@@ -151,6 +151,10 @@ fn hydrate_inventory_from_save_object(
     if item_refs.is_empty() {
         item_refs = ws_read_obj_array_indices(save, obj, "InventoryItems")
     }
+    // What is worn is a list of its own and is not in the bag's.
+    let bag = item_refs.len()
+    let worn = ws_read_obj_array_indices(save, src, "EquippedItems")
+    for wi in 0..worn.len() { item_refs.push(worn[wi]) }
     let max_seq = 1u32
     for ri in 0..item_refs.len() {
         let idx_i = item_refs[ri]
@@ -180,7 +184,7 @@ fn hydrate_inventory_from_save_object(
         if id2 >= max_seq { max_seq = id2 + 1u32 }
         let slot = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64).to_i32()
         let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? 100.0f32
-        let eq = ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false
+        let eq = ri >= bag || (ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false)
         let iid = ItemNetId { item_id1: id1, item_id2: id2 }
         inv.items.push(InventoryItem {
             id: iid,
