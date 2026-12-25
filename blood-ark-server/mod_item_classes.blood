@@ -60,19 +60,17 @@ pub fn ArkServer.use_remapped_items(mut srv: ArkServer, roots: ArkMapRoots) need
                     if made == stock { srv.container_blueprints[k][b] = (now, flags) }
                 }
             }
-            if !srv.workshop_mods.item_overrides.contains(kind) {
-                let base = item_spec(kind)
-                let weight = read_cooked_class_f32(roots, to, "BaseItemWeight")
-                let stack = read_cooked_class_i32(roots, to, "MaxItemQuantity") ?? 0i32
-                srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
-                    item_kind: kind,
-                    max_stack: if stack > 0i32 { stack.to_u32() } else { base.max_stack },
-                    weight_each: weight ?? base.weight_each,
-                    has_weight_override: weight.is_some(),
-                    source_mod_id: srv.workshop_mods.mods[m].mod_id,
-                    override_asset: class_name_of(to),
-                })
-            }
+            let base = item_spec(kind)
+            let weight = read_cooked_class_f32(roots, to, "BaseItemWeight")
+            let stack = read_cooked_class_i32(roots, to, "MaxItemQuantity") ?? 0i32
+            srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
+                item_kind: kind,
+                max_stack: if stack > 0i32 { stack.to_u32() } else { base.max_stack },
+                weight_each: weight ?? base.weight_each,
+                has_weight_override: weight.is_some(),
+                source_mod_id: srv.workshop_mods.mods[m].mod_id,
+                override_asset: class_name_of(to),
+            })
             srv.item_guids.note_quantity(kind, roots, to.clone())
             srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, to.clone()))
             srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, to, "bUseItemStats") ?? false)

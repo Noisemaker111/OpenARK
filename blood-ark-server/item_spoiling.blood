@@ -91,7 +91,7 @@ pub fn SpoilBook.multiplier(book: SpoilBook, kind: u16, profile: SpoilProfile, a
 
 /// Starts timers on new stacks, rescales stacks whose multiplier changed and spoils every unit
 /// that is due. Returns whether anything changed.
-/// @derived ShooterGameServer.pdb UPrimalItem::InventoryRefreshCheckItem (0x0081ad10), UPrimalItem::RecalcSpoilingTime (0x0081ac60), UPrimalInventoryComponent::RefreshItemSpoilingTimes (0x007807b0)
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0), UPrimalInventoryComponent::RefreshItemSpoilingTimes (0x007807b0), UPrimalItem::InventoryRefreshCheckItem (0x0081ad10), UPrimalItem::RecalcSpoilingTime (0x0081ac60)
 pub fn ActorInventory.refresh_spoiling(
     mut inv: ActorInventory,
     book: SpoilBook,
@@ -101,6 +101,26 @@ pub fn ActorInventory.refresh_spoiling(
     mods: WorkshopModState,
 ) -> bool {
     let changed = false
+    // `UPrimalInventoryComponent::InventoryRefresh`: when an item container's
+    // `bPreventUseItemSpoilingTimeMultipliers` flips from its previous state (native default `false`),
+    // `RefreshItemSpoilingTimes` rescales every item's remaining fraction before `InventoryRefreshCheckItem`.
+    let prevent = profile.only_when_active && !active
+    if prevent != inv.last_prevent_spoil_mult {
+        inv.last_prevent_spoil_mult = prevent
+        for j in 0..inv.items.len() {
+            let kind = inv.items[j].kind
+            if inv.items[j].is_engram || inv.items[j].is_blueprint || kind.to_u64() >= book.rules.len() || book.rules[kind.to_u64()].seconds <= 0.0f32 {
+                continue
+            }
+            let full = (book.rules[kind.to_u64()].seconds * book.server * book.multiplier(kind, profile, active)).to_f64()
+            if full > 0.0 && inv.items[j].last_spoil > 0.0 && inv.items[j].next_spoil > 0.0 {
+                let left = (inv.items[j].next_spoil - now) / inv.items[j].last_spoil
+                inv.items[j].last_spoil = full
+                inv.items[j].next_spoil = now + full * left
+                changed = true
+            }
+        }
+    }
     let i = 0u64
     while i < inv.items.len() {
         let kind = inv.items[i].kind
@@ -118,16 +138,18 @@ pub fn ActorInventory.refresh_spoiling(
             inv.items[i].last_spoil = full
             inv.items[i].next_spoil = now + full
             changed = true
-        } else if inv.items[i].last_spoil != full {
+        }
+        let spoiled = 0u32
+        while inv.items[i].next_spoil < now && spoiled < inv.items[i].quantity {
+            inv.items[i].last_spoil = full
+            inv.items[i].next_spoil += full
+            spoiled += 1u32
+        }
+        if spoiled == 0u32 && inv.items[i].last_spoil != full {
             let left = (inv.items[i].next_spoil - now) / inv.items[i].last_spoil
             inv.items[i].last_spoil = full
             inv.items[i].next_spoil = now + full * left
             changed = true
-        }
-        let spoiled = 0u32
-        while inv.items[i].next_spoil < now && spoiled < inv.items[i].quantity {
-            inv.items[i].next_spoil += full
-            spoiled += 1u32
         }
         if spoiled == 0u32 {
             i += 1u64

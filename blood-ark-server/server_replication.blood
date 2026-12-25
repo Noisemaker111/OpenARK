@@ -29,6 +29,20 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
     if actor_idx < srv.gameplay.len() {
         let _ = srv.layout_char.set_by_name(mut vals, "bIsDead", .Bool { v: srv.gameplay.is_dead[actor_idx] != 0u8 })
+        let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedWeight", .Float { v: srv.gameplay.weight[actor_idx] })
+    }
+    if actor_idx < srv.inventories.len() && !srv.inventories[actor_idx].craft_queue.is_empty() {
+        let _ = srv.layout_char.set_by_name(mut vals, "bIsCrafting", .Bool { v: true })
+    }
+    let viewing = false
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(actor_idx) && srv.peers[pi].viewing_container.is_valid() {
+            viewing = true
+            break
+        }
+    }
+    if viewing {
+        let _ = srv.layout_char.set_by_name(mut vals, "bIsViewingInventory", .Bool { v: true })
     }
     if srv.corpse_destroy_at(actor_idx) is .Some(at) {
         let _ = srv.layout_char.set_by_name(mut vals, "CorpseDestructionTime", .Double { v: at })
