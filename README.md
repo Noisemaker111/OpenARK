@@ -1,4 +1,4 @@
-# OpenARK
+# OpenARK (changed elsewhere)
 
 **ARK: Survival Evolved (ASE, UE 4.5)** server, client and public desktop app in **Blood**, built from the real game's files. The Blood server is meant to run Jon's live maps. The repository also holds the live cluster panel and frozen compatibility shims for stock `ShooterGame.exe` and `ShooterGameServer`.
 
