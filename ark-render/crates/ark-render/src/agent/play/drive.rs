@@ -272,9 +272,36 @@ pub(super) fn target(pc: *mut c_void) -> AgentResponse {
 }
 
 /// `menu:<label>`: pick one entry of the aimed target's use menu, sent the way ARK's radial sends
-/// it. An exact label wins; otherwise the one entry containing the text.
-pub(super) fn menu(pc: *mut c_void, label: &str) -> AgentResponse {
+/// it. `menu:[Behavior]::Enable Wandering` opens each submenu on the way in the same frame (ARK
+/// drops the category again when no radial is up), then restores the category. (`>` and `|` would
+/// be eaten by a shell between here and the rig.)
+pub(super) fn menu(pc: *mut c_void, path: &str) -> AgentResponse {
     let Some(actor) = crate::wheel::game::aimed_use_actor(pc) else { return AgentResponse::err(aim_text(pc)) };
+    let saved = crate::wheel::game::wheel_category(pc);
+    let picked: Result<Vec<String>, String> = path.split("::").map(|label| pick(pc, actor, label)).collect();
+    if path.contains("::") {
+        crate::wheel::game::set_wheel_category(pc, saved);
+    }
+    match picked {
+        Ok(picked) => {
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("picked {}", picked.join(", then ")));
+            r
+        }
+        Err(e) => AgentResponse::err(e),
+    }
+}
+
+/// The category `APrimalDinoCharacter::ClientMultiUse` opens for a submenu entry (0x15aea is
+/// back; then behavior, ordering groups, options, harvest and their own submenus).
+fn submenu_category(use_index: i32) -> Option<i32> {
+    const OPENS: [i32; 16] = [0, 101, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 1111, 112, 112, 113];
+    usize::try_from(use_index - 0x15aea).ok().and_then(|i| OPENS.get(i).copied())
+}
+
+/// Picks one entry of the menu as it stands: an exact label wins, otherwise the one entry
+/// containing the text.
+fn pick(pc: *mut c_void, actor: usize, label: &str) -> Result<String, String> {
     let commands: Vec<_> = crate::wheel::game::tame_commands(pc, actor).into_iter().filter(|c| !c.hidden && !c.disabled).collect();
     let want = label.trim().to_ascii_lowercase();
     let mut found: Vec<_> = commands.iter().filter(|c| c.label.to_ascii_lowercase() == want).collect();
@@ -283,14 +310,17 @@ pub(super) fn menu(pc: *mut c_void, label: &str) -> AgentResponse {
     }
     let [one] = found.as_slice() else {
         let labels: Vec<&str> = commands.iter().map(|c| c.label.as_str()).collect();
-        return AgentResponse::err(format!("menu: {} entries match {label:?}; offered: [{}]", found.len(), labels.join(" | ")));
+        return Err(format!("menu: {} entries match {label:?}; offered: [{}]", found.len(), labels.join(" | ")));
     };
     if !crate::wheel::game::run_command(pc, actor, one) {
-        return AgentResponse::err("menu: ServerMultiUse is not in this build's symbols");
+        return Err("menu: ServerMultiUse is not in this build's symbols".into());
     }
-    let mut r = AgentResponse::ok();
-    r.text = Some(format!("picked {:?} (use index {})", one.label, one.use_index));
-    r
+    // A submenu opener: stock `ClientMultiUse` switches the category only while the radial
+    // widget holds a target, so with no radial up set it here.
+    if let Some(category) = submenu_category(one.use_index) {
+        crate::wheel::game::set_wheel_category(pc, category);
+    }
+    Ok(format!("{:?} (use index {})", one.label, one.use_index))
 }
 
 /// The one-line reason shown when the access-inventory key finds nothing to open.

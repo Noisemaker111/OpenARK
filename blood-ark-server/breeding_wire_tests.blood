@@ -44,6 +44,7 @@ priv fn brood_pushes(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, m
                 if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "PropertyServerToClients" && rpc.args[1] is .Name { v: .Dynamic { text, .. } } && rpc.args[2] is .Array { items } && items[items.len() - 1u64] is .Byte { v } {
                     seen.push("$text=$v")
                 }
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientDoMultiUse" && rpc.args[1] is .Int32 { v } { seen.push("ClientDoMultiUse=$v") }
             }
         }
     }
@@ -234,8 +235,9 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         srv.actors.pz[cock] = srv.actors.pz[hen]
         brood_drain(cfd, game, mut conn)?
         srv.peers[0].blood_compat = false // only a stock client is pushed properties
-        let picks = [0x15b09i32, 0x15b05i32, MULTI_USE_DINO_IGNORE_WHISTLES, MULTI_USE_DINO_WANDERING, MULTI_USE_DINO_DISABLE_HARVESTING, MULTI_USE_DINO_COPY_BEHAVIOR]
-        for k in 0..6u64 {
+        // 0x98 (follow toggle) and 0x15b94 (join order group 1) are only answered: the client then sends the order.
+        let picks = [0x15b09i32, 0x15b05i32, MULTI_USE_DINO_IGNORE_WHISTLES, MULTI_USE_DINO_WANDERING, MULTI_USE_DINO_DISABLE_HARVESTING, MULTI_USE_DINO_COPY_BEHAVIOR, 0x98i32, 0x15b94i32]
+        for k in 0..8u64 {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(hen_guid, picks[k]), mut pm, cache)?
             polls += 1u64
             srv.poll_udp(qfd, gfd, polls)
@@ -243,6 +245,7 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         srv.replicate_tick(gfd)
         let pushed = brood_pushes(cfd, mut conn, pc, mut pm, mut cache)
         assert pushed.contains("FollowStoppingDistance=1") && pushed.contains("TamedAITargetingRange=3") && pushed.contains("bEnableTamedWandering=1") && pushed.contains("bDisableHarvesting=1")
+        assert pushed.contains("ClientDoMultiUse=152") && pushed.contains("ClientDoMultiUse=88980") && pushed.contains("ClientDoMultiUse=158")
         let chosen = TAME_IGNORE_WHISTLES | TAME_WANDERING
         assert srv.gameplay.tame_flags[cock] == chosen && srv.gameplay.follow_level[cock] == 1u8 && srv.gameplay.targeting_range[cock] == 3u8
         assert !hears_whistle(srv.actors, srv.gameplay, cock, ai)
@@ -256,6 +259,7 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         assert srv.gameplay.targeting_team[cock] == team && srv.gameplay.follow_target_idx[cock] == ai.to_i32()
+        assert srv.layout_dino.get_by_name(srv.build_dino_props(cock), "TamedFollowTarget") == .Some(.Object { v: srv.peers[0].char_guid })
 
         assert srv.checkpoint_world_atomic()?.is_some()
         let back = ArkServer.new("Brood restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))

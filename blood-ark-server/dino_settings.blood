@@ -80,6 +80,31 @@ priv fn tame_targeting_range_of(use_idx: i32) -> Option<u8> {
     }
 }
 
+/// Picks the stock client runs itself once the server answers: the follow toggle (0x98), passive
+/// flee (0x15b64) and the four stances (0x15afe to 0x15b01) become `ServerDinoOrder`; the ordering
+/// group picks (0x15b8a to 0x15b9d, and 0x15b12 to leave them all) become `ServerDinoOrderGroup_*`;
+/// rename (0x78), export (0x15a40) and the copy-range outline (0x15a41) stay on the client.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::ClientMultiUse (0x00709500) param switch
+priv fn client_runs_pick(use_idx: i32) -> bool {
+    use_idx == 0x98i32 || use_idx == 0x78i32 || use_idx == 0x15a40i32 || use_idx == 0x15a41i32 || use_idx == 0x15b64i32 || use_idx == 0x15b12i32 || (use_idx >= 0x15afei32 && use_idx <= 0x15b01i32) || (use_idx >= 0x15b8ai32 && use_idx <= 0x15b9di32)
+}
+
+/// A pick on a living tame that the server takes. Stock `ServerMultiUse` then answers
+/// `ClientDoMultiUse`, which is how the client runs its own part.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) ClientDoMultiUse after TryMultiUse
+pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: NetworkGuid, use_idx: i32) -> bool {
+    if !srv.dino_menu_pick(pi, di, use_idx) {
+        let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
+        if !client_runs_pick(use_idx) || me >= srv.gameplay.len() || di >= srv.gameplay.len() { return false }
+        if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 || srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[me] { return false }
+    }
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: for_obj })
+    args.push(.Int32 { v: use_idx })
+    let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", args)
+    true
+}
+
 /// One menu pick on a living tame: the owner team's settings, or anyone claiming an unclaimed one.
 /// False when the pick is not one of these.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20)

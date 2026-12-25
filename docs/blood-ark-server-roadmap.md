@@ -192,7 +192,9 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Fixed, with a wire test: dismounting flung a stock client into the sky. The survivor was put down half underground and the server then followed the client, still on the saddle, into the creature's body.
 - Seen working: riding a saddled Phiomia forward and around, then dismounting onto the ground and walking off.
 - Not fixed: on some of the beach the server's ground sits 20–30 cm above the client's, so it keeps correcting the client's height there, mounted or not.
-- Not tried against stock: whistles, order groups and the tame menu's entries, electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
+- Seen working: whistle Stay held a tamed Phiomia while the survivor walked away and Follow brought it back. Its Behavior menu toggled wandering, ignoring group whistles, attacking only the conscious and looking at allies, and the labels flipped and survived a server restart. `rig.ts drive` now opens submenus: `menu:[Behavior]::Disable Wandering`.
+- Fixed, with a wire test: "Enable Following" did nothing, and ordering-group picks would have done nothing. The stock client runs those itself, but only after the server answers the pick with `ClientDoMultiUse`; the server now does. It also tells clients who a tame follows (`TamedFollowTarget`), so the entry reads "Disable Following" while it does.
+- Not tried against stock: the stance, targeting-range, follow-distance and add-to-group submenus (the harness cannot open them yet), harvest settings and options, electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.

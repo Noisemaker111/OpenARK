@@ -131,6 +131,13 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
                 let _ = srv.layout_dino.set_by_name(mut vals, "Rider", .Object { v: rg })
             }
         }
+        // The radial reads "Enable Following" or "Disable Following" from this.
+        if srv.gameplay.is_tamed[actor_idx] != 0u8 && srv.gameplay.follow_target_idx[actor_idx] >= 0i32 {
+            let fg = srv.peer_char_guid_for_actor(srv.gameplay.follow_target_idx[actor_idx].to_u64())
+            if fg.is_valid() {
+                let _ = srv.layout_dino.set_by_name(mut vals, "TamedFollowTarget", .Object { v: fg })
+            }
+        }
         if srv.gameplay.saddle_item_kind[actor_idx] != ITEM_NONE {
             let sg = srv.item_guids.guid_for(srv.gameplay.saddle_item_kind[actor_idx])
             let _ = srv.layout_dino.set_by_name(mut vals, "SaddleItemClass", .Object { v: sg })
