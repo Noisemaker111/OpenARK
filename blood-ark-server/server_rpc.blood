@@ -389,15 +389,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                         let _ = srv.upload_dino_to_cluster(pi, di)
                     }
                 }
-                .DownloadCharacter { steam_id_override } => {
-                    let sid = if !steam_id_override.is_empty() {
-                        std.num.parse_u64(steam_id_override) catch {
-                            std.Malformed { .. } => srv.peers[pi].handshake.steam_id
-                            std.Overflow { .. } => srv.peers[pi].handshake.steam_id
-                        }
-                    } else {
-                        srv.peers[pi].handshake.steam_id
-                    }
+                .DownloadCharacter { .. } => {
+                    // The account that joined, never the one the call names: that would hand over someone else's survivor.
+                    let sid = srv.peers[pi].handshake.steam_id
                     let _ = srv.download_survivor_from_cluster(pi, sid)
                 }
                 .DownloadDino { dino_id1, dino_id2 } => {

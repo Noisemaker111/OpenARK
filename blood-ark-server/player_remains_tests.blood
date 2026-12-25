@@ -316,6 +316,14 @@ priv fn refused_claims_keep_uploads(mut srv: ArkServer, sid: u64, stored: Surviv
     assert cluster_claim_survivor(cfg, sid + 1u64, 2u64) is .InvalidArchive { .. }
     if !std.sys.Fs.exists(cfg.survivor_archive_path(sid + 1u64))? { lost = "$lost wrong-account" }
     assert cluster_claim_survivor(cfg, sid, 3u64) is .Claimed { .. } && cluster_claim_survivor(cfg, sid, 4u64) == .AlreadyClaimedOrMissing
+    // A player who names someone else's account gets neither their survivor nor their identity.
+    let theirs = stored.clone()
+    theirs.steam_id = sid + 2u64
+    let victim = cfg.survivor_archive_path(sid + 2u64)
+    std.sys.Fs.write_atomic(victim, encode_survivor_transfer(theirs).view_of())?
+    srv.handle_pc_rpc(0u64, DecodedRpc { function_name: "ServerProcessNetExecCommand", field_net_index: 96u32, reliable: true, args: encode_server_download_character_args("${sid + 2u64}") })
+    if !std.sys.Fs.exists(victim)? { lost = "$lost stolen" }
+    if srv.metadata[srv.peers[0].player_actor_idx ?? 0u64].steam_id != sid { lost = "$lost identity" }
 
     let character = cfg.character_path(sid, 5u64)
     std.sys.Fs.write_atomic(character, newer.view_of())?
