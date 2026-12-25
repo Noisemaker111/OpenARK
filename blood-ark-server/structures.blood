@@ -101,6 +101,7 @@ pub const ROLE_DOORFRAME: u8 = 12u8
 pub const ROLE_DOOR: u8 = 13u8
 pub const ROLE_WINDOW_WALL: u8 = 14u8
 pub const ROLE_WINDOW: u8 = 15u8
+pub const ROLE_FOUNDATION: u8 = 17u8
 
 /// Whether `child` closes the opening in `parent`: a window goes in a window wall, a door in a
 /// doorframe.
@@ -115,6 +116,7 @@ priv fn fits_opening(child: u16, parent: u16) -> bool {
 priv fn station_category(st: CookedStation) -> u8 {
     if st.role == ROLE_WALL || st.role == ROLE_WINDOW_WALL { STRUCT_CAT_WALL }
     else if st.role == ROLE_CEILING { STRUCT_CAT_CEILING }
+    else if st.role == ROLE_FOUNDATION { STRUCT_CAT_FOUNDATION }
     else if st.role == ROLE_DOORFRAME { STRUCT_CAT_DOORFRAME }
     else if st.role == ROLE_DOOR || st.role == ROLE_WINDOW { STRUCT_CAT_DOOR }
     else if st.inventory_component.is_empty() { STRUCT_CAT_WIRING }
@@ -352,7 +354,7 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             kind, item_kind: st.item_kind, category: station_category(st), tier: 1u8,
             class_name: st.class_name.clone(), blueprint_path: st.blueprint_path.clone(),
             max_health: st.health, half_x: st.half_x, half_y: st.half_y, half_z: st.half_z,
-            is_walkable_surface: st.role == ROLE_CEILING, blocks_movement: st.role != ROLE_DOORFRAME && st.half_x > 0.0f32,
+            is_walkable_surface: st.role == ROLE_CEILING || st.role == ROLE_FOUNDATION, blocks_movement: st.role != ROLE_DOORFRAME && st.half_x > 0.0f32,
         }
     }
     StructureSpec {

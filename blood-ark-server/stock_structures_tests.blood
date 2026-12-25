@@ -41,6 +41,28 @@ test "a crafted Campfire places on the ground with a cooked inventory component"
     assert st.z == col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)
 }
 
+test "the metal tier places: foundation, wall, ceiling, doorframe and door" {
+    let cache = NetGuidCache.new()
+    let col = CollisionWorld.build_island_beach_fixture()
+    let sw = StructureWorld.new()
+    let want = ["Floor_Metal_C", "Wall_Metal_C", "Ceiling_Metal_C", "Doorframe_Metal_C", "Door_Metal_C"]
+    let at = [600.0f32, 745.0f32, 690.0f32, 455.0f32, 455.0f32]
+    for n in 0u64..5u64 {
+        let kind: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+            if structure_spec(k).class_name == want[n] { break k }
+        } else { STRUCT_NONE }
+        assert structure_kind_from_item_kind(structure_spec(kind).item_kind) == kind
+        let req = PlaceStructureRequest {
+            kind,
+            build_location: Vec3.new(at[n], 0.0f32, if n == 0u64 { 0.0f32 } else { 300.0f32 }),
+            build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: n > 0u64,
+            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+        }
+        assert sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache) is .Placed { .. }
+    }
+    assert sw.structures[1].z > sw.structures[0].z && sw.structures[4].z > sw.structures[0].z
+}
+
 test "stock container count is occupied stacks and capacity comes from the cooked inventory" {
     provide { std.sys.Host } {
         check_stock_container_counts()

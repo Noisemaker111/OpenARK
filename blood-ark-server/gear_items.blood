@@ -698,7 +698,7 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
 }
 
 pub const STRUCT_COOKED_STATION_FIRST: u16 = 28u16
-pub const STRUCT_COOKED_STATION_LAST: u16 = 88u16
+pub const STRUCT_COOKED_STATION_LAST: u16 = 93u16
 
 /// A dye item's number (its `MasterDyeList` place plus one), 0 for anything else.
 /// @derived ShooterGame/Content COREMEDIA_PrimalGameData_BP MasterDyeList
@@ -929,5 +929,10 @@ pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
     if struct_kind == 86u16 { return .Some(CookedStation { item_kind: 456u16, role: 16u8, class_name: "StructureTurretCatapult_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretCatapult.StructureTurretCatapult_C", inventory_component: "PrimalInventoryBP_Catapult_C1", health: 7000.00f32, half_x: 270.00f32, half_y: 270.00f32, half_z: 170.00f32, greenhouse: false }) }
     if struct_kind == 87u16 { return .Some(CookedStation { item_kind: 457u16, role: 16u8, class_name: "StructureTurretMinigun_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretMinigun.StructureTurretMinigun_C", inventory_component: "PrimalInventoryBP_Ballista_C1", health: 7000.00f32, half_x: 175.00f32, half_y: 175.00f32, half_z: 15.00f32, greenhouse: false }) }
     if struct_kind == 88u16 { return .Some(CookedStation { item_kind: 458u16, role: 16u8, class_name: "StructureTurretRocket_C", blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretRocket.StructureTurretRocket_C", inventory_component: "PrimalInventoryBP_Ballista_C1", health: 7000.00f32, half_x: 175.00f32, half_y: 175.00f32, half_z: 15.00f32, greenhouse: false }) }
+    if struct_kind == 89u16 { return .Some(CookedStation { item_kind: 368u16, role: 17u8, class_name: "Floor_Metal_C", blueprint_path: "/Game/PrimalEarth/Structures/Metal/Floor_Metal.Floor_Metal_C", inventory_component: "", health: 15000.00f32, half_x: 150.00f32, half_y: 150.00f32, half_z: 40.00f32, greenhouse: false }) }
+    if struct_kind == 90u16 { return .Some(CookedStation { item_kind: 380u16, role: 10u8, class_name: "Wall_Metal_C", blueprint_path: "/Game/PrimalEarth/Structures/Metal/Wall_Metal.Wall_Metal_C", inventory_component: "", health: 10000.00f32, half_x: 18.00f32, half_y: 150.00f32, half_z: 125.00f32, greenhouse: false }) }
+    if struct_kind == 91u16 { return .Some(CookedStation { item_kind: 364u16, role: 11u8, class_name: "Ceiling_Metal_C", blueprint_path: "/Game/PrimalEarth/Structures/Metal/Ceiling_Metal.Ceiling_Metal_C", inventory_component: "", health: 10000.00f32, half_x: 150.00f32, half_y: 150.00f32, half_z: 15.00f32, greenhouse: false }) }
+    if struct_kind == 92u16 { return .Some(CookedStation { item_kind: 381u16, role: 12u8, class_name: "Doorframe_Metal_C", blueprint_path: "/Game/PrimalEarth/Structures/Metal/Doorframe_Metal.Doorframe_Metal_C", inventory_component: "", health: 10000.00f32, half_x: 18.00f32, half_y: 150.00f32, half_z: 125.00f32, greenhouse: false }) }
+    if struct_kind == 93u16 { return .Some(CookedStation { item_kind: 366u16, role: 13u8, class_name: "Door_Metal_C", blueprint_path: "/Game/PrimalEarth/Structures/Metal/Door_Metal.Door_Metal_C", inventory_component: "", health: 6250.00f32, half_x: 14.00f32, half_y: 75.00f32, half_z: 105.00f32, greenhouse: false }) }
     .None
 }

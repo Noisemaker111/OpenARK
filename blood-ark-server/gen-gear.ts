@@ -101,7 +101,7 @@ rows.sort((a, b) => a.path.localeCompare(b.path));
 
 // Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
 // kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
-const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15, manned: 16 };
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15, manned: 16, foundation: 17 };
 const stationStructures: [string, number][] = [
   ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
   ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
@@ -354,6 +354,16 @@ for (const [, path] of [...new Map(listed(gameData, "MasterDyeList").map((d) => 
   dyes.push([await farmItem(path), color]);
 }
 if (dyes.length === 0 || dyes.length > 31) throw new Error(`cannot keep ${dyes.length} dyes in five bits`);
+
+// The metal tier: the thatch, wood and stone pieces are written by hand in structures.blood.
+for (const [stem, kind, half] of [
+  ["Metal/Floor_Metal", role.foundation, [150, 150, 40]], ["Metal/Wall_Metal", role.wall, [18, 150, 125]],
+  ["Metal/Ceiling_Metal", role.ceiling, [150, 150, 15]], ["Metal/Doorframe_Metal", role.doorframe, [18, 150, 125]],
+  ["Metal/Door_Metal", role.door, [14, 75, 105]],
+] as [string, number, number[]][]) {
+  await addStation(stem, kind);
+  stations[stations.length - 1].half = half;
+}
 
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
 const f32 = (n: number) => `${n.toFixed(2)}f32`;

@@ -251,7 +251,10 @@ formula. No stock client has fired or worn these yet.
 
 ### 4. Structures (4 RPCs)
 
-Placement works for a few kinds. Demolish refunds half the cooked cost and drops what rested on the piece
+Thatch, wood, stone and metal foundations, walls, ceilings, doorframes and doors place, with roofs,
+sloped walls, windows, greenhouse pieces, pipes and the stations. Not placeable yet: pillars, ramps,
+ladders, fence foundations, gates, trapdoors and hatchframes, catwalks, signs, torches and Tek
+building pieces; snapping is this server's 300 cm grid, not the cooked snap points. Demolish refunds half the cooked cost and drops what rested on the piece
 (one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
 the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino
 swings against structures, the "recently damaged" repair lockout, the stock trigger
