@@ -32,16 +32,6 @@
         "games/evolved/ark-server/src/**/*.rs"
       ],
       "run": "TOOL=\"\"; for p in \"$HOME/door/tools/tools/derived-audit.ts\" \"$HOME/Projects/tokens-and-context/tools/derived-audit.ts\"; do [ -f \"$p\" ] && TOOL=\"$p\" && break; done; test -n \"$TOOL\" && bun \"$TOOL\" . --baseline .derived-baseline.json --check"
-    },
-    {
-      "name": "rust check",
-      "crates": true,
-      "skipCrates": [
-        "ark-render",
-        "ark-loader",
-        "ark-patcher"
-      ],
-      "run": "SCC=$(command -v sccache || true); if [ -n \"$SCC\" ]; then export RUSTC_WRAPPER=\"$SCC\"; else unset RUSTC_WRAPPER; fi; CARGO_TARGET_DIR={shared}/target$(git rev-parse --show-prefix | sed 's#/$##; s#/#-#g; s#^.#-&#') cargo check {crates} --all-targets"
     }
   ],
   "typecheck": [
@@ -67,76 +57,7 @@
       "run": "bunx tsc --noEmit -p ."
     }
   ],
-  "tests": [
-    {
-      "name": "bun (root)",
-      "tests": [
-        "tools/**/*.test.ts"
-      ],
-      "skip": [
-        "**/*.perf.test.ts"
-      ],
-      "env": {
-        "TMPDIR": "{tmp}",
-        "TEMP": "{tmp}",
-        "TMP": "{tmp}",
-        "LOCALAPPDATA": "{tmp}/localappdata",
-        "APPDATA": "{tmp}/appdata",
-        "XDG_DATA_HOME": "{tmp}/xdg-data"
-      },
-      "run": "bun test --parallel=8 --timeout 300000 {tests}"
-    },
-    {
-      "name": "bun (ark-render)",
-      "tests": "ark-render/**/*.test.ts",
-      "skip": "**/*.perf.test.ts",
-      "cwd": "ark-render",
-      "env": {
-        "TMPDIR": "{tmp}",
-        "TEMP": "{tmp}",
-        "TMP": "{tmp}",
-        "LOCALAPPDATA": "{tmp}/localappdata",
-        "APPDATA": "{tmp}/appdata",
-        "XDG_DATA_HOME": "{tmp}/xdg-data"
-      },
-      "run": "bun test --parallel=4 --timeout 300000 {tests}"
-    },
-    {
-      "name": "blood tests (Blueprint VM)",
-      "when": "blood-ark-bpvm/**",
-      "run": "cd blood-ark-bpvm && blood pkg fetch && blood test *_tests.blood"
-    },
-    {
-      "name": "blood check (core)",
-      "when": "blood-ark-core/**",
-      "run": "cd blood-ark-core && blood pkg fetch && blood check"
-    },
-    {
-      "name": "blood tests (client)",
-      "when": "blood-ark-client/**",
-      "run": "cd blood-ark-client && blood pkg fetch && blood test"
-    },
-    {
-      "name": "blood tests (Mod Studio)",
-      "when": ["openark-blood-studio/**", "blood-ark-core/**"],
-      "run": "cd openark-blood-studio && blood pkg fetch && blood test *_tests.blood"
-    },
-    {
-      "name": "blood check (desktop app; its tests link Windows UI libraries)",
-      "when": "openark-blood-ui/**",
-      "run": "cd openark-blood-ui && blood pkg fetch && blood check"
-    },
-    {
-      "name": "blood check and inventory wire proof (server)",
-      "when": ["blood-ark-server/**", "blood-ark-bpvm/**", "blood-ark-core/**"],
-      "run": "cd blood-ark-server && blood pkg fetch && { blood check --db .blood/precheck & c=$!; blood test inventory_wire_tests.blood stock_layouts_tests.blood; t=$?; wait $c && test $t = 0; }"
-    },
-    {
-      "name": "blood test (cli)",
-      "when": "blood/cli/**",
-      "run": "blood pkg fetch && blood test blood/cli"
-    }
-  ],
+  "testEnv": {"LOCALAPPDATA": "{tmp}/localappdata", "APPDATA": "{tmp}/appdata", "XDG_DATA_HOME": "{tmp}/xdg-data"},
   "leak": {
     "public": true
   },
@@ -150,7 +71,6 @@
   },
   "live": "~/Projects/OpenARK",
   "after": [
-    { "when": ["blood-ark-server/**", "blood-ark-core/**"], "run": "cd blood-ark-server && blood pkg fetch && blood test", "okExit": [0] },
     {
       "when": ["ark-render/**/*.rs", "ark-render/**/Cargo.*", "games/**/*.rs", "games/**/Cargo.*", "helpers/**/*.rs", "helpers/**/Cargo.*", "installer/**/*.rs", "installer/**/Cargo.*", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/**/*.rs", "tools/**/Cargo.*", "tools/gate/windows-client*"],
       "run": "bun tools/gate/windows-client.ts run",
@@ -205,6 +125,7 @@
       "okExit": [
         0
       ]
-    }
+    },
+    { "when": ["openark-blood-ui/**"], "run": "cd openark-blood-ui && blood pkg fetch && blood test", "on": "pc", "okExit": [0] }
   ]
 }

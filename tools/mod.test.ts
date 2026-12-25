@@ -272,7 +272,7 @@ describe("openark mod", () => {
   test("door.json runs mod clock after landing on pc and never as a blocking gate", () => {
     const spec = JSON.parse(readFileSync(path.join(import.meta.dir, "..", "door.json"), "utf8")) as Record<string, { run: string; on?: string }[]>;
     expect(spec.after!.filter((e) => e.on === "pc").map((e) => e.run)).toContain("bun tools/mod.ts clock");
-    const blocking = [...spec.lint!, ...spec.typecheck!, ...spec.tests!].map((e) => e.run).join("\n");
+    const blocking = [...spec.lint!, ...spec.typecheck!, ...(spec.tests ?? [])].map((e) => e.run).join("\n");
     expect(blocking).not.toMatch(/mod\.ts clock|mod clock/);
   });
 });

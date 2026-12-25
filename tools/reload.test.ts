@@ -300,7 +300,7 @@ describe("openark reload: a landing queues the reload, and a closed game never b
   const spec = JSON.parse(readFileSync(join(import.meta.dir, "..", "door.json"), "utf8")) as Record<string, { run: string; on?: string }[]>;
   test("door queues the reload after landing, on this PC, and no door stage looks at the game or reloads it", () => {
     expect(spec.after!.filter((e) => e.on === "pc").map((e) => e.run)).toContain("bun tools/reload.ts queue");
-    const stages = [...spec.lint!, ...spec.typecheck!, ...spec.tests!].map((e) => e.run).join("\n");
+    const stages = [...spec.lint!, ...spec.typecheck!, ...(spec.tests ?? [])].map((e) => e.run).join("\n");
     expect(stages).not.toMatch(/reload|presence|ShooterGame|dev\.ts|hot-?swap|server players/i);
   });
   const server: Commit = { sha: "5e".repeat(20), subject: "shrink: gate", body: "", files: ["ark-render/crates/livemods/src/shrink_gate.rs"] };
