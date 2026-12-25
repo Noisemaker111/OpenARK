@@ -3,10 +3,9 @@
 /// Implements a real shared cluster directory (`--cluster-dir <dir> --cluster-id <id>`)
 /// supporting survivor + full inventory + Cryopod + tamed dino upload and download across
 /// separate `blood-ark-server` map instances with:
-/// - **Zero-dupe atomic rename-on-claim**: claiming an uploaded survivor or dino atomically
-///   renames `<live>.arkcluster` -> `<live>.arkcluster.claimed.<server>.<seq>` via the OS kernel
-///   before reading/spawning, guaranteeing that concurrent or replayed download requests across
-///   multiple server processes NEVER duplicate characters, items, or dinos!
+/// - **Checked, then taken once**: a claim reads and checks the archive under the cluster lock and
+///   only then renames `<live>.arkcluster` -> `<live>.arkcluster.claimed.<server>.<seq>`. A refused
+///   claim leaves the upload in place; concurrent or replayed downloads win at most once.
 /// - **Advisory directory locking + atomic staging**: uploads write via `std.sys.Fs.write_atomic`
 ///   under `std.sys.Fs.with_lock` so readers never observe half-written files.
 /// - **Versioned binary archive with FNV-1a 64-bit integrity checksum** validating magic, version,
@@ -648,8 +647,8 @@ pub fn cluster_upload_survivor(
     }
 }
 
-/// Atomically claims a survivor archive via OS `rename(live_path, claim_path)`.
-/// Guarantees **at most one** server or concurrent claim can ever win — preventing dupes!
+/// Claims a survivor archive. It is read and checked under the cluster lock before it is taken, so a
+/// refused archive stays for a later download, and **at most one** concurrent claim can ever win.
 pub fn cluster_claim_survivor(
     cfg: ClusterConfig,
     steam_id: u64,
@@ -659,41 +658,43 @@ pub fn cluster_claim_survivor(
         return .AlreadyClaimedOrMissing
     }
     let live_path = cfg.survivor_archive_path(steam_id)
-    let claim_path = "${live_path}.claimed.${cfg.server_tag}.${claim_seq}"
-    // Atomic OS rename-on-claim: only one claimant can succeed!
-    let won = try {
-        std.sys.Fs.rename(live_path, claim_path)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
-    if !won {
-        return .AlreadyClaimedOrMissing
-    }
-    let raw_opt: Option<Vec<u8>> = try {
-        .Some(std.sys.Fs.read(claim_path)?)
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
-    let _ = try { std.sys.Fs.remove(claim_path)?; true } catch { std.sys.IoError { .. } => false }
-    let .Some(raw) = raw_opt else {
-        return .InvalidArchive { reason: "claimed survivor archive unreadable" }
-    }
-    let dec_res: Result<SurvivorTransferRecord, str> = try {
-        .Ok(decode_survivor_transfer(raw.view_of())?)
-    } catch {
-        ClusterError { detail } => .Err(detail)
-    }
-    match dec_res {
-        .Err(reason) => .InvalidArchive { reason }
-        .Ok(rec) => {
-            if rec.cluster_id != cfg.cluster_id || rec.steam_id != steam_id {
-                .InvalidArchive { reason: "cluster_id or steam_id mismatch" }
-            } else {
-                .Claimed { record: move rec }
+    let outcome: SurvivorClaimOutcome = std.sys.Fs.with_lock(cfg.lock_path(), .Exclusive) {
+        let there = std.sys.Fs.exists(live_path) catch { std.sys.IoError { .. } => false }
+        if !there {
+            return .AlreadyClaimedOrMissing
+        }
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read(live_path)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw) = raw_opt else {
+            return .InvalidArchive { reason: "survivor archive unreadable" }
+        }
+        let dec_res: Result<SurvivorTransferRecord, str> = try {
+            .Ok(decode_survivor_transfer(raw.view_of())?)
+        } catch {
+            ClusterError { detail } => .Err(detail)
+        }
+        match dec_res {
+            .Err(reason) => .InvalidArchive { reason }
+            .Ok(rec) => {
+                if rec.cluster_id != cfg.cluster_id || rec.steam_id != steam_id {
+                    .InvalidArchive { reason: "cluster_id or steam_id mismatch" }
+                } else {
+                    // The rename is the commit: after it the upload can never be claimed again.
+                    let taken = "${live_path}.claimed.${cfg.server_tag}.${claim_seq}"
+                    let won = try { std.sys.Fs.rename(live_path, taken)?; true } catch { std.sys.IoError { .. } => false }
+                    if !won {
+                        return .AlreadyClaimedOrMissing
+                    }
+                    let _ = try { std.sys.Fs.remove(taken)?; true } catch { std.sys.IoError { .. } => false }
+                    .Claimed { record: move rec }
+                }
             }
         }
-    }
+    } catch { std.sys.IoError { .. } => .AlreadyClaimedOrMissing }
+    outcome
 }
 
 /// Atomically writes a tamed dino transfer archive into `<cluster-dir>/clusters/<cluster-id>/`.
@@ -729,7 +730,7 @@ pub fn cluster_upload_dino(
     }
 }
 
-/// Atomically claims an uploaded dino via OS `rename(live_path, claim_path)` — zero dupes!
+/// Claims an uploaded dino, checked before it is taken as a survivor is — zero dupes!
 pub fn cluster_claim_dino(
     cfg: ClusterConfig,
     owner_steam_id: u64,
@@ -741,40 +742,43 @@ pub fn cluster_claim_dino(
         return .AlreadyClaimedOrMissing
     }
     let live_path = cfg.dino_archive_path(owner_steam_id, dino_id1, dino_id2)
-    let claim_path = "${live_path}.claimed.${cfg.server_tag}.${claim_seq}"
-    let won = try {
-        std.sys.Fs.rename(live_path, claim_path)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
-    if !won {
-        return .AlreadyClaimedOrMissing
-    }
-    let raw_opt: Option<Vec<u8>> = try {
-        .Some(std.sys.Fs.read(claim_path)?)
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
-    let _ = try { std.sys.Fs.remove(claim_path)?; true } catch { std.sys.IoError { .. } => false }
-    let .Some(raw) = raw_opt else {
-        return .InvalidArchive { reason: "claimed dino archive unreadable" }
-    }
-    let dec_res: Result<DinoTransferRecord, str> = try {
-        .Ok(decode_dino_transfer(raw.view_of())?)
-    } catch {
-        ClusterError { detail } => .Err(detail)
-    }
-    match dec_res {
-        .Err(reason) => .InvalidArchive { reason }
-        .Ok(rec) => {
-            if rec.cluster_id != cfg.cluster_id || rec.owner_steam_id != owner_steam_id || rec.dino_id1 != dino_id1 || rec.dino_id2 != dino_id2 {
-                .InvalidArchive { reason: "cluster_id or dino_id mismatch" }
-            } else {
-                .Claimed { record: move rec }
+    let outcome: DinoClaimOutcome = std.sys.Fs.with_lock(cfg.lock_path(), .Exclusive) {
+        let there = std.sys.Fs.exists(live_path) catch { std.sys.IoError { .. } => false }
+        if !there {
+            return .AlreadyClaimedOrMissing
+        }
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read(live_path)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw) = raw_opt else {
+            return .InvalidArchive { reason: "dino archive unreadable" }
+        }
+        let dec_res: Result<DinoTransferRecord, str> = try {
+            .Ok(decode_dino_transfer(raw.view_of())?)
+        } catch {
+            ClusterError { detail } => .Err(detail)
+        }
+        match dec_res {
+            .Err(reason) => .InvalidArchive { reason }
+            .Ok(rec) => {
+                if rec.cluster_id != cfg.cluster_id || rec.owner_steam_id != owner_steam_id || rec.dino_id1 != dino_id1 || rec.dino_id2 != dino_id2 {
+                    .InvalidArchive { reason: "cluster_id or dino_id mismatch" }
+                } else {
+                    // The rename is the commit: after it the upload can never be claimed again.
+                    let taken = "${live_path}.claimed.${cfg.server_tag}.${claim_seq}"
+                    let won = try { std.sys.Fs.rename(live_path, taken)?; true } catch { std.sys.IoError { .. } => false }
+                    if !won {
+                        return .AlreadyClaimedOrMissing
+                    }
+                    let _ = try { std.sys.Fs.remove(taken)?; true } catch { std.sys.IoError { .. } => false }
+                    .Claimed { record: move rec }
+                }
             }
         }
-    }
+    } catch { std.sys.IoError { .. } => .AlreadyClaimedOrMissing }
+    outcome
 }
 
 /// Lists all currently unclaimed dino `(dino_id1, dino_id2)` archives belonging to `owner_steam_id`.
@@ -1146,9 +1150,14 @@ pub fn cluster_list_characters(cfg: ClusterConfig, steam_id: u64) -> Vec<Survivo
 pub fn cluster_claim_character(cfg: ClusterConfig, steam_id: u64, character_id: u64, claim_seq: u64) -> Option<SurvivorTransferRecord> needs { std.sys.Fs } {
     if !cfg.is_enabled() { return .None }
     let live = cfg.character_path(steam_id, character_id)
-    let taken = "${live}.claimed.${cfg.server_tag}.${claim_seq}"
-    let won = try { std.sys.Fs.rename(live, taken)?; true } catch { std.sys.IoError { .. } => false }
-    if !won { return .None }
-    let raw = std.sys.Fs.read(taken) catch { std.sys.IoError { .. } => return .None }
-    try { .Some(decode_survivor_transfer(raw.view_of())?) } catch { ClusterError { .. } => .None }
+    let claimed: Option<SurvivorTransferRecord> = std.sys.Fs.with_lock(cfg.lock_path(), .Exclusive) {
+        let raw = std.sys.Fs.read(live) catch { std.sys.IoError { .. } => return .None }
+        let read: Option<SurvivorTransferRecord> = try { .Some(decode_survivor_transfer(raw.view_of())?) } catch { ClusterError { .. } => .None }
+        let .Some(rec) = read else { return .None }
+        let taken = "${live}.claimed.${cfg.server_tag}.${claim_seq}"
+        let won = try { std.sys.Fs.rename(live, taken)?; true } catch { std.sys.IoError { .. } => false }
+        if !won { return .None }
+        .Some(move rec)
+    } catch { std.sys.IoError { .. } => .None }
+    claimed
 }

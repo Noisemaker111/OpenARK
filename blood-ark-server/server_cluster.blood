@@ -177,6 +177,10 @@ pub fn ArkServer.download_dino_from_cluster(
         return .None
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    // A species this server cannot load is refused before the claim, so the upload stays.
+    // The class name is the identity; loaded species ids differ between servers.
+    let .Some(uploaded) = cluster_peek_dino(srv.cluster_cfg, owner_steam_id, dino_id1, dino_id2) else { return .None }
+    let .Some(species_id) = srv.ensure_dino_species(uploaded.class_name.clone()) else { return .None }
     let seq = srv.cluster_claim_seq
     srv.cluster_claim_seq += 1u64
     let outcome = cluster_claim_dino(srv.cluster_cfg, owner_steam_id, dino_id1, dino_id2, seq)
@@ -185,8 +189,6 @@ pub fn ArkServer.download_dino_from_cluster(
     let sx = srv.actors.px[ai] + 180.0f32
     let sy = srv.actors.py[ai]
     let gz = srv.collision.ground_z_at(sx, sy, srv.actors.pz[ai] + 300.0f32, srv.actors.floor_z[ai])
-    // The class name is the identity; loaded species ids differ between servers.
-    let .Some(species_id) = srv.ensure_dino_species(record.class_name.clone()) else { return .None }
     let cargo = srv.adopt_eggs(record.items)
     let new_idx = srv.spawn_dino_record(ai, record, species_id, cargo, Vec3.new(sx, sy, gz), owner_steam_id, utc_now_secs())
     srv.total_cluster_downloads += 1u64

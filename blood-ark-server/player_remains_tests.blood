@@ -253,6 +253,7 @@ test "over UDP a character goes up from one server, comes down on another, and a
         assert other.gameplay.extra_level[bi] == 29u16 && other.gameplay.xp[bi] == 999.0f32 && other.actors.health[bi] > 0.0f32 && other.actors.max_health[bi] == 260.0f32
         assert other.inventories[bi].unlocked_engrams.contains(ITEM_STONE_HATCHET)
         assert cluster_list_characters(other.cluster_cfg, account).is_empty()
+        refused_claims_keep_uploads(mut other, account, stored[0])?
         assert transfer_news(far, mut there, pc2, mut pm2, mut cache2).contains("ClientDownloadPlayerCharacterRequestFinished,true;")
 
         // Up again the quiet way, then a brand new character from the creation screen.
@@ -295,4 +296,48 @@ test "over UDP a character goes up from one server, comes down on another, and a
     } catch { std.sys.IoError { .. } => false }
     assert played
     }
+}
+
+/// Every claim the server refuses leaves its upload to be claimed later, and only once.
+priv fn refused_claims_keep_uploads(mut srv: ArkServer, sid: u64, stored: SurvivorTransferRecord) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let cfg = srv.cluster_cfg
+    let lost = ""
+    let good = encode_survivor_transfer(stored)
+    // An upload from a build newer than this one.
+    let newer = good.clone()
+    newer[4] = 99u8
+    let survivor = cfg.survivor_archive_path(sid)
+    std.sys.Fs.write_atomic(survivor, newer.view_of())?
+    assert cluster_claim_survivor(cfg, sid, 1u64) is .InvalidArchive { .. }
+    if !std.sys.Fs.exists(survivor)? { lost = "$lost survivor" }
+    std.sys.Fs.write_atomic(survivor, good.view_of())?
+    // Another account's name on the same bytes is refused too.
+    std.sys.Fs.write_atomic(cfg.survivor_archive_path(sid + 1u64), good.view_of())?
+    assert cluster_claim_survivor(cfg, sid + 1u64, 2u64) is .InvalidArchive { .. }
+    if !std.sys.Fs.exists(cfg.survivor_archive_path(sid + 1u64))? { lost = "$lost wrong-account" }
+    assert cluster_claim_survivor(cfg, sid, 3u64) is .Claimed { .. } && cluster_claim_survivor(cfg, sid, 4u64) == .AlreadyClaimedOrMissing
+
+    let character = cfg.character_path(sid, 5u64)
+    std.sys.Fs.write_atomic(character, newer.view_of())?
+    assert cluster_claim_character(cfg, sid, 5u64, 5u64) is .None
+    if !std.sys.Fs.exists(character)? { lost = "$lost character" }
+    std.sys.Fs.write_atomic(character, good.view_of())?
+    assert cluster_claim_character(cfg, sid, 5u64, 6u64) is .Some(_) && cluster_claim_character(cfg, sid, 5u64, 7u64) is .None
+
+    let rec = srv.dino_record(0u64, sid, 0.0)
+    rec.class_name = "NoSuchMod_Character_BP_C"
+    let (id1, id2) = (rec.dino_id1, rec.dino_id2)
+    let bytes = encode_dino_transfer(rec)
+    let dino = cfg.dino_archive_path(sid, id1, id2)
+    std.sys.Fs.write_atomic(dino, bytes.view_of())?
+    assert srv.download_dino_from_cluster(0u64, sid, id1, id2) is .None
+    if !std.sys.Fs.exists(dino)? { lost = "$lost unloadable-species" }
+    let broken = bytes.clone()
+    broken[4] = 99u8
+    std.sys.Fs.write_atomic(dino, broken.view_of())?
+    assert cluster_claim_dino(cfg, sid, id1, id2, 8u64) is .InvalidArchive { .. }
+    if !std.sys.Fs.exists(dino)? { lost = "$lost dino" }
+    std.sys.Fs.write_atomic(dino, bytes.view_of())?
+    assert cluster_claim_dino(cfg, sid, id1, id2, 9u64) is .Claimed { .. } && cluster_claim_dino(cfg, sid, id1, id2, 10u64) == .AlreadyClaimedOrMissing
+    assert lost == ""
 }
