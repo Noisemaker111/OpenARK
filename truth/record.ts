@@ -10,7 +10,7 @@
 //   bun truth/record.ts sign                                   checks the pack, builds its scorer, and signs both
 //
 // `door` lets a change to truth/ in only with this signature. The key is in ~/.openark-recorder, outside every checkout.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { contentPrint, filesUnder, type Pack, sha256, STORE } from "./score.ts";
@@ -61,6 +61,8 @@ function sign(): void {
     mkdirSync(join(KEY, ".."), { recursive: true });
     run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "openark-recorder", "-f", KEY]);
   }
+  // The recordings cannot be made again: a second copy, away from the one the scorer reads.
+  cpSync(PACK, join(KEY, "..", "pack"), { recursive: true });
   writeFileSync(join(import.meta.dir, "recorder.pub"), readFileSync(`${KEY}.pub`));
   const manifest = join(import.meta.dir, "manifest");
   const before = existsSync(manifest) ? Number(/^(\d+) {2}serial$/m.exec(readFileSync(manifest, "utf8"))?.[1] ?? 0) : 0;

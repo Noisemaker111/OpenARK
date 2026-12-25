@@ -97,6 +97,10 @@ function build(tree: string, key: string): string {
   // Blood's linker takes forward slashes only.
   run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, "blood-ark-server"));
   renameSync(fresh, kept);
+  // The newest builds are the ones trunk and its open branches score with.
+  const dir = join(STORE, "servers");
+  const old = readdirSync(dir).map((f) => ({ f, at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at).slice(40);
+  for (const { f } of old) rmSync(join(dir, f), { force: true });
   return kept;
 }
 
