@@ -156,17 +156,21 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     sky_cb1[187u64] = 1.0f32
     for c in 0u64..4u64 { sky_cb1[456u64 + c] = 1.0f32 }
     let amb_c = if amb_sc < 1.2f32 { amb_sc } else { 1.2f32 }
-    let sky_gain = (0.32f32 + 0.13f32 * amb_c) * hdr_ae
-    let sh_mul: Vec<f32> = [1.06f32, 1.00f32, 0.92f32]
+    // Physical upper-hemisphere sky SH over dark ground (albedo ~0.12):
+    // +SH_y lights upward-facing surfaces (Ny=+1 -> 1.0x) and shadows undersides (Ny=-1 -> 0.12x)
+    // matching UE4 FSkyLightSceneProxy::IrradianceEnvironmentMap instead of inverting zc-hc < 0.
+    let sky_gain = (0.10f32 + 0.05f32 * amb_c) * hdr_ae
+    let sh_mul: Vec<f32> = [1.02f32, 1.00f32, 1.02f32]
     for c in 0u64..3u64 {
         let hc = env_f32(uniforms, 40u64 + c)
         let zc = env_f32(uniforms, 44u64 + c)
         let sn = env_f32(uniforms, 64u64 + c) / sun_max
+        let sky_hemi = (hc * 0.45f32 + zc * 0.55f32) * sky_gain * sh_mul[c]
         let row = (115u64 + c) * 4u64
-        sky_cb1[row + 0u64] = sn * 0.06f32 * hdr_ae * sx
-        sky_cb1[row + 1u64] = (sn * 0.06f32 * sy + (zc - hc) * 0.14f32) * hdr_ae
-        sky_cb1[row + 2u64] = sn * 0.06f32 * hdr_ae * sz
-        sky_cb1[row + 3u64] = (hc * 0.45f32 + zc * 0.55f32) * sky_gain * sh_mul[c]
+        sky_cb1[row + 0u64] = sn * 0.04f32 * hdr_ae * sx
+        sky_cb1[row + 1u64] = sky_hemi * 0.44f32 + sn * 0.04f32 * hdr_ae * sy
+        sky_cb1[row + 2u64] = sn * 0.04f32 * hdr_ae * sz
+        sky_cb1[row + 3u64] = sky_hemi * 0.56f32
     }
     if skylight_cb0 != 0u64 { let _ = wgpu_write_f32s(skylight_cb0, sky_cb0.view_of()) }
     if skylight_cb1 != 0u64 { let _ = wgpu_write_f32s(skylight_cb1, sky_cb1.view_of()) }
@@ -182,7 +186,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
     let sky_rad = (24.2f32 + tsb * 6.8f32) * hdr_ae
-    let af_mul: Vec<f32> = [0.96f32, 1.00f32, 1.05f32]
+    let af_mul: Vec<f32> = [0.96f32, 1.00f32, 1.07f32]
     let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
     if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
         let af_cb0: Vec<f32> = [1.0f32, 1.0f32, 1.0f32, 1.0f32]
@@ -208,7 +212,10 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let sat = env_clamp(if pp_sat > 0.05f32 && pp_sat < 2.5f32 { pp_sat } else { 1.06f32 }, 0.0f32, 2.0f32)
     let contrast = env_clamp(pp_contrast, 0.0f32, 1.0f32) + 1.0f32
     let dyn_rng = 16.0f32
-    let t_toe = env_clamp((expo - 1.0f32) / 0.7f32, 0.0f32, 1.0f32)
+    // ShooterGame.exe FilmPostSetConstants (0x39dbfc0): GlobalExposure is the active auto-exposure
+    // (at noon hdr_ae = 2.9..6.0 >> 1.7 -> t_toe = 1.0 -> MaxFilmToeAmount = 0.084, not night 0.78).
+    let global_expo = if hdr_ae > expo { hdr_ae } else { expo }
+    let t_toe = env_clamp((global_expo - 1.0f32) / 0.7f32, 0.0f32, 1.0f32)
     let toe_amt = env_clamp((0.084f32 - 0.78f32) * t_toe + 0.78f32, 0.0f32, 1.0f32)
     let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)
     let f26_heal = 0.82f32

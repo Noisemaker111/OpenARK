@@ -381,7 +381,7 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     let hdr_ae = if pp_ae_max > 0.5f32 { pp_ae_max } else { 1.0f32 }
     let sun_scale = (if sun_max > 0.5f32 { pp_dir_mult * 3.78f32 } else { sun_max * pp_dir_mult }) * hdr_ae
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
-    let c_boost = (2.10f32 + tsb * 0.45f32) * (hdr_ae * 1.02f32)
+    let c_boost = (24.0f32 + tsb * 6.0f32) * (hdr_ae * 1.02f32)
     let cov = if st.cloudiness < 0.05f32 { 0.05f32 } else if st.cloudiness > 1.0f32 { 1.0f32 } else { st.cloudiness }
 
     let vcb0 = Vec.filled(204u64, 0.0f32)
@@ -412,7 +412,7 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     for c in 0u64..3u64 {
         let ts_c = st.pp_cfg[13u64 + c]
         let sn_c = sky_f32_le(uniforms, (64u64 + c) * 4u64) / sun_max
-        pcb2[16u64 + c] = sn_c * sun_scale * ts_c * 0.12f32
+        pcb2[16u64 + c] = sn_c * sun_scale * ts_c * 0.35f32
         pcb2[20u64 + c] = st.cloud_col[c] * c_boost * ts_c
     }
     pcb2[28u64] = 0.0f32; pcb2[29u64] = 0.0f32

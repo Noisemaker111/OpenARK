@@ -384,12 +384,11 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
     let sh_ch = ge_frustum_hash(r.cached_c_frusts[0u64], ge_frustum_hash(r.cached_c_frusts[1u64], ge_frustum_hash(r.cached_c_frusts[2u64], r.scene_gen)))
     if r.last_sh_cull_hash != sh_ch {
         for ci in 0u64..3u64 {
-            // Exact UE4 [ShadowQuality@2] r.Shadow.RadiusThreshold=0.04 * cascade_radius (28m -> 0.8m, 95m -> 3.8m, 260m -> 9.5m)
-            let min_r = if ci == 0u64 { 0.8f32 } else if ci == 1u64 { 3.8f32 } else { 9.5f32 }
+            // Stock UE4 [ShadowQuality@2] r.Shadow.RadiusThreshold=0.04: keep tree crowns in CSM 1/2
+            let min_r = if ci == 0u64 { 0.8f32 } else if ci == 1u64 { 1.5f32 } else { 3.5f32 }
             let cf = r.cached_c_frusts[ci]
             for i in 0u64..r.max_slot_used {
                 if r.meshes[i].active && r.meshes[i].slot_kind == SLOT_KIND_WORLD && r.meshes[i].has_inst_cpu {
-                    if r.meshes[i].alpha_cutoff > 0.01f32 && ci > 0u64 { r.sh_inst_count[i * 3u64 + ci] = 0u32; continue }
                     ge_cull_slot_instances(mut r, i, cf, min_r, ci.to_i32(), 0.0f32, 0.0f32, 0.0f32)
                 }
             }
@@ -420,7 +419,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
                     }
                     if ms.slot_kind != SLOT_KIND_WORLD || ms.dxbc_vbo == 0u64 { continue }
                     if ms.alpha_cutoff > 0.01f32 && msk_p != 0u64 {
-                        if ci == 0u64 && (!ms.has_inst_cpu || r.sh_inst_count[i * 3u64 + ci] > 0u32) { msk_s.push(i) }
+                        if !ms.has_inst_cpu || r.sh_inst_count[i * 3u64 + ci] > 0u32 { msk_s.push(i) }
                         continue
                     }
                     let use_sh = ms.has_inst_cpu
