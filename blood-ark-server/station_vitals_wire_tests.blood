@@ -131,6 +131,36 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     }
     assert structure_spec(STRUCT_COOKED_STATION_FIRST + 2u16).max_health == 2500.0f32
 
+    // The Industrial Forge and Grill run from the same cooked fuel and craft lists.
+    for (name, raw, cooked) in [("IndustrialForge_C", ITEM_METAL, ITEM_METAL_INGOT), ("Grill_C", ITEM_RAW_MEAT, ITEM_COOKED_MEAT)] {
+        let kind: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+            if cooked_station(k) is .Some(st) && st.class_name == name { break k }
+        } else { STRUCT_NONE }
+        let at = Vec3.new(srv.actors.px[ai] + 3000.0f32 + 900.0f32 * cooked.to_f32() / 10.0f32, srv.actors.py[ai], srv.actors.pz[ai])
+        let req = PlaceStructureRequest {
+            kind, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
+        }
+        assert srv.structures.place_structure(req, "Smith", "Tribe of Smith", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        let si = srv.structures.structures.len() - 1u64
+        let .Some(spec) = srv.container_processors[kind.to_u64()] else { assert false; return }
+        if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+            let _ = inv.add_item(spec.fuels[0].kind, 5u32, -1i32)
+            let _ = inv.add_item(raw, 20u32, -1i32)
+            srv.structures.structures[si].inventory = .Some(move inv)
+        }
+        assert srv.structures.structures[si].toggle_processor(spec, false)
+        for _ in 0..120 { srv.step_structure_processors(1.0) }
+        let made = if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(cooked) } else { 0u32 }
+        assert made > 0u32
+    }
+    // Gunpowder is on the Chemistry Bench's cooked list and in the catalog.
+    let bench: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
+        if cooked_station(k) is .Some(st) && st.class_name == "StorageBox_ChemBench_C" { break k }
+    } else { STRUCT_NONE }
+    let powder = item_kind_from_blueprint_name("PrimalItemResource_Gunpowder_C")
+    assert powder != ITEM_NONE && srv.station_lists(bench.to_u64(), powder) && srv.recipes.index_of(powder).is_some()
+
     // Walk up 12 m, fall, land: the cooked pawn takes 170 damage per 1130 cm/s past 1130 cm/s.
     let char_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, build_shooter_character_layout())
     let mv_nc = build_character_movement_net_cache()

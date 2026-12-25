@@ -514,23 +514,6 @@ for (const [folder, stem, tiers, kind] of [
     Object.assign(stations[stations.length - 1], { half, lift, boxed: true });
   }
 }
-// What each door, window, gate and trapdoor covers when closed, about its hinge-side origin.
-const handDoors = [...(await Bun.file(`${import.meta.dir}/structures.blood`).text()).matchAll(/blueprint_path: "(\/Game\/[^".]+)\.(\w+_C)"/g)]
-  .filter((m) => /Door/.test(m[2]) && !/Doorframe/.test(m[2]))
-  .map((m) => ({ className: m[2], path: m[1] }));
-const doorBoxes: string[] = [];
-for (const door of [...handDoors, ...stations.filter((s) => s.role === role.door || s.role === role.window).map((s) => ({ className: s.className, path: s.path.split(".")[0] }))]) {
-  const { half, centre } = await meshBox(door.path);
-  doorBoxes.push(`    if class_name == "${door.className}" { return .Some(DoorBox { at: Vec3.new(${centre.map((n) => `${n.toFixed(2)}f32`).join(", ")}), half: Vec3.new(${half.map((n) => `${n.toFixed(2)}f32`).join(", ")}) }) }`);
-}
-
-// How many characters each sign keeps.
-const signChars: string[] = [];
-for (const station of stations) {
-  const limit = value(await dump(station.path.split(".")[0]), "MaxNumberofCharacters");
-  if (limit) signChars.push(`    if class_name == "${station.className}" { return .Some(${Number(limit)}u64) }`);
-}
-
 // The boss fights: the tributes The Island adds to its obelisks, what they cost, what their bosses
 // give on death, and what any creature's corpse can hold (bosses' Element, apex trophies).
 const catalogue = async (path: string) => {
@@ -551,6 +534,68 @@ for (const tribute of [...tributes].sort()) {
 for (const file of [...new Bun.Glob("DinoDropInventoryComponent_*.uasset").scanSync(`${content}/PrimalEarth/CoreBlueprints/Inventories`)].sort()) {
   const text = await dump(`/Game/PrimalEarth/CoreBlueprints/Inventories/${file.replace(".uasset", "")}`);
   for (const path of classRefs(text, /^ +(\S+\.)?Items(\[\d+\])? = .*$/gm)) await catalogue(path);
+}
+
+// The rest of the engram list that the storage, crafting, door and building roles already serve.
+// Appended last, so earlier item and structure kinds keep their numbers.
+const structuresPlus = "/Game/PrimalEarth/StructuresPlus";
+const later: [string, number][] = [
+  ...["StorageBox_ChemBench", "Grill", "IndustrialForge", "IndustrialCookingPot", "BeerBarrel", "Fireplace", "FeedingTrough", "Bookshelf", "StorageBox_Huge",
+    "BuildingBases/TreeSapTap_SM", "TrophyBaseBP", "TrophyWallBP", "Electric/LampPostOmni", "Electric/TekLight"].map((p): [string, number] => [p, role.craft]),
+  ...["Wood", "Stone", "Metal", "Greenhouse", "Adobe"].flatMap((tier): [string, number][] => [
+    [`${structuresPlus}/Structures/Doorframes_Double/${tier}/BP_DoubleDoorframe_${tier}`, role.doorframe],
+    [`${structuresPlus}/Doors/Doors_Double/${tier}/BP_DoubleDoor_${tier}`, role.door],
+  ]),
+  ["SM_StoneCeilingDoorWay_Giant_BP", role.hatchframe], ["SM_StoneCeilingDoorGiant_BP", role.door],
+  ["SM_MetalCeilingDoorWay_Giant_BP", role.hatchframe], ["SM_MetalCeilingDoorGiant_BP", role.door],
+  ["BuildingBases/Cage_Wood", role.door],
+  ...["Wood", "Stone", "Metal"].map((tier): [string, number] => [`${structuresPlus}/Structures/Walls_L/${tier}/BP_LargeWall_${tier}`, role.wall]),
+  ...["Wood", "Stone", "Metal"].map((tier): [string, number] => [`${structuresPlus}/Structures/FenceSupports/${tier}/BP_FenceSupport_${tier}`, role.fixture]),
+  ...["Wooden/SpikeWall_Wood", "Wooden/SpikeWall", "Flag_SM", "Flag_SM_Single", "WoodTable", "Furniture/StructureBP_Gravestone", "BuildingBases/Sign_PaintingCanvas",
+    "BuildingBases/Sign_WarMap", "BuildingBases/TreePlatform_Wood_SM", "BuildingBases/TreePlatform_Metal_SM"].map((p): [string, number] => [p, role.fixture]),
+];
+for (const [stem, kind] of later) {
+  await addStation(stem, kind);
+  if (kind === role.craft) continue;
+  const station = stations[stations.length - 1];
+  // A mesh that cooks no collision keeps the piece's cooked encroachment box.
+  const box = await meshBox(station.path.split(".")[0]).catch((e: Error) => {
+    if (!e.message.includes("cooks no")) throw e;
+    skipped.push(`${station.className}:unboxed`);
+  });
+  if (box) Object.assign(station, { half: box.half, lift: box.lift, boxed: true });
+}
+
+// Every other thing an engram teaches, and what it takes to make, so no craft list names an item the
+// catalog lacks. Structures wait for their placement behaviour.
+const taught = classRefs(await dump("/Game/PrimalEarth/CoreBlueprints/BASE_PrimalGameData_BP"), /^ +EngramBlueprintClasses\[\d+\] = .*$/gm);
+await Promise.all(taught.map((e) => dump(e)));
+for (const engram of [...new Set(taught)].sort()) {
+  const item = objectPath(value(await dump(engram), "BluePrintEntry"));
+  if (!item?.startsWith("/Game/PrimalEarth/") || item.includes("PrimalItemStructure_")) continue;
+  await catalogue(item);
+  for (const path of classRefs(await dump(item), /^ +\S+\.ResourceItemType = .*$/gm)) await catalogue(path);
+}
+
+// What each door, window, gate and trapdoor covers when closed, about its hinge-side origin.
+const handDoors = [...(await Bun.file(`${import.meta.dir}/structures.blood`).text()).matchAll(/blueprint_path: "(\/Game\/[^".]+)\.(\w+_C)"/g)]
+  .filter((m) => /Door/.test(m[2]) && !/Doorframe/.test(m[2]))
+  .map((m) => ({ className: m[2], path: m[1] }));
+const doorBoxes: string[] = [];
+for (const door of [...handDoors, ...stations.filter((s) => s.role === role.door || s.role === role.window).map((s) => ({ className: s.className, path: s.path.split(".")[0] }))]) {
+  const box = await meshBox(door.path).catch((e: Error) => {
+    if (!e.message.includes("cooks no")) throw e;
+  });
+  if (!box) continue;
+  const { half, centre } = box;
+  doorBoxes.push(`    if class_name == "${door.className}" { return .Some(DoorBox { at: Vec3.new(${centre.map((n) => `${n.toFixed(2)}f32`).join(", ")}), half: Vec3.new(${half.map((n) => `${n.toFixed(2)}f32`).join(", ")}) }) }`);
+}
+
+// How many characters each sign keeps.
+const signChars: string[] = [];
+for (const station of stations) {
+  const limit = value(await dump(station.path.split(".")[0]), "MaxNumberofCharacters");
+  if (limit) signChars.push(`    if class_name == "${station.className}" { return .Some(${Number(limit)}u64) }`);
 }
 
 const firstStation = 28; // after STRUCT_SLEEPING_BAG

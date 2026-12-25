@@ -146,6 +146,10 @@ pub fn cooked_craft_scale(kind: u16) -> (f32, f32) {
     if kind == 483u16 { return (1f32, 1f32) }
     if kind == 489u16 { return (1f32, 1f32) }
     if kind == 924u16 { return (1f32, 1f32) }
+    if kind == 1053u16 { return (1f32, 1f32) }
+    if kind == 1064u16 { return (1f32, 1f32) }
+    if kind == 1069u16 { return (1f32, 1f32) }
+    if kind == 1072u16 { return (1f32, 1f32) }
     (0.5f32, 1.0f32)
 }
 
@@ -1043,6 +1047,33 @@ pub fn cooked_item_stat(kind: u16, stat: u8) -> Option<StatRule> {
         if stat == 4u8 { return .Some(StatRule { base: 0.00f32, range: 0.00f32, power: 0.50f32, mult: 0f32, scale: 1f32, initial: 101.00f32, rating: 1.15f32, max: 100.00f32 }) }
         return .None
     }
+    if kind == 1053u16 {
+        if stat >= 8u8 { return .None }
+        if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 40.00f32, rating: 0.65f32, max: 0.00f32 }) }
+        return .None
+    }
+    if kind == 1064u16 {
+        if stat >= 8u8 { return .None }
+        if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 60.00f32, rating: 0.65f32, max: 0.00f32 }) }
+        if stat == 3u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.1f32, scale: 0.001f32, initial: 1.00f32, rating: 1.40f32, max: 0.00f32 }) }
+        if stat == 4u8 { return .Some(StatRule { base: 0.00f32, range: 0.00f32, power: 0.50f32, mult: 0f32, scale: 1f32, initial: 1.00f32, rating: 1.15f32, max: 0.00f32 }) }
+        return .None
+    }
+    if kind == 1069u16 {
+        if stat >= 8u8 { return .None }
+        if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 70.00f32, rating: 0.65f32, max: 0.00f32 }) }
+        if stat == 3u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.1f32, scale: 0.001f32, initial: 1.00f32, rating: 1.40f32, max: 0.00f32 }) }
+        return .None
+    }
+    if kind == 1072u16 {
+        if stat >= 8u8 { return .None }
+        if stat == 1u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.2f32, scale: 0.001f32, initial: 1.00f32, rating: 1.55f32, max: 0.00f32 }) }
+        if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 2300.00f32, rating: 0.65f32, max: 0.00f32 }) }
+        if stat == 4u8 { return .Some(StatRule { base: 0.00f32, range: 0.00f32, power: 0.50f32, mult: 0f32, scale: 1f32, initial: 101.00f32, rating: 1.15f32, max: 100.00f32 }) }
+        if stat == 5u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.2f32, scale: 0.001f32, initial: 10.00f32, rating: 0.90f32, max: 0.00f32 }) }
+        if stat == 7u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.2f32, scale: 0.001f32, initial: -2.00f32, rating: 0.90f32, max: 0.00f32 }) }
+        return .None
+    }
     .None
 }
 
@@ -1172,5 +1203,9 @@ pub fn cooked_unused_ones(kind: u16) -> u8 {
     if kind == 483u16 { return 81u8 }
     if kind == 489u16 { return 81u8 }
     if kind == 924u16 { return 73u8 }
+    if kind == 1053u16 { return 89u8 }
+    if kind == 1064u16 { return 65u8 }
+    if kind == 1069u16 { return 81u8 }
+    if kind == 1072u16 { return 73u8 }
     0u8
 }

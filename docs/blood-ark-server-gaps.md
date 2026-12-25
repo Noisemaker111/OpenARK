@@ -287,6 +287,13 @@ Thatch, wood, stone, metal and Tek foundations, walls, ceilings, doorframes and 
 roofs, sloped walls, windows, pillars, ramps, ladders, fence foundations, railings, gates and
 gateframes, hatchframes and trapdoors, metal and Tek catwalks, signs, standing and wall torches,
 greenhouse pieces, pipes, the stations, stairs and triangle foundations, ceilings and roofs.
+Also the Chemistry Bench, Industrial Forge, Grill and Cooker, Beer Barrel, fireplace, feeding
+trough, bookshelf, large storage box, tree tap, trophy bases, lamps, double doors and doorframes,
+giant trapdoors, wood cage, large walls, fence supports, spike walls, flags, table, gravestone,
+painting canvas, war map and tree platforms; every engram item and ingredient is in the catalog.
+Missing: elevators, seats, war drums, Modern and Tek beds, bear traps, sea mine, cannon, water
+tanks, flex pipes and wires; spikes do no damage, tames do not eat from the trough, the tree tap
+and beer barrel make nothing, trophies and paintings show nothing, and tree platforms only stand.
 Ramps and stairs are not walkable surfaces to the server (it trusts the client there). A shut door,
 gate, trapdoor or window blocks movement and shelter across its cooked collision box, turned about
 the hinge. A tribe member can write a sign (160 or 200 characters, kept over restarts) and

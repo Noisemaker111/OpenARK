@@ -802,7 +802,13 @@ pub fn StructureWorld.blocks_capsule(sw: StructureWorld, pos: Vec3, radius: f32,
         let spec = structure_spec(s.kind)
         let center = Vec3.new(s.x, s.y, s.z)
         let half = if spec.category == STRUCT_CAT_WALL {
-            Vec3.new(18.0f32, 150.0f32, 125.0f32)
+            // A large wall cooks a taller box standing on its origin.
+            if is_boxed(s.kind) && cooked_station(s.kind) is .Some(st) {
+                center = Vec3.new(s.x, s.y, s.z + st.lift)
+                Vec3.new(18.0f32, st.half_y, st.half_z)
+            } else {
+                Vec3.new(18.0f32, 150.0f32, 125.0f32)
+            }
         } else if spec.category == STRUCT_CAT_DOOR && !s.is_door_open {
             if sw.door_box(s, spec.class_name) is .Some((at, size)) {
                 center = at
