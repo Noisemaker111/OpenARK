@@ -314,6 +314,7 @@ pub fn ArkServer.download_dino_from_cluster(
         steam_id: owner_steam_id,
         colors: record.colors,
         family: record.family.duplicate(),
+        care: Care.none(),
     })
     srv.total_cluster_downloads += 1u64
     .Some(new_idx)

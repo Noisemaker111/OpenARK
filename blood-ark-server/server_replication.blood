@@ -159,6 +159,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
     }
     srv.set_dino_colors(mut vals, actor_idx)
     srv.set_tame_setting_props(mut vals, actor_idx)
+    srv.set_care_props(mut vals, actor_idx)
     srv.set_drag_props(srv.layout_dino, mut vals, actor_idx)
     vals
 }

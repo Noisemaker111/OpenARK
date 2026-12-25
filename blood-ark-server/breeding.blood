@@ -37,6 +37,8 @@ pub struct BreedingFacts {
     pub egg_loss_per_sec: f32
     pub mating_secs: f32
     pub mature_secs: f32
+    /// Seconds of growth a full imprint is spread over.
+    pub imprint_secs: f32
 }
 
 /// The breeding numbers of the class at `package`; `.None` when it cannot have young.
@@ -52,6 +54,7 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
         egg_min_temp: 0.0f32, egg_max_temp: 0.0f32, incubation_secs: 0.0f32, egg_loss_per_sec: 0.0f32,
         mating_secs: chain_f32(dino, "FemaleMatingTime", 0i32, 0.0f32),
         mature_secs: 1.0f32 / mature,
+        imprint_secs: chain_f32(dino, "BabyImprintingQualityTotalMaturationTime", 0i32, 0.0f32),
     }
     if facts.gestates {
         let speed = chain_f32(dino, "BabyGestationSpeed", 0i32, NATIVE_GESTATION_SPEED) * chain_f32(dino, "ExtraBabyGestationSpeedMultiplier", 0i32, 1.0f32)
@@ -255,8 +258,9 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     srv.gameplay.is_baby[i] = 1u8
     srv.gameplay.baby_age[i] = 0.0f32
     srv.gameplay.ai_state[i] = AI_STATE_IDLE
-    srv.gameplay.targeting_team[i] = srv.world_events.eggs[ei].owner_tribe_id
-    srv.gameplay.taming_team_id[i] = srv.world_events.eggs[ei].owner_tribe_id
+    // Stock hatches a tamed baby of no team (`TamingTeamID` 2000000000): claiming it imprints it.
+    srv.gameplay.targeting_team[i] = UNCLAIMED_TEAM
+    srv.gameplay.taming_team_id[i] = UNCLAIMED_TEAM
     srv.gameplay.food[i] = srv.gameplay.max_food[i] * 0.5f32
     srv.metadata[i].family = srv.world_events.eggs[ei].family.duplicate()
     srv.metadata[i].colors = srv.world_events.eggs[ei].colors
@@ -307,7 +311,8 @@ priv fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) {
         srv.gameplay.baby_age[i] = std.f32.min(age, 1.0f32)
         if age >= 1.0f32 {
             srv.gameplay.is_baby[i] = 0u8
-            srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed
+            let quality: f32 = if i < srv.metadata.len() { srv.metadata[i].care.quality } else { 0.0f32 }
+            srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed * imprint_factor(quality)
         }
     }
 }
@@ -317,4 +322,5 @@ pub fn ArkServer.step_breeding(mut srv: ArkServer, dt: f32) {
     srv.step_mating(srv.world_time_secs().to_f32(), dt)
     srv.step_eggs(dt)
     srv.step_growth(dt)
+    srv.step_care_walks()
 }

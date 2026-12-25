@@ -117,6 +117,10 @@ pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i
         return true
     }
     if srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[me] { return false }
+    if use_idx == MULTI_USE_DINO_CUDDLE {
+        srv.cuddle(pi, me, di)
+        return true
+    }
     let bit = tame_flag_of(use_idx)
     if bit != 0u8 {
         srv.set_tame_flag(di, bit, (srv.gameplay.tame_flags[di] & bit) == 0u8)
@@ -224,6 +228,7 @@ fn ArkServer.claim_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
     srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[me]
     order_dino(mut srv.actors, mut srv.gameplay, di, me, ORDER_FOLLOW, -1i32)
     if di >= srv.metadata.len() || me >= srv.metadata.len() { return }
+    srv.imprint_on_claim(pi, me, di)
     let who = srv.metadata[me].player_name.clone()
     let tribe = srv.metadata[me].tribe_name.clone()
     srv.metadata[di].tamer_string = if tribe.is_empty() { who.clone() } else { tribe.clone() }

@@ -162,6 +162,7 @@ pub fn ArkServer.dino_status_sub(mut srv: ArkServer, ai: u64, d_guid: NetworkGui
     let guid = srv.guid_cache.get_or_assign_static(d_guid, name, .None)
     let layout = build_status_component_layout()
     let vals = build_live_player_status_values(layout, srv.actors, srv.gameplay, ai)
+    if ai < srv.metadata.len() { let _ = layout.set_by_name(mut vals, "DinoImprintingQuality", .Float { v: srv.metadata[ai].care.quality }) }
     .Some(SubobjectRepEntry {
         guid,
         class_guid: srv.stock_guids.status_component_class,

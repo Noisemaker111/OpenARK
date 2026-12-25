@@ -42,6 +42,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.spoil_book = load_spoil_book(roots)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
     let food_items = load_food_items(roots)
+    srv.cuddle_foods = load_cuddle_foods(roots)
     srv.dino_rules.clear()
     for species in 0u16..=DINO_SPECIES_LAST {
         let rules: Option<DinoRules> = if species < DINO_SPECIES_FIRST { .None } else { load_dino_rules(roots, species_asset(species).bp_package, food_items) }

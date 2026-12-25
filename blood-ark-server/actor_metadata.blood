@@ -14,6 +14,8 @@ pub struct ActorMetadata {
     pub colors: u64
     /// Its parents' lines (`ancestry.blood`).
     pub family: Family
+    /// Its imprinting (`imprinting.blood`).
+    pub care: Care
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -27,6 +29,7 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         steam_id: 0u64,
         colors: 0u64,
         family: Family.none(),
+        care: Care.none(),
     }
 }
 
@@ -41,5 +44,6 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         steam_id,
         colors: 0u64,
         family: Family.none(),
+        care: Care.none(),
     }
 }

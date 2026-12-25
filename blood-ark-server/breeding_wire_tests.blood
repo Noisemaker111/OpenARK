@@ -196,6 +196,12 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         for k in 0..srv.peers[0].dino_actor_indices.len() {
             if srv.peers[0].dino_actor_indices[k] == chick { young = srv.peers[0].dino_guids[k] }
         }
+        // A hatched baby is nobody's until claimed; claiming imprints it and it asks for care.
+        assert srv.gameplay.targeting_team[chick] == UNCLAIMED_TEAM
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(young, MULTI_USE_DINO_CLAIM), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.targeting_team[chick] == team && srv.metadata[chick].care.imprinter_id == srv.player_id(0u64).to_u64() && srv.metadata[chick].care.next_cuddle > srv.world_time_secs()
         let asking = build_player_controller_net_cache()
         add_ancestry_rpcs(mut asking)
         let wanted = Vec.new<RepPropValue>()
@@ -220,6 +226,31 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         assert srv.inventories[chick].count_kind(meat) < 5u32 && srv.gameplay.food[chick] > 0.0f32
         let age = srv.gameplay.baby_age[chick]
         assert age > 0.0f32 && age <= 2.0f32 / bird.mature_secs + 0.000001f32
+
+        // A food wish takes that food from the last hot bar slot, once; a walk wish is met by walking.
+        let cuddles = std.f32.floor(bird.imprint_secs / CUDDLE_INTERVAL_SECS.to_f32())
+        assert cuddles >= 2.0f32 && srv.cuddle_foods.len() > 0u64
+        let (_, _, _) = srv.inventories[ai].add_item(meat, 2u32, CUDDLE_SLOT)
+        let carried = srv.inventories[ai].count_kind(meat)
+        let sturdy = srv.actors.max_health[chick]
+        srv.metadata[chick].care.next_cuddle = 0.001
+        srv.metadata[chick].care.cuddle = CUDDLE_FOOD
+        srv.metadata[chick].care.food = meat
+        for _ in 0..2 {
+            send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(young, MULTI_USE_DINO_CUDDLE), mut pm, cache)?
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
+        }
+        assert srv.inventories[ai].count_kind(meat) == carried - 1u32 && std.f32.abs(srv.metadata[chick].care.quality - 1.0f32 / cuddles) < 0.001f32
+        assert std.f32.abs(srv.actors.max_health[chick] - sturdy * imprint_factor(1.0f32 / cuddles)) < 0.5f32
+        assert srv.layout_dino.get_by_name(srv.build_dino_props(chick), "BabyNextCuddleTime") == .Some(.Double { v: srv.metadata[chick].care.next_cuddle })
+        srv.metadata[chick].care.next_cuddle = 0.001
+        srv.metadata[chick].care.cuddle = CUDDLE_WALK
+        srv.metadata[chick].care.walk_from = Vec3.new(srv.actors.px[chick] - 3000.0f32, srv.actors.py[chick], srv.actors.pz[chick])
+        brood_run(mut srv, 31u64)
+        assert std.f32.abs(srv.metadata[chick].care.quality - 2.0f32 / cuddles) < 0.001f32
+        let .Some(status) = srv.dino_status_sub(chick, young, RepState.new(build_status_component_layout())) else { assert false; return }
+        assert status.layout.get_by_name(status.live_values, "DinoImprintingQuality") == .Some(.Float { v: srv.metadata[chick].care.quality })
 
         // The radial menu: the hen's settings, copied to the cock, who is then given up and claimed back.
         let hen_k = 0u64
@@ -279,6 +310,10 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
             if back.gameplay.is_baby[i] != 0u8 { break back.metadata[i].family == srv.metadata[chick].family && back.metadata[i].colors == srv.metadata[chick].colors }
         } else { false }
         assert remembered
+        let raised: bool = for i in 0..back.actors.len() {
+            if back.metadata[i].care.imprinter_id != 0u64 { break back.metadata[i].care.quality == srv.metadata[chick].care.quality && back.metadata[i].care.imprinter == srv.metadata[chick].care.imprinter }
+        } else { false }
+        assert raised
         let kept: bool = for i in 0..back.actors.len() {
             if back.gameplay.tame_flags[i] == (chosen | TAME_DISABLE_HARVESTING) && back.gameplay.follow_level[i] == 1u8 && back.gameplay.targeting_range[i] == 3u8 { break true }
         } else { false }

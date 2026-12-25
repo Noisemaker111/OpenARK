@@ -627,6 +627,7 @@ pub fn sync_live_world_into_save_indexed(
             }
             save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
             save_family(mut save, mut idx, obj_idx, metadata[i].family)
+            save_care(mut save, mut idx, obj_idx, metadata[i].care)
         }
 
         // Persist actor inventory items as real `is_item = 1` SaveObjects linked by `InventoryItems`
@@ -1350,7 +1351,7 @@ pub fn hydrate_full_world_from_save(
             max_stamina: ws_read_f32(save, obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina,
             health: hp,
             max_health: max_hp,
-            max_walk_speed: sp_stats.walk_speed,
+            max_walk_speed: sp_stats.walk_speed * imprint_factor(ws_read_f32(save, obj, "DinoImprintingQuality", 0i32) ?? 0.0f32),
             floor_z: flz,
             water_z: wz,
             ai_phase: aidx.to_u32(),
@@ -1433,6 +1434,7 @@ pub fn hydrate_full_world_from_save(
             steam_id,
             colors: read_dino_colors(save, obj),
             family: read_family(save, obj),
+            care: read_care(save, obj, Vec3.new(loc.x, loc.y, loc.z)),
         })
 
         if is_player_obj {
