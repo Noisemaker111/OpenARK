@@ -38,6 +38,8 @@ export function tsTestFiles(root: string): string[] {
 }
 
 export interface CargoWorkspace {
+  /** Test just these packages; all of them when absent. */
+  only?: string[];
   /** Repo-relative workspace dir ("." for the root workspace). */
   dir: string;
   manifest: string;
@@ -125,10 +127,44 @@ function scanDocExamples(root: string, dir: string, out: string[]) {
 /** `cargo test` arguments shared by the build (`--no-run`) and the doctest run. */
 export function cargoTestArgs(ws: CargoWorkspace): string[] {
   return [
-    "test", "--manifest-path", ws.manifest, "--workspace", ...(ws.fast ? ["--profile", "fast"] : []),
+    "test", "--manifest-path", ws.manifest, ...(ws.only ? ws.only.flatMap((name) => ["-p", name]) : ["--workspace"]), ...(ws.fast ? ["--profile", "fast"] : []),
     ...(ws.features.length ? ["--features", ws.features.join(",")] : []),
-    ...ws.excluded.flatMap((e) => ["--exclude", e.name]),
+    ...(ws.only ? [] : ws.excluded.flatMap((e) => ["--exclude", e.name])),
   ];
+}
+
+export interface CargoPackage { name: string; dir: string; needs: string[] }
+
+/** The packages owning a changed file and every package built from one of them. A changed lock file or toolchain reaches all. */
+export function reachedPackages(packages: CargoPackage[], changed: string[]): Set<string> {
+  if (changed.some((f) => /(^|\/)(Cargo\.lock|rust-toolchain(\.toml)?|\.cargo\/.*)$/.test(f))) return new Set(packages.map((p) => p.dir));
+  const inside = (f: string, dir: string) => dir === "." || f.startsWith(`${dir}/`);
+  const reached = new Set<string>();
+  for (const f of changed) {
+    const owner = packages.filter((p) => inside(f, p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0];
+    if (owner && (owner.dir !== "." || /\.(rs|toml)$/.test(f))) reached.add(owner.dir);
+  }
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const p of packages) if (!reached.has(p.dir) && p.needs.some((d) => reached.has(d))) grew = !!reached.add(p.dir);
+  }
+  return reached;
+}
+
+/** Only what the change reaches: each workspace keeps the packages to test, or is skipped when there are none. */
+export function onlyReached(root: string, workspaces: CargoWorkspace[], changed: string[]): CargoWorkspace[] {
+  const rel = (p: string) => path.relative(root, p).replaceAll("\\", "/") || ".";
+  const read = workspaces.map((ws) => {
+    const r = Bun.spawnSync(["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", ws.manifest], { cwd: root, windowsHide: true });
+    if (r.exitCode !== 0) throw new Error(`cargo metadata ${ws.manifest}: ${r.stderr.toString().trim()}`);
+    const meta = JSON.parse(r.stdout.toString()) as { packages: { name: string; manifest_path: string; dependencies: { path?: string }[] }[] };
+    return meta.packages.map((p) => ({ name: p.name, dir: rel(path.dirname(p.manifest_path)), needs: p.dependencies.flatMap((d) => (d.path ? [rel(d.path)] : [])) }));
+  });
+  const reached = reachedPackages(read.flat(), changed);
+  return workspaces.map((ws, i) => {
+    const only = read[i].filter((p) => reached.has(p.dir) && !ws.excluded.some((e) => e.name === p.name)).map((p) => p.name);
+    return { ...ws, only, skip: ws.skip ?? (only.length ? undefined : "nothing here is built from this change") };
+  });
 }
 
 /**
