@@ -1,0 +1,359 @@
+/// Pure-Blood Cooked UE 4.5 DXBC Eye Adaptation & 3D Color Grading LUT Pipeline (Pass 2.85).
+/// Part 2 of replacing `c/wgpu_eye.h` (deleted): transpiles `FPostProcessHistogramCS` (`cs_5_0` TGSM compute),
+/// `FPostProcessHistogramReducePS`, `FPostProcessEyeAdaptationPS`, `FLUTBlenderPS<1>`, and `FLUTBlenderPS<2>`,
+/// and drives `dl_vs_cb1`, `atmo_vs_cb1`, `vs_cb0`, `fxaa_vs_cb0`, `hist_cb`, `red_cb0`, `eye_cb0` via `WgpuFfi`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
+namespace blood_ark_client
+
+/// Pure-Blood GPU state for Eye Adaptation & 3D Color Grading LUT synthesis.
+pub struct GpuEyeState {
+    pub hist_pipe: u64
+    pub hist_cb: u64
+    pub hist_bg: u64
+    pub hist_gx: u32
+    pub hist_gy: u32
+    pub hist_rows: u32
+    pub red_pipe: u64
+    pub red_cb0: u64
+    pub red_vs_bg: u64
+    pub red_bg0: u64
+    pub red_bg1: u64
+    pub red_view: u64
+    pub eye_pipe: u64
+    pub eye_cb0: u64
+    pub eye_bg: u64
+    pub lut_pipe: u64
+    pub lut_bg: u64
+    pub lut2_pipe: u64
+    pub lut2_bg: u64
+    pub lut_strip_tex: u64
+    pub lut_slice_tex: u64
+    pub lut_slice_view: u64
+    pub frames: u32
+    pub last_cam: Vec<f32>
+    pub width: u32
+    pub height: u32
+    pub ae_min: f32
+    pub ae_max: f32
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessEyeAdaptationPS
+pub fn gpu_eye_empty() -> GpuEyeState {
+    GpuEyeState {
+        hist_pipe: 0u64, hist_cb: 0u64, hist_bg: 0u64, hist_gx: 0u32, hist_gy: 0u32, hist_rows: 0u32,
+        red_pipe: 0u64, red_cb0: 0u64, red_vs_bg: 0u64, red_bg0: 0u64, red_bg1: 0u64, red_view: 0u64,
+        eye_pipe: 0u64, eye_cb0: 0u64, eye_bg: 0u64,
+        lut_pipe: 0u64, lut_bg: 0u64, lut2_pipe: 0u64, lut2_bg: 0u64,
+        lut_strip_tex: 0u64, lut_slice_tex: 0u64, lut_slice_view: 0u64,
+        frames: 0u32, last_cam: Vec.filled(3u64, 0.0f32), width: 1280u32, height: 720u32,
+        ae_min: 0.995f32, ae_max: 2.9f32,
+    }
+}
+
+/// Constructs per-frame eye-adaptation state seeded from cooked PostProcessVolume settings.
+/// @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue
+pub fn gpu_eye_frame_state(pp: [u8]) -> GpuEyeState {
+    let st = gpu_eye_empty()
+    if pp.len() >= 40u64 {
+        let lo = std.f32.from_bits(std.bytes.load_u32_le(pp, 32u64))
+        let hi = std.f32.from_bits(std.bytes.load_u32_le(pp, 36u64))
+        if lo > 0.05f32 { st.ae_min = lo }
+        if hi > 0.05f32 { st.ae_max = hi }
+    }
+    st
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FLUTBlenderPS<1>, FLUTBlenderPS<2>
+priv fn eye_patch_flat_in2(wgsl: str) -> str {
+    let needle = "@location(2) in2: vec4<f32>"
+    let rep = "@location(2) @interpolate(flat) in2: vec4<f32>"
+    let wb = std.bytes.of_str(wgsl); let nb = std.bytes.of_str(needle)
+    let wl = wb.len(); let nl = nb.len()
+    let p = 0u64
+    while p + nl <= wl {
+        if wb[p] == nb[0u64] {
+            let eq = true
+            for j in 1u64..nl { if wb[p + j] != nb[j] { eq = false; break } }
+            if eq {
+                let out = std.bytes.Bytes.with_capacity(wl + 32u64)
+                for i in 0u64..p { out.push_byte(wb[i]) }
+                out.push_str(rep)
+                for i in (p + nl)..wl { out.push_byte(wb[i]) }
+                return std.text.from_utf8_lossy(out.view_of())
+            }
+        }
+        p += 1u64
+    }
+    wgsl.clone()
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
+priv fn eye_compile_gsc(gsc: str, name: str, entry: str, flat_in2: bool) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let .Some(dx) = dxbc_find_in_global_cache(gsc, name) else { return 0u64 }
+    let bm = DxbcBindMap {
+        cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
+        samp_group: 0u32, samp_binding_base: 16u32, entry_name: entry.clone(),
+        use_explicit_bindings: false, preserve_cb_layout: true,
+    }
+    let .Some((w0, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let wgsl = if flat_in2 { eye_patch_flat_in2(w0) } else { w0 }
+    wgpu_create_shader_str(wgsl)
+}
+
+/// Initializes `FPostProcessHistogramCS`, `FPostProcessHistogramReducePS`, `FPostProcessEyeAdaptationPS`,
+/// `FLUTBlenderPS<1>`, and `FLUTBlenderPS<2>` via `WgpuFfi` and publishes handles to `ArkWgpuHost`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
+pub fn gpu_eye_init(pvs: GpuPostVsState) -> GpuEyeState needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    let st = gpu_eye_empty()
+    let .Some(root) = dxbc_find_ark_root() else { return st }
+    let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+
+    let eh = Vec.filled(64u64, 0u8)
+    if ArkWgpuHost.get_eye_rt_handles(mut eh.items.slice_mut(0u64, 64u64)) != 0i32 { return st }
+    let eb = eh.view_of()
+    let clamp_s = std.bytes.load_u64_le(eb, 0u64)
+    let def_wht = std.bytes.load_u64_le(eb, 8u64)
+    let gbuf_dir_view = std.bytes.load_u64_le(eb, 16u64)
+    let dims = std.bytes.load_u64_le(eb, 24u64)
+    let w = (dims >> 32u64).to_u32(); let h = (dims & 0xFFFFFFFFu64).to_u32()
+    if w > 0u32 && h > 0u32 { st.width = w; st.height = h }
+    if clamp_s == 0u64 || gbuf_dir_view == 0u64 || pvs.eye_view0 == 0u64 || pvs.eye_view1 == 0u64 { return st }
+
+    let rt_u = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING
+    let red_tex = WgpuFfi.create_texture(16u32, 2u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, rt_u, 0u32)
+    st.red_view = WgpuFfi.create_view(red_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+
+    // 1. FPostProcessHistogramCS (cs_5_0 TGSM compute)
+    let gx0 = (st.width + 31u32) / 32u32; let gy0 = (st.height + 31u32) / 32u32
+    let gx = if gx0 < 1u32 { 1u32 } else { gx0 }
+    let gy = if gy0 < 1u32 { 1u32 } else { gy0 }
+    let rows0 = gx * gy
+    let rows = if rows0 > 8192u32 { 8192u32 } else { rows0 }
+    st.hist_gx = gx; st.hist_gy = gy; st.hist_rows = rows
+
+    let h_tex = WgpuFfi.create_texture(16u32, rows, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_STORAGE | WGPU_TEX_BINDING, 0u32)
+    let h_view = WgpuFfi.create_view(h_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    let hist_cs = eye_compile_gsc(gsc, "FPostProcessHistogramCS", "cs_hist_dxbc", false)
+    if hist_cs != 0u64 && h_view != 0u64 {
+        let hb = std.bytes.Bytes.with_capacity(72u64)
+        wgpu_bgl_push_buf(mut hb, 0u32, WGPU_STAGE_COMPUTE)
+        wgpu_bgl_push_tex(mut hb, 32u32, WGPU_STAGE_COMPUTE, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+        wgpu_bgl_push_storage_tex(mut hb, 48u32, WGPU_STAGE_COMPUTE, WGPU_VDIM_2D, WGPU_FMT_RGBA16_FLOAT)
+        let hbgl = WgpuFfi.create_bgl(hb.view_of())
+        let hpl = wgpu_create_pipeline_layout_1(hbgl)
+        let cep = std.bytes.of_str("cs_hist_dxbc")
+        st.hist_pipe = WgpuFfi.create_compute_pipeline(hpl, hist_cs, cep.view_of())
+        st.hist_cb = WgpuFfi.create_buffer(23u64 * 16u64, cu)
+        let hg = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut hg, 0u32, st.hist_cb, 0u64, 23u64 * 16u64)
+        wgpu_bg_push_view(mut hg, 32u32, gbuf_dir_view)
+        wgpu_bg_push_view(mut hg, 48u32, h_view)
+        st.hist_bg = WgpuFfi.create_bg(hbgl, hg.view_of())
+    }
+
+    // 2. FPostProcessHistogramReducePS + FPostProcessVS
+    let red_ps = eye_compile_gsc(gsc, "FPostProcessHistogramReducePS", "fs_hr_dxbc", false)
+    if red_ps != 0u64 && pvs.pp_vs_shader != 0u64 && pvs.vs_bgl != 0u64 && h_view != 0u64 {
+        let rb = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bgl_push_buf(mut rb, 0u32, WGPU_STAGE_FRAGMENT)
+        wgpu_bgl_push_samp(mut rb, 16u32, WGPU_STAGE_FRAGMENT, true)
+        wgpu_bgl_push_tex(mut rb, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+        wgpu_bgl_push_tex(mut rb, 33u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+        let rbgl = WgpuFfi.create_bgl(rb.view_of())
+        let rpl = wgpu_create_pipeline_layout_2(rbgl, pvs.vs_bgl)
+        st.red_pipe = pv_make_fs_pipe(rpl, pvs.pp_vs_shader, "vs_pp_dxbc", red_ps, "fs_hr_dxbc", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
+        st.red_cb0 = WgpuFfi.create_buffer(19u64 * 16u64, cu)
+        let rvs_cb1 = WgpuFfi.create_buffer(48u64, cu)
+        let rcb1: Vec<f32> = [1.0f32,1.0f32,0.0f32,0.0f32, 1.0f32, 2.0f32 / rows.to_f32(), 0.0f32,0.0f32, 1.0f32,1.0f32,1.0f32,1.0f32]
+        let _ = wgpu_write_f32s(rvs_cb1, rcb1.view_of())
+        let rvsg = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut rvsg, 0u32, pvs.vs_cb0, 0u64, 34u64 * 16u64)
+        wgpu_bg_push_buf(mut rvsg, 1u32, rvs_cb1, 0u64, 48u64)
+        wgpu_bg_push_view(mut rvsg, 32u32, def_wht)
+        st.red_vs_bg = WgpuFfi.create_bg(pvs.vs_bgl, rvsg.view_of())
+        let evs = [pvs.eye_view0, pvs.eye_view1]
+        let rbgs = Vec.filled(2u64, 0u64)
+        for i in 0u64..2u64 {
+            let rg = std.bytes.Bytes.with_capacity(128u64)
+            wgpu_bg_push_buf(mut rg, 0u32, st.red_cb0, 0u64, 19u64 * 16u64)
+            wgpu_bg_push_samp(mut rg, 16u32, clamp_s)
+            wgpu_bg_push_view(mut rg, 32u32, h_view)
+            wgpu_bg_push_view(mut rg, 33u32, evs[i])
+            rbgs[i] = WgpuFfi.create_bg(rbgl, rg.view_of())
+        }
+        st.red_bg0 = rbgs[0u64]; st.red_bg1 = rbgs[1u64]
+    }
+
+    // 3. FPostProcessEyeAdaptationPS + FPostProcessVS
+    let eye_ps = eye_compile_gsc(gsc, "FPostProcessEyeAdaptationPS", "fs_eye_dxbc", false)
+    if eye_ps != 0u64 && pvs.pp_vs_shader != 0u64 && pvs.vs_bgl != 0u64 && st.red_view != 0u64 {
+        let eb2 = std.bytes.Bytes.with_capacity(48u64)
+        wgpu_bgl_push_buf(mut eb2, 0u32, WGPU_STAGE_FRAGMENT)
+        wgpu_bgl_push_tex(mut eb2, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+        let ebgl = WgpuFfi.create_bgl(eb2.view_of())
+        let epl = wgpu_create_pipeline_layout_2(ebgl, pvs.vs_bgl)
+        st.eye_pipe = pv_make_fs_pipe(epl, pvs.pp_vs_shader, "vs_pp_dxbc", eye_ps, "fs_eye_dxbc", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
+        st.eye_cb0 = WgpuFfi.create_buffer(21u64 * 16u64, cu)
+        let eg = std.bytes.Bytes.with_capacity(64u64)
+        wgpu_bg_push_buf(mut eg, 0u32, st.eye_cb0, 0u64, 21u64 * 16u64)
+        wgpu_bg_push_view(mut eg, 32u32, st.red_view)
+        st.eye_bg = WgpuFfi.create_bg(ebgl, eg.view_of())
+    }
+
+    // 4. FLUTBlenderPS<1> & FLUTBlenderPS<2> + FWriteToSliceVS
+    if pvs.lut_vs_shader != 0u64 && pvs.lut_vs_bgl != 0u64 {
+        st.lut_slice_tex = WgpuFfi.create_texture(16u32, 16u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_COPY_SRC, 0u32)
+        st.lut_slice_view = WgpuFfi.create_view(st.lut_slice_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        let ldesc = std.bytes.Bytes.with_capacity(200u64)
+        wgpu_rpipe_push_hdr(mut ldesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+            false, 0u32, false, 0u32, 0i32, 0.0f32, 2u32, 1u32, true)
+        ldesc.push_u32_le(32u32); ldesc.push_u32_le(WGPU_STEP_VERTEX); ldesc.push_u32_le(2u32)
+        ldesc.push_u32_le(WGPU_VTX_FLOAT32X4); ldesc.push_u32_le(0u32); ldesc.push_u32_le(0u32)
+        ldesc.push_u32_le(WGPU_VTX_FLOAT32X4); ldesc.push_u32_le(16u32); ldesc.push_u32_le(1u32)
+        ldesc.push_u32_le(16u32); ldesc.push_u32_le(WGPU_STEP_INSTANCE); ldesc.push_u32_le(1u32)
+        ldesc.push_u32_le(WGPU_VTX_FLOAT32X4); ldesc.push_u32_le(0u32); ldesc.push_u32_le(2u32)
+        wgpu_rpipe_push_target(mut ldesc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
+        let lve = std.bytes.of_str("vs_lut_dxbc")
+
+        let lut1_ps = eye_compile_gsc(gsc, "FLUTBlenderPS<1>", "fs_lut_dxbc", true)
+        if lut1_ps != 0u64 {
+            let lb = std.bytes.Bytes.with_capacity(24u64); wgpu_bgl_push_buf(mut lb, 0u32, WGPU_STAGE_FRAGMENT)
+            let lbgl = WgpuFfi.create_bgl(lb.view_of()); let lpl = wgpu_create_pipeline_layout_2(lbgl, pvs.lut_vs_bgl)
+            let lcb = WgpuFfi.create_buffer(33u64 * 16u64, cu)
+            let lv = Vec.filled(132u64, 0.0f32)
+            lv[69u64] = 1.0f32; lv[108u64] = 1.0f32; lv[125u64] = 1.0f32; lv[126u64] = 1.0f32; lv[127u64] = 1.0f32
+            let _ = wgpu_write_f32s(lcb, lv.view_of())
+            let lfe = std.bytes.of_str("fs_lut_dxbc")
+            st.lut_pipe = WgpuFfi.create_render_pipeline(lpl, pvs.lut_vs_shader, lve.view_of(), lut1_ps, lfe.view_of(), ldesc.view_of())
+            let lg = std.bytes.Bytes.with_capacity(32u64); wgpu_bg_push_buf(mut lg, 0u32, lcb, 0u64, 33u64 * 16u64)
+            st.lut_bg = WgpuFfi.create_bg(lbgl, lg.view_of())
+        }
+        let lut2_ps = eye_compile_gsc(gsc, "FLUTBlenderPS<2>", "fs_lut2_dxbc", true)
+        if lut2_ps != 0u64 {
+            st.lut_strip_tex = WgpuFfi.create_texture(256u32, 16u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+            let strip_v = WgpuFfi.create_view(st.lut_strip_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            let l2b = std.bytes.Bytes.with_capacity(72u64)
+            wgpu_bgl_push_buf(mut l2b, 0u32, WGPU_STAGE_FRAGMENT); wgpu_bgl_push_samp(mut l2b, 16u32, WGPU_STAGE_FRAGMENT, true)
+            wgpu_bgl_push_tex(mut l2b, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+            let l2bgl = WgpuFfi.create_bgl(l2b.view_of()); let l2pl = wgpu_create_pipeline_layout_2(l2bgl, pvs.lut_vs_bgl)
+            let l2cb = WgpuFfi.create_buffer(33u64 * 16u64, cu)
+            let l2v = Vec.filled(132u64, 0.0f32)
+            l2v[69u64] = 1.0f32; l2v[112u64] = 1.0f32; l2v[125u64] = 1.0f32; l2v[126u64] = 1.0f32; l2v[127u64] = 1.0f32
+            let _ = wgpu_write_f32s(l2cb, l2v.view_of())
+            let l2fe = std.bytes.of_str("fs_lut2_dxbc")
+            st.lut2_pipe = WgpuFfi.create_render_pipeline(l2pl, pvs.lut_vs_shader, lve.view_of(), lut2_ps, l2fe.view_of(), ldesc.view_of())
+            let l2g = std.bytes.Bytes.with_capacity(96u64)
+            wgpu_bg_push_buf(mut l2g, 0u32, l2cb, 0u64, 33u64 * 16u64)
+            wgpu_bg_push_samp(mut l2g, 16u32, clamp_s)
+            wgpu_bg_push_view(mut l2g, 32u32, strip_v)
+            st.lut2_bg = WgpuFfi.create_bg(l2bgl, l2g.view_of())
+        }
+    }
+
+    let pkt = std.bytes.Bytes.with_capacity(20u64 * 8u64)
+    pkt.push_u64_le(st.hist_pipe); pkt.push_u64_le(st.hist_bg)
+    pkt.push_u64_le((st.hist_gx.to_u64() << 32u64) | st.hist_gy.to_u64()); pkt.push_u64_le(st.hist_rows.to_u64())
+    pkt.push_u64_le(st.red_pipe); pkt.push_u64_le(st.red_vs_bg); pkt.push_u64_le(st.red_bg0); pkt.push_u64_le(st.red_bg1); pkt.push_u64_le(st.red_view)
+    pkt.push_u64_le(st.eye_pipe); pkt.push_u64_le(st.eye_bg)
+    pkt.push_u64_le(st.lut_pipe); pkt.push_u64_le(st.lut_bg); pkt.push_u64_le(st.lut2_pipe); pkt.push_u64_le(st.lut2_bg)
+    pkt.push_u64_le(st.lut_strip_tex); pkt.push_u64_le(st.lut_slice_tex); pkt.push_u64_le(st.lut_slice_view)
+    pkt.push_u64_le(st.hist_cb); pkt.push_u64_le(st.red_cb0)
+    pkt.push_u64_le(st.eye_cb0)
+    let _ = ArkWgpuHost.set_eye_pass(pkt.view_of())
+    st
+}
+
+/// Updates Eye Adaptation CBs (`hist_cb`, `red_cb0`, `eye_cb0`) + `vs_cb0` + `fxaa_vs_cb0` + `dl_vs_cb1`/`atmo_vs_cb1` via `WgpuFfi`.
+/// @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue
+pub fn gpu_eye_update_frame_cbs(mut st: GpuEyeState, uniforms: [u8], inv_vp: [f32]) needs { WgpuFfi, ArkWgpuHost } {
+    if uniforms.len() < 160u64 || inv_vp.len() < 16u64 { return }
+    let camx = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 32u64 * 4u64))
+    let camy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 33u64 * 4u64))
+    let camz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 34u64 * 4u64))
+
+    let eh = Vec.filled(72u64, 0u8)
+    if ArkWgpuHost.get_eye_cb_handles(mut eh.items.slice_mut(0u64, 72u64)) != 0i32 { return }
+    let eb = eh.view_of()
+    let hist_cb = std.bytes.load_u64_le(eb, 0u64)
+    let red_cb0 = std.bytes.load_u64_le(eb, 8u64)
+    let eye_cb0 = std.bytes.load_u64_le(eb, 16u64)
+    let vs_cb0 = std.bytes.load_u64_le(eb, 24u64)
+    let fxaa_vs_cb0 = std.bytes.load_u64_le(eb, 32u64)
+    let dl_vs_cb1 = std.bytes.load_u64_le(eb, 40u64)
+    let atmo_vs_cb1 = std.bytes.load_u64_le(eb, 48u64)
+    let meta = std.bytes.load_u64_le(eb, 56u64)
+    let dims = std.bytes.load_u64_le(eb, 64u64)
+    let gx = (meta >> 32u64).to_u32(); let rows = (meta & 0xFFFFFFFFu64).to_u32()
+    let w = (dims >> 32u64).to_u32(); let h = (dims & 0xFFFFFFFFu64).to_u32()
+    if w > 0u32 && h > 0u32 { st.width = w; st.height = h }
+
+    let pp_ae_min = st.ae_min
+    let pp_ae_max = st.ae_max
+    let dx = camx - st.last_cam[0u64]; let dy = camy - st.last_cam[1u64]; let dz = camz - st.last_cam[2u64]
+    let cam_cut = st.frames == 0u32 || (dx * dx + dy * dy + dz * dz) > 4.0f32
+    st.last_cam[0u64] = camx; st.last_cam[1u64] = camy; st.last_cam[2u64] = camz; st.frames += 1u32
+
+    let gx_u = if gx > 0u32 { gx } else { 1u32 }
+    let rows_u = if rows > 0u32 { rows } else { 1u32 }
+    if hist_cb != 0u64 {
+        let hcb = Vec.filled(23u64 * 4u64, 0.0f32)
+        hcb[80u64] = 1.0f32 / 12.0f32; hcb[81u64] = 8.0f32 / 12.0f32
+        hcb[84u64] = st.width.to_f32(); hcb[85u64] = st.height.to_f32()
+        hcb[88u64] = std.f32.from_bits(gx_u)
+        let _ = wgpu_write_f32s(hist_cb, hcb.view_of())
+    }
+    if red_cb0 != 0u64 {
+        let rcb = Vec.filled(19u64 * 4u64, 0.0f32)
+        rcb[3u64] = 1.0f32 / rows_u.to_f32()
+        rcb[72u64] = std.f32.from_bits(rows_u)
+        let _ = wgpu_write_f32s(red_cb0, rcb.view_of())
+    }
+    if eye_cb0 != 0u64 {
+        let ecb = Vec.filled(21u64 * 4u64, 0.0f32)
+        ecb[72u64] = 0.75f32; ecb[73u64] = 0.76f32; ecb[74u64] = pp_ae_min; ecb[75u64] = pp_ae_max
+        ecb[76u64] = 1.0f32; ecb[77u64] = if cam_cut { 100.0f32 } else { 1.0f32 / 30.0f32 }
+        ecb[78u64] = 3.0f32; ecb[79u64] = 3.0f32
+        ecb[80u64] = 1.0f32 / 12.0f32; ecb[81u64] = 8.0f32 / 12.0f32
+        let _ = wgpu_write_f32s(eye_cb0, ecb.view_of())
+    }
+    let fw = st.width.to_f32(); let fh = st.height.to_f32()
+    if vs_cb0 != 0u64 {
+        let v0 = Vec.filled(34u64 * 4u64, 0.0f32)
+        v0[0u64] = fw; v0[1u64] = fh; v0[2u64] = 1.0f32 / fw; v0[3u64] = 1.0f32 / fh
+        v0[57u64] = 1.0f32 / fw; v0[58u64] = fh
+        v0[64u64] = fw * 0.5f32; v0[65u64] = fh * 0.5f32; v0[66u64] = fw * 0.5f32; v0[67u64] = fh * 0.5f32
+        v0[132u64] = 1.0f32; v0[133u64] = 1.0f32
+        let _ = wgpu_write_f32s(vs_cb0, v0.view_of())
+    }
+    if fxaa_vs_cb0 != 0u64 {
+        let fcb = Vec.filled(19u64 * 4u64, 0.0f32)
+        fcb[72u64] = 1.0f32 / fw; fcb[73u64] = 1.0f32 / fh
+        let _ = wgpu_write_f32s(fxaa_vs_cb0, fcb.view_of())
+    }
+    if dl_vs_cb1 != 0u64 || atmo_vs_cb1 != 0u64 {
+        let xs = [0.0f32, 1.0f32, 0.0f32]; let ys = [0.0f32, 0.0f32, 1.0f32]
+        let rx = Vec.filled(3u64, 0.0f32); let ry = Vec.filled(3u64, 0.0f32); let rz = Vec.filled(3u64, 0.0f32)
+        for k in 0u64..3u64 {
+            let x = xs[k]; let y = ys[k]
+            let wx = inv_vp[0u64]*x + inv_vp[4u64]*y + inv_vp[8u64] + inv_vp[12u64]
+            let wy = inv_vp[1u64]*x + inv_vp[5u64]*y + inv_vp[9u64] + inv_vp[13u64]
+            let wz = inv_vp[2u64]*x + inv_vp[6u64]*y + inv_vp[10u64] + inv_vp[14u64]
+            let ww = inv_vp[3u64]*x + inv_vp[7u64]*y + inv_vp[11u64] + inv_vp[15u64]
+            let aww = if ww < 0.0f32 { -ww } else { ww }
+            let iw = if aww > 0.00000001f32 { 1.0f32 / ww } else { 1.0f32 }
+            rx[k] = wx * iw - camx; ry[k] = wy * iw - camy; rz[k] = wz * iw - camz
+        }
+        let d0 = rx[1u64] - rx[0u64]; let d1 = ry[1u64] - ry[0u64]; let d2 = rz[1u64] - rz[0u64]
+        let e0 = rx[2u64] - rx[0u64]; let e1 = ry[2u64] - ry[0u64]; let e2 = rz[2u64] - rz[0u64]
+        let cb = Vec.filled(35u64 * 4u64, 0.0f32)
+        cb[128u64] = d0; cb[129u64] = d1; cb[130u64] = d2
+        cb[132u64] = e0; cb[133u64] = e1; cb[134u64] = e2
+        cb[136u64] = rx[0u64]; cb[137u64] = ry[0u64]; cb[138u64] = rz[0u64]
+        if dl_vs_cb1 != 0u64 { let _ = wgpu_write_f32s(dl_vs_cb1, cb.view_of()) }
+        cb[128u64] = d0; cb[129u64] = d2; cb[130u64] = d1
+        cb[132u64] = e0; cb[133u64] = e2; cb[134u64] = e1
+        cb[136u64] = rx[0u64]; cb[137u64] = rz[0u64]; cb[138u64] = ry[0u64]
+        if atmo_vs_cb1 != 0u64 { let _ = wgpu_write_f32s(atmo_vs_cb1, cb.view_of()) }
+    }
+}

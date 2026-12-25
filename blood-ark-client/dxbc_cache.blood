@@ -365,21 +365,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     dxbc_reg_gsc(gsc, "FPostProcessLensFlareBasePS", "fs_lfb", dxbc_def_bm("fs_lfb"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessLensFlaresPS", "fs_lf", dxbc_def_bm("fs_lf"), mut gsc_mem)
 
-    // Eye adaptation, LUT blender, and shared fullscreen VS shaders
-    dxbc_reg_gsc(gsc, "FPostProcessTonemapVS", "vs_tm_dxbc", dxbc_bm("vs_tm_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessBloomSetupVS", "vs_bloom_setup_dxbc", dxbc_bm("vs_bloom_setup_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessDownsampleVS", "vs_downsample_dxbc", dxbc_bm("vs_downsample_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessVS", "vs_pp_dxbc", dxbc_bm("vs_pp_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FScreenVS", "vs_screen_dxbc", dxbc_bm("vs_screen_dxbc", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "TDeferredLightVS<false>", "vs_dl_dxbc", dxbc_bm("vs_dl_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FShadowProjectionVS", "vs_shproj_dxbc", dxbc_bm("vs_shproj_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FWriteToSliceVS", "vs_lut_dxbc", dxbc_bm("vs_lut_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FFXAAVS", "vs_fxaa_dxbc", dxbc_bm("vs_fxaa_dxbc", true, 1u32, 0u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessHistogramCS", "cs_hist_dxbc", dxbc_def_bm("cs_hist_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessHistogramReducePS", "fs_hr_dxbc", dxbc_def_bm("fs_hr_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessEyeAdaptationPS", "fs_eye_dxbc", dxbc_def_bm("fs_eye_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FLUTBlenderPS<1>", "fs_lut_dxbc", dxbc_def_bm("fs_lut_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FLUTBlenderPS<2>", "fs_lut2_dxbc", dxbc_def_bm("fs_lut2_dxbc"), mut gsc_mem)
+    // Eye adaptation, LUT blender, and shared fullscreen VS shaders are transpiled directly in Blood (gpu_post_vs/gpu_eye.blood)
 
     // Bruneton 4-order atmosphere precompute shaders are transpiled directly in Blood (gpu_atmo.blood)
 
@@ -415,6 +401,8 @@ pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std
     dxbc_preload_legacy_shaders(skip_ui)
     let rc = ArkWgpuHost.init_opts(width, height, flags)
     if rc == 0i32 {
+        let pvs = gpu_post_vs_init()
+        let _ = gpu_eye_init(pvs)
         let _ = gpu_atmo_init()
         if !skip_ui {
             let sl = slate_dxbc_init_gpu()

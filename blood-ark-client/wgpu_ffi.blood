@@ -72,6 +72,7 @@ pub const WGPU_IDX_UINT32: u32 = 2u32
 
 pub const WGPU_CMP_LESS: u32 = 2u32
 pub const WGPU_CMP_LESS_EQUAL: u32 = 4u32
+pub const WGPU_CMP_GREATER: u32 = 5u32
 pub const WGPU_CMP_ALWAYS: u32 = 8u32
 
 pub const WGPU_LOAD_LOAD: u32 = 1u32
@@ -79,12 +80,15 @@ pub const WGPU_LOAD_CLEAR: u32 = 2u32
 pub const WGPU_STORE_STORE: u32 = 1u32
 
 pub const WGPU_BLEND_ADD: u32 = 1u32
+pub const WGPU_BLEND_MIN: u32 = 4u32
 pub const WGPU_BF_ZERO: u32 = 1u32
 pub const WGPU_BF_ONE: u32 = 2u32
 pub const WGPU_BF_SRC_ALPHA: u32 = 5u32
 pub const WGPU_BF_ONE_MINUS_SRC_ALPHA: u32 = 6u32
+pub const WGPU_BF_DST: u32 = 7u32
 pub const WGPU_BF_ONE_MINUS_DST_ALPHA: u32 = 10u32
 pub const WGPU_WRITE_NONE: u32 = 0x0u32
+pub const WGPU_WRITE_RG: u32 = 0x3u32
 pub const WGPU_WRITE_ALL: u32 = 0xFu32
 
 /// Raw opaque-`u64`-handle WebGPU FFI bridge (`c/wgpu_ffi.c`).

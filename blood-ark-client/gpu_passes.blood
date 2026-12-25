@@ -14,6 +14,7 @@ pub struct GpuWorldPasses {
     pub land: GpuLandState
     pub world: GpuWorldState
     pub shadow: GpuShadowState
+    pub eye: GpuEyeState
 }
 
 /// Returns an empty `GpuWorldPasses` bundle.
@@ -30,6 +31,7 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
         land: gpu_land_empty(),
         world: gpu_world_empty(),
         shadow: gpu_shadow_empty(),
+        eye: gpu_eye_empty(),
     }
 }
 
@@ -50,6 +52,7 @@ pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.
         land: gpu_land_init(),
         world: move world,
         shadow: gpu_shadow_init(),
+        eye: gpu_eye_frame_state(pp),
     }
 }
 
@@ -114,4 +117,5 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
     gpu_land_update_cb(p.land, uniforms)
     gpu_world_update_cb(p.world, uniforms)
     gpu_shadow_update_cascades(p.shadow, uniforms, inv_vp.view_of())
+    gpu_eye_update_frame_cbs(mut p.eye, uniforms, inv_vp.view_of())
 }

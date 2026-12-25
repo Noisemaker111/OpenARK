@@ -515,7 +515,6 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
 
 #include "wgpu_tex.h"
 
-#include "wgpu_eye.h"
 #include "wgpu_blood_bridge.h"
 #define WGPU_BRIDGE_ENV_CB
 #include "wgpu_blood_bridge.h"
@@ -964,7 +963,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.def_light_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.def_light_bgl);
     if (g_host.skylight_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.skylight_bgl);
     if (g_host.basepass_ao_shader) g_api.wgpuShaderModuleRelease(g_host.basepass_ao_shader);
-    ark_ssr_release_bg(); ark_eye_release();
+    ark_ssr_release_bg(); memset(&g_eye, 0, sizeof(g_eye));
     memset(&g_sky_pass, 0, sizeof(g_sky_pass)); memset(&g_ehf_pass, 0, sizeof(g_ehf_pass)); memset(&g_pt_pass, 0, sizeof(g_pt_pass));
     if (g_wat_pass.noise_view) g_api.wgpuTextureViewRelease(g_wat_pass.noise_view);
     if (g_wat_pass.noise_tex) g_api.wgpuTextureRelease(g_wat_pass.noise_tex);
@@ -1428,76 +1427,8 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     ct_alpha.blend = &alpha_blend;
     ct_alpha.writeMask = WGPUColorWriteMask_All;
 
-    /* 5A/5B. Real Wildcard UE 4.5 DXBC vertex shaders + FShadowProjectionPS3false, TDeferredLightPS, TAtmosphericFogPS,
-     * M_Sky_Panning_Clouds2, MM_CheapDistantWater, MI_NewIsland Landscape, Instanced World/Foliage/FX, and 3-Cascade CSM Shadow Depth DXBC */
-    ark_eye_tonemap_vs_init();
-    ark_eye_init_deferred_and_shadow_pipes();
-    /* World/Foliage/FX pipelines are initialized in pure Blood (gpu_world_init). */
-    if (g_host.tonemap_shader && g_eye.vs_shader && g_eye.vs_bgl) {
-        WGPUBindGroupLayoutEntry te[10];
-        for (uint32_t i = 0; i < 10u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; te[i] = init; te[i].visibility = WGPUShaderStage_Fragment; }
-        te[0].binding = 0;  te[0].buffer.type = WGPUBufferBindingType_Uniform;
-        te[1].binding = 1;  te[1].buffer.type = WGPUBufferBindingType_Uniform;
-        te[2].binding = 16; te[2].sampler.type = WGPUSamplerBindingType_Filtering;
-        te[3].binding = 17; te[3].sampler.type = WGPUSamplerBindingType_Filtering;
-        te[4].binding = 18; te[4].sampler.type = WGPUSamplerBindingType_Filtering;
-        te[5].binding = 19; te[5].sampler.type = WGPUSamplerBindingType_Filtering;
-        te[6].binding = 32; te[6].texture.sampleType = WGPUTextureSampleType_Float; te[6].texture.viewDimension = WGPUTextureViewDimension_2D;
-        te[7].binding = 33; te[7].texture.sampleType = WGPUTextureSampleType_Float; te[7].texture.viewDimension = WGPUTextureViewDimension_2D;
-        te[8].binding = 34; te[8].texture.sampleType = WGPUTextureSampleType_Float; te[8].texture.viewDimension = WGPUTextureViewDimension_2D;
-        te[9].binding = 35; te[9].texture.sampleType = WGPUTextureSampleType_Float; te[9].texture.viewDimension = WGPUTextureViewDimension_3D;
-        WGPUBindGroupLayoutDescriptor tbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; tbgld.entryCount = 10; tbgld.entries = te;
-        g_host.tonemap_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &tbgld);
-        WGPUBindGroupLayout tbgls[2] = { g_host.tonemap_bgl, g_eye.vs_bgl };
-        WGPUPipelineLayoutDescriptor tpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; tpld.bindGroupLayoutCount = 2; tpld.bindGroupLayouts = tbgls;
-        g_host.tonemap_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &tpld);
-        WGPUVertexAttribute tva[2] = { { NULL, WGPUVertexFormat_Float32x4, 0u, 0u }, { NULL, WGPUVertexFormat_Float32x4, 16u, 1u } };
-        WGPUVertexBufferLayout tvbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT; tvbl.arrayStride = 32u; tvbl.stepMode = WGPUVertexStepMode_Vertex; tvbl.attributeCount = 2; tvbl.attributes = tva;
-        WGPUColorTargetState tct = WGPU_COLOR_TARGET_STATE_INIT; tct.format = WGPUTextureFormat_BGRA8Unorm; tct.writeMask = WGPUColorWriteMask_All;
-        WGPUFragmentState tf = WGPU_FRAGMENT_STATE_INIT; tf.module = g_host.tonemap_shader; tf.entryPoint = sv("fs_tm_dxbc"); tf.targetCount = 1; tf.targets = &tct;
-        WGPURenderPipelineDescriptor trpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        trpd.layout = g_host.tonemap_pipe_layout;
-        trpd.vertex.module = g_eye.vs_shader; trpd.vertex.entryPoint = sv("vs_tm_dxbc"); trpd.vertex.bufferCount = 1; trpd.vertex.buffers = &tvbl;
-        trpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-        trpd.primitive.frontFace = WGPUFrontFace_CCW; trpd.primitive.cullMode = WGPUCullMode_None;
-        trpd.multisample.count = 1; trpd.multisample.mask = 0xFFFFFFFFu;
-        trpd.fragment = &tf;
-        g_host.tonemap_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &trpd);
-
-        if (!skip_ui) {
-            WGPUDepthStencilState prev_ds = WGPU_DEPTH_STENCIL_STATE_INIT;
-            prev_ds.format = WGPUTextureFormat_Depth24Plus; prev_ds.depthWriteEnabled = WGPUOptionalBool_False; prev_ds.depthCompare = WGPUCompareFunction_Greater;
-            trpd.depthStencil = &prev_ds;
-            g_host.tonemap_preview_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &trpd);
-        }
-    }
-
-    /* 5C. Real Wildcard UE 4.5 High-preset FXAA (FFXAAVS + FPostProcessAntiAliasingPS3), HDR Bloom & SSAO DXBC pipelines */
-    if (g_host.fxaa_shader && g_eye.fxaa_vs_shader && g_eye.fxaa_vs_bgl) {
-        WGPUBindGroupLayoutEntry fe[3];
-        for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; fe[i] = init; fe[i].visibility = WGPUShaderStage_Fragment; }
-        fe[0].binding = 0;  fe[0].buffer.type = WGPUBufferBindingType_Uniform;
-        fe[1].binding = 16; fe[1].sampler.type = WGPUSamplerBindingType_Filtering;
-        fe[2].binding = 32; fe[2].texture.sampleType = WGPUTextureSampleType_Float; fe[2].texture.viewDimension = WGPUTextureViewDimension_2D;
-        WGPUBindGroupLayoutDescriptor fbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; fbgld.entryCount = 3; fbgld.entries = fe;
-        g_host.fxaa_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &fbgld);
-        WGPUBindGroupLayout fbgls[2] = { g_host.fxaa_bgl, g_eye.fxaa_vs_bgl };
-        WGPUPipelineLayoutDescriptor fpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; fpld.bindGroupLayoutCount = 2u; fpld.bindGroupLayouts = fbgls;
-        g_host.fxaa_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &fpld);
-        WGPUVertexAttribute fva[2] = { { NULL, WGPUVertexFormat_Float32x4, 0u, 0u }, { NULL, WGPUVertexFormat_Float32x4, 16u, 1u } };
-        WGPUVertexBufferLayout fvbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT; fvbl.arrayStride = 32u; fvbl.stepMode = WGPUVertexStepMode_Vertex; fvbl.attributeCount = 2; fvbl.attributes = fva;
-        WGPUColorTargetState fct = WGPU_COLOR_TARGET_STATE_INIT; fct.format = WGPUTextureFormat_BGRA8Unorm; fct.writeMask = WGPUColorWriteMask_All;
-        WGPUFragmentState ff = WGPU_FRAGMENT_STATE_INIT; ff.module = g_host.fxaa_shader; ff.entryPoint = sv("fs_fxaa_dxbc"); ff.targetCount = 1; ff.targets = &fct;
-        WGPURenderPipelineDescriptor frpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-        frpd.layout = g_host.fxaa_pipe_layout; frpd.vertex.module = g_eye.fxaa_vs_shader; frpd.vertex.entryPoint = sv("vs_fxaa_dxbc"); frpd.vertex.bufferCount = 1; frpd.vertex.buffers = &fvbl;
-        frpd.primitive.topology = WGPUPrimitiveTopology_TriangleList; frpd.primitive.frontFace = WGPUFrontFace_CCW; frpd.primitive.cullMode = WGPUCullMode_None;
-        frpd.multisample.count = 1; frpd.multisample.mask = 0xFFFFFFFFu; frpd.fragment = &ff;
-        g_host.fxaa_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &frpd);
-        WGPUBufferDescriptor fb0 = WGPU_BUFFER_DESCRIPTOR_INIT; fb0.size = 25u * 16u; fb0.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-        g_host.fxaa_cb0 = g_api.wgpuDeviceCreateBuffer(g_host.device, &fb0);
-    }
-    ark_eye_init_bloom_pipes();
-    ark_eye_init_skylight_and_ssao_pipes();
+    /* 5A/5B/5C. Real Wildcard UE 4.5 DXBC VS shaders, Deferred/ShadowProj/Atmo/Tonemap/FXAA/Bloom/SSAO/Eye/World pipelines
+     * are all initialized in pure Blood (gpu_post_vs_init, gpu_eye_init, gpu_passes_init). */
 
     /* 6. Real cooked UMG + UFont SDF 2D UI pipeline (cooked FSlateElementVS 64B vertex layout; alpha-blended over 3D world) */
     WGPUVertexAttribute umg_attrs[5] = {

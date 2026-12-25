@@ -109,6 +109,11 @@ pub extern service ArkWgpuHost {
     fn get_shadow_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_shadow_handles"
     fn set_shadow_pass(handles: [u8]) -> i32 = "ark_wgpu_set_shadow_pass"
     fn set_world_pass(handles: [u8]) -> i32 = "ark_wgpu_set_world_pass"
+    fn get_post_ps_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_post_ps_handles"
+    fn set_post_vs_pass(handles: [u8]) -> i32 = "ark_wgpu_set_post_vs_pass"
+    fn get_eye_rt_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_eye_rt_handles"
+    fn set_eye_pass(handles: [u8]) -> i32 = "ark_wgpu_set_eye_pass"
+    fn get_eye_cb_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_eye_cb_handles"
 }
 
 /// Uploads a mesh slot and packs its 80-byte UE4 ISM/LocalVF DXBC vertex buffer in pure Blood.
