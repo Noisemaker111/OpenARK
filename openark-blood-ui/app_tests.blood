@@ -13,7 +13,7 @@ priv fn sample_public_servers() -> Vec<PublicServerRecord> {
             max_players: 70u64
             is_pvp: false
             has_password: false
-            battleye: true
+            battleye: false
             country: "US"
             online: true
         },
@@ -28,7 +28,7 @@ priv fn sample_public_servers() -> Vec<PublicServerRecord> {
             max_players: 100u64
             is_pvp: true
             has_password: false
-            battleye: true
+            battleye: false
             country: "DE"
             online: true
         },
@@ -342,7 +342,6 @@ test "password modal state, session caching, and recent server recording work" {
 
     cmds = update_state(mut s, .PasswordSubmit, move cmds)
     assert s.pw_modal_open && !s.pw_error.is_empty()
-
     cmds = update_state(mut s, .PasswordChar(97u32), move cmds)
     cmds = update_state(mut s, .PasswordChar(98u32), move cmds)
     cmds = update_state(mut s, .PasswordChar(99u32), move cmds)
@@ -351,7 +350,6 @@ test "password modal state, session caching, and recent server recording work" {
     assert s.pw_input == "ab9"
     cmds = update_state(mut s, .PasswordToggleReveal, move cmds)
     assert s.pw_reveal
-
     cmds = update_state(mut s, .PasswordChar(124u32), move cmds)
     assert s.pw_input == "ab9" && !s.pw_error.is_empty()
 
@@ -371,6 +369,13 @@ test "password modal state, session caching, and recent server recording work" {
     s.pending_launch = .None
     cmds = update_state(mut s, .JoinSelected, move cmds)
     assert !s.pw_modal_open && s.pending_launch.is_some()
+    // A BattlEye server asks before ARK starts.
+    s.pending_launch = .None
+    s.servers[0].battleye = true
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert s.battleye_join.is_some() && s.pending_launch.is_none()
+    cmds = update_state(mut s, .BattlEyeJoin(true), move cmds)
+    assert s.battleye_join.is_none() && s.pending_launch.is_some()
     let _ = move cmds
 }
 
@@ -631,7 +636,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
             max_players: 127u64
             is_pvp: false
             has_password: false
-            battleye: true
+            battleye: false
             country: "CN"
             online: true
         },
@@ -646,7 +651,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
             max_players: 70u64
             is_pvp: true
             has_password: false
-            battleye: true
+            battleye: false
             country: "US"
             online: true
         },
@@ -661,7 +666,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
             max_players: 70u64
             is_pvp: true
             has_password: false
-            battleye: true
+            battleye: false
             country: "US"
             online: true
         },
@@ -691,7 +696,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
             max_players: 70u64
             is_pvp: false
             has_password: false
-            battleye: true
+            battleye: false
             country: "US"
             online: true
         },
@@ -706,7 +711,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
             max_players: 100u64
             is_pvp: false
             has_password: false
-            battleye: true
+            battleye: false
             country: "FR"
             online: true
         },
@@ -736,14 +741,10 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
     // Recommended sort puts green low-ping active servers first, then <150ms amber active,
     // ahead of unverified active, 390ms overseas, and empty servers.
     let rec = s.filtered_sorted_server_indices()
-    assert rec.len() == 6u64
+    assert rec.len() == 6u64 && rec[0] != rec[1]
     assert rec[0] == 1u64 || rec[0] == 2u64
     assert rec[1] == 1u64 || rec[1] == 2u64
-    assert rec[0] != rec[1]
-    assert rec[2] == 3u64
-    assert rec[3] == 5u64
-    assert rec[4] == 0u64
-    assert rec[5] == 4u64
+    assert rec[2] == 3u64 && rec[3] == 5u64 && rec[4] == 0u64 && rec[5] == 4u64
 
     // Play rail & auto-selected hero match Recommended order on clean first run
     let rail = s.play_rail_indices()
@@ -755,8 +756,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
     cmds = update_state(mut s, .SetSortBy(.Players), move cmds)
     assert s.filtered_sorted_server_indices()[0] == 0u64
     cmds = update_state(mut s, .SetSortBy(.Ping), move cmds)
-    assert s.filtered_sorted_server_indices()[0] == 4u64
-    assert s.filtered_sorted_server_indices()[1] == 2u64
+    assert s.filtered_sorted_server_indices()[0] == 4u64 && s.filtered_sorted_server_indices()[1] == 2u64
     cmds = update_state(mut s, .SetSortBy(.Name), move cmds)
     assert s.filtered_sorted_server_indices()[0] == 4u64
     cmds = update_state(mut s, .SetSortBy(.Recommended), move cmds)
@@ -767,9 +767,7 @@ test "recommended sort prioritizes low-ping active servers and ping badges match
 test "public browser search, map/mode filters, sorting, add server modal, mods, and host panel work" {
     let s = AppState {}
     // Zero hardcoded servers on fresh AppState!
-    assert s.servers.len() == 0u64
-    assert s.mods.len() == 0u64
-    assert s.sort_by == .Recommended
+    assert s.servers.len() == 0u64 && s.mods.len() == 0u64 && s.sort_by == .Recommended
 
     apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
     assert s.servers.len() == 3u64

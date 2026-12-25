@@ -159,6 +159,8 @@ pub enum Msg {
     RefreshLive
     BrowseArkFolder
     InstallOrRepairPatch
+    Tiny(TinyMsg)
+    BattlEyeJoin(bool)
     VerifyPatchFiles
     RequestUninstallPatch
     ConfirmUninstallPatch
@@ -556,10 +558,13 @@ pub struct AppState {
     pub patch_uninstall_requested: bool = false
     pub uninstall_confirm_armed: bool = false
     pub self_update_requested: bool = false
+    pub tiny: TinyScreen = TinyScreen {}
+    /// A join waiting for the player's answer to the BattlEye warning.
+    pub battleye_join: Option<PendingLaunch> = .None
 }
 
 pub fn AppState.has_text_modal_or_focus(s: AppState) -> bool {
-    s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.host_focus != .None
+    s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.host_focus != .None
 }
 
 pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
@@ -1006,6 +1011,9 @@ pub fn recommended_server_score(sv: ServerInfo) -> u64 {
 }
 
 priv fn recommended_comes_before(a: ServerInfo, a_idx: u64, b: ServerInfo, b_idx: u64) -> bool {
+    // Lead with servers the player can actually join: populated and without BattlEye.
+    let open_a = a.players > 0 && !a.battleye
+    if open_a != (b.players > 0 && !b.battleye) { return open_a }
     let sa = recommended_server_score(a)
     let sb = recommended_server_score(b)
     if sa != sb { return sa > sb }
@@ -1446,6 +1454,18 @@ pub fn find_mod_idx(mods: Vec<ModEntry>, id: u64) -> Option<u64> {
     .None
 }
 
+/// How many of `ids` are not installed here, including mods whose size is not known yet.
+pub fn missing_mod_count(mods: Vec<ModEntry>, ids: Vec<u64>) -> u64 {
+    let n: u64 = 0
+    for id in ids {
+        if find_mod_idx(mods, id) is .Some(i) {
+            if mods[i].installed { continue }
+        }
+        n += 1
+    }
+    n
+}
+
 priv fn recompute_server_downloads(mut s: AppState) {
     for sv in mut s.servers {
         let missing_bytes: u64 = 0u64
@@ -1571,7 +1591,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                         s.servers[existing_idx].online = rec.online
                         s.servers[existing_idx].is_pvp = rec.is_pvp
                         s.servers[existing_idx].has_password = rec.has_password
-                        s.servers[existing_idx].battleye = rec.battleye
+                        if rec.battleye { s.servers[existing_idx].battleye = true }
                     }
                     if s.servers[existing_idx].country.is_empty() {
                         s.servers[existing_idx].country = rec.country.clone()
@@ -1658,11 +1678,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                     s.banner_is_error = false
                     s.status_kind = 10u64
                 } else {
-                    record_joined_server(mut s, idx)
-                    s.join_count += 1u64
-                    s.status_kind = 1u64
-                    s.banner_is_error = false
-                    s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+                    queue_join(mut s, idx, cached)
                 }
             } else {
                 s.banner_text = if responded {
@@ -1786,6 +1802,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.status_kind = 10u64
             s.last_verify = .Some(move rep)
         }
+        .Tiny(tiny) => apply_tiny_event(mut s, move tiny)
         .PatchUpdated { text, is_error, steam } => {
             merge_steam_detection(mut s, move steam)
             s.uninstall_confirm_armed = false
@@ -1875,38 +1892,6 @@ pub fn status_text(s: AppState) -> str {
         return "Refreshing live public ARK servers, UDP A2S pings, and Steam Workshop metadata..."
     }
     ""
-}
-
-pub fn append_pw_scalar(pw: str, ch: u32) -> str {
-    if ch < 32u32 || ch == 127u32 || ch == 124u32 || pw.len() >= 128u64 {
-        return pw.clone()
-    }
-    if ch < 128u32 {
-        let b = std.bytes.Bytes.with_capacity(pw.len() + 1u64)
-        b.push_str(pw)
-        b.push_byte(ch.to_u8())
-        return b.to_str() catch { std.Malformed { .. } => pw.clone() }
-    }
-    pw.clone()
-}
-
-pub fn append_text_scalar(cur: str, ch: u32, max_len: u64) -> str {
-    if ch < 32u32 || ch == 127u32 || cur.len() >= max_len {
-        return cur.clone()
-    }
-    if ch < 128u32 {
-        let b = std.bytes.Bytes.with_capacity(cur.len() + 1u64)
-        b.push_str(cur)
-        b.push_byte(ch.to_u8())
-        return b.to_str() catch { std.Malformed { .. } => cur.clone() }
-    }
-    cur.clone()
-}
-
-priv fn pop_last_byte(s: str) -> str {
-    if s.is_empty() { return "" }
-    let end = s.floor_char_boundary(s.len() - 1u64)
-    s[0..end].clone()
 }
 
 priv fn record_joined_server(mut s: AppState, idx: u64) {
@@ -2040,7 +2025,11 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             }
         }
         .JoinSelected => {
-            if s.servers.len() == 0u64 {
+            s.tiny.open = false
+            if s.steam.ark_dir.is_none() && s.steam.steam_root.is_some() && s.tiny.step != .Ready && s.servers.len() > 0u64 {
+                // No ARK on this PC: set Tiny up first.
+                update_tiny(mut s, .Open)
+            } else if s.servers.len() == 0u64 {
                 s.add_modal_open = true
                 s.add_error = ""
             } else {
@@ -2071,11 +2060,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     s.pw_reveal = false
                     s.pw_error = ""
                 } else {
-                    record_joined_server(mut s, idx)
-                    s.join_count += 1u64
-                    s.status_kind = 1u64
-                    s.banner_is_error = false
-                    s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+                    queue_join(mut s, idx, cached)
                 }
             }
         }
@@ -2148,15 +2133,11 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                             if s.pw_remember_session {
                                 s.session_passwords.insert(k.clone(), pw.clone())
                             }
-                            record_joined_server(mut s, idx)
                             s.pw_modal_open = false
                             s.pw_input = ""
                             s.pw_error = ""
                             s.pw_reveal = false
-                            s.join_count += 1u64
-                            s.status_kind = 1u64
-                            s.banner_is_error = false
-                            s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: .Some(pw) })
+                            queue_join(mut s, idx, .Some(pw))
                         }
                     }
                 }
@@ -3089,6 +3070,8 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.banner_is_error = false
         }
         .BrowseArkFolder => { s.browse_folder_requested = true }
+        .Tiny(m) => update_tiny(mut s, m)
+        .BattlEyeJoin(join) => answer_battleye(mut s, join)
         .InstallOrRepairPatch => {
             s.uninstall_confirm_armed = false
             s.patch_install_requested = true

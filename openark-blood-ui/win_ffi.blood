@@ -82,6 +82,10 @@ pub shareable extern service WinHostSys {
 
     fn process_alive(pid: u32) -> i32 = "openark_win_process_alive"
 
+    fn process_running(name: [u8]) -> i32 = "openark_win_process_running"
+
+    fn aes256_decrypt(key: [u8], iv: [u8], data: [u8], mut out: [u8], mut out_len: u64) -> i32 = "openark_win_aes256_decrypt"
+
     fn terminate_process(pid: u32) -> i32 = "openark_win_terminate_process"
 
     fn run_capture(
@@ -437,4 +441,49 @@ pub fn win_run_capture(
         }
     }
     .Ok(CapturedProcessResult { exit_code, stdout: text })
+}
+
+/// HTTPS GET returning the raw body bytes (depot chunks). `.None` on failure or a non-200 status.
+pub fn win_https_get_bytes(url: str, max_bytes: u64, timeout_ms: u32) -> Option<Vec<u8>> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) || max_bytes == 0u64 { return .None }
+    let cap = max_bytes + 1u64
+    let out = std.bytes.Bytes.zeroed(cap)
+    let m_bytes = std.bytes.of_str("GET")
+    let u_bytes = std.bytes.of_str(url)
+    let none = std.bytes.Bytes.new()
+    let got_len: u64 = 0u64
+    let status: u32 = 0u32
+    let rc: i32 = WinHostSys.https(
+        m_bytes.view_of(),
+        u_bytes.view_of(),
+        none.view_of(),
+        none.view_of(),
+        timeout_ms,
+        mut out.slice_mut(0u64, cap),
+        mut got_len,
+        mut status,
+    )
+    if rc != 0i32 || status != 200u32 || got_len > max_bytes { return .None }
+    out.truncate(got_len)
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+/// True when a process with this image name is running; a failed snapshot also reads as running,
+/// so callers that must not touch a live game refuse.
+pub fn win_process_running(image_name: str) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let n = std.bytes.of_str(image_name)
+    WinHostSys.process_running(n.view_of()) != 0i32
+}
+
+/// AES-256 decrypt: CBC + PKCS7 with a 16-byte `iv`, or one raw block with an empty `iv`.
+pub fn win_aes256_decrypt(key: [u8], iv: [u8], data: [u8]) -> Option<Vec<u8>> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) || data.len() == 0u64 { return .None }
+    let cap = data.len()
+    let out = std.bytes.Bytes.zeroed(cap)
+    let got_len: u64 = 0u64
+    let rc = WinHostSys.aes256_decrypt(key, iv, data, mut out.slice_mut(0u64, cap), mut got_len)
+    if rc != 0i32 || got_len > cap { return .None }
+    out.truncate(got_len)
+    .Some(std.bytes.Bytes.into_vec(move out))
 }

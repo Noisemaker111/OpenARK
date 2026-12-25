@@ -429,7 +429,7 @@ pub fn reconcile_launch_options(
 // ATOMIC WRITE + TRANSACTIONAL PATCHER / VERIFIER / UNINSTALLER
 // ============================================================================
 
-priv fn path_parent_dir(path: str) -> Option<str> {
+pub fn path_parent_dir(path: str) -> Option<str> {
     let i = path.len()
     while i > 0u64 {
         i -= 1u64
@@ -840,7 +840,7 @@ priv fn sync_vdfs_for_receipt(
     .Ok(updated)
 }
 
-priv fn generate_loader_state_json(version: u64, prev_version: u64) -> str {
+pub fn generate_loader_state_json(version: u64, prev_version: u64) -> str {
     let pv = if prev_version == version { 0u64 } else { prev_version }
     "{\"highest_version\":${version},\"active_version\":${version},\"prev_version\":${pv},\"pending_probe\":0,\"failed_versions\":[]}\n"
 }

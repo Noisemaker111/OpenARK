@@ -1,0 +1,131 @@
+namespace openark_ui
+
+/// Fills whichever field asked for the clipboard. True when the screen changed.
+pub fn apply_pastes(mut state: AppState) -> bool needs { WinHostSys } {
+    let changed = false
+    if state.pw_paste_requested {
+        state.pw_paste_requested = false
+        if state.pw_modal_open {
+            if win_clipboard_get() is .Some(clip) {
+                for i in 0..clip.len() {
+                    let b = clip.byte(i)
+                    if b >= 32u8 && b != 127u8 && b != '|' {
+                        state.pw_input = append_pw_scalar(state.pw_input, b.to_u32())
+                    }
+                }
+                changed = true
+            }
+        }
+    }
+
+    if state.add_paste_requested {
+        state.add_paste_requested = false
+        if state.add_modal_open {
+            if win_clipboard_get() is .Some(clip) {
+                let clean = clip.trim()
+                for i in 0..clean.len() {
+                    let b = clean.byte(i)
+                    if b >= 32u8 && b != 127u8 {
+                        state.add_input = append_text_scalar(state.add_input, b.to_u32(), 180u64)
+                    }
+                }
+                changed = true
+            }
+        }
+    }
+
+    if state.cluster_paste_requested {
+        state.cluster_paste_requested = false
+        if state.cluster_modal_open {
+            if win_clipboard_get() is .Some(clip) {
+                let clean = clip.trim()
+                let limit = if clean.len() > 16384u64 { clean.floor_char_boundary(16384u64) } else { clean.len() }
+                state.cluster_input = clean[0..limit].clone()
+                changed = true
+            }
+        }
+    }
+
+    if state.panel_paste_requested {
+        state.panel_paste_requested = false
+        if state.panel_modal_open {
+            if win_clipboard_get() is .Some(clip) {
+                let clean = clip.trim()
+                state.panel_input = ""
+                for i in 0..clean.len() {
+                    let b = clean.byte(i)
+                    if b >= 32u8 && b != 127u8 {
+                        state.panel_input = append_text_scalar(state.panel_input, b.to_u32(), 180u64)
+                    }
+                }
+                changed = true
+            }
+        }
+    }
+
+    if state.host_paste_requested {
+        state.host_paste_requested = false
+        if state.host_focus != .None {
+            if win_clipboard_get() is .Some(clip) {
+                let clean = clip.trim()
+                for i in 0..clean.len() {
+                    let b = clean.byte(i)
+                    if b >= 32u8 && b != 127u8 {
+                        let ch = b.to_u32()
+                        match state.host_focus {
+                            .None => {}
+                            .ServerName => { state.host_name_input = append_text_scalar(state.host_name_input, ch, 80u64) }
+                            .CustomMap => { state.host_custom_map_input = append_text_scalar(state.host_custom_map_input, ch, 64u64) }
+                            .GamePort => { if b >= '0' && b <= '9' { state.host_game_port_input = append_text_scalar(state.host_game_port_input, ch, 5u64) } }
+                            .QueryPort => { if b >= '0' && b <= '9' { state.host_query_port_input = append_text_scalar(state.host_query_port_input, ch, 5u64) } }
+                            .RconPort => { if b >= '0' && b <= '9' { state.host_rcon_port_input = append_text_scalar(state.host_rcon_port_input, ch, 5u64) } }
+                            .MaxPlayers => { if b >= '0' && b <= '9' { state.host_max_players_input = append_text_scalar(state.host_max_players_input, ch, 3u64) } }
+                            .ModIds => { if (b >= '0' && b <= '9') || b == ',' || b == ' ' { state.host_mods_input = append_text_scalar(state.host_mods_input, ch, 240u64) } }
+                            .SaveDir => { state.host_save_dir_input = append_text_scalar(state.host_save_dir_input, ch, 240u64) }
+                            .RconHost => {
+                                let ok = (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '.' || b == '-'
+                                if ok { state.host_rcon_host_input = append_text_scalar(state.host_rcon_host_input, ch, 128u64) }
+                            }
+                            .RconPassword => { state.host_rcon_pw_input = append_text_scalar(state.host_rcon_pw_input, ch, 128u64) }
+                            .RconCmd => { state.host_rcon_cmd_input = append_text_scalar(state.host_rcon_cmd_input, ch, 160u64) }
+                        }
+                    }
+                }
+                changed = true
+            }
+        }
+    }
+    changed
+}
+
+pub fn append_pw_scalar(pw: str, ch: u32) -> str {
+    if ch < 32u32 || ch == 127u32 || ch == 124u32 || pw.len() >= 128u64 {
+        return pw.clone()
+    }
+    if ch < 128u32 {
+        let b = std.bytes.Bytes.with_capacity(pw.len() + 1u64)
+        b.push_str(pw)
+        b.push_byte(ch.to_u8())
+        return b.to_str() catch { std.Malformed { .. } => pw.clone() }
+    }
+    pw.clone()
+}
+
+pub fn append_text_scalar(cur: str, ch: u32, max_len: u64) -> str {
+    if ch < 32u32 || ch == 127u32 || cur.len() >= max_len {
+        return cur.clone()
+    }
+    if ch < 128u32 {
+        let b = std.bytes.Bytes.with_capacity(cur.len() + 1u64)
+        b.push_str(cur)
+        b.push_byte(ch.to_u8())
+        return b.to_str() catch { std.Malformed { .. } => cur.clone() }
+    }
+    cur.clone()
+}
+
+priv fn pop_last_byte(s: str) -> str {
+    if s.is_empty() { return "" }
+    let end = s.floor_char_boundary(s.len() - 1u64)
+    s[0..end].clone()
+}

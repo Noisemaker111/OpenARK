@@ -37,10 +37,10 @@ describe("lanes", () => {
     expect(pathDepClosure(root, ["ark-render/crates/arkfix"])).toContain("games/evolved/ark-server-abi");
     expect(paths.server).toContain("ark-render/crates/arkhook");
     expect(paths.panel).toContain("ark-render/crates/arkrcon");
-    const c = laneChanges(["tools/check.ts", "AGENTS.md", "tools/train.test.ts", "ark-render/crates/livemods/src/lib.rs", "ark-render/crates/panel/src/server.rs", "installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"], paths);
+    const c = laneChanges(["tools/check.ts", "AGENTS.md", "tools/train.test.ts", "ark-render/crates/livemods/src/lib.rs", "ark-render/crates/panel/src/server.rs", "installer/src/main.rs", "openark-blood-ui/main.blood", "helpers/ark-contracts/src/lib.rs"], paths);
     expect(c.server).toEqual(["ark-render/crates/livemods/src/lib.rs", "helpers/ark-contracts/src/lib.rs"]);
     expect(c.panel).toEqual(["ark-render/crates/panel/src/server.rs", "helpers/ark-contracts/src/lib.rs"]);
-    expect(c.client).toEqual(["installer/src/main.rs", "helpers/ark-contracts/src/lib.rs"]);
+    expect(c.client).toEqual(["openark-blood-ui/main.blood", "helpers/ark-contracts/src/lib.rs"]);
     expect(Object.values(laneChanges(["tools/train.ts", "README.md", "AGENTS.md"], paths)).flat()).toEqual([]);
   });
 

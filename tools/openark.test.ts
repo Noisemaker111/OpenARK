@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, shortHelp, unknownCommandMessage, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, shortHelp, unknownCommandMessage, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, openarkRoots, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
 const REAL_GIT_MS = 60_000;
@@ -801,61 +801,6 @@ describe("release", () => {
     expect(isCleanGitTree("\n")).toBe(true);
     expect(isCleanGitTree(" M tools/openark.ts\n")).toBe(false);
     expect(isCleanGitTree("?? new-file\n")).toBe(false);
-  });
-
-  test("rehearsal vs publish: dry-run, --rehearsal and non-main never publish; live main demands clean+gh", () => {
-    const base = { bump: "minor" as const, latestTag: "v0.1.0", headSha: "abc1234", clean: true, ghReady: true };
-    expect(releaseMode({ branch: "main" })).toBe("publish");
-    expect(releaseMode({ branch: "main", dryRun: true })).toBe("rehearsal");
-    expect(releaseMode({ branch: "main", rehearsal: true })).toBe("rehearsal");
-    expect(releaseMode({ branch: "t3/topic" })).toBe("rehearsal");
-    expect(releaseMode({ branch: "HEAD" })).toBe("rehearsal");
-    expect(releaseMode({ branch: null })).toBe("rehearsal");
-
-    const live = planRelease({ ...base, branch: "main" });
-    expect(live).toMatchObject({ mode: "publish", rehearsal: false, nextTag: "v0.2.0", errors: [] });
-    expect(live.workflowCommand).toBe("gh workflow run release.yml --ref main -f bump=minor -f dry_run=false");
-    expect(live.publishCommand).toBe(live.workflowCommand);
-
-    const blocked = planRelease({ ...base, branch: "main", clean: false, ghReady: false });
-    expect(blocked.mode).toBe("publish");
-    expect(blocked.errors).toEqual(["git working tree is not clean", "gh CLI not found on PATH"]);
-
-    const preview = planRelease({ ...base, branch: "main", clean: false, ghReady: false, dryRun: true });
-    expect(preview).toMatchObject({ mode: "rehearsal", rehearsal: true, errors: [] });
-    expect(preview.workflowCommand).toContain("dry_run=true");
-    expect(preview.publishCommand).toContain("dry_run=false");
-
-    const offMain = planRelease({ ...base, branch: "t3/topic" });
-    expect(offMain.mode).toBe("rehearsal");
-    expect(offMain.errors).toEqual([]);
-  });
-
-  test("CLI --dry-run prints next tag, commit SHA and workflow command without mutating anything", () => {
-    const cwd = fileURLToPath(new URL("../", import.meta.url));
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const dry = run("release", "--bump", "minor", "--dry-run", "--json");
-    expect(dry.exitCode).toBe(0);
-    const plan = JSON.parse(dry.stdout.toString());
-    expect(plan.nextTag).toMatch(/^v\d+\.\d+\.\d+$/);
-    expect(plan.headSha).toMatch(/^[0-9a-f]{40}$/);
-    expect(plan.mode).toBe("rehearsal");
-    expect(plan.workflowCommand).toContain("gh workflow run release.yml");
-    expect(plan.workflowCommand).toContain("bump=minor");
-    expect(plan.workflowCommand).toContain("dry_run=true");
-    expect(plan.publishCommand).toContain("dry_run=false");
-
-    const patched = run("release", "--bump=patch", "--dry-run");
-    expect(patched.exitCode).toBe(0);
-    expect(patched.stdout.toString()).toContain("next tag:");
-
-    const bad = run("release", "--bump", "major", "--dry-run");
-    expect(bad.exitCode).toBe(2);
-
-    const help = run("release", "--help");
-    expect(help.exitCode).toBe(0);
-    expect(help.stdout.toString()).toContain("release");
   });
 });
 

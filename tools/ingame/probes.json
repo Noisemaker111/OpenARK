@@ -1,6 +1,9 @@
 {
-  "about": "Release-gate proof probes (tools/ingame/proof.ts). Ask 75 + Jon's Dec 21 lighter gate + 00:57Z room-based rule: no separate ARK test host and no server-reload check requiring Linux on Jon's PC (the release's own canary hot-swap covers it: one empty map first, logged, auto-rollback if wrong, then the rest). Non-smoke probes run purely in code, simulation or recorded server replay (`openark ingame code <id>`); only `client-join` runs once per release candidate on Jon's own PC whenever measured CPU/RAM/GPU room holds (no idle waiting; hidden desktop, muted, Goldberg identity, never disturbing Jon's game or Steam), aborting only if RAM/VRAM drops below the safety floor.",
+  "about": "Release-gate proof probes (tools/ingame/proof.ts). Ask 75 + Jon's Dec 21 lighter gate + 00:57Z room-based rule: no separate ARK test host and no server-reload check requiring Linux on Jon's PC (the release's own canary hot-swap covers it: one empty map first, logged, auto-rollback if wrong, then the rest). The app (openark-blood-ui) is proven by the release workflow itself, which runs its release gate before publishing. Non-smoke probes run purely in code, simulation or recorded server replay (`openark ingame code <id>`); only `client-join` runs once per release candidate on Jon's own PC whenever measured CPU/RAM/GPU room holds (no idle waiting; hidden desktop, muted, Goldberg identity, never disturbing Jon's game or Steam), aborting only if RAM/VRAM drops below the safety floor.",
   "rolloutCovered": {
+    "client": [
+      "openark-blood-ui"
+    ],
     "server": [
       "ark-render/crates/arkfix",
       "ark-render/crates/livemods",

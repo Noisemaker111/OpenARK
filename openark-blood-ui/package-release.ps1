@@ -29,11 +29,12 @@ function Assert-ZeroPersonalLeaks {
         [string]$Label,
         [string]$Text
     )
+    # An address inside a longer dotted run is a number table in the Blood runtime, not an address.
     $patterns = @(
         @{ Name = "Windows user profile path"; Regex = '(?i)[A-Z]:\\Users\\[A-Za-z0-9._-]+' },
         @{ Name = "Unix/macOS user home path"; Regex = '(?i)/(Users|home)/[A-Za-z0-9._-]+/' },
-        @{ Name = "Private Tailscale/CGNAT IP"; Regex = '\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b' },
-        @{ Name = "Private RFC1918 192.168 IP"; Regex = '\b192\.168\.\d{1,3}\.\d{1,3}\b' }
+        @{ Name = "Private Tailscale/CGNAT IP"; Regex = '(?<![\d.])100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?!\.?\d)' },
+        @{ Name = "Private RFC1918 192.168 IP"; Regex = '(?<![\d.])192\.168\.\d{1,3}\.\d{1,3}(?!\.?\d)' }
     )
     foreach ($p in $patterns) {
         $m = [regex]::Match($Text, $p.Regex)
@@ -116,6 +117,11 @@ if ($LASTEXITCODE -ge 8) {
 $origLoc = Get-Location
 try {
     Set-Location $BuildDir
+
+    & blood pkg fetch
+    if ($LASTEXITCODE -ne 0) {
+        throw "blood pkg fetch failed with exit code $LASTEXITCODE"
+    }
 
     # 4. blood check --all-errors
     Write-Host "[3/7] Running blood check --all-errors..."

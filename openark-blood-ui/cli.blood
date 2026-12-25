@@ -36,6 +36,7 @@ Usage:
   OpenARK.exe --version | --help
   OpenARK.exe --status
   OpenARK.exe --verify-fixes|--install-fixes|--uninstall-fixes [--ark-dir D] [--steam-root S]
+  OpenARK.exe --tiny-status|--tiny-install [--tiny-dir D] [--steam-root S]
   OpenARK.exe --dry-run-launch [--server host:port] [--engine auto|steam|blood-client] [--map MapName]
   OpenARK.exe --dry-run-host [--name Name] [--map MapName] [--mods csv] [--game-port P] [--query-port P] [--rcon-port P]
   OpenARK.exe --dry-run-studio --mod-id <id> [--mode mod-gallery|validate-mod]
@@ -703,7 +704,7 @@ pub fn find_unknown_command(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--steam-root" || a == "--game-dir" || a == "--stream-dir" || a == "--payload-dir" {
+        if a == "--page" || a == "--steam-root" || a == "--game-dir" || a == "--stream-dir" || a == "--payload-dir" || a == "--tiny-dir" {
             i += 2u64
             continue
         }

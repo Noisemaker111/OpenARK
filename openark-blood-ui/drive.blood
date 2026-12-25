@@ -168,6 +168,7 @@ pub fn drive_effects(s: AppState) -> Vec<str> {
     if s.patch_install_requested { out.push("patch-install") }
     if s.patch_uninstall_requested { out.push("patch-uninstall") }
     if s.self_update_requested { out.push("self-update") }
+    if s.tiny.look_wanted { out.push("tiny-look") }
     out
 }
 

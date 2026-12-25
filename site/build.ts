@@ -23,7 +23,8 @@ for (let i = 0; i < args.length; i++) {
     exeArg = args[i];
   }
 }
-const exe = resolve(exeArg ?? "target/release/ark-patcher.exe");
+assert(exeArg, "usage: bun site/build.ts <OpenARK.exe> [--tag vX.Y.Z] [--sha256 <hex>]");
+const exe = resolve(exeArg);
 const bytes = readFileSync(exe);
 assert(bytes.length > 0 && bytes[0] === 0x4d && bytes[1] === 0x5a, "Expected valid Windows PE executable");
 
@@ -32,8 +33,8 @@ assert(bytes.length > 0 && bytes[0] === 0x4d && bytes[1] === 0x5a, "Expected val
 // build would be published under a release label.
 const STRICT_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 if (process.platform === "win32") {
-  const reported = execFileSync(exe, ["--version"], { encoding: "utf8", timeout: 30_000 }).trim().replace(/^ark-patcher\s+/, "");
-  assert.match(reported, STRICT_TAG, `${exe} reports ${reported}; build it with OPENARK_RELEASE_TAG=vX.Y.Z (dev and preview builds are never published)`);
+  const reported = execFileSync(exe, ["--version"], { encoding: "utf8", timeout: 30_000 }).trim().replace(/^OpenARK\s+/, "");
+  assert.match(reported, STRICT_TAG, `${exe} reports ${reported}; its version is APP_VERSION in openark-blood-ui/backend.blood`);
   if (tag) assert.equal(reported, tag, `--tag ${tag} does not match the exe version ${reported}`);
   tag = reported;
 } else {

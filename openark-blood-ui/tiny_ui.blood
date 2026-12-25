@@ -1,0 +1,376 @@
+namespace openark_ui
+
+// The Tiny Install walkthrough in the app: one step at a time, with Cancel. Steam is only ever
+// asked to show its own Install / Uninstall window; the player clicks it.
+
+priv const STEAM_INSTALL_ARK: str = "steam://install/346110"
+priv const STEAM_UNINSTALL_ARK: str = "steam://uninstall/346110"
+priv const LOOK_EVERY_NS: u64 = 1_000_000_000
+
+@derive(Eq, Show, Copy)
+pub enum TinyMsg { Open, Close, Go, KeepBoth }
+
+pub struct TinyScreen {
+    pub open: bool = false
+    pub step: TinyStep = .Unlock
+    pub loaded: bool = false
+    pub dir: str = ""
+    /// `--tiny-dir`: a hand-picked folder instead of the one beside Steam's library.
+    pub chosen_dir: str = ""
+    pub libraries: Vec<str> = []
+    pub seen: TinySteam = TinySteam {}
+    pub from_full: bool = false
+    pub opened_steam: bool = false
+    pub installing: bool = false
+    pub done: u64 = 0
+    pub total: u64 = 0
+    pub setting_up: bool = false
+    pub error: str = ""
+    pub look_wanted: bool = false
+    pub looking: bool = false
+    pub looked_ns: u64 = 0
+    pub install_wanted: bool = false
+    pub cancel_wanted: bool = false
+}
+
+pub enum TinyEvent {
+    Observed { seen: TinySteam, dir: str, libraries: Vec<str>, error: str }
+    Progress(TinyProgress)
+    Installed(Result<str, str>)
+}
+
+pub enum TinyCmd {
+    Look { steam_root: str, dir: str, keep_lists: bool }
+    Install { request: TinyRequest }
+}
+
+priv fn open_tiny(mut s: AppState) {
+    s.tiny.open = true
+    s.tiny.cancel_wanted = false
+    if s.tiny.installing { return }
+    s.tiny.loaded = false
+    s.tiny.opened_steam = false
+    s.tiny.error = ""
+    s.tiny.done = 0
+    s.tiny.total = 0
+    s.tiny.setting_up = false
+    s.tiny.step = .Unlock
+    if s.steam.steam_root.is_none() {
+        s.tiny.step = .Failed
+        s.tiny.error = "Steam isn't installed. Install Steam, sign in to the account that owns ARK, then try again."
+        s.tiny.loaded = true
+    } else {
+        s.tiny.look_wanted = true
+    }
+}
+
+pub fn update_tiny(mut s: AppState, msg: TinyMsg) {
+    match msg {
+        .Open => open_tiny(mut s)
+        .Close => {
+            s.tiny.open = false
+            if s.tiny.installing { s.tiny.cancel_wanted = true }
+        }
+        .KeepBoth => { s.tiny.step = .Ready }
+        .Go => match s.tiny.step {
+            .Unlock => {
+                // "Next" looks again; a still-locked ARK brings Steam's Install window back.
+                s.tiny.look_wanted = true
+                s.tiny.opened_steam = true
+                s.pending_open_url = .Some(STEAM_INSTALL_ARK.clone())
+            }
+            .StopDownload => { s.pending_open_url = .Some(STEAM_UNINSTALL_ARK.clone()) }
+            .FreeSpace => {
+                s.tiny.opened_steam = true
+                s.pending_open_url = .Some(STEAM_UNINSTALL_ARK.clone())
+            }
+            .Ready => {
+                s.tiny.open = false
+                s.page = .Servers
+            }
+            .Failed => open_tiny(mut s)
+            .NeedsVerify => open_tiny(mut s)
+            .Download => {}
+            .FromFull => {}
+        }
+    }
+}
+
+priv fn enter_step(mut s: AppState, step: TinyStep) {
+    s.tiny.step = step
+    if step == .Download || step == .FromFull {
+        s.tiny.install_wanted = true
+    } else if step == .NeedsVerify {
+        s.tiny.step = .Failed
+        s.tiny.error = TINY_FILE_LIST_MISSING.clone()
+    }
+}
+
+pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
+    match move ev {
+        .Observed { seen, dir, libraries, error } => {
+            s.tiny.looking = false
+            s.tiny.dir = dir
+            s.tiny.libraries = libraries
+            s.tiny.seen = seen
+            if !s.tiny.open || s.tiny.installing { return }
+            if !error.is_empty() {
+                s.tiny.step = .Failed
+                s.tiny.error = error
+                s.tiny.loaded = true
+                return
+            }
+            if !s.tiny.loaded {
+                s.tiny.loaded = true
+                s.tiny.from_full = s.tiny.seen.app == .Installed
+                enter_step(mut s, tiny_first_step(s.tiny.seen))
+            } else if tiny_advance(s.tiny.step, s.tiny.seen) is .Some(next) {
+                // Steam has already started reserving tens of GB: put its Uninstall prompt up now.
+                if next == .StopDownload { s.pending_open_url = .Some(STEAM_UNINSTALL_ARK.clone()) }
+                enter_step(mut s, next)
+            }
+        }
+        .Progress(p) => {
+            s.tiny.done = p.done
+            s.tiny.total = p.total
+            s.tiny.setting_up = p.setting_up
+        }
+        .Installed(result) => {
+            s.tiny.installing = false
+            s.tiny.cancel_wanted = false
+            // Pick up the new (or half-removed) folder.
+            s.refresh_requested = true
+            match move result {
+                .Ok(message) => {
+                    s.tiny.step = if s.tiny.from_full && s.tiny.seen.full_size > 0 && s.tiny.seen.app == .Installed { .FreeSpace } else { .Ready }
+                    s.tiny.opened_steam = false
+                    s.banner_text = message
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                }
+                .Err(e) => {
+                    if e == TINY_CANCELLED {
+                        s.tiny.open = false
+                    } else {
+                        s.tiny.step = .Failed
+                        s.tiny.error = e
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Hands the walkthrough's requests to its worker; Steam is looked at once a second while the
+/// player is in Steam's windows.
+pub fn dispatch_tiny(mut s: AppState, cmds: std.sync.Sink<TinyCmd>, cancel: std.sync.Atomic<bool>, local_app_data: Option<str>, now_ns: u64) {
+    if s.tiny.cancel_wanted { cancel.store(true, std.sync.Ordering.Relaxed) }
+    let .Some(steam_root) = s.steam.steam_root else { return }
+    if s.tiny.install_wanted && !s.tiny.installing {
+        s.tiny.install_wanted = false
+        s.tiny.installing = true
+        cancel.store(false, std.sync.Ordering.Relaxed)
+        let libraries: Vec<str> = []
+        for lib in s.tiny.libraries { libraries.push(lib.clone()) }
+        let _ = cmds.try_send(.Install {
+            request: TinyRequest {
+                tiny_dir: s.tiny.dir.clone()
+                steam_root: steam_root.clone()
+                libraries
+                full_dir: s.tiny.seen.full_dir.clone()
+                gid: s.tiny.seen.gid
+                from_full: s.tiny.step == .FromFull
+                local_app_data: local_app_data.clone()
+            }
+        })
+        return
+    }
+    if !s.tiny.open || s.tiny.installing || s.tiny.looking { return }
+    let waiting = s.tiny.loaded && (s.tiny.step == .Unlock || s.tiny.step == .StopDownload || s.tiny.step == .FreeSpace)
+    if s.tiny.look_wanted || (waiting && now_ns >= s.tiny.looked_ns + LOOK_EVERY_NS) {
+        s.tiny.look_wanted = false
+        s.tiny.looking = true
+        s.tiny.looked_ns = now_ns
+        // Steam deletes its file lists on uninstall, so they are saved while the player is in Steam.
+        let keep_lists = s.tiny.step == .StopDownload || (s.tiny.step == .Unlock && s.tiny.opened_steam)
+        let _ = cmds.try_send(.Look { steam_root: steam_root.clone(), dir: s.tiny.chosen_dir.clone(), keep_lists })
+    }
+}
+
+priv fn look_at_steam(steam_root: str, chosen: str, keep_lists: bool) -> TinyEvent needs { std.sys.Fs, WinHostSys } {
+    let libraries = steam_libraries(steam_root)
+    let dir = chosen.clone()
+    if dir.is_empty() {
+        let first = observe_tiny_steam(steam_root, libraries, "")
+        dir = default_tiny_dir(steam_root, libraries, first.full_dir)
+    }
+    let seen = observe_tiny_steam(steam_root, libraries, dir)
+    let error = match validate_tiny_dir(dir, libraries, seen.full_dir) {
+        .Ok(_) => ""
+        .Err(e) => e
+    }
+    if error.is_empty() && keep_lists && copy_tiny_manifests(steam_root, dir) is .Err(e) { error = e }
+    .Observed { seen, dir, libraries, error }
+}
+
+/// Runs beside the app's main worker so a long download never stalls pings or the server list.
+pub fn run_tiny_worker(
+    cmds: std.sync.Channel<TinyCmd>,
+    events: std.sync.Sink<BackendEvent>,
+    cancel: std.sync.Atomic<bool>,
+) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock, WinHostSys } {
+    loop {
+        let cmd = try { cmds.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+        match move cmd {
+            .Look { steam_root, dir, keep_lists } => {
+                let _ = events.try_send(.Tiny(look_at_steam(steam_root, dir, keep_lists)))
+            }
+            .Install { request } => {
+                let result = install_tiny(request, cancel, |p: TinyProgress| {
+                    let _ = events.try_send(.Tiny(.Progress(p)))
+                })
+                let _ = events.try_send(.Tiny(.Installed(move result)))
+            }
+        }
+    }
+}
+
+priv fn tiny_step_number(step: TinyStep, from_full: bool) -> str {
+    let of: u64 = if from_full { 3u64 } else { 4u64 }
+    let n: u64 = match step {
+        .Unlock => 1u64
+        .StopDownload => 2u64
+        .Download => 3u64
+        .FromFull => 1u64
+        .FreeSpace => 2u64
+        .Ready => of
+        .Failed => 0u64
+        .NeedsVerify => 0u64
+    }
+    if n == 0 { "TINY INSTALL" } else { "TINY INSTALL  ·  STEP ${n} OF ${of}" }
+}
+
+priv fn tiny_copy(s: AppState) -> (str, Vec<str>, str) {
+    let t = s.tiny
+    if !t.loaded { return ("Checking Steam", ["Looking at what Steam has on this PC…"], "") }
+    match t.step {
+        .Unlock => (
+            "Unlock ARK in Steam",
+            [
+                "Press Open Steam. Steam shows an Install window for ARK:",
+                "click the blue Install button. ARK will not really download;",
+                "a few seconds later OpenARK asks Steam to stop.",
+            ],
+            if t.opened_steam { "Next" } else { "Open Steam" },
+        )
+        .StopDownload => (
+            "Stop Steam's download",
+            [
+                "ARK is unlocked. Steam now asks to uninstall ARK: click Uninstall.",
+                "That only removes the download Steam just started. Your key stays.",
+                "Don't use Pause: a paused download keeps tens of GB reserved.",
+            ],
+            "Show Uninstall again",
+        )
+        .Download => ("Installing Tiny", ["Downloading ARK's startup files from Steam (about 0.4 GB)."], "")
+        .FromFull => ("Installing Tiny", ["Using the ARK already on this PC. Nothing is downloaded,", "and your full game is not changed."], "")
+        .FreeSpace => (
+            "Tiny is ready",
+            [
+                "You can delete the full ARK now to free about ${t.seen.full_size / 1_000_000_000} GB.",
+                "Your settings, keybinds, profiles and mods are already in Tiny,",
+                "and Steam keeps your key. This is optional.",
+            ],
+            "Uninstall full ARK",
+        )
+        .Ready => (
+            "Tiny is ready",
+            ["Installed in ${trunc_label(t.dir, 56u64)}", "Keep Steam running: the rest of ARK streams while you play."],
+            "Browse servers",
+        )
+        .Failed => ("Tiny Install stopped", wrap_words(t.error, 64), "Try again")
+        .NeedsVerify => ("Tiny Install stopped", wrap_words(t.error, 64), "Try again")
+    }
+}
+
+priv fn wrap_words(text: str, width: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if !line.is_empty() && line.len() + word.len() + 1 > width {
+            lines.push(line.clone())
+            line = ""
+        }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    if !line.is_empty() { lines.push(line.clone()) }
+    lines
+}
+
+priv fn tiny_status_line(t: TinyScreen) -> str {
+    if t.installing {
+        if t.setting_up { return "Setting up Tiny…" }
+        if t.total == 0 { return "Reading Steam's file list…" }
+        return "${t.done / 1_000_000} of ${t.total / 1_000_000} MB"
+    }
+    match t.step {
+        .Unlock => {
+            if !t.opened_steam { return "" }
+            if t.seen.has_key || t.seen.app != .Absent { return "Steam unlocked ARK. Getting its file list…" }
+            "Waiting for Install in Steam. If Steam asks you to buy ARK, this account doesn't own it."
+        }
+        .StopDownload => if t.seen.app == .Paused { "Steam paused the download but still holds its space. Click Uninstall." } else { "Waiting for Uninstall in Steam…" }
+        .FreeSpace => if t.opened_steam { "Waiting for Steam to finish uninstalling…" } else { "" }
+        _ => ""
+    }
+}
+
+pub fn draw_tiny_modal(s: AppState, mut v: ui.View<Msg>) {
+    let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x05080Au32, 0.86)) })
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_panel())
+        border: .Some(c_amber())
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.all(24.0)
+    })
+    let (title, body, action) = tiny_copy(s)
+    let status = tiny_status_line(s.tiny)
+    let failed = s.tiny.step == .Failed
+    v.col("tiny_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .Tiny(.Close))
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .Tiny(.Go))
+        v.col("tiny_card", ui.Box { w: .Fixed(540.0), h: .Hug, gap: 10.0, style: card_st }) { mut v =>
+            v.text("step", tiny_step_number(s.tiny.step, s.tiny.from_full), st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+            v.text("h", title, st_display(mut v, 24.0, if failed { c_warn() } else { c_ink() }))
+            v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                for i in 0..body.len() {
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.text("line", body[i], st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+                    }
+                }
+            }
+            if s.tiny.installing && s.tiny.total > 0 {
+                let filled: f32 = 492.0 * std.u64.to_f32(s.tiny.done) / std.u64.to_f32(s.tiny.total)
+                let track_st = v.style(ui.Style { bg: .Some(c_raised()), radius: 3.0 })
+                v.row("bar", ui.Box { w: .Fixed(492.0), h: .Fixed(8.0), style: track_st }) { mut v =>
+                    v.rect("fill", ui.Box { w: .Fixed(filled), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(c_amber()), radius: 3.0 }) })
+                }
+            }
+            if !status.is_empty() {
+                v.text("status", status, st_body(mut v, 12.0, ui.FACE_REGULAR, c_cyan()))
+            }
+            v.row("act", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                if s.tiny.step == .FreeSpace {
+                    draw_outline_btn(mut v, "tiny_keep", "Keep both", .Tiny(.KeepBoth))
+                } else {
+                    draw_outline_btn(mut v, "tiny_close", if s.tiny.step == .Ready { "Close" } else { "Cancel" }, .Tiny(.Close))
+                }
+                if !action.is_empty() {
+                    draw_primary_btn(mut v, "tiny_go", action, .Tiny(.Go))
+                }
+            }
+        }
+    }
+}

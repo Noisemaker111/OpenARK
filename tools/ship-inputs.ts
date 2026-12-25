@@ -23,14 +23,10 @@ export const PAYLOAD_INPUTS = [
   "helpers",
   "games/evolved",
 ];
-/** A change under any of these needs a new OpenARK.exe: the installer itself, the contracts it
- *  shares with the payload (helpers), the d3d11.dll loader it embeds, the site and the workflow
- *  that builds it. Everything else that changes only the payload ships payload-only. */
+/** A change under any of these needs a new OpenARK.exe: the app itself, the site and the workflow that builds
+ *  it. Everything else that changes only the payload ships payload-only. */
 export const EXE_INPUTS = [
-  "installer",
-  "helpers",
-  "ark-render/crates/ark-loader",
-  "ark-render/crates/ark-loader-abi",
+  "openark-blood-ui",
   "site",
   ".github/workflows/release.yml",
 ];

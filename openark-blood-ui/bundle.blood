@@ -125,7 +125,7 @@ pub fn install_client_fixes(
     }
     let tiny = fs_try_read_text("${ark_dir}\\.ark-patcher-stream.json").is_some()
     let recorded = fs_try_read_text("${win64}\\${PATCHER_RECEIPT_FILE}").is_some()
-    let (highest, _) = read_loader_versions(win64)
+    let (highest, active) = read_loader_versions(win64)
     if (tiny || recorded) && highest >= bundle.code && verify_openark_patch(ark_dir).ok {
         return .Ok(already_current("OpenARK v${highest} is installed and its files check out.", highest))
     }
@@ -147,6 +147,11 @@ pub fn install_client_fixes(
             // Keep a newer payload the game already took; restore only what is missing.
             if highest > bundle.code && fs_try_read_text(dest).is_some() { continue }
             if atomic_write_verified(dest, file.data.view_of(), .None) is .Err(e) { return .Err(e) }
+        }
+        // The loader runs what `state.json` points at.
+        if bundle.code >= highest && active != bundle.code {
+            let pointer = std.bytes.of_str(generate_loader_state_json(bundle.code, active))
+            if atomic_write_verified("${win64}\\ark-payload\\state.json", pointer.view_of(), .None) is .Err(e) { return .Err(e) }
         }
         return .Ok(already_current("Repaired the Tiny Install's OpenARK files.", std.num.max(highest, bundle.code)))
     }

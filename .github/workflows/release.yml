@@ -1,19 +1,13 @@
 name: Release
-# Builds and proves OpenARK.exe cleanly on GitHub Windows runner from a clean checkout (never on Jon's PC).
+# Builds and proves OpenARK.exe (openark-blood-ui) on a GitHub Windows runner from a clean checkout (never on Jon's PC).
+# The tag is the app's own APP_VERSION. The release also carries the signed game payload (ark-payload.dll and
+# ark-payload.manifest.json): installed game loaders read both from releases/latest, so every release keeps them.
 # Two modes:
 #   rehearsal  (dry_run=true or non-main ref): builds + proves and uploads artifact only.
-#   publish    (dry_run=false, ref=main): tags vX.Y.Z and publishes directly.
+#   publish    (dry_run=false, ref=main): tags APP_VERSION and publishes directly.
 on:
   workflow_dispatch:
     inputs:
-      bump:
-        description: Semver bump for the next tag
-        required: true
-        default: patch
-        type: choice
-        options:
-          - patch
-          - minor
       dry_run:
         description: Rehearsal only (build + prove, skip tag and publish)
         required: true
@@ -60,21 +54,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      # Compiled installer dependencies survive between releases; only ark-patcher itself
-      # (fat LTO, opt z) rebuilds. Measured on the PC at -j4 (CI has 4 vCPU): 47 s with cold
-      # deps -> 18.5 s with cached deps. Thin LTO saved only ~4 s more, so the profile stays.
-      # Path is relative to installer/: the repo-root target/ that CARGO_TARGET_DIR names.
-      - name: Cache installer dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: installer -> ../target
-          key: release-installer
-          cache-on-failure: true
-      - name: Compute next tag and mode
+      - name: Compute tag and mode
         id: plan
         shell: bash
         env:
-          BUMP: ${{ inputs.bump }}
           DRY_RUN: ${{ inputs.dry_run }}
           TARGET_SHA: ${{ inputs.target_sha }}
           REF: ${{ github.ref }}
@@ -83,25 +66,19 @@ jobs:
             echo "Ref moved: checked out $GITHUB_SHA != target_sha $TARGET_SHA" >&2
             exit 1
           fi
-          bun tools/openark.ts release --bump "$BUMP" --dry-run --json > release-plan.json
-          cat release-plan.json
-          NEXT_TAG=$(bun -e 'const p = JSON.parse(await Bun.file("release-plan.json").text()); console.log(p.nextTag);')
-          SHA12="${GITHUB_SHA:0:12}"
           if [ "$DRY_RUN" = "true" ] || [ "$REF" != "refs/heads/main" ]; then
             MODE=rehearsal
+            NEXT_TAG=$(bun tools/app-version.ts)
           else
             MODE=publish
+            NEXT_TAG=$(bun tools/app-version.ts --newer)
           fi
+          SHA12="${GITHUB_SHA:0:12}"
           echo "next_tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "sha12=$SHA12" >> "$GITHUB_OUTPUT"
-          echo "Release plan: tag=$NEXT_TAG mode=$MODE sha=$SHA12 bump=$BUMP dry_run=$DRY_RUN ref=$REF"
-      - name: Install tool dependencies
-        shell: bash
-        run: bun install --frozen-lockfile
-      # No test step: main only moves through `door` (door.json), the one check, and `openark train`
-      # runs app-release's accept and parity gate before this workflow. A second gate here built
-      # ark-render without the PDB and failed v0.1.14 (Dec 14).
+          echo "Release plan: tag=$NEXT_TAG mode=$MODE sha=$SHA12 dry_run=$DRY_RUN ref=$REF"
+      # No bun install or separate test step: package-release.ps1 below is the app's whole gate.
       - name: Verify the pre-signed ASE bundle from the build PC
         shell: pwsh
         env:
@@ -110,6 +87,7 @@ jobs:
           BUNDLE_URL: ${{ vars.OPENARK_BUNDLE_URL }}
           BUNDLE_HASH: ${{ vars.OPENARK_BUNDLE_SHA256 }}
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+          MODE: ${{ steps.plan.outputs.mode }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -124,8 +102,8 @@ jobs:
               throw 'bundle_sha256 must be a 64-hex SHA-256 when bundle_tag is set'
             }
             $expectedHash = $env:BUNDLE_SHA256.ToLowerInvariant()
-            gh release download $env:BUNDLE_TAG -R $env:GH_REPO -p "openark-bundle-v$expected.zip" -O bundle.zip --clobber
-            if ($LASTEXITCODE -ne 0) { throw "Failed to download openark-bundle-v$expected.zip from $env:BUNDLE_TAG" }
+            gh release download $env:BUNDLE_TAG -R $env:GH_REPO -p 'openark-bundle-v*.zip' -O bundle.zip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download the bundle zip from $env:BUNDLE_TAG" }
           } else {
             if ($env:BUNDLE_URL -notmatch '^https://' -or $env:BUNDLE_HASH -notmatch '^[a-fA-F0-9]{64}$') {
               throw 'Configure OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256 (or pass bundle_tag + bundle_sha256) before release'
@@ -141,31 +119,49 @@ jobs:
           $pairs = @(Get-ChildItem bundle -Filter 'payload-v*.manifest.json')
           if ($pairs.Count -ne 1) { throw 'Expected one signed payload' }
           $version = [uint64]((Get-Content $pairs[0].FullName -Raw | ConvertFrom-Json).version)
-          if ($version -ne $expected) { throw "Bundle payload version $version != code($env:NEXT_TAG) = $expected (re-run app-release to sign the bundle for this tag)" }
-          "OPENARK_VERSION=$expected" >> $env:GITHUB_ENV
-          "OPENARK_BUNDLE=$PWD\bundle" >> $env:GITHUB_ENV
-          "OPENARK_BUNDLE_SHA256_VERIFIED=$actualHash" >> $env:GITHUB_ENV
-      - name: Build standalone installer
-        shell: bash
+          if ($version -ne $expected) {
+            $why = "Bundle payload version $version != code($env:NEXT_TAG) = $expected (app-release signs the bundle for this tag)"
+            if ($env:MODE -ne 'rehearsal') { throw $why }
+            Write-Host "::warning::Rehearsal only, a publish would refuse this: $why"
+          }
+          "PAYLOAD_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Install the Blood compiler the app pins
+        shell: pwsh
         env:
-          OPENARK_RELEASE_TAG: ${{ steps.plan.outputs.next_tag }}
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml
+          GH_TOKEN: ${{ github.token }}
+          # SHA-256 of blood-<pin>-windows-x86_64.zip; change it together with `toolchain` in package.blood.
+          BLOOD_ZIP_SHA256: 14a9f40f751ad9c623b910f37febeb1b6077b25432b237b0650890751e27f664
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = [regex]::Match((Get-Content openark-blood-ui/package.blood -Raw), 'toolchain:\s*"([0-9.]+)"').Groups[1].Value
+          if (-not $pin) { throw 'openark-blood-ui/package.blood pins no toolchain' }
+          $zip = "blood-$pin-windows-x86_64.zip"
+          gh release download "v$pin" -R anomalyco/blood -p $zip -D $env:RUNNER_TEMP --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download $zip" }
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:BLOOD_ZIP_SHA256) { throw "$zip checksum $hash != pinned $env:BLOOD_ZIP_SHA256" }
+          Expand-Archive "$env:RUNNER_TEMP\$zip" -DestinationPath "$env:RUNNER_TEMP\blood" -Force
+          $blood = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
+          if (-not $blood) { throw "$zip holds no blood.exe" }
+          $blood.DirectoryName >> $env:GITHUB_PATH
+          'C:\Program Files\LLVM\bin' >> $env:GITHUB_PATH
+          'BLOOD_CC=C:\Program Files\LLVM\bin\clang.exe' >> $env:GITHUB_ENV
+      - name: Build and prove OpenARK.exe
+        # check, lint, release tests, build, the exe's own CLI gates and a privacy scan.
+        shell: pwsh
+        run: ./openark-blood-ui/package-release.ps1 -BuildDir "$env:RUNNER_TEMP\openark-build" -ReleaseDir "$env:GITHUB_WORKSPACE\dist-package"
       - name: Prove the exe reports the release tag
         # A mismatch makes the in-app updater reinstall this build on every start.
         shell: bash
         env:
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
-          REPORTED=$(target/release/ark-patcher.exe --version | tr -d '\r')
+          REPORTED=$(dist-package/OpenARK.exe --version | tr -d '\r')
           echo "exe reports: $REPORTED"
-          if [ "$REPORTED" != "ark-patcher $NEXT_TAG" ]; then
-            echo "Expected 'ark-patcher $NEXT_TAG'" >&2
+          if [ "$REPORTED" != "OpenARK $NEXT_TAG" ]; then
+            echo "Expected 'OpenARK $NEXT_TAG'" >&2
             exit 1
           fi
-      - name: Prove the single executable installs and removes the patch
-        shell: bash
-        run: bun tools/prove-standalone.ts
       - name: Stage OpenARK.exe and its SHA-256 manifest
         id: stage
         shell: bash
@@ -173,10 +169,10 @@ jobs:
           NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
           mkdir -p dist-release
-          cp target/release/ark-patcher.exe dist-release/OpenARK.exe
-          cp target/release/ark-patcher.exe "dist-release/OpenARK-${NEXT_TAG}.exe"
-          cp "bundle/payload-v$OPENARK_VERSION.dll" dist-release/ark-payload.dll
-          cp "bundle/payload-v$OPENARK_VERSION.manifest.json" dist-release/ark-payload.manifest.json
+          cp dist-package/OpenARK.exe dist-release/OpenARK.exe
+          cp dist-package/OpenARK.exe "dist-release/OpenARK-${NEXT_TAG}.exe"
+          cp "bundle/payload-v$PAYLOAD_VERSION.dll" dist-release/ark-payload.dll
+          cp "bundle/payload-v$PAYLOAD_VERSION.manifest.json" dist-release/ark-payload.manifest.json
           echo "$GITHUB_SHA" > dist-release/source-commit.txt
           HASH=$(sha256sum dist-release/OpenARK.exe | cut -d' ' -f1)
           printf '%s  OpenARK.exe\n' "$HASH" > dist-release/OpenARK.exe.sha256

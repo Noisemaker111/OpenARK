@@ -1,0 +1,275 @@
+namespace openark_ui
+
+// Reading the player's own Steam files for ARK's depot: the depot key Steam stores once ARK's
+// download starts, and the file list (`depotcache\<depot>_<gid>.manifest`). Nothing here writes
+// to Steam, and the key is never written or printed.
+
+pub const ASE_APP_ID: u64 = 346110
+pub const ASE_DEPOT_ID: u64 = 346111
+
+priv const MANIFEST_PAYLOAD: u64 = 0x71F6_17D0
+priv const MANIFEST_METADATA: u64 = 0x1F48_12BE
+priv const MANIFEST_END: u64 = 0x32C4_15AB
+priv const FLAG_DIRECTORY: u64 = 0x40
+
+pub struct DepotChunk {
+    pub sha: Vec<u8>
+    pub adler: u64
+    pub offset: u64
+    pub plain_len: u64
+    pub packed_len: u64
+}
+
+pub struct DepotFile {
+    pub name: str
+    pub size: u64
+    pub flags: u64
+    pub chunks: Vec<DepotChunk>
+}
+
+pub struct DepotManifest {
+    pub depot_id: u64
+    pub gid: u64
+    pub files: Vec<DepotFile>
+}
+
+pub fn DepotFile.is_dir(f: DepotFile) -> bool { f.flags & FLAG_DIRECTORY != 0 }
+
+/// The depot's AES key from `config\config.vdf`, present once Steam has started ARK's download.
+pub fn steam_depot_key(steam_root: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text("${steam_root}\\config\\config.vdf") else { return .None }
+    let doc = parse_vdf(raw)
+    let node: i64 = -1i64
+    for name in ["InstallConfigStore", "Software", "Valve", "Steam", "depots", "${ASE_DEPOT_ID}", "DecryptionKey"] {
+        let .Some(next) = doc.find_child(node, name) else { return .None }
+        node = next
+    }
+    parse_hex_key(doc.nodes[node.to_u64()].str_val)
+}
+
+pub fn parse_hex_key(text: str) -> Option<Vec<u8>> {
+    if text.len() != 64 { return .None }
+    let out: Vec<u8> = Vec.with_capacity(32)
+    for i in 0..32u64 {
+        let .Some(hi) = hex_nibble(text.byte(i * 2)) else { return .None }
+        let .Some(lo) = hex_nibble(text.byte(i * 2 + 1)) else { return .None }
+        out.push((hi << 4u8) | lo)
+    }
+    .Some(out)
+}
+
+/// Steam's symmetric scheme: the first block is the IV encrypted on its own, the rest is
+/// AES-256-CBC with PKCS7 padding.
+pub fn steam_decrypt(key: [u8], data: [u8]) -> Option<Vec<u8>> needs { WinHostSys } {
+    if data.len() < 32 || data.len() % 16 != 0 { return .None }
+    let none = std.bytes.Bytes.new()
+    let .Some(iv) = win_aes256_decrypt(key, none.view_of(), data[0..16]) else { return .None }
+    win_aes256_decrypt(key, iv.view_of(), data[16..data.len()])
+}
+
+@derive(Copy)
+priv struct PbField {
+    number: u64
+    wire: u64
+    value: u64
+    start: u64
+    end: u64
+}
+
+priv fn pb_varint(data: [u8], mut at: u64) -> Option<u64> {
+    let out: u64 = 0
+    let shift: u64 = 0
+    while at < data.len() && shift < 64 {
+        let b = data[at].to_u64()
+        at += 1
+        out |= (b & 127u64) << shift
+        if b < 128 { return .Some(out) }
+        shift += 7
+    }
+    .None
+}
+
+priv fn pb_le(data: [u8], at: u64, width: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..width { out |= data[at + i].to_u64() << (8 * i) }
+    out
+}
+
+/// The next field at `at`; `.None` on a truncated or unknown encoding.
+priv fn pb_next(data: [u8], mut at: u64) -> Option<PbField> {
+    let .Some(tag) = pb_varint(data, mut at) else { return .None }
+    let number = tag >> 3u64
+    let wire = tag & 7u64
+    let value: u64 = 0
+    let start = at
+    if wire == 0 {
+        let .Some(v) = pb_varint(data, mut at) else { return .None }
+        value = v
+    } else if wire == 2 {
+        let .Some(n) = pb_varint(data, mut at) else { return .None }
+        if n > data.len() - at { return .None }
+        start = at
+        at += n
+    } else if wire == 5 || wire == 1 {
+        let width: u64 = if wire == 5 { 4u64 } else { 8u64 }
+        if width > data.len() - at { return .None }
+        value = pb_le(data, at, width)
+        at += width
+    } else {
+        return .None
+    }
+    .Some(PbField { number, wire, value, start, end: at })
+}
+
+priv fn parse_chunk(data: [u8]) -> Option<DepotChunk> {
+    let chunk = DepotChunk { sha: [], adler: 0, offset: 0, plain_len: 0, packed_len: 0 }
+    let at: u64 = 0
+    while at < data.len() {
+        let .Some(f) = pb_next(data, mut at) else { return .None }
+        if f.number == 1 && f.wire == 2 {
+            chunk.sha.clear()
+            for i in f.start..f.end { chunk.sha.push(data[i]) }
+        } else if f.number == 2 {
+            chunk.adler = f.value
+        } else if f.number == 3 {
+            chunk.offset = f.value
+        } else if f.number == 4 {
+            chunk.plain_len = f.value
+        } else if f.number == 5 {
+            chunk.packed_len = f.value
+        }
+    }
+    if chunk.sha.len() != 20 || chunk.plain_len > 67_108_864 || chunk.packed_len > 67_108_864 { return .None }
+    .Some(chunk)
+}
+
+/// A manifest file name: base64 of the encrypted, NUL-terminated path when the depot hides names.
+priv fn decode_name(key: [u8], raw: [u8], encrypted: bool) -> Option<str> needs { WinHostSys } {
+    let plain: Vec<u8> = []
+    if encrypted {
+        let packed: Vec<u8> = Vec.with_capacity(raw.len())
+        for b in raw {
+            if b != '\n' && b != '\r' && b != ' ' && b != 0u8 { packed.push(b) }
+        }
+        let cipher = std.enc.base64_decode_vec(packed.view_of(), .Standard) catch {
+            std.Malformed { .. } => return .None
+        }
+        let .Some(clear) = steam_decrypt(key, cipher.view_of()) else { return .None }
+        plain = move clear
+    } else {
+        for b in raw { plain.push(b) }
+    }
+    let out = std.bytes.Bytes.with_capacity(plain.len())
+    for b in plain {
+        if b == 0u8 { break }
+        out.push_byte(if b == '\\' { '/' } else { b })
+    }
+    let name = out.to_str() catch { std.Malformed { .. } => return .None }
+    .Some(name)
+}
+
+priv fn parse_file(data: [u8], key: [u8], encrypted: bool) -> Option<DepotFile> needs { WinHostSys } {
+    let file = DepotFile { name: "", size: 0, flags: 0, chunks: [] }
+    let at: u64 = 0
+    while at < data.len() {
+        let .Some(f) = pb_next(data, mut at) else { return .None }
+        if f.number == 1 && f.wire == 2 {
+            let .Some(name) = decode_name(key, data[f.start..f.end], encrypted) else { return .None }
+            file.name = name
+        } else if f.number == 2 {
+            file.size = f.value
+        } else if f.number == 3 {
+            file.flags = f.value
+        } else if f.number == 6 && f.wire == 2 {
+            let .Some(chunk) = parse_chunk(data[f.start..f.end]) else { return .None }
+            file.chunks.push(move chunk)
+        }
+    }
+    if file.name.is_empty() { return .None }
+    .Some(file)
+}
+
+/// Parses a `depotcache` manifest. `keep(name)` decides which files are kept, so only the chosen
+/// files' chunk lists are held.
+pub fn parse_depot_manifest(data: [u8], key: [u8]) -> Result<DepotManifest, str> needs { WinHostSys } {
+    let damaged = "Steam's file list for ARK is unreadable. In Steam open ARK > Properties > Installed Files > Verify."
+    let manifest = DepotManifest { depot_id: 0, gid: 0, files: [] }
+    let payload_start: u64 = 0
+    let payload_end: u64 = 0
+    let encrypted = false
+    let at: u64 = 0
+    while at + 4 <= data.len() {
+        let magic = pb_le(data, at, 4)
+        if magic == MANIFEST_END { break }
+        if at + 8 > data.len() { return .Err(damaged) }
+        let size = pb_le(data, at + 4, 4)
+        at += 8
+        if size > data.len() - at { return .Err(damaged) }
+        if magic == MANIFEST_PAYLOAD {
+            payload_start = at
+            payload_end = at + size
+        } else if magic == MANIFEST_METADATA {
+            let meta = data[at..(at + size)]
+            let m: u64 = 0
+            while m < meta.len() {
+                let .Some(f) = pb_next(meta, mut m) else { return .Err(damaged) }
+                if f.number == 1 { manifest.depot_id = f.value }
+                if f.number == 2 { manifest.gid = f.value }
+                if f.number == 4 { encrypted = f.value != 0 }
+            }
+        }
+        at += size
+    }
+    if payload_end == 0 { return .Err(damaged) }
+    let payload = data[payload_start..payload_end]
+    let p: u64 = 0
+    while p < payload.len() {
+        let .Some(f) = pb_next(payload, mut p) else { return .Err(damaged) }
+        if f.number != 1 || f.wire != 2 { continue }
+        let .Some(file) = parse_file(payload[f.start..f.end], key, encrypted) else { return .Err(damaged) }
+        manifest.files.push(move file)
+    }
+    .Ok(manifest)
+}
+
+priv fn under(path: str, dir: str) -> bool {
+    path == dir || path.starts_with("${dir}/")
+}
+
+/// The files a Tiny Install needs on disk (about 0.4 GB): the game binaries, `Engine`, config and
+/// the few startup files. Game assets are streamed by `-arkstream` and never copied.
+pub fn is_tiny_core(rel_path: str) -> bool {
+    let low = ascii_lower(rel_path.replace("\\", "/"))
+    if low.is_empty() || low.ends_with(".arktmp") || low.ends_with(".ark-patcher.bak") { return false }
+    if low.ends_with(".ark-patcher-state.json") || low.ends_with(".ark-patcher-stream.json") { return false }
+    if under(low, ".depotdownloader") || low.ends_with(".sm4") || low.ends_with(".pdb") { return false }
+    if low.starts_with("manifest_") && low.ends_with(".txt") { return false }
+    for dir in [
+        "shootergame/saved", "shootergame/content/movies", "shootergame/binaries/win64/battleye",
+        "shootergame/binaries/win64/ark-payload", "engine/programs/crashreportclient", "engine/extras",
+    ] {
+        if under(low, dir) { return false }
+    }
+    if low.contains("crashreportclient") { return false }
+    let win64 = "shootergame/binaries/win64/"
+    if low.starts_with(win64) {
+        let leaf = low[win64.len()..low.len()].clone()
+        for owned in [
+            "shootergameserver.exe", "shootergame_be.exe", "d3d11.dll", "ark_payload.dll", "ark_symbols.bin",
+            "ark-perf.json", "ark-stream.json", "ark-stream-manifest.json", "ark-stream.exe", "ark-render.log",
+            "ark-render-diag.jsonl",
+        ] {
+            if leaf == owned { return false }
+        }
+        if leaf.ends_with(".dll") && (leaf.starts_with("payload-v") || leaf.starts_with("run-v")) { return false }
+    }
+    if low.ends_with(".pak") || low.ends_with(".ucas") { return false }
+    if under(low, "shootergame/seekfreecontent") || under(low, "shootergame/plugins") { return false }
+    if under(low, "shootergame/content") {
+        return low == "shootergame/content/cookinfo.bin"
+            || under(low, "shootergame/content/splash")
+            || under(low, "shootergame/content/shaders")
+    }
+    under(low, "shootergame/binaries") || under(low, "engine") || under(low, "shootergame/config")
+        || low == "packageinfo.bin" || low == "shootergame/assetregistry.bin" || low == "shootergame/shootergame.uproject"
+}

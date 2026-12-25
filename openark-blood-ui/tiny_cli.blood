@@ -1,0 +1,109 @@
+namespace openark_ui
+
+pub fn is_tiny_cli(args: Vec<str>) -> bool {
+    has_flag(args, "--tiny-status") || has_flag(args, "--tiny-install")
+}
+
+/// The install commands: client fixes in a full ARK, or a Tiny Install of its own.
+pub fn run_install_cli(args: Vec<str>) -> u8
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
+{
+    if is_tiny_cli(args) { run_tiny_cli(args) } else { run_fixes_cli(args) }
+}
+
+/// `--tiny-status` / `--tiny-install [--tiny-dir D] [--steam-root S]`: the Tiny Install the app
+/// runs, without a window. Reads Steam only; writes only inside the Tiny folder, and `tiny-folder.json`
+/// plus `launcher.json` when the folder is the default one.
+pub fn run_tiny_cli(args: Vec<str>) -> u8
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
+{
+    let local_app_data = std.sys.Env.var("LOCALAPPDATA")
+    let live = detect_steam_install(local_app_data)
+    let steam_root = find_flag_value(args, "--steam-root") ?? (live.steam_root.clone() ?? "")
+    if steam_root.is_empty() {
+        std.sys.Stdio.eprintln("Steam isn't installed. Install Steam and sign in first.")
+        return 1u8
+    }
+    let libraries = steam_libraries(steam_root)
+    let chosen = find_flag_value(args, "--tiny-dir")
+    let found = observe_tiny_steam(steam_root, libraries, chosen.clone() ?? "")
+    let default_dir = default_tiny_dir(steam_root, libraries, found.full_dir)
+    let is_default = chosen.is_none()
+    let tiny_dir = match move chosen {
+        .Some(d) => d
+        .None => default_dir
+    }
+    let seen = observe_tiny_steam(steam_root, libraries, tiny_dir)
+    let step = tiny_first_step(seen)
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_str("tiny_dir", tiny_dir)
+        w.field_bool("steam_key", seen.has_key)
+        w.field_u64("manifest_gid", seen.gid)
+        w.field_str("full_ark", seen.full_dir)
+        // `--tiny-install` on a ready Tiny repairs it, from the same source the step names.
+        w.field_str("next", if readiness_gap(tiny_dir).is_none() { "ready" } else { tiny_step_name(step) })
+    }
+    write_line(w.finish())
+    if !has_flag(args, "--tiny-install") { return 0u8 }
+    if step != .Download && step != .FromFull {
+        std.sys.Stdio.eprintln(if step == .NeedsVerify { TINY_FILE_LIST_MISSING } else { TINY_NOT_UNLOCKED })
+        return 1u8
+    }
+    // A scratch `--tiny-dir` never changes which ARK the player launches.
+    let request = TinyRequest {
+        tiny_dir
+        steam_root
+        libraries
+        full_dir: seen.full_dir.clone()
+        gid: seen.gid
+        from_full: step == .FromFull
+        local_app_data: if is_default { local_app_data } else { .None }
+    }
+    let cancel = std.sync.Atomic.new(false)
+    match install_tiny(request, cancel, |p: TinyProgress| {
+        if p.setting_up { write_line("setting up") } else { write_line("downloaded ${p.done / 1_000_000} of ${p.total / 1_000_000} MB") }
+    }) {
+        .Ok(message) => {
+            write_line(message)
+            0u8
+        }
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e)
+            1u8
+        }
+    }
+}
+
+priv fn write_line(text: str) needs { std.sys.Stdio } {
+    let bytes = std.bytes.of_str("${text}\n")
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn tiny_step_name(step: TinyStep) -> str {
+    match step {
+        .Unlock => "start ARK's install in Steam"
+        .StopDownload => "stop Steam's download"
+        .Download => "download from Steam"
+        .FromFull => "copy from the full install"
+        .FreeSpace => "free space"
+        .Ready => "ready"
+        .Failed => "failed"
+        .NeedsVerify => "verify ARK in Steam"
+    }
+}
+
+/// The Steam root plus every library in `libraryfolders.vdf`.
+pub fn steam_libraries(steam_root: str) -> Vec<str> needs { std.sys.Fs } {
+    let libraries: Vec<str> = [steam_root.clone()]
+    if fs_try_read_text("${steam_root}\\steamapps\\libraryfolders.vdf") is .Some(raw) {
+        for lib in parse_library_folders_vdf(raw) {
+            let known = false
+            for have in libraries {
+                if ascii_lower(have) == ascii_lower(lib) { known = true }
+            }
+            if !known { libraries.push(lib.clone()) }
+        }
+    }
+    libraries
+}

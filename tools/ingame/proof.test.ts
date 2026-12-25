@@ -16,7 +16,7 @@ const probes: Probe[] = [
   { id: "client-join", what: "joins", lanes: ["client"], covers: ["ark-render/crates/ark-render", "helpers"], run: ["vps", "client", "x"], expect: [{ what: "in world", re: "in_world" }] },
   { id: "phone", what: "phone", lanes: ["client"], covers: ["ark-render/crates/ark-render/src/phone"], run: ["vps", "client", "phone"], expect: [{ what: "open", re: "phone" }] },
   { id: "server-libs", what: "libs", lanes: ["server"], covers: ["ark-render/crates/livemods", "helpers"], run: ["vps", "prove"], expect: [{ what: "ok", re: "ok" }] },
-  { id: "installer-join", what: "exe", lanes: ["client"], covers: ["installer"], run: [], expect: [] },
+  { id: "installer-join", what: "exe", lanes: ["client"], covers: ["site/build.ts"], run: [], expect: [] },
 ];
 const commit = (sha: string, files: string[]): ReleaseCommit => ({
   sha: sha.padEnd(40, "0"),
@@ -97,7 +97,7 @@ describe("train refuses a sha without in-game proof", () => {
   });
 
   test("a probe with no runner yet cannot pass, and a file no probe covers is refused", () => {
-    const exe = need([commit("c", ["installer/src/api/launch.rs"])], paths, probes);
+    const exe = need([commit("c", ["site/build.ts"])], paths, probes);
     expect(verdict(exe, probes, at(record(pass("installer-join"))), []).refusals[0]).toContain("NO RUNNER");
     const odd = need([commit("d", ["site/index.html"])], paths, probes);
     expect(verdict(odd, probes, at(record()), []).refusals[0]).toStartWith("no probe covers site/index.html (client)");

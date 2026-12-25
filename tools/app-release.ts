@@ -6,8 +6,10 @@
 // Security & build boundary:
 //   - The signed payload bundle (`ark_payload.dll`, `d3d11.dll`, `ark_symbols.bin`, manifest) is built
 //     and signed on this Windows PC because it needs `ShooterGame.pdb` and `~/.openark/secrets/`.
-//   - `OpenARK.exe` is ALWAYS built on GitHub Actions from a clean checkout (`.github/workflows/release.yml`),
-//     NEVER compiled locally on Jon's PC for release.
+//   - `OpenARK.exe` (openark-blood-ui) is ALWAYS built on GitHub Actions from a clean checkout
+//     (`.github/workflows/release.yml`), NEVER compiled locally on Jon's PC for release.
+//   - A full release is tagged with the app's `APP_VERSION` (tools/app-version.ts); `--bump` numbers payload-only
+//     releases, which ship no exe.
 //
 // Stages (each timed into target/app-release-runs.jsonl and printed as it runs):
 //   ingame     the in-game proof (`openark ingame verify`): every probe the client release needs passed on the test
@@ -21,8 +23,8 @@
 //   tag        payload-only: pushes vX.Y.Z (skipped in --rehearse)
 //   site-feed  payload-only: merges payload metadata into the live site version.json + payload.json
 //              and redeploys the staged site (skipped in --rehearse / --no-site)
-//   release    full: dispatches `.github/workflows/release.yml` on GitHub Actions (builds, proves `--version` +
-//              `prove-standalone.ts`, tags + publishes in live mode; uploads artifact in --rehearse).
+//   release    full: dispatches `.github/workflows/release.yml` on GitHub Actions (builds with the pinned Blood
+//              toolchain, runs the app's release gate, tags + publishes in live mode; uploads artifact in --rehearse).
 //              Never compiles `OpenARK.exe` locally on Jon's PC.
 //   verify     checks OpenARK.exe + .sha256 (or manifest for payload-only), verifies SHA-256 and `--version` == tag
 //   site       full: stages site/ from that exact verified GitHub-built exe, deploys with wrangler
@@ -38,6 +40,7 @@ import { gateText, parityGate } from "./parity/gate.ts";
 import { formatVerdict } from "./ingame/proof.ts";
 import { ingameVerdict, waiting } from "./train.ts";
 import { computeNextReleaseTag, latestReleaseTag, type ReleaseBump } from "./openark-ops.ts";
+import { appVersion, requireNewerThanReleased } from "./app-version.ts";
 import { EXE_INPUTS, PAYLOAD_INPUTS } from "./ship-inputs.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../ark-render/tools/lib/live-guard.ts";
 
@@ -543,10 +546,11 @@ async function runCli(args: string[]): Promise<number> {
         say(`   ${rehearse ? "rehearse" : "dry run"} on ${branch || "detached HEAD"} (${headSha.slice(0, 10)})`);
       }
       const latest = latestReleaseTag(sh(["git", "tag", "--list", "v*", "--sort=-v:refname"]).split(/\r?\n/));
-      const nextTag = computeNextReleaseTag(latest, bump);
-      say(`   next tag ${nextTag} (latest ${latest ?? "none"}) at ${headSha.slice(0, 7)}`);
       const changed = latest ? exeInputsChanged(latest, root) : ["(no earlier release)"];
       mode = has("--full") || changed.length ? "full" : "payload-only";
+      const nextTag = mode === "full" ? appVersion(root) : computeNextReleaseTag(latest, bump);
+      if (mode === "full" && !relaxRef) requireNewerThanReleased(nextTag, latest);
+      say(`   next tag ${nextTag} (latest ${latest ?? "none"}) at ${headSha.slice(0, 7)}`);
       say(`   mode ${mode}: ${has("--full") ? "--full" : changed.length
         ? `${changed.length} app file(s) changed since ${latest}, e.g. ${changed.slice(0, 3).join(", ")}`
         : `no app files changed since ${latest}`}`);
@@ -803,7 +807,6 @@ async function runCli(args: string[]): Promise<number> {
     }): Promise<number> {
       const wfArgs = [
         "gh", "workflow", "run", "release.yml", "-R", REPO, "--ref", opts.ref,
-        "-f", `bump=${bump}`,
         "-f", `dry_run=${opts.dryRun ? "true" : "false"}`,
         "-f", `rehearse=${opts.dryRun ? "true" : "false"}`,
         ...(opts.bundleTag ? ["-f", `bundle_tag=${opts.bundleTag}`] : []),
@@ -890,7 +893,7 @@ async function runCli(args: string[]): Promise<number> {
       if (expectedExeShaFromGitHub && sha !== expectedExeShaFromGitHub) {
         throw new Error(`downloaded OpenARK.exe sha ${sha} != GitHub build ${expectedExeShaFromGitHub}`);
       }
-      const reported = sh([exe, "--version"]).replace(/^ark-patcher\s+/, "");
+      const reported = sh([exe, "--version"]).replace(/^OpenARK\s+/, "");
       if (reported !== nextTag) throw new Error(`exe reports ${reported}, expected ${nextTag}`);
       say(`   OpenARK.exe ${nextTag} sha ${sha.slice(0, 12)} ok (GitHub-built)`);
       return sha;

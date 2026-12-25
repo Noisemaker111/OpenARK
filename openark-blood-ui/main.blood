@@ -944,7 +944,19 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     let dir_override = std.sys.Env.var("OPENARK_DIRECTORY_URL")
     let tool_env = capture_tool_search_env()
 
+    let tiny_ch = std.sync.Channel.new<TinyCmd>(8u64)
+    let tiny_sink = tiny_ch.sink()
+    let tiny_events = ev_ch.sink()
+    let tiny_cancel = std.sync.Atomic.new(false)
+    state.tiny.chosen_dir = find_flag_value(std.os.args(), "--tiny-dir") ?? ""
+    defer {
+        std.sync.Sink.release<TinyCmd>(move tiny_sink)
+        std.sync.Channel.release<TinyCmd>(move tiny_ch)
+        std.sync.Sink.release<BackendEvent>(move tiny_events)
+    }
+
     scope {
+        let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel) }
         let worker = fork {
             loop {
                 let cmd = try { cmd_ch.recv()? } catch { std.sync.ChannelClosed { .. } => break }
@@ -1331,98 +1343,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
 
-            if state.pw_paste_requested {
-                state.pw_paste_requested = false
-                if state.pw_modal_open {
-                    if win_clipboard_get() is .Some(clip) {
-                        for i in 0..clip.len() {
-                            let b = clip.byte(i)
-                            if b >= 32u8 && b != 127u8 && b != '|' {
-                                state.pw_input = append_pw_scalar(state.pw_input, b.to_u32())
-                            }
-                        }
-                        got_backend = true
-                    }
-                }
-            }
-
-            if state.add_paste_requested {
-                state.add_paste_requested = false
-                if state.add_modal_open {
-                    if win_clipboard_get() is .Some(clip) {
-                        let clean = clip.trim()
-                        for i in 0..clean.len() {
-                            let b = clean.byte(i)
-                            if b >= 32u8 && b != 127u8 {
-                                state.add_input = append_text_scalar(state.add_input, b.to_u32(), 180u64)
-                            }
-                        }
-                        got_backend = true
-                    }
-                }
-            }
-
-            if state.cluster_paste_requested {
-                state.cluster_paste_requested = false
-                if state.cluster_modal_open {
-                    if win_clipboard_get() is .Some(clip) {
-                        let clean = clip.trim()
-                        let limit = if clean.len() > 16384u64 { clean.floor_char_boundary(16384u64) } else { clean.len() }
-                        state.cluster_input = clean[0..limit].clone()
-                        got_backend = true
-                    }
-                }
-            }
-
-            if state.panel_paste_requested {
-                state.panel_paste_requested = false
-                if state.panel_modal_open {
-                    if win_clipboard_get() is .Some(clip) {
-                        let clean = clip.trim()
-                        state.panel_input = ""
-                        for i in 0..clean.len() {
-                            let b = clean.byte(i)
-                            if b >= 32u8 && b != 127u8 {
-                                state.panel_input = append_text_scalar(state.panel_input, b.to_u32(), 180u64)
-                            }
-                        }
-                        got_backend = true
-                    }
-                }
-            }
-
-            if state.host_paste_requested {
-                state.host_paste_requested = false
-                if state.host_focus != .None {
-                    if win_clipboard_get() is .Some(clip) {
-                        let clean = clip.trim()
-                        for i in 0..clean.len() {
-                            let b = clean.byte(i)
-                            if b >= 32u8 && b != 127u8 {
-                                let ch = b.to_u32()
-                                match state.host_focus {
-                                    .None => {}
-                                    .ServerName => { state.host_name_input = append_text_scalar(state.host_name_input, ch, 80u64) }
-                                    .CustomMap => { state.host_custom_map_input = append_text_scalar(state.host_custom_map_input, ch, 64u64) }
-                                    .GamePort => { if b >= '0' && b <= '9' { state.host_game_port_input = append_text_scalar(state.host_game_port_input, ch, 5u64) } }
-                                    .QueryPort => { if b >= '0' && b <= '9' { state.host_query_port_input = append_text_scalar(state.host_query_port_input, ch, 5u64) } }
-                                    .RconPort => { if b >= '0' && b <= '9' { state.host_rcon_port_input = append_text_scalar(state.host_rcon_port_input, ch, 5u64) } }
-                                    .MaxPlayers => { if b >= '0' && b <= '9' { state.host_max_players_input = append_text_scalar(state.host_max_players_input, ch, 3u64) } }
-                                    .ModIds => { if (b >= '0' && b <= '9') || b == ',' || b == ' ' { state.host_mods_input = append_text_scalar(state.host_mods_input, ch, 240u64) } }
-                                    .SaveDir => { state.host_save_dir_input = append_text_scalar(state.host_save_dir_input, ch, 240u64) }
-                                    .RconHost => {
-                                        let ok = (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '.' || b == '-'
-                                        if ok { state.host_rcon_host_input = append_text_scalar(state.host_rcon_host_input, ch, 128u64) }
-                                    }
-                                    .RconPassword => { state.host_rcon_pw_input = append_text_scalar(state.host_rcon_pw_input, ch, 128u64) }
-                                    .RconCmd => { state.host_rcon_cmd_input = append_text_scalar(state.host_rcon_cmd_input, ch, 160u64) }
-                                }
-                            }
-                        }
-                        got_backend = true
-                    }
-                }
-            }
+            if apply_pastes(mut state) { got_backend = true }
 
             let pending_l: Option<PendingLaunch> = std.mem.replace(mut state.pending_launch, .None)
             if pending_l is .Some(req) {
@@ -1542,6 +1463,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 let _ = cmd_sink.try_send(.RunModPackAudit { plan })
             }
 
+            dispatch_tiny(mut state, tiny_sink, tiny_cancel, local_app_data, std.sys.Clock.now())
             if state.browse_folder_requested {
                 state.browse_folder_requested = false
                 let init_dir = state.steam.ark_dir.clone() ?? ""
@@ -1632,6 +1554,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
         }
         std.sync.Channel.close<WorkerCmd>(cmd_ch)
+        tiny_cancel.store(true, std.sync.Ordering.Relaxed)
+        std.sync.Channel.close<TinyCmd>(tiny_ch)
+        let _ = std.tasks.Task.join_ok(move tiny_worker)
         let dropped: Vec<ui.inbox.Completed> = []
         let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
             t.close_endpoint(ep, mut dropped)
@@ -1708,8 +1633,8 @@ pub fn main() -> u8 {
         if find_flag_value(args, "--screenshot-all") is .Some(dir) {
             return render_all_pages(dir, has_flag(args, "--offline"))
         }
-        if has_flag(args, "--verify-fixes") || has_flag(args, "--install-fixes") || has_flag(args, "--uninstall-fixes") {
-            return run_fixes_cli(args)
+        if has_flag(args, "--verify-fixes") || has_flag(args, "--install-fixes") || has_flag(args, "--uninstall-fixes") || is_tiny_cli(args) {
+            return run_install_cli(args)
         }
         if find_unknown_command(args) is .Some(word) {
             return run_unknown_command_cli(word)

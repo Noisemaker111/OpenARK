@@ -1,0 +1,217 @@
+namespace openark_ui
+
+// LZMA1 decoder for Steam's `VZa` depot chunks (`pkg/xz` only exposes LZMA2, whose 64 KiB packed
+// chunk limit cannot carry these). Follows the LZMA specification; callers verify the result's SHA-1.
+
+priv const LZ_IS_REP: u64 = 192
+priv const LZ_REP_G0: u64 = 204
+priv const LZ_REP_G1: u64 = 216
+priv const LZ_REP_G2: u64 = 228
+priv const LZ_REP0_LONG: u64 = 240
+priv const LZ_POS_SLOT: u64 = 432
+priv const LZ_SPEC_POS: u64 = 688
+priv const LZ_ALIGN: u64 = 816
+priv const LZ_LEN: u64 = 832
+priv const LZ_REP_LEN: u64 = 1346
+priv const LZ_LITERAL: u64 = 1860
+
+@derive(Copy)
+priv struct RangeState {
+    range: u32
+    code: u32
+    at: u64
+}
+
+@overflow(wrap)
+priv fn rc_shift(src: [u8], mut rc: RangeState) {
+    if rc.range >= 0x0100_0000u32 { return }
+    let next = if rc.at < src.len() { src[rc.at].to_u32() } else { 0u32 }
+    rc.at += 1
+    rc.range <<= 8u32
+    rc.code = (rc.code << 8u32) | next
+}
+
+@overflow(wrap)
+priv fn rc_decode(src: [u8], mut rc: RangeState, mut probs: Vec<u32>, idx: u64) -> u64 {
+    let prob = probs[idx]
+    let bound = (rc.range >> 11u32) * prob
+    let bit: u64 = 0
+    if rc.code < bound {
+        rc.range = bound
+        probs[idx] = prob + ((2048u32 - prob) >> 5u32)
+    } else {
+        rc.range -= bound
+        rc.code -= bound
+        probs[idx] = prob - (prob >> 5u32)
+        bit = 1
+    }
+    rc_shift(src, mut rc)
+    bit
+}
+
+priv fn rc_tree(src: [u8], mut rc: RangeState, mut probs: Vec<u32>, base: u64, bits: u64) -> u64 {
+    let m: u64 = 1
+    for _ in 0..bits {
+        m = (m << 1u64) | rc_decode(src, mut rc, mut probs, base + m)
+    }
+    m - (1u64 << bits)
+}
+
+priv fn rc_reverse_tree(src: [u8], mut rc: RangeState, mut probs: Vec<u32>, base: u64, bits: u64) -> u64 {
+    let m: u64 = 1
+    let out: u64 = 0
+    for i in 0..bits {
+        let bit = rc_decode(src, mut rc, mut probs, base + m)
+        m = (m << 1u64) | bit
+        out |= bit << i
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn rc_direct(src: [u8], mut rc: RangeState, bits: u64) -> u64 {
+    let out: u64 = 0
+    for _ in 0..bits {
+        rc.range >>= 1u32
+        let bit: u64 = 0
+        if rc.code >= rc.range {
+            rc.code -= rc.range
+            bit = 1
+        }
+        rc_shift(src, mut rc)
+        out = (out << 1u64) | bit
+    }
+    out
+}
+
+priv fn lz_length(src: [u8], mut rc: RangeState, mut probs: Vec<u32>, base: u64, pos_state: u64) -> u64 {
+    if rc_decode(src, mut rc, mut probs, base) == 0 {
+        return rc_tree(src, mut rc, mut probs, base + 2 + pos_state * 8, 3)
+    }
+    if rc_decode(src, mut rc, mut probs, base + 1) == 0 {
+        return 8 + rc_tree(src, mut rc, mut probs, base + 130 + pos_state * 8, 3)
+    }
+    16 + rc_tree(src, mut rc, mut probs, base + 258, 8)
+}
+
+priv fn lz_literal(src: [u8], mut rc: RangeState, mut probs: Vec<u32>, base: u64, match_byte: u64, matched: bool) -> u8 {
+    let symbol: u64 = 1
+    if matched {
+        let rest = match_byte
+        while symbol < 256 {
+            let match_bit = (rest >> 7u64) & 1u64
+            rest <<= 1u64
+            let bit = rc_decode(src, mut rc, mut probs, base + ((1 + match_bit) << 8u64) + symbol)
+            symbol = (symbol << 1u64) | bit
+            if match_bit != bit { break }
+        }
+    }
+    while symbol < 256 {
+        symbol = (symbol << 1u64) | rc_decode(src, mut rc, mut probs, base + symbol)
+    }
+    (symbol & 255u64).to_u8()
+}
+
+/// Decodes a raw LZMA1 stream of exactly `size` bytes. `props` is the lc/lp/pb byte.
+/// Returns `.None` when the stream is not well formed.
+@overflow(wrap)
+pub fn lzma1_decode(props: u8, src: [u8], size: u64) -> Option<Vec<u8>> {
+    let d = props.to_u64()
+    if d >= 225 || src.len() < 5 || src[0] != 0u8 { return .None }
+    let lc = d % 9
+    let lp = (d / 9) % 5
+    let pb = d / 45
+    if lc + lp > 4 { return .None }
+
+    let total = LZ_LITERAL + (0x300u64 << (lc + lp))
+    let probs: Vec<u32> = Vec.with_capacity(total)
+    for _ in 0..total { probs.push(1024u32) }
+    let rc = RangeState { range: 0xFFFF_FFFFu32, code: 0u32, at: 1u64 }
+    for _ in 0..4 {
+        rc.code = (rc.code << 8u32) | src[rc.at].to_u32()
+        rc.at += 1
+    }
+
+    let out: Vec<u8> = Vec.with_capacity(size)
+    let state: u64 = 0
+    let rep0: u64 = 0
+    let rep1: u64 = 0
+    let rep2: u64 = 0
+    let rep3: u64 = 0
+
+    while out.len() < size {
+        if rc.at > src.len() + 8 { return .None }
+        let done = out.len()
+        let pos_state = done & ((1u64 << pb) - 1)
+        if rc_decode(src, mut rc, mut probs, state * 16 + pos_state) == 0 {
+            let prev: u64 = if done == 0 { 0u64 } else { out[done - 1].to_u64() }
+            let context = ((done & ((1u64 << lp) - 1)) << lc) + (prev >> (8 - lc))
+            let base = LZ_LITERAL + 0x300u64 * context
+            let matched = state >= 7
+            if matched && rep0 >= done { return .None }
+            let match_byte: u64 = if matched { out[done - rep0 - 1].to_u64() } else { 0u64 }
+            out.push(lz_literal(src, mut rc, mut probs, base, match_byte, matched))
+            state = if state < 4 { 0u64 } else if state < 10 { state - 3 } else { state - 6 }
+            continue
+        }
+
+        let length: u64 = 0
+        if rc_decode(src, mut rc, mut probs, LZ_IS_REP + state) == 1 {
+            if done == 0 { return .None }
+            if rc_decode(src, mut rc, mut probs, LZ_REP_G0 + state) == 0 {
+                if rc_decode(src, mut rc, mut probs, LZ_REP0_LONG + state * 16 + pos_state) == 0 {
+                    if rep0 >= done { return .None }
+                    out.push(out[done - rep0 - 1])
+                    state = if state < 7 { 9u64 } else { 11u64 }
+                    continue
+                }
+            } else {
+                let distance: u64 = 0
+                if rc_decode(src, mut rc, mut probs, LZ_REP_G1 + state) == 0 {
+                    distance = rep1
+                } else {
+                    if rc_decode(src, mut rc, mut probs, LZ_REP_G2 + state) == 0 {
+                        distance = rep2
+                    } else {
+                        distance = rep3
+                        rep3 = rep2
+                    }
+                    rep2 = rep1
+                }
+                rep1 = rep0
+                rep0 = distance
+            }
+            length = lz_length(src, mut rc, mut probs, LZ_REP_LEN, pos_state)
+            state = if state < 7 { 8u64 } else { 11u64 }
+        } else {
+            rep3 = rep2
+            rep2 = rep1
+            rep1 = rep0
+            length = lz_length(src, mut rc, mut probs, LZ_LEN, pos_state)
+            state = if state < 7 { 7u64 } else { 10u64 }
+            let length_state = if length < 3 { length } else { 3u64 }
+            let slot = rc_tree(src, mut rc, mut probs, LZ_POS_SLOT + length_state * 64, 6)
+            if slot < 4 {
+                rep0 = slot
+            } else {
+                let direct = (slot >> 1u64) - 1
+                rep0 = (2u64 | (slot & 1u64)) << direct
+                if slot < 14 {
+                    rep0 += rc_reverse_tree(src, mut rc, mut probs, LZ_SPEC_POS + rep0 - slot, direct)
+                } else {
+                    rep0 += rc_direct(src, mut rc, direct - 4) << 4u64
+                    rep0 += rc_reverse_tree(src, mut rc, mut probs, LZ_ALIGN, 4)
+                }
+            }
+            // The end marker: valid only once every byte has been produced.
+            if rep0 == 0xFFFF_FFFFu64 { break }
+        }
+
+        length += 2
+        if rep0 >= done || length > size - done { return .None }
+        let from = done - rep0 - 1
+        for i in 0..length { out.push(out[from + i]) }
+    }
+    if out.len() != size { return .None }
+    .Some(out)
+}

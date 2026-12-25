@@ -683,6 +683,11 @@ pub fn execute_launch_plan(
         }
     }
     if tiny is .Some(args) {
+        // Tiny streams ARK's files with the player's own Steam sign-in.
+        if !win_process_running("steam.exe") {
+            let _ = win_shell_open_uri("steam://open/main")
+            return .Err("Opening Steam. Once you're signed in, press Join again.")
+        }
         if ark_dir is .Some(adir) {
             let win64 = "${adir}\\ShooterGame\\Binaries\\Win64"
             let exe = "${win64}\\ShooterGame.exe"

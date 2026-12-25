@@ -1,0 +1,663 @@
+namespace openark_ui
+
+// Tiny Install: ARK in its own small folder. The startup core (about 0.4 GB) comes from the
+// player's full install, or from Steam's CDN with their own depot key; `-arkstream` streams the
+// rest while playing. Same layout and records as the v0.1.20 app, which can read them.
+
+pub const TINY_FOLDER_NAME: str = "ARK (Stream)"
+pub const TINY_LAUNCHER: str = "Launch ARK (Stream).cmd"
+pub const TINY_RECEIPT: str = ".ark-patcher-stream.json"
+pub const TINY_CANCELLED: str = "Tiny Install cancelled."
+pub const TINY_FILE_LIST_MISSING: str = "Steam's file list for ARK is missing. In Steam open ARK > Properties > Installed Files > Verify, then try again."
+pub const TINY_NOT_UNLOCKED: str = "Steam hasn't unlocked ARK on this PC. In Steam, start installing ARK until the download begins, then try again."
+
+priv const TINY_MANIFEST_DIR: str = "OpenARK\\steam"
+priv const WIN64_REL: str = "ShooterGame/Binaries/Win64"
+priv const STAGED: str = "staged-payload"
+priv const HYDRATED: str = "hydrated-core"
+priv const GENERATED: str = "generated-config"
+
+@derive(Eq, Copy)
+pub enum TinyApp { Absent, Downloading, Paused, Installed }
+
+/// What Steam currently shows for ARK (read-only).
+pub struct TinySteam {
+    pub has_key: bool = false
+    pub gid: u64 = 0
+    pub app: TinyApp = .Absent
+    /// The full ARK folder Steam knows about, or "".
+    pub full_dir: str = ""
+    pub full_size: u64 = 0
+}
+
+/// The screen the Tiny walkthrough is on.
+@derive(Eq, Copy)
+pub enum TinyStep { Unlock, StopDownload, Download, FromFull, FreeSpace, Ready, Failed, NeedsVerify }
+
+/// Where the walkthrough starts: a key and file list already on this PC skip the Steam steps.
+pub fn tiny_first_step(s: TinySteam) -> TinyStep {
+    let unlocked = s.has_key && s.gid > 0
+    if s.app == .Installed { return if unlocked { .FromFull } else { .NeedsVerify } }
+    if unlocked { .Download } else { .Unlock }
+}
+
+/// The next step from what Steam shows now; `.None` = stay.
+pub fn tiny_advance(step: TinyStep, s: TinySteam) -> Option<TinyStep> {
+    if step == .Unlock && s.has_key && s.gid > 0 {
+        return match s.app {
+            .Downloading => .Some(.StopDownload)
+            .Paused => .Some(.StopDownload)
+            .Absent => .Some(.Download)
+            .Installed => .Some(.FromFull)
+        }
+    }
+    if step == .StopDownload {
+        if s.app == .Absent { return .Some(.Download) }
+        if s.app == .Installed { return .Some(.FromFull) }
+    }
+    if step == .FreeSpace && s.app == .Absent { return .Some(.Ready) }
+    .None
+}
+
+priv fn exists_at(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => [] }
+}
+
+priv fn file_len(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+}
+
+priv fn make_parent(path: str) -> bool needs { std.sys.Fs } {
+    let .Some(dir) = path_parent_dir(path) else { return true }
+    try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn parse_u64_or_zero(text: str) -> u64 {
+    try { std.num.parse_u64(text.trim())? } catch {
+        std.Malformed { .. } => 0u64
+        std.Overflow { .. } => 0u64
+    }
+}
+
+priv fn path_parts(path: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    for part in ascii_lower(path.replace("/", "\\")).split("\\") {
+        if !part.is_empty() { parts.push(part.clone()) }
+    }
+    parts
+}
+
+priv fn parts_prefix(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() > b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// Refuses anything but a dedicated folder that cannot touch a Steam library or a full ARK.
+pub fn validate_tiny_dir(dir: str, libraries: Vec<str>, full_dir: str) -> Result<str, str> needs { std.sys.Fs } {
+    let clean = dir.trim().replace("/", "\\")
+    while clean.len() > 3 && clean.ends_with("\\") { clean = clean[0..(clean.len() - 1)].clone() }
+    if clean.len() < 4 || clean.byte(1) != ':' || clean.byte(2) != '\\' {
+        return .Err("Pick a dedicated folder for Tiny Install, such as C:\\Games\\ARK (Stream).")
+    }
+    let parts = path_parts(clean)
+    for part in parts {
+        if part == "." || part == ".." || part.ends_with(".") { return .Err("Pick a plain folder path for Tiny Install.") }
+    }
+    if exists_at(clean) {
+        let is_dir = try { std.sys.Fs.stat(clean)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+        if !is_dir { return .Err("Tiny Install path is a file, not a folder: ${clean}") }
+    }
+    for lib in libraries {
+        for reserved in [lib.clone(), "${lib}\\steamapps", "${lib}\\steamapps\\common"] {
+            let r = path_parts(reserved)
+            if r.len() == parts.len() && parts_prefix(r, parts) {
+                return .Err("That is a Steam library folder. Pick a dedicated subfolder for Tiny Install.")
+            }
+        }
+    }
+    if !full_dir.is_empty() {
+        let full = path_parts(full_dir)
+        if parts_prefix(full, parts) || parts_prefix(parts, full) {
+            return .Err("Tiny Install needs its own folder; your full ARK is never changed.")
+        }
+    }
+    if !exists_at("${clean}\\${TINY_RECEIPT}") {
+        if exists_at("${clean}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe") {
+            return .Err("${clean} already holds a full ARK. Pick a separate folder for Tiny Install.")
+        }
+        for ent in list_dir("${clean}\\ShooterGame\\Content\\Paks") {
+            let low = ascii_lower(ent.name)
+            if low.ends_with(".pak") || low.ends_with(".ucas") || low.ends_with(".utoc") {
+                return .Err("${clean} already holds ARK game files. Pick a separate folder for Tiny Install.")
+            }
+        }
+    }
+    .Ok(clean)
+}
+
+/// Beside the full game when there is one, else an existing Tiny folder, else the Steam library.
+pub fn default_tiny_dir(steam_root: str, libraries: Vec<str>, full_dir: str) -> str needs { std.sys.Fs } {
+    if !full_dir.is_empty() && path_parent_dir(full_dir) is .Some(parent) {
+        return "${parent}\\${TINY_FOLDER_NAME}"
+    }
+    for lib in libraries {
+        let cand = "${lib}\\steamapps\\common\\${TINY_FOLDER_NAME}"
+        if exists_at("${cand}\\${TINY_RECEIPT}") { return cand }
+    }
+    "${steam_root}\\steamapps\\common\\${TINY_FOLDER_NAME}"
+}
+
+/// `(gid, modified)` of each `<depot>_<gid>.manifest` in `dir`.
+priv fn manifests_in(dir: str, depot: u64) -> Vec<(u64, i64)> needs { std.sys.Fs } {
+    let out: Vec<(u64, i64)> = []
+    let prefix = "${depot}_"
+    for ent in list_dir(dir) {
+        if !ent.name.starts_with(prefix) || !ent.name.ends_with(".manifest") { continue }
+        let gid = parse_u64_or_zero(ent.name[prefix.len()..(ent.name.len() - 9)].clone())
+        if gid == 0 { continue }
+        let at = try { std.sys.Fs.stat("${dir}\\${ent.name}")?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+        out.push((gid, at))
+    }
+    out
+}
+
+priv fn newest_manifest(dir: str, depot: u64) -> u64 needs { std.sys.Fs } {
+    let best: u64 = 0
+    let best_at: i64 = -1i64
+    for found in manifests_in(dir, depot) {
+        if found.1 > best_at {
+            best = found.0
+            best_at = found.1
+        }
+    }
+    best
+}
+
+pub fn observe_tiny_steam(steam_root: str, libraries: Vec<str>, tiny_dir: str) -> TinySteam needs { std.sys.Fs } {
+    let seen = TinySteam {}
+    seen.has_key = steam_depot_key(steam_root).is_some()
+    let installed_gid: u64 = 0
+    for lib in libraries {
+        let acf = "${lib}\\steamapps\\appmanifest_${ASE_APP_ID}.acf"
+        if !exists_at(acf) { continue }
+        // Steam may be mid-write: an unreadable record still counts as downloading.
+        seen.app = .Downloading
+        let .Some(raw) = fs_try_read_text(acf) else { break }
+        let doc = parse_vdf(raw)
+        let flags = parse_u64_or_zero(doc.get_str_2("AppState", "StateFlags") ?? "")
+        if flags == 4 { seen.app = .Installed } else if flags & 0x200u64 != 0 { seen.app = .Paused }
+        seen.full_size = parse_u64_or_zero(doc.get_str_2("AppState", "SizeOnDisk") ?? "")
+        if doc.get_str_2("AppState", "installdir") is .Some(name) && seen.app == .Installed {
+            let full = "${lib}\\steamapps\\common\\${name}"
+            if exists_at("${full}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe") { seen.full_dir = full }
+        }
+        let node: i64 = -1i64
+        let found = for key in ["AppState", "InstalledDepots", "${ASE_DEPOT_ID}", "manifest"] {
+            if doc.find_child(node, key) is .Some(next) { node = next } else { break false }
+        } else {
+            true
+        }
+        if found { installed_gid = parse_u64_or_zero(doc.nodes[node.to_u64()].str_val) }
+        break
+    }
+    let cache = "${steam_root}\\depotcache"
+    let ours = "${tiny_dir}\\${TINY_MANIFEST_DIR}"
+    let name = "${ASE_DEPOT_ID}_${installed_gid}.manifest"
+    if installed_gid > 0 && (exists_at("${cache}\\${name}") || exists_at("${ours}\\${name}")) {
+        seen.gid = installed_gid
+    } else {
+        seen.gid = newest_manifest(cache, ASE_DEPOT_ID)
+        if seen.gid == 0 { seen.gid = newest_manifest(ours, ASE_DEPOT_ID) }
+    }
+    seen
+}
+
+/// Saves Steam's cached file lists for ARK and its map DLCs into the Tiny folder: Steam deletes
+/// its own copies on uninstall. Returns how many were written.
+pub fn copy_tiny_manifests(steam_root: str, tiny_dir: str) -> Result<u64, str> needs { std.sys.Fs, WinHostSys } {
+    let cache = "${steam_root}\\depotcache"
+    let dest_dir = "${tiny_dir}\\${TINY_MANIFEST_DIR}"
+    let written: u64 = 0
+    for depot in [ASE_DEPOT_ID, 375354u64, 375357u64, 473851u64, 473857u64, 3537070u64] {
+        for found in manifests_in(cache, depot) {
+            let name = "${depot}_${found.0}.manifest"
+            let src = "${cache}\\${name}"
+            let dest = "${dest_dir}\\${name}"
+            let len = file_len(src)
+            if len == 0 || file_len(dest) == len { continue }
+            // Steam may still be writing it; the next look copies it.
+            let data = try { std.sys.Fs.read(src)? } catch { std.sys.IoError { .. } => continue }
+            if atomic_write_verified(dest, data.view_of(), .None) is .Err(e) { return .Err("Could not save Steam's file list: ${e}") }
+            written += 1
+        }
+    }
+    .Ok(written)
+}
+
+/// Everything one install needs; built by the app or `--tiny-install`.
+pub struct TinyRequest {
+    pub tiny_dir: str
+    pub steam_root: str
+    pub libraries: Vec<str>
+    pub full_dir: str
+    pub gid: u64
+    pub from_full: bool
+    pub local_app_data: Option<str>
+}
+
+@derive(Copy)
+pub struct TinyProgress {
+    pub done: u64
+    pub total: u64
+    pub setting_up: bool
+}
+
+priv struct TinyFile {
+    rel: str
+    sha256: str
+    bytes: u64
+    origin: str
+}
+
+priv fn record(mut files: Vec<TinyFile>, rel: str, move sha256: str, bytes: u64, origin: str) {
+    for i in 0..files.len() {
+        if ascii_lower(files[i].rel) == ascii_lower(rel) {
+            files[i] = TinyFile { rel: rel.clone(), sha256: sha256.clone(), bytes, origin: origin.clone() }
+            return
+        }
+    }
+    files.push(TinyFile { rel: rel.clone(), sha256, bytes, origin: origin.clone() })
+}
+
+priv fn win_path(dir: str, rel: str) -> str {
+    "${dir}\\${rel.replace("/", "\\")}"
+}
+
+priv fn put_bytes(dir: str, rel: str, data: [u8], origin: str, mut files: Vec<TinyFile>) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    match atomic_write_verified(win_path(dir, rel), data, .None) {
+        .Ok(sha) => {
+            record(mut files, rel, move sha, data.len(), origin)
+            .Ok(())
+        }
+        .Err(e) => .Err(e)
+    }
+}
+
+priv fn track_existing(dir: str, rel: str, origin: str, mut files: Vec<TinyFile>) -> Result<(), str> needs { std.sys.Fs } {
+    match sha256_file_hex(win_path(dir, rel)) {
+        .Ok(pair) => {
+            record(mut files, rel, pair.0.clone(), pair.1, origin)
+            .Ok(())
+        }
+        .Err(e) => .Err(e)
+    }
+}
+
+/// Deletes a private download folder this module created.
+priv fn remove_tree(dir: str) needs { std.sys.Fs, WinHostSys } {
+    for ent in list_dir(dir) {
+        let child = "${dir}\\${ent.name}"
+        if ent.kind is .Dir { remove_tree(child) } else { let _ = fs_try_remove(child) }
+    }
+    let _ = win_remove_empty_dir(dir)
+}
+
+/// False for folders that cannot hold core files, so a 300 GB install is not walked.
+priv fn may_hold_core(rel_dir: str) -> bool {
+    let low = ascii_lower(rel_dir)
+    if low == "shootergame" || low == "shootergame/content" { return true }
+    if low.starts_with("shootergame/content/") {
+        return is_tiny_core("${low}/x")
+    }
+    is_tiny_core("${low}/x") || low == "shootergame/binaries" || low == "shootergame/binaries/win64"
+}
+
+priv fn walk_core(root: str, rel: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let dir = if rel.is_empty() { root.clone() } else { win_path(root, rel) }
+    for ent in list_dir(dir) {
+        let child = if rel.is_empty() { ent.name.clone() } else { "${rel}/${ent.name}" }
+        if ent.kind is .Dir {
+            if may_hold_core(child) { walk_core(root, child, mut out) }
+        } else if ent.kind is .File && is_tiny_core(child) {
+            out.push(child)
+        }
+    }
+}
+
+priv fn hydrate_from_full(
+    req: TinyRequest,
+    mut files: Vec<TinyFile>,
+    cancel: std.sync.Atomic<bool>,
+    report: (TinyProgress) -> (),
+) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    let core: Vec<str> = []
+    walk_core(req.full_dir, "", mut core)
+    let total: u64 = 0
+    for rel in core { total += file_len(win_path(req.full_dir, rel)) }
+    let done: u64 = 0
+    for rel in core {
+        if cancel.load(std.sync.Ordering.Relaxed) { return .Err(TINY_CANCELLED) }
+        let dest = win_path(req.tiny_dir, rel)
+        let ok = make_parent(dest) && (try { std.sys.Fs.copy_file(win_path(req.full_dir, rel), dest)?; true } catch { std.sys.IoError { .. } => false })
+        if !ok { return .Err("Could not copy ${rel} into ${req.tiny_dir}. Check the free space on that drive.") }
+        if track_existing(req.tiny_dir, rel, HYDRATED, mut files) is .Err(e) { return .Err(e) }
+        done += file_len(dest)
+        report(TinyProgress { done, total, setting_up: false })
+    }
+    .Ok(())
+}
+
+priv fn steam_cell_id(steam_root: str) -> u64 needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text("${steam_root}\\config\\config.vdf") else { return 0 }
+    let doc = parse_vdf(raw)
+    let node: i64 = -1i64
+    for name in ["InstallConfigStore", "Software", "Valve", "Steam"] {
+        let .Some(next) = doc.find_child(node, name) else { return 0 }
+        node = next
+    }
+    for name in ["CellIDServerOverride", "CurrentCellID"] {
+        if doc.find_child(node, name) is .Some(found) {
+            let id = parse_u64_or_zero(doc.nodes[found.to_u64()].str_val)
+            if id > 0 { return id }
+        }
+    }
+    0
+}
+
+priv fn hydrate_from_steam(
+    req: TinyRequest,
+    mut files: Vec<TinyFile>,
+    staging: str,
+    cancel: std.sync.Atomic<bool>,
+    report: (TinyProgress) -> (),
+) -> Result<(), str> needs { std.tasks.Tasks, std.sys.Fs, WinHostSys } {
+    let .Some(key) = steam_depot_key(req.steam_root) else { return .Err(TINY_NOT_UNLOCKED) }
+    let list = "${req.tiny_dir}\\${TINY_MANIFEST_DIR}\\${ASE_DEPOT_ID}_${req.gid}.manifest"
+    let data = try { std.sys.Fs.read(list)? } catch { std.sys.IoError { .. } => return .Err(TINY_FILE_LIST_MISSING) }
+    let manifest = match parse_depot_manifest(data.view_of(), key.view_of()) {
+        .Ok(m) => move m
+        .Err(e) => return .Err(e)
+    }
+    if manifest.depot_id != ASE_DEPOT_ID || manifest.gid != req.gid {
+        return .Err("Steam's file list doesn't match ARK. Run Tiny Install again.")
+    }
+    let core: Vec<DepotFile> = []
+    for file in move manifest.files {
+        if !file.is_dir() && is_tiny_core(file.name) { core.push(move file) }
+    }
+    let names: Vec<str> = []
+    for file in core { names.push(file.name.clone()) }
+    let has_game = false
+    for name in names {
+        if ascii_lower(name) == "shootergame/binaries/win64/shootergame.exe" { has_game = true }
+    }
+    if !has_game { return .Err("Steam's file list for ARK has no game files.") }
+
+    let hosts = steam_cdn_hosts(steam_cell_id(req.steam_root))
+    let got = download_depot_files(core, key.view_of(), ASE_DEPOT_ID, hosts, staging, cancel, |done: u64, total: u64| {
+        report(TinyProgress { done, total, setting_up: false })
+    })
+    if got is .Err(e) { return .Err(e) }
+    report(TinyProgress { done: 0, total: 0, setting_up: true })
+    for name in names {
+        let .Some(rel) = safe_depot_rel(name) else { return .Err("Unsafe path in Steam's file list: ${name}") }
+        let dest = "${req.tiny_dir}\\${rel}"
+        if !make_parent(dest) || !win_move_replace("${staging}\\${rel}", dest) {
+            return .Err("Could not place ${name} in ${req.tiny_dir}. Close anything using that folder and try again.")
+        }
+        if track_existing(req.tiny_dir, name, HYDRATED, mut files) is .Err(e) { return .Err(e) }
+    }
+    .Ok(())
+}
+
+priv fn tiny_config_json(origin: str) -> str {
+    "{\n  \"game\": \"ase\",\n  \"install_mode\": \"separate\",\n  \"managed_by\": \"ark-patcher\",\n  \"origin_url\": ${std.json.encode(origin.clone())},\n  \"perf_hooks_enabled\": true,\n  \"product\": \"live-stream\",\n  \"ram_mb\": 512,\n  \"schema_version\": 1,\n  \"separate_install\": true,\n  \"symbols_file\": \"ark_symbols.bin\",\n  \"version\": \"${APP_VERSION}\",\n  \"virtual_container\": \"vfs-stream\"\n}\n"
+}
+
+priv fn tiny_launcher_cmd(origin: str) -> str {
+    let lines = [
+        "@echo off",
+        "setlocal",
+        "cd /d \"%~dp0\"",
+        "set \"WIN64=%~dp0ShooterGame\\Binaries\\Win64\"",
+        "if not exist \"%WIN64%\\d3d11.dll\" (",
+        "    echo The OpenARK loader is missing. Run Tiny Install again in OpenARK.",
+        "    pause",
+        "    exit /b 1",
+        ")",
+        "if not exist \"%WIN64%\\ark_symbols.bin\" (",
+        "    echo The OpenARK symbol table is missing. Run Tiny Install again in OpenARK.",
+        "    pause",
+        "    exit /b 1",
+        ")",
+        "\"%WIN64%\\ShooterGame.exe\" -NoBattlEye -arkstream=${origin} %*",
+    ]
+    let out = std.bytes.Bytes.new()
+    for line in lines {
+        out.push_str(line)
+        out.push_str("\r\n")
+    }
+    out.into_str_lossy()
+}
+
+priv fn tiny_manifest_json(origin: str, source: str, hydrated_files: u64, hydrated_bytes: u64) -> str {
+    let mode = if source.is_empty() { "runtime-only" } else { "local-steam-copy" }
+    "{\n  \"schema_version\": 1,\n  \"product\": \"live-stream\",\n  \"game\": \"ase\",\n  \"managed_by\": \"ark-patcher\",\n  \"version\": \"${APP_VERSION}\",\n  \"install_mode\": \"separate\",\n  \"hydration_mode\": \"${mode}\",\n  \"source_steam_untouched\": true,\n  \"origin_url\": ${std.json.encode(origin.clone())},\n  \"hydrated_core_files\": ${hydrated_files},\n  \"hydrated_core_bytes\": ${hydrated_bytes},\n  \"skipped_source_bytes\": 0,\n  \"virtual_containers\": [],\n  \"utoc_files\": [],\n  \"sidecar_files\": [],\n  \"runnable_ready\": true,\n  \"missing_items\": []\n}\n"
+}
+
+priv fn tiny_receipt_json(req: TinyRequest, origin: str, installed: u64, files: Vec<TinyFile>, hydrated_files: u64, hydrated_bytes: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\n  \"schema_version\": 1,\n  \"game\": \"ase\",\n  \"installed_unix_secs\": ${installed},\n  \"version\": \"${APP_VERSION}\",\n")
+    out.push_str("  \"stream_origin_url\": ${std.json.encode(origin.clone())},\n  \"stream_ram_mb\": 512,\n  \"launcher_rel_path\": ${std.json.encode(TINY_LAUNCHER.clone())},\n")
+    if req.from_full { out.push_str("  \"hydrated_from_steam_dir\": ${std.json.encode(req.full_dir.clone())},\n") }
+    out.push_str("  \"hydrated_core_files\": ${hydrated_files},\n  \"hydrated_core_bytes\": ${hydrated_bytes},\n  \"skipped_source_bytes\": 0,\n  \"runnable_ready\": true,\n  \"files\": {")
+    let first = true
+    for file in files {
+        let rel = file.rel.replace("\\", "/")
+        out.push_str(if first { "\n" } else { ",\n" })
+        first = false
+        out.push_str("    ${std.json.encode(ascii_lower(rel))}: {\"rel_path\": ${std.json.encode(rel.clone())}, \"sha256\": \"${file.sha256}\", \"bytes\": ${file.bytes}, \"origin\": \"${file.origin}\"}")
+    }
+    out.push_str("\n  }\n}\n")
+    out.into_str_lossy()
+}
+
+/// The signed loader, symbols and payload pair plus the loader's state. A newer payload the game
+/// already took is kept.
+priv fn stage_tiny_payload(tiny_dir: str, bundle: ClientBundle, download_dir: str, mut files: Vec<TinyFile>) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    let zip_path = "${download_dir}\\openark-bundle-v${bundle.code}.zip"
+    if download_verified_asset(bundle.url, zip_path, bundle.sha256, MAX_RELEASE_ASSET_BYTES, 60000u32) is .Err(e) {
+        return .Err(e)
+    }
+    let data = try { std.sys.Fs.read(zip_path)? } catch { std.sys.IoError { .. } => return .Err("Could not read ${zip_path}.") }
+    let _ = fs_try_remove(zip_path)
+    let payload = match bundle_files(data.view_of(), bundle.code) {
+        .Ok(f) => move f
+        .Err(e) => return .Err(e)
+    }
+    let win64 = win_path(tiny_dir, WIN64_REL)
+    let (highest, active) = read_loader_versions(win64)
+    for file in payload {
+        if highest > bundle.code && file.rel_path.starts_with("ark-payload/") { continue }
+        if put_bytes(tiny_dir, "${WIN64_REL}/${file.rel_path}", file.data.view_of(), STAGED, mut files) is .Err(e) { return .Err(e) }
+    }
+    if highest <= bundle.code {
+        let state = std.bytes.of_str(generate_loader_state_json(bundle.code, active))
+        if put_bytes(tiny_dir, "${WIN64_REL}/ark-payload/state.json", state.view_of(), GENERATED, mut files) is .Err(e) { return .Err(e) }
+    }
+    .Ok(())
+}
+
+/// What keeps the Tiny in `tiny_dir` from starting; `.None` = ready to play.
+pub fn readiness_gap(tiny_dir: str) -> Option<str> needs { std.sys.Fs } {
+    let win64 = win_path(tiny_dir, WIN64_REL)
+    for name in ["ShooterGame.exe", "d3d11.dll", "ark_symbols.bin"] {
+        if file_len("${win64}\\${name}") == 0 { return .Some(name.clone()) }
+    }
+    if exists_at("${win64}\\ShooterGame.pdb") { return .Some("an unexpected ShooterGame.pdb") }
+    for ent in list_dir("${tiny_dir}\\ShooterGame\\Content\\Paks") {
+        if ascii_lower(ent.name).ends_with(".pak") { return .Some("an unexpected .pak file") }
+    }
+    let (_, active) = read_loader_versions(win64)
+    if !payload_pair_matches("${win64}\\ark-payload\\payload-v${active}.dll", "${win64}\\ark-payload\\payload-v${active}.manifest.json") {
+        return .Some("the signed payload")
+    }
+    .None
+}
+
+priv fn copy_missing_tree(src: str, dst: str) -> Result<u64, str> needs { std.sys.Fs } {
+    let copied: u64 = 0
+    for ent in list_dir(src) {
+        let from = "${src}\\${ent.name}"
+        let to = "${dst}\\${ent.name}"
+        if ent.kind is .Dir {
+            match copy_missing_tree(from, to) {
+                .Ok(n) => { copied += n }
+                .Err(e) => return .Err(e)
+            }
+        } else if ent.kind is .File && !exists_at(to) {
+            let ok = make_parent(to) && (try { std.sys.Fs.copy_file(from, to)?; true } catch { std.sys.IoError { .. } => false })
+            if !ok { return .Err("Could not copy ${from} into the Tiny folder.") }
+            copied += 1
+        }
+    }
+    .Ok(copied)
+}
+
+/// Settings, keybinds, profiles and installed mods come along from a full install. Files already
+/// in the Tiny folder are kept.
+priv fn copy_player_data(full_dir: str, tiny_dir: str) -> Result<(), str> needs { std.sys.Fs } {
+    for sub in ["ShooterGame\\Saved\\Config", "ShooterGame\\Saved\\LocalProfiles"] {
+        if copy_missing_tree("${full_dir}\\${sub}", "${tiny_dir}\\${sub}") is .Err(e) { return .Err(e) }
+    }
+    let mods = "${full_dir}\\ShooterGame\\Content\\Mods"
+    let dest = "${tiny_dir}\\ShooterGame\\Content\\Mods"
+    for ent in list_dir(mods) {
+        if !(ent.kind is .File) || !ent.name.ends_with(".mod") || ent.name.len() < 5 { continue }
+        let id = ent.name[0..(ent.name.len() - 4)].clone()
+        if parse_u64_or_zero(id) == 0 || !exists_at("${mods}\\${id}\\mod.info") || exists_at("${dest}\\${ent.name}") { continue }
+        if copy_missing_tree("${mods}\\${id}", "${dest}\\${id}") is .Err(e) { return .Err(e) }
+        // The descriptor lands last, so a half-copied mod is not listed as installed.
+        let ok = try { std.sys.Fs.copy_file("${mods}\\${ent.name}", "${dest}\\${ent.name}")?; true } catch { std.sys.IoError { .. } => false }
+        if !ok { return .Err("Could not copy your mods into the Tiny folder.") }
+    }
+    .Ok(())
+}
+
+/// Records the Tiny folder and switches the player to it, in the files both app versions read.
+priv fn remember_tiny(local_app_data: str, tiny_dir: str) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    let dir = "${local_app_data}\\OpenARK"
+    let prefs = "${dir}\\launcher.json"
+    let skip_intro = true
+    if fs_try_read_text(prefs) is .Some(raw) {
+        let b = std.bytes.of_str(raw)
+        skip_intro = std.json.Cursor.new(b.view_of()).bool_or("skip_intro", true) catch { std.json.Bad { .. } => true }
+    }
+    let hint = std.bytes.of_str(std.json.encode(tiny_dir.clone()))
+    if atomic_write_verified("${dir}\\tiny-folder.json", hint.view_of(), .None) is .Err(e) { return .Err(e) }
+    let body = std.bytes.of_str("{\"tiny_install\":true,\"skip_intro\":${skip_intro}}")
+    if atomic_write_verified(prefs, body.view_of(), .None) is .Err(e) { return .Err(e) }
+    .Ok(())
+}
+
+priv fn build_tiny(
+    req: TinyRequest,
+    bundle: ClientBundle,
+    mut files: Vec<TinyFile>,
+    staging: str,
+    cancel: std.sync.Atomic<bool>,
+    report: (TinyProgress) -> (),
+) -> Result<(), str> needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock, WinHostSys } {
+    let download_dir = match req.local_app_data {
+        .Some(lad) => "${lad}\\OpenARK\\downloads"
+        .None => "${req.tiny_dir}\\OpenARK\\downloads"
+    }
+    let core = if req.from_full {
+        hydrate_from_full(req, mut files, cancel, report)
+    } else {
+        hydrate_from_steam(req, mut files, staging, cancel, report)
+    }
+    if core is .Err(e) { return .Err(e) }
+    let hydrated_files = files.len()
+    let hydrated_bytes: u64 = 0
+    for file in files { hydrated_bytes += file.bytes }
+    report(TinyProgress { done: 0, total: 0, setting_up: true })
+
+    if stage_tiny_payload(req.tiny_dir, bundle, download_dir, mut files) is .Err(e) { return .Err(e) }
+    let origin = "steam://depot/${ASE_DEPOT_ID}/${req.gid}"
+    for found in [ASE_DEPOT_ID, 375354u64, 375357u64, 473851u64, 473857u64, 3537070u64] {
+        for m in manifests_in("${req.tiny_dir}\\${TINY_MANIFEST_DIR}", found) {
+            if track_existing(req.tiny_dir, "OpenARK/steam/${found}_${m.0}.manifest", GENERATED, mut files) is .Err(e) { return .Err(e) }
+        }
+    }
+    let config = std.bytes.of_str(tiny_config_json(origin))
+    if put_bytes(req.tiny_dir, "${WIN64_REL}/ark-stream.json", config.view_of(), GENERATED, mut files) is .Err(e) { return .Err(e) }
+    let launcher = std.bytes.of_str(tiny_launcher_cmd(origin))
+    if put_bytes(req.tiny_dir, TINY_LAUNCHER, launcher.view_of(), GENERATED, mut files) is .Err(e) { return .Err(e) }
+    let source = if req.from_full { req.full_dir.clone() } else { "" }
+    let summary = std.bytes.of_str(tiny_manifest_json(origin, source, hydrated_files, hydrated_bytes))
+    if put_bytes(req.tiny_dir, "${WIN64_REL}/ark-stream-manifest.json", summary.view_of(), GENERATED, mut files) is .Err(e) { return .Err(e) }
+
+    if readiness_gap(req.tiny_dir) is .Some(gap) { return .Err("Tiny installation incomplete: ${gap}.") }
+    if req.from_full && copy_player_data(req.full_dir, req.tiny_dir) is .Err(e) { return .Err(e) }
+
+    let now = (std.time.wall_ns() / 1_000_000_000i64).to_u64()
+    let receipt = std.bytes.of_str(tiny_receipt_json(req, origin, now, files, hydrated_files, hydrated_bytes))
+    if atomic_write_verified("${req.tiny_dir}\\${TINY_RECEIPT}", receipt.view_of(), .None) is .Err(e) { return .Err(e) }
+    if req.local_app_data is .Some(lad) && remember_tiny(lad, req.tiny_dir) is .Err(e) { return .Err(e) }
+    .Ok(())
+}
+
+/// Removes what a failed first install placed. Steam's saved file lists stay for the next try.
+priv fn roll_back(tiny_dir: str, files: Vec<TinyFile>) needs { std.sys.Fs, WinHostSys } {
+    for file in files {
+        if file.rel.starts_with("OpenARK/") { continue }
+        let path = win_path(tiny_dir, file.rel)
+        let _ = fs_try_remove(path)
+        let at = path
+        while path_parent_dir(at) is .Some(parent) {
+            if parent.len() <= tiny_dir.len() || !win_remove_empty_dir(parent) { break }
+            at = parent
+        }
+    }
+}
+
+/// Installs or repairs a Tiny Install at `req.tiny_dir`.
+pub fn install_tiny(
+    req: TinyRequest,
+    cancel: std.sync.Atomic<bool>,
+    report: (TinyProgress) -> (),
+) -> Result<str, str> needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock, WinHostSys } {
+    if win_process_running("ShooterGame.exe") { return .Err("Close ARK before installing Tiny.") }
+    let dir = match validate_tiny_dir(req.tiny_dir, req.libraries, req.full_dir) {
+        .Ok(d) => d
+        .Err(e) => return .Err(e)
+    }
+    if dir != req.tiny_dir { return .Err("Pick a plain folder path for Tiny Install.") }
+    let fresh = !exists_at("${dir}\\${TINY_RECEIPT}")
+    if copy_tiny_manifests(req.steam_root, dir) is .Err(e) { return .Err(e) }
+    if !exists_at("${dir}\\${TINY_MANIFEST_DIR}\\${ASE_DEPOT_ID}_${req.gid}.manifest") { return .Err(TINY_FILE_LIST_MISSING) }
+    // Checked before the large download, so a missing release is reported at once.
+    let .Some(bundle) = fetch_client_bundle() else {
+        return .Err("Could not reach the OpenARK release feed. Check your connection and try again.")
+    }
+    let .Some(parent) = path_parent_dir(dir) else { return .Err("Pick a dedicated folder for Tiny Install.") }
+    let staging = "${parent}\\.openark-tiny-${std.time.wall_ns()}"
+    let files: Vec<TinyFile> = []
+    let result = build_tiny(req, bundle, mut files, staging, cancel, report)
+    remove_tree(staging)
+    match result {
+        .Ok(_) => .Ok("Tiny is installed in ${dir}.")
+        .Err(e) => {
+            if fresh { roll_back(dir, files) }
+            .Err(e)
+        }
+    }
+}

@@ -1,0 +1,270 @@
+namespace openark_ui
+
+// Downloading depot files from Steam's CDN, the way the Steam client does: each chunk is fetched,
+// decrypted with the player's depot key, decompressed and checked against its SHA-1 and Adler-32.
+
+priv const CDN_DIRECTORY: str = "https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/?cell_id="
+/// Chunks fetched per batch; progress is reported and Cancel honored between batches.
+priv const CHUNK_BATCH: u64 = 48
+
+pub fn parse_cdn_hosts(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    try {
+        let bytes = std.bytes.of_str(body)
+        let root = std.json.Cursor.new(bytes.view_of())
+        if root.opt_field("response")? is .Some(response) {
+            if response.opt_field("servers")? is .Some(list) {
+                let servers = list
+                loop {
+                    let .Some(server) = servers.next_elem()? else { break }
+                    let kind = server.str_or("type", "")?
+                    if kind != "CDN" && kind != "SteamCache" { continue }
+                    let https = server.str_or("https_support", "")?
+                    if https != "mandatory" && https != "optional" { continue }
+                    if server.u64_or("usetokenauth", 0u64)? == 1u64 { continue }
+                    let host = server.str_or("host", "")?
+                    if host.is_empty() || host.contains("/") || out.len() >= 8 { continue }
+                    out.push("https://${host}")
+                }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => return []
+    }
+    out
+}
+
+/// Content servers for the player's Steam download region, then Steam's public fallbacks.
+pub fn steam_cdn_hosts(cell_id: u64) -> Vec<str> needs { WinHostSys } {
+    let hosts: Vec<str> = []
+    let url = "${CDN_DIRECTORY}${cell_id}"
+    let reply = win_https_request(HttpRequest { method: "GET", url, headers: "", body: "", timeout_ms: 8000u32, max_bytes: 1048576u64 })
+    if reply is .Some(r) && r.status == 200u64 { hosts = parse_cdn_hosts(r.body) }
+    hosts.push("https://fastly.cdn.steampipe.steamcontent.com")
+    hosts.push("https://google2.cdn.steampipe.steamcontent.com")
+    hosts
+}
+
+priv fn adler32_zero_seed(data: [u8]) -> u64 {
+    let a: u64 = 0
+    let b: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let stop = std.num.min<u64>(data.len(), at + 4096)
+        while at < stop {
+            a += data[at].to_u64()
+            b += a
+            at += 1
+        }
+        a %= 65521u64
+        b %= 65521u64
+    }
+    (b << 16u64) | a
+}
+
+priv fn le_at(data: [u8], at: u64, width: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..width { out |= data[at + i].to_u64() << (8 * i) }
+    out
+}
+
+priv fn copy_bytes(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    for b in data { out.push(b) }
+    out
+}
+
+/// Unpacks one decrypted chunk: Steam uses zstd (`VSZa`), LZMA (`VZa`) or a one-file zip.
+pub fn unpack_chunk(data: [u8], plain_len: u64) -> Result<Vec<u8>, str> {
+    let n = data.len()
+    if n >= 23 && data[0] == 'V' && data[1] == 'S' && data[2] == 'Z' && data[3] == 'a' {
+        let out = std.compress.zstd.decompress(data[8..(n - 15)], plain_len) catch {
+            err => return .Err("zstd: ${std.text.show(err)}")
+        }
+        return .Ok(out)
+    }
+    if n >= 22 && data[0] == 'V' && data[1] == 'Z' && data[2] == 'a' {
+        if data[n - 2] != 'z' || data[n - 1] != 'v' { return .Err("LZMA footer is missing") }
+        let size = le_at(data, n - 6, 4)
+        if size != plain_len { return .Err("LZMA size does not match") }
+        let .Some(out) = lzma1_decode(data[7], data[12..(n - 10)], size) else { return .Err("LZMA data is damaged") }
+        return .Ok(out)
+    }
+    if n >= 30 && data[0] == 'P' && data[1] == 'K' && data[2] == 3u8 && data[3] == 4u8 {
+        let method = le_at(data, 8, 2)
+        let packed = le_at(data, 18, 4)
+        let start = 30 + le_at(data, 26, 2) + le_at(data, 28, 2)
+        if start > n || packed > n - start { return .Err("zip entry is cut short") }
+        let body = data[start..(start + packed)]
+        if method == 0 { return .Ok(copy_bytes(body)) }
+        if method != 8 { return .Err("zip method ${method} is not supported") }
+        let out = std.compress.deflate.inflate_raw(body, plain_len) catch {
+            err => return .Err("zip: ${std.text.show(err)}")
+        }
+        return .Ok(out)
+    }
+    if n == plain_len { return .Ok(copy_bytes(data)) }
+    .Err("unknown packing")
+}
+
+pub struct ChunkJob {
+    pub sha: Vec<u8>
+    pub adler: u64
+    pub plain_len: u64
+    pub packed_len: u64
+    pub first_host: u64
+}
+
+/// Fetches, decrypts, unpacks and verifies one chunk, trying up to four hosts.
+pub fn fetch_depot_chunk(hosts: Vec<str>, key: [u8], depot: u64, job: ChunkJob) -> Result<Vec<u8>, str> needs { WinHostSys } {
+    let id = std.bytes.Bytes.with_capacity(40)
+    for b in job.sha {
+        id.push_byte(hex_digit(b >> 4u8))
+        id.push_byte(hex_digit(b & 15u8))
+    }
+    let name = id.into_str_lossy()
+    let last: str = "no download server answered"
+    for attempt in 0..std.num.min<u64>(4, hosts.len()) {
+        let url = "${hosts[(job.first_host + attempt) % hosts.len()]}/depot/${depot}/chunk/${name}"
+        let .Some(packed) = win_https_get_bytes(url, job.packed_len, 30000u32) else { continue }
+        if packed.len() != job.packed_len {
+            last = "a download server sent a short file"
+            continue
+        }
+        let .Some(clear) = steam_decrypt(key, packed.view_of()) else {
+            last = "Steam's key did not open the download"
+            continue
+        }
+        match unpack_chunk(clear.view_of(), job.plain_len) {
+            .Ok(plain) => {
+                if chunk_matches(plain.view_of(), job) { return .Ok(plain) }
+                last = "a downloaded piece was damaged"
+            }
+            .Err(why) => { last = "a downloaded piece could not be unpacked (${why})" }
+        }
+    }
+    .Err("Download from Steam failed: ${last}. Check your connection and try again.")
+}
+
+priv fn chunk_matches(plain: [u8], job: ChunkJob) -> bool {
+    if plain.len() != job.plain_len || adler32_zero_seed(plain) != job.adler { return false }
+    let sha = std.crypto.sha1(plain)
+    for i in 0..20u64 {
+        if sha[i] != job.sha[i] { return false }
+    }
+    true
+}
+
+priv fn hex_digit(v: u8) -> u8 {
+    if v < 10u8 { '0' + v } else { 'a' + v - 10u8 }
+}
+
+/// A manifest path as a safe relative Windows path (no root, drive or `..`).
+pub fn safe_depot_rel(name: str) -> Option<str> {
+    if name.is_empty() || name.starts_with("/") || name.contains("\\") || name.contains(":") { return .None }
+    for part in name.split("/") {
+        if part.is_empty() || part == "." || part == ".." { return .None }
+    }
+    .Some(name.replace("/", "\\"))
+}
+
+priv fn job_copy(job: ChunkJob) -> ChunkJob {
+    ChunkJob {
+        sha: copy_bytes(job.sha.view_of())
+        adler: job.adler
+        plain_len: job.plain_len
+        packed_len: job.packed_len
+        first_host: job.first_host
+    }
+}
+
+/// Downloads `files` of `depot` under `dest_root`. `report(done, total)` runs after each batch.
+pub fn download_depot_files(
+    files: Vec<DepotFile>,
+    key: [u8],
+    depot: u64,
+    hosts: Vec<str>,
+    dest_root: str,
+    cancel: std.sync.Atomic<bool>,
+    report: (u64, u64) -> (),
+) -> Result<u64, str> needs { std.tasks.Tasks, std.sys.Fs, WinHostSys } {
+    let total: u64 = 0
+    for f in files { total += f.size }
+    report(0u64, total)
+
+    // Every chunk in file order, each file's chunks in offset order, so files assemble by append.
+    let jobs: Vec<ChunkJob> = []
+    let owners: Vec<u64> = []
+    for fi in 0..files.len() {
+        let next: u64 = 0
+        let count = files[fi].chunks.len()
+        for _ in 0..count {
+            let found = for ci in 0..count {
+                if files[fi].chunks[ci].offset != next { continue }
+                jobs.push(ChunkJob {
+                    sha: copy_bytes(files[fi].chunks[ci].sha.view_of())
+                    adler: files[fi].chunks[ci].adler
+                    plain_len: files[fi].chunks[ci].plain_len
+                    packed_len: files[fi].chunks[ci].packed_len
+                    first_host: jobs.len()
+                })
+                owners.push(fi)
+                next += files[fi].chunks[ci].plain_len
+                break true
+            } else {
+                false
+            }
+            if !found { return .Err("Steam's file list for ARK is inconsistent (${files[fi].name}).") }
+        }
+        if next != files[fi].size { return .Err("Steam's file list for ARK is inconsistent (${files[fi].name}).") }
+    }
+
+    // Files with no chunks are just created.
+    for fi in 0..files.len() {
+        if files[fi].chunks.len() == 0 {
+            if write_depot_file(dest_root, files[fi].name, []) is .Err(e) { return .Err(e) }
+        }
+    }
+
+    let done: u64 = 0
+    let buffer = std.bytes.Bytes.new()
+    let job_at: u64 = 0
+    while job_at < jobs.len() {
+        if cancel.load(std.sync.Ordering.Relaxed) { return .Err(TINY_CANCELLED) }
+        let batch: Vec<ChunkJob> = []
+        for i in job_at..std.num.min<u64>(jobs.len(), job_at + CHUNK_BATCH) { batch.push(job_copy(jobs[i])) }
+        let results = std.tasks.par_map(batch, |job: ChunkJob| {
+            fetch_depot_chunk(hosts, key, depot, job)
+        })
+        for result in move results {
+            let plain = match move result {
+                .Ok(p) => move p
+                .Err(e) => return .Err(e)
+            }
+            buffer.push_bytes(plain.view_of())
+            done += plain.len()
+            let owner = owners[job_at]
+            job_at += 1
+            if job_at == jobs.len() || owners[job_at] != owner {
+                if write_depot_file(dest_root, files[owner].name, buffer.view_of()) is .Err(e) { return .Err(e) }
+                buffer.clear()
+            }
+        }
+        report(done, total)
+    }
+    .Ok(total)
+}
+
+priv fn write_depot_file(dest_root: str, name: str, data: [u8]) -> Result<(), str> needs { std.sys.Fs } {
+    let .Some(rel) = safe_depot_rel(name) else { return .Err("Unsafe path in Steam's file list: ${name}") }
+    let dest = "${dest_root}\\${rel}"
+    let ok = try {
+        if path_parent_dir(dest) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write(dest, copy_bytes(data))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !ok { return .Err("Could not save ${dest}. Check the free space on that drive.") }
+    .Ok(())
+}

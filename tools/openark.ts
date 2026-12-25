@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { cmdHandoff, handoffUsage } from "./openark-handoff";
 import { commandError, gitOut, humanSize, runCapture, runCaptureTimeout, wantsJson } from "./openark-shared";
 export { humanSize };
-import { cmdFastCheck, cmdPruneWorktrees, cmdRelease } from "./openark-ops";
+import { cmdFastCheck, cmdPruneWorktrees } from "./openark-ops";
 export * from "./openark-ops";
 import { cmdHygieneCheck, cmdMapsCheck, cmdOffsetLint, cmdStockDrift } from "./openark-hygiene";
 export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, checkHygiene } from "./openark-hygiene";
@@ -478,7 +478,6 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   env: { blurb: "local + compute + GPU (+ optional game host) environment facts, one call", usage: "openark env [--remote] [--json]" },
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
-  release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
   "maps-check": { blurb: "validate README capability-map, tools/have-map.json, and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
@@ -860,7 +859,6 @@ export function unknownCommandMessage(cmd: string): string {
 const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
-  release: ["--bump", "--rehearsal", "--dry-run"],
   "hygiene-check": ["--tighten", "--rules"],
   "maps-check": [],
   "offset-lint": [],
@@ -1005,7 +1003,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff" && cmd !== "pdb" && cmd !== "hook") {
@@ -1075,8 +1073,6 @@ export async function main(argv: string[]): Promise<number> {
       return cmdPruneWorktrees(rest);
     case "fast-check":
       return cmdFastCheck(rest);
-    case "release":
-      return cmdRelease(rest);
     case "hygiene-check":
       return cmdHygieneCheck(rest);
     case "maps-check":

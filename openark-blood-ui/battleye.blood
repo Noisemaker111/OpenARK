@@ -1,0 +1,67 @@
+namespace openark_ui
+
+// OpenARK starts ARK with BattlEye off, so a server that requires it will kick the player.
+// The player hears that before ARK starts, not after. Only the server's own A2S rule
+// (`SERVERUSESBATTLEYE_b`) says so; the public directory's "secured" flag is VAC.
+
+pub const BATTLEYE_NOTE: str = "Uses BattlEye. OpenARK starts ARK without it, so this server will likely kick you."
+
+priv fn start_join(mut s: AppState, idx: u64, move password: Option<str>) {
+    record_joined_server(mut s, idx)
+    s.join_count += 1
+    s.status_kind = 1
+    s.banner_is_error = false
+    s.pending_launch = .Some(PendingLaunch { server_idx: idx, password })
+}
+
+/// Every Steam join goes through here: BattlEye servers ask first.
+pub fn queue_join(mut s: AppState, idx: u64, move password: Option<str>) {
+    if idx >= s.servers.len() { return }
+    if s.servers[idx].battleye {
+        s.battleye_join = .Some(PendingLaunch { server_idx: idx, password })
+        s.status_kind = 0
+    } else {
+        start_join(mut s, idx, password)
+    }
+}
+
+pub fn answer_battleye(mut s: AppState, join: bool) {
+    let pending: Option<PendingLaunch> = std.mem.replace(mut s.battleye_join, .None)
+    if pending is .Some(req) && req.server_idx < s.servers.len() && join {
+        start_join(mut s, req.server_idx, req.password.clone())
+    } else if !join {
+        s.page = .Servers
+    }
+}
+
+pub fn draw_battleye_modal(s: AppState, mut v: ui.View<Msg>) {
+    let .Some(req) = s.battleye_join else { return }
+    let name = if req.server_idx < s.servers.len() { s.servers[req.server_idx].name.clone() } else { "" }
+    let next = if s.steam.ark_kind == "tiny" {
+        "A Tiny Install has no BattlEye, so pick a server that does not use it."
+    } else {
+        "To play here, uninstall OpenARK in Settings, then join from Steam."
+    }
+    let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x05080Au32, 0.86)) })
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_panel())
+        border: .Some(c_warn())
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.all(24.0)
+    })
+    v.col("be_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .BattlEyeJoin(false))
+        v.col("be_card", ui.Box { w: .Fixed(540.0), h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+            v.text("h", "THIS SERVER USES BATTLEYE", st_display(mut v, 22.0, c_warn()))
+            v.text("nm", trunc_label(name, 60), st_body(mut v, 13.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("a", "OpenARK starts ARK with BattlEye turned off. Servers that require it", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+            v.text("b", "usually kick players a moment after they connect.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+            v.text("c", next, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+            v.row("act", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                draw_outline_btn(mut v, "be_join", "Join anyway", .BattlEyeJoin(true))
+                draw_primary_btn(mut v, "be_pick", "Pick another server", .BattlEyeJoin(false))
+            }
+        }
+    }
+}

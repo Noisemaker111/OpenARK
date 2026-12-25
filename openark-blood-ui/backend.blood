@@ -50,6 +50,7 @@ pub enum BackendEvent {
     FolderSelected { path: str, steam: SteamDetection }
     UpdateStaged { tag: str, message: str }
     ModPackAuditReady(ModPackAuditSummary)
+    Tiny(TinyEvent)
 }
 
 /// One live-verified server entry in `LiveSnapshot` (used by `--status --json` and `--screenshot-all`).

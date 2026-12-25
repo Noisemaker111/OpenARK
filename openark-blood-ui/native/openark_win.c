@@ -22,6 +22,8 @@
 
 #include <windows.h>
 #include <winhttp.h>
+#include <bcrypt.h>
+#include <tlhelp32.h>
 #include <shellapi.h>
 #include <objbase.h>
 #include <shobjidl.h>
@@ -95,6 +97,26 @@ static bool is_allowed_http_url(const URL_COMPONENTS *uc, const wchar_t *host) {
     return false;
 }
 
+// Kept for the life of the process so keep-alive connections are reused across requests.
+static HINTERNET shared_session(void) {
+    static PVOID volatile cached = NULL;
+    HINTERNET have = (HINTERNET)InterlockedCompareExchangePointer(&cached, NULL, NULL);
+    if (have != NULL) {
+        return have;
+    }
+    HINTERNET made = WinHttpOpen(L"OpenARK-launcher/0.4", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0u);
+    if (made == NULL) {
+        return NULL;
+    }
+    have = (HINTERNET)InterlockedCompareExchangePointer(&cached, made, NULL);
+    if (have != NULL) {
+        WinHttpCloseHandle(made);
+        return have;
+    }
+    return made;
+}
+
 // Performs an HTTPS (or loopback http://127.0.0.1) request via Windows winhttp.dll.
 // Returns 0 on HTTP exchange completion (*out_status holds HTTP status code, *out_len holds bytes read),
 // or negative error code on invalid argument / network failure.
@@ -138,7 +160,6 @@ int32_t openark_win_https(
     uc.dwUrlPathLength = 2048u;
 
     int32_t rc = -3;
-    HINTERNET h_session = NULL;
     HINTERNET h_connect = NULL;
     HINTERNET h_req = NULL;
 
@@ -151,20 +172,11 @@ int32_t openark_win_https(
     }
     bool is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
 
-    h_session = WinHttpOpen(
-        L"OpenARK-launcher/0.4",
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-        WINHTTP_NO_PROXY_NAME,
-        WINHTTP_NO_PROXY_BYPASS,
-        0u
-    );
+    HINTERNET h_session = shared_session();
     if (h_session == NULL) {
         rc = -5;
         goto cleanup;
     }
-
-    int t = (timeout_ms == 0u) ? 5000 : (int)timeout_ms;
-    WinHttpSetTimeouts(h_session, t, t, t, t);
 
     h_connect = WinHttpConnect(h_session, host, uc.nPort, 0u);
     if (h_connect == NULL) {
@@ -172,6 +184,7 @@ int32_t openark_win_https(
         goto cleanup;
     }
 
+    int t = (timeout_ms == 0u) ? 5000 : (int)timeout_ms;
     DWORD flags = is_https ? WINHTTP_FLAG_SECURE : 0u;
     h_req = WinHttpOpenRequest(
         h_connect,
@@ -186,6 +199,8 @@ int32_t openark_win_https(
         rc = -7;
         goto cleanup;
     }
+
+    WinHttpSetTimeouts(h_req, t, t, t, t);
 
     if (w_headers != NULL && w_headers[0] != L'\0') {
         WinHttpAddRequestHeaders(h_req, w_headers, (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
@@ -248,7 +263,6 @@ int32_t openark_win_https(
 cleanup:
     if (h_req != NULL) { WinHttpCloseHandle(h_req); }
     if (h_connect != NULL) { WinHttpCloseHandle(h_connect); }
-    if (h_session != NULL) { WinHttpCloseHandle(h_session); }
     free(w_method);
     free(w_url);
     free(w_headers);
@@ -1291,5 +1305,77 @@ int32_t openark_win_run_capture(
     CloseHandle(h_read);
     CloseHandle(pi.hProcess);
     *out_len = (uint64_t)total;
+    return rc;
+}
+
+// 1 when a process with this image name is running, 0 when not, negative on failure.
+int32_t openark_win_process_running(const uint8_t *name_ptr, size_t name_len) {
+    wchar_t *name = utf8_to_wide(name_ptr, name_len);
+    if (name == NULL) {
+        return -1;
+    }
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0u);
+    if (snap == INVALID_HANDLE_VALUE) {
+        free(name);
+        return -2;
+    }
+    PROCESSENTRY32W entry;
+    memset(&entry, 0, sizeof(entry));
+    entry.dwSize = sizeof(entry);
+    int32_t found = 0;
+    for (BOOL ok = Process32FirstW(snap, &entry); ok; ok = Process32NextW(snap, &entry)) {
+        if (_wcsicmp(entry.szExeFile, name) == 0) {
+            found = 1;
+            break;
+        }
+    }
+    CloseHandle(snap);
+    free(name);
+    return found;
+}
+
+// AES-256 decryption for Steam depot data: CBC with PKCS7 when `iv_len` is 16, one raw ECB
+// block when `iv_len` is 0. Returns 0 and the plaintext length in *out_len, or a negative code.
+int32_t openark_win_aes256_decrypt(
+    const uint8_t *key_ptr, size_t key_len,
+    const uint8_t *iv_ptr, size_t iv_len,
+    const uint8_t *data_ptr, size_t data_len,
+    uint8_t *out_ptr, size_t out_cap,
+    uint64_t *out_len
+) {
+    if (key_ptr == NULL || key_len != 32u || data_ptr == NULL || out_ptr == NULL || out_len == NULL ||
+        data_len == 0u || data_len % 16u != 0u || out_cap < data_len || data_len > 0x7fffffffu ||
+        (iv_len != 0u && iv_len != 16u) || (iv_len == 0u && data_len != 16u)) {
+        return -1;
+    }
+    *out_len = 0u;
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_KEY_HANDLE key = NULL;
+    int32_t rc = -2;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, NULL, 0u) < 0) {
+        return rc;
+    }
+    PWSTR mode = (iv_len == 0u) ? BCRYPT_CHAIN_MODE_ECB : BCRYPT_CHAIN_MODE_CBC;
+    ULONG mode_bytes = (ULONG)((wcslen(mode) + 1u) * sizeof(wchar_t));
+    if (BCryptSetProperty(alg, BCRYPT_CHAINING_MODE, (PUCHAR)mode, mode_bytes, 0u) < 0 ||
+        BCryptGenerateSymmetricKey(alg, &key, NULL, 0u, (PUCHAR)key_ptr, 32u, 0u) < 0) {
+        goto done;
+    }
+    uint8_t iv[16];
+    if (iv_len == 16u) {
+        memcpy(iv, iv_ptr, 16u);
+    }
+    ULONG got = 0u;
+    if (BCryptDecrypt(key, (PUCHAR)data_ptr, (ULONG)data_len, NULL, (iv_len == 16u) ? iv : NULL,
+                      (ULONG)iv_len, out_ptr, (ULONG)out_cap, &got,
+                      (iv_len == 16u) ? BCRYPT_BLOCK_PADDING : 0u) < 0) {
+        rc = -3;
+        goto done;
+    }
+    *out_len = (uint64_t)got;
+    rc = 0;
+done:
+    if (key != NULL) { BCryptDestroyKey(key); }
+    BCryptCloseAlgorithmProvider(alg, 0u);
     return rc;
 }

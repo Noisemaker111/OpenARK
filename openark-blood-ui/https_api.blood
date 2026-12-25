@@ -124,7 +124,8 @@ pub fn parse_gamemonitoring_servers_json(body: str) -> Vec<PublicServerRecord> {
         let players = try { item.u64_or("numplayers", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
         let max_players = try { item.u64_or("maxplayers", 70u64)? } catch { std.json.Bad { .. } => 70u64 }
         let has_password = try { item.bool_or("private", false)? } catch { std.json.Bad { .. } => false }
-        let battleye = try { item.bool_or("secured", false)? } catch { std.json.Bad { .. } => false }
+        // `secured` here is VAC. BattlEye is read from the server's own A2S rules.
+        let battleye = false
         let country = json_opt_str_field(item, "country") ?? ""
 
         let is_pvp = match parse_opt_bool_flag(item, "pvp") {
