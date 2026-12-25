@@ -17,7 +17,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, 
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { refuseWhilePlaying } from "../tools/net.ts";
-import { ACCEPT, CONTENT, contentPrint, filesUnder, MAKING, type Pack, packDir, sha256, STORE } from "./score.ts";
+import { ACCEPT, CONTENT, filesUnder, MAKING, type Pack, packDir, sha256, STORE } from "./score.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
@@ -50,6 +50,8 @@ function cut(from: string, name: string, seconds: string): void {
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
+  // Which world it started from, when that is not the pack's first one.
+  if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
   console.log(`${name} is in the pack; sign it next`);
 }
 
@@ -87,8 +89,8 @@ async function sign(): Promise<void> {
   const PACK = join(STORE, "stripped");
   rmSync(PACK, { recursive: true, force: true });
   console.log(run([exe, "strip", MAKING, join(STORE, "names.txt"), PACK]).trim());
-  // A rule the real game breaks against itself is a broken rule.
-  console.log(run([exe, "check", "--pack", PACK]).trim());
+  // A rule the real game breaks against itself is a broken rule, and so is one a fake server passes (src/fakes.rs).
+  console.log(run([exe, "check", "--pack", PACK, "--content", CONTENT]).trim());
   const id = sha256(readFileSync(exe));
   mkdirSync(join(STORE, "bin"), { recursive: true });
   copyFileSync(exe, join(STORE, "bin", `${id}.exe`));
@@ -99,7 +101,7 @@ async function sign(): Promise<void> {
     files: Object.fromEntries(filesUnder(PACK).map((f) => [f, sha256(readFileSync(join(PACK, f)))])),
     scorer: id,
     linuxScorer: linuxId,
-    content: contentPrint(),
+    content: run([exe, "content", CONTENT]).trim(),
   };
   const kept = packDir(pack.files);
   if (!existsSync(kept)) {

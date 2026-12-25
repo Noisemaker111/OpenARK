@@ -711,7 +711,7 @@ struct DecoderState {
 #[derive(Default)]
 struct ItemLayouts {
     cooked: ark_package::item_cdo::ItemCdoCache,
-    decisions: HashMap<String, bool>,
+    decisions: HashMap<String, Option<bool>>,
     mods: HashMap<String, Option<std::path::PathBuf>>,
 }
 
@@ -729,17 +729,27 @@ impl ItemLayouts {
         }
         let leaf = package.rsplit('/').next()?;
         if class.strip_suffix("_C")? != leaf { return None; }
-        Some(*self.decisions.entry(path.to_owned()).or_insert_with(|| {
+        *self.decisions.entry(path.to_owned()).or_insert_with(|| {
             self.cooked.mod_roots.clear();
             if let Some((folder,_)) = package.strip_prefix("/Game/Mods/").and_then(|p| p.split_once('/'))
                 && let Some(Some(dir)) = self.mods.get(&folder.to_ascii_lowercase())
             {
                 self.cooked.mod_roots.push(dir.clone());
             }
-            self.cooked.exported_item_stats(package, class)
-                .unwrap_or_else(|| ark_package::item_cdo::heuristic_use_item_stats_for_class(class))
-        }))
+            let cooked = self.cooked.exported_item_stats(package, class);
+            // A score is never a guess: an item its own file does not settle stays unreadable.
+            if SCORING.get().is_some() { return cooked; }
+            Some(cooked.unwrap_or_else(|| ark_package::item_cdo::heuristic_use_item_stats_for_class(class)))
+        })
     }
+}
+
+static SCORING: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Every decoder made from here on reads item layouts from these game files and never guesses one, and names the files and map
+/// objects a message points at (`path` events).
+pub fn score_with(content: &Path) {
+    let _ = SCORING.set(content.to_path_buf());
 }
 
 /// Passive per-connection UE 4.5 decoder: turns copied wire datagrams (either direction) into
@@ -772,9 +782,10 @@ impl PassiveDecoder {
             recorded_rpcs: HashMap::new(),
             item_layouts: {
                 let mut layouts = ItemLayouts::default();
-                if let Some(root) = std::env::var_os("OPENARK_CONTENT_DIR").filter(|r| !r.is_empty()) {
-                    layouts.mods = ark_package::item_cdo::ItemCdoCache::recording_roots(std::path::Path::new(&root));
-                    layouts.cooked.content_roots.push(root.into());
+                let named = std::env::var_os("OPENARK_CONTENT_DIR").filter(|r| !r.is_empty()).map(std::path::PathBuf::from);
+                if let Some(root) = SCORING.get().cloned().or(named) {
+                    layouts.mods = ark_package::item_cdo::ItemCdoCache::recording_roots(&root);
+                    layouts.cooked.content_roots.push(root);
                 }
                 layouts
             },
@@ -1152,10 +1163,15 @@ impl PassiveDecoder {
             };
             if dir == WireDir::S2C {
                 for guid in exports {
-                    if let Some(path) = cache.full_path(guid)
-                        && let Some(stats) = self.item_layouts.hint(&path)
-                    {
+                    let Some(path) = cache.full_path(guid) else { continue };
+                    if let Some(stats) = self.item_layouts.hint(&path) {
                         pm.set_item_stats_hint(guid, stats);
+                    }
+                    if SCORING.get().is_some() {
+                        let mut ev = WireEvent::new(t_ms, dir, "path");
+                        ev.guid = Some(guid.0);
+                        ev.name = Some(path);
+                        events.push(ev);
                     }
                 }
             }

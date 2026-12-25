@@ -45,11 +45,6 @@ export const MAKING = join(STORE, "making");
 /** Each signed pack keeps its own folder, so a checkout from before a new recording still scores with the pack it was signed with. */
 export const packDir = (files: Pack["files"]): string => join(STORE, "packs", sha256(JSON.stringify(Object.entries(files).sort())).slice(0, 16));
 
-/** The game files the server reads, by name and size: hashing their 2 GB would take longer than the replay. */
-export function contentPrint(): string {
-  return sha256(filesUnder(CONTENT).map((f) => `${f} ${statSync(join(CONTENT, f)).size}`).join("\n"));
-}
-
 function run(cmd: string[], cwd = ROOT, env: Record<string, string> = {}): string {
   const r = Bun.spawnSync(cmd, { cwd, env: { ...process.env, ...env }, stderr: "pipe", windowsHide: true });
   if (r.exitCode !== 0) throw new Error(`${cmd.slice(0, 4).join(" ")} failed:\n${`${r.stdout}${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`);
@@ -119,7 +114,7 @@ function score(server: string, key: string, pack: Pack): Score {
   // A score belongs to one build and one pack, so it is the same every time and kept.
   const kept = join(STORE, "scores", `${key}-${sha256(JSON.stringify(pack)).slice(0, 12)}.json`);
   if (!existsSync(kept)) {
-    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", server, "--content", CONTENT, "--out", `${kept}.new`]);
+    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", server, "--content", CONTENT, "--content-hash", pack.content, "--out", `${kept}.new`]);
     renameSync(`${kept}.new`, kept);
   }
   return JSON.parse(readFileSync(kept, "utf8")) as Score;
@@ -134,7 +129,7 @@ function checkPack(pack: Pack): void {
   if (wrong.length) throw new Error(`REFUSED: the recordings are not the ones the recorder signed: ${wrong.join(", ")}`);
   const exe = join(STORE, "bin", `${scorerOf(pack)}${EXE}`);
   if (!existsSync(exe) || sha256(readFileSync(exe)) !== scorerOf(pack)) throw new Error("REFUSED: the scorer is not the one the recorder signed");
-  if (contentPrint() !== pack.content) throw new Error(`REFUSED: the game files in ${CONTENT} are not the ones the recorder signed`);
+  // The scorer itself hashes every byte of the game files while it plays (`--content-hash`).
 }
 
 async function main(args: string[]): Promise<number> {

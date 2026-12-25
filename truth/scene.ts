@@ -6,6 +6,10 @@
 //   bun truth/record.ts stock play [<step>...]   plays these steps (rig.ts drive's), or truth/scenes/<name>.txt with none given
 //   bun truth/record.ts stock close              keeps the recording and removes the clone (also after a failure)
 //   bun truth/record.ts stock quit               closes the game after the last scene
+//   bun truth/record.ts stock keep <world>       saves the open clone as another world to start scenes from
+//
+// A scene starts from the pack's world, or from worlds/<w> when its script says `# world: <w>`. Only a scene called prepare-<w>
+// may use `cheat:<command>`, with a password its clone alone has; it is for making a world, never for a recording.
 //
 // Each one refuses while Jon has a game open.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,7 +34,7 @@ const OWNER = "recorder";
 const OPEN = join(STORE, "raw", "open.json");
 const SAVED = "/srv/ark/server/ShooterGame/Saved";
 
-type Scene = { name: string; testmap: string; dir: string; game: number; asked?: boolean; hashes: Parameters<typeof bootVerdict>[2]; joined?: boolean };
+type Scene = { name: string; world?: string; testmap: string; dir: string; game: number; asked?: boolean; hashes: Parameters<typeof bootVerdict>[2]; joined?: boolean };
 
 const now = (): Scene => {
   if (!existsSync(OPEN)) throw new Error("no scene is open: bun truth/record.ts stock open <name>");
@@ -69,7 +73,9 @@ async function libs(): Promise<Libs> {
 async function open(name: string): Promise<void> {
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`${name}: a scene name in lower case`);
   if (existsSync(OPEN)) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
-  const world = join(MAKING, "world");
+  const script = join(import.meta.dir, "scenes", `${name}.txt`);
+  const from = existsSync(script) ? /^# world: ([a-z0-9-]+)$/m.exec(readFileSync(script, "utf8").replaceAll("\r", ""))?.[1] : undefined;
+  const world = from ? join(MAKING, "worlds", from) : join(MAKING, "world");
   const identity = goldbergSteamId(slotPaths(SLOT).dir);
   const player = filesUnder(world).find((f) => f.endsWith(".arkprofile"));
   if (!identity || !player || basename(player, ".arkprofile") !== identity) throw new Error(`${SLOT} is not the survivor of the pack's world`);
@@ -80,8 +86,9 @@ async function open(name: string): Promise<void> {
   const saved = `${SAVED}/TestMap_${testmap}`;
   await box(`umask 077; test ! -e /srv/ark/testmaps/${testmap} && mkdir ${saved}`);
   // From here `close` has something to remove.
-  const scene: Scene = { name, testmap, dir, game: 0, hashes: build.hashes };
+  const scene: Scene = { name, testmap, dir, game: 0, hashes: build.hashes, ...(from ? { world: from } : {}) };
   keep(scene);
+  if (from) writeFileSync(join(dir, "world.txt"), `${from}\n`);
   for (const [from, to] of [["TheIsland.ark", "TheIsland.ark"], [player, player]] as const) {
     const bytes = readFileSync(join(world, from));
     const r = await sshRun(`umask 077; cat > ${saved}/${to} && sha256sum ${saved}/${to}`, { input: bytes, capture: true });
@@ -164,6 +171,7 @@ function spelled(step: string): string[] {
   if (verb === "walk") return [`look:${a}:0`, "key:LeftShift:press", "key:W:press", `sleep:${b}`, "key:W:release", "key:LeftShift:release"];
   // The first click fixes the spot and the second the rotation; a piece with no rotation to choose is placed by the first.
   if (verb === "build") return [`hotbar-assign:item=${a},slot=9`, "sleep:500", "hotbar:9", "sleep:1700", ...click, "sleep:700", ...click, "sleep:900"];
+  if (verb === "cheat") return [`console:cheat ${step.slice(6)}`];
   return [step];
 }
 
@@ -174,6 +182,11 @@ async function play(given: string[]): Promise<void> {
   const script = join(import.meta.dir, "scenes", `${s.name}.txt`);
   const lines = given.length ? given : readFileSync(script, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   const steps = lines.flatMap(spelled);
+  if (steps.some((l) => l.startsWith("console:"))) {
+    if (!s.name.startsWith("prepare-")) throw new Error("only a prepare-<world> scene may cheat");
+    const own = (await box(`sed -n 's/^ServerAdminPassword=//p' ${SAVED}/TestMap_${s.testmap}/Config/LinuxServer/GameUserSettings.ini`)).trim();
+    rig(["openark", "game", "console", `enablecheats ${own}`, "--timeout", "90"]);
+  }
   let checked = performance.now();
   for (const step of steps) {
     if (performance.now() - checked > 10_000) {
@@ -192,6 +205,26 @@ async function play(given: string[]): Promise<void> {
     }
     if (["tree", "state", "ui"].includes(step) ? await drive([step, "--json"], pid) : await drive(["act", step], pid)) throw new Error(`stopped at: ${step}`);
   }
+}
+
+/** Saves the clone's world and survivor as `worlds/<name>` in the pack being made. */
+async function keepWorld(name: string): Promise<void> {
+  const s = now();
+  if (!s.name.startsWith("prepare-") || !s.joined) throw new Error("only a joined prepare-<world> scene makes a world");
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`${name}: a world name in lower case`);
+  const saved = `${SAVED}/TestMap_${s.testmap}`;
+  const before = (await box(`stat -c %Y ${saved}/TheIsland.ark`)).trim();
+  await play(["cheat:saveworld"]);
+  // The save is written beside the old one and moved over it, so a new time means a whole file.
+  await box(`for i in $(seq 60); do [ "$(stat -c %Y ${saved}/TheIsland.ark)" != "${before}" ] && exit 0; sleep 1; done; echo no save; exit 1`);
+  const to = join(MAKING, "worlds", name);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  for (const f of ["TheIsland.ark", `${goldbergSteamId(slotPaths(SLOT).dir)}.arkprofile`]) {
+    await sshPullFile(`${saved}/${f}`, join(to, f));
+    if (!(await box(`sha256sum ${saved}/${f}`)).startsWith(sha256(readFileSync(join(to, f))))) throw new Error(`${f} did not arrive whole`);
+  }
+  console.log(`kept ${to}`);
 }
 
 /** Never throws before the clone and the game are gone. */
@@ -241,6 +274,7 @@ function quit(): void {
 export async function stock([verb, ...rest]: string[]): Promise<void> {
   if (verb === "close" && !rest.length) return close();
   if (verb === "quit" && !rest.length) return quit();
+  if (verb === "keep" && rest.length === 1) return keepWorld(rest[0]!);
   const go = verb === "open" && rest.length === 1 ? () => open(rest[0]!) : verb === "join" && !rest.length ? join_ : verb === "play" ? () => play(rest) : null;
   if (!go || rest.some((a) => a.startsWith("-"))) throw new Error("usage: bun truth/record.ts stock open <name> | join | play [<step>...] | close | quit");
   refuseWhilePlaying();

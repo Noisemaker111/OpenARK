@@ -1,17 +1,21 @@
 //! Replays every recorded stock session into one server build and counts the recorded features it matches.
 //!
-//! A pack is `world/` (the save every session started from) and `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
+//! A pack is `world/` (the save a session started from, or the `worlds/<w>/` its `world.txt` names) and
+//! `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
 //! packets of the real game on the real server. The truth is decoded from those packets on every run; nothing is precomputed.
+mod fakes;
 mod features;
 mod strip;
-use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout};
+use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout, score_with};
 use features::{Feature, Session, score};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--out <result.json>] [--why <text>]
-openark-server-truth check --pack <dir>    the recorder's: stock scored against itself must match everything
+const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--content-hash <hash>] [--out <result.json>] [--why <text>]
+openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock against itself must match everything, and no fake server may
+openark-server-truth content <dir>    one hash over every byte of the game files
 openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every message of a recording, one a line
 openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail
 openark-server-truth strip <pack> <names.txt> <out>    the recorder's: the same pack with every listed name and address replaced";
@@ -22,7 +26,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.first().map(String::as_str) {
         Some("score") => run(&args[1..]),
-        Some("check") if args.len() == 3 => check(Path::new(&args[2])),
+        Some("check") if args.len() == 5 => check(Path::new(&args[2]), Path::new(&args[4])),
+        Some("content") if args.len() == 2 => content_hash(Path::new(&args[1])).map(|h| println!("{h}")),
         Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
         Some("strip") if args.len() == 4 => strip::strip(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3])),
@@ -44,7 +49,18 @@ fn run(args: &[String]) -> Res<()> {
     let (pack, server, content) = (PathBuf::from(need("--pack")?), need("--server")?, need("--content")?);
     let t0 = Instant::now();
     let names = names(&pack)?;
-    let sessions = play(&pack, &names, &server, &content)?;
+    score_with(&Path::new(&content).join("ShooterGame/Content"));
+    // Every byte of the game files is checked while the server starts and plays.
+    let sessions = std::thread::scope(|s| {
+        let hash = flag("--content-hash").map(|want| (want, s.spawn(|| content_hash(Path::new(&content)))));
+        let sessions = play(&pack, &names, &server, &content);
+        if let Some((want, hash)) = hash
+            && hash.join().map_err(|_| "hashing crashed")?? != want
+        {
+            return Err(format!("REFUSED: the game files in {content} are not the ones the recorder signed"));
+        }
+        sessions
+    })?;
     let result = score(&sessions);
     let matched = result.iter().filter(|f| f.why.is_none()).count();
     if let Some(text) = flag("--why") {
@@ -72,17 +88,48 @@ fn names(pack: &Path) -> Res<Vec<String>> {
     if names.is_empty() { Err("the pack holds no sessions".into()) } else { Ok(names) }
 }
 
-/// A rule the real game itself breaks is a broken rule.
-fn check(pack: &Path) -> Res<()> {
+/// Path and contents of every file, whatever order they are found in.
+fn content_hash(dir: &Path) -> Res<String> {
+    let mut todo = vec![dir.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(d) = todo.pop() {
+        for f in std::fs::read_dir(&d).map_err(|e| format!("{}: {e}", d.display()))? {
+            let f = f.map_err(|e| e.to_string())?;
+            if f.file_type().map_err(|e| e.to_string())?.is_dir() { todo.push(f.path()) } else { files.push(f.path()) }
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let some = || -> Res<Vec<String>> {
+        let mut out = Vec::new();
+        while let Some(f) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let name = f.strip_prefix(dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+            let bytes = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
+            out.push(format!("{name} {:x}", Sha256::digest(&bytes)));
+        }
+        Ok(out)
+    };
+    let mut all = std::thread::scope(|s| {
+        let runs: Vec<_> = (0..std::thread::available_parallelism().map_or(4, |n| n.get())).map(|_| s.spawn(some)).collect();
+        runs.into_iter().map(|r| r.join().map_err(|_| "hashing crashed".to_string())?).collect::<Res<Vec<_>>>()
+    })?.concat();
+    all.sort();
+    Ok(format!("{:x}", Sha256::digest(all.join("\n").as_bytes())))
+}
+
+/// A rule the real game itself breaks is a broken rule, and so is one a fake server passes.
+fn check(pack: &Path, content: &Path) -> Res<()> {
+    score_with(&content.join("ShooterGame/Content"));
     let both = |n: String| -> Res<Session> {
         let stock = recorded(pack, &n)?;
         Ok(Session { name: n, ours: stock.clone(), stock, unsent: None, note: String::new() })
     };
-    let sessions: Vec<Session> = names(pack)?.into_iter().map(both).collect::<Res<_>>()?;
+    let mut sessions: Vec<Session> = names(pack)?.into_iter().map(both).collect::<Res<_>>()?;
     let result = score(&sessions);
     let bad: Vec<String> = result.iter().filter_map(|f| f.why.as_ref().map(|w| format!("{}: {w}", f.name))).collect();
     println!("stock against itself: {} of {} recorded features match", result.len() - bad.len(), result.len());
-    if bad.is_empty() { Ok(()) } else { Err(bad.join("\n")) }
+    if !bad.is_empty() { return Err(bad.join("\n")); }
+    let passed = fakes::pass(&mut sessions);
+    if passed.is_empty() { Ok(()) } else { Err(passed.join("\n")) }
 }
 
 fn json(matched: usize, result: &[Feature]) -> String {
@@ -98,11 +145,11 @@ fn json(matched: usize, result: &[Feature]) -> String {
 }
 
 /// A copy of the world, and of the survivors for each session to save over.
-fn stage(pack: &Path, work: &Path, sessions: usize) -> std::io::Result<std::fs::File> {
+fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Result<std::fs::File> {
     let _ = std::fs::remove_dir_all(work);
     std::fs::create_dir_all(work.join("cluster"))?;
     std::fs::create_dir_all(work.join("save"))?;
-    for f in std::fs::read_dir(pack.join("world"))? {
+    for f in std::fs::read_dir(world)? {
         let f = f?;
         std::fs::copy(f.path(), work.join("save").join(f.file_name()))?;
         if f.path().extension().is_some_and(|e| e == "ark") {
@@ -123,10 +170,31 @@ fn stage(pack: &Path, work: &Path, sessions: usize) -> std::io::Result<std::fs::
     std::fs::File::create(work.join("server.log"))
 }
 
-/// Every recorded session at once, each in its own copy of the world the recording started from.
+/// Where a session started: the pack's world, or the one it names.
+fn world_of(pack: &Path, name: &str) -> Res<PathBuf> {
+    let named = pack.join("sessions").join(name).join("world.txt");
+    if !named.exists() { return Ok(pack.join("world")); }
+    Ok(pack.join("worlds").join(read(&named)?.trim()))
+}
+
+/// Every recorded session at once, with one server for each world they started from.
 fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
-    let work = std::env::temp_dir().join(format!("openark-truth-{}", std::process::id()));
-    let log = stage(pack, &work, names.len()).map_err(|e| format!("{}: {e}", work.display()))?;
+    let mut worlds = std::collections::BTreeMap::<PathBuf, Vec<String>>::new();
+    for n in names {
+        worlds.entry(world_of(pack, n)?).or_default().push(n.clone());
+    }
+    let mut all: Vec<Session> = std::thread::scope(|s| {
+        let runs: Vec<_> = worlds.iter().enumerate().map(|(k, (world, names))| s.spawn(move || play_in(pack, world, k, names, server, content))).collect();
+        runs.into_iter().map(|r| r.join().map_err(|_| "a world crashed".to_string())?).collect::<Res<Vec<_>>>()
+    })?.into_iter().flatten().collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(all)
+}
+
+/// The sessions that started from one world, each in its own copy of it.
+fn play_in(pack: &Path, world: &Path, k: usize, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
+    let work = std::env::temp_dir().join(format!("openark-truth-{}-{k}", std::process::id()));
+    let log = stage(pack, world, &work, names.len()).map_err(|e| format!("{}: {e}", work.display()))?;
     // The mods the recordings were made with, in their load order.
     let mods = read(&pack.join("mods.txt"))?;
     let mut c = Command::new(server);

@@ -1,0 +1,188 @@
+//! Fake servers made from stock's own packets. Each is wrong in one way a player would notice, and the score has to notice too:
+//! a pack is not signed while one of them gets away with it. One is right, and has to win everything.
+use crate::features::{Session, score};
+use ark_server_net::wire_proxy::{WireDir, WireEvent, WireValue};
+
+type Fake = fn(&[WireEvent]) -> Vec<WireEvent>;
+
+fn from_server(e: &WireEvent) -> bool {
+    e.dir == WireDir::S2C
+}
+
+fn is_call(e: &WireEvent) -> bool {
+    from_server(e) && e.kind == "rpc"
+}
+
+fn is(e: &WireEvent, name: &str) -> bool {
+    e.name.as_deref() == Some(name)
+}
+
+/// Where the join is over.
+fn playing(events: &[WireEvent]) -> usize {
+    events.iter().position(|e| e.dir == WireDir::C2S && is(e, "ServerRequestActorItems")).unwrap_or(events.len() / 2)
+}
+
+fn silent(events: &[WireEvent]) -> Vec<WireEvent> {
+    events.iter().filter(|e| !from_server(e)).cloned().collect()
+}
+
+/// Lets the player in and accepts every move, and says nothing else.
+fn accepts_only(events: &[WireEvent]) -> Vec<WireEvent> {
+    let pawn = events.iter().find(|e| is_call(e) && is(e, "ClientAckGoodMove")).and_then(|e| e.actor_guid.or(e.guid));
+    let body = |e: &WireEvent| matches!(e.kind.as_str(), "spawn" | "subobject") && (e.guid == pawn || e.actor_guid == pawn);
+    events.iter().filter(|e| !from_server(e) || e.kind == "control" || is(e, "ClientAckGoodMove") || body(e)).cloned().collect()
+}
+
+/// Stock, with 500 copies of something it shows put somewhere else.
+fn crowd(events: &[WireEvent], like: fn(&str) -> bool) -> Vec<WireEvent> {
+    let model = events.iter().rfind(|e| from_server(e) && e.kind == "spawn" && e.class.as_deref().is_some_and(like) && e.detail.is_some());
+    let Some(model) = model else { return Vec::new() };
+    let mut all = events.to_vec();
+    for n in 0..500_u32 {
+        let mut e = model.clone();
+        e.guid = Some(4_000_000 + n);
+        e.detail = Some(format!("loc=[{},2000,0]", 1000 + n * 7));
+        e.props.clear();
+        all.push(e);
+    }
+    all
+}
+
+fn creatures(events: &[WireEvent]) -> Vec<WireEvent> {
+    crowd(events, |c| c.contains("Character_BP"))
+}
+
+fn structures(events: &[WireEvent]) -> Vec<WireEvent> {
+    crowd(events, |c| !["Character_BP", "Controller", "State", "Weap", "Pawn"].iter().any(|s| c.contains(s)))
+}
+
+fn noise(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut all = events.to_vec();
+    let t = all.last().map_or(0, |e| e.t_ms);
+    all.extend((0..500).map(|_| WireEvent::new(t, WireDir::S2C, "raw_undecoded")));
+    all
+}
+
+/// Every decimal the server says in a call after the join.
+fn decimals(events: &[WireEvent]) -> Vec<WireEvent> {
+    let from = playing(events);
+    let mut all = events.to_vec();
+    for e in all.iter_mut().skip(from).filter(|e| is_call(e) && !is(e, "ClientAckGoodMove") && !is(e, "ClientAdjustPosition")) {
+        for (_, v) in &mut e.args {
+            if let WireValue::Float(f) = v {
+                *f = 9999.0;
+            }
+        }
+    }
+    all
+}
+
+const HEALTH: &str = "ReplicatedCurrentHealth";
+
+/// The survivor's health falls to nothing at the end, while stock's lives.
+fn dies(events: &[WireEvent]) -> Vec<WireEvent> {
+    let theirs = |e: &&WireEvent| from_server(e) && e.kind == "props" && e.actor.as_deref().is_some_and(|a| a.contains("PlayerPawn")) && e.props.iter().any(|(n, _)| n == HEALTH);
+    let Some(mut e) = events.iter().rfind(theirs).cloned() else { return Vec::new() };
+    e.props = vec![(HEALTH.into(), WireValue::Float(0.0))];
+    let mut all = events.to_vec();
+    all.push(e);
+    all
+}
+
+/// Points at one wrong file wherever it points at any.
+fn wrong_files(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut all = events.to_vec();
+    for e in all.iter_mut().filter(|e| e.kind == "path") {
+        e.name = Some("/Game/Wrong.Wrong_C".into());
+    }
+    all
+}
+
+/// Has the player stand still, a few steps from where they first moved.
+fn stands_still(events: &[WireEvent]) -> Vec<WireEvent> {
+    let first = events.iter().find(|e| e.dir == WireDir::C2S && is(e, "ServerMove"));
+    let Some((_, WireValue::Array(at))) = first.and_then(|e| e.args.iter().find(|(n, _)| n == "ClientLoc")) else { return Vec::new() };
+    // A few steps aside, for the recordings where nobody walks.
+    let at = WireValue::Array(at.iter().map(|v| if let WireValue::Float(f) = v { WireValue::Float(f + 500.0) } else { v.clone() }).collect());
+    let mut all = events.to_vec();
+    for e in all.iter_mut().filter(|e| is_call(e) && is(e, "ClientAckGoodMove")) {
+        e.name = Some("ClientAdjustPosition".into());
+        e.args.push(("NewLoc".into(), at.clone()));
+    }
+    all
+}
+
+/// Nobody can tell its creatures apart.
+fn nameless(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut all = events.to_vec();
+    for e in &mut all {
+        e.props.retain(|(n, _)| n != "DinoID1" && n != "DinoID2");
+    }
+    all
+}
+
+/// Stock, on this machine instead of across the internet: right in everything, and sooner.
+fn sooner(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut all = events.to_vec();
+    for (n, e) in all.iter_mut().filter(|e| from_server(e)).enumerate() {
+        // Not by the same every time.
+        e.t_ms = e.t_ms.saturating_sub(20 + n as u64 * 7 % 25);
+    }
+    all
+}
+
+/// Whether it must win nothing of a kind, lose some of it, or win it all.
+enum Must {
+    WinNone(&'static str),
+    LoseSome(&'static str),
+    WinAll(&'static str),
+}
+use Must::{LoseSome, WinAll, WinNone};
+
+const FAKES: [(&str, Fake, &[Must]); 11] = [
+    ("is stock itself but answers sooner", sooner, &[WinAll("")]),
+    ("says nothing", silent, &[WinNone("")]),
+    (
+        "lets the player in and answers nothing",
+        accepts_only,
+        &[WinNone("makes no"), WinNone("shows no"), WinNone("sends nothing"), WinNone("every request"), WinNone("answers ")],
+    ),
+    ("adds 500 creatures", creatures, &[WinNone("shows no creature")]),
+    ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
+    ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
+    ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
+    ("kills the survivor", dies, &[LoseSome("state PlayerPawn")]),
+    ("points at the wrong files", wrong_files, &[LoseSome("state "), LoseSome("answers ")]),
+    ("has the player stand still", stands_still, &[WinNone("walks ")]),
+    ("does not say which creature is which", nameless, &[WinNone("shows no creature")]),
+];
+
+/// What a fake server got away with.
+pub fn pass(sessions: &mut [Session]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for (what, fake, musts) in FAKES {
+        for s in sessions.iter_mut() {
+            s.ours = fake(&s.stock);
+        }
+        if sessions.iter().any(|s| s.ours.is_empty()) {
+            wrong.push(format!("a server that {what} could not be made from these recordings"));
+            continue;
+        }
+        let result = score(sessions);
+        println!("a server that {what}: {} of {}", result.iter().filter(|f| f.why.is_none()).count(), result.len());
+        for must in musts {
+            let (WinNone(kind) | LoseSome(kind) | WinAll(kind)) = must;
+            let of: Vec<_> = result.iter().filter(|f| f.name.starts_with(kind)).collect();
+            let won: Vec<&str> = of.iter().filter(|f| f.why.is_none()).map(|f| f.name.as_str()).collect();
+            if matches!(must, WinAll(_)) {
+                wrong.extend(of.iter().filter_map(|f| Some(format!("a server that {what} loses {}: {}", f.name, f.why.as_ref()?))));
+                continue;
+            }
+            let fine = if matches!(must, WinNone(_)) { won.is_empty() } else { won.len() < of.len() };
+            if of.is_empty() || !fine {
+                wrong.push(format!("a server that {what} still wins {} of {}: {}", won.len(), of.len(), won.iter().take(6).copied().collect::<Vec<_>>().join(", ")));
+            }
+        }
+    }
+    wrong
+}

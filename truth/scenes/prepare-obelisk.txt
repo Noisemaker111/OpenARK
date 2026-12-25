@@ -1,0 +1,17 @@
+# Makes the world the tame and boss scenes start from: the survivor beside the green obelisk with the three artifacts the
+# easy Broodmother asks for, a crossbow with tranquilizer arrows, kibble, and one hungry dodo close by.
+cheat:SetPlayerPos 180600 71750 -9700
+sleep:15000
+cheat:GFI Artifact_01 1 0 0
+cheat:GFI Artifact_03 1 0 0
+cheat:GFI Artifact_05 1 0 0
+cheat:GFI Kibble_Base_XSmall 5 0 0
+cheat:GFI ArrowTranq 10 0 0
+cheat:summon Dodo_Character_BP_C
+sleep:3000
+approach:Dodo,300
+sleep:500
+cheat:SetStatOnTarget food 10
+# The survivor's own crossbows are broken. The new one goes in slot 8 by its id, which `play tree` lists, and is loaded:
+#   play hotbar-assign:id=<id>,slot=8 hotbar:8 sleep:3500 reload sleep:5000
+cheat:GFI WeaponCrossbow 1 0 0

@@ -24,6 +24,7 @@ export const DRIVE_USAGE = `drive [--owner <who>] [--slot <slot>] [--json] tree 
              use:item=<name>|id=<a>:<b> (ARK's use on an item, in the open container if it is there, else yours)
              hotbar-assign:item=<name>|id=<a>:<b>,slot=<0-9> | hotbar:<0-9> | place:equip:item=<name> | place:confirm:item=<name>
              click:<button> | fill:<field>=<text> | close | wait:world|menu|pawn|loading_done|remote_inventory | sleep:<ms>
+             console:<command> (what a player types in the console)
              any other \`game action\` name (jump, use, fire, reload, eat, drink, emote:<n>, ...)`;
 
 const WAIT_MS = 30_000;
@@ -48,6 +49,9 @@ export function stepRequest(step: string): AgentRequest {
       if (eq <= 0) throw new Error("fill needs a field and text: fill:<field>=<text>");
       return { op: "ui_fill", field: rest.slice(0, eq), text: rest.slice(eq + 1) };
     }
+    case "console":
+      if (!rest) throw new Error("console needs a command: console:stat fps");
+      return { op: "console", command: rest };
     case "close":
       return { op: "ui_close" };
     case "wait":

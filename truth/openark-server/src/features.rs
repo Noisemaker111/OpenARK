@@ -31,6 +31,10 @@ const JOINING: [&str; 10] = [
 ];
 /// How long after a request its replies still count as replies.
 const REPLY_MS: u64 = 1500;
+/// Requests this close together share their replies.
+const BURST_MS: u64 = 150;
+/// How much sooner than usual a reply can come.
+const EARLY_MS: u64 = 50;
 
 /// The scene a recording is a take of (`tribe-take2` is one of `tribe`). The first six recordings are takes of one: a survivor
 /// going about their day in the same place. A fact is held against what the takes of its own scene agree on.
@@ -49,15 +53,26 @@ fn most(stock_has: usize, sessions: usize) -> bool {
 }
 
 type Args = Vec<(String, WireValue)>;
-type Names = HashMap<u32, (String, String)>;
+/// What a connection's numbers stand for: things the server showed, and files and map objects it named by path.
+#[derive(Default)]
+struct Names {
+    shown: HashMap<u32, (String, String)>,
+    paths: HashMap<u32, String>,
+}
+/// A creature nothing identifies, and a thing whose place was not said: counted, because they cannot be told apart.
+const UNNAMED: &str = "unnamed";
 
 /// One side of a session with connection-local numbers replaced by names that survive a reconnect.
 #[derive(Default)]
 struct View {
     /// Class -> persistent identity -> times it was spawned.
     seen: BTreeMap<String, BTreeMap<String, u32>>,
-    /// (class, property) -> identity -> first value.
-    state: BTreeMap<(String, String), BTreeMap<String, WireValue>>,
+    /// (class, property) -> identity -> every value it took, in order.
+    state: BTreeMap<(String, String), BTreeMap<String, Vec<WireValue>>>,
+    /// Packets no reader of ARK's protocol can make sense of, and words about things never shown: whose -> how many.
+    unreadable: BTreeMap<String, usize>,
+    /// The server's word on where the player was at each move: (the move's own time, their place if it moved them back).
+    path: Vec<(f64, Option<[f64; 3]>)>,
     /// Supply crates told to the player as hurt: each lands on its own timer, wherever it is on the map.
     crates: usize,
     /// Calls on what the player owns, in order: (ms, class, name, args).
@@ -85,6 +100,9 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
     let mut open: HashMap<u32, usize> = HashMap::new();
     let mut pawn = None;
     let mut dino: HashMap<usize, String> = HashMap::new();
+    // Who holds each weapon: it appears wherever they are standing at that moment.
+    let mut holder: HashMap<usize, u32> = HashMap::new();
+    let mut me_guid = None;
     for (i, e) in events.iter().enumerate().filter(|(_, e)| e.dir == WireDir::S2C) {
         let Some(g) = e.guid else { continue };
         if e.kind == "spawn" {
@@ -96,6 +114,9 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
                 .filter_map(|k| e.props.iter().find(|(n, _)| n == k))
                 .map(|(_, v)| v.display_short())
                 .collect();
+            if let Some((_, WireValue::Guid(by))) = e.props.iter().find(|(n, _)| n == "Instigator") {
+                holder.entry(at).or_insert(*by);
+            }
             if !id.is_empty() {
                 dino.entry(at).or_insert_with(|| id.join(":"));
             }
@@ -105,6 +126,7 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
             && let Some((_, WireValue::Guid(p))) = e.args.iter().find(|(n, _)| n == "NewPawn")
         {
             pawn = open.get(p).copied().or(pawn);
+            me_guid = Some(*p);
         }
     }
     let me = pawn.and_then(|i| location(&events[i]));
@@ -115,7 +137,7 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
             if e.dir != WireDir::S2C || e.kind != "spawn" {
                 return None;
             }
-            let class = e.class.clone().or_else(|| e.actor.clone())?;
+            let class = e.class.clone().or_else(|| e.actor.clone()).unwrap_or_else(|| "unknown class".into());
             let single = is_controller(&class) || ["GameState", "DayCycle", "WorldSettings", "PlayerState"].iter().any(|s| class.contains(s));
             let creature = class.contains("Character_BP");
             let near = |l: [f64; 3]| me.is_some_and(|m| (m[0] - l[0]).hypot(m[1] - l[1]) < 100.0);
@@ -126,11 +148,13 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
             } else if let Some(d) = dino.get(&i) {
                 d.clone()
             } else if creature {
-                // It moves, and nothing says which one it is.
-                return None;
-            } else {
-                let l = location(e)?;
+                UNNAMED.into()
+            } else if class.starts_with("Weap") && holder.get(&i).is_some() && holder.get(&i).copied() == me_guid {
+                "mine".into()
+            } else if let Some(l) = location(e) {
                 if class.starts_with("Weap") && near(l) { "mine".into() } else { format!("{:.0},{:.0},{:.0}", l[0], l[1], l[2]) }
+            } else {
+                UNNAMED.into()
             };
             Some((class, id))
         })
@@ -140,7 +164,7 @@ fn identities(events: &[WireEvent]) -> Vec<Option<(String, String)>> {
 fn view(events: &[WireEvent]) -> View {
     let ids = identities(events);
     let mut v = View::default();
-    let mut now: Names = HashMap::new();
+    let mut now = Names::default();
     let mut owned: BTreeSet<u32> = BTreeSet::new();
     for (i, e) in events.iter().enumerate() {
         if e.dir == WireDir::C2S {
@@ -151,43 +175,62 @@ fn view(events: &[WireEvent]) -> View {
             }
             continue;
         }
+        if e.kind == "raw_undecoded" {
+            let whose = e.class.as_deref().or(e.actor.as_deref()).or(e.ch_type.as_deref()).unwrap_or("a packet");
+            *v.unreadable.entry(whose.into()).or_default() += 1;
+            continue;
+        }
         let Some(g) = e.guid else { continue };
         match e.kind.as_str() {
+            "path" => {
+                now.paths.insert(g, e.name.clone().unwrap_or_default());
+            }
             "spawn" => {
-                now.remove(&g);
+                now.shown.remove(&g);
                 owned.remove(&g);
                 if let Some((class, id)) = ids[i].clone() {
                     if is_controller(&class) || id == "me" || class.starts_with("Weap") {
                         owned.insert(g);
                     }
                     *v.seen.entry(class.clone()).or_default().entry(id.clone()).or_default() += 1;
-                    now.insert(g, (class, id));
+                    now.shown.insert(g, (class, id));
                 }
             }
             "subobject" if e.name.as_deref() != Some("deleted") => {
                 if let (Some(p), Some(n)) = (e.actor_guid, &e.name)
-                    && let Some((class, id)) = now.get(&p).cloned()
+                    && let Some((class, id)) = now.shown.get(&p).cloned()
                 {
                     if owned.contains(&p) {
                         owned.insert(g);
                     }
-                    now.insert(g, (format!("{class}/{n}"), id));
+                    now.shown.insert(g, (format!("{class}/{n}"), id));
                 }
             }
             "props" => {
-                if let Some((class, id)) = now.get(&g).cloned() {
+                if let Some((class, id)) = now.shown.get(&g).cloned() {
                     for (p, val) in &e.props {
                         let val = named(val, &now);
-                        v.state.entry((class.clone(), p.clone())).or_default().entry(id.clone()).or_insert(val);
+                        let all = v.state.entry((class.clone(), p.clone())).or_default().entry(id.clone()).or_default();
+                        if all.last().is_none_or(|last| !same(last, &val)) {
+                            all.push(val);
+                        }
                     }
+                } else {
+                    *v.unreadable.entry("something never shown".into()).or_default() += 1;
                 }
             }
             "rpc" => {
-                if let (Some(n), Some((class, _))) = (&e.name, now.get(&g).cloned())
-                    && (owned.contains(&g) || n.starts_with("Client"))
+                if let Some(n) = e.name.as_deref().filter(|n| ["ClientAckGoodMove", "ClientAdjustPosition"].contains(n))
+                    && let Some(at) = number(&e.args, "TimeStamp")
+                {
+                    v.path.push((at, if n == "ClientAdjustPosition" { place(&e.args, "NewLoc") } else { None }));
+                }
+                if let (Some(n), Some((class, _))) = (&e.name, now.shown.get(&g).cloned())
+                    // A wild animal's own calls answer nothing the player did.
+                    && (owned.contains(&g) || (n.starts_with("Client") && !is_creature(&class)))
                     && !MOVES.contains(&n.as_str())
                 {
-                    let args: Args = e.args.iter().map(|(k, a)| (k.clone(), named(a, &now))).collect();
+                    let args: Args = e.args.iter().flat_map(|(k, a)| fields(k, named(a, &now))).collect();
                     let says = |key: &str, start: &str| args.iter().any(|(k, a)| k == key && matches!(a, WireValue::Str(s) if s.starts_with(start)));
                     if n == "ClientProcessNetExecCommandUnreliable" && says("forActor", "SupplyCrate_") && says("CommandName", "ReplicatedHealth") {
                         // It answers nothing the player did, so it is its own feature.
@@ -201,20 +244,141 @@ fn view(events: &[WireEvent]) -> View {
             _ => {}
         }
     }
+    // The recorded server is across the internet and the one under test on this machine. How long each takes to say a move
+    // was good is how far away it is; without that, a reply is as late as its server's own work makes it.
+    let mut away: Vec<u64> = Vec::new();
+    let mut moves: HashMap<u64, u64> = HashMap::new();
+    for e in events.iter().filter(|e| e.kind == "rpc") {
+        let Some(at) = number(&e.args, "TimeStamp").map(f64::to_bits) else { continue };
+        if e.dir == WireDir::C2S {
+            moves.entry(at).or_insert(e.t_ms);
+        } else if let Some(asked) = moves.get(&at).filter(|_| e.name.as_deref() == Some("ClientAckGoodMove")) {
+            away.push(e.t_ms.saturating_sub(*asked));
+        }
+    }
+    away.sort();
+    let away = away.get(away.len() / 2).copied().unwrap_or(0);
+    for c in &mut v.calls {
+        c.0 = c.0.saturating_sub(away);
+    }
     v
 }
 
 fn named(v: &WireValue, now: &Names) -> WireValue {
     match v {
         WireValue::Guid(g) if *g <= 1 => WireValue::Str("none".into()),
-        WireValue::Guid(g) => WireValue::Str(now.get(g).map_or_else(|| "asset".into(), |(c, i)| format!("{c}#{i}"))),
+        WireValue::Guid(g) => WireValue::Str(match (now.shown.get(g), now.paths.get(g)) {
+            (Some((c, i)), _) => format!("{c}#{i}"),
+            // The same file is spelled in another case from one place to the next.
+            (None, Some(path)) => path.to_ascii_lowercase(),
+            (None, None) => "something never named".into(),
+        }),
         WireValue::Array(a) => WireValue::Array(a.iter().map(|v| named(v, now)).collect()),
+        // Numbers inside a longer text, such as an item's.
+        WireValue::Str(s) if s.contains("NetworkGuid(") => {
+            let mut parts = s.split("NetworkGuid(");
+            let mut out = parts.next().unwrap_or_default().to_string();
+            for part in parts {
+                let (n, rest) = part.split_once(')').unwrap_or((part, ""));
+                match n.parse().map(|g| named(&WireValue::Guid(g), now)) {
+                    Ok(WireValue::Str(name)) => out += &format!("<{name}>{rest}"),
+                    _ => out += part,
+                }
+            }
+            WireValue::Str(out)
+        }
         other => other.clone(),
     }
 }
 
+/// An argument that is a whole record, such as an item, as one argument for each thing it says.
+fn fields(name: &str, v: WireValue) -> Args {
+    let WireValue::Str(s) = &v else { return vec![(name.into(), v)] };
+    let Some(inner) = s.strip_prefix("ItemNetInfo(ItemNetInfo { ").and_then(|s| s.strip_suffix(" })")) else { return vec![(name.into(), v)] };
+    let (mut depth, mut quoted, mut from, mut parts) = (0, false, 0, Vec::new());
+    let mut before = ' ';
+    for (i, c) in inner.char_indices() {
+        match c {
+            '"' if before != '\\' => quoted = !quoted,
+            _ if quoted => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+        before = c;
+    }
+    parts.push(&inner[from..]);
+    parts.iter().filter_map(|p| p.trim().split_once(": ")).map(|(k, v)| {
+        let decimal = v.contains('.').then(|| v.parse().ok()).flatten();
+        (format!("{name}.{k}"), decimal.map_or_else(|| WireValue::Str(v.into()), WireValue::Float))
+    }).collect()
+}
+
+/// Which item a call is about, so an item is only ever compared with the same one.
+fn about<'a>(args: &'a Args) -> &'a str {
+    args.iter().find(|(n, _)| n.ends_with(".item_archetype")).map_or("", |(_, v)| if let WireValue::Str(s) = v { s } else { "" })
+}
+
 fn same(a: &WireValue, b: &WireValue) -> bool {
     a.approx_eq(b, 0.01)
+}
+
+fn number(args: &Args, name: &str) -> Option<f64> {
+    match args.iter().find(|(n, _)| n == name)?.1 {
+        WireValue::Float(f) => Some(f),
+        _ => None,
+    }
+}
+
+fn place(args: &Args, name: &str) -> Option<[f64; 3]> {
+    numbers(&args.iter().find(|(n, _)| n == name)?.1)?.try_into().ok()
+}
+
+/// The decimals of a value that is nothing else: one number, or a place or direction.
+fn numbers(v: &WireValue) -> Option<Vec<f64>> {
+    match v {
+        WireValue::Float(f) => Some(vec![*f]),
+        WireValue::Array(a) if !a.is_empty() => a.iter().map(|v| if let WireValue::Float(f) = v { Some(*f) } else { None }).collect(),
+        _ => None,
+    }
+}
+
+/// How far stock's own decimals reach from one recording to the next, and as far again on either side.
+#[derive(Clone, Default)]
+struct Range(Vec<(f64, f64)>);
+
+impl Range {
+    /// False when the values have different shapes, so no range covers them.
+    fn take(&mut self, v: &WireValue) -> bool {
+        let Some(n) = numbers(v) else { return false };
+        if self.0.is_empty() {
+            self.0 = n.iter().map(|x| (*x, *x)).collect();
+        }
+        if self.0.len() != n.len() {
+            return false;
+        }
+        for ((lo, hi), x) in self.0.iter_mut().zip(n) {
+            (*lo, *hi) = (lo.min(x), hi.max(x));
+        }
+        true
+    }
+    fn holds(&self, v: &WireValue) -> bool {
+        numbers(v).is_some_and(|n| n.len() == self.0.len() && self.0.iter().zip(n).all(|((lo, hi), x)| {
+            let slack = (hi - lo).max(0.01).max(1e-3 * lo.abs().max(hi.abs()));
+            x >= lo - slack && x <= hi + slack
+        }))
+    }
+    fn of<'a>(all: impl IntoIterator<Item = &'a WireValue>) -> Option<Self> {
+        let mut r = Self::default();
+        all.into_iter().all(|v| r.take(v)).then_some(r).filter(|r| !r.0.is_empty())
+    }
+    fn say(&self) -> String {
+        self.0.iter().map(|(lo, hi)| format!("{lo:.2} to {hi:.2}")).collect::<Vec<_>>().join(", ")
+    }
 }
 
 /// Up to three examples and how many more.
@@ -236,70 +400,186 @@ impl Sheet {
     fn add(&mut self, name: String, bad: Vec<String>) {
         self.0.entry(name).or_default().extend(bad);
     }
+    /// Something a build must not do. Doing nothing at all is no way to earn it: it counts only where the build also answered a
+    /// request as stock does.
+    fn not(&mut self, name: String, takes: &[&Session], mut bad: Vec<String>) {
+        let of: BTreeSet<&str> = takes.iter().map(|s| label(&s.name)).collect();
+        let theirs = |f: &str| of.iter().any(|l| f.ends_with(&format!("({l})")));
+        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with("answers ")).map(|(f, bad)| (f, bad.is_empty())).collect();
+        // Some recordings only walk; then any answer in the pack will do.
+        let asked = answers.iter().any(|(f, _)| theirs(f));
+        if !answers.iter().any(|(f, right)| *right && (!asked || theirs(f))) {
+            bad.push("it answers nothing as stock does, so what it leaves out proves nothing".into());
+        }
+        self.add(name, bad);
+    }
 }
 
 type Pair = (View, View);
+type Take<'a> = (&'a Session, &'a Pair);
 
 pub fn score(sessions: &[Session]) -> Vec<Feature> {
     let views: Vec<Pair> = sessions.iter().map(|s| (view(&s.stock), view(&s.ours))).collect();
     let mut sheet = Sheet::default();
+    let extra = answered(sessions, &views, &mut sheet);
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
-        let takes: Vec<(&Session, &Pair)> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
+        let takes: Vec<Take> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
         shown(&takes, &mut sheet);
         stated(&takes, &mut sheet);
         joined(&takes, &mut sheet);
+        nothing_more(if of.is_empty() { "daily life" } else { of }, &takes, &mut sheet);
     }
-    answered(sessions, &views, &mut sheet);
     walked(sessions, &views, &mut sheet);
+    quiet(sessions, &views, extra, &mut sheet);
     sheet.0.into_iter().map(|(name, bad)| Feature { name, why: few(bad) }).collect()
 }
 
+fn is_creature(class: &str) -> bool {
+    class.contains("Character_BP")
+}
+
+fn times(v: &View, class: &str, id: &str) -> u32 {
+    v.seen.get(class).and_then(|m| m.get(id)).copied().unwrap_or(0)
+}
+
 /// Everything the world shows: the same things, as many times.
-fn shown(takes: &[(&Session, &Pair)], sheet: &mut Sheet) {
+fn shown(takes: &[Take], sheet: &mut Sheet) {
     let classes: BTreeSet<&String> = takes.iter().flat_map(|(_, (s, _))| s.seen.keys()).collect();
     for class in classes {
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.seen.get(class)).flat_map(|m| m.keys()).collect();
         for id in ids {
-            let n = |v: &View| v.seen.get(class).and_then(|m| m.get(id)).copied().unwrap_or(0);
-            let stock: Vec<u32> = takes.iter().map(|(_, (s, _))| n(s)).filter(|c| *c > 0).collect();
+            let stock: Vec<u32> = takes.iter().map(|(_, (s, _))| times(s, class, id)).filter(|c| *c > 0).collect();
             // A creature can walk out of sight and back, so only a thing that stays put is counted.
-            let creature = class.contains("Character_BP");
-            if !most(stock.len(), takes.len()) || (!creature && stock.iter().any(|c| *c != stock[0])) {
+            let moves = is_creature(class) || id == UNNAMED;
+            if !most(stock.len(), takes.len()) || (!moves && stock.iter().any(|c| *c != stock[0])) {
                 continue;
             }
             let bad = takes
                 .iter()
-                .filter(|(_, (s, o))| n(s) > 0 && if creature { n(o) == 0 } else { n(o) != n(s) })
-                .map(|(run, (s, o))| format!("{id} shown {} time(s), stock {} ({})", n(o), n(s), run.name))
+                .map(|(run, (s, o))| (run, times(s, class, id), times(o, class, id)))
+                .filter(|(_, s, o)| *s > 0 && if moves { *o == 0 } else { o != s })
+                .map(|(run, s, o)| format!("{id} shown {o} time(s), stock {s} ({})", run.name))
                 .collect();
             sheet.add(format!("shows {class}"), bad);
         }
     }
 }
 
-/// What those things say about themselves. The survivor's own state counts property by property.
-fn stated(takes: &[(&Session, &Pair)], sheet: &mut Sheet) {
+/// Nothing in the world that stock does not have there, and nothing a player's game could not read. What wanders into view
+/// differs between stock's own recordings, so a build may have as many strangers as stock's oddest recording has.
+fn nothing_more(name: &str, takes: &[Take], sheet: &mut Sheet) {
+    let runs: Vec<&Session> = takes.iter().map(|t| t.0).collect();
+    // How many more of each class than any (other) recording of stock has, and one of them.
+    let strangers = |v: &View, but: Option<usize>| -> BTreeMap<String, (u32, String)> {
+        let mut more = BTreeMap::<String, (u32, String)>::new();
+        for (class, ids) in &v.seen {
+            for (id, had) in ids {
+                let known = takes.iter().enumerate().filter(|(k, _)| Some(*k) != but).map(|(_, (_, (s, _)))| times(s, class, id)).max().unwrap_or(0);
+                if *had > known {
+                    more.entry(class.clone()).or_insert((0, id.clone())).0 += had - known;
+                }
+            }
+        }
+        more
+    };
+    let natural: Vec<_> = if takes.len() < 2 { Vec::new() } else { (0..takes.len()).map(|k| strangers(&takes[k].1.0, Some(k))).collect() };
+    let stock_has = |class: &String| takes.iter().any(|(_, (s, _))| s.seen.contains_key(class));
+    let wanderers = |m: &BTreeMap<String, (u32, String)>| m.iter().filter(|(c, _)| is_creature(c)).map(|(_, (n, _))| n).sum::<u32>();
+    let roam = natural.iter().map(wanderers).max().unwrap_or(0);
+    let (mut beasts, mut things) = (Vec::new(), Vec::new());
+    for (run, (_, o)) in takes {
+        let more = strangers(o, None);
+        let n = wanderers(&more);
+        if n > roam {
+            beasts.push(format!("{n} stock never shows; its recordings differ by {roam} ({})", run.name));
+        }
+        for (class, (n, id)) in &more {
+            if is_creature(class) {
+                if !stock_has(class) { beasts.push(format!("{class}, which stock never shows ({})", run.name)) }
+                continue;
+            }
+            // Supply crates land where they like; a wall does not.
+            let allowed = natural.iter().filter_map(|m| m.get(class)).map(|(n, _)| *n).max().unwrap_or(0);
+            if *n > allowed {
+                things.push(format!("{n} {class} stock never shows, such as at {id}; its recordings differ by {allowed} ({})", run.name));
+            }
+        }
+    }
+    sheet.not(format!("shows no creature stock never shows ({name})"), &runs, beasts);
+    sheet.not(format!("shows no other thing stock never shows ({name})"), &runs, things);
+    // What the survivor and the world have to say about themselves: nothing of a kind stock never mentions.
+    let mentions = |v: &View| -> BTreeSet<(String, String)> {
+        let single = |ids: &BTreeMap<String, Vec<WireValue>>| ids.keys().any(|id| ["me", "the", "mine"].contains(&id.as_str()));
+        v.state.iter().filter(|(_, ids)| single(ids)).map(|((class, prop), _)| (class.clone(), prop.clone())).collect()
+    };
+    let said: Vec<BTreeSet<(String, String)>> = takes.iter().map(|(_, (s, _))| mentions(s)).collect();
+    let odd = |mine: &BTreeSet<(String, String)>, but: Option<usize>| -> Vec<String> {
+        mine.iter().filter(|m| !said.iter().enumerate().any(|(k, s)| Some(k) != but && s.contains(m))).map(|(c, p)| format!("{c}.{p}")).collect()
+    };
+    let allowed = if takes.len() < 2 { 0 } else { (0..takes.len()).map(|k| odd(&said[k], Some(k)).len()).max().unwrap_or(0) };
+    let bad = takes.iter().filter_map(|(run, (_, o))| {
+        let odd = odd(&mentions(o), None);
+        (odd.len() > allowed).then(|| format!("{} stock never mentions, such as {}; stock's recordings differ by {allowed} ({})", odd.len(), odd[0], run.name))
+    }).collect();
+    sheet.not(format!("mentions nothing stock never mentions ({name})"), &runs, bad);
+    let mut most_of: BTreeMap<&String, usize> = BTreeMap::new();
+    for (whose, n) in takes.iter().flat_map(|(_, (s, _))| &s.unreadable) {
+        let m = most_of.entry(whose).or_default();
+        *m = (*m).max(*n);
+    }
+    let bad = takes.iter().flat_map(|(run, (_, o))| o.unreadable.iter().map(move |(w, n)| (run, w, n))).filter_map(|(run, whose, n)| {
+        let known = most_of.get(whose).copied().unwrap_or(0);
+        (*n > known).then(|| format!("{n} from {whose}, stock at most {known} ({})", run.name))
+    }).collect();
+    sheet.not(format!("sends nothing unreadable ({name})"), &runs, bad);
+}
+
+/// What is wrong with the values a build gave one property, next to those stock gave it in each recording.
+fn told(stock: &[&Vec<WireValue>], ours: &[WireValue]) -> Option<String> {
+    let alike = |a: &[WireValue], b: &[WireValue]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b));
+    let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
+    if stock.iter().all(|s| alike(s, stock[0])) {
+        return (!alike(ours, stock[0])).then(|| format!("is {}, stock {}", list(ours), list(stock[0])));
+    }
+    // Stock differs from itself: what it still agrees on is held, and the rest has to stay where stock's values are.
+    for (when, of) in [("starts", <[WireValue]>::first as fn(&[WireValue]) -> Option<&WireValue>), ("ends", <[WireValue]>::last)] {
+        let (Some(want), Some(got)) = (of(stock[0]), of(ours)) else { continue };
+        if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !same(got, want) {
+            return Some(format!("{when} as {}, stock {}", got.display_short(), want.display_short()));
+        }
+    }
+    if let Some(range) = Range::of(stock.iter().flat_map(|s| s.iter())) {
+        let out = ours.iter().find(|v| !range.holds(v))?;
+        return Some(format!("becomes {}, stock {}", out.display_short(), range.say()));
+    }
+    let new = |v: &[WireValue], but: Option<usize>| -> Vec<String> {
+        v.iter().filter(|v| !stock.iter().enumerate().any(|(k, s)| Some(k) != but && s.iter().any(|s| same(s, v)))).map(WireValue::display_short).collect()
+    };
+    let allowed = (0..stock.len()).map(|k| new(stock[k], Some(k)).len()).max().unwrap_or(0);
+    let odd = new(ours, None);
+    (odd.len() > allowed).then(|| format!("becomes {}, which stock never says", odd[0]))
+}
+
+/// What those things say about themselves, from first to last. The survivor's own state counts property by property.
+fn stated(takes: &[Take], sheet: &mut Sheet) {
     let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
-        let get = |v: &View, id: &String| v.state.get(key).and_then(|m| m.get(id)).cloned();
+        let get = |v: &'_ View, id: &String| -> Option<Vec<WireValue>> { v.state.get(key).and_then(|m| m.get(id)).cloned() };
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.state.get(key)).flat_map(|m| m.keys()).collect();
         for id in ids {
-            let stock: Vec<WireValue> = takes.iter().filter_map(|(_, (s, _))| get(s, id)).collect();
-            if !most(stock.len(), takes.len()) || stock.iter().any(|v| !same(v, &stock[0])) {
+            let stock: Vec<Vec<WireValue>> = takes.iter().filter_map(|(_, (s, _))| get(s, id)).collect();
+            if !most(stock.len(), takes.len()) {
                 continue;
             }
-            let mut bad = Vec::new();
-            for (run, (s, o)) in takes {
-                let Some(want) = get(s, id) else { continue };
-                match get(o, id) {
-                    None => bad.push(format!("{prop} of {id} never sent ({})", run.name)),
-                    Some(v) if !same(&v, &want) => {
-                        bad.push(format!("{prop} of {id} is {}, stock {} ({})", v.display_short(), want.display_short(), run.name));
-                    }
-                    _ => {}
-                }
-            }
+            let stock: Vec<&Vec<WireValue>> = stock.iter().collect();
+            let bad = takes.iter().filter(|(_, (s, _))| get(s, id).is_some()).filter_map(|(run, (_, o))| {
+                let why = match get(o, id) {
+                    None => Some("never sent".to_string()),
+                    Some(ours) => told(&stock, &ours),
+                };
+                why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
+            }).collect();
             let single = id == "me" || id == "the" || id == "mine";
             sheet.add(if single { format!("state {class}.{}", property(prop)) } else { format!("state {class}") }, bad);
         }
@@ -313,114 +593,292 @@ fn is_action(request: &str) -> bool {
     !MOVES.contains(&request) && !JOINING.contains(&request)
 }
 
-/// Joining, one feature per call the server makes: every call stock makes on most joins, as often, and none it never makes.
-fn joined(takes: &[(&Session, &Pair)], sheet: &mut Sheet) {
-    let until = |v: &View| v.requests.iter().find(|(_, n)| is_action(n)).map_or(u64::MAX, |r| r.0);
-    let part = |v: &View| -> BTreeMap<(String, String), usize> {
-        let (end, mut m) = (until(v), BTreeMap::new());
+/// Joining, one feature per call the server makes: every call stock makes on most joins, as often and with the same decimals.
+fn joined(takes: &[Take], sheet: &mut Sheet) {
+    let until = |v: &View| v.requests.iter().find(|(_, n)| is_action(n)).map_or(u64::MAX, |r| r.0 - EARLY_MS);
+    itemised(takes, &until, sheet);
+    // A call without its decimals -> the decimals it had each time.
+    type Calls = BTreeMap<(String, String), Vec<Vec<(String, WireValue)>>>;
+    let part = |v: &View| -> Calls {
+        let (end, mut m) = (until(v), Calls::new());
         for (_, class, n, args) in v.calls.iter().filter(|c| c.0 < end) {
-            let args: Vec<String> = args.iter().filter(|(_, v)| !matches!(v, WireValue::Float(_))).map(|(k, v)| format!("{k}={}", v.display_short())).collect();
-            *m.entry((format!("{}.{n}", class.split('/').next().unwrap_or(class)), args.join(" "))).or_default() += 1;
+            let (exact, decimals): (Args, Args) = args.iter().cloned().partition(|(_, v)| !matches!(v, WireValue::Float(_)));
+            let exact: Vec<String> = exact.iter().map(|(k, v)| format!("{k}={}", whole(v))).collect();
+            m.entry((format!("{}.{n}", class.split('/').next().unwrap_or(class)), exact.join(" "))).or_default().push(decimals);
         }
         m
     };
-    let parts: Vec<_> = takes.iter().map(|(_, (s, o))| (part(s), part(o))).collect();
+    let parts: Vec<(Calls, Calls)> = takes.iter().map(|(_, (s, o))| (part(s), part(o))).collect();
     let known: BTreeSet<&(String, String)> = parts.iter().flat_map(|(s, _)| s.keys()).collect();
     for call in &known {
-        let stock: Vec<usize> = parts.iter().filter_map(|(s, _)| s.get(*call)).copied().collect();
-        if !most(stock.len(), parts.len()) || stock.iter().any(|c| *c != stock[0]) {
+        let stock: Vec<&Vec<Args>> = parts.iter().filter_map(|(s, _)| s.get(*call)).collect();
+        if !most(stock.len(), parts.len()) || stock.iter().any(|c| c.len() != stock[0].len()) {
             continue;
         }
         let mut bad = Vec::new();
         for ((s, o), (run, _)) in parts.iter().zip(takes) {
-            let n = o.get(*call).copied().unwrap_or(0);
-            if s.contains_key(*call) && n != stock[0] {
-                bad.push(format!("({}) made {n} time(s), stock {} ({})", call.1.chars().take(90).collect::<String>(), stock[0], run.name));
+            if !s.contains_key(*call) {
+                continue;
+            }
+            let ours = o.get(*call).map_or(&[][..], Vec::as_slice);
+            if ours.len() != stock[0].len() {
+                bad.push(format!("({}) made {} time(s), stock {} ({})", call.1.chars().take(90).collect::<String>(), ours.len(), stock[0].len(), run.name));
+                continue;
+            }
+            for (k, args) in ours.iter().enumerate() {
+                for (a, (name, v)) in args.iter().enumerate() {
+                    let range = Range::of(stock.iter().filter_map(|c| c[k].get(a)).map(|(_, v)| v));
+                    if let Some(r) = range.filter(|r| !r.holds(v)) {
+                        bad.push(format!("{name} is {}, stock {} ({})", v.display_short(), r.say(), run.name));
+                    }
+                }
             }
         }
         sheet.add(format!("joining {}", call.0), bad);
     }
 }
 
+/// The same calls by their name and the item they are about, for those that never say quite the same twice: an item made for
+/// this join has a new number every time, and everything else about it is still held.
+fn itemised(takes: &[Take], until: &dyn Fn(&View) -> u64, sheet: &mut Sheet) {
+    type Calls = BTreeMap<(String, String), Vec<Args>>;
+    let part = |v: &View| -> Calls {
+        let (end, mut m) = (until(v), Calls::new());
+        for (_, class, n, args) in v.calls.iter().filter(|c| c.0 < end) {
+            m.entry((format!("{}.{n}", class.split('/').next().unwrap_or(class)), about(args).to_string())).or_default().push(args.clone());
+        }
+        m
+    };
+    let parts: Vec<(Calls, Calls)> = takes.iter().map(|(_, (s, o))| (part(s), part(o))).collect();
+    let known: BTreeSet<&(String, String)> = parts.iter().flat_map(|(s, _)| s.keys()).collect();
+    for call in known {
+        let stock: Vec<&Vec<Args>> = parts.iter().filter_map(|(s, _)| s.get(call)).collect();
+        if !most(stock.len(), parts.len()) || stock.iter().any(|c| c.len() != stock[0].len()) {
+            continue;
+        }
+        let mut bad = Vec::new();
+        for ((s, o), (run, _)) in parts.iter().zip(takes) {
+            if !s.contains_key(call) {
+                continue;
+            }
+            let ours = o.get(call).map_or(&[][..], Vec::as_slice);
+            if ours.len() != stock[0].len() {
+                bad.push(format!("{} made {} time(s), stock {} ({})", call.1, ours.len(), stock[0].len(), run.name));
+                continue;
+            }
+            for (k, args) in ours.iter().enumerate() {
+                for (name, v) in args {
+                    let said: Vec<&WireValue> = stock.iter().filter_map(|c| c[k].iter().find(|(n, _)| n == name)).map(|(_, v)| v).collect();
+                    let agreed = said.len() == stock.len() && said.iter().all(|s| same(s, said[0]));
+                    let wrong = if agreed { !same(v, said[0]) } else { Range::of(said.iter().copied()).is_some_and(|r| !r.holds(v)) };
+                    if wrong {
+                        bad.push(format!("{} {name} is {}, stock {} ({})", call.1, v.display_short(), said[0].display_short(), run.name));
+                    }
+                }
+            }
+        }
+        sheet.add(format!("joining {}", call.0), bad);
+    }
+}
+
+/// A value in full, however long.
+fn whole(v: &WireValue) -> String {
+    match v {
+        WireValue::Array(a) => format!("[{}]", a.iter().map(whole).collect::<Vec<_>>().join(",")),
+        WireValue::Str(s) => format!("{s:?}"),
+        other => other.display_short(),
+    }
+}
+
 /// The calls that answer the `nth` time the player made `request`; None when it was never made.
-fn replies<'a>(v: &'a View, request: &str, nth: usize) -> Option<Vec<Reply<'a>>> {
-    let acts: Vec<&(u64, String)> = v.requests.iter().filter(|(_, n)| is_action(n)).collect();
+fn replies<'a>(v: &'a View, polls: &BTreeSet<String>, request: &str, nth: usize) -> Option<Vec<Reply<'a>>> {
+    let acts: Vec<&(u64, String)> = v.requests.iter().filter(|(_, n)| is_action(n) && !polls.contains(n)).collect();
     let at = acts.iter().enumerate().filter(|(_, (_, n))| n == request).nth(nth)?.0;
-    let from = acts[at].0;
-    // Requests of the same moment share their replies.
-    let until = acts[at..].iter().map(|a| a.0).find(|t| *t > from + 40).unwrap_or(u64::MAX).min(from + REPLY_MS);
+    let first = (1..=at).rev().find(|k| acts[*k].0 > acts[k - 1].0 + BURST_MS).unwrap_or(0);
+    let next = (at + 1..acts.len()).find(|k| acts[*k].0 > acts[k - 1].0 + BURST_MS);
+    let from = acts[first].0.saturating_sub(EARLY_MS);
+    let until = next.map_or(u64::MAX, |k| acts[k].0 - EARLY_MS).min(acts[next.map_or(acts.len(), |k| k) - 1].0 + REPLY_MS);
     Some(v.calls.iter().filter(|(t, ..)| *t >= from && *t < until).map(|(_, _, n, a)| (n, a)).collect())
 }
 
-/// What each request is answered with: the same calls with the same arguments, nothing missing and nothing extra.
-fn answered(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
+/// What the player's game asks over and over while a screen is open. One answer now and then serves them all, so they are
+/// judged by how many come in all, and end nobody else's replies.
+fn polls(v: &View) -> BTreeSet<String> {
+    let mut at: BTreeMap<&String, Vec<u64>> = BTreeMap::new();
+    for (t, n) in v.requests.iter().filter(|(_, n)| is_action(n)) {
+        at.entry(n).or_default().push(*t);
+    }
+    at.into_iter().filter(|(_, t)| t.len() >= 20 && {
+        let mut gaps: Vec<u64> = t.windows(2).map(|w| w[1] - w[0]).collect();
+        gaps.sort();
+        gaps[gaps.len() / 2] < BURST_MS
+    }).map(|(n, _)| n.clone()).collect()
+}
+
+/// How many of each call came while `request` was being asked over and over, but for those another request is answered with.
+fn polled<'a>(v: &'a View, request: &str, others: &BTreeSet<String>) -> BTreeMap<&'a String, usize> {
+    let mut asked = v.requests.iter().filter(|(_, n)| n == request).map(|r| r.0);
+    let (mut m, Some(from)) = (BTreeMap::new(), asked.next()) else { return BTreeMap::new() };
+    let until = asked.next_back().unwrap_or(from) + REPLY_MS;
+    for (_, _, n, _) in v.calls.iter().filter(|(t, _, n, _)| *t + EARLY_MS >= from && *t < until && !others.contains(n)) {
+        *m.entry(n).or_default() += 1;
+    }
+    m
+}
+
+/// What each request is answered with: the same calls with the same arguments, nothing missing and nothing extra. A request
+/// stock never answers is no feature, because silence would match it; what a build says to one is returned.
+fn answered(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) -> Vec<String> {
     let mut asked: Vec<(usize, String, usize)> = Vec::new();
+    let polls: BTreeSet<String> = views.iter().flat_map(|(s, _)| polls(s)).collect();
     for (i, (s, _)) in views.iter().enumerate() {
         let mut count: HashMap<&String, usize> = HashMap::new();
-        for (_, n) in s.requests.iter().filter(|(_, n)| is_action(n)) {
+        for (_, n) in s.requests.iter().filter(|(_, n)| is_action(n) && !polls.contains(n)) {
             let c = count.entry(n).or_default();
             asked.push((i, n.clone(), *c));
             *c += 1;
         }
     }
-    // An argument stock itself fills differently from one recording to the next is not compared.
-    let mut varies: BTreeSet<(String, String)> = BTreeSet::new();
+    // An argument stock itself fills differently from one recording to the next: decimals must stay in its range (None: they
+    // have none), anything else is not compared.
+    let mut varies: HashMap<(String, String), Option<Range>> = HashMap::new();
+    let mut values: HashMap<(String, String), Vec<WireValue>> = HashMap::new();
     let mut example: HashMap<(String, String, usize), Args> = HashMap::new();
+    let mut heard: BTreeSet<String> = BTreeSet::new();
+    let feature = |i: usize, name: &str| format!("answers {name} ({})", label(&sessions[i].name));
     for (i, name, nth) in &asked {
-        let mut turn: HashMap<&String, usize> = HashMap::new();
-        for (call, args) in replies(&views[*i].0, name, *nth).unwrap_or_default() {
-            let k = turn.entry(call).or_default();
+        let mut turn: HashMap<String, usize> = HashMap::new();
+        for (call, args) in replies(&views[*i].0, &polls, name, *nth).unwrap_or_default() {
+            heard.insert(feature(*i, name));
+            let call = format!("{call} {}", about(args));
+            let k = turn.entry(call.clone()).or_default();
             let first = example.entry((name.clone(), call.clone(), *k)).or_insert_with(|| args.clone());
             *k += 1;
             for (a, v) in args {
+                values.entry((call.clone(), a.clone())).or_default().push(v.clone());
                 if first.iter().find(|(n, _)| n == a).is_none_or(|(_, f)| !same(f, v)) {
-                    varies.insert((call.clone(), a.clone()));
+                    varies.insert((call.clone(), a.clone()), None);
                 }
             }
         }
     }
-    let fixed = |call: &str, args: &Args| -> Args {
-        let keep = |a: &String, v: &WireValue| !matches!(v, WireValue::Float(_)) && !varies.contains(&(call.to_string(), a.clone()));
-        args.iter().filter(|(a, v)| keep(a, v)).cloned().collect()
+    for (key, range) in &mut varies {
+        *range = Range::of(&values[key]);
+    }
+    let fits = |call: &str, arg: &str, x: &WireValue, y: &WireValue| match varies.get(&(call.to_string(), arg.to_string())) {
+        None => same(x, y),
+        Some(None) => true,
+        Some(Some(range)) => range.holds(x),
     };
-    let equal = |a: &Args, b: &Args| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0 && same(&x.1, &y.1));
+    let equal = |call: &String, ours: &Args, stock: &Args| {
+        let call = format!("{call} {}", about(stock));
+        ours.len() == stock.len() && ours.iter().zip(stock).all(|((a, x), (b, y))| {
+            a == b && fits(&call, a, x, y)
+        })
+    };
+    let mut extra = Vec::new();
     for (i, name, nth) in &asked {
-        let want = replies(&views[*i].0, name, *nth).unwrap_or_default();
-        let feature = format!("answers {name} ({})", label(&sessions[*i].name));
-        let Some(got) = replies(&views[*i].1, name, *nth) else {
+        let feature = feature(*i, name);
+        let want = replies(&views[*i].0, &polls, name, *nth).unwrap_or_default();
+        let got = replies(&views[*i].1, &polls, name, *nth);
+        if !heard.contains(&feature) {
+            extra.extend(got.unwrap_or_default().iter().map(|(n, _)| format!("{n} after {name} ({})", sessions[*i].name)));
+            continue;
+        }
+        let Some(mut left) = got else {
             sheet.add(feature, vec!["the request could not be made: what it acts on was never sent".into()]);
             continue;
         };
-        let mut left: Vec<(&String, Args)> = got.iter().map(|(n, a)| (*n, fixed(n, a))).collect();
         let mut bad = Vec::new();
         for (call, args) in &want {
-            let args = fixed(call, args);
-            match left.iter().position(|(n, a)| n == call && equal(a, &args)) {
+            match left.iter().position(|(n, a)| n == call && equal(call, a, args)) {
                 Some(h) => {
                     left.remove(h);
                 }
-                None => bad.push(format!("no matching {call}")),
+                None => bad.push(match left.iter().find(|(n, a)| n == call && about(a) == about(args)) {
+                    None => format!("no {call} {}", about(args)),
+                    Some((_, a)) => format!("no matching {call} {}{}", about(args), args.iter().find_map(|(k, y)| {
+                        let x = &a.iter().find(|(n, _)| n == k)?.1;
+                        (!fits(&format!("{call} {}", about(args)), k, x, y)).then(|| format!(": {k} is {}, stock {}", x.display_short(), y.display_short()))
+                    }).unwrap_or_default()),
+                }),
             }
         }
         bad.extend(left.iter().map(|(n, _)| format!("extra {n}")));
         sheet.add(feature, bad);
     }
+    // What answers a request of its own is not the poll's.
+    let mut others: BTreeSet<String> = BTreeSet::new();
+    for (i, name, nth) in &asked {
+        others.extend(replies(&views[*i].0, &polls, name, *nth).unwrap_or_default().iter().map(|(n, _)| (*n).clone()));
+    }
+    for poll in &polls {
+        // An answer another request can have too is still the poll's when it comes more often than those ask for it.
+        let own: BTreeSet<String> = views.iter().flat_map(|(s, _)| polled(s, poll, &BTreeSet::new()).into_keys().cloned()).collect();
+        let shared: BTreeSet<String> = own.intersection(&others).cloned().collect();
+        let only = if shared.len() == own.len() { &BTreeSet::new() } else { &shared };
+        for (s, (stock, ours)) in sessions.iter().zip(views).filter(|(_, (s, _))| s.requests.iter().any(|(_, n)| n == poll)) {
+            let (want, got) = (polled(stock, poll, only), polled(ours, poll, only));
+            if want.is_empty() {
+                continue;
+            }
+            // One more or less: where in its own beat the server was when the screen opened.
+            let names: BTreeSet<&&String> = want.keys().chain(got.keys()).collect();
+            let bad = names.into_iter().map(|n| (n, want.get(*n).copied().unwrap_or(0), got.get(*n).copied().unwrap_or(0)))
+                .filter(|(_, w, g)| w.abs_diff(*g) > 1 || (*w > 0) != (*g > 0))
+                .map(|(n, w, g)| format!("{n} {g} time(s) in all, stock {w} ({})", s.name)).collect();
+            sheet.add(format!("answers {poll} ({})", label(&s.name)), bad);
+        }
+    }
+    extra
 }
 
-/// Walking, whether every request had its target, and what was said out of turn.
+/// Walking: where the server had the player at every move, next to where stock had them.
 fn walked(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
-    let count = |events: &[WireEvent], n: &str| events.iter().filter(|e| e.kind == "rpc" && e.name.as_deref() == Some(n)).count();
-    for s in sessions {
-        let (a, b) = (count(&s.stock, "ClientAdjustPosition"), count(&s.ours, "ClientAdjustPosition"));
+    for (s, (stock, ours)) in sessions.iter().zip(views) {
+        // Where the player's own game said they were, by the move's time.
+        let said: BTreeMap<u64, [f64; 3]> = s.stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "rpc" && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
+            .filter_map(|e| Some((number(&e.args, "TimeStamp")?.to_bits(), place(&e.args, "ClientLoc")?))).collect();
+        let at = |v: &View| -> BTreeMap<u64, [f64; 3]> {
+            v.path.iter().filter_map(|(t, moved)| Some((t.to_bits(), (*moved).or_else(|| said.get(&t.to_bits()).copied())?))).collect()
+        };
+        let (want, got) = (at(stock), at(ours));
+        let far = |a: &[f64; 3], b: &[f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+        // Stock lets a player be this far from where it has them before it moves them back.
+        let free = stock.path.iter().filter_map(|(t, moved)| Some(far(&(*moved)?, said.get(&t.to_bits())?))).fold(f64::INFINITY, f64::min);
+        let free = if free.is_finite() { free } else { 1.0 };
         let mut bad = Vec::new();
-        if a != b {
-            bad.push(format!("the server moved the player back {b} time(s), stock {a}"));
+        for (t, p) in &got {
+            let Some(truth) = want.get(t).or_else(|| said.get(t)) else { continue };
+            let off = far(p, truth);
+            if off >= free.max(0.02) {
+                if std::env::var_os("TRUTH_WALK").is_some() { eprintln!("{} t={} off={off:.1} ours={p:?} truth={truth:?} stock_spoke={} ours_moved={}", s.name, f64::from_bits(*t), want.contains_key(t), ours.path.iter().any(|(x, m)| x.to_bits() == *t && m.is_some())); }
+                bad.push(format!("{off:.0} cm from where stock has the player, {:.1} s in ({})", f64::from_bits(*t), s.name));
+            }
         }
-        if count(&s.stock, "ClientAckGoodMove") > 0 && count(&s.ours, "ClientAckGoodMove") == 0 {
-            bad.push("no move was accepted".into());
+        let gap = |v: &BTreeMap<u64, [f64; 3]>, end: f64| {
+            let mut last = 0.0;
+            v.keys().map(|t| f64::from_bits(*t)).chain([end]).map(|t| { let g = t - last; last = t; g }).fold(0.0, f64::max)
+        };
+        let end = want.keys().next_back().map_or(0.0, |t| f64::from_bits(*t));
+        let (a, b) = (gap(&want, end), gap(&got, end));
+        if b > a * 1.5 + 0.1 {
+            bad.push(format!("{b:.1} s without a word on where the player is, stock at most {a:.1} s ({})", s.name));
+        }
+        let n = bad.len();
+        if n > 3 {
+            bad.truncate(2);
+            bad.push(format!("wrong at {n} of {} moves ({})", got.len(), s.name));
         }
         sheet.add(format!("walks ({})", label(&s.name)), bad);
-        sheet.add(format!("every request reaches its target ({})", label(&s.name)), s.unsent.iter().cloned().collect());
+    }
+}
+
+/// Whether every request had its target, and what was said out of turn.
+fn quiet(sessions: &[Session], views: &[Pair], extra: Vec<String>, sheet: &mut Sheet) {
+    let all: Vec<&Session> = sessions.iter().collect();
+    for s in sessions {
+        sheet.not(format!("every request reaches its target ({})", label(&s.name)), &[s], s.unsent.iter().cloned().collect());
     }
     let calls = |stock: bool| -> BTreeSet<String> {
         views.iter().flat_map(|(s, o)| if stock { &s.calls } else { &o.calls }).map(|c| c.2.clone()).collect()
@@ -430,5 +888,6 @@ fn walked(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
     if views.iter().filter(|(s, _)| s.crates > 0).count() >= 2 {
         sheet.add("supply crates tell their health".into(), bad);
     }
-    sheet.add("makes no call stock never makes".into(), calls(false).difference(&calls(true)).cloned().collect());
+    sheet.not("makes no call stock never makes".into(), &all, calls(false).difference(&calls(true)).cloned().collect());
+    sheet.not("makes no answer to what stock leaves unanswered".into(), &all, extra);
 }

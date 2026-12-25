@@ -1,0 +1,25 @@
+# world: obelisk
+# Knocks a dodo out with a tranquilizer arrow, feeds it kibble, and it joins the survivor.
+hotbar:8
+sleep:2500
+# The crossbow was put away with a plain arrow in it.
+look:0:40
+click
+sleep:800
+reload
+sleep:4500
+approach:Dodo,500
+look-at:Dodo
+sleep:150
+click
+sleep:2500
+approach:Dodo,180
+look-at:Dodo
+sleep:300
+access-inventory
+wait:remote_inventory
+sleep:500
+deposit:item=Basic Kibble,target=Dodo_Character_BP_C
+sleep:600
+close
+sleep:12000
