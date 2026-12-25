@@ -164,9 +164,9 @@ static void ark_ssr_init(void) {
     prpd.fragment = &pfs;
     g_ssr.prep_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &prpd);
 
-    /* 2. Real cooked FPostProcessScreenSpaceReflectionsPS121 DXBC -> WGSL */
+    /* 2. Real cooked FPostProcessScreenSpaceReflectionsPS121 DXBC -> WGSL (with cooked FPostProcessVS) */
     char root[1024], path[1280];
-    if (ark_dxbc_find_ark_root(root, sizeof(root)) != 0) return;
+    if (ark_dxbc_find_ark_root(root, sizeof(root)) != 0 || !g_eye.pp_vs_shader || !g_eye.vs_bgl) return;
     snprintf(path, sizeof(path), "%s/Engine/GlobalShaderCache-PCD3D_SM5.bin", root);
     uint8_t *dx = NULL; size_t dx_len = 0;
     if (ark_dxbc_find_in_global_cache(path, "FPostProcessScreenSpaceReflectionsPS121", &dx, &dx_len) != 0) return;
@@ -176,27 +176,12 @@ static void ark_ssr_init(void) {
     free(dx);
     if (rc != 0 || !ps_wgsl) { fprintf(stderr, "[DXBC->WGSL] SSR121 transpile failed: %s\n", err); return; }
 
-    static const char *ssr_vs =
-        "\nstruct SsrVOut { @builtin(position) pos: vec4<f32>, @location(0) in0: vec4<f32>, };\n"
-        "@vertex fn vs_ssr_dxbc(@builtin(vertex_index) vid: u32) -> SsrVOut {\n"
-        "  let t = 2.0 + 1.0;\n"
-        "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
-        "  let xy = p[vid];\n"
-        "  return SsrVOut(vec4<f32>(xy, 0.0, 1.0), vec4<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5, xy.x, xy.y));\n"
-        "}\n";
-    size_t full_len = strlen(ps_wgsl) + strlen(ssr_vs) + 1u;
-    char *full_wgsl = (char *)malloc(full_len);
-    if (!full_wgsl) { free(ps_wgsl); return; }
-    memcpy(full_wgsl, ps_wgsl, strlen(ps_wgsl));
-    memcpy(full_wgsl + strlen(ps_wgsl), ssr_vs, strlen(ssr_vs) + 1u);
-    free(ps_wgsl);
-
     WGPUShaderSourceWGSL swgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    swgsl.code = sv(full_wgsl);
+    swgsl.code = sv(ps_wgsl);
     WGPUShaderModuleDescriptor ssmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     ssmd.nextInChain = &swgsl.chain;
     g_ssr.ssr_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &ssmd);
-    free(full_wgsl);
+    free(ps_wgsl);
     if (!g_ssr.ssr_shader) return;
     fprintf(stderr, "[DXBC->WGSL] loaded FPostProcessScreenSpaceReflectionsPS121 (%uB DXBC, %u SM5 ops)\n",
             (unsigned)dx_len, (unsigned)info.num_instrs);
@@ -218,8 +203,9 @@ static void ark_ssr_init(void) {
     WGPUBindGroupLayoutDescriptor sbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
     sbgld.entryCount = 18; sbgld.entries = se;
     g_ssr.ssr_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &sbgld);
+    WGPUBindGroupLayout sbgls[2] = { g_ssr.ssr_bgl, g_eye.vs_bgl };
     WGPUPipelineLayoutDescriptor spld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    spld.bindGroupLayoutCount = 1; spld.bindGroupLayouts = &g_ssr.ssr_bgl;
+    spld.bindGroupLayoutCount = 2u; spld.bindGroupLayouts = sbgls;
     g_ssr.ssr_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &spld);
 
     WGPUBufferDescriptor bd0 = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -229,13 +215,16 @@ static void ark_ssr_init(void) {
     bd1.size = 48u * 16u; bd1.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     g_ssr.cb1 = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd1);
 
+    WGPUVertexAttribute pp_va[2] = { { NULL, WGPUVertexFormat_Float32x4, 0u, 0u }, { NULL, WGPUVertexFormat_Float32x4, 16u, 1u } };
+    WGPUVertexBufferLayout pp_vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT; pp_vbl.arrayStride = 32u; pp_vbl.stepMode = WGPUVertexStepMode_Vertex; pp_vbl.attributeCount = 2; pp_vbl.attributes = pp_va;
+
     WGPUColorTargetState sct = WGPU_COLOR_TARGET_STATE_INIT;
     sct.format = WGPUTextureFormat_RGBA16Float; sct.writeMask = WGPUColorWriteMask_All;
     WGPUFragmentState sfs = WGPU_FRAGMENT_STATE_INIT;
     sfs.module = g_ssr.ssr_shader; sfs.entryPoint = sv("fs_ssr_dxbc"); sfs.targetCount = 1; sfs.targets = &sct;
     WGPURenderPipelineDescriptor srpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
     srpd.layout = g_ssr.ssr_pipe_layout;
-    srpd.vertex.module = g_ssr.ssr_shader; srpd.vertex.entryPoint = sv("vs_ssr_dxbc");
+    srpd.vertex.module = g_eye.pp_vs_shader; srpd.vertex.entryPoint = sv("vs_pp_dxbc"); srpd.vertex.bufferCount = 1; srpd.vertex.buffers = &pp_vbl;
     srpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
     srpd.primitive.frontFace = WGPUFrontFace_CCW; srpd.primitive.cullMode = WGPUCullMode_None;
     srpd.multisample.count = 1; srpd.multisample.mask = 0xFFFFFFFFu;
@@ -250,18 +239,11 @@ static void ark_ssr_init(void) {
         int rrc = ark_dxbc_to_wgsl(ra_dx, ra_len, &rbm, &ra_wgsl, &rinfo, rerr, sizeof(rerr));
         free(ra_dx);
         if (rrc == 0 && ra_wgsl) {
-            size_t rlen = strlen(ra_wgsl) + strlen(ssr_vs) + 1u;
-            char *rfull = (char *)malloc(rlen);
-            if (rfull) {
-                memcpy(rfull, ra_wgsl, strlen(ra_wgsl));
-                memcpy(rfull + strlen(ra_wgsl), ssr_vs, strlen(ssr_vs) + 1u);
-                WGPUShaderSourceWGSL rwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-                rwgsl.code = sv(rfull);
-                WGPUShaderModuleDescriptor rsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-                rsmd.nextInChain = &rwgsl.chain;
-                g_ssr.ibl_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &rsmd);
-                free(rfull);
-            }
+            WGPUShaderSourceWGSL rwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+            rwgsl.code = sv(ra_wgsl);
+            WGPUShaderModuleDescriptor rsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+            rsmd.nextInChain = &rwgsl.chain;
+            g_ssr.ibl_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &rsmd);
             free(ra_wgsl);
         }
         if (g_ssr.ibl_shader) {
@@ -284,8 +266,9 @@ static void ark_ssr_init(void) {
             WGPUBindGroupLayoutDescriptor ibgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
             ibgld.entryCount = 20; ibgld.entries = ie;
             g_ssr.ibl_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &ibgld);
+            WGPUBindGroupLayout ibgls[2] = { g_ssr.ibl_bgl, g_eye.vs_bgl };
             WGPUPipelineLayoutDescriptor ipld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-            ipld.bindGroupLayoutCount = 1; ipld.bindGroupLayouts = &g_ssr.ibl_bgl;
+            ipld.bindGroupLayoutCount = 2u; ipld.bindGroupLayouts = ibgls;
             g_ssr.ibl_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &ipld);
             WGPUBufferDescriptor ibd0 = WGPU_BUFFER_DESCRIPTOR_INIT;
             ibd0.size = 1u * 16u; ibd0.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
@@ -317,7 +300,7 @@ static void ark_ssr_init(void) {
             ifs.module = g_ssr.ibl_shader; ifs.entryPoint = sv("fs_ra_dxbc"); ifs.targetCount = 1; ifs.targets = &ict;
             WGPURenderPipelineDescriptor irpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
             irpd.layout = g_ssr.ibl_pipe_layout;
-            irpd.vertex.module = g_ssr.ibl_shader; irpd.vertex.entryPoint = sv("vs_ssr_dxbc");
+            irpd.vertex.module = g_eye.pp_vs_shader; irpd.vertex.entryPoint = sv("vs_pp_dxbc"); irpd.vertex.bufferCount = 1; irpd.vertex.buffers = &pp_vbl;
             irpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
             irpd.primitive.frontFace = WGPUFrontFace_CCW; irpd.primitive.cullMode = WGPUCullMode_None;
             irpd.multisample.count = 1; irpd.multisample.mask = 0xFFFFFFFFu;
@@ -421,7 +404,7 @@ static void ark_ssr_update_env_cube(
     uint8_t buf[32u * 32u * 4u];
     for (uint32_t mip = 0u; mip < 6u; mip++) {
         uint32_t sz_m = 32u >> mip;
-        float mg = (mip < 2u) ? 1.0f : (mip == 2u ? 0.45f : 0.0f);
+        float mg = (mip == 0u) ? 1.0f : (mip == 1u ? 0.85f : (mip == 2u ? 0.48f : 0.0f));
         for (uint32_t face = 0u; face < 6u; face++) {
             for (uint32_t y = 0u; y < sz_m; y++) {
                 float v = ((float)y + 0.5f) / (float)sz_m * 2.0f - 1.0f;
@@ -440,9 +423,10 @@ static void ark_ssr_update_env_cube(
                     if (dy >= 0.0f) {
                         float hl = sqrtf(dx * dx + dz * dz);
                         float az = (hl > 0.001f) ? fmaxf(0.0f, (dx * sdx + dz * sdz) / hl) : 0.0f;
-                        float mie = 0.03f + az * az * (1.0f - dy) * 2.8f;
+                        /* Physical Bruneton sky hemisphere: azimuth-weighted horizon scatter + Mie sun glow */
+                        float mie = 0.28f + az * az * (1.0f - dy) * 2.6f;
                         float se = sqrtf(dy);
-                        float za = 0.12f + 0.88f * az;
+                        float za = 0.30f + 0.70f * az;
                         r = ((hr * mie) * (1.0f - se) + zr * za * se) * mg;
                         g = ((hg * mie) * (1.0f - se) + zg * za * se) * mg;
                         b = ((hb * mie) * (1.0f - se) + zb * za * se) * mg;
@@ -491,7 +475,7 @@ static void ark_ssr_update_cb(
             }
         }
         rcb1[47 * 4 + 3] = 1.0f; /* SpecularColor scale = 1.0 */
-        rcb1[114 * 4 + 0] = 9.4f; rcb1[114 * 4 + 1] = 9.5f; rcb1[114 * 4 + 2] = 9.8f; rcb1[114 * 4 + 3] = 1.0f;
+        rcb1[114 * 4 + 0] = 10.6f; rcb1[114 * 4 + 1] = 10.9f; rcb1[114 * 4 + 2] = 11.6f; rcb1[114 * 4 + 3] = 1.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_ssr.ibl_cb1, 0, rcb1, sizeof(rcb1));
     }
     float cb0[19 * 4]; memset(cb0, 0, sizeof(cb0));
@@ -569,6 +553,8 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
     WGPURenderPassEncoder sp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &srpd);
     g_api.wgpuRenderPassEncoderSetPipeline(sp, g_ssr.ssr_pipeline);
     g_api.wgpuRenderPassEncoderSetBindGroup(sp, 0, g_ssr.ssr_bg, 0, NULL);
+    g_api.wgpuRenderPassEncoderSetBindGroup(sp, 1, ark_eye_vs_bg(1), 0, NULL);
+    g_api.wgpuRenderPassEncoderSetVertexBuffer(sp, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
     g_api.wgpuRenderPassEncoderDraw(sp, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(sp);
     g_api.wgpuRenderPassEncoderRelease(sp);
@@ -581,6 +567,8 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
         WGPURenderPassEncoder ip = g_api.wgpuCommandEncoderBeginRenderPass(enc, &irpd);
         g_api.wgpuRenderPassEncoderSetPipeline(ip, g_ssr.ibl_pipeline);
         g_api.wgpuRenderPassEncoderSetBindGroup(ip, 0, g_ssr.ibl_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetBindGroup(ip, 1, ark_eye_vs_bg(1), 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(ip, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderDraw(ip, 3, 1, 0, 0);
         g_api.wgpuRenderPassEncoderEnd(ip);
         g_api.wgpuRenderPassEncoderRelease(ip);
