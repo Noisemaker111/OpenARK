@@ -3,6 +3,7 @@
 //! A pack is `world/` (the save every session started from) and `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
 //! packets of the real game on the real server. The truth is decoded from those packets on every run; nothing is precomputed.
 mod features;
+mod strip;
 use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout};
 use features::{Feature, Session, score};
 use std::path::{Path, PathBuf};
@@ -12,7 +13,8 @@ use std::time::Instant;
 const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--out <result.json>] [--why <text>]
 openark-server-truth check --pack <dir>    the recorder's: stock scored against itself must match everything
 openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every message of a recording, one a line
-openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail";
+openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail
+openark-server-truth strip <pack> <names.txt> <out>    the recorder's: the same pack with every listed name and address replaced";
 
 type Res<T> = Result<T, String>;
 
@@ -23,6 +25,7 @@ fn main() {
         Some("check") if args.len() == 3 => check(Path::new(&args[2])),
         Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
+        Some("strip") if args.len() == 4 => strip::strip(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3])),
         _ => Err(format!("usage:\n{USAGE}")),
     };
     if let Err(e) = done {

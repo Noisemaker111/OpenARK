@@ -50,6 +50,22 @@ function tool(args: string[], must = true): void {
 }
 const rig = (args: string[], must = true) => tool(["tools/accept/rig.ts", args[0]!, "--owner", OWNER, ...args.slice(1)], must);
 
+type Libs = Pick<Awaited<ReturnType<typeof buildServerLibs>>, "arkfix" | "livemods" | "hashes">;
+
+/** Our two server libraries, which every test map loads and `--arkfix-mask 0x0` switches off. Any build of them will do, so the last one is kept. */
+async function libs(): Promise<Libs> {
+  const file = join(STORE, "raw", "libs.json");
+  if (existsSync(file)) {
+    const kept = JSON.parse(readFileSync(file, "utf8")) as Libs;
+    const there = await box(`sha256sum ${kept.arkfix} ${kept.livemods} 2>/dev/null || true`);
+    if (there.includes(kept.hashes.arkfix!) && there.includes(kept.hashes.livemods!)) return kept;
+  }
+  const { arkfix, livemods, hashes } = await buildServerLibs();
+  mkdirSync(join(STORE, "raw"), { recursive: true });
+  writeFileSync(file, JSON.stringify({ arkfix, livemods, hashes }, null, 2));
+  return { arkfix, livemods, hashes };
+}
+
 async function open(name: string): Promise<void> {
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`${name}: a scene name in lower case`);
   if (existsSync(OPEN)) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
@@ -57,7 +73,7 @@ async function open(name: string): Promise<void> {
   const identity = goldbergSteamId(slotPaths(SLOT).dir);
   const player = filesUnder(world).find((f) => f.endsWith(".arkprofile"));
   if (!identity || !player || basename(player, ".arkprofile") !== identity) throw new Error(`${SLOT} is not the survivor of the pack's world`);
-  const build = await buildServerLibs();
+  const build = await libs();
   const testmap = `netrec-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const dir = join(STORE, "raw", `${name}-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}`);
   mkdirSync(dir, { recursive: true });
@@ -126,6 +142,20 @@ async function goto(x: number, y: number, pid: number): Promise<void> {
   throw new Error(`never reached ${x},${y}`);
 }
 
+/** Walks up to a creature, which may walk off meanwhile: look at it, a few steps, look again. */
+async function approach(what: string, near: number, pid: number): Promise<void> {
+  for (let n = 0; n < 60; n++) {
+    let said = "";
+    if (await drive(["act", `look-at:${what}`], pid, (l) => { said += l; })) throw new Error(`no ${what} is in sight`);
+    const far = Number(/ (\d+) cm away/.exec(said)?.[1] ?? NaN);
+    if (!(far >= 0)) throw new Error(`how far ${what} is was not said: ${said}`);
+    if (far <= near) return console.log(`${far} cm from ${what}`);
+    const run = far - near > 800;
+    await drive(["act", ...(run ? ["key:LeftShift:press"] : []), "key:W:press", `sleep:${Math.max(60, Math.min(1500, (far - near) * (run ? 0.8 : 1.6)))}`, "key:W:release", ...(run ? ["key:LeftShift:release"] : [])], pid, () => {});
+  }
+  throw new Error(`never got within ${near} cm of ${what}`);
+}
+
 /** Shorthand for what a player's hands do, spelled out in the rig's steps. */
 function spelled(step: string): string[] {
   const [verb, a = "", b = ""] = step.split(":");
@@ -133,7 +163,7 @@ function spelled(step: string): string[] {
   if (step === "click") return click;
   if (verb === "walk") return [`look:${a}:0`, "key:LeftShift:press", "key:W:press", `sleep:${b}`, "key:W:release", "key:LeftShift:release"];
   // The first click fixes the spot and the second the rotation; a piece with no rotation to choose is placed by the first.
-  if (verb === "build") return [`hotbar-assign:item=${a},slot=9`, "sleep:600", "hotbar:9", "sleep:2200", ...click, "sleep:900", ...click, "sleep:1200"];
+  if (verb === "build") return [`hotbar-assign:item=${a},slot=9`, "sleep:500", "hotbar:9", "sleep:1700", ...click, "sleep:700", ...click, "sleep:900"];
   return [step];
 }
 
@@ -155,6 +185,11 @@ async function play(given: string[]): Promise<void> {
       await goto(x!, y!, pid);
       continue;
     }
+    if (step.startsWith("approach:")) {
+      const [what, near] = step.slice(9).split(",");
+      await approach(what!, Number(near), pid);
+      continue;
+    }
     if (["tree", "state", "ui"].includes(step) ? await drive([step, "--json"], pid) : await drive(["act", step], pid)) throw new Error(`stopped at: ${step}`);
   }
 }
@@ -173,6 +208,13 @@ async function close(): Promise<void> {
       for (const f of [NET_RECORD_BIN, NET_LAYOUT_TXT]) {
         await sshPullFile(`${state}/${f}`, join(s.dir, f));
         if (!(await box(`sha256sum ${state}/${f}`)).startsWith(sha256(readFileSync(join(s.dir, f))))) throw new Error(`${f} did not arrive whole`);
+      }
+      // What this server ran with, not what we think it did: the clone starts with its own settings, not the live map's.
+      mkdirSync(join(s.dir, "settings"), { recursive: true });
+      for (const f of ["Game.ini", "GameUserSettings.ini"]) {
+        const all = (await box(`cat ${SAVED}/TestMap_${s.testmap}/Config/LinuxServer/${f}`)).replaceAll("\r", "");
+        const game = all.split(/^(?=\[)/m).filter((part) => !part.startsWith("[/Script/ShooterGame.ShooterGameUserSettings]")).join("");
+        writeFileSync(join(s.dir, "settings", f), game.split("\n").filter((l) => !/^[^=(]*(pass|token|secret|webhook|rcon|admin|session)[^=]*=/i.test(l)).join("\n"));
       }
       if (await convertRecording([join(s.dir, NET_RECORD_BIN), join(s.dir, "stock.jsonl"), "--peer", "last"])) throw new Error("the recording did not convert");
     }

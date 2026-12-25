@@ -1,5 +1,5 @@
-# Walks clear of the other survivor's torches (nothing may be built near another team's structures), then builds a corner
-# of a hut, swaps a piece, uses a storage box and a modded station, and takes things down again.
+# Walks clear of the other survivor's torches (nothing may be built near another team's structures), builds a corner of a hut,
+# swaps a piece, and uses a storage box in it.
 goto:61500,250137
 goto:59057,249303
 look:-135:-30
@@ -20,17 +20,4 @@ sleep:600
 withdraw:item=Wood,target=StorageBox_Small_C
 sleep:600
 close
-sleep:400
-look:135:-30
-build:S+ Crafting Station
-look-at:SPlusCraftingStation
-sleep:300
-access-inventory
-wait:remote_inventory
-sleep:500
-close
-sleep:400
-look-at:SPlusCraftingStation
-sleep:300
-menu:Demolish
-sleep:1200
+sleep:800

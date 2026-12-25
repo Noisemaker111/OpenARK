@@ -32,6 +32,17 @@ const JOINING: [&str; 10] = [
 /// How long after a request its replies still count as replies.
 const REPLY_MS: u64 = 1500;
 
+/// The scene a recording is a take of (`tribe-take2` is one of `tribe`). The first six recordings are takes of one: a survivor
+/// going about their day in the same place. A fact is held against what the takes of its own scene agree on.
+fn scene(session: &str) -> &str {
+    session.split_once("-take").map_or("", |(scene, _)| scene)
+}
+
+/// What the player did is named by its scene, or by its recording when that is the only take.
+fn label(session: &str) -> &str {
+    session.split_once("-take").map_or(session, |(scene, _)| scene)
+}
+
 /// Enough recordings to call it a fact and not a coincidence.
 fn most(stock_has: usize, sessions: usize) -> bool {
     stock_has >= 2 && stock_has * 3 >= sessions * 2
@@ -232,32 +243,34 @@ type Pair = (View, View);
 pub fn score(sessions: &[Session]) -> Vec<Feature> {
     let views: Vec<Pair> = sessions.iter().map(|s| (view(&s.stock), view(&s.ours))).collect();
     let mut sheet = Sheet::default();
-    shown(sessions, &views, &mut sheet);
-    stated(sessions, &views, &mut sheet);
-    joined(sessions, &views, &mut sheet);
+    for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
+        let takes: Vec<(&Session, &Pair)> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
+        shown(&takes, &mut sheet);
+        stated(&takes, &mut sheet);
+        joined(&takes, &mut sheet);
+    }
     answered(sessions, &views, &mut sheet);
     walked(sessions, &views, &mut sheet);
     sheet.0.into_iter().map(|(name, bad)| Feature { name, why: few(bad) }).collect()
 }
 
 /// Everything the world shows: the same things, as many times.
-fn shown(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
-    let classes: BTreeSet<&String> = views.iter().flat_map(|(s, _)| s.seen.keys()).collect();
+fn shown(takes: &[(&Session, &Pair)], sheet: &mut Sheet) {
+    let classes: BTreeSet<&String> = takes.iter().flat_map(|(_, (s, _))| s.seen.keys()).collect();
     for class in classes {
-        let ids: BTreeSet<&String> = views.iter().filter_map(|(s, _)| s.seen.get(class)).flat_map(|m| m.keys()).collect();
+        let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.seen.get(class)).flat_map(|m| m.keys()).collect();
         for id in ids {
             let n = |v: &View| v.seen.get(class).and_then(|m| m.get(id)).copied().unwrap_or(0);
-            let stock: Vec<u32> = views.iter().map(|(s, _)| n(s)).filter(|c| *c > 0).collect();
+            let stock: Vec<u32> = takes.iter().map(|(_, (s, _))| n(s)).filter(|c| *c > 0).collect();
             // A creature can walk out of sight and back, so only a thing that stays put is counted.
             let creature = class.contains("Character_BP");
-            if !most(stock.len(), views.len()) || (!creature && stock.iter().any(|c| *c != stock[0])) {
+            if !most(stock.len(), takes.len()) || (!creature && stock.iter().any(|c| *c != stock[0])) {
                 continue;
             }
-            let bad = views
+            let bad = takes
                 .iter()
-                .zip(sessions)
-                .filter(|((s, o), _)| n(s) > 0 && if creature { n(o) == 0 } else { n(o) != n(s) })
-                .map(|((s, o), run)| format!("{id} shown {} time(s), stock {} ({})", n(o), n(s), run.name))
+                .filter(|(_, (s, o))| n(s) > 0 && if creature { n(o) == 0 } else { n(o) != n(s) })
+                .map(|(run, (s, o))| format!("{id} shown {} time(s), stock {} ({})", n(o), n(s), run.name))
                 .collect();
             sheet.add(format!("shows {class}"), bad);
         }
@@ -265,19 +278,19 @@ fn shown(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
 }
 
 /// What those things say about themselves. The survivor's own state counts property by property.
-fn stated(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
-    let keys: BTreeSet<&(String, String)> = views.iter().flat_map(|(s, _)| s.state.keys()).collect();
+fn stated(takes: &[(&Session, &Pair)], sheet: &mut Sheet) {
+    let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
         let get = |v: &View, id: &String| v.state.get(key).and_then(|m| m.get(id)).cloned();
-        let ids: BTreeSet<&String> = views.iter().filter_map(|(s, _)| s.state.get(key)).flat_map(|m| m.keys()).collect();
+        let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.state.get(key)).flat_map(|m| m.keys()).collect();
         for id in ids {
-            let stock: Vec<WireValue> = views.iter().filter_map(|(s, _)| get(s, id)).collect();
-            if !most(stock.len(), views.len()) || stock.iter().any(|v| !same(v, &stock[0])) {
+            let stock: Vec<WireValue> = takes.iter().filter_map(|(_, (s, _))| get(s, id)).collect();
+            if !most(stock.len(), takes.len()) || stock.iter().any(|v| !same(v, &stock[0])) {
                 continue;
             }
             let mut bad = Vec::new();
-            for ((s, o), run) in views.iter().zip(sessions) {
+            for (run, (s, o)) in takes {
                 let Some(want) = get(s, id) else { continue };
                 match get(o, id) {
                     None => bad.push(format!("{prop} of {id} never sent ({})", run.name)),
@@ -301,7 +314,7 @@ fn is_action(request: &str) -> bool {
 }
 
 /// Joining, one feature per call the server makes: every call stock makes on most joins, as often, and none it never makes.
-fn joined(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
+fn joined(takes: &[(&Session, &Pair)], sheet: &mut Sheet) {
     let until = |v: &View| v.requests.iter().find(|(_, n)| is_action(n)).map_or(u64::MAX, |r| r.0);
     let part = |v: &View| -> BTreeMap<(String, String), usize> {
         let (end, mut m) = (until(v), BTreeMap::new());
@@ -311,7 +324,7 @@ fn joined(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
         }
         m
     };
-    let parts: Vec<_> = views.iter().map(|(s, o)| (part(s), part(o))).collect();
+    let parts: Vec<_> = takes.iter().map(|(_, (s, o))| (part(s), part(o))).collect();
     let known: BTreeSet<&(String, String)> = parts.iter().flat_map(|(s, _)| s.keys()).collect();
     for call in &known {
         let stock: Vec<usize> = parts.iter().filter_map(|(s, _)| s.get(*call)).copied().collect();
@@ -319,7 +332,7 @@ fn joined(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
             continue;
         }
         let mut bad = Vec::new();
-        for ((s, o), run) in parts.iter().zip(sessions) {
+        for ((s, o), (run, _)) in parts.iter().zip(takes) {
             let n = o.get(*call).copied().unwrap_or(0);
             if s.contains_key(*call) && n != stock[0] {
                 bad.push(format!("({}) made {n} time(s), stock {} ({})", call.1.chars().take(90).collect::<String>(), stock[0], run.name));
@@ -373,7 +386,7 @@ fn answered(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
     let equal = |a: &Args, b: &Args| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0 && same(&x.1, &y.1));
     for (i, name, nth) in &asked {
         let want = replies(&views[*i].0, name, *nth).unwrap_or_default();
-        let feature = format!("answers {name} ({})", sessions[*i].name);
+        let feature = format!("answers {name} ({})", label(&sessions[*i].name));
         let Some(got) = replies(&views[*i].1, name, *nth) else {
             sheet.add(feature, vec!["the request could not be made: what it acts on was never sent".into()]);
             continue;
@@ -406,8 +419,8 @@ fn walked(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
         if count(&s.stock, "ClientAckGoodMove") > 0 && count(&s.ours, "ClientAckGoodMove") == 0 {
             bad.push("no move was accepted".into());
         }
-        sheet.add(format!("walks ({})", s.name), bad);
-        sheet.add(format!("every request reaches its target ({})", s.name), s.unsent.iter().cloned().collect());
+        sheet.add(format!("walks ({})", label(&s.name)), bad);
+        sheet.add(format!("every request reaches its target ({})", label(&s.name)), s.unsent.iter().cloned().collect());
     }
     let calls = |stock: bool| -> BTreeSet<String> {
         views.iter().flat_map(|(s, o)| if stock { &s.calls } else { &o.calls }).map(|c| c.2.clone()).collect()

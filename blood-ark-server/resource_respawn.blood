@@ -66,7 +66,7 @@ fn open_map_data(roots: ArkMapRoots, map_package: str) -> Option<GameDataFile> n
     let rel = map_package[6u64..map_package.len()].clone()
     for base in [roots.seekfree_root.clone(), roots.content_root.clone()] {
         if base.is_empty() { continue }
-        if open_game_data(std.path.join(base, "$rel.umap")) is .Some(data) { return .Some(move data) }
+        if path_any_case(base, "$rel.umap") is .Some(file) && open_game_data(file) is .Some(data) { return .Some(move data) }
     }
     let parts = rel.split("/")
     let stem = parts[parts.len() - 1u64].clone()

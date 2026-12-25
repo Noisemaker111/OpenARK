@@ -71,6 +71,31 @@ fn ArkMapRoots.on_disk(roots: ArkMapRoots, rel: str) -> str {
     "Mods/$folder${inside[slash..inside.len()]}"
 }
 
+/// The file at `rel` below `base` whatever its letters' case: a cooked reference may spell a file another way than the disk
+/// does (`d4_near_wip` for `D4_Near_WIP.umap`), which Windows does not mind and Linux does.
+/// @derived ShooterGame/Content file names against the package names cooked maps and the save refer to them by
+fn path_any_case(base: str, rel: str) -> Option<str> needs { std.sys.Fs } {
+    if base.is_empty() { return .None }
+    let whole = std.path.join(base, rel)
+    if fs_path_exists(whole) { return .Some(move whole) }
+    let at = base.clone()
+    let parts = rel.split("/")
+    for i in 0..parts.len() {
+        let next = std.path.join(at, parts[i])
+        if !fs_path_exists(next) {
+            let entries = std.sys.Fs.list(at) catch { std.sys.IoError { .. } => return .None }
+            let found: Option<str> = .None
+            for e in 0..entries.len() {
+                if entries[e].name.eq_ignore_ascii_case(parts[i]) { found = .Some(entries[e].name.clone()); break }
+            }
+            let .Some(name) = found else { return .None }
+            next = std.path.join(at, name)
+        }
+        at = move next
+    }
+    .Some(move at)
+}
+
 /// @derived UE4.5 cooked package import/export tables and class default object (ShooterGame/Content cooked packages)
 priv fn read_cooked_class(roots: ArkMapRoots, package_path: str) -> Option<CookedClass> needs { std.sys.Fs } {
     let .Some(raw) = read_cooked_package(roots, package_path) else { return .None }

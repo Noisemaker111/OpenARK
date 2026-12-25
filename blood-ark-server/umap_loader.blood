@@ -1082,7 +1082,7 @@ pub fn discover_available_maps(map_dir: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-priv fn fs_path_exists(p: str) -> bool needs { std.sys.Fs } {
+fn fs_path_exists(p: str) -> bool needs { std.sys.Fs } {
     if p.is_empty() {
         return false
     }
@@ -1275,27 +1275,21 @@ priv fn UmapHeader.import_root_package(hdr: UmapHeader, imp_idx: i32) -> str {
 }
 
 /// Resolves a UE 4.5 `/Game/...` package path to a read-only cooked `.uasset` on disk across
-/// `seekfree_root` and `content_root` (checking both exact casing and lowercase fallback).
+/// `seekfree_root` and `content_root`, whatever its letters' case.
 pub fn resolve_game_uasset_path(roots: ArkMapRoots, ue_pkg_path: str) -> Option<str> needs { std.sys.Fs } {
     let low = ascii_lower_str(ue_pkg_path)
     if !low.starts_with("/game/") || ue_pkg_path.len() <= 6u64 {
         return .None
     }
     let rel = roots.on_disk(ue_pkg_path[6u64..ue_pkg_path.len()].clone())
-    let rel_lo = ascii_lower_str(rel)
     let bases = [roots.seekfree_root.clone(), roots.content_root.clone()]
     for bi in 0..2 {
         let base = bases[bi]
         if base.is_empty() {
             continue
         }
-        let p1 = std.path.join(base, "$rel.uasset")
-        if fs_path_exists(p1) {
-            return .Some(move p1)
-        }
-        let p2 = std.path.join(base, "$rel_lo.uasset")
-        if fs_path_exists(p2) {
-            return .Some(move p2)
+        if path_any_case(base, "$rel.uasset") is .Some(found) {
+            return .Some(move found)
         }
     }
     .None

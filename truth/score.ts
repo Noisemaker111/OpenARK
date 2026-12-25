@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// windows-only: the recordings stay on Jon's PC.
 // How much of the real ARK server this checkout's Blood server matches. Prints "ARK server: N of M recorded features match".
 //
 //   bun truth/score.ts                    the score
@@ -8,22 +7,28 @@
 //   bun truth/score.ts --base <commit>    also refuses (exit 1) any feature that commit matches and this checkout does not;
 //                                         `door` runs this on every server change
 //
-// Real players' sessions on the real server are replayed into the Blood server. They hold names and chat, so they stay on
-// Jon's PC and only their hashes are here (pack.json). `door` refuses a change to truth/ that the recorder did not sign.
+// Sessions of the real game on the real server are replayed into the Blood server. The recorder takes every name and address
+// out of them before it signs, and puts them on the PC and the build runners; only their hashes are here (pack.json).
+// `door` refuses a change to truth/ that the recorder did not sign.
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
-export const ACCEPT = join(process.env.LOCALAPPDATA ?? tmpdir(), "OpenARK-accept");
+const WINDOWS = process.platform === "win32";
+export const EXE = WINDOWS ? ".exe" : "";
+/** Where the recorder puts it on a runner too, so it does not follow a test's own LOCALAPPDATA. */
+export const ACCEPT = join(WINDOWS ? process.env.LOCALAPPDATA ?? tmpdir() : join(homedir(), ".local", "share"), "OpenARK-accept");
 /** The recordings, the scorer that reads them, and every server build and score so far. */
 export const STORE = join(ACCEPT, "truth");
 export const CONTENT = join(ACCEPT, "server-content");
 /** What a server build is made of. */
 const SOURCES = ["blood-ark-server", "blood-ark-core", "blood-ark-bpvm"];
 
-export type Pack = { files: Record<string, string>; scorer: string; content: string };
+/** `scorer` is the program for this Windows PC and `linuxScorer` the same source built for the runners. */
+export type Pack = { files: Record<string, string>; scorer: string; linuxScorer: string; content: string };
+const scorerOf = (pack: Pack): string => (WINDOWS ? pack.scorer : pack.linuxScorer);
 type Score = { matched: number; total: number; features: Record<string, string | null> };
 
 export const sha256 = (b: string | Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -92,14 +97,14 @@ async function turn(): Promise<() => void> {
 
 /** The server built from `tree`, kept by what it was built from. */
 function build(tree: string, key: string): string {
-  const kept = join(STORE, "servers", `${key}.exe`);
+  const kept = join(STORE, "servers", `${key}${EXE}`);
   if (existsSync(kept)) return kept;
   console.error("building the server (this source has not been scored before)");
   // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
   const source = join(STORE, "source");
   mkdirSync(source, { recursive: true });
   run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "source.index") });
-  const fresh = join(STORE, "servers", `new-${process.pid}.exe`);
+  const fresh = join(STORE, "servers", `new-${process.pid}${EXE}`);
   // Blood's linker takes forward slashes only.
   run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, "blood-ark-server"));
   renameSync(fresh, kept);
@@ -114,7 +119,7 @@ function score(server: string, key: string, pack: Pack): Score {
   // A score belongs to one build and one pack, so it is the same every time and kept.
   const kept = join(STORE, "scores", `${key}-${sha256(JSON.stringify(pack)).slice(0, 12)}.json`);
   if (!existsSync(kept)) {
-    run([join(STORE, "bin", `${pack.scorer}.exe`), "score", "--pack", packDir(pack.files), "--server", server, "--content", CONTENT, "--out", `${kept}.new`]);
+    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", server, "--content", CONTENT, "--out", `${kept}.new`]);
     renameSync(`${kept}.new`, kept);
   }
   return JSON.parse(readFileSync(kept, "utf8")) as Score;
@@ -123,12 +128,12 @@ function score(server: string, key: string, pack: Pack): Score {
 /** Refuses to score with anything but what the recorder signed. */
 function checkPack(pack: Pack): void {
   const dir = packDir(pack.files);
-  if (!existsSync(dir)) throw new Error(`the recordings are on Jon's PC only (${dir}): they hold players' names`);
+  if (!existsSync(dir)) throw new Error(`the recordings are not on this machine (${dir}): bun truth/record.ts share, on the recorder's PC, puts them there`);
   const here = Object.fromEntries(filesUnder(dir).map((f) => [f, sha256(readFileSync(join(dir, f)))]));
   const wrong = [...new Set([...Object.keys(pack.files), ...Object.keys(here)])].filter((f) => pack.files[f] !== here[f]);
   if (wrong.length) throw new Error(`REFUSED: the recordings are not the ones the recorder signed: ${wrong.join(", ")}`);
-  const exe = join(STORE, "bin", `${pack.scorer}.exe`);
-  if (!existsSync(exe) || sha256(readFileSync(exe)) !== pack.scorer) throw new Error("REFUSED: the scorer is not the one the recorder signed");
+  const exe = join(STORE, "bin", `${scorerOf(pack)}${EXE}`);
+  if (!existsSync(exe) || sha256(readFileSync(exe)) !== scorerOf(pack)) throw new Error("REFUSED: the scorer is not the one the recorder signed");
   if (contentPrint() !== pack.content) throw new Error(`REFUSED: the game files in ${CONTENT} are not the ones the recorder signed`);
 }
 

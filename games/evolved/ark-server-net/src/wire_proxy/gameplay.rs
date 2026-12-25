@@ -19,6 +19,10 @@ struct Object {
     channel: Option<u32>,
     component: Option<(u32, String)>,
     keys: HashMap<String, WireValue>,
+    /// The path of a component the map itself holds, in lower case.
+    path: Option<String>,
+    /// The client used it before the server described it, so it knows it by name.
+    by_name: bool,
 }
 
 impl Object {
@@ -92,6 +96,7 @@ impl World {
                     Object {
                         class: event.class.clone().unwrap_or_default(),
                         component: Some((parent, name.clone())),
+                        path: event.detail.as_deref().and_then(|d| Some(d.split_once("object_path=")?.1.split(';').next()?.to_ascii_lowercase())),
                         ..Default::default()
                     },
                 );
@@ -135,6 +140,15 @@ impl World {
         }
     }
 
+    /// A component the map or class itself holds (the pawn's movement) can be used by its number without the server ever
+    /// describing it; every message on it still says which actor it is on and what it is called there.
+    fn name_component(&mut self, e: &ParsedEvent) {
+        let (Some(id), Some(actor), Some(target)) = (e.guid, e.actor_guid, e.target.as_deref()) else { return };
+        if id <= 1 || id == actor || self.objects.contains_key(&id) || !self.objects.contains_key(&actor) { return }
+        let (Some((_, name)), Some(class)) = (target.rsplit_once('/'), e.class.clone()) else { return };
+        self.objects.insert(id, Object { class, component: Some((actor, name.into())), by_name: true, ..Default::default() });
+    }
+
     // The receiving server accepts only these release RPCs on a retiring
     // weapon. Never redirect a delayed release to a newly equipped weapon.
     fn resolve_request(&self, id: u32, live: &World, target: u32, name: &str) -> Option<u32> {
@@ -170,6 +184,10 @@ impl World {
             return Some(id);
         } // UE null and default-object sentinels
         let src = self.objects.get(&id)?;
+        // A thing the map itself holds, such as the rock someone stands on, goes by the same path in every session.
+        if src.path.is_some() {
+            return live.unique(|_, o| o.path == src.path);
+        }
         if let Some((parent, name)) = &src.component {
             if self.objects.get(parent)?.component.is_some() {
                 return None;
@@ -554,6 +572,8 @@ impl Client<'_> {
         // times out below and names it, instead of the ack racing ahead and
         // the following inputs (level visibility etc.) landing before the
         // first reply.
+        // A component both sides have by name, such as the player's inventory, needs no number from the server.
+        let by_name = |world: &World| original.objects.get(&target).is_some_and(|o| o.by_name) && original.resolve(target, world).is_none();
         let ack_gate_class = (name == "ServerReceivedPlayerControllerAck")
             .then(|| e.class.clone().or_else(|| e.actor.clone()).unwrap_or_default());
         let deadline = clock::now()
@@ -575,7 +595,7 @@ impl Client<'_> {
             let unresolved: Vec<u32> = refs
                 .iter()
                 .copied()
-                .filter(|g| original.resolve_request(*g, &self.world, target, name).is_none())
+                .filter(|g| original.resolve_request(*g, &self.world, target, name).is_none() && !(*g == target && by_name(&self.world)))
                 .collect();
             if unresolved.is_empty()
                 && missing_rpcs.is_empty()
@@ -624,7 +644,16 @@ impl Client<'_> {
             self.pm.replay_inline.push_back(bytes);
         }
         let actor = remap(owner).ok_or("missing actor")?;
-        let recipient = if target == 1 {
+        let named = original.objects.get(&target).filter(|_| by_name(&self.world));
+        let recipient = if let Some((_, called)) = named.and_then(|o| o.component.as_ref()) {
+            // The call's arguments are written before its target, and so are their paths.
+            let mut path = actor.to_le_bytes().to_vec();
+            let mut text = crate::bitstream::BitWriter::new();
+            text.write_fstring(called);
+            path.extend(text.into_bytes());
+            self.pm.replay_inline.push_back(path);
+            Some(1)
+        } else if target == 1 {
             inline_component(&self.world)
         } else {
             remap(target)
@@ -632,8 +661,8 @@ impl Client<'_> {
         .ok_or("missing component")?;
         let root = self.world.objects.get(&actor).ok_or("no root actor")?;
         let channel = root.channel.ok_or("no open channel")?;
-        let object = self.world.objects.get(&recipient).ok_or("no live recipient")?;
-        if actor != recipient && object.component.as_ref().map(|p| p.0) != Some(actor) {
+        let object = named.or_else(|| self.world.objects.get(&recipient)).ok_or("no live recipient")?;
+        if named.is_none() && actor != recipient && object.component.as_ref().map(|p| p.0) != Some(actor) {
             return Err("component not attached to mapped actor".into());
         }
         if self.decoder.state.channels.get(&channel).map(|ch| ch.actor_guid.0) != Some(actor) {
@@ -740,6 +769,7 @@ pub fn replay_gameplay(
     let mut waited_for_world = false;
     for (e, typed) in &events {
         original.observe(e, None);
+        original.name_component(e);
         if e.dir != Some(WireDir::C2S) || e.kind != "rpc" {
             continue;
         }
