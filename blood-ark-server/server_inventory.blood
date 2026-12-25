@@ -93,7 +93,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
     let guid = before.inv_guid
     let peers = Vec.new<u64>()
     for pi in 0..srv.peers.len() {
-        let watching = srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
+        let watching = guid.is_valid() && srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
         if watching || requester == .Some(pi) { peers.push(pi) }
     }
     let reshaped = before.items.len() != inv.items.len()

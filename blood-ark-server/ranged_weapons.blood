@@ -280,9 +280,9 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
         state.ready_at = now + s.reload_secs.to_f64()
         srv.ranged.shooters.insert(pi, state)
         let _ = srv.send_weapon_rpc(pi, "ClientStartReload", Vec.new<RepPropValue>())
+        let .Some(now_slot) = srv.held_slot(ai) else { return }
+        srv.send_clip(pi, srv.inventories[ai].items[now_slot].clip.rounds, false)
     }
-    let .Some(now_slot) = srv.held_slot(ai) else { return }
-    srv.send_clip(pi, srv.inventories[ai].items[now_slot].clip.rounds, false)
 }
 
 /// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.

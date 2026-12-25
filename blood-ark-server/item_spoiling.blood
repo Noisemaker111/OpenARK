@@ -112,7 +112,7 @@ pub fn ActorInventory.refresh_spoiling(
             i += 1u64
             continue
         }
-        if inv.items[i].last_spoil <= 0.0 {
+        if inv.items[i].last_spoil <= 0.0 || inv.items[i].next_spoil <= 0.0 {
             inv.items[i].last_spoil = full
             inv.items[i].next_spoil = now + full
             changed = true

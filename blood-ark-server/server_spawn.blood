@@ -12,7 +12,7 @@ fn ArkServer.spawn_initial_channels(
     player_name: str,
     joined_now: u64,
     returning: bool,
-) {
+) needs { std.sys.Fs } {
     srv.assign_player_team(pi, actor_idx)
     let cid = srv.peers[pi].handshake.client_id
     let pc_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_$cid")
@@ -86,6 +86,9 @@ fn ArkServer.spawn_initial_channels(
         if returning { srv.wake_survivor(actor_idx) }
         srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
         srv.name_possessed_pawn(pi)
+        if actor_idx < srv.metadata.len() && srv.metadata[actor_idx].saved_weapon_kind != ITEM_NONE {
+            srv.equip_stock_fists(pi)
+        }
     }
 
     // 6. ShooterPlayerState (ch 6)

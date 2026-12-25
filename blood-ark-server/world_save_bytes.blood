@@ -198,7 +198,11 @@ fn hydrate_inventory_from_save_object(
             is_engram: false,
             allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
             next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
-            last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
+            last_spoil: {
+                let ns = ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0
+                let ls = ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0
+                if ns > ls && ls > 0.0 && (ns - ls) < ls { ns - ls } else { ls }
+            },
             clip: WeaponClip {
                 rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
                 ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? 0u64).to_u16(),

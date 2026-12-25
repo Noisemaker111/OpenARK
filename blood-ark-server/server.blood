@@ -809,8 +809,10 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ClientUpdateItemQuantity_Implementation (0x00e66f00)
 priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, before_ids: Vec<ItemNetId>) {
     let inv_guid = srv.inventories[ai].inv_guid
+    if !inv_guid.is_valid() { return }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx.is_none() { continue }
+        if srv.peers[pi].viewing_container != inv_guid && srv.peers[pi].inv_comp_guid != inv_guid { continue }
         for k in 0..before_ids.len() {
             let id = before_ids[k]
             if srv.inventories[ai].find_by_id(id) is .Some(slot) {

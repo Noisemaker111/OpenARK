@@ -24,6 +24,10 @@ pub struct ActorMetadata {
     pub tamed_points: [u16; 7]
     /// Pre-tamed-levelup `ReplicatedBaseLevelMaxStatusValues[0..9]` (wild + taming + imprint).
     pub base_max_status: [f32; 10]
+    /// Saved `CurrentWeapon` item kind & ammo from `.ark` on player pawns.
+    pub saved_weapon_kind: u16
+    pub saved_weapon_ammo: i32
+    pub saved_weapon_clip: i32
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -44,6 +48,9 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         owning_player_name: "",
         tamed_points: [0u16; 7],
         base_max_status: [0.0f32; 10],
+        saved_weapon_kind: ITEM_NONE,
+        saved_weapon_ammo: 0i32,
+        saved_weapon_clip: 0i32,
     }
 }
 
@@ -65,5 +72,8 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         owning_player_name: "",
         tamed_points: [0u16; 7],
         base_max_status: [0.0f32; 10],
+        saved_weapon_kind: ITEM_NONE,
+        saved_weapon_ammo: 0i32,
+        saved_weapon_clip: 0i32,
     }
 }

@@ -7,10 +7,29 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
 fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if srv.peers[pi].weapon_guid.is_valid() { return }
-    // The client now holds fists, so a weapon still marked equipped from the last session must not
-    // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
-    // Worn armor stays on.
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
+        if ai < srv.metadata.len() && srv.metadata[ai].saved_weapon_kind != ITEM_NONE {
+            let want_kind = srv.metadata[ai].saved_weapon_kind
+            let found_slot: Option<u64> = for si in 0..srv.inventories[ai].items.len() {
+                if srv.inventories[ai].items[si].kind == want_kind && !srv.inventories[ai].items[si].is_blueprint && !srv.inventories[ai].items[si].is_engram {
+                    break .Some(si)
+                }
+            } else { .None }
+            if found_slot is .Some(slot) {
+                let wid = srv.inventories[ai].items[slot].id
+                srv.inventories[ai].items[slot].equipped = true
+                if srv.metadata[ai].saved_weapon_clip > 0i32 {
+                    srv.inventories[ai].items[slot].clip.rounds = srv.metadata[ai].saved_weapon_clip.to_u16()
+                }
+                srv.inventories[ai].equipped_item_id = .Some(wid)
+                let iprop = srv.weapon_item_prop(pi, ai, slot)
+                srv.equip_stock_weapon_kind(pi, want_kind, iprop)
+                return
+            }
+        }
+        // The client now holds fists, so a weapon still marked equipped from the last session must not
+        // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
+        // Worn armor stays on.
         for item_ref in mut srv.inventories[ai].items {
             if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
         }
@@ -72,8 +91,10 @@ fn ArkServer.equip_stock_weapon_kind(
     if assoc_item_prop is .Some(iprop) {
         let _ = srv.layout_weapon.set_by_name(mut w_vals, "AssociatedItemNetInfo", iprop.dup())
     }
-    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmo", .Int32 { v: 0i32 })
-    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmoInClip", .Int32 { v: 0i32 })
+    let init_ammo = if weapon_item_kind != ITEM_NONE && actor_idx < srv.metadata.len() { srv.metadata[actor_idx].saved_weapon_ammo } else { 0i32 }
+    let init_clip = if weapon_item_kind != ITEM_NONE && actor_idx < srv.metadata.len() { srv.metadata[actor_idx].saved_weapon_clip } else { 0i32 }
+    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmo", .Int32 { v: init_ammo })
+    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmoInClip", .Int32 { v: init_clip })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bIsAccessoryActive", .Bool { v: false })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bNetLoopedSimulatingWeaponFire", .Bool { v: false })
     let w_spawn = ActorSpawnHeader.dynamic(wg, w_arch, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
