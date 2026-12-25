@@ -93,7 +93,15 @@ pub const WGPU_WRITE_ALL: u32 = 0xFu32
 
 /// Raw opaque-`u64`-handle WebGPU FFI bridge (`c/wgpu_ffi.c`).
 pub extern service WgpuFfi {
+    fn init() -> i32 = "wgpu_ffi_init"
+    fn shutdown() -> i32 = "wgpu_ffi_shutdown"
     fn has_bc() -> u32 = "wgpu_ffi_has_bc"
+    fn adapter_name(mut out: [u8]) -> u64 = "wgpu_ffi_adapter_name"
+    fn poll_wait() -> i32 = "wgpu_ffi_poll_wait"
+    fn attach_win32(hinst: u64, hwnd: u64) -> i32 = "wgpu_ffi_attach_win32"
+    fn configure_surface(w: u32, h: u32) -> i32 = "wgpu_ffi_configure_surface"
+    fn surface_next_view() -> u64 = "wgpu_ffi_surface_next_view"
+    fn surface_present(view_h: u64) -> i32 = "wgpu_ffi_surface_present"
     fn release(h: u64) -> i32 = "wgpu_ffi_release"
     fn create_buffer(size: u64, usage: u64) -> u64 = "wgpu_ffi_create_buffer"
     fn write_buffer(buf: u64, offset: u64, data: [u8]) -> i32 = "wgpu_ffi_write_buffer"

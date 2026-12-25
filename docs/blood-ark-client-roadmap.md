@@ -8,7 +8,7 @@ Package `blood_ark_client` `0.2.0`: 35 `.blood` files (tests included) plus C11 
 
 - **Cooked asset decoding** (`ue4_mesh.blood`, `ue4_skel.blood`, `ue4_anim.blood`, `ue4_audio.blood`): `.uasset` packages, static and skeletal meshes, animations, BC/BGRA textures, landscape heightmaps and cooked sounds.
 - **Real `.umap` world** (`umap_world.blood`): TheIsland landscape tiles read from `landscapesublevel.umap`, plus placed meshes and instanced foliage from SeekFree sublevels. The default `island` view is a region of the south-east coastline, not the whole map.
-- **3D renderer** (`renderer.blood`, `c/wgpu_shim.c` over `wgpu-native`): zero-alloc `@derive(std.SoA)` actors, obelisk and sky, underwater life, structures and first-person viewmodels.
+- **3D renderer** (`renderer.blood`, `gpu_renderer.blood`, `gpu_encode.blood` over thin `c/wgpu_ffi.c` → `wgpu-native`): zero-alloc `@derive(std.SoA)` actors, obelisk and sky, underwater life, structures and first-person viewmodels.
 - **UI from cooked UMG** (`umg_ui.blood`, `inventory_ui.blood`, `hud.blood`): `UWidgetBlueprint` trees and `UFont` SDF text, with Slate layout, clipping and batching ported from decompiled UE 4.5 functions (cited by address in the source). The `PanelBackgroundAnimation` UI material shader is transcribed from its cooked DXBC.
 - **Inventory, Crafting and Hotbar:** synced over live RPCs (`ServerCraftItem`, `ServerEquipPawnItem`, `ServerRequestInventoryUseItem`), with a 3D survivor preview in the inventory screen.
 - **Survival loop:** first-person cooked tools with swing and recoil, live dino and player vitals, and automatic respawn.

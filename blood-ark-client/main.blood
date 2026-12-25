@@ -2478,7 +2478,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
 /// @derived FEngineLoop::Init / UGameEngine::Init (ShooterGame.pdb)
 pub fn main() -> u8 {
-    provide { std.sys.Host, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
+    provide { std.sys.Host, ArkWgpuHostBlood, WgpuFfi, ArkWin32Host, ArkAudioHost } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()

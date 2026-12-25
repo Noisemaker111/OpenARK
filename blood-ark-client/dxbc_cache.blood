@@ -394,11 +394,10 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     // Landscape, World/Foliage/FX & 3-Cascade CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
 }
 
-/// Initializes the GPU renderer after preloading all pure-Blood DXBC->WGSL shaders.
+/// Initializes the pure-Blood GPU renderer (`ArkWgpuHostBlood` + `gpu_post_vs` + `gpu_eye` + `gpu_atmo` + `gpu_slate`).
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
 pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let skip_ui = (flags & 1u32) != 0u32
-    dxbc_preload_legacy_shaders(skip_ui)
     let rc = ArkWgpuHost.init_opts(width, height, flags)
     if rc == 0i32 {
         let pvs = gpu_post_vs_init()

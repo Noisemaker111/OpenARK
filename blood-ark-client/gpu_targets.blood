@@ -1,0 +1,262 @@
+/// Pure-Blood Render Targets, RT-Dependent Bind Groups, and Post-Process PS Module Loader.
+/// Replaces `create_render_targets`, `release_render_targets`, `rebuild_tonemap_bg`, and the
+/// 11 post-process PS shader loads from deleted `c/wgpu_shim.c`.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Screen-sized render targets and RT-dependent bind groups.
+pub struct GpuTargets {
+    pub width: u32
+    pub height: u32
+    pub color_tex: u64
+    pub color_view: u64
+    pub depth_tex: u64
+    pub depth_view: u64
+    pub gbuf_nrm_tex: u64
+    pub gbuf_nrm_view: u64
+    pub gbuf_alb_tex: u64
+    pub gbuf_alb_view: u64
+    pub gbuf_msk_tex: u64
+    pub gbuf_msk_view: u64
+    pub gbuf_dir_tex: u64
+    pub gbuf_dir_view: u64
+    pub gbuf_depth_tex: u64
+    pub gbuf_depth_view: u64
+    pub gbuf_e_tex: u64
+    pub gbuf_e_view: u64
+    pub vm_depth_tex: u64
+    pub vm_depth_view: u64
+    pub hdr_sky_tex: u64
+    pub hdr_sky_view: u64
+    pub light_atten_tex: u64
+    pub light_atten_view: u64
+    pub tonemap_tex: u64
+    pub tonemap_view: u64
+    pub ssao_setup_tex: u64
+    pub ssao_setup_view: u64
+    pub ssao_tex: u64
+    pub ssao_view: u64
+    pub rough_tex: u64
+    pub rough_view: u64
+    pub hzb_tex: u64
+    pub hzb_view: u64
+    pub readback_buf: u64
+    pub readback_size: u64
+    pub shadow_proj_bg0: u64
+    pub shadow_proj_bg1: u64
+    pub shadow_proj_bg2: u64
+    pub atmo_fog_bg: u64
+    pub def_light_bg: u64
+    pub skylight_bg: u64
+    pub preview_skylight_bg: u64
+    pub tonemap_bg: u64
+    pub fxaa_bg: u64
+    pub bloom_setup_bg: u64
+    pub downsample_bg0: u64
+    pub downsample_bg1: u64
+    pub downsample_bg2: u64
+    pub downsample_bg3: u64
+    pub ssao_setup_bg: u64
+    pub ssao_bg: u64
+    pub basepass_ao_bg: u64
+}
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_targets_empty() -> GpuTargets {
+    GpuTargets {
+        width: 0u32, height: 0u32,
+        color_tex: 0u64, color_view: 0u64, depth_tex: 0u64, depth_view: 0u64,
+        gbuf_nrm_tex: 0u64, gbuf_nrm_view: 0u64, gbuf_alb_tex: 0u64, gbuf_alb_view: 0u64,
+        gbuf_msk_tex: 0u64, gbuf_msk_view: 0u64, gbuf_dir_tex: 0u64, gbuf_dir_view: 0u64,
+        gbuf_depth_tex: 0u64, gbuf_depth_view: 0u64, gbuf_e_tex: 0u64, gbuf_e_view: 0u64,
+        vm_depth_tex: 0u64, vm_depth_view: 0u64, hdr_sky_tex: 0u64, hdr_sky_view: 0u64,
+        light_atten_tex: 0u64, light_atten_view: 0u64, tonemap_tex: 0u64, tonemap_view: 0u64,
+        ssao_setup_tex: 0u64, ssao_setup_view: 0u64, ssao_tex: 0u64, ssao_view: 0u64,
+        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64,
+        readback_buf: 0u64, readback_size: 0u64,
+        shadow_proj_bg0: 0u64, shadow_proj_bg1: 0u64, shadow_proj_bg2: 0u64,
+        atmo_fog_bg: 0u64, def_light_bg: 0u64, skylight_bg: 0u64, preview_skylight_bg: 0u64,
+        tonemap_bg: 0u64, fxaa_bg: 0u64, bloom_setup_bg: 0u64,
+        downsample_bg0: 0u64, downsample_bg1: 0u64, downsample_bg2: 0u64, downsample_bg3: 0u64,
+        ssao_setup_bg: 0u64, ssao_bg: 0u64, basepass_ao_bg: 0u64,
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
+priv fn gt_rel(h: u64) -> u64 needs { WgpuFfi } {
+    if h != 0u64 { let _ = WgpuFfi.release(h) }
+    0u64
+}
+
+/// Releases all screen-sized render targets and RT-dependent bind groups.
+/// @derived FSceneRenderTargets::ReleaseDynamicRHI (ShooterGame.pdb)
+pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
+    t.shadow_proj_bg0 = gt_rel(t.shadow_proj_bg0); t.shadow_proj_bg1 = gt_rel(t.shadow_proj_bg1); t.shadow_proj_bg2 = gt_rel(t.shadow_proj_bg2)
+    t.atmo_fog_bg = gt_rel(t.atmo_fog_bg); t.def_light_bg = gt_rel(t.def_light_bg)
+    t.skylight_bg = gt_rel(t.skylight_bg); t.preview_skylight_bg = gt_rel(t.preview_skylight_bg)
+    t.tonemap_bg = gt_rel(t.tonemap_bg); t.fxaa_bg = gt_rel(t.fxaa_bg); t.bloom_setup_bg = gt_rel(t.bloom_setup_bg)
+    t.downsample_bg0 = gt_rel(t.downsample_bg0); t.downsample_bg1 = gt_rel(t.downsample_bg1)
+    t.downsample_bg2 = gt_rel(t.downsample_bg2); t.downsample_bg3 = gt_rel(t.downsample_bg3)
+    t.ssao_setup_bg = gt_rel(t.ssao_setup_bg); t.ssao_bg = gt_rel(t.ssao_bg); t.basepass_ao_bg = gt_rel(t.basepass_ao_bg)
+    t.readback_buf = gt_rel(t.readback_buf); t.readback_size = 0u64
+    t.color_view = gt_rel(t.color_view); t.color_tex = gt_rel(t.color_tex)
+    t.depth_view = gt_rel(t.depth_view); t.depth_tex = gt_rel(t.depth_tex)
+    t.gbuf_nrm_view = gt_rel(t.gbuf_nrm_view); t.gbuf_nrm_tex = gt_rel(t.gbuf_nrm_tex)
+    t.gbuf_alb_view = gt_rel(t.gbuf_alb_view); t.gbuf_alb_tex = gt_rel(t.gbuf_alb_tex)
+    t.gbuf_msk_view = gt_rel(t.gbuf_msk_view); t.gbuf_msk_tex = gt_rel(t.gbuf_msk_tex)
+    t.gbuf_dir_view = gt_rel(t.gbuf_dir_view); t.gbuf_dir_tex = gt_rel(t.gbuf_dir_tex)
+    t.gbuf_depth_view = gt_rel(t.gbuf_depth_view); t.gbuf_depth_tex = gt_rel(t.gbuf_depth_tex)
+    t.gbuf_e_view = gt_rel(t.gbuf_e_view); t.gbuf_e_tex = gt_rel(t.gbuf_e_tex)
+    t.vm_depth_view = gt_rel(t.vm_depth_view); t.vm_depth_tex = gt_rel(t.vm_depth_tex)
+    t.hdr_sky_view = gt_rel(t.hdr_sky_view); t.hdr_sky_tex = gt_rel(t.hdr_sky_tex)
+    t.light_atten_view = gt_rel(t.light_atten_view); t.light_atten_tex = gt_rel(t.light_atten_tex)
+    t.tonemap_view = gt_rel(t.tonemap_view); t.tonemap_tex = gt_rel(t.tonemap_tex)
+    t.ssao_setup_view = gt_rel(t.ssao_setup_view); t.ssao_setup_tex = gt_rel(t.ssao_setup_tex)
+    t.ssao_view = gt_rel(t.ssao_view); t.ssao_tex = gt_rel(t.ssao_tex)
+    t.rough_view = gt_rel(t.rough_view); t.rough_tex = gt_rel(t.rough_tex)
+    t.hzb_view = gt_rel(t.hzb_view); t.hzb_tex = gt_rel(t.hzb_tex)
+}
+
+/// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
+priv fn gt_mk_rt(w: u32, h: u32, fmt: u32, usage: u64) -> (u64, u64) needs { WgpuFfi } {
+    let tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, fmt, usage, 0u32)
+    let view = if tex != 0u64 { WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) } else { 0u64 }
+    (tex, view)
+}
+
+/// Allocates all screen-sized render targets + readback buffer for `(w, h)`.
+/// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
+pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuFfi } {
+    gpu_targets_release(mut t)
+    if w == 0u32 || h == 0u32 { return -1i32 }
+    t.width = w; t.height = h
+    let rtb = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING
+    let (ct, cv) = gt_mk_rt(w, h, WGPU_FMT_BGRA8_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_COPY_SRC)
+    t.color_tex = ct; t.color_view = cv
+    let (dt, dv) = gt_mk_rt(w, h, WGPU_FMT_DEPTH24_PLUS, rtb)
+    t.depth_tex = dt; t.depth_view = dv
+    let (nt, nv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb); t.gbuf_nrm_tex = nt; t.gbuf_nrm_view = nv
+    let (at, av) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.gbuf_alb_tex = at; t.gbuf_alb_view = av
+    let (mt, mv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.gbuf_msk_tex = mt; t.gbuf_msk_view = mv
+    let (drt, drv) = gt_mk_rt(w, h, WGPU_FMT_RGBA16_FLOAT, rtb | WGPU_TEX_COPY_SRC); t.gbuf_dir_tex = drt; t.gbuf_dir_view = drv
+    let (gdt, gdv) = gt_mk_rt(w, h, WGPU_FMT_R32_FLOAT, rtb);  t.gbuf_depth_tex = gdt; t.gbuf_depth_view = gdv
+    let (get, gev) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb); t.gbuf_e_tex = get; t.gbuf_e_view = gev
+    let (vt, vv) = gt_mk_rt(w, h, WGPU_FMT_DEPTH24_PLUS, rtb); t.vm_depth_tex = vt; t.vm_depth_view = vv
+    let (ht, hv) = gt_mk_rt(w, h, WGPU_FMT_RGBA16_FLOAT, rtb | WGPU_TEX_COPY_DST); t.hdr_sky_tex = ht; t.hdr_sky_view = hv
+    let (lt, lv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.light_atten_tex = lt; t.light_atten_view = lv
+    let (tt, tv) = gt_mk_rt(w, h, WGPU_FMT_BGRA8_UNORM, rtb);  t.tonemap_tex = tt; t.tonemap_view = tv
+    let hw = if w > 1u32 { w / 2u32 } else { 1u32 }
+    let hh = if h > 1u32 { h / 2u32 } else { 1u32 }
+    let (st, sv) = gt_mk_rt(hw, hh, WGPU_FMT_RGBA16_FLOAT, rtb); t.ssao_setup_tex = st; t.ssao_setup_view = sv
+    let (ot, ov) = gt_mk_rt(hw, hh, WGPU_FMT_RGBA8_UNORM, rtb);  t.ssao_tex = ot; t.ssao_view = ov
+    let (rt, rv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);    t.rough_tex = rt; t.rough_view = rv
+    let (zt, zv) = gt_mk_rt(w, h, WGPU_FMT_R32_FLOAT, rtb);      t.hzb_tex = zt; t.hzb_view = zv
+    let bpr = ((w * 4u32) + 255u32) & 0xFFFFFF00u32
+    t.readback_size = bpr.to_u64() * h.to_u64()
+    t.readback_buf = WgpuFfi.create_buffer(t.readback_size, WGPU_BUF_COPY_DST | WGPU_BUF_MAP_READ)
+    if t.color_view != 0u64 && t.depth_view != 0u64 && t.gbuf_dir_view != 0u64 && t.readback_buf != 0u64 { 0i32 } else { -80i32 }
+}
+
+/// Rebuilds `tonemap_bg` with the active bloom/lensflare/dirt/3D LUT views.
+/// @derived ShooterGame.exe FRCPassPostProcessTonemap::Process
+pub fn gpu_targets_rebuild_tonemap_bg(
+    mut t: GpuTargets, tm_bgl: u64, tm_cb0: u64, tm_cb1: u64, clamp_s: u64, def_blk: u64, lut_3d_v: u64,
+    dirt_v: u64, bloom_ready: bool, lf_ready: bool, lf_out_v: u64, bloom_out0_v: u64,
+) needs { WgpuFfi } {
+    t.tonemap_bg = gt_rel(t.tonemap_bg)
+    if tm_bgl == 0u64 || tm_cb0 == 0u64 || tm_cb1 == 0u64 || clamp_s == 0u64 || def_blk == 0u64 || lut_3d_v == 0u64 || t.gbuf_dir_view == 0u64 { return }
+    let t2_v = if lf_ready && lf_out_v != 0u64 && bloom_ready { lf_out_v } else if bloom_out0_v != 0u64 && bloom_ready { bloom_out0_v } else { def_blk }
+    let g = std.bytes.Bytes.with_capacity(320u64)
+    wgpu_bg_push_buf(mut g, 0u32, tm_cb0, 0u64, 33u64 * 16u64)
+    wgpu_bg_push_buf(mut g, 1u32, tm_cb1, 0u64, 16u64)
+    for i in 0u32..4u32 { wgpu_bg_push_samp(mut g, 16u32 + i, clamp_s) }
+    wgpu_bg_push_view(mut g, 32u32, if dirt_v != 0u64 { dirt_v } else { def_blk })
+    wgpu_bg_push_view(mut g, 33u32, t.gbuf_dir_view)
+    wgpu_bg_push_view(mut g, 34u32, t2_v)
+    wgpu_bg_push_view(mut g, 35u32, lut_3d_v)
+    t.tonemap_bg = WgpuFfi.create_bg(tm_bgl, g.view_of())
+}
+
+/// Rebuilds `atmo_fog_bg` once Bruneton LUT views are available.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>
+pub fn gpu_targets_rebuild_atmo_bg(
+    mut t: GpuTargets, bgl: u64, cb0: u64, cb1: u64, near_s: u64, clamp_s: u64,
+    trans_v: u64, irrad_v: u64, inscat_v: u64, def_wht: u64,
+) needs { WgpuFfi } {
+    t.atmo_fog_bg = gt_rel(t.atmo_fog_bg)
+    if bgl == 0u64 || cb0 == 0u64 || cb1 == 0u64 || near_s == 0u64 || clamp_s == 0u64 || trans_v == 0u64 || irrad_v == 0u64 || inscat_v == 0u64 || t.gbuf_depth_view == 0u64 { return }
+    let g = std.bytes.Bytes.with_capacity(384u64)
+    wgpu_bg_push_buf(mut g, 0u32, cb0, 0u64, 16u64)
+    wgpu_bg_push_buf(mut g, 1u32, cb1, 0u64, 110u64 * 16u64)
+    wgpu_bg_push_samp(mut g, 16u32, near_s)
+    for i in 0u32..4u32 { wgpu_bg_push_samp(mut g, 17u32 + i, clamp_s) }
+    wgpu_bg_push_view(mut g, 32u32, t.gbuf_depth_view)
+    wgpu_bg_push_view(mut g, 33u32, trans_v)
+    wgpu_bg_push_view(mut g, 34u32, irrad_v)
+    wgpu_bg_push_view(mut g, 35u32, inscat_v)
+    wgpu_bg_push_view(mut g, 36u32, def_wht)
+    t.atmo_fog_bg = WgpuFfi.create_bg(bgl, g.view_of())
+}
+
+/// Rebuilds the 4 bloom downsample bind groups.
+/// @derived FPostProcessing::AddBloom (ShooterGame.exe rva 0x39a7730)
+pub fn gpu_targets_rebuild_downsample_bgs(
+    mut t: GpuTargets, bgl: u64, clamp_s: u64, cbs: [u64], mip_views: [u64],
+) needs { WgpuFfi } {
+    t.downsample_bg0 = gt_rel(t.downsample_bg0); t.downsample_bg1 = gt_rel(t.downsample_bg1)
+    t.downsample_bg2 = gt_rel(t.downsample_bg2); t.downsample_bg3 = gt_rel(t.downsample_bg3)
+    if bgl == 0u64 || clamp_s == 0u64 || cbs.len() < 4u64 || mip_views.len() < 4u64 { return }
+    let out = Vec.filled(4u64, 0u64)
+    for i in 0u64..4u64 {
+        if cbs[i] != 0u64 && mip_views[i] != 0u64 {
+            let g = std.bytes.Bytes.with_capacity(96u64)
+            wgpu_bg_push_buf(mut g, 0u32, cbs[i], 0u64, 16u64)
+            wgpu_bg_push_samp(mut g, 16u32, clamp_s)
+            wgpu_bg_push_view(mut g, 32u32, mip_views[i])
+            out[i] = WgpuFfi.create_bg(bgl, g.view_of())
+        }
+    }
+    t.downsample_bg0 = out[0u64]; t.downsample_bg1 = out[1u64]; t.downsample_bg2 = out[2u64]; t.downsample_bg3 = out[3u64]
+}
+
+/// Compiles the 11 cooked deferred/post-process PS shader modules from `GlobalShaderCache-PCD3D_SM5.bin`.
+/// Returns `[shproj, def_light, skylight, atmo_fog, tonemap, fxaa, bloom_setup, downsample, ssao_setup, ssao, basepass_ao]`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
+pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let out = Vec.filled(11u64, 0u64)
+    let .Some(root) = dxbc_find_ark_root() else { return out }
+    let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+    let names: Vec<str> = [
+        "FShadowProjectionPS3false",
+        "TDeferredLightPSfalsefalsefalsefalsefalse",
+        "TDynamicSkyLightDiffusePS",
+        "TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>",
+        "FPostProcessTonemapPS0",
+        "FPostProcessAntiAliasingPS3",
+        "FPostProcessBloomSetupPS",
+        "FPostProcessDownsamplePS1",
+        "FPostProcessAmbientOcclusionSetupPSTRUEFALSE",
+        "FPostProcessAmbientOcclusionPS1000",
+        "FPostProcessBasePassAOPS",
+    ]
+    let entries: Vec<str> = [
+        "fs_shproj_dxbc", "fs_lit_dxbc", "fs_sky_dxbc", "fs_atmo_dxbc",
+        "fs_tm_dxbc", "fs_fxaa_dxbc", "fs_bloom_setup_dxbc", "fs_downsample_dxbc",
+        "fs_ssao_setup_dxbc", "fs_ssao_dxbc", "fs_basepass_ao_dxbc",
+    ]
+    for i in 0u64..11u64 {
+        let dx_opt = dxbc_find_in_global_cache(gsc, names[i])
+        let dx_use = if i == 0u64 && dx_opt.is_none() { dxbc_find_in_global_cache(gsc, "FShadowProjectionPS1false") } else { move dx_opt }
+        if dx_use is .Some(dx) {
+            let bm = DxbcBindMap {
+                cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
+                samp_group: 0u32, samp_binding_base: 16u32, entry_name: entries[i].clone(),
+                use_explicit_bindings: false, preserve_cb_layout: true,
+            }
+            if dxbc_to_wgsl(dx.view_of(), bm) is .Some((wgsl, _info)) {
+                out[i] = wgpu_create_shader_str(wgsl)
+            }
+        }
+    }
+    out
+}

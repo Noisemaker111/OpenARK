@@ -1,0 +1,1026 @@
+/// Pure-Blood `ArkWgpuHost` Service Implementation (`ArkWgpuHostBlood`).
+/// Replaces 100% of `c/wgpu_shim.c`, `c/wgpu_tex.h`, and `c/wgpu_blood_bridge.h` (all deleted)
+/// using ONLY the thin dumb opaque-`u64` `WgpuFfi` bridge (`c/wgpu_ffi.c`).
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+namespace blood_ark_client
+
+pub const MAX_GPU_MESH_SLOTS: u64 = 2048u64
+pub const MAX_GPU_TEX_POOL: u64 = 512u64
+
+pub struct GpuMeshSlot {
+    pub active: bool
+    pub vbo: u64
+    pub dxbc_vbo: u64
+    pub ibo: u64
+    pub index_count: u32
+    pub inst_buf: u64
+    pub inst_count: u32
+    pub inst_cap: u32
+    pub diff_tex: u64
+    pub diff_view: u64
+    pub diff_srgb_view: u64
+    pub norm_tex: u64
+    pub norm_view: u64
+    pub pool_diff_idx: i32
+    pub pool_norm_idx: i32
+    pub mat_buf: u64
+    pub mat_bg: u64
+    pub dxbc_cb3: u64
+    pub dxbc_bg: u64
+    pub fx_vs_cb2: u64
+    pub fx_vs_bg: u64
+    pub alpha_cutoff: f32
+    pub roughness: f32
+    pub spec_strength: f32
+    pub normal_strength: f32
+    pub emissive_boost: f32
+    pub emissive_r: f32
+    pub emissive_g: f32
+    pub emissive_b: f32
+    pub emissive_use_alpha: f32
+    pub slot_kind: u32
+    pub has_bounds: bool
+    pub bmin_x: f32
+    pub bmin_y: f32
+    pub bmin_z: f32
+    pub bmax_x: f32
+    pub bmax_y: f32
+    pub bmax_z: f32
+    pub mat_dirty: bool
+}
+
+pub struct GpuPoolTex {
+    pub tex: u64
+    pub view: u64
+    pub srgb_view: u64
+    pub active: bool
+}
+
+/// Pure-Blood renderer state backing `ArkWgpuHostBlood`.
+pub struct GpuRenderer {
+    pub initialized: bool
+    pub skip_ui: bool
+    pub has_bc: u32
+    pub targets: GpuTargets
+    pub umg: GpuUmgState
+    pub meshes: Vec<GpuMeshSlot>
+    pub max_slot_used: u64
+    pub tex_pool: Vec<GpuPoolTex>
+    pub lin_samp: u64
+    pub clamp_samp: u64
+    pub near_samp: u64
+    pub def_wht_tex: u64
+    pub def_wht_view: u64
+    pub def_blk_tex: u64
+    pub def_blk_view: u64
+    pub def_nrm_tex: u64
+    pub def_nrm_view: u64
+    pub ssao_rand_tex: u64
+    pub ssao_rand_view: u64
+    pub lut_3d_tex: u64
+    pub lut_3d_view: u64
+    pub shadow_tex: u64
+    pub shadow_view: u64
+    pub shadow_r32_tex: u64
+    pub shadow_r32_view: u64
+    pub mat_bgl: u64
+    pub def_mat_buf: u64
+    pub def_mat_bg: u64
+    pub ident_inst_buf: u64
+    pub skylight_cb0: u64
+    pub skylight_cb1: u64
+    pub prev_skylight_cb0: u64
+    pub prev_skylight_cb1: u64
+    pub tonemap_cb0: u64
+    pub tonemap_cb1: u64
+    // 11 compiled post-process PS modules
+    pub ps_mods: Vec<u64>
+    // Post VS + shared pipelines/BGLs/CBs (from gpu_post_vs.blood)
+    pub pvs_h: Vec<u64>
+    // Eye adaptation + LUT blender handles (from gpu_eye.blood)
+    pub eye_h: Vec<u64>
+    pub eye_ping: u32
+    pub lut_done: bool
+    pub lut_has_strip: bool
+    // Sky, EHF, PointLight, Water, Bloom, SSR, Atmo, Land, Shadow, World pass handles
+    pub sky_pipe: u64
+    pub sky_ps_bg: u64
+    pub sky_vs_bg: u64
+    pub sky_vbo: u64
+    pub sky_ibo: u64
+    pub sky_idx_cnt: u32
+    pub sky_clouds_tex: u64
+    pub sky_clouds_view: u64
+    pub sky_clouds_ready: bool
+    pub ehf_pipe: u64
+    pub ehf_bg: u64
+    pub ehf_vbo: u64
+    pub ehf_active: bool
+    pub pt_pipe: u64
+    pub pt_bgs: Vec<u64>
+    pub pt_cnt: u32
+    pub wat_pipe: u64
+    pub wat_ps_bg: u64
+    pub wat_vs_bg: u64
+    pub wat_res_pipe: u64
+    pub wat_res_bg: u64
+    pub wat_res_bg_vm: u64
+    pub wat_vbo: u64
+    pub wat_slot: u32
+    pub wat_has_vbo: bool
+    pub wat_cb3_ok: bool
+    pub wat_cb3: Vec<f32>
+    pub wat_noise_tex: u64
+    pub wat_noise_view: u64
+    pub ocean_nrm_tex: u64
+    pub ocean_nrm_view: u64
+    pub bloom_h: Vec<u64>
+    pub bloom_dirt_tex: u64
+    pub bloom_dirt_view: u64
+    pub ssr_pipe: u64
+    pub ssr_bg: u64
+    pub ibl_pipe: u64
+    pub ibl_bg: u64
+    pub atmo_trans_view: u64
+    pub atmo_irrad_view: u64
+    pub atmo_inscat_view: u64
+    pub atmo_luts_ready: bool
+    pub land_pipe: u64
+    pub land_ps_bg: u64
+    pub land_vs_bg: u64
+    pub land_cb4_ok: bool
+    pub land_cb4_trace: Vec<f32>
+    pub sh_h: Vec<u64>
+    pub world_h: Vec<u64>
+    // PostProcess config, preview viewport, stats, trace
+    pub pp_cfg: Vec<f32>
+    pub pp_cfg_set: bool
+    pub preview_enabled: bool
+    pub preview_vp: Vec<f32>
+    pub preview_vp_mat: Vec<f32>
+    pub last_stats: FrameRenderStats
+    pub env_trace: Vec<f32>
+    pub trace_snap: Vec<u32>
+    pub trace_ready: bool
+}
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn gpu_mesh_slot_empty() -> GpuMeshSlot {
+    GpuMeshSlot {
+        active: false, vbo: 0u64, dxbc_vbo: 0u64, ibo: 0u64, index_count: 0u32,
+        inst_buf: 0u64, inst_count: 0u32, inst_cap: 0u32,
+        diff_tex: 0u64, diff_view: 0u64, diff_srgb_view: 0u64, norm_tex: 0u64, norm_view: 0u64,
+        pool_diff_idx: -1i32, pool_norm_idx: -1i32,
+        mat_buf: 0u64, mat_bg: 0u64, dxbc_cb3: 0u64, dxbc_bg: 0u64, fx_vs_cb2: 0u64, fx_vs_bg: 0u64,
+        alpha_cutoff: 0.0f32, roughness: 0.78f32, spec_strength: 0.25f32, normal_strength: 1.0f32,
+        emissive_boost: 0.0f32, emissive_r: 0.0f32, emissive_g: 0.0f32, emissive_b: 0.0f32, emissive_use_alpha: 0.0f32,
+        slot_kind: 0u32, has_bounds: false,
+        bmin_x: 0.0f32, bmin_y: 0.0f32, bmin_z: 0.0f32, bmax_x: 0.0f32, bmax_y: 0.0f32, bmax_z: 0.0f32,
+        mat_dirty: false,
+    }
+}
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_renderer_empty() -> GpuRenderer {
+    let ms: Vec<GpuMeshSlot> = []
+    for _i in 0u64..MAX_GPU_MESH_SLOTS { ms.push(gpu_mesh_slot_empty()) }
+    let tp: Vec<GpuPoolTex> = []
+    for _i in 0u64..MAX_GPU_TEX_POOL { tp.push(GpuPoolTex { tex: 0u64, view: 0u64, srgb_view: 0u64, active: false }) }
+    GpuRenderer {
+        initialized: false, skip_ui: false, has_bc: 0u32,
+        targets: gpu_targets_empty(), umg: gpu_umg_empty(),
+        meshes: move ms, max_slot_used: 0u64, tex_pool: move tp,
+        lin_samp: 0u64, clamp_samp: 0u64, near_samp: 0u64,
+        def_wht_tex: 0u64, def_wht_view: 0u64, def_blk_tex: 0u64, def_blk_view: 0u64,
+        def_nrm_tex: 0u64, def_nrm_view: 0u64, ssao_rand_tex: 0u64, ssao_rand_view: 0u64,
+        lut_3d_tex: 0u64, lut_3d_view: 0u64, shadow_tex: 0u64, shadow_view: 0u64,
+        shadow_r32_tex: 0u64, shadow_r32_view: 0u64, mat_bgl: 0u64, def_mat_buf: 0u64, def_mat_bg: 0u64,
+        ident_inst_buf: 0u64, skylight_cb0: 0u64, skylight_cb1: 0u64,
+        prev_skylight_cb0: 0u64, prev_skylight_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
+        ps_mods: Vec.filled(11u64, 0u64), pvs_h: Vec.filled(77u64, 0u64), eye_h: Vec.filled(21u64, 0u64),
+        eye_ping: 0u32, lut_done: false, lut_has_strip: false,
+        sky_pipe: 0u64, sky_ps_bg: 0u64, sky_vs_bg: 0u64, sky_vbo: 0u64, sky_ibo: 0u64, sky_idx_cnt: 0u32,
+        sky_clouds_tex: 0u64, sky_clouds_view: 0u64, sky_clouds_ready: false,
+        ehf_pipe: 0u64, ehf_bg: 0u64, ehf_vbo: 0u64, ehf_active: false,
+        pt_pipe: 0u64, pt_bgs: Vec.filled(4u64, 0u64), pt_cnt: 0u32,
+        wat_pipe: 0u64, wat_ps_bg: 0u64, wat_vs_bg: 0u64, wat_res_pipe: 0u64, wat_res_bg: 0u64, wat_res_bg_vm: 0u64,
+        wat_vbo: 0u64, wat_slot: 0u32, wat_has_vbo: false, wat_cb3_ok: false, wat_cb3: Vec.filled(28u64, 0.0f32),
+        wat_noise_tex: 0u64, wat_noise_view: 0u64, ocean_nrm_tex: 0u64, ocean_nrm_view: 0u64,
+        bloom_h: Vec.filled(48u64, 0u64), bloom_dirt_tex: 0u64, bloom_dirt_view: 0u64,
+        ssr_pipe: 0u64, ssr_bg: 0u64, ibl_pipe: 0u64, ibl_bg: 0u64,
+        atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
+        land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
+        sh_h: Vec.filled(16u64, 0u64), world_h: Vec.filled(28u64, 0u64),
+        pp_cfg: Vec.filled(48u64, 0.0f32), pp_cfg_set: false,
+        preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
+        last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
+        env_trace: Vec.filled(48u64, 0.0f32), trace_snap: Vec.filled(68u64, 0u32), trace_ready: false,
+    }
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessEyeAdaptationPS
+pub fn gr_eye_vs_bg(r: GpuRenderer, one: bool) -> u64 {
+    if one { return r.pvs_h[28u64] }
+    let idx = if (r.eye_ping & 1u32) == 0u32 { 26u64 } else { 27u64 }
+    if r.pvs_h[idx] != 0u64 { r.pvs_h[idx] } else { r.pvs_h[28u64] }
+}
+
+/// Rebuilds all RT-dependent bind groups after `targets` alloc or `set_post_vs_pass`.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
+    let sh_bgl = r.pvs_h[56u64]; let sp_cb1 = r.pvs_h[62u64]
+    if sh_bgl != 0u64 && sp_cb1 != 0u64 && r.clamp_samp != 0u64 && r.near_samp != 0u64 && r.shadow_r32_view != 0u64 && r.targets.gbuf_msk_view != 0u64 {
+        let sp_bgs = Vec.filled(3u64, 0u64)
+        for ci in 0u64..3u64 {
+            let cb0 = r.pvs_h[59u64 + ci]
+            if cb0 == 0u64 { continue }
+            let g = std.bytes.Bytes.with_capacity(256u64)
+            wgpu_bg_push_buf(mut g, 0u32, cb0, 0u64, 32u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 1u32, sp_cb1, 0u64, 43u64 * 16u64)
+            wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_samp(mut g, 17u32, r.near_samp); wgpu_bg_push_samp(mut g, 18u32, r.near_samp)
+            wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut g, 33u32, r.targets.gbuf_depth_view); wgpu_bg_push_view(mut g, 34u32, r.shadow_r32_view)
+            sp_bgs[ci] = WgpuFfi.create_bg(sh_bgl, g.view_of())
+        }
+        r.targets.shadow_proj_bg0 = sp_bgs[0u64]; r.targets.shadow_proj_bg1 = sp_bgs[1u64]; r.targets.shadow_proj_bg2 = sp_bgs[2u64]
+    }
+    gpu_targets_rebuild_atmo_bg(mut r.targets, r.pvs_h[67u64], r.pvs_h[69u64], r.pvs_h[70u64], r.near_samp, r.clamp_samp, r.atmo_trans_view, r.atmo_irrad_view, r.atmo_inscat_view, r.def_wht_view)
+    let dl_bgl = r.pvs_h[63u64]; let dl_cb0 = r.pvs_h[65u64]; let dl_cb1 = r.pvs_h[66u64]
+    if dl_bgl != 0u64 && dl_cb0 != 0u64 && dl_cb1 != 0u64 && r.clamp_samp != 0u64 && r.def_wht_view != 0u64 && r.targets.gbuf_nrm_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(576u64)
+        wgpu_bg_push_buf(mut g, 0u32, dl_cb0, 0u64, 48u64 * 16u64); wgpu_bg_push_buf(mut g, 1u32, dl_cb1, 0u64, 6u64 * 16u64)
+        for i in 0u32..8u32 { wgpu_bg_push_samp(mut g, 16u32 + i, r.clamp_samp) }
+        wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut g, 33u32, r.targets.gbuf_msk_view)
+        wgpu_bg_push_view(mut g, 34u32, r.targets.gbuf_alb_view); wgpu_bg_push_view(mut g, 35u32, if r.targets.rough_view != 0u64 { r.targets.rough_view } else { r.def_wht_view })
+        wgpu_bg_push_view(mut g, 36u32, r.def_wht_view); wgpu_bg_push_view(mut g, 37u32, r.targets.light_atten_view)
+        wgpu_bg_push_view(mut g, 38u32, r.def_wht_view); wgpu_bg_push_view(mut g, 39u32, r.def_wht_view)
+        r.targets.def_light_bg = WgpuFfi.create_bg(dl_bgl, g.view_of())
+    }
+    let sl_bgl = r.pvs_h[43u64]
+    if sl_bgl != 0u64 && r.skylight_cb0 != 0u64 && r.skylight_cb1 != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_nrm_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(256u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.skylight_cb0, 0u64, 64u64); wgpu_bg_push_buf(mut g, 1u32, r.skylight_cb1, 0u64, 130u64 * 16u64)
+        for i in 0u32..3u32 { wgpu_bg_push_samp(mut g, 16u32 + i, r.clamp_samp) }
+        wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut g, 33u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut g, 34u32, r.targets.gbuf_alb_view)
+        r.targets.skylight_bg = WgpuFfi.create_bg(sl_bgl, g.view_of())
+        if r.prev_skylight_cb0 != 0u64 && r.prev_skylight_cb1 != 0u64 {
+            let pg = std.bytes.Bytes.with_capacity(256u64)
+            wgpu_bg_push_buf(mut pg, 0u32, r.prev_skylight_cb0, 0u64, 64u64); wgpu_bg_push_buf(mut pg, 1u32, r.prev_skylight_cb1, 0u64, 130u64 * 16u64)
+            for i in 0u32..3u32 { wgpu_bg_push_samp(mut pg, 16u32 + i, r.clamp_samp) }
+            wgpu_bg_push_view(mut pg, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut pg, 33u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut pg, 34u32, r.targets.gbuf_alb_view)
+            r.targets.preview_skylight_bg = WgpuFfi.create_bg(sl_bgl, pg.view_of())
+        }
+    }
+    gpu_targets_rebuild_tonemap_bg(mut r.targets, r.pvs_h[71u64], r.tonemap_cb0, r.tonemap_cb1, r.clamp_samp, r.def_blk_view, r.lut_3d_view,
+        r.bloom_dirt_view, r.pvs_h[35u64] != 0u64, r.bloom_h[36u64] != 0u64 && r.bloom_h[37u64] != 0u64, r.bloom_h[35u64], r.bloom_h[10u64])
+    if r.pvs_h[74u64] != 0u64 && r.pvs_h[76u64] != 0u64 && r.clamp_samp != 0u64 && r.targets.tonemap_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[76u64], 0u64, 25u64 * 16u64); wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_view(mut g, 32u32, r.targets.tonemap_view)
+        r.targets.fxaa_bg = WgpuFfi.create_bg(r.pvs_h[74u64], g.view_of())
+    }
+    if r.pvs_h[34u64] != 0u64 && r.pvs_h[36u64] != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_dir_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[36u64], 0u64, 19u64 * 16u64); wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_dir_view)
+        r.targets.bloom_setup_bg = WgpuFfi.create_bg(r.pvs_h[34u64], g.view_of())
+    }
+    if r.pvs_h[45u64] != 0u64 && r.pvs_h[47u64] != 0u64 && r.pvs_h[48u64] != 0u64 && r.targets.gbuf_depth_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(192u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[47u64], 0u64, 20u64 * 16u64); wgpu_bg_push_buf(mut g, 1u32, r.pvs_h[48u64], 0u64, 40u64 * 16u64)
+        wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_samp(mut g, 17u32, r.near_samp)
+        wgpu_bg_push_view(mut g, 32u32, r.def_wht_view); wgpu_bg_push_view(mut g, 33u32, r.targets.gbuf_depth_view)
+        r.targets.ssao_setup_bg = WgpuFfi.create_bg(r.pvs_h[45u64], g.view_of())
+    }
+    if r.pvs_h[49u64] != 0u64 && r.pvs_h[51u64] != 0u64 && r.pvs_h[52u64] != 0u64 && r.targets.ssao_setup_view != 0u64 && r.ssao_rand_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(256u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[51u64], 0u64, 24u64 * 16u64); wgpu_bg_push_buf(mut g, 1u32, r.pvs_h[52u64], 0u64, 76u64 * 16u64)
+        wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_samp(mut g, 17u32, r.clamp_samp); wgpu_bg_push_samp(mut g, 18u32, r.lin_samp)
+        wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut g, 33u32, r.targets.ssao_setup_view); wgpu_bg_push_view(mut g, 34u32, r.ssao_rand_view)
+        r.targets.ssao_bg = WgpuFfi.create_bg(r.pvs_h[49u64], g.view_of())
+    }
+    if r.pvs_h[53u64] != 0u64 && r.pvs_h[55u64] != 0u64 && r.targets.ssao_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(160u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[55u64], 0u64, 24u64 * 16u64)
+        wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_samp(mut g, 17u32, r.clamp_samp)
+        wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut g, 33u32, r.targets.ssao_view)
+        r.targets.basepass_ao_bg = WgpuFfi.create_bg(r.pvs_h[53u64], g.view_of())
+    }
+}
+
+/// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
+/// @derived FInstancedStaticMeshVertexFactory (ShooterGame.pdb)
+pub fn gpu_renderer_rebuild_slot_bg(mut r: GpuRenderer, idx: u64) needs { WgpuFfi } {
+    if idx >= MAX_GPU_MESH_SLOTS { return }
+    let ms = r.meshes[idx]
+    let dv = if ms.diff_view != 0u64 { ms.diff_view } else if ms.pool_diff_idx >= 0i32 && ms.pool_diff_idx.to_u64() < MAX_GPU_TEX_POOL && r.tex_pool[ms.pool_diff_idx.to_u64()].active { r.tex_pool[ms.pool_diff_idx.to_u64()].view } else { r.def_wht_view }
+    let dsv = if ms.diff_srgb_view != 0u64 { ms.diff_srgb_view } else if ms.pool_diff_idx >= 0i32 && ms.pool_diff_idx.to_u64() < MAX_GPU_TEX_POOL && r.tex_pool[ms.pool_diff_idx.to_u64()].active && r.tex_pool[ms.pool_diff_idx.to_u64()].srgb_view != 0u64 { r.tex_pool[ms.pool_diff_idx.to_u64()].srgb_view } else { dv }
+    let nv = if ms.norm_view != 0u64 { ms.norm_view } else if ms.pool_norm_idx >= 0i32 && ms.pool_norm_idx.to_u64() < MAX_GPU_TEX_POOL && r.tex_pool[ms.pool_norm_idx.to_u64()].active { r.tex_pool[ms.pool_norm_idx.to_u64()].view } else { r.def_nrm_view }
+
+    let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    if r.meshes[idx].mat_buf == 0u64 { r.meshes[idx].mat_buf = WgpuFfi.create_buffer(32u64, cu) }
+    let md: Vec<f32> = [ms.alpha_cutoff, ms.roughness, ms.spec_strength, ms.normal_strength, ms.emissive_r, ms.emissive_g, ms.emissive_b, ms.emissive_use_alpha]
+    let _ = wgpu_write_f32s(r.meshes[idx].mat_buf, md.view_of())
+    if r.meshes[idx].mat_bg != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].mat_bg); r.meshes[idx].mat_bg = 0u64 }
+    if r.mat_bgl != 0u64 && dv != 0u64 && nv != 0u64 && r.lin_samp != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(128u64)
+        wgpu_bg_push_view(mut g, 0u32, dv); wgpu_bg_push_view(mut g, 1u32, nv)
+        wgpu_bg_push_samp(mut g, 2u32, r.lin_samp); wgpu_bg_push_buf(mut g, 3u32, r.meshes[idx].mat_buf, 0u64, 32u64)
+        r.meshes[idx].mat_bg = WgpuFfi.create_bg(r.mat_bgl, g.view_of())
+    }
+
+    if r.meshes[idx].dxbc_bg != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].dxbc_bg); r.meshes[idx].dxbc_bg = 0u64 }
+    if r.meshes[idx].dxbc_cb3 == 0u64 { r.meshes[idx].dxbc_cb3 = WgpuFfi.create_buffer(5u64 * 16u64, cu) }
+    let opq_bgl = r.world_h[2u64]; let msk_bgl = r.world_h[3u64]; let fx_ps_bgl = r.world_h[5u64]
+    let is_fx = ms.slot_kind == SLOT_KIND_BEAM || ms.slot_kind == SLOT_KIND_VIEWMODEL_GLOW || ms.slot_kind == SLOT_KIND_VIEWMODEL_TRANSLUCENT
+    let rough = if ms.roughness < 0.04f32 { 0.04f32 } else if ms.roughness > 1.0f32 { 1.0f32 } else { ms.roughness }
+    let spec = if ms.spec_strength < 0.0f32 { 0.0f32 } else if ms.spec_strength > 1.0f32 { 1.0f32 } else { ms.spec_strength }
+    if is_fx {
+        if fx_ps_bgl != 0u64 && r.world_h[26u64] != 0u64 && r.world_h[27u64] != 0u64 && r.lin_samp != 0u64 {
+            let cb2: Vec<f32> = [ms.emissive_r * ms.emissive_boost, ms.emissive_g * ms.emissive_boost, ms.emissive_b * ms.emissive_boost, 0.0f32]
+            let _ = wgpu_write_f32s(r.meshes[idx].dxbc_cb3, cb2.view_of())
+            let blk = if r.def_blk_view != 0u64 { r.def_blk_view } else { r.def_wht_view }
+            let g = std.bytes.Bytes.with_capacity(224u64)
+            wgpu_bg_push_buf(mut g, 0u32, r.world_h[26u64], 0u64, 51u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 1u32, r.world_h[27u64], 0u64, 10u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 2u32, r.meshes[idx].dxbc_cb3, 0u64, 16u64)
+            wgpu_bg_push_samp(mut g, 16u32, r.lin_samp); wgpu_bg_push_samp(mut g, 17u32, r.lin_samp)
+            wgpu_bg_push_view(mut g, 32u32, dsv); wgpu_bg_push_view(mut g, 33u32, blk)
+            r.meshes[idx].dxbc_bg = WgpuFfi.create_bg(fx_ps_bgl, g.view_of())
+        }
+    } else if ms.slot_kind == SLOT_KIND_WORLD && ms.alpha_cutoff > 0.01f32 {
+        if msk_bgl != 0u64 && r.world_h[20u64] != 0u64 && r.world_h[21u64] != 0u64 && r.world_h[22u64] != 0u64 && r.lin_samp != 0u64 {
+            let c3: Vec<f32> = [0.0f32,0.0f32,0.0f32,0.0f32, 1.0f32,1.0f32,0.0f32,0.0f32, spec,rough,0.0f32,0.0f32, 0.0f32,1.0f32,1.0f32,0.0f32]
+            let _ = wgpu_write_f32s(r.meshes[idx].dxbc_cb3, c3.view_of())
+            let g = std.bytes.Bytes.with_capacity(256u64)
+            wgpu_bg_push_buf(mut g, 0u32, r.world_h[20u64], 0u64, 11u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 1u32, r.world_h[21u64], 0u64, 130u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 2u32, r.world_h[22u64], 0u64, 12u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 3u32, r.meshes[idx].dxbc_cb3, 0u64, 4u64 * 16u64)
+            wgpu_bg_push_samp(mut g, 16u32, r.lin_samp); wgpu_bg_push_samp(mut g, 17u32, r.lin_samp)
+            wgpu_bg_push_view(mut g, 32u32, nv); wgpu_bg_push_view(mut g, 33u32, dsv)
+            r.meshes[idx].dxbc_bg = WgpuFfi.create_bg(msk_bgl, g.view_of())
+        }
+    } else if opq_bgl != 0u64 && r.world_h[16u64] != 0u64 && r.world_h[17u64] != 0u64 && r.world_h[19u64] != 0u64 && r.lin_samp != 0u64 {
+        let cb1_use = if ms.slot_kind == SLOT_KIND_PREVIEW && r.world_h[18u64] != 0u64 { r.world_h[18u64] } else { r.world_h[17u64] }
+        let c3 = Vec.filled(20u64, 0.0f32)
+        if ms.emissive_boost > 0.001f32 {
+            c3[0u64] = ms.emissive_r * ms.emissive_boost; c3[1u64] = ms.emissive_g * ms.emissive_boost; c3[2u64] = ms.emissive_b * ms.emissive_boost
+        }
+        c3[4u64] = 1.0f32; c3[5u64] = 1.0f32; c3[10u64] = spec; c3[11u64] = spec
+        c3[12u64] = 1.0f32; c3[13u64] = rough; c3[14u64] = rough; c3[16u64] = 1.0f32; c3[17u64] = 1.0f32
+        let _ = wgpu_write_f32s(r.meshes[idx].dxbc_cb3, c3.view_of())
+        let g = std.bytes.Bytes.with_capacity(320u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.world_h[16u64], 0u64, 10u64 * 16u64)
+        wgpu_bg_push_buf(mut g, 1u32, cb1_use, 0u64, 55u64 * 16u64)
+        wgpu_bg_push_buf(mut g, 2u32, r.world_h[19u64], 0u64, 12u64 * 16u64)
+        wgpu_bg_push_buf(mut g, 3u32, r.meshes[idx].dxbc_cb3, 0u64, 5u64 * 16u64)
+        for i in 0u32..3u32 { wgpu_bg_push_samp(mut g, 16u32 + i, r.lin_samp) }
+        wgpu_bg_push_view(mut g, 32u32, nv); wgpu_bg_push_view(mut g, 33u32, dsv); wgpu_bg_push_view(mut g, 34u32, r.def_wht_view)
+        r.meshes[idx].dxbc_bg = WgpuFfi.create_bg(opq_bgl, g.view_of())
+    }
+    r.meshes[idx].mat_dirty = false
+}
+
+/// Initializes WebGPU device, default textures/samplers, shadow/LUT textures, post-PS shaders, UMG, and render targets.
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) -> i32 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let rc = WgpuFfi.init()
+    if rc != 0i32 { return rc }
+    if w == 0u32 || h == 0u32 { return -1i32 }
+    r = gpu_renderer_empty()
+    r.initialized = true
+    r.skip_ui = (flags & 1u32) != 0u32
+    r.has_bc = WgpuFfi.has_bc()
+    r.ps_mods = gpu_compile_post_ps_shaders()
+    gpu_umg_init(mut r.umg, r.skip_ui)
+
+    let mb = std.bytes.Bytes.with_capacity(96u64)
+    wgpu_bgl_push_tex(mut mb, 0u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    wgpu_bgl_push_tex(mut mb, 1u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    wgpu_bgl_push_samp(mut mb, 2u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_buf(mut mb, 3u32, WGPU_STAGE_VERTEX | WGPU_STAGE_FRAGMENT)
+    r.mat_bgl = WgpuFfi.create_bgl(mb.view_of())
+
+    r.shadow_tex = WgpuFfi.create_texture(2048u32, 2048u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    r.shadow_view = WgpuFfi.create_view(r.shadow_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    r.shadow_r32_tex = WgpuFfi.create_texture(2048u32, 2048u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    r.shadow_r32_view = WgpuFfi.create_view(r.shadow_r32_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+
+    r.lin_samp = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 16u32, 0u32)
+    r.clamp_samp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
+    r.near_samp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, 1u32, 0u32)
+
+    let wpx: Vec<u8> = [255u8, 255u8, 255u8, 255u8]
+    let bpx: Vec<u8> = [0u8, 0u8, 0u8, 0u8]
+    let npx: Vec<u8> = [128u8, 128u8, 255u8, 255u8]
+    let (wt, wv, _wsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, wpx.view_of(), false, false)
+    let (bt, bv, _bsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, bpx.view_of(), false, false)
+    let (nt, nv, _nsv) = gpu_tex_create_2d(0u32, 1u32, 1u32, npx.view_of(), false, false)
+    r.def_wht_tex = wt; r.def_wht_view = wv; r.def_blk_tex = bt; r.def_blk_view = bv; r.def_nrm_tex = nt; r.def_nrm_view = nv
+
+    // 64x64 SSAO random rotation texture
+    let rpx = Vec.filled(64u64 * 64u64 * 4u64, 0u8)
+    let rng = 0x13579BDFu32
+    for pi in 0u64..(64u64 * 64u64) {
+        rng = (((rng.to_u64() * 1664525u64) + 1013904223u64) & 0xFFFFFFFFu64).to_u32()
+        let ang = ((rng >> 8u32).to_f32() / 16777216.0f32) * 6.2831853f32
+        let ca = std.f32.cos(ang); let sa = std.f32.sin(ang)
+        let c0 = (ca * 0.5f32 + 0.5f32) * 255.0f32 + 0.5f32
+        let c1 = (sa * 0.5f32 + 0.5f32) * 255.0f32 + 0.5f32
+        let c2 = (-sa * 0.5f32 + 0.5f32) * 255.0f32 + 0.5f32
+        rpx[pi * 4u64 + 0u64] = (if c0 < 0.0f32 { 0.0f32 } else if c0 > 255.0f32 { 255.0f32 } else { c0 }).to_u8()
+        rpx[pi * 4u64 + 1u64] = (if c1 < 0.0f32 { 0.0f32 } else if c1 > 255.0f32 { 255.0f32 } else { c1 }).to_u8()
+        rpx[pi * 4u64 + 2u64] = (if c2 < 0.0f32 { 0.0f32 } else if c2 > 255.0f32 { 255.0f32 } else { c2 }).to_u8()
+        rpx[pi * 4u64 + 3u64] = rpx[pi * 4u64 + 0u64]
+    }
+    let (st, sv, _ssv) = gpu_tex_create_2d(0u32, 64u32, 64u32, rpx.view_of(), false, false)
+    r.ssao_rand_tex = st; r.ssao_rand_view = sv
+
+    let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    r.def_mat_buf = WgpuFfi.create_buffer(32u64, cu)
+    let dm: Vec<f32> = [0.0f32, 0.78f32, 0.25f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    let _ = wgpu_write_f32s(r.def_mat_buf, dm.view_of())
+    let dmg = std.bytes.Bytes.with_capacity(128u64)
+    wgpu_bg_push_view(mut dmg, 0u32, r.def_wht_view); wgpu_bg_push_view(mut dmg, 1u32, r.def_nrm_view)
+    wgpu_bg_push_samp(mut dmg, 2u32, r.lin_samp); wgpu_bg_push_buf(mut dmg, 3u32, r.def_mat_buf, 0u64, 32u64)
+    r.def_mat_bg = WgpuFfi.create_bg(r.mat_bgl, dmg.view_of())
+
+    r.ident_inst_buf = WgpuFfi.create_buffer(64u64, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    let id_inst: Vec<f32> = [1.0f32,0.0f32,0.0f32,0.0f32, 0.0f32,1.0f32,0.0f32,0.0f32, 0.0f32,0.0f32,1.0f32,0.0f32, 1.0f32,1.0f32,1.0f32,1.0f32]
+    let _ = wgpu_write_f32s(r.ident_inst_buf, id_inst.view_of())
+
+    r.skylight_cb0 = WgpuFfi.create_buffer(64u64, cu); r.skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
+    r.prev_skylight_cb0 = WgpuFfi.create_buffer(64u64, cu); r.prev_skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
+    let pc0 = Vec.filled(16u64, 0.0f32); pc0[7u64] = 0.62f32
+    let pc1 = Vec.filled(130u64 * 4u64, 0.0f32)
+    pc1[187u64] = 1.0f32; pc1[456u64] = 1.0f32; pc1[457u64] = 1.0f32; pc1[458u64] = 1.0f32; pc1[459u64] = 1.0f32
+    pc1[460u64] = 0.42f32; pc1[461u64] = 0.35f32; pc1[462u64] = 0.62f32; pc1[463u64] = 0.88f32
+    pc1[464u64] = 0.38f32; pc1[465u64] = 0.36f32; pc1[466u64] = 0.56f32; pc1[467u64] = 0.84f32
+    pc1[468u64] = 0.32f32; pc1[469u64] = 0.40f32; pc1[470u64] = 0.52f32; pc1[471u64] = 0.86f32
+    let _ = wgpu_write_f32s(r.prev_skylight_cb0, pc0.view_of())
+    let _ = wgpu_write_f32s(r.prev_skylight_cb1, pc1.view_of())
+    r.tonemap_cb0 = WgpuFfi.create_buffer(33u64 * 16u64, cu); r.tonemap_cb1 = WgpuFfi.create_buffer(16u64, cu)
+
+    // Identity 16x16x16 3D LUT
+    let lut = Vec.filled(16u64 * 16u64 * 16u64 * 4u64, 0u8)
+    for b in 0u64..16u64 {
+        for g in 0u64..16u64 {
+            for rv in 0u64..16u64 {
+                let i = ((b * 16u64 + g) * 16u64 + rv) * 4u64
+                lut[i + 0u64] = ((rv * 255u64) / 15u64).to_u8()
+                lut[i + 1u64] = ((g * 255u64) / 15u64).to_u8()
+                lut[i + 2u64] = ((b * 255u64) / 15u64).to_u8()
+                lut[i + 3u64] = 255u8
+            }
+        }
+    }
+    r.lut_3d_tex = WgpuFfi.create_texture(16u32, 16u32, 16u32, 1u32, WGPU_DIM_3D, WGPU_FMT_RGBA8_UNORM, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+    r.lut_3d_view = WgpuFfi.create_view(r.lut_3d_tex, WGPU_FMT_RGBA8_UNORM, WGPU_VDIM_3D, 0u32, 1u32, 0u32, 1u32, 0u32)
+    let _ = WgpuFfi.write_texture(r.lut_3d_tex, 0u32, 0u32, 0u32, 0u32, 16u32, 16u32, 16u32, 64u32, 16u32, lut.view_of())
+
+    let rt_rc = gpu_targets_alloc(mut r.targets, w, h)
+    if rt_rc == 0i32 { gpu_renderer_rebuild_rt_bgs(mut r) }
+    rt_rc
+}
+
+/// Pure-Blood `ArkWgpuHost` layer backed by `std.sync.Mutex<GpuRenderer>` and thin `WgpuFfi`.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let state: std.sync.Mutex<GpuRenderer> = std.sync.Mutex.new<GpuRenderer>(gpu_renderer_empty())
+
+    fn init(width: u32, height: u32) -> i32 {
+        state.with { mut r => gpu_renderer_init_opts(mut r, width, height, 0u32) }
+    }
+    fn init_opts(width: u32, height: u32, flags: u32) -> i32 {
+        state.with { mut r => gpu_renderer_init_opts(mut r, width, height, flags) }
+    }
+    fn resize(width: u32, height: u32) -> i32 {
+        state.with { mut r =>
+            let rc = gpu_targets_alloc(mut r.targets, width, height)
+            if rc == 0i32 {
+                gpu_renderer_rebuild_rt_bgs(mut r)
+                let _ = WgpuFfi.configure_surface(width, height)
+            }
+            rc
+        }
+    }
+    fn has_bc() -> i32 {
+        state.with { r => r.has_bc.to_i32() }
+    }
+    fn upload_mesh_slot(slot: u32, verts: [u8], idxs: [u8], index_count: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS || verts.len() == 0u64 || idxs.len() == 0u64 { return -1i32 }
+            if r.meshes[idx].vbo != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].vbo) }
+            if r.meshes[idx].ibo != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].ibo) }
+            let vsz = (verts.len() + 3u64) & 0xFFFFFFFFFFFFFFFCu64
+            let isz = (idxs.len() + 3u64) & 0xFFFFFFFFFFFFFFFCu64
+            let vb = WgpuFfi.create_buffer(vsz, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+            let ib = WgpuFfi.create_buffer(isz, WGPU_BUF_INDEX | WGPU_BUF_COPY_DST)
+            let _ = WgpuFfi.write_buffer(vb, 0u64, verts)
+            let _ = WgpuFfi.write_buffer(ib, 0u64, idxs)
+            r.meshes[idx].vbo = vb; r.meshes[idx].ibo = ib; r.meshes[idx].index_count = index_count
+            r.meshes[idx].active = true; r.meshes[idx].mat_dirty = true
+            if idx + 1u64 > r.max_slot_used { r.max_slot_used = idx + 1u64 }
+            0i32
+        }
+    }
+    fn upload_instances(slot: u32, insts: [u8], count: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            if count == 0u32 || insts.len() == 0u64 { r.meshes[idx].inst_count = 0u32; return 0i32 }
+            let need = count.to_u64() * 64u64
+            if r.meshes[idx].inst_buf == 0u64 || r.meshes[idx].inst_cap < count {
+                if r.meshes[idx].inst_buf != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].inst_buf) }
+                r.meshes[idx].inst_buf = WgpuFfi.create_buffer(need, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+                r.meshes[idx].inst_cap = count
+            }
+            // Convert 32B (pos, scale, yaw, tint) -> 64B mat4x3 + tint
+            let out = std.bytes.Bytes.with_capacity(need)
+            for i in 0u64..count.to_u64() {
+                let o = i * 32u64
+                let px = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 0u64))
+                let py = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 4u64))
+                let pz = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 8u64))
+                let sc = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 12u64))
+                let yw = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 16u64))
+                let tr = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 20u64))
+                let tg = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 24u64))
+                let tb = std.f32.from_bits(std.bytes.load_u32_le(insts, o + 28u64))
+                let cy = std.f32.cos(yw) * sc; let sy = std.f32.sin(yw) * sc
+                out.push_u32_le(cy.to_bits()); out.push_u32_le(0u32); out.push_u32_le(sy.to_bits()); out.push_u32_le(px.to_bits())
+                out.push_u32_le(0u32); out.push_u32_le(sc.to_bits()); out.push_u32_le(0u32); out.push_u32_le(py.to_bits())
+                out.push_u32_le((-sy).to_bits()); out.push_u32_le(0u32); out.push_u32_le(cy.to_bits()); out.push_u32_le(pz.to_bits())
+                out.push_u32_le(tr.to_bits()); out.push_u32_le(tg.to_bits()); out.push_u32_le(tb.to_bits()); out.push_u32_le(1.0f32.to_bits())
+            }
+            let _ = WgpuFfi.write_buffer(r.meshes[idx].inst_buf, 0u64, out.view_of())
+            r.meshes[idx].inst_count = count
+            0i32
+        }
+    }
+    fn upload_instances_mat4x3(slot: u32, insts: [u8], count: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            if count == 0u32 || insts.len() == 0u64 { r.meshes[idx].inst_count = 0u32; return 0i32 }
+            let need = count.to_u64() * 64u64
+            if r.meshes[idx].inst_buf == 0u64 || r.meshes[idx].inst_cap < count {
+                if r.meshes[idx].inst_buf != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].inst_buf) }
+                r.meshes[idx].inst_buf = WgpuFfi.create_buffer(need, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+                r.meshes[idx].inst_cap = count
+            }
+            let _ = WgpuFfi.write_buffer(r.meshes[idx].inst_buf, 0u64, insts[0u64..need])
+            r.meshes[idx].inst_count = count
+            0i32
+        }
+    }
+    fn set_slot_bounds(slot: u32, min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: f32, max_z: f32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx].has_bounds = true
+            r.meshes[idx].bmin_x = min_x; r.meshes[idx].bmin_y = min_y; r.meshes[idx].bmin_z = min_z
+            r.meshes[idx].bmax_x = max_x; r.meshes[idx].bmax_y = max_y; r.meshes[idx].bmax_z = max_z
+            0i32
+        }
+    }
+    fn set_slot_diffuse(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            if r.meshes[idx].diff_srgb_view != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].diff_srgb_view) }
+            if r.meshes[idx].diff_view != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].diff_view) }
+            if r.meshes[idx].diff_tex != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].diff_tex) }
+            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, true)
+            r.meshes[idx].diff_tex = t; r.meshes[idx].diff_view = v; r.meshes[idx].diff_srgb_view = sv
+            r.meshes[idx].pool_diff_idx = -1i32; r.meshes[idx].mat_dirty = true
+            if t != 0u64 { 0i32 } else { -2i32 }
+        }
+    }
+    fn set_slot_normal(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            if r.meshes[idx].norm_view != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].norm_view) }
+            if r.meshes[idx].norm_tex != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].norm_tex) }
+            let (t, v, _sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, false)
+            r.meshes[idx].norm_tex = t; r.meshes[idx].norm_view = v
+            r.meshes[idx].pool_norm_idx = -1i32; r.meshes[idx].mat_dirty = true
+            if t != 0u64 { 0i32 } else { -2i32 }
+        }
+    }
+    fn set_slot_material(slot: u32, alpha_cutoff: f32, roughness: f32, spec_strength: f32, normal_strength: f32, emissive_boost: f32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx].alpha_cutoff = alpha_cutoff; r.meshes[idx].roughness = roughness
+            r.meshes[idx].spec_strength = spec_strength; r.meshes[idx].normal_strength = normal_strength
+            r.meshes[idx].emissive_boost = emissive_boost; r.meshes[idx].mat_dirty = true
+            0i32
+        }
+    }
+    fn set_slot_emissive(slot: u32, er: f32, eg: f32, eb: f32, use_alpha_mask: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx].emissive_r = er; r.meshes[idx].emissive_g = eg; r.meshes[idx].emissive_b = eb
+            r.meshes[idx].emissive_use_alpha = if use_alpha_mask != 0u32 { 1.0f32 } else { 0.0f32 }
+            r.meshes[idx].mat_dirty = true
+            0i32
+        }
+    }
+    fn mark_slot_kind(slot: u32, kind: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx].slot_kind = kind; r.meshes[idx].mat_dirty = true
+            0i32
+        }
+    }
+    fn set_ocean_fx_tex(kind: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 {
+        state.with { mut r =>
+            let (t, v, _sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, false)
+            if t == 0u64 { return -2i32 }
+            if kind == 1u32 { r.ocean_nrm_tex = t; r.ocean_nrm_view = v }
+            else if kind == 3u32 { r.wat_noise_tex = t; r.wat_noise_view = v }
+            0i32
+        }
+    }
+    fn set_post_process(lut_rgba: [u8], lut_w: u32, lut_h: u32, pp_params: [u8]) -> i32 {
+        state.with { mut r =>
+            if pp_params.len() >= 4u64 {
+                let nf = pp_params.len() / 4u64
+                let lim = if nf > 48u64 { 48u64 } else { nf }
+                for i in 0u64..lim { r.pp_cfg[i] = std.f32.from_bits(std.bytes.load_u32_le(pp_params, i * 4u64)) }
+                r.pp_cfg_set = true
+            }
+            if lut_w == 256u32 && lut_h == 16u32 && lut_rgba.len() >= 256u64 * 16u64 * 4u64 {
+                let strip_tex = r.eye_h[15u64]
+                if strip_tex != 0u64 && r.eye_h[13u64] != 0u64 && r.eye_h[14u64] != 0u64 {
+                    let _ = WgpuFfi.write_texture(strip_tex, 0u32, 0u32, 0u32, 0u32, 256u32, 16u32, 1u32, 1024u32, 16u32, lut_rgba)
+                    r.lut_has_strip = true; r.lut_done = false
+                } else if r.lut_3d_tex != 0u64 {
+                    let lut3d = Vec.filled(16u64 * 16u64 * 16u64 * 4u64, 0u8)
+                    for b in 0u64..16u64 {
+                        for g in 0u64..16u64 {
+                            for rv in 0u64..16u64 {
+                                let si = (g * 256u64 + b * 16u64 + rv) * 4u64
+                                let di = ((b * 16u64 + g) * 16u64 + rv) * 4u64
+                                lut3d[di + 0u64] = lut_rgba[si + 0u64]; lut3d[di + 1u64] = lut_rgba[si + 1u64]
+                                lut3d[di + 2u64] = lut_rgba[si + 2u64]; lut3d[di + 3u64] = 255u8
+                            }
+                        }
+                    }
+                    let _ = WgpuFfi.write_texture(r.lut_3d_tex, 0u32, 0u32, 0u32, 0u32, 16u32, 16u32, 16u32, 64u32, 16u32, lut3d.view_of())
+                }
+            }
+            0i32
+        }
+    }
+    fn set_bloom_dirt(fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 {
+        state.with { mut r =>
+            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, true)
+            if t == 0u64 { return -2i32 }
+            r.bloom_dirt_tex = t; r.bloom_dirt_view = if sv != 0u64 { sv } else { v }
+            gpu_targets_rebuild_tonemap_bg(mut r.targets, r.pvs_h[71u64], r.tonemap_cb0, r.tonemap_cb1, r.clamp_samp, r.def_blk_view, r.lut_3d_view,
+                r.bloom_dirt_view, r.pvs_h[35u64] != 0u64, r.bloom_h[36u64] != 0u64 && r.bloom_h[37u64] != 0u64, r.bloom_h[35u64], r.bloom_h[10u64])
+            0i32
+        }
+    }
+    fn set_sky_clouds(fmt: u32, width: u32, height: u32, pixels: [u8], _cr: f32, _cg: f32, _cb: f32, _cl: f32, _es: f32) -> i32 {
+        state.with { mut r =>
+            let (t, v, _sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, false)
+            if t == 0u64 { return -2i32 }
+            r.sky_clouds_tex = t; r.sky_clouds_view = v; r.sky_clouds_ready = true
+            0i32
+        }
+    }
+    fn pool_upload_tex(pool_idx: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 {
+        state.with { mut r =>
+            let idx = pool_idx.to_u64()
+            if idx >= MAX_GPU_TEX_POOL { return -1i32 }
+            if r.tex_pool[idx].srgb_view != 0u64 { let _ = WgpuFfi.release(r.tex_pool[idx].srgb_view) }
+            if r.tex_pool[idx].view != 0u64 { let _ = WgpuFfi.release(r.tex_pool[idx].view) }
+            if r.tex_pool[idx].tex != 0u64 { let _ = WgpuFfi.release(r.tex_pool[idx].tex) }
+            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, true)
+            r.tex_pool[idx] = GpuPoolTex { tex: t, view: v, srgb_view: sv, active: t != 0u64 }
+            if t != 0u64 { 0i32 } else { -2i32 }
+        }
+    }
+    fn slot_use_pool_tex(slot: u32, is_normal: u32, pool_idx: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS || pool_idx.to_u64() >= MAX_GPU_TEX_POOL { return -1i32 }
+            if is_normal != 0u32 { r.meshes[idx].pool_norm_idx = pool_idx.to_i32() }
+            else { r.meshes[idx].pool_diff_idx = pool_idx.to_i32() }
+            r.meshes[idx].mat_dirty = true
+            0i32
+        }
+    }
+    fn umg_clear() -> i32 { state.with { mut r => gpu_umg_clear(mut r.umg); 0i32 } }
+    fn umg_clear_batches() -> i32 { state.with { mut r => gpu_umg_clear_batches(mut r.umg); 0i32 } }
+    fn umg_upload_tex(slot: u32, width: u32, height: u32, rgba: [u8], repeat_uv: u32) -> i32 {
+        state.with { mut r => gpu_umg_upload_tex(mut r.umg, slot, width, height, rgba, repeat_uv, r.lin_samp, r.clamp_samp) }
+    }
+    fn umg_set_panel_bg_textures(w0: u32, h0: u32, r0: [u8], w1: u32, h1: u32, r1: [u8], w2: u32, h2: u32, r2: [u8], time_sec: f32) -> i32 {
+        state.with { mut r => gpu_umg_set_panel_bg_textures(mut r.umg, w0, h0, r0, w1, h1, r1, w2, h2, r2, time_sec, r.lin_samp) }
+    }
+    fn umg_add_batch(tex_slot: u32, verts: [u8], indices: [u8], index_count: u32) -> i32 {
+        state.with { mut r => gpu_umg_add_batch_clipped(mut r.umg, tex_slot, 0u32, 0u32, 0u32, r.targets.width, r.targets.height, verts, indices, index_count) }
+    }
+    fn umg_add_batch_clipped(tex_slot: u32, shader_kind: u32, cx: u32, cy: u32, cw: u32, ch: u32, verts: [u8], indices: [u8], ic: u32) -> i32 {
+        state.with { mut r => gpu_umg_add_batch_clipped(mut r.umg, tex_slot, shader_kind, cx, cy, cw, ch, verts, indices, ic) }
+    }
+    fn umg_set_enabled(enabled: u32) -> i32 {
+        state.with { mut r => r.umg.enabled = enabled != 0u32; if !r.umg.enabled { r.preview_enabled = false }; 0i32 }
+    }
+    fn set_preview_viewport(enabled: u32, x: f32, y: f32, w: f32, h: f32, uniforms: [u8]) -> i32 {
+        state.with { mut r =>
+            r.preview_enabled = enabled != 0u32 && w > 2.0f32 && h > 2.0f32
+            r.preview_vp[0u64] = x; r.preview_vp[1u64] = y; r.preview_vp[2u64] = w; r.preview_vp[3u64] = h
+            if r.preview_enabled && uniforms.len() >= 64u64 {
+                for i in 0u64..16u64 { r.preview_vp_mat[i] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, i * 4u64)) }
+            }
+            0i32
+        }
+    }
+    fn get_frame_stats(mut out: [u8]) -> i32 {
+        if out.len() < 40u64 { return -1i32 }
+        let buf = state.with { r =>
+            let b = std.bytes.Bytes.with_capacity(40u64)
+            b.push_u32_le(r.last_stats.main_draw_calls); b.push_u32_le(r.last_stats.shadow_draw_calls)
+            b.push_u32_le(r.last_stats.total_draw_calls); b.push_u32_le(r.last_stats.visible_slots)
+            b.push_u32_le(r.last_stats.culled_slots); b.push_u32_le(r.last_stats.total_active_slots)
+            b.push_u64_le(r.last_stats.drawn_instances); b.push_u64_le(r.last_stats.drawn_triangles)
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..40u64 { out[i] = buf[i] }
+        0i32
+    }
+    fn clear_mesh_slot(slot: u32) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx] = gpu_mesh_slot_empty()
+            0i32
+        }
+    }
+    fn clear_all_meshes() -> i32 {
+        state.with { mut r =>
+            for i in 0u64..r.max_slot_used { r.meshes[i] = gpu_mesh_slot_empty() }
+            r.max_slot_used = 0u64
+            0i32
+        }
+    }
+    fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 {
+        let out_len = out_bgra.len()
+        let (rc, rb_buf, rb_sz) = state.with { mut r =>
+            if out_len < r.targets.readback_size { return (-2i32, 0u64, 0u64) }
+            let e_rc = gpu_encode_and_submit(mut r, r.targets.color_view, uniforms, true, out_bpr)
+            (e_rc, r.targets.readback_buf, r.targets.readback_size)
+        }
+        if rc != 0i32 { return rc }
+        WgpuFfi.readback_buffer(rb_buf, mut out_bgra[0u64..rb_sz])
+    }
+    fn render_only(uniforms: [u8]) -> i32 {
+        state.with { mut r =>
+            let rc = gpu_encode_and_submit(mut r, r.targets.color_view, uniforms, false, 0u32)
+            if rc != 0i32 { return rc }
+            WgpuFfi.poll_wait()
+        }
+    }
+    fn attach_window_win32(hinstance: u64, hwnd: u64) -> i32 {
+        state.with { r =>
+            let rc = WgpuFfi.attach_win32(hinstance, hwnd)
+            if rc == 0i32 && r.targets.width > 0u32 && r.targets.height > 0u32 {
+                let _ = WgpuFfi.configure_surface(r.targets.width, r.targets.height)
+            }
+            rc
+        }
+    }
+    fn present_window(uniforms: [u8]) -> i32 {
+        state.with { mut r =>
+            let view = WgpuFfi.surface_next_view()
+            if view == 0u64 {
+                let _ = WgpuFfi.configure_surface(r.targets.width, r.targets.height)
+                return 0i32
+            }
+            let rc = gpu_encode_and_submit(mut r, view, uniforms, false, 0u32)
+            let _ = WgpuFfi.surface_present(view)
+            rc
+        }
+    }
+    fn adapter_name(mut out: [u8]) -> u64 { WgpuFfi.adapter_name(mut out) }
+    fn shutdown() -> i32 {
+        state.with { mut r => r = gpu_renderer_empty(); WgpuFfi.shutdown() }
+    }
+    fn dxbc_set_root(_root: [u8]) -> i32 { 0i32 }
+    fn dxbc_register(_key: [u8], _wgsl: [u8], _info: [u8]) -> i32 { 0i32 }
+    fn set_slate_vs(vs_mod: u64, vs_bgl: u64, vs_bg: u64) -> i32 {
+        state.with { mut r => gpu_umg_set_slate_vs(mut r.umg, vs_mod, vs_bgl, vs_bg) }
+    }
+    fn read_trace_snapshot(mut out: [u8]) -> i32 {
+        if out.len() < 68u64 * 4u64 { return -1i32 }
+        let (ok, buf) = state.with { r =>
+            if !r.trace_ready { return (false, Vec.new<u8>()) }
+            let b = std.bytes.Bytes.with_capacity(68u64 * 4u64)
+            for i in 0u64..68u64 { b.push_u32_le(r.trace_snap[i]) }
+            (true, std.bytes.Bytes.into_vec(move b))
+        }
+        if !ok { return -1i32 }
+        for i in 0u64..(68u64 * 4u64) { out[i] = buf[i] }
+        0i32
+    }
+    fn get_shared_handles(mut out: [u8]) -> i32 {
+        if out.len() < 64u64 { return -1i32 }
+        let buf = state.with { r =>
+            let oc_nrm = if r.wat_has_vbo && r.wat_slot.to_u64() < MAX_GPU_MESH_SLOTS { r.meshes[r.wat_slot.to_u64()].norm_view } else { 0u64 }
+            let b = std.bytes.Bytes.with_capacity(26u64 * 8u64)
+            b.push_u64_le(r.lin_samp); b.push_u64_le(r.def_blk_view); b.push_u64_le(r.def_wht_view); b.push_u64_le(r.def_nrm_view)
+            b.push_u64_le(r.sky_clouds_view); b.push_u64_le(r.near_samp); b.push_u64_le(r.clamp_samp)
+            b.push_u64_le(r.targets.gbuf_nrm_view); b.push_u64_le(r.targets.gbuf_msk_view); b.push_u64_le(r.targets.gbuf_alb_view)
+            b.push_u64_le(r.targets.rough_view); b.push_u64_le(r.targets.gbuf_depth_view); b.push_u64_le(r.targets.hzb_view)
+            b.push_u64_le(r.targets.depth_view); b.push_u64_le(r.targets.vm_depth_view)
+            b.push_u64_le(r.pvs_h[7u64]); b.push_u64_le(r.pvs_h[12u64]); b.push_u64_le(r.pvs_h[6u64]); b.push_u64_le(r.pvs_h[11u64]); b.push_u64_le(r.pvs_h[5u64])
+            b.push_u64_le(oc_nrm); b.push_u64_le(r.wat_noise_view); b.push_u64_le(r.targets.hdr_sky_view)
+            b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
+            b.push_u64_le(r.targets.ssao_view); b.push_u64_le(0u64)
+            std.bytes.Bytes.into_vec(move b)
+        }
+        let n = if out.len() < buf.len() { out.len() } else { buf.len() }
+        for i in 0u64..n { out[i] = buf[i] }
+        0i32
+    }
+    fn set_sky_pass(pipe: u64, ps_bg: u64, vs_bg: u64, vbo: u64, ibo: u64, idx_cnt: u32) -> i32 {
+        state.with { mut r => r.sky_pipe = pipe; r.sky_ps_bg = ps_bg; r.sky_vs_bg = vs_bg; r.sky_vbo = vbo; r.sky_ibo = ibo; r.sky_idx_cnt = idx_cnt; 0i32 }
+    }
+    fn set_ehf_pass(pipe: u64, bg: u64, vbo: u64, active: u32) -> i32 {
+        state.with { mut r => r.ehf_pipe = pipe; r.ehf_bg = bg; r.ehf_vbo = vbo; r.ehf_active = active != 0u32; 0i32 }
+    }
+    fn set_pt_pass(pipe: u64, b0: u64, b1: u64, b2: u64, b3: u64, cnt: u32) -> i32 {
+        state.with { mut r => r.pt_pipe = pipe; r.pt_bgs[0u64] = b0; r.pt_bgs[1u64] = b1; r.pt_bgs[2u64] = b2; r.pt_bgs[3u64] = b3; r.pt_cnt = cnt; 0i32 }
+    }
+    fn set_water_pass(pipe: u64, pbg: u64, vbg: u64, rpipe: u64, rbg: u64, rbg_vm: u64, cb3_ok: u32, cb3: [u8]) -> i32 {
+        state.with { mut r =>
+            r.wat_pipe = pipe; r.wat_ps_bg = pbg; r.wat_vs_bg = vbg
+            r.wat_res_pipe = rpipe; r.wat_res_bg = rbg; r.wat_res_bg_vm = rbg_vm; r.wat_cb3_ok = cb3_ok != 0u32
+            if cb3.len() >= 112u64 { for i in 0u64..28u64 { r.wat_cb3[i] = std.f32.from_bits(std.bytes.load_u32_le(cb3, i * 4u64)) } }
+            0i32
+        }
+    }
+    fn set_water_vbo(slot: u32, vbo: u64) -> i32 {
+        state.with { mut r => r.wat_slot = slot; r.wat_vbo = vbo; r.wat_has_vbo = vbo != 0u64; 0i32 }
+    }
+    fn set_bloom_pass(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            if handles.len() < 48u64 * 8u64 { return -1i32 }
+            for i in 0u64..48u64 { r.bloom_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            let ds_cbs: Vec<u64> = [r.pvs_h[39u64], r.pvs_h[40u64], r.pvs_h[41u64], r.pvs_h[42u64]]
+            let mip_vs: Vec<u64> = [r.bloom_h[0u64], r.bloom_h[1u64], r.bloom_h[2u64], r.bloom_h[3u64]]
+            gpu_targets_rebuild_downsample_bgs(mut r.targets, r.pvs_h[37u64], r.clamp_samp, ds_cbs.view_of(), mip_vs.view_of())
+            gpu_targets_rebuild_tonemap_bg(mut r.targets, r.pvs_h[71u64], r.tonemap_cb0, r.tonemap_cb1, r.clamp_samp, r.def_blk_view, r.lut_3d_view,
+                r.bloom_dirt_view, r.pvs_h[35u64] != 0u64, r.bloom_h[36u64] != 0u64 && r.bloom_h[37u64] != 0u64, r.bloom_h[35u64], r.bloom_h[10u64])
+            0i32
+        }
+    }
+    fn set_ssr_pass(sp: u64, sb: u64, ip: u64, ib: u64) -> i32 {
+        state.with { mut r => r.ssr_pipe = sp; r.ssr_bg = sb; r.ibl_pipe = ip; r.ibl_bg = ib; 0i32 }
+    }
+    fn set_atmo_luts(tv: u64, iv: u64, sv: u64) -> i32 {
+        state.with { mut r =>
+            r.atmo_trans_view = tv; r.atmo_irrad_view = iv; r.atmo_inscat_view = sv
+            r.atmo_luts_ready = tv != 0u64 && iv != 0u64 && sv != 0u64
+            gpu_targets_rebuild_atmo_bg(mut r.targets, r.pvs_h[67u64], r.pvs_h[69u64], r.pvs_h[70u64], r.near_samp, r.clamp_samp, tv, iv, sv, r.def_wht_view)
+            0i32
+        }
+    }
+    fn get_atmo_pre_handles(mut out: [u8]) -> i32 {
+        if out.len() < 64u64 { return -1i32 }
+        let buf = state.with { r =>
+            let b = std.bytes.Bytes.with_capacity(64u64)
+            b.push_u64_le(r.clamp_samp); b.push_u64_le(gr_eye_vs_bg(r, false))
+            b.push_u64_le(r.pvs_h[11u64]); b.push_u64_le(r.pvs_h[21u64])
+            b.push_u64_le(r.pvs_h[9u64]); b.push_u64_le(r.pvs_h[14u64])
+            b.push_u64_le(r.pvs_h[32u64]); b.push_u64_le(r.pvs_h[24u64])
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..64u64 { out[i] = buf[i] }
+        0i32
+    }
+    fn get_env_cb_handles(mut out: [u8]) -> i32 {
+        if out.len() < 128u64 { return -1i32 }
+        let buf = state.with { r =>
+            let fl = (if r.pvs_h[57u64] != 0u64 && r.targets.shadow_proj_bg0 != 0u64 { 1u64 } else { 0u64 }) | (if r.bloom_dirt_view != 0u64 { 2u64 } else { 0u64 })
+            let b = std.bytes.Bytes.with_capacity(128u64)
+            b.push_u64_le(r.pvs_h[36u64]); b.push_u64_le(r.pvs_h[39u64]); b.push_u64_le(r.pvs_h[40u64]); b.push_u64_le(r.pvs_h[41u64])
+            b.push_u64_le(r.pvs_h[42u64]); b.push_u64_le(r.pvs_h[76u64]); b.push_u64_le(r.pvs_h[65u64]); b.push_u64_le(r.pvs_h[66u64])
+            b.push_u64_le(r.skylight_cb0); b.push_u64_le(r.skylight_cb1); b.push_u64_le(r.pvs_h[69u64]); b.push_u64_le(r.pvs_h[70u64])
+            b.push_u64_le(r.tonemap_cb0); b.push_u64_le(r.tonemap_cb1); b.push_u64_le(fl); b.push_u64_le(0u64)
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..128u64 { out[i] = buf[i] }
+        0i32
+    }
+    fn set_env_trace(vals: [u8]) -> i32 {
+        state.with { mut r =>
+            if vals.len() < 48u64 * 4u64 { return -1i32 }
+            for i in 0u64..48u64 { r.env_trace[i] = std.f32.from_bits(std.bytes.load_u32_le(vals, i * 4u64)) }
+            0i32
+        }
+    }
+    fn set_slot_dxbc_vbo(slot: u32, vbo: u64) -> i32 {
+        state.with { mut r =>
+            let idx = slot.to_u64()
+            if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            r.meshes[idx].dxbc_vbo = vbo; 0i32
+        }
+    }
+    fn set_land_pass(pipe: u64, pbg: u64, vbg: u64, cb4_ok: u32, tr: [u8]) -> i32 {
+        state.with { mut r =>
+            r.land_pipe = pipe; r.land_ps_bg = pbg; r.land_vs_bg = vbg; r.land_cb4_ok = cb4_ok != 0u32
+            if tr.len() >= 16u64 { for i in 0u64..4u64 { r.land_cb4_trace[i] = std.f32.from_bits(std.bytes.load_u32_le(tr, i * 4u64)) } }
+            0i32
+        }
+    }
+    fn get_shadow_handles(mut out: [u8]) -> i32 {
+        if out.len() < 64u64 { return -1i32 }
+        let buf = state.with { r =>
+            let b = std.bytes.Bytes.with_capacity(64u64)
+            b.push_u64_le(r.world_h[0u64]); b.push_u64_le(r.world_h[1u64]); b.push_u64_le(r.world_h[13u64])
+            b.push_u64_le(r.mat_bgl); b.push_u64_le(r.shadow_view); b.push_u64_le(r.pvs_h[6u64]); b.push_u64_le(r.pvs_h[11u64]); b.push_u64_le(0u64)
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..64u64 { out[i] = buf[i] }
+        0i32
+    }
+    fn set_shadow_pass(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            if handles.len() < 15u64 * 8u64 { return -1i32 }
+            for i in 0u64..15u64 { r.sh_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            0i32
+        }
+    }
+    fn set_world_pass(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            if handles.len() < 28u64 * 8u64 { return -1i32 }
+            for i in 0u64..28u64 { r.world_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            for i in 0u64..r.max_slot_used { if r.meshes[i].active { r.meshes[i].mat_dirty = true } }
+            0i32
+        }
+    }
+    fn get_post_ps_handles(mut out: [u8]) -> i32 {
+        if out.len() < 128u64 { return -1i32 }
+        let buf = state.with { r =>
+            let b = std.bytes.Bytes.with_capacity(128u64)
+            b.push_u64_le(r.def_wht_view)
+            b.push_u64_le(r.ps_mods[6u64]); b.push_u64_le(r.ps_mods[7u64]); b.push_u64_le(r.ps_mods[2u64])
+            b.push_u64_le(r.ps_mods[8u64]); b.push_u64_le(r.ps_mods[9u64]); b.push_u64_le(r.ps_mods[10u64])
+            b.push_u64_le(r.ps_mods[0u64]); b.push_u64_le(r.ps_mods[1u64]); b.push_u64_le(r.ps_mods[3u64])
+            b.push_u64_le(r.ps_mods[4u64]); b.push_u64_le(r.ps_mods[5u64])
+            b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
+            b.push_u64_le(0u64); b.push_u64_le(0u64); b.push_u64_le(0u64)
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..128u64 { out[i] = buf[i] }
+        0i32
+    }
+    fn set_post_vs_pass(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            if handles.len() < 77u64 * 8u64 { return -1i32 }
+            for i in 0u64..77u64 { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            gpu_renderer_rebuild_rt_bgs(mut r)
+            0i32
+        }
+    }
+    fn get_eye_rt_handles(mut out: [u8]) -> i32 {
+        if out.len() < 64u64 { return -1i32 }
+        let buf = state.with { r =>
+            let b = std.bytes.Bytes.with_capacity(64u64)
+            b.push_u64_le(r.clamp_samp); b.push_u64_le(r.def_wht_view); b.push_u64_le(r.targets.gbuf_dir_view)
+            b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
+            b.push_u64_le(0u64); b.push_u64_le(0u64); b.push_u64_le(0u64); b.push_u64_le(0u64)
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..64u64 { out[i] = buf[i] }
+        0i32
+    }
+    fn set_eye_pass(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            if handles.len() < 21u64 * 8u64 { return -1i32 }
+            for i in 0u64..21u64 { r.eye_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            0i32
+        }
+    }
+    fn get_eye_cb_handles(mut out: [u8]) -> i32 {
+        if out.len() < 72u64 { return -1i32 }
+        let buf = state.with { r =>
+            let b = std.bytes.Bytes.with_capacity(72u64)
+            b.push_u64_le(r.eye_h[18u64]); b.push_u64_le(r.eye_h[19u64]); b.push_u64_le(r.eye_h[20u64])
+            b.push_u64_le(r.pvs_h[16u64]); b.push_u64_le(r.pvs_h[20u64]); b.push_u64_le(r.pvs_h[18u64]); b.push_u64_le(r.pvs_h[19u64])
+            b.push_u64_le(((r.eye_h[2u64] >> 32u64) << 32u64) | (r.eye_h[3u64] & 0xFFFFFFFFu64))
+            b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
+            std.bytes.Bytes.into_vec(move b)
+        }
+        for i in 0u64..72u64 { out[i] = buf[i] }
+        0i32
+    }
+}

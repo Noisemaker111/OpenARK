@@ -1,0 +1,245 @@
+/// Pure-Blood Frustum Culling, 3-Cascade CSM Shadow Projection CBs, and High-Preset SSAO CB Packing.
+/// Replaces the frustum culling, `build_ortho_light_vp_c`, and shadow/SSAO CB logic from deleted `c/wgpu_shim.c`.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// 6-plane view frustum (each plane is `(nx, ny, nz, d)` normalized).
+pub struct CFrustum {
+    pub nx: Vec<f32>
+    pub ny: Vec<f32>
+    pub nz: Vec<f32>
+    pub d: Vec<f32>
+}
+
+/// @derived FConvexVolume::Init (ShooterGame.pdb)
+pub fn cfrustum_empty() -> CFrustum {
+    CFrustum {
+        nx: Vec.filled(6u64, 0.0f32),
+        ny: Vec.filled(6u64, 0.0f32),
+        nz: Vec.filled(6u64, 0.0f32),
+        d: Vec.filled(6u64, 0.0f32),
+    }
+}
+
+/// @derived FConvexVolume::Init (ShooterGame.pdb)
+priv fn cfrust_set(mut f: CFrustum, idx: u64, x: f32, y: f32, z: f32, w: f32) {
+    let l = std.f32.sqrt(x * x + y * y + z * z)
+    if l > 0.000001f32 {
+        let il = 1.0f32 / l
+        f.nx[idx] = x * il; f.ny[idx] = y * il; f.nz[idx] = z * il; f.d[idx] = w * il
+    } else {
+        f.nx[idx] = 0.0f32; f.ny[idx] = 0.0f32; f.nz[idx] = 0.0f32; f.d[idx] = 0.0f32
+    }
+}
+
+/// Extracts the 6 normalized frustum planes from a column-major 4x4 VP matrix.
+/// @derived FConvexVolume::GetViewFrustumBounds (ShooterGame.pdb)
+pub fn extract_frustum_from_col_mat4(m: [f32]) -> CFrustum {
+    let f = cfrustum_empty()
+    if m.len() < 16u64 { return f }
+    let r0x = m[0u64]; let r0y = m[4u64]; let r0z = m[8u64];  let r0w = m[12u64]
+    let r1x = m[1u64]; let r1y = m[5u64]; let r1z = m[9u64];  let r1w = m[13u64]
+    let r2x = m[2u64]; let r2y = m[6u64]; let r2z = m[10u64]; let r2w = m[14u64]
+    let r3x = m[3u64]; let r3y = m[7u64]; let r3z = m[11u64]; let r3w = m[15u64]
+    cfrust_set(mut f, 0u64, r3x + r0x, r3y + r0y, r3z + r0z, r3w + r0w)
+    cfrust_set(mut f, 1u64, r3x - r0x, r3y - r0y, r3z - r0z, r3w - r0w)
+    cfrust_set(mut f, 2u64, r3x + r1x, r3y + r1y, r3z + r1z, r3w + r1w)
+    cfrust_set(mut f, 3u64, r3x - r1x, r3y - r1y, r3z - r1z, r3w - r1w)
+    cfrust_set(mut f, 4u64, r2x,       r2y,       r2z,       r2w)
+    cfrust_set(mut f, 5u64, r3x - r2x, r3y - r2y, r3z - r2z, r3w - r2w)
+    f
+}
+
+/// Tests an AABB `(min_x..max_z)` against a 6-plane frustum (returns `true` if visible or uninitialized).
+/// @derived FConvexVolume::IntersectBox (ShooterGame.pdb)
+pub fn frustum_accepts_aabb(f: CFrustum, has_bounds: bool, min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: f32, max_z: f32) -> bool {
+    if !has_bounds { return true }
+    for p in 0u64..6u64 {
+        let nx = f.nx[p]; let ny = f.ny[p]; let nz = f.nz[p]
+        let px = if nx >= 0.0f32 { max_x } else { min_x }
+        let py = if ny >= 0.0f32 { max_y } else { min_y }
+        let pz = if nz >= 0.0f32 { max_z } else { min_z }
+        if nx * px + ny * py + nz * pz + f.d[p] < 0.0f32 { return false }
+    }
+    true
+}
+
+/// @derived FProjectedShadowInfo::SetupWholeSceneProjection (ShooterGame.pdb)
+priv fn gc_floor(x: f32) -> f32 {
+    let i = x.to_i32().to_f32()
+    if x < i { i - 1.0f32 } else { i }
+}
+
+/// Builds a texel-snapped orthographic light VP matrix for a CSM cascade (exact 1:1 match with `gpu_shadow.blood`).
+/// @derived FProjectedShadowInfo::SetupWholeSceneProjection (ShooterGame.pdb)
+pub fn gc_build_ortho_light_vp(cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: f32, radius: f32, depth_span: f32) -> Vec<f32> {
+    let sl = std.f32.sqrt(sx * sx + sy * sy + sz * sz)
+    let fx = if sl > 0.00001f32 { -sx / sl } else { 0.0f32 }
+    let fy = if sl > 0.00001f32 { -sy / sl } else { -1.0f32 }
+    let fz = if sl > 0.00001f32 { -sz / sl } else { 0.0f32 }
+    let afy = if fy < 0.0f32 { -fy } else { fy }
+    let ux = if afy > 0.96f32 { 1.0f32 } else { 0.0f32 }
+    let uy = if afy > 0.96f32 { 0.0f32 } else { 1.0f32 }
+    let uz = 0.0f32
+    let rx0 = fy * uz - fz * uy; let ry0 = fz * ux - fx * uz; let rz0 = fx * uy - fy * ux
+    let rl = std.f32.sqrt(rx0 * rx0 + ry0 * ry0 + rz0 * rz0)
+    let rx = if rl > 0.00001f32 { rx0 / rl } else { 1.0f32 }
+    let ry = if rl > 0.00001f32 { ry0 / rl } else { 0.0f32 }
+    let rz = if rl > 0.00001f32 { rz0 / rl } else { 0.0f32 }
+    let vx = ry * fz - rz * fy; let vy = rz * fx - rx * fz; let vz = rx * fy - ry * fx
+    let texel = (2.0f32 * radius) / 2048.0f32
+    let p_r = cx * rx + cy * ry + cz * rz
+    let p_u = cx * vx + cy * vy + cz * vz
+    let p_f = cx * fx + cy * fy + cz * fz
+    let sr = gc_floor(p_r / texel + 0.5f32) * texel
+    let su = gc_floor(p_u / texel + 0.5f32) * texel
+    let scx = rx * sr + vx * su + fx * p_f
+    let scy = ry * sr + vy * su + fy * p_f
+    let scz = rz * sr + vz * su + fz * p_f
+    let ex = scx - fx * depth_span * 0.5f32
+    let ey = scy - fy * depth_span * 0.5f32
+    let ez = scz - fz * depth_span * 0.5f32
+    let inv_r = 1.0f32 / radius
+    let inv_d = 1.0f32 / depth_span
+    let m = Vec.filled(16u64, 0.0f32)
+    m[0u64]  = rx * inv_r; m[4u64]  = ry * inv_r; m[8u64]  = rz * inv_r; m[12u64] = -(rx * ex + ry * ey + rz * ez) * inv_r
+    m[1u64]  = vx * inv_r; m[5u64]  = vy * inv_r; m[9u64]  = vz * inv_r; m[13u64] = -(vx * ex + vy * ey + vz * ez) * inv_r
+    m[2u64]  = fx * inv_d; m[6u64]  = fy * inv_d; m[10u64] = fz * inv_d; m[14u64] = -(fx * ex + fy * ey + fz * ez) * inv_d
+    m[3u64]  = 0.0f32;     m[7u64]  = 0.0f32;     m[11u64] = 0.0f32;     m[15u64] = 1.0f32
+    m
+}
+
+/// Computes the 3 CSM cascade frustums and writes `FShadowProjectionPS3false` `cb0[0..2]` + `cb1` and SSAO CBs via `WgpuFfi`.
+/// @derived FDeferredShadingSceneRenderer::RenderProjectors, FRCPassPostProcessAmbientOcclusion::Process
+pub fn gc_update_csm_and_ssao_cbs(
+    u_f: [f32], width: u32, height: u32, pp_ao_int: f32,
+    sp_cb0_0: u64, sp_cb0_1: u64, sp_cb0_2: u64, sp_cb1: u64,
+    ssao_setup_cb0: u64, ssao_setup_cb1: u64, ssao_cb0: u64, ssao_cb1: u64, basepass_ao_cb0: u64,
+) -> Vec<CFrustum> needs { WgpuFfi } {
+    let frusts: Vec<CFrustum> = [cfrustum_empty(), cfrustum_empty(), cfrustum_empty()]
+    if u_f.len() < 72u64 { return frusts }
+    let camx = u_f[32u64]; let camy = u_f[33u64]; let camz = u_f[34u64]
+    let sx = u_f[36u64]; let sy = u_f[37u64]; let sz = u_f[38u64]
+    let sh_str = u_f[67u64]
+    let inv_vp = Vec.filled(16u64, 0.0f32)
+    for i in 0u64..16u64 { inv_vp[i] = u_f[16u64 + i] }
+
+    // Camera basis from inv_vp
+    let c_fwd_x = 0.0f32; let c_fwd_y = 0.0f32; let c_fwd_z = 1.0f32
+    let c_rt_x = 1.0f32;  let c_rt_y = 0.0f32;  let c_rt_z = 0.0f32
+    let c_up_x = 0.0f32;  let c_up_y = 1.0f32;  let c_up_z = 0.0f32
+    let proj_x = 1.0f32
+    let w0x = inv_vp[8u64] + inv_vp[12u64]; let w0y = inv_vp[9u64] + inv_vp[13u64]
+    let w0z = inv_vp[10u64] + inv_vp[14u64]; let w0w = inv_vp[11u64] + inv_vp[15u64]
+    let wrx = inv_vp[0u64] + w0x; let wry = inv_vp[1u64] + w0y; let wrz = inv_vp[2u64] + w0z; let wrw = inv_vp[3u64] + w0w
+    let wux = inv_vp[4u64] + w0x; let wuy = inv_vp[5u64] + w0y; let wuz = inv_vp[6u64] + w0z; let wuw = inv_vp[7u64] + w0w
+    let aw0 = if w0w < 0.0f32 { -w0w } else { w0w }
+    let awr = if wrw < 0.0f32 { -wrw } else { wrw }
+    let awu = if wuw < 0.0f32 { -wuw } else { wuw }
+    if aw0 > 0.000001f32 && awr > 0.000001f32 && awu > 0.000001f32 {
+        let p0x = w0x / w0w; let p0y = w0y / w0w; let p0z = w0z / w0w
+        let prx = wrx / wrw; let pry = wry / wrw; let prz = wrz / wrw
+        let pux = wux / wuw; let puy = wuy / wuw; let puz = wuz / wuw
+        let fx = p0x - camx; let fy = p0y - camy; let fz = p0z - camz
+        let fl = std.f32.sqrt(fx * fx + fy * fy + fz * fz)
+        let rx = prx - p0x; let ry = pry - p0y; let rz = prz - p0z
+        let rl = std.f32.sqrt(rx * rx + ry * ry + rz * rz)
+        let ux = pux - p0x; let uy = puy - p0y; let uz = puz - p0z
+        let ul = std.f32.sqrt(ux * ux + uy * uy + uz * uz)
+        if fl > 0.00001f32 { c_fwd_x = fx / fl; c_fwd_y = fy / fl; c_fwd_z = fz / fl }
+        if rl > 0.00001f32 { c_rt_x = rx / rl; c_rt_y = ry / rl; c_rt_z = rz / rl; proj_x = fl / rl }
+        if ul > 0.00001f32 { c_up_x = ux / ul; c_up_y = uy / ul; c_up_z = uz / ul }
+    }
+
+    let c_rad = [28.0f32, 95.0f32, 260.0f32]
+    let c_fwd_d = [14.0f32, 52.0f32, 135.0f32]
+    let c_bias = [0.0012f32, 0.0018f32, 0.0024f32]
+    let c_depth = [260.0f32, 380.0f32, 520.0f32]
+    let c_cbs = [sp_cb0_0, sp_cb0_1, sp_cb0_2]
+    let c_vps: Vec<Vec<f32>> = []
+    for ci in 0u64..3u64 {
+        let vp = gc_build_ortho_light_vp(
+            camx + c_fwd_x * c_fwd_d[ci], camy + c_fwd_y * c_fwd_d[ci], camz + c_fwd_z * c_fwd_d[ci],
+            sx, sy, sz, c_rad[ci], c_depth[ci],
+        )
+        frusts[ci] = extract_frustum_from_col_mat4(vp.view_of())
+        c_vps.push(move vp)
+    }
+
+    // FShadowProjectionPS3false cb1 + cb0[0..2]
+    let a11 = if inv_vp[11u64] < 0.0f32 { -inv_vp[11u64] } else { inv_vp[11u64] }
+    if sp_cb1 != 0u64 && a11 > 0.000000001f32 {
+        let cb1 = Vec.filled(43u64 * 4u64, 0.0f32)
+        let inv_a = 1.0f32 / inv_vp[11u64]
+        let k = -inv_vp[15u64] * inv_a
+        let bw = Vec.filled(16u64, 0.0f32)
+        for r in 0u64..4u64 {
+            bw[0u64 + r] = inv_vp[0u64 + r]
+            bw[4u64 + r] = inv_vp[4u64 + r]
+            bw[8u64 + r] = inv_vp[12u64 + r] + k * inv_vp[8u64 + r]
+            bw[12u64 + r] = inv_a * inv_vp[8u64 + r]
+        }
+        cb1[158u64] = inv_vp[11u64]; cb1[159u64] = -inv_vp[15u64]
+        cb1[160u64] = 0.5f32; cb1[161u64] = -0.5f32; cb1[162u64] = 0.5f32; cb1[163u64] = 0.5f32
+        let fw = if width > 0u32 { width.to_f32() } else { 1.0f32 }
+        let fh = if height > 0u32 { height.to_f32() } else { 1.0f32 }
+        cb1[170u64] = 1.0f32 / fw; cb1[171u64] = 1.0f32 / fh
+        let _ = wgpu_write_f32s(sp_cb1, cb1.view_of())
+
+        for ci in 0u64..3u64 {
+            if c_cbs[ci] == 0u64 { continue }
+            let cb0 = Vec.filled(32u64 * 4u64, 0.0f32)
+            let cv = c_vps[ci].view_of()
+            for c in 0u64..4u64 {
+                let b0 = bw[c * 4u64 + 0u64]; let b1 = bw[c * 4u64 + 1u64]; let b2 = bw[c * 4u64 + 2u64]; let b3 = bw[c * 4u64 + 3u64]
+                let sx0 = cv[0u64]*b0 + cv[4u64]*b1 + cv[8u64]*b2  + cv[12u64]*b3
+                let sy0 = cv[1u64]*b0 + cv[5u64]*b1 + cv[9u64]*b2  + cv[13u64]*b3
+                let sz0 = cv[2u64]*b0 + cv[6u64]*b1 + cv[10u64]*b2 + cv[14u64]*b3
+                let sw0 = cv[3u64]*b0 + cv[7u64]*b1 + cv[11u64]*b2 + cv[15u64]*b3
+                let base = (27u64 + c) * 4u64
+                cb0[base + 0u64] =  0.5f32 * sx0 + 0.5f32 * sw0
+                cb0[base + 1u64] = -0.5f32 * sy0 + 0.5f32 * sw0
+                cb0[base + 2u64] =  sz0 - (if c == 3u64 { c_bias[ci] } else { 0.0f32 })
+                cb0[base + 3u64] =  sw0
+            }
+            cb0[2u64] = 220.0f32
+            cb0[4u64] = 2048.0f32; cb0[5u64] = 2048.0f32; cb0[6u64] = 1.0f32 / 2048.0f32; cb0[7u64] = 1.0f32 / 2048.0f32
+            cb0[105u64] = if sh_str > 0.05f32 { sh_str } else { 0.85f32 }
+            cb0[106u64] = 1.0f32
+            let _ = wgpu_write_f32s(c_cbs[ci], cb0.view_of())
+        }
+    }
+
+    // High-preset SSAO constant buffers
+    let hw = if width > 1u32 { width / 2u32 } else { 1u32 }
+    let hh = if height > 1u32 { height / 2u32 } else { 1u32 }
+    let fhw = hw.to_f32(); let fhh = hh.to_f32()
+    if ssao_setup_cb0 != 0u64 && ssao_setup_cb1 != 0u64 {
+        let ss0 = Vec.filled(20u64 * 4u64, 0.0f32); ss0[77u64] = 100.0f32
+        let ss1 = Vec.filled(40u64 * 4u64, 0.0f32); ss1[158u64] = inv_vp[11u64]; ss1[159u64] = -inv_vp[15u64]
+        let _ = wgpu_write_f32s(ssao_setup_cb0, ss0.view_of())
+        let _ = wgpu_write_f32s(ssao_setup_cb1, ss1.view_of())
+    }
+    if ssao_cb0 != 0u64 && ssao_cb1 != 0u64 {
+        let ao0 = Vec.filled(24u64 * 4u64, 0.0f32)
+        let ao1 = Vec.filled(76u64 * 4u64, 0.0f32)
+        let aspect = width.to_f32() / (if height > 0u32 { height.to_f32() } else { 1.0f32 })
+        ao0[2u64] = 1.0f32 / fhw; ao0[3u64] = 1.0f32 / fhh
+        ao0[64u64] = 0.5f32 * fhw; ao0[65u64] = -0.5f32 * fhh; ao0[66u64] = 0.5f32 * fhw; ao0[67u64] = 0.5f32 * fhh
+        ao0[76u64] = 95.0f32; ao0[77u64] = 100.0f32; ao0[81u64] = 0.025f32
+        ao0[84u64] = fhw / 64.0f32; ao0[85u64] = fhh / 64.0f32; ao0[86u64] = 0.085f32; ao0[87u64] = aspect
+        ao0[88u64] = 1.21f32; ao0[95u64] = if proj_x > 0.1f32 { proj_x } else { 1.0f32 }
+        ao1[32u64] = c_rt_x; ao1[33u64] = c_up_x; ao1[34u64] = c_fwd_x
+        ao1[36u64] = c_rt_y; ao1[37u64] = c_up_y; ao1[38u64] = c_fwd_y
+        ao1[40u64] = c_rt_z; ao1[41u64] = c_up_z; ao1[42u64] = c_fwd_z
+        ao1[303u64] = 0.12f32
+        let _ = wgpu_write_f32s(ssao_cb0, ao0.view_of())
+        let _ = wgpu_write_f32s(ssao_cb1, ao1.view_of())
+    }
+    if basepass_ao_cb0 != 0u64 {
+        let ba0 = Vec.filled(24u64 * 4u64, 0.0f32)
+        ba0[94u64] = if pp_ao_int > 0.05f32 { if pp_ao_int > 1.0f32 { 1.0f32 } else { pp_ao_int } } else { 0.72f32 }
+        let _ = wgpu_write_f32s(basepass_ao_cb0, ba0.view_of())
+    }
+    frusts
+}

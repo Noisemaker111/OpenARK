@@ -13,42 +13,6 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "ark_wgpu_init",
-            "ark_wgpu_init_opts",
-            "ark_wgpu_resize",
-            "ark_wgpu_has_bc",
-            "ark_wgpu_upload_mesh_slot",
-            "ark_wgpu_upload_instances",
-            "ark_wgpu_upload_instances_mat4x3",
-            "ark_wgpu_set_slot_bounds",
-            "ark_wgpu_set_slot_diffuse",
-            "ark_wgpu_set_slot_normal",
-            "ark_wgpu_set_slot_material",
-            "ark_wgpu_set_slot_emissive",
-            "ark_wgpu_mark_slot_kind",
-            "ark_wgpu_set_ocean_fx_tex",
-            "ark_wgpu_set_post_process",
-            "ark_wgpu_set_sky_clouds",
-            "ark_wgpu_set_bloom_dirt",
-            "ark_wgpu_pool_upload_tex",
-            "ark_wgpu_slot_use_pool_tex",
-            "ark_wgpu_umg_clear",
-            "ark_wgpu_umg_clear_batches",
-            "ark_wgpu_umg_upload_tex",
-            "ark_wgpu_umg_set_panel_bg_textures",
-            "ark_wgpu_umg_add_batch",
-            "ark_wgpu_umg_add_batch_clipped",
-            "ark_wgpu_umg_set_enabled",
-            "ark_wgpu_set_preview_viewport",
-            "ark_wgpu_get_frame_stats",
-            "ark_wgpu_clear_mesh_slot",
-            "ark_wgpu_clear_all_meshes",
-            "ark_wgpu_render_frame",
-            "ark_wgpu_render_only",
-            "ark_wgpu_attach_window_win32",
-            "ark_wgpu_present_window",
-            "ark_wgpu_adapter_name",
-            "ark_wgpu_shutdown",
             "ark_win32_create",
             "ark_win32_hinstance",
             "ark_win32_hwnd",
@@ -58,42 +22,16 @@ Package {
             "ark_vorbis_decode_stats",
             "ark_vorbis_decode_pcm16",
             "ark_process_peak_rss_bytes",
-            "ark_wgpu_dxbc_set_root",
-            "ark_wgpu_dxbc_register",
-            "ark_wgpu_set_slate_vs",
-            "ark_wgpu_read_trace_snapshot",
-            "ark_wgpu_get_shared_handles",
-            "ark_wgpu_set_sky_pass",
-            "ark_wgpu_set_ehf_pass",
-            "ark_wgpu_set_pt_pass",
-            "ark_wgpu_set_water_pass",
-            "ark_wgpu_set_water_vbo",
-            "ark_wgpu_set_bloom_pass",
-            "ark_wgpu_set_ssr_pass",
-            "ark_wgpu_set_atmo_luts",
-            "ark_wgpu_get_atmo_pre_handles",
-            "ark_wgpu_get_env_cb_handles",
-            "ark_wgpu_set_env_trace",
-            "ark_wgpu_set_slot_dxbc_vbo",
-            "ark_wgpu_set_land_pass",
-            "ark_wgpu_get_shadow_handles",
-            "ark_wgpu_set_shadow_pass",
-            "ark_wgpu_set_world_pass",
-            "ark_wgpu_get_post_ps_handles",
-            "ark_wgpu_set_post_vs_pass",
-            "ark_wgpu_get_eye_rt_handles",
-            "ark_wgpu_set_eye_pass",
-            "ark_wgpu_get_eye_cb_handles",
             "wgpu_ffi_*",
         ]
         linux: Link {
-            c_sources: ["c/wgpu_shim.c", "c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]
+            c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
             libs: ["dl", "m"]
         }
         windows: Link {
-            c_sources: ["c/wgpu_shim.c", "c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]
+            c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-O2"]
             libs: ["user32"]

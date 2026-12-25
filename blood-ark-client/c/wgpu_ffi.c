@@ -51,8 +51,10 @@ static WGPUInstance g_wf_inst = NULL;
 static WGPUAdapter g_wf_adp = NULL;
 static WGPUDevice g_wf_dev = NULL;
 static WGPUQueue g_wf_queue = NULL;
+static WGPUSurface g_wf_surf = NULL;
+static WGPUTexture g_wf_surf_tex = NULL;
 static uint32_t g_wf_has_bc = 0u;
-static int g_wf_owns_dev = 0;
+static char g_wf_adp_name[256];
 
 /* @derived FD3D11DynamicRHI::Init */ static uint64_t wf_alloc_h(void *p, uint8_t k) {
     if (!p) return 0u;
@@ -80,25 +82,137 @@ static int g_wf_owns_dev = 0;
     float v = 0.0f; memcpy(&v, p + off, 4u); return v;
 }
 
-/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_attach_existing(void *inst, void *adp, void *dev, void *q, uint32_t has_bc) {
-    wf_load_wgpu_api();
-    g_wf_inst = (WGPUInstance)inst;
-    g_wf_adp = (WGPUAdapter)adp;
-    g_wf_dev = (WGPUDevice)dev;
-    g_wf_queue = (WGPUQueue)q;
-    g_wf_has_bc = has_bc;
-    g_wf_owns_dev = 0;
+typedef struct { WGPUAdapter a; int done; } WfAdpReq;
+typedef struct { WGPUDevice d; int done; } WfDevReq;
+/* @derived FD3D11DynamicRHI::Init */ static void wf_on_adp(WGPURequestAdapterStatus st, WGPUAdapter a, WGPUStringView m, void *u1, void *u2) {
+    (void)m; (void)u2; WfAdpReq *r = (WfAdpReq *)u1; if (st == WGPURequestAdapterStatus_Success) r->a = a; r->done = 1;
+}
+/* @derived FD3D11DynamicRHI::Init */ static void wf_on_dev(WGPURequestDeviceStatus st, WGPUDevice d, WGPUStringView m, void *u1, void *u2) {
+    (void)m; (void)u2; WfDevReq *r = (WfDevReq *)u1; if (st == WGPURequestDeviceStatus_Success) r->d = d; r->done = 1;
 }
 
-/* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_wrap_existing(void *ptr, uint32_t kind) {
-    return wf_alloc_h(ptr, (uint8_t)kind);
+int32_t wgpu_ffi_release(uint64_t h);
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_shutdown(void) {
+    for (uint32_t i = 1u; i < WF_MAX_HANDLES; i++) {
+        if (g_wf_ptr[i]) wgpu_ffi_release((uint64_t)i);
+    }
+    if (g_wf_surf_tex) { g_wf_api.wgpuTextureRelease(g_wf_surf_tex); g_wf_surf_tex = NULL; }
+    if (g_wf_surf) { g_wf_api.wgpuSurfaceRelease(g_wf_surf); g_wf_surf = NULL; }
+    if (g_wf_queue) { g_wf_api.wgpuQueueRelease(g_wf_queue); g_wf_queue = NULL; }
+    if (g_wf_dev) { g_wf_api.wgpuDeviceRelease(g_wf_dev); g_wf_dev = NULL; }
+    if (g_wf_adp) { g_wf_api.wgpuAdapterRelease(g_wf_adp); g_wf_adp = NULL; }
+    if (g_wf_inst) { g_wf_api.wgpuInstanceRelease(g_wf_inst); g_wf_inst = NULL; }
+    g_wf_has_bc = 0u; g_wf_adp_name[0] = '\0'; g_wf_next = 1u;
+    return 0;
 }
 
-/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_detach_handle(uint64_t h) {
-    if (h > 0u && h < WF_MAX_HANDLES) { g_wf_ptr[h] = NULL; g_wf_kind[h] = WF_H_NONE; }
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_init(void) {
+    int lrc = wf_load_wgpu_api();
+    if (lrc != 0) return lrc;
+    wgpu_ffi_shutdown();
+    WGPUInstanceExtras iext; memset(&iext, 0, sizeof(iext));
+    iext.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
+#ifdef _WIN32
+    iext.backends = WGPUInstanceBackend_Vulkan;
+#else
+    iext.backends = WGPUInstanceBackend_All;
+#endif
+    const char *bk = getenv("WGPU_BACKEND");
+    if (bk) {
+        if (strcmp(bk, "dx12") == 0 || strcmp(bk, "d3d12") == 0) iext.backends = WGPUInstanceBackend_DX12;
+        else if (strcmp(bk, "vulkan") == 0 || strcmp(bk, "vk") == 0) iext.backends = WGPUInstanceBackend_Vulkan;
+        else if (strcmp(bk, "all") == 0) iext.backends = WGPUInstanceBackend_All;
+    }
+    WGPUInstanceDescriptor id = WGPU_INSTANCE_DESCRIPTOR_INIT; id.nextInChain = &iext.chain;
+    g_wf_inst = g_wf_api.wgpuCreateInstance(&id);
+    if (!g_wf_inst) return -2;
+    WGPURequestAdapterOptions ao = WGPU_REQUEST_ADAPTER_OPTIONS_INIT; ao.powerPreference = WGPUPowerPreference_HighPerformance;
+    WfAdpReq ar = { NULL, 0 };
+    WGPURequestAdapterCallbackInfo acb = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+    acb.mode = WGPUCallbackMode_AllowSpontaneous; acb.callback = wf_on_adp; acb.userdata1 = &ar;
+    g_wf_api.wgpuInstanceRequestAdapter(g_wf_inst, &ao, acb);
+    if (!ar.a) { ao.forceFallbackAdapter = WGPU_TRUE; g_wf_api.wgpuInstanceRequestAdapter(g_wf_inst, &ao, acb); }
+    if (!ar.a) return -3;
+    g_wf_adp = ar.a;
+    WGPUAdapterInfo ai = WGPU_ADAPTER_INFO_INIT;
+    if (g_wf_api.wgpuAdapterGetInfo(g_wf_adp, &ai) == WGPUStatus_Success) {
+        size_t n = ai.device.length; if (n >= sizeof(g_wf_adp_name)) n = sizeof(g_wf_adp_name) - 1u;
+        if (ai.device.data && n > 0u) memcpy(g_wf_adp_name, ai.device.data, n);
+        g_wf_adp_name[n] = '\0'; g_wf_api.wgpuAdapterInfoFreeMembers(ai);
+    }
+    WGPUFeatureName bcf = WGPUFeatureName_TextureCompressionBC;
+    g_wf_has_bc = g_wf_api.wgpuAdapterHasFeature(g_wf_adp, bcf) ? 1u : 0u;
+    WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
+    if (g_wf_has_bc) { dd.requiredFeatureCount = 1u; dd.requiredFeatures = &bcf; }
+    WGPULimits req_lim = WGPU_LIMITS_INIT, ad_lim = WGPU_LIMITS_INIT;
+    if (g_wf_api.wgpuAdapterGetLimits && g_wf_api.wgpuAdapterGetLimits(g_wf_adp, &ad_lim) == WGPUStatus_Success) {
+        req_lim.maxSampledTexturesPerShaderStage = ad_lim.maxSampledTexturesPerShaderStage >= 64u ? 64u : ad_lim.maxSampledTexturesPerShaderStage;
+        req_lim.maxColorAttachmentBytesPerSample = ad_lim.maxColorAttachmentBytesPerSample >= 64u ? 64u : ad_lim.maxColorAttachmentBytesPerSample;
+        dd.requiredLimits = &req_lim;
+    }
+    WfDevReq dr = { NULL, 0 };
+    WGPURequestDeviceCallbackInfo dcb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    dcb.mode = WGPUCallbackMode_AllowSpontaneous; dcb.callback = wf_on_dev; dcb.userdata1 = &dr;
+    g_wf_api.wgpuAdapterRequestDevice(g_wf_adp, &dd, dcb);
+    if (!dr.d) return -4;
+    g_wf_dev = dr.d;
+    g_wf_queue = g_wf_api.wgpuDeviceGetQueue(g_wf_dev);
+    return 0;
 }
 
-/* @derived FD3D11DynamicRHI::Init */ void *wgpu_ffi_unwrap_handle(uint64_t h) { return wf_get_h(h, WF_H_NONE); }
+/* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_adapter_name(uint8_t *out, size_t len) {
+    size_t n = strlen(g_wf_adp_name);
+    if (!out || len == 0u) return (uint64_t)n;
+    if (n > len) n = len;
+    memcpy(out, g_wf_adp_name, n);
+    return (uint64_t)n;
+}
+
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_poll_wait(void) {
+    if (!g_wf_dev) return -1;
+    g_wf_api.wgpuDevicePoll(g_wf_dev, 1u, NULL);
+    return 0;
+}
+
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_attach_win32(uint64_t hinst, uint64_t hwnd) {
+    if (!g_wf_inst || !g_wf_dev || !hwnd) return -1;
+    if (g_wf_surf) { g_wf_api.wgpuSurfaceRelease(g_wf_surf); g_wf_surf = NULL; }
+    WGPUSurfaceSourceWindowsHWND ws = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT;
+    ws.hinstance = (void *)(uintptr_t)hinst; ws.hwnd = (void *)(uintptr_t)hwnd;
+    WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT; sd.nextInChain = &ws.chain;
+    g_wf_surf = g_wf_api.wgpuInstanceCreateSurface(g_wf_inst, &sd);
+    return g_wf_surf ? 0 : -2;
+}
+
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_configure_surface(uint32_t w, uint32_t h) {
+    if (!g_wf_surf || !g_wf_dev || w == 0u || h == 0u) return -1;
+    WGPUSurfaceConfiguration sc = WGPU_SURFACE_CONFIGURATION_INIT;
+    sc.device = g_wf_dev; sc.format = WGPUTextureFormat_BGRA8Unorm;
+    sc.usage = WGPUTextureUsage_RenderAttachment; sc.width = w; sc.height = h;
+    sc.presentMode = WGPUPresentMode_Fifo; sc.alphaMode = WGPUCompositeAlphaMode_Opaque;
+    g_wf_api.wgpuSurfaceConfigure(g_wf_surf, &sc);
+    return 0;
+}
+
+/* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_surface_next_view(void) {
+    if (!g_wf_surf) return 0u;
+    if (g_wf_surf_tex) { g_wf_api.wgpuTextureRelease(g_wf_surf_tex); g_wf_surf_tex = NULL; }
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    g_wf_api.wgpuSurfaceGetCurrentTexture(g_wf_surf, &st);
+    if (!st.texture || (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)) {
+        if (st.texture) g_wf_api.wgpuTextureRelease(st.texture);
+        return 0u;
+    }
+    g_wf_surf_tex = st.texture;
+    return wf_alloc_h(g_wf_api.wgpuTextureCreateView(g_wf_surf_tex, NULL), WF_H_VIEW);
+}
+
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_surface_present(uint64_t view_h) {
+    if (view_h) wgpu_ffi_release(view_h);
+    if (g_wf_surf) g_wf_api.wgpuSurfacePresent(g_wf_surf);
+    if (g_wf_surf_tex) { g_wf_api.wgpuTextureRelease(g_wf_surf_tex); g_wf_surf_tex = NULL; }
+    return 0;
+}
 
 /* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_release(uint64_t h) {
     if (h == 0u || h >= WF_MAX_HANDLES || !g_wf_ptr[h]) return 0;

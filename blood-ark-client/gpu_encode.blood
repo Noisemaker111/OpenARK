@@ -1,0 +1,536 @@
+/// Pure-Blood 23-Pass Frame Command Encoder (`WgpuFfi` only, zero C pass encoders).
+/// Replaces `encode_and_submit` from deleted `c/wgpu_shim.c` and all `ark_*_encode` functions
+/// from deleted `c/wgpu_blood_bridge.h`.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+priv fn ge_push_ca(mut b: std.bytes.Bytes, view: u64, load: u32, cr: f32, cg: f32, cb: f32, ca: f32) {
+    b.push_u64_le(view); b.push_u32_le(load); b.push_u32_le(WGPU_STORE_STORE)
+    b.push_u32_le(cr.to_bits()); b.push_u32_le(cg.to_bits()); b.push_u32_le(cb.to_bits()); b.push_u32_le(ca.to_bits())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+priv fn ge_push_da(mut b: std.bytes.Bytes, view: u64, dload: u32, dclear: f32) {
+    b.push_u64_le(view); b.push_u32_le(dload); b.push_u32_le(WGPU_STORE_STORE); b.push_u32_le(dclear.to_bits())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+priv fn ge_begin_c1(enc: u64, view: u64, load: u32, cr: f32, cg: f32, cb: f32, ca: f32) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.with_capacity(40u64)
+    b.push_u32_le(1u32); b.push_u32_le(0u32)
+    ge_push_ca(mut b, view, load, cr, cg, cb, ca)
+    WgpuFfi.begin_render_pass(enc, b.view_of())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+priv fn ge_begin_6mrt(enc: u64, r: GpuRenderer, dview: u64, clear_color: bool, clear_depth: bool) -> u64 needs { WgpuFfi } {
+    let b = std.bytes.Bytes.with_capacity(224u64)
+    b.push_u32_le(6u32); b.push_u32_le(1u32)
+    let lo = if clear_color { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD }
+    ge_push_ca(mut b, r.targets.gbuf_dir_view, lo, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    ge_push_ca(mut b, r.targets.gbuf_nrm_view, lo, 0.5f32, 1.0f32, 0.5f32, 1.0f32)
+    ge_push_ca(mut b, r.targets.gbuf_msk_view, lo, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    ge_push_ca(mut b, r.targets.gbuf_alb_view, lo, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    ge_push_ca(mut b, r.targets.rough_view,    lo, 1.0f32, 0.0f32, 0.0f32, 1.0f32)
+    ge_push_ca(mut b, r.targets.gbuf_e_view,   lo, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    ge_push_da(mut b, dview, if clear_depth { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD }, 1.0f32)
+    WgpuFfi.begin_render_pass(enc, b.view_of())
+}
+
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+priv fn ge_fs_pass(enc: u64, dst: u64, load: u32, pipe: u64, bg0: u64, bg1: u64, vbo: u64) -> u32 needs { WgpuFfi } {
+    if dst == 0u64 || pipe == 0u64 || bg0 == 0u64 || bg1 == 0u64 || vbo == 0u64 { return 0u32 }
+    let rp = ge_begin_c1(enc, dst, load, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    WgpuFfi.rpass_set_pipeline(rp, pipe)
+    WgpuFfi.rpass_set_bg(rp, 0u32, bg0); WgpuFfi.rpass_set_bg(rp, 1u32, bg1)
+    WgpuFfi.rpass_set_vb(rp, 0u32, vbo, 0u64, 0u64)
+    WgpuFfi.rpass_draw(rp, 3u32, 1u32, 0u32, 0u32)
+    WgpuFfi.rpass_end(rp)
+    1u32
+}
+
+/// @derived FDeferredShadingSceneRenderer::RenderBasePass (ShooterGame.pdb)
+priv fn ge_encode_world_kind(
+    enc: u64, r: GpuRenderer, want_kind: u32, use_preview_vs: bool, clear_all: bool, dview: u64,
+    vx: f32, vy: f32, vw: f32, vh: f32, mut fs: FrameRenderStats,
+) needs { WgpuFfi } {
+    let opq_pipe = r.world_h[6u64]; let vs_bg = if use_preview_vs { r.world_h[15u64] } else { r.world_h[14u64] }
+    if opq_pipe == 0u64 || vs_bg == 0u64 || dview == 0u64 { return }
+    let rp = ge_begin_6mrt(enc, r, dview, clear_all, true)
+    if vw > 1.0f32 && vh > 1.0f32 {
+        WgpuFfi.rpass_set_viewport(rp, vx, vy, vw, vh, 0.0f32, 1.0f32)
+        WgpuFfi.rpass_set_scissor(rp, vx.to_u32(), vy.to_u32(), vw.to_u32(), vh.to_u32())
+    }
+    WgpuFfi.rpass_set_pipeline(rp, opq_pipe); WgpuFfi.rpass_set_bg(rp, 1u32, vs_bg)
+    for i in 0u64..r.max_slot_used {
+        let ms = r.meshes[i]
+        if !ms.active || ms.slot_kind != want_kind || ms.dxbc_vbo == 0u64 || ms.ibo == 0u64 || ms.dxbc_bg == 0u64 { continue }
+        let ibuf = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+        let icnt = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+        WgpuFfi.rpass_set_bg(rp, 0u32, ms.dxbc_bg)
+        WgpuFfi.rpass_set_vb(rp, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rpass_set_vb(rp, 1u32, ibuf, 0u64, 0u64)
+        WgpuFfi.rpass_set_ib(rp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+        WgpuFfi.rpass_draw_indexed(rp, ms.index_count, icnt, 0u32, 0i32, 0u32)
+        fs.main_draw_calls += 1u32
+        fs.drawn_instances += icnt.to_u64()
+        fs.drawn_triangles += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
+    }
+    WgpuFfi.rpass_end(rp)
+}
+
+/// @derived FDeferredShadingSceneRenderer::RenderTranslucency (ShooterGame.pdb)
+priv fn ge_encode_fx(enc: u64, r: GpuRenderer, cam_vis: [u8], is_vm: bool, mut fs: FrameRenderStats) needs { WgpuFfi } {
+    let beam_p = r.world_h[8u64]; let flame_p = r.world_h[9u64]; let tr_p = r.world_h[10u64]
+    if r.targets.gbuf_dir_view == 0u64 { return }
+    let dview = if is_vm && r.targets.vm_depth_view != 0u64 { r.targets.vm_depth_view } else { r.targets.depth_view }
+    if dview == 0u64 { return }
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    b.push_u32_le(1u32); b.push_u32_le(1u32)
+    ge_push_ca(mut b, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    ge_push_da(mut b, dview, WGPU_LOAD_LOAD, 1.0f32)
+    let rp = WgpuFfi.begin_render_pass(enc, b.view_of())
+    let cur_p = 0u64
+    let fx_vs_bg = r.world_h[25u64]
+    if fx_vs_bg == 0u64 { WgpuFfi.rpass_end(rp); return }
+    WgpuFfi.rpass_set_bg(rp, 1u32, fx_vs_bg)
+    for phase in 0u32..2u32 {
+        for i in 0u64..r.max_slot_used {
+            let ms = r.meshes[i]
+            if !ms.active || ms.dxbc_vbo == 0u64 || ms.ibo == 0u64 || ms.dxbc_bg == 0u64 { continue }
+            let want_p = 0u64
+            if !is_vm {
+                if phase == 0u32 && ms.slot_kind == SLOT_KIND_BEAM && cam_vis[i] != 0u8 { want_p = beam_p }
+            } else {
+                if phase == 0u32 && ms.slot_kind == SLOT_KIND_VIEWMODEL_TRANSLUCENT { want_p = tr_p }
+                else if phase == 1u32 && ms.slot_kind == SLOT_KIND_VIEWMODEL_GLOW { want_p = flame_p }
+            }
+            if want_p == 0u64 { continue }
+            if want_p != cur_p { WgpuFfi.rpass_set_pipeline(rp, want_p); cur_p = want_p }
+            WgpuFfi.rpass_set_bg(rp, 0u32, ms.dxbc_bg)
+            WgpuFfi.rpass_set_vb(rp, 0u32, ms.dxbc_vbo, 0u64, 0u64)
+            WgpuFfi.rpass_set_ib(rp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+            WgpuFfi.rpass_draw_indexed(rp, ms.index_count, 1u32, 0u32, 0i32, 0u32)
+            fs.main_draw_calls += 1u32; fs.drawn_instances += 1u64; fs.drawn_triangles += ms.index_count.to_u64() / 3u64
+        }
+    }
+    WgpuFfi.rpass_end(rp)
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FScreenVS
+priv fn ge_resolve_depth(enc: u64, r: GpuRenderer, has_vm: bool) -> u32 needs { WgpuFfi } {
+    let rbg = if has_vm && r.wat_res_bg_vm != 0u64 { r.wat_res_bg_vm } else { r.wat_res_bg }
+    let vbg = gr_eye_vs_bg(r, false); let vbo = r.pvs_h[21u64]
+    if r.wat_res_pipe == 0u64 || rbg == 0u64 || vbg == 0u64 || vbo == 0u64 || r.targets.gbuf_depth_view == 0u64 || r.targets.hzb_view == 0u64 { return 0u32 }
+    let b = std.bytes.Bytes.with_capacity(80u64)
+    b.push_u32_le(2u32); b.push_u32_le(0u32)
+    ge_push_ca(mut b, r.targets.gbuf_depth_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    ge_push_ca(mut b, r.targets.hzb_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let rp = WgpuFfi.begin_render_pass(enc, b.view_of())
+    WgpuFfi.rpass_set_pipeline(rp, r.wat_res_pipe); WgpuFfi.rpass_set_bg(rp, 0u32, rbg); WgpuFfi.rpass_set_bg(rp, 1u32, vbg)
+    WgpuFfi.rpass_set_vb(rp, 0u32, vbo, 0u64, 0u64); WgpuFfi.rpass_draw(rp, 3u32, 1u32, 0u32, 0u32)
+    WgpuFfi.rpass_end(rp)
+    1u32
+}
+
+/// Encodes Pass 1A (Landscape), 1W (World+Foliage), 1B (FX Beams), 1.2 (Ocean), 1V (Viewmodel), and Depth Resolve.
+/// @derived FDeferredShadingSceneRenderer::RenderBasePass (ShooterGame.pdb)
+priv fn ge_encode_base_passes(enc: u64, r: GpuRenderer, cam_vis: [u8], mut fs: FrameRenderStats) -> bool needs { WgpuFfi } {
+    // Pass 1A: Clear 6-MRT G-buffer + MI_NewIsland Landscape
+    let lp = ge_begin_6mrt(enc, r, r.targets.depth_view, true, true)
+    if r.land_pipe != 0u64 && r.land_ps_bg != 0u64 && r.land_vs_bg != 0u64 {
+        WgpuFfi.rpass_set_pipeline(lp, r.land_pipe); WgpuFfi.rpass_set_bg(lp, 0u32, r.land_ps_bg); WgpuFfi.rpass_set_bg(lp, 1u32, r.land_vs_bg)
+        for i in 0u64..r.max_slot_used {
+            let ms = r.meshes[i]
+            if cam_vis[i] == 0u8 || ms.slot_kind != SLOT_KIND_LANDSCAPE || ms.dxbc_vbo == 0u64 || ms.ibo == 0u64 { continue }
+            WgpuFfi.rpass_set_vb(lp, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rpass_set_ib(lp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+            WgpuFfi.rpass_draw_indexed(lp, ms.index_count, 1u32, 0u32, 0i32, 0u32)
+            fs.main_draw_calls += 1u32; fs.drawn_instances += 1u64; fs.drawn_triangles += ms.index_count.to_u64() / 3u64
+        }
+    }
+    WgpuFfi.rpass_end(lp)
+
+    // Pass 1W: Instanced World Opaque + Masked Two-Sided Foliage
+    let has_vm = false
+    let opq_p = r.world_h[6u64]; let msk_p = r.world_h[7u64]; let vs_bg = r.world_h[14u64]
+    if opq_p != 0u64 && vs_bg != 0u64 {
+        let wp = ge_begin_6mrt(enc, r, r.targets.depth_view, false, false)
+        WgpuFfi.rpass_set_pipeline(wp, opq_p); WgpuFfi.rpass_set_bg(wp, 1u32, vs_bg)
+        for i in 0u64..r.max_slot_used {
+            let ms = r.meshes[i]
+            if ms.active && (ms.slot_kind == SLOT_KIND_VIEWMODEL || ms.slot_kind == SLOT_KIND_VIEWMODEL_GLOW || ms.slot_kind == SLOT_KIND_VIEWMODEL_TRANSLUCENT) { has_vm = true }
+            if cam_vis[i] == 0u8 || ms.slot_kind != SLOT_KIND_WORLD || ms.alpha_cutoff > 0.01f32 || ms.dxbc_vbo == 0u64 || ms.ibo == 0u64 || ms.dxbc_bg == 0u64 { continue }
+            let ibuf = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+            let icnt = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+            WgpuFfi.rpass_set_bg(wp, 0u32, ms.dxbc_bg); WgpuFfi.rpass_set_vb(wp, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rpass_set_vb(wp, 1u32, ibuf, 0u64, 0u64)
+            WgpuFfi.rpass_set_ib(wp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rpass_draw_indexed(wp, ms.index_count, icnt, 0u32, 0i32, 0u32)
+            fs.main_draw_calls += 1u32; fs.drawn_instances += icnt.to_u64(); fs.drawn_triangles += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
+        }
+        if msk_p != 0u64 {
+            WgpuFfi.rpass_set_pipeline(wp, msk_p); WgpuFfi.rpass_set_bg(wp, 1u32, vs_bg)
+            for i in 0u64..r.max_slot_used {
+                let ms = r.meshes[i]
+                if cam_vis[i] == 0u8 || ms.slot_kind != SLOT_KIND_WORLD || ms.alpha_cutoff <= 0.01f32 || ms.dxbc_vbo == 0u64 || ms.ibo == 0u64 || ms.dxbc_bg == 0u64 { continue }
+                let ibuf = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+                let icnt = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+                WgpuFfi.rpass_set_bg(wp, 0u32, ms.dxbc_bg); WgpuFfi.rpass_set_vb(wp, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rpass_set_vb(wp, 1u32, ibuf, 0u64, 0u64)
+                WgpuFfi.rpass_set_ib(wp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rpass_draw_indexed(wp, ms.index_count, icnt, 0u32, 0i32, 0u32)
+                fs.main_draw_calls += 1u32; fs.drawn_instances += icnt.to_u64(); fs.drawn_triangles += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
+            }
+        }
+        WgpuFfi.rpass_end(wp)
+    }
+
+    ge_encode_fx(enc, r, cam_vis, false, mut fs)
+
+    // Pass 1.2: MM_CheapDistantWater Ocean
+    if r.wat_pipe != 0u64 && r.wat_ps_bg != 0u64 && r.wat_vs_bg != 0u64 && r.wat_has_vbo && r.wat_vbo != 0u64 {
+        let ws = r.wat_slot.to_u64()
+        if ws < MAX_GPU_MESH_SLOTS && cam_vis[ws] != 0u8 {
+            let ms = r.meshes[ws]
+            if ms.active && ms.slot_kind == SLOT_KIND_OCEAN && ms.ibo != 0u64 && ms.index_count > 0u32 {
+                let op = ge_begin_6mrt(enc, r, r.targets.depth_view, false, false)
+                WgpuFfi.rpass_set_pipeline(op, r.wat_pipe); WgpuFfi.rpass_set_bg(op, 0u32, r.wat_ps_bg); WgpuFfi.rpass_set_bg(op, 1u32, r.wat_vs_bg)
+                WgpuFfi.rpass_set_vb(op, 0u32, r.wat_vbo, 0u64, 0u64); WgpuFfi.rpass_set_ib(op, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+                WgpuFfi.rpass_draw_indexed(op, ms.index_count, 1u32, 0u32, 0i32, 0u32)
+                WgpuFfi.rpass_end(op); fs.main_draw_calls += 1u32
+            }
+        }
+    }
+
+    if has_vm {
+        let vmd = if r.targets.vm_depth_view != 0u64 { r.targets.vm_depth_view } else { r.targets.depth_view }
+        ge_encode_world_kind(enc, r, SLOT_KIND_VIEWMODEL, false, false, vmd, 0.0f32, 0.0f32, 0.0f32, 0.0f32, mut fs)
+    }
+    fs.main_draw_calls += ge_resolve_depth(enc, r, has_vm)
+    has_vm
+}
+
+/// Encodes Pass 1.25: 3-Cascade CSM Shadow Depth + R32 Resolve + `FShadowProjectionPS3false` PCF16.
+/// @derived FDeferredShadingSceneRenderer::RenderShadowDepthMaps (ShooterGame.pdb)
+priv fn ge_encode_shadows(enc: u64, r: GpuRenderer, frusts: [CFrustum], mut fs: FrameRenderStats) needs { WgpuFfi } {
+    let ism_p = r.sh_h[0u64]; let land_p = r.sh_h[1u64]; let msk_p = r.sh_h[2u64]
+    let res_p = r.sh_h[3u64]; let res_bg = r.sh_h[4u64]; let msk_cb_bg = r.sh_h[5u64]
+    let shproj_p = r.pvs_h[57u64]; let shproj_min_p = r.pvs_h[58u64]
+    let sp_vs_bg = r.pvs_h[31u64]; let ndc_vbo = r.pvs_h[23u64]; let vs_vbo = r.pvs_h[21u64]
+    if ism_p == 0u64 || res_p == 0u64 || res_bg == 0u64 || r.shadow_view == 0u64 || r.shadow_r32_view == 0u64 || shproj_p == 0u64 || r.targets.light_atten_view == 0u64 || vs_vbo == 0u64 { return }
+    let sp_bgs = [r.targets.shadow_proj_bg0, r.targets.shadow_proj_bg1, r.targets.shadow_proj_bg2]
+    for ci in 0u64..3u64 {
+        let ism_bg = r.sh_h[6u64 + ci]; let land_bg = r.sh_h[9u64 + ci]; let msk_vs_bg = r.sh_h[12u64 + ci]
+        if ism_bg == 0u64 || sp_bgs[ci] == 0u64 { continue }
+        let db = std.bytes.Bytes.with_capacity(32u64)
+        db.push_u32_le(0u32); db.push_u32_le(1u32); ge_push_da(mut db, r.shadow_view, WGPU_LOAD_CLEAR, 1.0f32)
+        let sp = WgpuFfi.begin_render_pass(enc, db.view_of())
+        WgpuFfi.rpass_set_scissor(sp, 1u32, 1u32, 2046u32, 2046u32)
+        WgpuFfi.rpass_set_pipeline(sp, ism_p); WgpuFfi.rpass_set_bg(sp, 0u32, ism_bg)
+        let has_masked = false; let has_land = false
+        for i in 0u64..r.max_slot_used {
+            let ms = r.meshes[i]
+            if !ms.active || ms.ibo == 0u64 || ms.index_count == 0u32 { continue }
+            if ms.slot_kind == SLOT_KIND_LANDSCAPE {
+                if ci >= 1u64 && ms.vbo != 0u64 && frustum_accepts_aabb(frusts[ci], ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { has_land = true }
+                continue
+            }
+            if ms.slot_kind != SLOT_KIND_WORLD || ms.dxbc_vbo == 0u64 { continue }
+            if ci >= 1u64 && ms.has_bounds && (ms.bmax_x - ms.bmin_x) < 2.5f32 && (ms.bmax_y - ms.bmin_y) < 2.5f32 && (ms.bmax_z - ms.bmin_z) < 2.5f32 { continue }
+            if !frustum_accepts_aabb(frusts[ci], ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { continue }
+            if ms.alpha_cutoff > 0.01f32 && msk_p != 0u64 { has_masked = true; continue }
+            let ibuf = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+            let icnt = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+            WgpuFfi.rpass_set_vb(sp, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rpass_set_vb(sp, 1u32, ibuf, 0u64, 0u64)
+            WgpuFfi.rpass_set_ib(sp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rpass_draw_indexed(sp, ms.index_count, icnt, 0u32, 0i32, 0u32)
+            fs.shadow_draw_calls += 1u32
+        }
+        if has_land && land_p != 0u64 && land_bg != 0u64 {
+            WgpuFfi.rpass_set_pipeline(sp, land_p); WgpuFfi.rpass_set_bg(sp, 0u32, land_bg)
+            for i in 0u64..r.max_slot_used {
+                let ms = r.meshes[i]
+                if !ms.active || ms.slot_kind != SLOT_KIND_LANDSCAPE || ms.vbo == 0u64 || ms.ibo == 0u64 { continue }
+                if !frustum_accepts_aabb(frusts[ci], ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { continue }
+                WgpuFfi.rpass_set_vb(sp, 0u32, ms.vbo, 0u64, 0u64); WgpuFfi.rpass_set_ib(sp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+                WgpuFfi.rpass_draw_indexed(sp, ms.index_count, 1u32, 0u32, 0i32, 0u32)
+                fs.shadow_draw_calls += 1u32
+            }
+        }
+        WgpuFfi.rpass_end(sp)
+        if has_masked && msk_p != 0u64 && msk_cb_bg != 0u64 && msk_vs_bg != 0u64 {
+            let mb = std.bytes.Bytes.with_capacity(64u64)
+            mb.push_u32_le(1u32); mb.push_u32_le(1u32)
+            ge_push_ca(mut mb, r.shadow_r32_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
+            ge_push_da(mut mb, r.shadow_view, WGPU_LOAD_LOAD, 1.0f32)
+            let mp = WgpuFfi.begin_render_pass(enc, mb.view_of())
+            WgpuFfi.rpass_set_scissor(mp, 1u32, 1u32, 2046u32, 2046u32)
+            WgpuFfi.rpass_set_pipeline(mp, msk_p); WgpuFfi.rpass_set_bg(mp, 1u32, msk_vs_bg); WgpuFfi.rpass_set_bg(mp, 2u32, msk_cb_bg)
+            for i in 0u64..r.max_slot_used {
+                let ms = r.meshes[i]
+                if !ms.active || ms.slot_kind != SLOT_KIND_WORLD || ms.alpha_cutoff <= 0.01f32 || ms.dxbc_vbo == 0u64 || ms.ibo == 0u64 { continue }
+                if !frustum_accepts_aabb(frusts[ci], ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { continue }
+                let ibuf = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+                let icnt = if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+                WgpuFfi.rpass_set_bg(mp, 0u32, if ms.mat_bg != 0u64 { ms.mat_bg } else { r.def_mat_bg })
+                WgpuFfi.rpass_set_vb(mp, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rpass_set_vb(mp, 1u32, ibuf, 0u64, 0u64)
+                WgpuFfi.rpass_set_ib(mp, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rpass_draw_indexed(mp, ms.index_count, icnt, 0u32, 0i32, 0u32)
+                fs.shadow_draw_calls += 1u32
+            }
+            WgpuFfi.rpass_end(mp)
+        }
+        let _ = ge_fs_pass(enc, r.shadow_r32_view, WGPU_LOAD_CLEAR, res_p, res_bg, gr_eye_vs_bg(r, false), vs_vbo)
+        let proj_pipe = if ci == 0u64 || shproj_min_p == 0u64 { shproj_p } else { shproj_min_p }
+        let proj_load = if ci == 0u64 { WGPU_LOAD_CLEAR } else { WGPU_LOAD_LOAD }
+        let shp = ge_begin_c1(enc, r.targets.light_atten_view, proj_load, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
+        WgpuFfi.rpass_set_pipeline(shp, proj_pipe); WgpuFfi.rpass_set_bg(shp, 0u32, sp_bgs[ci]); WgpuFfi.rpass_set_bg(shp, 1u32, sp_vs_bg)
+        WgpuFfi.rpass_set_vb(shp, 0u32, ndc_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(shp, 3u32, 1u32, 0u32, 0u32)
+        WgpuFfi.rpass_end(shp); fs.main_draw_calls += 1u32
+    }
+}
+
+/// Encodes Eye Adaptation (`FPostProcessHistogramCS` -> Reduce -> Adapt) & 16-slice 3D LUT synthesis.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramCS, FPostProcessEyeAdaptationPS
+priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> u32 needs { WgpuFfi } {
+    let hp = r.eye_h[0u64]; let hbg = r.eye_h[1u64]; let gx = (r.eye_h[2u64] >> 32u64).to_u32(); let gy = (r.eye_h[2u64] & 0xFFFFFFFFu64).to_u32()
+    let rp_p = r.eye_h[4u64]; let ep = r.eye_h[9u64]; let ebg = r.eye_h[10u64]; let vbo = r.pvs_h[21u64]
+    if hp == 0u64 || hbg == 0u64 || gx == 0u32 || gy == 0u32 || rp_p == 0u64 || ep == 0u64 || ebg == 0u64 || vbo == 0u64 { return 0u32 }
+    let prev = r.eye_ping & 1u32; let cur = prev ^ 1u32
+    let rbg = if prev == 0u32 { r.eye_h[6u64] } else { r.eye_h[7u64] }
+    if rbg == 0u64 { return 0u32 }
+    let cp = WgpuFfi.begin_compute_pass(enc)
+    WgpuFfi.cpass_set_pipeline(cp, hp); WgpuFfi.cpass_set_bg(cp, 0u32, hbg); WgpuFfi.cpass_dispatch(cp, gx, gy, 1u32); WgpuFfi.cpass_end(cp)
+    let rvbg = if r.eye_h[5u64] != 0u64 { r.eye_h[5u64] } else { gr_eye_vs_bg(r, true) }
+    let _ = ge_fs_pass(enc, r.eye_h[8u64], WGPU_LOAD_CLEAR, rp_p, rbg, rvbg, vbo)
+    let dst_eye = if cur == 0u32 { r.pvs_h[0u64] } else { r.pvs_h[1u64] }
+    let _ = ge_fs_pass(enc, dst_eye, WGPU_LOAD_CLEAR, ep, ebg, gr_eye_vs_bg(r, true), vbo)
+    r.eye_ping = cur
+    let draws = 3u32
+    let use_strip = r.lut_has_strip && r.eye_h[13u64] != 0u64 && r.eye_h[14u64] != 0u64
+    let ulp = if use_strip { r.eye_h[13u64] } else { r.eye_h[11u64] }
+    let ubg = if use_strip { r.eye_h[14u64] } else { r.eye_h[12u64] }
+    let lvs_bg = r.pvs_h[32u64]; let lvbo = r.pvs_h[24u64]; let livbo = r.pvs_h[25u64]
+    let ltex = r.eye_h[16u64]; let lview = r.eye_h[17u64]
+    if !r.lut_done && ulp != 0u64 && ubg != 0u64 && lvs_bg != 0u64 && lvbo != 0u64 && livbo != 0u64 && ltex != 0u64 && lview != 0u64 && r.lut_3d_tex != 0u64 {
+        r.lut_done = true
+        for z in 0u32..16u32 {
+            let p = ge_begin_c1(enc, lview, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+            WgpuFfi.rpass_set_pipeline(p, ulp); WgpuFfi.rpass_set_bg(p, 0u32, ubg); WgpuFfi.rpass_set_bg(p, 1u32, lvs_bg)
+            WgpuFfi.rpass_set_vb(p, 0u32, lvbo, 0u64, 0u64); WgpuFfi.rpass_set_vb(p, 1u32, livbo, 0u64, 0u64)
+            WgpuFfi.rpass_draw(p, 3u32, 1u32, 0u32, z); WgpuFfi.rpass_end(p)
+            WgpuFfi.copy_tex_to_tex(enc, ltex, 0u32, 0u32, r.lut_3d_tex, 0u32, z, 16u32, 16u32, 1u32)
+            draws += 1u32
+        }
+    }
+    draws
+}
+
+/// Encodes Pass 2.9: High-Preset 15-Pass Bloom + 8-Ghost Lens Flares.
+/// @derived FPostProcessing::AddBloom (ShooterGame.exe rva 0x39a7730)
+priv fn ge_encode_bloom(enc: u64, r: GpuRenderer) -> u32 needs { WgpuFfi } {
+    let bs_p = r.pvs_h[35u64]; let ds_p = r.pvs_h[38u64]; let vbo = r.pvs_h[21u64]; let ebg = gr_eye_vs_bg(r, false)
+    if bs_p == 0u64 || r.targets.bloom_setup_bg == 0u64 || ds_p == 0u64 || r.bloom_h[25u64] == 0u64 || r.bloom_h[15u64] == 0u64 { return 0u32 }
+    let d = ge_fs_pass(enc, r.bloom_h[0u64], WGPU_LOAD_CLEAR, bs_p, r.targets.bloom_setup_bg, ebg, vbo)
+    let ds_bgs = [r.targets.downsample_bg0, r.targets.downsample_bg1, r.targets.downsample_bg2, r.targets.downsample_bg3]
+    for i in 0u64..4u64 { d += ge_fs_pass(enc, r.bloom_h[1u64 + i], WGPU_LOAD_CLEAR, ds_p, ds_bgs[i], ebg, vbo) }
+    for s in 0u64..5u64 {
+        let m = 4u64 - s
+        d += ge_fs_pass(enc, r.bloom_h[5u64 + m], WGPU_LOAD_CLEAR, r.bloom_h[15u64 + s * 2u64], r.bloom_h[25u64 + s * 2u64], ebg, vbo)
+        d += ge_fs_pass(enc, r.bloom_h[10u64 + m], WGPU_LOAD_CLEAR, r.bloom_h[15u64 + s * 2u64 + 1u64], r.bloom_h[25u64 + s * 2u64 + 1u64], ebg, vbo)
+    }
+    let lfv = r.bloom_h[35u64]; let lfbp = r.bloom_h[36u64]; let lffp = r.bloom_h[37u64]; let lfbbg = r.bloom_h[38u64]; let lfvbo = r.bloom_h[39u64]
+    if lfv != 0u64 && lfbp != 0u64 && lfbbg != 0u64 && lffp != 0u64 {
+        let p = ge_begin_c1(enc, lfv, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        WgpuFfi.rpass_set_pipeline(p, lfbp); WgpuFfi.rpass_set_bg(p, 0u32, lfbbg); WgpuFfi.rpass_set_bg(p, 1u32, ebg)
+        WgpuFfi.rpass_set_vb(p, 0u32, vbo, 0u64, 0u64); WgpuFfi.rpass_draw(p, 3u32, 1u32, 0u32, 0u32); d += 1u32
+        WgpuFfi.rpass_set_pipeline(p, lffp); WgpuFfi.rpass_set_bg(p, 1u32, ebg)
+        if lfvbo != 0u64 { WgpuFfi.rpass_set_vb(p, 0u32, lfvbo, 0u64, 0u64) }
+        for i in 0u64..8u64 {
+            let fg = r.bloom_h[40u64 + i]
+            if fg != 0u64 && lfvbo != 0u64 { WgpuFfi.rpass_set_bg(p, 0u32, fg); WgpuFfi.rpass_draw(p, 6u32, 1u32, (i * 6u64).to_u32(), 0u32); d += 1u32 }
+        }
+        WgpuFfi.rpass_end(p)
+    }
+    d
+}
+
+/// Records the first-frame GPU trace snapshot (23/23 `passes_ready` bitmask + cooked CBs).
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn ge_record_trace(mut r: GpuRenderer, camx: f32, camy: f32, camz: f32) {
+    if r.trace_ready { return }
+    r.trace_ready = true
+    let pb = 0u32; let fb = 0u32
+    if r.land_pipe != 0u64 { pb |= (1u32 << 0u32) }
+    if r.wat_pipe != 0u64 { pb |= (1u32 << 1u32) }
+    if r.sky_pipe != 0u64 { pb |= (1u32 << 2u32) }
+    if r.world_h[6u64] != 0u64 { pb |= (1u32 << 3u32) }
+    if r.world_h[7u64] != 0u64 { pb |= (1u32 << 4u32) }
+    if r.world_h[8u64] != 0u64 { pb |= (1u32 << 5u32) }
+    if r.sh_h[0u64] != 0u64 { pb |= (1u32 << 6u32) }
+    if r.sh_h[1u64] != 0u64 { pb |= (1u32 << 7u32) }
+    if r.sh_h[2u64] != 0u64 { pb |= (1u32 << 8u32) }
+    if r.pvs_h[57u64] != 0u64 { pb |= (1u32 << 9u32) }
+    if r.pvs_h[64u64] != 0u64 { pb |= (1u32 << 10u32) }
+    if r.pt_pipe != 0u64 { pb |= (1u32 << 11u32) }
+    if r.pvs_h[44u64] != 0u64 { pb |= (1u32 << 12u32) }
+    if r.pvs_h[50u64] != 0u64 { pb |= (1u32 << 13u32) }
+    if r.pvs_h[68u64] != 0u64 { pb |= (1u32 << 14u32) }
+    if r.ssr_pipe != 0u64 { pb |= (1u32 << 15u32) }
+    if r.ibl_pipe != 0u64 { pb |= (1u32 << 16u32) }
+    if r.ehf_pipe != 0u64 { pb |= (1u32 << 17u32) }
+    if r.pvs_h[35u64] != 0u64 { pb |= (1u32 << 18u32) }
+    if r.bloom_h[36u64] != 0u64 && r.bloom_h[37u64] != 0u64 { pb |= (1u32 << 19u32) }
+    if r.eye_h[9u64] != 0u64 { pb |= (1u32 << 20u32) }
+    if r.pvs_h[72u64] != 0u64 { pb |= (1u32 << 21u32) }
+    if r.pvs_h[75u64] != 0u64 { pb |= (1u32 << 22u32) }
+    if r.land_cb4_ok { fb |= 1u32 }
+    if r.wat_cb3_ok { fb |= 2u32 }
+    if r.pvs_h[57u64] != 0u64 && r.targets.shadow_proj_bg0 != 0u64 { fb |= 4u32 }
+    if r.lut_has_strip { fb |= 8u32 }
+    r.trace_snap[0u64] = r.targets.width; r.trace_snap[1u64] = r.targets.height; r.trace_snap[2u64] = pb; r.trace_snap[3u64] = fb
+    let fv = Vec.filled(64u64, 0.0f32)
+    fv[0u64] = camx; fv[1u64] = camy; fv[2u64] = camz
+    for i in 0u64..4u64 { fv[3u64 + i] = r.land_cb4_trace[i] }
+    fv[7u64] = r.wat_cb3[8u64]; fv[8u64] = r.wat_cb3[9u64]; fv[9u64] = r.wat_cb3[10u64]
+    fv[10u64] = r.wat_cb3[12u64]; fv[11u64] = r.wat_cb3[13u64]; fv[12u64] = r.wat_cb3[14u64]
+    fv[13u64] = r.wat_cb3[17u64]; fv[14u64] = r.wat_cb3[23u64]; fv[15u64] = r.wat_cb3[24u64]
+    for i in 0u64..48u64 { fv[16u64 + i] = r.env_trace[i] }
+    for i in 0u64..64u64 { r.trace_snap[4u64 + i] = fv[i].to_bits() }
+}
+
+/// Full 23-pass pure-Blood frame encoder and submitter (`WgpuFfi` only).
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do_readback: bool, bpr: u32) -> i32 needs { WgpuFfi } {
+    if !r.initialized || target_view == 0u64 || uni.len() < 192u64 { return -1i32 }
+    let u_f = Vec.filled(96u64, 0.0f32)
+    let nf = uni.len() / 4u64
+    let nlim = if nf > 96u64 { 96u64 } else { nf }
+    for i in 0u64..nlim { u_f[i] = std.f32.from_bits(std.bytes.load_u32_le(uni, i * 4u64)) }
+    if uni.len() < 288u64 {
+        u_f[48u64] = 1.0f32; u_f[53u64] = 1.0f32; u_f[58u64] = 1.0f32; u_f[63u64] = 1.0f32
+        u_f[64u64] = 2.45f32; u_f[65u64] = 2.18f32; u_f[66u64] = 1.78f32; u_f[68u64] = 14.0f32; u_f[69u64] = 0.85f32; u_f[70u64] = 1.0f32; u_f[71u64] = 0.78f32
+    }
+    let cam_frust = extract_frustum_from_col_mat4(u_f.view_of()[0u64..16u64])
+    let fs = FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 }
+    let cam_vis = Vec.filled(MAX_GPU_MESH_SLOTS, 0u8)
+    for i in 0u64..r.max_slot_used {
+        let ms = r.meshes[i]
+        if !ms.active || ms.vbo == 0u64 || ms.ibo == 0u64 || ms.index_count == 0u32 { continue }
+        fs.total_active_slots += 1u32
+        let is_vm = ms.slot_kind == SLOT_KIND_VIEWMODEL || ms.slot_kind == SLOT_KIND_VIEWMODEL_GLOW || ms.slot_kind == SLOT_KIND_VIEWMODEL_TRANSLUCENT
+        if is_vm || frustum_accepts_aabb(cam_frust, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) {
+            cam_vis[i] = 1u8; fs.visible_slots += 1u32
+        } else { fs.culled_slots += 1u32 }
+    }
+
+    let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
+    let c_frusts = gc_update_csm_and_ssao_cbs(
+        u_f.view_of(), r.targets.width, r.targets.height, ao_int,
+        r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[62u64],
+        r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64],
+    )
+    if r.preview_enabled && r.world_h[12u64] != 0u64 && r.world_h[18u64] != 0u64 {
+        let vcb0 = Vec.filled(51u64 * 4u64, 0.0f32)
+        for i in 0u64..16u64 { vcb0[i] = r.preview_vp_mat[i] }
+        let _ = wgpu_write_f32s(r.world_h[12u64], vcb0.view_of())
+        let ocb1 = Vec.filled(55u64 * 4u64, 0.0f32)
+        for i in 0u64..16u64 { ocb1[i] = r.preview_vp_mat[i] }
+        ocb1[168u64] = r.targets.width.to_f32(); ocb1[169u64] = r.targets.height.to_f32()
+        ocb1[187u64] = 1.0f32; ocb1[191u64] = 1.0f32; ocb1[195u64] = 1.0f32; ocb1[197u64] = 1.0f32; ocb1[207u64] = 1.0f32
+        let _ = wgpu_write_f32s(r.world_h[18u64], ocb1.view_of())
+    }
+    ge_record_trace(mut r, u_f[32u64], u_f[33u64], u_f[34u64])
+    for i in 0u64..r.max_slot_used { if r.meshes[i].active && r.meshes[i].mat_dirty { gpu_renderer_rebuild_slot_bg(mut r, i) } }
+
+    let enc = WgpuFfi.begin_encoder()
+    if enc == 0u64 { return -2i32 }
+    let has_vm = ge_encode_base_passes(enc, r, cam_vis.view_of(), mut fs)
+    ge_encode_shadows(enc, r, c_frusts.view_of(), mut fs)
+
+    let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
+    // Pass 1.5 SkyLight + Pass 1.6 3x SSAO
+    fs.main_draw_calls += ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo)
+    if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
+        fs.main_draw_calls += ge_fs_pass(enc, r.targets.ssao_setup_view, WGPU_LOAD_CLEAR, r.pvs_h[46u64], r.targets.ssao_setup_bg, vbg1, vbo)
+        let sp1 = ge_begin_c1(enc, r.targets.ssao_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
+        WgpuFfi.rpass_set_pipeline(sp1, r.pvs_h[50u64]); WgpuFfi.rpass_set_bg(sp1, 0u32, r.targets.ssao_bg); WgpuFfi.rpass_set_bg(sp1, 1u32, vbg1)
+        WgpuFfi.rpass_set_vb(sp1, 0u32, vbo, 0u64, 0u64); WgpuFfi.rpass_draw(sp1, 3u32, 1u32, 0u32, 0u32); WgpuFfi.rpass_end(sp1)
+        fs.main_draw_calls += 1u32 + ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[54u64], r.targets.basepass_ao_bg, vbg1, vbo)
+    }
+    // Pass 2 DeferredLight + Pass 2.5 AtmoFog
+    fs.main_draw_calls += ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
+    if r.atmo_luts_ready {
+        fs.main_draw_calls += ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[68u64], r.targets.atmo_fog_bg, r.pvs_h[30u64], vbo)
+    }
+    // Pass 2.6 Sky Dome Clouds
+    if r.sky_pipe != 0u64 && r.sky_ps_bg != 0u64 && r.sky_vs_bg != 0u64 && r.sky_vbo != 0u64 && r.sky_ibo != 0u64 && r.sky_clouds_ready {
+        let skp = ge_begin_6mrt(enc, r, r.targets.depth_view, false, false)
+        WgpuFfi.rpass_set_pipeline(skp, r.sky_pipe); WgpuFfi.rpass_set_bg(skp, 0u32, r.sky_ps_bg); WgpuFfi.rpass_set_bg(skp, 1u32, r.sky_vs_bg)
+        WgpuFfi.rpass_set_vb(skp, 0u32, r.sky_vbo, 0u64, 0u64); WgpuFfi.rpass_set_ib(skp, r.sky_ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+        WgpuFfi.rpass_draw_indexed(skp, r.sky_idx_cnt, 1u32, 0u32, 0i32, 0u32); WgpuFfi.rpass_end(skp); fs.main_draw_calls += 1u32
+    }
+    // Pass 2.7 SSR + ReflectionApply + PointLights + ExpHeightFog + EyeAdaptation/LUT
+    if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
+        WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
+        fs.main_draw_calls += ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_CLEAR, r.ssr_pipe, r.ssr_bg, vbg1, vbo)
+        fs.main_draw_calls += ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.ibl_pipe, r.ibl_bg, vbg1, vbo)
+    }
+    if r.pt_cnt > 0u32 && r.pt_pipe != 0u64 && r.targets.gbuf_dir_view != 0u64 {
+        let ptp = ge_begin_c1(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        WgpuFfi.rpass_set_pipeline(ptp, r.pt_pipe)
+        if r.pvs_h[29u64] != 0u64 { WgpuFfi.rpass_set_bg(ptp, 1u32, r.pvs_h[29u64]) }
+        if vbo != 0u64 { WgpuFfi.rpass_set_vb(ptp, 0u32, vbo, 0u64, 0u64) }
+        for i in 0u64..r.pt_cnt.to_u64() {
+            if i < 4u64 && r.pt_bgs[i] != 0u64 { WgpuFfi.rpass_set_bg(ptp, 0u32, r.pt_bgs[i]); WgpuFfi.rpass_draw(ptp, 3u32, 1u32, 0u32, 0u32); fs.main_draw_calls += 1u32 }
+        }
+        WgpuFfi.rpass_end(ptp)
+    }
+    if r.ehf_active && r.ehf_pipe != 0u64 && r.ehf_bg != 0u64 && r.ehf_vbo != 0u64 {
+        let ehp = ge_begin_c1(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        WgpuFfi.rpass_set_pipeline(ehp, r.ehf_pipe); WgpuFfi.rpass_set_bg(ehp, 0u32, r.ehf_bg)
+        WgpuFfi.rpass_set_vb(ehp, 0u32, r.ehf_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(ehp, 3u32, 1u32, 0u32, 0u32); WgpuFfi.rpass_end(ehp); fs.main_draw_calls += 1u32
+    }
+    fs.main_draw_calls += ge_encode_eye_and_lut(enc, mut r)
+    if has_vm { ge_encode_fx(enc, r, cam_vis.view_of(), true, mut fs) }
+    fs.main_draw_calls += ge_encode_bloom(enc, r)
+
+    // Pass 3 Tonemap + Pass 3.5 FXAA
+    let use_fxaa = r.pvs_h[75u64] != 0u64 && r.targets.fxaa_bg != 0u64 && r.pvs_h[33u64] != 0u64 && vbo != 0u64 && r.targets.tonemap_view != 0u64
+    let tm_dst = if use_fxaa { r.targets.tonemap_view } else { target_view }
+    fs.main_draw_calls += ge_fs_pass(enc, tm_dst, WGPU_LOAD_CLEAR, r.pvs_h[72u64], r.targets.tonemap_bg, gr_eye_vs_bg(r, false), vbo)
+    if use_fxaa {
+        fs.main_draw_calls += ge_fs_pass(enc, target_view, WGPU_LOAD_CLEAR, r.pvs_h[75u64], r.targets.fxaa_bg, r.pvs_h[33u64], vbo)
+    }
+
+    // Pass 4 UMG UI
+    let up = ge_begin_c1(enc, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    fs.main_draw_calls += gpu_umg_draw_batches(r.umg, up, r.targets.width, r.targets.height)
+    WgpuFfi.rpass_end(up)
+
+    // Pass 5 Scissored 3D CharacterViewPanel preview
+    if r.umg.enabled && r.preview_enabled && r.world_h[6u64] != 0u64 && r.pvs_h[44u64] != 0u64 && r.pvs_h[73u64] != 0u64 {
+        let vx = r.preview_vp[0u64]; let vy = r.preview_vp[1u64]; let vw = r.preview_vp[2u64]; let vh = r.preview_vp[3u64]
+        if vx < 0.0f32 { vw = vw + vx; vx = 0.0f32 }
+        if vy < 0.0f32 { vh = vh + vy; vy = 0.0f32 }
+        let fw = r.targets.width.to_f32(); let fh = r.targets.height.to_f32()
+        if vx + vw > fw { vw = fw - vx }
+        if vy + vh > fh { vh = fh - vy }
+        if vw > 4.0f32 && vh > 4.0f32 {
+            ge_encode_world_kind(enc, r, SLOT_KIND_PREVIEW, true, true, r.targets.depth_view, vx, vy, vw, vh, mut fs)
+            fs.main_draw_calls += ge_resolve_depth(enc, r, false)
+            let psl_bg = if r.targets.preview_skylight_bg != 0u64 { r.targets.preview_skylight_bg } else { r.targets.skylight_bg }
+            let _ = ge_fs_pass(enc, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], psl_bg, gr_eye_vs_bg(r, false), vbo)
+            let pb = std.bytes.Bytes.with_capacity(64u64)
+            pb.push_u32_le(1u32); pb.push_u32_le(1u32)
+            ge_push_ca(mut pb, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+            ge_push_da(mut pb, r.targets.depth_view, WGPU_LOAD_LOAD, 1.0f32)
+            let ptp = WgpuFfi.begin_render_pass(enc, pb.view_of())
+            WgpuFfi.rpass_set_scissor(ptp, vx.to_u32(), vy.to_u32(), vw.to_u32(), vh.to_u32())
+            WgpuFfi.rpass_set_pipeline(ptp, r.pvs_h[73u64]); WgpuFfi.rpass_set_bg(ptp, 0u32, r.targets.tonemap_bg); WgpuFfi.rpass_set_bg(ptp, 1u32, vbg1)
+            WgpuFfi.rpass_set_vb(ptp, 0u32, r.pvs_h[22u64], 0u64, 0u64); WgpuFfi.rpass_draw(ptp, 3u32, 1u32, 0u32, 0u32)
+            WgpuFfi.rpass_end(ptp)
+        }
+    }
+
+    fs.total_draw_calls = fs.main_draw_calls + fs.shadow_draw_calls
+    r.last_stats = fs
+    if do_readback {
+        WgpuFfi.copy_tex_to_buf(enc, r.targets.color_tex, r.targets.readback_buf, r.targets.width, r.targets.height, 1u32, bpr)
+    }
+    WgpuFfi.submit_encoder(enc)
+}
