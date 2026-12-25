@@ -247,7 +247,24 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
     }
 }
 
-/// Encodes Pass 1 (Unified Single 6-MRT BasePass via cached WebGPU RenderBundle: Opaque -> Landscape -> Masked -> Ocean),
+/// Insertion-sorts `(slot_idx, d2)` pairs ascending by squared distance for exact front-to-back Early-Z.
+/// @derived FDeferredShadingSceneRenderer::RenderBasePass (ShooterGame.pdb)
+priv fn ge_sort_slots_f2b(mut slots: Vec<u64>, mut dists: Vec<f32>) {
+    let n = slots.len()
+    let i = 1u64
+    while i < n {
+        let ks = slots[i]; let kd = dists[i]
+        let j = i
+        while j > 0u64 && dists[j - 1u64] > kd {
+            slots[j] = slots[j - 1u64]; dists[j] = dists[j - 1u64]
+            j -= 1u64
+        }
+        slots[j] = ks; dists[j] = kd
+        i += 1u64
+    }
+}
+
+/// Encodes Pass 1 (Unified Single 6-MRT BasePass via cached WebGPU RenderBundle: Opaque -> Ocean -> Landscape -> Masked),
 /// optional FX Beams, optional Viewmodel, and Depth Resolve.
 /// @derived FDeferredShadingSceneRenderer::RenderBasePass (ShooterGame.pdb)
 priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum, camx: f32, camy: f32, camz: f32, mut fs: FrameRenderStats) -> bool needs { WgpuFfi } {
@@ -270,9 +287,9 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
     if r.base_bnd == 0u64 || r.base_bnd_hash != h {
         if r.base_bnd != 0u64 { let _ = WgpuFfi.release(r.base_bnd); r.base_bnd = 0u64 }
         let has_vm = false; let has_beam = false
-        let opq_b0 = Vec.new<u64>(); let opq_b1 = Vec.new<u64>(); let opq_b2 = Vec.new<u64>()
-        let lnd_b0 = Vec.new<u64>(); let lnd_b1 = Vec.new<u64>(); let lnd_b2 = Vec.new<u64>()
-        let msk_b0 = Vec.new<u64>(); let msk_b1 = Vec.new<u64>(); let msk_b2 = Vec.new<u64>()
+        let opq_s = Vec.new<u64>(); let opq_d = Vec.new<f32>()
+        let lnd_s = Vec.new<u64>(); let lnd_d = Vec.new<f32>()
+        let msk_s = Vec.new<u64>(); let msk_d = Vec.new<f32>()
         for i in 0u64..r.max_slot_used {
             let ms = r.meshes[i]
             if ms.active && (ms.slot_kind == SLOT_KIND_VIEWMODEL || ms.slot_kind == SLOT_KIND_VIEWMODEL_GLOW || ms.slot_kind == SLOT_KIND_VIEWMODEL_TRANSLUCENT) { has_vm = true }
@@ -281,15 +298,15 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
             let d2 = ge_slot_dist_sq(ms, camx, camy, camz)
             if ms.slot_kind == SLOT_KIND_WORLD && ms.dxbc_bg != 0u64 {
                 if ms.has_inst_cpu && ms.vis_inst_count == 0u32 { continue }
-                if ms.alpha_cutoff <= 0.01f32 {
-                    if d2 < 2025.0f32 { opq_b0.push(i) } else if d2 < 16900.0f32 { opq_b1.push(i) } else { opq_b2.push(i) }
-                } else {
-                    if d2 < 2025.0f32 { msk_b0.push(i) } else if d2 < 16900.0f32 { msk_b1.push(i) } else { msk_b2.push(i) }
-                }
+                if ms.alpha_cutoff <= 0.01f32 { opq_s.push(i); opq_d.push(d2) }
+                else { msk_s.push(i); msk_d.push(d2) }
             } else if ms.slot_kind == SLOT_KIND_LANDSCAPE {
-                if d2 < 2025.0f32 { lnd_b0.push(i) } else if d2 < 16900.0f32 { lnd_b1.push(i) } else { lnd_b2.push(i) }
+                lnd_s.push(i); lnd_d.push(d2)
             }
         }
+        ge_sort_slots_f2b(mut opq_s, mut opq_d)
+        ge_sort_slots_f2b(mut lnd_s, mut lnd_d)
+        ge_sort_slots_f2b(mut msk_s, mut msk_d)
         let fmts = std.bytes.Bytes.with_capacity(24u64)
         fmts.push_u32_le(WGPU_FMT_RGBA16_FLOAT)
         for _ in 1u32..6u32 { fmts.push_u32_le(WGPU_FMT_RGBA8_UNORM) }
@@ -299,17 +316,14 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
         if rb != 0u64 {
             if opq_p != 0u64 && vs_bg != 0u64 {
                 WgpuFfi.rb_set_pipeline(rb, opq_p); WgpuFfi.rb_set_bg(rb, 1u32, vs_bg)
-                for bi in 0u32..3u32 {
-                    let bkt = if bi == 0u32 { opq_b0.view_of() } else if bi == 1u32 { opq_b1.view_of() } else { opq_b2.view_of() }
-                    for k in 0u64..bkt.len() {
-                        let ms = r.meshes[bkt[k]]
-                        let use_vis = ms.has_inst_cpu && ms.vis_inst_buf != 0u64 && ms.vis_inst_count > 0u32
-                        let ibuf = if use_vis { ms.vis_inst_buf } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
-                        let icnt = if use_vis { ms.vis_inst_count } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
-                        WgpuFfi.rb_set_bg(rb, 0u32, ms.dxbc_bg); WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_vb(rb, 1u32, ibuf, 0u64, 0u64)
-                        WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rb_draw_indexed(rb, ms.index_count, icnt, 0u32, 0i32, 0u32)
-                        b_draws += 1u32; b_insts += icnt.to_u64(); b_tris += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
-                    }
+                for k in 0u64..opq_s.len() {
+                    let ms = r.meshes[opq_s[k]]
+                    let use_vis = ms.has_inst_cpu && ms.vis_inst_buf != 0u64 && ms.vis_inst_count > 0u32
+                    let ibuf = if use_vis { ms.vis_inst_buf } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+                    let icnt = if use_vis { ms.vis_inst_count } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+                    WgpuFfi.rb_set_bg(rb, 0u32, ms.dxbc_bg); WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_vb(rb, 1u32, ibuf, 0u64, 0u64)
+                    WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rb_draw_indexed(rb, ms.index_count, icnt, 0u32, 0i32, 0u32)
+                    b_draws += 1u32; b_insts += icnt.to_u64(); b_tris += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
                 }
             }
             // 2. MM_CheapDistantWater Ocean BEFORE MI_NewIsland Landscape so Hardware Early-Z rejects underwater 44-tex seabed shading!
@@ -325,33 +339,27 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
                     }
                 }
             }
-            // 3. MI_NewIsland Landscape (front-to-back)
+            // 3. MI_NewIsland Landscape (exact front-to-back)
             if r.land_pipe != 0u64 && r.land_ps_bg != 0u64 && r.land_vs_bg != 0u64 {
                 WgpuFfi.rb_set_pipeline(rb, r.land_pipe); WgpuFfi.rb_set_bg(rb, 0u32, r.land_ps_bg); WgpuFfi.rb_set_bg(rb, 1u32, r.land_vs_bg)
-                for bi in 0u32..3u32 {
-                    let bkt = if bi == 0u32 { lnd_b0.view_of() } else if bi == 1u32 { lnd_b1.view_of() } else { lnd_b2.view_of() }
-                    for k in 0u64..bkt.len() {
-                        let ms = r.meshes[bkt[k]]
-                        WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
-                        WgpuFfi.rb_draw_indexed(rb, ms.index_count, 1u32, 0u32, 0i32, 0u32)
-                        b_draws += 1u32; b_insts += 1u64; b_tris += ms.index_count.to_u64() / 3u64
-                    }
+                for k in 0u64..lnd_s.len() {
+                    let ms = r.meshes[lnd_s[k]]
+                    WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+                    WgpuFfi.rb_draw_indexed(rb, ms.index_count, 1u32, 0u32, 0i32, 0u32)
+                    b_draws += 1u32; b_insts += 1u64; b_tris += ms.index_count.to_u64() / 3u64
                 }
             }
-            // 4. World Masked Foliage (front-to-back)
+            // 4. World Masked Foliage (exact front-to-back)
             if msk_p != 0u64 && vs_bg != 0u64 {
                 WgpuFfi.rb_set_pipeline(rb, msk_p); WgpuFfi.rb_set_bg(rb, 1u32, vs_bg)
-                for bi in 0u32..3u32 {
-                    let bkt = if bi == 0u32 { msk_b0.view_of() } else if bi == 1u32 { msk_b1.view_of() } else { msk_b2.view_of() }
-                    for k in 0u64..bkt.len() {
-                        let ms = r.meshes[bkt[k]]
-                        let use_vis = ms.has_inst_cpu && ms.vis_inst_buf != 0u64 && ms.vis_inst_count > 0u32
-                        let ibuf = if use_vis { ms.vis_inst_buf } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
-                        let icnt = if use_vis { ms.vis_inst_count } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
-                        WgpuFfi.rb_set_bg(rb, 0u32, ms.dxbc_bg); WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_vb(rb, 1u32, ibuf, 0u64, 0u64)
-                        WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rb_draw_indexed(rb, ms.index_count, icnt, 0u32, 0i32, 0u32)
-                        b_draws += 1u32; b_insts += icnt.to_u64(); b_tris += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
-                    }
+                for k in 0u64..msk_s.len() {
+                    let ms = r.meshes[msk_s[k]]
+                    let use_vis = ms.has_inst_cpu && ms.vis_inst_buf != 0u64 && ms.vis_inst_count > 0u32
+                    let ibuf = if use_vis { ms.vis_inst_buf } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+                    let icnt = if use_vis { ms.vis_inst_count } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+                    WgpuFfi.rb_set_bg(rb, 0u32, ms.dxbc_bg); WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_vb(rb, 1u32, ibuf, 0u64, 0u64)
+                    WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rb_draw_indexed(rb, ms.index_count, icnt, 0u32, 0i32, 0u32)
+                    b_draws += 1u32; b_insts += icnt.to_u64(); b_tris += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
                 }
             }
             r.base_bnd = WgpuFfi.rb_finish(rb)

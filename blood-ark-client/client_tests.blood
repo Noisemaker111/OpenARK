@@ -207,3 +207,19 @@ test "ARK-LandscapePigmentMap blends instance tint from cooked landscape splatma
     // (1 - 0.65) + 0.65 * 0.40 = 0.61; (1 - 0.65) + 0.65 * 0.20 = 0.48
     assert tr > 0.60f32 && tr < 0.62f32 && tb > 0.47f32 && tb < 0.49f32
 }
+
+test "Day-night SkyParams radiance drops cleanly from noon to midnight and drive resolves containers/doors" {
+    let ms = MapSkySettings.neutral()
+    ms.sun_intensity = 30.0f32
+    ms.loss_r = 1.0f32; ms.loss_g = 0.954286f32; ms.loss_b = 0.857143f32
+    ms.loaded = true
+    let noon = SkyParams.from_map_settings(ms, 12.0f32, 0.0f32)
+    let midnight = SkyParams.from_map_settings(ms, 0.0f32, 0.0f32)
+    let noon_max = std.f32.max(noon.sun_r, std.f32.max(noon.sun_g, noon.sun_b))
+    let night_max = std.f32.max(midnight.sun_r, std.f32.max(midnight.sun_g, midnight.sun_b))
+    assert noon_max > 1.5f32 && night_max < 0.35f32 && noon_max > night_max * 5.0f32
+    assert drive_engram("Campfire") is .Some(cf) && cf.kind == CLIENT_ITEM_CAMPFIRE
+    assert drive_engram("Storage Box") is .Some(sb) && sb.kind == 20u16
+    assert drive_engram("Wooden Door") is .Some(wd) && wd.kind == 33u16
+    assert drive_item_label("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C") == "PrimalItemResource_Wood_C"
+}

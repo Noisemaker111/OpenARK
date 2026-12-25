@@ -18,7 +18,7 @@ const DRIVE_WAIT_NS: u64 = 30_000_000_000u64
 const DRIVE_PLACE_AHEAD_UU: f32 = 400.0f32
 
 const DRIVE_USAGE: str = "usage: blood-ark-client drive <ip:game_port> [--name Survivor] state | act <step>...
-  steps: gather:<Resource>=<qty>[,...]  level:<stat>  learn:<engram>  craft:item=<engram>  hotbar:<0-9>  place  state
+  steps: gather:<Resource>=<qty>[,...]  level:<stat>  learn:<engram>  craft:item=<engram>  hotbar:<0-9>  place  open:<engram>  close:<engram>  ignite:<engram>  toggle-door:<engram>  transfer-to:<engram>:<Resource>=<qty>  transfer-from:<engram>:<Item>=<qty>  state
   stats: health stamina oxygen food water weight melee speed fortitude
   engrams: Stone Pick, Campfire, Thatch|Wood|Stone + Foundation|Wall|Ceiling|Doorframe, Storage Box, Wooden Door"
 
@@ -272,6 +272,146 @@ priv fn LiveUdpSession.quantity_of(sess: LiveUdpSession, id: (u32, u32)) -> u32 
     0u32
 }
 
+/// Finds the newest live replicated structure of `kind`.
+/// @derived ShooterGame.exe APrimalStructure::PlacedStructure
+priv fn LiveUdpSession.find_structure_of(sess: LiveUdpSession, kind: u16) -> Option<ReplicatedStructureState> {
+    let keys = sess.structures.keys_view()
+    let found: Option<ReplicatedStructureState> = .None
+    for i in 0..keys.len() {
+        let .Some(st) = sess.structures.lookup(keys[i]) else { continue }
+        if st.kind == kind && !st.destroyed { found = .Some(st.clone()) }
+    }
+    found
+}
+
+/// Ignites or extinguishes a replicated fuel container (`ServerMultiUse` 600) and waits for `is_activated` to flip.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320)
+priv fn drive_ignite(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
+    let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed $name found") }
+    let was = st.is_activated
+    if !sess.send_toggle_container_rpc(st.actor_guid) { return .Err("toggle container was not sent") }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 3u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.structures.lookup(st.actor_guid) is .Some(cur) && cur.is_activated != was { return .Ok(()) }
+    }
+    .Err("$name did not toggle active state (fuel missing or server rejected)")
+}
+
+/// Opens or closes a replicated door (`ServerMultiUse` 0) and waits for `is_door_open` to flip.
+/// @derived ShooterGameServer.pdb APrimalStructureDoor::TryMultiUse
+priv fn drive_toggle_door(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
+    let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed $name found") }
+    let was = st.is_door_open
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_multi_use_rpc_bunch(st.actor_guid, MULTI_USE_ACCESS_INVENTORY)) {
+        return .Err("door multi-use was not sent")
+    }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 3u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.structures.lookup(st.actor_guid) is .Some(cur) && cur.is_door_open != was { return .Ok(()) }
+    }
+    .Err("$name door did not toggle open state")
+}
+
+/// Transfers `qty` of `Resource` from the survivor's inventory into a placed container (`ServerTransferToRemoteInventory`).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferToRemoteInventory_Implementation
+priv fn drive_transfer_to(mut sess: LiveUdpSession, spec: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let parts = spec.split(":")
+    if parts.len() != 2u64 { return .Err("transfer-to wants <engram>:<Resource>=<qty>") }
+    let .Some(engram) = drive_engram(parts[0]) else { return .Err("no engram named ${parts[0]}") }
+    let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed ${parts[0]} found") }
+    if st.inv_comp_guid == 0u32 { return .Err("${parts[0]} has no replicated inventory component") }
+    let pair = parts[1].split("=")
+    if pair.len() != 2u64 { return .Err("transfer-to wants <engram>:<Resource>=<qty>") }
+    let qty = try { std.num.parse_u64(pair[1])? } catch {
+        std.Malformed { .. } => return .Err("bad quantity in ${parts[1]}")
+        std.Overflow { .. } => return .Err("bad quantity in ${parts[1]}")
+    }
+    let asset = "PrimalItemResource_${pair[0]}"
+    let before = sess.held_of(asset)
+    if before.to_u64() < qty { return .Err("only holding $before of ${pair[0]}") }
+    let id1 = 0u32; let id2 = 0u32
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        let it = sess.rpc_events.inventory_items[i]
+        if it.class_name.ends_with(".${asset}_C") && it.quantity > 0u32 {
+            id1 = it.item_id1; id2 = it.item_id2; break
+        }
+    }
+    if id1 == 0u32 && id2 == 0u32 { return .Err("item $asset not found in inventory") }
+    if !sess.send_transfer_to_remote_rpc(st.inv_comp_guid, id1, id2, false, qty.to_i32()) {
+        return .Err("transfer-to was not sent")
+    }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 3u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.held_of(asset) < before { return .Ok(()) }
+    }
+    .Err("transfer of ${pair[0]} to ${parts[0]} was not replicated")
+}
+
+/// Opens a replicated container's remote inventory (`ServerActorViewRemoteInventory` RPC 245).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorViewRemoteInventory_Implementation
+priv fn drive_open_container(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
+    let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed $name found") }
+    if st.inv_comp_guid == 0u32 { return .Err("$name has no replicated inventory component") }
+    if !sess.send_view_remote_inventory_rpc(st.inv_comp_guid) { return .Err("open remote inventory was not sent") }
+    sess.pump(DRIVE_SWING_NS)
+    .Ok(())
+}
+
+/// Closes a replicated container's remote inventory (`ServerActorCloseRemoteInventory` RPC 244).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorCloseRemoteInventory_Implementation
+priv fn drive_close_container(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
+    let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed $name found") }
+    if st.inv_comp_guid == 0u32 { return .Err("$name has no replicated inventory component") }
+    if !sess.send_close_remote_inventory_rpc(st.inv_comp_guid) { return .Err("close remote inventory was not sent") }
+    sess.pump(DRIVE_SWING_NS)
+    .Ok(())
+}
+
+/// Transfers `qty` of `Item` from a placed container's remote inventory into the survivor's inventory (`ServerTransferFromRemoteInventory`).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferFromRemoteInventory_Implementation
+priv fn drive_transfer_from(mut sess: LiveUdpSession, spec: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let parts = spec.split(":")
+    if parts.len() != 2u64 { return .Err("transfer-from wants <engram>:<Item>=<qty>") }
+    let .Some(engram) = drive_engram(parts[0]) else { return .Err("no engram named ${parts[0]}") }
+    let .Some(st) = sess.find_structure_of(engram.kind) else { return .Err("no placed ${parts[0]} found") }
+    if st.inv_comp_guid == 0u32 { return .Err("${parts[0]} has no replicated inventory component") }
+    let pair = parts[1].split("=")
+    if pair.len() != 2u64 { return .Err("transfer-from wants <engram>:<Item>=<qty>") }
+    let qty = try { std.num.parse_u64(pair[1])? } catch {
+        std.Malformed { .. } => return .Err("bad quantity in ${parts[1]}")
+        std.Overflow { .. } => return .Err("bad quantity in ${parts[1]}")
+    }
+    let needle = pair[0].clone()
+    let id1 = 0u32; let id2 = 0u32; let matched_asset = ""
+    for i in 0..sess.rpc_events.remote_inventory_items.len() {
+        let it = sess.rpc_events.remote_inventory_items[i]
+        let lbl = drive_item_label(it.class_name)
+        if it.quantity > 0u32 && (lbl.ends_with("_${needle}_C") || lbl == "${needle}_C") {
+            id1 = it.item_id1; id2 = it.item_id2
+            matched_asset = lbl[0u64..lbl.len() - 2u64].clone()
+            break
+        }
+    }
+    if id1 == 0u32 && id2 == 0u32 { return .Err("item $needle not found in ${parts[0]} remote inventory") }
+    let before = sess.held_of(matched_asset)
+    if !sess.send_transfer_from_remote_rpc(st.inv_comp_guid, id1, id2, qty.to_i32(), -1i32, false) {
+        return .Err("transfer-from was not sent")
+    }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 3u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.held_of(matched_asset) > before { return .Ok(()) }
+    }
+    .Err("transfer of $needle from ${parts[0]} was not replicated")
+}
+
 /// @derived ShooterGame.exe AShooterPlayerController::SetupInputComponent (one player input)
 priv fn drive_step(mut sess: LiveUdpSession, mut build: BuildMode, step: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let colon = for i in 0u64..step.len() {
@@ -290,6 +430,12 @@ priv fn drive_step(mut sess: LiveUdpSession, mut build: BuildMode, step: str) ->
     }
     if head == "hotbar" { return drive_hotbar(mut sess, mut build, rest) }
     if head == "place" { return drive_place(mut sess, mut build) }
+    if head == "open" { return drive_open_container(mut sess, rest) }
+    if head == "close" { return drive_close_container(mut sess, rest) }
+    if head == "ignite" { return drive_ignite(mut sess, rest) }
+    if head == "toggle-door" { return drive_toggle_door(mut sess, rest) }
+    if head == "transfer-to" { return drive_transfer_to(mut sess, rest) }
+    if head == "transfer-from" { return drive_transfer_from(mut sess, rest) }
     if head == "state" {
         write_line(drive_state_line(sess, build))
         return .Ok(())
