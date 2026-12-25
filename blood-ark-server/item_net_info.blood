@@ -422,6 +422,61 @@ pub fn item_attachment_fields(fields: Vec<RepPropValue>) -> (u64, NetworkGuid, N
     (n, none, none, 0u32)
 }
 
+/// The quality array `item_roll_value` appends, taken off the end of `fields`.
+/// @derived ShooterGameServer.pdb FItemNetInfo::ItemQualityIndex, ItemRating, ItemStatValues
+pub fn take_item_roll(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll) {
+    let rest = fields.clone()
+    let roll = ItemRoll.none()
+    let n = fields.len()
+    if n < 2u64 { return (rest, roll) }
+    let at = if item_attachment_fields(fields.clone()).0 < n { n - 2u64 } else { n - 1u64 }
+    let .Array { items } = fields[at].clone() else { return (rest, roll) }
+    if items.len() != 10u64 { return (rest, roll) }
+    if items[0] is .UInt32 { v } { roll.quality = v.to_u8() }
+    if items[1] is .Float { v } { roll.rating = v }
+    for i in 0..8u64 {
+        if items[i + 2u64] is .UInt32 { v } { roll.stats[i] = v.to_u16() }
+    }
+    let _ = try { rest.remove(at)? } catch { std.NotFound { .. } => RepPropValue.UInt32 { v: 0u32 } }
+    (rest, roll)
+}
+
+/// The struct fields without the quality array, the roll, and the worn attachments.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) field groups
+pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, u32)) {
+    let (rest, roll) = take_item_roll(fields)
+    let worn = item_attachment_fields(rest.clone())
+    (rest, roll, worn)
+}
+
+/// `write_attached` for an item that may carry a roll.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) quality and stat values
+pub fn StockItemNetInfo.write_rolled(
+    info: StockItemNetInfo,
+    roll: ItemRoll,
+    skin: NetworkGuid,
+    custom: NetworkGuid,
+    dyes: u32,
+    mut w: BitWriter,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) {
+    let rolled = info.clone()
+    rolled.item_quality_index = roll.quality
+    rolled.item_rating = roll.rating
+    rolled.item_stat_values = roll.stats
+    rolled.write_attached(skin, custom, dyes, mut w, mut pm, cache)
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::ItemQualityIndex, ItemRating, ItemStatValues
+priv fn item_roll_value(roll: ItemRoll) -> RepPropValue {
+    let items = Vec.with_capacity<RepPropValue>(10u64)
+    items.push(.UInt32 { v: roll.quality.to_u32() })
+    items.push(.Float { v: roll.rating })
+    for i in 0..8u64 { items.push(.UInt32 { v: roll.stats[i].to_u32() }) }
+    .Array { items: move items }
+}
+
 /// Builds a stock v361.7 `FItemNetInfo` 9-field `RepPropValue` for `FItemNetInfo::NetSerialize`
 /// (`0x007a3760`), carrying exact `bIsBlueprint`, `bIsEngram`, `bAllowRemovalFromInventory`,
 /// `bUseItemStats`, and explicit `ItemDurability`.
@@ -455,7 +510,7 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     let dur = if !it.is_engram && it.durability > 0.0f32 {
         it.durability
     } else if !it.is_engram && use_stats {
-        if it.is_blueprint { item_max_durability(it.kind) } else { 0.0f32 }
+        if it.is_blueprint { item_rolled_durability(it.kind, it.roll) } else { 0.0f32 }
     } else {
         0.0f32
     }
@@ -484,6 +539,7 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
         fields.push(.Double { v: it.next_spoil })
         fields.push(.Double { v: it.last_spoil })
     }
+    if it.roll != ItemRoll.none() { fields.push(item_roll_value(it.roll)) }
     if it.skin != ITEM_NONE || it.accessory != ITEM_NONE || it.dyes != 0u32 {
         let worn = Vec.with_capacity<RepPropValue>(3u64)
         worn.push(.Object { v: reg.guid_for(it.skin) })

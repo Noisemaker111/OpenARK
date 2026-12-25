@@ -490,7 +490,7 @@ fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: 
     let reach = shape.half_height + shape.radius + s.leeway
     if point.sub(center).len_sq() > reach * reach { return }
     if srv.collision.raycast(eye, point.sub(eye), 0.98f32).is_some() { return }
-    let raw = srv.ranged_damage(ai, p)
+    let raw = srv.ranged_damage(ai, p) * srv.inventories[ai].held_damage_factor()
     // A survivor's armor comes from the piece over the hit bone; a creature keeps its saddle.
     let armored = if srv.actors.kind[j] == KIND_PLAYER { raw } else { armor_reduce(mut srv.gameplay, j, raw) }
     let dealt = srv.armored_damage(j, armored, s.armor, bone, true)
@@ -672,7 +672,8 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
             }
         }
         if actor is .Some(j) && srv.gameplay.is_dead[j] == 0u8 {
-            let raw = srv.ranged_damage(shot.owner, shot.profile)
+            let held = if shot.from_structure == 0u32 && shot.owner < srv.inventories.len() { srv.inventories[shot.owner].held_damage_factor() } else { 1.0f32 }
+            let raw = srv.ranged_damage(shot.owner, shot.profile) * held
             let dealt = armor_reduce(mut srv.gameplay, j, raw)
             srv.ranged_hit(shot.owner, j, shot.profile, dealt)
         }

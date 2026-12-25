@@ -411,7 +411,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
     }
     let .Some(slot) = inv.find_by_id(item) else { return }
     let it = inv.items[slot]
-    let full = item_max_durability(it.kind)
+    let full = item_rolled_durability(it.kind, it.roll)
     if it.is_blueprint || it.is_engram || !(full > 0.0f32) || !(it.durability < full) { return }
     for j in 0..inv.craft_queue.len() {
         if inv.craft_queue[j].repair == .Some(item) { return }

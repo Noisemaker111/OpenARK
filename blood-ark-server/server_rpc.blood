@@ -199,7 +199,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 mut srv.gameplay,
                 vi,
                 ai.to_i32(),
-                wspec.melee_damage,
+                wspec.melee_damage * srv.inventories[ai].held_damage_factor(),
                 wspec.torpor_damage,
                 eff_mults,
             )

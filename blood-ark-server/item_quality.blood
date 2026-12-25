@@ -1,0 +1,112 @@
+//! Item quality as `UPrimalItem::InitNewItem` rolls it: each used stat gets a random value scaled by
+//! the item quality, their mean is the item rating, and the rating picks the colour tier.
+namespace blood_ark_server
+
+/// What one rolled item carries: `ItemQualityIndex`, `ItemRating`, `ItemStatValues`. All zero on a
+/// plain item.
+/// @derived ShooterGameServer.pdb FItemNetInfo::ItemQualityIndex, ItemRating, ItemStatValues
+@derive(Copy, Eq, Show)
+pub struct ItemRoll {
+    pub quality: u8
+    pub rating: f32
+    pub stats: [u16; 8]
+}
+
+pub const ITEM_STAT_ARMOR: u8 = 1u8
+pub const ITEM_STAT_DURABILITY: u8 = 2u8
+pub const ITEM_STAT_DAMAGE: u8 = 3u8
+pub const ITEM_STAT_HYPOTHERMAL: u8 = 5u8
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10): weight takes from the rating
+const ITEM_STAT_WEIGHT: u8 = 6u8
+const WEIGHT_RATING: f32 = 0.3f32
+pub const ITEM_STAT_HYPERTHERMAL: u8 = 7u8
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::FItemNetInfo leaves quality, rating and stats zero
+pub fn ItemRoll.none() -> ItemRoll {
+    ItemRoll { quality: 0u8, rating: 0.0f32, stats: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16] }
+}
+
+/// Whether items of `kind` roll stats at all.
+/// @derived cooked bUseItemStats with a used ItemStatInfos entry
+pub fn item_rolls_quality(kind: u16) -> bool {
+    for stat in 0u8..8u8 {
+        if cooked_item_stat(kind, stat) is .Some(_) { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb FItemStatInfo::GetItemStatModifier (0x00837db0)
+pub fn StatRule.modifier(rule: StatRule, value: u16) -> f32 {
+    let out = rule.initial * rule.mult * rule.scale * value.to_u32().to_f32() + rule.initial
+    if rule.max != 0.0f32 && rule.max < out { rule.max } else { out }
+}
+
+/// Where the game difficulty moves loot quality; `clamp` is `MaxItemDifficultyClamp`, 0 for none.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) (min(difficulty, clamp) - 1) / 2 + 1
+pub fn quality_for_difficulty(quality: f32, difficulty: f32, clamp: f32) -> f32 {
+    let d = if clamp > 0.0f32 && clamp < difficulty { clamp } else { difficulty }
+    quality * std.f32.max((d - 1.0f32) * 0.5f32 + 1.0f32, 0.0f32)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetItemQualityIndex (0x0072b4b0)
+pub fn item_quality_index(rating: f32) -> u8 {
+    let i = QUALITY_TIERS.len() - 1u64
+    while i > 0u64 && rating <= QUALITY_TIERS[i] { i -= 1u64 }
+    i.to_u8()
+}
+
+/// Rolls the stats of a new `kind` at `quality`; `min_random` is the loot entry's `MinRandomQuality`.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
+pub fn roll_item(kind: u16, quality: f32, min_random: f32, mut rng: u64) -> ItemRoll {
+    let roll = ItemRoll.none()
+    if !(quality > 0.0f32) || !item_rolls_quality(kind) { return roll }
+    let ones = cooked_unused_ones(kind)
+    let sum = 0.0f32
+    let counted = 0u32
+    for stat in 0u8..8u8 {
+        let at = stat.to_u64()
+        let .Some(rule) = cooked_item_stat(kind, stat) else {
+            if (ones & (1u8 << stat)) != 0u8 { roll.stats[at] = 1u16 }
+            continue
+        }
+        let r = crate_frand(mut rng)
+        if min_random > 0.0f32 {
+            let floor = std.f32.min(min_random, quality) / quality
+            r = r * (1.0f32 - floor) + floor
+        }
+        let value = std.f32.pow(r, rule.power) * (rule.range * quality) + rule.base
+        roll.stats[at] = std.num.min(value.to_u32(), 65535u32).to_u16()
+        if stat == ITEM_STAT_WEIGHT { sum -= r * quality * WEIGHT_RATING }
+        else {
+            sum += r * quality * rule.rating
+            counted += 1u32
+        }
+    }
+    roll.rating = if counted > 0u32 { sum / counted.to_f32() } else { 0.0f32 }
+    roll.quality = item_quality_index(roll.rating)
+    roll
+}
+
+/// How much `roll` multiplies the plain item's value of `stat`.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10)
+pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
+    let value = roll.stats[stat.to_u64()]
+    if value == 0u16 { return 1.0f32 }
+    let .Some(rule) = cooked_item_stat(kind, stat) else { return 1.0f32 }
+    let plain = rule.modifier(0u16)
+    if plain == 0.0f32 { 1.0f32 } else { rule.modifier(value) / plain }
+}
+
+/// The damage factor of the weapon or tool in hand.
+/// @derived ShooterGameServer.pdb AShooterWeapon damage scaled by UPrimalItem::GetItemStatModifier(WeaponDamagePercent)
+pub fn ActorInventory.held_damage_factor(inv: ActorInventory) -> f32 {
+    let .Some(id) = inv.equipped_item_id else { return 1.0f32 }
+    let .Some(at) = inv.find_by_id(id) else { return 1.0f32 }
+    item_stat_factor(inv.items[at].kind, inv.items[at].roll, ITEM_STAT_DAMAGE)
+}
+
+/// A new item's durability with its rolled durability stat.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem ItemDurability = GetItemStatModifier(MaxDurability)
+pub fn item_rolled_durability(kind: u16, roll: ItemRoll) -> f32 {
+    item_max_durability(kind) * item_stat_factor(kind, roll, ITEM_STAT_DURABILITY)
+}

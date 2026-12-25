@@ -36,6 +36,8 @@ pub struct InventoryItem {
     pub accessory: u16
     /// Dyes loaded on it, five bits a region (`paint.blood`).
     pub dyes: u32
+    /// Its quality and stat values; `ItemRoll.none()` on a plain item.
+    pub roll: ItemRoll
 }
 
 pub const ITEM_LONGNECK_RIFLE: u16 = 192u16

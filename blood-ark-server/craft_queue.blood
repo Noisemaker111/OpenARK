@@ -105,7 +105,7 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
 priv fn ActorInventory.finish_repair(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId, multiplier: f32) -> Option<CraftResult> {
     let .Some(slot) = inv.find_by_id(item) else { return .None }
     let kind = inv.items[slot].kind
-    let full = item_max_durability(kind)
+    let full = item_rolled_durability(kind, inv.items[slot].roll)
     let .Some(ri) = book.index_of(kind) else { return .None }
     let cost = item_repair_cost(book.recipes[ri], multiplier, inv.items[slot].durability, full)
     if !inv.has_all(cost) { return .None }

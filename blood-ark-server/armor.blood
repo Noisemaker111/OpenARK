@@ -235,7 +235,7 @@ pub fn ActorInventory.worn_armor(inv: ActorInventory, slot: Option<u8>) -> f32 {
         if !it.equipped || it.durability <= 0.0f32 { continue }
         let .Some(g) = cooked_gear(it.kind) else { continue }
         if g.slot >= 5u8 || (slot is .Some(s) && s != g.slot) { continue }
-        total += g.armor
+        total += g.armor * item_stat_factor(it.kind, it.roll, ITEM_STAT_ARMOR)
     }
     total
 }

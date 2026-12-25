@@ -2,8 +2,7 @@
 /// point, the crate rolls its cooked loot sets, rides the cooked spawn-in matinee down, waits and
 /// wears out.
 ///
-/// Missing: rolled item quality (crate items come at base quality), additional item sets, the random
-/// "no spawn" entry, random points inside a volume with no listed spawn points, dinos around cave
+/// Missing: additional item sets, the random "no spawn" entry, random points inside a volume with no listed spawn points, dinos around cave
 /// crates, event crates and `DayCycleManager::BPAllowSpawningCrate`.
 namespace blood_ark_server
 
@@ -66,6 +65,10 @@ pub struct LootEntry {
     pub force_blueprint: bool
     pub blueprint_chance: f32
     pub give_chance: f32
+    pub min_quality: f32
+    pub max_quality: f32
+    pub quality_power: f32
+    pub min_random_quality: f32
 }
 
 /// @derived cooked FSupplyCrateItemSet
@@ -92,6 +95,8 @@ pub struct CrateRules {
     pub sets_without_replacement: bool
     pub cull_squared: f32
     pub sets: Vec<LootSet>
+    pub min_quality_mult: f32
+    pub max_quality_mult: f32
 }
 
 pub struct SupplyDrops {
@@ -222,6 +227,10 @@ priv fn read_entry(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Prop
         force_blueprint: force,
         blueprint_chance: map_f32(pkg, props, "ChanceToBeBlueprintOverride", 0.0f32),
         give_chance: map_f32(pkg, props, "ChanceToActuallyGiveItem", 1.0f32),
+        min_quality: map_f32(pkg, props, "MinQuality", 0.0f32),
+        max_quality: map_f32(pkg, props, "MaxQuality", 0.0f32),
+        quality_power: map_f32(pkg, props, "QualityPower", 1.0f32),
+        min_random_quality: map_f32(pkg, props, "MinRandomQuality", 0.0f32),
     }
 }
 
@@ -284,6 +293,7 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f3
         if chain_value(listed, "ItemSets", 0i32) is .Some((c, v)) { sets = read_sets(roots, listed[c].pkg, .Some(v)) }
     }
     let descends = !chain_object(chain, "SpawnInMatinee").is_empty()
+    let above_one = chain_f32(chain, "AboveOneExtraQualityMultiplier", 0i32, 1.0f32)
     .Some(CrateRules {
         package,
         min_level: chain_int(chain, "RequiredLevelToAccess", 0i32),
@@ -296,6 +306,8 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f3
         sets_without_replacement: chain_bool(chain, "bSetsRandomWithoutReplacement", false),
         cull_squared: chain_f32(chain, "NetCullDistanceSquared", 0i32, 225_000_000.0f32),
         sets,
+        min_quality_mult: crate_quality_mult(chain_f32(chain, "MinQualityMultiplier", 0i32, 1.0f32), above_one),
+        max_quality_mult: crate_quality_mult(chain_f32(chain, "MaxQualityMultiplier", 0i32, 1.0f32), above_one),
     })
 }
 
@@ -402,6 +414,21 @@ pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInve
     srv.world_events.rng_state = rng
 }
 
+/// A crate's `MinQualityMultiplier` / `MaxQualityMultiplier`, its part above one scaled.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::GenerateCrateItems (0x009dc9c0)
+priv fn crate_quality_mult(mult: f32, above_one: f32) -> f32 {
+    if mult > 1.0f32 { (mult - 1.0f32) * above_one + 1.0f32 } else { mult }
+}
+
+/// The quality of one item out of `entry` of crate `ri`, at the game's difficulty.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) MinQuality + rand^QualityPower * range
+priv fn ArkServer.loot_quality(srv: ArkServer, ri: u64, si: u64, ei: u64, mut rng: u64) -> f32 {
+    let lo = srv.drops.rules[ri].sets[si].entries[ei].min_quality * srv.drops.rules[ri].min_quality_mult
+    let hi = srv.drops.rules[ri].sets[si].entries[ei].max_quality * srv.drops.rules[ri].max_quality_mult
+    let q = lo + std.f32.pow(crate_frand(mut rng), srv.drops.rules[ri].sets[si].entries[ei].quality_power) * (hi - lo)
+    quality_for_difficulty(q, srv.multipliers.difficulty, 0.0f32)
+}
+
 /// One chosen entry: its quantity, each unit picking among the entry's classes.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems per-unit class pick
 priv fn ArkServer.give_entry(mut srv: ArkServer, ri: u64, si: u64, ei: u64, mut inv: ActorInventory, mut rng: u64) {
@@ -426,23 +453,29 @@ priv fn ArkServer.give_entry(mut srv: ArkServer, ri: u64, si: u64, ei: u64, mut 
         }
         if crate_frand(mut rng) > srv.drops.rules[ri].sets[si].entries[ei].give_chance { continue }
         let blueprint = srv.drops.rules[ri].sets[si].entries[ei].force_blueprint || crate_frand(mut rng) < srv.drops.rules[ri].sets[si].entries[ei].blueprint_chance
+        let quality = srv.loot_quality(ri, si, ei, mut rng)
+        let roll = roll_item(kind, quality, srv.drops.rules[ri].sets[si].entries[ei].min_random_quality, mut rng)
         if blueprint {
-            inv.add_blueprint(kind)
+            inv.add_blueprint(kind, roll)
         } else {
-            let _ = inv.add_item(kind, 1u32, -1i32)
+            let (id, _, _) = inv.add_item(kind, 1u32, -1i32)
+            if roll != ItemRoll.none() && inv.find_by_id(id) is .Some(at) {
+                inv.items[at].roll = roll
+                inv.items[at].durability = item_rolled_durability(kind, roll)
+            }
         }
     }
 }
 
 /// A blueprint never stacks with the item it makes.
 /// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem bForceBlueprint
-priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16) {
+priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16, roll: ItemRoll) {
     let id = ItemNetId { item_id1: (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32), item_id2: inv.next_item_seq }
     inv.next_item_seq += 1u32
     inv.items.push(InventoryItem {
         id, kind, quantity: 1u32, slot_index: -1i32, durability: 0.0f32, equipped: false,
         is_blueprint: true, is_engram: false, allow_removal: true,
-        next_spoil: 0.0, last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32,
+        next_spoil: 0.0, last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll,
     })
 }
 

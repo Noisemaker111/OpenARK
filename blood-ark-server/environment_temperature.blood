@@ -213,7 +213,7 @@ fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sy
 
 /// Cold and heat insulation from worn armor, fortitude and the warm or cool structures around the
 /// survivor. Stock also adds the insulation stat of walls and ceilings around them, which The
-/// Island's cooked items set only on Tek pieces, none of which can be placed here yet.
+/// Island's cooked items set only on Tek pieces; that is not added here.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) item sum, InsulationRange falloff
 pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
     let cold = 0.0f32
@@ -223,8 +223,8 @@ pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
             let it = srv.inventories[ai].items[i]
             if !it.equipped || it.durability <= 0.0f32 || worn_slot(it.kind).is_none() { continue }
             let .Some(g) = cooked_gear(it.kind) else { continue }
-            cold += g.hypothermal
-            heat += g.hyperthermal
+            cold += g.hypothermal * item_stat_factor(it.kind, it.roll, ITEM_STAT_HYPOTHERMAL)
+            heat += g.hyperthermal * item_stat_factor(it.kind, it.roll, ITEM_STAT_HYPERTHERMAL)
         }
     }
     let (warm, cool) = srv.structure_insulation(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))

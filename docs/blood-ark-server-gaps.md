@@ -98,8 +98,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    `SupplyCrateSpawningVolume`s drop crates on their cooked timers, spawn points, distance and reuse
    rules; overland crates ride the cooked spawn-in matinee down (about 143 s), can be opened from
    their cooked level once landed, roll their cooked loot sets and wear out after about 10 minutes or
-   when emptied. Cave crates sit until emptied. Missing: rolled item quality (everything comes at
-   base quality and stats), additional item sets, random points inside a volume, dinos guarding cave
+   when emptied. Cave crates sit until emptied. Loot rolls quality as `UPrimalItem::InitNewItem`
+   does (`item_quality.blood`): each entry's cooked quality range times the crate's multipliers and
+   the game difficulty, a random value per cooked item stat, the rating and colour tier. The stats
+   show on the client, are saved and cross servers, and change armor, insulation, weapon and tool
+   damage and durability. Missing: a looted blueprint still crafts a plain item, crafted, harvested
+   and tamed-saddle items have no quality roll, weight and clip-size stats do nothing, and no stock
+   client has been shown a quality item. Also missing: additional item sets, random points inside a volume, dinos guarding cave
    crates, event crates, other maps, and a check that a stock client draws them (the crate
    replication layout is this server's own).
 

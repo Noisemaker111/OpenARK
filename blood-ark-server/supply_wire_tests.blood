@@ -63,5 +63,47 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     assert srv.world_events.crates[c].min_level == 10i32
     srv.world_events.crates[c].inventory.items.clear()
     assert srv.world_events.check_crate_empty_cleanup(c)
+
+    // A Level 60 crate's "with quality" sets roll stats: rating, colour tier and durability, which
+    // reach a stock client and survive a save.
+    let level60 = "/Game/PrimalEarth/Structures/SupplyCrate_Level60"
+    srv.load_crate_rules(level60.clone())
+    let rolled: Option<(u64, u64)> = for _ in 0..20 {
+        let _ = srv.spawn_cooked_crate(level60.clone(), 40.0f32, 20.0f32, 30.0f32, -1i32)
+        let k = srv.world_events.crates.len() - 1u64
+        let found: Option<(u64, u64)> = for i in 0..srv.world_events.crates[k].inventory.items.len() {
+            let it = srv.world_events.crates[k].inventory.items[i]
+            if it.roll != ItemRoll.none() && !it.is_blueprint { break .Some((k, i)) }
+        } else { .None }
+        if found is .Some(_) { break found }
+    } else { .None }
+    let .Some((k, i)) = rolled else { assert false; return }
+    let it = srv.world_events.crates[k].inventory.items[i]
+    assert it.roll.rating > 0.0f32 && it.roll.quality == item_quality_index(it.roll.rating)
+    assert std.f32.abs(it.durability - item_rolled_durability(it.kind, it.roll)) < 0.01f32 && it.durability >= item_max_durability(it.kind)
+
+    let spm = PackageMapClient.new()
+    spm.use_stock_item_net_info = true
+    let cpm = PackageMapClient.new()
+    cpm.use_stock_item_net_info = true
+    let w = BitWriter.new()
+    let wire = srv.world_events.crates[k].inventory.to_stock_item_net_info_prop(i, srv.item_guids)
+    write_prop_value(mut w, .Struct { kind: .ItemNetInfo }, wire, mut spm, NetGuidCache.new()) catch { NetError { .. } => { assert false; return } }
+    let r = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let seen = StockItemNetInfo.read_from(mut r, w.buf.view_of(), cpm, true, -1.0f32) catch { NetError { .. } => { assert false; return } }
+    assert r.at_end() && seen.item_stat_values == it.roll.stats && seen.item_quality_index == it.roll.quality && seen.item_rating == it.roll.rating
+
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_loot_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let path = "${tmp.path()}/loot.ark"
+    srv.attach_world_save(path, .Some(build_synthetic_save(1u64)), 0u64)
+    let _ = srv.checkpoint_world_atomic() catch { std.sys.IoError { .. } => { assert false; return } }
+    let back = ArkServer.new("Supply reload", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
+    let _ = back.load_world_from_save_file(path, 0u64, 0u64) catch { SaveError { .. } => { assert false; return } }
+    let kept = for c in 0..back.world_events.crates.len() {
+        let found = back.world_events.crates[c].inventory.find_by_id(it.id)
+        if found is .Some(at) && back.world_events.crates[c].inventory.items[at].roll == it.roll { break true }
+    } else { false }
+    assert kept
     }
 }

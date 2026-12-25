@@ -382,6 +382,24 @@ pub fn create_empty_ark_save(map_name: str) -> ArkSave {
     }
 }
 
+/// @derived ShooterGameServer.pdb UPrimalItem save properties ItemQualityIndex, ItemRating, ItemStatValues[8]
+priv fn ws_set_item_roll(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, roll: ItemRoll) {
+    if roll == ItemRoll.none() { return }
+    ws_set_u16(mut save, mut idx, obj_idx, "ItemQualityIndex", 0i32, roll.quality.to_u16())
+    ws_set_f32(mut save, mut idx, obj_idx, "ItemRating", 0i32, roll.rating)
+    for i in 0..8u64 { ws_set_u16(mut save, mut idx, obj_idx, "ItemStatValues", i.to_u32().to_i32(), roll.stats[i]) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem save properties ItemQualityIndex, ItemRating, ItemStatValues[8]
+priv fn ws_read_item_roll(save: ArkSave, obj: SaveObject) -> ItemRoll {
+    let roll = ItemRoll.none()
+    let .Some(quality) = ws_read_u64(save, obj, "ItemQualityIndex", 0i32) else { return roll }
+    roll.quality = quality.to_u8()
+    roll.rating = ws_read_f32(save, obj, "ItemRating", 0i32) ?? 0.0f32
+    for i in 0..8u64 { roll.stats[i] = (ws_read_u64(save, obj, "ItemStatValues", i.to_u32().to_i32()) ?? 0u64).to_u16() }
+    roll
+}
+
 /// Finds an existing `is_item == 1` `SaveObject` owned by `owner_obj_idx` with matching `(id1, id2)`,
 /// or appends a new `SaveObject` at the end of `save.objects` without shifting any existing index.
 fn upsert_item_save_object(
@@ -402,6 +420,8 @@ fn upsert_item_save_object(
             ws_set_u32(mut save, mut idx, oi, "BloodItemSkin", 0i32, it.skin.to_u32())
             ws_set_u32(mut save, mut idx, oi, "BloodItemAccessory", 0i32, it.accessory.to_u32())
             ws_set_u32(mut save, mut idx, oi, "BloodItemDyes", 0i32, it.dyes)
+            ws_set_bool(mut save, mut idx, oi, "bIsBlueprint", 0i32, it.is_blueprint)
+            ws_set_item_roll(mut save, mut idx, oi, it.roll)
             ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
@@ -439,6 +459,8 @@ fn upsert_item_save_object(
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemSkin", 0i32, it.skin.to_u32())
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemAccessory", 0i32, it.accessory.to_u32())
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemDyes", 0i32, it.dyes)
+    ws_set_bool(mut save, mut idx, new_idx, "bIsBlueprint", 0i32, it.is_blueprint)
+    ws_set_item_roll(mut save, mut idx, new_idx, it.roll)
     ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
@@ -1206,7 +1228,7 @@ fn hydrate_inventory_from_save_object(
             slot_index: slot,
             durability: dur,
             equipped: eq,
-            is_blueprint: false,
+            is_blueprint: ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false,
             is_engram: false,
             allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
             next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
@@ -1218,6 +1240,7 @@ fn hydrate_inventory_from_save_object(
             skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
             accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
             dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
+            roll: ws_read_item_roll(save, item_obj),
         })
         if eq {
             inv.equipped_item_id = .Some(iid)
