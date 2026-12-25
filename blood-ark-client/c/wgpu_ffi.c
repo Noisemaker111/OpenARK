@@ -306,9 +306,9 @@ int32_t wgpu_ffi_release(uint64_t h);
         size_t o = i * 32u;
         be[i].binding = wf_u32(entries, o);
         uint32_t kind = wf_u32(entries, o + 4u); uint64_t h = wf_u64(entries, o + 8u);
-        if (kind == 1u) { be[i].buffer = (WGPUBuffer)wf_get_h(h, WF_H_BUF); be[i].offset = wf_u64(entries, o + 16u); be[i].size = wf_u64(entries, o + 24u); }
-        else if (kind == 2u) be[i].sampler = (WGPUSampler)wf_get_h(h, WF_H_SAMP);
-        else if (kind == 3u) be[i].textureView = (WGPUTextureView)wf_get_h(h, WF_H_VIEW);
+        if (kind == 1u) { be[i].buffer = (WGPUBuffer)wf_get_h(h, WF_H_BUF); if (!be[i].buffer) return 0u; be[i].offset = wf_u64(entries, o + 16u); be[i].size = wf_u64(entries, o + 24u); }
+        else if (kind == 2u) { be[i].sampler = (WGPUSampler)wf_get_h(h, WF_H_SAMP); if (!be[i].sampler) return 0u; }
+        else if (kind == 3u) { be[i].textureView = (WGPUTextureView)wf_get_h(h, WF_H_VIEW); if (!be[i].textureView) return 0u; }
     }
     WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT; d.layout = bgl; d.entryCount = cnt; d.entries = be;
     return wf_alloc_h(g_wf_api.wgpuDeviceCreateBindGroup(g_wf_dev, &d), WF_H_BG);

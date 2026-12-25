@@ -193,6 +193,7 @@ pub struct GpuRenderer {
     pub fx_inst0: Vec<f32>
     pub scratch_uf: Vec<f32>
     pub scratch_vis: Vec<u8>
+    pub scratch_rp: std.bytes.Bytes
 }
 
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
@@ -260,6 +261,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         fx_inst0: Vec.filled(MAX_GPU_MESH_SLOTS * 12u64, 0.0f32),
         scratch_uf: Vec.filled(96u64, 0.0f32),
         scratch_vis: Vec.filled(MAX_GPU_MESH_SLOTS, 0u8),
+        scratch_rp: std.bytes.Bytes.with_capacity(256u64),
     }
 }
 

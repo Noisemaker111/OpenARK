@@ -539,6 +539,12 @@ priv fn run_live_slice_session(
                     cur_ue_x = sess.player_status.spawn_ue_x
                     cur_ue_y = sess.player_status.spawn_ue_y
                     cur_ue_z = sess.player_status.spawn_ue_z
+                    let sdx = camp_ue_x - cur_ue_x; let sdy = camp_ue_y - cur_ue_y
+                    if sdx * sdx + sdy * sdy > 25_000_000.0f32 {
+                        camp_ue_x = cur_ue_x + dx * 355.0f32 + lx * 145.0f32
+                        camp_ue_y = cur_ue_y + dz * 355.0f32 + lz * 145.0f32
+                        camp_ue_z = cur_ue_z - 88.0f32
+                    }
                 }
                 let _ = sess.send_server_move_rpc(move_ts, dx * 300.0f32, dz * 300.0f32, 0.0f32, cur_ue_x + dx * 45.0f32, cur_ue_y + dz * 45.0f32, cur_ue_z, 0u8, cfg.yaw_deg, cfg.pitch_deg, 1u8)
                 cur_ue_x += dx * 45.0f32; cur_ue_y += dz * 45.0f32; move_ts += 0.10f32
@@ -556,10 +562,14 @@ priv fn run_live_slice_session(
                     }
                 }
             }
-            let has_fuel = for ii in 0..sess.rpc_events.inventory_items.len() {
+            let wood_qty = 0u32; let thatch_qty = 0u32
+            for ii in 0..sess.rpc_events.inventory_items.len() {
                 let it = sess.rpc_events.inventory_items[ii]
-                if (contains_nocase(it.class_name, "thatch") || contains_nocase(it.class_name, "wood")) && it.quantity > 0u32 { break true }
-            } else { false }
+                if contains_nocase(it.class_name, "wood") { wood_qty += it.quantity }
+                else if contains_nocase(it.class_name, "thatch") { thatch_qty += it.quantity }
+            }
+            // Stock ARK: 1 Wood = 30s burn, 1 Thatch = 7.5s burn; 1 Raw Meat takes 20s to cook.
+            let has_fuel = wood_qty >= 1u32 || thatch_qty >= 4u32
             let need_more_harvest = if cfg.combat_cook { !has_fuel && harvests_sent < 8u32 } else { harvests_sent < 3u32 }
             if sent_move && need_more_harvest && now_ns >= next_harvest_ns {
                 if cfg.combat_cook && harvests_sent >= 1u32 {
