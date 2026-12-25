@@ -1086,134 +1086,136 @@ pub fn cooked_item_stat(kind: u16, stat: u8) -> Option<StatRule> {
 /// The stats a fresh item of `kind` stores as one although it does not use them.
 /// @derived ShooterGameServer.pdb FItemStatInfo::GetRandomValue (0x00837f10) unused percent stats
 pub fn cooked_unused_ones(kind: u16) -> u8 {
-    if kind == 12u16 { return 81u8 }
-    if kind == 13u16 { return 81u8 }
-    if kind == 14u16 { return 81u8 }
-    if kind == 16u16 { return 81u8 }
-    if kind == 36u16 { return 89u8 }
-    if kind == 37u16 { return 89u8 }
-    if kind == 38u16 { return 89u8 }
-    if kind == 39u16 { return 89u8 }
-    if kind == 40u16 { return 89u8 }
-    if kind == 41u16 { return 89u8 }
-    if kind == 42u16 { return 89u8 }
-    if kind == 53u16 { return 65u8 }
-    if kind == 54u16 { return 73u8 }
-    if kind == 55u16 { return 73u8 }
-    if kind == 67u16 { return 81u8 }
-    if kind == 197u16 { return 89u8 }
-    if kind == 198u16 { return 89u8 }
-    if kind == 199u16 { return 89u8 }
-    if kind == 200u16 { return 89u8 }
-    if kind == 201u16 { return 89u8 }
-    if kind == 204u16 { return 89u8 }
-    if kind == 205u16 { return 89u8 }
-    if kind == 206u16 { return 89u8 }
-    if kind == 207u16 { return 89u8 }
-    if kind == 208u16 { return 89u8 }
-    if kind == 213u16 { return 65u8 }
-    if kind == 214u16 { return 81u8 }
-    if kind == 216u16 { return 81u8 }
-    if kind == 218u16 { return 81u8 }
-    if kind == 219u16 { return 73u8 }
-    if kind == 220u16 { return 73u8 }
-    if kind == 221u16 { return 73u8 }
-    if kind == 222u16 { return 73u8 }
-    if kind == 223u16 { return 73u8 }
-    if kind == 224u16 { return 81u8 }
-    if kind == 226u16 { return 81u8 }
-    if kind == 227u16 { return 65u8 }
-    if kind == 228u16 { return 89u8 }
-    if kind == 229u16 { return 89u8 }
-    if kind == 230u16 { return 89u8 }
-    if kind == 231u16 { return 89u8 }
-    if kind == 232u16 { return 89u8 }
-    if kind == 233u16 { return 89u8 }
-    if kind == 234u16 { return 89u8 }
-    if kind == 235u16 { return 89u8 }
-    if kind == 236u16 { return 89u8 }
-    if kind == 237u16 { return 89u8 }
-    if kind == 238u16 { return 89u8 }
-    if kind == 239u16 { return 89u8 }
-    if kind == 240u16 { return 89u8 }
-    if kind == 241u16 { return 89u8 }
-    if kind == 242u16 { return 89u8 }
-    if kind == 243u16 { return 89u8 }
-    if kind == 244u16 { return 89u8 }
-    if kind == 245u16 { return 89u8 }
-    if kind == 246u16 { return 89u8 }
-    if kind == 247u16 { return 89u8 }
-    if kind == 248u16 { return 89u8 }
-    if kind == 249u16 { return 89u8 }
-    if kind == 250u16 { return 89u8 }
-    if kind == 251u16 { return 89u8 }
-    if kind == 252u16 { return 89u8 }
-    if kind == 253u16 { return 89u8 }
-    if kind == 254u16 { return 89u8 }
-    if kind == 255u16 { return 89u8 }
-    if kind == 256u16 { return 89u8 }
-    if kind == 257u16 { return 89u8 }
-    if kind == 258u16 { return 89u8 }
-    if kind == 259u16 { return 89u8 }
-    if kind == 260u16 { return 89u8 }
-    if kind == 261u16 { return 89u8 }
-    if kind == 262u16 { return 89u8 }
-    if kind == 263u16 { return 73u8 }
-    if kind == 264u16 { return 73u8 }
-    if kind == 265u16 { return 73u8 }
-    if kind == 266u16 { return 73u8 }
-    if kind == 267u16 { return 81u8 }
-    if kind == 268u16 { return 81u8 }
-    if kind == 269u16 { return 81u8 }
-    if kind == 270u16 { return 65u8 }
-    if kind == 271u16 { return 65u8 }
-    if kind == 272u16 { return 81u8 }
-    if kind == 273u16 { return 65u8 }
-    if kind == 275u16 { return 65u8 }
-    if kind == 276u16 { return 81u8 }
-    if kind == 288u16 { return 89u8 }
-    if kind == 289u16 { return 89u8 }
-    if kind == 290u16 { return 89u8 }
-    if kind == 291u16 { return 89u8 }
-    if kind == 292u16 { return 89u8 }
-    if kind == 343u16 { return 89u8 }
-    if kind == 344u16 { return 89u8 }
-    if kind == 345u16 { return 89u8 }
-    if kind == 346u16 { return 89u8 }
-    if kind == 347u16 { return 89u8 }
-    if kind == 348u16 { return 89u8 }
-    if kind == 349u16 { return 89u8 }
-    if kind == 350u16 { return 89u8 }
-    if kind == 351u16 { return 89u8 }
-    if kind == 352u16 { return 89u8 }
-    if kind == 353u16 { return 89u8 }
-    if kind == 354u16 { return 89u8 }
-    if kind == 409u16 { return 81u8 }
-    if kind == 410u16 { return 81u8 }
-    if kind == 411u16 { return 81u8 }
-    if kind == 413u16 { return 81u8 }
-    if kind == 414u16 { return 81u8 }
-    if kind == 415u16 { return 81u8 }
-    if kind == 416u16 { return 81u8 }
-    if kind == 452u16 { return 65u8 }
-    if kind == 453u16 { return 65u8 }
-    if kind == 462u16 { return 81u8 }
-    if kind == 463u16 { return 65u8 }
-    if kind == 464u16 { return 81u8 }
-    if kind == 465u16 { return 81u8 }
-    if kind == 468u16 { return 65u8 }
-    if kind == 469u16 { return 65u8 }
-    if kind == 473u16 { return 81u8 }
-    if kind == 474u16 { return 81u8 }
-    if kind == 477u16 { return 89u8 }
-    if kind == 483u16 { return 81u8 }
-    if kind == 489u16 { return 81u8 }
-    if kind == 924u16 { return 73u8 }
-    if kind == 1053u16 { return 89u8 }
-    if kind == 1064u16 { return 65u8 }
-    if kind == 1069u16 { return 81u8 }
-    if kind == 1072u16 { return 73u8 }
-    if kind == 1234u16 { return 89u8 }
-    if kind == 1293u16 { return 89u8 }
-    0u8
+    match kind {
+        12u16 => 81u8,
+        13u16 => 81u8,
+        14u16 => 81u8,
+        16u16 => 81u8,
+        36u16 => 89u8,
+        37u16 => 89u8,
+        38u16 => 89u8,
+        39u16 => 89u8,
+        40u16 => 89u8,
+        41u16 => 89u8,
+        42u16 => 89u8,
+        53u16 => 65u8,
+        54u16 => 73u8,
+        55u16 => 73u8,
+        67u16 => 81u8,
+        197u16 => 89u8,
+        198u16 => 89u8,
+        199u16 => 89u8,
+        200u16 => 89u8,
+        201u16 => 89u8,
+        204u16 => 89u8,
+        205u16 => 89u8,
+        206u16 => 89u8,
+        207u16 => 89u8,
+        208u16 => 89u8,
+        213u16 => 65u8,
+        214u16 => 81u8,
+        216u16 => 81u8,
+        218u16 => 81u8,
+        219u16 => 73u8,
+        220u16 => 73u8,
+        221u16 => 73u8,
+        222u16 => 73u8,
+        223u16 => 73u8,
+        224u16 => 81u8,
+        226u16 => 81u8,
+        227u16 => 65u8,
+        228u16 => 89u8,
+        229u16 => 89u8,
+        230u16 => 89u8,
+        231u16 => 89u8,
+        232u16 => 89u8,
+        233u16 => 89u8,
+        234u16 => 89u8,
+        235u16 => 89u8,
+        236u16 => 89u8,
+        237u16 => 89u8,
+        238u16 => 89u8,
+        239u16 => 89u8,
+        240u16 => 89u8,
+        241u16 => 89u8,
+        242u16 => 89u8,
+        243u16 => 89u8,
+        244u16 => 89u8,
+        245u16 => 89u8,
+        246u16 => 89u8,
+        247u16 => 89u8,
+        248u16 => 89u8,
+        249u16 => 89u8,
+        250u16 => 89u8,
+        251u16 => 89u8,
+        252u16 => 89u8,
+        253u16 => 89u8,
+        254u16 => 89u8,
+        255u16 => 89u8,
+        256u16 => 89u8,
+        257u16 => 89u8,
+        258u16 => 89u8,
+        259u16 => 89u8,
+        260u16 => 89u8,
+        261u16 => 89u8,
+        262u16 => 89u8,
+        263u16 => 73u8,
+        264u16 => 73u8,
+        265u16 => 73u8,
+        266u16 => 73u8,
+        267u16 => 81u8,
+        268u16 => 81u8,
+        269u16 => 81u8,
+        270u16 => 65u8,
+        271u16 => 65u8,
+        272u16 => 81u8,
+        273u16 => 65u8,
+        275u16 => 65u8,
+        276u16 => 81u8,
+        288u16 => 89u8,
+        289u16 => 89u8,
+        290u16 => 89u8,
+        291u16 => 89u8,
+        292u16 => 89u8,
+        343u16 => 89u8,
+        344u16 => 89u8,
+        345u16 => 89u8,
+        346u16 => 89u8,
+        347u16 => 89u8,
+        348u16 => 89u8,
+        349u16 => 89u8,
+        350u16 => 89u8,
+        351u16 => 89u8,
+        352u16 => 89u8,
+        353u16 => 89u8,
+        354u16 => 89u8,
+        409u16 => 81u8,
+        410u16 => 81u8,
+        411u16 => 81u8,
+        413u16 => 81u8,
+        414u16 => 81u8,
+        415u16 => 81u8,
+        416u16 => 81u8,
+        452u16 => 65u8,
+        453u16 => 65u8,
+        462u16 => 81u8,
+        463u16 => 65u8,
+        464u16 => 81u8,
+        465u16 => 81u8,
+        468u16 => 65u8,
+        469u16 => 65u8,
+        473u16 => 81u8,
+        474u16 => 81u8,
+        477u16 => 89u8,
+        483u16 => 81u8,
+        489u16 => 81u8,
+        924u16 => 73u8,
+        1053u16 => 89u8,
+        1064u16 => 65u8,
+        1069u16 => 81u8,
+        1072u16 => 73u8,
+        1234u16 => 89u8,
+        1293u16 => 89u8,
+        _ => 0u8,
+    }
 }
