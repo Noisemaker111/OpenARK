@@ -12,6 +12,8 @@ pub struct ActorMetadata {
     pub steam_id: u64
     /// A creature's `ColorSetIndices`, a byte a region (`paint.blood`).
     pub colors: u64
+    /// Its parents' lines (`ancestry.blood`).
+    pub family: Family
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -24,6 +26,7 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         tribe_name: "",
         steam_id: 0u64,
         colors: 0u64,
+        family: Family.none(),
     }
 }
 
@@ -37,5 +40,6 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         tribe_name: tribe_name.clone(),
         steam_id,
         colors: 0u64,
+        family: Family.none(),
     }
 }

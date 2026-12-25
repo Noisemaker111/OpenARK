@@ -608,6 +608,7 @@ pub fn sync_live_world_into_save_indexed(
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
             }
             save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
+            save_family(mut save, mut idx, obj_idx, metadata[i].family)
         }
 
         // Persist actor inventory items as real `is_item = 1` SaveObjects linked by `InventoryItems`
@@ -763,6 +764,8 @@ pub fn sync_world_events_into_save_indexed(
         ws_set_f32(mut save, mut idx, obj_idx, "MinTempC", 0i32, e.min_temp_c)
         ws_set_f32(mut save, mut idx, obj_idx, "MaxTempC", 0i32, e.max_temp_c)
         ws_set_u32(mut save, mut idx, obj_idx, "MotherDinoID1", 0i32, e.mother_dino_id1)
+        save_family(mut save, mut idx, obj_idx, e.family)
+        save_dino_colors(mut save, mut idx, obj_idx, e.colors)
         ws_set_u32(mut save, mut idx, obj_idx, "FatherDinoID1", 0i32, e.father_dino_id1)
         ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, e.owner_tribe_id)
         ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, e.owner_steam_id)
@@ -874,6 +877,8 @@ pub fn hydrate_world_events_from_save(
                 inherited: inh,
                 mother_dino_id1: (ws_read_u64(save, obj, "MotherDinoID1", 0i32) ?? 0u64).to_u32(),
                 father_dino_id1: (ws_read_u64(save, obj, "FatherDinoID1", 0i32) ?? 0u64).to_u32(),
+                family: read_family(save, obj),
+                colors: read_dino_colors(save, obj),
                 owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
                 owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
                 owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
@@ -1414,6 +1419,7 @@ pub fn hydrate_full_world_from_save(
             tribe_name: move tribe_str,
             steam_id,
             colors: read_dino_colors(save, obj),
+            family: read_family(save, obj),
         })
 
         if is_player_obj {

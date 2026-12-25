@@ -50,6 +50,32 @@ priv fn brood_pushes(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, m
     seen
 }
 
+/// The arguments of the ancestors reply waiting on the wire.
+priv fn brood_ancestors(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<RepPropValue> needs { std.sys.Net } {
+    let nc = build_player_controller_net_cache()
+    add_ancestry_rpcs(mut nc)
+    let layout = build_player_controller_layout()
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, nc, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientReceiveDinoAncestors" { return rpc.args.clone() }
+            }
+        }
+    }
+    Vec.new<RepPropValue>()
+}
+
 /// A tamed adult of `species` beside `at`, owned by the survivor's tribe.
 priv fn brood_tame(mut srv: ArkServer, species: u16, at: Vec3, female: u8, team: i32) -> u64 {
     let i = srv.spawn_wild_dino(species, at, -200.0f32, 20i32, 0.0f32)
@@ -116,6 +142,8 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
             brood_drain(cfd, game, mut conn)?
         }
         srv.world_events.mating_duration_secs = .Some(1.0f32)
+        srv.metadata[hen].colors = with_color(0u64, 0i32, 7u8)
+        srv.metadata[cock].colors = with_color(0u64, 0i32, 9u8)
         for k in 0..srv.peers[0].dino_actor_indices.len() {
             let d = srv.peers[0].dino_actor_indices[k]
             if d != hen && d != cock { continue }
@@ -156,6 +184,29 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         let chick = srv.actors.len() - 1u64
         assert srv.gameplay.is_baby[chick] == 1u8 && srv.gameplay.is_tamed[chick] == 1u8 && srv.gameplay.species_id[chick] == argent
         assert std.f32.abs(srv.actors.health[chick] - 0.1f32 * srv.actors.max_health[chick]) < 1.0f32
+        // The chick takes a parent's colour and remembers both, and the ancestors screen shows them.
+        let shade = color_at(srv.metadata[chick].colors, 0i32)
+        assert shade == 7u8 || shade == 9u8
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        srv.replicate_tick(gfd)
+        brood_drain(cfd, game, mut conn)?
+        let young = NetworkGuid.invalid()
+        for k in 0..srv.peers[0].dino_actor_indices.len() {
+            if srv.peers[0].dino_actor_indices[k] == chick { young = srv.peers[0].dino_guids[k] }
+        }
+        let asking = build_player_controller_net_cache()
+        add_ancestry_rpcs(mut asking)
+        let wanted = Vec.new<RepPropValue>()
+        wanted.push(.Object { v: young })
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, asking, pc, "ServerRequestDinoAncestors", wanted, mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        srv.replicate_tick(gfd)
+        let told = brood_ancestors(cfd, mut conn, pc, mut pm, mut cache)
+        assert told.len() == 5u64
+        assert told[1] is .Array { items: rows } && rows.len() == 1u64 && rows[0] is .Struct { fields } && fields[4] is .UInt32 { v: dam_id } && dam_id == srv.gameplay.dino_id1[hen]
+        assert told[2] is .Array { items: sires } && sires.len() == 1u64 && sires[0] is .Struct { fields: his } && his[1] is .UInt32 { v: sire_id } && sire_id == srv.gameplay.dino_id1[cock]
         // Hungry and unfed it starves; meat in its inventory is eaten.
         srv.gameplay.food[chick] = 0.0f32
         let weak = srv.actors.health[chick]
@@ -220,6 +271,10 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
             if back.gameplay.is_baby[i] != 0u8 { chicks += 1u64 }
         }
         assert chicks == 1u64
+        let remembered: bool = for i in 0..back.actors.len() {
+            if back.gameplay.is_baby[i] != 0u8 { break back.metadata[i].family == srv.metadata[chick].family && back.metadata[i].colors == srv.metadata[chick].colors }
+        } else { false }
+        assert remembered
         let kept: bool = for i in 0..back.actors.len() {
             if back.gameplay.tame_flags[i] == (chosen | TAME_DISABLE_HARVESTING) && back.gameplay.follow_level[i] == 1u8 && back.gameplay.targeting_range[i] == 3u8 { break true }
         } else { false }
@@ -229,6 +284,7 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         brood_run(mut back, 2u64)
         assert back.actors.len() == rows + 1u64 && back.gameplay.is_baby[rows] == 1u8
         assert back.metadata[rows].class_name == "Direwolf_Character_BP_C"
+        assert back.metadata[rows].family.mothers.len() == 1u64 && back.metadata[rows].family.mothers[0].female_id1 == srv.gameplay.dino_id1[dam]
         true
     } catch {
         std.sys.IoError { .. } => false

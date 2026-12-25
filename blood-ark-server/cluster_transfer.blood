@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 6u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 7u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -177,6 +177,8 @@ pub struct DinoTransferRecord {
     pub mating_enabled: u8
     /// `ColorSetIndices`, a byte a region (version 6).
     pub colors: u64
+    /// `DinoAncestors` and `DinoAncestorsMale` (version 7).
+    pub family: Family
 }
 
 @derive(Eq, Show)
@@ -206,7 +208,7 @@ priv fn cluster_fnv64(data: [u8]) -> u64 {
     h
 }
 
-priv fn push_len_str(mut b: std.bytes.Bytes, s: str) {
+fn push_len_str(mut b: std.bytes.Bytes, s: str) {
     let sb = std.bytes.of_str(s)
     b.push_u32_le(sb.len().to_u32())
     b.push_bytes(sb.view_of())
@@ -238,7 +240,7 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
     }
 }
 
-priv fn read_u8_at(raw: [u8], mut pos: u64) -> u8 fails { ClusterError } {
+fn read_u8_at(raw: [u8], mut pos: u64) -> u8 fails { ClusterError } {
     if pos + 1u64 > raw.len() { fail cerr("truncated u8") }
     let v = raw[pos]
     pos += 1u64
@@ -252,7 +254,7 @@ priv fn read_u16_at(raw: [u8], mut pos: u64) -> u16 fails { ClusterError } {
     v
 }
 
-priv fn read_u32_at(raw: [u8], mut pos: u64) -> u32 fails { ClusterError } {
+fn read_u32_at(raw: [u8], mut pos: u64) -> u32 fails { ClusterError } {
     if pos + 4u64 > raw.len() { fail cerr("truncated u32") }
     let v = std.bytes.load_u32_le(raw, pos)
     pos += 4u64
@@ -271,7 +273,7 @@ priv fn read_f32_at(raw: [u8], mut pos: u64) -> f32 fails { ClusterError } {
     std.f32.from_bits(bits)
 }
 
-priv fn read_len_str_at(raw: [u8], mut pos: u64) -> str fails { ClusterError } {
+fn read_len_str_at(raw: [u8], mut pos: u64) -> str fails { ClusterError } {
     let n = read_u32_at(raw, mut pos)?.to_u64()
     if n > 65536u64 || pos + n > raw.len() { fail cerr("invalid string length") }
     let slice = copy_slice_to_vec(raw, pos, n)
@@ -502,6 +504,7 @@ pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
     push_transferred_items(mut b, rec.items)
     for v in [rec.tame_flags, rec.targeting_range, rec.follow_level, rec.passive_flee, rec.mating_enabled] { b.push_byte(v) }
     b.push_u64_le(rec.colors)
+    push_family(mut b, rec.family)
     wrap_with_checksum(CLUSTER_RECORD_DINO, b.view_of())
 }
 
@@ -546,8 +549,10 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
         for k in 0..5u64 { menu[k] = read_u8_at(raw, mut pos)? }
     }
     let colors = if std.bytes.load_u16_le(raw, 4u64) >= 6u16 { read_u64_at(raw, mut pos)? } else { 0u64 }
+    let family = if std.bytes.load_u16_le(raw, 4u64) >= 7u16 { read_family_at(raw, mut pos)? } else { Family.none() }
     DinoTransferRecord {
         colors,
+        family: move family,
         tame_flags: menu[0],
         targeting_range: menu[1],
         follow_level: menu[2],

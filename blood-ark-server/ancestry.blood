@@ -1,0 +1,248 @@
+/// A creature's family: what mating records, the ancestors screen asks for, and saves, eggs and
+/// cluster transfers keep. A baby also takes each colour region from one parent.
+namespace blood_ark_server
+
+/// One mating, as `FDinoAncestorsEntry` holds it.
+@derive(Eq, Show)
+pub struct AncestorEntry {
+    pub male_name: str
+    pub male_id1: u32
+    pub male_id2: u32
+    pub female_name: str
+    pub female_id1: u32
+    pub female_id2: u32
+}
+
+/// `DinoAncestors` (the mother's line) and `DinoAncestorsMale` (the father's), oldest first.
+@derive(Eq, Show)
+pub struct Family {
+    pub mothers: Vec<AncestorEntry>
+    pub fathers: Vec<AncestorEntry>
+}
+
+/// How many matings one line keeps before the oldest drops off.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMate DinoAncestors, DinoAncestorsMale
+pub const MAX_ANCESTORS: u64 = 16u64
+
+/// Seconds between two answered ancestor requests of one player.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDinoAncestors_Implementation (0x00eb9a30)
+const ANCESTOR_ASK_SECS: f64 = 0.75
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter empty DinoAncestors
+pub fn Family.none() -> Family {
+    Family { mothers: Vec.new<AncestorEntry>(), fathers: Vec.new<AncestorEntry>() }
+}
+
+/// @derived ShooterGameServer.pdb FDinoAncestorsEntry copy
+priv fn AncestorEntry.duplicate(e: AncestorEntry) -> AncestorEntry {
+    AncestorEntry {
+        male_name: e.male_name.clone(), male_id1: e.male_id1, male_id2: e.male_id2,
+        female_name: e.female_name.clone(), female_id1: e.female_id1, female_id2: e.female_id2,
+    }
+}
+
+/// `line` with `latest` on the end.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMate TArray::Add on the parent's line
+priv fn extended(line: Vec<AncestorEntry>, latest: AncestorEntry) -> Vec<AncestorEntry> {
+    let out = Vec.new<AncestorEntry>()
+    let first = if line.len() >= MAX_ANCESTORS { line.len() - MAX_ANCESTORS + 1u64 } else { 0u64 }
+    for i in first..line.len() { out.push(line[i].duplicate()) }
+    out.push(latest.duplicate())
+    out
+}
+
+/// @derived ShooterGameServer.pdb UObject::CopyPropertiesFrom TArray<FDinoAncestorsEntry>
+pub fn Family.duplicate(f: Family) -> Family {
+    let mothers = Vec.new<AncestorEntry>()
+    let fathers = Vec.new<AncestorEntry>()
+    for i in 0..f.mothers.len() { mothers.push(f.mothers[i].duplicate()) }
+    for i in 0..f.fathers.len() { fathers.push(f.fathers[i].duplicate()) }
+    Family { mothers: move mothers, fathers: move fathers }
+}
+
+/// The name a parent is remembered by: its tamed name, else its class.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMate FDinoAncestorsEntry MaleName, FemaleName
+priv fn ArkServer.ancestor_name(srv: ArkServer, i: u64) -> str {
+    if i >= srv.metadata.len() { return "" }
+    if srv.metadata[i].tamed_name.is_empty() { srv.metadata[i].class_name.clone() } else { srv.metadata[i].tamed_name.clone() }
+}
+
+/// The baby of dinos `f` (female) and `m`: both lines gain this mating, and each colour region comes
+/// from one parent, picked by a bit of `roll`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMate DinoAncestors, DinoAncestorsMale, ColorSetIndices
+fn ArkServer.offspring(srv: ArkServer, f: u64, m: u64, roll: u64) -> (Family, u64) {
+    let latest = AncestorEntry {
+        male_name: srv.ancestor_name(m), male_id1: srv.gameplay.dino_id1[m], male_id2: srv.gameplay.dino_id2[m],
+        female_name: srv.ancestor_name(f), female_id1: srv.gameplay.dino_id1[f], female_id2: srv.gameplay.dino_id2[f],
+    }
+    let hers = if f < srv.metadata.len() { srv.metadata[f].family.duplicate() } else { Family.none() }
+    let his = if m < srv.metadata.len() { srv.metadata[m].family.duplicate() } else { Family.none() }
+    let colors = 0u64
+    for part in 0..PAINT_REGIONS {
+        let from = if ((roll >> (part.to_u32() + 17u32)) & 1u64) == 0u64 { f } else { m }
+        if from < srv.metadata.len() { colors = with_color(colors, part, color_at(srv.metadata[from].colors, part)) }
+    }
+    (Family { mothers: extended(hers.mothers, latest), fathers: extended(his.fathers, latest) }, colors)
+}
+
+/// @derived ShooterGameServer.pdb FDinoAncestorsEntry MaleName, MaleDinoID1, MaleDinoID2, FemaleName, FemaleDinoID1, FemaleDinoID2
+priv fn ancestor_rows(line: Vec<AncestorEntry>) -> RepPropValue {
+    let rows = Vec.new<RepPropValue>()
+    for i in 0..line.len() {
+        let row = Vec.new<RepPropValue>()
+        row.push(.Str { v: line[i].male_name.clone() })
+        row.push(.UInt32 { v: line[i].male_id1 })
+        row.push(.UInt32 { v: line[i].male_id2 })
+        row.push(.Str { v: line[i].female_name.clone() })
+        row.push(.UInt32 { v: line[i].female_id1 })
+        row.push(.UInt32 { v: line[i].female_id2 })
+        rows.push(.Struct { fields: move row })
+    }
+    .Array { items: move rows }
+}
+
+/// Answers the ancestors screen; false for any other call. A creature of another team answers only
+/// while it is knocked out.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDinoAncestors_Implementation (0x00eb9a30) TargetingTeam, IsConscious, ClientReceiveDinoAncestors
+pub fn ArkServer.handle_ancestry_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    if rpc.function_name != "ServerRequestDinoAncestors" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if rpc.args.is_empty() || ai >= srv.gameplay.len() { return true }
+    let .Object { v: asked } = rpc.args[0] else { return true }
+    let now = srv.last_now_ms.to_f64() / 1000.0
+    if now - (srv.ancestors_asked.get(pi) ?? -1000.0) < ANCESTOR_ASK_SECS { return true }
+    srv.ancestors_asked.insert(pi, now)
+    let .Some(di) = srv.find_dino_actor_by_guid(pi, asked) else { return true }
+    if di >= srv.metadata.len() || (srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[ai] && srv.gameplay.unconscious[di] == 0u8) { return true }
+    let args: Vec<RepPropValue> = [
+        .Object { v: asked },
+        ancestor_rows(srv.metadata[di].family.mothers),
+        ancestor_rows(srv.metadata[di].family.fathers),
+        .Int32 { v: 0i32 },
+        .Int32 { v: 0i32 },
+    ]
+    let _ = srv.send_pc_rpc(pi, "ClientReceiveDinoAncestors", args)
+    true
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ClientReceiveDinoAncestors 182, ServerRequestDinoAncestors 301
+pub fn add_ancestry_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(301u32, "ServerRequestDinoAncestors", 0x00220CC0u32, [RpcParamDef { name: "ForDino", ty: .Object }])
+    let line: RepPropType = .DynamicArray { elem: .Struct { kind: .DinoAncestorsEntry } }
+    let reply = Vec.with_capacity<RpcParamDef>(5u64)
+    reply.push(RpcParamDef { name: "ForDino", ty: .Object })
+    reply.push(RpcParamDef { name: "DinoAncestors", ty: line })
+    reply.push(RpcParamDef { name: "DinoAncestorsMale", ty: line })
+    reply.push(RpcParamDef { name: "RandomMutationsFemale", ty: .Int32 })
+    reply.push(RpcParamDef { name: "RandomMutationsMale", ty: .Int32 })
+    c.add_rpc(182u32, "ClientReceiveDinoAncestors", 0x01020CC0u32, move reply)
+}
+
+/// Writes both lines on saved object `obj_idx` as arrays of `DinoAncestorsEntry`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoAncestors, DinoAncestorsMale SaveGame
+pub fn save_family(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, family: Family) {
+    save_line(mut save, mut idx, obj_idx, "DinoAncestors", family.mothers)
+    save_line(mut save, mut idx, obj_idx, "DinoAncestorsMale", family.fathers)
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty
+priv fn save_line(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, name: str, line: Vec<AncestorEntry>) {
+    if line.is_empty() && ws_find_prop(save, save.objects[obj_idx], name, 0i32) is .None { return }
+    let none = ws_intern_name_idx(mut save, mut idx, "None")
+    let struct_type = ws_intern_name_idx(mut save, mut idx, "StructProperty")
+    let elements = Vec.new<Vec<SaveProperty>>()
+    for i in 0..line.len() {
+        let one = Vec.with_capacity<SaveProperty>(6u64)
+        one.push(folder_prop(mut save, mut idx, "MaleName", "StrProperty", .None, ws_bytes_fstring(line[i].male_name.clone())))
+        one.push(folder_prop(mut save, mut idx, "MaleDinoID1", "UInt32Property", .None, folder_int_bytes(line[i].male_id1)))
+        one.push(folder_prop(mut save, mut idx, "MaleDinoID2", "UInt32Property", .None, folder_int_bytes(line[i].male_id2)))
+        one.push(folder_prop(mut save, mut idx, "FemaleName", "StrProperty", .None, ws_bytes_fstring(line[i].female_name.clone())))
+        one.push(folder_prop(mut save, mut idx, "FemaleDinoID1", "UInt32Property", .None, folder_int_bytes(line[i].female_id1)))
+        one.push(folder_prop(mut save, mut idx, "FemaleDinoID2", "UInt32Property", .None, folder_int_bytes(line[i].female_id2)))
+        elements.push(move one)
+    }
+    ws_upsert_prop(mut save, mut idx, obj_idx, name, "ArrayProperty", 0i32, .Array { elem_type: struct_type }, encode_struct_array(elements, none))
+}
+
+/// The family saved on `obj`, empty when it has none.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoAncestors, DinoAncestorsMale SaveGame
+pub fn read_family(save: ArkSave, obj: SaveObject) -> Family {
+    Family { mothers: read_line(save, obj, "DinoAncestors"), fathers: read_line(save, obj, "DinoAncestorsMale") }
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty
+priv fn read_line(save: ArkSave, obj: SaveObject, name: str) -> Vec<AncestorEntry> {
+    for i in 0..obj.properties.len() {
+        if save.name_of(obj.properties[i].name) != name { continue }
+        let found: Option<Vec<AncestorEntry>> = try { .Some(line_from_value(save, obj.properties[i].value.clone())?) } catch { SaveError { .. } => .None }
+        if found is .Some(line) { return Family { mothers: line.clone(), fathers: Vec.new<AncestorEntry>() }.duplicate().mothers }
+    }
+    Vec.new<AncestorEntry>()
+}
+
+/// @derived ShooterGameServer.pdb FDinoAncestorsEntry tagged properties
+priv fn line_from_value(save: ArkSave, value: Vec<u8>) -> Vec<AncestorEntry> fails { SaveError } {
+    let out = Vec.new<AncestorEntry>()
+    let elements = decode_struct_array(save, value)?
+    for i in 0..elements.len() {
+        let e = AncestorEntry { male_name: "", male_id1: 0u32, male_id2: 0u32, female_name: "", female_id1: 0u32, female_id2: 0u32 }
+        for p in 0..elements[i].len() {
+            let name = save.name_of(elements[i][p].name)
+            match decode_property(save, elements[i][p]) {
+                .Str { v } => {
+                    if name == "MaleName" { e.male_name = v.clone() }
+                    if name == "FemaleName" { e.female_name = v.clone() }
+                }
+                .UInt { v } => {
+                    if name == "MaleDinoID1" { e.male_id1 = v.to_u32() }
+                    if name == "MaleDinoID2" { e.male_id2 = v.to_u32() }
+                    if name == "FemaleDinoID1" { e.female_id1 = v.to_u32() }
+                    if name == "FemaleDinoID2" { e.female_id2 = v.to_u32() }
+                }
+                _ => {}
+            }
+        }
+        out.push(move e)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem DinoAncestors, DinoAncestorsMale in an uploaded dino
+fn push_family(mut b: std.bytes.Bytes, family: Family) {
+    push_line(mut b, family.mothers)
+    push_line(mut b, family.fathers)
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty DinoAncestorsEntry
+priv fn push_line(mut b: std.bytes.Bytes, line: Vec<AncestorEntry>) {
+    b.push_byte(line.len().to_u32().to_u8())
+    for i in 0..line.len() {
+        push_len_str(mut b, line[i].male_name)
+        b.push_u32_le(line[i].male_id1)
+        b.push_u32_le(line[i].male_id2)
+        push_len_str(mut b, line[i].female_name)
+        b.push_u32_le(line[i].female_id1)
+        b.push_u32_le(line[i].female_id2)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem DinoAncestors, DinoAncestorsMale in an uploaded dino
+fn read_family_at(raw: [u8], mut pos: u64) -> Family fails { ClusterError } {
+    let family = Family.none()
+    for which in 0..2u8 {
+        let count = read_u8_at(raw, mut pos)?
+        for _ in 0..count {
+            let male_name = read_len_str_at(raw, mut pos)?
+            let male_id1 = read_u32_at(raw, mut pos)?
+            let male_id2 = read_u32_at(raw, mut pos)?
+            let female_name = read_len_str_at(raw, mut pos)?
+            let female_id1 = read_u32_at(raw, mut pos)?
+            let female_id2 = read_u32_at(raw, mut pos)?
+            let e = AncestorEntry { male_name: move male_name, male_id1, male_id2, female_name: move female_name, female_id1, female_id2 }
+            if which == 0u8 { family.mothers.push(move e) } else { family.fathers.push(move e) }
+        }
+    }
+    family
+}

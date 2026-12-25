@@ -245,6 +245,8 @@ pub struct ArkServer {
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
+    /// When each peer last asked for a creature's ancestors.
+    pub ancestors_asked: Map<u64, f64>
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
@@ -474,6 +476,7 @@ pub fn ArkServer.new(
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
+        ancestors_asked: Map.new<u64, f64>(),
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),

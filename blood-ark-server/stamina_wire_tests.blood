@@ -140,6 +140,15 @@ test "over UDP a rider starts a Pachy's cooked charge, which spends stamina and 
         assert std.f32.abs(srv.actors.health[1] - 483.0f32) < 0.1f32
         assert std.f32.abs(srv.gameplay.torpor[1] - torpor - 59.5f32) < 0.1f32
         assert std.f32.abs(srv.actors.stamina[0] - 82.2f32) < 0.01f32
+        // Holstering from the saddle puts the rider's weapon away.
+        let (held, _, _) = srv.inventories[ai].add_item(ITEM_WOOD, 1u32, -1i32)
+        srv.inventories[ai].equipped_item_id = .Some(held)
+        let (holster, _) = ch.build_client_rpc_bunch(nc, dino_guid, "ServerGiveDefaultWeapon", Vec.new<RepPropValue>(), mut pm, ccache)?
+        conn.send_bunch(move holster)?
+        let sent = conn.flush_net()
+        for i in 0..sent.len() { let _ = std.sys.Net.send_to(cfd, game, sent[i].bytes.view_of())? }
+        srv.poll_udp(qfd, gfd, 2u64)
+        assert srv.inventories[ai].equipped_item_id is .None
         // Out of stamina, the charge ends.
         srv.step_charges(20.0f32)
         assert !srv.charges.active.contains(0u64) && srv.actors.stamina[0] == 0.0f32

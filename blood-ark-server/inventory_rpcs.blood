@@ -83,6 +83,7 @@ pub fn ActorInventory.has_all(inv: ActorInventory, cost: Vec<(u16, u32)>) -> boo
 /// @derived FClassNetCache ShooterPlayerController fields 221, 268, 294, 297, 305, 307, 315, 320, 322
 pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     add_paint_rpc(mut c)
+    add_ancestry_rpcs(mut c)
     let item: RepPropType = .Struct { kind: .ItemNetId }
     let repair = Vec.with_capacity<RpcParamDef>(2u64)
     repair.push(RpcParamDef { name: "InventoryComp", ty: .Object })

@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 181 dispatched, 157 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 183 dispatched, 155 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -112,7 +112,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (7 RPCs)
+### 1. Dino orders and riding (6 RPCs)
 
 Whistles work on foot and from the saddle (`dino_orders.blood`): follow, stay, move, attack my
 target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock's five levels) and
@@ -133,6 +133,7 @@ call with one of the attack's cooked montages (`attack_anims.blood`); no stock c
 A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays the cooked stamina,
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.
+A rider can put their weapon away from the saddle.
 Missing: order groups have not been shown on a stock client, nor read back by a stock server; the
 tribe rank pet orders, neuter, baby care and turret mode on a dino's radial menu (ride, dismount,
 mating, follow distance, targeting range, wandering, the other toggles, copy, unclaim and claim
@@ -142,7 +143,7 @@ pounce root motion, attacks past the second, ridden projectiles, swimming, parti
 and platform saddle building. The landing spot is the ground straight below, and no stock client has
 flown one of these landings.
 
-- `APrimalDinoCharacter`: GiveDefaultWeapon, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, UpdateAttackTargets
+- `APrimalDinoCharacter`: RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
 ### 2. Inventory, items and repair (17 RPCs)
@@ -286,7 +287,7 @@ Missing: join / leave pop-ups, merging, what a government setting or an alliance
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.
 
-### 6. Respawn, travel, transfer and taming list (7 RPCs)
+### 6. Respawn, travel, transfer and taming list (6 RPCs)
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
@@ -323,7 +324,11 @@ The taming list shows the tribe's creatures being tamed with their progress, and
 it until it is fed again (`taming_list.blood`). Missing: the species icon, and finished tames are not
 kept on the list.
 
-- `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoAncestors, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult
+The ancestors screen works (`ancestry.blood`): mating records both parents on the baby (16 matings a
+line), the baby takes each colour region from one parent, and lines survive eggs, world saves and
+cluster transfers. Missing: mutations (counts are sent as zero), and no stock client.
+
+- `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult
 
 ### 7. Everything else (13 RPCs)
 

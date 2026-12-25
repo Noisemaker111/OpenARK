@@ -54,7 +54,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         }
         return
     }
-    if srv.handle_item_pair_rpc(pi, rpc.function_name.clone(), rpc.args.clone()) { return }
+    if srv.handle_item_pair_rpc(pi, rpc.function_name.clone(), rpc.args.clone()) || srv.handle_ancestry_rpc(pi, rpc.clone()) { return }
     if rpc.function_name == "ServerRequestInventoryUseItem" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64

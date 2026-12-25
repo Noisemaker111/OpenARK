@@ -134,6 +134,7 @@ priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFa
         srv.gameplay.stat_pts_hp[m], srv.gameplay.stat_pts_stam[m], srv.gameplay.stat_pts_food[m], srv.gameplay.stat_pts_weight[m], srv.gameplay.stat_pts_melee[m],
         mut gp_roll,
     )
+    let (family, colors) = srv.offspring(f, m, gp_roll)
     let species = srv.gameplay.species_id[f]
     let id = srv.world_events.next_egg_id
     srv.world_events.next_egg_id += 1u32
@@ -156,6 +157,8 @@ priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFa
         inherited,
         mother_dino_id1: srv.gameplay.dino_id1[f],
         father_dino_id1: srv.gameplay.dino_id1[m],
+        family: move family,
+        colors,
         owner_tribe_id: srv.gameplay.targeting_team[f],
         owner_steam_id: owner_steam,
         owner_name: srv.metadata[f].tamer_string.clone(),
@@ -272,6 +275,8 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     srv.gameplay.stat_pts_food[i] = inh.food_pts
     srv.gameplay.stat_pts_weight[i] = inh.weight_pts
     srv.gameplay.stat_pts_melee[i] = inh.melee_pts
+    srv.metadata[i].family = srv.world_events.eggs[ei].family.duplicate()
+    srv.metadata[i].colors = srv.world_events.eggs[ei].colors
     srv.metadata[i].tamed_name = "Baby_${st.class_name}"
     srv.metadata[i].tamer_string = srv.world_events.eggs[ei].owner_name.clone()
     srv.metadata[i].tribe_name = srv.world_events.eggs[ei].tribe_name.clone()

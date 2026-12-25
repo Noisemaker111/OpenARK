@@ -145,6 +145,7 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         tribe_name: m.tribe_name.clone(),
         steam_id: m.steam_id,
         colors: m.colors,
+        family: m.family.duplicate(),
     }
 }
 
@@ -255,6 +256,8 @@ priv fn clone_fertilized_egg(e: FertilizedEggActor) -> FertilizedEggActor {
         inherited: e.inherited,
         mother_dino_id1: e.mother_dino_id1,
         father_dino_id1: e.father_dino_id1,
+        family: e.family.duplicate(),
+        colors: e.colors,
         owner_tribe_id: e.owner_tribe_id,
         owner_steam_id: e.owner_steam_id,
         owner_name: e.owner_name.clone(),

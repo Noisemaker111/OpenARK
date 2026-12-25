@@ -141,6 +141,8 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     let .Some(di) = srv.find_dino_actor_by_guid(pi, dino_guid) else { return }
     if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] != di.to_i32() { return }
+    // Holstering from the saddle arrives here too, and puts the rider's weapon away.
+    if srv.handle_pawn_pref_rpc(pi, rpc.clone()) { return }
     // A rider's whistles arrive on the mount's channel; the mount itself does not obey them.
     if srv.handle_stance_rpc(pi, rpc.clone()) { return }
     srv.total_gameplay_rpcs += 1u64
@@ -176,6 +178,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
 pub fn add_riding_rpcs(mut c: ClassNetCache) {
     add_attack_anim_rpc(mut c)
     add_charge_rpc(mut c)
+    c.add_rpc(119u32, "ServerGiveDefaultWeapon", 0x00220CC0u32, Vec.new<RpcParamDef>())
     add_paint_dino_rpc(mut c)
     let attack = Vec.with_capacity<RpcParamDef>(1u64)
     attack.push(RpcParamDef { name: "AttackIndex", ty: .Int32 })

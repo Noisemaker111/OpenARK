@@ -3,14 +3,14 @@
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb FPropertyTag::SerializeTaggedProperty (0x01f73b00)
-priv fn folder_prop(mut save: ArkSave, mut idx: SavePatchIndex, name: str, ty: str, tag: PropertyTag, move value: Vec<u8>) -> SaveProperty {
+fn folder_prop(mut save: ArkSave, mut idx: SavePatchIndex, name: str, ty: str, tag: PropertyTag, move value: Vec<u8>) -> SaveProperty {
     let nref = ws_intern_name_idx(mut save, mut idx, name)
     let tref = ws_intern_name_idx(mut save, mut idx, ty)
     SaveProperty { name: nref, ty: tref, size: value.len().to_i32(), index: 0i32, tag, value }
 }
 
 /// @derived ShooterGameServer.pdb UIntProperty::SerializeItem (four little-endian bytes)
-priv fn folder_int_bytes(v: u32) -> Vec<u8> {
+fn folder_int_bytes(v: u32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(4u64)
     b.push_u32_le(v)
     std.bytes.Bytes.into_vec(move b)
