@@ -1,7 +1,50 @@
 /* Temporary Wave 3-5 bridge letting pure-Blood WgpuFfi passes plug into wgpu_shim.c's
  * command encoder until Wave 6 deletes wgpu_shim.c completely.
  * @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb) */
-#ifndef OPENARK_WGPU_BLOOD_BRIDGE_H
+#ifdef WGPU_BRIDGE_ENV_CB
+static uint32_t g_trace_snap[68];
+static int g_trace_ready;
+/* @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb) */
+int32_t ark_wgpu_read_trace_snapshot(uint8_t *out, size_t len) {
+    if (!out || len < sizeof(g_trace_snap) || !g_trace_ready) return -1;
+    memcpy(out, g_trace_snap, sizeof(g_trace_snap)); return 0;
+}
+/* @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb) */
+static void ark_env_update_frame_cbs(const float *u_f, const float *inv_vp, float camx, float camy, float camz, float sx, float sy, float sz, float hr, float hg, float hb, float fog_dens, float zr, float zg, float zb, float expo, float sunr, float sung, float sunb, float amb_sc) {
+    (void)sx; (void)sy; (void)sz; (void)hr; (void)hg; (void)hb; (void)fog_dens; (void)zr; (void)zg; (void)zb; (void)expo; (void)sunr; (void)sung; (void)sunb; (void)amb_sc;
+    ark_land_dxbc_update_cb(u_f);
+    ark_world_dxbc_update_cb(u_f, g_host.preview_enabled ? g_host.preview_vp_mat : NULL);
+    float pp_ae_min = (g_host.pp_cfg_set && g_host.pp_cfg[8] > 0.05f) ? g_host.pp_cfg[8] : 0.995f;
+    float pp_ae_max = (g_host.pp_cfg_set && g_host.pp_cfg[9] > 0.05f) ? g_host.pp_cfg[9] : 2.9f;
+    float eye_p[12] = { 0.75f, 0.76f, pp_ae_min, pp_ae_max, 1.0f, 1.0f / 30.0f, 3.0f, 3.0f, 1.0f / 12.0f, 8.0f / 12.0f, 0.0f, 0.0f };
+    ark_eye_update_cb(eye_p, camx, camy, camz);
+    ark_eye_update_tonemap_vs(g_host.width, g_host.height);
+    ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
+    if (!g_trace_ready) {
+        g_trace_ready = 1;
+        uint32_t pb = 0u, fb = 0u;
+        if (g_land_dx.pipeline) pb |= (1u<<0); if (g_wat_pass.pipeline) pb |= (1u<<1); if (g_sky_pass.pipeline) pb |= (1u<<2);
+        if (g_world_dx.opq_pipeline) pb |= (1u<<3); if (g_world_dx.msk_pipeline) pb |= (1u<<4); if (g_world_dx.fx_beam_pipeline) pb |= (1u<<5);
+        if (g_shadow_dx.ism_pipeline) pb |= (1u<<6); if (g_shadow_dx.land_pipeline) pb |= (1u<<7); if (g_shadow_dx.msk_pipeline) pb |= (1u<<8);
+        if (g_host.shadow_proj_pipeline) pb |= (1u<<9); if (g_host.def_light_pipeline) pb |= (1u<<10); if (g_pt_pass.pipeline) pb |= (1u<<11);
+        if (g_host.skylight_pipeline) pb |= (1u<<12); if (g_host.ssao_pipeline) pb |= (1u<<13); if (g_host.atmo_fog_pipeline) pb |= (1u<<14);
+        if (g_ssr.ssr_pipeline) pb |= (1u<<15); if (g_ssr.ibl_pipeline) pb |= (1u<<16); if (g_ehf_pass.pipeline) pb |= (1u<<17);
+        if (g_host.bloom_setup_pipeline) pb |= (1u<<18); if (g_bloom.lf_base_pipe && g_bloom.lf_flare_pipe) pb |= (1u<<19);
+        if (g_eye.eye_pipe) pb |= (1u<<20); if (g_host.tonemap_pipeline) pb |= (1u<<21); if (g_host.fxaa_pipeline) pb |= (1u<<22);
+        if (g_land_dx.cb4_loaded) fb |= 1u; if (g_wat_pass.cb3_loaded) fb |= 2u;
+        if (g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) fb |= 4u; if (g_eye.lut_has_strip) fb |= 8u;
+        g_trace_snap[0] = g_host.width; g_trace_snap[1] = g_host.height; g_trace_snap[2] = pb; g_trace_snap[3] = fb;
+        float fv[64] = {
+            camx, camy, camz, g_land_dx.cb4_base[76], g_land_dx.cb4_base[142], g_land_dx.cb4_base[168], g_land_dx.cb4_base[94],
+            g_wat_pass.cb3_cooked[8], g_wat_pass.cb3_cooked[9], g_wat_pass.cb3_cooked[10], g_wat_pass.cb3_cooked[12], g_wat_pass.cb3_cooked[13], g_wat_pass.cb3_cooked[14],
+            g_wat_pass.cb3_cooked[17], g_wat_pass.cb3_cooked[23], g_wat_pass.cb3_cooked[24]
+        };
+        memcpy(&fv[16], g_env_trace, sizeof(g_env_trace));
+        memcpy(&g_trace_snap[4], fv, sizeof(fv));
+    }
+}
+#undef WGPU_BRIDGE_ENV_CB
+#elif !defined(OPENARK_WGPU_BLOOD_BRIDGE_H)
 #define OPENARK_WGPU_BLOOD_BRIDGE_H
 
 typedef struct { WGPURenderPipeline pipeline; WGPUBindGroup ps_bg, vs_bg; WGPUBuffer dome_vbo, dome_ibo; uint32_t dome_idx_count; } ArkSkyPass;
@@ -98,6 +141,61 @@ int32_t ark_wgpu_set_ssr_pass(uint64_t sp, uint64_t sbg, uint64_t ip, uint64_t i
     g_ssr.ssr_pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(sp); g_ssr.ssr_bg = (WGPUBindGroup)wgpu_ffi_unwrap_handle(sbg);
     g_ssr.ibl_pipeline = (WGPURenderPipeline)wgpu_ffi_unwrap_handle(ip); g_ssr.ibl_bg = (WGPUBindGroup)wgpu_ffi_unwrap_handle(ibg);
     return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TAtmosphericFogPS */
+int32_t ark_wgpu_set_atmo_luts(uint64_t tv, uint64_t iv, uint64_t sv) {
+    g_host.atmo_trans_view = (WGPUTextureView)wgpu_ffi_unwrap_handle(tv);
+    g_host.atmo_irrad_view = (WGPUTextureView)wgpu_ffi_unwrap_handle(iv);
+    g_host.atmo_inscatter_view = (WGPUTextureView)wgpu_ffi_unwrap_handle(sv);
+    g_host.atmo_luts_ready = (g_host.atmo_trans_view && g_host.atmo_irrad_view && g_host.atmo_inscatter_view) ? 1u : 0u;
+    if (g_host.atmo_fog_bg) { g_api.wgpuBindGroupRelease(g_host.atmo_fog_bg); g_host.atmo_fog_bg = NULL; }
+    if (g_host.device && g_host.atmo_fog_bgl && g_host.atmo_fog_cb0 && g_host.atmo_fog_cb1 && g_host.clamp_sampler && g_host.nearest_sampler && g_host.gbuf_depth_view && g_host.atmo_trans_view && g_host.atmo_irrad_view && g_host.atmo_inscatter_view && g_host.default_white_view) {
+        WGPUBindGroupEntry ae[12]; for (uint32_t i = 0; i < 12u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; ae[i] = init; }
+        ae[0].binding = 0; ae[0].buffer = g_host.atmo_fog_cb0; ae[0].size = 16u;
+        ae[1].binding = 1; ae[1].buffer = g_host.atmo_fog_cb1; ae[1].size = 110u * 16u;
+        ae[2].binding = 16; ae[2].sampler = g_host.nearest_sampler;
+        for (uint32_t i = 0; i < 4u; i++) { ae[3u + i].binding = 17u + i; ae[3u + i].sampler = g_host.clamp_sampler; }
+        ae[7].binding = 32; ae[7].textureView = g_host.gbuf_depth_view;
+        ae[8].binding = 33; ae[8].textureView = g_host.atmo_trans_view;
+        ae[9].binding = 34; ae[9].textureView = g_host.atmo_irrad_view;
+        ae[10].binding = 35; ae[10].textureView = g_host.atmo_inscatter_view;
+        ae[11].binding = 36; ae[11].textureView = g_host.default_white_view;
+        WGPUBindGroupDescriptor abgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; abgd.layout = g_host.atmo_fog_bgl; abgd.entryCount = 12; abgd.entries = ae;
+        g_host.atmo_fog_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &abgd);
+    }
+    return 0;
+}
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FAtmospherePrecomputeVS */
+int32_t ark_wgpu_get_atmo_pre_handles(uint8_t *out, size_t len) {
+    if (!out || len < 64u) return -1;
+    uint64_t h[8] = {
+        wgpu_ffi_wrap_existing(g_host.clamp_sampler, 4u), wgpu_ffi_wrap_existing(ark_eye_vs_bg(0), 8u),
+        wgpu_ffi_wrap_existing(g_eye.vs_bgl, 6u), wgpu_ffi_wrap_existing(g_eye.vs_vbo, 1u),
+        wgpu_ffi_wrap_existing(g_eye.lut_vs_shader, 5u), wgpu_ffi_wrap_existing(g_eye.lut_vs_bgl, 6u),
+        wgpu_ffi_wrap_existing(g_eye.lut_vs_bg, 8u), wgpu_ffi_wrap_existing(g_eye.lut_vbo, 1u)
+    };
+    memcpy(out, h, sizeof(h)); return 0;
+}
+/* @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0 */
+int32_t ark_wgpu_get_env_cb_handles(uint8_t *out, size_t len) {
+    if (!out || len < 128u) return -1;
+    uint64_t fl = ((g_host.shadow_proj_pipeline && g_host.shadow_proj_bg[0]) ? 1u : 0u) | (g_bloom.dirt_view ? 2u : 0u);
+    uint64_t h[16] = {
+        wgpu_ffi_wrap_existing(g_host.bloom_setup_cb0, 1u), wgpu_ffi_wrap_existing(g_host.downsample_cb0[0], 1u),
+        wgpu_ffi_wrap_existing(g_host.downsample_cb0[1], 1u), wgpu_ffi_wrap_existing(g_host.downsample_cb0[2], 1u),
+        wgpu_ffi_wrap_existing(g_host.downsample_cb0[3], 1u), wgpu_ffi_wrap_existing(g_host.fxaa_cb0, 1u),
+        wgpu_ffi_wrap_existing(g_host.def_light_cb0, 1u), wgpu_ffi_wrap_existing(g_host.def_light_cb1, 1u),
+        wgpu_ffi_wrap_existing(g_host.skylight_cb0, 1u), wgpu_ffi_wrap_existing(g_host.skylight_cb1, 1u),
+        wgpu_ffi_wrap_existing(g_host.atmo_fog_cb0, 1u), wgpu_ffi_wrap_existing(g_host.atmo_fog_cb1, 1u),
+        wgpu_ffi_wrap_existing(g_host.tonemap_cb0, 1u), wgpu_ffi_wrap_existing(g_host.tonemap_cb1, 1u), fl, 0u
+    };
+    memcpy(out, h, sizeof(h)); return 0;
+}
+static float g_env_trace[48];
+/* @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0 */
+int32_t ark_wgpu_set_env_trace(const uint8_t *vals, size_t len) {
+    if (!vals || len < sizeof(g_env_trace)) return -1;
+    memcpy(g_env_trace, vals, sizeof(g_env_trace)); return 0;
 }
 
 /* @derived FD3D11DynamicRHI::Init */

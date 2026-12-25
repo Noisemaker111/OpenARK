@@ -475,7 +475,7 @@ static int g_wf_owns_dev = 0;
     g_wf_api.wgpuCommandEncoderCopyTextureToTexture(enc, &si, &di, &ext);
 }
 
-/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_copy_tex_to_buf(uint64_t enc_h, uint64_t tex_h, uint64_t buf_h, uint32_t w, uint32_t h, uint32_t bpr) {
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_copy_tex_to_buf(uint64_t enc_h, uint64_t tex_h, uint64_t buf_h, uint32_t w, uint32_t h, uint32_t d, uint32_t bpr) {
     WGPUCommandEncoder enc = (WGPUCommandEncoder)wf_get_h(enc_h, WF_H_ENC);
     WGPUTexture t = (WGPUTexture)wf_get_h(tex_h, WF_H_TEX);
     WGPUBuffer b = (WGPUBuffer)wf_get_h(buf_h, WF_H_BUF);
@@ -484,7 +484,7 @@ static int g_wf_owns_dev = 0;
     si.texture = t; si.mipLevel = 0u; si.origin = (WGPUOrigin3D){ 0, 0, 0 }; si.aspect = WGPUTextureAspect_All;
     WGPUTexelCopyBufferInfo di = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
     di.buffer = b; di.layout.offset = 0u; di.layout.bytesPerRow = bpr; di.layout.rowsPerImage = h;
-    WGPUExtent3D ext = { w, h, 1u };
+    WGPUExtent3D ext = { w, h, d ? d : 1u };
     g_wf_api.wgpuCommandEncoderCopyTextureToBuffer(enc, &si, &di, &ext);
 }
 

@@ -1,0 +1,279 @@
+/// Pure-Blood Environment Lighting, Atmospheric Fog, Bloom/FXAA, and UE 4.5 Filmic Tonemap CB Math.
+/// Computes and uploads `bloom_setup_cb0`, `downsample_cb0[0..3]`, `fxaa_cb0`, `def_light_cb0/1`,
+/// `skylight_cb0/1`, `atmo_fog_cb0/1`, and `tonemap_cb0/1` (`FilmPostSetConstants`, rva 0x39dbfc0)
+/// via `WgpuFfi.write_buffer`. Replaces `c/wgpu_env.h` (deleted).
+namespace blood_ark_client
+
+/// Holds `pp_cfg` and cached host CB handles for frame environment constant buffers.
+pub struct GpuEnvState {
+    pub pp_cfg: Vec<f32>
+    pub pp_set: bool
+    pub width: u32
+    pub height: u32
+}
+
+/// Returns an empty `GpuEnvState`.
+/// @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0
+pub fn gpu_env_empty() -> GpuEnvState {
+    GpuEnvState { pp_cfg: Vec.new<f32>(), pp_set: false, width: 1280u32, height: 720u32 }
+}
+
+/// Initializes `GpuEnvState` from cooked `Global_PostProcess_Blueprint_C` / `DayCycleManager3` params.
+/// @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0
+pub fn gpu_env_init(pp: [u8]) -> GpuEnvState needs { ArkWgpuHost } {
+    let st = gpu_env_empty()
+    let sh = Vec.filled(192u64, 0u8)
+    if ArkWgpuHost.get_shared_handles(mut sh.items.slice_mut(0u64, 192u64)) == 0i32 {
+        let dims = std.bytes.load_u64_le(sh.view_of(), 184u64)
+        let w = (dims >> 32u64).to_u32(); let h = (dims & 0xFFFFFFFFu64).to_u32()
+        if w > 0u32 && h > 0u32 { st.width = w; st.height = h }
+    }
+    if pp.len() >= 192u64 {
+        st.pp_cfg = Vec.filled(48u64, 0.0f32)
+        for i in 0u64..48u64 { st.pp_cfg[i] = std.f32.from_bits(std.bytes.load_u32_le(pp, i * 4u64)) }
+        st.pp_set = true
+    }
+    st
+}
+
+/// @derived FPostProcessTonemapPS0::SetPS (ShooterGame.exe rva 0x39dbfc0)
+priv fn env_clamp(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// @derived FPostProcessTonemapPS0::SetPS (ShooterGame.exe rva 0x39dbfc0)
+priv fn env_f32(b: [u8], idx: u64) -> f32 {
+    std.f32.from_bits(std.bytes.load_u32_le(b, idx * 4u64))
+}
+
+/// Computes and uploads all deferred lighting, skylight, Bruneton atmo fog, bloom/FXAA, and
+/// `FilmPostSetConstants` tonemap constant buffers via `WgpuFfi`, plus publishes trace scalars.
+/// @derived TDeferredLightPS, TDynamicSkyLightDiffusePS, TAtmosphericFogPS, FPostProcessTonemapPS0
+pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) needs { WgpuFfi, ArkWgpuHost } {
+    if uniforms.len() < 288u64 || inv_vp.len() < 16u64 { return }
+    let eh = Vec.filled(128u64, 0u8)
+    if ArkWgpuHost.get_env_cb_handles(mut eh.items.slice_mut(0u64, 128u64)) != 0i32 { return }
+    let eb = eh.view_of()
+    let bloom_setup_cb0 = std.bytes.load_u64_le(eb, 0u64)
+    let ds_cb0 = std.bytes.load_u64_le(eb, 8u64)
+    let ds_cb1 = std.bytes.load_u64_le(eb, 16u64)
+    let ds_cb2 = std.bytes.load_u64_le(eb, 24u64)
+    let ds_cb3 = std.bytes.load_u64_le(eb, 32u64)
+    let fxaa_cb0 = std.bytes.load_u64_le(eb, 40u64)
+    let def_light_cb0 = std.bytes.load_u64_le(eb, 48u64)
+    let def_light_cb1 = std.bytes.load_u64_le(eb, 56u64)
+    let skylight_cb0 = std.bytes.load_u64_le(eb, 64u64)
+    let skylight_cb1 = std.bytes.load_u64_le(eb, 72u64)
+    let atmo_fog_cb0 = std.bytes.load_u64_le(eb, 80u64)
+    let atmo_fog_cb1 = std.bytes.load_u64_le(eb, 88u64)
+    let tonemap_cb0 = std.bytes.load_u64_le(eb, 96u64)
+    let tonemap_cb1 = std.bytes.load_u64_le(eb, 104u64)
+    let flags = std.bytes.load_u64_le(eb, 112u64)
+    let sh_en: u32 = if (flags & 1u64) != 0u64 { 1u32 } else { 0u32 }
+    let has_dirt = (flags & 2u64) != 0u64
+
+    let camx = env_f32(uniforms, 32u64); let camy = env_f32(uniforms, 33u64); let camz = env_f32(uniforms, 34u64)
+    let sx = env_f32(uniforms, 36u64); let sy = env_f32(uniforms, 37u64); let sz = env_f32(uniforms, 38u64)
+    let fog_dens = env_f32(uniforms, 43u64)
+    let expo_raw = env_f32(uniforms, 47u64)
+    let expo = if expo_raw < 0.05f32 { 1.0f32 } else { expo_raw }
+    let amb_sc = env_f32(uniforms, 71u64)
+
+    let ps = st.pp_set && st.pp_cfg.len() >= 48u64
+    let pp_sat = if ps { st.pp_cfg[0u64] } else { 1.06f32 }
+    let pp_contrast = if ps { st.pp_cfg[1u64] } else { 0.075f32 }
+    let pp_sh_amt = if ps { st.pp_cfg[5u64] } else { 0.5f32 }
+    let pp_bloom_int = if ps { st.pp_cfg[6u64] } else { 2.33f32 }
+    let pp_bloom_thr = if ps { st.pp_cfg[7u64] } else { 1.46f32 }
+    let pp_ae_min = if ps && st.pp_cfg[8u64] > 0.05f32 { st.pp_cfg[8u64] } else { 0.995f32 }
+    let pp_ae_max = if ps && st.pp_cfg[9u64] > 0.05f32 { st.pp_cfg[9u64] } else { 2.9f32 }
+    let pp_dir_mult = if ps && st.pp_cfg[10u64] > 0.05f32 { st.pp_cfg[10u64] } else { 6.5f32 }
+    let pp_ts_bright = if ps && st.pp_cfg[12u64] > 0.1f32 { st.pp_cfg[12u64] } else { 3.0f32 }
+    let pp_ibl_mult = if ps && st.pp_cfg[17u64] > 0.05f32 { st.pp_cfg[17u64] } else { 0.47f32 }
+    let pp_atmo_vis = if ps { st.pp_cfg[45u64] } else { 0.0f32 }
+    let pp_ts_haze = if ps { st.pp_cfg[46u64] } else { 0.0f32 }
+    let pp_vignette = if ps { st.pp_cfg[47u64] } else { 0.33f32 }
+
+    let eff_expo = if ps { expo / (if pp_ae_min > 0.1f32 { pp_ae_min } else { 0.1f32 }) } else { expo }
+    let sun_max = 0.001f32
+    for c in 0u64..3u64 {
+        let v = env_f32(uniforms, 64u64 + c)
+        if v > sun_max { sun_max = v }
+    }
+    let wf = st.width.to_f32(); let hf = st.height.to_f32()
+
+    // BloomSetup, Downsample, FXAA CBs
+    if bloom_setup_cb0 != 0u64 {
+        let bs0 = Vec.filled(19u64 * 4u64, 0.0f32)
+        bs0[2u64] = 1.0f32 / wf; bs0[3u64] = 1.0f32 / hf
+        bs0[72u64] = pp_bloom_thr; bs0[73u64] = eff_expo
+        let _ = wgpu_write_f32s(bloom_setup_cb0, bs0.view_of())
+    }
+    let ds_cbs: Vec<u64> = [ds_cb0, ds_cb1, ds_cb2, ds_cb3]
+    let sw = if st.width > 1u32 { st.width / 2u32 } else { 1u32 }
+    let sh_d = if st.height > 1u32 { st.height / 2u32 } else { 1u32 }
+    for di in 0u64..4u64 {
+        if ds_cbs[di] != 0u64 {
+            let d0: Vec<f32> = [0.0f32, 0.0f32, 1.0f32 / sw.to_f32(), 1.0f32 / sh_d.to_f32()]
+            let _ = wgpu_write_f32s(ds_cbs[di], d0.view_of())
+        }
+        sw = if sw > 1u32 { sw / 2u32 } else { 1u32 }
+        sh_d = if sh_d > 1u32 { sh_d / 2u32 } else { 1u32 }
+    }
+    if fxaa_cb0 != 0u64 {
+        let fx0 = Vec.filled(25u64 * 4u64, 0.0f32)
+        let iw = 1.0f32 / wf; let ih = 1.0f32 / hf
+        fx0[82u64] = 0.5f32 * iw; fx0[83u64] = 0.5f32 * ih
+        fx0[86u64] = 2.0f32 * iw; fx0[87u64] = 2.0f32 * ih
+        fx0[95u64] = 8.0f32; fx0[96u64] = 0.125f32; fx0[97u64] = 0.05f32
+        let _ = wgpu_write_f32s(fxaa_cb0, fx0.view_of())
+    }
+
+    // TDeferredLightPS
+    let dl_cb0 = Vec.filled(48u64 * 4u64, 0.0f32)
+    for i in 0u64..16u64 { dl_cb0[i] = inv_vp[i] }
+    dl_cb0[16u64] = camx; dl_cb0[17u64] = camy; dl_cb0[18u64] = camz; dl_cb0[19u64] = 1.0f32
+    dl_cb0[187u64] = 1.0f32; dl_cb0[191u64] = 1.0f32
+    let hdr_ae = if ps && pp_ae_max > 0.5f32 { pp_ae_max } else { 2.9f32 }
+    let sun_scale = (if sun_max > 0.5f32 { pp_dir_mult * 3.78f32 } else { sun_max * pp_dir_mult }) * hdr_ae
+    let lut_loss: Vec<f32> = [1.0f32, 0.954286f32, 0.857143f32]
+    let dl_cb1 = Vec.filled(24u64, 0.0f32)
+    for c in 0u64..3u64 {
+        let ts_c = if ps && st.pp_cfg[13u64 + c] > 0.05f32 { st.pp_cfg[13u64 + c] } else { 1.0f32 }
+        dl_cb1[4u64 + c] = (env_f32(uniforms, 64u64 + c) / sun_max) * sun_scale * ts_c * lut_loss[c]
+    }
+    dl_cb1[8u64] = sx; dl_cb1[9u64] = sy; dl_cb1[10u64] = sz
+    dl_cb1[20u64] = std.f32.from_bits(sh_en)
+    if def_light_cb0 != 0u64 { let _ = wgpu_write_f32s(def_light_cb0, dl_cb0.view_of()) }
+    if def_light_cb1 != 0u64 { let _ = wgpu_write_f32s(def_light_cb1, dl_cb1.view_of()) }
+
+    // TDynamicSkyLightDiffusePS
+    let sky_cb0 = Vec.filled(16u64, 0.0f32)
+    sky_cb0[7u64] = env_clamp(pp_ibl_mult, 0.30f32, 0.65f32)
+    let sky_cb1 = Vec.filled(130u64 * 4u64, 0.0f32)
+    sky_cb1[187u64] = 1.0f32
+    for c in 0u64..4u64 { sky_cb1[456u64 + c] = 1.0f32 }
+    let amb_c = if amb_sc < 1.2f32 { amb_sc } else { 1.2f32 }
+    let sky_gain = (0.32f32 + 0.13f32 * amb_c) * hdr_ae
+    let sh_mul: Vec<f32> = [1.06f32, 1.00f32, 0.92f32]
+    for c in 0u64..3u64 {
+        let hc = env_f32(uniforms, 40u64 + c)
+        let zc = env_f32(uniforms, 44u64 + c)
+        let sn = env_f32(uniforms, 64u64 + c) / sun_max
+        let row = (115u64 + c) * 4u64
+        sky_cb1[row + 0u64] = sn * 0.06f32 * hdr_ae * sx
+        sky_cb1[row + 1u64] = (sn * 0.06f32 * sy + (zc - hc) * 0.14f32) * hdr_ae
+        sky_cb1[row + 2u64] = sn * 0.06f32 * hdr_ae * sz
+        sky_cb1[row + 3u64] = (hc * 0.45f32 + zc * 0.55f32) * sky_gain * sh_mul[c]
+    }
+    if skylight_cb0 != 0u64 { let _ = wgpu_write_f32s(skylight_cb0, sky_cb0.view_of()) }
+    if skylight_cb1 != 0u64 { let _ = wgpu_write_f32s(skylight_cb1, sky_cb1.view_of()) }
+
+    // TAtmosphericFogPS<E_EnableAll>
+    let atmo_dist_scale = if ps && st.pp_cfg[18u64] > 0.1f32 { st.pp_cfg[18u64] } else { 16.0f32 }
+    let atmo_start_cm = if ps && st.pp_cfg[19u64] >= 0.0f32 { st.pp_cfg[19u64] } else { 2900.0f32 }
+    let atmo_fog_mult = if ps && st.pp_cfg[20u64] > 0.05f32 { st.pp_cfg[20u64] } else { 2.0f32 }
+    let clear_ts = pp_atmo_vis < 0.5f32 && pp_ts_haze < 0.05f32
+    let eff_dist = if clear_ts { 1.0f32 } else { env_clamp(atmo_dist_scale * 0.20f32, 1.0f32, 3.2f32) }
+    let eff_fmult = if clear_ts { 0.34f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.36f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.34f32 }
+    let eff_skm0 = if clear_ts { 0.07f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
+    let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
+    let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
+    let sky_rad = (24.2f32 + tsb * 6.8f32) * hdr_ae
+    let af_mul: Vec<f32> = [0.96f32, 1.00f32, 1.05f32]
+    let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
+    if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
+        let af_cb0: Vec<f32> = [1.0f32, 1.0f32, 1.0f32, 1.0f32]
+        for i in 0u64..16u64 { af_cb1[i] = inv_vp[i] }
+        af_cb1[16u64] = camx; af_cb1[17u64] = camy; af_cb1[18u64] = camz; af_cb1[19u64] = 1.0f32
+        let i15 = inv_vp[15u64]
+        let near_inv = if (if i15 < 0.0f32 { -i15 } else { i15 }) > 0.000001f32 { i15 } else { 8.333333f32 }
+        af_cb1[158u64] = -(near_inv - 0.000001f32) * 0.01f32
+        af_cb1[159u64] = -near_inv * 0.01f32
+        af_cb1[174u64] = if camy > 1.0f32 { camy * 100.0f32 } else { 100.0f32 }
+        af_cb1[416u64] = sx; af_cb1[417u64] = sz; af_cb1[418u64] = sy; af_cb1[419u64] = 1.0f32
+        af_cb1[420u64] = eff_fmult; af_cb1[421u64] = 1.0f32; af_cb1[423u64] = -100000.0f32
+        af_cb1[424u64] = eff_dist; af_cb1[425u64] = 1.0f32; af_cb1[426u64] = 1.0f32; af_cb1[427u64] = 8.0f32
+        af_cb1[428u64] = eff_skm; af_cb1[430u64] = 1.0f32
+        af_cb1[432u64] = std.f32.from_bits(32u32)
+        for c in 0u64..3u64 { af_cb1[436u64 + c] = (env_f32(uniforms, 64u64 + c) / sun_max) * sky_rad * af_mul[c] }
+        let _ = wgpu_write_f32s(atmo_fog_cb0, af_cb0.view_of())
+        let _ = wgpu_write_f32s(atmo_fog_cb1, af_cb1.view_of())
+    }
+
+    // Exact UE 4.5 FPostProcessTonemapPS0 + FilmPostSetConstants (rva 0x39dbfc0)
+    let tm_cb0 = Vec.filled(33u64 * 4u64, 0.0f32)
+    let sat = env_clamp(if pp_sat > 0.05f32 && pp_sat < 2.5f32 { pp_sat } else { 1.06f32 }, 0.0f32, 2.0f32)
+    let contrast = env_clamp(pp_contrast, 0.0f32, 1.0f32) + 1.0f32
+    let dyn_rng = 16.0f32
+    let t_toe = env_clamp((expo - 1.0f32) / 0.7f32, 0.0f32, 1.0f32)
+    let toe_amt = env_clamp((0.084f32 - 0.78f32) * t_toe + 0.78f32, 0.0f32, 1.0f32)
+    let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)
+    let f26_heal = 0.82f32
+    let f6_luma = 32.0f32
+    let f7_sh = env_clamp(pp_sh_amt, 0.0f32, 1.0f32)
+    let st_v = Vec.filled(3u64, 1.0f32)
+    for c in 0u64..3u64 {
+        let sc = if ps { st.pp_cfg[2u64 + c] } else { 1.0f32 }
+        st_v[c] = (sc - 1.0f32) * f7_sh + 1.0f32 + 0.00000047683716f32
+    }
+    let st_inv = 1.0f32 / (st_v[0u64] * 0.2126f32 + st_v[1u64] * 0.7152f32 + st_v[2u64] * 0.0722f32)
+    let inv_s3 = (1.0f32 - sat) * 0.33333334f32
+    let c_b = 0.18f32 - contrast * 0.18f32
+    let c_x0 = -(c_b / contrast)
+    let c_span = (1.0f32 - c_b) / contrast - c_x0
+    let cm0 = c_span * f15_toe + c_x0
+    let cm1 = c_span * (1.0f32 - f26_heal * 0.82f32) + c_x0
+    let y0 = cm0 * contrast + c_b
+    let y1 = cm1 * contrast + c_b
+    let dy1 = 1.0f32 - y1
+    let cm2 = (y1 - y0) / (cm1 - cm0)
+    let sh_num = cm2 * (dyn_rng - cm1)
+    let toe_ln = cm2 * cm0
+    let sh_k = (sh_num - dy1) / sh_num
+    let ch1 = dy1 / sh_k
+    let sh_km = sh_k * cm2
+    let toe_k = (toe_ln - y0) / toe_ln
+    let cd3cm3 = y0 - toe_ln
+    let tk_abs = if toe_k < 0.0f32 { -toe_k } else { toe_k }
+    let cd1 = if tk_abs > 0.000001f32 { -(y0 / toe_k) } else { 0.0f32 }
+    let cd2 = if tk_abs > 0.000001f32 { y0 / (toe_k * cm2) } else { 1.0f32 }
+    let ch3 = dy1 / sh_km - cm1
+    let ch2 = -(ch1 * cm1)
+    tm_cb0[72u64] = 1.0f32 / 2.2f32; tm_cb0[73u64] = 1.0f32
+    tm_cb0[76u64] = sat + inv_s3; tm_cb0[77u64] = inv_s3; tm_cb0[78u64] = inv_s3; tm_cb0[79u64] = cd1
+    tm_cb0[80u64] = inv_s3; tm_cb0[81u64] = sat + inv_s3; tm_cb0[82u64] = inv_s3; tm_cb0[83u64] = cd3cm3
+    tm_cb0[84u64] = inv_s3; tm_cb0[85u64] = inv_s3; tm_cb0[86u64] = sat + inv_s3; tm_cb0[87u64] = cm2
+    tm_cb0[88u64] = cm0; tm_cb0[89u64] = cd2; tm_cb0[90u64] = cm1; tm_cb0[91u64] = ch3
+    tm_cb0[92u64] = ch1; tm_cb0[93u64] = ch2
+    tm_cb0[96u64] = f6_luma * 0.2126f32; tm_cb0[97u64] = f6_luma * 0.7152f32; tm_cb0[98u64] = f6_luma * 0.0722f32
+    tm_cb0[100u64] = 1.0f32; tm_cb0[101u64] = 1.0f32; tm_cb0[102u64] = 1.0f32
+    for c in 0u64..3u64 {
+        tm_cb0[104u64 + c] = st_v[c] * st_inv - 1.0f32
+        tm_cb0[108u64 + c] = 1.0f32
+        tm_cb0[112u64 + c] = pp_bloom_int
+    }
+    tm_cb0[0u64] = eff_expo
+    tm_cb0[123u64] = env_clamp(pp_vignette, 0.0f32, 1.0f32)
+    tm_cb0[129u64] = 1.0f32
+    let dirt = if ps && has_dirt { st.pp_cfg[44u64] } else { 0.0f32 }
+    let tm_cb1: Vec<f32> = [dirt, dirt, dirt, 1.0f32]
+    if tonemap_cb0 != 0u64 { let _ = wgpu_write_f32s(tonemap_cb0, tm_cb0.view_of()) }
+    if tonemap_cb1 != 0u64 { let _ = wgpu_write_f32s(tonemap_cb1, tm_cb1.view_of()) }
+
+    // Publish trace scalars for OPENARK_DUMP_GPU_INPUTS
+    let tr = Vec.filled(48u64, 0.0f32)
+    tr[0u64] = dl_cb1[4u64]; tr[1u64] = dl_cb1[5u64]; tr[2u64] = dl_cb1[6u64]
+    tr[3u64] = dl_cb1[8u64]; tr[4u64] = dl_cb1[9u64]; tr[5u64] = dl_cb1[10u64]; tr[6u64] = pp_dir_mult
+    tr[7u64] = sky_cb0[7u64]; tr[8u64] = pp_ibl_mult
+    for i in 0u64..12u64 { tr[9u64 + i] = sky_cb1[460u64 + i] }
+    tr[21u64] = pp_atmo_vis; tr[22u64] = pp_ts_haze
+    tr[23u64] = af_cb1[420u64]; tr[24u64] = af_cb1[424u64]; tr[25u64] = af_cb1[428u64]
+    tr[26u64] = af_cb1[436u64]; tr[27u64] = af_cb1[437u64]; tr[28u64] = af_cb1[438u64]
+    tr[29u64] = 0.75f32; tr[30u64] = 0.76f32; tr[31u64] = pp_ae_min; tr[32u64] = pp_ae_max; tr[33u64] = 3.0f32; tr[34u64] = 3.0f32
+    tr[35u64] = pp_sat; tr[36u64] = pp_contrast; tr[37u64] = pp_bloom_int; tr[38u64] = pp_bloom_thr; tr[39u64] = pp_vignette; tr[40u64] = dirt; tr[41u64] = eff_expo
+    for i in 0u64..6u64 { tr[42u64 + i] = tm_cb0[88u64 + i] }
+    let tb = std.bytes.Bytes.with_capacity(48u64 * 4u64)
+    for i in 0u64..48u64 { tb.push_u32_le(tr[i].to_bits()) }
+    let _ = ArkWgpuHost.set_env_trace(tb.view_of())
+}

@@ -381,16 +381,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     dxbc_reg_gsc(gsc, "FLUTBlenderPS<1>", "fs_lut_dxbc", dxbc_def_bm("fs_lut_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FLUTBlenderPS<2>", "fs_lut2_dxbc", dxbc_def_bm("fs_lut2_dxbc"), mut gsc_mem)
 
-    // Bruneton 4-order atmosphere precompute shaders
-    dxbc_reg_gsc(gsc, "FAtmospherePrecomputeVS", "vs_atmo_pre2", dxbc_bm("vs_atmo_pre2", true, 1u32, 1u32, 1u32, 32u32, 1u32, 16u32), mut gsc_mem)
-    let atmo_ps: Vec<str> = [
-        "FAtmosphereTransmittancePS", "FAtmosphereIrradiance1PS", "FAtmosphereInscatter1PS",
-        "FAtmosphereCopyInscatter1PS", "FAtmosphereInscatterSPS", "FAtmosphereIrradianceNPS",
-        "FAtmosphereInscatterNPS", "FAtmosphereCopyIrradiancePS", "FAtmosphereCopyInscatterNPS",
-    ]
-    for i in 0..atmo_ps.len() {
-        dxbc_reg_gsc(gsc, atmo_ps[i], "fs_pre", dxbc_def_bm("fs_pre"), mut gsc_mem)
-    }
+    // Bruneton 4-order atmosphere precompute shaders are transpiled directly in Blood (gpu_atmo.blood)
 
     // Bloom TFilterPS, LensFlare, and SSR/ReflectionApply shaders are transpiled directly in Blood (gpu_bloom/lensflare/ssr.blood)
 
@@ -438,10 +429,13 @@ pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std
     let skip_ui = (flags & 1u32) != 0u32
     dxbc_preload_legacy_shaders(skip_ui)
     let rc = ArkWgpuHost.init_opts(width, height, flags)
-    if rc == 0i32 && !skip_ui {
-        let sl = slate_dxbc_init_gpu()
-        if sl.vs_mod != 0u64 && sl.vs_bgl != 0u64 && sl.vs_bg != 0u64 {
-            let _ = ArkWgpuHost.set_slate_vs(sl.vs_mod, sl.vs_bgl, sl.vs_bg)
+    if rc == 0i32 {
+        let _ = gpu_atmo_init()
+        if !skip_ui {
+            let sl = slate_dxbc_init_gpu()
+            if sl.vs_mod != 0u64 && sl.vs_bgl != 0u64 && sl.vs_bg != 0u64 {
+                let _ = ArkWgpuHost.set_slate_vs(sl.vs_mod, sl.vs_bgl, sl.vs_bg)
+            }
         }
     }
     rc

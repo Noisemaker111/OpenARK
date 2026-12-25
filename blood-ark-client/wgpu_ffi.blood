@@ -120,7 +120,7 @@ pub extern service WgpuFfi {
     fn cpass_dispatch(cp: u64, x: u32, y: u32, z: u32) = "wgpu_ffi_cpass_dispatch"
     fn cpass_end(cp: u64) = "wgpu_ffi_cpass_end"
     fn copy_tex_to_tex(enc: u64, src: u64, smip: u32, sz: u32, dst: u64, dmip: u32, dz: u32, w: u32, h: u32, d: u32) = "wgpu_ffi_copy_tex_to_tex"
-    fn copy_tex_to_buf(enc: u64, tex: u64, buf: u64, w: u32, h: u32, bpr: u32) = "wgpu_ffi_copy_tex_to_buf"
+    fn copy_tex_to_buf(enc: u64, tex: u64, buf: u64, w: u32, h: u32, d: u32, bpr: u32) = "wgpu_ffi_copy_tex_to_buf"
     fn submit_encoder(enc: u64) -> i32 = "wgpu_ffi_submit_encoder"
     fn readback_buffer(buf: u64, mut out: [u8]) -> i32 = "wgpu_ffi_readback_buffer"
 }

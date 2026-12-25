@@ -521,7 +521,8 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
 #include "wgpu_land_dxbc.h"
 #include "wgpu_world_dxbc.h"
 #include "wgpu_shadow_dxbc.h"
-#include "wgpu_env.h"
+#define WGPU_BRIDGE_ENV_CB
+#include "wgpu_blood_bridge.h"
 
 static void release_mesh_slot(uint32_t slot) {
     if (slot >= MAX_MESH_SLOTS) return;
@@ -941,12 +942,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.skylight_cb0) g_api.wgpuBufferRelease(g_host.skylight_cb0);
     if (g_host.ssao_rand_view) g_api.wgpuTextureViewRelease(g_host.ssao_rand_view);
     if (g_host.ssao_rand_tex) g_api.wgpuTextureRelease(g_host.ssao_rand_tex);
-    if (g_host.atmo_inscatter_view) g_api.wgpuTextureViewRelease(g_host.atmo_inscatter_view);
-    if (g_host.atmo_inscatter_tex) g_api.wgpuTextureRelease(g_host.atmo_inscatter_tex);
-    if (g_host.atmo_irrad_view) g_api.wgpuTextureViewRelease(g_host.atmo_irrad_view);
-    if (g_host.atmo_irrad_tex) g_api.wgpuTextureRelease(g_host.atmo_irrad_tex);
-    if (g_host.atmo_trans_view) g_api.wgpuTextureViewRelease(g_host.atmo_trans_view);
-    if (g_host.atmo_trans_tex) g_api.wgpuTextureRelease(g_host.atmo_trans_tex);
+    /* Atmosphere LUTs are owned by gpu_atmo.blood via WgpuFfi. */
     if (g_host.lut_3d_view) g_api.wgpuTextureViewRelease(g_host.lut_3d_view);
     if (g_host.lut_3d_tex) g_api.wgpuTextureRelease(g_host.lut_3d_tex);
     if (g_host.basepass_ao_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.basepass_ao_pipe_layout);
@@ -1016,7 +1012,7 @@ int32_t ark_wgpu_shutdown(void) {
     return 0;
 }
 
-#include "wgpu_atmo.h"
+/* Bruneton 4-order atmosphere LUT precompute is in pure Blood (gpu_atmo.blood). */
 
 /* @derived FPlatformTime::Seconds (ShooterGame.pdb) */
 static double prof_now_ms(void) {
@@ -1705,14 +1701,6 @@ int32_t ark_wgpu_init_opts(uint32_t width, uint32_t height, uint32_t init_flags)
     }
 
     double t4 = prof ? prof_now_ms() : 0.0;
-    {
-        char ark_root[1024];
-        if (ark_dxbc_find_ark_root(ark_root, sizeof(ark_root)) == 0) {
-            char gsc_path[1280];
-            snprintf(gsc_path, sizeof(gsc_path), "%s/Engine/GlobalShaderCache-PCD3D_SM5.bin", ark_root);
-            precompute_ue4_atmosphere_luts(gsc_path);
-        }
-    }
     double t5 = prof ? prof_now_ms() : 0.0;
     int32_t rt_rc = create_render_targets(width, height);
     if (prof) {

@@ -103,6 +103,10 @@ pub extern service ArkWgpuHost {
     fn set_water_vbo(slot: u32, vbo: u64) -> i32 = "ark_wgpu_set_water_vbo"
     fn set_bloom_pass(handles: [u8]) -> i32 = "ark_wgpu_set_bloom_pass"
     fn set_ssr_pass(ssr_pipe: u64, ssr_bg: u64, ibl_pipe: u64, ibl_bg: u64) -> i32 = "ark_wgpu_set_ssr_pass"
+    fn set_atmo_luts(trans_view: u64, irrad_view: u64, inscatter_view: u64) -> i32 = "ark_wgpu_set_atmo_luts"
+    fn get_atmo_pre_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_atmo_pre_handles"
+    fn get_env_cb_handles(mut out: [u8]) -> i32 = "ark_wgpu_get_env_cb_handles"
+    fn set_env_trace(vals: [u8]) -> i32 = "ark_wgpu_set_env_trace"
 }
 
 /// Reads back the exact hardware draw-call, frustum-cull, instance, and triangle counters from the last submitted frame.
