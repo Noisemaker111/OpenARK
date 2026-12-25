@@ -584,6 +584,11 @@ for (const file of readdirSync(`${content}/PrimalEarth/Test`).sort()) {
   const stem = file.replace(/\.uasset$/, "");
   if (file.endsWith(".uasset") && stem.startsWith("PrimalItemConsumable_Egg_") && !stem.includes("Fertilized")) await catalogue(`${testDir}/${stem}`);
 }
+// Fertilized eggs, which are picked up and carried to incubate. Appended after the plain ones.
+for (const file of readdirSync(`${content}/PrimalEarth/Test`).sort()) {
+  const stem = file.replace(/\.uasset$/, "");
+  if (file.endsWith(".uasset") && stem.startsWith("PrimalItemConsumable_Egg_") && stem.includes("Fertilized")) await catalogue(`${testDir}/${stem}`);
+}
 
 // What each door, window, gate and trapdoor covers when closed, about its hinge-side origin.
 const handDoors = [...(await Bun.file(`${import.meta.dir}/structures.blood`).text()).matchAll(/blueprint_path: "(\/Game\/[^".]+)\.(\w+_C)"/g)]

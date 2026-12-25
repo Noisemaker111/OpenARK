@@ -1,0 +1,287 @@
+/// Fertilized eggs as things to carry: one record holds the young (stats, colours, family, warmth
+/// and progress) while an item in some inventory, or a stack on the ground, stands for it. The
+/// record goes with the world save and with the item between cluster servers.
+namespace blood_ark_server
+
+/// A lying egg stays until it hatches or spoils.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg no LifeSpan expiry
+pub const EGG_GROUND_SECS: f32 = 1.0e9f32
+
+/// @derived ShooterGameServer.pdb UPrimalItem CustomItemID naming one egg
+priv fn ArkServer.egg_index(srv: ArkServer, egg_id: u32) -> Option<u64> {
+    for i in 0..srv.world_events.eggs.len() {
+        if srv.world_events.eggs[i].egg_id == egg_id && !srv.world_events.eggs[i].hatched && !srv.world_events.eggs[i].spoiled { return .Some(i) }
+    }
+    .None
+}
+
+/// A copy of one egg's record.
+/// @derived ShooterGameServer.pdb UPrimalItem EggNumberOfLevelUpPointsApplied, EggColorSetIndices, EggDinoAncestors
+pub fn clone_egg(e: FertilizedEggActor) -> FertilizedEggActor {
+    FertilizedEggActor {
+        egg_id: e.egg_id,
+        species_id: e.species_id,
+        species_class: e.species_class.clone(),
+        actor_guid: e.actor_guid,
+        x: e.x,
+        y: e.y,
+        z: e.z,
+        incubation_progress: e.incubation_progress,
+        incubation_duration_secs: e.incubation_duration_secs,
+        egg_health: e.egg_health,
+        min_temp_c: e.min_temp_c,
+        max_temp_c: e.max_temp_c,
+        inherited: e.inherited,
+        mother_dino_id1: e.mother_dino_id1,
+        father_dino_id1: e.father_dino_id1,
+        family: e.family.duplicate(),
+        colors: e.colors,
+        owner_tribe_id: e.owner_tribe_id,
+        owner_steam_id: e.owner_steam_id,
+        owner_name: e.owner_name.clone(),
+        tribe_name: e.tribe_name.clone(),
+        hatched: e.hatched,
+        spoiled: e.spoiled,
+        gestating: e.gestating,
+        carried: e.carried,
+        save_object_index: e.save_object_index,
+    }
+}
+
+/// The record `egg_id` names, as a travelling item carries it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToArkTributeInventory keeps the item's egg fields
+pub fn egg_in(eggs: Vec<FertilizedEggActor>, egg_id: u32) -> Option<FertilizedEggActor> {
+    if egg_id == 0u32 { return .None }
+    for i in 0..eggs.len() {
+        if eggs[i].egg_id == egg_id && !eggs[i].hatched && !eggs[i].spoiled { return .Some(clone_egg(eggs[i])) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb FArkTributeInventoryItem::operator=
+pub fn copy_egg(egg: Option<FertilizedEggActor>) -> Option<FertilizedEggActor> {
+    if egg is .Some(e) { .Some(clone_egg(e)) } else { .None }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToArkTributeInventory
+pub fn ArkServer.egg_record(srv: ArkServer, egg_id: u32) -> Option<FertilizedEggActor> {
+    egg_in(srv.world_events.eggs, egg_id)
+}
+
+/// The egg left this map with its item.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerAddToArkTributeInventory destroys the item
+pub fn ArkServer.retire_egg(mut srv: ArkServer, egg_id: u32) {
+    if egg_id == 0u32 { return }
+    if srv.egg_index(egg_id) is .Some(i) {
+        srv.world_events.eggs[i].spoiled = true
+        srv.world_events.eggs[i].carried = true
+    }
+}
+
+/// Every egg carried by an actor that is leaving the map.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUploadCurrentCharacterAndItems_Implementation (0x00e5fd70)
+pub fn ArkServer.retire_eggs_of(mut srv: ArkServer, ai: u64) {
+    for i in 0..srv.inventories[ai].items.len() { srv.retire_egg(srv.inventories[ai].items[i].egg) }
+}
+
+/// An arriving item whose egg now lives on this map, carried, under an id of its own.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130)
+pub fn ArkServer.adopted_egg(mut srv: ArkServer, item: TransferredItem) -> TransferredItem needs { std.sys.Fs } {
+    let arrived = transferred_copy(item)
+    let .Some(genes) = item.egg else { return arrived }
+    let egg = clone_egg(genes)
+    egg.egg_id = srv.world_events.next_egg_id
+    srv.world_events.next_egg_id += 1u32
+    egg.carried = true
+    egg.save_object_index = -1i64
+    if srv.ensure_dino_species(egg.species_class.clone()) is .Some(species) { egg.species_id = species }
+    egg.actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${egg.species_id}_${egg.egg_id}")
+    arrived.egg = .Some(clone_egg(egg))
+    srv.world_events.eggs.push(move egg)
+    arrived
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130)
+pub fn ArkServer.adopt_eggs(mut srv: ArkServer, items: Vec<TransferredItem>) -> Vec<TransferredItem> needs { std.sys.Fs } {
+    let out = Vec.with_capacity<TransferredItem>(items.len())
+    for i in 0..items.len() { out.push(srv.adopted_egg(items[i])) }
+    out
+}
+
+/// Lays egg `ei`'s item on the ground where the record is.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnEgg StaticDropItem
+pub fn ArkServer.put_egg_down(mut srv: ArkServer, ei: u64) {
+    let species = srv.world_events.eggs[ei].species_id.to_u64()
+    if species >= srv.breeding.len() { return }
+    let .Some(facts) = srv.breeding[species] else { return }
+    let holder = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+    holder.next_item_seq = srv.structures.next_ground_id
+    let _ = holder.add_item(facts.egg_item, 1u32, -1i32)
+    if holder.items.is_empty() { return }
+    holder.items[0].egg = srv.world_events.eggs[ei].egg_id
+    let at = Vec3.new(srv.world_events.eggs[ei].x, srv.world_events.eggs[ei].y, srv.world_events.eggs[ei].z)
+    srv.drop_on_ground(holder.items[0], at, "", EGG_GROUND_SECS)
+}
+
+/// Lays back every egg that was lying when the world was saved; dropped items are not saved.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg saved as a world actor
+pub fn ArkServer.restore_ground_eggs(mut srv: ArkServer) {
+    for ei in 0..srv.world_events.eggs.len() {
+        let e = srv.world_events.eggs[ei]
+        if e.carried || e.gestating || e.hatched || e.spoiled { continue }
+        srv.put_egg_down(ei)
+    }
+}
+
+/// An egg item reached the ground at `at`; false when nothing is known of it any more.
+/// @derived ShooterGameServer.pdb UPrimalItem::SpawnedDroppedItem egg to ADroppedItemEgg
+pub fn ArkServer.set_egg_down(mut srv: ArkServer, egg_id: u32, at: Vec3) -> bool {
+    let .Some(i) = srv.egg_index(egg_id) else { return false }
+    srv.world_events.eggs[i].x = at.x
+    srv.world_events.eggs[i].y = at.y
+    srv.world_events.eggs[i].z = at.z
+    srv.world_events.eggs[i].carried = false
+    true
+}
+
+/// An egg was picked up: it stops warming or chilling until it is put down again.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
+pub fn ArkServer.lift_egg(mut srv: ArkServer, egg_id: u32) {
+    if srv.egg_index(egg_id) is .Some(i) { srv.world_events.eggs[i].carried = true }
+}
+
+/// Takes a hatched or spoiled egg's item off the ground.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::Hatch destroys the dropped item
+pub fn ArkServer.clear_egg(mut srv: ArkServer, egg_id: u32) {
+    for g in 0..srv.structures.ground.len() {
+        if srv.structures.ground[g].item.egg == egg_id { srv.structures.ground[g].seconds_left = 0.0f32 }
+    }
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItemEgg save properties
+pub fn save_egg(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, e: FertilizedEggActor) {
+    save.objects[obj_idx].location = .Some(ActorTransform { x: e.x, y: e.y, z: e.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    ws_set_u32(mut save, mut idx, obj_idx, "FertilizedEggID", 0i32, e.egg_id)
+    ws_set_u16(mut save, mut idx, obj_idx, "EggSpeciesID", 0i32, e.species_id)
+    ws_set_str(mut save, mut idx, obj_idx, "EggSpeciesClass", 0i32, e.species_class.clone())
+    ws_set_f32(mut save, mut idx, obj_idx, "IncubationProgress", 0i32, e.incubation_progress)
+    ws_set_f32(mut save, mut idx, obj_idx, "IncubationDuration", 0i32, e.incubation_duration_secs)
+    ws_set_f32(mut save, mut idx, obj_idx, "EggHealth", 0i32, e.egg_health)
+    ws_set_f32(mut save, mut idx, obj_idx, "MinTempC", 0i32, e.min_temp_c)
+    ws_set_f32(mut save, mut idx, obj_idx, "MaxTempC", 0i32, e.max_temp_c)
+    ws_set_u32(mut save, mut idx, obj_idx, "MotherDinoID1", 0i32, e.mother_dino_id1)
+    save_family(mut save, mut idx, obj_idx, e.family)
+    save_dino_colors(mut save, mut idx, obj_idx, e.colors)
+    ws_set_u32(mut save, mut idx, obj_idx, "FatherDinoID1", 0i32, e.father_dino_id1)
+    ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, e.owner_tribe_id)
+    ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, e.owner_steam_id)
+    if !e.owner_name.is_empty() {
+        ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, e.owner_name.clone())
+    }
+    if !e.tribe_name.is_empty() {
+        ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, e.tribe_name.clone())
+    }
+    ws_set_bool(mut save, mut idx, obj_idx, "bEggHatched", 0i32, e.hatched)
+    ws_set_bool(mut save, mut idx, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
+    ws_set_bool(mut save, mut idx, obj_idx, "bEggGestation", 0i32, e.gestating)
+    ws_set_bool(mut save, mut idx, obj_idx, "bEggCarried", 0i32, e.carried)
+    // Five points, the mutation count, then oxygen and speed, so older saves keep their order.
+    let inh_arr = Vec.with_capacity<u16>(8u64)
+    for k in 0..5u64 { inh_arr.push(e.inherited.points[k]) }
+    inh_arr.push(e.inherited.mutations.to_u16())
+    for k in 5u64..7u64 { inh_arr.push(e.inherited.points[k]) }
+    ws_set_u16_array(mut save, mut idx, obj_idx, "InheritedStats", inh_arr)
+}
+
+/// The live egg saved in object `oi`; `.None` for any other object and for finished eggs.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg save properties
+pub fn load_egg(save: ArkSave, obj: SaveObject, oi: u64, mut guid_cache: NetGuidCache) -> Option<FertilizedEggActor> {
+    let .Some(eid_u64) = ws_read_u64(save, obj, "FertilizedEggID", 0i32) else { return .None }
+    let hatched = ws_read_bool(save, obj, "bEggHatched", 0i32) ?? false
+    let spoiled = ws_read_bool(save, obj, "bEggSpoiled", 0i32) ?? false
+    if hatched || spoiled { return .None }
+    let eid = eid_u64.to_u32()
+    let sp_id = (ws_read_u64(save, obj, "EggSpeciesID", 0i32) ?? SPECIES_DODO.to_u64()).to_u16()
+    let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let inh_arr = ws_read_u16_array(save, obj, "InheritedStats")
+    let inh = InheritedDinoStats { points: [0u16; 7], mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 } }
+    for k in 0u64..std.num.min(inh_arr.len(), 8u64) {
+        if k != 5u64 { inh.points[if k < 5u64 { k } else { k - 1u64 }] = inh_arr[k] }
+    }
+    .Some(FertilizedEggActor {
+        egg_id: eid,
+        species_id: sp_id,
+        species_class: ws_read_str(save, obj, "EggSpeciesClass", 0i32) ?? "",
+        actor_guid: guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${sp_id}_$eid"),
+        x: loc.x,
+        y: loc.y,
+        z: loc.z,
+        incubation_progress: ws_read_f32(save, obj, "IncubationProgress", 0i32) ?? 0.0f32,
+        incubation_duration_secs: ws_read_f32(save, obj, "IncubationDuration", 0i32) ?? 0.0f32,
+        egg_health: ws_read_f32(save, obj, "EggHealth", 0i32) ?? 100.0f32,
+        min_temp_c: ws_read_f32(save, obj, "MinTempC", 0i32) ?? 0.0f32,
+        max_temp_c: ws_read_f32(save, obj, "MaxTempC", 0i32) ?? 0.0f32,
+        inherited: inh,
+        mother_dino_id1: (ws_read_u64(save, obj, "MotherDinoID1", 0i32) ?? 0u64).to_u32(),
+        father_dino_id1: (ws_read_u64(save, obj, "FatherDinoID1", 0i32) ?? 0u64).to_u32(),
+        family: read_family(save, obj),
+        colors: read_dino_colors(save, obj),
+        owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
+        owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
+        owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+        tribe_name: ws_read_str(save, obj, "TribeName", 0i32) ?? "",
+        hatched: false,
+        spoiled: false,
+        gestating: ws_read_bool(save, obj, "bEggGestation", 0i32) ?? false,
+        carried: ws_read_bool(save, obj, "bEggCarried", 0i32) ?? false,
+        save_object_index: oi.to_i64(),
+    })
+}
+
+/// An egg travelling inside an uploaded item: everything about the young, nothing about where it lay.
+/// @derived ShooterGameServer.pdb FArkTributeInventoryItem EggNumberOfLevelUpPointsApplied, EggColorSetIndices, EggDinoAncestors
+pub fn push_egg_cargo(mut b: std.bytes.Bytes, e: FertilizedEggActor) {
+    push_len_str(mut b, e.species_class.clone())
+    for v in [e.incubation_progress, e.incubation_duration_secs, e.egg_health, e.min_temp_c, e.max_temp_c] { b.push_u32_le(v.to_bits()) }
+    for k in 0..7u64 { b.push_u16_le(e.inherited.points[k]) }
+    b.push_byte(e.inherited.mutations)
+    b.push_u32_le(e.mother_dino_id1)
+    b.push_u32_le(e.father_dino_id1)
+    b.push_u64_le(e.colors)
+    b.push_u32_le(e.owner_tribe_id.to_u32())
+    b.push_u64_le(e.owner_steam_id)
+    push_len_str(mut b, e.owner_name.clone())
+    push_len_str(mut b, e.tribe_name.clone())
+    push_family(mut b, e.family)
+}
+
+/// @derived ShooterGameServer.pdb FArkTributeInventoryItem::operator=
+pub fn read_egg_cargo(raw: [u8], mut pos: u64) -> FertilizedEggActor fails { ClusterError } {
+    let species_class = read_len_str_at(raw, mut pos)?
+    let numbers = Vec.with_capacity<f32>(5u64)
+    for _ in 0..5 { numbers.push(std.f32.from_bits(read_u32_at(raw, mut pos)?)) }
+    let inherited = InheritedDinoStats { points: [0u16; 7], mutations: 0u8 }
+    for k in 0..7u64 {
+        let low = read_u8_at(raw, mut pos)?.to_u16()
+        inherited.points[k] = low | (read_u8_at(raw, mut pos)?.to_u16() << 8u16)
+    }
+    inherited.mutations = read_u8_at(raw, mut pos)?
+    let mother_dino_id1 = read_u32_at(raw, mut pos)?
+    let father_dino_id1 = read_u32_at(raw, mut pos)?
+    let colors_low = read_u32_at(raw, mut pos)?.to_u64()
+    let colors = colors_low | (read_u32_at(raw, mut pos)?.to_u64() << 32u64)
+    let owner_tribe_id = read_u32_at(raw, mut pos)?.to_i32()
+    let steam_low = read_u32_at(raw, mut pos)?.to_u64()
+    let owner_steam_id = steam_low | (read_u32_at(raw, mut pos)?.to_u64() << 32u64)
+    let owner_name = read_len_str_at(raw, mut pos)?
+    let tribe_name = read_len_str_at(raw, mut pos)?
+    let family = read_family_at(raw, mut pos)?
+    FertilizedEggActor {
+        egg_id: 0u32, species_id: 0u16, species_class: move species_class, actor_guid: NetworkGuid.invalid(),
+        x: 0.0f32, y: 0.0f32, z: 0.0f32,
+        incubation_progress: numbers[0], incubation_duration_secs: numbers[1], egg_health: numbers[2], min_temp_c: numbers[3], max_temp_c: numbers[4],
+        inherited, mother_dino_id1, father_dino_id1, family: move family, colors, owner_tribe_id, owner_steam_id,
+        owner_name: move owner_name, tribe_name: move tribe_name,
+        hatched: false, spoiled: false, gestating: false, carried: true, save_object_index: -1i64,
+    }
+}

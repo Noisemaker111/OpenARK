@@ -126,8 +126,11 @@ fn ArkServer.store_on_ark(mut srv: ArkServer, account: u64, it: InventoryItem, t
         cryo_species_id: SPECIES_PLAYER, cryo_level: 0i32, cryo_name: "",
         spoil_utc: if it.last_spoil > 0.0 { utc + (it.next_spoil - world_now) } else { 0.0 },
         spoil_period: it.last_spoil, clip: it.clip, is_blueprint: it.is_blueprint, skin: it.skin, accessory: it.accessory, dyes: it.dyes, roll: it.roll,
+        egg: srv.egg_record(it.egg),
     }
     let .Some((id1, id2)) = cluster_add_ark_item(srv.cluster_cfg, account, it.id.item_id1, it.id.item_id2, item) else { return .None }
+    // The young went up with the item.
+    srv.retire_egg(it.egg)
     .Some((id1, id2, move item))
 }
 
@@ -178,7 +181,8 @@ fn ArkServer.download_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, 
             let _ = srv.send_pc_rpc(pi, "ClientAddItemToArk", [RepPropValue.Object { v: inv }, shown, .Bool { v: false }])
         }
     }
-    if insert_transferred_item(mut srv.inventories[ai], item, srv.world_time_secs(), ark_utc_secs()) is .Some(slot) {
+    let arrived = srv.adopted_egg(item)
+    if insert_transferred_item(mut srv.inventories[ai], arrived, srv.world_time_secs(), ark_utc_secs()) is .Some(slot) {
         let args = srv.encode_client_add_item_for_peer(pi, inv, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: true })
         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
     }

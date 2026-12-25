@@ -53,12 +53,13 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         speed_mult: srv.gameplay.speed_mult[ai],
         fortitude: srv.gameplay.fortitude[ai],
         unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
-        items: snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_time_secs(), utc_now_secs()),
+        items: snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_events.eggs, srv.world_time_secs(), utc_now_secs()),
     }
     let out_path = cluster_upload_survivor(srv.cluster_cfg, rec) catch {
         ClusterError { detail } => return .Err(detail)
     }
     // The survivor left, so nothing of it stays here to be revived.
+    srv.retire_eggs_of(ai)
     srv.retire_survivor(pi, ai)
     srv.total_cluster_uploads += 1u64
     .Ok(move out_path)
@@ -103,7 +104,8 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
             srv.gameplay.fortitude[ai] = record.fortitude
             srv.inventories[ai].max_weight = record.max_weight
             srv.inventories[ai].unlocked_engrams = record.unlocked_engrams.clone()
-            restore_inventory_from_cluster(mut srv.inventories[ai], record.items, srv.world_time_secs(), utc_now_secs())
+            let cargo = srv.adopt_eggs(record.items)
+            restore_inventory_from_cluster(mut srv.inventories[ai], cargo, srv.world_time_secs(), utc_now_secs())
             srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
             srv.peers[pi].profile_xp = record.xp
             if ai < srv.metadata.len() {
@@ -193,7 +195,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         mating_enabled: srv.gameplay.mating_enabled[dino_idx],
         colors: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].colors } else { 0u64 },
         family: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].family.duplicate() } else { Family.none() },
-        items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_time_secs(), utc_now_secs()),
+        items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_events.eggs, srv.world_time_secs(), utc_now_secs()),
     }
     let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
         ClusterError { detail } => return .Err(detail)
@@ -204,6 +206,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
     srv.gameplay.saddle_item_kind[dino_idx] = ITEM_NONE
     srv.gameplay.saddle_armor[dino_idx] = 0.0f32
     srv.actors.mode[dino_idx] = MODE_NONE
+    srv.retire_eggs_of(dino_idx)
     srv.inventories[dino_idx].items.clear()
     srv.total_cluster_uploads += 1u64
     .Ok((id1, id2))
@@ -293,7 +296,8 @@ pub fn ArkServer.download_dino_from_cluster(
     let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ClusterDino_$aid")
     let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
     let dinv = ActorInventory.new(new_idx, dig, record.max_weight)
-    restore_inventory_from_cluster(mut dinv, record.items, srv.world_time_secs(), utc_now_secs())
+    let cargo = srv.adopt_eggs(record.items)
+    restore_inventory_from_cluster(mut dinv, cargo, srv.world_time_secs(), utc_now_secs())
     if record.saddle_item_kind != ITEM_NONE {
         for ki in 0..dinv.items.len() {
             if dinv.items[ki].kind == record.saddle_item_kind && dinv.items[ki].equipped {

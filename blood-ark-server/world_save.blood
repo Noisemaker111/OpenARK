@@ -226,7 +226,7 @@ fn ws_set_obj_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, pr
     )
 }
 
-priv fn ws_set_u16_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, vals: Vec<u16>) {
+fn ws_set_u16_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, vals: Vec<u16>) {
     let elem_ty = ws_intern_name_idx(mut save, mut idx, "UInt16Property")
     let b = std.bytes.Bytes.with_capacity(4u64 + vals.len() * 2u64)
     b.push_u32_le(vals.len().to_i32().to_u32())
@@ -334,7 +334,7 @@ priv fn ws_read_obj_array_indices(save: ArkSave, obj: SaveObject, prop_name: str
     out
 }
 
-priv fn ws_read_u16_array(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<u16> {
+fn ws_read_u16_array(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<u16> {
     let out = Vec.new<u16>()
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
@@ -420,6 +420,7 @@ fn upsert_item_save_object(
             ws_set_u32(mut save, mut idx, oi, "BloodItemDyes", 0i32, it.dyes)
             ws_set_bool(mut save, mut idx, oi, "bIsBlueprint", 0i32, it.is_blueprint)
             ws_set_item_roll(mut save, mut idx, oi, it.roll)
+            ws_set_u32(mut save, mut idx, oi, "BloodItemEgg", 0i32, it.egg)
             ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
@@ -459,6 +460,7 @@ fn upsert_item_save_object(
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemDyes", 0i32, it.dyes)
     ws_set_bool(mut save, mut idx, new_idx, "bIsBlueprint", 0i32, it.is_blueprint)
     ws_set_item_roll(mut save, mut idx, new_idx, it.roll)
+    ws_set_u32(mut save, mut idx, new_idx, "BloodItemEgg", 0i32, it.egg)
     ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
@@ -772,36 +774,7 @@ pub fn sync_world_events_into_save_indexed(
             created_idx
         }
         let e = eggs[ei]
-        save.objects[obj_idx].location = .Some(ActorTransform { x: e.x, y: e.y, z: e.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
-        ws_set_u32(mut save, mut idx, obj_idx, "FertilizedEggID", 0i32, e.egg_id)
-        ws_set_u16(mut save, mut idx, obj_idx, "EggSpeciesID", 0i32, e.species_id)
-        ws_set_str(mut save, mut idx, obj_idx, "EggSpeciesClass", 0i32, e.species_class.clone())
-        ws_set_f32(mut save, mut idx, obj_idx, "IncubationProgress", 0i32, e.incubation_progress)
-        ws_set_f32(mut save, mut idx, obj_idx, "IncubationDuration", 0i32, e.incubation_duration_secs)
-        ws_set_f32(mut save, mut idx, obj_idx, "EggHealth", 0i32, e.egg_health)
-        ws_set_f32(mut save, mut idx, obj_idx, "MinTempC", 0i32, e.min_temp_c)
-        ws_set_f32(mut save, mut idx, obj_idx, "MaxTempC", 0i32, e.max_temp_c)
-        ws_set_u32(mut save, mut idx, obj_idx, "MotherDinoID1", 0i32, e.mother_dino_id1)
-        save_family(mut save, mut idx, obj_idx, e.family)
-        save_dino_colors(mut save, mut idx, obj_idx, e.colors)
-        ws_set_u32(mut save, mut idx, obj_idx, "FatherDinoID1", 0i32, e.father_dino_id1)
-        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, e.owner_tribe_id)
-        ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, e.owner_steam_id)
-        if !e.owner_name.is_empty() {
-            ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, e.owner_name.clone())
-        }
-        if !e.tribe_name.is_empty() {
-            ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, e.tribe_name.clone())
-        }
-        ws_set_bool(mut save, mut idx, obj_idx, "bEggHatched", 0i32, e.hatched)
-        ws_set_bool(mut save, mut idx, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
-        ws_set_bool(mut save, mut idx, obj_idx, "bEggGestation", 0i32, e.gestating)
-        // Five points, the mutation count, then oxygen and speed, so older saves keep their order.
-        let inh_arr = Vec.with_capacity<u16>(8u64)
-        for k in 0..5u64 { inh_arr.push(e.inherited.points[k]) }
-        inh_arr.push(e.inherited.mutations.to_u16())
-        for k in 5u64..7u64 { inh_arr.push(e.inherited.points[k]) }
-        ws_set_u16_array(mut save, mut idx, obj_idx, "InheritedStats", inh_arr)
+        save_egg(mut save, mut idx, obj_idx, e)
         if !e.hatched && !e.spoiled {
             eggs_synced += 1u64
         }
@@ -860,47 +833,9 @@ pub fn hydrate_world_events_from_save(
             crates_loaded += 1u64
             continue
         }
-        if ws_read_u64(save, obj, "FertilizedEggID", 0i32) is .Some(eid_u64) {
-            let hatched = ws_read_bool(save, obj, "bEggHatched", 0i32) ?? false
-            let spoiled = ws_read_bool(save, obj, "bEggSpoiled", 0i32) ?? false
-            if hatched || spoiled { continue }
-            let eid = eid_u64.to_u32()
-            if eid >= ev.next_egg_id { ev.next_egg_id = eid + 1u32 }
-            let sp_id = (ws_read_u64(save, obj, "EggSpeciesID", 0i32) ?? SPECIES_DODO.to_u64()).to_u16()
-            let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
-            let eg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${sp_id}_$eid")
-            let inh_arr = ws_read_u16_array(save, obj, "InheritedStats")
-            let inh = InheritedDinoStats { points: [0u16; 7], mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 } }
-            for k in 0u64..std.num.min(inh_arr.len(), 8u64) {
-                if k != 5u64 { inh.points[if k < 5u64 { k } else { k - 1u64 }] = inh_arr[k] }
-            }
-            ev.eggs.push(FertilizedEggActor {
-                egg_id: eid,
-                species_id: sp_id,
-                species_class: ws_read_str(save, obj, "EggSpeciesClass", 0i32) ?? "",
-                actor_guid: eg,
-                x: loc.x,
-                y: loc.y,
-                z: loc.z,
-                incubation_progress: ws_read_f32(save, obj, "IncubationProgress", 0i32) ?? 0.0f32,
-                incubation_duration_secs: ws_read_f32(save, obj, "IncubationDuration", 0i32) ?? 0.0f32,
-                egg_health: ws_read_f32(save, obj, "EggHealth", 0i32) ?? 100.0f32,
-                min_temp_c: ws_read_f32(save, obj, "MinTempC", 0i32) ?? 0.0f32,
-                max_temp_c: ws_read_f32(save, obj, "MaxTempC", 0i32) ?? 0.0f32,
-                inherited: inh,
-                mother_dino_id1: (ws_read_u64(save, obj, "MotherDinoID1", 0i32) ?? 0u64).to_u32(),
-                father_dino_id1: (ws_read_u64(save, obj, "FatherDinoID1", 0i32) ?? 0u64).to_u32(),
-                family: read_family(save, obj),
-                colors: read_dino_colors(save, obj),
-                owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
-                owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
-                owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
-                tribe_name: ws_read_str(save, obj, "TribeName", 0i32) ?? "",
-                hatched: false,
-                spoiled: false,
-                gestating: ws_read_bool(save, obj, "bEggGestation", 0i32) ?? false,
-                save_object_index: oi.to_i64(),
-            })
+        if load_egg(save, obj, oi, mut guid_cache) is .Some(egg) {
+            if egg.egg_id >= ev.next_egg_id { ev.next_egg_id = egg.egg_id + 1u32 }
+            ev.eggs.push(move egg)
             eggs_loaded += 1u64
         }
     }
@@ -1248,6 +1183,7 @@ fn hydrate_inventory_from_save_object(
             accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
             dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
             roll: ws_read_item_roll(save, item_obj),
+            egg: (ws_read_u64(save, item_obj, "BloodItemEgg", 0i32) ?? 0u64).to_u32(),
         })
         if eq {
             inv.equipped_item_id = .Some(iid)

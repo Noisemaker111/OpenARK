@@ -143,6 +143,7 @@ pub fn ArkServer.load_world_from_save_file(
     }
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
     srv.restore_depleted_nodes(depleted_nodes_from_save(parsed))
+    srv.restore_ground_eggs()
     srv.world_save = .Some(move parsed)
     // Snap walking actors to current collision ground height if terrain is loaded
     for i in 0..srv.actors.len() {

@@ -242,36 +242,6 @@ fn clone_supply_crate(c: SupplyCrate) -> SupplyCrate {
     }
 }
 
-priv fn clone_fertilized_egg(e: FertilizedEggActor) -> FertilizedEggActor {
-    FertilizedEggActor {
-        egg_id: e.egg_id,
-        species_id: e.species_id,
-        species_class: e.species_class.clone(),
-        actor_guid: e.actor_guid,
-        x: e.x,
-        y: e.y,
-        z: e.z,
-        incubation_progress: e.incubation_progress,
-        incubation_duration_secs: e.incubation_duration_secs,
-        egg_health: e.egg_health,
-        min_temp_c: e.min_temp_c,
-        max_temp_c: e.max_temp_c,
-        inherited: e.inherited,
-        mother_dino_id1: e.mother_dino_id1,
-        father_dino_id1: e.father_dino_id1,
-        family: e.family.duplicate(),
-        colors: e.colors,
-        owner_tribe_id: e.owner_tribe_id,
-        owner_steam_id: e.owner_steam_id,
-        owner_name: e.owner_name.clone(),
-        tribe_name: e.tribe_name.clone(),
-        hatched: e.hatched,
-        spoiled: e.spoiled,
-        gestating: e.gestating,
-        save_object_index: e.save_object_index,
-    }
-}
-
 priv fn clone_world_actor_soa(src: WorldActor.SoA) -> WorldActor.SoA {
     let n = src.len()
     let out = WorldActor.SoA.with_capacity(n)
@@ -435,7 +405,7 @@ pub fn capture_world_snapshot(
     }
     let eggs = Vec.with_capacity<FertilizedEggActor>(srv.world_events.eggs.len())
     for i in 0..srv.world_events.eggs.len() {
-        eggs.push(clone_fertilized_egg(srv.world_events.eggs[i]))
+        eggs.push(clone_egg(srv.world_events.eggs[i]))
     }
 
     WorldSnapshot {

@@ -475,7 +475,7 @@ priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16, roll: I
     inv.items.push(InventoryItem {
         id, kind, quantity: 1u32, slot_index: -1i32, durability: 0.0f32, equipped: false,
         is_blueprint: true, is_engram: false, allow_removal: true,
-        next_spoil: 0.0, last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll,
+        next_spoil: 0.0, last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll, egg: 0u32,
     })
 }
 

@@ -154,8 +154,21 @@ pub struct MovedStack {
     pub dst_id: ItemNetId
 }
 
+/// Gives stack `to` everything `from` carries but its id, count and slot: durability, spoil timers,
+/// loaded rounds, quality, skin, dyes and the egg it holds.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory (0x007ac9a0) the item object itself moves
+pub fn ActorInventory.carry_over(mut inv: ActorInventory, to: u64, from: InventoryItem) {
+    let held = inv.items[to]
+    let item = from
+    item.id = held.id
+    item.quantity = held.quantity
+    item.slot_index = held.slot_index
+    item.equipped = false
+    inv.items[to] = item
+}
+
 /// Moves `qty` (0 = the whole stack) of `id` from `src` into `dst`. A new destination stack keeps
-/// the source's durability and spoil timers; merging keeps the destination's.
+/// all the source stack carries; merging keeps the destination's.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TryTransferItem (0x00799580), UPrimalItem::AddToInventory (0x007ac9a0)
 pub fn ActorInventory.move_stack(
     mut src: ActorInventory,
@@ -170,12 +183,7 @@ pub fn ActorInventory.move_stack(
     if item.is_engram || !item.allow_removal { return .None }
     let .Some((kind, _, moved)) = src.remove_by_id(id, qty) else { return .None }
     let (dst_id, _, was_new) = dst.add_item_modded(kind, moved, slot_index, mods)
-    if was_new && dst.find_by_id(dst_id) is .Some(to) {
-        dst.items[to].durability = item.durability
-        dst.items[to].clip = item.clip
-        dst.items[to].next_spoil = item.next_spoil
-        dst.items[to].last_spoil = item.last_spoil
-    }
+    if was_new && dst.find_by_id(dst_id) is .Some(to) { dst.carry_over(to, item) }
     .Some(MovedStack { kind, moved, dst_id })
 }
 
@@ -218,7 +226,7 @@ pub fn ActorInventory.merge_stack(
     let best: Option<u64> = .None
     for i in 0..inv.items.len() {
         let it = inv.items[i]
-        if i == to || it.kind != kind || it.is_engram || it.is_blueprint { continue }
+        if i == to || it.kind != kind || it.is_engram || it.is_blueprint || it.egg != 0u32 { continue }
         if source is .Some(wanted) {
             if it.id != wanted { continue }
         }

@@ -1149,7 +1149,7 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_engram: true,
         allow_removal: false,
         next_spoil: 0.0,
-        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(),
+        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32,
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1175,7 +1175,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
     let eff_max = if max_stack_override > 0u32 { max_stack_override } else { sp.max_stack }
     if eff_max > 1u32 {
         for i in 0..inv.items.len() {
-            if inv.items[i].kind == kind && !inv.items[i].is_blueprint && inv.items[i].quantity + qty <= eff_max {
+            if inv.items[i].kind == kind && !inv.items[i].is_blueprint && inv.items[i].egg == 0u32 && inv.items[i].quantity + qty <= eff_max {
                 inv.items[i].quantity += qty
                 return (inv.items[i].id, inv.items[i].quantity, false)
             }
@@ -1196,7 +1196,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
         next_spoil: 0.0,
-        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(),
+        last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32,
     })
     (id, qty, true)
 }
@@ -1243,7 +1243,7 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_engram: false,
             allow_removal: false,
             next_spoil: 0.0,
-            last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(),
+            last_spoil: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32,
         })
     }
     // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with

@@ -109,10 +109,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    imprints it, and every 8 hours it asks to be petted, fed a food from the last hot bar slot or
    walked 21 m (`imprinting.blood`), each answer raising health, torpor, food, weight, melee and
    speed up to 20%. A grown tame lays its cooked unfertilized egg (females only when a male of its
-   kind is near) on the ground, where it can be picked up and eaten; nearby egg limits apply. Missing: the imprinter's riding damage bonus, imprints on cluster transfer, the server's
-   imprint and cuddle multipliers, mutations beyond the
-   existing roll, fertilized egg items you can pick up and carry, baby size and
-   food-rate tapering with age, the client's incubation and growth bars. No stock client has imprinted a baby.
+   kind is near) on the ground, where it can be picked up and eaten; nearby egg limits apply. A mated
+   egg lies as an item (`eggs.blood`): picked up it stops warming and chilling, thrown down it goes on,
+   and its young (stats, colours, mutations, family, progress) goes with the world save and with the
+   item to the ARK or another cluster server. Missing: the imprinter's riding damage bonus, imprints on
+   cluster transfer, the server's imprint and cuddle multipliers, mutations beyond the existing roll,
+   the egg's level and colours in its item tooltip, baby size and food-rate tapering with age, the
+   client's incubation and growth bars. No stock client has imprinted a baby or picked up an egg.
 6. **Supply and artifact crates** (`supply_crates.blood`, TheIsland): the cooked
    `SupplyCrateSpawningVolume`s drop crates on their cooked timers, spawn points, distance and reuse
    rules; overland crates ride the cooked spawn-in matinee down (about 143 s), can be opened from

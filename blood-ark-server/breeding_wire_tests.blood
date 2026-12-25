@@ -21,12 +21,10 @@ priv fn brood_run(mut srv: ArkServer, ticks: u64) {
     }
 }
 
-/// The `PropertyServerToClients` pushes waiting on the wire, as `name=last value byte`.
-priv fn brood_pushes(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<str> needs { std.sys.Net } {
-    let nc = build_player_controller_net_cache()
-    add_property_multicast_rpc(mut nc)
+/// The controller RPCs waiting on the wire that `nc` names, with their arguments.
+priv fn brood_rpcs(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, nc: ClassNetCache, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<(str, Vec<RepPropValue>)> needs { std.sys.Net } {
     let layout = build_player_controller_layout()
-    let seen = Vec.new<str>()
+    let seen = Vec.new<(str, Vec<RepPropValue>)>()
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     loop () {
         rx.clear()
@@ -41,40 +39,11 @@ priv fn brood_pushes(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, m
             let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, nc, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
             let .Some(dec) = decoded else { continue }
             for j in 0..dec.blocks.len() {
-                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "PropertyServerToClients" && rpc.args[1] is .Name { v: .Dynamic { text, .. } } && rpc.args[2] is .Array { items } && items[items.len() - 1u64] is .Byte { v } {
-                    seen.push("$text=$v")
-                }
-                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientDoMultiUse" && rpc.args[1] is .Int32 { v } { seen.push("ClientDoMultiUse=$v") }
+                if dec.blocks[j] is .Rpc { rpc, .. } { seen.push((rpc.function_name.clone(), rpc.args.clone())) }
             }
         }
     }
     seen
-}
-
-/// The arguments of the ancestors reply waiting on the wire.
-priv fn brood_ancestors(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<RepPropValue> needs { std.sys.Net } {
-    let nc = build_player_controller_net_cache()
-    add_ancestry_rpcs(mut nc)
-    let layout = build_player_controller_layout()
-    let rx = std.bytes.Bytes.with_capacity(4096u64)
-    loop () {
-        rx.clear()
-        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
-        if got.is_none() { break }
-        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
-        let .Some(pkt) = parsed else { continue }
-        for i in 0..pkt.delivered_bunches.len() {
-            let b = pkt.delivered_bunches[i].dup()
-            if b.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
-            let props = layout.default_values()
-            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc, false, layout, nc, nc, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
-            let .Some(dec) = decoded else { continue }
-            for j in 0..dec.blocks.len() {
-                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientReceiveDinoAncestors" { return rpc.args.clone() }
-            }
-        }
-    }
-    Vec.new<RepPropValue>()
 }
 
 /// A tamed adult of `species` beside `at`, owned by the survivor's tribe.
@@ -168,6 +137,26 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         brood_run(mut srv, 300u64)
         assert std.f32.abs(srv.world_events.eggs[0].incubation_progress - 10.0f32 / bird.incubation_secs) < 0.0002f32
 
+        // The egg lies on the ground. Picked up it stops developing; thrown down it goes on.
+        let lies: u64 = for g in 0..srv.structures.ground.len() { if srv.structures.ground[g].item.egg == srv.world_events.eggs[0].egg_id { break g } } else { 0u64 }
+        assert srv.structures.ground[lies].item.egg != 0u32
+        srv.actors.px[ai] = srv.structures.ground[lies].x; srv.actors.py[ai] = srv.structures.ground[lies].y; srv.actors.pz[ai] = srv.structures.ground[lies].z
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(srv.structures.ground[lies].actor_guid, MULTI_USE_PICK_UP), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let warmed = srv.world_events.eggs[0].incubation_progress
+        brood_run(mut srv, 60u64)
+        assert srv.world_events.eggs[0].carried && srv.world_events.eggs[0].incubation_progress == warmed
+        let packed: ItemNetId = for i in 0..srv.inventories[ai].items.len() { if srv.inventories[ai].items[i].egg != 0u32 { break srv.inventories[ai].items[i].id } } else { ItemNetId { item_id1: 0u32, item_id2: 0u32 } }
+        let throwing = build_player_controller_net_cache()
+        add_inventory_rpcs(mut throwing)
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, throwing, pc, "ServerRemovePawnItem", [packed.to_prop_value(), .Bool { v: false }], mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        brood_run(mut srv, 30u64)
+        assert !srv.world_events.eggs[0].carried && srv.world_events.eggs[0].incubation_progress > warmed
+        srv.actors.px[ai] = home.x; srv.actors.py[ai] = home.y; srv.actors.pz[ai] = home.z
+
         // A wolf pair conceives; the pregnancy follows the mother.
         let dam = brood_tame(mut srv, wolf, Vec3.new(home.x - 300.0f32, home.y, home.z), 1u8, team)
         let sire = brood_tame(mut srv, wolf, Vec3.new(home.x - 450.0f32, home.y, home.z), 0u8, team)
@@ -210,7 +199,8 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         srv.replicate_tick(gfd)
-        let told = brood_ancestors(cfd, mut conn, pc, mut pm, mut cache)
+        let replies = brood_rpcs(cfd, mut conn, pc, asking, mut pm, mut cache)
+        let told: Vec<RepPropValue> = for i in 0..replies.len() { if replies[i].0 == "ClientReceiveDinoAncestors" { break replies[i].1.clone() } } else { Vec.new<RepPropValue>() }
         assert told.len() == 5u64
         assert told[1] is .Array { items: rows } && rows.len() == 1u64 && rows[0] is .Struct { fields } && fields[4] is .UInt32 { v: dam_id } && dam_id == srv.gameplay.dino_id1[hen]
         assert told[2] is .Array { items: sires } && sires.len() == 1u64 && sires[0] is .Struct { fields: his } && his[1] is .UInt32 { v: sire_id } && sire_id == srv.gameplay.dino_id1[cock]
@@ -316,7 +306,16 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
             srv.poll_udp(qfd, gfd, polls)
         }
         srv.replicate_tick(gfd)
-        let pushed = brood_pushes(cfd, mut conn, pc, mut pm, mut cache)
+        let pushing = build_player_controller_net_cache()
+        add_property_multicast_rpc(mut pushing)
+        // `PropertyServerToClients` pushes read as `name=last value byte`.
+        let pushed = Vec.new<str>()
+        let sent_back = brood_rpcs(cfd, mut conn, pc, pushing, mut pm, mut cache)
+        for i in 0..sent_back.len() {
+            let args = sent_back[i].1.clone()
+            if sent_back[i].0 == "PropertyServerToClients" && args[1] is .Name { v: .Dynamic { text, .. } } && args[2] is .Array { items } && items[items.len() - 1u64] is .Byte { v } { pushed.push("$text=$v") }
+            if sent_back[i].0 == "ClientDoMultiUse" && args[1] is .Int32 { v } { pushed.push("ClientDoMultiUse=$v") }
+        }
         assert pushed.contains("FollowStoppingDistance=1") && pushed.contains("TamedAITargetingRange=3") && pushed.contains("bEnableTamedWandering=1") && pushed.contains("bDisableHarvesting=1")
         assert pushed.contains("ClientDoMultiUse=152") && pushed.contains("ClientDoMultiUse=88980") && pushed.contains("ClientDoMultiUse=158")
         let chosen = TAME_IGNORE_WHISTLES | TAME_WANDERING
@@ -334,6 +333,25 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         assert srv.gameplay.targeting_team[cock] == team && srv.gameplay.follow_target_idx[cock] == ai.to_i32()
         assert srv.layout_dino.get_by_name(srv.build_dino_props(cock), "TamedFollowTarget") == .Some(.Object { v: srv.peers[0].char_guid })
 
+        // Two more of the hen's eggs, one lying and one in the pack, go through the save and the ARK.
+        for k in 0..2u32 {
+            let spare = clone_egg(srv.world_events.eggs[0])
+            spare.egg_id = 900u32 + k; spare.hatched = false; spare.carried = k == 1u32; spare.incubation_progress = 0.25f32; spare.inherited.mutations = 3u8
+            srv.world_events.eggs.push(move spare)
+        }
+        srv.put_egg_down(srv.world_events.eggs.len() - 2u64)
+        let pack_egg = ActorInventory.new(ai, NetworkGuid.invalid(), 100.0f32)
+        let _ = pack_egg.add_item(bird.egg_item, 1u32, -1i32)
+        pack_egg.items[0].egg = 901u32
+        let uploaded = SurvivorTransferRecord { cluster_id: "c", source_server: "s", steam_id: 1u64, upload_nonce: 1u64, uploaded_at_secs: 1u64, player_name: "Keeper", tribe_name: "", base_level: 1i32, extra_level: 0u16, xp: 0.0f32, health: 1.0f32, max_health: 1.0f32, stamina: 1.0f32, max_stamina: 1.0f32, food: 1.0f32, max_food: 1.0f32, water: 1.0f32, max_water: 1.0f32, max_weight: 1.0f32, melee_damage_mult: 1.0f32, unlocked_engrams: Vec.new<u16>(), items: snapshot_inventory_for_cluster(pack_egg, srv.world_events.eggs, 0.0, 0.0), max_oxygen: 1.0f32, speed_mult: 1.0f32, fortitude: 0.0f32 }
+        let bytes = encode_survivor_transfer(uploaded)
+        let arrived: Option<SurvivorTransferRecord> = try { .Some(decode_survivor_transfer(bytes.view_of())?) } catch { ClusterError { .. } => .None }
+        let .Some(landed) = arrived else { assert false; return }
+        let adopted = srv.adopt_eggs(landed.items)
+        let .Some(sent) = uploaded.items[0].egg else { assert false; return }
+        let .Some(got) = adopted[0].egg else { assert false; return }
+        assert got.egg_id != 901u32 && got.carried && got.species_id == argent && got.inherited == sent.inherited && got.family == sent.family && got.colors == sent.colors && got.incubation_progress == 0.25f32
+
         assert srv.checkpoint_world_atomic()?.is_some()
         let back = ArkServer.new("Brood restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
         // Only what reading saved dinos needs, so the test stays inside its time limit.
@@ -341,7 +359,10 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         back.dino_registry.food = load_food_items(back.dino_registry.roots)
         back.dino_registry.teams = load_team_rules(back.dino_registry.roots)
         let _ = back.load_world_from_save_file(save_path, 0u64, 0u64)?
-        let pregnancy = back.world_events.eggs.len() - 1u64
+        let lying: bool = for g in 0..back.structures.ground.len() { if back.structures.ground[g].item.egg == 900u32 { break true } } else { false }
+        let .Some(kept_egg) = back.egg_record(901u32) else { assert false; return }
+        assert lying && kept_egg.carried && kept_egg.inherited.mutations == 3u8 && kept_egg.incubation_progress == 0.25f32
+        let pregnancy: u64 = for i in 0..back.world_events.eggs.len() { if back.world_events.eggs[i].gestating { break i } } else { 0u64 }
         assert back.world_events.eggs[pregnancy].gestating && !back.world_events.eggs[pregnancy].hatched
         let chicks = 0u64
         for i in 0..back.actors.len() {

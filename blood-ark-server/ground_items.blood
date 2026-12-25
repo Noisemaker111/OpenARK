@@ -48,7 +48,9 @@ pub fn ArkServer.drop_on_ground(mut srv: ArkServer, item: InventoryItem, at: Vec
     loose.equipped = false
     loose.slot_index = -1i32
     let z = srv.structures.cache_z(at, srv.collision)
-    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left, dropped_by: dropped_by.clone() })
+    // A fertilized egg lies, warming or chilling, until it hatches or spoils.
+    let life = if item.egg != 0u32 && srv.set_egg_down(item.egg, Vec3.new(at.x, at.y, z)) { EGG_GROUND_SECS } else { seconds_left }
+    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left: life, dropped_by: dropped_by.clone() })
 }
 
 /// @derived ShooterGameServer.pdb AActor::LifeSpanExpired
@@ -137,12 +139,9 @@ pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, targe
     let at: InventoryRef = .Actor { i: ai }
     let .Some(inv) = srv.copy_inventory(at) else { return true }
     let (id, _, fresh) = inv.add_item_modded(g.kind, g.quantity, -1i32, srv.workshop_mods)
-    if fresh && inv.find_by_id(id) is .Some(k) {
-        inv.items[k].durability = g.durability
-        inv.items[k].next_spoil = g.next_spoil
-        inv.items[k].last_spoil = g.last_spoil
-    }
+    if fresh && inv.find_by_id(id) is .Some(k) { inv.carry_over(k, g) }
     srv.commit_inventory(at, move inv, .Some(pi), true)
+    if g.egg != 0u32 { srv.lift_egg(g.egg) }
     let gone = std.mem.take(mut srv.structures.ground)
     let kept = Vec.new<GroundItem>()
     for k in 0..gone.len() {

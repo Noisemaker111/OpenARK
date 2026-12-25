@@ -29,6 +29,8 @@ const BABY_HEALTH_SHARE: f32 = 0.1f32
 pub struct BreedingFacts {
     /// Carries its young instead of laying an egg.
     pub gestates: bool
+    /// The fertilized egg item this species lays; `ITEM_NONE` when the catalog lacks it.
+    pub egg_item: u16
     pub egg_min_temp: f32
     pub egg_max_temp: f32
     /// Seconds in the warm to hatch, or of pregnancy.
@@ -51,6 +53,7 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
     if !(mature > 0.0f32) { return .None }
     let facts = BreedingFacts {
         gestates: chain_flag(dino, "bUseBabyGestation"),
+        egg_item: ITEM_NONE,
         egg_min_temp: 0.0f32, egg_max_temp: 0.0f32, incubation_secs: 0.0f32, egg_loss_per_sec: 0.0f32,
         mating_secs: chain_f32(dino, "FemaleMatingTime", 0i32, 0.0f32),
         mature_secs: 1.0f32 / mature,
@@ -66,7 +69,9 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
     if items.is_empty() { return .None }
     let .Object { index } = items[0] else { return .None }
     let egg = Vec.new<ChainLink>()
-    push_class_chain(roots, import_package_path(dino[c].pkg, index), mut egg)
+    let egg_package = import_package_path(dino[c].pkg, index)
+    facts.egg_item = item_kind_for_package(egg_package.clone())
+    push_class_chain(roots, egg_package, mut egg)
     // Stock spends the egg's 100 durability to hatch it.
     let spend = chain_f32(egg, "EggLoseDurabilityPerSecond", 0i32, 1.0f32) * chain_f32(egg, "ExtraEggLoseDurabilityPerSecondMultiplier", 0i32, 1.0f32)
     if egg.is_empty() || !(spend > 0.0f32) { return .None }
@@ -166,8 +171,10 @@ priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFa
         hatched: false,
         spoiled: false,
         gestating: facts.gestates,
+        carried: false,
         save_object_index: -1i64,
     })
+    if !facts.gestates { srv.put_egg_down(srv.world_events.eggs.len() - 1u64) }
     srv.world_events.total_eggs_laid += 1u64
     srv.world_events.rep_revision += 1u64
 }
@@ -176,7 +183,7 @@ priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFa
 /// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg, ADroppedItemEgg::CalcInsulation
 priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
     for ei in 0..srv.world_events.eggs.len() {
-        if srv.world_events.eggs[ei].hatched || srv.world_events.eggs[ei].spoiled { continue }
+        if srv.world_events.eggs[ei].hatched || srv.world_events.eggs[ei].spoiled || srv.world_events.eggs[ei].carried { continue }
         if srv.world_events.eggs[ei].gestating {
             if !srv.carry_young(ei) { continue }
         } else {
@@ -211,6 +218,7 @@ priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
                 if health <= 0.0f32 {
                     srv.world_events.eggs[ei].spoiled = true
                     srv.world_events.rep_revision += 1u64
+                    srv.clear_egg(srv.world_events.eggs[ei].egg_id)
                 }
                 continue
             }
@@ -219,6 +227,7 @@ priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
         srv.world_events.eggs[ei].incubation_progress = std.f32.min(progress, 1.0f32)
         if progress >= 1.0f32 {
             srv.world_events.eggs[ei].hatched = true
+            srv.clear_egg(srv.world_events.eggs[ei].egg_id)
             srv.hatch(ei)
         }
     }
