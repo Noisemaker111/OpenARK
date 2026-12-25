@@ -11,6 +11,9 @@ pub struct SurvivalItemGuidRegistry {
     pub cooked_stats: Map<u16, bool>
     /// Whether the class tells clients when an item was made: `bUsesCreationTime`, or it spoils.
     pub cooked_dated: Map<u16, bool>
+    /// Cooked `ItemQuantity` other than one: what a saved stack that names no quantity holds, since a
+    /// save leaves out whatever equals the class default.
+    pub cooked_quantity: Map<u16, u32>
 }
 
 /// Every catalog item class as a static object ref, the way the stock package map writes one.
@@ -24,7 +27,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
             m.insert(k, g)
         }
     }
-    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>() }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>() }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -38,6 +41,7 @@ pub fn SurvivalItemGuidRegistry.guid_for(reg: SurvivalItemGuidRegistry, kind: u1
 pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegistry, roots: ArkMapRoots) -> u64 needs { std.sys.Fs } {
     reg.cooked_stats = Map.new<u16, bool>()
     reg.cooked_dated = Map.new<u16, bool>()
+    reg.cooked_quantity = Map.new<u16, u32>()
     let unread = 0u64
     for k in 1u16..=MAX_ITEM_KIND {
         let path = item_spec(k).blueprint_path
@@ -48,9 +52,16 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
             continue
         }
         reg.cooked_dated.insert(k, read_cooked_item_dated(roots, package.clone()))
+        reg.note_quantity(k, roots, package.clone())
         reg.cooked_stats.insert(k, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
     }
     unread
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemQuantity 1, cooked class defaults ItemQuantity
+pub fn SurvivalItemGuidRegistry.note_quantity(mut reg: SurvivalItemGuidRegistry, kind: u16, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    let made = read_cooked_class_i32(roots, package, "ItemQuantity") ?? 1i32
+    if made > 1i32 { reg.cooked_quantity.insert(kind, made.to_u32()) }
 }
 
 /// Whether items of the class in `package` carry the time they were made.

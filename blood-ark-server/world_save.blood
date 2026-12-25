@@ -790,6 +790,7 @@ pub fn sync_world_events_into_save_indexed(
 /// Hydrates active `SupplyCrate`s and grounded `FertilizedEggActor`s from a parsed `.ark` v9 save.
 pub fn hydrate_world_events_from_save(
     save: ArkSave,
+    class_quantity: Map<u16, u32>,
     mut guid_cache: NetGuidCache,
 ) -> (WorldEventsState, u64, u64, u64) {
     let ev = WorldEventsState.new()
@@ -811,7 +812,7 @@ pub fn hydrate_world_events_from_save(
             let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
             let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$cid")
             let ig = guid_cache.get_or_assign_static(ag, crate_inventory_component(package), .None)
-            let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32)
+            let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32, class_quantity)
             inv.inv_guid = ig
             items_loaded += lit
             ev.crates.push(SupplyCrate {
@@ -859,6 +860,7 @@ pub fn hydrate_world_events_from_save(
 pub fn hydrate_full_world_from_save(
     save: ArkSave,
     species_table: SpeciesStatTable,
+    class_quantity: Map<u16, u32>,
     min_dinos: u64,
 ) -> HydratedWorldState {
     let actors = WorldActor.SoA.with_capacity(save.objects.len() + min_dinos)
@@ -1066,7 +1068,7 @@ pub fn hydrate_full_world_from_save(
             AI_STATE_WANDER
         }
 
-        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight)
+        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight, class_quantity)
         items_loaded += loaded_it
         gprow.weight = ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) ?? inv.total_weight()
         gameplay.push(gprow)

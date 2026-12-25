@@ -155,6 +155,7 @@ fn hydrate_inventory_from_save_object(
     obj: SaveObject,
     owner_actor_idx: u64,
     max_weight: f32,
+    class_quantity: Map<u16, u32>,
 ) -> (ActorInventory, u64) {
     let src = match ws_read_obj_index(save, obj, "MyInventoryComponent") {
         .Some(ii) => save.objects[ii]
@@ -194,15 +195,18 @@ fn hydrate_inventory_from_save_object(
         if ws_read_bool(save, item_obj, "bIsEngram", 0i32) ?? false {
             continue
         }
-        let qty = (ws_read_u64(save, item_obj, "ItemQuantity", 0i32) ?? 1u64).to_u32()
-        if qty == 0u32 {
-            continue
-        }
         let kind_u16 = match ws_read_u64(save, item_obj, "ItemKind", 0i32) {
             .Some(k) => k.to_u16()
             .None => item_kind_from_blueprint_name(save.name_of(item_obj.class_name))
         }
         if kind_u16 == ITEM_NONE {
+            continue
+        }
+        let qty = match ws_read_u64(save, item_obj, "ItemQuantity", 0i32) {
+            .Some(q) => q.to_u32()
+            .None => class_quantity.lookup(kind_u16) ?? 1u32
+        }
+        if qty == 0u32 {
             continue
         }
         let iid = ws_item_id(save, item_obj) ?? ItemNetId { item_id1: (owner_actor_idx + 1u64).to_u32(), item_id2: (loaded + 1u64).to_u32() }
@@ -211,10 +215,11 @@ fn hydrate_inventory_from_save_object(
         if (iid.item_id1 == own || iid.item_id1 == own.wrapping_mul(65537u32)) && iid.item_id2 >= max_seq { max_seq = iid.item_id2.wrapping_add(1u32) }
         let slot = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64).to_i32()
         let roll = ws_read_item_roll(save, item_obj)
-        // The real server saves the share that is left; a Blood checkpoint also writes the amount.
+        // The real server saves the share that is left, and leaves it out at the native zero; a Blood
+        // checkpoint also writes the amount.
         let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? match ws_read_f32(save, item_obj, "SavedDurability", 0i32) {
             .Some(share) => share * item_rolled_durability(kind_u16, roll)
-            .None => if item_max_durability(kind_u16) > 0.0f32 { 100.0f32 } else { 0.0f32 }
+            .None => 0.0f32
         }
         let eq = ri >= bag || (ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false)
         inv.items.push(InventoryItem {

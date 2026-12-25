@@ -542,7 +542,7 @@ pub fn sync_remains_into_save(mut save: ArkSave, mut idx: SavePatchIndex, mut de
 
 /// Reads save object `oi` as a corpse or item cache into `sw`; returns the items read.
 /// @derived ShooterGameServer.pdb UWorld::SaveToFile (object header + properties per actor)
-pub fn hydrate_remains(mut sw: StructureWorld, save: ArkSave, oi: u64, bid: u32, mut guid_cache: NetGuidCache) -> u64 {
+pub fn hydrate_remains(mut sw: StructureWorld, save: ArkSave, oi: u64, bid: u32, class_quantity: Map<u16, u32>, mut guid_cache: NetGuidCache) -> u64 {
     let obj = save.objects[oi]
     if ws_read_bool(save, obj, "bBagConsumed", 0i32) ?? false { return 0u64 }
     if bid >= sw.next_bag_id { sw.next_bag_id = bid + 1u32 }
@@ -551,7 +551,7 @@ pub fn hydrate_remains(mut sw: StructureWorld, save: ArkSave, oi: u64, bid: u32,
     let body = body_secs > 0.0f32
     let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), if body { "ShooterCharacter_Corpse_$bid" } else { "DeathItemCache_PlayerDeath_$bid" })
     let ig = guid_cache.get_or_assign_static(ag, if body { "PrimalInventory1" } else { DEATH_CACHE_INVENTORY }, .None)
-    let (inv, loaded) = hydrate_inventory_from_save_object(save, obj, 200_000u64 + bid.to_u64(), 10_000.0f32)
+    let (inv, loaded) = hydrate_inventory_from_save_object(save, obj, 200_000u64 + bid.to_u64(), 10_000.0f32, class_quantity)
     inv.inv_guid = ig
     sw.death_bags.push(DeathBag {
         bag_id: bid,

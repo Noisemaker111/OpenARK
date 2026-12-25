@@ -161,9 +161,9 @@ pub fn ArkServer.load_world_from_save_file(
     let parsed = parse_ark_save(raw.view_of())?
     srv.load_save_species(parsed)
     srv.load_save_structures(parsed)
-    let hydrated = hydrate_full_world_from_save(parsed, srv.species_stats, min_actors)
-    let (loaded_sw, structs_loaded, struct_items_loaded) = hydrate_structures_from_save(parsed, std.mem.replace(mut srv.structures, StructureWorld.new()), mut srv.guid_cache)
-    let (loaded_ev, crates_loaded, eggs_loaded, ev_items_loaded) = hydrate_world_events_from_save(parsed, mut srv.guid_cache)
+    let hydrated = hydrate_full_world_from_save(parsed, srv.species_stats, srv.item_guids.cooked_quantity, min_actors)
+    let (loaded_sw, structs_loaded, struct_items_loaded) = hydrate_structures_from_save(parsed, std.mem.replace(mut srv.structures, StructureWorld.new()), srv.item_guids.cooked_quantity, mut srv.guid_cache)
+    let (loaded_ev, crates_loaded, eggs_loaded, ev_items_loaded) = hydrate_world_events_from_save(parsed, srv.item_guids.cooked_quantity, mut srv.guid_cache)
     let p_cnt = hydrated.players_loaded
     let d_cnt = hydrated.dinos_loaded
     let i_cnt = hydrated.items_loaded + struct_items_loaded + ev_items_loaded

@@ -88,11 +88,12 @@ pub fn is_bow_item(kind: u16) -> bool {
     kind == ITEM_BOW || kind == ITEM_SPEAR || (match cooked_gear(kind) { .Some(g) => g.family == 3u8, .None => false })
 }
 
-/// A new item's durability: cooked for generated gear, 40 for the hand-written tools.
+/// A new item's durability, from its cooked durability stat; 40 where no stat was read.
 /// @derived ShooterGame/Content PrimalItemArmor_*, PrimalItem_Weapon* ItemStatInfos[2].InitialValueConstant
 pub fn item_max_durability(kind: u16) -> f32 {
     if kind == ITEM_CRYOPOD { return CRYOPOD_MAX_DURABILITY }
     if cooked_gear(kind) is .Some(g) { return g.durability }
+    if cooked_item_stat(kind, ITEM_STAT_DURABILITY) is .Some(rule) { return rule.modifier(0u16) }
     if item_uses_stats(kind) { 40.0f32 } else { 0.0f32 }
 }
 
