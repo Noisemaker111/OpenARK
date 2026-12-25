@@ -1053,6 +1053,8 @@ pub fn ArkServer.poll_udp_ms(
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)
     srv.last_now_ms = now_ms
+    // A recording keeps each tick's clock, so a replay runs on the same one.
+    srv.record_input("-", "tick", "")
     let now_secs = now_ms / 1000u64
     let rx = std.bytes.Bytes.with_capacity(2048u64)
 

@@ -1,6 +1,6 @@
 /// Play a session once with the real client, then check fixes against it without the game.
-/// `--record-net` puts every input the server gets among its log lines as `[rec] <tick> <ms> <peer> <kind> [data]`;
-/// `--replay-net <log>` feeds those back on the recorded ticks and clock. Replay from a copy of the save the recording
+/// `--record-net` puts every input the server gets among its log lines as `[rec] <tick> <ms> <peer> <kind> [data]`,
+/// and every bunch it sends as `[out]`; `--replay-net <log>` feeds the inputs back on the recorded ticks and clock. Replay from a copy of the save the recording
 /// started from, with the same map, content and settings (tools/accept/replay.ts does both).
 namespace blood_ark_server
 
@@ -35,11 +35,11 @@ pub fn ArkServer.record_datagram(mut srv: ArkServer, pi: u64, bytes: [u8]) {
     srv.record_input("$pi", "data", hex)
 }
 
-/// A replay logs what the server queues for each client, to compare builds: `[out] <tick> <peer> <channel>
+/// A recording and a replay log what the server queues for each client, to compare them and builds: `[out] <tick> <peer> <channel>
 /// <flags> <bits> <hash of the payload>`. Sequence numbers are the connection's and are left out.
 /// @derived ShooterGameServer.pdb UChannel::SendBunch: the bunch as the channel hands it to the connection
 pub fn ArkServer.trace_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) {
-    if !srv.trace_out { return }
+    if !srv.trace_out && !srv.record_net { return }
     let hash = 0xCBF2_9CE4_8422_2325u64
     for i in 0..bunch.data.len() {
         hash = (hash ^ bunch.data[i].to_u64()).wrapping_mul(0x0000_0100_0000_01B3u64)
@@ -108,6 +108,8 @@ priv fn replay_peer_addr(peer: str) -> std.sys.SocketAddr {
 
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): one recorded packet, connect, close or admin command
 fn ArkServer.replay_input(mut srv: ArkServer, input: RecordedInput, game_fd: std.os.Fd) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    // Only the tick's clock, which the replay loop has already taken.
+    if input.kind == "tick" { return }
     if input.kind == "rcon" {
         let _ = execute_rcon_command(mut srv, input.data.clone())
         return

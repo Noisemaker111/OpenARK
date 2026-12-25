@@ -443,15 +443,20 @@ pub fn ArkServer.use_dynamic_config(mut srv: ArkServer, path: str) -> u64 needs 
 }
 
 /// Stock `GFI` takes any part of a class name, so `gfi StoneWall` is the stone wall and not stone;
-/// the shortest class holding the text wins.
-/// @derived ShooterGameServer.pdb UShooterCheatManager::GFI searches item class names
-priv fn gfi_item_kind(query: str) -> u16 {
+/// the shortest class holding the text wins. A map's reskin of an item (`PrimalItemSkin_MO_Campfire`
+/// is shorter than the campfire) cooks `bIsMapOverrideItemSkin` and is never given by name.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::GiveFast shortest UPrimalItem class name, skipping bIsMapOverrideItemSkin
+priv fn gfi_item_kind(roots: ArkMapRoots, query: str) -> u16 needs { std.sys.Fs } {
     let want = ascii_lower_str(query)
     let best = ITEM_NONE
     let best_len = 0u64
     for k in 1u16..=MAX_ITEM_KIND {
         let cls = ascii_lower_str(item_class_name(k))
         if cls.contains(want) && (best == ITEM_NONE || cls.len() < best_len) {
+            let package = package_of_class_path(item_spec(k).blueprint_path)
+            // Stock searches the item classes it has loaded, so one that is not installed is not there.
+            if resolve_game_uasset_path(roots, package) is .None { continue }
+            if read_cooked_class_bool(roots, package, "bIsMapOverrideItemSkin") is .Some(true) { continue }
             best = k
             best_len = cls.len()
         }
@@ -655,7 +660,7 @@ pub fn execute_rcon_command(
             }
             id_u64.to_u16()
         } else {
-            let k = gfi_item_kind(tokens[0])
+            let k = gfi_item_kind(srv.dino_registry.roots, tokens[0])
             if k == ITEM_NONE {
                 return "Unknown GFI blueprint: ${tokens[0]}"
             }

@@ -177,3 +177,14 @@ priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
     assert back.structures.structures[0].health == hurt
     assert back.foliage.nodes[0].depleted == 1u8 && back.foliage.nodes[0].regrow_timer == 4321.0f32
 }
+
+test "gfi gives the item itself, never a map's reskin of it" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Gfi", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_cooked_content("")
+        assert execute_rcon_command(mut srv, "gfi Campfire 1").starts_with("Gave 1x Campfire ")
+        assert execute_rcon_command(mut srv, "gfi RawMeat 1").starts_with("Gave 1x RawMeat ")
+        // Stock has no item class holding "Smithy" except the reskin, which it never gives.
+        assert execute_rcon_command(mut srv, "gfi Smithy 1") == "Unknown GFI blueprint: Smithy"
+    }
+}

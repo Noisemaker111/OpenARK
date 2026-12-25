@@ -187,6 +187,12 @@ async function replay(dir: string, bin: string, slot: number, opts: RunOptions):
     }
     const golden = join(dir, "golden.out");
     const out = log.split("\n").filter((l) => l.startsWith("[out] ")).join("\n");
+    // Recordings that logged what the live server sent say whether this replay is faithful to that run.
+    const live = readFileSync(join(dir, "server.log"), "utf8").replaceAll("\r", "");
+    if (live.includes("\n[out] ")) {
+      const off = outDiff(live, out, opts.until);
+      report.push(...(off.length ? [`differs from the live run on ${off.length} channel(s):`, ...off.slice(0, 6)] : ["sends exactly what the live run sent"]));
+    }
     if (opts.bless) {
       writeFileSync(golden, out);
       report.push(`blessed ${out.split("\n").length} outgoing bunches`);
