@@ -999,10 +999,14 @@ pub fn sync_structures_into_save_indexed(
         ws_set_u32(mut save, mut idx, obj_idx, "ParentStructureID", 0i32, s.parent_structure_id)
         if s.bed_id > 0i32 {
             ws_set_i32(mut save, mut idx, obj_idx, "BedID", 0i32, s.bed_id)
-            if !s.bed_name.is_empty() {
-                ws_set_str(mut save, mut idx, obj_idx, "BedName", 0i32, s.bed_name.clone())
+            if !s.given_name.is_empty() {
+                ws_set_str(mut save, mut idx, obj_idx, "BedName", 0i32, s.given_name.clone())
                 ws_set_f64(mut save, mut idx, obj_idx, "NextAllowedUseTime", s.next_bed_use_time)
             }
+        } else if cooked_sign_chars(structure_spec(s.kind).class_name) is .Some(_) {
+            ws_set_str(mut save, mut idx, obj_idx, "SignText", 0i32, s.given_name.clone())
+        } else if structure_category_has_inventory(structure_spec(s.kind).category) {
+            ws_set_str(mut save, mut idx, obj_idx, "BoxName", 0i32, s.given_name.clone())
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
         ws_set_bool(mut save, mut idx, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
@@ -1134,7 +1138,8 @@ pub fn hydrate_structures_from_save(
             tribe_name: ws_read_str(save, obj, "TribeName", 0i32) ?? "",
             parent_structure_id: (ws_read_u64(save, obj, "ParentStructureID", 0i32) ?? 0u64).to_u32(),
             bed_id,
-            bed_name: ws_read_str(save, obj, "BedName", 0i32) ?? "",
+            given_name: ws_read_str(save, obj, "BedName", 0i32) ?? ws_read_str(save, obj, "SignText", 0i32) ?? ws_read_str(save, obj, "BoxName", 0i32) ?? "",
+            last_named_secs: -1.0,
             next_bed_use_time: ws_read_f64(save, obj, "NextAllowedUseTime", 0i32) ?? 0.0,
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             pin_code: (ws_read_i64(save, obj, "CurrentPinCode", 0i32) ?? 0i64).to_i32(),

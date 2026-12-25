@@ -182,7 +182,7 @@ pub fn ArkServer.handle_folder_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     true
 }
 
-/// The text box names a new folder on an inventory, or a tame.
+/// The text box names a new folder on an inventory, a tame, or a sign, bed or container.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation
 priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: DecodedRpc) {
     if rpc.args.len() < 6u64 { return }
@@ -194,8 +194,10 @@ priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: De
         srv.create_folder(pi, ai, target, text, extra)
     } else if srv.find_dino_actor_by_guid(pi, target) is .Some(i) {
         srv.rename_tame(ai, i, text)
+    } else if srv.structures.find_by_guid(target) is .Some(i) {
+        srv.name_structure(ai, i, text)
     } else {
-        srv.not_1to1("edit-text", "item and sign text are not stored")
+        srv.not_1to1("edit-text", "item names are not stored")
     }
 }
 
@@ -221,7 +223,12 @@ priv fn ArkServer.create_folder(mut srv: ArkServer, pi: u64, ai: u64, comp: Netw
 /// The text with line breaks gone, cut to `limit` characters, and how many it kept.
 /// @derived ShooterGameServer.pdb UVictoryCore::StripNewlineCharacters, FString::Left
 priv fn first_chars(text: str, limit: u64) -> (str, u64) {
-    let flat = text.replace("\n", "").replace("\r", "")
+    left_chars(text.replace("\n", "").replace("\r", ""), limit)
+}
+
+/// The first `limit` characters of `flat`, and how many that is.
+/// @derived ShooterGameServer.pdb FString::Left
+priv fn left_chars(flat: str, limit: u64) -> (str, u64) {
     let taken = 0u64
     let end = 0u64
     for ch in flat.chars() {
@@ -244,3 +251,32 @@ priv fn ArkServer.rename_tame(mut srv: ArkServer, ai: u64, i: u64, text: str) {
     let (name, length) = first_chars(text.trim(), FOLDER_NAME_CHARS)
     srv.metadata[i].tamed_name = if length < 2u64 { "" } else { name }
 }
+
+/// A sign takes its text, keeping its lines; a bed or container takes a name. Only the piece's
+/// tribe may, once a second.
+/// @derived ShooterGameServer.pdb APrimalStructureSign::ProcessEditText (0x00a12530), APrimalStructureBed::ProcessEditText (0x009844c0), APrimalStructureItemContainer::ProcessEditText (0x009c0e50)
+priv fn ArkServer.name_structure(mut srv: ArkServer, ai: u64, i: u64, text: str) {
+    if srv.structures.structures[i].owner_tribe_id != srv.gameplay.targeting_team[ai] { return }
+    let now = srv.world_time_secs()
+    if now - srv.structures.structures[i].last_named_secs < NAME_COOLDOWN_SECS { return }
+    let spec = structure_spec(srv.structures.structures[i].kind)
+    let name = if cooked_sign_chars(spec.class_name) is .Some(limit) {
+        let (kept, _) = left_chars(text.trim().clone(), limit)
+        kept
+    } else if spec.category == STRUCT_CAT_BED {
+        let (kept, _) = first_chars(text.trim(), STRUCTURE_NAME_CHARS)
+        kept
+    } else if structure_category_has_inventory(spec.category) {
+        let (kept, _) = left_chars(text.trim().clone(), STRUCTURE_NAME_CHARS)
+        kept
+    } else {
+        return
+    }
+    srv.structures.structures[i].last_named_secs = now
+    if name.lower() != srv.structures.structures[i].given_name.lower() { srv.structures.structures[i].given_name = name }
+}
+
+/// @derived ShooterGameServer.pdb LastSignNamingTime TimeSince >= 1.0
+const NAME_COOLDOWN_SECS: f64 = 1.0
+/// @derived ShooterGameServer.pdb APrimalStructureBed::ProcessEditText FString::Left(0x20), APrimalStructureItemContainer::APrimalStructureItemContainer MaxBoxNameLength 0x20
+const STRUCTURE_NAME_CHARS: u64 = 32u64

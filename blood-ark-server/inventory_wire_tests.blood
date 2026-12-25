@@ -330,9 +330,32 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         srv.poll_udp(qfd, gfd, 6u64)
         assert srv.metadata[0].tamed_name == "Pebble the unstoppable d"
 
+        // A sign keeps its lines and a box 32 characters; a second naming inside a second is dropped.
+        let signs: u16 = for k in 1u16..=STRUCT_COOKED_STATION_LAST { if structure_spec(k).class_name == "Sign_Wall_Wood_C" { break k } } else { STRUCT_NONE }
+        for (at, kind) in [(0u64, signs), (1u64, STRUCT_STORAGE_BOX)] {
+            let req = PlaceStructureRequest {
+                kind, build_location: Vec3.new(srv.actors.px[ai] + 400.0f32 * (at.to_f32() + 1.0f32), srv.actors.py[ai], srv.actors.pz[ai]), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+                owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: 1u64,
+            }
+            assert srv.structures.place_structure(req, "Ember", "", srv.collision, mut srv.guid_cache) is .Placed { .. }
+            let target = srv.structures.structures[at].actor_guid
+            for text in [" Keep out\nof my very long and private base ", "ignored"] {
+                send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerNotifyEditText", edit_args(text.clone(), NetworkGuid.invalid(), target), mut pm, cache)?
+            }
+        }
+        srv.poll_udp(qfd, gfd, 7u64)
+        assert srv.structures.structures[0].given_name == "Keep out\nof my very long and private base"
+        assert srv.structures.structures[1].given_name == "Keep out\nof my very long and pri"
+        let layout = stock_layout_for(signs)
+        let shown = build_stock_structure_values(layout, srv.structures.structures[0], 0i32)
+        assert layout.get_by_name(shown, "SignText") == .Some(.Str { v: "Keep out\nof my very long and private base" })
+
         assert srv.checkpoint_world_atomic()?.is_some()
         let back = ArkServer.new("Folder restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
         assert try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert back.structures.structures[0].given_name == srv.structures.structures[0].given_name
+        assert back.structures.structures[1].given_name == srv.structures.structures[1].given_name
         let kept: bool = for i in 0..back.inventories.len() {
             let f = back.inventories[i].folders.clone()
             if f.len() == 1u64 && f[0].name == "Bits" && f[0].comp_type == 1i32 && f[0].item_ids.len() == 1u64 && f[0].item_ids[0] == wood { break true }

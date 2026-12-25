@@ -958,6 +958,18 @@ pub fn cooked_door_box(class_name: str) -> Option<DoorBox> {
     .None
 }
 
+/// The characters a sign keeps; none for a piece that is no sign.
+/// @derived ShooterGame/Content PrimalEarth/Structures Sign class defaults MaxNumberofCharacters
+pub fn cooked_sign_chars(class_name: str) -> Option<u64> {
+    if class_name == "Sign_Small_Wood_C" { return .Some(160u64) }
+    if class_name == "Sign_Large_Wood_C" { return .Some(200u64) }
+    if class_name == "Sign_Wall_Wood_C" { return .Some(160u64) }
+    if class_name == "Sign_Small_Metal_C" { return .Some(160u64) }
+    if class_name == "Sign_Large_Metal_C" { return .Some(200u64) }
+    if class_name == "Sign_Wall_Metal_C" { return .Some(160u64) }
+    .None
+}
+
 /// @derived ShooterGame/Content PrimalEarth/Structures class defaults Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem
 pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
     if struct_kind == 28u16 { return .Some(CookedStation { item_kind: 294u16, role: 0u8, class_name: "MortarAndPestle_C", blueprint_path: "/Game/PrimalEarth/Structures/MortarAndPestle.MortarAndPestle_C", inventory_component: "PrimalInventoryBP_MortarAndPestle_C1", health: 1000.00f32, half_x: 0.00f32, half_y: 0.00f32, half_z: 0.00f32, greenhouse: false, lift: 0.00f32, boxed: false, mounted: false }) }

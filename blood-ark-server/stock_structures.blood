@@ -66,6 +66,8 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
 pub fn stock_layout_for(kind: u16) -> RepLayout {
     let l = build_stock_structure_layout(structure_category_has_inventory(structure_spec(kind).category))
     if water_role(kind) == .Some(ROLE_CROP) { add_stock_crop_props(mut l) }
+    // A sign's one property follows `APrimalStructure`'s.
+    if cooked_sign_chars(structure_spec(kind).class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }
     l
 }
 
@@ -107,6 +109,8 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move owner })
     let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
     let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
+    let _ = layout.set_by_name(mut vals, "SignText", .Str { v: s.given_name.clone() })
+    let _ = layout.set_by_name(mut vals, "BoxName", .Str { v: s.given_name.clone() })
     if s.inventory is .Some(inv) {
         // Stock subtracts its default entries from InventoryItems.Num(). Our structure inventories
         // store only real stacks, with default recipes kept separately from physical items.

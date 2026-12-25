@@ -503,7 +503,10 @@ pub struct PlacedStructure {
     pub tribe_name: str
     pub parent_structure_id: u32
     pub bed_id: i32
-    pub bed_name: str
+    /// What a player typed on it: a bed's or container's name, or a sign's text.
+    pub given_name: str
+    /// World seconds of its last naming (`LastSignNamingTime`).
+    pub last_named_secs: f64
     pub next_bed_use_time: f64
     pub is_door_open: bool
     pub destroyed: bool
@@ -1245,7 +1248,7 @@ pub fn StructureWorld.commit_placement(
     } else {
         0i32
     }
-    let bed_name = if bed_id > 0i32 { "Simple Bed #$bed_id" } else { "" }
+    let given_name = if bed_id > 0i32 { "Simple Bed #$bed_id" } else { "" }
     let inv_weight = if spec.category == STRUCT_CAT_TEK_REPLICATOR {
         50_000.0f32
     } else if spec.category == STRUCT_CAT_CRYOFRIDGE {
@@ -1286,7 +1289,7 @@ pub fn StructureWorld.commit_placement(
         tribe_name: tribe_name.clone(),
         parent_structure_id: parent_id,
         bed_id,
-        bed_name: move bed_name,
+        given_name: move given_name,
         next_bed_use_time: 0.0,
         is_door_open: false,
         destroyed: false,
@@ -1305,6 +1308,7 @@ pub fn StructureWorld.commit_placement(
         save_object_index: -1i64,
         inventory: move inv_opt,
         last_ally_secs: 0.0,
+        last_named_secs: -1.0,
         pin_code: 0i32,
         processor: ContainerProcessState.empty(),
         turret: TurretState.new(),

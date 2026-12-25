@@ -117,7 +117,7 @@ pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64, ignore_bed: i32)
         let st = srv.structures.structures[i]
         let fields = Vec.with_capacity<RepPropValue>(7u64)
         fields.push(.Int32 { v: st.bed_id })
-        fields.push(.Str { v: st.bed_name.clone() })
+        fields.push(.Str { v: st.given_name.clone() })
         fields.push(.Object { v: NetworkGuid.invalid() })
         fields.push(.Object { v: srv.struct_guids.guid_for(st.kind) })
         fields.push(.Vector { v: Vec3.new(st.x, st.y, st.z) })

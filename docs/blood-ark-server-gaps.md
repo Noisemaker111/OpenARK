@@ -265,7 +265,8 @@ gateframes, hatchframes and trapdoors, metal and Tek catwalks, signs, standing a
 greenhouse pieces, pipes, the stations, stairs and triangle foundations, ceilings and roofs.
 Ramps and stairs are not walkable surfaces to the server (it trusts the client there). A shut door,
 gate, trapdoor or window blocks movement and shelter across its cooked collision box, turned about
-the hinge. Sign text is not kept. Snapping uses each piece's cooked `SnapPoints` as
+the hinge. A tribe member can write a sign (160 or 200 characters, kept over restarts) and
+name a bed or container (32); item names are not kept, and no stock client has read a sign back. Snapping uses each piece's cooked `SnapPoints` as
 `GetSnapToLocation` does: flags, match groups, `bAllowSnapRotation`, the 400 cm range, the
 snap-point cycle, mesh-socket points (stairs stacking) and the point and class include and exclude
 lists (`structure_snaps.blood`); pipes and cables keep their own wiring rules. Missing from stock's placement check: snap tags,
