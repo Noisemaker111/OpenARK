@@ -510,12 +510,13 @@ pub fn take_pod_data(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, Option<Po
     (rest, .Some(move pod))
 }
 
-/// The struct fields without the quality array, the roll, and the worn attachments.
+/// The struct fields without the quality array, the roll, the worn attachments and the pod data.
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) field groups
-pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, u32)) {
-    let (rest, roll) = take_item_roll(fields)
+pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, u32), Option<PodData>) {
+    let (bare, pod) = take_pod_data(fields)
+    let (rest, roll) = take_item_roll(bare)
     let worn = item_attachment_fields(rest.clone())
-    (rest, roll, worn)
+    (rest, roll, worn, move pod)
 }
 
 /// `write_attached` for an item that may carry a roll.
@@ -523,6 +524,7 @@ pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (
 pub fn StockItemNetInfo.write_rolled(
     info: StockItemNetInfo,
     roll: ItemRoll,
+    move pod: Option<PodData>,
     skin: NetworkGuid,
     custom: NetworkGuid,
     dyes: u32,
@@ -531,6 +533,7 @@ pub fn StockItemNetInfo.write_rolled(
     cache: NetGuidCache,
 ) {
     let rolled = info.clone()
+    rolled.pod = move pod
     rolled.item_quality_index = roll.quality
     rolled.item_rating = roll.rating
     rolled.item_stat_values = roll.stats

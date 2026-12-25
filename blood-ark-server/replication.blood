@@ -1007,8 +1007,7 @@ pub fn write_prop_value(
         .Struct { kind } => match val {
             .Struct { fields } => {
                 if kind == .ItemNetInfo && pm.use_stock_item_net_info {
-                    let (fields, cryo) = take_pod_data(fields)
-                    let (fields, roll, (n, skin, custom, dyes)) = item_extras(fields)
+                    let (fields, roll, (n, skin, custom, dyes), cryo) = item_extras(fields)
                     let timed = n == 11u64 || n == 14u64
                     let next_spoil = if timed && fields[n - 2u64] is .Double { v } { v } else { 0.0 }
                     let last_spoil = if timed && fields[n - 1u64] is .Double { v } { v } else { 0.0 }
@@ -1040,8 +1039,7 @@ pub fn write_prop_value(
                             s.init_player_name = init_player_name.clone()
                             s.next_spoil = next_spoil
                             s.last_spoil = last_spoil
-                            s.pod = move cryo
-                            s.write_rolled(roll, skin, custom, dyes, mut w, mut pm, cache)
+                            s.write_rolled(roll, cryo, skin, custom, dyes, mut w, mut pm, cache)
                             return
                         }
                     } else if n == 9u64 || n == 11u64 {
@@ -1065,8 +1063,7 @@ pub fn write_prop_value(
                             s.default_durability = default_durability
                             s.next_spoil = next_spoil
                             s.last_spoil = last_spoil
-                            s.pod = move cryo
-                            s.write_rolled(roll, skin, custom, dyes, mut w, mut pm, cache)
+                            s.write_rolled(roll, cryo, skin, custom, dyes, mut w, mut pm, cache)
                             return
                         }
                     } else if n == 6u64 {
@@ -1078,8 +1075,7 @@ pub fn write_prop_value(
                             && fields[5] is .Int32 { v: _rating }
                         {
                             let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
-                            s.pod = move cryo
-                            s.write_rolled(roll, skin, custom, dyes, mut w, mut pm, cache)
+                            s.write_rolled(roll, cryo, skin, custom, dyes, mut w, mut pm, cache)
                             return
                         }
                     }
