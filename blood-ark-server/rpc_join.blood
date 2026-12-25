@@ -373,6 +373,8 @@ pub enum PostJoinRpcAction {
     None
     ReassertWorldAndHud { world_package: str }
     SendActorItems { inventory_guid: NetworkGuid, include_inventory: bool, is_first_spawn: bool }
+    /// The same request naming the component by path: only its owning actor is known.
+    SendOwnedItems { owner: NetworkGuid, include_inventory: bool }
     RespawnPlayer { spawn_point_id: i32, spawn_region_index: i32 }
     CheckUnfreeze
 }
@@ -432,6 +434,10 @@ pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> P
         return .None
     }
     if rpc.function_name == "ServerRequestActorItems" {
+        if rpc.args.len() == 3u64 && rpc.args[0] is .NetworkGuid { v: owner } && rpc.args[1] is .Bool { v: items } {
+            st.actor_items_requests_seen += 1u64
+            return .SendOwnedItems { owner, include_inventory: items }
+        }
         if parse_server_request_actor_items_args(rpc.args) is .Some(req) {
             st.actor_items_requests_seen += 1u64
             return .SendActorItems {

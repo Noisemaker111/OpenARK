@@ -209,6 +209,26 @@ test "dispatch_post_join_pc_rpc drives complete post-join lifecycle and Island s
     })
     assert a5 == .SendActorItems { inventory_guid: NetworkGuid.from_u32(46u32), include_inventory: true, is_first_spawn: true }
 
+    // A component the client has no NetGUID for yet: `DEFAULT`, its owning actor, its name. Stock
+    // ARK drops the connection if the bare `DEFAULT` comes back.
+    let named = BitWriter.new()
+    named.write_u32(1u32)
+    named.write_u32(46u32)
+    named.write_fstring("DinoInventory")
+    let pm = PackageMapClient.new()
+    let owned = pm.read_object_param(mut BitReader.new(named.buf.len(), named.num_bits)?, named.buf.view_of())?
+    let a5b = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerRequestActorItems",
+        field_net_index: RPC_PC_SERVER_REQUEST_ACTOR_ITEMS,
+        reliable: true,
+        args: [move owned, .Bool { v: false }, .Bool { v: false }],
+    })
+    assert a5b == .SendOwnedItems { owner: NetworkGuid.from_u32(46u32), include_inventory: false }
+    let out = BitWriter.new()
+    let out_pm = PackageMapClient.new()
+    out_pm.write_object_ref(mut out, NetworkGuid.from_u32(1u32), NetGuidCache.new())
+    assert out.num_bits == 32u64 && out.buf[0] == 0u8
+
     let a6 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
         function_name: "ServerRequestRespawnAtPoint",
         field_net_index: RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT,

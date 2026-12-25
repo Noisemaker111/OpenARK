@@ -594,13 +594,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let _ = srv.send_pc_rpc(pi, "ClientSetHUDAndInitUIScenes", encode_client_set_hud_args(hud_cls))
             srv.peers[pi].post_join.hud_init_sent = true
         }
-        .SendActorItems { inventory_guid, include_inventory, .. } => {
-            let target_inv = if inventory_guid.is_valid() { inventory_guid } else { srv.peers[pi].inv_comp_guid }
-            srv.sync_peer_inventory_items(pi, target_inv, !include_inventory)
-            if target_inv == srv.peers[pi].inv_comp_guid && include_inventory {
-                srv.peers[pi].post_join.initial_items_sent = true
-            }
-        }
+        .SendActorItems { inventory_guid, include_inventory, .. } => { srv.send_requested_items(pi, inventory_guid, include_inventory) }
+        .SendOwnedItems { owner, include_inventory } => { srv.send_owned_items(pi, owner, include_inventory) }
         .CheckUnfreeze => { srv.check_unfreeze(pi) }
         .RespawnPlayer { spawn_point_id, spawn_region_index } => {
             if srv.peers[pi].player_actor_idx is .Some(ai) {

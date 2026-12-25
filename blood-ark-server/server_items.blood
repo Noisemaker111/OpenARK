@@ -181,6 +181,26 @@ priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv
     sent
 }
 
+/// `ServerRequestActorItems` for a component the client named; none named is the survivor's own.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
+fn ArkServer.send_requested_items(mut srv: ArkServer, pi: u64, inventory: NetworkGuid, include_inventory: bool) {
+    let target = if inventory.is_valid() { inventory } else { srv.peers[pi].inv_comp_guid }
+    srv.sync_peer_inventory_items(pi, target, !include_inventory)
+    if target == srv.peers[pi].inv_comp_guid && include_inventory {
+        srv.peers[pi].post_join.initial_items_sent = true
+    }
+}
+
+/// The same request naming the component by path, which resolves through its owning actor.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
+fn ArkServer.send_owned_items(mut srv: ArkServer, pi: u64, owner: NetworkGuid, include_inventory: bool) {
+    if srv.inventory_of_actor(pi, owner) is .Some(inventory) {
+        srv.send_requested_items(pi, inventory, include_inventory)
+    } else {
+        srv.log_net("[net-inv] pi=$pi refused items: no inventory on actor=${owner.val}")
+    }
+}
+
 /// Sends a full fenced `ClientStartReceivingActorItems` -> `ClientAddActorItem`* ->
 /// `ClientSendFolderData` -> `ClientFinishedReceivingActorItems` snapshot matching
 /// `UPrimalInventoryComponent::ServerRequestItems` (`0x0075e070`).

@@ -1,0 +1,55 @@
+/// Bare `FNetworkGUID` object references: a 32-bit id, or `DEFAULT` followed by the outer chain and
+/// name of an object the writer has no id for.
+namespace blood_ark_server
+
+/// Writes a bare 32-bit `FNetworkGUID` reference and queues `guid` for leading export if unacked.
+/// A bare `DEFAULT` carries no path and stock drops the connection reading it, so it goes as null.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
+pub fn PackageMapClient.write_object_ref(mut pm: PackageMapClient, mut w: BitWriter, guid: NetworkGuid, cache: NetGuidCache) {
+    w.write_u32(if guid.is_default() { 0u32 } else { guid.val })
+    pm.queue_export(guid, cache)
+}
+
+/// The guid, its outer's guid, and the dotted path of a `DEFAULT` reference.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> (NetworkGuid, NetworkGuid, str) fails { NetError } {
+    if depth > 16u32 {
+        fail nerr("read_object_ref recursion depth exceeded")
+    }
+    let guid = NetworkGuid { val: r.read_u32(buf)? }
+    if guid.is_default() {
+        let (outer, _, outer_path) = read_object_ref_depth(mut r, buf, depth + 1u32)?
+        let path = r.read_fstring(buf)?
+        if !outer.is_valid() {
+            let _pkg_guid = r.read_guid(buf)?
+        }
+        let full = if outer_path.is_empty() { path } else { "$outer_path.$path" }
+        return (guid, outer, move full)
+    }
+    (guid, NetworkGuid.invalid(), "")
+}
+
+/// Reads a bare 32-bit `FNetworkGUID` reference (including inline `DEFAULT=1` static path refs).
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn PackageMapClient.read_object_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> NetworkGuid fails { NetError } {
+    let (guid, _) = pm.read_object_path_ref(mut r, buf)?
+    guid
+}
+
+/// `read_object_ref` plus the dotted path of a `DEFAULT` reference (empty for an assigned GUID).
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn PackageMapClient.read_object_path_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> (NetworkGuid, str) fails { NetError } {
+    let _ = pm
+    let (guid, _, path) = read_object_ref_depth(mut r, buf, 0u32)?
+    (guid, move path)
+}
+
+/// An `.Object` call parameter. A client names a component it has no NetGUID for yet by path: its
+/// owning actor, then its name. The owner is what a handler can act on, so it arrives as
+/// `.NetworkGuid`, which no parser takes for the object itself.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn PackageMapClient.read_object_param(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> RepPropValue fails { NetError } {
+    let _ = pm
+    let (guid, owner, _) = read_object_ref_depth(mut r, buf, 0u32)?
+    if owner.is_valid() && !owner.is_default() { .NetworkGuid { v: owner } } else { .Object { v: guid } }
+}

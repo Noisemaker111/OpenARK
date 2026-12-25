@@ -271,6 +271,7 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         let nc = build_player_controller_net_cache()
         add_folder_rpcs(mut nc)
         let own = srv.peers[0].inv_comp_guid
+        assert srv.inventory_of_actor(0u64, srv.peers[0].char_guid) == .Some(own)
         let (_, inv_class, _) = srv.guid_cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", Guid.zero())
         let (_, seen, _) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", Guid.zero())
         assert seen.val != 0u32

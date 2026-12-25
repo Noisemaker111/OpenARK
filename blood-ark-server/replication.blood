@@ -361,45 +361,6 @@ pub fn PackageMapClient.queue_export(mut pm: PackageMapClient, guid: NetworkGuid
     }
 }
 
-/// Writes a bare 32-bit `FNetworkGUID` reference and queues `guid` for leading export if unacked.
-/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
-pub fn PackageMapClient.write_object_ref(mut pm: PackageMapClient, mut w: BitWriter, guid: NetworkGuid, cache: NetGuidCache) {
-    w.write_u32(guid.val)
-    pm.queue_export(guid, cache)
-}
-
-/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
-priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> (NetworkGuid, str) fails { NetError } {
-    if depth > 16u32 {
-        fail nerr("read_object_ref recursion depth exceeded")
-    }
-    let guid = NetworkGuid { val: r.read_u32(buf)? }
-    if guid.is_default() {
-        let (outer, outer_path) = read_object_ref_depth(mut r, buf, depth + 1u32)?
-        let path = r.read_fstring(buf)?
-        if !outer.is_valid() {
-            let _pkg_guid = r.read_guid(buf)?
-        }
-        let full = if outer_path.is_empty() { path } else { "$outer_path.$path" }
-        return (guid, move full)
-    }
-    (guid, "")
-}
-
-/// Reads a bare 32-bit `FNetworkGUID` reference (including inline `DEFAULT=1` static path refs).
-/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
-pub fn PackageMapClient.read_object_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> NetworkGuid fails { NetError } {
-    let (guid, _) = pm.read_object_path_ref(mut r, buf)?
-    guid
-}
-
-/// `read_object_ref` plus the dotted path of a `DEFAULT` reference (empty for an assigned GUID).
-/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
-pub fn PackageMapClient.read_object_path_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> (NetworkGuid, str) fails { NetError } {
-    let _ = pm
-    read_object_ref_depth(mut r, buf, 0u32)?
-}
-
 /// @derived ShooterGameServer.pdb UPackageMapClient::ReceiveNetGUIDBunch (0x02616ae0)
 priv fn write_export_entry(
     pm: PackageMapClient,
@@ -1175,7 +1136,7 @@ pub fn read_prop_value(
         .Double => .Double { v: std.f64.from_bits(r.read_u64(buf)?) }
         .Name => .Name { v: r.read_net_name(buf)? }
         .Str => .Str { v: r.read_fstring(buf)? }
-        .Object => .Object { v: pm.read_object_ref(mut r, buf)? }
+        .Object => pm.read_object_param(mut r, buf)?
         // A client names an object it has no NetGUID for by path (`DEFAULT` guid + outer chain).
         .ClassRef => {
             let (v, path) = pm.read_object_path_ref(mut r, buf)?

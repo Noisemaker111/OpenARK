@@ -22,6 +22,24 @@ fn ArkServer.inventory_ref(srv: ArkServer, guid: NetworkGuid) -> Option<Inventor
     .None
 }
 
+/// The inventory component of the actor `owner`: what stock reaches when a client names that
+/// component by path because it has no NetGUID for it yet.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
+fn ArkServer.inventory_of_actor(srv: ArkServer, pi: u64, owner: NetworkGuid) -> Option<NetworkGuid> {
+    if srv.structures.find_by_guid(owner) is .Some(i) && srv.structures.structures[i].inv_guid.is_valid() {
+        return .Some(srv.structures.structures[i].inv_guid)
+    }
+    if srv.structures.find_death_bag_by_actor_guid(owner) is .Some(i) { return .Some(srv.structures.death_bags[i].inv_guid) }
+    if srv.world_events.find_crate_by_actor_guid(owner) is .Some(i) { return .Some(srv.world_events.crates[i].inv_guid) }
+    if srv.find_dino_actor_by_guid(pi, owner) is .Some(i) && i < srv.inventories.len() {
+        return .Some(srv.inventories[i].inv_guid)
+    }
+    for p in 0..srv.peers.len() {
+        if srv.peers[p].char_guid == owner { return .Some(srv.peers[p].inv_comp_guid) }
+    }
+    .None
+}
+
 /// A copy of the inventory at `at`; changes go back through `commit_inventory`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<ActorInventory> {
