@@ -103,7 +103,7 @@ pub fn run_slice10_e2e(
     let rules_opt: Option<Vec<A2sRule>> = .None
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     for _ in 0..16 {
-        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
         rx.clear()
         let di_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(qcli, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
         if di_opt is .Some(di) {
@@ -146,7 +146,7 @@ pub fn run_slice10_e2e(
     let stage = 1u8
     let pc_guid = NetworkGuid.invalid()
     for _ in 0..60 {
-        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
         rx.clear()
         let cdi_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
         if cdi_opt is .Some(di) {

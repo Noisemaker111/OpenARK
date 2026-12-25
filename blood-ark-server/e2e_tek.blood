@@ -195,7 +195,7 @@ pub fn run_slice9_tek_multimap_e2e(
     send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.RenamePad { pad_guid: pad_b_guid, name: "VolcanoOutpost" }), mut pm, cache)?
     send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Toggle { struct_guid: tur_guid, enable: true }), mut pm, cache)?
     for _ in 0..8 {
-        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
         pc_rx += 1u64
     }
@@ -211,7 +211,7 @@ pub fn run_slice9_tek_multimap_e2e(
     // Craft TekRifle inside powered TekReplicator via UDP `ServerCraftItem`!
     send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerCraftItem", encode_server_craft_item_args(rep_inv_guid, ItemNetId { item_id1: ITEM_TEK_RIFLE.to_u32(), item_id2: 0u32 }), mut pm, cache)?
     for _ in 0..4 {
-        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
     }
     srv.step_craft_queues(craft_seconds(srv.recipes, ITEM_TEK_RIFLE))
     let tek_replicator_craft_ok = match srv.structures.structures[rep_idx].inventory {
@@ -245,7 +245,7 @@ pub fn run_slice9_tek_multimap_e2e(
     // Teleport Alice + tamed dino #0 from Pad A to Pad B ("VolcanoOutpost") via UDP `ServerProcessNetExecCommand`!
     send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Teleport { src_pad_guid: pad_a_guid, dst_pad_guid: pad_b_guid }), mut pm, cache)?
     for _ in 0..4 {
-        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        srv.poll_udp(qfd, gfd, 20u64) // same seconds base as the handshake, so no peer looks silent
     }
     let tek_teleporter_group_ok = srv.total_tek_teleports >= 1u64
         && f32_abs(srv.actors.px[pai] - (out_x + 400.0f32)) < 450.0f32
