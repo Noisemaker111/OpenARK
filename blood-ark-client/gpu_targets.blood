@@ -40,6 +40,10 @@ pub struct GpuTargets {
     pub rough_view: u64
     pub hzb_tex: u64
     pub hzb_view: u64
+    pub half_scene_tex: u64
+    pub half_scene_view: u64
+    pub half_scene_ds_cb: u64
+    pub half_scene_ds_bg: u64
     pub readback_buf: u64
     pub readback_size: u64
     pub shadow_proj_bg0: u64
@@ -73,6 +77,7 @@ pub fn gpu_targets_empty() -> GpuTargets {
         light_atten_tex: 0u64, light_atten_view: 0u64, tonemap_tex: 0u64, tonemap_view: 0u64,
         ssao_setup_tex: 0u64, ssao_setup_view: 0u64, ssao_tex: 0u64, ssao_view: 0u64,
         rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64,
+        half_scene_tex: 0u64, half_scene_view: 0u64, half_scene_ds_cb: 0u64, half_scene_ds_bg: 0u64,
         readback_buf: 0u64, readback_size: 0u64,
         shadow_proj_bg0: 0u64, shadow_proj_bg1: 0u64, shadow_proj_bg2: 0u64,
         atmo_fog_bg: 0u64, def_light_bg: 0u64, skylight_bg: 0u64, preview_skylight_bg: 0u64,
@@ -98,6 +103,8 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.downsample_bg0 = gt_rel(t.downsample_bg0); t.downsample_bg1 = gt_rel(t.downsample_bg1)
     t.downsample_bg2 = gt_rel(t.downsample_bg2); t.downsample_bg3 = gt_rel(t.downsample_bg3)
     t.ssao_setup_bg = gt_rel(t.ssao_setup_bg); t.ssao_bg = gt_rel(t.ssao_bg); t.basepass_ao_bg = gt_rel(t.basepass_ao_bg)
+    t.half_scene_ds_bg = gt_rel(t.half_scene_ds_bg); t.half_scene_ds_cb = gt_rel(t.half_scene_ds_cb)
+    t.half_scene_view = gt_rel(t.half_scene_view); t.half_scene_tex = gt_rel(t.half_scene_tex)
     t.readback_buf = gt_rel(t.readback_buf); t.readback_size = 0u64
     t.color_view = gt_rel(t.color_view); t.color_tex = gt_rel(t.color_tex)
     t.depth_view = gt_rel(t.depth_view); t.depth_tex = gt_rel(t.depth_tex)
@@ -149,6 +156,12 @@ pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuF
     let hh = if h > 1u32 { h / 2u32 } else { 1u32 }
     let (st, sv) = gt_mk_rt(hw, hh, WGPU_FMT_RGBA16_FLOAT, rtb); t.ssao_setup_tex = st; t.ssao_setup_view = sv
     let (ot, ov) = gt_mk_rt(hw, hh, WGPU_FMT_RGBA8_UNORM, rtb);  t.ssao_tex = ot; t.ssao_view = ov
+    let (hst, hsv) = gt_mk_rt(hw, hh, WGPU_FMT_RGBA16_FLOAT, rtb); t.half_scene_tex = hst; t.half_scene_view = hsv
+    t.half_scene_ds_cb = WgpuFfi.create_buffer(16u64, WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST)
+    if t.half_scene_ds_cb != 0u64 {
+        let ds0: Vec<f32> = [0.0f32, 0.0f32, 1.0f32 / w.to_f32(), 1.0f32 / h.to_f32()]
+        let _ = wgpu_write_f32s(t.half_scene_ds_cb, ds0.view_of())
+    }
     let (rt, rv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);    t.rough_tex = rt; t.rough_view = rv
     let (zt, zv) = gt_mk_rt(w, h, WGPU_FMT_R32_FLOAT, rtb);      t.hzb_tex = zt; t.hzb_view = zv
     let bpr = ((w * 4u32) + 255u32) & 0xFFFFFF00u32

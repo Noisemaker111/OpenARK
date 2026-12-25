@@ -350,8 +350,8 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, frusts: [CFrustum], mut 
     let sh_ch = ge_frustum_hash(frusts[0u64], ge_frustum_hash(frusts[1u64], ge_frustum_hash(frusts[2u64], r.scene_gen)))
     if r.last_sh_cull_hash != sh_ch {
         for ci in 0u64..3u64 {
-            // Exact UE4 r.Shadow.RadiusThreshold=0.03 * cascade_radius (28m -> 0.5m, 95m -> 2.85m, 260m -> 6.5m)
-            let min_r = if ci == 0u64 { 0.5f32 } else if ci == 1u64 { 2.85f32 } else { 6.5f32 }
+            // Exact UE4 [ShadowQuality@2] r.Shadow.RadiusThreshold=0.04 * cascade_radius (28m -> 0.8m, 95m -> 3.8m, 260m -> 9.5m)
+            let min_r = if ci == 0u64 { 0.8f32 } else if ci == 1u64 { 3.8f32 } else { 9.5f32 }
             for i in 0u64..r.max_slot_used {
                 if r.meshes[i].active && r.meshes[i].slot_kind == SLOT_KIND_WORLD && r.meshes[i].has_inst_cpu {
                     if r.meshes[i].alpha_cutoff > 0.01f32 && ci > 0u64 { r.sh_inst_count[i * 3u64 + ci] = 0u32; continue }
@@ -433,7 +433,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, frusts: [CFrustum], mut 
         let db = std.bytes.Bytes.with_capacity(32u64)
         db.push_u32_le(0u32); db.push_u32_le(1u32); ge_push_da(mut db, r.shadow_view, WGPU_LOAD_CLEAR, 1.0f32)
         let sp = WgpuFfi.begin_render_pass(enc, db.view_of())
-        WgpuFfi.rpass_set_scissor(sp, 1u32, 1u32, 2046u32, 2046u32)
+        WgpuFfi.rpass_set_scissor(sp, 1u32, 1u32, 1022u32, 1022u32)
         if r.sh_bnd[ci] != 0u64 { WgpuFfi.rpass_execute_bundle(sp, r.sh_bnd[ci]) }
         WgpuFfi.rpass_end(sp)
         fs.shadow_draw_calls += r.sh_bnd_draws[ci]
@@ -444,7 +444,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, frusts: [CFrustum], mut 
             ge_push_ca(mut mb, r.shadow_r32_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
             ge_push_da(mut mb, r.shadow_view, WGPU_LOAD_LOAD, 1.0f32)
             let mp = WgpuFfi.begin_render_pass(enc, mb.view_of())
-            WgpuFfi.rpass_set_scissor(mp, 1u32, 1u32, 2046u32, 2046u32)
+            WgpuFfi.rpass_set_scissor(mp, 1u32, 1u32, 1022u32, 1022u32)
             WgpuFfi.rpass_execute_bundle(mp, r.sh_msk_bnd[ci])
             WgpuFfi.rpass_end(mp)
             fs.shadow_draw_calls += r.sh_msk_bnd_draws[ci]
@@ -468,6 +468,8 @@ priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> u32 needs { WgpuF
     let prev = r.eye_ping & 1u32; let cur = prev ^ 1u32
     let rbg = if prev == 0u32 { r.eye_h[6u64] } else { r.eye_h[7u64] }
     if rbg == 0u64 { return 0u32 }
+    // Stock UE4 FRCPassPostProcessDownsample -> HalfResScene (960x540) shared by HistogramCS & BloomSetup
+    let ds_d = ge_fs_pass(enc, r.targets.half_scene_view, WGPU_LOAD_CLEAR, r.pvs_h[38u64], r.targets.half_scene_ds_bg, gr_eye_vs_bg(r, false), vbo)
     let cp = WgpuFfi.begin_compute_pass(enc)
     WgpuFfi.cpass_set_pipeline(cp, hp); WgpuFfi.cpass_set_bg(cp, 0u32, hbg); WgpuFfi.cpass_dispatch(cp, gx, gy, 1u32); WgpuFfi.cpass_end(cp)
     let rvbg = if r.eye_h[5u64] != 0u64 { r.eye_h[5u64] } else { gr_eye_vs_bg(r, true) }
@@ -475,7 +477,7 @@ priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> u32 needs { WgpuF
     let dst_eye = if cur == 0u32 { r.pvs_h[0u64] } else { r.pvs_h[1u64] }
     let _ = ge_fs_pass(enc, dst_eye, WGPU_LOAD_CLEAR, ep, ebg, gr_eye_vs_bg(r, true), vbo)
     r.eye_ping = cur
-    let draws = 3u32
+    let draws = 3u32 + ds_d
     let use_strip = r.lut_has_strip && r.eye_h[13u64] != 0u64 && r.eye_h[14u64] != 0u64
     let ulp = if use_strip { r.eye_h[13u64] } else { r.eye_h[11u64] }
     let ubg = if use_strip { r.eye_h[14u64] } else { r.eye_h[12u64] }

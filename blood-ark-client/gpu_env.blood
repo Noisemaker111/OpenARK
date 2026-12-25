@@ -102,10 +102,12 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     }
     let wf = st.width.to_f32(); let hf = st.height.to_f32()
 
-    // BloomSetup, Downsample, FXAA CBs
+    // BloomSetup (reads stock HalfResScene), Downsample, FXAA CBs
+    let hwf = (if st.width > 1u32 { st.width / 2u32 } else { 1u32 }).to_f32()
+    let hhf = (if st.height > 1u32 { st.height / 2u32 } else { 1u32 }).to_f32()
     if bloom_setup_cb0 != 0u64 {
         let bs0 = Vec.filled(19u64 * 4u64, 0.0f32)
-        bs0[2u64] = 1.0f32 / wf; bs0[3u64] = 1.0f32 / hf
+        bs0[2u64] = 1.0f32 / hwf; bs0[3u64] = 1.0f32 / hhf
         bs0[72u64] = pp_bloom_thr; bs0[73u64] = eff_expo
         let _ = wgpu_write_f32s(bloom_setup_cb0, bs0.view_of())
     }

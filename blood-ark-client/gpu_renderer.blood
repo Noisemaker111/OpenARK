@@ -314,9 +314,14 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
         wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[76u64], 0u64, 25u64 * 16u64); wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_view(mut g, 32u32, r.targets.tonemap_view)
         r.targets.fxaa_bg = WgpuFfi.create_bg(r.pvs_h[74u64], g.view_of())
     }
-    if r.pvs_h[34u64] != 0u64 && r.pvs_h[36u64] != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_dir_view != 0u64 {
+    if r.pvs_h[37u64] != 0u64 && r.targets.half_scene_ds_cb != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_dir_view != 0u64 {
         let g = std.bytes.Bytes.with_capacity(96u64)
-        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[36u64], 0u64, 19u64 * 16u64); wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_dir_view)
+        wgpu_bg_push_buf(mut g, 0u32, r.targets.half_scene_ds_cb, 0u64, 16u64); wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_dir_view)
+        r.targets.half_scene_ds_bg = WgpuFfi.create_bg(r.pvs_h[37u64], g.view_of())
+    }
+    if r.pvs_h[34u64] != 0u64 && r.pvs_h[36u64] != 0u64 && r.clamp_samp != 0u64 && r.targets.half_scene_view != 0u64 {
+        let g = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.pvs_h[36u64], 0u64, 19u64 * 16u64); wgpu_bg_push_samp(mut g, 16u32, r.clamp_samp); wgpu_bg_push_view(mut g, 32u32, r.targets.half_scene_view)
         r.targets.bloom_setup_bg = WgpuFfi.create_bg(r.pvs_h[34u64], g.view_of())
     }
     if r.pvs_h[45u64] != 0u64 && r.pvs_h[47u64] != 0u64 && r.pvs_h[48u64] != 0u64 && r.targets.gbuf_depth_view != 0u64 {
@@ -436,9 +441,10 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     wgpu_bgl_push_buf(mut mb, 3u32, WGPU_STAGE_VERTEX | WGPU_STAGE_FRAGMENT)
     r.mat_bgl = WgpuFfi.create_bgl(mb.view_of())
 
-    r.shadow_tex = WgpuFfi.create_texture(2048u32, 2048u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    // Stock ARK BaseScalability.ini [ShadowQuality@2]: r.Shadow.MaxResolution=1024
+    r.shadow_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_view = WgpuFfi.create_view(r.shadow_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-    r.shadow_r32_tex = WgpuFfi.create_texture(2048u32, 2048u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    r.shadow_r32_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_r32_view = WgpuFfi.create_view(r.shadow_r32_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
 
     // Stock ARK BaseScalability.ini [TextureQuality@2] r.MaxAnisotropy=4
@@ -1071,7 +1077,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         if out.len() < 64u64 { return -1i32 }
         let buf = state.with { r =>
             let b = std.bytes.Bytes.with_capacity(64u64)
-            b.push_u64_le(r.clamp_samp); b.push_u64_le(r.def_wht_view); b.push_u64_le(r.targets.gbuf_dir_view)
+            b.push_u64_le(r.clamp_samp); b.push_u64_le(r.def_wht_view); b.push_u64_le(r.targets.half_scene_view)
             b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
             b.push_u64_le(0u64); b.push_u64_le(0u64); b.push_u64_le(0u64); b.push_u64_le(0u64)
             std.bytes.Bytes.into_vec(move b)
