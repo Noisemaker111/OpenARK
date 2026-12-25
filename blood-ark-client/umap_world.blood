@@ -1338,8 +1338,8 @@ priv fn resolve_mic_material(
     mref_start: i32,
     max_tex: u64,
 ) -> ResolvedMicMaterial needs { std.sys.Fs } {
-    let diff_out: Option<DecodedRawTexture> = .None
-    let norm_out: Option<DecodedRawTexture> = .None
+    let diff_out: Option<DecodedRawTexture> = .None; let diff_pri = 0i32
+    let norm_out: Option<DecodedRawTexture> = .None; let norm_pri = 0i32
     let is_billboard = false
     let roughness = 0.68f32
     let specular = 0.28f32
@@ -1558,26 +1558,24 @@ priv fn resolve_mic_material(
                         || contains_nocase(tlo, "_ma_")
                         || contains_nocase(tlo, "_r_")
                         || contains_nocase(tlo, "mask")
-                    let is_diff = !is_norm_hint && !is_mask_hint && (
-                        param_name == "Diffuse" || param_name == "Difuse" || param_name == "DiffuseDetail"
-                        || param_name == "Albedo Map" || param_name == "BaseColor" || param_name == "Color"
-                        || param_name == "Bark Diffuse" || param_name == "Leaves Diffuse" || param_name == "DiffuseTexture"
-                        || param_name == "Detail Texture"
-                        || contains_nocase(param_name, "diffuse")
-                        || contains_nocase(param_name, "albedo")
-                        || contains_nocase(param_name, "basecolor")
-                        || contains_nocase(param_name, "color")
-                        || contains_nocase(tname, "_d")
-                        || contains_nocase(tname, "_bc")
-                    )
-                    let is_norm = param_name == "Unique Normal" || param_name == "Normal Map"
-                        || param_name == "Normal" || param_name == "NormalDetail" || param_name == "NormalTexture"
-                        || param_name == "Detail Normal" || param_name == "DetailNormal Map"
-                        || contains_nocase(param_name, "normal")
-                    if is_diff && diff_out.is_none() {
-                        diff_out = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
-                    } else if is_norm && norm_out.is_none() {
-                        norm_out = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
+                    let dp = if is_norm_hint || is_mask_hint { 0i32 }
+                        else if param_name == "Diffuse" || param_name == "Difuse" || param_name == "Albedo Map"
+                            || param_name == "BaseColor" || param_name == "Color" || param_name == "Bark Diffuse"
+                            || param_name == "Leaves Diffuse" || param_name == "DiffuseTexture" { 2i32 }
+                        else if param_name == "DiffuseDetail" || param_name == "Detail Texture"
+                            || contains_nocase(param_name, "diffuse") || contains_nocase(param_name, "albedo")
+                            || contains_nocase(param_name, "basecolor") || contains_nocase(param_name, "color")
+                            || contains_nocase(tname, "_d") || contains_nocase(tname, "_bc") { 1i32 } else { 0i32 }
+                    let np = if param_name == "Unique Normal" || param_name == "Normal Map"
+                        || param_name == "Normal" || param_name == "NormalTexture" { 2i32 }
+                        else if param_name == "NormalDetail" || param_name == "Detail Normal"
+                            || param_name == "DetailNormal Map" || contains_nocase(param_name, "normal") { 1i32 } else { 0i32 }
+                    if dp > diff_pri {
+                        let loaded = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
+                        if loaded.is_some() { diff_out = move loaded; diff_pri = dp }
+                    } else if np > norm_pri {
+                        let loaded = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
+                        if loaded.is_some() { norm_out = move loaded; norm_pri = np }
                     }
                 }
             }

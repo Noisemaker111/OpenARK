@@ -147,7 +147,7 @@ static void ark_env_update_frame_cbs(
     float rt_g = expf(-0.013204f * 10.5f * airmass);
     float rt_b = expf(-0.027380f * 10.5f * airmass);
     float rt_inv = 1.0f / fmaxf(0.01f, rt_r);
-    float sun_scale = (sun_max > 0.5f) ? (pp_dir_mult * 3.30f) : (sun_max * pp_dir_mult);
+    float sun_scale = (sun_max > 0.5f) ? (pp_dir_mult * 3.70f) : (sun_max * pp_dir_mult);
     dl_cb1[1 * 4 + 0] = sun_nr * sun_scale * pp_ts_r * (rt_r * rt_inv);
     dl_cb1[1 * 4 + 1] = sun_ng * sun_scale * pp_ts_g * (rt_g * rt_inv);
     dl_cb1[1 * 4 + 2] = sun_nb * sun_scale * pp_ts_b * (rt_b * rt_inv);
@@ -197,8 +197,8 @@ static void ark_env_update_frame_cbs(
         float atmo_fog_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[20] > 0.05f) ? g_host.pp_cfg[20] : 2.0f;
         int clear_truesky     = (pp_atmo_vis < 0.5f && pp_ts_haze < 0.05f) ? 1 : 0;
         float eff_dist_scale  = clear_truesky ? 1.0f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
-        float eff_fog_mult    = clear_truesky ? 0.30f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
-        float eff_start_km    = clear_truesky ? 0.22f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
+        float eff_fog_mult    = clear_truesky ? 0.48f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
+        float eff_start_km    = clear_truesky ? 0.12f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
         float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
         memcpy(&af_cb1[0], inv_vp, 64u);

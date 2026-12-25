@@ -122,6 +122,7 @@ static const char *ARK_GBUF_LAND_WGSL =
     "  let is_hb = f32((flags >> 3u) & 1u);\n"
     "  let is_sr = f32((flags >> 4u) & 1u);\n"
     "  let is_gr = f32((flags >> 5u) & 1u);\n"
+    "  let is_bsw = f32((flags >> 6u) & 1u);\n"
     "  let an = abs(n_geo);\n"
     "  let side_uv = mix(wp_q.zy, wp_q.xy, step(an.x, an.z));\n"
     "  let tri_uv = mix(side_uv, wp_q.xz, step(max(an.x, an.z), an.y));\n"
@@ -138,7 +139,7 @@ static const char *ARK_GBUF_LAND_WGSL =
     "  let g_rgh = textureSampleGrad(t_grass_rgh, s_rep, uv, dx * c.x, dy * c.x).g;\n"
     "  let rgh0 = mix(rmm.x, rmm.y, r_t);\n"
     "  let rgh = mix(mix(rgh0, s_rgh, is_sr), g_rgh, is_gr);\n"
-    "  return Layer(mix(alb_s.rgb, alb_far, fade * has_far), nxy, c.z, alb_s.a, is_hb, rgh);\n"
+    "  return Layer(mix(alb_s.rgb, alb_far, fade * has_far) * mix(1.0, lp.p2.y, is_bsw), nxy, c.z, alb_s.a, is_hb, rgh);\n"
     "}\n"
     "fn lb_w(w: f32, l: Layer) -> f32 { return mix(w, clamp(w * 2.0 - 1.0 + l.h, 0.0, 1.0), l.hb); }\n"
     "@fragment fn fs_gbuf_land(f: LOut) -> GOut {\n"
@@ -174,8 +175,8 @@ static const char *ARK_GBUF_LAND_WGSL =
     "  let nxy = nxy_raw * (1.0 - fade * (1.0 - 0.5 * 0.5)) * (1.0 - wet_surf * (1.0 - 0.5 * 0.5));\n"
     "  let nz = sqrt(max(1.0 - dot(nxy, nxy), 0.0));\n"
     "  let wn = normalize(t_vec * nxy.x + b_vec * nxy.y + n_geo * nz);\n"
-    "  let rough = mix(dry_rgh, lp.p2.x, wet_surf);\n"
-    "  let spec = mix(dry_spec, lp.p2.z, wet_surf);\n"
+    "  let rough = mix(mix(dry_rgh, clamp(dry_rgh * lp.p2.x, 0.0, 1.0), wet_surf), 1.0, sub_w);\n"
+    "  let spec = mix(dry_spec, lp.p2.z, wet_surf) * (1.0 - sub_w);\n"
     "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), rough), vec4<f32>(alb_lin, 1.0), vec4<f32>(0.0, spec, 0.0, 0.1), vec4<f32>(0.0, 0.0, 0.0, 1.0), f.clip.z);\n"
     "}\n";
 

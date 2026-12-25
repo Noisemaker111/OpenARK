@@ -437,7 +437,7 @@ pub fn land_uniform(
     let range_m = require_param(pkg, ov, maps, "Distance Factor-Far")? * world_scale
     let spec = require_param(pkg, ov, maps, "Specular - Default")?
     let water_line_h_m = opt_param(pkg, ov, maps, "Water Line Height", 100.0f32) * world_scale
-    let wet_power = opt_param(pkg, ov, maps, "Water Height Blend Power", 2.0f32)
+    let bsw_mult = opt_param(pkg, ov, maps, "BeachSandsWet - BaseColor Mult", 1.2f32)
     let wet_rough = opt_param(pkg, ov, maps, "Wetness Roughness", 0.2f32)
     let wet_spec = opt_param(pkg, ov, maps, "Wetness Specular", 0.4f32)
     let dry_rough = opt_param(pkg, ov, maps, "Roughness - High Mult", 0.92f32)
@@ -446,8 +446,8 @@ pub fn land_uniform(
     push_uniform(mut out, sea_y_m, quad_uu * world_scale, origin_qx, origin_qy)
     // p1: near_m, range_m, water_line_h_m, dry_rough (all from MI_NewIsland / MM_NewIsland)
     push_uniform(mut out, near_m, range_m, water_line_h_m, dry_rough)
-    // p2: wet_rough, wet_power, wet_spec, diffuse_mult (all from MI_NewIsland)
-    push_uniform(mut out, wet_rough, wet_power, wet_spec, ov.diffuse_mult)
+    // p2: wet_rough, bsw_mult (BeachSandsWet - BaseColor Mult), wet_spec, diffuse_mult (all from MI_NewIsland)
+    push_uniform(mut out, wet_rough, bsw_mult, wet_spec, ov.diffuse_mult)
     let r_mins = Vec.with_capacity<f32>(LAND_LAYER_SLOTS)
     let r_maxs = Vec.with_capacity<f32>(LAND_LAYER_SLOTS)
     for k in 0..LAND_LAYER_SLOTS {
@@ -469,12 +469,14 @@ pub fn land_uniform(
         let layer_spec = if s.spec_param.is_empty() { spec } else { opt_param(pkg, ov, maps, s.spec_param, spec) }
         let use_sand_rgh = bound[k] == "Beach_Sands_01_LayerInfo" || bound[k] == "Beach_Sands_02_LayerInfo"
         let use_grass_rgh = bound[k] == "Shared_Grass_01_LayerInfo"
+        let is_bsw = bound[k] == "Beach_Sands_Wet_LayerInfo"
         let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 })
             + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
             + (if s.world_uv { 4.0f32 } else { 0.0f32 })
             + (if s.height_blend { 8.0f32 } else { 0.0f32 })
             + (if use_sand_rgh { 16.0f32 } else { 0.0f32 })
             + (if use_grass_rgh { 32.0f32 } else { 0.0f32 })
+            + (if is_bsw { 64.0f32 } else { 0.0f32 })
         push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
         if use_sand_rgh {
             // MM_NewIsland [4776]: BeachSands01_Specular.G sampled at quad / (BeachSands01 Specular Scale)

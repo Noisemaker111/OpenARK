@@ -2,6 +2,7 @@
  * - 25th live transpiled DXBC shader: FPostProcessHistogramReducePS (788B DXBC, 22 SM5 ops)
  * - 26th live transpiled DXBC shader: FPostProcessEyeAdaptationPS (17572B DXBC, 555 SM5 ops)
  * - 27th live transpiled DXBC shader: FLUTBlenderPS<1> (732B DXBC, 13 SM5 ops) -> 16x16x16 3D LUT
+ * - 28th live transpiled DXBC shader: FLUTBlenderPS<2> (1064B DXBC, 23 SM5 ops) -> 256x16 LUT strip -> 3D LUT
  * Driven by exact decompiled FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue
  * (ShooterGame.exe rva 0x39a1a80) and Default__Global_PostProcess_Blueprint_C AutoExposure settings.
  * Included by wgpu_fog.h. */
@@ -75,7 +76,15 @@ static struct {
     WGPURenderPipeline lut_pipe;
     WGPUBuffer lut_cb0;
     WGPUBindGroup lut_bg;
+    WGPUShaderModule lut2_shader;
+    WGPUBindGroupLayout lut2_bgl;
+    WGPUPipelineLayout lut2_pl;
+    WGPURenderPipeline lut2_pipe;
+    WGPUBuffer lut2_cb0;
+    WGPUBindGroup lut2_bg;
+    WGPUTexture lut_strip_tex; WGPUTextureView lut_strip_view;
     WGPUTexture lut_slice_tex; WGPUTextureView lut_slice_view;
+    int lut_has_strip;
     int lut_done;
 } g_eye;
 
@@ -128,6 +137,14 @@ static void ark_eye_release(void) {
     if (g_eye.hist_shader) g_api.wgpuShaderModuleRelease(g_eye.hist_shader);
     if (g_eye.lut_bg) g_api.wgpuBindGroupRelease(g_eye.lut_bg);
     if (g_eye.lut_cb0) g_api.wgpuBufferRelease(g_eye.lut_cb0);
+    if (g_eye.lut2_bg) g_api.wgpuBindGroupRelease(g_eye.lut2_bg);
+    if (g_eye.lut2_cb0) g_api.wgpuBufferRelease(g_eye.lut2_cb0);
+    if (g_eye.lut2_pipe) g_api.wgpuRenderPipelineRelease(g_eye.lut2_pipe);
+    if (g_eye.lut2_pl) g_api.wgpuPipelineLayoutRelease(g_eye.lut2_pl);
+    if (g_eye.lut2_bgl) g_api.wgpuBindGroupLayoutRelease(g_eye.lut2_bgl);
+    if (g_eye.lut2_shader) g_api.wgpuShaderModuleRelease(g_eye.lut2_shader);
+    if (g_eye.lut_strip_view) g_api.wgpuTextureViewRelease(g_eye.lut_strip_view);
+    if (g_eye.lut_strip_tex) g_api.wgpuTextureRelease(g_eye.lut_strip_tex);
     if (g_eye.lut_slice_view) g_api.wgpuTextureViewRelease(g_eye.lut_slice_view);
     if (g_eye.lut_slice_tex) g_api.wgpuTextureRelease(g_eye.lut_slice_tex);
     if (g_eye.lut_pipe) g_api.wgpuRenderPipelineRelease(g_eye.lut_pipe);
@@ -135,6 +152,53 @@ static void ark_eye_release(void) {
     if (g_eye.lut_bgl) g_api.wgpuBindGroupLayoutRelease(g_eye.lut_bgl);
     if (g_eye.lut_shader) g_api.wgpuShaderModuleRelease(g_eye.lut_shader);
     memset(&g_eye, 0, sizeof(g_eye));
+}
+
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FLUTBlenderPS<1>, FLUTBlenderPS<2> */
+static WGPUShaderModule ark_eye_build_lut_shader(
+    const char *path, const char *name, const char *entry, uint32_t *out_len, uint32_t *out_ops
+) {
+    uint8_t *dx = NULL; size_t dlen = 0;
+    if (ark_dxbc_find_in_global_cache(path, name, &dx, &dlen) != 0 || !dx) return NULL;
+    ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm)); bm.entry_name = entry; bm.preserve_cb_layout = 1;
+    char *wgsl = NULL; ArkDxbcInfo info; char err[256] = {0};
+    int rc = ark_dxbc_to_wgsl(dx, dlen, &bm, &wgsl, &info, err, sizeof(err));
+    free(dx);
+    if (rc != 0 || !wgsl) { if (wgsl) free(wgsl); return NULL; }
+    static const char *lut_vs =
+        "struct LutVOut { @builtin(position) pos: vec4<f32>, @location(0) in0: vec4<f32>, @location(2) @interpolate(flat) in2: vec4<f32>, };\n"
+        "@vertex fn vs_lut_dxbc(@builtin(vertex_index) vid: u32, @builtin(instance_index) inst: u32) -> LutVOut {\n"
+        "  let t = 2.0 + 1.0;\n"
+        "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
+        "  let xy = p[vid]; let uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);\n"
+        "  return LutVOut(vec4<f32>(xy, 0.0, 1.0), vec4<f32>(uv, 0.0, 1.0), vec4<f32>(bitcast<f32>(inst), 0.0, 0.0, 0.0));\n"
+        "}\n";
+    const char *needle = "@location(2) in2: vec4<f32>";
+    const char *rep = "@location(2) @interpolate(flat) in2: vec4<f32>";
+    char *hit = strstr(wgsl, needle);
+    size_t extra = hit ? (strlen(rep) - strlen(needle)) : 0u;
+    size_t flen = strlen(wgsl) + extra + strlen(lut_vs) + 1u;
+    WGPUShaderModule mod = NULL;
+    char *full = (char *)malloc(flen);
+    if (full) {
+        if (hit) {
+            size_t pre = (size_t)(hit - wgsl);
+            memcpy(full, wgsl, pre);
+            memcpy(full + pre, rep, strlen(rep));
+            strcpy(full + pre + strlen(rep), hit + strlen(needle));
+        } else {
+            strcpy(full, wgsl);
+        }
+        strcat(full, lut_vs);
+        WGPUShaderSourceWGSL w = WGPU_SHADER_SOURCE_WGSL_INIT; w.code = sv(full);
+        WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; smd.nextInChain = &w.chain;
+        mod = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
+        free(full);
+    }
+    free(wgsl);
+    if (out_len) *out_len = (uint32_t)dlen;
+    if (out_ops) *out_ops = (uint32_t)info.num_instrs;
+    return mod;
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramReducePS, FPostProcessEyeAdaptationPS */
@@ -304,48 +368,12 @@ static void ark_eye_init(void) {
         }
     }
 
-    /* 4. Real cooked UE 4.5 DXBC FLUTBlenderPS<1> (13 SM5 ops) -> 16x16x16 3D grading LUT */
-    uint8_t *l_dx = NULL; size_t l_len = 0;
-    if (ark_dxbc_find_in_global_cache(path, "FLUTBlenderPS<1>", &l_dx, &l_len) == 0 && l_dx) {
-        ArkDxbcBindMap bm; memset(&bm, 0, sizeof(bm)); bm.entry_name = "fs_lut_dxbc"; bm.preserve_cb_layout = 1;
-        char *wgsl = NULL; ArkDxbcInfo info; char err[256] = {0};
-        int rc = ark_dxbc_to_wgsl(l_dx, l_len, &bm, &wgsl, &info, err, sizeof(err));
-        free(l_dx);
-        if (rc == 0 && wgsl) {
-            static const char *lut_vs =
-                "struct LutVOut { @builtin(position) pos: vec4<f32>, @location(0) in0: vec4<f32>, @location(2) @interpolate(flat) in2: vec4<f32>, };\n"
-                "@vertex fn vs_lut_dxbc(@builtin(vertex_index) vid: u32, @builtin(instance_index) inst: u32) -> LutVOut {\n"
-                "  let t = 2.0 + 1.0;\n"
-                "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
-                "  let xy = p[vid]; let uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);\n"
-                "  return LutVOut(vec4<f32>(xy, 0.0, 1.0), vec4<f32>(uv, 0.0, 1.0), vec4<f32>(bitcast<f32>(inst), 0.0, 0.0, 0.0));\n"
-                "}\n";
-            const char *needle = "@location(2) in2: vec4<f32>";
-            const char *rep = "@location(2) @interpolate(flat) in2: vec4<f32>";
-            char *hit = strstr(wgsl, needle);
-            size_t extra = hit ? (strlen(rep) - strlen(needle)) : 0u;
-            size_t flen = strlen(wgsl) + extra + strlen(lut_vs) + 1u;
-            char *full = (char *)malloc(flen);
-            if (full) {
-                if (hit) {
-                    size_t pre = (size_t)(hit - wgsl);
-                    memcpy(full, wgsl, pre);
-                    memcpy(full + pre, rep, strlen(rep));
-                    strcpy(full + pre + strlen(rep), hit + strlen(needle));
-                } else {
-                    strcpy(full, wgsl);
-                }
-                strcat(full, lut_vs);
-                WGPUShaderSourceWGSL w = WGPU_SHADER_SOURCE_WGSL_INIT; w.code = sv(full);
-                WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; smd.nextInChain = &w.chain;
-                g_eye.lut_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
-                free(full);
-            }
-            free(wgsl);
-        }
+    /* 4. Real cooked UE 4.5 DXBC FLUTBlenderPS<1> (13 SM5 ops) & FLUTBlenderPS<2> (23 SM5 ops) */
+    {
+        uint32_t l_len = 0, l_ops = 0;
+        g_eye.lut_shader = ark_eye_build_lut_shader(path, "FLUTBlenderPS<1>", "fs_lut_dxbc", &l_len, &l_ops);
         if (g_eye.lut_shader) {
-            fprintf(stderr, "[DXBC->WGSL] loaded FLUTBlenderPS<1> (%uB DXBC, %u SM5 ops)\n",
-                    (unsigned)l_len, (unsigned)info.num_instrs);
+            fprintf(stderr, "[DXBC->WGSL] loaded FLUTBlenderPS<1> (%uB DXBC, %u SM5 ops)\n", l_len, l_ops);
             WGPUTextureDescriptor ltd = WGPU_TEXTURE_DESCRIPTOR_INIT;
             ltd.size = (WGPUExtent3D){ 16u, 16u, 1u }; ltd.mipLevelCount = 1; ltd.sampleCount = 1;
             ltd.dimension = WGPUTextureDimension_2D; ltd.format = WGPUTextureFormat_RGBA8Unorm;
@@ -362,9 +390,8 @@ static void ark_eye_init(void) {
             g_eye.lut_cb0 = g_api.wgpuDeviceCreateBuffer(g_host.device, &lbd);
             if (g_eye.lut_cb0) {
                 float lcb[33 * 4]; memset(lcb, 0, sizeof(lcb));
-                lcb[17 * 4 + 1] = 1.0f; /* linear identity slope */
-                lcb[27 * 4 + 0] = 1.0f; /* neutral LUT weight */
-                lcb[31 * 4 + 1] = 1.0f; lcb[31 * 4 + 2] = 1.0f; lcb[31 * 4 + 3] = 1.0f; /* ColorScale */
+                lcb[17 * 4 + 1] = 1.0f; lcb[27 * 4 + 0] = 1.0f;
+                lcb[31 * 4 + 1] = 1.0f; lcb[31 * 4 + 2] = 1.0f; lcb[31 * 4 + 3] = 1.0f;
                 g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.lut_cb0, 0, lcb, sizeof(lcb));
             }
             WGPUColorTargetState lct = WGPU_COLOR_TARGET_STATE_INIT; lct.format = WGPUTextureFormat_RGBA8Unorm; lct.writeMask = WGPUColorWriteMask_All;
@@ -378,8 +405,86 @@ static void ark_eye_init(void) {
             WGPUBindGroupDescriptor lbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; lbgd.layout = g_eye.lut_bgl; lbgd.entryCount = 1; lbgd.entries = &lbe;
             g_eye.lut_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &lbgd);
         }
+        uint32_t l2_len = 0, l2_ops = 0;
+        g_eye.lut2_shader = ark_eye_build_lut_shader(path, "FLUTBlenderPS<2>", "fs_lut2_dxbc", &l2_len, &l2_ops);
+        if (g_eye.lut2_shader && g_eye.lut_slice_view) {
+            fprintf(stderr, "[DXBC->WGSL] loaded FLUTBlenderPS<2> (%uB DXBC, %u SM5 ops)\n", l2_len, l2_ops);
+            WGPUTextureDescriptor std2 = WGPU_TEXTURE_DESCRIPTOR_INIT;
+            std2.size = (WGPUExtent3D){ 256u, 16u, 1u }; std2.mipLevelCount = 1; std2.sampleCount = 1;
+            std2.dimension = WGPUTextureDimension_2D; std2.format = WGPUTextureFormat_RGBA8Unorm;
+            std2.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+            g_eye.lut_strip_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &std2);
+            if (g_eye.lut_strip_tex) g_eye.lut_strip_view = g_api.wgpuTextureCreateView(g_eye.lut_strip_tex, NULL);
+            WGPUBindGroupLayoutEntry l2e[3];
+            for (uint32_t i = 0; i < 3u; i++) { WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; l2e[i] = init; l2e[i].visibility = WGPUShaderStage_Fragment; }
+            l2e[0].binding = 0;  l2e[0].buffer.type = WGPUBufferBindingType_Uniform;
+            l2e[1].binding = 16; l2e[1].sampler.type = WGPUSamplerBindingType_Filtering;
+            l2e[2].binding = 32; l2e[2].texture.sampleType = WGPUTextureSampleType_Float; l2e[2].texture.viewDimension = WGPUTextureViewDimension_2D;
+            WGPUBindGroupLayoutDescriptor l2bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; l2bgld.entryCount = 3; l2bgld.entries = l2e;
+            g_eye.lut2_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &l2bgld);
+            WGPUPipelineLayoutDescriptor l2pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; l2pld.bindGroupLayoutCount = 1; l2pld.bindGroupLayouts = &g_eye.lut2_bgl;
+            g_eye.lut2_pl = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &l2pld);
+            WGPUBufferDescriptor l2bd = WGPU_BUFFER_DESCRIPTOR_INIT; l2bd.size = 33u * 16u; l2bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+            g_eye.lut2_cb0 = g_api.wgpuDeviceCreateBuffer(g_host.device, &l2bd);
+            if (g_eye.lut2_cb0) {
+                float lcb[33 * 4]; memset(lcb, 0, sizeof(lcb));
+                lcb[17 * 4 + 1] = 1.0f; lcb[28 * 4 + 0] = 1.0f;
+                lcb[31 * 4 + 1] = 1.0f; lcb[31 * 4 + 2] = 1.0f; lcb[31 * 4 + 3] = 1.0f;
+                g_api.wgpuQueueWriteBuffer(g_host.queue, g_eye.lut2_cb0, 0, lcb, sizeof(lcb));
+            }
+            WGPUColorTargetState l2ct = WGPU_COLOR_TARGET_STATE_INIT; l2ct.format = WGPUTextureFormat_RGBA8Unorm; l2ct.writeMask = WGPUColorWriteMask_All;
+            WGPUFragmentState l2fs = WGPU_FRAGMENT_STATE_INIT; l2fs.module = g_eye.lut2_shader; l2fs.entryPoint = sv("fs_lut2_dxbc"); l2fs.targetCount = 1; l2fs.targets = &l2ct;
+            WGPURenderPipelineDescriptor l2rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+            l2rpd.layout = g_eye.lut2_pl; l2rpd.vertex.module = g_eye.lut2_shader; l2rpd.vertex.entryPoint = sv("vs_lut_dxbc");
+            l2rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList; l2rpd.multisample.count = 1; l2rpd.multisample.mask = 0xFFFFFFFFu; l2rpd.fragment = &l2fs;
+            g_eye.lut2_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &l2rpd);
+            if (g_eye.lut_strip_view) {
+                WGPUBindGroupEntry l2be[3];
+                for (uint32_t j = 0; j < 3u; j++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; l2be[j] = init; }
+                l2be[0].binding = 0;  l2be[0].buffer = g_eye.lut2_cb0; l2be[0].size = 33u * 16u;
+                l2be[1].binding = 16; l2be[1].sampler = g_host.clamp_sampler;
+                l2be[2].binding = 32; l2be[2].textureView = g_eye.lut_strip_view;
+                WGPUBindGroupDescriptor l2bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT; l2bgd.layout = g_eye.lut2_bgl; l2bgd.entryCount = 3; l2bgd.entries = l2be;
+                g_eye.lut2_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &l2bgd);
+            }
+        }
     }
     ark_eye_rebuild_bg();
+}
+
+/* Uploads cooked 256x16 ColorLookupTable strip to GPU for FLUTBlenderPS<2> (or CPU fallback when no cache).
+ * @derived PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset, FLUTBlenderPS<2> */
+static void ark_eye_set_lut_strip(const uint8_t *lut_rgba, size_t lut_len, uint32_t lut_w, uint32_t lut_h) {
+    if (!lut_rgba || lut_w != 256u || lut_h != 16u || lut_len < (size_t)256u * 16u * 4u) return;
+    if (g_eye.lut_strip_tex && g_eye.lut2_pipe && g_eye.lut2_bg) {
+        WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        dst.texture = g_eye.lut_strip_tex; dst.aspect = WGPUTextureAspect_All;
+        WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        lay.bytesPerRow = 256u * 4u; lay.rowsPerImage = 16u;
+        WGPUExtent3D ext = { 256u, 16u, 1u };
+        g_api.wgpuQueueWriteTexture(g_host.queue, &dst, lut_rgba, 256u * 16u * 4u, &lay, &ext);
+        g_eye.lut_has_strip = 1;
+        g_eye.lut_done = 0;
+        return;
+    }
+    if (!g_host.lut_3d_tex) return;
+    uint8_t lut3d[16 * 16 * 16 * 4];
+    for (uint32_t b = 0; b < 16u; b++) {
+        for (uint32_t g = 0; g < 16u; g++) {
+            for (uint32_t r = 0; r < 16u; r++) {
+                size_t si = ((size_t)g * 256u + (size_t)(b * 16u + r)) * 4u;
+                size_t di = ((size_t)(b * 16u + g) * 16u + (size_t)r) * 4u;
+                lut3d[di + 0u] = lut_rgba[si + 0u]; lut3d[di + 1u] = lut_rgba[si + 1u];
+                lut3d[di + 2u] = lut_rgba[si + 2u]; lut3d[di + 3u] = 255u;
+            }
+        }
+    }
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = g_host.lut_3d_tex; dst.aspect = WGPUTextureAspect_All;
+    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    lay.bytesPerRow = 16u * 4u; lay.rowsPerImage = 16u;
+    WGPUExtent3D ext = { 16, 16, 16 };
+    g_api.wgpuQueueWriteTexture(g_host.queue, &dst, lut3d, sizeof(lut3d), &lay, &ext);
 }
 
 /* @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue */
@@ -430,13 +535,15 @@ static uint32_t ark_eye_encode(WGPUCommandEncoder enc) {
 
     g_eye.ping = cur;
     uint32_t draws = 3u;
-    if (!g_eye.lut_done && g_eye.lut_pipe && g_eye.lut_bg && g_eye.lut_slice_tex && g_eye.lut_slice_view && g_host.lut_3d_tex) {
+    WGPURenderPipeline use_lp = (g_eye.lut_has_strip && g_eye.lut2_pipe && g_eye.lut2_bg) ? g_eye.lut2_pipe : g_eye.lut_pipe;
+    WGPUBindGroup      use_bg = (g_eye.lut_has_strip && g_eye.lut2_pipe && g_eye.lut2_bg) ? g_eye.lut2_bg   : g_eye.lut_bg;
+    if (!g_eye.lut_done && use_lp && use_bg && g_eye.lut_slice_tex && g_eye.lut_slice_view && g_host.lut_3d_tex) {
         g_eye.lut_done = 1;
         for (uint32_t z = 0u; z < 16u; z++) {
             ca.view = g_eye.lut_slice_view;
             WGPURenderPassEncoder lp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
-            g_api.wgpuRenderPassEncoderSetPipeline(lp, g_eye.lut_pipe);
-            g_api.wgpuRenderPassEncoderSetBindGroup(lp, 0, g_eye.lut_bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetPipeline(lp, use_lp);
+            g_api.wgpuRenderPassEncoderSetBindGroup(lp, 0, use_bg, 0, NULL);
             g_api.wgpuRenderPassEncoderDraw(lp, 3, 1, 0, z);
             g_api.wgpuRenderPassEncoderEnd(lp); g_api.wgpuRenderPassEncoderRelease(lp);
             WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;

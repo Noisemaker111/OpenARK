@@ -158,3 +158,14 @@ test "Exact UE4 camera pose & TheIsland sublevel grid selection match Footpaw co
     assert subs[0] == "Maps/TheIslandSubMaps/e2_near_wip.umap"
     assert subs[1] == "Maps/TheIslandSubMaps/e2_far_wip.umap"
 }
+
+test "MI_NewIsland landscape layer metadata matches cooked BeachSandsWet & roughness bindings" {
+    let bsw = land_layer_source("Beach_Sands_Wet_LayerInfo")
+    assert bsw is .Some(s) && s.diff == "beach/beachsands02_d_new" && !s.height_blend
+    let bs1 = land_layer_source("Beach_Sands_01_LayerInfo")
+    assert bs1 is .Some(s) && s.diff == "beach/beach_sands_01_d_new" && s.height_blend
+    let (cmin, cmax) = land_layer_roughness_params("Shared_Cliffs_01_LayerInfo")
+    assert cmin == "SharedCliffs01 Roughness Min" && cmax == "SharedCliffs01 Roughness Max"
+    let (dmin, dmax) = land_layer_roughness_params("Beach_Sands_Dirt_02_LayerInfo")
+    assert dmin == "BeachSandsDirt02 Roughness - Min" && dmax == "BeachSandsDirt02 Roughness - Max"
+}

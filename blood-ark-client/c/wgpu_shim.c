@@ -1,4 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 35d).
+/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 36d).
  * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
  * hermetic across Linux and Windows without system GPU dev packages.
  * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU
@@ -3681,27 +3681,7 @@ int32_t ark_wgpu_set_post_process(
         g_host.pp_cfg_set = 1u;
         if (n_floats >= 45u) ark_bloom_write(&g_host.pp_cfg[24]);
     }
-    if (lut_rgba && lut_w == 256u && lut_h == 16u && lut_len >= (size_t)256u * 16u * 4u && g_host.lut_3d_tex) {
-        uint8_t lut3d[16 * 16 * 16 * 4];
-        for (uint32_t b = 0; b < 16u; b++) {
-            for (uint32_t g = 0; g < 16u; g++) {
-                for (uint32_t r = 0; r < 16u; r++) {
-                    size_t src_idx = ((size_t)g * 256u + (size_t)(b * 16u + r)) * 4u;
-                    size_t dst_idx = ((size_t)(b * 16u + g) * 16u + (size_t)r) * 4u;
-                    lut3d[dst_idx + 0u] = lut_rgba[src_idx + 0u];
-                    lut3d[dst_idx + 1u] = lut_rgba[src_idx + 1u];
-                    lut3d[dst_idx + 2u] = lut_rgba[src_idx + 2u];
-                    lut3d[dst_idx + 3u] = 255u;
-                }
-            }
-        }
-        WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-        dst.texture = g_host.lut_3d_tex; dst.aspect = WGPUTextureAspect_All;
-        WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-        lay.bytesPerRow = 16u * 4u; lay.rowsPerImage = 16u;
-        WGPUExtent3D ext = { 16, 16, 16 };
-        g_api.wgpuQueueWriteTexture(g_host.queue, &dst, lut3d, sizeof(lut3d), &lay, &ext);
-    }
+    ark_eye_set_lut_strip(lut_rgba, lut_len, lut_w, lut_h);
     return 0;
 }
 
