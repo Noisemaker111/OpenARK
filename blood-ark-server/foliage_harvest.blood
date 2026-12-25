@@ -131,6 +131,8 @@ pub struct FoliageNode {
     pub kind: u8
     pub depleted: u8
     pub harvest_hits: u16
+    /// The instance's map scale, which scales its cooked health.
+    pub scale: f32
 }
 
 /// Up to 3 resource drops returned from one harvest swing on a real foliage node.
@@ -176,6 +178,8 @@ pub struct FoliageHarvestGrid {
     pub total_depletions: u64
     pub total_regrowths: u64
     pub rep_revision: u64
+    /// Cooked content is present, so a mount's harvest goes through `harvest_cooked.blood`.
+    pub cooked: bool
 }
 
 priv fn foliage_cell_coord(v: f32, cell_size: f32) -> i32 {
@@ -202,6 +206,7 @@ pub fn FoliageHarvestGrid.empty() -> FoliageHarvestGrid {
         total_depletions: 0u64,
         total_regrowths: 0u64,
         rep_revision: 0u64,
+        cooked: false,
     }
 }
 
@@ -231,6 +236,7 @@ pub fn FoliageHarvestGrid.insert_raw(mut grid: FoliageHarvestGrid, inst: RawFoli
         kind: inst.kind,
         depleted: 0u8,
         harvest_hits: 0u16,
+        scale: inst.scale,
     })
     let cx = foliage_cell_coord(inst.x, grid.cell_size)
     let cy = foliage_cell_coord(inst.y, grid.cell_size)
@@ -271,6 +277,7 @@ pub fn FoliageHarvestGrid.from_raw_instances(instances: Vec<RawFoliageInstance>,
         total_depletions: 0u64,
         total_regrowths: 0u64,
         rep_revision: 0u64,
+        cooked: false,
     }
     // Two-pass insertion avoids cloning cell Vecs on every insert (fast O(N) build for 50k+ nodes!)
     let valid_count = 0u64
@@ -297,6 +304,7 @@ pub fn FoliageHarvestGrid.from_raw_instances(instances: Vec<RawFoliageInstance>,
             kind: inst.kind,
             depleted: 0u8,
             harvest_hits: 0u16,
+            scale: inst.scale,
         })
         if inst.kind == FOLIAGE_TREE || inst.kind == FOLIAGE_DRIFTWOOD {
             grid.tree_count += 1u64
@@ -451,25 +459,12 @@ priv fn compute_harvest_yields(
     (22.0f32, ITEM_FIBER, fiber, ITEM_MEJOBERRY, mejo, ITEM_NARCOBERRY, narco, 2.5f32)
 }
 
-/// Applies one harvest swing to a specific real foliage instance, depleting its health and
-/// recording a replication event when `health <= 0`.
-pub fn FoliageHarvestGrid.harvest_node(
-    mut grid: FoliageHarvestGrid,
-    node_idx: u64,
-    tool_kind: u16,
-    harvest_mult: f32,
-) -> Option<FoliageHarvestOutcome> {
-    if node_idx >= grid.nodes.len() {
-        return .None
-    }
-    if grid.nodes[node_idx].depleted != 0u8 {
-        return .None
-    }
+/// Leaves a node with `left` health, emptying it at zero; true when this strike emptied it.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (CurrentHarvestHealth)
+pub fn FoliageHarvestGrid.set_node_health(mut grid: FoliageHarvestGrid, node_idx: u64, left: f32) -> bool {
     let nd = grid.nodes[node_idx]
-    let (dmg, i1k, i1q, i2k, i2q, i3k, i3q, xp) = compute_harvest_yields(nd.kind, tool_kind, harvest_mult)
-    let rem_hp = nd.health - dmg
-    let depleted_now = rem_hp <= 0.0f32
-    grid.nodes[node_idx].health = if depleted_now { 0.0f32 } else { rem_hp }
+    let depleted_now = left <= 0.0f32
+    grid.nodes[node_idx].health = if depleted_now { 0.0f32 } else { left }
     grid.nodes[node_idx].harvest_hits = nd.harvest_hits + 1u16
     grid.total_harvest_hits += 1u64
 
@@ -486,6 +481,48 @@ pub fn FoliageHarvestGrid.harvest_node(
             depleted: true,
         })
     }
+    depleted_now
+}
+
+/// The standing nodes inside `radius` of a point.
+/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing overlap of the harvesting octree
+pub fn FoliageHarvestGrid.nodes_within(grid: FoliageHarvestGrid, x: f32, y: f32, z: f32, radius: f32) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let cx = foliage_cell_coord(x, grid.cell_size)
+    let cy = foliage_cell_coord(y, grid.cell_size)
+    for dx_c in -1i32..=1i32 {
+        for dy_c in -1i32..=1i32 {
+            if grid.cells.get_view(foliage_pack_cell(cx + dx_c, cy + dy_c)) is .Some(bucket) {
+                for bi in 0..bucket.len() {
+                    let ni = bucket[bi].to_u64()
+                    let nd = grid.nodes[ni]
+                    let dx = nd.x - x
+                    let dy = nd.y - y
+                    let dz = nd.z - z
+                    if nd.depleted == 0u8 && dx * dx + dy * dy + dz * dz <= radius * radius { out.push(ni) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Applies one swing of the built-in table to a node, emptying it when its health runs out.
+pub fn FoliageHarvestGrid.harvest_node(
+    mut grid: FoliageHarvestGrid,
+    node_idx: u64,
+    tool_kind: u16,
+    harvest_mult: f32,
+) -> Option<FoliageHarvestOutcome> {
+    if node_idx >= grid.nodes.len() {
+        return .None
+    }
+    if grid.nodes[node_idx].depleted != 0u8 {
+        return .None
+    }
+    let nd = grid.nodes[node_idx]
+    let (dmg, i1k, i1q, i2k, i2q, i3k, i3q, xp) = compute_harvest_yields(nd.kind, tool_kind, harvest_mult)
+    let depleted_now = grid.set_node_health(node_idx, nd.health - dmg)
 
     .Some(FoliageHarvestOutcome {
         node_idx,

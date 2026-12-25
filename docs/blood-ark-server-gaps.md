@@ -135,8 +135,7 @@ tribe rank pet orders, neuter, baby care and turret mode on a dino's radial menu
 mating, follow distance, targeting range, wandering, the other toggles, copy, unclaim and claim
 answer it, `dino_settings.blood`; ignore ally look, collect items and targeting range change nothing
 yet);
-pounce and charge root motion, mounted harvest effectiveness (a mount harvests at the hand or
-hatchet rate), attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown
+pounce and charge root motion, attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown
 and platform saddle building. The landing spot is the ground straight below, and no stock client has
 flown one of these landings.
 
@@ -191,15 +190,13 @@ never returns, the view of other players (sent, not tested), and any stock clien
 Every cooked hand tool can be held (`held_items.blood`): the hand shows the item's own
 `WeaponTemplate` weapon and a swing does its cooked `MeleeDamageAmount`; the GPS and compass answer
 the stock view calls and others see them raised. Before this, 40 catalog tools, metal pick, pike,
-sword, GPS and compass among them, could not be equipped at all. Missing: metal tools gather
-like bare hands (only the stone pick and hatchet have their own yields), club and tool torpor, each tool's special action
+sword, GPS and compass among them, could not be equipped at all. Missing: club and tool torpor, each tool's special action
 (climbing, fishing, painting, whips), and any stock client.
 
 The chainsaw and flamethrower work (`fuel_weapons.blood`): gasoline or flamethrower ammunition fills
 them, each swing or burst burns one unit and durability, the chainsaw hits creatures and structures
 for its cooked damage or cuts the resource in reach with its cooked 3x harvest, and the flame hits
-everything in its cooked sweep; others are sent the flame effect. Missing: the chainsaw's own harvest
-table (it takes wood as a hatchet does), setting targets on fire, a check that both can be learned on
+everything in its cooked sweep; others are sent the flame effect. Missing: setting targets on fire, a check that both can be learned on
 The Island (they are Scorched Earth engrams; only given items are proven), and any stock client.
 
 Worn armor (`armor.blood`) uses the cooked rating, the damage type's armor effectiveness, the four
@@ -241,8 +238,15 @@ overrides, pickup checks, elevators, pipes, wires.
 
 A harvested resource node waits the replenish time of its own cooked harvesting component, stays away
 while a survivor or structure is inside the cooked distance, and the wait survives a restart
-(`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`). Missing: yields and node health still come from the built-in table, and foliage with
-no harvesting component is still harvestable on a built-in timer.
+(`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`).
+
+What a node gives is the cooked game's (`harvest_cooked.blood`): its harvesting component's health,
+items, weights and quantities, and the striking weapon's damage, damage type and harvest multiplier,
+for bare hands (which hurt on wood), every held tool, the chainsaw, the sickle's reaping of bushes,
+picking bushes and ground stones by hand, and a ridden creature's own bite. The random rolls are
+this server's, so single swings differ from stock. Missing: tool durability lost per swing, the
+survivor's melee damage stat, per-resource server multipliers, corpse yields (still a built-in
+table), and foliage with no harvesting component still uses the built-in table and timer.
 
 ### 5. Tribes, alliances and social (0 RPCs)
 

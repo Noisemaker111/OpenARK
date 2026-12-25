@@ -241,26 +241,12 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let reach = wspec.range_cm + 140.0f32
             if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {
                 let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
-                if srv.foliage.harvest_node(node_idx, wspec.kind, eff_mults.harvest_mult) is .Some(hout) {
-                    srv.total_harvests += 1u64
-                    if hout.depleted_now {
-                        srv.note_foliage_depleted()
-                    }
+                if srv.swing_at_node(node_idx, wspec.kind, eff_mults.harvest_mult) is .Some(gain) {
                     let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
-                    if hout.item1_kind != ITEM_NONE && hout.item1_qty > 0u32 {
-                        srv.grant_player_item_and_replicate(pi, ai, hout.item1_kind, hout.item1_qty)
-                    }
-                    if hout.item2_kind != ITEM_NONE && hout.item2_qty > 0u32 {
-                        srv.grant_player_item_and_replicate(pi, ai, hout.item2_kind, hout.item2_qty)
-                    }
-                    if hout.item3_kind != ITEM_NONE && hout.item3_qty > 0u32 {
-                        srv.grant_player_item_and_replicate(pi, ai, hout.item3_kind, hout.item3_qty)
-                    }
-                    srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + hout.xp_gained * eff_mults.xp_mult
-                    srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+                    srv.take_harvest(pi, ai, gain)
                 }
-            } else if !srv.foliage.emptied_within(px, py, pz, reach) {
-                // Ground forage fallback when standing on open beach / fixture with no foliage node in reach
+            } else if srv.foliage.nodes.is_empty() {
+                // Fixture worlds with no foliage at all; a loaded map gives nothing for a swing at air.
                 srv.total_harvests += 1u64
                 let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
                 let hm = if srv.multipliers.harvest_mult >= 1.0f32 { srv.multipliers.harvest_mult.to_u32() } else { 1u32 }

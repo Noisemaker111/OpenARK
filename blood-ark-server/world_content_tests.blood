@@ -84,7 +84,28 @@ test "a harvested rock waits its own cooked replenish time and survives a save" 
 
         let _ = srv.foliage.step_regrowth(wait + 1.0f32)
         assert srv.foliage.nodes[0].depleted == 0u8
+
+        // Cooked tools on that node: metal takes more than stone, bare hands take nothing but hurt
+        // nobody on rock, and a sickle reaps nothing from it.
+        let stone = swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet")
+        let metal = swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalHatchet")
+        assert stone > 0u32 && metal > stone
+        assert swung(mut srv, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponSickle") == 0u32
     }
+}
+
+/// Items eight fresh swings of one tool take from node 0.
+fn swung(mut srv: ArkServer, tool: str) -> u32 needs { std.sys.Fs } {
+    let kind = item_kind_for_package(tool)
+    let total = 0u32
+    for _ in 0..8 {
+        srv.foliage.nodes[0].depleted = 0u8
+        srv.foliage.nodes[0].harvest_hits = 0u16
+        if srv.swing_at_node(0u64, kind, 1.0f32) is .Some(gain) {
+            for i in 0..gain.items.len() { total = total + gain.items[i].1 }
+        }
+    }
+    total
 }
 
 /// The first placed instance whose map component names a harvesting component.

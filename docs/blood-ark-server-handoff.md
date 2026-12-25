@@ -31,7 +31,7 @@ reports back. Before this it simply dropped. No stock client has flown one. A su
 themselves.
 
 The chainsaw and flamethrower burn fuel and do damage. Whether they can be learned on The Island was
-not checked, and the chainsaw's wood yield is a hatchet's times three.
+not checked.
 
 ## Manned turrets
 

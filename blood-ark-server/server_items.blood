@@ -310,7 +310,7 @@ fn ArkServer.harvest_beach_or_foliage_for_peer(
     pi: u64,
     ai: u64,
     with_weapon_kind: u16,
-) {
+) needs { std.sys.Fs } {
     if pi >= srv.peers.len() || ai >= srv.actors.len() || ai >= srv.inventories.len() { return }
     // Debounce back-to-back ServerMultiUse + ServerCheckDrinkingWater emitted by a single 'E' press.
     let last_h = srv.peers[pi].last_harvest_tick
@@ -318,23 +318,15 @@ fn ArkServer.harvest_beach_or_foliage_for_peer(
     srv.peers[pi].last_harvest_tick = srv.tick_count
     let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let harvested_any = false
-    if srv.foliage.find_nearest_in_range(ppos.x, ppos.y, ppos.z, 500.0f32) is .Some(ni) {
-        if srv.foliage.harvest_node(ni, with_weapon_kind, srv.multipliers.harvest_mult) is .Some(ho) {
-            srv.total_harvests += 1u64
-            if ho.item1_kind != ITEM_NONE && ho.item1_qty > 0u32 {
-                srv.grant_player_item_and_replicate(pi, ai, ho.item1_kind, ho.item1_qty)
-                harvested_any = true
-            }
-            if ho.item2_kind != ITEM_NONE && ho.item2_qty > 0u32 {
-                srv.grant_player_item_and_replicate(pi, ai, ho.item2_kind, ho.item2_qty)
-                harvested_any = true
-            }
-            let _ = srv.award_player_xp(pi, ai, ho.xp_gained)
-            if ho.depleted_now { srv.note_foliage_depleted() }
-            srv.log_net("[net-harvest] pi=$pi foliage_node=$ni item1=${item_name(ho.item1_kind)}x${ho.item1_qty} item2=${item_name(ho.item2_kind)}x${ho.item2_qty}")
+    if srv.pickable_node(ppos.x, ppos.y, ppos.z, 500.0f32) is .Some(ni) {
+        if srv.pick_node(ni, with_weapon_kind, srv.multipliers.harvest_mult) is .Some(gain) {
+            harvested_any = !gain.items.is_empty()
+            srv.log_net("[net-harvest] pi=$pi foliage_node=$ni stacks=${gain.items.len()}")
+            srv.take_harvest(pi, ai, gain)
         }
     }
-    if !harvested_any && !srv.foliage.emptied_within(ppos.x, ppos.y, ppos.z, 500.0f32) {
+    // Fixture worlds with no foliage at all; a loaded map only yields from its own usable nodes.
+    if !harvested_any && srv.foliage.nodes.is_empty() {
         // Authentic South Beach hand-forage / driftwood / bush / pebble harvest (Stone, Berries,
         // Fiber, Thatch, Wood, Flint) matching stock Island spawn beach resource tables.
         srv.not_1to1("handwritten-beach-forage", "no harvestable node in reach: items come from a fixed rotation, not ARK resource tables")

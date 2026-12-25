@@ -8,6 +8,7 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
     if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
     let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
     let eff_mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+    srv.foliage.cooked = !srv.respawns.roots.content_root.is_empty()
     let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
     if !out.performed { return }
     srv.total_mount_attacks += 1u64
@@ -18,6 +19,18 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
     if out.harvested_node {
         srv.total_harvests += 1u64
         if out.foliage_depleted { srv.note_foliage_depleted() }
+    }
+    if out.node >= 0i64 {
+        let damage = if second { ride.secondary_damage } else { ride.primary_damage }
+        if srv.bite_node(out.node.to_u64(), srv.gameplay.species_id[di], if second { 1u64 } else { 0u64 }, damage, eff_mults.harvest_mult) is .Some(gain) {
+            srv.total_harvests += 1u64
+            if gain.depleted_now { srv.note_foliage_depleted() }
+            if di < srv.inventories.len() {
+                for i in 0..gain.items.len() { srv.give_mount_item(pi, di, gain.items[i].0, gain.items[i].1) }
+                srv.gameplay.weight[di] = srv.inventories[di].total_weight()
+            }
+            srv.gameplay.xp[di] = srv.gameplay.xp[di] + gain.xp * eff_mults.xp_mult
+        }
     }
     if di < srv.inventories.len() {
         srv.give_mount_item(pi, di, out.item1_kind, out.item1_qty)

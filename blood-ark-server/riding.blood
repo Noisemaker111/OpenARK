@@ -512,6 +512,8 @@ pub struct MountAttackOutcome {
     pub roar_feared: u32
     pub harvested_node: bool
     pub foliage_depleted: bool
+    /// The node bitten, left for the server to harvest from cooked content; `-1` for none.
+    pub node: i64
     pub item1_kind: u16
     pub item1_qty: u32
     pub item2_kind: u16
@@ -532,6 +534,7 @@ priv fn empty_mount_attack(attack_kind: u8, species_id: u16) -> MountAttackOutco
         roar_feared: 0u32,
         harvested_node: false,
         foliage_depleted: false,
+        node: -1i64,
         item1_kind: ITEM_NONE,
         item1_qty: 0u32,
         item2_kind: ITEM_NONE,
@@ -651,6 +654,11 @@ pub fn perform_mount_attack(
             return out
         }
         if foliage.find_nearest_in_range(dpos.x, dpos.y, dpos.z, atk_range + 160.0f32) is .Some(node_idx) {
+            // With cooked content the server works the node with the bite's own damage type.
+            if foliage.cooked {
+                out.node = node_idx.to_i64()
+                return out
+            }
             // Bushes are picked by hand for berries; everything else takes the hatchet's yields.
             let vtool = if foliage.nodes[node_idx].kind == FOLIAGE_BUSH { ITEM_NONE } else { ITEM_STONE_HATCHET }
             if foliage.harvest_node(node_idx, vtool, mults.harvest_mult) is .Some(hout) {

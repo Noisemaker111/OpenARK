@@ -53,17 +53,13 @@ priv fn ArkServer.chainsaw_swing(mut srv: ArkServer, pi: u64, ai: u64, kind: u16
         if srv.structures.struck_by_swing(px, py, pz, srv.actors.yaw[ai], reach) is .Some(idx) {
             srv.ranged_hit_structure(ai, idx, p)
         } else if srv.foliage.find_nearest_in_range(px, py, pz, reach + 140.0f32) is .Some(node) {
-            // Wood comes off as a hatchet takes it; the chainsaw's own harvest table is not modelled.
             let mults = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
-            if srv.foliage.harvest_node(node, ITEM_STONE_HATCHET, mults.harvest_mult * srv.ranged.profiles[p].stats.harvest) is .Some(out) {
-                srv.total_harvests += 1u64
-                if out.depleted_now { srv.note_foliage_depleted() }
-                if out.item1_kind != ITEM_NONE && out.item1_qty > 0u32 { srv.grant_player_item_and_replicate(pi, ai, out.item1_kind, out.item1_qty) }
-                if out.item2_kind != ITEM_NONE && out.item2_qty > 0u32 { srv.grant_player_item_and_replicate(pi, ai, out.item2_kind, out.item2_qty) }
-                if out.item3_kind != ITEM_NONE && out.item3_qty > 0u32 { srv.grant_player_item_and_replicate(pi, ai, out.item3_kind, out.item3_qty) }
-                srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + out.xp_gained * mults.xp_mult
-                srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+            // The saw's own cooked harvest multiplier applies there; fixtures take hatchet yields.
+            let cooked = srv.harvest_class(node) is .Some(_)
+            let gain = if cooked { srv.swing_at_node(node, kind, mults.harvest_mult) } else {
+                srv.swing_at_node(node, ITEM_STONE_HATCHET, mults.harvest_mult * srv.ranged.profiles[p].stats.harvest)
             }
+            if gain is .Some(g) { srv.take_harvest(pi, ai, g) }
         }
     }
     srv.after_shot(pi, ai)
