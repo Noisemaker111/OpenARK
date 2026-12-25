@@ -132,6 +132,7 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_char_server_set_running_args(rpc.args) is .Some(is_run) {
+            srv.peers[pi].wants_to_run = is_run
             if srv.peers[pi].player_actor_idx is .Some(ai) {
                 srv.actors.flags[ai] = if is_run { FLAG_SPRINT } else { FLAG_NONE }
             }

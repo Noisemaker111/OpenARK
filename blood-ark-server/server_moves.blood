@@ -54,12 +54,22 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         let moved = target
         let adjusted = false
         let swimming_wz: Option<f32> = .None
+        // Stock stance capsule half-heights: ProneHalfHeight=15 (PlayerPawnTest.uasset, flag 0x20),
+        // CrouchedHalfHeight=40 (UCharacterMovementComponent, flag 0x02), standing=SURVIVOR_CAPSULE_HALF_HEIGHT.
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags (0x024de9a0)
+        let stance_half_height = if (mv.compressed_move_flags & 0x20u8) != 0u8 {
+            15.0f32
+        } else if (mv.compressed_move_flags & 0x02u8) != 0u8 {
+            40.0f32
+        } else {
+            SURVIVOR_CAPSULE_HALF_HEIGHT
+        }
         if has_geometry {
             let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
                 from,
                 target,
                 SURVIVOR_CAPSULE_RADIUS,
-                SURVIVOR_CAPSULE_HALF_HEIGHT,
+                stance_half_height,
                 srv.actors.floor_z[ai],
             )
             srv.actors.floor_z[ai] = gz
@@ -69,8 +79,26 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         } else {
             srv.not_1to1("unvalidated-movement", "no booted map: ServerMove is trusted apart from placed structures; serve with --map-dir")
         }
+        let eff_flags = if srv.peers[pi].wants_to_run {
+            mv.compressed_move_flags | FLAG_SPRINT
+        } else {
+            mv.compressed_move_flags
+        }
+        // Stock wire `CompressedFlags` bit 0x02 is `FLAG_WantsToCrouch` (not sprint); sprint comes
+        // from `ServerSetRunning` (`wants_to_run`). Blood-compat clients still pass `FLAG_SPRINT`/`FLAG_CROUCH`.
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags (0x024de9a0)
+        let is_sprinting = if srv.peers[pi].blood_compat {
+            (eff_flags & FLAG_SPRINT) != 0u8
+        } else {
+            srv.peers[pi].wants_to_run || (mv.compressed_move_flags == FLAG_SPRINT && srv.actors.flags[ai] == FLAG_SPRINT)
+        }
+        let is_crouching = if srv.peers[pi].blood_compat {
+            (mv.compressed_move_flags & FLAG_CROUCH) != 0u8
+        } else {
+            (mv.compressed_move_flags & 0x02u8) != 0u8 && !is_sprinting
+        }
         if srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
-            moved = srv.limit_walk(ai, from, moved, mv.timestamp, mv.compressed_move_flags)
+            moved = srv.limit_walk(ai, from, moved, mv.timestamp, is_sprinting, is_crouching)
         }
         // Placed structures work in feet space: step up onto foundations, stop at walls.
         let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
@@ -114,7 +142,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         srv.actors.vy[ai] = auth_vel.y
         srv.actors.vz[ai] = auth_vel.z
         srv.actors.yaw[ai] = yaw
-        srv.actors.flags[ai] = mv.compressed_move_flags
+        srv.actors.flags[ai] = eff_flags
     }
 
     srv.peers[pi].server_moves_handled += 1u64

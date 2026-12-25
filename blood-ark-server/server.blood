@@ -83,6 +83,8 @@ pub struct PeerSession {
     pub rep_packets_sent: u64
     pub actor_spawns_sent: u64
     pub server_moves_handled: u64
+    /// Stock `APrimalCharacter::bWantsToRun` toggled by `ServerSetRunning` RPC.
+    pub wants_to_run: bool
     pub adjustments_sent: u64
     pub acks_sent: u64
     pub gameplay_rpcs_handled: u64
@@ -635,6 +637,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         rep_packets_sent: 0u64,
         actor_spawns_sent: 0u64,
         server_moves_handled: 0u64,
+        wants_to_run: false,
         adjustments_sent: 0u64,
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,
@@ -770,6 +773,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         rep_packets_sent: 0u64,
         actor_spawns_sent: 0u64,
         server_moves_handled: 0u64,
+        wants_to_run: false,
         adjustments_sent: 0u64,
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,

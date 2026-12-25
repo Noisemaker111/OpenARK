@@ -127,17 +127,18 @@ pub fn ArkServer.survivor_speed_modifier(srv: ArkServer, ai: u64) -> f32 {
 
 /// Where a slowed survivor can actually have walked to since their last move. An unhindered
 /// survivor's move is returned as asked.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation replays the move at the server's max speed
-fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp: f32, flags: u8) -> Vec3 {
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation, UShooterCharacterMovement::GetMaxSpeed (0x00bb84e0), APrimalCharacter::GetMaxSpeedModifier (0x004faa10)
+fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp: f32, sprinting: bool, crouching: bool) -> Vec3 {
     let last = srv.environment.move_stamps.lookup(ai)
     srv.environment.move_stamps.insert(ai, stamp)
     let rules = srv.environment.stamina
     if !(rules.walk_speed > 0.0f32) { return to }
     let modifier = srv.survivor_speed_modifier(ai)
     let winded = !(srv.actors.stamina[ai] > 0.0f32)
-    let slowed = modifier == 0.0f32 || ((flags & FLAG_SPRINT) != 0u8 && winded)
+    let can_sprint = sprinting && !winded
+    let slowed = modifier < 0.85f32 || (sprinting && winded)
     if !slowed { return to }
-    let base = if (flags & FLAG_CROUCH) != 0u8 { rules.crouch_speed } else { rules.walk_speed }
+    let base = if crouching { rules.crouch_speed } else if can_sprint { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
     let dt = match last {
         .Some(t) => {
             if stamp <= t { return to }
