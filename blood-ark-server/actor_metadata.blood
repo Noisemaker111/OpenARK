@@ -21,6 +21,7 @@ pub struct ActorMetadata {
     pub wild_random_scale: f32
     pub owning_player_id: i32
     pub owning_player_name: str
+    pub tamed_points: [u16; 7]
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -39,6 +40,7 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         wild_random_scale: 1.0f32,
         owning_player_id: 0i32,
         owning_player_name: "",
+        tamed_points: [0u16; 7],
     }
 }
 
@@ -58,5 +60,6 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         wild_random_scale: 1.0f32,
         owning_player_id: 0i32,
         owning_player_name: "",
+        tamed_points: [0u16; 7],
     }
 }

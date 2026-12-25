@@ -920,7 +920,7 @@ pub fn hydrate_full_world_from_save(
         let steam_id = ws_read_u64(save, obj, "LinkedPlayerDataID", 0i32) ?? 0u64
         let team = (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? (if is_player_obj { TEAM_PLAYER_BASE.to_i64() } else { TEAM_WILD_HERBIVORE.to_i64() })).to_i32()
         let taming_team = (ws_read_i64(save, obj, "TamingTeamID", 0i32) ?? 0i64).to_i32()
-        let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= TEAM_PLAYER_BASE)
+        let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= 50_000i32)
         let tame_aff = ws_read_f32(save, obj, "CurrentTameAffinity", 0i32) ?? 0.0f32
         let req_aff = ws_read_f32(save, obj, "RequiredTameAffinity", 0i32) ?? 0.0f32
         let base_lvl = (ws_read_i64(save, status_obj, "BaseCharacterLevel", 0i32) ?? (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? 1i64)).to_i32()
@@ -1038,6 +1038,15 @@ pub fn hydrate_full_world_from_save(
         gprow.weight = inv.total_weight()
         gameplay.push(gprow)
         inventories.push(move inv)
+        let tamed_pts: [u16; 7] = [0u16; 7]
+        if !is_player_obj {
+            let stat_indices: [i32; 7] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32]
+            for k in 0u64..7u64 {
+                if ws_read_u64(save, status_obj, "NumberOfLevelUpPointsAppliedTamed", stat_indices[k]) is .Some(pt) {
+                    tamed_pts[k] = pt.to_u16()
+                }
+            }
+        }
         metadata.push(ActorMetadata {
             class_name: move cls_name,
             player_name: move player_name,
@@ -1052,6 +1061,7 @@ pub fn hydrate_full_world_from_save(
             wild_random_scale: ws_read_f32(save, obj, "WildRandomScale", 0i32) ?? 1.0f32,
             owning_player_id: (ws_read_i64(save, obj, "OwningPlayerID", 0i32) ?? 0i64).to_i32(),
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+            tamed_points: tamed_pts,
         })
 
         if is_player_obj {

@@ -1342,6 +1342,9 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[4]", .Float { v: gp.max_food[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[5]", .Float { v: gp.max_water[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[7]", .Float { v: gp.max_weight[idx] })
+    if gp.melee_damage_mult[idx] > 1.0f32 {
+        let _ = layout.set_by_name(mut vals, "ReplicatedBaseLevelMaxStatusValues[8]", .Float { v: gp.melee_damage_mult[idx] - 1.0f32 })
+    }
     let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: gp.extra_level[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: gp.xp[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues", .Float { v: actors.health[idx] })

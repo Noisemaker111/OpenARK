@@ -31,6 +31,8 @@ pub struct LevelEntry {
 pub struct LevelRules {
     /// `AmountMaxGainedPerLevelUpValue` per slot.
     pub gain: [f32; 7]
+    /// `AmountMaxGainedPerLevelUpValueTamed` per slot.
+    pub tamed_gain: [f32; 7]
     /// `MaxGainedPerLevelUpValueIsPercent` per slot.
     pub percent: [u8; 7]
     /// `CanLevelUpValue` per slot.
@@ -54,9 +56,10 @@ pub fn LevelRules.native() -> LevelRules {
     entries.push(LevelEntry { weight: 0.25f32, min: 13.0f32, max: 20.0f32 })
     entries.push(LevelEntry { weight: 0.1f32, min: 21.0f32, max: 30.0f32 })
     let gain: [f32; 7] = [0.2f32, 0.1f32, 0.1f32, 0.02f32, 0.05f32, 0.1f32, 0.0f32]
+    let tamed_gain: [f32; 7] = [0.054f32, 0.1f32, 0.1f32, 0.04f32, 0.017f32, 0.1f32, 0.0f32]
     let percent: [u8; 7] = [1u8; 7]
     let levelled: [u8; 7] = [1u8; 7]
-    LevelRules { gain, percent, levelled, entries }
+    LevelRules { gain, tamed_gain, percent, levelled, entries }
 }
 
 /// @derived UE4.5 FByteProperty static array default
@@ -93,6 +96,7 @@ pub fn load_level_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> LevelRu
     for slot in 0u64..7u64 {
         let index = status_index(slot)
         rules.gain[slot] = chain_f32(status, "AmountMaxGainedPerLevelUpValue", index, 0.0f32)
+        rules.tamed_gain[slot] = chain_f32(status, "AmountMaxGainedPerLevelUpValueTamed", index, rules.tamed_gain[slot])
         rules.percent[slot] = chain_level_flag(status, "MaxGainedPerLevelUpValueIsPercent", index)
         rules.levelled[slot] = chain_level_flag(status, "CanLevelUpValue", index)
     }
@@ -140,7 +144,7 @@ priv fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
     let slot = species.to_u64()
     if slot < srv.dino_rules.len() {
         if srv.dino_rules[slot] is .Some(rules) {
-            return LevelRules { gain: rules.levels.gain, percent: rules.levels.percent, levelled: rules.levels.levelled, entries: rules.levels.entries.clone() }
+            return LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, entries: rules.levels.entries.clone() }
         }
     }
     LevelRules.native()
@@ -208,13 +212,18 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         let health = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
         let stamina = st.max_stamina + rules.raise(POINT_STAMINA, st.max_stamina, points)
         let food = st.max_food + rules.raise(POINT_FOOD, st.max_food, points)
-        let weight = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
+        let weight_base = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
+        let wt_imprint = if i < srv.metadata.len() { imprint_factor(srv.metadata[i].care.quality) } else { 1.0f32 }
+        let wt_tamed_pts = if i < srv.metadata.len() { srv.metadata[i].tamed_points[POINT_WEIGHT].to_u32().to_f32() } else { 0.0f32 }
+        let weight = weight_base * wt_imprint * (1.0f32 + rules.tamed_gain[POINT_WEIGHT] * wt_tamed_pts)
         let oxygen = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
         if health > srv.actors.max_health[i] { srv.actors.max_health[i] = health }
         if stamina > srv.actors.max_stamina[i] { srv.actors.max_stamina[i] = stamina }
         if food > srv.gameplay.max_food[i] { srv.gameplay.max_food[i] = food }
         if oxygen > srv.gameplay.max_oxygen[i] { srv.gameplay.max_oxygen[i] = oxygen }
         if weight > srv.gameplay.max_weight[i] { srv.gameplay.max_weight[i] = weight }
+        let melee = 1.0f32 + rules.raise(POINT_MELEE, 1.0f32, points)
+        if melee > srv.gameplay.melee_damage_mult[i] { srv.gameplay.melee_damage_mult[i] = melee }
         if i < srv.inventories.len() && srv.gameplay.max_weight[i] > srv.inventories[i].max_weight {
             srv.inventories[i].max_weight = srv.gameplay.max_weight[i]
         }
