@@ -2925,8 +2925,8 @@ pub fn CollisionWorld.resolve_stock_character_move(
     let gz = w.ground_z_at(res_x, res_y, probe_z, fallback_floor_z)
     let min_center_z = gz + half_height + CHARACTER_FLOOR_DIST
     let res_z = to_center.z
-    // Reject underground clipping (> 18 cm below cooked heightfield + capsule half-height)
-    if res_z < min_center_z - 18.0f32 {
+    // Reject underground clipping (> 70 cm below standing heightfield + capsule half-height, allowing crouch/prone)
+    if res_z < min_center_z - 70.0f32 {
         res_z = min_center_z
         adjusted = true
     }

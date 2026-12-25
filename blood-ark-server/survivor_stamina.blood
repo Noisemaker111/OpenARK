@@ -119,7 +119,8 @@ pub fn ArkServer.survivor_speed_modifier(srv: ArkServer, ai: u64) -> f32 {
     let modifier = if speed > 0.0f32 { speed } else { 1.0f32 }
     if !(srv.actors.stamina[ai] > 0.0f32) { modifier *= WINDED_SPEED_MODIFIER }
     if srv.actors.health[ai] <= INJURED_HEALTH { modifier *= INJURED_SPEED_MODIFIER }
-    let weight = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+    let inv_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+    let weight = if srv.gameplay.weight[ai] > 0.0f32 && srv.gameplay.weight[ai] < inv_w { srv.gameplay.weight[ai] } else { inv_w }
     modifier *= weight_speed_modifier(weight, srv.gameplay.max_weight[ai], srv.environment.stamina.weight_power)
     if modifier < IMMOBILE_BELOW { 0.0f32 } else { modifier }
 }
@@ -134,10 +135,9 @@ fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp
     if !(rules.walk_speed > 0.0f32) { return to }
     let modifier = srv.survivor_speed_modifier(ai)
     let winded = !(srv.actors.stamina[ai] > 0.0f32)
-    let sprinting = (flags & FLAG_SPRINT) != 0u8 && !winded
-    let slowed = modifier < 0.85f32 || ((flags & FLAG_SPRINT) != 0u8 && winded)
+    let slowed = modifier == 0.0f32 || ((flags & FLAG_SPRINT) != 0u8 && winded)
     if !slowed { return to }
-    let base = if (flags & FLAG_CROUCH) != 0u8 { rules.crouch_speed } else if sprinting { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
+    let base = if (flags & FLAG_CROUCH) != 0u8 { rules.crouch_speed } else { rules.walk_speed }
     let dt = match last {
         .Some(t) => {
             if stamp <= t { return to }

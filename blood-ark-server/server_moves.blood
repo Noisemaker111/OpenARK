@@ -83,7 +83,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
                 if lift > 8.0f32 { adjusted = true }
             }
         }
-        if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) {
+        if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) && !srv.structures.blocks_capsule(feet_from, 34.0f32, 62.0f32) {
             let revert_z = match srv.structures.surface_z_at(feet_from.x, feet_from.y, feet_from.z + 90.0f32) {
                 .Some(sz) => if sz > feet_from.z { sz + 88.0f32 } else { from.z }
                 .None => from.z
