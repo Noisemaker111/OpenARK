@@ -1,5 +1,6 @@
 /// The attack states a creature runs beside its swing: the Broodmother's web and acid sprays and
-/// her egg-laid spiders. Every number is the cooked attack state, montage and projectile.
+/// egg-laid spiders, Megapithecus's thrown rock and called apes. Every number is the cooked attack
+/// state, montage and projectile.
 namespace blood_ark_server
 
 /// One cooked attack state of one species, read the first time it is used.
@@ -14,15 +15,18 @@ struct SpecialAttack {
     window: f32
     /// Socket relative to the creature: x ahead, y right, z up.
     muzzle: Vec3
-    /// Sprays: the projectile's profile, the pause between two, and the web's lead and spread.
+    /// Projectiles: the profile, the pause between two (0: one throw as the window ends), and the
+    /// lead and spread.
     profile: u64
     every: f32
     lead: f32
     aim_lift: f32
     spread_pitch: f32
     spread_yaw: f32
-    /// Eggs.
-    minion: u16
+    /// Minions: the classes drawn from, their weights, and a fixed offset from the socket.
+    minions: Vec<u16>
+    weights: Vec<f32>
+    drop: Vec3
     lays: u32
     max_alive: u32
     max_total: u32
@@ -39,6 +43,7 @@ struct Cast {
     attack: u64
     secs: f32
     next: f32
+    /// The one-shot (eggs or a throw) has happened.
     laid: bool
 }
 
@@ -128,6 +133,49 @@ priv fn chain_name(chain: Vec<ChainLink>, prop: str) -> str {
     if v is .Name { v: n } { chain[c].pkg.name(n) } else { "" }
 }
 
+/// The classes a minion state draws from (`MinionCharacterTypeClasses`, or the single one).
+/// @derived cooked PrimalAIStateDinoSpiderMinions MinionCharacterTypeClasses, MinionCharacterTypeClassesWeights, MinionCharacterTypeClass
+priv fn ArkServer.read_minion_classes(mut srv: ArkServer, state: Vec<ChainLink>, mut out: SpecialAttack) needs { std.sys.Fs } {
+    let packages = Vec.new<str>()
+    if chain_value(state, "MinionCharacterTypeClasses", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Object { index } { packages.push(import_package_path(state[c].pkg, index)) }
+        }
+    }
+    if packages.is_empty() {
+        let one = chain_object(state, "MinionCharacterTypeClass")
+        if !one.is_empty() { packages.push(one) }
+    }
+    let weights = if chain_value(state, "MinionCharacterTypeClassesWeights", 0i32) is .Some((_, v)) && v is .Array { items } {
+        items.clone()
+    } else { Vec.new<blood_ark_core.PropertyValue>() }
+    for i in 0..packages.len() {
+        let package = packages[i].clone()
+        let stem = for k in 0..package.len() {
+            if package.byte(package.len() - 1u64 - k) == 47u8 { break package.len() - k }
+        } else { 0u64 }
+        let class_name = "${package[stem..package.len()]}_C"
+        if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move package) }
+        let .Some(species) = srv.ensure_dino_species(class_name) else { continue }
+        out.minions.push(species)
+        out.weights.push(if i < weights.len() { cooked_f32(weights[i].clone()) ?? 1.0f32 } else { 1.0f32 })
+    }
+}
+
+/// A cooked `FName` field of the class's `AttackInfos[slot]`.
+/// @derived cooked FDinoAttackInfo RangedSocket
+priv fn attack_name(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
+    let .Some((c, v)) = chain_value(chain, "AttackInfos", 0i32) else { return "" }
+    let .Array { items } = v else { return "" }
+    if slot.to_u64() >= items.len() { return "" }
+    let .Struct { props } = items[slot.to_u64()] else { return "" }
+    for j in 0..props.props.len() {
+        if chain[c].pkg.name(props.props[j].name) != field { continue }
+        if props.props[j].value is .Name { v: n } { return chain[c].pkg.name(n) }
+    }
+    ""
+}
+
 /// A cooked `UChar` or `Int32` default.
 /// @derived cooked PrimalAIStateDinoSpiderMinions MinionMaxCount, BatchCount, AbsoluteMaxMinions (UChar)
 priv fn cooked_count(chain: Vec<ChainLink>, prop: str) -> u32 {
@@ -140,7 +188,7 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
     let out = SpecialAttack {
         species, slot, usable: false, length: 0.0f32, start: 0.0f32, window: 0.0f32, muzzle: Vec3.zero(),
         profile: 0u64, every: 0.0f32, lead: 0.0f32, aim_lift: 0.0f32, spread_pitch: 0.0f32, spread_yaw: 0.0f32,
-        minion: 0u16, lays: 0u32, max_alive: 0u32, max_total: 0u32, level: 1i32, batch: 0u32, cooldown: 0.0f32, jitter: Vec3.zero(),
+        minions: Vec.new<u16>(), weights: Vec.new<f32>(), drop: Vec3.zero(), lays: 0u32, max_alive: 0u32, max_total: 0u32, level: 1i32, batch: 0u32, cooldown: 0.0f32, jitter: Vec3.zero(),
     }
     let .Some(asset) = srv.dino_asset(species) else { return out }
     let roots = srv.dino_registry.roots.clone()
@@ -153,7 +201,10 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
     out.start = start
     out.window = window
     out.length = length
-    let socket = if kind == SPECIAL_SPRAY { chain_name(state, "SprayStartSocket") } else { chain_name(state, "EggSocket") }
+    let socket = if kind != SPECIAL_SPRAY { chain_name(state, "EggSocket") } else {
+        let spray = chain_name(state, "SprayStartSocket")
+        if spray.is_empty() { attack_name(body, slot, "RangedSocket") } else { spray }
+    }
     if load_rig_pose(roots, asset.bp_package) is .Some(rig) {
         out.muzzle = rig.socket(socket) ?? Vec3.zero()
     }
@@ -163,23 +214,18 @@ priv fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, kind:
         if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
         out.profile = srv.ranged.profiles.len()
         srv.ranged.profiles.push(move profile)
-        out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, 0.1f32)
+        out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, 0.0f32)
         out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
         out.spread_yaw = chain_f32(state, "SpreadOffset", 0i32, 0.0f32)
-        out.lead = chain_f32(state, "LeadTime", 0i32, 0.0f32)
+        // A throw leads its target by its whole flight (`UVictoryCore::LeadTargetPosition`).
+        out.lead = chain_f32(state, "LeadTime", 0i32, if out.every > 0.0f32 { 0.0f32 } else { 1.0f32 })
         if chain_value(state, "CharacterTargetLocOffset", 0i32) is .Some((_, v)) {
             out.aim_lift = (cooked_vec3(v) ?? Vec3.zero()).z
         }
     } else {
-        let package = chain_object(state, "MinionCharacterTypeClass")
-        if package.is_empty() { return out }
-        let stem = for i in 0..package.len() {
-            if package.byte(package.len() - 1u64 - i) == 47u8 { break package.len() - i }
-        } else { 0u64 }
-        let class_name = "${package[stem..package.len()]}_C"
-        if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move package) }
-        let .Some(minion) = srv.ensure_dino_species(class_name) else { return out }
-        out.minion = minion
+        srv.read_minion_classes(state, mut out)
+        if out.minions.is_empty() { return out }
+        if chain_value(state, "SpawnFixedOffset", 0i32) is .Some((_, v)) { out.drop = cooked_vec3(v) ?? Vec3.zero() }
         out.lays = cooked_count(state, "NumMinionsToSpawn")
         out.max_alive = cooked_count(state, "MinionMaxCount")
         out.max_total = cooked_count(state, "AbsoluteMaxMinions")
@@ -258,10 +304,22 @@ priv fn ArkServer.muzzle_of(srv: ArkServer, i: u64, local: Vec3) -> Vec3 {
     Vec3.new(srv.actors.px[i] + c * local.x - s * local.y, srv.actors.py[i] + s * local.x + c * local.y, srv.actors.pz[i] + local.z)
 }
 
+/// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex over MinionCharacterTypeClassesWeights
+priv fn ArkServer.drawn_minion(srv: ArkServer, s: u64, roll: f32) -> u16 {
+    let total = 0.0f32
+    for i in 0..srv.bosses.specials.known[s].weights.len() { total += srv.bosses.specials.known[s].weights[i] }
+    let seen = 0.0f32
+    for i in 0..srv.bosses.specials.known[s].minions.len() {
+        seen += srv.bosses.specials.known[s].weights[i]
+        if roll * total <= seen { return srv.bosses.specials.known[s].minions[i] }
+    }
+    srv.bosses.specials.known[s].minions[0u64]
+}
+
 /// The new creatures hunt whom their mother hunts.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::EndAnimationState (0x00412fd0): TargetingTeam, AbsoluteBaseLevel, TamedProcessOrder
 priv fn ArkServer.lay_eggs(mut srv: ArkServer, mother: u64, s: u64, seed: u32) {
-    let at = srv.muzzle_of(mother, srv.bosses.specials.known[s].muzzle)
+    let at = srv.muzzle_of(mother, srv.bosses.specials.known[s].muzzle).add(srv.bosses.specials.known[s].drop)
     let jitter = srv.bosses.specials.known[s].jitter
     let b = srv.brood_of(mother, srv.bosses.specials.known[s].batch, srv.bosses.specials.known[s].cooldown)
     let alive = srv.living_minions(b)
@@ -273,7 +331,8 @@ priv fn ArkServer.lay_eggs(mut srv: ArkServer, mother: u64, s: u64, seed: u32) {
             at.y + jitter.y * (ai_hash_f32(roll.wrapping_add(1u32)) * 2.0f32 - 1.0f32),
             at.z + jitter.z * (ai_hash_f32(roll.wrapping_add(2u32)) * 2.0f32 - 1.0f32),
         )
-        let m = srv.spawn_wild_dino(srv.bosses.specials.known[s].minion, spot, spot.z - 100_000.0f32, srv.bosses.specials.known[s].level, srv.actors.yaw[mother])
+        let species = srv.drawn_minion(s, ai_hash_f32(roll.wrapping_add(3u32)))
+        let m = srv.spawn_wild_dino(species, spot, spot.z - 100_000.0f32, srv.bosses.specials.known[s].level, srv.actors.yaw[mother])
         srv.gameplay.targeting_team[m] = srv.gameplay.targeting_team[mother]
         srv.gameplay.target_actor_idx[m] = srv.gameplay.target_actor_idx[mother]
         if srv.gameplay.target_actor_idx[m] >= 0i32 { srv.gameplay.ai_state[m] = AI_STATE_AGGRO_CHASE }
@@ -321,11 +380,10 @@ priv fn ArkServer.spit(mut srv: ArkServer, i: u64, s: u64, seed: u32) {
     let from = srv.muzzle_of(i, srv.bosses.specials.known[s].muzzle)
     let (center, _) = srv.body_of(t)
     let aim = center.add(Vec3.new(0.0f32, 0.0f32, srv.bosses.specials.known[s].aim_lift))
-    let lead = srv.bosses.specials.known[s].lead
-    if lead > 0.0f32 && stats.speed_max > 0.0f32 {
-        let flight = std.f32.sqrt(aim.sub(from).len_sq()) / stats.speed_max
-        aim = aim.add(Vec3.new(srv.actors.vx[t], srv.actors.vy[t], srv.actors.vz[t]).scale(flight * lead))
-    }
+    let flight = if stats.speed_max > 0.0f32 { std.f32.sqrt(aim.sub(from).len_sq()) / stats.speed_max } else { 0.0f32 }
+    aim = aim.add(Vec3.new(srv.actors.vx[t], srv.actors.vy[t], srv.actors.vz[t]).scale(flight * srv.bosses.specials.known[s].lead))
+    // A falling projectile is thrown that much higher (`GetZGravityOffset`).
+    aim = aim.add(Vec3.new(0.0f32, 0.0f32, -0.5f32 * GRAVITY_Z * stats.gravity_scale * flight * flight))
     let ray = aim.sub(from)
     let len = std.f32.sqrt(ray.len_sq())
     if len <= 1.0f32 { return }
@@ -381,12 +439,17 @@ pub fn ArkServer.step_boss_attacks(mut srv: ArkServer, dt: f32) {
             srv.actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(srv.actors.py[t] - srv.actors.py[i], srv.actors.px[t] - srv.actors.px[i]) * (180.0f32 / std.f32.PI), 360.0f32)
         }
         let start = srv.bosses.specials.known[s].start
+        let end = start + srv.bosses.specials.known[s].window
+        let every = srv.bosses.specials.known[s].every
         let seed = i.to_u32().wrapping_mul(2654435761u32) ^ (srv.world_time_secs() * 1000.0).to_u64().to_u32()
         if srv.bosses.specials.known[s].lays > 0u32 {
             if !cast.laid && cast.secs >= start { srv.lay_eggs(i, s, seed); cast.laid = true }
-        } else if cast.secs >= start && cast.secs <= start + srv.bosses.specials.known[s].window && cast.secs >= cast.next {
+        } else if every > 0.0f32 && cast.secs >= start && cast.secs <= end && cast.secs >= cast.next {
             srv.spit(i, s, seed)
-            cast.next = cast.secs + srv.bosses.specials.known[s].every
+            cast.next = cast.secs + every
+        } else if every == 0.0f32 && !cast.laid && cast.secs >= end {
+            srv.spit(i, s, seed)
+            cast.laid = true
         }
         if cast.secs < srv.bosses.specials.known[s].length { srv.bosses.specials.casts.push(cast) }
     }

@@ -128,6 +128,24 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         assert srv.bosses.fights.is_empty()
         assert srv.actors.px[ai] == at.x && srv.actors.pz[ai] == at.z + 500.0f32 && srv.actors.px[0] == at.x
         assert srv.bosses.arenas[arena].free_at > srv.world_time_secs() + 590.0
+
+        // Megapithecus calls apes down from above, then throws a rock that lands.
+        let ape = boss_tribute_of(srv, "PrimalItem_BossTribute_Gorilla_Easy")
+        let kong = srv.spawn_wild_dino(srv.bosses.tributes[ape].boss_species, Vec3.new(at.x + 900.0f32, at.y, at.z), at.z - 100_000.0f32, 100i32, 0.0f32)
+        let eggs = srv.bosses.specials.laid
+        let thrown = srv.bosses.specials.sprayed
+        let hurt = 0.0f32
+        for _ in 0..1200u64 {
+            srv.place_actor(ai, at)
+            srv.gameplay.target_actor_idx[kong] = ai.to_u32().to_i32()
+            if srv.gameplay.ai_state[kong] != AI_STATE_MELEE_ATTACK { srv.gameplay.ai_state[kong] = AI_STATE_AGGRO_CHASE }
+            srv.actors.health[ai] = 1.0e9f32
+            srv.tick_count += 1u64 // the weighted pick rolls from the tick
+            let _ = srv.step_simulation_tick(0.0333f32)
+            if srv.ranged.projectiles.len() > 0u64 { hurt = 1.0f32 }
+            if srv.bosses.specials.sprayed > thrown && srv.ranged.projectiles.is_empty() { break }
+        }
+        assert srv.bosses.specials.laid >= eggs + 12u64 && srv.bosses.specials.sprayed == thrown + 1u64 && hurt == 1.0f32
     }
 }
 
