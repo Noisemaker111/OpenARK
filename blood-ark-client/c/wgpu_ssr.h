@@ -57,6 +57,8 @@ static struct {
     uint32_t w, h;
 } g_ssr;
 
+#include "wgpu_fog.h"
+
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
 static void ark_ssr_release_bg(void) {
     if (g_ssr.ibl_bg) { g_api.wgpuBindGroupRelease(g_ssr.ibl_bg); g_ssr.ibl_bg = NULL; }
@@ -92,6 +94,7 @@ static void ark_ssr_release(void) {
     if (g_ssr.prep_pipe_layout) { g_api.wgpuPipelineLayoutRelease(g_ssr.prep_pipe_layout); g_ssr.prep_pipe_layout = NULL; }
     if (g_ssr.prep_bgl) { g_api.wgpuBindGroupLayoutRelease(g_ssr.prep_bgl); g_ssr.prep_bgl = NULL; }
     if (g_ssr.prep_shader) { g_api.wgpuShaderModuleRelease(g_ssr.prep_shader); g_ssr.prep_shader = NULL; }
+    ark_fog_release();
 }
 
 /* Generates UE4 PreIntegratedGF EnvBRDF LUT (32x32 RGBA8) for FPostProcessScreenSpaceReflectionsPS121 t7.
@@ -319,6 +322,7 @@ static void ark_ssr_init(void) {
             g_ssr.ibl_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &irpd);
         }
     }
+    ark_fog_init();
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
@@ -388,6 +392,7 @@ static void ark_ssr_create_bind_group(void) {
         ibgd.layout = g_ssr.ibl_bgl; ibgd.entryCount = 20; ibgd.entries = ie;
         g_ssr.ibl_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &ibgd);
     }
+    ark_fog_rebuild_bg();
 }
 
 /* Populates the 6-face, 6-mip UE4 SkyLight reflection cubemap for FReflectionApplyPS001 t6/t7
@@ -412,7 +417,7 @@ static void ark_ssr_update_env_cube(
     uint8_t buf[32u * 32u * 4u];
     for (uint32_t mip = 0u; mip < 6u; mip++) {
         uint32_t sz_m = 32u >> mip;
-        float mg = (mip < 3u) ? exp2f(-1.25f * (float)mip) : 0.0f;
+        float mg = (mip < 2u) ? 1.0f : (mip == 2u ? 0.45f : 0.0f);
         for (uint32_t face = 0u; face < 6u; face++) {
             for (uint32_t y = 0u; y < sz_m; y++) {
                 float v = ((float)y + 0.5f) / (float)sz_m * 2.0f - 1.0f;
@@ -431,7 +436,7 @@ static void ark_ssr_update_env_cube(
                     if (dy >= 0.0f) {
                         float hl = sqrtf(dx * dx + dz * dz);
                         float az = (hl > 0.001f) ? fmaxf(0.0f, (dx * sdx + dz * sdz) / hl) : 0.0f;
-                        float mie = 0.5f + az * az * (1.0f - dy) * 2.0f;
+                        float mie = 0.18f + az * az * (1.0f - dy) * 2.4f;
                         float se = sqrtf(dy);
                         r = ((hr * mie) * (1.0f - se) + zr * se) * mg;
                         g = ((hg * mie) * (1.0f - se) + zg * se) * mg;
@@ -576,6 +581,7 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
         g_api.wgpuRenderPassEncoderRelease(ip);
         draws++;
     }
+    draws += ark_fog_encode(enc);
     return draws;
 }
 

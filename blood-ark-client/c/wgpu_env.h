@@ -161,14 +161,14 @@ static void ark_env_update_frame_cbs(
 
     /* TDynamicSkyLightDiffusePS: driven by Matinee SM4SkyLightMult (0.12) & SkyIBLIntensityMultiplier (0.47) */
     float sky_cb0[16]; memset(sky_cb0, 0, sizeof(sky_cb0));
-    sky_cb0[7] = fmaxf(0.08f, fminf(pp_sky_mult * pp_ibl_mult * 2.2f, 0.24f));
+    sky_cb0[7] = fmaxf(0.14f, fminf(pp_sky_mult * pp_ibl_mult * 3.6f, 0.34f));
     float sky_cb1[130 * 4]; memset(sky_cb1, 0, sizeof(sky_cb1));
     sky_cb1[46 * 4 + 3] = 1.0f;
     sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
     float sky_gain = 0.65f + 0.30f * fminf(amb_sc, 1.2f);
-    float base_r = (hr * 0.15f + zr * 0.85f) * sky_gain;
-    float base_g = (hg * 0.15f + zg * 0.85f) * sky_gain;
-    float base_b = (hb * 0.15f + zb * 0.85f) * sky_gain;
+    float base_r = (hr * 0.22f + zr * 0.78f) * sky_gain;
+    float base_g = (hg * 0.22f + zg * 0.78f) * sky_gain;
+    float base_b = (hb * 0.22f + zb * 0.78f) * sky_gain;
     sky_cb1[115 * 4 + 0] = sun_nr * 0.14f * sx;
     sky_cb1[115 * 4 + 1] = sun_nr * 0.14f * sy + (zr - hr) * 0.22f;
     sky_cb1[115 * 4 + 2] = sun_nr * 0.14f * sz;
@@ -224,23 +224,38 @@ static void ark_env_update_frame_cbs(
         af_cb1[107 * 4 + 1] = 0.0f;
         af_cb1[107 * 4 + 2] = 1.0f;
         uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
-        /* Bruneton sky radiance kept inside linear cerulean range (below filmic white shoulder)
-         * using TheIsland_LessFog_Manual Rayleigh spectral slope for deep blue sky & distant ridges */
-        float sky_rad = 19.5f + fminf(pp_ts_bright, 3.0f) * 5.2f;
-        af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.60f * pp_ts_r;
-        af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 0.98f * pp_ts_g;
-        af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.48f * pp_ts_b;
+        /* Bruneton sky radiance matching Stock noon sky brightness (both Beach zenith & sun-facing Ocean R0C2) */
+        float sky_rad = 25.0f + fminf(pp_ts_bright, 3.0f) * 7.0f;
+        af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.86f * pp_ts_r;
+        af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 1.05f * pp_ts_g;
+        af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.35f * pp_ts_b;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb0, 0, af_cb0, sizeof(af_cb0));
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb1, 0, af_cb1, sizeof(af_cb1));
     }
 
-    /* Pass 2.7 SSR + Analytical Sky Reflection CB (VP at u_f[0..15]) */
+    /* Pass 2.7 SSR + FReflectionApplyPS001 + FExponentialHeightFogPS<1> CBs (VP at u_f[0..15]) */
     ark_ssr_update_cb(
         u_f, inv_vp, camx, camy, camz, sx, sy, sz,
         hr * 2.55f, hg * 2.75f, hb * 2.95f,
         zr * 1.80f, zg * 2.15f, zb * 2.55f,
         sun_nr * pp_ts_r, sun_ng * pp_ts_g, sun_nb * pp_ts_b
     );
+    {
+        float fog_cb0[5 * 4]; memset(fog_cb0, 0, sizeof(fog_cb0));
+        float start_m = (g_host.pp_cfg_set && g_host.pp_cfg[19] > 0.0f) ? (g_host.pp_cfg[19] * 0.01f) : 0.0f;
+        float falloff = 0.02f; /* UExponentialHeightFogComponent::FogHeightFalloff C++ default */
+        fog_cb0[0]  = fog_dens * exp2f(-falloff * fmaxf(0.0f, camy));
+        fog_cb0[1]  = falloff;
+        fog_cb0[3]  = start_m;
+        fog_cb0[4]  = hr; fog_cb0[5] = hg; fog_cb0[6] = hb; fog_cb0[7] = 0.0f;
+        fog_cb0[8]  = sx; fog_cb0[9] = sz; fog_cb0[10] = sy; fog_cb0[11] = 1.0f;
+        fog_cb0[12] = sun_nr * pp_ts_r * 0.25f;
+        fog_cb0[13] = sun_ng * pp_ts_g * 0.25f;
+        fog_cb0[14] = sun_nb * pp_ts_b * 0.25f;
+        fog_cb0[15] = 4.0f;
+        fog_cb0[16] = start_m * 4.0f;
+        ark_fog_update_cb(inv_vp, camx, camy, camz, fog_cb0, fog_dens > 0.0001f);
+    }
 
     if (g_host.sky_clouds_cb && g_host.sky_clouds_ready) {
         float sc_buf[52]; memset(sc_buf, 0, sizeof(sc_buf));
