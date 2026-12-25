@@ -2,6 +2,7 @@
 namespace blood_ark_server
 
 /// The view montages a `PrimalWeaponGPS` cooks, in the order the server keeps them.
+/// @derived ShooterGameServer.pdb APrimalWeaponGPS TPV_MapOnlyIdle, TPV_GPSOnlyIdle, TPV_MapAndGPSIdle
 const GPS_VIEW_PROPS: [str; 3] = ["TPV_MapOnlyIdle", "TPV_GPSOnlyIdle", "TPV_MapAndGPSIdle"]
 const GPS_NATIVE: str = "PrimalWeaponGPS"
 
@@ -18,6 +19,7 @@ pub struct HeldItems {
     pub weapons: Vec<HeldWeapon>
 }
 
+/// @derived ShooterGameServer.pdb AShooterCharacter::CurrentWeapon, filled from cooked items as they are equipped
 pub fn HeldItems.new() -> HeldItems {
     HeldItems { weapons: Vec.new<HeldWeapon>() }
 }
