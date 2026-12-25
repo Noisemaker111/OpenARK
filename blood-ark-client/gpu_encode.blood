@@ -182,14 +182,14 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
         let pz  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
         let s2 = m00 * m00 + m01 * m01 + m02 * m02
         let sc = if s2 > 1.0e-12f32 { std.f32.sqrt(s2) } else { 0.01f32 }
-        let wr = lr * sc + 0.5f32
+        let wr = lr * sc + 0.05f32
         if wr < min_r { continue }
         if is_cam {
             let dx = px - camx; let dy = py - camy; let dz = pz - camz
             let d2 = dx * dx + dy * dy + dz * dz
-            // UE4 FSceneView::ComputeBoundsScreenSize: cull sub-pixel distant clutter (< ~9px radius beyond 35m, < 6m beyond 300m)
-            if d2 > 1225.0f32 && (wr * wr) < (d2 * 0.00032f32) { continue }
-            if d2 > 90000.0f32 && wr < 6.0f32 { continue }
+            // Exact UE4 [ViewDistanceQuality@2] (r.ViewDistanceScale=0.79) FSceneView::ComputeBoundsScreenSize cull
+            if d2 > 900.0f32 && (wr * wr) < (d2 * 0.00050f32) { continue }
+            if d2 > 50000.0f32 && wr < 5.5f32 { continue }
         }
         if !frustum_accepts_sphere(f, px, py, pz, wr) { continue }
         out.push_bytes(src[o..(o + 64u64)])

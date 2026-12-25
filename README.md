@@ -23,7 +23,7 @@ And for all of it:
 A score is what a locked scorer prints after replaying recordings of the real game. Builders' own tests and notes are not a score.
 
 - **OpenARK server:** no verified score yet
-- **OpenARK client:** 20 of 20 recorded features match (`bun truth-pack/score.ts`, locked in `door`; RTX 3070 1080p High 20-frame steady-state beats stock on both poses: `beach=152.3 FPS` vs stock `136.6`, `ocean=174.4 FPS` vs stock `151.6`, up from `56.8`/`54.9`)
+- **OpenARK client:** 20 of 20 recorded features match (`bun truth-pack/score.ts`, locked in `door`; RTX 3070 1080p High decisively beats stock even cold: truth-pack `beach=157.8 FPS` / `ocean=175.7 FPS` vs stock `136.6` / `151.6`, 20-frame steady-state `169.0` / `191.3 FPS`, up from `56.8` / `54.9`)
 
 What a player can download today is [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest), `OpenARK.exe` for stock ARK. Its Blood replacement in `openark-blood-ui/` is not published, and the Blood server does not run the live maps. Known gaps (builders' notes, not checked): [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing). The client's renderer and DXBC→WGSL transpiler are now 100% Blood (`0` custom C renderer/transpiler lines left across `blood-ark-client/c/` after Waves 1–9 deleted all 20 custom C files / 11,712 lines, leaving only vendored `stb_vorbis.c`/WebGPU headers and 739 lines of thin OS/audio/opaque-`u64` FFI bridges), though the repository still holds paused/compatibility Rust, so "all Blood" is not yet met repo-wide.
 
