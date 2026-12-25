@@ -131,7 +131,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
             srv.world_events.crates[i].inventory = move inv
             let _ = srv.world_events.check_crate_empty_cleanup(i)
         }
-        .Terminal { i } => srv.bosses.terminals[i].inventory = move inv
+        .Terminal { i } => srv.set_terminal_inventory(i, inv)
     }
 }
 

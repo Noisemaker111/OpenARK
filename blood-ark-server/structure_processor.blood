@@ -56,6 +56,20 @@ pub fn ArkServer.multicast_structure_flag(mut srv: ArkServer, si: u64, name: str
     srv.multicast_structure_value(si, name, [if value { 1u8 } else { 0u8 }])
 }
 
+/// One changed property of `actor`, sent to one controller.
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
+fn ArkServer.send_property(mut srv: ArkServer, pi: u64, actor: NetworkGuid, name: str, value: Vec<u8>) -> bool {
+    // An int32 count of serialized blocks, then the value.
+    let data = Vec.with_capacity<RepPropValue>(8u64)
+    for byte in 0..4u8 { data.push(.Byte { v: if byte == 0u8 { 1u8 } else { 0u8 } }) }
+    for k in 0..value.len() { data.push(.Byte { v: value[k] }) }
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: actor })
+    args.push(.Name { v: .Dynamic { text: name.clone(), number: 0i32 } })
+    args.push(.Array { items: move data })
+    srv.send_pc_rpc(pi, "PropertyServerToClients", args)
+}
+
 /// One changed property of a structure, sent to every controller that sees it.
 /// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
 pub fn ArkServer.multicast_structure_value(mut srv: ArkServer, si: u64, name: str, value: Vec<u8>) {
@@ -65,15 +79,7 @@ pub fn ArkServer.multicast_structure_value(mut srv: ArkServer, si: u64, name: st
             if srv.peers[pi].structure_indices[k] == si { break true }
         } else { false }
         if !sees { continue }
-        // An int32 count of serialized blocks, then the value.
-        let data = Vec.with_capacity<RepPropValue>(8u64)
-        for byte in 0..4u8 { data.push(.Byte { v: if byte == 0u8 { 1u8 } else { 0u8 } }) }
-        for k in 0..value.len() { data.push(.Byte { v: value[k] }) }
-        let args = Vec.with_capacity<RepPropValue>(3u64)
-        args.push(.Object { v: srv.structures.structures[si].actor_guid })
-        args.push(.Name { v: .Dynamic { text: name.clone(), number: 0i32 } })
-        args.push(.Array { items: move data })
-        if !srv.send_pc_rpc(pi, "PropertyServerToClients", args) {
+        if !srv.send_property(pi, srv.structures.structures[si].actor_guid, name, value) {
             srv.log_net("[net-struct] pi=$pi could not send $name for structure $si")
         }
     }
