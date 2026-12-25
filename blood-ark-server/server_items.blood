@@ -243,7 +243,8 @@ fn ArkServer.sync_peer_inventory_items(
         sent_n = srv.send_inventory_entries(pi, target_inv, srv.bosses.terminals[t].inventory, equipped_only)
         if !equipped_only {
             srv.peers[pi].viewing_container = target_inv
-            sent_n += srv.send_blueprint_entries(pi, target_inv, srv.bosses.blueprints.clone())
+            let listed = if srv.bosses.terminals[t].tek { srv.bosses.cave_blueprints.clone() } else { srv.bosses.blueprints.clone() }
+            sent_n += srv.send_blueprint_entries(pi, target_inv, listed)
         }
     } else if srv.find_inventory_actor_by_guid(target_inv) is .Some(oi) {
         srv.roll_death_loot(oi)

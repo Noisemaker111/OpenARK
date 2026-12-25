@@ -1,0 +1,133 @@
+/// The Tek cave of The Island: its terminal's three entrances wake the cooked dungeon manager, which
+/// stocks the difficulty's manual spawn zones and empties the cave again. The rules are that
+/// Blueprint's own script (`ActivateArena`, its tick, `KillAllOccupants`).
+namespace blood_ark_server
+
+/// The placed `DungeonArenaManager_TekCave` and what it is doing.
+/// @derived TheIsland.umap DungeonArenaManager_TekCave_C_1 KillVolume, PlayerVolume, ZoneManagersManualSpawn_*; cooked DungeonArenaManager PreTime, ResetIntervalAfterNoActivePlayers, DungeonArenaManager_TekCave ArenaKillAllPlayersAfterTime
+pub struct TekCave {
+    pub kill: Vec<SpawnVolume>
+    pub inside: Vec<SpawnVolume>
+    /// Zone manager names per difficulty.
+    pub easy: Vec<str>
+    pub medium: Vec<str>
+    pub hard: Vec<str>
+    pub pre_secs: f32
+    pub total_secs: f32
+    pub reset_secs: f32
+    pub active: bool
+    since: f64
+    held_since: f64
+}
+
+/// @derived cooked DungeonArenaManager, before the map is read
+pub fn TekCave.none() -> TekCave {
+    TekCave {
+        kill: Vec.new<SpawnVolume>(), inside: Vec.new<SpawnVolume>(), easy: Vec.new<str>(), medium: Vec.new<str>(), hard: Vec.new<str>(),
+        pre_secs: 0.0f32, total_secs: 0.0f32, reset_secs: 0.0f32, active: false, since: 0.0, held_since: 0.0,
+    }
+}
+
+/// @derived TheIsland.umap actor references of the dungeon manager (ZoneManagersManualSpawn_*)
+priv fn zone_names(map: str, pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>) -> Vec<str> {
+    let out = Vec.new<str>()
+    let refs = array_of(v)
+    for i in 0..refs.len() {
+        if export_ref(refs[i].clone()) is .Some(e) && e < pkg.exports.len() { out.push("$map:${pkg.name(pkg.exports[e].object_name)}") }
+    }
+    out
+}
+
+/// Reads the placed dungeon manager at export `i` of The Island.
+/// @derived TheIsland.umap DungeonArenaManager_TekCave_C_1 and its cooked class defaults
+pub fn ArkServer.read_tek_cave(srv: ArkServer, map: str, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64) -> TekCave needs { std.sys.Fs } {
+    let out = TekCave.none()
+    let .Some(props) = cooked_export_props(pkg, raw, i) else { return out }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/CoreBlueprints/BossTribute/DungeonArenaManager_TekCave", mut chain)
+    out.pre_secs = chain_f32(chain, "PreTime", 0i32, 0.0f32)
+    out.total_secs = chain_f32(chain, "ArenaKillAllPlayersAfterTime", 0i32, 0.0f32)
+    out.reset_secs = chain_f32(chain, "ResetIntervalAfterNoActivePlayers", 0i32, 0.0f32)
+    out.easy = zone_names(map, pkg, prop_named(pkg, props, "ZoneManagersManualSpawn_Easy"))
+    out.medium = zone_names(map, pkg, prop_named(pkg, props, "ZoneManagersManualSpawn_Medium"))
+    out.hard = zone_names(map, pkg, prop_named(pkg, props, "ZoneManagersManualSpawn_Hard"))
+    let (brushes, bodies) = brush_parts(pkg)
+    for name in ["KillVolume", "AltKillVolume", "PlayerVolume", "AltPlayerVolume"] {
+        let .Some(v) = prop_named(pkg, props, name) else { continue }
+        let .Some(owner) = export_ref(v) else { continue }
+        let .Some(volume) = read_volume(pkg, raw, owner, brushes, bodies) else { continue }
+        if name.ends_with("KillVolume") { out.kill.push(move volume) } else { out.inside.push(move volume) }
+    }
+    out
+}
+
+/// One entrance of the cave terminal's list: an engram with no item of its own, its trophies, level
+/// and difficulty.
+/// @derived cooked UPrimalItem BaseCraftingResourceRequirements, CraftingMinLevelRequirement, DungeonDifficultyIndex of PrimalItem_DungeonEntrance_TekCave_*
+pub fn ArkServer.read_cave_tribute(mut srv: ArkServer, mut world: BossWorld, roots: ArkMapRoots, class_path: str) needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package_of_class_path(class_path.clone()), mut chain)
+    if chain_object(chain, "DungeonArenaManagerClass").is_empty() { return }
+    let difficulty = match chain_value(chain, "DungeonDifficultyIndex", 0i32) {
+        .Some((_, v)) => match v { .I32 { v: n } => n, .Byte { v: b } => b.to_u32().to_i32(), _ => 0i32 }
+        .None => 0i32
+    }
+    let trophies = match chain_value(chain, "BaseCraftingResourceRequirements", 0i32) {
+        .Some((c, v)) => read_ingredients(roots, chain[c].pkg, v)
+        .None => Vec.new<CookedIngredient>()
+    }
+    if trophies.is_empty() { return }
+    world.tributes.push(BossTribute {
+        kind: ITEM_NONE, craft_level: chain_int(chain, "CraftingMinLevelRequirement", 0i32), teleport_level: 0i32, boss_species: 0u16,
+        arena: 0u64, radius: 0.0f32, max_players: 0u64, max_dinos: 0u64, countdown_secs: 0.0f32,
+        reward_engrams: Vec.new<u16>(), reward_items: Vec.new<u16>(), cave: difficulty, trophies: move trophies,
+    })
+    let entry = srv.guid_cache.register_static_path(class_path, Guid.zero())
+    world.cave_blueprints.push((entry, 3u32))
+}
+
+/// `ActivateArena`: the difficulty's zones are filled (`CheckIncreaseNPC`) and the clocks start.
+/// @derived cooked DungeonArenaManager::ActivateArena; ShooterGameServer.pdb ANPCZoneManager::CheckIncreaseNPC (0x003b0290)
+pub fn ArkServer.open_tek_cave(mut srv: ArkServer, difficulty: i32) {
+    let now = srv.world_time_secs()
+    srv.bosses.cave.active = true
+    srv.bosses.cave.since = now
+    srv.bosses.cave.held_since = now
+    let names = if difficulty == 0i32 { srv.bosses.cave.easy.clone() } else if difficulty == 1i32 { srv.bosses.cave.medium.clone() } else { srv.bosses.cave.hard.clone() }
+    for i in 0..names.len() { srv.fill_zone(names[i].clone()) }
+}
+
+/// @derived UE4.5 APhysicsVolume::IsOverlapInVolume on the brush hull
+priv fn any_holds(volumes: Vec<SpawnVolume>, at: Vec3) -> bool {
+    for i in 0..volumes.len() {
+        if volumes[i].holds(at.x, at.y, at.z) { return true }
+    }
+    false
+}
+
+/// The manager's tick: past its whole time, or empty after the door's time, for the reset interval,
+/// it closes, and the kill volume destroys whoever and whatever is inside.
+/// @derived cooked DungeonArenaManager ReceiveTick graph and KillAllOccupants; TogglePainVolume_9 DamagePerSec 9999999
+pub fn ArkServer.step_tek_cave(mut srv: ArkServer) {
+    if !srv.bosses.cave.active { return }
+    let now = srv.world_time_secs()
+    let elapsed = (now - srv.bosses.cave.since).to_f32()
+    let survivors = 0u64
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] != KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if any_holds(srv.bosses.cave.inside, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])) { survivors += 1u64 }
+    }
+    let over = elapsed > srv.bosses.cave.total_secs || (elapsed > srv.bosses.cave.pre_secs && survivors == 0u64)
+    if !over {
+        srv.bosses.cave.held_since = now
+        return
+    }
+    if (now - srv.bosses.cave.held_since).to_f32() <= srv.bosses.cave.reset_secs { return }
+    srv.bosses.cave.active = false
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        if !any_holds(srv.bosses.cave.kill, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])) { continue }
+        srv.actors.health[i] = 0.0f32
+        srv.gameplay.is_dead[i] = 1u8
+    }
+}

@@ -29,7 +29,8 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         srv.load_cooked_content("")
 
         // The map and the Blueprints: three terminals, nine portals, three arenas, levels 30/50/70.
-        assert srv.bosses.terminals.len() == 3u64 && srv.bosses.arenas.len() == 3u64 && srv.bosses.tributes.len() == 9u64
+        // The fourth terminal and three more tributes are the Tek cave's.
+        assert srv.bosses.terminals.len() == 4u64 && srv.bosses.arenas.len() == 3u64 && srv.bosses.tributes.len() == 12u64
         let spider = boss_tribute_of(srv, "PrimalItem_BossTribute_Spider_Easy")
         let alpha = boss_tribute_of(srv, "PrimalItem_BossTribute_Spider_Hard")
         assert srv.bosses.tributes[spider].craft_level == 30i32 && srv.bosses.tributes[alpha].craft_level == 70i32
@@ -146,6 +147,50 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
             if srv.bosses.specials.sprayed > thrown && srv.ranged.projectiles.is_empty() { break }
         }
         assert srv.bosses.specials.laid >= eggs + 12u64 && srv.bosses.specials.sprayed == thrown + 1u64 && hurt == 1.0f32
+
+        // The Tek cave terminal takes ten apex trophies at level 60 and stocks the Easy zones.
+        srv.load_spawn_zones()
+        let ground = Vec3.zero()
+        for z in 0..srv.wild.zones.len() {
+            if !srv.bosses.cave.easy.contains(srv.wild.zones[z].name) { continue }
+            assert srv.wild.zones[z].manual
+            assert srv.wild.zones[z].spawn_volumes.len() > 0u64
+            srv.load_table_species(srv.wild.zones[z].container)
+            let v = srv.wild.zones[z].spawn_volumes[0u64].0
+            ground = Vec3.new(srv.wild.volumes[v].lo.x - 40000.0f32, srv.wild.volumes[v].lo.y - 40000.0f32, (srv.wild.volumes[v].lo.z + srv.wild.volumes[v].hi.z) * 0.5f32)
+        }
+        // No collision meshes here: a flat floor at one Easy zone's height stands in for the cave's.
+        let flat = Vec.new<i16>()
+        for _ in 0u64..6561u64 { flat.push(0i16) }
+        srv.collision.has_terrain = true
+        srv.collision.terrain = PxHeightField.from_heights(81u32, 81u32, 1000.0f32, flat)
+        srv.collision.terrain_origin = ground
+        let cave: u64 = for i in 0..srv.bosses.terminals.len() {
+            if srv.bosses.terminals[i].tek { break i }
+        } else { 99u64 }
+        let cave_inv = srv.bosses.terminals[cave].inv_guid
+        srv.place_actor(ai, srv.bosses.terminals[cave].pos)
+        srv.replicate_terminals(0u64)
+        let entrance: u64 = for i in 0..srv.bosses.tributes.len() {
+            if srv.bosses.tributes[i].cave == 0i32 { break i }
+        } else { 99u64 }
+        assert srv.bosses.tributes[entrance].craft_level == 60i32 && srv.bosses.cave_blueprints.len() == 3u64
+        for i in 0..srv.bosses.tributes[entrance].trophies.len() {
+            let ing = srv.bosses.tributes[entrance].trophies[i]
+            let _ = srv.bosses.terminals[cave].inventory.add_item(ing.kind, ing.qty, -1i32)
+        }
+        srv.gameplay.extra_level[ai] = 70u16
+        let before = srv.actors.len()
+        srv.craft_at_terminal(0u64, ai, cave, ItemNetId { item_id1: cave_inv.val, item_id2: 1u32 })
+        assert srv.bosses.cave.active && srv.bosses.cave.easy.len() == 7u64 && srv.actors.len() > before
+        // Someone inside keeps it open until its hour is up; then everything inside dies.
+        srv.place_actor(ai, Vec3.new(srv.actors.px[before], srv.actors.py[before], srv.actors.pz[before]))
+        srv.world_time_offset += 400.0
+        srv.step_tek_cave()
+        assert srv.bosses.cave.active && srv.gameplay.is_dead[ai] == 0u8
+        srv.world_time_offset += 3600.0
+        srv.step_tek_cave()
+        assert !srv.bosses.cave.active && srv.gameplay.is_dead[ai] == 1u8 && srv.gameplay.is_dead[before] == 1u8
     }
 }
 

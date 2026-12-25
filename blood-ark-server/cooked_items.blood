@@ -354,7 +354,7 @@ fn cooked_f32(v: blood_ark_core.PropertyValue) -> Option<f32> {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
-priv fn read_ingredients(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<CookedIngredient> {
+fn read_ingredients(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<CookedIngredient> {
     let out = Vec.new<CookedIngredient>()
     if v is .Array { items } {
         for i in 0..items.len() {

@@ -60,7 +60,7 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     spawn_volumes.push((0u64, 1.0f32))
     srv.wild.zones.clear()
     srv.wild.zones.push(SpawnZone {
-        desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
+        name: "", manual: false, desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
         interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
         only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })
@@ -85,8 +85,8 @@ test "the island's cooked zone managers load with their tables, volumes and desi
         assert !srv.wild.containers[c].entries.is_empty()
         rows += srv.wild.containers[c].entries.len()
     }
-    assert srv.wild.zones.len() == 888u64 && placed == 888u64 && desired == 18299u64
-    assert srv.wild.containers.len() == 68u64 && rows > 100u64
+    assert srv.wild.zones.len() == 860u64 && placed == 860u64 && desired == 17660u64
+    assert srv.wild.containers.len() == 66u64 && rows > 100u64
     }
 }
 

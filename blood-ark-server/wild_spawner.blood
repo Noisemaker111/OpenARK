@@ -55,6 +55,9 @@ pub struct SpawnContainer {
 
 /// One placed `NPCZoneManager`.
 pub struct SpawnZone {
+    pub name: str
+    /// `bUsesManualSpawning`: only its owner (the Tek cave's manager) fills it.
+    pub manual: bool
     pub desired: u32
     pub container: u64
     pub count_volumes: Vec<u64>
@@ -175,9 +178,20 @@ fn array_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.Prope
 
 /// @derived UE4.5 FBoolProperty on a map actor, else the class default
 priv fn flag_of(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, chain: Vec<ChainLink>, name: str, native: bool) -> bool {
-    if prop_named(pkg, props, name) is .Some(.BoolItem { v }) { return v != 0u8 }
-    if chain_value(chain, name, 0i32) is .Some((_, .BoolItem { v })) { return v != 0u8 }
+    if tagged_bool(pkg, props, name) is .Some(v) { return v }
+    for c in 0..chain.len() {
+        if tagged_bool(chain[c].pkg, chain[c].props, name) is .Some(v) { return v }
+    }
     native
+}
+
+/// A top-level BoolProperty keeps its value in the tag, not the payload.
+/// @derived UE4.5 FPropertyTag BoolVal
+priv fn tagged_bool(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Option<bool> {
+    for i in 0..props.props.len() {
+        if pkg.name_is(props.props[i].name, name) && props.props[i].tag is .Bool { value } { return .Some(value != 0u8) }
+    }
+    .None
 }
 
 /// @derived UE4.5 FFloatProperty on a map actor, else the class default
@@ -238,8 +252,28 @@ fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer need
     out
 }
 
+/// Each volume's brush component and body setup, as export number plus one.
+/// @derived UE4.5 ABrush BrushComponent and UBodySetup outers
+fn brush_parts(pkg: blood_ark_core.UassetPackage) -> (Vec<u64>, Vec<u64>) {
+    let n = pkg.exports.len()
+    let brushes = Vec.with_capacity<u64>(n)
+    let bodies = Vec.with_capacity<u64>(n)
+    for _ in 0..n {
+        brushes.push(0u64)
+        bodies.push(0u64)
+    }
+    for i in 0..n {
+        let outer = pkg.exports[i].outer
+        if outer <= 0i32 || (outer - 1i32).to_u64() >= n { continue }
+        let class_name = pkg.class_of(pkg.exports[i])
+        if class_name == "BrushComponent" { brushes[(outer - 1i32).to_u64()] = i + 1u64 }
+        if class_name == "BodySetup" { bodies[(outer - 1i32).to_u64()] = i + 1u64 }
+    }
+    (brushes, bodies)
+}
+
 /// @derived ShooterGame/Content Maps/TheIslandSubMaps NPCZoneVolume and NPCZoneSpawnVolume brushes
-priv fn read_volume(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: u64, brushes: Vec<u64>, bodies: Vec<u64>) -> Option<SpawnVolume> {
+fn read_volume(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: u64, brushes: Vec<u64>, bodies: Vec<u64>) -> Option<SpawnVolume> {
     if owner >= brushes.len() || brushes[owner] == 0u64 { return .None }
     let brush = brushes[owner] - 1u64
     if bodies[brush] == 0u64 { return .None }
@@ -265,8 +299,8 @@ priv fn read_volume(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: u64, br
         }
     }
     if flat.is_empty() { return .None }
-    let land_only = prop_named(pkg, props, "bOnlyCountLandDinos") is .Some(.BoolItem { v: 1u8 })
-    let water_only = prop_named(pkg, props, "bOnlyCountWaterDinos") is .Some(.BoolItem { v: 1u8 })
+    let land_only = tagged_bool(pkg, props, "bOnlyCountLandDinos") ?? false
+    let water_only = tagged_bool(pkg, props, "bOnlyCountWaterDinos") ?? false
     .Some(SpawnVolume { lo, hi, hull: hull_of(flat), count_land: !water_only, count_water: !land_only })
 }
 
@@ -287,21 +321,9 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
     let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { srv.not_1to1("wild-spawn-map:$path", "unreadable: its zones never fill"); return } }
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { srv.not_1to1("wild-spawn-map:$path", "unreadable: its zones never fill"); return }
     let n = pkg.exports.len()
-    let brushes = Vec.with_capacity<u64>(n)
-    let bodies = Vec.with_capacity<u64>(n)
+    let (brushes, bodies) = brush_parts(pkg)
     let seen = Vec.with_capacity<u64>(n)
-    for _ in 0..n {
-        brushes.push(0u64)
-        bodies.push(0u64)
-        seen.push(0u64)
-    }
-    for i in 0..n {
-        let outer = pkg.exports[i].outer
-        if outer <= 0i32 || (outer - 1i32).to_u64() >= n { continue }
-        let class_name = pkg.class_of(pkg.exports[i])
-        if class_name == "BrushComponent" { brushes[(outer - 1i32).to_u64()] = i + 1u64 }
-        if class_name == "BodySetup" { bodies[(outer - 1i32).to_u64()] = i + 1u64 }
-    }
+    for _ in 0..n { seen.push(0u64) }
     let stems = Vec.new<str>()
     let chains = Vec.new<Vec<ChainLink>>()
     for i in 0..n {
@@ -338,6 +360,9 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
         let desired = std.f32.round(int_of(pkg, props, chains[ci], "MinDesiredNumberOfNPC", 0i32).to_f32() * f32_of(pkg, props, chains[ci], "DesiredNumberOfNPCMultiplier", 1.0f32))
         let interval = f32_of(pkg, props, chains[ci], "TheIncreaseNPCInterval", INCREASE_INTERVAL_SECS)
         let zone = SpawnZone {
+            // Export names repeat from map to map.
+            name: "$path:${pkg.name(pkg.exports[i].object_name)}",
+            manual: flag_of(pkg, props, chains[ci], "bUsesManualSpawning", false),
             desired: if desired > 0.0f32 { desired.to_u32() } else { 0u32 },
             container,
             count_volumes: Vec.new<u64>(),
@@ -619,7 +644,7 @@ pub fn ArkServer.step_wild_spawner(mut srv: ArkServer, dt: f32) {
         if visited >= ZONES_PER_TICK || groups >= GROUPS_PER_TICK || w.spawned - before >= SPAWNS_PER_TICK { break }
         let zi = w.cursor % w.zones.len()
         w.cursor = zi + 1u64
-        if now < w.zones[zi].next_at { continue }
+        if w.zones[zi].manual || now < w.zones[zi].next_at { continue }
         visited += 1u64
         let counted = srv.zone_population(w, zi)
         let tries = if full { FULL_INCREASE_TRIES } else { 1u32 }
@@ -634,6 +659,23 @@ pub fn ArkServer.step_wild_spawner(mut srv: ArkServer, dt: f32) {
             w.zones[zi].interval
         }
         w.zones[zi].next_at = if full { now + 1.0f64 } else { now + wait.to_f64() }
+    }
+    srv.wild = move w
+}
+
+/// Fills the manual zone called `name` up to its desired count.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::CheckIncreaseNPC (0x003b0290) SpawnNPCs until UseDesiredNumberOfNPC
+pub fn ArkServer.fill_zone(mut srv: ArkServer, name: str) {
+    let w = std.mem.replace(mut srv.wild, WildSpawner.off())
+    srv.spawn_keepouts(mut w.keepouts)
+    for zi in 0..w.zones.len() {
+        if w.zones[zi].name != name { continue }
+        let counted = srv.zone_population(w, zi)
+        // A failed roll (occupied spot, chance) is tried again, as many times as the zone wants dinos.
+        for _ in 0..w.zones[zi].desired * 2u32 {
+            if counted.len() >= w.zones[zi].desired.to_u64() { break }
+            srv.spawn_group(mut w, zi, mut counted)
+        }
     }
     srv.wild = move w
 }

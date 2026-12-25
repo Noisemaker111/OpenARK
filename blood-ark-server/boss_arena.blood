@@ -18,6 +18,8 @@ pub struct BossTerminal {
     pub inv_guid: NetworkGuid
     pub pos: Vec3
     pub inventory: ActorInventory
+    /// The Tek cave's own terminal, listing its entrances and no portals.
+    pub tek: bool
 }
 
 /// One `PrimalItem_BossTribute_*`, with its teleporter's and arena manager's numbers.
@@ -34,6 +36,10 @@ pub struct BossTribute {
     pub countdown_secs: f32
     pub reward_engrams: Vec<u16>
     pub reward_items: Vec<u16>
+    /// The Tek cave difficulty an entrance opens, -1 for a boss portal.
+    pub cave: i32
+    /// A cave entrance's own ingredients; a portal's are its item's recipe.
+    pub trophies: Vec<CookedIngredient>
 }
 
 /// @derived TheIsland.umap BossArenaManager_* actors; cooked BossArenaManager defaults
@@ -79,6 +85,8 @@ pub struct BossWorld {
     /// Species a cooked arena teleporter refuses (`Dino_Character_BP_NoBossArena`).
     pub barred: Vec<u16>
     pub victories: u64
+    pub cave: TekCave
+    pub cave_blueprints: Vec<(NetworkGuid, u32)>
 }
 
 /// @derived TheIsland.umap tribute terminals and arena managers
@@ -86,7 +94,7 @@ pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
         terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(),
         fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), open: Vec.new<(i32, u64)>(),
-        barred: Vec.new<u16>(), victories: 0u64,
+        barred: Vec.new<u16>(), victories: 0u64, cave: TekCave.none(), cave_blueprints: Vec.new<(NetworkGuid, u32)>(),
     }
 }
 
@@ -181,18 +189,27 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
         if class.starts_with("BossArenaManager_") {
             srv.read_boss_arena(roots, mut world, pkg, raw.view_of(), i, class.clone())
         }
+        if class.starts_with("DungeonArenaManager_TekCave") { world.cave = srv.read_tek_cave(file, pkg, raw.view_of(), i) }
         if !class.starts_with("TributeTerminal_") { continue }
         let .Some(c) = export_under(pkg, i + 1u64, "PrimalInventoryBP_") else { continue }
-        // The Tek cave's terminal is not one the world settings add tributes to.
-        if !classes.contains(pkg.class_of(pkg.exports[c])) { continue }
+        // The Tek cave's terminal lists its own entrances; the obelisks' come from the world settings.
+        let tek = pkg.class_of(pkg.exports[c]) == "PrimalInventoryBP_TekCaveTribute_C"
+        if !tek && !classes.contains(pkg.class_of(pkg.exports[c])) { continue }
         let .Some(pos) = located_at(pkg, raw.view_of(), i) else { continue }
         let name = pkg.name(pkg.exports[i].object_name)
         let actor = srv.guid_cache.register_static_path("$BOSS_MAP.TheIsland:PersistentLevel.$name", guid)
         let inv_guid = srv.guid_cache.get_or_assign_static(actor, pkg.name(pkg.exports[c].object_name), .None)
         let inventory = ActorInventory.new(0u64, inv_guid, 0.0f32)
-        world.terminals.push(BossTerminal { name: move name, actor_guid: actor, inv_guid, pos, inventory: move inventory })
+        world.terminals.push(BossTerminal { name: move name, actor_guid: actor, inv_guid, pos, inventory: move inventory, tek })
     }
     for i in 0..items.len() { srv.read_boss_tribute(mut world, roots, items[i].clone()) }
+    let entrances = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_TekCaveTribute", mut entrances)
+    if chain_value(entrances, "DefaultInventoryItems", 0i32) is .Some((c, v)) && v is .Array { items: listed } {
+        for i in 0..listed.len() {
+            if listed[i] is .Object { index } { srv.read_cave_tribute(mut world, roots, cooked_class_path(entrances[c].pkg, index)) }
+        }
+    }
     world.barred = std.mem.take(mut srv.bosses.barred)
     world.specials = std.mem.replace(mut srv.bosses.specials, BossAttacks.new())
     srv.bosses = move world
@@ -271,6 +288,8 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
         countdown_secs: chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32),
         reward_engrams: reward_kinds(roots, boss, "DeathGiveEngramClasses"),
         reward_items: reward_kinds(roots, boss, "DeathGiveItemClasses"),
+        cave: -1i32,
+        trophies: Vec.new<CookedIngredient>(),
     })
     let path = item_spec(kind).blueprint_path
     let entry = srv.guid_cache.register_static_path(path.clone(), Guid.zero())
@@ -335,21 +354,30 @@ priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
 pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) {
     if !srv.terminal_access(ai, t) || ai >= srv.gameplay.len() { return }
     let inv_guid = srv.bosses.terminals[t].inv_guid
-    let listed = item.item_id1 == inv_guid.val && item.item_id2 >= 1u32 && item.item_id2.to_u64() <= srv.bosses.tributes.len()
-    let found = for i in 0..srv.bosses.tributes.len() {
-        if (listed && item.item_id2.to_u64() == i + 1u64) || (!listed && srv.bosses.tributes[i].kind.to_u32() == item.item_id1) { break i }
-    } else { srv.bosses.tributes.len() }
+    // A terminal's listed entries count its own tributes: portals at an obelisk, entrances at the cave.
+    let tek = srv.bosses.terminals[t].tek
+    let nth = 0u32
+    let found = srv.bosses.tributes.len()
+    for i in 0..srv.bosses.tributes.len() {
+        if (srv.bosses.tributes[i].cave >= 0i32) != tek { continue }
+        nth += 1u32
+        let listed = item.item_id1 == inv_guid.val && item.item_id2 == nth
+        let kind = srv.bosses.tributes[i].kind
+        if listed || (item.item_id1 != inv_guid.val && kind != ITEM_NONE && kind.to_u32() == item.item_id1) { found = i; break }
+    }
     if found >= srv.bosses.tributes.len() { return }
     let kind = srv.bosses.tributes[found].kind
     let arena = srv.bosses.tributes[found].arena
-    let busy = for i in 0..srv.bosses.fights.len() {
-        if srv.bosses.fights[i].arena == arena { break true }
-    } else { false }
+    let busy = if tek { srv.bosses.cave.active } else {
+        for i in 0..srv.bosses.fights.len() {
+            if srv.bosses.fights[i].arena == arena { break true }
+        } else { false }
+    }
     let why = if srv.survivor_level(ai) < srv.bosses.tributes[found].craft_level {
         "level too low"
     } else if busy {
         "the arena is in use"
-    } else if srv.world_time_secs() < srv.bosses.arenas[arena].free_at {
+    } else if !tek && srv.world_time_secs() < srv.bosses.arenas[arena].free_at {
         "the arena is resetting"
     } else {
         ""
@@ -358,17 +386,27 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
         srv.log_net("[net-boss] pi=$pi refused ${item_name(kind)}: $why")
         return
     }
-    let .Some(ri) = srv.recipes.index_of(kind) else { return }
-    if !srv.bosses.terminals[t].inventory.has_ingredients(srv.recipes.recipes[ri]) {
-        srv.log_net("[net-boss] pi=$pi refused ${item_name(kind)}: missing tribute")
-        return
+    let needs = if tek { srv.bosses.tributes[found].trophies.clone() } else {
+        let .Some(ri) = srv.recipes.index_of(kind) else { return }
+        srv.recipes.recipes[ri].ingredients.clone()
+    }
+    for i in 0..needs.len() {
+        if srv.bosses.terminals[t].inventory.count_ingredient(needs[i]) < needs[i].qty {
+            srv.log_net("[net-boss] pi=$pi refused ${item_name(kind)}: missing tribute")
+            return
+        }
     }
     let inv = srv.bosses.terminals[t].inventory.clone()
-    for i in 0..srv.recipes.recipes[ri].ingredients.len() {
-        let need = srv.recipes.recipes[ri].ingredients[i]
+    for i in 0..needs.len() {
+        let need = needs[i]
         let _ = inv.consume_ingredient(need, need.qty)
     }
     srv.commit_inventory(.Terminal { i: t }, move inv, .Some(pi), false)
+    if tek {
+        srv.open_tek_cave(srv.bosses.tributes[found].cave)
+        srv.log_net("[net-boss] pi=$pi opened the Tek cave")
+        return
+    }
     srv.bosses.fights.push(BossFight {
         arena, terminal: t, tribute: found, team: srv.gameplay.targeting_team[ai], stage: STAGE_GATHER,
         left: srv.bosses.tributes[found].countdown_secs, empty_secs: 0.0f32, boss: 0u64,
@@ -527,6 +565,7 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
 /// @derived cooked BossTeleporter DeactivateAfterTime; BossArenaManager timers
 pub fn ArkServer.step_bosses(mut srv: ArkServer, dt: f32) {
     srv.step_boss_attacks(dt)
+    srv.step_tek_cave()
     if srv.bosses.fights.is_empty() { return }
     let fights = std.mem.take(mut srv.bosses.fights)
     for i in 0..fights.len() {

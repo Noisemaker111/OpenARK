@@ -10,8 +10,9 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 ## Server-driven systems (no RPC; rank these first)
 
 1. **Wild dino spawning** (`wild_spawner.blood`): on a `--map-dir` boot of TheIsland the cooked
-   zone managers (888, about 18,000 wild dinos wanted) fill from their spawn tables, then top up one
-   group per zone every 45 s after the first two minutes. Wild dinos no survivor is near are in
+   zone managers (860 of the map's 888, about 17,700 wild dinos wanted; the disabled and
+   single-player-only ones stay off and water-only zones hold water creatures) fill from their spawn
+   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos no survivor is near are in
    stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
    Each dino rolls its level from the
    cooked weighted ranges and puts one point per level into a random stat its status component
@@ -157,10 +158,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    above. Shots leave bind-pose sockets, the lead and drop of a shot are our reading of the
    disassembly, the rock is only picked within melee reach (it cooks no start distance), a webbed
    tame is slowed but its speed is not told to a riding client, and called creatures outlive the
-   fight. Missing: the portal and boss bar on the client, the Dragon's fire and flight, the arena's kill of structures and loose items, the Tek cave, terminal contents
+   fight. The red terminal also lists the Tek cave's three entrances (`tek_cave.blood`): each takes its
+   cooked apex trophies and level, the cave's manager fills that difficulty's manual spawn zones, and
+   the cave closes and kills everything inside after an hour, or once it is empty past the first
+   300 s. Missing: the portal and boss bar on the client, the Dragon's fire and flight, the arena's kill of structures and loose items, the Tek cave's door, level events, time warnings and player and tame limits, terminal contents
    over a restart, and cluster transfer at an obelisk terminal. When every survivor is dead the tames
-   are sent back (stock's arena reset was not read). No stock client has opened a terminal or seen
-   these attacks.
+   are sent back (stock's arena reset was not read). No stock client has opened a terminal, seen
+   these attacks or entered the Tek cave.
 
 8. **Cryopods** (`cryopod.blood`, from the cooked pod item, weapon and projectile): holding the
    trigger on your own tame for 5 s freezes it (saddle goes in, the rest drops in a bag), firing a
