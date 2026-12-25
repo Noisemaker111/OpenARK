@@ -266,20 +266,18 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
 
 /// @derived UE4.5 cooked FObjectProperty class reference (UPrimalItem::WeaponTemplate, AShooterCharacter::DefaultWeapon)
 pub fn read_cooked_class_reference(roots: ArkMapRoots, package_path: str, prop: str) -> str needs { std.sys.Fs } {
-    let cur = package_of_class_path(package_path)
-    for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
-        if default_object_props(pkg, raw.view_of()) is .Some(props) {
-            for i in 0..props.props.len() {
-                let p = props.props[i]
-                if pkg.name(p.name) == prop && p.value is .Object { index } { return import_package_path(pkg, index) }
+    let out = ""
+    let _ = walk_class_defaults(roots, package_of_class_path(package_path)) { pkg, props =>
+        for i in 0..props.props.len() {
+            let p = props.props[i]
+            if pkg.name(p.name) == prop && p.value is .Object { index } {
+                out = import_package_path(pkg, index)
+                return true
             }
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        false
     }
-    ""
+    out
 }
 
 /// Follow the inventory template's class import, applying a template override before its CDOs.
@@ -399,37 +397,30 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
     let seconds: Option<f32> = .None
     let can_slot: Option<bool> = .None
     let item_type: Option<str> = .None
-    let found_asset = false
-    for _ in 0..12 {
-        if package_path.is_empty() { break }
-        let .Some(raw) = read_cooked_package(roots, package_path) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
-        found_asset = true
-        if default_object_props(pkg, raw.view_of()) is .Some(props) {
-            for i in 0..props.props.len() {
-                let p = props.props[i]
-                let name = pkg.name(p.name)
-                if name == "BaseCraftingResourceRequirements" && ingredients.is_none() {
-                    ingredients = .Some(read_ingredients(pkg, p.value))
-                } else if name == "CraftingGiveItemCount" && output.is_none() {
-                    output = cooked_i32(p.value)
-                } else if name == "BaseCraftingXP" && xp.is_none() {
-                    xp = cooked_f32(p.value)
-                } else if name == "BlueprintTimeToCraft" && seconds.is_none() {
-                    seconds = cooked_f32(p.value)
-                } else if name == "bCanSlot" && can_slot.is_none() && p.tag is .Bool { value } {
-                    can_slot = .Some(value != 0u8)
-                } else if name == "MyItemType" && item_type.is_none() {
-                    if p.value is .Enum { v } { item_type = .Some(pkg.name(v)) }
-                    if p.value is .Name { v } { item_type = .Some(pkg.name(v)) }
-                } else if name == "bAutoCraftBlueprint" && auto.is_none() && p.tag is .Bool { value } {
-                    auto = .Some(value != 0u8)
-                }
+    let found = walk_class_defaults(roots, package_path) { pkg, props =>
+        for i in 0..props.props.len() {
+            let p = props.props[i]
+            let name = pkg.name(p.name)
+            if name == "BaseCraftingResourceRequirements" && ingredients.is_none() {
+                ingredients = .Some(read_ingredients(pkg, p.value))
+            } else if name == "CraftingGiveItemCount" && output.is_none() {
+                output = cooked_i32(p.value)
+            } else if name == "BaseCraftingXP" && xp.is_none() {
+                xp = cooked_f32(p.value)
+            } else if name == "BlueprintTimeToCraft" && seconds.is_none() {
+                seconds = cooked_f32(p.value)
+            } else if name == "bCanSlot" && can_slot.is_none() && p.tag is .Bool { value } {
+                can_slot = .Some(value != 0u8)
+            } else if name == "MyItemType" && item_type.is_none() {
+                if p.value is .Enum { v } { item_type = .Some(pkg.name(v)) }
+                if p.value is .Name { v } { item_type = .Some(pkg.name(v)) }
+            } else if name == "bAutoCraftBlueprint" && auto.is_none() && p.tag is .Bool { value } {
+                auto = .Some(value != 0u8)
             }
         }
-        package_path = parent_blueprint_package(pkg)
+        false
     }
-    if !found_asset { return .None }
+    if found == 0u64 { return .None }
     let out_qty = match output {
         .Some(n) => if n > 0i32 { n.to_u32() } else { STOCK_CRAFTING_GIVE_ITEM_COUNT }
         .None => STOCK_CRAFTING_GIVE_ITEM_COUNT
@@ -467,6 +458,10 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
     for _ in 0..12 {
         if cur.is_empty() { break }
         out.push(ascii_lower_str(cur))
+        if roots.classes.get_view(cur) is .Some(class) {
+            cur = class.parent.clone()
+            continue
+        }
         let .Some(raw) = read_cooked_package(roots, cur) else { break }
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
         cur = parent_blueprint_package(pkg)
@@ -528,19 +523,17 @@ priv fn read_spoil_multipliers(pkg: blood_ark_core.UassetPackage, props: blood_a
 /// overrides the native default.
 /// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 pub fn read_cooked_class_value(roots: ArkMapRoots, package_path: str, prop: str) -> Option<blood_ark_core.PropertyValue> needs { std.sys.Fs } {
-    let cur = package_path.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
-        if default_object_props(pkg, raw.view_of()) is .Some(props) {
-            for i in 0..props.props.len() {
-                if pkg.name(props.props[i].name) == prop { return .Some(props.props[i].value.clone()) }
+    let out: Option<blood_ark_core.PropertyValue> = .None
+    let _ = walk_class_defaults(roots, package_path) { pkg, props =>
+        for i in 0..props.props.len() {
+            if pkg.name(props.props[i].name) == prop {
+                out = .Some(props.props[i].value.clone())
+                return true
             }
         }
-        cur = parent_blueprint_package(pkg)
+        false
     }
-    .None
+    out
 }
 
 /// @derived FFloatProperty cooked default
@@ -672,19 +665,17 @@ priv fn read_container_replenishments(roots: ArkMapRoots, path: str) -> Vec<Cont
 
 /// @derived UE4.5 FBoolProperty tag value and cooked class-default inheritance
 fn read_cooked_class_bool(roots: ArkMapRoots, path: str, prop: str) -> Option<bool> needs { std.sys.Fs } {
-    let cur = path.clone()
-    for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
-        if default_object_props(pkg, raw.view_of()) is .Some(p) {
-            for i in 0..p.props.len() {
-                if pkg.name(p.props[i].name) == prop && p.props[i].tag is .Bool { value } { return .Some(value != 0u8) }
+    let out: Option<bool> = .None
+    let _ = walk_class_defaults(roots, path) { pkg, props =>
+        for i in 0..props.props.len() {
+            if pkg.name(props.props[i].name) == prop && props.props[i].tag is .Bool { value } {
+                out = .Some(value != 0u8)
+                return true
             }
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        false
     }
-    .None
+    out
 }
 
 @derive(Eq, Show)

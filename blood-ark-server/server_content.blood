@@ -35,7 +35,8 @@ pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
 /// `map_dir`, `ARK_DIR` or the usual install locations.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements and APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
-    let roots = find_ark_content_roots(map_dir)
+    let bare_roots = find_ark_content_roots(map_dir)
+    let roots = bare_roots.with_classes()
     srv.character_shapes = load_character_collision_shapes(roots)
     srv.melee_traces = load_melee_trace_specs(roots)
     srv.recipes = load_recipe_book(roots)
@@ -53,7 +54,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         srv.dino_rules.push(move rules)
     }
     let teams = load_team_rules(roots)
-    srv.dino_registry.roots = roots.clone()
+    srv.dino_registry.roots = bare_roots.clone()
     srv.dino_registry.food = food_items.clone()
     srv.dino_registry.teams = teams.clone()
     srv.load_armor_rules()
@@ -117,7 +118,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         srv.load_death_loot(species, package_of_class_path(species_asset(species).bp_package))
     }
     srv.load_device_specs(roots)
-    srv.respawns.roots = roots.clone()
+    srv.respawns.roots = move bare_roots
     srv.engrams = load_engram_book(roots)
     if !srv.engrams.is_loaded() {
         srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")

@@ -814,27 +814,6 @@ pub struct LoadedUmap {
     pub ocean_water_z: f32
 }
 
-/// Resolved read-only ARK cooked content roots derived solely from a caller-supplied `--map-dir`
-/// (and optional `--map <MapName>`).
-@derive(Eq, Show)
-pub struct ArkMapRoots {
-    pub map_name: str
-    pub ue_pkg_prefix: str
-    pub content_root: str
-    pub seekfree_root: str
-    pub submaps_dirs: Vec<str>
-}
-
-pub fn ArkMapRoots.empty() -> ArkMapRoots {
-    ArkMapRoots {
-        map_name: "TheIsland",
-        ue_pkg_prefix: "/Game/Maps/TheIslandSubMaps",
-        content_root: "",
-        seekfree_root: "",
-        submaps_dirs: Vec.new<str>(),
-    }
-}
-
 priv fn path_basename(p: str) -> str {
     let trimmed = p.clone()
     while trimmed.len() > 1u64 && (trimmed.ends_with("/") || trimmed.ends_with("\\")) {
@@ -1242,6 +1221,7 @@ pub fn resolve_ark_map_roots_for_map(map_dir: str, map_name: str) -> ArkMapRoots
         content_root: move content_root,
         seekfree_root: move seekfree_root,
         submaps_dirs: move submaps_dirs,
+        classes: Map.new<str, CookedClass>(),
     }
 }
 

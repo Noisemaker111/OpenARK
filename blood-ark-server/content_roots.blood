@@ -1,0 +1,88 @@
+/// Where the cooked game content lives, and the Blueprint classes a content load has already read from it.
+namespace blood_ark_server
+
+/// Resolved read-only ARK cooked content roots derived solely from a caller-supplied `--map-dir`
+/// (and optional `--map <MapName>`).
+pub struct ArkMapRoots {
+    pub map_name: str
+    pub ue_pkg_prefix: str
+    pub content_root: str
+    pub seekfree_root: str
+    pub submaps_dirs: Vec<str>
+    /// Classes already read by `ArkMapRoots.with_classes`, by package path; empty means every read goes to disk.
+    pub classes: Map<str, CookedClass>
+}
+
+/// One cooked Blueprint class: its package tables, its class defaults and its parent package.
+pub struct CookedClass {
+    pub pkg: blood_ark_core.UassetPackage
+    pub defaults: Option<blood_ark_core.PropertyList>
+    pub parent: str
+}
+
+/// No content found: every cooked read misses.
+/// @derived ShooterGame/Content/Maps/TheIslandSubMaps/TheIsland.umap install layout
+pub fn ArkMapRoots.empty() -> ArkMapRoots {
+    ArkMapRoots {
+        map_name: "TheIsland",
+        ue_pkg_prefix: "/Game/Maps/TheIslandSubMaps",
+        content_root: "",
+        seekfree_root: "",
+        submaps_dirs: Vec.new<str>(),
+        classes: Map.new<str, CookedClass>(),
+    }
+}
+
+/// @derived UE4.5 cooked package import/export tables and class default object (ShooterGame/Content cooked packages)
+priv fn read_cooked_class(roots: ArkMapRoots, package_path: str) -> Option<CookedClass> needs { std.sys.Fs } {
+    let .Some(raw) = read_cooked_package(roots, package_path) else { return .None }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    let defaults = default_object_props(pkg, raw.view_of())
+    let parent = parent_blueprint_package(pkg)
+    .Some(CookedClass { pkg: move pkg, defaults: move defaults, parent: move parent })
+}
+
+/// The same roots holding every catalog item, structure and creature class with its parents, so a full
+/// content load reads each of those packages once. Keep it only for the load: it is large to clone.
+/// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
+fn ArkMapRoots.with_classes(roots: ArkMapRoots) -> ArkMapRoots needs { std.sys.Fs } {
+    let out = roots.clone()
+    for k in 1u16..=MAX_ITEM_KIND { out.add_class(package_of_class_path(item_spec(k).blueprint_path)) }
+    for k in STRUCT_NONE..=MAX_STRUCT_KIND { out.add_class(package_of_class_path(structure_spec(k).blueprint_path)) }
+    for s in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { out.add_class(package_of_class_path(species_asset(s).bp_package)) }
+    out
+}
+
+/// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
+fn ArkMapRoots.add_class(mut roots: ArkMapRoots, package_path: str) needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() || roots.classes.contains(cur) { return }
+        let .Some(class) = read_cooked_class(roots, cur) else { return }
+        let parent = class.parent.clone()
+        roots.classes.insert(move cur, move class)
+        cur = move parent
+    }
+}
+
+/// Visits the class defaults of `package_path` and every parent, most derived first, until `visit`
+/// returns true. Returns how many classes were readable.
+/// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
+fn walk_class_defaults(roots: ArkMapRoots, package_path: str, visit: (blood_ark_core.UassetPackage, blood_ark_core.PropertyList) -> bool) -> u64 needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    let seen = 0u64
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        if roots.classes.get_view(cur) is .Some(class) {
+            seen += 1u64
+            if class.defaults is .Some(props) { if visit(class.pkg, props) { break } }
+            cur = class.parent.clone()
+            continue
+        }
+        let .Some(class) = read_cooked_class(roots, cur) else { break }
+        seen += 1u64
+        if class.defaults is .Some(props) { if visit(class.pkg, props) { break } }
+        cur = class.parent.clone()
+    }
+    seen
+}

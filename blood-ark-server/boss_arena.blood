@@ -255,6 +255,8 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
         if boss_package.byte(boss_package.len() - 1u64 - i) == 47u8 { break boss_package.len() - i }
     } else { 0u64 }
     let class_name = "${boss_package[stem_at..boss_package.len()]}_C"
+    // The gate names the exact package, so the content tree need not be searched for the class.
+    if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move boss_package) }
     let .Some(species) = srv.ensure_dino_species(class_name) else { return }
     world.tributes.push(BossTribute {
         kind,
