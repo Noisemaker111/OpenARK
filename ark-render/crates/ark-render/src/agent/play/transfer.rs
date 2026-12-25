@@ -25,6 +25,8 @@ pub(super) struct TransferSpec {
     pub selector: ItemSelector,
     pub target: String,
     pub qty: Option<i32>,
+    /// The stock call's `bAlsoEquip`, what dragging onto an equipment slot sends.
+    pub equip: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,6 +115,7 @@ pub(super) struct ResolvedTransfer {
 /// - `id=<id1>:<id2>` OR `item=<name_or_class>` (exactly one required)
 /// - `target=<container>` (required; matches open remote actor/class/component name)
 /// - `qty=<n>` (optional; positive integer, defaults to full stack)
+/// - `equip=1` (deposit only: equip it in the remote inventory, as a saddle on a tame)
 pub(super) fn parse_transfer_spec(dir: TransferDir, rest: &str) -> Result<TransferSpec, String> {
     let verb = match dir {
         TransferDir::Deposit => "deposit",
@@ -128,6 +131,7 @@ pub(super) fn parse_transfer_spec(dir: TransferDir, rest: &str) -> Result<Transf
     let mut selector: Option<ItemSelector> = None;
     let mut target: Option<String> = None;
     let mut qty: Option<i32> = None;
+    let mut equip = false;
 
     for part in rest.split(',') {
         let part = part.trim();
@@ -179,7 +183,8 @@ pub(super) fn parse_transfer_spec(dir: TransferDir, rest: &str) -> Result<Transf
                 }
                 qty = Some(n);
             }
-            _ => return Err(format!("{verb}: unknown parameter {key:?} (allowed: id, item, target, qty)")),
+            "equip" if dir == TransferDir::Deposit && val == "1" => equip = true,
+            _ => return Err(format!("{verb}: unknown parameter {key:?} (allowed: id, item, target, qty, equip=1 on deposit)")),
         }
     }
 
@@ -190,7 +195,7 @@ pub(super) fn parse_transfer_spec(dir: TransferDir, rest: &str) -> Result<Transf
         return Err(format!("{verb}: missing target=<container>"));
     };
 
-    Ok(TransferSpec { dir, selector, target, qty })
+    Ok(TransferSpec { dir, selector, target, qty, equip })
 }
 
 fn transferable_reason(item: &ItemSnapshot) -> Result<(), &'static str> {
@@ -590,8 +595,8 @@ pub(super) fn execute_transfer(f: &Fns, pc: *mut c_void, spec: &TransferSpec) ->
             let Some(call) = f.transfer_to_remote else {
                 return AgentResponse::err("ServerTransferToRemoteInventory not in this build's symbols");
             };
-            // Stock UUI_Inventory::TransferItem signature: (pc, ViewingInventoryComp, ItemID, bAlsoEquip=false, requestedQuantity).
-            unsafe { call(pc, remote_inv_ptr, raw_id, false, resolved.quantity) };
+            // Stock UUI_Inventory::TransferItem signature: (pc, ViewingInventoryComp, ItemID, bAlsoEquip, requestedQuantity).
+            unsafe { call(pc, remote_inv_ptr, raw_id, spec.equip, resolved.quantity) };
         }
         TransferDir::Withdraw => {
             let Some(call) = f.transfer_from_remote else {

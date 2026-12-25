@@ -276,7 +276,7 @@ fn transfer_action_parsing_valid_and_invalid() {
             dir: TransferDir::Deposit,
             selector: transfer::ItemSelector::Id(111, 222),
             target: "StorageBox_Small_C".into(),
-            qty: None,
+            qty: None, equip: false,
         })
     );
     assert_eq!(
@@ -285,16 +285,16 @@ fn transfer_action_parsing_valid_and_invalid() {
             dir: TransferDir::Withdraw,
             selector: transfer::ItemSelector::Id(333, 444),
             target: "StorageBox_Small_C_12".into(),
-            qty: Some(5),
+            qty: Some(5), equip: false,
         })
     );
     assert_eq!(
-        parse_action("deposit:item=Stone Pick, target=StorageBox_Small_C"),
+        parse_action("deposit:item=Stone Pick, target=StorageBox_Small_C, equip=1"),
         ParsedAction::Transfer(TransferSpec {
             dir: TransferDir::Deposit,
             selector: transfer::ItemSelector::Name("Stone Pick".into()),
             target: "StorageBox_Small_C".into(),
-            qty: None,
+            qty: None, equip: true,
         })
     );
 
