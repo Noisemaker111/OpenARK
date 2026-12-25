@@ -41,68 +41,60 @@ test "a crafted Campfire places on the ground with a cooked inventory component"
     assert st.z == col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)
 }
 
-test "the metal tier places: foundation, wall, ceiling, doorframe and door" {
-    let cache = NetGuidCache.new()
-    let col = CollisionWorld.build_island_beach_fixture()
-    let sw = StructureWorld.new()
-    let want = ["Floor_Metal_C", "Wall_Metal_C", "Ceiling_Metal_C", "Doorframe_Metal_C", "Door_Metal_C"]
-    let at = [600.0f32, 745.0f32, 690.0f32, 455.0f32, 455.0f32]
-    for n in 0u64..5u64 {
-        let kind: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
-            if structure_spec(k).class_name == want[n] { break k }
-        } else { STRUCT_NONE }
-        assert structure_kind_from_item_kind(structure_spec(kind).item_kind) == kind
-        let req = PlaceStructureRequest {
-            kind,
-            build_location: Vec3.new(at[n], 0.0f32, if n == 0u64 { 0.0f32 } else { 300.0f32 }),
-            build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: n > 0u64,
-            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
-        }
-        assert sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache) is .Placed { .. }
+priv fn kind_named(name: str) -> u16 {
+    for k in 1u16..=STRUCT_COOKED_STATION_LAST {
+        if structure_spec(k).class_name == name { return k }
     }
-    assert sw.structures[1].z > sw.structures[0].z && sw.structures[4].z > sw.structures[0].z
+    STRUCT_NONE
 }
 
-test "cooked snap points join floors, walls, a ceiling and a door" {
+test "cooked snap points join floors, walls, doors, ramps, gates and hatches of every tier" {
     provide { std.sys.Host } {
     let roots = find_ark_content_roots("")
     let sw = StructureWorld.new()
-    for kind in STRUCT_NONE..=STRUCT_STONE_DOOR {
+    for kind in STRUCT_NONE..=STRUCT_COOKED_STATION_LAST {
         let spec = structure_spec(kind)
-        let facts: Option<SnapFacts> = if spec.blueprint_path.is_empty() { .None } else { load_snap_facts(roots, spec.blueprint_path, spec.category, spec.half_z) }
+        let facts: Option<SnapFacts> = if spec.blueprint_path.is_empty() || wired_kind(kind) { .None } else { load_snap_facts(roots, spec.blueprint_path, piece_lift(kind, spec.category, spec.half_z)) }
         sw.snaps.push(move facts)
     }
     let cache = NetGuidCache.new()
     let col = CollisionWorld.build_island_beach_fixture()
-    let asks = [
-        (STRUCT_WOOD_FOUNDATION, 600.0f32, 0.0f32, 0.0f32), (STRUCT_WOOD_FOUNDATION, 900.0f32, 20.0f32, 0.0f32),
-        (STRUCT_WOOD_WALL, 745.0f32, 0.0f32, 60.0f32), (STRUCT_WOOD_DOORFRAME, 600.0f32, 150.0f32, 60.0f32),
-        (STRUCT_WOOD_CEILING, 600.0f32, 0.0f32, 250.0f32), (STRUCT_WOOD_DOOR, 600.0f32, 150.0f32, 60.0f32),
-        (STRUCT_WOOD_WALL, 745.0f32, 0.0f32, 245.0f32),
+    // (piece, the earlier piece it is asked beside, asked offset, stock actor origin offset, heading):
+    // floors edge to edge, walls 7.5 inside the edge, the door on its hinge, the trapdoor on its hatch.
+    let rows = [
+        ("Floor_Wood_SM_New_C", 0u64, (0.0f32, 0.0f32, 0.0f32), (0.0f32, 0.0f32, 0.0f32), 0.0f32),
+        ("Floor_Wood_SM_New_C", 0u64, (300.0f32, 20.0f32, 0.0f32), (299.4f32, 0.0f32, 0.0f32), 0.0f32),
+        ("Wall_Wood_Small_SM_New_C", 0u64, (145.0f32, 0.0f32, 60.0f32), (142.2f32, 0.0f32, 56.0f32), 0.0f32),
+        ("Doorframe_Wood_SM_New_C", 0u64, (0.0f32, 150.0f32, 60.0f32), (0.0f32, 142.2f32, 56.0f32), 90.0f32),
+        ("Ceiling_Wood_SM_C", 0u64, (0.0f32, 0.0f32, 250.0f32), (0.0f32, 0.0f32, 244.0f32), 0.0f32),
+        ("Door_Wood_SM_C", 0u64, (0.0f32, 150.0f32, 60.0f32), (57.0f32, 142.2f32, 50.75f32), 90.0f32),
+        ("Wall_Wood_Small_SM_New_C", 0u64, (145.0f32, 0.0f32, 245.0f32), (142.2f32, 0.0f32, 240.0f32), 0.0f32),
+        ("Pillar_Metal_C", 0u64, (0.0f32, -300.0f32, 0.0f32), (0.0f32, -299.4f32, 0.0f32), 0.0f32),
+        ("Ramp_Metal_C", 0u64, (-277.0f32, 0.0f32, 50.0f32), (-277.2f32, 0.0f32, 50.0f32), 180.0f32),
+        ("Ceiling_Doorway_Metal_C", 0u64, (300.0f32, 0.0f32, 250.0f32), (299.4f32, 0.0f32, 244.0f32), 0.0f32),
+        ("Ceiling_Door_Metal_C", 9u64, (0.0f32, -57.0f32, 4.0f32), (0.0f32, -62.0f32, 4.0f32), 0.0f32),
+        ("GateFrame_Metal_C", 0u64, (900.0f32, 0.0f32, 0.0f32), (900.0f32, 0.0f32, 0.0f32), 0.0f32),
+        ("Gate_Metal_C", 11u64, (180.0f32, 0.0f32, 230.0f32), (180.0f32, 0.0f32, 230.0f32), 0.0f32),
+        ("Sign_Wall_Wood_C", 0u64, (0.0f32, -20.0f32, 150.0f32), (0.0f32, -20.0f32, 150.0f32), 0.0f32),
+        ("StandingTorch_C", 0u64, (60.0f32, 60.0f32, 70.0f32), (60.0f32, 60.0f32, 60.0f32), 0.0f32),
     ]
-    for n in 0u64..7u64 {
-        let (kind, x, y, up) = asks[n]
-        let floor = if n == 0u64 { col.ground_z_at(x, y, 400.0f32, 0.0f32) } else { sw.structures[0].z - sw.lift_of(STRUCT_WOOD_FOUNDATION) }
+    for n in 0u64..15u64 {
+        let (name, beside, ask, want, yaw) = rows[n]
+        let (x, y, z) = if n == 0u64 { (600.0f32, 0.0f32, col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)) }
+            else { (sw.structures[beside].x, sw.structures[beside].y, sw.structures[beside].z - sw.lift_of(sw.structures[beside].kind)) }
         let req = PlaceStructureRequest {
-            kind, build_location: Vec3.new(x, y, floor + up), build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
-            snap_point_cycle: 0i32, want_snap: true, owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+            kind: kind_named(name), build_location: Vec3.new(x + ask.0, y + ask.1, z + ask.2), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: true,
+            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
         }
-        assert sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache) is .Placed { .. }
-    }
-    // Stock actor origins from the first floor's: floors edge to edge, walls 7.5 inside the edge and
-    // turned along it, the ceiling on the wall top and the door hung on its hinge.
-    let want = [
-        (0.0f32, 0.0f32, 0.0f32, 0.0f32), (299.4f32, 0.0f32, 0.0f32, 0.0f32), (142.2f32, 0.0f32, 56.0f32, 0.0f32),
-        (0.0f32, 142.2f32, 56.0f32, 90.0f32), (0.0f32, 0.0f32, 244.0f32, 0.0f32), (57.0f32, 142.2f32, 50.75f32, 90.0f32),
-        (142.2f32, 0.0f32, 240.0f32, 0.0f32),
-    ]
-    let base = sw.structures[0]
-    for n in 0u64..7u64 {
+        let placed = sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache)
+        assert placed is .Placed { .. }
+        assert structure_kind_from_item_kind(structure_spec(req.kind).item_kind) == req.kind
+        if n == 0u64 { continue }
         let p = sw.structures[n]
-        let (x, y, z, yaw) = want[n]
-        let height = p.z - sw.lift_of(p.kind) - (base.z - sw.lift_of(base.kind))
-        assert std.f32.abs(p.x - base.x - x) < 0.5f32 && std.f32.abs(p.y - base.y - y) < 0.5f32
-        assert std.f32.abs(height - z) < 0.5f32 && std.f32.abs(p.yaw - yaw) < 0.5f32
+        let at = (p.x - x, p.y - y, p.z - sw.lift_of(p.kind) - z)
+        assert std.f32.abs(at.0 - want.0) < 0.5f32 && std.f32.abs(at.1 - want.1) < 0.5f32
+        assert std.f32.abs(at.2 - want.2) < 0.5f32 && std.f32.abs(p.yaw - yaw) < 0.5f32
     }
     }
 }

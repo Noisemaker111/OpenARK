@@ -31,6 +31,19 @@ pub struct SnapFacts {
     pub needs_snap: bool
     /// Height of the box middle above the actor origin.
     pub lift: f32
+    /// This piece's class package and its parents'.
+    pub lineage: Vec<str>
+    pub shuns: Vec<SnapShun>
+}
+
+/// One entry of a snap point's `SnapToStructureTypesToExclude` / `SnapFromStructureTypesToExclude`.
+/// @derived ShooterGameServer.pdb FPrimalStructureSnapPoint
+@derive(Eq, Show)
+pub struct SnapShun {
+    pub point: u64
+    /// The `From` list: pieces this point will not attach itself to.
+    pub from: bool
+    pub class_package: str
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation: a result on the parent itself is dropped
@@ -87,6 +100,44 @@ priv fn read_snap(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Prope
     out
 }
 
+/// @derived UE4.5 TArray<TSubclassOf<APrimalStructure>> members of FPrimalStructureSnapPoint
+priv fn read_shuns(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, point: u64, mut out: Vec<SnapShun>) {
+    for j in 0..props.props.len() {
+        let name = pkg.name(props.props[j].name)
+        let from = name == "SnapFromStructureTypesToExclude"
+        if !from && name != "SnapToStructureTypesToExclude" { continue }
+        let .Array { items } = props.props[j].value.clone() else { continue }
+        for k in 0..items.len() {
+            if items[k] is .Object { index } { out.push(SnapShun { point, from, class_package: import_package_path(pkg, index) }) }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation UObjectBaseUtility::IsA over each listed class
+priv fn shunned(of: SnapFacts, point: u64, from: bool, other: SnapFacts) -> bool {
+    for i in 0..of.shuns.len() {
+        if of.shuns[i].point != point || of.shuns[i].from != from { continue }
+        for c in 0..other.lineage.len() {
+            if other.lineage[c] == of.shuns[i].class_package { return true }
+        }
+    }
+    false
+}
+
+/// How high the box middle sits above the origin: the mesh's own for boxed pieces, else by category.
+/// @derived cooked PrimalEarth/Structures floor origins sit 60 under the top, ceiling origins mid-slab
+pub fn piece_lift(kind: u16, category: u8, half_z: f32) -> f32 {
+    if cooked_station(kind) is .Some(st) && st.boxed { return st.lift }
+    if category == STRUCT_CAT_FOUNDATION { FLOOR_TOP_CM - half_z } else if category == STRUCT_CAT_CEILING { 0.0f32 } else { half_z }
+}
+
+/// Height above the ground of an unsnapped piece's box middle.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetPlacingGroundLocation puts the origin on the hit
+pub fn StructureWorld.rest_height(sw: StructureWorld, kind: u16) -> f32 {
+    if cooked_station(kind) is .Some(st) && st.boxed { return st.lift }
+    structure_spec(kind).half_z
+}
+
 /// @derived UE4.5 FIntProperty cooked class default, else 0
 priv fn chain_bits(chain: Vec<ChainLink>, prop: str) -> u32 {
     let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return 0u32 }
@@ -95,7 +146,7 @@ priv fn chain_bits(chain: Vec<ChainLink>, prop: str) -> u32 {
 
 /// The snap facts of the class at `blueprint_path`; `.None` when it cooks no snap points.
 /// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure (bAllowSnapRotation set, MaxSnapLocRange 400)
-pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, category: u8, half_z: f32) -> Option<SnapFacts> needs { std.sys.Fs } {
+pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Option<SnapFacts> needs { std.sys.Fs } {
     let dot = blueprint_path.find(".") catch { std.NotFound { .. } => return .None }
     let package = blueprint_path[0u64..dot].clone()
     let chain = Vec.new<ChainLink>()
@@ -103,15 +154,18 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, category: u8, ha
     let .Some((c, v)) = chain_value(chain, "SnapPoints", 0i32) else { return .None }
     let .Array { items } = v else { return .None }
     let points = Vec.new<CookedSnap>()
+    let shuns = Vec.new<SnapShun>()
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
+        read_shuns(chain[c].pkg, props, points.len(), mut shuns)
         points.push(read_snap(chain[c].pkg, props))
     }
+    let lineage = [package.clone()].to_vec()
+    for k in 0..chain.len() { lineage.push(parent_blueprint_package(chain[k].pkg)) }
     let turn_offset = match chain_value(chain, "SnappingRotationOffset", 0i32) {
         .Some((_, rot)) => match cooked_vec3(rot) { .Some(r) => r.y, .None => 0.0f32 }
         .None => 0.0f32
     }
-    let lift = if category == STRUCT_CAT_FOUNDATION { FLOOR_TOP_CM - half_z } else if category == STRUCT_CAT_CEILING { 0.0f32 } else { half_z }
     .Some(SnapFacts {
         flags: chain_bits(chain, "StructureSnapTypeFlags"),
         points,
@@ -121,6 +175,8 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, category: u8, ha
         max_range: chain_f32(chain, "MaxSnapLocRange", 0i32, 400.0f32),
         needs_snap: read_cooked_class_bool(roots, package, "bRequiresSnapping") ?? false,
         lift,
+        lineage,
+        shuns,
     })
 }
 
@@ -139,8 +195,8 @@ pub fn StructureWorld.has_snaps(sw: StructureWorld, kind: u16) -> bool {
 /// The height of a placed piece's box middle above the origin a client is told.
 /// @derived ShooterGameServer.pdb AActor::GetActorLocation of a placed APrimalStructure
 pub fn StructureWorld.lift_of(sw: StructureWorld, kind: u16) -> f32 {
-    if kind.to_u64() >= sw.snaps.len() { return 0.0f32 }
-    if sw.snaps[kind.to_u64()] is .Some(facts) { facts.lift } else { 0.0f32 }
+    if kind.to_u64() < sw.snaps.len() && sw.snaps[kind.to_u64()] is .Some(facts) { return facts.lift }
+    if cooked_station(kind) is .Some(st) && st.boxed { st.lift } else { 0.0f32 }
 }
 
 /// Smallest angle between two headings, in degrees.
@@ -170,11 +226,11 @@ priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: Pl
         let base = Vec3.new(s.x, s.y, s.z - parent.lift)
         for j in 0..parent.points.len() {
             let theirs = parent.points[j]
-            if !theirs.attach_to || (facts.flags & theirs.to_flags) == 0u32 || (facts.flags & theirs.exclude_flags) != 0u32 { continue }
+            if !theirs.attach_to || (facts.flags & theirs.to_flags) == 0u32 || (facts.flags & theirs.exclude_flags) != 0u32 || shunned(parent, j, false, facts) { continue }
             let (tx, ty) = rotate_xy_yaw(theirs.at.x * parent.scale, theirs.at.y * parent.scale, s.yaw)
             for k in 0..facts.points.len() {
                 let mine = facts.points[k]
-                if !mine.attach_from || (theirs.group & mine.group) == 0u32 { continue }
+                if !mine.attach_from || (theirs.group & mine.group) == 0u32 || shunned(facts, k, true, parent) { continue }
                 let yaw = wrap_yaw_deg(s.yaw + facts.turn_offset + (if facts.turns { theirs.yaw + mine.yaw } else { 0.0f32 }))
                 let (mx, my) = rotate_xy_yaw(mine.at.x * facts.scale, mine.at.y * facts.scale, yaw)
                 let origin = Vec3.new(base.x + tx - mx, base.y + ty - my, base.z + theirs.at.z * parent.scale - mine.at.z * facts.scale)
@@ -222,7 +278,7 @@ pub fn StructureWorld.place_snapped(
     let want = req.build_location
     let ground = col.ground_z_at(want.x, want.y, want.z + 400.0f32, want.z)
     let base = if std.f32.abs(want.z - ground) <= GROUND_REACH_CM { want.z } else { ground }
-    let floor = sw.surface_z_at(want.x, want.y, want.z + 200.0f32)
+    let floor = sw.surface_z_at(want.x, want.y, want.z)
     let at = Vec3.new(want.x, want.y, (floor ?? base) + facts.lift)
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, at, wrap_yaw_deg(req.build_yaw), floor is .Some(_), 0u32)
 }

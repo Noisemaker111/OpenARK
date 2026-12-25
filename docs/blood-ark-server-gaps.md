@@ -253,13 +253,15 @@ formula. No stock client has fired or worn these yet.
 
 ### 4. Structures (4 RPCs)
 
-Thatch, wood, stone and metal foundations, walls, ceilings, doorframes and doors place, with roofs,
-sloped walls, windows, greenhouse pieces, pipes and the stations. Not placeable yet: pillars, ramps,
-ladders, fence foundations, gates, trapdoors and hatchframes, catwalks, signs, torches and Tek
-building pieces. Snapping uses each piece's cooked `SnapPoints` as `GetSnapToLocation` does: flags,
+Thatch, wood, stone, metal and Tek foundations, walls, ceilings, doorframes and doors place, with
+roofs, sloped walls, windows, pillars, ramps, ladders, fence foundations, railings, gates and
+gateframes, hatchframes and trapdoors, metal and Tek catwalks, signs, standing and wall torches,
+greenhouse pieces, pipes and the stations. Not placeable yet: stairs (mesh-socket snapping) and
+triangle pieces. Ramps and stairs are not walkable surfaces to the server (it trusts the client
+there), a closed gate or trapdoor stops a player only in the client, and sign text is not kept. Snapping uses each piece's cooked `SnapPoints` as `GetSnapToLocation` does: flags,
 match groups, `bAllowSnapRotation`, the 400 cm range and the snap-point cycle (`structure_snaps.blood`);
-pipes and cables keep their own wiring rules. Missing from stock's placement check: the class
-include and exclude lists, mesh-socket points, terrain and piece encroachment, and no stock client
+pipes and cables keep their own wiring rules. Point-level class exclude lists apply. Missing from stock's placement check:
+piece-level class lists and include lists, mesh-socket points, terrain and piece encroachment, and no stock client
 has placed on these points. Demolish refunds half the cooked cost and drops what rested on the piece
 (one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
 the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino

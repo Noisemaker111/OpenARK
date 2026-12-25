@@ -984,7 +984,7 @@ pub fn sync_structures_into_save_indexed(
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
         ws_set_bool(mut save, mut idx, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
-        if structure_spec(s.kind).category >= STRUCT_CAT_TEK_GENERATOR && structure_spec(s.kind).category != STRUCT_CAT_WIRING {
+        if structure_spec(s.kind).category >= STRUCT_CAT_TEK_GENERATOR && structure_spec(s.kind).category < STRUCT_CAT_WIRING {
             ws_set_bool(mut save, mut idx, obj_idx, "bTekEnabled", 0i32, s.tek_enabled)
             ws_set_bool(mut save, mut idx, obj_idx, "bTekPowered", 0i32, s.tek_powered)
             ws_set_u16(mut save, mut idx, obj_idx, "TekRadiusLevel", 0i32, s.tek_radius_level.to_u16())

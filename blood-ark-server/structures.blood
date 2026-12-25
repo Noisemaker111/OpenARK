@@ -61,6 +61,9 @@ pub const STRUCT_CAT_TEK_TURRET: u8 = 11u8
 pub const STRUCT_CAT_CRYOFRIDGE: u8 = 12u8
 /// Cables, junctions and placed charges: no inventory, and they sit against other structures.
 pub const STRUCT_CAT_WIRING: u8 = 13u8
+/// Pillars, ramps, ladders, railings, fence foundations, gate frames and signs: pieces the server
+/// places and keeps, with no floor, wall or inventory of their own.
+pub const STRUCT_CAT_FIXTURE: u8 = 14u8
 
 pub fn structure_category_has_inventory(cat: u8) -> bool {
     cat == STRUCT_CAT_STORAGE
@@ -102,6 +105,8 @@ pub const ROLE_DOOR: u8 = 13u8
 pub const ROLE_WINDOW_WALL: u8 = 14u8
 pub const ROLE_WINDOW: u8 = 15u8
 pub const ROLE_FOUNDATION: u8 = 17u8
+pub const ROLE_FIXTURE: u8 = 18u8
+pub const ROLE_HATCHFRAME: u8 = 19u8
 
 /// Whether `child` closes the opening in `parent`: a window goes in a window wall, a door in a
 /// doorframe.
@@ -115,10 +120,11 @@ priv fn fits_opening(child: u16, parent: u16) -> bool {
 /// @derived ShooterGame/Content PrimalEarth/Structures BuildingBases parent classes, gen-gear.ts roles
 priv fn station_category(st: CookedStation) -> u8 {
     if st.role == ROLE_WALL || st.role == ROLE_WINDOW_WALL { STRUCT_CAT_WALL }
-    else if st.role == ROLE_CEILING { STRUCT_CAT_CEILING }
+    else if st.role == ROLE_CEILING || st.role == ROLE_HATCHFRAME { STRUCT_CAT_CEILING }
     else if st.role == ROLE_FOUNDATION { STRUCT_CAT_FOUNDATION }
     else if st.role == ROLE_DOORFRAME { STRUCT_CAT_DOORFRAME }
     else if st.role == ROLE_DOOR || st.role == ROLE_WINDOW { STRUCT_CAT_DOOR }
+    else if st.role == ROLE_FIXTURE { STRUCT_CAT_FIXTURE }
     else if st.inventory_component.is_empty() { STRUCT_CAT_WIRING }
     else { STRUCT_CAT_STORAGE }
 }
@@ -354,7 +360,7 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             kind, item_kind: st.item_kind, category: station_category(st), tier: 1u8,
             class_name: st.class_name.clone(), blueprint_path: st.blueprint_path.clone(),
             max_health: st.health, half_x: st.half_x, half_y: st.half_y, half_z: st.half_z,
-            is_walkable_surface: st.role == ROLE_CEILING || st.role == ROLE_FOUNDATION, blocks_movement: st.role != ROLE_DOORFRAME && st.half_x > 0.0f32,
+            is_walkable_surface: station_category(st) == STRUCT_CAT_CEILING || st.role == ROLE_FOUNDATION, blocks_movement: st.role != ROLE_DOORFRAME && st.role != ROLE_FIXTURE && st.half_x > 0.0f32,
         }
     }
     StructureSpec {
@@ -717,6 +723,21 @@ pub fn StructureWorld.has_enemy_structure_nearby(
     false
 }
 
+/// @derived cooked SM_CeilingDoorWay AggGeom: the nearest inner edge of the four frame boxes
+const HATCH_HALF_CM: f32 = 57.0f32
+
+/// @derived ShooterGame/Content PrimalEarth/Structures BuildingBases Ceiling_Doorway_Base_SM
+priv fn is_hatch_frame(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.role == ROLE_HATCHFRAME } else { false }
+}
+
+/// Gates and trapdoors: their boxes sit off their origins, so the client's own collision stops a
+/// player at a closed one.
+/// @derived cooked PrimalEarth/Structures Gate_SM and Ceiling_Door meshes, gen-gear.ts boxed pieces
+priv fn is_boxed(kind: u16) -> bool {
+    if cooked_station(kind) is .Some(st) { st.boxed } else { false }
+}
+
 /// Finds the highest walkable placed structure surface (`Foundation` or `Ceiling`) covering `(x, y)`
 /// below `probe_z`. Zero heap allocations!
 @budget(max_heap_allocs: 0)
@@ -730,6 +751,7 @@ pub fn StructureWorld.surface_z_at(sw: StructureWorld, x: f32, y: f32, probe_z: 
         if category != STRUCT_CAT_FOUNDATION && category != STRUCT_CAT_CEILING { continue }
         let (lx, ly) = world_to_local_xy(x, y, s.x, s.y, s.yaw)
         if f32_abs(lx) <= FOUNDATION_HALF_CM + 4.0f32 && f32_abs(ly) <= FOUNDATION_HALF_CM + 4.0f32 {
+            if f32_abs(lx) < HATCH_HALF_CM && f32_abs(ly) < HATCH_HALF_CM && is_hatch_frame(s.kind) { continue }
             let hz = if category == STRUCT_CAT_FOUNDATION { 40.0f32 } else { 15.0f32 }
             let top_z = s.z + hz
             if top_z <= probe_z + 60.0f32 && top_z > best_z {
@@ -752,7 +774,7 @@ pub fn StructureWorld.blocks_capsule(sw: StructureWorld, pos: Vec3, radius: f32,
         if s.destroyed { continue }
         let category = structure_spec(s.kind).category
         let is_wall = category == STRUCT_CAT_WALL
-        let is_closed_door = category == STRUCT_CAT_DOOR && !s.is_door_open
+        let is_closed_door = category == STRUCT_CAT_DOOR && !s.is_door_open && !is_boxed(s.kind)
         let is_storage = s.kind == STRUCT_STORAGE_BOX
         if !is_wall && !is_closed_door && !is_storage {
             continue
@@ -824,7 +846,10 @@ fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32, y: 
             if d2 < 180.0f32 * 180.0f32 && dz < 80.0f32 { return true }
         } else if category == STRUCT_CAT_DOOR && sp.category == STRUCT_CAT_DOOR {
             if d2 < 45.0f32 * 45.0f32 && dz < 120.0f32 { return true }
+        } else if category == STRUCT_CAT_FIXTURE && sp.category == STRUCT_CAT_FIXTURE {
+            if d2 < 30.0f32 * 30.0f32 && dz < 30.0f32 { return true }
         } else if category != STRUCT_CAT_WIRING && sp.category != STRUCT_CAT_WIRING
+            && category != STRUCT_CAT_FIXTURE && sp.category != STRUCT_CAT_FIXTURE
             && (category == STRUCT_CAT_BED || category == STRUCT_CAT_STORAGE || category >= STRUCT_CAT_TEK_GENERATOR)
             && (sp.category == STRUCT_CAT_BED || sp.category == STRUCT_CAT_STORAGE || sp.category >= STRUCT_CAT_TEK_GENERATOR) {
             if d2 < 85.0f32 * 85.0f32 && dz < 80.0f32 { return true }
@@ -1127,15 +1152,17 @@ pub fn StructureWorld.place_structure(
     } else if spec.category == STRUCT_CAT_WIRING {
         // Cables, junctions and charges stay where the client traced them, against any surface.
         final_z = req.build_location.z
+    } else if cooked_station(req.kind) is .Some(st) && st.mounted {
+        final_z = req.build_location.z + st.lift
     } else {
         // Simple Bed / Storage Box: snap onto friendly Foundation/Ceiling if present, else real terrain!
-        let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z + 200.0f32)
+        let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z)
         if floor_z_opt is .Some(fz) {
-            final_z = fz + spec.half_z
+            final_z = fz + sw.rest_height(req.kind)
             snapped = true
         } else {
             let gz = col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
-            final_z = gz + spec.half_z
+            final_z = gz + sw.rest_height(req.kind)
         }
     }
 

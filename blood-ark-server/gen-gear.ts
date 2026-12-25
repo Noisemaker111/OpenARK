@@ -101,7 +101,7 @@ rows.sort((a, b) => a.path.localeCompare(b.path));
 
 // Structures the generic storage/wiring code serves, appended after the sorted rows so earlier item
 // kinds keep their numbers; new rows only go at the end. `role` picks the server behaviour.
-const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15, manned: 16, foundation: 17 };
+const role = { craft: 0, generator: 1, junction: 2, cable: 3, device: 4, turret: 5, explosive: 6, pipe: 7, tap: 8, crop: 9, wall: 10, ceiling: 11, doorframe: 12, door: 13, windowWall: 14, window: 15, manned: 16, foundation: 17, fixture: 18, hatchframe: 19 };
 const stationStructures: [string, number][] = [
   ["MortarAndPestle", role.craft], ["StorageBox_AnvilBench", role.craft], ["StorageBox_Fabricator", role.craft],
   ["Electric/ElectricGenerator", role.generator], ["Electric/ElectricJunction", role.junction],
@@ -112,7 +112,7 @@ const stationStructures: [string, number][] = [
   ["C4Charge", role.explosive],
 ];
 const first = 197;
-type Station = { item: number; role: number; className: string; path: string; component: string; health: number; half: number[]; greenhouse: boolean };
+type Station = { item: number; role: number; className: string; path: string; component: string; health: number; half: number[]; greenhouse: boolean; lift: number; boxed: boolean; mounted: boolean };
 const stations: Station[] = [];
 const itemRow = async (item: string, slot = 255, family = 0): Promise<Row> => {
   const text = await dump(item);
@@ -153,6 +153,9 @@ async function addStation(stem: string, kind: number) {
     health: Number(value(text, "Health") ?? 0),
     half: extent ? extent.slice(1).map(Number) : [0, 0, 0],
     greenhouse: (Number(value(text, "DefaultStasisComponentOctreeFlags") ?? 0) & 0x80000) !== 0,
+    lift: 0,
+    boxed: false,
+    mounted: value(text, "bRequiresPlacingOnWall") === "true" || value(text, "bTakeAnythingAsGround") === "true",
   });
   if (known < 0) rows.push(await itemRow(item));
 }
@@ -365,6 +368,91 @@ for (const [stem, kind, half] of [
   stations[stations.length - 1].half = half;
 }
 
+// The Tek tier shares the other tiers' grid boxes.
+for (const [stem, kind, half] of [
+  ["Floor_Tek", role.foundation, [150, 150, 40]], ["Wall_Tek", role.wall, [18, 150, 125]],
+  ["Ceiling_Tek", role.ceiling, [150, 150, 15]], ["Doorframe_Tek", role.doorframe, [18, 150, 125]],
+  ["Door_Tek", role.door, [14, 75, 105]], ["WindowWall_Tek", role.windowWall, [18, 150, 125]],
+  ["Window_Tek", role.window, [14, 75, 50]], ["TekRoof_SM", role.ceiling, [150, 150, 15]],
+  ["TekWall_Sloped_Left_SM", role.wall, [18, 150, 125]], ["TekWall_Sloped_Right_SM", role.wall, [18, 150, 125]],
+] as [string, number, number[]][]) {
+  await addStation(`TekTier/${stem}`, kind);
+  stations[stations.length - 1].half = half;
+}
+
+const vector = (s: string) => ["X", "Y", "Z"].map((k) => Number(s.match(new RegExp(`${k}=(-?[0-9.e+-]+)`))?.[1] ?? 0));
+/** A piece's simple-collision box about its actor origin: the `StructureMesh` component over its mesh's cooked `AggGeom`. */
+async function meshBox(path: string): Promise<{ half: number[]; lift: number }> {
+  const own: Record<string, string | undefined> = {};
+  for (const block of (await dump(path)).split(/^(?=\[)/m))
+    if (/^\[\d+\] StructureMesh : /.test(block))
+      for (const key of ["StaticMesh", "RelativeLocation", "RelativeRotation", "RelativeScale3D"]) own[key] ??= value(block, key);
+  const mesh = objectPath(own.StaticMesh);
+  if (!mesh) throw new Error(`${path} cooks no StructureMesh`);
+  const text = await dump(mesh);
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  const include = (mid: number[], half: number[]) => {
+    for (let i = 0; i < 3; i++) {
+      low[i] = Math.min(low[i], mid[i] - half[i]);
+      high[i] = Math.max(high[i], mid[i] + half[i]);
+    }
+  };
+  for (const m of text.matchAll(/Center=Vector\(([^)]*)\), Orientation=Quat\(([^)]*)\), X=([0-9.e+-]+), Y=([0-9.e+-]+), Z=([0-9.e+-]+)/g)) {
+    const [x, y, z] = vector(m[2]);
+    const w = Number(m[2].match(/W=(-?[0-9.e+-]+)/)?.[1] ?? 1);
+    const turn = [
+      [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ];
+    const size = [m[3], m[4], m[5]].map(Number);
+    include(vector(m[1]), turn.map((row) => row.reduce((sum, r, j) => sum + (Math.abs(r) * size[j]) / 2, 0)));
+  }
+  for (const m of text.matchAll(/ElemBox ?= ?Box\(Min=Vector\(([^)]*)\), Max=Vector\(([^)]*)\)[^\n]*(?:\n[^\n]*?Transform ?= ?Transform\(([^\n]*))?/g)) {
+    const [min, max] = [vector(m[1]), vector(m[2])];
+    const scale = m[3]?.match(/Scale3D=Vector\(([^)]*)\)/);
+    const move = m[3]?.match(/Translation=Vector\(([^)]*)\)/);
+    const s = scale ? vector(scale[1]) : [1, 1, 1];
+    const t = move ? vector(move[1]) : [0, 0, 0];
+    include(min.map((v, i) => ((v + max[i]) / 2) * s[i] + t[i]), min.map((v, i) => (Math.abs(max[i] - v) / 2) * Math.abs(s[i])));
+  }
+  if (!Number.isFinite(low[0])) throw new Error(`${mesh} cooks no box or convex collision`);
+  const scale = own.RelativeScale3D ? vector(own.RelativeScale3D) : [1, 1, 1];
+  const yaw = (Number(own.RelativeRotation?.match(/Yaw=(-?[0-9.e+-]+)/)?.[1] ?? 0) * Math.PI) / 180;
+  const half = low.map((v, i) => ((high[i] - v) / 2) * Math.abs(scale[i]));
+  const [c, s] = [Math.abs(Math.cos(yaw)), Math.abs(Math.sin(yaw))];
+  return {
+    half: [c * half[0] + s * half[1], s * half[0] + c * half[1], half[2]],
+    lift: ((low[2] + high[2]) / 2) * scale[2] + (own.RelativeLocation ? vector(own.RelativeLocation)[2] : 0),
+  };
+}
+
+// Every other building piece, each boxed by its own cooked collision.
+const pieces: [string, number][] = [
+  ...["Pillar_Wood_SM_New", "Ramp_Wood_SM_New", "LadderBP", "Ladder_Rope", "GateFrame_Wood_SM", "FenceFoundation_Wood_SM", "Railing_Wood"]
+    .map((p): [string, number] => [`Wooden/${p}`, role.fixture]),
+  ["Wooden/Gate_SM", role.door], ["Wooden/Ceiling_Doorway_Wood_SM_New", role.hatchframe], ["Wooden/Ceiling_Door_Wood_SM_New", role.door],
+  ...["Stone_Pillar/Pillar_Stone", "Stone_GateFrame/GateFrame_Stone", "Stone_GateFrame/GateFrame_Stone_Large", "FenceFoundation_Stone", "Railing_Stone"]
+    .map((p): [string, number] => [`Stone/${p}`, role.fixture]),
+  ["Stone/Stone_GateDoor/Gate_Stone", role.door], ["Stone/Stone_GateDoor/Gate_Stone_Large", role.door],
+  ["Stone/Stone_CeilingDoorway/Ceiling_Doorway_Stone", role.hatchframe], ["Stone/Stone_CeilingDoor/Ceiling_Door_Stone_SM", role.door],
+  ...["Pillar_Metal", "Ramp_Metal", "Ladder_Metal", "GateFrame_Metal", "GateFrame_Large_Metal", "FenceFoundation_Metal", "Railing_Metal", "Beam_Metal"]
+    .map((p): [string, number] => [`Metal/${p}`, role.fixture]),
+  ["Metal/Gate_Metal", role.door], ["Metal/Gate_Large_Metal", role.door],
+  ["Metal/Ceiling_Doorway_Metal", role.hatchframe], ["Metal/Ceiling_Door_Metal", role.door],
+  ...["Pillar_Tek", "Ramp_Tek", "Ladder_Tek", "GateFrame_Tek", "GateFrame_Large_Tek", "FenceFoundation_Tek", "Railing_Tek", "Beam_Tek"]
+    .map((p): [string, number] => [`TekTier/${p}`, role.fixture]),
+  ["TekTier/Gate_Tek", role.door], ["TekTier/Gate_Large_Tek", role.door],
+  ["TekTier/Ceiling_Doorway_Tek", role.hatchframe], ["TekTier/Ceiling_Door_Tek", role.door],
+  ...["Small_Wood", "Large_Wood", "Wall_Wood", "Small_Metal", "Large_Metal", "Wall_Metal"].map((p): [string, number] => [`Sign_${p}`, role.fixture]),
+  ["StandingTorch", role.craft], ["WallTorch", role.craft],
+];
+for (const [stem, kind] of pieces) {
+  await addStation(stem, kind);
+  Object.assign(stations[stations.length - 1], await meshBox(`/Game/PrimalEarth/Structures/${stem}`), { boxed: true });
+}
+
 const firstStation = 28; // after STRUCT_SLEEPING_BAG
 const f32 = (n: number) => `${n.toFixed(2)}f32`;
 const out = `/// @generated by gen-gear.ts from the cooked armor, firearm and ammunition Blueprints; do not edit.
@@ -476,11 +564,16 @@ pub struct CookedStation {
     pub half_z: f32
     /// Counts toward a crop plot's greenhouse bonus.
     pub greenhouse: bool
+    /// Box middle above the actor origin, when \`boxed\`: the half extents and this are the mesh's own.
+    pub lift: f32
+    pub boxed: bool
+    /// Placed against a wall, where the client traced it.
+    pub mounted: bool
 }
 
 /// @derived ShooterGame/Content PrimalEarth/Structures class defaults Health, PlacementEncroachmentBoxExtent, ConsumesPrimalItem
 pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
-${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return .Some(CookedStation { item_kind: ${first + s.item}u16, role: ${s.role}u8, class_name: "${s.className}", blueprint_path: "${s.path}", inventory_component: "${s.component}", health: ${f32(s.health)}, half_x: ${f32(s.half[0])}, half_y: ${f32(s.half[1])}, half_z: ${f32(s.half[2])}, greenhouse: ${s.greenhouse} }) }`).join("\n")}
+${stations.map((s, i) => `    if struct_kind == ${firstStation + i}u16 { return .Some(CookedStation { item_kind: ${first + s.item}u16, role: ${s.role}u8, class_name: "${s.className}", blueprint_path: "${s.path}", inventory_component: "${s.component}", health: ${f32(s.health)}, half_x: ${f32(s.half[0])}, half_y: ${f32(s.half[1])}, half_z: ${f32(s.half[2])}, greenhouse: ${s.greenhouse}, lift: ${f32(s.lift)}, boxed: ${s.boxed}, mounted: ${s.mounted} }) }`).join("\n")}
     .None
 }
 `;
