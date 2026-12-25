@@ -69,6 +69,14 @@ fn send_slice9_pc_rpc(
     }
 }
 
+/// @derived ShooterGame/Content PrimalItem_WeaponEmptyCryopod durability in a Cryofridge
+priv fn tek_pod_charge(sw: StructureWorld, at: u64, pod: ItemNetId) -> f32 {
+    match sw.structures[at].inventory {
+        .Some(sinv) => if sinv.find_by_id(pod) is .Some(sl) { sinv.items[sl].durability } else { 0.0f32 }
+        .None => 0.0f32
+    }
+}
+
 /// @derived AShooterPlayerController::ServerRequestPlaceStructure_Implementation
 priv fn place_e2e_tek_structure(
     mut srv: ArkServer,
@@ -254,19 +262,13 @@ pub fn run_slice9_tek_multimap_e2e(
         && srv.gameplay.is_dead[1] != 0u8
 
     // Verify Cryofridge paused+recharged its Cryopod while Alice's pocket Cryopod decayed!
-    let _ = step_tek_power_and_structures(mut srv.structures, mut srv.actors, mut srv.gameplay, mut srv.inventories, srv.collision, srv.multipliers, 3600.0f32)
-    let fridge_dur = match srv.structures.structures[fridge_idx].inventory {
-        .Some(sinv) => match sinv.find_by_id(fridge_pod_id) {
-            .Some(sl) => sinv.items[sl].durability
-            .None => 0.0f32
-        }
-        .None => 0.0f32
-    }
-    let pocket_dur = match srv.inventories[pai].find_by_id(pocket_pod_id) {
-        .Some(sl) => srv.inventories[pai].items[sl].durability
-        .None => 100.0f32
-    }
-    let cryofridge_pause_vs_decay_ok = fridge_dur >= 80.0f32 && pocket_dur < 100.0f32
+    let fridge_before = tek_pod_charge(srv.structures, fridge_idx, fridge_pod_id)
+    let pocket_before = if srv.inventories[pai].find_by_id(pocket_pod_id) is .Some(sl) { srv.inventories[pai].items[sl].durability } else { 0.0f32 }
+    srv.cryo.next_drain = 0.0
+    srv.step_cryo()
+    let fridge_dur = tek_pod_charge(srv.structures, fridge_idx, fridge_pod_id)
+    let pocket_dur = if srv.inventories[pai].find_by_id(pocket_pod_id) is .Some(sl) { srv.inventories[pai].items[sl].durability } else { 0.0f32 }
+    let cryofridge_pause_vs_decay_ok = fridge_dur == fridge_before + 1.0f32 && pocket_dur == pocket_before - 1.0f32
 
     // Teleport Alice + tamed dino #0 from Pad A to Pad B ("VolcanoOutpost") via UDP `ServerProcessNetExecCommand`!
     send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Teleport { src_pad_guid: pad_a_guid, dst_pad_guid: pad_b_guid }), mut pm, cache)?

@@ -316,7 +316,7 @@ pub fn ArkServer.saddle_dino(mut srv: ArkServer, di: u64, item_id: ItemNetId) ne
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse ride entry
 pub fn ArkServer.mount_dino(mut srv: ArkServer, rider: u64, di: u64) -> bool needs { std.sys.Fs } {
     srv.prepare_ride(di)
-    request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }
+    !srv.cryo_sick(di) && request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }
 }
 
 /// A mount carrying more than its weight stat does not move.

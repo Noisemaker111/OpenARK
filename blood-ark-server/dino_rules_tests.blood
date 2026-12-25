@@ -102,3 +102,93 @@ priv fn step_until_bites(mut srv: ArkServer, bites: u32) -> bool {
     }
     false
 }
+
+test "over UDP a survivor freezes a tame in a cryopod, throws it out and gets the same creature back" {
+    provide { std.sys.Host } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd = std.sys.bind_udp(any) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd)
+    let _ = try {
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    let gport = std.sys.Net.local_port(gfd) catch { std.sys.IoError { .. } => { assert false; return } }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+    let srv = ArkServer.new("OpenARK Cryo UDP", "TheIsland", gport, spawn_dino_herd(1u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let (conn, pm, ccache, _, _, _) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "Freezer", "76561198000999999", false,
+    ) catch { std.sys.IoError { .. } => { assert false; return } }
+    let .Some(ai) = srv.peers[0].player_actor_idx else { assert false; return }
+
+    // A tamed Dodo at arm's length, dead ahead.
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    srv.peers[0].view_pitch = 0.0f32
+    srv.actors.px[0] = srv.actors.px[ai] + 130.0f32 * std.f32.cos(yaw)
+    srv.actors.py[0] = srv.actors.py[ai] + 130.0f32 * std.f32.sin(yaw)
+    srv.actors.pz[0] = srv.actors.pz[ai] + 40.0f32
+    srv.gameplay.is_tamed[0] = 1u8
+    srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[ai]
+    srv.gameplay.dino_id1[0] = 4242u32
+    srv.metadata[0].tamed_name = "Pip"
+    let (pod_item, _, _) = srv.inventories[ai].add_item(ITEM_CRYOPOD, 1u32, -1i32)
+    let _ = srv.inventories[ai].equip_item(pod_item)
+    let .Some(slot) = srv.inventories[ai].find_by_id(pod_item) else { assert false; return }
+    assert srv.inventories[ai].items[slot].durability == CRYOPOD_MAX_DURABILITY
+
+    assert srv.handle_cryopod_rpc(0u64, ai, "ServerStartFire", Vec.new<RepPropValue>())
+    assert srv.cryo.charging.len() == 1u64
+    for _ in 0..30 {
+        srv.tick_count += 8u64
+        srv.step_cryo()
+    }
+    assert srv.actors.mode[0] == MODE_NONE
+    let pod = srv.inventories[ai].items[slot].pod
+    assert pod != 0u32 && srv.cryo.held.len() == 1u64
+    assert srv.cryo.held[0].label.starts_with("Pip - Lvl ") && srv.cryo.held[0].label.ends_with("(Dodo)")
+
+    // What a stock client is sent reads back with the pod's `Dino` strings.
+    srv.peers[0].blood_compat = false
+    let args = srv.encode_client_add_item_for_peer(0u64, srv.peers[0].inv_comp_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+    let w = BitWriter.new()
+    let out_pm = PackageMapClient.new()
+    out_pm.use_stock_item_net_info = true
+    let _ = try { write_prop_value(mut w, .Struct { kind: .ItemNetInfo }, args[1].clone(), mut out_pm, srv.guid_cache)?; true } catch { NetError { .. } => false }
+    let .Some(r) = (try { Option<BitReader>.Some(BitReader.new(w.buf.len(), w.num_bits)?) } catch { NetError { .. } => .None }) else { assert false; return }
+    let .Some(info) = (try { Option<StockItemNetInfo>.Some(StockItemNetInfo.read_from(mut r, w.buf.view_of(), out_pm, srv.item_guids.sends_stats(ITEM_CRYOPOD), -1.0f32)?) } catch { NetError { .. } => .None }) else { assert false; return }
+    assert info.pod is .Some(shown) && shown.strings.len() == 7u64 && shown.strings[1] == srv.cryo.held[0].label && shown.floats.len() == 26u64 && shown.class == srv.cryo.held[0].class_guid
+
+    // A save carries the creature on the item.
+    let text = srv.pod_text_of(pod)
+    let again = srv.adopt_pod(text)
+    assert again != 0u32 && again != pod && srv.cryo.held[1].record.tamed_name == "Pip" && srv.cryo.held[1].record.dino_id1 == 4242u32
+
+    let eye = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
+    let ahead = Vec3.new(std.f32.cos(yaw), std.f32.sin(yaw), 0.0f32)
+    let before = srv.actors.len()
+    assert srv.handle_cryopod_rpc(0u64, ai, "ServerFireProjectile", [RepPropValue.Vector { v: eye }, .Vector { v: ahead }].to_vec())
+    assert srv.cryo.thrown.len() == 1u64
+    for _ in 0..40 { srv.step_ranged(FIXED_DT_30HZ) }
+    assert srv.actors.len() == before + 1u64
+    assert srv.metadata[before].tamed_name == "Pip" && srv.gameplay.dino_id1[before] == 4242u32 && srv.actors.mode[before] != MODE_NONE
+    assert srv.inventories[ai].items[slot].pod == 0u32 && srv.cryo_cooldown(ai) > 299.0
+
+    // A pod that runs dry loses what it held.
+    srv.inventories[ai].items[slot].pod = again
+    srv.inventories[ai].items[slot].durability = 1.0f32
+    srv.cryo.next_drain = 0.0
+    srv.step_cryo()
+    assert srv.inventories[ai].items[slot].pod == 0u32
+    let _ = conn.flush_net()
+    let _ = pm
+    let _ = ccache
+    }
+}

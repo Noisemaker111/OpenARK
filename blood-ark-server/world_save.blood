@@ -421,6 +421,7 @@ fn upsert_item_save_object(
             ws_set_bool(mut save, mut idx, oi, "bIsBlueprint", 0i32, it.is_blueprint)
             ws_set_item_roll(mut save, mut idx, oi, it.roll)
             ws_set_u32(mut save, mut idx, oi, "BloodItemEgg", 0i32, it.egg)
+            ws_set_u32(mut save, mut idx, oi, "BloodItemPod", 0i32, it.pod)
             ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
@@ -461,6 +462,7 @@ fn upsert_item_save_object(
     ws_set_bool(mut save, mut idx, new_idx, "bIsBlueprint", 0i32, it.is_blueprint)
     ws_set_item_roll(mut save, mut idx, new_idx, it.roll)
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemEgg", 0i32, it.egg)
+    ws_set_u32(mut save, mut idx, new_idx, "BloodItemPod", 0i32, it.pod)
     ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
@@ -1184,6 +1186,7 @@ fn hydrate_inventory_from_save_object(
             dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
             roll: ws_read_item_roll(save, item_obj),
             egg: (ws_read_u64(save, item_obj, "BloodItemEgg", 0i32) ?? 0u64).to_u32(),
+            pod: (ws_read_u64(save, item_obj, "BloodItemPod", 0i32) ?? 0u64).to_u32(),
         })
         if eq {
             inv.equipped_item_id = .Some(iid)
@@ -1432,4 +1435,51 @@ pub fn hydrate_full_world_from_save(
         eggs_loaded: 0u64,
         items_loaded,
     }
+}
+
+/// Writes each filled cryopod's creature on its item object, once every inventory is in the save.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+pub fn stamp_cryo_pods(mut save: ArkSave, mut idx: SavePatchIndex, pods: Vec<(u32, str)>) {
+    if pods.is_empty() { return }
+    for oi in 0..save.objects.len() {
+        if save.objects[oi].is_item == 0i32 { continue }
+        let pod = (ws_read_u64(save, save.objects[oi], "BloodItemPod", 0i32) ?? 0u64).to_u32()
+        if pod == 0u32 { continue }
+        for k in 0..pods.len() {
+            if pods[k].0 == pod { ws_set_str(mut save, mut idx, oi, "BloodCryoPod", 0i32, pods[k].1.clone()) }
+        }
+    }
+}
+
+/// Takes the creatures a loaded save's cryopods hold in under this run's pod ids.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData loaded with its item
+pub fn ArkServer.load_cryo_pods(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    let moved: Vec<(u32, u32)> = []
+    for oi in 0..save.objects.len() {
+        if save.objects[oi].is_item == 0i32 { continue }
+        let old = (ws_read_u64(save, save.objects[oi], "BloodItemPod", 0i32) ?? 0u64).to_u32()
+        if old == 0u32 { continue }
+        let text = ws_read_str(save, save.objects[oi], "BloodCryoPod", 0i32) ?? ""
+        moved.push((old, srv.adopt_pod(text)))
+    }
+    if moved.is_empty() { return }
+    for ai in 0..srv.inventories.len() {
+        for ki in 0..srv.inventories[ai].items.len() { srv.inventories[ai].items[ki].pod = renumbered(moved, srv.inventories[ai].items[ki].pod) }
+    }
+    for i in 0..srv.structures.structures.len() {
+        let inv_opt = std.mem.take(mut srv.structures.structures[i].inventory)
+        if inv_opt is .Some(inv) {
+            for ki in 0..inv.items.len() { inv.items[ki].pod = renumbered(moved, inv.items[ki].pod) }
+            srv.structures.structures[i].inventory = .Some(move inv)
+        }
+    }
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData loaded with its item
+priv fn renumbered(moved: Vec<(u32, u32)>, pod: u32) -> u32 {
+    if pod == 0u32 { return 0u32 }
+    for k in 0..moved.len() {
+        if moved[k].0 == pod { return moved[k].1 }
+    }
+    0u32
 }

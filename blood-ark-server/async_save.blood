@@ -74,6 +74,8 @@ pub struct WorldSnapshot {
     pub eggs: Vec<FertilizedEggActor>
     pub profiles: Vec<PendingProfileWrite>
     pub tribes: Vec<PendingTribeWrite>
+    /// Frozen creatures by pod id, as their items carry them.
+    pub pods: Vec<(u32, str)>
 }
 
 /// Commands sent from the 30 Hz tick loop to the background checkpoint worker thread.
@@ -423,6 +425,7 @@ pub fn capture_world_snapshot(
         depleted_nodes: srv.foliage.depleted_nodes(),
         crates: move crates,
         eggs: move eggs,
+        pods: srv.pod_texts(),
         profiles: move profiles,
         tribes: move tribes,
     }
@@ -613,6 +616,7 @@ pub fn run_async_save_worker_loop(
                         mut crates,
                         mut eggs,
                     )
+                    stamp_cryo_pods(mut base_save, mut patch_idx, snap.pods)
 
                     // Record newly assigned object indices both locally and in the main-thread patch
                     for i in 0..n_act {

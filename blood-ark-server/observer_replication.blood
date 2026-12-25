@@ -65,6 +65,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
 priv fn ArkServer.want_worn_buffs(mut srv: ArkServer, pi: u64, viewer: u64, mut out: Vec<Wanted>) {
     let pawn = srv.peers[pi].char_guid
     if viewer >= srv.inventories.len() || viewer >= srv.gameplay.len() || srv.gameplay.is_dead[viewer] != 0u8 || !pawn.is_valid() { return }
+    if srv.cryo_cooldown(viewer) > 0.0 { srv.want_buff(pi, viewer, "/Game/Extinction/CoreBlueprints/Buffs/Buff_CryoCooldown", "CryoCooldown", mut out) }
     for g in 0..srv.environment.worn_buffs.len() {
         let kind = srv.environment.worn_buffs[g].0
         let worn = for i in 0..srv.inventories[viewer].items.len() {

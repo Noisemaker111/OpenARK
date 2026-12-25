@@ -14,7 +14,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 10u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 11u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -84,9 +84,9 @@ pub struct TransferredItem {
     pub slot_index: i32
     pub durability: f32
     pub equipped: bool
-    pub cryo_species_id: u16
-    pub cryo_level: i32
-    pub cryo_name: str
+    /// A filled cryopod's creature (version 11), and the id it has on this map.
+    pub pod: str
+    pub pod_id: u32
     /// Wall-clock UTC second the next unit spoils (stock `ClusterSpoilingTimeUTC`); 0 never spoils.
     pub spoil_utc: f64
     /// The item's `LastSpoilingTime` period.
@@ -227,9 +227,7 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         b.push_u32_le(it.slot_index.to_u32())
         push_f32(mut b, it.durability)
         b.push_byte((if it.equipped { 1u8 } else { 0u8 }) | (if it.is_blueprint { 2u8 } else { 0u8 }))
-        b.push_u16_le(it.cryo_species_id)
-        b.push_u32_le(it.cryo_level.to_u32())
-        push_len_str(mut b, it.cryo_name)
+        push_len_str(mut b, it.pod)
         b.push_u64_le(it.spoil_utc.to_bits())
         b.push_u64_le(it.spoil_period.to_bits())
         b.push_u16_le(it.clip.rounds)
@@ -302,9 +300,15 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let slot_index = read_u32_at(raw, mut pos)?.to_i32()
         let durability = read_f32_at(raw, mut pos)?
         let flags = read_u8_at(raw, mut pos)?
-        let cryo_species_id = read_u16_at(raw, mut pos)?
-        let cryo_level = read_u32_at(raw, mut pos)?.to_i32()
-        let cryo_name = read_len_str_at(raw, mut pos)?
+        // Versions before 11 wrote a species, level and name that no pod was ever filled with.
+        let pod = if std.bytes.load_u16_le(raw, 4u64) >= 11u16 {
+            read_len_str_at(raw, mut pos)?
+        } else {
+            let _ = read_u16_at(raw, mut pos)?
+            let _ = read_u32_at(raw, mut pos)?
+            let _ = read_len_str_at(raw, mut pos)?
+            ""
+        }
         let spoil_utc = std.f64.from_bits(read_u64_at(raw, mut pos)?)
         let spoil_period = std.f64.from_bits(read_u64_at(raw, mut pos)?)
         // Version 2 archives were written before weapons held rounds.
@@ -342,9 +346,8 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
             durability,
             equipped: (flags & 1u8) != 0u8,
             is_blueprint: (flags & 2u8) != 0u8,
-            cryo_species_id,
-            cryo_level,
-            cryo_name: move cryo_name,
+            pod: move pod,
+            pod_id: 0u32,
             spoil_utc,
             spoil_period,
         })
@@ -824,9 +827,7 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory, eggs: Vec<FertilizedE
             slot_index: it.slot_index,
             durability: it.durability,
             equipped: it.equipped,
-            cryo_species_id: if it.kind == ITEM_CRYOPOD { SPECIES_REX } else { SPECIES_PLAYER },
-            cryo_level: if it.kind == ITEM_CRYOPOD { 150i32 } else { 0i32 },
-            cryo_name: if it.kind == ITEM_CRYOPOD { "CryoPoddedDino" } else { "" },
+            pod: "", pod_id: it.pod,
             spoil_utc: if it.last_spoil > 0.0 { utc_now + (it.next_spoil - world_now) } else { 0.0 },
             spoil_period: it.last_spoil,
             clip: it.clip,
@@ -853,7 +854,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
                 id: it.id, kind: it.kind, quantity: it.quantity, slot_index: it.slot_index,
                 durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint, clip: it.clip,
                 is_engram: it.is_engram, allow_removal: it.allow_removal,
-                next_spoil: it.next_spoil, last_spoil: it.last_spoil, skin: it.skin, accessory: it.accessory, dyes: it.dyes, roll: it.roll, egg: it.egg,
+                next_spoil: it.next_spoil, last_spoil: it.last_spoil, skin: it.skin, accessory: it.accessory, dyes: it.dyes, roll: it.roll, egg: it.egg, pod: it.pod,
             })
         }
     }
@@ -973,6 +974,7 @@ pub fn insert_transferred_item(mut inv: ActorInventory, ti: TransferredItem, wor
     inv.items[slot].dyes = ti.dyes
     inv.items[slot].roll = ti.roll
     if ti.egg is .Some(e) { inv.items[slot].egg = e.egg_id }
+    inv.items[slot].pod = ti.pod_id
     if ti.spoil_period > 0.0 {
         let left = ti.spoil_utc - utc_now
         inv.items[slot].next_spoil = world_now + (if left < ti.spoil_period { left } else { ti.spoil_period })
@@ -1036,7 +1038,7 @@ priv fn encode_ark_items(entries: Vec<ArkItem>) -> Vec<u8> {
 pub fn transferred_copy(t: TransferredItem) -> TransferredItem {
     TransferredItem {
         kind: t.kind, quantity: t.quantity, slot_index: t.slot_index, durability: t.durability, equipped: t.equipped,
-        cryo_species_id: t.cryo_species_id, cryo_level: t.cryo_level, cryo_name: t.cryo_name.clone(),
+        pod: t.pod.clone(), pod_id: t.pod_id,
         spoil_utc: t.spoil_utc, spoil_period: t.spoil_period, clip: t.clip, is_blueprint: t.is_blueprint, skin: t.skin, accessory: t.accessory, dyes: t.dyes, roll: t.roll, egg: copy_egg(t.egg),
     }
 }

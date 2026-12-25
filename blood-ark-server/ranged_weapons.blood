@@ -517,6 +517,7 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
         srv.toggle_accessory(pi, ai)
         return true
     }
+    if srv.handle_cryopod_rpc(pi, ai, name, rpc.args) { return true }
     if srv.held_slot(ai).is_none() { return false }
     if srv.handle_fuel_weapon_rpc(pi, ai, srv.held_kind(ai), name) { return true }
     if name == "ServerStartReload" {
@@ -692,6 +693,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
                 srv.explode(shot.owner, shot.profile, at)
             }
             let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
+            srv.cryo_landed(shot.guid, shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32)))
             continue
         }
         srv.ranged.projectiles[i] = LiveProjectile {
@@ -751,6 +753,7 @@ priv fn bounce_off(shot: LiveProjectile, delta: Vec3, t: f32, normal: Vec3, fall
 pub fn ArkServer.held_weapon_cache(srv: ArkServer, pi: u64) -> ClassNetCache {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return ranged_weapon_net_cache(ITEM_NONE) }
     if srv.holds_detonator(ai) { return placer_weapon_net_cache() }
+    if srv.held_cryopod(ai).is_some() { return weapon_family_net_cache(2u8) }
     if srv.holds_gps(ai) {
         let gps = ranged_weapon_net_cache(ITEM_NONE)
         add_gps_rpcs(mut gps)

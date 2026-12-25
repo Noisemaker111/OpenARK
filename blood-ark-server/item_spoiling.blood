@@ -226,7 +226,7 @@ pub fn ActorInventory.merge_stack(
     let best: Option<u64> = .None
     for i in 0..inv.items.len() {
         let it = inv.items[i]
-        if i == to || it.kind != kind || it.is_engram || it.is_blueprint || it.egg != 0u32 { continue }
+        if i == to || it.kind != kind || it.is_engram || it.is_blueprint || it.egg != 0u32 || it.pod != 0u32 { continue }
         if source is .Some(wanted) {
             if it.id != wanted { continue }
         }

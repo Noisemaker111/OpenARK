@@ -44,11 +44,6 @@ pub const TURRET_TARGET_WILD_ONLY: u8 = 3u8
 
 pub const TEK_TELEPORTER_PAD_RADIUS_CM: f32 = 1200.0f32
 
-/// Cryopod unpowered decay rate: 100% over 30 days (2,592,000 s) -> ~0.00003858/sec.
-/// Recharging inside a powered Cryofridge restores charge gently back to 100%.
-pub const CRYOPOD_DECAY_PCT_PER_SEC: f32 = 100.0f32 / 2_592_000.0f32
-pub const CRYOPOD_RECHARGE_PCT_PER_SEC: f32 = 100.0f32 / 86_400.0f32
-
 /// Wireless power radius in UE4 cm for a Tek Generator radius level (`1..=10`).
 @budget(max_heap_allocs: 0)
 pub fn tek_generator_radius_cm(radius_level: u8) -> f32 {
@@ -95,8 +90,6 @@ pub struct TekTickCounters {
     pub powered_consumers: u32
     pub turret_shots_fired: u32
     pub turret_kills: u32
-    pub cryopods_paused: u32
-    pub cryopods_decayed: u32
 }
 
 pub fn TekTickCounters.zero() -> TekTickCounters {
@@ -106,8 +99,6 @@ pub fn TekTickCounters.zero() -> TekTickCounters {
         powered_consumers: 0u32,
         turret_shots_fired: 0u32,
         turret_kills: 0u32,
-        cryopods_paused: 0u32,
-        cryopods_decayed: 0u32,
     }
 }
 
@@ -572,46 +563,6 @@ pub fn step_tek_power_and_structures(
             cnt.turret_shots_fired += 1u32
             if hit.killed {
                 cnt.turret_kills += 1u32
-            }
-        }
-    }
-
-    // Pass 5: Cryofridge Cryopod timer pause/recharge vs unpowered Cryopod decay
-    let decay_delta = CRYOPOD_DECAY_PCT_PER_SEC * dt
-    let recharge_delta = CRYOPOD_RECHARGE_PCT_PER_SEC * dt
-    for i in 0..s_len {
-        if sw.structures[i].destroyed {
-            continue
-        }
-        let is_powered_fridge = sw.structures[i].kind == STRUCT_CRYOFRIDGE && sw.structures[i].tek_powered
-        let inv_opt = std.mem.take(mut sw.structures[i].inventory)
-        if inv_opt is .Some(sinv) {
-            for ki in 0..sinv.items.len() {
-                if sinv.items[ki].kind == ITEM_CRYOPOD {
-                    if is_powered_fridge {
-                        // Cryofridge powered -> timer PAUSED (and recharges gently toward 100%)
-                        let cur = sinv.items[ki].durability
-                        if cur < 100.0f32 {
-                            let next = cur + recharge_delta
-                            sinv.items[ki].durability = if next > 100.0f32 { 100.0f32 } else { next }
-                        }
-                        cnt.cryopods_paused += 1u32
-                    } else {
-                        let next = sinv.items[ki].durability - decay_delta
-                        sinv.items[ki].durability = if next > 0.0f32 { next } else { 0.0f32 }
-                        cnt.cryopods_decayed += 1u32
-                    }
-                }
-            }
-            sw.structures[i].inventory = .Some(move sinv)
-        }
-    }
-    for ai in 0..inventories.len() {
-        for ki in 0..inventories[ai].items.len() {
-            if inventories[ai].items[ki].kind == ITEM_CRYOPOD {
-                let next = inventories[ai].items[ki].durability - decay_delta
-                inventories[ai].items[ki].durability = if next > 0.0f32 { next } else { 0.0f32 }
-                cnt.cryopods_decayed += 1u32
             }
         }
     }

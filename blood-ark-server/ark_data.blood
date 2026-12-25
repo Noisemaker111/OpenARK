@@ -123,7 +123,7 @@ fn ArkServer.store_on_ark(mut srv: ArkServer, account: u64, it: InventoryItem, t
     let utc = ark_utc_secs()
     let item = TransferredItem {
         kind: it.kind, quantity: take, slot_index: -1i32, durability: it.durability, equipped: false,
-        cryo_species_id: SPECIES_PLAYER, cryo_level: 0i32, cryo_name: "",
+        pod: srv.pod_text_of(it.pod), pod_id: 0u32,
         spoil_utc: if it.last_spoil > 0.0 { utc + (it.next_spoil - world_now) } else { 0.0 },
         spoil_period: it.last_spoil, clip: it.clip, is_blueprint: it.is_blueprint, skin: it.skin, accessory: it.accessory, dyes: it.dyes, roll: it.roll,
         egg: srv.egg_record(it.egg),
@@ -206,11 +206,7 @@ fn ArkServer.drop_not_uploadable(mut srv: ArkServer, pi: u64, ai: u64) needs { s
 /// @derived ShooterGameServer.pdb UPrimalLocalProfile::AddArkTributeDino FARKTributeDinoListing, UPrimalCharacterStatusComponent::GetStatusValueString, APrimalCharacter::GetDescriptiveName " - Lvl "
 fn ArkServer.dino_listing(mut srv: ArkServer, rec: DinoTransferRecord) -> RepPropValue needs { std.sys.Fs } {
     let package = srv.dino_registry.package_of(rec.class_name.clone()) ?? ""
-    let roots = srv.dino_registry.roots.clone()
-    let species = match read_cooked_class_value(roots, package.clone(), "DescriptiveName") {
-        .Some(.Str { v }) => "$v"
-        _ => rec.class_name.clone()
-    }
+    let species = srv.species_name(rec.class_name.clone())
     let name = if rec.tamed_name.is_empty() { species.clone() } else { rec.tamed_name.clone() }
     let level = rec.base_level + rec.extra_level.to_u32().to_i32()
     // Names and display forms are PrimalGameData `StatusValueDefinitions`; only what travels is listed.

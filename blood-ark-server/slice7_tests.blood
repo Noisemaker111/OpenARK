@@ -214,8 +214,8 @@ test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection
     let cfg_other = ClusterConfig.new(tmp.path(), "WrongCluster", "srv_c")
 
     let items = Vec.new<TransferredItem>()
-    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, cryo_species_id: 0u16, cryo_level: 0i32, cryo_name: "", spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: .None })
-    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, cryo_species_id: SPECIES_REX, cryo_level: 224i32, cryo_name: "AlphaRex", spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: .None })
+    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, pod: "", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: .None })
+    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, pod: "0a0b", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: .None })
     let engs = Vec.new<u16>()
     engs.push(ITEM_REX_SADDLE)
     engs.push(ITEM_CRYOPOD)
@@ -243,7 +243,7 @@ test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection
     // 1. Tamper detection on binary codec
     let enc = encode_survivor_transfer(surv)
     let dec = decode_survivor_transfer(enc.view_of()) catch { ClusterError { .. } => { assert false; return } }
-    assert dec.player_name == "ClusterAce" && dec.items.len() == 2u64 && dec.items[1].cryo_species_id == SPECIES_REX
+    assert dec.player_name == "ClusterAce" && dec.items.len() == 2u64 && dec.items[1].pod == "0a0b"
     let bad = enc.clone()
     bad[bad.len() - 1u64] = bad[bad.len() - 1u64] ^ 0xFFu8
     let corrupt_ok = try {

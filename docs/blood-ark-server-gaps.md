@@ -152,6 +152,17 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    terminal. When every survivor is dead the tames are sent back (stock's arena reset was not read).
    No stock client has opened a terminal.
 
+8. **Cryopods** (`cryopod.blood`, from the cooked pod item, weapon and projectile): holding the
+   trigger on your own tame for 5 s freezes it (saddle goes in, the rest drops in a bag), firing a
+   filled pod throws it and lets the creature out where it lands, with its name, level, stats,
+   imprint and mating cooldown. 30 days of charge, refilled in a powered Cryofridge; an empty pod
+   loses the creature. Deploying gives the 300 s Cryo Cooldown, and on PvP a redeploy inside it
+   sickens the creature. Filled pods are saved with the world and cross the cluster.
+   Missing: the room-to-fit and tame-limit checks, attached explosives, sickness lowering damage
+   (the creature only stands still and cannot be mounted), colour names in the pod's data, the pod
+   list on the ARK data screen (shows empty), the ice box and Tek bed charge rates, and a check
+   against a stock client.
+
 ## Reported from live stock-client runs, not reproduced here
 
 - Two craft requests intermittently produced nothing (also seen with a campfire). One cause found in

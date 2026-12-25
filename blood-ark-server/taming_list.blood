@@ -22,16 +22,24 @@ priv fn taming_share(part: f32, whole: f32) -> f32 {
     if whole > 0.0f32 { part / whole } else { 0.0f32 }
 }
 
+/// The species' cooked `DescriptiveName`, or its class where the Blueprint names none.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetDescriptiveName; ShooterGame/Content *_Character_BP DescriptiveName
+pub fn ArkServer.species_name(mut srv: ArkServer, class_name: str) -> str needs { std.sys.Fs } {
+    let package = srv.dino_registry.package_of(class_name.clone()) ?? ""
+    let roots = srv.dino_registry.roots.clone()
+    match read_cooked_class_value(roots, package, "DescriptiveName") {
+        .Some(.Str { v }) => v.to_string_lossy()
+        _ => class_name.clone()
+    }
+}
+
 /// One row, in `FTamingDinoInfo` order. The species icon entry is not looked up and goes empty.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestTamingInfoList_Implementation (0x00e5ad50) affinity and effectiveness shares, TameEffectivenessLvlModifier
 fn ArkServer.taming_row(mut srv: ArkServer, i: u64) -> RepPropValue needs { std.sys.Fs } {
     let class_name = srv.metadata[i].class_name.clone()
     let package = srv.dino_registry.package_of(class_name.clone()) ?? ""
     let roots = srv.dino_registry.roots.clone()
-    let species = match read_cooked_class_value(roots, package.clone(), "DescriptiveName") {
-        .Some(.Str { v }) => "$v"
-        _ => class_name.clone()
-    }
+    let species = srv.species_name(class_name.clone())
     let name = if srv.metadata[i].tamed_name.is_empty() { species.clone() } else { srv.metadata[i].tamed_name.clone() }
     let level = srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_u32().to_i32()
     let eff = srv.gameplay.taming_effectiveness[i]

@@ -53,7 +53,7 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         speed_mult: srv.gameplay.speed_mult[ai],
         fortitude: srv.gameplay.fortitude[ai],
         unlocked_engrams: srv.inventories[ai].unlocked_engrams.clone(),
-        items: snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_events.eggs, srv.world_time_secs(), utc_now_secs()),
+        items: srv.pack_pods(snapshot_inventory_for_cluster(srv.inventories[ai], srv.world_events.eggs, srv.world_time_secs(), utc_now_secs())),
     }
     let out_path = cluster_upload_survivor(srv.cluster_cfg, rec) catch {
         ClusterError { detail } => return .Err(detail)
@@ -154,11 +154,55 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
     }
     let id1 = srv.gameplay.dino_id1[dino_idx]
     let id2 = srv.gameplay.dino_id2[dino_idx]
+    let rec = srv.dino_record(dino_idx, steam_id, utc_now_secs())
+    let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
+        ClusterError { detail } => return .Err(detail)
+    }
+    // Despawn uploaded dino locally so zero dupe exists!
+    srv.despawn_creature(dino_idx)
+    srv.total_cluster_uploads += 1u64
+    .Ok((id1, id2))
+}
+
+/// Atomically claims an uploaded dino from the shared cluster directory and spawns it grounded
+/// next to peer `pi` with full stats, wild stat points, saddle & inventory restored!
+pub fn ArkServer.download_dino_from_cluster(
+    mut srv: ArkServer,
+    pi: u64,
+    owner_steam_id: u64,
+    dino_id1: u32,
+    dino_id2: u32,
+) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
+    if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
+        return .None
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    let seq = srv.cluster_claim_seq
+    srv.cluster_claim_seq += 1u64
+    let outcome = cluster_claim_dino(srv.cluster_cfg, owner_steam_id, dino_id1, dino_id2, seq)
+    let .Claimed { record } = outcome else { return .None }
+
+    let sx = srv.actors.px[ai] + 180.0f32
+    let sy = srv.actors.py[ai]
+    let gz = srv.collision.ground_z_at(sx, sy, srv.actors.pz[ai] + 300.0f32, srv.actors.floor_z[ai])
+    // The class name is the identity; loaded species ids differ between servers.
+    let .Some(species_id) = srv.ensure_dino_species(record.class_name.clone()) else { return .None }
+    let cargo = srv.adopt_eggs(record.items)
+    let new_idx = srv.spawn_dino_record(ai, record, species_id, cargo, Vec3.new(sx, sy, gz), owner_steam_id, utc_now_secs())
+    srv.total_cluster_downloads += 1u64
+    .Some(new_idx)
+}
+
+/// A tame as it travels: in a cluster archive or a cryopod.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoData FARKTributeDino
+pub fn ArkServer.dino_record(mut srv: ArkServer, dino_idx: u64, steam_id: u64, utc: f64) -> DinoTransferRecord {
+    let id1 = srv.gameplay.dino_id1[dino_idx]
+    let id2 = srv.gameplay.dino_id2[dino_idx]
     let cls = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].class_name.clone() } else { "Dodo_Character_BP_C" }
     let tname = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].tamed_name.clone() } else { "" }
     let tamer = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].tamer_string.clone() } else { "" }
     let tribe = if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].tribe_name.clone() } else { "" }
-    let rec = DinoTransferRecord {
+    DinoTransferRecord {
         cluster_id: srv.cluster_cfg.cluster_id.clone(),
         source_server: srv.a2s_state.server_name.clone(),
         owner_steam_id: steam_id,
@@ -195,12 +239,13 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         mating_enabled: srv.gameplay.mating_enabled[dino_idx],
         colors: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].colors } else { 0u64 },
         family: if dino_idx < srv.metadata.len() { srv.metadata[dino_idx].family.duplicate() } else { Family.none() },
-        items: snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_events.eggs, srv.world_time_secs(), utc_now_secs()),
+        items: srv.pack_pods(snapshot_inventory_for_cluster(srv.inventories[dino_idx], srv.world_events.eggs, srv.world_time_secs(), utc)),
     }
-    let _ = cluster_upload_dino(srv.cluster_cfg, rec) catch {
-        ClusterError { detail } => return .Err(detail)
-    }
-    // Despawn uploaded dino locally so zero dupe exists!
+}
+
+/// Takes a creature that was uploaded or frozen out of the world.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUploadCurrentCharacterAndItems_Implementation, AActor::Destroy
+pub fn ArkServer.despawn_creature(mut srv: ArkServer, dino_idx: u64) {
     srv.gameplay.is_dead[dino_idx] = 1u8
     srv.gameplay.ai_state[dino_idx] = AI_STATE_DEAD
     srv.gameplay.saddle_item_kind[dino_idx] = ITEM_NONE
@@ -208,34 +253,13 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
     srv.actors.mode[dino_idx] = MODE_NONE
     srv.retire_eggs_of(dino_idx)
     srv.inventories[dino_idx].items.clear()
-    srv.total_cluster_uploads += 1u64
-    .Ok((id1, id2))
 }
 
-/// Atomically claims an uploaded dino from the shared cluster directory and spawns it grounded
-/// next to peer `pi` with full stats, wild stat points, saddle & inventory restored!
-pub fn ArkServer.download_dino_from_cluster(
-    mut srv: ArkServer,
-    pi: u64,
-    owner_steam_id: u64,
-    dino_id1: u32,
-    dino_id2: u32,
-) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
-    if !srv.cluster_cfg.is_enabled() || pi >= srv.peers.len() {
-        return .None
-    }
-    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
-    let seq = srv.cluster_claim_seq
-    srv.cluster_claim_seq += 1u64
-    let outcome = cluster_claim_dino(srv.cluster_cfg, owner_steam_id, dino_id1, dino_id2, seq)
-    let .Claimed { record } = outcome else { return .None }
-
-    // The class name is the identity; loaded species ids differ between servers.
-    let .Some(species_id) = srv.ensure_dino_species(record.class_name.clone()) else { return .None }
+/// Puts a traveled tame at `at` for survivor `ai`, with its stats, inventory and saddle.
+/// @derived ShooterGameServer.pdb FARKTributeDino::SpawnDino
+pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTransferRecord, species_id: u16, cargo: Vec<TransferredItem>, at: Vec3, owner_steam_id: u64, utc: f64) -> u64 {
     let st = srv.species_stats.get_stats(species_id)
-    let sx = srv.actors.px[ai] + 180.0f32
-    let sy = srv.actors.py[ai]
-    let gz = srv.collision.ground_z_at(sx, sy, srv.actors.pz[ai] + 300.0f32, srv.actors.floor_z[ai])
+    let (sx, sy, gz) = (at.x, at.y, at.z)
     let new_idx = srv.actors.len()
     let aid = new_idx.to_u32() + 1u32
     let (is_flyer, is_aquatic) = srv.species_stats.locomotion(species_id)
@@ -296,8 +320,7 @@ pub fn ArkServer.download_dino_from_cluster(
     let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ClusterDino_$aid")
     let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
     let dinv = ActorInventory.new(new_idx, dig, record.max_weight)
-    let cargo = srv.adopt_eggs(record.items)
-    restore_inventory_from_cluster(mut dinv, cargo, srv.world_time_secs(), utc_now_secs())
+    restore_inventory_from_cluster(mut dinv, cargo, srv.world_time_secs(), utc)
     if record.saddle_item_kind != ITEM_NONE {
         for ki in 0..dinv.items.len() {
             if dinv.items[ki].kind == record.saddle_item_kind && dinv.items[ki].equipped {
@@ -320,6 +343,5 @@ pub fn ArkServer.download_dino_from_cluster(
         family: record.family.duplicate(),
         care: Care.none(),
     })
-    srv.total_cluster_downloads += 1u64
-    .Some(new_idx)
+    new_idx
 }

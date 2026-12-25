@@ -1,0 +1,515 @@
+/// Cryopods: freezing a tame into the pod, throwing it back out, cooldown, sickness and the pod's
+/// own decay. Ported from the cooked `WeapEmptyCryopod`, `ProjCryopod` and
+/// `PrimalItem_WeaponEmptyCryopod` Blueprints.
+namespace blood_ark_server
+
+/// @derived ShooterGame/Content PrimalItem_WeaponEmptyCryopod ItemStatInfos[2].InitialValueConstant
+pub const CRYOPOD_MAX_DURABILITY: f32 = 2592000.0f32
+/// @derived ShooterGame/Content WeapEmptyCryopod Capture trace length, sphere radius and height
+priv const CAPTURE_REACH: f32 = 200.0f32
+priv const CAPTURE_RADIUS: f32 = 25.0f32
+priv const CAPTURE_LIFT: f32 = 50.0f32
+/// @derived ShooterGame/Content WeapEmptyCryopod StartIngestion delay, Ingest timer and total
+priv const INGEST_DELAY: f64 = 0.4
+priv const INGEST_TICK: f64 = 0.25
+priv const CAPTURE_SECS: f64 = 5.0
+/// @derived ShooterGame/Content Buff_CryoCooldown TimeLeft, Buff_SummoningSickness DeactivateAfterTime
+pub const CRYO_COOLDOWN_SECS: f64 = 300.0
+priv const CRYO_SICKNESS_SECS: f64 = 300.0
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientServerNotificationSingle
+priv const FIELD_CLIENT_NOTIFICATION_SINGLE: u32 = 203u32
+
+/// A tame held by a pod: what a cluster upload carries, plus what it carries over a freeze.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData "Dino"
+pub struct CryoCreature {
+    pub id: u32
+    pub record: DinoTransferRecord
+    pub care: Care
+    pub captured_at: f64
+    pub mating_ready: f64
+    /// What the client's pod shows, resolved when the creature goes in.
+    pub label: str
+    pub class_guid: NetworkGuid
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CapturingDino, StartedCapturing
+pub struct CryoCharge {
+    pub pi: u64
+    pub ai: u64
+    pub item: ItemNetId
+    pub target: u64
+    pub started: f64
+    pub next_check: f64
+    /// The target's cooked species name and class reference, read when the trigger was pulled.
+    pub species: str
+    pub class_guid: NetworkGuid
+}
+
+/// @derived ShooterGame/Content ProjCryopod
+@derive(Copy)
+pub struct ThrownPod {
+    pub guid: NetworkGuid
+    pub pi: u64
+    pub ai: u64
+    pub item: ItemNetId
+    pub species: u16
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod, Buff_CryoCooldown, Buff_SummoningSickness
+pub struct CryoWorld {
+    pub held: Vec<CryoCreature>
+    pub next_id: u32
+    pub charging: Vec<CryoCharge>
+    pub thrown: Vec<ThrownPod>
+    /// `(survivor actor, world seconds it ends)`.
+    pub cooling: Vec<(u64, f64)>
+    /// `(creature actor, world seconds it ends, where it is held)`.
+    pub sick: Vec<(u64, f64, Vec3)>
+    pub next_drain: f64
+}
+
+/// @derived ShooterGame/Content PrimalItem_WeaponEmptyCryopod: nothing frozen at boot
+pub fn CryoWorld.new() -> CryoWorld {
+    CryoWorld {
+        held: Vec.new<CryoCreature>(), next_id: 1u32, charging: Vec.new<CryoCharge>(), thrown: Vec.new<ThrownPod>(),
+        cooling: Vec.new<(u64, f64)>(), sick: Vec.new<(u64, f64, Vec3)>(), next_drain: 0.0,
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientServerNotificationSingle parameters
+pub fn add_cryopod_rpcs(mut c: ClassNetCache) {
+    let params = [
+        RpcParamDef { name: "MessageText", ty: .Str }, RpcParamDef { name: "MessageColor", ty: .Struct { kind: .LinearColor } },
+        RpcParamDef { name: "DisplayScale", ty: .Float }, RpcParamDef { name: "DisplayTime", ty: .Float },
+        RpcParamDef { name: "MessageIcon", ty: .Object }, RpcParamDef { name: "SoundToPlay", ty: .Object },
+        RpcParamDef { name: "MessageTypeID", ty: .Int32 },
+    ].to_vec()
+    c.add_rpc(FIELD_CLIENT_NOTIFICATION_SINGLE, "ClientServerNotificationSingle", 0x0102_0CC0u32, move params)
+}
+
+/// The pod's `ReportSuccess` / "Cannot Deploy" pop-up, in the Blueprint's colors and timings.
+/// @derived ShooterGame/Content WeapEmptyCryopod ClientServerNotificationSingle(text, color, 1.0, 3.0)
+priv fn ArkServer.cryo_notify(mut srv: ArkServer, pi: u64, text: str, red: f32, green: f32, blue: f32) {
+    let color: RepPropValue = .Struct { fields: [RepPropValue.Float { v: red }, .Float { v: green }, .Float { v: blue }, .Float { v: 1.0f32 }].to_vec() }
+    let none = RepPropValue.Object { v: NetworkGuid.invalid() }
+    let _ = srv.send_pc_rpc(pi, "ClientServerNotificationSingle", [RepPropValue.Str { v: text.clone() }, color, .Float { v: 1.0f32 }, .Float { v: 3.0f32 }, none.clone(), none, .Int32 { v: 0i32 }].to_vec())
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod: the pod's own creature
+priv fn ArkServer.pod_index(srv: ArkServer, pod: u32) -> Option<u64> {
+    for k in 0..srv.cryo.held.len() {
+        if srv.cryo.held[k].id == pod { return .Some(k) }
+    }
+    .None
+}
+
+/// The cryopod the survivor has out.
+/// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedPrimalItem
+pub fn ArkServer.held_cryopod(srv: ArkServer, ai: u64) -> Option<u64> {
+    if ai >= srv.inventories.len() { return .None }
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return .None }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return .None }
+    if srv.inventories[ai].items[slot].kind != ITEM_CRYOPOD { return .None }
+    .Some(slot)
+}
+
+/// One weapon RPC of a survivor holding a cryopod: the trigger freezes with an empty pod, and the
+/// client throws a filled one. False leaves the call to other weapons.
+/// @derived ShooterGame/Content WeapEmptyCryopod BPTryFireWeapon
+pub fn ArkServer.handle_cryopod_rpc(mut srv: ArkServer, pi: u64, ai: u64, name: str, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
+    let .Some(slot) = srv.held_cryopod(ai) else { return false }
+    let pod = srv.inventories[ai].items[slot].pod
+    if name == "ServerStartFire" {
+        if pod == 0u32 { srv.start_capture(pi, ai, srv.inventories[ai].items[slot].id) }
+        return true
+    }
+    if name == "ServerFireProjectile" || name == "ServerFireProjectileEx" {
+        if pod != 0u32 { srv.throw_pod(pi, ai, srv.inventories[ai].items[slot].id, args) }
+        return true
+    }
+    name == "ServerStopFire" || name == "ServerStartAltFire" || name == "ServerStopAltFire"
+}
+
+/// What the capture trace meets first: 200 along the view from 50 above the survivor.
+/// @derived ShooterGame/Content WeapEmptyCryopod Capture SphereTraceSingle
+priv fn ArkServer.capture_trace(srv: ArkServer, pi: u64, ai: u64) -> Option<u64> {
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let pitch = srv.peers[pi].view_pitch * (std.f32.PI / 180.0f32)
+    let cp = std.f32.cos(pitch)
+    let start = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + CAPTURE_LIFT)
+    let delta = Vec3.new(cp * std.f32.cos(yaw), cp * std.f32.sin(yaw), std.f32.sin(pitch)).scale(CAPTURE_REACH)
+    let best: Option<u64> = .None
+    let best_t = 2.0f32
+    for j in 0..srv.actors.len() {
+        if j == ai || j >= srv.gameplay.len() || srv.actors.mode[j] == MODE_NONE { continue }
+        let (center, shape) = srv.body_of(j)
+        if melee_capsule_contact(start, delta, center, shape, CAPTURE_RADIUS) is .Some(t) {
+            if t < best_t { best_t = t; best = .Some(j) }
+        }
+    }
+    best
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CanCapture, ShooterGameServer.pdb APrimalDinoCharacter::CanCryo
+pub fn ArkServer.can_cryo(srv: ArkServer, ai: u64, j: u64) -> bool {
+    j < srv.gameplay.len() && j < srv.inventories.len() && j < srv.metadata.len()
+        && srv.actors.kind[j] != KIND_PLAYER && srv.actors.mode[j] != MODE_NONE
+        && srv.gameplay.is_tamed[j] != 0u8 && srv.gameplay.is_dead[j] == 0u8
+        && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai]
+        && srv.gameplay.rider_actor_idx[j] < 0i32 && srv.gameplay.unconscious[ai] == 0u8
+        && !is_boss_species(srv.gameplay.species_id[j]) && !srv.cryo_sick(j)
+}
+
+/// @derived ShooterGame/Content Buff_SummoningSickness bImmobilizeTarget, bPreventDinoRiding
+pub fn ArkServer.cryo_sick(srv: ArkServer, di: u64) -> bool {
+    for k in 0..srv.cryo.sick.len() {
+        if srv.cryo.sick[k].0 == di { return true }
+    }
+    false
+}
+
+/// Seconds left of the survivor's Cryo Cooldown.
+/// @derived ShooterGame/Content Buff_CryoCooldown TimeLeft
+pub fn ArkServer.cryo_cooldown(srv: ArkServer, ai: u64) -> f64 {
+    let now = srv.world_time_secs()
+    for k in 0..srv.cryo.cooling.len() {
+        if srv.cryo.cooling[k].0 == ai && srv.cryo.cooling[k].1 > now { return srv.cryo.cooling[k].1 - now }
+    }
+    0.0
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod StartIngestion
+priv fn ArkServer.start_capture(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetId) needs { std.sys.Fs } {
+    for k in 0..srv.cryo.charging.len() {
+        if srv.cryo.charging[k].ai == ai { return }
+    }
+    let .Some(target) = srv.capture_trace(pi, ai) else { return }
+    if !srv.can_cryo(ai, target) { return }
+    let now = srv.world_time_secs()
+    let (species, class_guid) = srv.cooked_creature(srv.metadata[target].class_name.clone())
+    srv.cryo.charging.push(CryoCharge { pi, ai, item, target, started: now, next_check: now + INGEST_DELAY, species: move species, class_guid })
+}
+
+/// The creature's species name and class reference, the two things a pod needs cooked files for.
+/// @derived ShooterGame/Content WeapEmptyCryopod GetDinoData DinoClass, DescriptiveName
+priv fn ArkServer.cooked_creature(mut srv: ArkServer, class_name: str) -> (str, NetworkGuid) needs { std.sys.Fs } {
+    let package = srv.dino_registry.package_of(class_name.clone()) ?? ""
+    let species = srv.species_name(class_name.clone())
+    let (_, class_guid, _) = srv.guid_cache.register_class_and_archetype(package, class_name.clone(), Guid.zero())
+    (move species, class_guid)
+}
+
+/// Files `record` under a new pod id, with the name the client is shown.
+/// @derived ShooterGame/Content WeapEmptyCryopod AddItemCustomData, ShooterGameServer.pdb APrimalDinoCharacter::GetDinoDescriptiveName " - Lvl "
+pub fn ArkServer.hold_creature(mut srv: ArkServer, move record: DinoTransferRecord, move care: Care, captured_at: f64, mating_ready: f64, species: str, class_guid: NetworkGuid) -> u32 {
+    let id = srv.cryo.next_id
+    srv.cryo.next_id = id + 1u32
+    let name = if record.tamed_name.is_empty() { species.clone() } else { record.tamed_name.clone() }
+    let level = record.base_level + record.extra_level.to_u32().to_i32()
+    srv.cryo.held.push(CryoCreature { id, record: move record, care: move care, captured_at, mating_ready, label: "$name - Lvl $level ($species)", class_guid })
+    id
+}
+
+/// The end of a capture: the creature goes into the pod, its saddle with it, and the rest of what it
+/// carried stays behind in a bag.
+/// @derived ShooterGame/Content WeapEmptyCryopod Ingest, ReportSuccess, BPDropInventoryDeposit
+priv fn ArkServer.finish_capture(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetId, target: u64, species: str, class_guid: NetworkGuid) {
+    let .Some(slot) = srv.inventories[ai].find_by_id(item) else { return }
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let saddle_id = ItemNetId { item_id1: srv.gameplay.saddle_item_id1[target], item_id2: srv.gameplay.saddle_item_id2[target] }
+    let record = srv.dino_record(target, steam_id, srv.world_time_secs())
+    let carried = ActorInventory.new(target, NetworkGuid.invalid(), srv.gameplay.max_weight[target])
+    let kept = Vec.new<TransferredItem>()
+    for k in 0..srv.inventories[target].items.len() {
+        let it = srv.inventories[target].items[k]
+        if it.id == saddle_id && srv.gameplay.saddle_item_kind[target] != ITEM_NONE { continue }
+        carried.items.push(it)
+    }
+    let saddle = ActorInventory.new(target, NetworkGuid.invalid(), srv.gameplay.max_weight[target])
+    for k in 0..srv.inventories[target].items.len() {
+        let it = srv.inventories[target].items[k]
+        if it.id == saddle_id && srv.gameplay.saddle_item_kind[target] != ITEM_NONE { saddle.items.push(it) }
+    }
+    record.items = snapshot_inventory_for_cluster(saddle, srv.world_events.eggs, srv.world_time_secs(), srv.world_time_secs())
+    let at = Vec3.new(srv.actors.px[target], srv.actors.py[target], srv.actors.pz[target])
+    let owner_name = srv.peers[pi].handshake.player_name.clone()
+    let tribe = srv.gameplay.targeting_team[ai]
+    let _ = srv.structures.spawn_death_bag(at, srv.collision, steam_id, tribe, owner_name.clone(), mut carried, mut srv.guid_cache)
+    let care = if target < srv.metadata.len() { srv.metadata[target].care.duplicate() } else { Care.none() }
+    let mating_ready = srv.gameplay.next_allowed_mating_time[target].to_f64()
+    let pod = srv.hold_creature(move record, move care, srv.world_time_secs(), mating_ready, species, class_guid)
+    let label: str = for k in 0..srv.cryo.held.len() { if srv.cryo.held[k].id == pod { break srv.cryo.held[k].label.clone() } } else { "" }
+    srv.despawn_creature(target)
+    srv.inventories[ai].items[slot].pod = pod
+    srv.resend_item(pi, ai, slot)
+    srv.cryo_notify(pi, "You froze $label", 0.0f32, 1.0f32, 0.0f32)
+    srv.add_tribe_log(tribe, "$owner_name froze $label")
+}
+
+/// A filled pod leaves the hand as the cooked grenade; the item stays until the creature is out.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectile_Implementation
+priv fn ArkServer.throw_pod(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetId, args: Vec<RepPropValue>) needs { std.sys.Fs } {
+    if args.len() < 2u64 { return }
+    let .Vector { v: origin } = args[0] else { return }
+    let .Vector { v: dir } = args[1] else { return }
+    let len = std.f32.sqrt(dir.len_sq())
+    if !(len > 0.0f32) { return }
+    for k in 0..srv.cryo.thrown.len() {
+        if srv.cryo.thrown[k].item == item { return }
+    }
+    let .Some(slot) = srv.inventories[ai].find_by_id(item) else { return }
+    let .Some(h) = srv.pod_index(srv.inventories[ai].items[slot].pod) else { return }
+    let class_name = srv.cryo.held[h].record.class_name.clone()
+    let .Some(species) = srv.ensure_dino_species(class_name) else {
+        srv.cryo_notify(pi, "Cannot Deploy: unknown creature", 1.0f32, 0.0f32, 0.022914f32)
+        return
+    }
+    let .Some(p) = srv.ranged_profile(ITEM_CRYOPOD, ITEM_NONE) else { return }
+    let s = srv.ranged.profiles[p].stats
+    let eye = srv.eye_of(ai)
+    let from = if origin.sub(eye).len_sq() <= s.origin_error * s.origin_error { origin } else { eye }
+    let package = srv.ranged.profiles[p].projectile_package.clone()
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.ranged.launched += 1u64
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
+    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(s.speed_max / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
+    srv.cryo.thrown.push(ThrownPod { guid, pi, ai, item, species })
+}
+
+/// The thrown pod's life is over: let the creature out where it lies.
+/// @derived ShooterGame/Content ProjCryopod bExplodeOnLifeTimeEnd, TryDeploy, CanDeploy
+pub fn ArkServer.cryo_landed(mut srv: ArkServer, guid: NetworkGuid, pos: Vec3) {
+    let found: Option<u64> = for k in 0..srv.cryo.thrown.len() { if srv.cryo.thrown[k].guid == guid { break .Some(k) } } else { .None }
+    let .Some(t) = found else { return }
+    let thrown = try { srv.cryo.thrown.swap_remove(t)? } catch { std.NotFound { .. } => return }
+    let (pi, ai) = (thrown.pi, thrown.ai)
+    if pi >= srv.peers.len() || srv.peers[pi].player_actor_idx != .Some(ai) { return }
+    let .Some(slot) = srv.inventories[ai].find_by_id(thrown.item) else { return }
+    let pod = srv.inventories[ai].items[slot].pod
+    let .Some(h) = srv.pod_index(pod) else { return }
+    let (_, aquatic) = srv.species_stats.locomotion(thrown.species)
+    let under = if srv.collision.water_z_at(pos.x, pos.y, pos.z) is .Some(w) { pos.z < w } else { false }
+    if aquatic && !under {
+        srv.cryo_notify(pi, "Cannot Deploy:  Not Underwater", 1.0f32, 0.0f32, 0.022914f32)
+        return
+    }
+    // A pod never leaves this map with timed cargo, so world time stands in for the wall clock.
+    let now = srv.world_time_secs()
+    let held = try { srv.cryo.held.swap_remove(h)? } catch { std.NotFound { .. } => return }
+    let at = if aquatic { pos } else { Vec3.new(pos.x, pos.y, srv.collision.ground_z_at(pos.x, pos.y, pos.z + 300.0f32, pos.z)) }
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let cargo = std.mem.take(mut held.record.items)
+    let di = srv.spawn_dino_record(ai, held.record, thrown.species, cargo, at, steam_id, now)
+    srv.metadata[di].care = held.care.duplicate()
+    srv.gameplay.next_allowed_mating_time[di] = held.mating_ready.to_f32()
+    srv.inventories[ai].items[slot].pod = 0u32
+    srv.resend_item(pi, ai, slot)
+    // Redeploying within the cooldown sickens the creature on PvP (PvE needs bEnableCryoSicknessPVE).
+    if srv.cryo_cooldown(ai) > 0.0 && !srv.a2s_state.is_pve { srv.cryo.sick.push((di, now + CRYO_SICKNESS_SECS, at)) }
+    let k = 0u64
+    while k < srv.cryo.cooling.len() {
+        if srv.cryo.cooling[k].0 == ai { let _ = srv.cryo.cooling.swap_remove(k) catch { std.NotFound { .. } => break }; continue }
+        k += 1u64
+    }
+    srv.cryo.cooling.push((ai, now + CRYO_COOLDOWN_SECS))
+}
+
+/// Charges, sickness and, once a second, the pods' decay or recharge.
+/// @derived ShooterGame/Content WeapEmptyCryopod Ingest; PrimalItem_WeaponEmptyCryopod AutoDurabilityDecreaseInterval, BPItemBroken
+pub fn ArkServer.step_cryo(mut srv: ArkServer) {
+    let now = srv.world_time_secs()
+    let i = 0u64
+    while i < srv.cryo.charging.len() {
+        if now < srv.cryo.charging[i].next_check { i += 1u64; continue }
+        let c = try { srv.cryo.charging.swap_remove(i)? } catch { std.NotFound { .. } => break }
+        let holding = c.pi < srv.peers.len() && srv.peers[c.pi].player_actor_idx == .Some(c.ai)
+            && srv.held_cryopod(c.ai) is .Some(slot) && srv.inventories[c.ai].items[slot].id == c.item
+        let good = holding && srv.can_cryo(c.ai, c.target) && srv.capture_trace(c.pi, c.ai) == .Some(c.target)
+        let done = good && now - c.started > CAPTURE_SECS
+        if done { srv.finish_capture(c.pi, c.ai, c.item, c.target, c.species, c.class_guid) }
+        if !good || done { continue }
+        c.next_check = now + INGEST_TICK
+        srv.cryo.charging.push(move c)
+    }
+    let k = 0u64
+    while k < srv.cryo.sick.len() {
+        let (di, until, at) = srv.cryo.sick[k]
+        if now >= until || di >= srv.actors.len() || srv.gameplay.is_dead[di] != 0u8 {
+            let _ = srv.cryo.sick.swap_remove(k) catch { std.NotFound { .. } => break }
+            continue
+        }
+        srv.actors.px[di] = at.x
+        srv.actors.py[di] = at.y
+        srv.actors.vx[di] = 0.0f32
+        srv.actors.vy[di] = 0.0f32
+        k += 1u64
+    }
+    if now < srv.cryo.next_drain { return }
+    srv.cryo.next_drain = now + 1.0
+    srv.drain_cryopods()
+}
+
+/// A pod loses a second of charge a second and gains one in a powered Cryofridge; at none, what it
+/// held is gone.
+/// @derived ShooterGame/Content PrimalItem_WeaponEmptyCryopod BPGetCustomAutoDecreaseDurabilityPerInterval, BPItemBroken
+priv fn ArkServer.drain_cryopods(mut srv: ArkServer) {
+    for ai in 0..srv.inventories.len() {
+        for ki in 0..srv.inventories[ai].items.len() {
+            if srv.inventories[ai].items[ki].kind != ITEM_CRYOPOD || srv.inventories[ai].items[ki].is_engram { continue }
+            let left = std.f32.max(srv.inventories[ai].items[ki].durability - 1.0f32, 0.0f32)
+            srv.inventories[ai].items[ki].durability = left
+            let broke = left <= 0.0f32 && srv.inventories[ai].items[ki].pod != 0u32
+            if broke { srv.inventories[ai].items[ki].pod = 0u32 }
+            let owner: Option<u64> = for p in 0..srv.peers.len() { if srv.peers[p].player_actor_idx == .Some(ai) { break .Some(p) } } else { .None }
+            let .Some(pi) = owner else { continue }
+            if broke { srv.resend_item(pi, ai, ki); continue }
+            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, srv.inventories[ai].items[ki].id.to_prop_value(), .Float { v: left }].to_vec())
+        }
+    }
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].destroyed { continue }
+        let fridge = srv.structures.structures[i].kind == STRUCT_CRYOFRIDGE && srv.structures.structures[i].tek_powered
+        let inv_opt = std.mem.take(mut srv.structures.structures[i].inventory)
+        if inv_opt is .Some(inv) {
+            for ki in 0..inv.items.len() {
+                if inv.items[ki].kind != ITEM_CRYOPOD { continue }
+                let change = if fridge { 1.0f32 } else { -1.0f32 }
+                inv.items[ki].durability = std.f32.min(std.f32.max(inv.items[ki].durability + change, 0.0f32), CRYOPOD_MAX_DURABILITY)
+                if inv.items[ki].durability <= 0.0f32 { inv.items[ki].pod = 0u32 }
+            }
+            srv.structures.structures[i].inventory = .Some(move inv)
+        }
+    }
+}
+
+/// The pod's `Dino` custom data, added to the item record a stock client is sent.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomDataStrings, CustomDataFloats, CustomDataClasses, CustomDataDoubles
+pub fn ArkServer.add_pod_data(srv: ArkServer, move prop: RepPropValue, pod: u32) -> RepPropValue {
+    if pod == 0u32 { return prop }
+    let .Some(h) = srv.pod_index(pod) else { return prop }
+    let .Struct { fields } = prop else { return prop }
+    let r = srv.cryo.held[h].record
+    let gender = if r.is_female != 0u8 { "FEMALE" } else { "MALE" }
+    let colors = Vec.with_capacity<str>(6u64)
+    for byte in 0..6u64 { colors.push("${(r.colors >> (byte * 8u64)) & 255u64}") }
+    let strings = Vec.with_capacity<RepPropValue>(7u64)
+    let buffs = "0"
+    for s in ["${r.class_name}_${r.dino_id1}", srv.cryo.held[h].label.clone(), std.text.join(colors, ","), "", "$gender", "", "$buffs"] {
+        strings.push(.Str { v: s.clone() })
+    }
+    // EPrimalCharacterStatusValue order: current, then max; then female and water pressure.
+    let values: [f32; 26] = [0.0f32; 26]
+    values[0] = r.health; values[1] = r.stamina; values[4] = r.food; values[7] = 0.0f32; values[8] = r.melee_damage_mult; values[9] = 1.0f32
+    values[12] = r.max_health; values[13] = r.max_stamina; values[16] = r.max_food; values[19] = r.max_weight; values[20] = r.melee_damage_mult; values[21] = 1.0f32
+    values[24] = if r.is_female != 0u8 { 1.0f32 } else { 0.0f32 }
+    let floats = Vec.with_capacity<RepPropValue>(26u64)
+    for k in 0..26u64 { floats.push(.Float { v: values[k] }) }
+    let mating = std.f64.max(srv.cryo.held[h].mating_ready - srv.cryo.held[h].captured_at, 0.0)
+    let doubles = [RepPropValue.Double { v: srv.cryo.held[h].captured_at }, .Double { v: 0.0 }, .Double { v: mating }, .Double { v: 0.0 }, .Double { v: 0.0 }].to_vec()
+    let out = fields.clone()
+    out.push(.Array { items: [
+        RepPropValue.Str { v: "Dino" }, .Array { items: move strings }, .Array { items: move floats },
+        .Object { v: srv.cryo.held[h].class_guid }, .Array { items: move doubles },
+    ].to_vec() })
+    .Struct { fields: move out }
+}
+
+// ---- Persistence ----
+
+/// One held creature as a string a save or cluster record carries.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+priv fn pod_text(c: CryoCreature) -> str {
+    let rec = encode_dino_transfer(c.record)
+    let b = std.bytes.Bytes.with_capacity(512u64)
+    b.push_u32_le(rec.len().to_u32())
+    for i in 0..rec.len() { b.push_byte(rec[i]) }
+    b.push_u64_le(c.captured_at.to_bits())
+    b.push_u64_le(c.mating_ready.to_bits())
+    b.push_u32_le(c.care.quality.to_bits())
+    b.push_u64_le(c.care.imprinter_id)
+    push_len_str(mut b, c.care.imprinter)
+    b.push_u64_le(c.care.next_cuddle.to_bits())
+    b.push_byte(c.care.cuddle)
+    b.push_u16_le(c.care.food)
+    let digits = std.bytes.of_str("0123456789abcdef")
+    let out = std.bytes.Bytes.with_capacity(b.len() * 2u64)
+    let raw = b.view_of()
+    for i in 0..raw.len() {
+        out.push_byte(digits[(raw[i] >> 4u8).to_u64()])
+        out.push_byte(digits[(raw[i] & 15u8).to_u64()])
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Puts each filled pod's creature on the stacks about to leave this map.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData uploaded with its item
+pub fn ArkServer.pack_pods(srv: ArkServer, move taken: Vec<TransferredItem>) -> Vec<TransferredItem> {
+    let items = move taken
+    for i in 0..items.len() {
+        if items[i].pod_id != 0u32 { items[i].pod = srv.pod_text_of(items[i].pod_id) }
+    }
+    items
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+pub fn ArkServer.pod_text_of(srv: ArkServer, pod: u32) -> str {
+    for k in 0..srv.cryo.held.len() {
+        if srv.cryo.held[k].id == pod { return pod_text(srv.cryo.held[k]) }
+    }
+    ""
+}
+
+/// `(pod id, text)` of every held creature, for a save.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+pub fn ArkServer.pod_texts(srv: ArkServer) -> Vec<(u32, str)> {
+    let out = Vec.with_capacity<(u32, str)>(srv.cryo.held.len())
+    for k in 0..srv.cryo.held.len() { out.push((srv.cryo.held[k].id, pod_text(srv.cryo.held[k]))) }
+    out
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+priv fn pod_nibble(c: u8) -> u8 {
+    if c <= 57u8 { c - 48u8 } else { c - 87u8 }
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+priv fn hex_bytes(text: str) -> Vec<u8> {
+    let raw = std.bytes.of_str(text)
+    let out = Vec.with_capacity<u8>(raw.len() / 2u64)
+    let i = 0u64
+    while i + 1u64 < raw.len() {
+        out.push((pod_nibble(raw[i]) << 4u8) | pod_nibble(raw[i + 1u64]))
+        i += 2u64
+    }
+    out
+}
+
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData saved with its item
+priv fn parse_pod(raw: [u8]) -> (DinoTransferRecord, Care, f64, f64) fails { ClusterError } {
+    let pos = 0u64
+    let len = read_u32_at(raw, mut pos)?.to_u64()
+    if pos + len > raw.len() { fail ClusterError { detail: "short pod record" } }
+    let record = decode_dino_transfer(raw[pos..pos + len])?
+    pos += len
+    let captured_at = f64.from_bits(read_u64_at(raw, mut pos)?)
+    let mating_ready = f64.from_bits(read_u64_at(raw, mut pos)?)
+    let care = Care.none()
+    care.quality = std.f32.from_bits(read_u32_at(raw, mut pos)?)
+    care.imprinter_id = read_u64_at(raw, mut pos)?
+    care.imprinter = read_len_str_at(raw, mut pos)?
+    care.next_cuddle = f64.from_bits(read_u64_at(raw, mut pos)?)
+    care.cuddle = read_u8_at(raw, mut pos)?
+    care.food = read_u16_at(raw, mut pos)?
+    (move record, move care, captured_at, mating_ready)
+}
+
+/// Takes a saved creature in under a new pod id; 0 when the text is not one.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData loaded with its item
+pub fn ArkServer.adopt_pod(mut srv: ArkServer, text: str) -> u32 needs { std.sys.Fs } {
+    if text.is_empty() { return 0u32 }
+    let raw = hex_bytes(text)
+    let (record, care, captured_at, mating_ready) = parse_pod(raw.view_of()) catch { ClusterError { .. } => return 0u32 }
+    let (species, class_guid) = srv.cooked_creature(record.class_name.clone())
+    srv.hold_creature(move record, move care, captured_at, mating_ready, species, class_guid)
+}

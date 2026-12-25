@@ -238,7 +238,8 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     if base.is_empty() { return none }
     let default_ammo = item_kind_for_package(chain_object(base, "WeaponAmmoItemTemplate"))
     let ammo = if ammo_kind == ITEM_NONE { default_ammo } else { ammo_kind }
-    if ammo == ITEM_NONE { return none }
+    let cryo = weapon_kind == ITEM_CRYOPOD
+    if ammo == ITEM_NONE && !cryo { return none }
     let variant = ammo != default_ammo
     if variant {
         let .Some(other) = ammo_variant(roots, package_of_class_path(item_spec(ammo).blueprint_path), item_package.clone()) else { return none }
@@ -308,6 +309,8 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.origin_error = chain_f32(weapon, "ServerMaxProjectileOriginError", 0i32, 0.0f32)
         s.gravity_scale = read_cooked_subobject_f32(roots, projectile, "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
     }
+    // A thrown cryopod does no damage and has no clip.
+    if cryo { out.stats = s; return out }
     if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) || s.clip_size == 0u16 { return none }
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())

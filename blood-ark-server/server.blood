@@ -133,6 +133,7 @@ pub struct ArkServer {
     pub consumption: Consumption
     pub food_buffs: FoodBuffs
     pub admin: AdminState
+    pub cryo: CryoWorld
     pub laying: Laying
     pub death_loot: DeathLoot
     pub tek_cooked: TekCookedRegistry
@@ -384,6 +385,7 @@ pub fn ArkServer.new(
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
+        cryo: CryoWorld.new(),
         laying: Laying.empty(),
         death_loot: DeathLoot.empty(),
         tek_cooked: TekCookedRegistry.empty(),
@@ -851,6 +853,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_weather(dt)
     srv.step_body_temperature(dt)
     srv.step_ranged(dt)
+    srv.step_cryo()
     srv.step_turrets()
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)

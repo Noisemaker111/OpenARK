@@ -88,6 +88,7 @@ pub fn ArkServer.retire_eggs_of(mut srv: ArkServer, ai: u64) {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddAfterRemovingFromArkTributeInventory (0x00791130)
 pub fn ArkServer.adopted_egg(mut srv: ArkServer, item: TransferredItem) -> TransferredItem needs { std.sys.Fs } {
     let arrived = transferred_copy(item)
+    arrived.pod_id = srv.adopt_pod(item.pod.clone())
     let .Some(genes) = item.egg else { return arrived }
     let egg = clone_egg(genes)
     egg.egg_id = srv.world_events.next_egg_id

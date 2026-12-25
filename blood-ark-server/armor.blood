@@ -91,6 +91,7 @@ pub fn is_bow_item(kind: u16) -> bool {
 /// A new item's durability: cooked for generated gear, 40 for the hand-written tools.
 /// @derived ShooterGame/Content PrimalItemArmor_*, PrimalItem_Weapon* ItemStatInfos[2].InitialValueConstant
 pub fn item_max_durability(kind: u16) -> f32 {
+    if kind == ITEM_CRYOPOD { return CRYOPOD_MAX_DURABILITY }
     if cooked_gear(kind) is .Some(g) { return g.durability }
     if item_uses_stats(kind) { 40.0f32 } else { 0.0f32 }
 }

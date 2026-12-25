@@ -33,6 +33,18 @@ pub struct StockItemNetInfo {
     pub init_player_name: str
     pub next_spoil: f64
     pub last_spoil: f64
+    /// A filled cryopod's `Dino` custom data.
+    pub pod: Option<PodData>
+}
+
+/// What a filled cryopod's `FCustomItemData` named `Dino` holds.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomDataStrings, CustomDataFloats, CustomDataClasses, CustomDataDoubles
+@derive(Eq, Show)
+pub struct PodData {
+    pub strings: Vec<str>
+    pub floats: Vec<f32>
+    pub class: NetworkGuid
+    pub doubles: Vec<f64>
 }
 
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
@@ -57,6 +69,7 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         item_quality_index: 0u8,
         use_item_stats: false,
         item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+        pod: .None,
         has_init_data: false,
         init_gender: "",
         init_sample_id: "",
@@ -224,8 +237,22 @@ pub fn StockItemNetInfo.write_attached(
     // `PrimalItem_StartingNote_C` (`bUseBPDrawItemIcon=1`, `bIgnoreDrawingItemButtonIcon=1`) requires
     // an `InitData` `FCustomItemData` entry (strings=[Gender, NumID, PlayName], floats=[0.0; 9]) so
     // `BPPreInitializeItem` populates `LocalItemIcon` instead of drawing a solid white square.
-    w.write_bit(info.has_init_data) // bHasCustomData
-    if info.has_init_data {
+    w.write_bit(info.has_init_data || info.pod.is_some()) // bHasCustomData
+    if info.pod is .Some(pod) {
+        w.write_u32(1u32)
+        w.write_u64_bits(1u64 | 2u64 | 4u64 | 16u64 | 64u64, 7u64) // Name, Strings, Floats, Classes, Doubles
+        w.write_net_name(.Dynamic { text: "Dino", number: 0i32 })
+        w.write_u32(pod.strings.len().to_u32())
+        for i in 0..pod.strings.len() { w.write_fstring(pod.strings[i]) }
+        w.write_u32(pod.floats.len().to_u32())
+        for i in 0..pod.floats.len() { w.write_f32(pod.floats[i]) }
+        w.write_u32(1u32)
+        pm.write_object_ref(mut w, pod.class, cache)
+        w.write_u32(pod.doubles.len().to_u32())
+        for i in 0..pod.doubles.len() { w.write_u64_bits(pod.doubles[i].to_bits(), 64u64) }
+        w.write_u32(0u32) // CustomItemColors.ArrayNum
+        w.write_int_packed(0u32) // CustomResourceRequirements.ArrayNum
+    } else if info.has_init_data {
         w.write_u32(1u32) // CustomItemDatas.ArrayNum = 1
         w.write_u64_bits(7u64, 7u64) // bits 0=Name, 1=Strings, 2=Floats
         w.write_net_name(.Dynamic { text: "InitData", number: 0i32 })
@@ -324,21 +351,26 @@ pub fn StockItemNetInfo.read_attached(
     let init_gender = ""
     let init_sample_id = ""
     let init_player_name = ""
+    let pod: Option<PodData> = .None
     if r.read_bit(buf)? {
         let ccount = r.read_u32(buf)?.to_u64()
         for _ in 0..ccount {
             let cbits = r.read_u64_bits(buf, 7u64)?
             let is_init = false
+            let is_pod = false
+            let held = PodData { strings: Vec.new<str>(), floats: Vec.new<f32>(), class: NetworkGuid.invalid(), doubles: Vec.new<f64>() }
             if (cbits & 1u64) != 0u64 {
                 let cn = r.read_net_name(buf)?
                 if cn is .Dynamic { text, .. } {
                     is_init = text == "InitData"
+                    is_pod = text == "Dino"
                 }
             }
             if (cbits & 2u64) != 0u64 {
                 let sc = r.read_u32(buf)?.to_u64()
                 for si in 0..sc {
                     let s = r.read_fstring(buf)?
+                    if is_pod { held.strings.push(s.clone()) }
                     if is_init {
                         if si == 0u64 { init_gender = move s }
                         else if si == 1u64 { init_sample_id = move s }
@@ -349,7 +381,10 @@ pub fn StockItemNetInfo.read_attached(
             }
             if (cbits & 4u64) != 0u64 {
                 let fc = r.read_u32(buf)?.to_u64()
-                for _ in 0..fc { let _ = r.read_f32(buf)? }
+                for _ in 0..fc {
+                    let v = r.read_f32(buf)?
+                    if is_pod { held.floats.push(v) }
+                }
             }
             if (cbits & 8u64) != 0u64 {
                 let oc = r.read_u32(buf)?.to_u64()
@@ -357,7 +392,10 @@ pub fn StockItemNetInfo.read_attached(
             }
             if (cbits & 16u64) != 0u64 {
                 let cc = r.read_u32(buf)?.to_u64()
-                for _ in 0..cc { let _ = pm.read_object_ref(mut r, buf)? }
+                for _ in 0..cc {
+                    let class = pm.read_object_ref(mut r, buf)?
+                    if is_pod { held.class = class }
+                }
             }
             if (cbits & 32u64) != 0u64 {
                 let nc = r.read_u32(buf)?.to_u64()
@@ -365,8 +403,12 @@ pub fn StockItemNetInfo.read_attached(
             }
             if (cbits & 64u64) != 0u64 {
                 let dc = r.read_u32(buf)?.to_u64()
-                for _ in 0..dc { let _ = r.read_u64(buf)? }
+                for _ in 0..dc {
+                    let v = r.read_u64(buf)?
+                    if is_pod { held.doubles.push(f64.from_bits(v)) }
+                }
             }
+            if is_pod { pod = .Some(move held) }
         }
         let col_cnt = r.read_u32(buf)?.to_u64()
         for _ in 0..col_cnt { let _ = r.read_u32(buf)? }
@@ -404,6 +446,7 @@ pub fn StockItemNetInfo.read_attached(
         init_player_name: move init_player_name,
         next_spoil,
         last_spoil,
+        pod: move pod,
     }
     (info, skin, custom, dyes)
 }
@@ -439,6 +482,32 @@ pub fn take_item_roll(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll
     }
     let _ = try { rest.remove(at)? } catch { std.NotFound { .. } => RepPropValue.UInt32 { v: 0u32 } }
     (rest, roll)
+}
+
+/// The server's item record may end in a cryopod's `Dino` data, after everything else: returns the
+/// record without it, and the data.
+/// @derived ShooterGame/Content WeapEmptyCryopod CustomItemData "Dino"
+pub fn take_pod_data(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, Option<PodData>) {
+    let rest = fields.clone()
+    let n = fields.len()
+    if n == 0u64 { return (rest, .None) }
+    let .Array { items } = fields[n - 1u64].clone() else { return (rest, .None) }
+    if items.len() != 5u64 { return (rest, .None) }
+    let .Str { v: name } = items[0].clone() else { return (rest, .None) }
+    if name != "Dino" { return (rest, .None) }
+    let pod = PodData { strings: Vec.new<str>(), floats: Vec.new<f32>(), class: NetworkGuid.invalid(), doubles: Vec.new<f64>() }
+    if items[1].clone() is .Array { items: strings } {
+        for i in 0..strings.len() { if strings[i] is .Str { v } { pod.strings.push(v.clone()) } }
+    }
+    if items[2].clone() is .Array { items: floats } {
+        for i in 0..floats.len() { if floats[i] is .Float { v } { pod.floats.push(v) } }
+    }
+    if items[3] is .Object { v } { pod.class = v }
+    if items[4].clone() is .Array { items: doubles } {
+        for i in 0..doubles.len() { if doubles[i] is .Double { v } { pod.doubles.push(v) } }
+    }
+    let _ = try { rest.remove(n - 1u64)? } catch { std.NotFound { .. } => RepPropValue.UInt32 { v: 0u32 } }
+    (rest, .Some(move pod))
 }
 
 /// The struct fields without the quality array, the roll, and the worn attachments.

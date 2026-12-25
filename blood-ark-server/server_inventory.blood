@@ -143,7 +143,7 @@ priv fn ArkServer.replicate_item_changes(
     for i in 0..after.items.len() {
         let it = after.items[i]
         let retimed = if before.find_by_id(it.id) is .Some(old) {
-            let timers = before.items[old].last_spoil != it.last_spoil
+            let timers = before.items[old].last_spoil != it.last_spoil || before.items[old].pod != it.pod
             if !timers && before.items[old].quantity != it.quantity {
                 let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, it.id, it.quantity.to_i32()))
             }
