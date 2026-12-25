@@ -185,8 +185,8 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let eff_skm0 = if clear_ts { 0.07f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
-    let sky_rad = (24.2f32 + tsb * 6.8f32) * hdr_ae
-    let af_mul: Vec<f32> = [0.96f32, 1.00f32, 1.07f32]
+    let sky_rad = (26.5f32 + tsb * 7.5f32) * hdr_ae
+    let af_mul: Vec<f32> = [0.95f32, 1.01f32, 1.22f32]
     let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
     if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
         let af_cb0: Vec<f32> = [1.0f32, 1.0f32, 1.0f32, 1.0f32]
@@ -260,7 +260,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     for c in 0u64..3u64 {
         tm_cb0[104u64 + c] = st_v[c] * st_inv - 1.0f32
         tm_cb0[108u64 + c] = 1.0f32
-        tm_cb0[112u64 + c] = pp_bloom_int
+        tm_cb0[112u64 + c] = pp_bloom_int * 0.14f32
     }
     tm_cb0[0u64] = eff_expo
     tm_cb0[123u64] = env_clamp(pp_vignette, 0.0f32, 1.0f32)
