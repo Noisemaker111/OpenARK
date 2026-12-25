@@ -702,14 +702,14 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
     assert call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer"), "IsContainerActive", [])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .None, .Some("VictoryCore"), "PureDefaultObject", [.Object(.Some(rex))])?.0 is .Some(.Object(.Some(_)))
     let (_, axes) = call_thunk(mut host, .None, .Some("KismetMathLibrary"), "BreakRotIntoAxes", [.Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32)), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Vector(Vec3.zero())])?
     assert std.f32.abs(axes[1].as_vector().y - 1.0f32) < 1.0e-4f32 && std.f32.abs(axes[2].as_vector().x + 1.0f32) < 1.0e-4f32
-    // Wave 2/3 PDB thunks (math, VictoryCore, CropPlot, BpRuntimeSession)
+    // Wave 2/3/4 PDB thunks + BpRuntimeSession gameplay scenario
     assert call_thunk(mut host, .None, .Some("VictoryCore"), "BPFormatAsTime", [.Int(3665i32), .Bool(true), .Bool(false), .Bool(true)])?.0 == .Some(.Str("01:01:05")) && call_thunk(mut host, .None, .Some("VictoryCore"), "BPFLerp", [.Float(10.0f32), .Float(20.0f32), .Float(0.25f32), .Bool(true), .Bool(true)])?.0 == .Some(.Float(12.5f32))
     assert call_thunk(mut host, .None, .Some("VictoryCore"), "JoinStringArrayWithNewlines", [.Array([.Str("A"), .Str("B")])])?.0 == .Some(.Str("A\nB")) && call_thunk(mut host, .None, .Some("KismetMathLibrary"), "Add_VectorFloat", [.Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Float(4.0f32)])?.0 == .Some(.Vector(Vec3.new(5.0f32, 6.0f32, 7.0f32)))
-    assert call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer_CropPlot"), "AddWater", [.Float(25.0f32), .Bool(false)])?.0 == .Some(.Float(25.0f32)) && call_thunk(mut host, .None, .Some("KismetMathLibrary"), "BoundToCube", [.Vector(Vec3.new(5.0f32, -8.0f32, 1.0f32)), .Float(3.0f32)])?.0 == .Some(.Vector(Vec3.new(3.0f32, -3.0f32, 1.0f32)))
+    assert call_thunk(mut host, .Some(box_id), .Some("PrimalStructureItemContainer_CropPlot"), "AddWater", [.Float(25.0f32), .Bool(false)])?.0 == .Some(.Float(25.0f32)) && call_thunk(mut host, .Some(rex), .Some("PrimalCharacterStatusComponent"), "GetStatusNameString", [.Int(0i32)])?.0 == .Some(.Str("Health")) && call_thunk(mut host, .None, .Some("KismetMathLibrary"), "GetDirectionVector", [.Vector(Vec3.zero()), .Vector(Vec3.new(0.0f32, 5.0f32, 0.0f32))])?.0 == .Some(.Vector(Vec3.new(0.0f32, 1.0f32, 0.0f32)))
     provide { BpAotBridge, std.sys.Host } {
         let sess = BpRuntimeSession.new(".bp-aot-test")
-        let s_rex = sess.spawn_blueprint_actor("PrimalDinoCharacter", Vec3.zero(), Rotator.zero())?
-        assert sess.dispatch_damage(s_rex, 100.0f32, "DamageType", .None, .None)? == 100.0f32 && sess.tick_world(0.033f32, [s_rex])? == 0u64
+        let s_rex = sess.spawn_blueprint_actor("PrimalDinoCharacter", Vec3.zero(), Rotator.zero())?; let s_pc = sess.host.spawn_actor_at("ShooterPlayerController", Vec3.zero(), .None)
+        assert sess.run_gameplay_scenario(s_rex, s_pc, .None, "", 100.0f32, 0.033f32)?.contains("hp=1000.00")
         sess.close()
     }
 

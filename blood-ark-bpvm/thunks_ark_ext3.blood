@@ -30,7 +30,7 @@ pub fn has_ark_ext3_thunk(lower_name: str) -> bool {
         | "getchildcomponent" | "setstartandend" | "getdeepwaterstartz"
         | "getoverlappedactornum" | "add_vectorfloat"
         | "clearoptions" | "removechildat" | "k2_drawboxex" => true
-        _ => false
+        _ => has_ark_ext4_thunk(lower_name)
     }
 }
 
@@ -229,7 +229,7 @@ pub fn call_ark_ext3_thunk(
         }
         "stopsound" | "setstartandend" | "clearoptions" | "removechildat" | "k2_drawboxex" => .None
 
-        _ => return .None
+        _ => return call_ark_ext4_thunk(mut host, target, lower_name, mut args)
     }
     .Some(move v)
 }

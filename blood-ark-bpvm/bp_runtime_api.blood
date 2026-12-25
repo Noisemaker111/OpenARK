@@ -254,6 +254,81 @@ pub fn BpRuntimeSession.dispatch_buff_event(
     sess.dispatch_event(buff_actor, event_name, mut args)?
 }
 
+/// Dispatches ARK's dino/character harvest multiplier hook (`BPModifyHarvestingQuantity`).
+/// @derived APrimalDinoCharacter::BPModifyHarvestingQuantity
+pub fn BpRuntimeSession.dispatch_harvest_quantity(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    base_quantity: f32,
+    resource_item: Option<ObjectId>,
+) -> f32 needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let args: Vec<Value> = [.Float(base_quantity), .Object(resource_item)]
+    if sess.dispatch_event(actor, "BPModifyHarvestingQuantity", mut args)? is .Some(cr) {
+        if !(cr.return_value is .None) {
+            return cr.return_value.as_f32()
+        }
+    }
+    base_quantity
+}
+
+/// Dispatches ARK's crafting completion hooks (`BPCraftedItem` / `BPNotifyCraftedItem`).
+/// @derived UPrimalInventoryComponent::BPCraftedItem / APrimalStructure::BPNotifyCraftedItem
+pub fn BpRuntimeSession.dispatch_craft_item(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    crafted_item: ObjectId,
+) -> Option<CallResult> needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let args: Vec<Value> = [.Object(.Some(crafted_item))]
+    if sess.has_function(actor, "BPCraftedItem") {
+        return sess.dispatch_event(actor, "BPCraftedItem", mut args)?
+    }
+    sess.dispatch_event(actor, "BPNotifyCraftedItem", mut args)?
+}
+
+/// Runs a complete deterministic end-to-end Blueprint gameplay chain on `actor`:
+/// `MultiUse -> CustomEvent -> TakeDamage -> Buff(BeginPlay+BuffTickServer) -> Harvest -> Craft -> tick_world`.
+/// Returns a concise summary string including the deterministic BLAKE3 world-state fingerprint.
+/// @derived AActor::ProcessEvent / APrimalCharacter::TakeDamage / APrimalBuff::BuffTickServer / UWorld::Tick
+pub fn BpRuntimeSession.run_gameplay_scenario(
+    mut sess: BpRuntimeSession,
+    actor: ObjectId,
+    pc: ObjectId,
+    buff_actor_opt: Option<ObjectId>,
+    event_name: str,
+    damage_amt: f32,
+    tick_dt: f32,
+) -> str needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let mu_cnt: u64 = 0u64
+    if sess.dispatch_multi_use(actor, pc, -1i32)? is .Some(cr) {
+        if cr.return_value is .Array(arr) { mu_cnt = arr.len() }
+    }
+    let _ = sess.dispatch_multi_use(actor, pc, 0i32)?
+    if !event_name.is_empty() {
+        let ea: Vec<Value> = []
+        let _ = sess.dispatch_event(actor, event_name, mut ea)?
+    }
+    let final_dmg = if damage_amt > 0.0f32 {
+        sess.dispatch_damage(actor, damage_amt, "DamageType", .Some(pc), .Some(pc))?
+    } else { 0.0f32 }
+    let buff_steps: u64 = 0u64
+    let active_actors: Vec<ObjectId> = [actor]
+    if buff_actor_opt is .Some(ba) {
+        if sess.dispatch_buff_event(ba, actor, "ReceiveBeginPlay")? is .Some(cr) { buff_steps += cr.steps }
+        if sess.dispatch_buff_event(ba, actor, "BuffTickServer")? is .Some(cr) { buff_steps += cr.steps }
+        active_actors.push(ba)
+    }
+    let res_item = sess.host.memory.spawn_object("PrimalItemResource_Meat_Raw", "PrimalItem")
+    let harv_qty = sess.dispatch_harvest_quantity(actor, 10.0f32, .Some(res_item))?
+    let _ = sess.dispatch_craft_item(actor, res_item)?
+    let work = if tick_dt > 0.0f32 { sess.tick_world(tick_dt, active_actors)? } else { 0u64 }
+    let hp_now = match sess.host.statuses.get_view(actor.id) {
+        .Some(st) => st.current_values[STAT_HEALTH]
+        .None => 0.0f32
+    }
+    let fp = host_world_state_fingerprint(sess.host)
+    "mu=${mu_cnt} dmg=${fmt_fixed2(final_dmg.to_f64())} hp=${fmt_fixed2(hp_now.to_f64())} buff_steps=${buff_steps} harv=${fmt_fixed2(harv_qty.to_f64())} tick_work=${work} events=${sess.events_dispatched} aot_hits=${sess.aot.aot_hits} fp=${fp}"
+}
+
 /// Closes all loaded AOT `cdylib` handles cleanly.
 /// @derived UObject::BeginDestroy runtime session teardown
 pub fn BpRuntimeSession.close(mut sess: BpRuntimeSession) needs { BpAotBridge } {
@@ -274,6 +349,9 @@ pub fn cmd_runtime_probe(rest: Vec<str>) -> u8 needs { BpAotBridge, std.sys.Fs, 
     let max_deps: u64 = 16u64
     let event_name = ""
     let run_multi_use = false
+    let run_scenario = false
+    let buff_uasset = ""
+    let dmg_amt: f32 = 125.0f32
     let tick_dt: f32 = 0.0f32
 
     let idx: u64 = 1
@@ -291,6 +369,16 @@ pub fn cmd_runtime_probe(rest: Vec<str>) -> u8 needs { BpAotBridge, std.sys.Fs, 
         } else if tok == "--event" && idx + 1 < rest.len() {
             event_name = rest[idx + 1].clone()
             idx += 2
+        } else if tok == "--buff" && idx + 1 < rest.len() {
+            buff_uasset = rest[idx + 1].clone()
+            idx += 2
+        } else if tok == "--damage" && idx + 1 < rest.len() {
+            let d = std.num.parse_f64(rest[idx + 1]) catch { std.Malformed { .. } => 125.0 }
+            dmg_amt = d.to_f32()
+            idx += 2
+        } else if tok == "--scenario" {
+            run_scenario = true
+            idx += 1
         } else if tok == "--multi-use" {
             run_multi_use = true
             idx += 1
@@ -332,6 +420,30 @@ pub fn cmd_runtime_probe(rest: Vec<str>) -> u8 needs { BpAotBridge, std.sys.Fs, 
         .None => 0.0f32
     }
     write_line("blood-ark-bpvm runtime-probe: spawned ${primary_cls} (id=${actor.id}, pkgs=${sess.loaded_packages}, aot_libs=${sess.aot_libs_loaded}, max_hp=${fmt_fixed2(max_hp.to_f64())})")
+
+    if run_scenario {
+        let buff_opt: Option<ObjectId> = if !buff_uasset.is_empty() {
+            let bg_res: Result<LoadedPackageGraph, str> = try {
+                .Ok(sess.load_blueprint(buff_uasset, 8u64)?)
+            } catch { LoaderError { detail } => .Err(detail) }
+            match bg_res {
+                .Ok(bg) => {
+                    let bcls = if !bg.primary.classes.is_empty() { bg.primary.classes[0].clone() } else { "PrimalBuff" }
+                    .Some(sess.host.spawn_actor_at(bcls, Vec3.new(100.0f32, 200.0f32, 0.0f32), .None))
+                }
+                .Err(_) => .None
+            }
+        } else { .None }
+        let dt_use = if tick_dt > 0.0f32 { tick_dt } else { 0.03333333f32 }
+        let summary = try {
+            sess.run_gameplay_scenario(actor, pc, buff_opt, event_name, dmg_amt, dt_use)?
+        } catch {
+            e => { write_line("  scenario err: $e"); sess.close(); return 1u8 }
+        }
+        write_line("  scenario: ${summary}")
+        sess.close()
+        return 0u8
+    }
 
     if run_multi_use {
         let mu = try { sess.dispatch_multi_use(actor, pc, -1i32)? } catch {
