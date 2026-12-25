@@ -95,6 +95,27 @@ pub fn apply_pastes(mut state: AppState) -> bool needs { WinHostSys } {
             }
         }
     }
+
+    if state.studio.paste_requested {
+        state.studio.paste_requested = false
+        if state.studio.focus != .None {
+            if win_clipboard_get() is .Some(clip) {
+                let clean = clip.trim()
+                for i in 0..clean.len() {
+                    let b = clean.byte(i)
+                    if b >= 32u8 && b != 127u8 {
+                        let ch = b.to_u32()
+                        match state.studio.focus {
+                            .None => {}
+                            .CustomMap => { state.studio.custom_map_input = append_text_scalar(state.studio.custom_map_input, ch, 64u64) }
+                            .AssetPath => { state.studio.asset_input = append_text_scalar(state.studio.asset_input, ch, 240u64) }
+                        }
+                    }
+                }
+                changed = true
+            }
+        }
+    }
     changed
 }
 

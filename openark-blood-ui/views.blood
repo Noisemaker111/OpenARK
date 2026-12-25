@@ -29,8 +29,9 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
                 v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods {}, .OpenPage(.Play))
                 v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods {}, .OpenPage(.Servers))
                 v.key(ui.KeyIn.Char { ch: 51u32 }, ui.Mods {}, .OpenPage(.Mods))
-                v.key(ui.KeyIn.Char { ch: 52u32 }, ui.Mods {}, .OpenPage(.Host))
-                v.key(ui.KeyIn.Char { ch: 53u32 }, ui.Mods {}, .OpenPage(.Settings))
+                v.key(ui.KeyIn.Char { ch: 52u32 }, ui.Mods {}, .OpenPage(.Studio))
+                v.key(ui.KeyIn.Char { ch: 53u32 }, ui.Mods {}, .OpenPage(.Host))
+                v.key(ui.KeyIn.Char { ch: 54u32 }, ui.Mods {}, .OpenPage(.Settings))
                 if s.selected_feature is .Some(_) {
                     v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseFeature)
                 } else {
@@ -48,6 +49,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
                 .Play => draw_play_page(s, mut v)
                 .Servers => draw_servers_page(s, mut v)
                 .Mods => draw_mods_page(s, mut v)
+                .Studio => draw_studio_page(s, mut v)
                 .Host => draw_host_page(s, mut v)
                 .Settings => draw_settings_page(s, mut v)
             }
@@ -90,6 +92,7 @@ priv fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
             draw_nav_tab(mut v, "nav_play", "PLAY", s.page == .Play, .OpenPage(.Play))
             draw_nav_tab(mut v, "nav_servers", "SERVERS", s.page == .Servers, .OpenPage(.Servers))
             draw_nav_tab(mut v, "nav_mods", "MODS", s.page == .Mods, .OpenPage(.Mods))
+            draw_nav_tab(mut v, "nav_studio", "STUDIO", s.page == .Studio, .OpenPage(.Studio))
             draw_nav_tab(mut v, "nav_host", "HOST SERVER", s.page == .Host, .OpenPage(.Host))
 
             v.space()
@@ -317,16 +320,10 @@ priv fn server_access_text(sv: ServerInfo) -> str {
     else { "Open" }
 }
 
-// ============================================================================
-// MODALS: PASSWORD PROMPT, + ADD SERVER / DIRECT CONNECT, HOST PANEL URL
-// ============================================================================
-
 priv fn masked_bullets(n: u64) -> str {
     if n == 0u64 { return "" }
     let b = std.bytes.Bytes.with_capacity(n * 3u64)
-    for _ in 0..n {
-        b.push_str("•")
-    }
+    for _ in 0..n { b.push_str("•") }
     b.to_str() catch { std.Malformed { .. } => "***" }
 }
 

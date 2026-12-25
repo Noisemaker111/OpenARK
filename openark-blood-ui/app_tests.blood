@@ -1232,16 +1232,14 @@ test "host server tab state transitions and mods tab inspect in studio action" {
     cmds = update_state(mut s, .HostDeletePreset, move cmds)
     assert s.hosts_store.presets.len() == 1u64 && s.hosts_store.active_preset == 0u64
 
-    // Mods tab one-click InspectModInStudio queues validated StudioLaunchPlan when binary is detected
     cmds = update_state(mut s, .InspectModInStudio(731604991u64), move cmds)
-    assert s.pending_studio_launch is .Some(splan) && splan.mod_id == 731604991u64 && splan.mode == .ModGallery
-
-    // When Studio binary is absent, InspectModInStudio copies the validated command to clipboard cleanly
+    assert s.page == .Studio && s.studio.selected_mod is .Some(smid) && smid == 731604991u64
+    cmds = update_state(mut s, .Studio(.ValidateMod(731604991u64)), move cmds)
+    assert s.pending_studio_launch is .Some(splan) && splan.mod_id == 731604991u64 && splan.mode == .ValidateMod
     s.pending_studio_launch = .None
     s.studio_tool = DetectedTool {}
-    cmds = update_state(mut s, .InspectModInStudio(731604991u64), move cmds)
-    assert s.pending_studio_launch.is_none()
-    assert s.pending_clipboard_copy is .Some(cp) && cp.text.contains("mod-gallery --mod-id 731604991")
+    cmds = update_state(mut s, .Studio(.ValidateMod(731604991u64)), move cmds)
+    assert s.pending_studio_launch.is_none() && s.pending_clipboard_copy is .Some(cp) && cp.text.contains("validate-mod --mod-id 731604991")
 
     let _ = move cmds
 }

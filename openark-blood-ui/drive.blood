@@ -145,6 +145,7 @@ priv fn page_name(p: Page) -> str {
         .Play => "play"
         .Servers => "servers"
         .Mods => "mods"
+        .Studio => "studio"
         .Host => "host"
         .Settings => "settings"
     }
@@ -155,11 +156,13 @@ pub fn drive_effects(s: AppState) -> Vec<str> {
     let out: Vec<str> = []
     if s.pending_launch is .Some(_) { out.push("join") }
     if s.pending_blood_client_launch is .Some(_) { out.push("blood-client-launch") }
+    if s.studio.pending_slice is .Some(_) { out.push("world-slice-launch") }
     if s.pending_clipboard_copy is .Some(_) { out.push("copy") }
     if s.pending_add_probe is .Some(_) { out.push("add-server-probe") }
     if s.pending_probe_server is .Some(_) { out.push("server-probe") }
     if s.pending_open_url is .Some(_) { out.push("open-url") }
     if s.pending_host_start is .Some(_) { out.push("host-start") }
+    if s.pending_host_restart is .Some(_) { out.push("host-restart") }
     if s.pending_host_stop_pid is .Some(_) { out.push("host-stop") }
     if s.pending_rcon_exec is .Some(_) { out.push("rcon") }
     if s.pending_studio_launch is .Some(_) { out.push("studio-launch") }
@@ -169,11 +172,23 @@ pub fn drive_effects(s: AppState) -> Vec<str> {
     if s.patch_uninstall_requested { out.push("patch-uninstall") }
     if s.self_update_requested { out.push("self-update") }
     if s.tiny.look_wanted { out.push("tiny-look") }
+    if s.tiny.install_wanted { out.push("tiny-install") }
+    if s.battleye_join.is_some() { out.push("battleye-confirm") }
+    if s.config_dirty { out.push("save-config") }
+    if s.user_servers_dirty { out.push("save-user-servers") }
+    if s.hosts_dirty { out.push("save-hosts") }
     out
 }
 
 priv fn drive_state_json(s: AppState) -> str {
-    let w = std.json.Writer.with_capacity(512u64)
+    let toggles_on: u64 = 0u64
+    for i in 0..9u64 {
+        if s.toggles[i] { toggles_on += 1u64 }
+    }
+    let host_map = if s.host_map_idx < 7u64 { HOST_MAPS[s.host_map_idx] } else { s.host_custom_map_input.clone() }
+    let studio_map = canonical_ark_map_id(s.current_studio_map_raw())
+    let studio_tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
+    let w = std.json.Writer.with_capacity(768u64)
     w.object { mut w =>
         w.field_str("page", page_name(s.page))
         w.field_u64("servers", s.servers.len())
@@ -183,6 +198,18 @@ priv fn drive_state_json(s: AppState) -> str {
         w.field_bool("add_server_open", s.add_modal_open)
         w.field_bool("password_open", s.pw_modal_open)
         w.field_bool("cluster_open", s.cluster_modal_open)
+        w.field_bool("tiny_open", s.tiny.open)
+        w.field_bool("battleye_open", s.battleye_join.is_some())
+        w.field_u64("toggles_on", toggles_on)
+        w.field_str("host_map", host_map)
+        w.field_str("studio_map", studio_map)
+        w.field_str("studio_tod", studio_tod)
+        w.field_str("studio_asset", s.studio.asset_input)
+        w.field_bool("studio_show_hud", s.studio.show_hud)
+        w.field_bool("studio_live_window", s.studio.live_window)
+        w.field_bool("client_ready", s.client_tool.found)
+        w.field_bool("server_ready", s.server_tool.found)
+        w.field_bool("studio_ready", s.studio_tool.found)
         w.field_str("banner", s.banner_text)
         w.field_array("effects") { mut w =>
             for e in drive_effects(s) { w.str(e) }
@@ -258,7 +285,12 @@ pub fn run_drive_cli(args: Vec<str>) -> u8
         return 2u8
     }
 
-    let state = AppState { page: parse_start_page(args) }
+    let state = AppState {
+        page: parse_start_page(args)
+        client_tool: detect_blood_ark_client()
+        server_tool: detect_blood_ark_server()
+        studio_tool: detect_blood_studio()
+    }
     if resolve_config_path() is .Some(cp) {
         let loaded = load_config_from(cp)
         apply_loaded_config(mut state, move loaded)
@@ -266,6 +298,10 @@ pub fn run_drive_cli(args: Vec<str>) -> u8
     if resolve_user_servers_path() is .Some(usp) {
         let loaded = load_user_servers_from(usp)
         apply_loaded_user_servers(mut state, move loaded)
+    }
+    if resolve_hosts_path() is .Some(hp) {
+        let loaded = load_hosts_from(hp)
+        apply_loaded_hosts(mut state, move loaded)
     }
     if has_flag(args, "--live") {
         let snap = run_live_snapshot(1500u64)

@@ -32,7 +32,7 @@ pub fn run_help_cli() -> u8 needs { std.sys.Stdio } {
 OpenARK ${APP_VERSION} — ARK launcher and server browser
 
 Usage:
-  OpenARK.exe [--page play|servers|mods|host|settings] [--dry-run]
+  OpenARK.exe [--page play|servers|mods|studio|host|settings] [--dry-run]
   OpenARK.exe --version | --help
   OpenARK.exe --status
   OpenARK.exe --verify-fixes|--install-fixes|--uninstall-fixes [--ark-dir D] [--steam-root S]
@@ -40,6 +40,7 @@ Usage:
   OpenARK.exe --dry-run-launch [--server host:port] [--engine auto|steam|blood-client] [--map MapName]
   OpenARK.exe --dry-run-host [--name Name] [--map MapName] [--mods csv] [--game-port P] [--query-port P] [--rcon-port P]
   OpenARK.exe --dry-run-studio --mod-id <id> [--mode mod-gallery|validate-mod]
+  OpenARK.exe --dry-run-slice [--map MapName] [--time-of-day H] [--drop-asset path.uasset] [--show-hud] [--window] [--connect host:port]
   OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
   OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
   OpenARK.exe --drive tree|state|act <click:<label>|key:<name>|type:<text>>... [--page p] [--live]
@@ -49,6 +50,7 @@ Usage:
   OpenARK.exe --screenshot-play <out.png> [--offline]
   OpenARK.exe --screenshot-servers <out.png> [--offline]
   OpenARK.exe --screenshot-mods <out.png> [--live]
+  OpenARK.exe --screenshot-studio <out.png>
   OpenARK.exe --screenshot-host <out.png> [--live] | --screenshot-host-live <out.png>
   OpenARK.exe --screenshot-settings <out.png>
   OpenARK.exe --screenshot-all <out_dir> [--offline]
@@ -301,6 +303,54 @@ pub fn run_dry_run_studio_cli(args: Vec<str>) -> u8
 
     let (json, exit_code) = match build_studio_launch_plan(mod_id_raw, mode, studio_tool, det.ark_dir, out_png) {
         .Ok(plan) => (format_studio_launch_plan_json(plan), 0u8)
+        .Err(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", e)
+            }
+            (w.finish(), 2u8)
+        }
+    }
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    exit_code
+}
+
+/// Validates and prints the Mod Studio 1:1 world-slice launch plan (`blood-ark-client.exe slice`) as JSON
+/// without spawning the client (`--dry-run-slice [--map M] [--time-of-day H] [--drop-asset A] [--show-hud] [--window]`).
+pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let map_raw = find_flag_value(args, "--map") ?? "TheIsland"
+    let tod_raw = find_flag_value(args, "--time-of-day") ?? "16.0"
+    let drop_asset = find_flag_value(args, "--drop-asset") ?? ""
+    let out_path = find_flag_value(args, "--out") ?? "world-slice-1080p.png"
+    let connect_addr = find_flag_value(args, "--connect")
+    let show_hud = has_flag(args, "--show-hud")
+    let live_window = has_flag(args, "--window")
+
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let client_tool = detect_blood_ark_client()
+
+    let (json, exit_code) = match build_world_slice_launch_plan(
+        map_raw,
+        tod_raw,
+        drop_asset,
+        show_hud,
+        live_window,
+        connect_addr,
+        out_path,
+        client_tool,
+        det.ark_dir,
+    ) {
+        .Ok(plan) => (format_world_slice_plan_json(plan), 0u8)
         .Err(e) => {
             let w = std.json.Writer.with_capacity(256u64)
             w.object { mut w =>

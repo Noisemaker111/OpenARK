@@ -7,6 +7,7 @@ pub fn page_from_name(name: str) -> Option<Page> {
     if name == "play" { return .Some(.Play) }
     if name == "servers" { return .Some(.Servers) }
     if name == "mods" { return .Some(.Mods) }
+    if name == "studio" { return .Some(.Studio) }
     if name == "host" { return .Some(.Host) }
     if name == "settings" { return .Some(.Settings) }
     .None
@@ -706,6 +707,7 @@ priv enum WorkerCmd {
     PollHostLog
     SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
+    LaunchWorldSlice { plan: WorldSliceLaunchPlan, dry_run: bool }
     RunModPackAudit { plan: AuditPackPlan }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str> }
@@ -1235,11 +1237,15 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .LaunchStudioMod { plan, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
-                        match execute_studio_launch(plan, dry_run) {
-                            .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg.clone(), is_error: false }) }
-                            .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err.clone(), is_error: true }) }
-                        }
+                        let res = execute_studio_launch(plan, dry_run)
+                        let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 9u64)
+                    }
+                    .LaunchWorldSlice { plan, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let res = execute_world_slice_launch(plan, dry_run)
+                        let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
                     }
                     .RunModPackAudit { plan } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -1454,14 +1460,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     let _ = cmd_sink.try_send(.PollHostLog)
                 }
             }
-            let pending_st: Option<StudioLaunchPlan> = std.mem.replace(mut state.pending_studio_launch, .None)
-            if pending_st is .Some(plan) {
-                let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch })
-            }
-            let pending_aud: Option<AuditPackPlan> = std.mem.replace(mut state.pending_mod_audit, .None)
-            if pending_aud is .Some(plan) {
-                let _ = cmd_sink.try_send(.RunModPackAudit { plan })
-            }
+            if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan }) }
 
             dispatch_tiny(mut state, tiny_sink, tiny_cancel, local_app_data, std.sys.Clock.now())
             if state.browse_folder_requested {
@@ -1570,54 +1571,24 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let args = std.os.args()
-        if has_flag(args, "--version") || has_flag(args, "-V") {
-            return run_version_cli()
-        }
-        if has_flag(args, "--help") || has_flag(args, "-h") {
-            return run_help_cli()
-        }
-        if has_flag(args, "--status") {
-            return run_status_cli()
-        }
-        if has_flag(args, "--drive") {
-            return run_drive_cli(args)
-        }
-        if has_flag(args, "--dry-run-launch") {
-            return run_dry_run_launch_cli(args)
-        }
-        if has_flag(args, "--dry-run-host") {
-            return run_dry_run_host_cli(args)
-        }
-        if has_flag(args, "--dry-run-studio") {
-            return run_dry_run_studio_cli(args)
-        }
-        if has_flag(args, "--rcon-test") {
-            return run_rcon_test_cli()
-        }
-        if has_flag(args, "--verify-live-host") {
-            return run_verify_live_host_cli(args)
-        }
-        if has_flag(args, "--verify-audit-pack") {
-            return run_verify_audit_pack_cli(args)
-        }
-        if find_flag_value(args, "--screenshot-play") is .Some(out_path) {
-            return render_play_screenshot_1080p(out_path, has_flag(args, "--offline"))
-        }
-        if find_flag_value(args, "--screenshot-settings") is .Some(out_path) {
-            return render_settings_screenshot_1080p(out_path)
-        }
-        if find_flag_value(args, "--screenshot-host-live") is .Some(out_path) {
-            return render_host_screenshot_1080p(out_path, true)
-        }
-        if find_flag_value(args, "--screenshot-host") is .Some(out_path) {
-            return render_host_screenshot_1080p(out_path, has_flag(args, "--live"))
-        }
-        if find_flag_value(args, "--screenshot-mods") is .Some(out_path) {
-            return render_mods_screenshot_1080p(out_path, has_flag(args, "--live"))
-        }
-        if find_flag_value(args, "--screenshot-servers") is .Some(out_path) {
-            return render_servers_screenshot_1080p(out_path, has_flag(args, "--offline"))
-        }
+        if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
+        if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
+        if has_flag(args, "--status") { return run_status_cli() }
+        if has_flag(args, "--drive") { return run_drive_cli(args) }
+        if has_flag(args, "--dry-run-launch") { return run_dry_run_launch_cli(args) }
+        if has_flag(args, "--dry-run-host") { return run_dry_run_host_cli(args) }
+        if has_flag(args, "--dry-run-studio") { return run_dry_run_studio_cli(args) }
+        if has_flag(args, "--dry-run-slice") { return run_dry_run_slice_cli(args) }
+        if has_flag(args, "--rcon-test") { return run_rcon_test_cli() }
+        if has_flag(args, "--verify-live-host") { return run_verify_live_host_cli(args) }
+        if has_flag(args, "--verify-audit-pack") { return run_verify_audit_pack_cli(args) }
+        if find_flag_value(args, "--screenshot-play") is .Some(p) { return render_play_screenshot_1080p(p, has_flag(args, "--offline")) }
+        if find_flag_value(args, "--screenshot-settings") is .Some(p) { return render_settings_screenshot_1080p(p) }
+        if find_flag_value(args, "--screenshot-host-live") is .Some(p) { return render_host_screenshot_1080p(p, true) }
+        if find_flag_value(args, "--screenshot-host") is .Some(p) { return render_host_screenshot_1080p(p, has_flag(args, "--live")) }
+        if find_flag_value(args, "--screenshot-mods") is .Some(p) { return render_mods_screenshot_1080p(p, has_flag(args, "--live")) }
+        if find_flag_value(args, "--screenshot-studio") is .Some(p) { return render_studio_screenshot_1080p(p) }
+        if find_flag_value(args, "--screenshot-servers") is .Some(p) { return render_servers_screenshot_1080p(p, has_flag(args, "--offline")) }
         if find_flag_value(args, "--join") is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
         }

@@ -1,0 +1,504 @@
+namespace openark_ui
+
+/// Supported time-of-day presets for Mod Studio's 1:1 world slice (`--time-of-day`).
+pub const STUDIO_TOD_LABELS: [str; 4] = [
+    "Dawn (06:00)",
+    "Noon (12:00)",
+    "Golden (16:00)",
+    "Dusk (19:00)",
+]
+
+pub const STUDIO_TOD_HOURS: [str; 4] = [
+    "6.0",
+    "12.0",
+    "16.0",
+    "19.0",
+]
+
+@derive(Copy, Eq, Show)
+pub enum StudioField {
+    None
+    CustomMap
+    AssetPath
+}
+
+@derive(Copy, Eq, Show)
+pub enum StudioMsg {
+    SelectMap(u64)
+    SelectTod(u64)
+    FocusField(StudioField)
+    BlurFields
+    FieldChar(u32)
+    FieldBackspace
+    FieldPaste
+    ClearAsset
+    ToggleHud
+    ToggleConnectLocal
+    SetLiveWindow(bool)
+    LaunchSlice
+    CopySliceCmd
+    SelectMod(u64)
+    ValidateMod(u64)
+}
+
+pub struct StudioScreen {
+    pub map_idx: u64 = 0u64
+    pub custom_map_input: str = ""
+    pub tod_idx: u64 = 2u64
+    pub asset_input: str = ""
+    pub show_hud: bool = false
+    pub connect_local: bool = false
+    pub live_window: bool = false
+    pub focus: StudioField = .None
+    pub error: str = ""
+    pub copied_cmd: bool = false
+    pub selected_mod: Option<u64> = .None
+    pub paste_requested: bool = false
+    pub pending_slice: Option<WorldSliceLaunchPlan> = .None
+}
+
+/// Validated launch plan for Mod Studio's 1:1 world-slice test area using the single shared
+/// `blood-ark-client.exe` renderer (zero separate Mod Studio renderer).
+pub struct WorldSliceLaunchPlan {
+    pub map_id: str
+    pub time_of_day: str
+    pub drop_asset: str
+    pub show_hud: bool
+    pub live_window: bool
+    pub connect_addr: Option<str>
+    pub out_path: str
+    pub client_bin_found: bool
+    pub client_bin_path: Option<str>
+    pub client_bin_source: str
+    pub argv: Vec<str>
+    pub command_preview: str
+}
+
+pub fn WorldSliceLaunchPlan.clone_plan(p: WorldSliceLaunchPlan) -> WorldSliceLaunchPlan {
+    let args: Vec<str> = []
+    for a in p.argv { args.push(a.clone()) }
+    WorldSliceLaunchPlan {
+        map_id: p.map_id.clone()
+        time_of_day: p.time_of_day.clone()
+        drop_asset: p.drop_asset.clone()
+        show_hud: p.show_hud
+        live_window: p.live_window
+        connect_addr: p.connect_addr.clone()
+        out_path: p.out_path.clone()
+        client_bin_found: p.client_bin_found
+        client_bin_path: p.client_bin_path.clone()
+        client_bin_source: p.client_bin_source.clone()
+        argv: args
+        command_preview: p.command_preview.clone()
+    }
+}
+
+pub fn AppState.current_studio_map_raw(s: AppState) -> str {
+    if s.studio.map_idx < 7u64 {
+        HOST_MAPS[s.studio.map_idx]
+    } else if !s.studio.custom_map_input.trim().is_empty() {
+        s.studio.custom_map_input.trim()
+    } else {
+        "TheIsland"
+    }
+}
+
+pub fn AppState.build_current_world_slice_plan(s: AppState) -> Result<WorldSliceLaunchPlan, str> {
+    let map_raw = s.current_studio_map_raw()
+    let tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
+    let connect_opt: Option<str> = if s.studio.connect_local {
+        .Some("127.0.0.1:${s.host_game_port_input}")
+    } else {
+        .None
+    }
+    build_world_slice_launch_plan(
+        map_raw,
+        tod,
+        s.studio.asset_input,
+        s.studio.show_hud,
+        s.studio.live_window,
+        connect_opt,
+        "world-slice-1080p.png",
+        s.client_tool,
+        s.steam.ark_dir,
+    )
+}
+
+pub fn open_studio_for_mod(mut s: AppState, mod_id: u64) {
+    if mod_id == 0u64 { return }
+    s.studio.selected_mod = .Some(mod_id)
+    s.page = .Studio
+    s.studio.focus = .None
+    s.studio.error = ""
+    s.studio.copied_cmd = false
+    s.banner_text = "Mod ${mod_id} selected in Mod Studio — launch a 1:1 world slice on Blood Client or validate its packages."
+    s.banner_is_error = false
+    s.status_kind = 10u64
+}
+
+pub fn update_studio(mut s: AppState, msg: StudioMsg) {
+    match msg {
+        .SelectMap(idx) => {
+            if idx < 8u64 {
+                s.studio.map_idx = idx
+                s.studio.error = ""
+                s.studio.copied_cmd = false
+            }
+        }
+        .SelectTod(idx) => {
+            if idx < 4u64 {
+                s.studio.tod_idx = idx
+                s.studio.error = ""
+                s.studio.copied_cmd = false
+            }
+        }
+        .FocusField(f) => {
+            s.studio.focus = f
+            s.studio.error = ""
+        }
+        .BlurFields => { s.studio.focus = .None }
+        .FieldChar(ch) => {
+            s.studio.copied_cmd = false
+            s.studio.error = ""
+            match s.studio.focus {
+                .None => {}
+                .CustomMap => { s.studio.custom_map_input = append_text_scalar(s.studio.custom_map_input, ch, 64u64) }
+                .AssetPath => { s.studio.asset_input = append_text_scalar(s.studio.asset_input, ch, 240u64) }
+            }
+        }
+        .FieldBackspace => {
+            s.studio.copied_cmd = false
+            s.studio.error = ""
+            match s.studio.focus {
+                .None => {}
+                .CustomMap => { s.studio.custom_map_input = pop_last_byte(s.studio.custom_map_input) }
+                .AssetPath => { s.studio.asset_input = pop_last_byte(s.studio.asset_input) }
+            }
+        }
+        .FieldPaste => {
+            if s.studio.focus != .None { s.studio.paste_requested = true }
+        }
+        .ClearAsset => {
+            s.studio.asset_input = ""
+            s.studio.error = ""
+            s.studio.copied_cmd = false
+        }
+        .ToggleHud => {
+            s.studio.show_hud = !s.studio.show_hud
+            s.studio.copied_cmd = false
+        }
+        .ToggleConnectLocal => {
+            s.studio.connect_local = !s.studio.connect_local
+            s.studio.copied_cmd = false
+        }
+        .SetLiveWindow(live) => {
+            s.studio.live_window = live
+            s.studio.copied_cmd = false
+        }
+        .SelectMod(mod_id) => {
+            s.studio.selected_mod = .Some(mod_id)
+            s.studio.error = ""
+        }
+        .ValidateMod(mod_id) => {
+            if mod_id == 0u64 { return }
+            match build_studio_launch_plan("${mod_id}", .ValidateMod, s.studio_tool, s.steam.ark_dir, .None) {
+                .Ok(plan) => {
+                    if plan.studio_bin_found {
+                        s.banner_text = "Validating Workshop Mod ${mod_id} packages..."
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                        s.pending_studio_launch = .Some(move plan)
+                    } else {
+                        let preview = plan.command_preview.clone()
+                        s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                            text: preview.clone()
+                            confirm_banner: "openark-blood-studio.exe not found locally — copied validate command: ${preview}"
+                        })
+                        s.banner_text = "openark-blood-studio.exe not found locally — copied validate command: ${preview}"
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                    }
+                }
+                .Err(e) => {
+                    s.studio.error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+            }
+        }
+        .LaunchSlice => {
+            match s.build_current_world_slice_plan() {
+                .Ok(plan) => {
+                    s.studio.error = ""
+                    if plan.client_bin_found {
+                        s.banner_text = if plan.live_window {
+                            "Opening Mod Studio live slice on ${plan.map_id} via Blood Client..."
+                        } else {
+                            "Launching Mod Studio 1:1 world slice on ${plan.map_id} via Blood Client..."
+                        }
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                        s.studio.pending_slice = .Some(move plan)
+                    } else {
+                        let preview = plan.command_preview.clone()
+                        s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                            text: preview.clone()
+                            confirm_banner: "blood-ark-client.exe not found locally — copied slice command: ${preview}"
+                        })
+                        s.banner_text = "blood-ark-client.exe not found locally — copied slice command: ${preview}"
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                    }
+                }
+                .Err(e) => {
+                    s.studio.error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+            }
+        }
+        .CopySliceCmd => {
+            match s.build_current_world_slice_plan() {
+                .Ok(plan) => {
+                    s.studio.error = ""
+                    s.studio.copied_cmd = true
+                    let preview = plan.command_preview.clone()
+                    s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                        text: preview.clone()
+                        confirm_banner: "Copied Blood Client slice command: ${preview}"
+                    })
+                    s.banner_text = "Copied Blood Client slice command."
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                }
+                .Err(e) => {
+                    s.studio.error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+            }
+        }
+    }
+}
+
+/// Validates a cooked `.uasset` path (relative to `ShooterGame/Content` or absolute) with zero shell metacharacters.
+pub fn validate_studio_asset_path(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() { return .Ok("") }
+    if s.len() > 240u64 {
+        return .Err("Cooked asset path is too long (max 240 characters).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 32u8 || b == 127u8 || b == '"' || b == '|' || b == '&' || b == ';' || b == '<' || b == '>' || b == '`' || b == '$' {
+            return .Err("Asset path cannot contain control or shell characters.")
+        }
+    }
+    .Ok(s)
+}
+
+/// Validates a time-of-day hour string (`0.0` .. `24.0`).
+pub fn validate_studio_tod(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() { return .Ok("12.0") }
+    let v = try { std.num.parse_f64(s)? } catch {
+        std.Malformed { .. } => return .Err("Time of day must be an hour between 0 and 24 (e.g. 12.0 or 16.0).")
+    }
+    if v < 0.0 || v > 24.0 {
+        return .Err("Time of day must be between 0.0 and 24.0 hours.")
+    }
+    .Ok(s)
+}
+
+/// Builds a strictly validated launch plan for Mod Studio on the single `blood-ark-client.exe` renderer.
+pub fn build_world_slice_launch_plan(
+    map_raw: str,
+    tod_raw: str,
+    drop_asset_raw: str,
+    show_hud: bool,
+    live_window: bool,
+    connect_addr: Option<str>,
+    out_path_raw: str,
+    tool: DetectedTool,
+    ark_dir: Option<str>,
+) -> Result<WorldSliceLaunchPlan, str> {
+    let map_id = canonical_ark_map_id(map_raw)
+    let time_of_day = match validate_studio_tod(tod_raw) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let drop_asset = match validate_studio_asset_path(drop_asset_raw) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let out_clean = if out_path_raw.trim().is_empty() {
+        "world-slice-1080p.png"
+    } else {
+        match validate_studio_asset_path(out_path_raw) {
+            .Ok(v) => v
+            .Err(e) => return .Err(e)
+        }
+    }
+
+    let argv: Vec<str> = []
+    if live_window {
+        argv.push("island")
+        argv.push("--window")
+        argv.push("--map")
+        argv.push(map_id.clone())
+    } else {
+        argv.push("slice")
+        argv.push(out_clean.clone())
+        argv.push("--map")
+        argv.push(map_id.clone())
+        argv.push("--time-of-day")
+        argv.push(time_of_day.clone())
+        if !drop_asset.is_empty() {
+            argv.push("--drop-asset")
+            argv.push(drop_asset.clone())
+        }
+        if show_hud {
+            argv.push("--show-hud")
+        }
+    }
+
+    let clean_connect: Option<str> = .None
+    if connect_addr is .Some(ca) {
+        let trimmed = ca.trim()
+        if !trimmed.is_empty() {
+            argv.push("--connect")
+            argv.push(trimmed.clone())
+            clean_connect = .Some(trimmed)
+        }
+    }
+
+    if ark_dir is .Some(adir) {
+        let clean_ark = adir.trim()
+        if !clean_ark.is_empty() {
+            if validate_host_save_dir(clean_ark) is .Ok(valid_dir) {
+                argv.push("--ark-dir")
+                argv.push(valid_dir)
+            }
+        }
+    }
+
+    let display_exe = match tool.path {
+        .Some(p) => p.clone()
+        .None => "blood-ark-client.exe"
+    }
+    let command_preview = format_windows_cmdline(display_exe, argv)
+
+    .Ok(WorldSliceLaunchPlan {
+        map_id
+        time_of_day
+        drop_asset
+        show_hud
+        live_window
+        connect_addr: clean_connect
+        out_path: out_clean
+        client_bin_found: tool.found
+        client_bin_path: tool.path.clone()
+        client_bin_source: tool.source.clone()
+        argv
+        command_preview
+    })
+}
+
+/// Serializes `WorldSliceLaunchPlan` as clean JSON for `--dry-run-slice`.
+pub fn format_world_slice_plan_json(plan: WorldSliceLaunchPlan) -> str {
+    let w = std.json.Writer.with_capacity(640u64)
+    w.object { mut w =>
+        w.field_bool("ok", true)
+        w.field_bool("dry_run", true)
+        w.field_str("renderer", "blood-ark-client")
+        w.field_str("mode", if plan.live_window { "island-window" } else { "world-slice" })
+        w.field_str("map_id", plan.map_id)
+        w.field_str("time_of_day", plan.time_of_day)
+        w.field_str("drop_asset", plan.drop_asset)
+        w.field_bool("show_hud", plan.show_hud)
+        w.field_bool("live_window", plan.live_window)
+        match plan.connect_addr {
+            .Some(ca) => w.field_str("connect", ca)
+            .None => { w.key("connect"); w.null() }
+        }
+        w.field_str("out_path", plan.out_path)
+        w.field_bool("client_bin_found", plan.client_bin_found)
+        w.field_str("client_bin_source", plan.client_bin_source)
+        w.field_array("argv") { mut w =>
+            for a in plan.argv { w.str(a) }
+        }
+        w.field_str("command_preview", plan.command_preview)
+    }
+    w.finish()
+}
+
+/// Launches `blood-ark-client.exe` directly via Win32 `CreateProcessW` (zero shell).
+pub fn execute_world_slice_launch(plan: WorldSliceLaunchPlan, dry_run: bool) -> Result<str, str>
+    needs { WinHostSys }
+{
+    if dry_run {
+        return .Ok("Dry-run Mod Studio slice ready: ${plan.command_preview}")
+    }
+    let .Some(exe) = plan.client_bin_path else {
+        return .Err("blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN.")
+    }
+    let cmdline = format_windows_cmdline(exe, plan.argv)
+    let cwd = parent_dir_of(exe) ?? ""
+    match win_spawn_process(exe, cmdline, cwd, false) {
+        .Ok(pid) => {
+            if plan.live_window {
+                .Ok("Opened Mod Studio live slice (PID ${pid}) on ${plan.map_id}")
+            } else {
+                .Ok("Launched Mod Studio 1:1 world slice (PID ${pid}) on ${plan.map_id} -> ${plan.out_path}")
+            }
+        }
+        .Err(rc) => .Err("Could not launch blood-ark-client.exe (Win32 error ${rc}).")
+    }
+}
+
+test "Mod Studio world-slice plan uses single blood-ark-client renderer and rejects shell chars" {
+    let cli_tool = DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-client.exe"), source: "app_dir" }
+    let plan = match build_world_slice_launch_plan(
+        "Fjordur",
+        "16.0",
+        "PrimalEarth/Structures/Campfire/CampFire_SM.uasset",
+        true,
+        false,
+        .Some("127.0.0.1:7777"),
+        "world-slice-1080p.png",
+        cli_tool,
+        .Some("D:\\SteamLibrary\\steamapps\\common\\ARK"),
+    ) {
+        .Ok(p) => p
+        .Err(_) => { assert false; return }
+    }
+    assert plan.argv[0] == "slice"
+    assert plan.map_id == "Fjordur"
+    assert plan.command_preview.contains("--drop-asset PrimalEarth/Structures/Campfire/CampFire_SM.uasset")
+    assert plan.command_preview.contains("--show-hud")
+    assert plan.command_preview.contains("--connect 127.0.0.1:7777")
+    let json = format_world_slice_plan_json(plan)
+    assert json.contains("\"renderer\":\"blood-ark-client\"") && json.contains("\"mode\":\"world-slice\"")
+
+    let win_plan = match build_world_slice_launch_plan("The Island", "12.0", "", false, true, .None, "out.png", cli_tool, .None) {
+        .Ok(p) => p
+        .Err(_) => { assert false; return }
+    }
+    assert win_plan.argv[0] == "island" && win_plan.argv[1] == "--window" && win_plan.map_id == "TheIsland"
+
+    assert build_world_slice_launch_plan("TheIsland", "12.0", "foo.uasset && calc.exe", false, false, .None, "out.png", cli_tool, .None).is_err()
+    assert build_world_slice_launch_plan("TheIsland", "29.0", "", false, false, .None, "out.png", cli_tool, .None).is_err()
+
+    let s = AppState { page: .Studio, client_tool: cli_tool }
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .Studio(.SelectMap(6u64)), move cmds)
+    cmds = update_state(mut s, .Studio(.SelectTod(1u64)), move cmds)
+    cmds = update_state(mut s, .Studio(.ToggleHud), move cmds)
+    cmds = update_state(mut s, .Studio(.LaunchSlice), move cmds)
+    assert s.studio.pending_slice is .Some(ws) && ws.map_id == "Fjordur" && ws.time_of_day == "12.0" && ws.show_hud
+    assert drive_effects(s).contains("world-slice-launch")
+    let _ = move cmds
+}

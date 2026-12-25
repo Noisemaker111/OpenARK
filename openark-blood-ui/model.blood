@@ -5,6 +5,7 @@ pub enum Page {
     Play
     Servers
     Mods
+    Studio
     Host
     Settings
 }
@@ -110,6 +111,7 @@ pub enum Msg {
     ModPageNext
     OpenWorkshopMod(u64)
     InspectModInStudio(u64)
+    Studio(StudioMsg)
     AuditModPack
     DismissAuditPack
     CopyModIds
@@ -527,6 +529,7 @@ pub struct AppState {
     pub host_pid: Option<u32> = .None
     pub host_status_text: str = "Stopped — ready to configure and launch"
     pub host_copied_kind: u8 = 0u8
+    pub studio: StudioScreen = StudioScreen {}
 
     // Background worker requests (drained by main event loop)
     pub pending_launch: Option<PendingLaunch> = .None
@@ -564,7 +567,7 @@ pub struct AppState {
 }
 
 pub fn AppState.has_text_modal_or_focus(s: AppState) -> bool {
-    s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.host_focus != .None
+    s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.host_focus != .None || s.studio.focus != .None
 }
 
 pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
@@ -2367,35 +2370,8 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.pending_open_url = .Some(format_workshop_mod_url(mod_id))
             }
         }
-        .InspectModInStudio(mod_id) => {
-            if mod_id > 0u64 {
-                let id_str = "${mod_id}"
-                match build_studio_launch_plan(id_str, .ModGallery, s.studio_tool, s.steam.ark_dir, .None) {
-                    .Ok(plan) => {
-                        if plan.studio_bin_found {
-                            s.banner_text = "Opening Workshop Mod ${mod_id} in OpenARK Blood Studio..."
-                            s.banner_is_error = false
-                            s.status_kind = 10u64
-                            s.pending_studio_launch = .Some(move plan)
-                        } else {
-                            let preview = plan.command_preview.clone()
-                            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
-                                text: preview.clone()
-                                confirm_banner: "openark-blood-studio.exe not found locally — copied validated command: ${preview}"
-                            })
-                            s.banner_text = "openark-blood-studio.exe not found locally — copied validated command: ${preview}"
-                            s.banner_is_error = false
-                            s.status_kind = 10u64
-                        }
-                    }
-                    .Err(e) => {
-                        s.banner_text = e
-                        s.banner_is_error = true
-                        s.status_kind = 10u64
-                    }
-                }
-            }
-        }
+        .InspectModInStudio(mod_id) => open_studio_for_mod(mut s, mod_id)
+        .Studio(m) => update_studio(mut s, m)
         .AuditModPack => {
             if !s.mod_audit_running {
                 let ids = s.mod_ids_for_audit_pack()

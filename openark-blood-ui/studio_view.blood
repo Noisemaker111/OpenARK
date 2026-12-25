@@ -1,0 +1,326 @@
+namespace openark_ui
+
+/// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the `Studio` tab to `out_path`.
+pub fn render_studio_screenshot_1080p(out_path: str) -> u8
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let w: f32 = 1920.0
+    let h: f32 = 1080.0
+    let sh = ui.Window.open(w, h, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let client_tool = detect_blood_ark_client()
+    let server_tool = detect_blood_ark_server()
+    let studio_tool = detect_blood_studio()
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), .None)
+    let state = AppState {
+        page: .Studio
+        viewport_w: w
+        viewport_h: h
+        client_tool
+        server_tool
+        studio_tool
+        steam: det
+    }
+    state.studio.asset_input = "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
+
+    if parent_dir_of(out_path) is .Some(pdir) {
+        let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let scene = ui.Scene.open<Msg>(1024u64, w, h)
+    scene.prefer(.Instant)
+    let k = scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, k, false)
+    if !sh.screenshot(out_path) { return 3u8 }
+    0u8
+}
+
+/// PAGE 5: MOD STUDIO — 1:1 real-world slice on the single shared `blood-ark-client` renderer.
+pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
+    let wide = s.viewport_w >= 1500.0
+    let pad_x = if wide { 44.0 } else { 24.0 }
+    let pad_y = if wide { 28.0 } else { 16.0 }
+    let col_gap = if wide { 28.0 } else { 16.0 }
+    let sec_gap = if wide { 16.0 } else { 10.0 }
+    let card_pad = if wide { 22.0 } else { 14.0 }
+    let field_h = if wide { 40.0 } else { 34.0 }
+    let right_w = if wide { 660.0 } else { 440.0 }
+
+    let active_map_raw = s.current_studio_map_raw()
+    let active_tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
+    let connect_opt: Option<str> = if s.studio.connect_local {
+        .Some("127.0.0.1:${s.host_game_port_input}")
+    } else {
+        .None
+    }
+
+    let safe_tool = DetectedTool {
+        found: s.client_tool.found
+        path: .Some("blood-ark-client.exe")
+        source: s.client_tool.source.clone()
+    }
+    let cmd_preview = match build_world_slice_launch_plan(
+        active_map_raw,
+        active_tod,
+        s.studio.asset_input,
+        s.studio.show_hud,
+        s.studio.live_window,
+        connect_opt,
+        "world-slice-1080p.png",
+        safe_tool,
+        .None,
+    ) {
+        .Ok(plan) => plan.command_preview
+        .Err(e) => "Validation error: ${e}"
+    }
+
+    let installed_mods: Vec<u64> = []
+    for i in 0..s.mods.len() {
+        if s.mods[i].installed {
+            installed_mods.push(i)
+        }
+    }
+
+    v.col("studio_page", ui.Box {
+        w: .Fill
+        h: .Fill
+        gap: sec_gap
+        style: v.style(ui.Style { pad: ui.Insets.xy(pad_x, pad_y) })
+    }) { mut v =>
+        if s.studio.focus != .None && !s.tiny.open && !s.pw_modal_open && !s.add_modal_open && !s.cluster_modal_open && !s.panel_modal_open {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .Studio(.BlurFields))
+            v.key(ui.KeyIn.Enter, ui.Mods {}, .Studio(.BlurFields))
+            v.key(ui.KeyIn.Backspace, ui.Mods {}, .Studio(.FieldBackspace))
+            v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .Studio(.FieldPaste))
+            for ch in 32..127u32 {
+                v.key(ui.KeyIn.Char { ch }, ui.Mods {}, .Studio(.FieldChar(ch)))
+                v.key(ui.KeyIn.Char { ch }, ui.Mods { shift: true }, .Studio(.FieldChar(ch)))
+            }
+        }
+
+        v.row("st_head", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            v.col("st_titles", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
+                v.row("st_pills", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    if s.client_tool.found {
+                        draw_mod_status_pill(mut v, "st_cli_ok", "BLOOD CLIENT READY · ${tool_source_label(s.client_tool.source)}", c_cyan())
+                    } else {
+                        draw_mod_status_pill(mut v, "st_cli_miss", "BLOOD CLIENT NOT STAGED", c_warn())
+                    }
+                    if s.studio_tool.found {
+                        draw_mod_status_pill(mut v, "st_aud_ok", "MOD AUDITOR READY", c_good())
+                    }
+                }
+                v.text("h1", "MOD STUDIO — WORLD SLICE", st_display(mut v, if wide { 34.0 } else { 25.0 }, c_ink()))
+            }
+
+            v.space()
+
+            v.row("st_mode_bar", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.text("ml", "MODE", st_body(mut v, 10.5, ui.FACE_BOLD, c_ink3()))
+                draw_filter_pill(mut v, "stm_slice", "Fast World Slice", !s.studio.live_window, .Studio(.SetLiveWindow(false)))
+                draw_filter_pill(mut v, "stm_win", "Live 3D Window", s.studio.live_window, .Studio(.SetLiveWindow(true)))
+            }
+        }
+
+        v.row("st_cols", ui.Box { w: .Fill, h: .Fill, gap: col_gap }) { mut v =>
+            let card_st = v.style(ui.Style {
+                bg: .Some(c_panel())
+                border: .Some(c_line_bright())
+                border_w: 1.0
+                radius: 2.0
+                pad: ui.Insets.all(card_pad)
+            })
+
+            v.col("st_left", ui.Box { w: .Fill, h: .Fill, gap: sec_gap, style: card_st }) { mut v =>
+                v.col("st_fields", ui.Box { w: .Fill, h: .Hug, gap: if wide { 16.0 } else { 11.0 } }) { mut v =>
+                    v.col("st_intro", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                        v.text("h", "REAL-WORLD TEST SLICE", st_display(mut v, if wide { 19.0 } else { 16.0 }, c_ink()))
+                        v.text("d", "Tests any cooked ARK or Workshop mod asset directly on real cooked terrain using the single Blood client renderer.", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink2()))
+                    }
+
+                    v.col("st_map_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                        v.row("mh", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                            v.text("ml", "COOKED MAP", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_ink3()))
+                            v.space()
+                            v.text("mr", "Map: ${canonical_ark_map_id(active_map_raw)}", st_mono(mut v, 11.0, c_cyan()))
+                        }
+                        v.row("sm_r1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                            for mi in 0..4u64 {
+                                draw_filter_pill(mut v, "sm_${mi}", HOST_MAP_LABELS[mi], s.studio.map_idx == mi, .Studio(.SelectMap(mi)))
+                            }
+                        }
+                        v.row("sm_r2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                            for mi in 4..8u64 {
+                                draw_filter_pill(mut v, "sm_${mi}", HOST_MAP_LABELS[mi], s.studio.map_idx == mi, .Studio(.SelectMap(mi)))
+                            }
+                        }
+                        if s.studio.map_idx == 7u64 {
+                            let cm_st = v.style(ui.Style {
+                                bg: .Some(c_bg())
+                                hover_bg: .Some(c_panel_hover())
+                                border: .Some(if s.studio.focus == .CustomMap { c_cyan() } else { c_line_bright() })
+                                border_w: 1.0
+                                radius: 2.0
+                                pad: ui.Insets.xy(10.0, 6.0)
+                            })
+                            v.row("st_cmap_box", ui.Box { w: .Fill, h: .Fixed(field_h), gap: 4.0, align: .Center, style: cm_st }) { mut v =>
+                                v.on_click(.Studio(.FocusField(.CustomMap)))
+                                if s.studio.custom_map_input.is_empty() {
+                                    v.text("ph", "Custom map name (e.g. CrystalIsles)", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                                } else {
+                                    v.text("val", trunc_label(s.studio.custom_map_input, 48u64), st_mono(mut v, 12.5, c_ink()))
+                                }
+                                if s.studio.focus == .CustomMap {
+                                    v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(15.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+                                }
+                                v.space()
+                            }
+                        }
+                    }
+
+                    v.col("st_tod_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                        v.row("th", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                            v.text("tl", "TIME OF DAY", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_ink3()))
+                            v.space()
+                            v.text("tv", "${active_tod}h", st_mono(mut v, 11.0, c_amber()))
+                        }
+                        v.row("tod_pills", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                            for ti in 0..4u64 {
+                                draw_filter_pill(mut v, "stod_${ti}", STUDIO_TOD_LABELS[ti], s.studio.tod_idx == ti, .Studio(.SelectTod(ti)))
+                            }
+                        }
+                    }
+
+                    v.col("st_asset_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                        v.row("ah", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                            v.text("al", "COOKED .UASSET TO DROP INTO WORLD (OPTIONAL)", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, if s.studio.focus == .AssetPath { c_cyan() } else { c_ink3() }))
+                            v.space()
+                            if !s.studio.asset_input.is_empty() {
+                                draw_small_btn(mut v, "st_clr_asset", "Clear", false, false, .Studio(.ClearAsset))
+                            }
+                        }
+                        let ax_st = v.style(ui.Style {
+                            bg: .Some(c_bg())
+                            hover_bg: .Some(c_panel_hover())
+                            border: .Some(if s.studio.focus == .AssetPath { c_cyan() } else { c_line_bright() })
+                            border_w: 1.0
+                            radius: 2.0
+                            pad: ui.Insets.xy(10.0, 6.0)
+                        })
+                        v.row("st_asset_box", ui.Box { w: .Fill, h: .Fixed(field_h), gap: 4.0, align: .Center, style: ax_st }) { mut v =>
+                            v.on_click(.Studio(.FocusField(.AssetPath)))
+                            if s.studio.asset_input.is_empty() {
+                                v.text("ph", "e.g. PrimalEarth/Structures/Campfire/CampFire_SM.uasset", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                            } else {
+                                v.text("val", trunc_label(s.studio.asset_input, if wide { 64u64 } else { 44u64 }), st_mono(mut v, 12.0, c_ink()))
+                            }
+                            if s.studio.focus == .AssetPath {
+                                v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(15.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+                            }
+                            v.space()
+                        }
+                        v.text("ahint", "Accepts any cooked StaticMesh or SkeletalMesh .uasset from base ARK or an installed Workshop mod.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                    }
+
+                    v.row("st_opts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        draw_filter_pill(mut v, "st_hud", if s.studio.show_hud { "✓ Show in-game HUD" } else { "Show in-game HUD" }, s.studio.show_hud, .Studio(.ToggleHud))
+                        draw_filter_pill(mut v, "st_loc", if s.studio.connect_local { "✓ Connect local server :${s.host_game_port_input}" } else { "Connect local server" }, s.studio.connect_local, .Studio(.ToggleConnectLocal))
+                    }
+
+                    if !s.studio.error.is_empty() {
+                        v.text("st_err", s.studio.error, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_bad()))
+                    }
+                }
+
+                v.rect("st_act_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+
+                v.row("st_acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    let primary_lbl = if s.studio.live_window { "OPEN LIVE SLICE" } else { "LAUNCH WORLD SLICE" }
+                    draw_primary_btn(mut v, "st_launch", primary_lbl, .Studio(.LaunchSlice))
+                    let cp_lbl = if s.studio.copied_cmd { "Copied ✓" } else { "Copy Slice Cmd" }
+                    draw_outline_btn(mut v, "st_copy", cp_lbl, .Studio(.CopySliceCmd))
+                    v.space()
+                    if s.studio_tool.found && installed_mods.len() > 0u64 {
+                        draw_small_btn(mut v, "st_audit", "Audit Mod Pack (${installed_mods.len()})", false, false, .AuditModPack)
+                    }
+                }
+            }
+
+            v.col("st_right", ui.Box { w: .Fixed(right_w), h: .Fill, gap: sec_gap }) { mut v =>
+                let cmd_box_st = v.style(ui.Style {
+                    bg: .Some(c_bg())
+                    border: .Some(c_line())
+                    border_w: 1.0
+                    radius: 2.0
+                    pad: ui.Insets.xy(12.0, 9.0)
+                })
+
+                v.col("st_cmd_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+                    v.row("ch", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                        v.text("t", "BLOOD CLIENT COMMAND", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
+                        v.space()
+                        v.text("r", "Uses Blood Client", st_mono(mut v, 10.5, c_cyan()))
+                    }
+                    let line_lim: u64 = if wide { 78u64 } else { 48u64 }
+                    let cmd_lines = wrap_mono_lines(cmd_preview, line_lim, 3u64)
+                    v.col("cmd_box", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: cmd_box_st }) { mut v =>
+                        for li in 0..cmd_lines.len() {
+                            v.text("scl_${li}", cmd_lines[li], st_mono(mut v, 11.0, if li == 0u64 { c_cyan() } else { c_ink2() }))
+                        }
+                    }
+                    let ark_note = match s.steam.ark_dir {
+                        .Some(p) => "Cooked content: ${trunc_label(p, if wide { 62u64 } else { 42u64 })}"
+                        .None => "Cooked ARK folder not detected — set it in Settings before launching."
+                    }
+                    v.text("ark_n", ark_note, st_body(mut v, 11.5, ui.FACE_REGULAR, if s.steam.ark_dir.is_some() { c_ink3() } else { c_warn() }))
+                }
+
+                if s.mod_audit_running || s.mod_audit_report.is_some() {
+                    draw_mod_pack_audit_card(s, mut v, wide)
+                } else {
+                    v.col("st_mods_card", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: card_st }) { mut v =>
+                        v.row("mh", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                            v.text("t", "INSTALLED WORKSHOP MODS (${installed_mods.len()})", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
+                            v.space()
+                            draw_small_btn(mut v, "st_to_mods", "All Mods →", false, false, .OpenPage(.Mods))
+                        }
+                        if installed_mods.len() == 0u64 {
+                            v.text("em", "No Workshop mods detected on this PC yet. You can still test any cooked base-game .uasset above.", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                        } else {
+                            let cap: u64 = if wide { 6u64 } else { 4u64 }
+                            let show_n = if installed_mods.len() < cap { installed_mods.len() } else { cap }
+                            for pos in 0..show_n {
+                                let mi = installed_mods[pos]
+                                let m = s.mods[mi]
+                                let is_sel = s.studio.selected_mod is .Some(smid) && smid == m.id
+                                let row_st = v.style(ui.Style {
+                                    bg: .Some(if is_sel { c_raised() } else { c_bg() })
+                                    hover_bg: .Some(c_panel_hover())
+                                    border: .Some(if is_sel { c_cyan() } else { c_line() })
+                                    border_w: 1.0
+                                    radius: 2.0
+                                    pad: ui.Insets.xy(10.0, 7.0)
+                                })
+                                v.row_ix(mi, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                                    v.on_click(.Studio(.SelectMod(m.id)))
+                                    v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                                        v.text("nm", trunc_label(m.name, if wide { 36u64 } else { 22u64 }), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+                                        v.text("id", "Mod ${m.id} · ${m.size_text}", st_mono(mut v, 10.5, c_ink3()))
+                                    }
+                                    if s.studio_tool.found {
+                                        draw_small_btn(mut v, "val_${m.id}", "Validate", false, false, .Studio(.ValidateMod(m.id)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
