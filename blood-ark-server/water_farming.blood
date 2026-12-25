@@ -113,6 +113,53 @@ priv fn ArkServer.fill_containers(mut srv: ArkServer, si: u64) {
     }
 }
 
+/// Using a water container: the survivor drinks from their own (or fills it standing in water), and
+/// one used inside a crop plot waters the plot. False leaves every other item to the caller.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) UsedItem, durability percentage, min(UseDecreaseDurability, ItemDurability - UseDecreaseDurabilityMin); APrimalStructureItemContainer_CropPlot::InventoryItemUsed (0x009d9aa0)
+pub fn ArkServer.use_water_container(mut srv: ArkServer, pi: u64, ai: u64, req_inv: NetworkGuid, item_id: ItemNetId) -> bool needs { std.sys.Fs } {
+    let at: InventoryRef = srv.inventory_ref(req_inv) ?? .Actor { i: ai }
+    let .Some(inv) = srv.copy_inventory(at) else { return false }
+    let .Some(slot) = inv.find_by_id(item_id) else { return false }
+    let item = inv.items[slot]
+    let .Some(full) = water_container_capacity(item.kind) else { return false }
+    let roots = srv.dino_registry.roots.clone()
+    let package = package_of_class_path(item_spec(item.kind).blueprint_path)
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots.clone(), package.clone(), mut chain)
+    let gives = item_use_value(chain, "::Water")
+    let used = true
+    match at {
+        .Actor { i } => {
+            if i != ai || ai >= srv.gameplay.len() { return false }
+            let feet = srv.actors.pz[ai] - SURVIVOR_CAPSULE_HALF_HEIGHT
+            if srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], feet) is .Some(surface) && feet < surface {
+                inv.items[slot].durability = full
+                used = false
+            } else {
+                srv.gameplay.water[ai] = std.f32.min(srv.gameplay.water[ai] + gives * item.durability / full, srv.gameplay.max_water[ai])
+            }
+        }
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind
+            if water_role(kind) != .Some(ROLE_CROP) || kind.to_u64() >= srv.devices.len() || !srv.may_open_structure(i, ai) { return false }
+            let gain = std.f32.min(item.durability, gives)
+            if gain > 1.0f32 {
+                let max = srv.devices[kind.to_u64()].max_water
+                srv.structures.structures[i].crop.water = std.f64.min(srv.structures.structures[i].crop.water + gain.to_f64(), max.to_f64())
+                srv.structures.rep_revision += 1u64
+            }
+        }
+        _ => return false
+    }
+    if used {
+        let step = read_cooked_class_f32(roots.clone(), package.clone(), "UseDecreaseDurability") ?? 0.0f32
+        let floor = read_cooked_class_f32(roots, package, "UseDecreaseDurabilityMin") ?? 0.0f32
+        inv.items[slot].durability = item.durability - std.f32.max(std.f32.min(step, item.durability - floor), 0.0f32)
+    }
+    srv.commit_inventory(at, move inv, .Some(pi), false)
+    true
+}
+
 /// The fertilizer a plot draws on: the first stack item with nitrogen left.
 /// @derived ShooterGame/Content PrimalItemConsumable_Fertilizer_Base bUseItemDurability "Nitrogen"
 priv fn fertilizer_slot(inv: ActorInventory) -> Option<u64> {
@@ -133,6 +180,58 @@ priv fn fruit_count(inv: ActorInventory, seed: CookedSeed, planted: u16) -> u32 
     if seed.give0 != planted { n += inv.count_kind(seed.give0) }
     if seed.give1 != planted && seed.give1 != ITEM_NONE { n += inv.count_kind(seed.give1) }
     n
+}
+
+/// What a stock client is told about a plot, at the steps worth telling it.
+@derive(Eq)
+struct CropLook {
+    seed: u16
+    phase: u8
+    fruit: bool
+    watered: bool
+    water: i32
+    fertilizer: i32
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0) FertilizerAmount sum of ItemDurability
+priv fn fertilizer_in(st: PlacedStructure) -> f32 {
+    let total = 0.0f32
+    if st.inventory is .Some(inv) { for it in inv.items { if is_fertilizer(it.kind) { total += it.durability } } }
+    total
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshCrop (0x009d12f0) LastReplicatedFertilizerAmount, LastReplicatedWaterAmount
+priv fn crop_look(st: PlacedStructure) -> CropLook {
+    let crop = st.crop
+    let fruit = false
+    if st.inventory is .Some(inv) && cooked_seed(crop.seed) is .Some(seed) { fruit = fruit_count(inv, seed, crop.seed) > 0u32 }
+    let fertilizer = fertilizer_in(st)
+    CropLook { seed: crop.seed, phase: crop.phase, fruit, watered: crop.water > 0.0, water: (crop.water / 10.0).to_i32(), fertilizer: (fertilizer / 10.0f32).to_i32() }
+}
+
+/// The plant a stock client draws: `OnRep_PlantedCrop`, `OnRep_CurrentCropPhase` and
+/// `OnRep_HasFruitItems` rebuild its meshes from the seed item's cooked `CropPhasesData`.
+/// @derived ShooterGame.pdb APrimalStructureItemContainer_CropPlot::UpdateCropVisuals
+pub fn ArkServer.set_crop_values(mut srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, si: u64) {
+    let look = crop_look(srv.structures.structures[si])
+    let st = srv.structures.structures[si]
+    let fertilizer = fertilizer_in(st)
+    let _ = layout.set_by_name(mut vals, "bIsWatered", .Bool { v: look.watered })
+    let _ = layout.set_by_name(mut vals, "bIsSeeded", .Bool { v: look.seed != ITEM_NONE })
+    let _ = layout.set_by_name(mut vals, "bHasFruitItems", .Bool { v: look.fruit })
+    let _ = layout.set_by_name(mut vals, "bIsFertilized", .Bool { v: fertilizer > 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "CurrentCropPhase", .Byte { v: look.phase })
+    let _ = layout.set_by_name(mut vals, "FertilizerAmount", .Int32 { v: fertilizer.to_i32() })
+    let _ = layout.set_by_name(mut vals, "WaterAmount", .Float { v: st.crop.water.to_f32() })
+    if look.seed != ITEM_NONE {
+        let seed_class = srv.item_guids.guid_for(look.seed)
+        let _ = layout.set_by_name(mut vals, "PlantedCrop", .Object { v: seed_class })
+    }
+    let k = st.kind.to_u64()
+    let at = Vec3.new(st.x, st.y, st.z)
+    if k < srv.devices.len() && srv.devices[k].uses_greenhouse && srv.open_to_sky(at) {
+        let _ = layout.set_by_name(mut vals, "NumGreenHouseStructures", .Byte { v: srv.greenhouse_count(at, srv.devices[k].max_greenhouse).to_u8() })
+    }
 }
 
 /// Uses up to `want` nitrogen from the slot and drops the item once it is spent.
@@ -245,6 +344,7 @@ pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
         if water_role(kind) != .Some(ROLE_CROP) || k >= srv.devices.len() { continue }
         let reach = srv.devices[k].water_range
         let at = Vec3.new(srv.structures.structures[i].x, srv.structures.structures[i].y, srv.structures.structures[i].z)
+        let shown = crop_look(srv.structures.structures[i])
         let crop = srv.structures.structures[i].crop
         for w in 0..wet.len() {
             let t = srv.structures.structures[wet[w]]
@@ -272,6 +372,7 @@ pub fn ArkServer.step_farms(mut srv: ArkServer, seconds: f64) {
             srv.structures.structures[i].inventory = .Some(move inv)
         }
         srv.structures.structures[i].crop = crop
+        if crop_look(srv.structures.structures[i]) != shown { srv.structures.rep_revision += 1u64 }
         if changed {
             // New fruit starts its spoil timer now.
             srv.refresh_inventory(.Structure { i }, .None)

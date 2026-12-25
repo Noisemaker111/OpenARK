@@ -361,7 +361,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         let layout = if srv.peers[pi].blood_compat {
             build_structure_rep_layout()
         } else {
-            build_stock_structure_layout(structure_category_has_inventory(structure_spec(st.kind).category))
+            stock_layout_for(st.kind)
         }
         let ch = ActorChannel.new(srv.take_channel(pi), st.actor_guid, layout)
         if slot == srv.peers[pi].structure_indices.len() {

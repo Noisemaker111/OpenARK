@@ -87,6 +87,7 @@ pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     add_hair_color_rpcs(mut c)
     c.add_rpc(360u32, "ServerVerifyStructurePlacementItemData", 0x04220CC0u32, [RpcParamDef { name: "PlaceUsingItemID", ty: .Struct { kind: .ItemNetId } }])
     let item: RepPropType = .Struct { kind: .ItemNetId }
+    c.add_rpc(227u32, "ClientUpdateItemDurability", 0x01020CC0u32, [RpcParamDef { name: "forInventory", ty: .Object }, RpcParamDef { name: "ItemId", ty: item }, RpcParamDef { name: "ItemDurability", ty: .Float }])
     let repair = Vec.with_capacity<RpcParamDef>(2u64)
     repair.push(RpcParamDef { name: "InventoryComp", ty: .Object })
     repair.push(RpcParamDef { name: "ItemId", ty: item })

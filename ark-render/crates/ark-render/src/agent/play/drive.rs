@@ -84,6 +84,40 @@ pub(super) fn parse_assign(rest: &str) -> Result<(ItemSelector, i32), String> {
     }
 }
 
+/// `use:item=<name>` or `use:id=<a>:<b>`.
+pub(super) fn parse_use(rest: &str) -> Result<ItemSelector, String> {
+    let selector = rest.split_once('=').and_then(|(k, v)| match k.trim() {
+        "item" if !v.trim().is_empty() => Some(ItemSelector::Name(v.trim().to_string())),
+        "id" => v.split_once(':').and_then(|(a, b)| Some(ItemSelector::Id(a.trim().parse().ok()?, b.trim().parse().ok()?))),
+        _ => None,
+    });
+    selector.ok_or_else(|| "use needs item=<name> or id=<id1>:<id2>".into())
+}
+
+/// ARK's own use of an item (`ServerRequestInventoryUseItem`): in the open container when it holds a match, else in yours.
+pub(super) fn use_item(f: &Fns, pc: *mut c_void, selector: &ItemSelector) -> AgentResponse {
+    let own = match own_inventory_of(pc) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(call) = f.use_item else {
+        return AgentResponse::err("ServerRequestInventoryUseItem not in this build's symbols");
+    };
+    for inv in remote_container_meta(f, pc).map(|(inv, _)| inv).into_iter().chain([own]) {
+        let items = match read_inventory_items(f, inv) {
+            Ok(v) => v,
+            Err(e) => return AgentResponse::err(format!("inventory unreadable: {e}")),
+        };
+        if let Some(item) = items.iter().find(|it| !it.is_engram && item_matches(it, selector)) {
+            unsafe { call(pc, inv, item.packed_id()) };
+            let mut r = AgentResponse::ok();
+            r.text = Some(format!("used {} id={} in {}", item.display_name, item.id_str(), if inv == own { "your inventory" } else { "the open container" }));
+            return r;
+        }
+    }
+    AgentResponse::err("use: no such item here (`action tree` lists ids)")
+}
+
 /// (yaw, pitch) in degrees looking from `eye` at `at` (UE: yaw around +Z from +X, pitch up).
 pub(super) fn aim_angles(eye: [f32; 3], at: [f32; 3]) -> (f32, f32) {
     let (dx, dy, dz) = (at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]);

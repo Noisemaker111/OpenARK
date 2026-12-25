@@ -141,6 +141,9 @@ priv fn ArkServer.replicate_item_changes(
             if !timers && before.items[old].quantity != it.quantity {
                 let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, it.id, it.quantity.to_i32()))
             }
+            if !timers && before.items[old].durability != it.durability {
+                let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: guid }, it.id.to_prop_value(), .Float { v: it.durability }])
+            }
             if !timers { continue }
             true
         } else { false }

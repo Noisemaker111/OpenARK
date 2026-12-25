@@ -60,35 +60,14 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_server_use_item_args(rpc.args) is .Some((req_inv, item_id)) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+            if srv.use_water_container(pi, ai, req_inv, item_id) { return }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() || target_ai >= srv.gameplay.len() { return }
             let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
-            let sp = item_spec(it.kind)
-                if target_ai == ai {
-                    for k in 0..srv.container_processors.len() {
-                        let .Some(processor) = srv.container_processors[k] else { continue }
-                        let water: Option<f32> = for j in 0..processor.replenishments.len() {
-                            let r = processor.replenishments[j]
-                            if r.kind == it.kind && r.refill_in_water { break .Some(r.max_durability) }
-                        } else { .None }
-                        if water is .Some(filled) {
-                            let pz = srv.actors.pz[ai]
-                            let feet = pz - SURVIVOR_CAPSULE_HALF_HEIGHT
-                            if srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], feet) is .Some(surface) {
-                                if feet < surface {
-                                    srv.inventories[ai].items[slot].durability = filled
-                                    let opts = ClientAddItemOptions { equip_item: false, show_hud: false }
-                                    let args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], slot, opts)
-                                    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
-                                }
-                            }
-                            return
-                        }
-                    }
-                }
+                let sp = item_spec(it.kind)
                 if sp.equippable {
                     // Stock `UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem` toggles
                     // equip/unequip on weapons/tools (`Stone Pick`, `Torch`, etc.) without consuming!

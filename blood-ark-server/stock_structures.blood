@@ -61,6 +61,30 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
     l
 }
 
+/// The layout a stock client reads for a placed structure of `kind`.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::GetLifetimeReplicatedProps
+pub fn stock_layout_for(kind: u16) -> RepLayout {
+    let l = build_stock_structure_layout(structure_category_has_inventory(structure_spec(kind).category))
+    if water_role(kind) == .Some(ROLE_CROP) { add_stock_crop_props(mut l) }
+    l
+}
+
+/// The crop plot's ten properties after the container's 77, in the order of the running client's
+/// `ClassReps` (bit flags that share a byte are not in bit order).
+/// @derived ShooterGame.pdb APrimalStructureItemContainer_CropPlot offsets 0xf0d..0xf60
+priv fn add_stock_crop_props(mut l: RepLayout) {
+    l.add(78u16, "bIsWatered", .Bool, .None)
+    l.add(79u16, "bIsInWaterVolume", .Bool, .None)
+    l.add(80u16, "bIsSeeded", .Bool, .None)
+    l.add(81u16, "bHasFruitItems", .Bool, .None)
+    l.add(82u16, "bIsFertilized", .Bool, .None)
+    l.add(83u16, "CurrentCropPhase", .Enum { max_value: 5u32 }, .None)
+    l.add(84u16, "PlantedCrop", .Object, .None)
+    l.add(85u16, "FertilizerAmount", .Int32, .None)
+    l.add(86u16, "WaterAmount", .Float, .None)
+    l.add(87u16, "NumGreenHouseStructures", .Byte, .None)
+}
+
 /// Live values for one placed structure.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0), APrimalStructureItemContainer::RefreshInventoryItemCounts (0x009c7d30), UPrimalInventoryComponent::GetCurrentNumInventoryItems (0x0077bf80)
 pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capacity: i32) -> Vec<RepPropValue> {

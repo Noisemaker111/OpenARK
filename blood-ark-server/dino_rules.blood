@@ -189,24 +189,24 @@ pub struct FoodItemFacts {
     pub category_flags: i32
 }
 
-/// The `Food` entry of the item's `UseItemAddCharacterStatusValues`.
+/// The entry of the item's `UseItemAddCharacterStatusValues` for `status` (`::Food`, `::Water`).
 /// @derived ShooterGameServer.pdb UPrimalItem::GetUseItemAddCharacterStatusValue (0x007d09a0)
-priv fn item_food_value(chain: Vec<ChainLink>) -> f32 {
+fn item_use_value(chain: Vec<ChainLink>, status: str) -> f32 {
     let .Some((c, v)) = chain_value(chain, "UseItemAddCharacterStatusValues", 0i32) else { return 0.0f32 }
     let .Array { items } = v else { return 0.0f32 }
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
         let amount = 0.0f32
-        let is_food = false
+        let wanted = false
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
             if name == "BaseAmountToAdd" { amount = cooked_f32(p.value) ?? 0.0f32 }
             if name == "StatusValueType" {
-                if p.value is .Enum { v: e } { is_food = chain[c].pkg.name(e).ends_with("::Food") }
+                if p.value is .Enum { v: e } { wanted = chain[c].pkg.name(e).ends_with(status) }
             }
         }
-        if is_food { return amount }
+        if wanted { return amount }
     }
     0.0f32
 }
@@ -220,7 +220,7 @@ pub fn load_food_items(roots: ArkMapRoots) -> Vec<FoodItemFacts> needs { std.sys
         if path.is_empty() { continue }
         let chain = Vec.new<ChainLink>()
         push_class_chain(roots, path, mut chain)
-        let food_value = item_food_value(chain)
+        let food_value = item_use_value(chain, "::Food")
         if food_value <= 0.0f32 { continue }
         let flags = 0i32
         if chain_value(chain, "ExtraItemCategoryFlags", 0i32) is .Some((_, v)) { flags = cooked_i32(v) ?? 0i32 }

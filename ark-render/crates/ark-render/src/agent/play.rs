@@ -446,6 +446,7 @@ enum ParsedAction {
     Transfer(TransferSpec),
     Key(String, drive::Press),
     HotbarAssign(transfer::ItemSelector, i32),
+    UseItem(transfer::ItemSelector),
     Tree,
     Target,
     LookAt(String),
@@ -498,6 +499,9 @@ fn parse_action(raw: &str) -> ParsedAction {
                     Ok((item, slot)) => ParsedAction::HotbarAssign(item, slot),
                     Err(msg) => ParsedAction::Invalid(msg),
                 };
+            }
+            if let Some(rest) = strip_prefix_ascii_ci(trimmed, "use:") {
+                return drive::parse_use(rest).map_or_else(ParsedAction::Invalid, ParsedAction::UseItem);
             }
             if let Some(query) = strip_prefix_ascii_ci(trimmed, "look-at:") {
                 return ParsedAction::LookAt(query.to_string());
@@ -1008,6 +1012,7 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         }
         ParsedAction::Key(key, press) => drive::key(pc, &key, press),
         ParsedAction::HotbarAssign(item, slot) => drive::assign(f, pc, &item, slot),
+        ParsedAction::UseItem(item) => drive::use_item(f, pc, &item),
         ParsedAction::Tree => drive::tree(f, pc),
         ParsedAction::Target => drive::target(pc),
         ParsedAction::LookAt(query) => drive::look_at(pc, &query),

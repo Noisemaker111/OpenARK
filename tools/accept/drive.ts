@@ -21,6 +21,7 @@ export const DRIVE_USAGE = `drive [--owner <who>] [--slot <slot>] [--json] tree 
              key:<UE key>[:press|release] (F, I, E, One, SpaceBar, LeftMouseButton, ...)
              deposit:item=<name>|id=<a>:<b>,target=<class>[,qty=<n>][,equip=1] | withdraw:... | craft:item=<engram>
              level:<stat> | learn:<engram> (stock drops the craft of an unlearned engram; the tree lists learned ones)
+             use:item=<name>|id=<a>:<b> (ARK's use on an item, in the open container if it is there, else yours)
              hotbar-assign:item=<name>|id=<a>:<b>,slot=<0-9> | hotbar:<0-9> | place:equip:item=<name> | place:confirm:item=<name>
              click:<button> | fill:<field>=<text> | close | wait:world|menu|pawn|loading_done|remote_inventory | sleep:<ms>
              any other \`game action\` name (jump, use, fire, reload, eat, drink, emote:<n>, ...)`;

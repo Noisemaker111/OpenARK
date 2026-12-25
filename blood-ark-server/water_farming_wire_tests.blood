@@ -254,6 +254,34 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         let filled = if srv.structures.structures[tap].inventory is .Some(inv) { inv.items[0].durability } else { 0.0f32 }
         assert filled == 300.0f32
 
+        // A waterskin used on the spot: ashore it is drunk, in the sea it fills, in a dry plot it pours out.
+        let (skin, _, _) = srv.inventories[ai].add_item(ITEM_WATERSKIN, 1u32, -1i32)
+        let held = srv.inventories[ai].find_by_id(skin) ?? 0u64
+        srv.inventories[ai].items[held].durability = 50.0f32
+        srv.gameplay.water[ai] = 10.0f32
+        srv.collision.ocean_water_z = home.z - 1000.0f32
+        let own = srv.peers[0].inv_comp_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(own, skin), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.water[ai] == 60.0f32 && srv.inventories[ai].items[held].durability == 1.0f32
+        srv.collision.ocean_water_z = home.z
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(own, skin), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        assert srv.inventories[ai].items[held].durability == 100.0f32
+        let pot = farm_place(mut srv, ai, "CropPlotSmall_SM_C", Vec3.new(home.x - 300.0f32, home.y, home.z))
+        let pot_inv = srv.structures.structures[pot].inv_guid
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(pot_inv, skin, false, 0i32), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let stored = if srv.structures.structures[pot].inventory is .Some(inv) { inv.items[0].id } else { ItemNetId.zero() }
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItem", encode_server_use_item_args(pot_inv, stored), mut pm, cache)?
+        polls += 1u64
+        srv.poll_udp(qfd, gfd, polls)
+        let poured = if srv.structures.structures[pot].inventory is .Some(inv) { inv.items[0].durability } else { 0.0f32 }
+        assert srv.structures.structures[pot].crop.water == 100.0 && poured == 1.0f32
+
         // Seed and fertilizer go in over the stock transfer RPC.
         let seed_kind: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
             if cooked_seed(k) is .Some(s) && s.give1 == ITEM_MEJOBERRY { break k }
@@ -280,6 +308,13 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         let young = srv.structures.structures[plot].crop
         assert young.seed == seed_kind && young.phase == 0u8 && farm_held(srv, plot, seed_kind) == 0u32
         assert std.f64.abs(young.cache - 1002.0) < 0.5 && young.water > 180.0 && young.water < 200.0
+        // A stock client draws the plant from the seed's class and phase.
+        let layout = stock_layout_for(srv.structures.structures[plot].kind)
+        let told = layout.default_values()
+        srv.set_crop_values(layout, mut told, plot)
+        assert layout.get_by_name(told, "PlantedCrop") == .Some(.Object { v: srv.item_guids.guid_for(seed_kind) })
+        assert layout.get_by_name(told, "bIsSeeded") == .Some(.Bool { v: true }) && layout.get_by_name(told, "bIsWatered") == .Some(.Bool { v: true })
+        assert layout.get_by_name(told, "bIsFertilized") == .Some(.Bool { v: true }) && layout.get_by_name(told, "bHasFruitItems") == .Some(.Bool { v: false })
 
         // Saved mid-growth and reloaded, it carries on to fruit.
         assert srv.checkpoint_world_atomic()?.is_some()
@@ -294,6 +329,9 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         for _ in 0..50 { back.step_farms(600.0) }
         let grown = back.structures.structures[plot].crop
         assert grown.phase == 3u8 && farm_held(back, plot, ITEM_MEJOBERRY) > 10u32
+        let ripe = layout.default_values()
+        back.set_crop_values(layout, mut ripe, plot)
+        assert layout.get_by_name(ripe, "CurrentCropPhase") == .Some(.Byte { v: 3u8 }) && layout.get_by_name(ripe, "bHasFruitItems") == .Some(.Bool { v: true })
         // Without a wet tap the plot drinks its store dry and the plant falls back.
         back.structures.structures[intake].destroyed = true
         for _ in 0..200 { back.step_farms(600.0) }

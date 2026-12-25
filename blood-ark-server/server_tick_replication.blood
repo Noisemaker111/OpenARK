@@ -16,7 +16,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         if si == NO_ACTOR { continue }
         let st = srv.structures.structures[si]
         let container = structure_category_has_inventory(structure_spec(st.kind).category)
-        let layout = if compat { build_structure_rep_layout() } else { build_stock_structure_layout(container) }
+        let layout = if compat { build_structure_rep_layout() } else { stock_layout_for(st.kind) }
         let svals = if compat {
             build_structure_rep_values(layout, st)
         } else {
@@ -25,6 +25,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             build_stock_structure_values(layout, st, capacity)
         }
         if !compat { set_paint_values(layout, mut svals, st.dyes) }
+        if !compat && water_role(st.kind) == .Some(ROLE_CROP) { srv.set_crop_values(layout, mut svals, si) }
         if !compat && is_manned_turret(st.kind) { srv.add_seat_values(mut layout, mut svals, st.structure_id) }
         let archetype = srv.struct_guids.archetype_for(st.kind)
         let sspawn = ActorSpawnHeader.dynamic(
