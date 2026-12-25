@@ -38,7 +38,7 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
 
 /// @derived UE4.5 cooked package naming (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 fn is_dino_package_stem(stem: str) -> bool {
-    stem.contains("_Character_BP") || stem.ends_with("_Character")
+    stem.contains("_Character")
 }
 
 /// A base-game Blueprint wins over a mod's copy of the same class name, then the shorter path.
@@ -174,8 +174,9 @@ pub fn ArkServer.ensure_dino_species(mut srv: ArkServer, class_name: str) -> Opt
         return .None
     }
     let stats = cooked_species_stats(roots, species_id, class_name.clone(), package.clone(), ai, dino_rules)
-    if stats.is_none() || inventory.is_empty() {
-        srv.not_1to1("dino-class:$class_name", "cooked stats or tamed inventory unreadable; it is not spawned")
+    // A class that cannot be tamed (ants, leeches, ammonites) cooks no tamed inventory.
+    if stats.is_none() {
+        srv.not_1to1("dino-class:$class_name", "cooked stats unreadable; it is not spawned")
         return .None
     }
     let .Some(row) = stats else { return .None }
@@ -214,7 +215,12 @@ pub fn ArkServer.ensure_dino_species(mut srv: ArkServer, class_name: str) -> Opt
 pub fn StockNetGuidRegistry.add_dino(mut reg: StockNetGuidRegistry, mut cache: NetGuidCache, species_id: u16, package: str, class_name: str, inventory_package: str, inventory_class: str) {
     let z = Guid.zero()
     let (_, _, archetype) = cache.register_class_and_archetype(package, class_name, z)
-    let (_, inventory, _) = cache.register_class_and_archetype(inventory_package, "${inventory_class}_C", z)
+    let inventory = if inventory_package.is_empty() {
+        NetworkGuid.invalid()
+    } else {
+        let (_, class, _) = cache.register_class_and_archetype(inventory_package, "${inventory_class}_C", z)
+        class
+    }
     reg.loaded_dinos.insert(species_id, (archetype, inventory))
 }
 

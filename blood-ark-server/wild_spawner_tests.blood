@@ -179,6 +179,23 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         }
         assert channel != 0u32 && opened.contains(channel)
 
+        // Creatures nobody can tame cook no tamed inventory; they still load and reach the client.
+        for name in ["Leech_Character_Diseased_C", "Direbear_Character_Polar_C", "Ammonite_Character_C"] { assert srv.ensure_dino_species(name) is .Some(_) }
+        let .Some(ant) = srv.ensure_dino_species("Ant_Character_BP_C") else { assert false; return }
+        let bug = srv.spawn_wild_dino(ant, Vec3.new(srv.actors.px[ai] + 400.0f32, srv.actors.py[ai], srv.actors.pz[ai]), -200.0f32, 1i32, 0.0f32)
+        for _ in 0..30 {
+            polls += 1u64
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.poll_udp(qfd, gfd, polls)
+            srv.replicate_tick(gfd)
+            spawn_drain(cfd, game, mut conn, mut opened)?
+        }
+        let shown: bool = for k in 0..srv.peers[0].dino_actor_indices.len() {
+            if srv.peers[0].dino_actor_indices[k] == bug { break opened.contains(srv.peers[0].dino_channels[k].ch_index) }
+        } else { false }
+        assert shown
+
         true
     } catch { std.sys.IoError { .. } => false }
     assert played

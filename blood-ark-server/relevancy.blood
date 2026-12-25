@@ -200,19 +200,22 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     // Stock creates the dino's inventory from this subobject block, which is what lets the
     // player open an unconscious dino and feed it.
     let d_subs = Vec.new<SubobjectRepEntry>()
-    let inv_layout = build_inventory_component_layout()
-    let inv_vals = inv_layout.default_values()
-    let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
-    let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
-    let shadow = RepState.new(inv_layout)
-    d_subs.push(SubobjectRepEntry {
-        guid: d_inv_guid,
-        class_guid: srv.stock_guids.dino_inventory_class(species),
-        stably_named: false,
-        layout: move inv_layout,
-        live_values: move inv_vals,
-        rep_state: move shadow,
-    })
+    let holds = !asset.inventory_class.is_empty()
+    if holds {
+        let inv_layout = build_inventory_component_layout()
+        let inv_vals = inv_layout.default_values()
+        let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+        let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+        let shadow = RepState.new(inv_layout)
+        d_subs.push(SubobjectRepEntry {
+            guid: d_inv_guid,
+            class_guid: srv.stock_guids.dino_inventory_class(species),
+            stably_named: false,
+            layout: move inv_layout,
+            live_values: move inv_vals,
+            rep_state: move shadow,
+        })
+    }
     if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
@@ -223,7 +226,8 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
-    let status_sent = if d_subs.len() > 1u64 { RepState { values: d_subs[1].rep_state.values.clone() } } else { RepState.new(build_status_component_layout()) }
+    let at = if holds { 1u64 } else { 0u64 }
+    let status_sent = if d_subs.len() > at { RepState { values: d_subs[at].rep_state.values.clone() } } else { RepState.new(build_status_component_layout()) }
     if slot == srv.peers[pi].dino_actor_indices.len() {
         srv.peers[pi].dino_channels.push(move d_ch)
         srv.peers[pi].dino_actor_indices.push(ai)
