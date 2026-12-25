@@ -21,6 +21,7 @@ pub struct Slice9TekMultiMapE2eReport {
 }
 
 /// The controller RPCs waiting on the wire that `nc` names, with their arguments.
+/// @derived ShooterGameServer.pdb UActorChannel::ProcessBunch RPC blocks on AShooterPlayerController
 fn recv_pc_rpcs(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, nc: ClassNetCache, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<(str, Vec<RepPropValue>)> needs { std.sys.Net } {
     let layout = build_player_controller_layout()
     let seen = Vec.new<(str, Vec<RepPropValue>)>()

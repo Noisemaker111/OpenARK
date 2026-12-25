@@ -426,7 +426,7 @@ Server administration works over the stock calls (`admin.blood`): `enablecheats`
 password, `cheat <command>` (the commands RCON runs), kick, ban and unban, the list of players who may
 join a full server, the message of the day, direct messages and the player list. The ban list, join
 list and message are kept beside the world save, and RCON has the same commands. Missing: stock's
-full console command set (only the RCON commands), `AllowedCheaterSteamIDs.txt`, admin logging,
+full console command set (only the RCON commands), the list of steam ids allowed to cheat without a password, admin logging,
 and no stock client.
 
 - `APrimalBuff`: RequestRelatedMissionData
