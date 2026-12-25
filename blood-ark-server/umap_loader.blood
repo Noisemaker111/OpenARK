@@ -1730,7 +1730,8 @@ priv fn decode_heightfield_export(
         PhysicsError { .. } => .None
     }
     let .Some(hf) = hf_opt else { return .None }
-    .Some(LandscapeTile.new(origin, scale, move hf))
+    let tile = LandscapeTile.new(origin, scale, move hf); tile.component_name = hdr.resolve_name(exp.object_name)
+    .Some(move tile)
 }
 
 /// Decodes a `UBodySetup` export (inline or external `BULKDATA_PAYLOAD_AT_END_OF_FILE` read via `fd`).
@@ -2574,9 +2575,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         for ti in 0..umaps[ui].heightfield_tiles.len() {
             let t = umaps[ui].heightfield_tiles[ti]
             all_tiles.push(LandscapeTile {
-                origin: t.origin,
-                scale: t.scale,
-                world_bounds: t.world_bounds,
+                origin: t.origin, scale: t.scale, world_bounds: t.world_bounds, component_name: t.component_name.clone(),
                 hf: PxHeightField {
                     version: t.hf.version,
                     rows: t.hf.rows,

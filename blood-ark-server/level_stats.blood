@@ -218,7 +218,11 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         // Flyers cannot level speed (CanLevelUpValue[9] == 0); stock excludes wasted speed points from BaseCharacterLevel.
         if rules.levelled[POINT_SPEED] == 0u8 && points[POINT_SPEED] > 0u16 {
             let sp_pts = points[POINT_SPEED].to_u32().to_i32()
-            if srv.gameplay.base_level[i] > sp_pts { srv.gameplay.base_level[i] -= sp_pts }
+            if srv.gameplay.base_level[i] > sp_pts {
+                srv.gameplay.base_level[i] -= sp_pts
+                let torp_base = st.max_torpor * (1.0f32 + 0.06f32 * (srv.gameplay.base_level[i] - 1i32).to_f32())
+                srv.gameplay.max_torpor[i] = if is_tamed { torp_base * imp } else { torp_base }
+            }
         }
         let hp_wild = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
         let hp_base = if is_tamed {
@@ -234,6 +238,9 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         } else { food_wild }
         let oxy_base = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
         let tpts = if i < srv.metadata.len() { srv.metadata[i].tamed_points } else { [0u16; 7] }
+        if rules.levelled[POINT_SPEED] == 0u8 && tpts[POINT_SPEED] > 0u16 {
+            if srv.gameplay.extra_level[i] >= tpts[POINT_SPEED] { srv.gameplay.extra_level[i] -= tpts[POINT_SPEED] }
+        }
         let hp_max = hp_base * (1.0f32 + rules.tamed_gain[POINT_HEALTH] * tpts[POINT_HEALTH].to_u32().to_f32())
         let stam_max = stam_base * (1.0f32 + rules.tamed_gain[POINT_STAMINA] * tpts[POINT_STAMINA].to_u32().to_f32())
         let food_max = food_base * (1.0f32 + rules.tamed_gain[POINT_FOOD] * tpts[POINT_FOOD].to_u32().to_f32())

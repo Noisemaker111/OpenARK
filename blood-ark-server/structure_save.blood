@@ -203,15 +203,19 @@ pub fn hydrate_structures_from_save(
             continue
         }
         let spec = structure_spec(skind_u16)
-        let sid = (ws_read_u64(save, obj, "StructureID", 0i32) ?? sw.next_structure_id.to_u64()).to_u32()
-        if sid >= sw.next_structure_id { sw.next_structure_id = sid + 1u32 }
+        let sid = match ws_find_prop(save, obj, "StructureID", 0i32) {
+            .Some(.UInt { v }) => v.to_u32()
+            .Some(.Int { v }) => (v & 0xFFFF_FFFFi64).to_u32()
+            _ => sw.next_structure_id
+        }
+        if sid < 0x7FFF_0000u32 && sid >= sw.next_structure_id { sw.next_structure_id = sid + 1u32 }
         let bed_id = (ws_read_i64(save, obj, "BedID", 0i32) ?? 0i64).to_i32()
         if bed_id >= sw.next_bed_id { sw.next_bed_id = bed_id + 1i32 }
         let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
         let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${sw.class_name_of(skind_u16)}_$sid")
         let has_inv = structure_category_has_inventory(spec.category)
         let ig = if has_inv {
-            guid_cache.get_or_assign_static(ag, sw.inventory_component_of(skind_u16), .None)
+            guid_cache.assign_dynamic(ag, sw.inventory_component_of(skind_u16))
         } else {
             NetworkGuid.invalid()
         }

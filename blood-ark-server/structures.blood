@@ -1243,7 +1243,7 @@ pub fn StructureWorld.commit_placement(
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
     let has_inv = structure_category_has_inventory(spec.category)
     let inv_guid = if has_inv {
-        guid_cache.get_or_assign_static(actor_guid, structure_inventory_component_name(req.kind), .None)
+        guid_cache.assign_dynamic(actor_guid, structure_inventory_component_name(req.kind))
     } else {
         NetworkGuid.invalid()
     }

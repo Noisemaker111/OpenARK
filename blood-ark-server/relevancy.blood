@@ -266,6 +266,33 @@ pub fn ArkServer.dino_inventory_sub(mut srv: ArkServer, ai: u64) -> Option<Subob
     })
 }
 
+/// Returns the cooked `LandscapeHeightfieldCollisionComponent_*` export name covering `(x, y)`.
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent
+priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
+    for i in 0..w.extra_tiles.len() {
+        let b = w.extra_tiles[i].world_bounds
+        if x >= b.min.x && x <= b.max.x && y >= b.min.y && y <= b.max.y && !w.extra_tiles[i].component_name.is_empty() {
+            return w.extra_tiles[i].component_name.clone()
+        }
+    }
+    ""
+}
+
+/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) and `bServerHasBaseComponent` (handle 27)
+/// for a grounded dino standing on a cooked `ULandscapeHeightfieldCollisionComponent` tile.
+/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00)
+pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
+    if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
+    let tile_name = landscape_tile_name_at(srv.collision, srv.actors.px[ai], srv.actors.py[ai])
+    if tile_name.is_empty() { return }
+    let base_guid = srv.guid_cache.register_static_path(
+        "/Game/Maps/TheIslandSubMaps/LandscapeSublevel.LandscapeSublevel:PersistentLevel.Landscape_0.$tile_name",
+        Guid.zero(),
+    )
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.bServerHasBaseComponent", .Bool { v: true })
+}
+
 /// Spawns one dino on a channel; false when its class is not cooked.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
@@ -286,6 +313,10 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
     let d_paint_guid = srv.guid_cache.get_or_assign_static(d_guid, "PaintingComponent", .None)
     let _ = srv.layout_dino.set_by_name(mut d_vals, "PaintingComponent", .Object { v: d_paint_guid })
+    if ai < srv.metadata.len() && srv.metadata[ai].original_creation_time > 0.0 {
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
+    }
+    srv.set_dino_movement_base(ai, mut d_vals)
     let d_spawn = ActorSpawnHeader.dynamic(
         d_guid,
         srv.stock_guids.dino_archetype(species),

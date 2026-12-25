@@ -44,8 +44,8 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
     l.add(45u16, "bManualPlacementOnShip", .Bool, .None)
     if is_container {
         l.add(46u16, "bContainerActivated", .Bool, .None)
-        l.add(47u16, "bPoweredUsingBattery", .Bool, .None)
-        l.add(48u16, "bPoweredHasBattery", .Bool, .None)
+        l.add(47u16, "bPoweredHasBattery", .Bool, .None)
+        l.add(48u16, "bPoweredUsingBattery", .Bool, .None)
         l.add(49u16, "bPoweredUsingSolar", .Bool, .None)
         l.add(50u16, "bIsLocked", .Bool, .InitialOnly)
         l.add(51u16, "bIsPinLocked", .Bool, .InitialOnly)
@@ -70,9 +70,9 @@ pub fn stock_layout_for(kind: u16) -> RepLayout {
     // A sign's one property follows `APrimalStructure`'s.
     if cooked_sign_chars(spec.class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }
     if spec.category == STRUCT_CAT_DOOR {
-        l.add(46u16, "bAdminOnlyAccess", .Bool, .None)
-        l.add(47u16, "bIsLocked", .Bool, .None)
-        l.add(48u16, "bIsPinLocked", .Bool, .None)
+        l.add(46u16, "bIsPinLocked", .Bool, .None)
+        l.add(47u16, "bAdminOnlyAccess", .Bool, .None)
+        l.add(48u16, "bIsLocked", .Bool, .None)
         l.add(49u16, "DoorOpenState", .Int8, .None)
     } else if spec.category == STRUCT_CAT_BED {
         l.add(82u16, "BedName", .Str, .None)

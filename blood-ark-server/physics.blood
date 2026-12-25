@@ -2251,6 +2251,7 @@ pub struct LandscapeTile {
     pub scale: Vec3
     pub world_bounds: Aabb
     pub hf: PxHeightField
+    pub component_name: str
 }
 
 /// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
@@ -2259,22 +2260,11 @@ pub fn LandscapeTile.new(origin: Vec3, scale_in: Vec3, move hf: PxHeightField) -
     let sy = if f32_abs(scale_in.y) > 1.0e-5f32 { scale_in.y } else { 1.0f32 }
     let sz = if f32_abs(scale_in.z) > 1.0e-5f32 { scale_in.z } else { 1.0f32 }
     let lb = hf.local_bounds()
-    let x0 = origin.x + lb.min.x * sx
-    let x1 = origin.x + lb.max.x * sx
-    let y0 = origin.y + lb.min.y * sy
-    let y1 = origin.y + lb.max.y * sy
-    let z0 = origin.z + lb.min.z * sz
-    let z1 = origin.z + lb.max.z * sz
-    let world_bounds = Aabb {
-        min: Vec3 { x: f32_min(x0, x1), y: f32_min(y0, y1), z: f32_min(z0, z1) },
-        max: Vec3 { x: f32_max(x0, x1), y: f32_max(y0, y1), z: f32_max(z0, z1) },
-    }
-    LandscapeTile {
-        origin,
-        scale: Vec3 { x: sx, y: sy, z: sz },
-        world_bounds,
-        hf: move hf,
-    }
+    let x0 = origin.x + lb.min.x * sx; let x1 = origin.x + lb.max.x * sx
+    let y0 = origin.y + lb.min.y * sy; let y1 = origin.y + lb.max.y * sy
+    let z0 = origin.z + lb.min.z * sz; let z1 = origin.z + lb.max.z * sz
+    let world_bounds = Aabb { min: Vec3 { x: f32_min(x0, x1), y: f32_min(y0, y1), z: f32_min(z0, z1) }, max: Vec3 { x: f32_max(x0, x1), y: f32_max(y0, y1), z: f32_max(z0, z1) } }
+    LandscapeTile { origin, scale: Vec3 { x: sx, y: sy, z: sz }, world_bounds, hf: move hf, component_name: "" }
 }
 
 /// One cooked world-space water volume (`APhysicsVolume` with `bWaterVolume=true`).

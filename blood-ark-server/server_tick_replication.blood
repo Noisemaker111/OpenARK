@@ -1,6 +1,26 @@
 /// Per-tick structure and actor replication to joined peers.
 namespace blood_ark_server
 
+/// Resolves the Blueprint class NetGUID for a container structure's inventory subobject
+/// (e.g. `PrimalInventoryBP_PreservingBin_C1` -> `/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_PreservingBin.PrimalInventoryBP_PreservingBin_C`).
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateSubobject (0x024fc8d0)
+priv fn ArkServer.structure_inv_class_guid(mut srv: ArkServer, kind: u16) -> NetworkGuid {
+    let comp = srv.structures.inventory_component_of(kind)
+    let cut: Option<u64> = for i in 0..comp.len() {
+        let at = comp.len() - i
+        if at >= 2u64 && comp.byte(at - 2u64) == 95u8 && comp.byte(at - 1u64) == 67u8 {
+            break .Some(at - 2u64)
+        }
+    } else { .None }
+    if cut is .Some(pos) && pos > 0u64 {
+        let base = comp[0u64..pos].clone()
+        let cls = "${base}_C"
+        let (_, cls_guid, _) = srv.guid_cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Inventories/$base", cls, Guid.zero())
+        return cls_guid
+    }
+    srv.stock_guids.inventory_component_class
+}
+
 /// Spawns or updates placed structures for one peer. Stock `ShooterGame.exe` gets the real
 /// `APrimalStructure` handle table, the Blueprint's class default object and its cooked inventory
 /// component; Blood clients keep the compact layout.
@@ -41,19 +61,29 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             let inv_vals = inv_layout.default_values()
             let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
             let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+            if st.inventory is .Some(inv) && inv.max_weight > 0.0f32 {
+                let _ = inv_layout.set_by_name(mut inv_vals, "MaxInventoryWeight", .Float { v: inv.max_weight })
+            }
             let shadow = RepState.new(inv_layout)
+            let inv_cls_guid = srv.structure_inv_class_guid(st.kind)
             subs.push(SubobjectRepEntry {
                 guid: st.inv_guid,
-                class_guid: srv.stock_guids.inventory_component_class,
-                stably_named: true,
+                class_guid: inv_cls_guid,
+                stably_named: false,
                 layout: move inv_layout,
                 live_values: move inv_vals,
                 rep_state: move shadow,
             })
         }
+        let st_flags = ReplicationFlags {
+            net_initial: !srv.peers[pi].structure_channels[k].opened,
+            net_owner: sim_flags.net_owner,
+            net_simulated: sim_flags.net_simulated,
+            rep_physics: sim_flags.rep_physics,
+        }
         if (try {
             srv.peers[pi].structure_channels[k].replicate_properties_and_subobjects(
-                sspawn, Vec.new<NetworkGuid>(), layout, svals, mut subs, sim_flags,
+                sspawn, Vec.new<NetworkGuid>(), layout, svals, mut subs, st_flags,
                 mut srv.peers[pi].package_map, srv.guid_cache,
             )?
         } catch { NetError { .. } => .None }) is .Some((b, ex)) {
@@ -174,6 +204,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 continue
             }
             let dvals = srv.build_dino_props(ai)
+            srv.set_dino_movement_base(ai, mut dvals)
             let flags = if srv.own_mount(pi, ai, mut dvals) { ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false } } else { sim_flags }
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
             let dsubs = Vec.new<SubobjectRepEntry>()
