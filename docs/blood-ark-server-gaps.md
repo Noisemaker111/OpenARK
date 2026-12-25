@@ -191,8 +191,8 @@ never returns, the view of other players (sent, not tested), and any stock clien
 Every cooked hand tool can be held (`held_items.blood`): the hand shows the item's own
 `WeaponTemplate` weapon and a swing does its cooked `MeleeDamageAmount`; the GPS and compass answer
 the stock view calls and others see them raised. Before this, 40 catalog tools, metal pick, pike,
-sword, GPS and compass among them, could not be equipped at all. Missing: metal tools harvest
-nothing (only the stone pick and hatchet harvest), club and tool torpor, each tool's special action
+sword, GPS and compass among them, could not be equipped at all. Missing: metal tools gather
+like bare hands (only the stone pick and hatchet have their own yields), club and tool torpor, each tool's special action
 (climbing, fishing, painting, whips), and any stock client.
 
 The chainsaw and flamethrower work (`fuel_weapons.blood`): gasoline or flamethrower ammunition fills
