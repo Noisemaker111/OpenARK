@@ -572,7 +572,8 @@ pub fn gpu_land_update_cb(st: GpuLandState, uniforms: [u8]) needs { WgpuFfi } {
     pcb1[187u64] = 1.0f32; pcb1[191u64] = 1.0f32; pcb1[195u64] = 1.0f32; pcb1[197u64] = 1.0f32
     let _ = wgpu_write_f32s(st.ps_cb1, pcb1.view_of())
 
-    let sea_y = if st.has_params { st.params_f[0u64] } else { land_f32(uniforms, 72u64 * 4u64) }
-    let pcb3: Vec<f32> = [sea_y * 100.0f32, 0.0f32, 0.0f32, 0.0f32]
+    // MI_NewIsland ps_cb3[0] (IslandWater MPC): cooked WaterLevel in UE world Z (-14250 cm);
+    // passing relative sea_y * 100 triggered a false chalky shoreline band over wet sand.
+    let pcb3: Vec<f32> = [-14250.0f32, 0.0f32, 0.0f32, 0.0f32]
     let _ = wgpu_write_f32s(st.ps_cb3, pcb3.view_of())
 }
