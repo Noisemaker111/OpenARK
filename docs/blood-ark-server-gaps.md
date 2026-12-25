@@ -12,8 +12,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 1. **Wild dino spawning** (`wild_spawner.blood`): on a `--map-dir` boot of TheIsland the cooked
    zone managers (860 of the map's 888, about 17,700 wild dinos wanted; the disabled and
    single-player-only ones stay off and water-only zones hold water creatures) fill from their spawn
-   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos no survivor is near are in
-   stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
+   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos outside the
+   24,000-unit waking box of every survivor are in stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
    Each dino rolls its level from the
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and
@@ -52,6 +52,9 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
+   Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
+   destination pick, waits and restart on waking. It is not landed because the scorer counts which dinos a recorded random
+   walk brought to the edge of view, so any change to walking wins or loses a few of them by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the

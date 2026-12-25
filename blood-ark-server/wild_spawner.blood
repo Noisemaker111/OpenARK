@@ -611,8 +611,8 @@ pub fn ArkServer.zone_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec
     out
 }
 
-/// Sleeps every wild dino that no survivor is close enough to see.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis: outside every connection's view box
+/// Sleeps every wild dino that no survivor is close enough to keep awake.
+/// @derived ShooterGameServer.pdb AWorldSettings::Tick (0x02762b10) ActorsToStasis, FUnstasisRangeCheck::DoTask (0x02761930)
 priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
     let players = Vec.new<Vec3>()
     for i in 0..srv.actors.len() {
@@ -628,7 +628,7 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
             let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_range } else { 0.0f32 }
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
-                if in_view_box(players[p], here, stasis_extent(srv.gameplay.ai[i].stasis_radius, srv.actors.yaw[i]), range) { asleep = false }
+                if in_wake_box(players[p], here, stasis_extent(srv.gameplay.ai[i].stasis_radius, srv.actors.yaw[i]), range) { asleep = false }
             }
         }
         srv.gameplay.stasis[i] = if asleep { 1u8 } else { 0u8 }
