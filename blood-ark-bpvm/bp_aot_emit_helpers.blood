@@ -1,0 +1,242 @@
+/// Shared Kismet AOT codegen helpers (`bp_aot_emit_helpers.blood`):
+/// - Single per-function bytecode offset lookup helper (`bp_off_<idx>`) eliminating quadratic
+///   match-table duplication in large Blueprint ubergraphs (e.g. `TheIsland.umap` 1042-stmt ubergraph).
+/// - BLAKE3 content-addressed hashing helpers (`bytes32_to_hex`, `compute_asset_blake3_key`).
+namespace blood_ark_bpvm
+
+@derive(Copy, Eq, Show)
+pub enum AotTier {
+    PureNative
+    HostBridged
+    FallbackInterp
+}
+
+@derive(Copy, Eq, Show)
+pub enum AotFallbackReason {
+    None
+    UnsupportedOpcode
+    UnsupportedCast
+    InvalidJumpTarget
+}
+
+/// @derived UStruct::SerializeExpr / UObject::ProcessInternal Kismet AOT tier classification
+pub fn aot_tier_name(t: AotTier) -> str {
+    match t {
+        .PureNative => "pure_native"
+        .HostBridged => "host_bridged"
+        .FallbackInterp => "fallback_interp"
+    }
+}
+
+/// @derived UStruct::SerializeExpr / UObject::ProcessInternal Kismet AOT fallback classification
+pub fn aot_reason_name(r: AotFallbackReason) -> str {
+    match r {
+        .None => "none"
+        .UnsupportedOpcode => "unsupported_opcode"
+        .UnsupportedCast => "unsupported_cast"
+        .InvalidJumpTarget => "invalid_jump_target"
+    }
+}
+
+@derive(Eq, Show)
+pub struct AotFuncReport {
+    pub func_index: u64
+    pub owner_class: str
+    pub func_name: str
+    pub c_sym: str
+    pub tier: AotTier
+    pub reason: AotFallbackReason
+    pub stmt_count: u64
+    pub node_count: u64
+    pub slot_count: u64
+    pub unboxed_slots: u64
+    pub has_return: bool
+    pub out_param_count: u64
+}
+
+pub struct AotAssetAnalysis {
+    pub asset_blake3: str
+    pub cache_key: str
+    pub asset_size: u64
+    pub classes: Vec<str>
+    pub funcs: Vec<AotFuncReport>
+    pub funcs_total: u64
+    pub funcs_with_code: u64
+    pub funcs_pure: u64
+    pub funcs_host: u64
+    pub funcs_fallback: u64
+}
+
+/// @derived UFunction::Script Kismet AOT lowerability summary
+pub fn AotAssetAnalysis.lowerable_count(a: AotAssetAnalysis) -> u64 {
+    a.funcs_pure + a.funcs_host
+}
+
+/// @derived UFunction::Script Kismet AOT lowerability percentage
+pub fn AotAssetAnalysis.coverage_percent(a: AotAssetAnalysis) -> f64 {
+    if a.funcs_total == 0 {
+        100.0
+    } else {
+        (a.lowerable_count().to_f64() * 100.0) / a.funcs_total.to_f64()
+    }
+}
+
+pub struct AotSweepSummary {
+    pub packages_scanned: u64
+    pub packages_with_bp: u64
+    pub packages_error: u64
+    pub funcs_total: u64
+    pub funcs_with_code: u64
+    pub funcs_pure: u64
+    pub funcs_host: u64
+    pub funcs_fallback: u64
+    pub nodes_total: u64
+    pub fallback_unsupported_op: u64
+    pub fallback_unsupported_cast: u64
+    pub fallback_invalid_jump: u64
+    pub sample_errors: Vec<str>
+}
+
+/// @derived UFunction::Script corpus AOT sweep accumulator
+pub fn AotSweepSummary.new() -> AotSweepSummary {
+    AotSweepSummary {
+        packages_scanned: 0,
+        packages_with_bp: 0,
+        packages_error: 0,
+        funcs_total: 0,
+        funcs_with_code: 0,
+        funcs_pure: 0,
+        funcs_host: 0,
+        funcs_fallback: 0,
+        nodes_total: 0,
+        fallback_unsupported_op: 0,
+        fallback_unsupported_cast: 0,
+        fallback_invalid_jump: 0,
+        sample_errors: [],
+    }
+}
+
+/// @derived UFunction::Script corpus AOT lowerability percentage
+pub fn AotSweepSummary.lowerable_percent(s: AotSweepSummary) -> f64 {
+    if s.funcs_total == 0 {
+        100.0
+    } else {
+        ((s.funcs_pure + s.funcs_host).to_f64() * 100.0) / s.funcs_total.to_f64()
+    }
+}
+
+pub struct AotCompileError {
+    pub detail: str
+}
+
+pub struct AotEmittedFile {
+    pub filename: str
+    pub content: str
+}
+
+/// Options controlling content-addressed AOT compilation and caching.
+@derive(Copy, Eq, Show)
+pub struct AotCompileOptions {
+    pub force_rebuild: bool
+    pub emit_only: bool
+}
+
+/// @derived UFunction::Script AOT compilation options
+pub fn AotCompileOptions.default() -> AotCompileOptions {
+    AotCompileOptions { force_rebuild: false, emit_only: false }
+}
+
+pub struct AotCompileOutcome {
+    pub cache_hit: bool
+    pub asset_blake3: str
+    pub cache_key: str
+    pub cache_dir: str
+    pub native_path: str
+    pub shard_count: u64
+    pub funcs_total: u64
+    pub funcs_pure: u64
+    pub funcs_host: u64
+    pub funcs_fallback: u64
+    pub hash_ns: u64
+    pub load_ns: u64
+    pub emit_ns: u64
+    pub build_ns: u64
+    pub total_ns: u64
+}
+
+/// Returns true if `func` contains any dynamic offset jump (`ComputedJump`, `PopExecutionFlow`,
+/// `PopExecutionFlowIfNot`) that requires a bytecode-offset-to-statement lookup helper.
+/// @derived UObject::execComputedJump / UObject::execPopExecutionFlow
+pub fn func_uses_offset_table(func: CompiledFunction) -> bool {
+    for i in 0..func.nodes.len() {
+        let t = func.nodes[i].token
+        if t == OP_COMPUTED_JUMP || t == OP_POP_EXECUTION_FLOW || t == OP_POP_EXECUTION_FLOW_IF_NOT {
+            return true
+        }
+    }
+    false
+}
+
+/// Emits a single `priv fn bp_off_<func_idx>(off: u32) -> u64` helper function once per
+/// Blueprint function so every `ComputedJump` / `PopExecutionFlow` / `PopExecutionFlowIfNot`
+/// calls it in O(1) emitted tokens instead of duplicating the full offset map.
+/// @derived UObject::execComputedJump / UObject::execPopExecutionFlow
+pub fn emit_offset_helper_fn(func_idx: u64, func: CompiledFunction, mut b: std.bytes.Bytes) {
+    b.push_str("priv fn bp_off_${func_idx}(off: u32) -> u64 {\n")
+    b.push_str("    match off {\n")
+    let keys = func.offset_to_stmt.keys_view()
+    for i in 0..keys.len() {
+        let off = keys[i]
+        if func.offset_to_stmt.lookup(off) is .Some(st) {
+            b.push_str("        ${off}u32 => ${st}u64\n")
+        }
+    }
+    b.push_str("        _ => ${func.stmts.len()}u64\n")
+    b.push_str("    }\n}\n\n")
+}
+
+/// Chunk size for splitting mega-ubergraph `match pc` loops into linear-compile-time helpers.
+pub const BP_AOT_CHUNK_STMTS: u64 = 64u64
+/// Statement threshold above which a Blueprint function uses chunked `bp_blk_<fn>_<chunk>` helpers.
+pub const BP_AOT_CHUNK_THRESHOLD: u64 = 128u64
+
+/// Emits the outer dispatcher loop calling chunked `bp_blk_<func_idx>_<chunk>` helpers.
+/// @derived UObject::ProcessInternal Kismet statement dispatch loop
+pub fn emit_chunked_dispatch_loop(func_idx: u64, stmt_count: u64, uses_flow: bool, mut b: std.bytes.Bytes) {
+    let num_chunks = (stmt_count + BP_AOT_CHUNK_STMTS - 1u64) / BP_AOT_CHUNK_STMTS
+    let flow_arg = if uses_flow { ", mut flow_extra" } else { "" }
+    b.push_str("    let pc: u64 = 0u64\n")
+    b.push_str("    while pc < ${stmt_count}u64 {\n")
+    b.push_str("        let _ch = pc / ${BP_AOT_CHUNK_STMTS}u64\n")
+    b.push_str("        pc = match _ch {\n")
+    for ci in 0..num_chunks {
+        b.push_str("            ${ci}u64 => bp_blk_${func_idx}_${ci}(mut rt, self_obj, mut slots${flow_arg}, mut ret_val, pc)\n")
+    }
+    b.push_str("            _ => 18446744073709551615u64\n")
+    b.push_str("        }\n")
+    b.push_str("    }\n")
+}
+
+/// Converts up to `max_bytes` of a 32-byte BLAKE3 digest to lowercase hex.
+/// @derived FPackageFileSummary::Serialize content-addressed AOT cache key hex encoding
+pub fn bytes32_to_hex(digest: [u8; 32], max_bytes: u64) -> str {
+    let limit = if max_bytes < 32u64 { max_bytes } else { 32u64 }
+    let out = std.bytes.Bytes.with_capacity(limit * 2u64)
+    for i in 0u64..limit {
+        let b = digest[i].to_u64()
+        out.push_byte(std.enc.hex_digit_lower((b >> 4u64) & 0xfu64))
+        out.push_byte(std.enc.hex_digit_lower(b & 0xfu64))
+    }
+    out.to_str() catch { std.Malformed { .. } => "00000000" }
+}
+
+/// Computes `(full_64hex_asset_blake3, 32hex_cache_key)` for raw `.uasset` bytes.
+/// @derived FPackageFileSummary::Serialize content-addressed AOT cache key
+pub fn compute_asset_blake3_key(uasset_bytes: [u8], mode: str) -> (str, str) {
+    let raw_digest = std.hash.blake3(uasset_bytes)
+    let asset_hex = bytes32_to_hex(raw_digest, 32u64)
+    let ctx = "openark-bp-aot:$BP_AOT_COMPILER_VERSION:$mode"
+    let key_digest = std.hash.blake3_derive_key(ctx, uasset_bytes)
+    let key_hex = bytes32_to_hex(key_digest, 16u64)
+    (move asset_hex, move key_hex)
+}

@@ -1,0 +1,266 @@
+/// Static corpus thunk & cross-package call auditor (`blood-ark-bpvm thunk-audit`).
+///
+/// Scans real cooked UE 4.5 / ARK `.uasset` and `.umap` packages, inspects every
+/// `EX_FinalFunction` and `EX_VirtualFunction` call site in decoded Kismet bytecode,
+/// classifies calls as same-package Blueprint, supported native thunk, cross-package
+/// Blueprint/Asset call, or missing native C++ thunk, and reports ranked frequencies.
+namespace blood_ark_bpvm
+
+pub struct ThunkAuditEntry {
+    pub symbol: str
+    pub owner_class: str
+    pub func_name: str
+    pub count: u64
+    pub is_native_pkg: bool
+}
+
+pub struct ThunkAuditReport {
+    pub packages_scanned: u64
+    pub packages_with_bp: u64
+    pub functions_scanned: u64
+    pub call_sites_total: u64
+    pub call_sites_same_pkg: u64
+    pub call_sites_supported_native: u64
+    pub call_sites_missing_native: u64
+    pub call_sites_cross_pkg_bp: u64
+    pub missing_native: Map<str, ThunkAuditEntry>
+    pub missing_cross_pkg: Map<str, ThunkAuditEntry>
+}
+
+/// @derived UStruct::SerializeExpr Kismet call-site audit accumulator
+pub fn ThunkAuditReport.new() -> ThunkAuditReport {
+    ThunkAuditReport {
+        packages_scanned: 0,
+        packages_with_bp: 0,
+        functions_scanned: 0,
+        call_sites_total: 0,
+        call_sites_same_pkg: 0,
+        call_sites_supported_native: 0,
+        call_sites_missing_native: 0,
+        call_sites_cross_pkg_bp: 0,
+        missing_native: Map.new(),
+        missing_cross_pkg: Map.new(),
+    }
+}
+
+/// @derived UStruct::SerializeExpr call-site frequency table update
+priv fn bump_audit_map(
+    mut m: Map<str, ThunkAuditEntry>,
+    owner_class: str,
+    func_name: str,
+    is_native_pkg: bool,
+) {
+    let key = "${ascii_lower(owner_class)}:${ascii_lower(func_name)}"
+    let sym = if owner_class.is_empty() { func_name.clone() } else { "${owner_class}:${func_name}" }
+    match m.remove(key) {
+        .Some(e) => {
+            e.count += 1
+            m.insert(move key, move e)
+        }
+        .None => {
+            m.insert(move key, ThunkAuditEntry {
+                symbol: move sym,
+                owner_class: owner_class.clone(),
+                func_name: func_name.clone(),
+                count: 1,
+                is_native_pkg,
+            })
+        }
+    }
+}
+
+/// @derived FObjectImport::Serialize `/Game/` Blueprint package classification
+priv fn is_game_bp_symbol(sym: SymbolRef) -> bool {
+    let fp = ascii_lower(sym.full_path)
+    if fp.starts_with("/game/") || fp.starts_with("game.") {
+        return true
+    }
+    match sym.owner {
+        .Some(o) => {
+            let lo = ascii_lower(o)
+            lo.ends_with("_c") || lo.starts_with("default__") && lo.ends_with("_c")
+        }
+        .None => false
+    }
+}
+
+/// Audits all call sites inside one cooked `.uasset` / `.umap` package.
+/// @derived UStruct::SerializeExpr `EX_FinalFunction` / `EX_VirtualFunction` static audit
+pub fn audit_package_thunks(data: [u8], mut rep: ThunkAuditReport) fails { LoaderError } {
+    let host = MemoryHost.new()
+    let loaded = load_package_bytes(data, mut host)?
+    rep.packages_scanned += 1
+    if host.functions.is_empty() {
+        return
+    }
+    let has_code = false
+    let same_pkg: Set<str> = Set.new()
+    for i in 0..host.functions.len() {
+        let _ = same_pkg.insert(ascii_lower(host.functions[i].name))
+        if host.functions[i].memory_size > 0u32 {
+            has_code = true
+        }
+    }
+    if has_code {
+        rep.packages_with_bp += 1
+    }
+    let _ = loaded.classes.len()
+
+    for fi in 0..host.functions.len() {
+        let func = host.functions[fi]
+        rep.functions_scanned += 1
+        for ni in 0..func.nodes.len() {
+            let node = func.nodes[ni]
+            let tok = node.token
+            if tok == OP_FINAL_FUNCTION {
+                rep.call_sites_total += 1
+                if node.fast_u16 != NAT_NONE {
+                    rep.call_sites_supported_native += 1
+                    continue
+                }
+                if node.args_len == 0u32 {
+                    continue
+                }
+                let .Sym(sym) = func.extra_args[node.args_start.to_u64()] else { continue }
+                let low_fn = ascii_lower(sym.name)
+                if sym.name.is_empty() || low_fn == "none" {
+                    continue
+                }
+                if same_pkg.contains(low_fn) {
+                    rep.call_sites_same_pkg += 1
+                    continue
+                }
+                if is_supported_thunk(sym.owner, sym.name) {
+                    rep.call_sites_supported_native += 1
+                    continue
+                }
+                let owner_str = sym.owner ?? ""
+                if is_game_bp_symbol(sym) {
+                    rep.call_sites_cross_pkg_bp += 1
+                    bump_audit_map(mut rep.missing_cross_pkg, owner_str, sym.name, false)
+                } else {
+                    rep.call_sites_missing_native += 1
+                    bump_audit_map(mut rep.missing_native, owner_str, sym.name, true)
+                }
+            } else if tok == OP_VIRTUAL_FUNCTION {
+                rep.call_sites_total += 1
+                if node.args_len == 0u32 {
+                    continue
+                }
+                let .Name(vname) = func.extra_args[node.args_start.to_u64()] else { continue }
+                let low_fn = ascii_lower(vname)
+                if vname.is_empty() || low_fn == "none" {
+                    continue
+                }
+                if same_pkg.contains(low_fn) {
+                    rep.call_sites_same_pkg += 1
+                    continue
+                }
+                if is_supported_thunk(.None, vname) {
+                    rep.call_sites_supported_native += 1
+                    continue
+                }
+                if low_fn.starts_with("executeubergraph_") {
+                    rep.call_sites_same_pkg += 1
+                    continue
+                }
+                rep.call_sites_missing_native += 1
+                bump_audit_map(mut rep.missing_native, "Virtual", vname, true)
+            }
+        }
+    }
+}
+
+/// @derived UStruct::SerializeExpr ranked missing thunk list
+priv fn sorted_audit_entries(m: Map<str, ThunkAuditEntry>) -> Vec<ThunkAuditEntry> {
+    let out: Vec<ThunkAuditEntry> = []
+    let keys = m.keys_view()
+    for i in 0..keys.len() {
+        if m.get_view(keys[i]) is .Some(e) {
+            out.push(e.to_owned())
+        }
+    }
+    out.sort_by { a, b =>
+        if a.count > b.count {
+            .Less
+        } else if a.count < b.count {
+            .Greater
+        } else if a.symbol < b.symbol {
+            .Less
+        } else if a.symbol > b.symbol {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    out
+}
+
+/// @derived UStruct::SerializeExpr corpus `thunk-audit` CLI driver
+pub fn cmd_thunk_audit(inputs: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if inputs.is_empty() {
+        write_line("usage: blood-ark-bpvm thunk-audit [--limit N] [--top K] <file-or-dir>...")
+        return 2u8
+    }
+    let limit: u64 = 0
+    let top_k: u64 = 40
+    let roots: Vec<str> = []
+    let idx: u64 = 0
+    while idx < inputs.len() {
+        if inputs[idx] == "--limit" && idx + 1 < inputs.len() {
+            limit = std.num.parse_u64(inputs[idx + 1]) catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            idx += 2
+        } else if inputs[idx] == "--top" && idx + 1 < inputs.len() {
+            top_k = std.num.parse_u64(inputs[idx + 1]) catch {
+                std.Malformed { .. } => 40u64
+                std.Overflow { .. } => 40u64
+            }
+            idx += 2
+        } else {
+            roots.push(inputs[idx].clone())
+            idx += 1
+        }
+    }
+    let paths: Vec<str> = []
+    for i in 0..roots.len() {
+        collect_uasset_files(roots[i], mut paths, limit)
+    }
+    let rep = ThunkAuditReport.new()
+    for i in 0..paths.len() {
+        let raw = try { std.sys.Fs.read(paths[i])? } catch {
+            std.sys.IoError { .. } => continue
+        }
+        let _ = try {
+            audit_package_thunks(raw.view_of(), mut rep)?
+            true
+        } catch {
+            LoaderError { .. } => false
+        }
+    }
+    let covered = rep.call_sites_same_pkg + rep.call_sites_supported_native
+    let pct = if rep.call_sites_total == 0 { 100.0 } else { (covered.to_f64() * 100.0) / rep.call_sites_total.to_f64() }
+    let native_total = rep.call_sites_supported_native + rep.call_sites_missing_native
+    let native_pct = if native_total == 0 { 100.0 } else { (rep.call_sites_supported_native.to_f64() * 100.0) / native_total.to_f64() }
+    write_line("blood-ark-bpvm thunk-audit: ${rep.packages_scanned} pkgs (${rep.packages_with_bp} with BP), ${rep.functions_scanned} funcs, ${rep.call_sites_total} call sites")
+    write_line("  resolved=${covered}/${rep.call_sites_total} (${fmt_fixed2(pct)}%) | same_pkg=${rep.call_sites_same_pkg} supported_native=${rep.call_sites_supported_native} (${fmt_fixed2(native_pct)}% of native) missing_native=${rep.call_sites_missing_native} cross_pkg_bp=${rep.call_sites_cross_pkg_bp}")
+
+    let miss_nat = sorted_audit_entries(rep.missing_native)
+    write_line("  --- Top missing native/virtual calls (${miss_nat.len()} unique) ---")
+    let n_show = if miss_nat.len() < top_k { miss_nat.len() } else { top_k }
+    for i in 0..n_show {
+        write_line("    ${miss_nat[i].count}x  ${miss_nat[i].symbol}")
+    }
+
+    let miss_bp = sorted_audit_entries(rep.missing_cross_pkg)
+    let b_show = if miss_bp.len() < 20 { miss_bp.len() } else { 20 }
+    if b_show > 0 {
+        write_line("  --- Top cross-package BP calls (${miss_bp.len()} unique) ---")
+        for i in 0..b_show {
+            write_line("    ${miss_bp[i].count}x  ${miss_bp[i].symbol}")
+        }
+    }
+    0u8
+}

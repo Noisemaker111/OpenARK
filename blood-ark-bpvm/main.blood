@@ -397,12 +397,13 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { BpAo
         }
     }
     let host = ArkNativeHost.new()
-    let loaded = host.load_package(raw.view_of()) catch {
+    let graph = load_package_with_deps(uasset, .None, 48u64, mut host) catch {
         LoaderError { detail } => {
-            write_line("FAIL: load_package: $detail")
+            write_line("FAIL: load_package_with_deps: $detail")
             return 1u8
         }
     }
+    let loaded = graph.primary
     let cls_opt: Option<str> = for i in 0..loaded.functions.len() {
         if eq_ignore_ascii_case(loaded.functions[i].1, func_name) {
             break .Some(loaded.functions[i].0.clone())
@@ -415,6 +416,7 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { BpAo
         return 1u8
     }
     let obj = host.spawn_actor_at(cls, Vec3.zero(), .None)
+    init_actor_cooked_components(mut host, obj, cls)
     host.set_active_caller(.Some("${cls}::$func_name"), .Some(uasset.clone()))
     let call_args = parse_cli_vm_args(clean_extra)
     let vm = Vm.new()
@@ -1272,6 +1274,13 @@ pub fn main() -> u8 {
                 paths.push(args[i].clone())
             }
             return cmd_census(paths)
+        }
+        if sub == "thunk-audit" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() {
+                rest.push(args[i].clone())
+            }
+            return cmd_thunk_audit(rest)
         }
         if sub == "inspect" && args.len() >= 2 {
             return cmd_inspect(args[1])

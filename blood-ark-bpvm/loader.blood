@@ -25,10 +25,14 @@ pub struct LoadedPackage {
     pub classes: Vec<str>
     pub functions: Vec<(str, str)>
     pub structs: Vec<str>
+    /// Imported `/Game/...` package paths for `SuperStruct` parents.
+    pub super_packages: Vec<str>
+    /// Imported `/Game/...` package paths for Blueprint classes, function libraries, structs, and components.
+    pub dep_packages: Vec<str>
 }
 
 pub fn LoadedPackage.empty() -> LoadedPackage {
-    LoadedPackage { classes: [], functions: [], structs: [] }
+    LoadedPackage { classes: [], functions: [], structs: [], super_packages: [], dep_packages: [] }
 }
 
 // --- Binary cursor for package loading ---
@@ -436,6 +440,77 @@ priv fn export_layout(pkg: ParsedPkg, e: PkgExport) -> u8 {
     }
 }
 
+/// Decodes one UE 4.5 `FText` (`flags: u32, history_type: u8, ...`).
+/// @derived ShooterGameServer.pdb FTextHistory_Base / FText::SerializeText
+priv fn read_ftext_val(mut r: PkgReader, data: [u8]) -> FText fails { LoaderError } {
+    let _flags = pr_u32(mut r, data)?
+    let hist = pr_u8(mut r, data)?
+    if hist == 0u8 {
+        let ns = pr_fstring(mut r, data)?
+        let key = pr_fstring(mut r, data)?
+        let src = pr_fstring(mut r, data)?
+        FText { source: move src, key: move key, namespace_name: move ns }
+    } else if hist == 255u8 {
+        FText.empty()
+    } else {
+        fail lerr("unsupported FText history $hist")
+    }
+}
+
+/// @derived FPropertyTag::Serialize / UStruct::SerializeTaggedProperties static ArrayIndex storage
+priv fn push_tagged_prop(mut props: Vec<PropertyEntry>, prop_name: str, arr_idx: i32, move val: Value) {
+    if arr_idx <= 0i32 {
+        props.push(PropertyEntry { name: prop_name.clone(), val: move val })
+        return
+    }
+    let idx = arr_idx.to_u64()
+    if idx > 1024u64 {
+        props.push(PropertyEntry { name: "${prop_name}[$arr_idx]", val: move val })
+        return
+    }
+    // Preserve indexed property entry AND maintain an array view on `prop_name` for static C++ arrays
+    // (e.g. MaxStatusValues[0..11], ItemStatValues[0..7], DinoColorSetIndices[0..5]).
+    let found_i: i64 = -1i64
+    for i in 0..props.len() {
+        if eq_ignore_ascii_case(props[i].name, prop_name) {
+            found_i = i.to_i64()
+            break
+        }
+    }
+    let zero_v = val.zero_default()
+    if found_i >= 0i64 {
+        let fi = found_i.to_u64()
+        match props[fi].val {
+            .Array(items) => {
+                let next = items.clone()
+                while next.len() <= idx {
+                    next.push(zero_v.clone())
+                }
+                next[idx] = val.clone()
+                props[fi].val = .Array(move next)
+            }
+            first_v => {
+                let first_copy = first_v.clone()
+                let next: Vec<Value> = [first_copy.clone()]
+                while next.len() <= idx {
+                    next.push(zero_v.clone())
+                }
+                next[idx] = val.clone()
+                props[fi].val = .Array(move next)
+                props.push(PropertyEntry { name: "${prop_name}[0]", val: move first_copy })
+            }
+        }
+    } else {
+        let next: Vec<Value> = []
+        while next.len() <= idx {
+            next.push(zero_v.clone())
+        }
+        next[idx] = val.clone()
+        props.push(PropertyEntry { name: prop_name.clone(), val: .Array(move next) })
+    }
+    props.push(PropertyEntry { name: "${prop_name}[$arr_idx]", val: move val })
+}
+
 /// Reads tagged `FPropertyTag` stream for a UObject/CDO body and advances `r` past the `"None"` terminator.
 priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<PropertyEntry> fails { LoaderError } {
     let props: Vec<PropertyEntry> = []
@@ -448,7 +523,7 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
         let type_ref = pr_name(mut r, data)?
         let type_name = pkg_name(pkg, type_ref)
         let size = pr_i32(mut r, data)?
-        let _arr_idx = pr_i32(mut r, data)?
+        let arr_idx = pr_i32(mut r, data)?
         if size < 0i32 { fail lerr("negative property size for $prop_name") }
         let usize_val = size.to_u64()
 
@@ -502,6 +577,12 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
             .Str(pr_fstring(mut r, data)?)
         } else if eq_ignore_ascii_case(type_name, "NameProperty") && usize_val == 8 {
             .Name(pkg_name(pkg, pr_name(mut r, data)?))
+        } else if eq_ignore_ascii_case(type_name, "TextProperty") && usize_val >= 5 {
+            let tr = PkgReader { pos: val_start, end: val_end }
+            let ft: FText = read_ftext_val(mut tr, data) catch {
+                LoaderError { .. } => FText.empty()
+            }
+            .Text(move ft)
         } else if (eq_ignore_ascii_case(type_name, "ObjectProperty")
             || eq_ignore_ascii_case(type_name, "ClassProperty")
             || eq_ignore_ascii_case(type_name, "WeakObjectProperty")
@@ -598,12 +679,20 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
                 let cn = cnt.to_u64()
                 if eq_ignore_ascii_case(inner_type, "IntProperty") && usize_val == 4 + cn * 4 {
                     for _ in 0..cn { arr.push(.Int(pr_i32(mut r, data)?)) }
+                } else if eq_ignore_ascii_case(inner_type, "UInt32Property") && usize_val == 4 + cn * 4 {
+                    for _ in 0..cn { arr.push(.Int64(pr_u32(mut r, data)?.to_i64())) }
+                } else if (eq_ignore_ascii_case(inner_type, "Int64Property") || eq_ignore_ascii_case(inner_type, "UInt64Property")) && usize_val == 4 + cn * 8 {
+                    for _ in 0..cn { arr.push(.Int64(pr_i64(mut r, data)?)) }
                 } else if eq_ignore_ascii_case(inner_type, "FloatProperty") && usize_val == 4 + cn * 4 {
                     for _ in 0..cn { arr.push(.Float(std.f32.from_bits(pr_u32(mut r, data)?))) }
+                } else if eq_ignore_ascii_case(inner_type, "DoubleProperty") && usize_val == 4 + cn * 8 {
+                    for _ in 0..cn { arr.push(.Double(std.f64.from_bits(pr_u64(mut r, data)?))) }
                 } else if eq_ignore_ascii_case(inner_type, "BoolProperty") && usize_val == 4 + cn {
                     for _ in 0..cn { arr.push(.Bool(pr_u8(mut r, data)? != 0u8)) }
                 } else if eq_ignore_ascii_case(inner_type, "ByteProperty") && usize_val == 4 + cn {
                     for _ in 0..cn { arr.push(.Byte(pr_u8(mut r, data)?)) }
+                } else if eq_ignore_ascii_case(inner_type, "ByteProperty") && usize_val == 4 + cn * 8 {
+                    for _ in 0..cn { arr.push(.Name(pkg_name(pkg, pr_name(mut r, data)?))) }
                 } else if eq_ignore_ascii_case(inner_type, "NameProperty") && usize_val == 4 + cn * 8 {
                     for _ in 0..cn { arr.push(.Name(pkg_name(pkg, pr_name(mut r, data)?))) }
                 } else if eq_ignore_ascii_case(inner_type, "StrProperty") {
@@ -615,7 +704,19 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
                         LoaderError { .. } => false
                     }
                     if !ok { arr.clear() }
-                } else if (eq_ignore_ascii_case(inner_type, "ObjectProperty") || eq_ignore_ascii_case(inner_type, "ClassProperty")) && usize_val == 4 + cn * 4 {
+                } else if eq_ignore_ascii_case(inner_type, "TextProperty") {
+                    let sr = PkgReader { pos: r.pos, end: val_end }
+                    let ok = try {
+                        for _ in 0..cn { arr.push(.Text(read_ftext_val(mut sr, data)?)) }
+                        sr.pos == val_end
+                    } catch {
+                        LoaderError { .. } => false
+                    }
+                    if !ok { arr.clear() }
+                } else if (eq_ignore_ascii_case(inner_type, "ObjectProperty")
+                    || eq_ignore_ascii_case(inner_type, "ClassProperty")
+                    || eq_ignore_ascii_case(inner_type, "WeakObjectProperty")
+                    || eq_ignore_ascii_case(inner_type, "InterfaceProperty")) && usize_val == 4 + cn * 4 {
                     for _ in 0..cn {
                         let oidx = pr_i32(mut r, data)?
                         if oidx == 0i32 {
@@ -629,6 +730,50 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
                             }
                         }
                     }
+                } else if eq_ignore_ascii_case(inner_type, "StructProperty") {
+                    // Decode UE 4.5 cooked TArray<FStruct>: first try tagged property streams per element,
+                    // then fall back to fixed-size binary structs (Vector/Rotator 12B, Color 4B, LinearColor 16B).
+                    let sr = PkgReader { pos: r.pos, end: val_end }
+                    let tagged_ok = try {
+                        for _ in 0..cn {
+                            let elem_props = read_tagged_props(pkg, mut sr, data)?
+                            let sfields: Vec<StructFieldEntry> = []
+                            for si in 0..elem_props.len() {
+                                sfields.push(StructFieldEntry { name: elem_props[si].name.clone(), val: elem_props[si].val.clone() })
+                            }
+                            arr.push(.Struct { type_name: "", fields: move sfields })
+                        }
+                        sr.pos == val_end
+                    } catch {
+                        LoaderError { .. } => false
+                    }
+                    if !tagged_ok {
+                        arr.clear()
+                        if usize_val == 4 + cn * 12 {
+                            for _ in 0..cn {
+                                let x = std.f32.from_bits(pr_u32(mut r, data)?)
+                                let y = std.f32.from_bits(pr_u32(mut r, data)?)
+                                let z = std.f32.from_bits(pr_u32(mut r, data)?)
+                                arr.push(.Vector(Vec3.new(x, y, z)))
+                            }
+                        } else if usize_val == 4 + cn * 4 {
+                            for _ in 0..cn {
+                                let cb = pr_u8(mut r, data)?
+                                let cg = pr_u8(mut r, data)?
+                                let cr = pr_u8(mut r, data)?
+                                let ca = pr_u8(mut r, data)?
+                                arr.push(.Struct {
+                                    type_name: "Color",
+                                    fields: [
+                                        StructFieldEntry { name: "B", val: .Byte(cb) },
+                                        StructFieldEntry { name: "G", val: .Byte(cg) },
+                                        StructFieldEntry { name: "R", val: .Byte(cr) },
+                                        StructFieldEntry { name: "A", val: .Byte(ca) },
+                                    ],
+                                })
+                            }
+                        }
+                    }
                 }
             }
             .Array(move arr)
@@ -637,7 +782,7 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
         }
 
         r.pos = val_end
-        props.push(PropertyEntry { name: move prop_name, val: move val })
+        push_tagged_prop(mut props, prop_name, arr_idx, move val)
     }
     props
 }
@@ -1033,7 +1178,67 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
         }
     }
 
+    // 6. Collect `/Game/...` Blueprint/Struct/Component dependency package paths for recursive loading
+    let seen_deps: Set<str> = Set.new()
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        if fields.get_view(idx) is .Some(df) {
+            if df.layout == LAYOUT_CLASS && df.super_struct < 0i32 {
+                if import_root_game_pkg(pkg, df.super_struct) is .Some(sp) {
+                    let low_sp = ascii_lower(sp)
+                    if seen_deps.insert(move low_sp) {
+                        summary.super_packages.push(sp.clone())
+                        summary.dep_packages.push(move sp)
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..pkg.imports.len() {
+        let imp = pkg.imports[i]
+        let cn = ascii_lower(pkg_name(pkg, imp.class_name))
+        let is_bp_dep = cn == "blueprintgeneratedclass"
+            || cn == "animblueprintgeneratedclass"
+            || cn == "widgetblueprintgeneratedclass"
+            || cn == "userdefinedstruct"
+            || cn == "scriptstruct"
+            || cn == "function"
+            || cn == "class"
+        if !is_bp_dep {
+            continue
+        }
+        let imp_idx = -(i.to_i32() + 1i32)
+        if import_root_game_pkg(pkg, imp_idx) is .Some(gp) {
+            let low_gp = ascii_lower(gp)
+            if seen_deps.insert(move low_gp) {
+                summary.dep_packages.push(move gp)
+            }
+        }
+    }
+
     summary
+}
+
+/// Walks an import's outer chain to its root `/Game/...` package name (returns `.None` for `/Script/...` or `/Engine/...`).
+/// @derived FObjectImport::Serialize outer package resolution
+priv fn import_root_game_pkg(pkg: ParsedPkg, start_idx: i32) -> Option<str> {
+    let idx = start_idx
+    let depth: u64 = 0
+    while idx < 0i32 && depth < 32 {
+        depth += 1
+        let i = (-idx - 1i32).to_u64()
+        if i >= pkg.imports.len() { return .None }
+        let imp = pkg.imports[i]
+        if imp.outer == 0i32 {
+            let pname = pkg_name(pkg, imp.object_name)
+            if pname.starts_with("/Game/") {
+                return .Some(move pname)
+            }
+            return .None
+        }
+        idx = imp.outer
+    }
+    .None
 }
 
 // --- Level script timers ---

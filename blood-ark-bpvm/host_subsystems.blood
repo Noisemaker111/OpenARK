@@ -1,0 +1,364 @@
+/// Standalone host subsystems extracted from `thunks_host.blood`:
+/// - `DeterministicRng` (SplitMix64)
+/// - `PhysicsScene` (slab AABB raycast & sphere sweep)
+/// - `TribeRegistryState`, `IniConfigState`, `parse_ue_bool`
+namespace blood_ark_bpvm
+
+// --- Deterministic RNG (SplitMix64) ---
+
+@derive(Copy, Eq, Show)
+pub struct DeterministicRng {
+    pub state: u64
+}
+
+/// @derived FRandomStream::Initialize / UKismetMathLibrary::RandomInteger
+pub fn DeterministicRng.new(seed: u64) -> DeterministicRng {
+    DeterministicRng { state: seed }
+}
+
+/// @derived FRandomStream::MutateSeed deterministic PRNG step
+@overflow(wrap)
+pub fn DeterministicRng.next_u64(mut rng: DeterministicRng) -> u64 {
+    rng.state = rng.state + 0x9E37_79B9_7F4A_7C15u64
+    let z = rng.state
+    z = (z ^ (z >> 30u64)) * 0xBF58_476D_1CE4_E5B9u64
+    z = (z ^ (z >> 27u64)) * 0x94D0_49BB_1331_11EBu64
+    z ^ (z >> 31u64)
+}
+
+/// @derived FRandomStream::GetUnsignedInt
+pub fn DeterministicRng.next_u32(mut rng: DeterministicRng) -> u32 {
+    (rng.next_u64() >> 32u64).to_u32()
+}
+
+/// @derived FRandomStream::GetFraction / UKismetMathLibrary::RandomFloat
+pub fn DeterministicRng.next_f32(mut rng: DeterministicRng) -> f32 {
+    let bits = rng.next_u32() >> 8u32
+    bits.to_f32() / 16_777_216.0f32
+}
+
+/// @derived UKismetMathLibrary::RandomIntegerInRange
+pub fn DeterministicRng.range_i32(mut rng: DeterministicRng, lo: i32, hi: i32) -> i32 {
+    if hi <= lo {
+        return lo
+    }
+    let span = (hi.to_i64() - lo.to_i64() + 1i64).to_u64()
+    let off = (rng.next_u64() % span).to_i64()
+    (lo.to_i64() + off).to_i32()
+}
+
+// --- Physics Static Scene (AABB raycast & sphere sweep) ---
+
+@derive(Eq, Show)
+pub struct PhysicsHitResult {
+    pub blocking_hit: bool
+    pub start_penetrating: bool
+    pub time: f32
+    pub distance: f32
+    pub location: Vec3
+    pub impact_point: Vec3
+    pub normal: Vec3
+    pub impact_normal: Vec3
+    pub user_id: u32
+    pub face_index: i32
+}
+
+@derive(Copy, Eq, Show)
+pub struct PhysicsBoxBody {
+    pub center: Vec3
+    pub half_extents: Vec3
+    pub channel_mask: u32
+    pub user_id: u32
+}
+
+pub struct PhysicsScene {
+    pub bodies: Vec<PhysicsBoxBody>
+}
+
+/// @derived UWorld::LineTraceSingle standalone collision scene
+pub fn PhysicsScene.new() -> PhysicsScene {
+    PhysicsScene { bodies: [] }
+}
+
+/// @derived UWorld::LineTraceSingle static box collider registration
+pub fn PhysicsScene.add_box(mut scene: PhysicsScene, center: Vec3, half_extents: Vec3, user_id: u32) {
+    scene.bodies.push(PhysicsBoxBody {
+        center,
+        half_extents,
+        channel_mask: 0xFFFF_FFFFu32,
+        user_id,
+    })
+}
+
+/// @derived FCollisionQueryParams::AddIgnoredActors ignore-list filter
+priv fn u32_in_vec(list: Vec<u32>, val: u32) -> bool {
+    for i in 0..list.len() {
+        if list[i] == val { return true }
+    }
+    false
+}
+
+/// Exact slab ray/segment-vs-expanded-AABB intersection for line traces (`radius == 0`)
+/// and sphere sweeps (`radius > 0`).
+/// @derived FMath::LineExtentBoxIntersection / UWorld::LineTraceSingle
+priv fn trace_segment_vs_box(
+    start: Vec3,
+    end: Vec3,
+    radius: f32,
+    body: PhysicsBoxBody,
+) -> Option<PhysicsHitResult> {
+    let min_x = body.center.x - body.half_extents.x - radius
+    let max_x = body.center.x + body.half_extents.x + radius
+    let min_y = body.center.y - body.half_extents.y - radius
+    let max_y = body.center.y + body.half_extents.y + radius
+    let min_z = body.center.z - body.half_extents.z - radius
+    let max_z = body.center.z + body.half_extents.z + radius
+
+    let dx = end.x - start.x
+    let dy = end.y - start.y
+    let dz = end.z - start.z
+    let seg_len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+
+    let tmin = 0.0f32
+    let tmax = 1.0f32
+    let hit_nx = 0.0f32
+    let hit_ny = 0.0f32
+    let hit_nz = 1.0f32
+
+    if std.f32.abs(dx) < 1.0e-8f32 {
+        if start.x < min_x || start.x > max_x { return .None }
+    } else {
+        let inv = 1.0f32 / dx
+        let t1 = (min_x - start.x) * inv
+        let t2 = (max_x - start.x) * inv
+        let nx = if t1 <= t2 { -1.0f32 } else { 1.0f32 }
+        let lo = if t1 < t2 { t1 } else { t2 }
+        let hi = if t1 > t2 { t1 } else { t2 }
+        if lo > tmin { tmin = lo; hit_nx = nx; hit_ny = 0.0f32; hit_nz = 0.0f32 }
+        if hi < tmax { tmax = hi }
+        if tmin > tmax { return .None }
+    }
+    if std.f32.abs(dy) < 1.0e-8f32 {
+        if start.y < min_y || start.y > max_y { return .None }
+    } else {
+        let inv = 1.0f32 / dy
+        let t1 = (min_y - start.y) * inv
+        let t2 = (max_y - start.y) * inv
+        let ny = if t1 <= t2 { -1.0f32 } else { 1.0f32 }
+        let lo = if t1 < t2 { t1 } else { t2 }
+        let hi = if t1 > t2 { t1 } else { t2 }
+        if lo > tmin { tmin = lo; hit_nx = 0.0f32; hit_ny = ny; hit_nz = 0.0f32 }
+        if hi < tmax { tmax = hi }
+        if tmin > tmax { return .None }
+    }
+    if std.f32.abs(dz) < 1.0e-8f32 {
+        if start.z < min_z || start.z > max_z { return .None }
+    } else {
+        let inv = 1.0f32 / dz
+        let t1 = (min_z - start.z) * inv
+        let t2 = (max_z - start.z) * inv
+        let nz = if t1 <= t2 { -1.0f32 } else { 1.0f32 }
+        let lo = if t1 < t2 { t1 } else { t2 }
+        let hi = if t1 > t2 { t1 } else { t2 }
+        if lo > tmin { tmin = lo; hit_nx = 0.0f32; hit_ny = 0.0f32; hit_nz = nz }
+        if hi < tmax { tmax = hi }
+        if tmin > tmax { return .None }
+    }
+
+    let loc = Vec3.new(start.x + dx * tmin, start.y + dy * tmin, start.z + dz * tmin)
+    let imp = Vec3.new(loc.x - hit_nx * radius, loc.y - hit_ny * radius, loc.z - hit_nz * radius)
+    let nrm = Vec3.new(hit_nx, hit_ny, hit_nz)
+    .Some(PhysicsHitResult {
+        blocking_hit: true,
+        start_penetrating: tmin <= 0.0f32,
+        time: tmin,
+        distance: tmin * seg_len,
+        location: loc,
+        impact_point: imp,
+        normal: nrm,
+        impact_normal: nrm,
+        user_id: body.user_id,
+        face_index: 0i32,
+    })
+}
+
+/// @derived UWorld::LineTraceSingle / UKismetSystemLibrary::LineTraceSingle_NEW
+pub fn PhysicsScene.line_trace_single(
+    scene: PhysicsScene,
+    start: Vec3,
+    end: Vec3,
+    ignore_ids: Vec<u32>,
+) -> Option<PhysicsHitResult> {
+    let best: Option<PhysicsHitResult> = .None
+    for i in 0..scene.bodies.len() {
+        let body = scene.bodies[i]
+        if u32_in_vec(ignore_ids, body.user_id) { continue }
+        if trace_segment_vs_box(start, end, 0.0f32, body) is .Some(h) {
+            let take = match best {
+                .Some(prev) => h.time < prev.time
+                .None => true
+            }
+            if take { best = .Some(h) }
+        }
+    }
+    best
+}
+
+/// @derived UWorld::LineTraceMulti / UKismetSystemLibrary::LineTraceMulti_NEW
+pub fn PhysicsScene.line_trace_multi(
+    scene: PhysicsScene,
+    start: Vec3,
+    end: Vec3,
+    ignore_ids: Vec<u32>,
+) -> Vec<PhysicsHitResult> {
+    let hits: Vec<PhysicsHitResult> = []
+    for i in 0..scene.bodies.len() {
+        let body = scene.bodies[i]
+        if u32_in_vec(ignore_ids, body.user_id) { continue }
+        if trace_segment_vs_box(start, end, 0.0f32, body) is .Some(h) {
+            hits.push(h)
+        }
+    }
+    hits.sort_by { a, b =>
+        if a.time < b.time { .Less } else if a.time > b.time { .Greater } else { .Equal }
+    }
+    hits
+}
+
+/// @derived UWorld::SweepSingle / UKismetSystemLibrary::SphereTraceSingle_NEW
+pub fn PhysicsScene.sweep_sphere(
+    scene: PhysicsScene,
+    start: Vec3,
+    end: Vec3,
+    radius: f32,
+    ignore_ids: Vec<u32>,
+) -> Option<PhysicsHitResult> {
+    let best: Option<PhysicsHitResult> = .None
+    for i in 0..scene.bodies.len() {
+        let body = scene.bodies[i]
+        if u32_in_vec(ignore_ids, body.user_id) { continue }
+        if trace_segment_vs_box(start, end, radius, body) is .Some(h) {
+            let take = match best {
+                .Some(prev) => h.time < prev.time
+                .None => true
+            }
+            if take { best = .Some(h) }
+        }
+    }
+    best
+}
+
+// --- Tribe Registry ---
+
+pub struct TribeRegistryState {
+    /// Pair keys `"min:max"` for allied distinct tribe IDs.
+    pub alliances: Set<str>
+}
+
+/// @derived AShooterGameMode::AreTribesAllied alliance registry
+pub fn TribeRegistryState.new() -> TribeRegistryState {
+    TribeRegistryState { alliances: Set.new() }
+}
+
+/// @derived AShooterGameMode::AreTribesAllied symmetric alliance insertion
+pub fn TribeRegistryState.set_allied(mut tr: TribeRegistryState, a: i32, b: i32) {
+    let lo = if a < b { a } else { b }
+    let hi = if a < b { b } else { a }
+    let _ = tr.alliances.insert("$lo:$hi")
+}
+
+/// @derived AShooterGameMode::AreTribesAllied
+pub fn TribeRegistryState.is_same_or_allied(tr: TribeRegistryState, a: i32, b: i32) -> bool {
+    if a == b { return true }
+    let lo = if a < b { a } else { b }
+    let hi = if a < b { b } else { a }
+    tr.alliances.contains("$lo:$hi")
+}
+
+// --- INI Config (`GameUserSettings.ini` + `Game.ini`) ---
+
+pub struct IniConfigState {
+    pub user_settings: Map<str, str>
+    pub game_ini: Map<str, str>
+    pub server_pve: bool
+    pub hidden_engrams: Set<str>
+}
+
+/// @derived FConfigCacheIni / AShooterGameMode::GetFloatOptionIni
+pub fn IniConfigState.new() -> IniConfigState {
+    IniConfigState {
+        user_settings: Map.new(),
+        game_ini: Map.new(),
+        server_pve: false,
+        hidden_engrams: Set.new(),
+    }
+}
+
+/// @derived FConfigFile::ProcessInputFileContents / AShooterGameMode::InitOptionBool
+priv fn parse_ini_into(text: str, mut dst: Map<str, str>, mut server_pve: bool, mut hidden_engrams: Set<str>) {
+    let section = ""
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() || line.starts_with(";") || line.starts_with("#") {
+            continue
+        }
+        if line.starts_with("[") && line.ends_with("]") && line.len() >= 2 {
+            let inner: view str = line[1..line.len() - 1]
+            section = ascii_lower(inner.trim())
+            continue
+        }
+        let eq_pos = line.find("=") catch { std.NotFound { .. } => continue }
+        let k_view: view str = line[0..eq_pos]
+        let v_view: view str = line[eq_pos + 1..line.len()]
+        let key = ascii_lower(k_view.trim())
+        let val = v_view.trim()
+        dst.insert("${section}\u{0000}${key}", val.clone())
+        if section == "serversettings" && key == "serverpve" {
+            server_pve = parse_ue_bool(val)
+        }
+        if key == "overridenamedengramentries" {
+            let low = ascii_lower(val)
+            if low.contains("engramhidden=true") {
+                let pos_opt: Option<u64> = try { .Some(low.find("engramclassname=\"")?) } catch { std.NotFound { .. } => .None }
+                if pos_opt is .Some(pos) {
+                    let rest_start = pos + 17
+                    let tail: view str = val[rest_start..val.len()]
+                    let end_opt: Option<u64> = try { .Some(tail.find("\"")?) } catch { std.NotFound { .. } => .None }
+                    if end_opt is .Some(end_q) {
+                        let cname: view str = tail[0..end_q]
+                        let cname_low = ascii_lower(cname.to_owned())
+                        let _ = hidden_engrams.insert(move cname_low)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// @derived FConfigCacheIni::LoadGlobalIniFile (`GameUserSettings.ini` + `Game.ini`)
+pub fn IniConfigState.from_ini_texts(gus_text: str, game_text: str) -> IniConfigState {
+    let cfg = IniConfigState.new()
+    parse_ini_into(gus_text, mut cfg.user_settings, mut cfg.server_pve, mut cfg.hidden_engrams)
+    parse_ini_into(game_text, mut cfg.game_ini, mut cfg.server_pve, mut cfg.hidden_engrams)
+    cfg
+}
+
+/// Parses a UE4 INI boolean matching `FCString::ToBool` (`True`/`Yes`/`On`/`1` or nonzero numeric).
+pub fn parse_ue_bool(raw: str) -> bool {
+    let t = raw.trim()
+    if eq_ignore_ascii_case(t, "true") || eq_ignore_ascii_case(t, "yes") || eq_ignore_ascii_case(t, "on") {
+        return true
+    }
+    if eq_ignore_ascii_case(t, "false") || eq_ignore_ascii_case(t, "no") || eq_ignore_ascii_case(t, "off") || t.is_empty() {
+        return false
+    }
+    let parsed: Option<i64> = try { .Some(std.num.parse_i64(t)?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+    match parsed {
+        .Some(n) => n != 0i64
+        .None => false
+    }
+}

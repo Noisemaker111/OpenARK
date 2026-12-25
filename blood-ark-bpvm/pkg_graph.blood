@@ -1,0 +1,282 @@
+/// Cross-package UE 4.5 / ARK Blueprint Dependency Graph Loader (`pkg_graph.blood`).
+///
+/// Resolves `/Game/...` imports (including Steam Workshop mod remaps `/Game/Mods/<ModName>/...`
+/// onto `Mods/<WorkshopId>/...`) against `ShooterGame/Content` so loading any cooked Dino,
+/// Structure, Buff, PrimalItem, or Workshop mod `.uasset` automatically loads:
+/// - `SuperStruct` parent Blueprint classes & CDO defaults (e.g. `Rex_Character_BP` -> `Dino_Character_BP`)
+/// - Imported `BlueprintFunctionLibrary` & helper Blueprints (e.g. S+ `SPlus_FunctionLibrary`, `TurretFunctions`)
+/// - Imported `UserDefinedStruct` / `ScriptStruct` definitions (for real `EX_StructConst` field names)
+/// - Component Blueprint CDO defaults (e.g. `DinoCharacterStatusComponent_BP_*` `MaxStatusValues[0..11]`)
+namespace blood_ark_bpvm
+
+pub struct LoadedPackageGraph {
+    pub primary: LoadedPackage
+    pub packages_loaded: u64
+    pub loaded_paths: Vec<str>
+    pub unresolved_deps: Vec<str>
+}
+
+/// Normalizes backslashes to forward slashes for cross-platform UE4 path matching.
+/// @derived FPaths::NormalizeFilename
+priv fn norm_slashes(p: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(p.len())
+    for i in 0..p.len() {
+        let b = p.byte(i)
+        out.push_byte(if b == '\\' { '/' } else { b })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Automatically infers `<...>/ShooterGame/Content` from a cooked `.uasset`/`.umap` path,
+/// or falls back to `$ARK_DIR/ShooterGame/Content`.
+/// @derived FPaths::GameContentDir
+pub fn infer_content_root(uasset_path: str) -> Option<str> needs { std.sys.Env } {
+    let np = norm_slashes(uasset_path)
+    let low = ascii_lower(np)
+    let marker = "/shootergame/content/"
+    let pos_res: Result<u64, std.NotFound> = try { .Ok(low.find(marker)?) } catch { e => .Err(e) }
+    if pos_res is .Ok(pos) {
+        let end = pos + marker.len() - 1
+        let sub: view str = np[0..end]
+        return .Some(sub.to_owned())
+    }
+    if std.sys.Env.var("ARK_DIR") is .Some(ark_dir) {
+        if !ark_dir.is_empty() {
+            return .Some("${norm_slashes(ark_dir)}/ShooterGame/Content")
+        }
+    }
+    .None
+}
+
+/// Extracts the active Workshop mod directory (e.g. `Mods/731604991`) if `uasset_path` lives under `Content/Mods/<id>/`.
+/// @derived FPackageName::RegisterMountPoint
+priv fn infer_mod_dir_from_path(uasset_path: str) -> Option<str> {
+    let np = norm_slashes(uasset_path)
+    let low = ascii_lower(np)
+    let marker = "/shootergame/content/mods/"
+    let pos_res: Result<u64, std.NotFound> = try { .Ok(low.find(marker)?) } catch { e => .Err(e) }
+    let .Ok(pos) = pos_res else { return .None }
+    let after = pos + marker.len()
+    let slash = after
+    while slash < np.len() && np.byte(slash) != '/' {
+        slash += 1
+    }
+    if slash <= after {
+        return .None
+    }
+    let sub: view str = np[0..slash]
+    .Some(sub.to_owned())
+}
+
+/// @derived FPackageName::DoesPackageExist
+priv fn fs_exists_quiet(p: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+}
+
+/// Resolves a UE4 `/Game/...` package path to an existing `.uasset` (or `.umap`) file on disk.
+/// Handles both base-game paths (`/Game/PrimalEarth/...`) and Steam Workshop mod virtual mounts
+/// (`/Game/Mods/<ModName>/...` -> `<content_root>/Mods/<NumericWorkshopId>/...`).
+/// @derived FPackageName::LongPackageNameToFilename
+pub fn resolve_game_package_path(
+    content_root: str,
+    current_file: str,
+    game_pkg: str,
+) -> Option<str> needs { std.sys.Fs } {
+    if !game_pkg.starts_with("/Game/") {
+        return .None
+    }
+    let root = norm_slashes(content_root)
+    let rel: view str = game_pkg[6..game_pkg.len()]
+    let direct = "${root}/${rel}.uasset"
+    if fs_exists_quiet(direct) {
+        return .Some(move direct)
+    }
+    let direct_map = "${root}/${rel}.umap"
+    if fs_exists_quiet(direct_map) {
+        return .Some(move direct_map)
+    }
+    // Workshop mod virtual mount: `/Game/Mods/<ModFolder>/Rest` -> `<active_mod_dir>/Rest.uasset`
+    let low_rel = ascii_lower(rel.to_owned())
+    if low_rel.starts_with("mods/") {
+        let rest_start: u64 = 5
+        while rest_start < rel.len() && rel.byte(rest_start) != '/' {
+            rest_start += 1
+        }
+        if rest_start + 1 < rel.len() {
+            let sub_rel: view str = rel[rest_start + 1..rel.len()]
+            if infer_mod_dir_from_path(current_file) is .Some(mod_dir) {
+                let mod_candidate = "${mod_dir}/${sub_rel}.uasset"
+                if fs_exists_quiet(mod_candidate) {
+                    return .Some(move mod_candidate)
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Loads a cooked `.uasset` / `.umap` package AND recursively loads its `/Game/...` Blueprint
+/// parents (`SuperStruct`), imported `BlueprintFunctionLibrary` helpers, `UserDefinedStruct`s,
+/// and component Blueprints into `host`, up to `max_packages` (default 48).
+/// @derived ULinkerLoad::CreateImport / UObject::StaticLoadObject
+pub fn load_package_with_deps(
+    uasset_path: str,
+    content_root_opt: Option<str>,
+    max_packages: u64,
+    mut host: ArkNativeHost,
+) -> LoadedPackageGraph needs { std.sys.Fs, std.sys.Env } fails { LoaderError } {
+    let raw = std.sys.Fs.read(uasset_path) catch {
+        std.sys.IoError { .. } => fail lerr("could not read $uasset_path")
+    }
+    let primary = host.load_package(raw.view_of())?
+    let loaded_paths: Vec<str> = [uasset_path.clone()]
+    let unresolved: Vec<str> = []
+
+    let content_root_resolved: Option<str> = match content_root_opt {
+        .Some(r) => if !r.is_empty() { .Some(r.clone()) } else { infer_content_root(uasset_path) }
+        .None => infer_content_root(uasset_path)
+    }
+    let .Some(content_root) = content_root_resolved else {
+        return LoadedPackageGraph {
+            primary: move primary,
+            packages_loaded: 1u64,
+            loaded_paths: move loaded_paths,
+            unresolved_deps: move unresolved,
+        }
+    }
+
+    let visited_files: Set<str> = Set.new()
+    let _ = visited_files.insert(ascii_lower(norm_slashes(uasset_path)))
+    let queue: Vec<(str, str)> = []
+    // Prioritize SuperStruct parents first, then remaining Blueprint/Struct deps.
+    for i in 0..primary.super_packages.len() {
+        queue.push((uasset_path.clone(), primary.super_packages[i].clone()))
+    }
+    for i in 0..primary.dep_packages.len() {
+        queue.push((uasset_path.clone(), primary.dep_packages[i].clone()))
+    }
+
+    let cap = if max_packages == 0u64 { 48u64 } else { max_packages }
+    let qi: u64 = 0
+    while qi < queue.len() && loaded_paths.len() < cap {
+        let cur_from = queue[qi].0.clone()
+        let dep_game = queue[qi].1.clone()
+        qi += 1
+        let .Some(disk_path) = resolve_game_package_path(content_root, cur_from, dep_game) else {
+            if unresolved.len() < 32 {
+                unresolved.push(move dep_game)
+            }
+            continue
+        }
+        let norm_k = ascii_lower(norm_slashes(disk_path))
+        if !visited_files.insert(move norm_k) {
+            continue
+        }
+        let dep_bytes = try { std.sys.Fs.read(disk_path)? } catch {
+            std.sys.IoError { .. } => continue
+        }
+        let dep_res: Result<LoadedPackage, str> = try {
+            .Ok(host.load_package(dep_bytes.view_of())?)
+        } catch {
+            LoaderError { detail } => .Err(detail)
+        }
+        let .Ok(dep_loaded) = dep_res else { continue }
+        loaded_paths.push(disk_path.clone())
+        // Follow transitive parent classes & struct/library dependencies.
+        for j in 0..dep_loaded.super_packages.len() {
+            queue.push((disk_path.clone(), dep_loaded.super_packages[j].clone()))
+        }
+        for j in 0..dep_loaded.dep_packages.len() {
+            queue.push((disk_path.clone(), dep_loaded.dep_packages[j].clone()))
+        }
+    }
+
+    LoadedPackageGraph {
+        primary: move primary,
+        packages_loaded: loaded_paths.len(),
+        loaded_paths: move loaded_paths,
+        unresolved_deps: move unresolved,
+    }
+}
+
+/// Applies cooked `DinoCharacterStatusComponent` / `PrimalCharacterStatusComponent` defaults
+/// (`MaxStatusValues[0..11]`, `BaseCharacterLevel`) from a loaded class hierarchy onto `host.statuses`
+/// when spawning a real Blueprint character/dino actor.
+/// @derived APrimalCharacter::PostInitializeComponents / UPrimalCharacterStatusComponent::InitializeStatusComponent
+pub fn init_actor_cooked_components(mut host: ArkNativeHost, actor: ObjectId, class_name: str) {
+    // 1. Initialize CharacterStatusState for PrimalCharacter / PrimalDinoCharacter actors
+    if host.is_a(actor, "PrimalCharacter") || host.is_a(actor, "PrimalDinoCharacter") {
+        let st = if host.is_a(actor, "PrimalDinoCharacter") {
+            CharacterStatusState.rex()
+        } else {
+            CharacterStatusState.human_player()
+        }
+        // Check if a matching `DinoCharacterStatusComponent_BP_*` class was loaded in this package graph
+        let status_cls_opt = find_loaded_status_component_class(host.memory, class_name)
+        if status_cls_opt is .Some(scls) {
+            let ckey = ascii_lower(scls)
+            if host.memory.classes.get_view(ckey) is .Some(def) {
+                for si in 0..STAT_COUNT {
+                    if get_prop_in_vec(def.defaults, "MaxStatusValues[$si]") is .Some(v) {
+                        let mv = v.as_f32()
+                        if mv > 0.0f32 {
+                            st.max_values[si] = mv
+                            if si != STAT_TORPIDITY {
+                                st.current_values[si] = mv
+                            }
+                        }
+                    }
+                }
+                if get_prop_in_vec(def.defaults, "BaseCharacterLevel") is .Some(lv) {
+                    let b = lv.as_i32()
+                    if b > 0i32 { st.base_character_level = b }
+                }
+            }
+        }
+        host.statuses.insert(actor.id, move st)
+        if !host.inventories.contains(actor.id) {
+            host.inventories.insert(actor.id, InventoryState.new(300, 1_000.0f32))
+        }
+        if !host.movement.contains(actor.id) {
+            host.movement.insert(actor.id, CharacterMovementState.at(host.get_actor_location(actor)))
+        }
+    } else if host.is_a(actor, "PrimalStructureItemContainer") || host.is_a(actor, "PrimalStructure") {
+        if !host.inventories.contains(actor.id) {
+            let max_slots: u64 = 300u64
+            let max_w: f32 = 1_000.0f32
+            let p_slots: Result<Value, VmError> = try { .Ok(host.memory.get_default_property(actor, "MaxInventoryItems")?) } catch { e => .Err(e) }
+            if p_slots is .Ok(v) {
+                let n = v.as_i32()
+                if n > 0i32 { max_slots = n.to_u64() }
+            }
+            host.inventories.insert(actor.id, InventoryState.new(max_slots, max_w))
+        }
+    }
+}
+
+/// @derived APrimalCharacter::MyCharacterStatusComponent default subobject lookup
+priv fn find_loaded_status_component_class(mem: MemoryHost, actor_class: str) -> Option<str> {
+    let low_actor = ascii_lower(actor_class)
+    let keys = mem.classes.keys_view()
+    // First look for a specific `<Species>` match (e.g. `Rex_Character_BP_C` -> `DinoCharacterStatusComponent_BP_Rex_C`)
+    let prefix_pos: Result<u64, std.NotFound> = try { .Ok(low_actor.find("_character_bp")?) } catch { e => .Err(e) }
+    let prefix = if prefix_pos is .Ok(p) {
+        let sub: view str = low_actor[0..p]
+        sub.to_owned()
+    } else {
+        ""
+    }
+    let fallback: Option<str> = .None
+    for i in 0..keys.len() {
+        let k = keys[i]
+        if k.contains("characterstatuscomponent") {
+            if !prefix.is_empty() && k.contains(prefix) {
+                return .Some(k.clone())
+            }
+            if fallback is .None {
+                fallback = .Some(k.clone())
+            }
+        }
+    }
+    fallback
+}

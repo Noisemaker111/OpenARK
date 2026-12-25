@@ -15,189 +15,19 @@
 ///    `manifest.json` + `<cache-dir>/index.json`. Warm hits return in < 5 ms without recompiling.
 namespace blood_ark_bpvm
 
-pub const BP_AOT_COMPILER_VERSION: str = "blood-ark-bpvm-aot-v2.0"
+pub const BP_AOT_COMPILER_VERSION: str = "blood-ark-bpvm-aot-v2.2"
 priv const BP_AOT_SHARD_SIZE: u64 = 24u64
 priv const BP_AOT_UNBOX_SLOT_LIMIT: u64 = 64u64
 
-@derive(Copy, Eq, Show)
-pub enum AotTier {
-    PureNative
-    HostBridged
-    FallbackInterp
-}
-
-@derive(Copy, Eq, Show)
-pub enum AotFallbackReason {
-    None
-    UnsupportedOpcode
-    UnsupportedCast
-    InvalidJumpTarget
-}
-
-pub fn aot_tier_name(t: AotTier) -> str {
-    match t {
-        .PureNative => "pure_native"
-        .HostBridged => "host_bridged"
-        .FallbackInterp => "fallback_interp"
-    }
-}
-
-pub fn aot_reason_name(r: AotFallbackReason) -> str {
-    match r {
-        .None => "none"
-        .UnsupportedOpcode => "unsupported_opcode"
-        .UnsupportedCast => "unsupported_cast"
-        .InvalidJumpTarget => "invalid_jump_target"
-    }
-}
-
-@derive(Eq, Show)
-pub struct AotFuncReport {
-    pub func_index: u64
-    pub owner_class: str
-    pub func_name: str
-    pub c_sym: str
-    pub tier: AotTier
-    pub reason: AotFallbackReason
-    pub stmt_count: u64
-    pub node_count: u64
-    pub slot_count: u64
-    pub unboxed_slots: u64
-    pub has_return: bool
-    pub out_param_count: u64
-}
-
-pub struct AotAssetAnalysis {
-    pub asset_blake3: str
-    pub cache_key: str
-    pub asset_size: u64
-    pub classes: Vec<str>
-    pub funcs: Vec<AotFuncReport>
-    pub funcs_total: u64
-    pub funcs_with_code: u64
-    pub funcs_pure: u64
-    pub funcs_host: u64
-    pub funcs_fallback: u64
-}
-
-pub fn AotAssetAnalysis.lowerable_count(a: AotAssetAnalysis) -> u64 {
-    a.funcs_pure + a.funcs_host
-}
-
-pub fn AotAssetAnalysis.coverage_percent(a: AotAssetAnalysis) -> f64 {
-    if a.funcs_total == 0 {
-        100.0
-    } else {
-        (a.lowerable_count().to_f64() * 100.0) / a.funcs_total.to_f64()
-    }
-}
-
-pub struct AotSweepSummary {
-    pub packages_scanned: u64
-    pub packages_with_bp: u64
-    pub packages_error: u64
-    pub funcs_total: u64
-    pub funcs_with_code: u64
-    pub funcs_pure: u64
-    pub funcs_host: u64
-    pub funcs_fallback: u64
-    pub nodes_total: u64
-    pub fallback_unsupported_op: u64
-    pub fallback_unsupported_cast: u64
-    pub fallback_invalid_jump: u64
-    pub sample_errors: Vec<str>
-}
-
-pub fn AotSweepSummary.new() -> AotSweepSummary {
-    AotSweepSummary {
-        packages_scanned: 0,
-        packages_with_bp: 0,
-        packages_error: 0,
-        funcs_total: 0,
-        funcs_with_code: 0,
-        funcs_pure: 0,
-        funcs_host: 0,
-        funcs_fallback: 0,
-        nodes_total: 0,
-        fallback_unsupported_op: 0,
-        fallback_unsupported_cast: 0,
-        fallback_invalid_jump: 0,
-        sample_errors: [],
-    }
-}
-
-pub fn AotSweepSummary.lowerable_percent(s: AotSweepSummary) -> f64 {
-    if s.funcs_total == 0 {
-        100.0
-    } else {
-        ((s.funcs_pure + s.funcs_host).to_f64() * 100.0) / s.funcs_total.to_f64()
-    }
-}
-
-pub struct AotCompileError {
-    pub detail: str
-}
+// AOT types (`AotTier`, `AotFallbackReason`, `AotFuncReport`, `AotAssetAnalysis`,
+// `AotSweepSummary`, `AotCompileError`, `AotEmittedFile`, `AotCompileOptions`,
+// `AotCompileOutcome`) live in `bp_aot_emit_helpers.blood`.
 
 priv fn aerr(msg: str) -> AotCompileError {
     AotCompileError { detail: msg.clone() }
 }
 
-pub struct AotEmittedFile {
-    pub filename: str
-    pub content: str
-}
-
-/// Options controlling content-addressed AOT compilation and caching.
-@derive(Copy, Eq, Show)
-pub struct AotCompileOptions {
-    pub force_rebuild: bool
-    pub emit_only: bool
-}
-
-pub fn AotCompileOptions.default() -> AotCompileOptions {
-    AotCompileOptions { force_rebuild: false, emit_only: false }
-}
-
-pub struct AotCompileOutcome {
-    pub cache_hit: bool
-    pub asset_blake3: str
-    pub cache_key: str
-    pub cache_dir: str
-    pub native_path: str
-    pub shard_count: u64
-    pub funcs_total: u64
-    pub funcs_pure: u64
-    pub funcs_host: u64
-    pub funcs_fallback: u64
-    pub hash_ns: u64
-    pub load_ns: u64
-    pub emit_ns: u64
-    pub build_ns: u64
-    pub total_ns: u64
-}
-
-// --- BLAKE3 Content-Addressed Hashing ---
-
-pub fn bytes32_to_hex(digest: [u8; 32], max_bytes: u64) -> str {
-    let limit = if max_bytes < 32u64 { max_bytes } else { 32u64 }
-    let out = std.bytes.Bytes.with_capacity(limit * 2u64)
-    for i in 0u64..limit {
-        let b = digest[i].to_u64()
-        out.push_byte(std.enc.hex_digit_lower((b >> 4u64) & 0xfu64))
-        out.push_byte(std.enc.hex_digit_lower(b & 0xfu64))
-    }
-    out.to_str() catch { std.Malformed { .. } => "00000000" }
-}
-
-/// Computes `(full_64hex_asset_blake3, 32hex_cache_key)` for raw `.uasset` bytes.
-pub fn compute_asset_blake3_key(uasset_bytes: [u8], mode: str) -> (str, str) {
-    let raw_digest = std.hash.blake3(uasset_bytes)
-    let asset_hex = bytes32_to_hex(raw_digest, 32u64)
-    let ctx = "openark-bp-aot:$BP_AOT_COMPILER_VERSION:$mode"
-    let key_digest = std.hash.blake3_derive_key(ctx, uasset_bytes)
-    let key_hex = bytes32_to_hex(key_digest, 16u64)
-    (move asset_hex, move key_hex)
-}
+// BLAKE3 content-addressed hashing (`bytes32_to_hex`, `compute_asset_blake3_key`) lives in `bp_aot_emit_helpers.blood`.
 
 // --- Slot Type Classification for Scalar Unboxing ---
 
@@ -544,9 +374,11 @@ priv fn collect_package_slots(host: MemoryHost) -> (Vec<str>, Map<str, u32>) {
 }
 
 priv struct EmitCtx {
+    pub func_idx: u64
     pub func: CompiledFunction
     pub slot_kinds: Vec<u8>
     pub use_vec_slots: bool
+    pub use_chunked_blocks: bool
     pub for_cdylib: bool
     pub same_pkg_map: Map<str, u64>
     pub same_pkg_owners: Map<str, str>
@@ -645,19 +477,7 @@ priv fn emit_f64_lit(v: f64) -> str {
     "std.f64.from_bits(${std.f64.to_bits(v)}u64)"
 }
 
-priv fn emit_offset_match(func: CompiledFunction, off_expr: str) -> str {
-    let b = std.bytes.Bytes.new()
-    b.push_str("match ($off_expr) { ")
-    let keys = func.offset_to_stmt.keys_view()
-    for i in 0..keys.len() {
-        let off = keys[i]
-        if func.offset_to_stmt.lookup(off) is .Some(st) {
-            b.push_str("${off}u32 => ${st}u64, ")
-        }
-    }
-    b.push_str("_ => ${func.stmts.len()}u64 }")
-    std.text.from_utf8_lossy(b.view_of())
-}
+// Offset-table helper emission lives in `bp_aot_emit_helpers.blood`.
 
 /// Emits a Kismet expression node directly as an unboxed `i32` Blood expression.
 priv fn emit_expr_i32(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64) -> str {
@@ -1615,6 +1435,7 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
     let stmt = ctx.func.nodes[stmt_id.to_u64()]
     let tok = stmt.token
     let next_pc = stmt_idx + 1
+    let stop_stmt = if ctx.use_chunked_blocks { "return 18446744073709551615u64" } else { "break" }
 
     b.push_str("            ${stmt_idx}u64 => {\n")
 
@@ -1644,44 +1465,56 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
             }
             b.push_str("                ret_val = $rv\n")
         }
-        b.push_str("                break\n")
+        b.push_str("                $stop_stmt\n")
         b.push_str("            }\n")
         return
     }
     if tok == OP_END_OF_SCRIPT {
-        b.push_str("                break\n")
+        b.push_str("                $stop_stmt\n")
         b.push_str("            }\n")
         return
     }
     if tok == OP_COMPUTED_JUMP && stmt.child0 >= 0i32 {
         let off = emit_expr_i32(ctx, stmt.child0.to_u32(), "self_obj", 0)
         b.push_str("                let _cj = ($off).to_u32()\n")
-        b.push_str("                pc = ${emit_offset_match(ctx.func, "_cj")}\n")
+        b.push_str("                pc = bp_off_${ctx.func_idx}(_cj)\n")
         b.push_str("            }\n")
         return
     }
     if tok == OP_PUSH_EXECUTION_FLOW {
-        b.push_str("                if flow_sp < 8u64 { flow_buf[flow_sp] = ${stmt.fast_u32}u32 } else { flow_extra.push(${stmt.fast_u32}u32) }\n")
-        b.push_str("                flow_sp += 1u64\n")
+        if ctx.use_chunked_blocks {
+            b.push_str("                flow_extra.push(${stmt.fast_u32}u32)\n")
+        } else {
+            b.push_str("                if flow_sp < 8u64 { flow_buf[flow_sp] = ${stmt.fast_u32}u32 } else { flow_extra.push(${stmt.fast_u32}u32) }\n")
+            b.push_str("                flow_sp += 1u64\n")
+        }
         b.push_str("                pc = ${next_pc}u64\n")
         b.push_str("            }\n")
         return
     }
     if tok == OP_POP_EXECUTION_FLOW {
-        b.push_str("                if flow_sp == 0u64 { break }\n")
-        b.push_str("                flow_sp -= 1u64\n")
-        b.push_str("                let _pf = if flow_sp < 8u64 { flow_buf[flow_sp] } else { flow_extra.pop() catch { std.NotFound { .. } => break } }\n")
-        b.push_str("                pc = ${emit_offset_match(ctx.func, "_pf")}\n")
+        if ctx.use_chunked_blocks {
+            b.push_str("                let _pf = flow_extra.pop() catch { std.NotFound { .. } => $stop_stmt }\n")
+        } else {
+            b.push_str("                if flow_sp == 0u64 { break }\n")
+            b.push_str("                flow_sp -= 1u64\n")
+            b.push_str("                let _pf = if flow_sp < 8u64 { flow_buf[flow_sp] } else { flow_extra.pop() catch { std.NotFound { .. } => break } }\n")
+        }
+        b.push_str("                pc = bp_off_${ctx.func_idx}(_pf)\n")
         b.push_str("            }\n")
         return
     }
     if tok == OP_POP_EXECUTION_FLOW_IF_NOT && stmt.child0 >= 0i32 {
         let cond = emit_expr_bool(ctx, stmt.child0.to_u32(), "self_obj", 0)
         b.push_str("                if !($cond) {\n")
-        b.push_str("                    if flow_sp == 0u64 { break }\n")
-        b.push_str("                    flow_sp -= 1u64\n")
-        b.push_str("                    let _pf = if flow_sp < 8u64 { flow_buf[flow_sp] } else { flow_extra.pop() catch { std.NotFound { .. } => break } }\n")
-        b.push_str("                    pc = ${emit_offset_match(ctx.func, "_pf")}\n")
+        if ctx.use_chunked_blocks {
+            b.push_str("                    let _pf = flow_extra.pop() catch { std.NotFound { .. } => $stop_stmt }\n")
+        } else {
+            b.push_str("                    if flow_sp == 0u64 { break }\n")
+            b.push_str("                    flow_sp -= 1u64\n")
+            b.push_str("                    let _pf = if flow_sp < 8u64 { flow_buf[flow_sp] } else { flow_extra.pop() catch { std.NotFound { .. } => break } }\n")
+        }
+        b.push_str("                    pc = bp_off_${ctx.func_idx}(_pf)\n")
         b.push_str("                } else {\n")
         b.push_str("                    pc = ${next_pc}u64\n")
         b.push_str("                }\n")
@@ -1774,20 +1607,26 @@ priv fn emit_func_exec_loop(ctx: EmitCtx, mut b: std.bytes.Bytes) {
     let func = ctx.func
     b.push_str("    let ret_val: AotVal = .None\n")
     if ctx.uses_flow_stack {
-        b.push_str("    let flow_buf: [u32; 8] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]\n")
-        b.push_str("    let flow_sp: u64 = 0u64\n")
+        if !ctx.use_chunked_blocks {
+            b.push_str("    let flow_buf: [u32; 8] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]\n")
+            b.push_str("    let flow_sp: u64 = 0u64\n")
+        }
         b.push_str("    let flow_extra: Vec<u32> = []\n")
     }
     if !func.stmts.is_empty() {
-        b.push_str("    let pc: u64 = 0u64\n")
-        b.push_str("    loop {\n")
-        b.push_str("        match pc {\n")
-        for si in 0..func.stmts.len() {
-            emit_stmt_arm(ctx, si, mut b)
+        if ctx.use_chunked_blocks {
+            emit_chunked_dispatch_loop(ctx.func_idx, func.stmts.len(), ctx.uses_flow_stack, mut b)
+        } else {
+            b.push_str("    let pc: u64 = 0u64\n")
+            b.push_str("    loop {\n")
+            b.push_str("        match pc {\n")
+            for si in 0..func.stmts.len() {
+                emit_stmt_arm(ctx, si, mut b)
+            }
+            b.push_str("            _ => { break }\n")
+            b.push_str("        }\n")
+            b.push_str("    }\n")
         }
-        b.push_str("            _ => { break }\n")
-        b.push_str("        }\n")
-        b.push_str("    }\n")
     }
     for i in 0..func.params.len() {
         if func.params[i].is_return() {
@@ -1817,7 +1656,8 @@ priv fn emit_compiled_function(
     mut b: std.bytes.Bytes,
 ) {
     let slot_kinds = compute_slot_kinds(func)
-    let use_vec_slots = func.slot_names.len() > BP_AOT_UNBOX_SLOT_LIMIT
+    let use_chunked = func.stmts.len() > BP_AOT_CHUNK_THRESHOLD
+    let use_vec_slots = use_chunked || func.slot_names.len() > BP_AOT_UNBOX_SLOT_LIMIT
     let uses_flow = for i in 0..func.nodes.len() {
         let t = func.nodes[i].token
         if t == OP_PUSH_EXECUTION_FLOW || t == OP_POP_EXECUTION_FLOW || t == OP_POP_EXECUTION_FLOW_IF_NOT {
@@ -1825,10 +1665,16 @@ priv fn emit_compiled_function(
         }
     } else { false }
 
+    if func_uses_offset_table(func) {
+        emit_offset_helper_fn(func_idx, func, mut b)
+    }
+
     let ctx = EmitCtx {
+        func_idx,
         func: func.clone(),
         slot_kinds: slot_kinds.clone(),
         use_vec_slots,
+        use_chunked_blocks: use_chunked,
         for_cdylib,
         same_pkg_map: same_pkg_map.clone(),
         same_pkg_owners: same_pkg_owners.clone(),
@@ -1841,6 +1687,25 @@ priv fn emit_compiled_function(
     }
 
     let needs_clause = if for_cdylib { " needs { BpAotGuestC }" } else { "" }
+    if use_chunked {
+        let total = func.stmts.len()
+        let num_chunks = (total + BP_AOT_CHUNK_STMTS - 1u64) / BP_AOT_CHUNK_STMTS
+        let flow_param = if uses_flow { ", mut flow_extra: Vec<u32>" } else { "" }
+        for ci in 0..num_chunks {
+            let lo = ci * BP_AOT_CHUNK_STMTS
+            let hi_raw = lo + BP_AOT_CHUNK_STMTS
+            let hi = if hi_raw < total { hi_raw } else { total }
+            b.push_str("priv fn bp_blk_${func_idx}_${ci}(mut rt: AotRt, self_obj: i64, mut slots: Vec<AotVal>${flow_param}, mut ret_val: AotVal, start_pc: u64) -> u64${needs_clause} {\n")
+            b.push_str("    let _ = rt.self_cls_id\n    let _ = self_obj\n    let _ = slots.len()\n")
+            if uses_flow { b.push_str("    let _ = flow_extra.len()\n") }
+            b.push_str("    let pc = start_pc\n")
+            b.push_str("    while pc >= ${lo}u64 && pc < ${hi}u64 {\n        match pc {\n")
+            for si in lo..hi {
+                emit_stmt_arm(ctx, si, mut b)
+            }
+            b.push_str("            _ => { return 18446744073709551615u64 }\n        }\n    }\n    pc\n}\n\n")
+        }
+    }
     let emit_fast = for_cdylib && func_idx < fn_flags.len() && (fn_flags[func_idx] & AOT_FN_FLAG_FAST_ABI) != 0u32
 
     if emit_fast {
@@ -1862,13 +1727,17 @@ priv fn emit_compiled_function(
                     let sv = slot_var_expr(ctx, su)
                     let tag_e = "(fast_io[0] >> ${8u64 + arg_idx * 8u64}u64) & 0xFFu64"
                     let bit_e = "fast_io[${1u64 + arg_idx}]"
-                    let unp: str = match ctx.slot_kinds[su] {
-                        1u8 => "fast_unpack_i32($tag_e, $bit_e)"
-                        2u8 => "fast_unpack_f32($tag_e, $bit_e)"
-                        3u8 => "fast_unpack_f64($tag_e, $bit_e)"
-                        4u8 => "fast_unpack_bool($tag_e, $bit_e)"
-                        5u8 => "fast_unpack_u8($tag_e, $bit_e)"
-                        _ => "fast_unpack_val($tag_e, $bit_e)"
+                    let unp: str = if ctx.use_vec_slots {
+                        "fast_unpack_val($tag_e, $bit_e)"
+                    } else {
+                        match ctx.slot_kinds[su] {
+                            1u8 => "fast_unpack_i32($tag_e, $bit_e)"
+                            2u8 => "fast_unpack_f32($tag_e, $bit_e)"
+                            3u8 => "fast_unpack_f64($tag_e, $bit_e)"
+                            4u8 => "fast_unpack_bool($tag_e, $bit_e)"
+                            5u8 => "fast_unpack_u8($tag_e, $bit_e)"
+                            _ => "fast_unpack_val($tag_e, $bit_e)"
+                        }
                     }
                     b.push_str("    if _argc > ${arg_idx}u64 { $sv = $unp }\n")
                 }
