@@ -138,6 +138,15 @@ fn ws_item_id(save: ArkSave, obj: SaveObject) -> Option<ItemNetId> {
     .Some(ItemNetId { item_id1: id1.to_u32(), item_id2: id2.to_u32() })
 }
 
+/// The ammunition the real server saved as loaded in a weapon item.
+/// @derived ShooterGameServer.pdb UPrimalItem::ItemCustomClass save property (PrimalItemAmmo_* on a weapon)
+priv fn saved_ammo_kind(save: ArkSave, item: SaveObject) -> u16 {
+    match ws_find_prop(save, item, "ItemCustomClass", 0i32) {
+        .Some(.ObjPath { path }) => if path.contains("PrimalItemAmmo_") { item_kind_from_blueprint_name(path) } else { ITEM_NONE }
+        _ => ITEM_NONE
+    }
+}
+
 /// Hydrates an actor's inventory from its `MyInventoryComponent` (or directly from the actor
 /// object for Blood-written checkpoints), skipping zero-weight `bIsEngram` recipe entries.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, UPrimalItem::SavedDurability GetDurabilityPercentage
@@ -224,7 +233,7 @@ fn hydrate_inventory_from_save_object(
             last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
             clip: WeaponClip {
                 rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
-                ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? 0u64).to_u16(),
+                ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? saved_ammo_kind(save, item_obj).to_u64()).to_u16(),
             },
             skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
             accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),

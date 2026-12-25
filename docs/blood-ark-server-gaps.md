@@ -385,7 +385,11 @@ harvested ones load emptied, with half the usual wait as the real server gives t
 (`--max-hism`), and a harvested kind the server does not count as a resource still blocks.
 
 A returning survivor holds the weapon their save says they held, with its own rounds, and a reload takes
-the weapon's real time (`held_weapon.blood`). Missing: the weapon in another sleeper's hands.
+the weapon's real time (`held_weapon.blood`). The ammunition a real save has loaded in a weapon loads too.
+Survivors who are away lie turned as their saved ragdoll lay, with their weapon beside them
+(`sleeper_rest.blood`). Missing: the weapon of someone who logs out while the server runs (it shows after
+a restart), a held weapon still appears at its holder's middle instead of in the hand, and a sleeper whose
+mesh or idle animation is not in the content folder lies where they were saved, without a weapon.
 
 What a node gives is the cooked game's (`harvest_cooked.blood`): its harvesting component's health,
 items, weights and quantities, and the striking weapon's damage, damage type and harvest multiplier,

@@ -1,0 +1,23 @@
+/// What a weapon actor tells its holder and everyone else.
+namespace blood_ark_server
+
+/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterWeapon` (23 handles).
+/// @derived ShooterGameServer.pdb AShooterWeapon::GetLifetimeReplicatedProps (0x00fa5e80)
+pub fn build_shooter_weapon_layout() -> RepLayout {
+    build_weapon_layout(false)
+}
+
+/// The same for a weapon class that lets everyone (`clip_shown`) or only its holder see the loaded rounds.
+/// @derived ShooterGameServer.pdb AShooterWeapon::GetLifetimeReplicatedProps (0x00fa5e80) bReplicateCurrentAmmoInClipToNonOwners COND_SimulatedOnly, else COND_OwnerOnly; CurrentAmmo COND_OwnerOnly
+pub fn build_weapon_layout(clip_shown: bool) -> RepLayout {
+    let l = RepLayout.new("ShooterWeapon")
+    add_stock_actor_base_1_to_16(mut l)
+    l.add(17u16, "AssociatedMission", .Object, .None)
+    l.add(18u16, "AssociatedItemNetInfo", .Struct { kind: .ItemNetInfo }, .None)
+    l.add(19u16, "MyPawn", .Object, .None)
+    l.add(20u16, "CurrentAmmo", .Int32, .OwnerOnly)
+    l.add(21u16, "CurrentAmmoInClip", .Int32, if clip_shown { .SimulatedOnly } else { .OwnerOnly })
+    l.add(22u16, "bIsAccessoryActive", .Bool, .None)
+    l.add(23u16, "bNetLoopedSimulatingWeaponFire", .Bool, .None)
+    l
+}

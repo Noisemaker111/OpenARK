@@ -30,12 +30,12 @@ fn cooked_vec3(v: blood_ark_core.PropertyValue) -> Option<Vec3> {
 }
 
 /// @derived UE4.5 FArchive little-endian int32
-priv fn u32_le(b: Vec<u8>, at: u64) -> u32 {
+fn u32_le(b: Vec<u8>, at: u64) -> u32 {
     b[at].to_u32() | (b[at + 1u64].to_u32() << 8u32) | (b[at + 2u64].to_u32() << 16u32) | (b[at + 3u64].to_u32() << 24u32)
 }
 
 /// @derived UE4.5 FArchive little-endian float
-priv fn f32_le(b: Vec<u8>, at: u64) -> f32 {
+fn f32_le(b: Vec<u8>, at: u64) -> f32 {
     std.f32.from_bits(u32_le(b, at))
 }
 
@@ -125,7 +125,7 @@ priv fn read_sockets(pkg: blood_ark_core.UassetPackage, raw: [u8], mut out: Vec<
 
 /// A property of the dino's `CharacterMesh0`, most derived Blueprint first.
 /// @derived UE4.5 cooked class default subobject inheritance (CharacterMesh0 USkeletalMeshComponent)
-priv fn mesh_property(roots: ArkMapRoots, dino: str, prop: str) -> Option<(blood_ark_core.UassetPackage, blood_ark_core.PropertyValue)> needs { std.sys.Fs } {
+fn mesh_property(roots: ArkMapRoots, dino: str, prop: str) -> Option<(blood_ark_core.UassetPackage, blood_ark_core.PropertyValue)> needs { std.sys.Fs } {
     let cur = dino.clone()
     for _ in 0..12 {
         if cur.is_empty() { break }

@@ -1,0 +1,13 @@
+/// How the stock server rounds a coordinate it packs for the wire.
+namespace blood_ark_server
+
+/// Doubles, adds a half, rounds to the nearest even and halves again, so a tie goes up.
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0) cvtss2si (x * 2 + 0.5), sar 1
+fn round_to_int(v: f32) -> i64 {
+    let doubled = v * 2.0f32 + 0.5f32
+    let below = std.f32.floor(doubled)
+    let part = doubled - below
+    let whole = below.to_i64()
+    if part > 0.5f32 || (part == 0.5f32 && (whole & 1i64) != 0i64) { whole += 1i64 }
+    whole >> 1i64
+}

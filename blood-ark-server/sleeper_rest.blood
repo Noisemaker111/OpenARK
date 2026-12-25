@@ -1,0 +1,274 @@
+/// How a saved survivor's body lies after a restart, and the weapon that lies with it. The save
+/// keeps the turn of every ragdoll body; the mesh, and what is attached to it, takes the root body's.
+namespace blood_ark_server
+
+/// Three axes of a turned frame.
+@derive(Copy)
+priv struct Turn {
+    priv x: Vec3
+    priv y: Vec3
+    priv z: Vec3
+}
+
+/// Where a saved body is shown, and the weapon in its hands.
+pub struct SleeperRest {
+    pub at: Vec3
+    pub weapon: Option<SleeperWeapon>
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::CurrentWeapon, AShooterWeapon::CurrentAmmoInClip, TargetingTeam save properties
+@derive(Copy)
+pub struct SleeperWeapon {
+    pub kind: u16
+    pub archetype: NetworkGuid
+    pub at: Vec3
+    pub turned: Rotator
+    pub team: i32
+    pub clip: i32
+    /// Whether the class shows its loaded rounds to everyone.
+    pub clip_shown: bool
+}
+
+/// @derived UE4.5 FRotationMatrix
+priv fn Turn.of(pitch: f32, yaw: f32, roll: f32) -> Turn {
+    let deg = std.f32.PI / 180.0f32
+    let sp = std.f32.sin(pitch * deg)
+    let cp = std.f32.cos(pitch * deg)
+    let sy = std.f32.sin(yaw * deg)
+    let cy = std.f32.cos(yaw * deg)
+    let sr = std.f32.sin(roll * deg)
+    let cr = std.f32.cos(roll * deg)
+    Turn {
+        x: Vec3.new(cp * cy, cp * sy, sp),
+        y: Vec3.new(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp),
+        z: Vec3.new(-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp),
+    }
+}
+
+/// @derived UE4.5 FMatrix::TransformVector
+priv fn Turn.out(t: Turn, v: Vec3) -> Vec3 {
+    t.x.scale(v.x).add(t.y.scale(v.y)).add(t.z.scale(v.z))
+}
+
+/// @derived UE4.5 FMatrix::InverseTransformVector
+priv fn Turn.back(t: Turn, v: Vec3) -> Vec3 {
+    Vec3.new(t.x.dot(v), t.y.dot(v), t.z.dot(v))
+}
+
+/// @derived UE4.5 FMatrix::Rotator
+priv fn Turn.rotator(t: Turn) -> Rotator {
+    let deg = 180.0f32 / std.f32.PI
+    let yaw = std.f32.atan2(t.x.y, t.x.x)
+    let side = Vec3.new(-std.f32.sin(yaw), std.f32.cos(yaw), 0.0f32)
+    Rotator {
+        pitch: std.f32.atan2(t.x.z, std.f32.sqrt(t.x.x * t.x.x + t.x.y * t.x.y)) * deg,
+        yaw: yaw * deg,
+        roll: std.f32.atan2(t.z.dot(side), t.y.dot(side)) * deg,
+    }
+}
+
+/// @derived UE4.5 FArchive three little-endian floats
+priv fn vec3_le(b: Vec<u8>, at: u64) -> Vec3 {
+    Vec3.new(f32_le(b, at), f32_le(b, at + 4u64), f32_le(b, at + 8u64))
+}
+
+/// The saved turn of the ragdoll's root body: outer `None` for a survivor saved awake, inner `None`
+/// for one whose ragdoll was never saved.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Serialize (0x00501780) conscious flag, ReplicatedRagdollPositions, ReplicatedRagdollRotations
+/// @derived ShooterGame/Content Human_Male_TPV_Physics BodySetup[0] Cnt_Pelvis_000_JNT_SKL
+priv fn saved_root_turn(extra: Vec<u8>) -> Option<Option<Turn>> {
+    // The object's empty GUID field comes first.
+    if extra.len() < 16u64 || u32_le(extra, 4u64) != 0u32 { return .None }
+    let bodies = u32_le(extra, 8u64).to_u64()
+    if bodies == 0u64 { return .Some(.None) }
+    if bodies > extra.len() / 24u64 || extra.len() < 16u64 + bodies * 24u64 { return .None }
+    let at = 16u64 + bodies * 12u64
+    let first = vec3_le(extra, at)
+    .Some(.Some(Turn.of(first.x, first.y, first.z)))
+}
+
+/// The hips in the first frame of the idle animation, under the pawn: where a new ragdoll starts.
+priv struct IdleHips {
+    priv at: Vec3
+    priv turn: Turn
+}
+
+/// @derived UE4.5 AnimEncoding ACF_Float96NoW FQuatFloat96NoW, W from the unit length
+priv fn quat_turn(b: Vec<u8>, at: u64) -> Turn {
+    let k = vec3_le(b, at)
+    let x = k.x
+    let y = k.y
+    let z = k.z
+    let w = std.f32.sqrt(std.f32.max(0.0f32, 1.0f32 - x * x - y * y - z * z))
+    Turn {
+        x: Vec3.new(1.0f32 - 2.0f32 * (y * y + z * z), 2.0f32 * (x * y + w * z), 2.0f32 * (x * z - w * y)),
+        y: Vec3.new(2.0f32 * (x * y - w * z), 1.0f32 - 2.0f32 * (x * x + z * z), 2.0f32 * (y * z + w * x)),
+        z: Vec3.new(2.0f32 * (x * z + w * y), 2.0f32 * (y * z - w * x), 1.0f32 - 2.0f32 * (x * x + y * y)),
+    }
+}
+
+/// The first key of bone `bone`'s position and turn in an uncompressed-track animation.
+/// @derived UE4.5 UAnimSequence CompressedTrackOffsets (four per track), TrackToSkeletonMapTable, CompressedByteStream
+priv fn first_key(pkg: blood_ark_core.UassetPackage, body: blood_ark_core.ExportBody, bone: i32) -> Option<(Vec3, Turn)> {
+    let .Some(props) = body.props else { return .None }
+    let offsets = array_of(prop_named(pkg, props, "CompressedTrackOffsets"))
+    let tracks = array_of(prop_named(pkg, props, "TrackToSkeletonMapTable"))
+    if offsets.len() != tracks.len() * 4u64 { return .None }
+    if prop_named(pkg, props, "RotationCompressionFormat") is .Some(.Enum { v }) && pkg.name(v) != "ACF_Float96NoW" { return .None }
+    for i in 0..tracks.len() {
+        let .Struct { props: track } = tracks[i] else { continue }
+        // Bone 0 is the default and may be left unsaid.
+        let index = if prop_named(pkg, track, "BoneTreeIndex") is .Some(v) { cooked_i32(v) ?? 0i32 } else { 0i32 }
+        if index != bone { continue }
+        let .Some(at) = cooked_i32(offsets[i * 4u64]) else { return .None }
+        let .Some(turn) = cooked_i32(offsets[i * 4u64 + 2u64]) else { return .None }
+        if at < 0i32 || turn < 0i32 { return .None }
+        // SkeletonGuid, strip flags and the stream's length come before the keys.
+        let p = 22u64 + at.to_u64()
+        let q = 22u64 + turn.to_u64()
+        if p + 12u64 > body.native_bytes.len() || q + 12u64 > body.native_bytes.len() { return .None }
+        return .Some((vec3_le(body.native_bytes, p), quat_turn(body.native_bytes, q)))
+    }
+    .None
+}
+
+/// @derived ShooterGame/Content SkeletalMesh ScaleMultiplier, RotOffset of the pawn's CharacterMesh0
+/// @derived ShooterGame/Content BaseHumanAnimBP Human-Idle, TPV_Female_NoWeapon_AnimBlueprint Female-Idle
+priv fn load_idle_hips(roots: ArkMapRoots, class: str) -> Option<IdleHips> needs { std.sys.Fs } {
+    let package = "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}"
+    let .Some((owner, .Object { index })) = mesh_property(roots, package, "SkeletalMesh") else { return .None }
+    let .Some(raw) = read_cooked_package(roots, import_package_path(owner, index)) else { return .None }
+    let .Some(mesh) = parse_cooked_package(raw.view_of()) else { return .None }
+    let scale = Vec3.new(1.0f32, 1.0f32, 1.0f32)
+    let origin = Vec3.zero()
+    for i in 0..mesh.exports.len() {
+        if import_object_name(mesh, mesh.exports[i].class_index) != "SkeletalMesh" { continue }
+        let .Some(props) = cooked_export_props(mesh, raw.view_of(), i) else { return .None }
+        if prop_named(mesh, props, "ScaleMultiplier") is .Some(v) { scale = cooked_vec3(v) ?? scale }
+        if prop_named(mesh, props, "RotOffset") is .Some(v) { origin = cooked_vec3(v) ?? origin }
+    }
+    let idle = if class.contains("Female") { "Female/Animations/Female-Idle" } else { "Male/Animations/Human-Idle" }
+    let .Some(anim_raw) = read_cooked_package(roots, "/Game/PrimalEarth/Human/$idle") else { return .None }
+    let .Some(anim) = parse_cooked_package(anim_raw.view_of()) else { return .None }
+    for i in 0..anim.exports.len() {
+        let ex = anim.exports[i]
+        if import_object_name(anim, ex.class_index) != "AnimSequence" || ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { continue }
+        let start = ex.serial_offset.to_u64()
+        let end = start + ex.serial_size.to_u64()
+        if end > anim_raw.len() { return .None }
+        let body = try { anim.read_body(anim_raw.view_of()[start..end], ex.class_index, ex.object_flags)? } catch { blood_ark_core.UassetError { .. } => return .None }
+        let .Some((root_at, root)) = first_key(anim, body, 0i32) else { return .None }
+        let .Some((hips_at, hips)) = first_key(anim, body, 1i32) else { return .None }
+        // FRotator serializes as (Pitch, Yaw, Roll).
+        let faced = Turn.of(origin.x, origin.y, origin.z)
+        let at = root_at.add(root.out(hips_at))
+        let under = faced.out(Vec3.new(at.x * scale.x, at.y * scale.y, at.z * scale.z))
+        return .Some(IdleHips {
+            at: Vec3.new(under.x, under.y, under.z - PAWN_MESH_DROP),
+            turn: Turn { x: faced.out(root.out(hips.x)), y: faced.out(root.out(hips.y)), z: faced.out(root.out(hips.z)) },
+        })
+    }
+    .None
+}
+
+/// Lays every survivor the save left asleep where the real server shows them. A saved ragdoll keeps
+/// its spot and takes its root body's turn; one without starts from the idle pose at the hips.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnRep_RagdollPositions (0x005068f0) SetBodyTransform, UPrimitiveComponent::SyncComponentToRBPhysics (0x0264dc30)
+fn ArkServer.load_sleeper_rests(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    srv.sleeper_rest.clear()
+    for ai in 0..srv.actors.len() {
+        if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.inventories.len() { continue }
+        let index = srv.gameplay.save_object_index[ai].to_u64()
+        if index >= save.objects.len() { continue }
+        let .Some(l) = save.objects[index].location else { continue }
+        let .Some(saved) = saved_root_turn(save.objects[index].extra) else { continue }
+        let spot = Vec3.new(l.x, l.y, l.z)
+        let stood = Turn.of(l.pitch, l.yaw, l.roll)
+        let class = srv.metadata[ai].class_name.clone()
+        let (at, root) = if saved is .Some(turn) {
+            (spot.add(Vec3.new(0.0f32, 0.0f32, SLEEPER_LIFT)), turn)
+        } else {
+            if !class.starts_with("PlayerPawn") || !class.ends_with("_C") { continue }
+            let .Some(hips) = load_idle_hips(roots, class) else {
+                srv.log_net("[sleepers] $class: its mesh or idle animation could not be read, so the body lies where it was saved and its weapon is not shown")
+                continue
+            }
+            (spot.add(stood.out(hips.at)), Turn { x: stood.out(hips.turn.x), y: stood.out(hips.turn.y), z: stood.out(hips.turn.z) })
+        }
+        let weapon = srv.saved_sleeper_weapon(save, index, ai, spot, stood, at, root)
+        let _ = srv.sleeper_rest.insert(ai, SleeperRest { at, weapon })
+    }
+}
+
+/// The weapon saved with a body: it keeps its place on the mesh while the mesh turns with the root body.
+/// @derived ShooterGameServer.pdb AShooterWeapon::AttachMeshToPawn, UE4.5 USceneComponent attachment to CharacterMesh0
+priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index: u64, ai: u64, spot: Vec3, stood: Turn, at: Vec3, root: Turn) -> Option<SleeperWeapon> needs { std.sys.Fs } {
+    let .Some(row) = ws_read_obj_index(save, save.objects[index], "CurrentWeapon") else { return .None }
+    let .Some(w) = save.objects[row].location else { return .None }
+    let kind = if ws_read_obj_index(save, save.objects[row], "AssociatedPrimalItem").is_some() {
+        let .Some(slot) = srv.held_slot(ai) else { return .None }
+        srv.inventories[ai].items[slot].kind
+    } else if save.name_is(save.objects[row].class_name, "WeapFists_C") { ITEM_NONE } else { return .None }
+    let on_mesh = stood.back(Vec3.new(w.x, w.y, w.z).sub(spot)).add(Vec3.new(0.0f32, 0.0f32, PAWN_MESH_DROP))
+    let held = Turn.of(w.pitch, w.yaw, w.roll)
+    let turned = Turn { x: root.out(stood.back(held.x)), y: root.out(stood.back(held.y)), z: root.out(stood.back(held.z)) }
+    let archetype = srv.ranged_archetype(ai, kind) ?? srv.held_archetype(kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(kind)
+    let clip_shown = if srv.held_slot(ai) is .Some(slot) && srv.loaded_profile(ai, slot) is .Some(p) {
+        read_cooked_class_bool(srv.dino_registry.roots, srv.ranged.profiles[p].weapon_package, "bReplicateCurrentAmmoInClipToNonOwners") ?? false
+    } else { false }
+    .Some(SleeperWeapon {
+        kind,
+        archetype,
+        clip_shown,
+        at: at.add(root.out(on_mesh)),
+        turned: turned.rotator(),
+        team: (ws_read_i64(save, save.objects[row], "TargetingTeam", 0i32) ?? 0i64).to_i32(),
+        clip: (ws_read_i64(save, save.objects[row], "CurrentAmmoInClip", 0i32) ?? 0i64).to_i32(),
+    })
+}
+
+/// Where sleeper `ai` is shown.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) SetActorLocation Z + 1
+fn ArkServer.sleeper_at(srv: ArkServer, ai: u64) -> Vec3 {
+    if srv.sleeper_rest.lookup(ai) is .Some(rest) { return rest.at }
+    Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + SLEEPER_LIFT)
+}
+
+/// The weapon actor lying with sleeper `ai`; invalid when they hold none.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) dynamic actor NetGUID
+fn ArkServer.sleeper_weapon_guid(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+    let .Some(rest) = srv.sleeper_rest.lookup(ai) else { return NetworkGuid.invalid() }
+    if rest.weapon is .None { return NetworkGuid.invalid() }
+    srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "SleeperWeapon_${srv.actors.actor_id[ai]}")
+}
+
+/// Opens the weapon in sleeper `ai`'s hands on peer `pi`.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310), AShooterWeapon::GetLifetimeReplicatedProps
+fn ArkServer.open_sleeper_weapon(mut srv: ArkServer, pi: u64, ai: u64, pawn: NetworkGuid, guid: NetworkGuid) -> Option<ActorChannel> {
+    if !guid.is_valid() { return .None }
+    let weapon = if srv.sleeper_rest.lookup(ai) is .Some(rest) && rest.weapon is .Some(w) { w } else { return .None }
+    let layout = build_weapon_layout(weapon.clip_shown)
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: weapon.team })
+    let _ = layout.set_by_name(mut vals, "Owner", .Object { v: pawn })
+    let _ = layout.set_by_name(mut vals, "Instigator", .Object { v: pawn })
+    let _ = layout.set_by_name(mut vals, "MyPawn", .Object { v: pawn })
+    let _ = layout.set_by_name(mut vals, "CurrentAmmoInClip", .Int32 { v: weapon.clip })
+    if weapon.kind != ITEM_NONE && srv.held_slot(ai) is .Some(slot) && srv.weapon_item_prop(pi, ai, slot) is .Some(item) {
+        let _ = layout.set_by_name(mut vals, "AssociatedItemNetInfo", item)
+    }
+    let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        ch.replicate_properties(
+            ActorSpawnHeader.dynamic(guid, weapon.archetype, weapon.at, weapon.turned), Vec.new<NetworkGuid>(), layout, vals, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+    .Some(ch)
+}

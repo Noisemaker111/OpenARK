@@ -204,8 +204,7 @@ pub fn ArkServer.ranged_profile(mut srv: ArkServer, weapon_kind: u16, ammo_kind:
 
 /// The archetype to spawn when the held item is a gun or has other ammunition chosen.
 /// @derived ShooterGame/Content PrimalItemAmmo_* AmmoSupportDragOntoWeaponItemWeaponTemplate spawns that weapon class
-pub fn ArkServer.ranged_archetype(mut srv: ArkServer, pi: u64, weapon_kind: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
-    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+pub fn ArkServer.ranged_archetype(mut srv: ArkServer, ai: u64, weapon_kind: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
     let .Some(slot) = srv.held_slot(ai) else { return .None }
     if srv.inventories[ai].items[slot].kind != weapon_kind { return .None }
     let ammo = srv.inventories[ai].items[slot].clip.ammo_kind

@@ -9,7 +9,7 @@ pub const SLEEPER_LIFT: f32 = 1.0f32
 
 /// The survivor's mesh hangs this far down its capsule's axis, and its capsule is this tall.
 /// @derived ShooterGame/Content PlayerPawnTest CharacterMesh0 RelativeLocation.Z -88.02314, CollisionCylinder CapsuleHalfHeight 86
-priv const PAWN_MESH_DROP: f32 = 88.02314f32
+const PAWN_MESH_DROP: f32 = 88.02314f32
 priv const PAWN_HALF_HEIGHT: f32 = 86.0f32
 /// @derived ShooterGame/Content PlayerPawnTest CollisionCylinder CapsuleRadius 45
 priv const PAWN_RADIUS: f32 = 45.0f32
@@ -61,6 +61,7 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.gameplay.unconscious[ai] = 0u8
         srv.gameplay.ai_state[ai] = AI_STATE_IDLE
     }
+    let _ = srv.sleeper_rest.remove(ai)
     let .Some(pitch) = srv.sleeper_pitch.remove(ai) else { return }
     let lean = pitch * (std.f32.PI / 180.0f32)
     let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
@@ -136,6 +137,8 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     if srv.metadata[ai].original_creation_time > 0.0 {
         let _ = srv.layout_char.set_by_name(mut vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
     }
+    let weapon = srv.sleeper_weapon_guid(ai)
+    if weapon.is_valid() { let _ = srv.layout_char.set_by_name(mut vals, "CurrentWeapon", .Object { v: weapon }) }
     let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
     let layout = build_status_component_layout()
     let svals = build_live_player_status_values(layout, srv.actors, srv.gameplay, ai)
@@ -181,7 +184,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
         layout: move layout,
     })
     let spawn = ActorSpawnHeader.dynamic(
-        guid, srv.sleeper_archetype(ai), Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + SLEEPER_LIFT),
+        guid, srv.sleeper_archetype(ai), srv.sleeper_at(ai),
         Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
     )
     let ch = ActorChannel.new(srv.take_channel(pi), guid, srv.layout_char)
@@ -194,13 +197,15 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
-    srv.peers[pi].view.sleepers.push(SeenSleeper { actor: ai, ch: move ch, seen: srv.tick_count })
+    let weapon_ch = srv.open_sleeper_weapon(pi, ai, guid, weapon)
+    srv.peers[pi].view.sleepers.push(SeenSleeper { actor: ai, ch: move ch, weapon_ch: move weapon_ch, seen: srv.tick_count })
 }
 
 /// One sleeping body as one client knows it.
 pub struct SeenSleeper {
     pub actor: u64
     pub ch: ActorChannel
+    pub weapon_ch: Option<ActorChannel>
     pub seen: u64
 }
 
@@ -227,10 +232,15 @@ pub fn ArkServer.replicate_sleepers(mut srv: ArkServer, pi: u64) {
             k += 1u64
             continue
         }
-        let close = srv.peers[pi].view.sleepers[k].ch.build_close_bunch(false)
-        let ch = close.ch_index
-        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
-        srv.peers[pi].view.free_channels.push(ch)
-        let _ = srv.peers[pi].view.sleepers.remove(k) catch { std.NotFound { .. } => return }
+        let gone = srv.peers[pi].view.sleepers.remove(k) catch { std.NotFound { .. } => return }
+        srv.close_sleeper_channel(pi, mut gone.ch)
+        if gone.weapon_ch is .Some(weapon) { srv.close_sleeper_channel(pi, mut weapon) }
     }
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::Close
+priv fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
+    let close = ch.build_close_bunch(false)
+    srv.peers[pi].view.free_channels.push(close.ch_index)
+    let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
 }

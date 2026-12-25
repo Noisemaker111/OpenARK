@@ -947,9 +947,9 @@ pub fn BitWriter.write_packed_vec3(mut w: BitWriter, v: Vec3, q: VectorQuantize)
     let x = if all_finite { v.x } else { 0.0f32 }
     let y = if all_finite { v.y } else { 0.0f32 }
     let z = if all_finite { v.z } else { 0.0f32 }
-    let sx = std.f32.round(x * scale).to_i64()
-    let sy = std.f32.round(y * scale).to_i64()
-    let sz = std.f32.round(z * scale).to_i64()
+    let sx = round_to_int(x * scale)
+    let sy = round_to_int(y * scale)
+    let sz = round_to_int(z * scale)
 
     let ax = i64_abs_u64(sx)
     let ay = i64_abs_u64(sy)

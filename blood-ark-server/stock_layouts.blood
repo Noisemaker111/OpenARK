@@ -1458,21 +1458,6 @@ pub fn build_character_movement_net_cache() -> ClassNetCache {
     c
 }
 
-/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterWeapon` (23 handles).
-/// @derived ShooterGameServer.pdb AShooterWeapon::GetLifetimeReplicatedProps (0x00fa5e80)
-pub fn build_shooter_weapon_layout() -> RepLayout {
-    let l = RepLayout.new("ShooterWeapon")
-    add_stock_actor_base_1_to_16(mut l)
-    l.add(17u16, "AssociatedMission", .Object, .None)
-    l.add(18u16, "AssociatedItemNetInfo", .Struct { kind: .ItemNetInfo }, .None)
-    l.add(19u16, "MyPawn", .Object, .None)
-    l.add(20u16, "CurrentAmmo", .Int32, .None)
-    l.add(21u16, "CurrentAmmoInClip", .Int32, .OwnerOnly)
-    l.add(22u16, "bIsAccessoryActive", .Bool, .None)
-    l.add(23u16, "bNetLoopedSimulatingWeaponFire", .Bool, .None)
-    l
-}
-
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterWeapon` (`fields_base=29`, `max_field_index=56`).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_shooter_weapon_net_cache() -> ClassNetCache {

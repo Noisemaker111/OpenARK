@@ -149,6 +149,8 @@ pub struct ArkServer {
     pub pawn_cdo_colors: Vec<f32>
     /// Saved team of the weapon each of them holds.
     pub sleeper_weapon_team: Map<u64, i32>
+    /// Where each body the save left lies, and the weapon in its hands, by actor row.
+    pub sleeper_rest: Map<u64, SleeperRest>
     pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
@@ -411,6 +413,7 @@ pub fn ArkServer.new(
         sleeper_look: Map.new<u64, Vec<f32>>(),
         pawn_cdo_colors: Vec.new<f32>(),
         sleeper_weapon_team: Map.new<u64, i32>(),
+        sleeper_rest: Map.new<u64, SleeperRest>(),
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
