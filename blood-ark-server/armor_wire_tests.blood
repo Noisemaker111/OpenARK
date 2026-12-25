@@ -85,7 +85,7 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 6u64)
+    load_up(mut srv, qfd, gfd, 6u64)
     let loaded = rounds_of(srv, pai, pistol)
     assert loaded > 0u16
     assert srv.inventories[pai].count_kind(ITEM_SIMPLE_BULLET) == 10u32 - loaded.to_u32()
@@ -151,6 +151,7 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     send_ranged(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 8u64)
     srv.tick_count += 600u64
+    load_up(mut srv, qfd, gfd, srv.last_now_ms / 1000u64)
     assert rounds_of(srv, pai, rifle) == 1u16
     assert srv.inventories[pai].count_kind(ITEM_TRANQ_DART) == 2u32
     srv.tick_count += 600u64
@@ -176,7 +177,7 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 10u64)
+    load_up(mut srv, qfd, gfd, 10u64)
     let cell = rounds_of(srv, pai, tek)
     assert cell > 1u16 && srv.inventories[pai].count_kind(ITEM_ELEMENT) == 1u32
     srv.tick_count += 600u64
@@ -202,7 +203,7 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 12u64)
+    load_up(mut srv, qfd, gfd, 12u64)
     assert rounds_of(srv, pai, launcher) == 1u16
     srv.tick_count += 600u64
     // The other survivor stands three metres past the creature.

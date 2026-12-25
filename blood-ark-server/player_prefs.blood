@@ -89,14 +89,9 @@ pub fn ArkServer.handle_pawn_pref_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         let .Bool { v: aiming } = rpc.args[0] else { return true }
         if aiming { srv.aiming.insert(ai) } else { let _ = srv.aiming.remove(ai) }
     } else {
-        if srv.inventories[ai].equipped_item_id is .Some(_) {
-            for item_ref in mut srv.inventories[ai].items {
-                if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
-            }
-            srv.inventories[ai].equipped_item_id = .None
-            srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
-        } else {
-            // Initial join `ServerGiveDefaultWeapon`: sync player's inventory items & folders.
+        srv.put_weapon_away(pi, ai)
+        if srv.peers[pi].blood_compat {
+            // The Blood client asks for its items this way; the stock client asks by name.
             let inv_guid = srv.peers[pi].inv_comp_guid
             if inv_guid.is_valid() {
                 srv.sync_peer_inventory_items(pi, inv_guid, false)

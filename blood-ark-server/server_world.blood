@@ -188,17 +188,12 @@ pub fn ArkServer.load_world_from_save_file(
         if srv.ensure_dino_species(class_name) is .Some(id) { srv.world_events.eggs[i].species_id = id }
     }
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
-    // Catch up any already-expired spoil timers from the save at boot, before peers join.
-    for i in 0..srv.inventories.len() {
-        if i >= srv.actors.len() { break }
-        if srv.actors.kind[i] == KIND_PLAYER {
-            let _ = srv.inventories[i].refresh_spoiling(srv.spoil_book, srv.player_spoil.clone(), true, srv.world_time_secs(), srv.workshop_mods)
-        }
-    }
+    srv.empty_saved_foliage(parsed)
     srv.restore_depleted_nodes(depleted_nodes_from_save(parsed))
     srv.restore_ground_eggs()
     srv.load_cryo_pods(parsed)
     srv.load_sleeper_pitches(parsed)
+    srv.load_held_weapons(parsed)
     srv.world_save = .Some(move parsed)
     // Snap walking actors to current collision ground height if terrain is loaded
     for i in 0..srv.actors.len() {

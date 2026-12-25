@@ -793,6 +793,61 @@ pub fn parse_ark_save(data: [u8]) -> ArkSave fails { SaveError } {
     }
 }
 
+/// One foliage type of a level: its name and a bit per instance, set while it stands. Both are
+/// empty for a type nothing was ever harvested from.
+pub struct SavedFoliageRow {
+    pub kind: str
+    pub visible: Vec<u32>
+}
+
+/// The rows an `InstancedFoliageActor` keeps after its properties, in its cooked table's order.
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) IsSaveGame branch
+pub fn ArkSave.foliage_rows(s: ArkSave, extra: Vec<u8>) -> Vec<SavedFoliageRow> fails { SaveError } {
+    let out = Vec.new<SavedFoliageRow>()
+    let data = extra.view_of()
+    let r = SaveReader.new(extra.len())
+    if extra.len() < 8u64 { return out }
+    let _ = r.u32(data)?
+    let count = r.u32(data)?
+    let kinds = build_tag_kind_table(s.names)
+    for _ in 0..count {
+        let row = SavedFoliageRow { kind: "", visible: Vec.new<u32>() }
+        if r.u32(data)? != 0u32 {
+            row.kind = r.ark_str(data)?.to_string_lossy()
+            let props = read_tagged_properties(mut r, data, s.names, kinds)?
+            let _ = r.u32(data)?
+            for p in 0..props.len() {
+                if !s.name_is(props[p].name, "InstancesVisibility") { continue }
+                let words = SaveReader.new(props[p].value.len())
+                let n = words.u32(props[p].value.view_of())?
+                for _ in 0..n { row.visible.push(words.u32(props[p].value.view_of())?) }
+            }
+        }
+        out.push(move row)
+    }
+    out
+}
+
+/// Two whole-number fields of a tagged struct value; one the struct leaves out is zero.
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties (0x01f73b00) FItemNetID
+pub fn ArkSave.two_numbers(s: ArkSave, value: Vec<u8>, first: str, second: str) -> (u32, u32) fails { SaveError } {
+    let data = value.view_of()
+    let r = SaveReader.new(value.len())
+    let out = (0u32, 0u32)
+    loop () {
+        let field = r.name(data)?
+        if s.name_is(field, "None") { break }
+        // Its type name, size and array index.
+        let _ = r.name(data)?
+        let _ = r.i32(data)?
+        let _ = r.i32(data)?
+        let number = r.u32(data)?
+        if s.name_is(field, first) { out.0 = number }
+        if s.name_is(field, second) { out.1 = number }
+    }
+    out
+}
+
 /// The value of an `ArrayProperty` of structs: the count, then each element up to "None".
 /// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UStructProperty (UE 4.5 has no inner tag)
 pub fn encode_struct_array(elements: Vec<Vec<SaveProperty>>, none: NameRef) -> Vec<u8> {

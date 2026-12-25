@@ -1400,7 +1400,7 @@ priv fn MeshCollisionCache.get_or_load_external(
     }
 }
 
-priv fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
+fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
     if !std.f32.is_finite(xform.translation.x) || !std.f32.is_finite(xform.translation.y) || !std.f32.is_finite(xform.translation.z) {
         return 0u64
     }
@@ -2002,6 +2002,7 @@ pub fn load_umap_file_with_assets(
 
         // Extract ALL real harvestable foliage/HISM instances (trees, rocks, bushes, driftwood)
         // regardless of BVH triangle cap or bush NoCollision flags!
+        let own_from = foliage_instances.len()
         let hism_span: Option<(u64, u64)> = if is_hism {
             find_per_instance_sm_data(edata.view_of(), span.native_start)
         } else {
@@ -2043,6 +2044,7 @@ pub fn load_umap_file_with_assets(
                             scale: if avg_sc > 0.05f32 && avg_sc < 10.0f32 { avg_sc } else { 1.0f32 },
                             kind: fkind,
                             blocking: blk_u8,
+                            solid: FoliageSolid.none(),
                         })
                     }
                 }
@@ -2091,13 +2093,7 @@ pub fn load_umap_file_with_assets(
                         }
                     } else if hism_span is .Some((arr_off, cnt)) {
                         let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
-                        for ii in 0..take_n {
-                            let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
-                            let world_xf = inst_xf.compose(comp_xf)
-                            if append_transformed_tris(cached.tris, world_xf, mut tris) > 0u64 {
-                                hism_inst += 1u64
-                            }
-                        }
+                        hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
                     }
                 }
             }
@@ -2115,13 +2111,7 @@ pub fn load_umap_file_with_assets(
                             }
                         } else if hism_span is .Some((arr_off, cnt)) {
                             let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
-                            for ii in 0..take_n {
-                                let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
-                                let world_xf = inst_xf.compose(comp_xf)
-                                if append_transformed_tris(cached.tris, world_xf, mut tris) > 0u64 {
-                                    hism_inst += 1u64
-                                }
-                            }
+                            hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
                         }
                     }
                 }
@@ -2480,7 +2470,7 @@ pub fn load_map_dir_for_map(
     let total_hism = 0u64
     let all_foliage = Vec.new<RawFoliageInstance>()
     let tile_bounds = Aabb.empty()
-
+    let tris_before = 0u32
     for i in 0..umap_list.len() {
         let (fpath, pkg_path) = umap_list[i]
         let u_opt: Option<LoadedUmap> = try {
@@ -2520,8 +2510,11 @@ pub fn load_map_dir_for_map(
         total_ext_sm += u.external_sm_instances
         total_hism += u.hism_instances_loaded
         for fi in 0..u.foliage_instances.len() {
-            all_foliage.push(u.foliage_instances[fi])
+            let placed = u.foliage_instances[fi]
+            placed.solid.first += tris_before
+            all_foliage.push(placed)
         }
+        tris_before += u.extracted_tris.len().to_u32()
         umap_names.push(u.package_path.clone())
         loaded.push(move u)
     }
@@ -2599,7 +2592,9 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
             })
         }
         for tri_i in 0..umaps[ui].extracted_tris.len() {
-            all_tris.push(umaps[ui].extracted_tris[tri_i])
+            let tri = umaps[ui].extracted_tris[tri_i]
+            tri.face_index = all_tris.len().to_u32()
+            all_tris.push(tri)
         }
         for wi in 0..umaps[ui].water_volumes.len() {
             all_water.push(umaps[ui].water_volumes[wi])

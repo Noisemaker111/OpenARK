@@ -143,6 +143,8 @@ pub struct ArkServer {
     pub spawn_buffs: Vec<str>
     /// Saved pitch of every survivor not woken yet, by actor row.
     pub sleeper_pitch: Map<u64, f32>
+    /// Saved team of the weapon each of them holds.
+    pub sleeper_weapon_team: Map<u64, i32>
     pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
@@ -399,6 +401,7 @@ pub fn ArkServer.new(
         mod_actors: Vec.new<ModActor>(),
         spawn_buffs: Vec.new<str>(),
         sleeper_pitch: Map.new<u64, f32>(),
+        sleeper_weapon_team: Map.new<u64, i32>(),
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
@@ -809,6 +812,7 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ClientUpdateItemQuantity_Implementation (0x00e66f00)
 priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, before_ids: Vec<ItemNetId>) {
     let inv_guid = srv.inventories[ai].inv_guid
+    // Nobody has opened it, so no client knows it.
     if !inv_guid.is_valid() { return }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx.is_none() { continue }
@@ -1075,6 +1079,7 @@ pub fn ArkServer.poll_udp_ms(
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)
     srv.last_now_ms = now_ms
+    srv.step_held_weapons()
     // A recording keeps each tick's clock, so a replay runs on the same one.
     srv.record_input("-", "tick", "")
     let now_secs = now_ms / 1000u64

@@ -89,11 +89,19 @@ fn harvest_class_of(roots: ArkMapRoots, names: Vec<str>) -> str needs { std.sys.
         if pk.files[0].pkg.name(pk.files[0].pkg.exports[i].object_name) != names[0] { continue }
         let outer = pk.files[0].pkg.exports[i].outer
         if names.len() > 2u64 && (outer <= 0i32 || pk.files[0].pkg.name(pk.files[0].pkg.exports[(outer - 1i32).to_u64()].object_name) != names[1]) { continue }
-        let .Some(props) = export_props(pk, 0u64, i) else { continue }
-        for p in 0..props.props.len() {
-            if !pk.files[0].pkg.name_is(props.props[p].name, "AttachedComponentClass") { continue }
-            if props.props[p].value is .Object { index } { return object_package(pk, 0u64, index) }
-        }
+        let found = attached_harvest_class(pk, i)
+        if !found.is_empty() { return found }
+    }
+    ""
+}
+
+/// Package of the harvesting component class a foliage component's instances carry, or "".
+/// @derived UE4.5 cooked map export UInstancedStaticMeshComponent::AttachedComponentClass (Maps/TheIslandSubMaps/B2_Near_WIP.umap)
+fn attached_harvest_class(pk: Packages, component: u64) -> str needs { std.sys.Fs } {
+    let .Some(props) = export_props(pk, 0u64, component) else { return "" }
+    for p in 0..props.props.len() {
+        if !pk.files[0].pkg.name_is(props.props[p].name, "AttachedComponentClass") { continue }
+        if props.props[p].value is .Object { index } { return object_package(pk, 0u64, index) }
     }
     ""
 }
@@ -125,9 +133,10 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
     let events = std.mem.take(mut srv.foliage.pending_events)
     for i in 0..events.len() {
         srv.respawns.changes.push(events[i])
-        if !events[i].depleted || events[i].node_id == 0u32 { continue }
+        if events[i].node_id == 0u32 || events[i].node_id.to_u64() > srv.foliage.nodes.len() { continue }
         let node = (events[i].node_id - 1u32).to_u64()
-        if node >= srv.foliage.nodes.len() { continue }
+        srv.set_node_solid(node, !events[i].depleted)
+        if !events[i].depleted { continue }
         let key = events[i].component_guid.val
         if !srv.respawns.by_component.contains(key) {
             let class_package = harvest_class_of(srv.respawns.roots, outer_names(srv.guid_cache, events[i].component_guid))
@@ -204,6 +213,7 @@ pub fn ArkServer.restore_depleted_nodes(mut srv: ArkServer, saved: Vec<DepletedN
         srv.foliage.nodes[ni].health = 0.0f32
         srv.foliage.nodes[ni].regrow_timer = n.remaining
         srv.foliage.depleted_indices.push(ni.to_u32())
+        srv.set_node_solid(ni, false)
     }
 }
 

@@ -182,6 +182,13 @@ fn open_package(mut pk: Packages, roots: ArkMapRoots, package_path: str) -> Opti
 /// Tagged properties of export `ei` (0-based).
 /// @derived UE4.5 cooked package export serialization (PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset)
 fn export_props(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.PropertyList> needs { std.sys.Fs } {
+    let .Some(b) = export_body(pk, file, ei) else { return .None }
+    b.props
+}
+
+/// An export's properties and the native bytes after them.
+/// @derived ShooterGameServer.pdb UObject::Serialize, ULinkerLoad::Preload
+fn export_body(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.ExportBody> needs { std.sys.Fs } {
     if ei >= pk.files[file].pkg.exports.len() { return .None }
     let ex = pk.files[file].pkg.exports[ei]
     if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return .None }
@@ -193,8 +200,7 @@ fn export_props(pk: Packages, file: u64, ei: u64) -> Option<blood_ark_core.Prope
     } catch {
         blood_ark_core.UassetError { .. } => .None
     }
-    let .Some(b) = body else { return .None }
-    b.props
+    body
 }
 
 /// `/Game/...` package that owns object `index` (export > 0, import < 0).

@@ -1,0 +1,82 @@
+/// The collision of single trees and rocks. Each blocking foliage instance knows which triangles of
+/// the world's collision are its own, so an emptied one stops blocking until it grows back.
+namespace blood_ark_server
+
+/// Set on the `face_index` of a triangle whose instance is gone; sweeps and rays pass through it.
+/// @derived ShooterGameServer.pdb FBodyInstance::UpdatePhysicsFilterData as UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0) calls it
+pub const HIDDEN_TRI: u32 = 0x8000_0000u32
+
+/// An instance's triangles, by the number each was given before the tree sorted them, and how far
+/// the farthest corner is from where the instance stands.
+@derive(Copy, Eq, Show)
+pub struct FoliageSolid {
+    pub first: u32
+    pub count: u32
+    pub reach: f32
+}
+
+/// An instance nothing collides with.
+/// @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0) skips a null InstanceBodies entry
+pub fn FoliageSolid.none() -> FoliageSolid { FoliageSolid { first: 0u32, count: 0u32, reach: 0.0f32 } }
+
+/// Adds the collision of a component's first `take` instances and notes on each harvestable one,
+/// listed in `placed` from `from` on, which triangles are its own. Returns how many were added.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies (one body per PerInstanceSMData entry)
+pub fn place_instances(
+    mesh: Vec<WorldTri>, data: [u8], at: u64, take: u64, component: PhysTransform,
+    mut tris: Vec<WorldTri>, mut placed: Vec<RawFoliageInstance>, from: u64,
+) -> u64 {
+    let added = 0u64
+    let next = from
+    for i in 0..take {
+        let xf = PhysTransform.from_ue_matrix_bytes(data, at + i * 80u64).compose(component)
+        let first = tris.len()
+        let count = append_transformed_tris(mesh, xf, mut tris)
+        if count == 0u64 { continue }
+        added += 1u64
+        while next < placed.len() && placed[next].instance_index.to_u64() < i { next += 1u64 }
+        if next >= placed.len() || placed[next].instance_index.to_u64() != i { continue }
+        let far = 0.0f32
+        for t in first..tris.len() {
+            for corner in [tris[t].v0, tris[t].v1, tris[t].v2] {
+                let d = corner.sub(xf.translation)
+                far = f32_max(far, d.dot(d))
+            }
+        }
+        placed[next].solid = FoliageSolid { first: first.to_u32(), count: count.to_u32(), reach: std.f32.sqrt(far) + 1.0f32 }
+    }
+    added
+}
+
+/// Takes an instance standing at `at` out of the world's collision, or puts it back.
+/// @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0), UInstancedStaticMeshComponent::ShowInstance
+pub fn CollisionWorld.set_solid_hidden(mut w: CollisionWorld, at: Vec3, solid: FoliageSolid, hidden: bool) {
+    if solid.count == 0u32 || w.static_bvh.nodes.is_empty() { return }
+    let stack = Vec.with_capacity<u32>(64u64)
+    stack.push(0u32)
+    while !stack.is_empty() {
+        let n = stack.pop() catch { std.NotFound { .. } => break }
+        let node = w.static_bvh.nodes[n.to_u64()]
+        if node.min.x > at.x + solid.reach || node.max.x < at.x - solid.reach
+            || node.min.y > at.y + solid.reach || node.max.y < at.y - solid.reach
+            || node.min.z > at.z + solid.reach || node.max.z < at.z - solid.reach { continue }
+        if !node.is_leaf() {
+            stack.push(node.left_or_first)
+            stack.push(node.left_or_first + 1u32)
+            continue
+        }
+        let first = node.left_or_first.to_u64()
+        for t in first..(first + node.count.to_u64()) {
+            let number = w.static_bvh.tris[t].face_index & (HIDDEN_TRI - 1u32)
+            if number < solid.first || number - solid.first >= solid.count { continue }
+            w.static_bvh.tris[t].face_index = if hidden { number | HIDDEN_TRI } else { number }
+        }
+    }
+}
+
+/// Makes one foliage node block or stop blocking, as it empties or grows back.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0)
+pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
+    let n = srv.foliage.nodes[node]
+    srv.collision.set_solid_hidden(Vec3.new(n.x, n.y, n.z), n.solid, !solid)
+}

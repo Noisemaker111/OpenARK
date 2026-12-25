@@ -149,7 +149,7 @@ priv fn restart_from_disk() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fai
 }
 
 priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
-    let rock = RawFoliageInstance { component_guid: NetworkGuid.invalid(), instance_index: 1u32, x: 900.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8 }
+    let rock = RawFoliageInstance { component_guid: NetworkGuid.invalid(), instance_index: 1u32, x: 900.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() }
     let placed = Vec.new<RawFoliageInstance>()
     placed.push(rock)
     let srv = ArkServer.new("Saved", "TheIsland", 17793u16, WorldActor.SoA.with_capacity(0u64))

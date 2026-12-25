@@ -83,12 +83,12 @@ fn ArkServer.spawn_initial_channels(
 
     // 5. ShooterCharacter (ch 7)
     if !srv.departed.contains(actor_idx) {
-        if returning { srv.wake_survivor(actor_idx) }
+        if returning {
+            srv.wake_survivor(actor_idx)
+            srv.reopen_held_weapon(pi, actor_idx)
+        }
         srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
         srv.name_possessed_pawn(pi)
-        if actor_idx < srv.metadata.len() && srv.metadata[actor_idx].saved_weapon_kind != ITEM_NONE {
-            srv.equip_stock_fists(pi)
-        }
     }
 
     // 6. ShooterPlayerState (ch 6)
@@ -250,6 +250,9 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlatformProfileID", .UniqueNetId { v: .Some("${srv.peers[pi].handshake.steam_id}") })
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedCurrentTorpor", .Float { v: 0.0f32 })
     let _ = srv.layout_char.set_by_name(mut char_vals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
+    if srv.peers[pi].weapon_guid.is_valid() {
+        let _ = srv.layout_char.set_by_name(mut char_vals, "CurrentWeapon", .Object { v: srv.peers[pi].weapon_guid })
+    }
     let spawn = ActorSpawnHeader.dynamic(char_guid, char_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
     if actor_idx < srv.inventories.len() {
         srv.inventories[actor_idx].inv_guid = inv_comp_guid

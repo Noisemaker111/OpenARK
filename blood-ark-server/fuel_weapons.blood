@@ -99,9 +99,14 @@ priv fn ArkServer.flame_tick(mut srv: ArkServer, pi: u64, ai: u64) needs { std.s
     srv.after_shot(pi, ai)
 }
 
-/// Multicasts a weapon effect to the clients that have survivor `pi`'s weapon open.
-/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::BeginShootFX, StopShootFX, TickShootFX NetMulticast
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::BeginShootFX, StopShootFX, TickShootFX
 priv fn ArkServer.show_weapon_fx(mut srv: ArkServer, pi: u64, name: str) {
+    srv.show_weapon_call(pi, weapon_family_net_cache(6u8), name, Vec.new<RepPropValue>())
+}
+
+/// Multicasts a weapon call to the other clients that have survivor `pi`'s weapon open.
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::BeginShootFX, StopShootFX, TickShootFX NetMulticast
+fn ArkServer.show_weapon_call(mut srv: ArkServer, pi: u64, cache: ClassNetCache, name: str, args: Vec<RepPropValue>) {
     let guid = srv.peers[pi].weapon_guid
     if !guid.is_valid() { return }
     for q in 0..srv.peers.len() {
@@ -110,8 +115,8 @@ priv fn ArkServer.show_weapon_fx(mut srv: ArkServer, pi: u64, name: str) {
             if srv.peers[q].view.observed[k].guid != guid { continue }
             let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
                 .Some(build_actor_rpc_bunch(
-                    srv.peers[q].view.observed[k].ch.ch_index, guid, weapon_family_net_cache(6u8), guid, NetworkGuid.invalid(), false,
-                    name, Vec.new<RepPropValue>(), mut srv.peers[q].package_map, srv.guid_cache,
+                    srv.peers[q].view.observed[k].ch.ch_index, guid, cache, guid, NetworkGuid.invalid(), false,
+                    name, args.clone(), mut srv.peers[q].package_map, srv.guid_cache,
                 )?)
             } catch { NetError { .. } => .None }
             if built is .Some((b, ex)) {

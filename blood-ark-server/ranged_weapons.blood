@@ -2,13 +2,6 @@
 /// projectiles, hitscan reports and the torpor that follows a tranquilizer.
 namespace blood_ark_server
 
-/// What one survivor's held weapon is doing.
-@derive(Copy, Eq, Show)
-pub struct ShooterState {
-    pub ready_at: f64
-    pub pulled_at: f64
-}
-
 @derive(Copy, Eq, Show)
 pub struct LiveProjectile {
     pub owner: u64
@@ -76,6 +69,15 @@ priv fn add_clip_rpcs(mut c: ClassNetCache) {
     c.add_rpc(39u32, "ClientStartReload", 0x01020CC0u32, Vec.new<RpcParamDef>())
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterWeapon_Projectile ClientsFireProjectile 56, ClientsFireProjectileEx 57
+priv fn add_client_shot_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "ClientsFireProjectile", 0x00884CC0u32, [RpcParamDef { name: "Origin", ty: .Vector }, RpcParamDef { name: "ShootDir", ty: .NormalVector }])
+    c.add_rpc(57u32, "ClientsFireProjectileEx", 0x00884CC0u32, [
+        RpcParamDef { name: "Origin", ty: .Vector }, RpcParamDef { name: "ShootDir", ty: .NormalVector },
+        RpcParamDef { name: "Speed", ty: .Float }, RpcParamDef { name: "RandomSeed", ty: .Int32 },
+    ])
+}
+
 /// @derived ShooterGameServer.pdb AShooterWeapon_Instant::ServerNotifyShot_Implementation (0x00f9cf30) Impacts, ShootDirs
 priv fn hit_params(mut p: Vec<RpcParamDef>) {
     p.push(RpcParamDef { name: "Impacts", ty: .DynamicArray { elem: .HitResult } })
@@ -95,6 +97,7 @@ pub fn ranged_weapon_net_cache(kind: u16) -> ClassNetCache {
 pub fn weapon_family_net_cache(family: u8) -> ClassNetCache {
     let base = build_shooter_weapon_net_cache()
     add_clip_rpcs(mut base)
+    if family == 2u8 || family == 3u8 { add_client_shot_rpcs(mut base) }
     if family == 1u8 {
         base.max_field_index = 60u32
         let shot = Vec.new<RpcParamDef>()
@@ -153,7 +156,7 @@ fn is_ranged_kind(kind: u16) -> bool {
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (0x00f4d1b0) counts the owner's ammo item quantity
-priv fn ArkServer.ammo_count(srv: ArkServer, ai: u64, kind: u16) -> u32 {
+fn ArkServer.ammo_count(srv: ArkServer, ai: u64, kind: u16) -> u32 {
     let n = 0u32
     for i in 0..srv.inventories[ai].items.len() {
         let it = srv.inventories[ai].items[i]
@@ -163,7 +166,7 @@ priv fn ArkServer.ammo_count(srv: ArkServer, ai: u64, kind: u16) -> u32 {
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::AssociatedPrimalItem
-priv fn ArkServer.held_slot(srv: ArkServer, ai: u64) -> Option<u64> {
+fn ArkServer.held_slot(srv: ArkServer, ai: u64) -> Option<u64> {
     if ai >= srv.inventories.len() { return .None }
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return .None }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return .None }
@@ -218,7 +221,7 @@ pub fn ArkServer.ranged_archetype(mut srv: ArkServer, pi: u64, weapon_kind: u16)
 /// client already counted, and never after a reload or an equip.
 /// @derived ShooterGame.exe AShooterWeapon::ClientSetClipAmmo_Implementation (newClipAmmo, bOnlyUpdateItem)
 /// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (false), AShooterWeapon_Projectile::ServerFireProjectile_Implementation (true)
-priv fn ArkServer.send_clip(mut srv: ArkServer, pi: u64, rounds: u16, only_item: bool) {
+fn ArkServer.send_clip(mut srv: ArkServer, pi: u64, rounds: u16, only_item: bool) {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Int32 { v: rounds.to_i32() })
     args.push(.Bool { v: only_item })
@@ -233,7 +236,7 @@ fn ArkServer.resend_item(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) {
 
 /// Takes `qty` of ammunition `kind` out of the survivor's stacks.
 /// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0)
-priv fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
+fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
     let inv_guid = srv.peers[pi].inv_comp_guid
     let left = qty
     while left > 0u32 {
@@ -254,37 +257,6 @@ priv fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty
     srv.gameplay.weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
 }
 
-/// Fills the held clip from the inventory.
-/// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (0x00f4d1b0), bConsumeAmmoItemOnReload
-pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
-    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    let .Some(slot) = srv.held_slot(ai) else { return }
-    let item = srv.inventories[ai].items[slot]
-    let .Some(p) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return }
-    let s = srv.ranged.profiles[p].stats
-    let have = srv.ammo_count(ai, s.ammo_kind)
-    let room = if item.clip.rounds >= s.clip_size { 0u32 } else { (s.clip_size - item.clip.rounds).to_u32() }
-    let add = if s.full_reload_single {
-        if have > 0u32 { room } else { 0u32 }
-    } else if s.consume_on_reload {
-        if have < room { have } else { room }
-    } else {
-        let fit = if have < s.clip_size.to_u32() { have } else { s.clip_size.to_u32() }
-        if fit > item.clip.rounds.to_u32() { fit - item.clip.rounds.to_u32() } else { 0u32 }
-    }
-    if add > 0u32 {
-        srv.inventories[ai].items[slot].clip.rounds = item.clip.rounds + add.to_u16()
-        if s.consume_on_reload { srv.take_ammo(pi, ai, s.ammo_kind, if s.full_reload_single { 1u32 } else { add }) }
-        let now = srv.world_time_secs()
-        let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
-        state.ready_at = now + s.reload_secs.to_f64()
-        srv.ranged.shooters.insert(pi, state)
-        let _ = srv.send_weapon_rpc(pi, "ClientStartReload", Vec.new<RepPropValue>())
-        let .Some(now_slot) = srv.held_slot(ai) else { return }
-        srv.send_clip(pi, srv.inventories[ai].items[now_slot].clip.rounds, false)
-    }
-}
-
 /// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.
 /// @derived ShooterGameServer.pdb AShooterWeapon::UseAmmo (0x00f4bb60), GetConsumeDurabilityPerShot (0x00f4d110)
 fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> needs { std.sys.Fs } {
@@ -294,27 +266,30 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     let .Some(p) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return .None }
     let s = srv.ranged.profiles[p].stats
     let now = srv.world_time_secs()
-    let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
-    if item.clip.rounds == 0u16 || now < state.ready_at { return .None }
+    let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
+    if item.clip.rounds == 0u16 || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
     if item_uses_stats(item.kind) && item.durability <= 0.0f32 { return .None }
     state.ready_at = now + s.time_between.to_f64()
     srv.ranged.shooters.insert(pi, state)
     let rounds = item.clip.rounds - 1u16
     srv.inventories[ai].items[slot].clip.rounds = rounds
+    let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
-        srv.inventories[ai].items[slot].durability = std.f32.max(item.durability - s.durability_per_shot, 0.0f32)
-        srv.resend_item(pi, ai, slot)
+        let left = std.f32.max(item.durability - s.durability_per_shot, 0.0f32)
+        srv.inventories[ai].items[slot].durability = left
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, item.id.to_prop_value(), .Float { v: left }])
     }
     if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
     srv.send_clip(pi, rounds, true)
+    srv.replicate_ammo(pi, ai)
     .Some(p)
 }
 
-/// An empty clip reloads by itself; a thrown-away stack leaves the survivor bare-handed.
-/// @derived ShooterGameServer.pdb AShooterWeapon::UseAmmo (0x00f4bb60) reload on an empty clip
+/// A thrown-away stack leaves the survivor bare-handed. The stock client asks for its own reload.
+/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20) StartReload, SetAutoReload only when IsLocallyControlled
 fn ArkServer.after_shot(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     if srv.held_slot(ai) is .Some(slot) {
-        if srv.inventories[ai].items[slot].clip.rounds == 0u16 { srv.reload_held_weapon(pi) }
+        if srv.peers[pi].blood_compat && srv.inventories[ai].items[slot].clip.rounds == 0u16 { srv.reload_held_weapon(pi) }
     } else {
         srv.inventories[ai].equipped_item_id = .None
         srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
@@ -424,8 +399,9 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let speed = if args.len() > 2u64 && args[2] is .Float { v: asked } { asked } else { 1000000.0f32 }
     let len = std.f32.sqrt(dir.len_sq())
     if len <= 0.0f32 || !(speed >= 0.0f32) { return }
-    let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
+    let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
     let .Some(p) = srv.spend_round(pi, ai) else { return }
+    srv.show_shot(pi, p, args)
     let s = srv.ranged.profiles[p].stats
     let drawn = if state.pulled_at < 0.0 || s.pull_secs <= 0.0f32 { 0.0f32 } else { std.f32.min((srv.world_time_secs() - state.pulled_at).to_f32() / s.pull_secs, 1.0f32) }
     let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)
@@ -522,6 +498,8 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
         return true
     }
     if srv.handle_cryopod_rpc(pi, ai, name, rpc.args) { return true }
+    // A weapon being put away no longer fires.
+    if srv.ranged.shooters.lookup(pi) is .Some(state) && state.away_at >= 0.0 { return true }
     if srv.held_slot(ai).is_none() { return false }
     if srv.handle_fuel_weapon_rpc(pi, ai, srv.held_kind(ai), name) { return true }
     if name == "ServerStartReload" {
@@ -537,7 +515,7 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
         return false
     } else if name == "ServerStartFire" || name == "ServerSetPullString" {
         let pulling = name == "ServerStartFire" || (!rpc.args.is_empty() && rpc.args[0] is .Bool { v: true })
-        let state = srv.ranged.shooters.lookup(pi) ?? ShooterState { ready_at: 0.0, pulled_at: -1.0 }
+        let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
         if !pulling { state.pulled_at = -1.0 } else if state.pulled_at < 0.0 { state.pulled_at = srv.world_time_secs() }
         srv.ranged.shooters.insert(pi, state)
     } else if name != "ServerStopFire" && name != "ServerStartAltFire" && name != "ServerStopAltFire" {
@@ -798,12 +776,13 @@ pub fn ArkServer.held_weapon_cache(srv: ArkServer, pi: u64) -> ClassNetCache {
     ranged_weapon_net_cache(item.kind)
 }
 
-/// A newly held bow, spear or gun shows its clip, loading an empty one.
-/// @derived ShooterGameServer.pdb AShooterWeapon::OnEquipFinished (0x00f41d40), bDontReloadEmptyClipOnEquip
+/// A newly held bow, spear or gun: the stock client loads an empty one itself.
+/// @derived ShooterGameServer.pdb AShooterWeapon::OnEquipFinished (0x00f41d40) StartReload only when IsLocallyControlled
 pub fn ArkServer.ranged_equipped(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     let .Some(slot) = srv.held_slot(ai) else { return }
-    srv.ranged.shooters.insert(pi, ShooterState { ready_at: 0.0, pulled_at: -1.0 })
+    srv.ranged.shooters.insert(pi, ShooterState.idle())
+    if !srv.peers[pi].blood_compat { return }
     let rounds = srv.inventories[ai].items[slot].clip.rounds
     if rounds == 0u16 { srv.reload_held_weapon(pi) } else { srv.send_clip(pi, rounds, false) }
 }

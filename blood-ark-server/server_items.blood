@@ -8,25 +8,6 @@ namespace blood_ark_server
 fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if srv.peers[pi].weapon_guid.is_valid() { return }
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
-        if ai < srv.metadata.len() && srv.metadata[ai].saved_weapon_kind != ITEM_NONE {
-            let want_kind = srv.metadata[ai].saved_weapon_kind
-            let found_slot: Option<u64> = for si in 0..srv.inventories[ai].items.len() {
-                if srv.inventories[ai].items[si].kind == want_kind && !srv.inventories[ai].items[si].is_blueprint && !srv.inventories[ai].items[si].is_engram {
-                    break .Some(si)
-                }
-            } else { .None }
-            if found_slot is .Some(slot) {
-                let wid = srv.inventories[ai].items[slot].id
-                srv.inventories[ai].items[slot].equipped = true
-                if srv.metadata[ai].saved_weapon_clip > 0i32 {
-                    srv.inventories[ai].items[slot].clip.rounds = srv.metadata[ai].saved_weapon_clip.to_u16()
-                }
-                srv.inventories[ai].equipped_item_id = .Some(wid)
-                let iprop = srv.weapon_item_prop(pi, ai, slot)
-                srv.equip_stock_weapon_kind(pi, want_kind, iprop)
-                return
-            }
-        }
         // The client now holds fists, so a weapon still marked equipped from the last session must not
         // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
         // Worn armor stays on.
@@ -49,9 +30,20 @@ fn ArkServer.equip_stock_weapon_kind(
     weapon_item_kind: u16,
     assoc_item_prop: Option<RepPropValue>,
 ) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if !srv.peers[pi].char_guid.is_valid() { return }
+    let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + srv.peers[pi].handshake.client_id }
+    srv.open_weapon(pi, weapon_item_kind, assoc_item_prop, team)
+    srv.tell_current_weapon(pi)
+    srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${if weapon_item_kind == ITEM_NONE { "fists" } else { item_name(weapon_item_kind) }} wg=${srv.peers[pi].weapon_guid.val} ch=${srv.peers[pi].weapon_channel.ch_index}")
+    srv.ranged_equipped(pi)
+}
+
+/// Spawns the weapon actor on its own channel in place of the last one.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
+fn ArkServer.open_weapon(mut srv: ArkServer, pi: u64, weapon_item_kind: u16, assoc_item_prop: Option<RepPropValue>, target_team: i32) needs { std.sys.Fs } {
     let .Some(actor_idx) = srv.peers[pi].player_actor_idx else { return }
     let char_guid = srv.peers[pi].char_guid
-    if !char_guid.is_valid() { return }
     if srv.peers[pi].weapon_guid.is_valid() {
         let old_ch = srv.peers[pi].weapon_channel.ch_index
         let _ = try {
@@ -69,7 +61,6 @@ fn ArkServer.equip_stock_weapon_kind(
         CH_IDX_PLAYER_WEAPON_POOL_BASE + ((swap_seq - 1u32) % 16u32)
     }
     let cid = srv.peers[pi].handshake.client_id
-    let target_team = if actor_idx < srv.gameplay.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
@@ -91,10 +82,9 @@ fn ArkServer.equip_stock_weapon_kind(
     if assoc_item_prop is .Some(iprop) {
         let _ = srv.layout_weapon.set_by_name(mut w_vals, "AssociatedItemNetInfo", iprop.dup())
     }
-    let init_ammo = if weapon_item_kind != ITEM_NONE && actor_idx < srv.metadata.len() { srv.metadata[actor_idx].saved_weapon_ammo } else { 0i32 }
-    let init_clip = if weapon_item_kind != ITEM_NONE && actor_idx < srv.metadata.len() { srv.metadata[actor_idx].saved_weapon_clip } else { 0i32 }
-    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmo", .Int32 { v: init_ammo })
-    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmoInClip", .Int32 { v: init_clip })
+    let (total, in_clip) = srv.held_ammo(actor_idx)
+    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmo", .Int32 { v: total })
+    let _ = srv.layout_weapon.set_by_name(mut w_vals, "CurrentAmmoInClip", .Int32 { v: in_clip })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bIsAccessoryActive", .Bool { v: false })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bNetLoopedSimulatingWeaponFire", .Bool { v: false })
     let w_spawn = ActorSpawnHeader.dynamic(wg, w_arch, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
@@ -106,11 +96,16 @@ fn ArkServer.equip_stock_weapon_kind(
     } catch { NetError { .. } => .None }) is .Some((wb, wex)) {
         if srv.queue_peer_bunch(pi, move wb, wex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
-    // Now publish CurrentWeapon = wg on the already-open ShooterCharacter channel (handle 90).
+}
+
+/// Publishes the new weapon on the open pawn channel.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SetCurrentWeapon CurrentWeapon (handle 90)
+priv fn ArkServer.tell_current_weapon(mut srv: ArkServer, pi: u64) {
+    let char_guid = srv.peers[pi].char_guid
     let delta_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
     let char_vals = srv.peers[pi].char_channel.rep_state.values.clone()
-    let _ = srv.layout_char.set_by_name(mut char_vals, "CurrentWeapon", .Object { v: wg })
-    let dummy_spawn = ActorSpawnHeader.dynamic(char_guid, srv.stock_guids.bp_player_pawn_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "CurrentWeapon", .Object { v: srv.peers[pi].weapon_guid })
+    let dummy_spawn = ActorSpawnHeader.stably_named(char_guid)
     if (try {
         srv.peers[pi].char_channel.replicate_properties(
             dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_char, char_vals, delta_flags,
@@ -119,12 +114,6 @@ fn ArkServer.equip_stock_weapon_kind(
     } catch { NetError { .. } => .None }) is .Some((cb, cex)) {
         let _ = srv.queue_peer_bunch(pi, move cb, cex)
     }
-    if weapon_item_kind == ITEM_NONE {
-        srv.log_net("[net-rpc] pi=$pi equip_stock_fists wg=${wg.val} ch=$ch_idx")
-    } else {
-        srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${item_name(weapon_item_kind)} wg=${wg.val} ch=$ch_idx")
-    }
-    srv.ranged_equipped(pi)
 }
 
 /// `AShooterWeapon::AssociatedItemNetInfo` for the weapon built from `inventories[ai].items[slot]`.
@@ -506,6 +495,8 @@ fn ArkServer.sync_item_deltas_to_peer(
     inv_guid: NetworkGuid,
     deltas: Vec<(ItemNetId, u32)>,
 ) {
+    // An inventory no client was told of.
+    if !inv_guid.is_valid() { return }
     for di in 0..deltas.len() {
         let (iid, rem_qty) = deltas[di]
         if rem_qty == 0u32 {

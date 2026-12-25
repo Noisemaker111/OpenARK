@@ -32,6 +32,7 @@ pub struct RawFoliageInstance {
     pub scale: f32
     pub kind: u8
     pub blocking: u8
+    pub solid: FoliageSolid
 }
 
 /// Flags describing an instanced mesh component for foliage harvest classification.
@@ -133,6 +134,8 @@ pub struct FoliageNode {
     pub harvest_hits: u16
     /// The instance's map scale, which scales its cooked health.
     pub scale: f32
+    /// Its own triangles in the world's collision.
+    pub solid: FoliageSolid
 }
 
 /// Up to 3 resource drops returned from one harvest swing on a real foliage node.
@@ -237,6 +240,7 @@ pub fn FoliageHarvestGrid.insert_raw(mut grid: FoliageHarvestGrid, inst: RawFoli
         depleted: 0u8,
         harvest_hits: 0u16,
         scale: inst.scale,
+        solid: inst.solid,
     })
     let cx = foliage_cell_coord(inst.x, grid.cell_size)
     let cy = foliage_cell_coord(inst.y, grid.cell_size)
@@ -305,6 +309,7 @@ pub fn FoliageHarvestGrid.from_raw_instances(instances: Vec<RawFoliageInstance>,
             depleted: 0u8,
             harvest_hits: 0u16,
             scale: inst.scale,
+            solid: inst.solid,
         })
         if inst.kind == FOLIAGE_TREE || inst.kind == FOLIAGE_DRIFTWOOD {
             grid.tree_count += 1u64

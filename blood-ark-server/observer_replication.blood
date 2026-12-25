@@ -37,6 +37,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
     let out = Vec.new<Wanted>()
     for i in 0..srv.ranged.projectiles.len() {
         let shot = srv.ranged.projectiles[i]
+        if srv.ranged.profiles[shot.profile].client_shots && shot.from_structure == 0u32 && !srv.peers[pi].blood_compat { continue }
         if !srv.in_net_range(viewer, shot.pos.x, shot.pos.y, shot.pos.z, NET_CULL_DIST_SQ) { continue }
         let pawn: NetworkGuid = for q in 0..srv.peers.len() {
             if srv.peers[q].player_actor_idx == .Some(shot.owner) { break srv.peers[q].char_guid }

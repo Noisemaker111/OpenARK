@@ -59,7 +59,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 2u64)
+    load_up(mut srv, qfd, gfd, 2u64)
     assert rounds_of(srv, pai, bow) == 1u16
     assert srv.inventories[pai].count_kind(ITEM_STONE_ARROW) == 2u32
     // Stock's second argument is `bOnlyUpdateItem`: true leaves the held weapon's own clip alone, so a
@@ -78,7 +78,8 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     send_ranged(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 4u64)
     assert srv.ranged.projectiles.len() == 1u64
-    // The shot only updates the item (the client predicted its own count); the next arrow nocks.
+    load_up(mut srv, qfd, gfd, 4u64)
+    // The shot only updates the item (the client predicted its own count); the client then asks for the next arrow.
     assert clip_calls(cfd, mut conn, weapon_ch, weapon, mut pm, mut ccache) == "0:true 1:false"
     let hp = srv.actors.health[0]
     fly(mut srv, target, 30u64)
@@ -101,7 +102,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 5u64)
+    load_up(mut srv, qfd, gfd, 5u64)
     assert srv.inventories[pai].count_kind(ITEM_STONE_ARROW) == 2u32
     assert srv.inventories[pai].count_kind(ITEM_TRANQ_ARROW) == 1u32
     srv.tick_count += 150u64
@@ -126,7 +127,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 7u64)
+    load_up(mut srv, qfd, gfd, 7u64)
     srv.tick_count += 150u64
     let before_spear = srv.actors.health[0]
     let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_SPEAR, "ServerSetPullString", pull())?; true } catch { NetError { .. } => false }
@@ -149,14 +150,14 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
         true
     } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 9u64)
+    load_up(mut srv, qfd, gfd, 9u64)
     assert rounds_of(srv, pai, rifle) == 1u16
     assert srv.inventories[pai].count_kind(ITEM_RIFLE_AMMO) == 4u32
     srv.tick_count += 300u64
     let before_shot = srv.actors.health[0]
     let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_LONGNECK_RIFLE, "ServerNotifyShot", shot_args(srv, pai, srv.dino_replicated_pos(0u64), dino_guid))?; true } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 10u64)
+    load_up(mut srv, qfd, gfd, 10u64)
     assert std.f32.abs(before_shot - srv.actors.health[0] - 280.0f32) < 0.1f32
     assert srv.inventories[pai].count_kind(ITEM_RIFLE_AMMO) == 3u32
 
@@ -173,7 +174,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     srv.tick_count += 300u64
     let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_LONGNECK_RIFLE, "ServerNotifyShot", shot_args(srv, pai, centre, wall))?; true } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 11u64)
+    load_up(mut srv, qfd, gfd, 11u64)
     // Stock thatch ignores bullets: its cooked adjuster for the rifle's damage type is zero.
     assert srv.structures.structures[0].health == full
     // With the adjusters removed the same report lands the cooked 280.
@@ -183,7 +184,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     srv.tick_count += 300u64
     let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_LONGNECK_RIFLE, "ServerNotifyShot", shot_args(srv, pai, centre, wall))?; true } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
-    srv.poll_udp(qfd, gfd, 12u64)
+    load_up(mut srv, qfd, gfd, 12u64)
     assert std.f32.abs(full - srv.structures.structures[0].health - 280.0f32) < 0.1f32
 
     // A chainsaw fills from one gasoline and a flamethrower from its ammunition; each call burns one.
@@ -200,7 +201,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
             true
         } catch { NetError { .. } => false }
         send_ranged(cfd, game_addr, mut conn)
-        srv.poll_udp(qfd, gfd, 13u64)
+        load_up(mut srv, qfd, gfd, 13u64)
         let full_clip = rounds_of(srv, pai, tool)
         assert full_clip > 1u16
         assert srv.inventories[pai].count_kind(ammo) == 1u32
@@ -311,6 +312,15 @@ fn pull() -> Vec<RepPropValue> {
     let args = Vec.new<RepPropValue>()
     args.push(.Bool { v: true })
     args
+}
+
+/// Takes in what the client sent; it then asks for a reload, and that ends.
+fn load_up(mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, now: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    srv.poll_udp(qfd, gfd, now)
+    srv.reload_held_weapon(0u64)
+    srv.tick_count += 300u64
+    srv.poll_udp(qfd, gfd, srv.last_now_ms / 1000u64)
+    let _ = srv.flush_peer(0u64, gfd)
 }
 
 fn rounds_of(srv: ArkServer, ai: u64, id: ItemNetId) -> u16 {

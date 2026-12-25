@@ -538,7 +538,7 @@ test "a survivor steps over low rocks, stops at walls and is never trapped by ro
     assert stopped.x < 300.0f32 - radius + 1.0f32
 }
 
-test "a rejoined survivor holds fists on the server too, not the pick they left with" {
+test "a rejoined survivor still holds the pick they left with" {
     provide { std.sys.Host } {
         let ok = try {
             let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -565,7 +565,7 @@ test "a rejoined survivor holds fists on the server too, not the pick they left 
             let _ = probe_join(mut srv, qfd, gfd, game_addr, c2, true, "Holster", "76561198000000333")?
             assert srv.peers[srv.peers.len() - 1u64].player_actor_idx == .Some(ai)
             assert srv.inventories[ai].count_kind(ITEM_STONE_PICK) == 1u32
-            assert srv.inventories[ai].equipped_weapon_spec().kind == ITEM_NONE
+            assert srv.inventories[ai].equipped_weapon_spec().kind == ITEM_STONE_PICK
             true
         } catch {
             std.sys.IoError { .. } => false

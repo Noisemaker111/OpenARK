@@ -389,7 +389,7 @@ priv fn ws_set_item_roll(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u6
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem save properties ItemQualityIndex, ItemRating, ItemStatValues[8]
-priv fn ws_read_item_roll(save: ArkSave, obj: SaveObject) -> ItemRoll {
+fn ws_read_item_roll(save: ArkSave, obj: SaveObject) -> ItemRoll {
     let roll = ItemRoll.none()
     let .Some(quality) = ws_read_u64(save, obj, "ItemQualityIndex", 0i32) else { return roll }
     roll.quality = quality.to_u8()
@@ -1050,29 +1050,6 @@ pub fn hydrate_full_world_from_save(
                 }
             }
         }
-        let sw_kind = ITEM_NONE
-        let sw_ammo = 0i32
-        let sw_clip = 0i32
-        if is_player_obj {
-            if ws_read_obj_index(save, obj, "CurrentWeapon") is .Some(wi) && wi < save.objects.len() {
-                let wobj = save.objects[wi]
-                sw_ammo = (ws_read_i64(save, wobj, "CurrentAmmo", 0i32) ?? 0i64).to_i32()
-                sw_clip = (ws_read_i64(save, wobj, "CurrentAmmoInClip", 0i32) ?? 0i64).to_i32()
-                if ws_read_obj_index(save, wobj, "AssociatedPrimalItem") is .Some(ii) && ii < save.objects.len() {
-                    sw_kind = item_kind_from_blueprint_name(save.name_of(save.objects[ii].class_name))
-                }
-                if sw_kind == ITEM_NONE && save.name_of(wobj.class_name) != "WeapFists_C" {
-                    let last_inv = inventories[inventories.len() - 1u64]
-                    for si in 0..last_inv.items.len() {
-                        let it = last_inv.items[si]
-                        if it.equipped && !it.is_blueprint && !it.is_engram && worn_slot(it.kind).is_none() {
-                            sw_kind = it.kind
-                            break
-                        }
-                    }
-                }
-            }
-        }
         metadata.push(ActorMetadata {
             class_name: move cls_name,
             player_name: move player_name,
@@ -1089,9 +1066,6 @@ pub fn hydrate_full_world_from_save(
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
             tamed_points: tamed_pts,
             base_max_status: [0.0f32; 10],
-            saved_weapon_kind: sw_kind,
-            saved_weapon_ammo: sw_ammo,
-            saved_weapon_clip: sw_clip,
         })
 
         if is_player_obj {

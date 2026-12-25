@@ -135,6 +135,7 @@ priv fn ArkServer.replicate_item_changes(
     after: ActorInventory,
     show_hud: bool,
 ) {
+    if !guid.is_valid() { return }
     for i in 0..before.items.len() {
         let id = before.items[i].id
         if after.find_by_id(id).is_none() {

@@ -37,6 +37,11 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
 /// Stands a returning survivor up: over the feet of the body, on the ground below them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) mesh location into DoFindGoodSpot (0x004cedb0), ground + 1, half height, SetActorLocation Z + 1
 fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
+    // Logging out put the body to sleep; only torpor still keeps it there.
+    if srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.torpor[ai] <= 0.0f32 {
+        srv.gameplay.unconscious[ai] = 0u8
+        srv.gameplay.ai_state[ai] = AI_STATE_IDLE
+    }
     let .Some(pitch) = srv.sleeper_pitch.remove(ai) else { return }
     let lean = pitch * (std.f32.PI / 180.0f32)
     let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)

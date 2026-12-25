@@ -122,9 +122,25 @@ fn ws_read_obj_index(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<u
     }
 }
 
+/// The id an item was saved under: the real server's `ItemId` struct, or the two numbers a Blood
+/// checkpoint writes for an item it made.
+/// @derived ShooterGameServer.pdb UPrimalItem::ItemID, FItemNetID ItemID1, ItemID2 save properties
+fn ws_item_id(save: ArkSave, obj: SaveObject) -> Option<ItemNetId> {
+    for i in 0..obj.properties.len() {
+        if !save.name_is(obj.properties[i].name, "ItemId") { continue }
+        let read: Option<(u32, u32)> = try { .Some(save.two_numbers(obj.properties[i].value, "ItemID1", "ItemID2")?) } catch { SaveError { .. } => .None }
+        if read is .Some((id1, id2)) {
+            return .Some(ItemNetId { item_id1: id1, item_id2: id2 })
+        }
+    }
+    let .Some(id1) = ws_read_u64(save, obj, "ItemID1", 0i32) else { return .None }
+    let .Some(id2) = ws_read_u64(save, obj, "ItemID2", 0i32) else { return .None }
+    .Some(ItemNetId { item_id1: id1.to_u32(), item_id2: id2.to_u32() })
+}
+
 /// Hydrates an actor's inventory from its `MyInventoryComponent` (or directly from the actor
 /// object for Blood-written checkpoints), skipping zero-weight `bIsEngram` recipe entries.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, UPrimalItem::SavedDurability GetDurabilityPercentage
 fn hydrate_inventory_from_save_object(
     save: ArkSave,
     obj: SaveObject,
@@ -180,13 +196,18 @@ fn hydrate_inventory_from_save_object(
         if kind_u16 == ITEM_NONE {
             continue
         }
-        let id1 = (ws_read_u64(save, item_obj, "ItemID1", 0i32) ?? (owner_actor_idx + 1u64)).to_u32()
-        let id2 = (ws_read_u64(save, item_obj, "ItemID2", 0i32) ?? (loaded + 1u64)).to_u32()
-        if id2 >= max_seq { max_seq = id2 + 1u32 }
+        let iid = ws_item_id(save, item_obj) ?? ItemNetId { item_id1: (owner_actor_idx + 1u64).to_u32(), item_id2: (loaded + 1u64).to_u32() }
+        // Ids made here count up from the owner's own; the real server's are random.
+        let own = (owner_actor_idx + 1u64).to_u32()
+        if (iid.item_id1 == own || iid.item_id1 == own.wrapping_mul(65537u32)) && iid.item_id2 >= max_seq { max_seq = iid.item_id2.wrapping_add(1u32) }
         let slot = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64).to_i32()
-        let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? 100.0f32
+        let roll = ws_read_item_roll(save, item_obj)
+        // The real server saves the share that is left; a Blood checkpoint also writes the amount.
+        let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? match ws_read_f32(save, item_obj, "SavedDurability", 0i32) {
+            .Some(share) => share * item_rolled_durability(kind_u16, roll)
+            .None => 100.0f32
+        }
         let eq = ri >= bag || (ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false)
-        let iid = ItemNetId { item_id1: id1, item_id2: id2 }
         inv.items.push(InventoryItem {
             id: iid,
             kind: kind_u16,
@@ -210,7 +231,7 @@ fn hydrate_inventory_from_save_object(
             skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
             accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
             dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
-            roll: ws_read_item_roll(save, item_obj),
+            roll,
             egg: (ws_read_u64(save, item_obj, "BloodItemEgg", 0i32) ?? 0u64).to_u32(),
             pod: (ws_read_u64(save, item_obj, "BloodItemPod", 0i32) ?? 0u64).to_u32(),
         })

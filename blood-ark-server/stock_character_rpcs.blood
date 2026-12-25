@@ -37,6 +37,7 @@ pub fn build_shooter_character_net_cache() -> ClassNetCache {
     let p_178 = Vec.with_capacity<RpcParamDef>(2u64)
     p_178.push(RpcParamDef { name: "bOnlyIfDefaultWeapon", ty: .Bool })
     p_178.push(RpcParamDef { name: "bClientRequestNextWeaponID", ty: .Bool })
+    c.add_rpc(165u32, "NetSimulatedForceUpdateAimedActors", 0x00024CC0u32, [RpcParamDef { name: "OverrideMaxDistance", ty: .Float }])
     c.add_rpc(178u32, "ServerClearSwitchingWeapon", 0x00220CC0u32, move p_178)
     c
 }

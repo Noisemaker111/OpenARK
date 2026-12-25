@@ -1,0 +1,163 @@
+/// Trees, rocks and bushes a real save says are already harvested. Each level's
+/// `InstancedFoliageActor` saves one row per foliage type, with a bit per instance: set while it
+/// stands. A save this server has written keeps its own list with exact timers
+/// (`resource_respawn.blood`), and that one is used instead.
+namespace blood_ark_server
+
+/// One row of a level's cooked foliage table: the type's name, the component that draws it and the
+/// package of the harvesting component its instances carry.
+struct FoliageTableRow {
+    kind: str
+    component: str
+    harvest: str
+}
+
+/// The foliage table of `actor` in a map package, in the order the save's rows follow.
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) FoliageMeshes, then FoliageTypes/InstancedStaticMeshComponent
+fn cooked_foliage_table(roots: ArkMapRoots, map_package: str, actor: str) -> Vec<FoliageTableRow> needs { std.sys.Fs } {
+    let out = Vec.new<FoliageTableRow>()
+    let .Some(data) = open_map_data(roots, map_package) else { return out }
+    let files = Vec.new<GameDataFile>()
+    files.push(move data)
+    let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
+    for e in 0..pk.files[0].pkg.exports.len() {
+        let ex = pk.files[0].pkg.exports[e]
+        if pk.files[0].pkg.class_of(ex) != "InstancedFoliageActor" || !pk.files[0].pkg.name(ex.object_name).eq_ignore_ascii_case(actor) { continue }
+        let .Some(body) = export_body(pk, 0u64, e) else { continue }
+        let pairs = Vec.new<(i32, i32)>()
+        let native = body.native_bytes.view_of()
+        let count = if native.len() >= 4u64 { u32_at(native, 0u64).to_u64() } else { 0u64 }
+        if native.len() >= 4u64 + count * 8u64 {
+            for i in 0..count { pairs.push((u32_at(native, 4u64 + i * 8u64).to_i32(), u32_at(native, 8u64 + i * 8u64).to_i32())) }
+        }
+        let types = Vec.new<i32>()
+        let components = Vec.new<i32>()
+        if body.props is .Some(list) {
+            for p in 0..list.props.len() {
+                let .Array { items } = list.props[p].value else { continue }
+                let is_types = pk.files[0].pkg.name_is(list.props[p].name, "FoliageTypes")
+                if !is_types && !pk.files[0].pkg.name_is(list.props[p].name, "InstancedStaticMeshComponent") { continue }
+                for i in 0..items.len() {
+                    let .Object { index } = items[i] else { continue }
+                    if is_types { types.push(index) } else { components.push(index) }
+                }
+            }
+        }
+        for i in 0..types.len() {
+            if i >= components.len() { break }
+            let known = false
+            for k in 0..pairs.len() {
+                if pairs[k].0 == types[i] { pairs[k].1 = components[i]; known = true }
+            }
+            if !known { pairs.push((types[i], components[i])) }
+        }
+        for i in 0..pairs.len() {
+            let (kind, component) = pairs[i]
+            let harvest = if component > 0i32 { attached_harvest_class(pk, (component - 1i32).to_u64()) } else { "" }
+            out.push(FoliageTableRow { kind: object_leaf(pk, kind), component: object_leaf(pk, component), harvest })
+        }
+        return out
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) row count and object indices, little-endian
+priv fn u32_at(data: [u8], at: u64) -> u32 {
+    data[at].to_u32() | (data[at + 1u64].to_u32() << 8u32) | (data[at + 2u64].to_u32() << 16u32) | (data[at + 3u64].to_u32() << 24u32)
+}
+
+/// An object's own name, which the save compares its row against.
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) UObjectBaseUtility::GetName of the foliage type
+priv fn object_leaf(pk: Packages, index: i32) -> str {
+    let e = (if index > 0i32 { index - 1i32 } else { -index - 1i32 }).to_u64()
+    if index > 0i32 && e < pk.files[0].pkg.exports.len() { return pk.files[0].pkg.name(pk.files[0].pkg.exports[e].object_name) }
+    if index < 0i32 && e < pk.files[0].pkg.imports.len() { return pk.files[0].pkg.name(pk.files[0].pkg.imports[e].object_name) }
+    ""
+}
+
+/// Empties every instance the save has harvested: it is hidden, no longer blocks, and comes back
+/// after half its component's usual wait, as stock restarts the clock on every load.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::LoadedComponentFromSaveGame (0x025852e0), AShooterGameMode::ServerConstructedFoliageHiddenAttachedComponent (0x00cf49b0)
+pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    let levels = Vec.new<u64>()
+    for i in 0..save.objects.len() {
+        if save.name_is(save.objects[i].class_name, DEPLETED_NODE_CLASS) { return }
+        if save.name_is(save.objects[i].class_name, "InstancedFoliageActor") { levels.push(i) }
+    }
+    if levels.is_empty() || srv.foliage.nodes.is_empty() { return }
+    // Where each component's nodes start, by level, actor and component name.
+    let starts = Map.new<str, u64>()
+    let packages = Map.new<str, str>()
+    for i in 0..srv.foliage.nodes.len() {
+        let id = srv.foliage.nodes[i].component_guid
+        if i > 0u64 && srv.foliage.nodes[i - 1u64].component_guid == id { continue }
+        let names = outer_names(srv.guid_cache, id)
+        if names.len() < 3u64 { continue }
+        let package = names[names.len() - 1u64].clone()
+        let parts = package.split("/")
+        let level = ascii_lower_str(parts[parts.len() - 1u64])
+        starts.insert("$level|${ascii_lower_str(names[1])}|${ascii_lower_str(names[0])}", i)
+        packages.insert(move level, move package)
+    }
+    let rules = Map.new<str, Option<HarvestRespawn>>()
+    let unloaded = 0u64
+    for l in 0..levels.len() {
+        let file = save.objects[levels[l]].data_file_index
+        if file < 0i32 || file.to_u64() >= save.data_files.len() || save.objects[levels[l]].names.is_empty() { continue }
+        let level = ascii_lower_str(save.data_files[file.to_u64()].to_string_lossy())
+        let actor = ascii_lower_str(save.name_of(save.objects[levels[l]].names[0]))
+        let rows = save.foliage_rows(save.objects[levels[l]].extra) catch {
+            SaveError { detail } => { srv.not_1to1("saved-foliage:$level", "its harvested foliage could not be read: $detail"); continue }
+        }
+        let any = false
+        for r in 0..rows.len() { if !rows[r].visible.is_empty() { any = true } }
+        if !any { continue }
+        let .Some(package) = packages.lookup(level) else {
+            unloaded += 1u64
+            continue
+        }
+        let table = cooked_foliage_table(srv.respawns.roots, package, actor)
+        for r in 0..rows.len() {
+            if rows[r].visible.is_empty() { continue }
+            if r >= table.len() || !table[r].kind.eq_ignore_ascii_case(rows[r].kind) {
+                srv.not_1to1("saved-foliage:$level:${rows[r].kind}", "saved foliage type does not line up with the cooked map")
+                continue
+            }
+            let .Some(start) = starts.lookup("$level|$actor|${ascii_lower_str(table[r].component)}") else {
+                srv.not_1to1("saved-foliage:$level:${rows[r].kind}", "harvested in the save, but this server does not count it as a resource")
+                continue
+            }
+            let harvest = table[r].harvest.clone()
+            if !rules.contains(harvest) {
+                rules.insert(harvest.clone(), if harvest.is_empty() { .None } else { load_harvest_respawn(srv.respawns.roots, harvest) })
+            }
+            srv.empty_instances(start, rows[r].visible, rules.lookup(harvest) ?? .None)
+        }
+    }
+    if unloaded > 0u64 { srv.not_1to1("saved-foliage", "$unloaded levels with harvested foliage in the save have no foliage loaded here") }
+}
+
+/// Empties the instances of one component whose bit is clear; its nodes start at `start`.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::LoadedComponentFromSaveGame (0x025852e0)
+priv fn ArkServer.empty_instances(mut srv: ArkServer, start: u64, visible: Vec<u32>, rule: Option<HarvestRespawn>) {
+    let id = srv.foliage.nodes[start].component_guid
+    srv.respawns.by_component.insert(id.val, rule)
+    for n in start..srv.foliage.nodes.len() {
+        let node = srv.foliage.nodes[n]
+        if node.component_guid != id { break }
+        let word = (node.instance_index / 32u32).to_u64()
+        if word >= visible.len() || (visible[word] >> (node.instance_index % 32u32)) & 1u32 != 0u32 { continue }
+        let wait = std.f32.MAX
+        if rule is .Some(r) {
+            if r.replenishes {
+                wait = respawn_delay(r, node.node_id, srv.foliage.total_depletions) * 0.5f32
+                srv.respawns.holds.insert(node.node_id, r)
+            }
+        }
+        srv.foliage.nodes[n].depleted = 1u8
+        srv.foliage.nodes[n].health = 0.0f32
+        srv.foliage.nodes[n].regrow_timer = wait
+        srv.foliage.depleted_indices.push(n.to_u32())
+        srv.set_node_solid(n, false)
+    }
+}
