@@ -318,8 +318,12 @@ pub fn ArkServer.step_structure_ally_range(mut srv: ArkServer) {
     if srv.tick_count % 30u64 != 0u64 || srv.structures.structures.is_empty() { return }
     let now = srv.world_time_secs()
     let survivors = Vec.new<u64>()
-    for a in 0..std.num.min(srv.actors.len(), srv.gameplay.len()) {
-        if srv.actors.kind[a] == KIND_PLAYER && srv.actors.mode[a] != MODE_NONE { survivors.push(a) }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx is .Some(a) {
+            if a < srv.actors.len() && a < srv.gameplay.len() && srv.actors.mode[a] != MODE_NONE {
+                survivors.push(a)
+            }
+        }
     }
     for i in 0..srv.structures.structures.len() {
         if srv.structures.structures[i].destroyed { continue }

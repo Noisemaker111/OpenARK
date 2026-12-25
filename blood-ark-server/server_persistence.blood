@@ -330,3 +330,24 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     srv.profiles.insert(steam_id, move prof)
     true
 }
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0)
+pub fn profile_saved_network_address(p: ArkProfile) -> Option<str> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("SavedNetworkAddress") else { return .None }
+    prop.as_str()
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0)
+pub fn profile_spawn_day_number(p: ArkProfile) -> Option<i32> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("SpawnDayNumber") else { return .None }
+    prop.as_i32()
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0)
+pub fn profile_spawn_day_time(p: ArkProfile) -> Option<f32> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("SpawnDayTime") else { return .None }
+    prop.as_f32()
+}

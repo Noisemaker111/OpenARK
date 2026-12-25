@@ -53,8 +53,6 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "PlayerState", .Object { v: ps_guid })
-    let pawn = if srv.departed.contains(actor_idx) { NetworkGuid.invalid() } else { char_guid }
-    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Pawn", .Object { v: pawn })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, pz) })
     let pc_spawn = ActorSpawnHeader.dynamic(pc_guid, pc_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     pc_spawn.net_player_index = .Some(0u8)
@@ -72,6 +70,19 @@ fn ArkServer.spawn_initial_channels(
         srv.show_character_creation(pi)
     } else {
         srv.spawn_own_pawn(pi, actor_idx, player_name.clone())
+        // Stock `AController::Possess` sets `PC->Pawn` after the pawn actor channel is opened
+        // so `Pawn` resolves to the spawned `PlayerPawn` rather than an unspawned object path.
+        let pc_possess = srv.peers[pi].pc_channel.rep_state.values.clone()
+        let _ = srv.layout_pc.set_by_name(mut pc_possess, "Pawn", .Object { v: char_guid })
+        let possess_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+        if (try {
+            srv.peers[pi].pc_channel.replicate_properties(
+                pc_spawn, Vec.new<NetworkGuid>(), srv.layout_pc, pc_possess, possess_flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            let _ = srv.queue_peer_bunch(pi, move b, ex)
+        }
     }
 
     // 6. ShooterPlayerState (ch 6)
@@ -86,7 +97,7 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "Owner", .Object { v: pc_guid })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerName", .Str { v: player_name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: cid })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "PlayerId", .Int32 { v: 255i32 + cid })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "StartTime", .Int32 { v: 1i32 })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.UniqueID", .UniqueNetId { v: .Some("$sid") })
@@ -99,6 +110,17 @@ fn ArkServer.spawn_initial_channels(
     if prof_opt is .Some(p) {
         if p.is_female() is .Some(fem) {
             let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.bIsFemale", .Bool { v: fem })
+        }
+        if profile_saved_network_address(p) is .Some(addr) {
+            if !addr.is_empty() {
+                let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.SavedNetworkAddress", .Str { v: addr })
+            }
+        }
+        if profile_spawn_day_number(p) is .Some(day) {
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.SpawnDayNumber", .Int32 { v: day })
+        }
+        if profile_spawn_day_time(p) is .Some(day_t) {
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.SpawnDayTime", .Float { v: day_t })
         }
         if p.extra_character_level() is .Some(el) {
             let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.CharacterStatusComponent_ExtraCharacterLevel", .UInt16 { v: el })

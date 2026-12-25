@@ -362,12 +362,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 srv.log_net("[net-rpc] pi=$pi Char::ServerClearSwitchingWeapon")
                             } else if rpc.function_name == "ServerSetViewingInventory" {
-                                srv.total_gameplay_rpcs += 1u64
-                                srv.peers[pi].gameplay_rpcs_handled += 1u64
-                                let viewing = if !rpc.args.is_empty() {
-                                    match rpc.args[0] { .Bool { v } => v, _ => false }
-                                } else { false }
-                                srv.log_net("[net-rpc] pi=$pi Char::ServerSetViewingInventory viewing=$viewing")
+                                srv.handle_set_viewing_inventory(pi, rpc)
                             } else {
                                 srv.not_1to1("rpc-unported:ShooterCharacter::${rpc.function_name}", "received and ignored")
                             }
@@ -483,6 +478,24 @@ fn ArkServer.find_saved_player_actor(srv: ArkServer, steam_id: u64, player_name:
         }
     }
     .None
+}
+
+/// Handles `AShooterCharacter::ServerSetViewingInventory`: when the player opens their
+/// inventory, sends a full fenced snapshot of their `PrimalInventory1` items and folders.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerSetViewingInventory_Implementation
+fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) {
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let viewing = if !rpc.args.is_empty() {
+        match rpc.args[0] { .Bool { v } => v, _ => false }
+    } else { false }
+    srv.log_net("[net-rpc] pi=$pi Char::ServerSetViewingInventory viewing=$viewing")
+    if viewing {
+        let inv_guid = srv.peers[pi].inv_comp_guid
+        if inv_guid.is_valid() {
+            srv.sync_peer_inventory_items(pi, inv_guid, false)
+        }
+    }
 }
 
 /// Puts a joining account's survivor in the state it starts playing in.

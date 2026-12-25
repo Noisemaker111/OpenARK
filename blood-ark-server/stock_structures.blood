@@ -64,10 +64,19 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
 /// The layout a stock client reads for a placed structure of `kind`.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::GetLifetimeReplicatedProps
 pub fn stock_layout_for(kind: u16) -> RepLayout {
-    let l = build_stock_structure_layout(structure_category_has_inventory(structure_spec(kind).category))
+    let spec = structure_spec(kind)
+    let l = build_stock_structure_layout(structure_category_has_inventory(spec.category))
     if water_role(kind) == .Some(ROLE_CROP) { add_stock_crop_props(mut l) }
     // A sign's one property follows `APrimalStructure`'s.
-    if cooked_sign_chars(structure_spec(kind).class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }
+    if cooked_sign_chars(spec.class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }
+    if spec.category == STRUCT_CAT_DOOR {
+        l.add(46u16, "bAdminOnlyAccess", .Bool, .None)
+        l.add(47u16, "bIsLocked", .Bool, .None)
+        l.add(48u16, "bIsPinLocked", .Bool, .None)
+        l.add(49u16, "DoorOpenState", .Int8, .None)
+    } else if spec.category == STRUCT_CAT_BED {
+        l.add(82u16, "BedName", .Str, .None)
+    }
     l
 }
 
@@ -101,14 +110,23 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     let _ = layout.set_by_name(mut vals, "ReplicatedHealth", .Float { v: s.health })
     let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: s.max_health })
     let _ = layout.set_by_name(mut vals, "bIsFoundation", .Bool { v: spec.category == STRUCT_CAT_FOUNDATION })
-    if s.owner_tribe_id > TEAM_PLAYER_BASE {
+    if s.owner_steam_id > 0u64 && s.owner_steam_id < 0x8000_0000u64 {
+        let _ = layout.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: s.owner_steam_id.to_i32() })
+    } else if s.owner_tribe_id > TEAM_PLAYER_BASE {
         let _ = layout.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: s.owner_tribe_id - TEAM_PLAYER_BASE })
     }
     let _ = layout.set_by_name(mut vals, "OwningPlayerName", .Str { v: s.owner_name.clone() })
+    if s.last_ally_secs > 0.0 {
+        let _ = layout.set_by_name(mut vals, "LastInAllyRangeTime", .Double { v: s.last_ally_secs })
+    }
     let owner = if s.tribe_name.is_empty() { s.owner_name.clone() } else { s.tribe_name.clone() }
     let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move owner })
     let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
     let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
+    let _ = layout.set_by_name(mut vals, "BedName", .Str { v: s.given_name.clone() })
+    if spec.category == STRUCT_CAT_DOOR {
+        let _ = layout.set_by_name(mut vals, "DoorOpenState", .Int8 { v: if s.is_door_open { 1i8 } else { 0i8 } })
+    }
     let _ = layout.set_by_name(mut vals, "SignText", .Str { v: s.given_name.clone() })
     let _ = layout.set_by_name(mut vals, "BoxName", .Str { v: s.given_name.clone() })
     if s.inventory is .Some(inv) {

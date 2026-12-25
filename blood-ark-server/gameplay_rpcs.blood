@@ -1052,7 +1052,7 @@ pub fn ActorInventory.total_weight_modded(inv: ActorInventory, mods: WorkshopMod
     let w = 0.0f32
     for i in 0..inv.items.len() {
         if inv.items[i].is_engram { continue }
-        let each = mods.effective_item_weight(inv.items[i].kind)
+        let each = if inv.items[i].is_blueprint { 0.01f32 } else { mods.effective_item_weight(inv.items[i].kind) }
         w = w + each * inv.items[i].quantity.to_f32()
     }
     w
