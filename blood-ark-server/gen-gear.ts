@@ -600,7 +600,15 @@ for (const path of [...containerItems].sort()) await catalogue(path);
 const asked = new Set<string>();
 for (const item of containerItems)
   for (const path of classRefs(await dump(item), /^ +BaseCraftingResourceRequirements\[\d+\]\.ResourceItemType = .*$/gm)) asked.add(path);
-for (const path of [...asked].sort()) await catalogue(path);
+// A class other items derive from stands for any of them (subclass matching), not an item of its own.
+const baseClasses = new Set<string>();
+for (const path of [...rows.map((r) => r.path.split(".")[0]), ...handKinds.keys()])
+  for (let depth = 0, at = path; depth < 12; depth++) {
+    const parent = (await dump(at)).match(/parent=(\S+)/)?.[1];
+    if (!parent || parent.startsWith("/Script/")) break;
+    baseClasses.add((at = parent.split(".")[0]));
+  }
+for (const path of [...asked].sort()) { if (baseClasses.has(path)) console.log("family", path.split("/").pop()); else await catalogue(path); }
 const handDoors = [...(await Bun.file(`${import.meta.dir}/structures.blood`).text()).matchAll(/blueprint_path: "(\/Game\/[^".]+)\.(\w+_C)"/g)]
   .filter((m) => /Door/.test(m[2]) && !/Doorframe/.test(m[2]))
   .map((m) => ({ className: m[2], path: m[1] }));
