@@ -25,6 +25,8 @@ pub struct SurvivorOrderGroups {
     pub groups: Vec<DinoOrderGroup>
     /// The hotbar's default item classes (package paths) and whether each is an engram.
     pub slot_classes: Vec<str>
+    /// Body colours and bone sliders from creation (`survivor_look.blood`).
+    pub look: Vec<f32>
     pub slot_engrams: Vec<bool>
 }
 
@@ -55,7 +57,7 @@ fn OrderGroupBook.slot(mut b: OrderGroupBook, player_id: u32) -> u64 {
         slot_classes.push("")
         slot_engrams.push(false)
     }
-    b.survivors.push(SurvivorOrderGroups { player_id, selected: 0i32, groups, slot_classes, slot_engrams })
+    b.survivors.push(SurvivorOrderGroups { player_id, selected: 0i32, groups, slot_classes, slot_engrams, look: Vec.new<f32>() })
     b.survivors.len() - 1u64
 }
 

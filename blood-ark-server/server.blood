@@ -247,6 +247,8 @@ pub struct ArkServer {
     pub charges: ChargeState
     /// When each peer last asked for a creature's ancestors.
     pub ancestors_asked: Map<u64, f64>
+    /// When each peer last had a placing item resent.
+    pub placement_checked: Map<u64, f64>
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
@@ -477,6 +479,7 @@ pub fn ArkServer.new(
         paint: PaintState.new(),
         charges: ChargeState.new(),
         ancestors_asked: Map.new<u64, f64>(),
+        placement_checked: Map.new<u64, f64>(),
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),

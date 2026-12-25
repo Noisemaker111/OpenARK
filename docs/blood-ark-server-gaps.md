@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 183 dispatched, 155 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 185 dispatched, 153 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -146,7 +146,7 @@ flown one of these landings.
 - `APrimalDinoCharacter`: RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
-### 2. Inventory, items and repair (17 RPCs)
+### 2. Inventory, items and repair (16 RPCs)
 
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
@@ -161,6 +161,7 @@ cluster servers, and creatures loaded from a stock save now show their colours. 
 do not see dyed armour, painted pictures and canvas uploads (`Paint`, painting streams), the spray
 painter, taking a coat off, natural colours on newly spawned creatures, painting from a brush left in
 a box, and no stock client.
+A structure-placement check gets the placing item sent again.
 The Industrial Grinder works (`grinder.blood`) over the commands its menu really sends
 (`ServerProcessNetExecCommand` `Grind` / `GrindStack` / `GrindAllItems`), with the yields, caps and
 chitin/polymer swaps its Blueprint cooks. `ServerGrindItemInRemoteInventory` stays undispatched: the
@@ -179,7 +180,7 @@ characters). Missing: folders on the Ark data screen's inventory, text on items 
 word filter, use-on-item, structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithTransform, SelectedCustomItemAction, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, GrindItemInRemoteInventory, Paint, ProcessItemNetExecCommandUnreliableBP, RequestInventoryUseItemWithTransform, SelectedCustomItemAction
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem
 
@@ -330,7 +331,7 @@ cluster transfers. Missing: mutations (counts are sent as zero), and no stock cl
 
 - `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult
 
-### 7. Everything else (13 RPCs)
+### 7. Everything else (12 RPCs)
 
 Character verbs and movement extras. Dragging a knocked-out creature, a body or a logged-off sleeper
 works (`drag.blood`): cooked drag weight against the survivor's carry weight, PvE team rules with the
@@ -340,11 +341,15 @@ ground (`survivor_poop.blood`; no animation). Missing: the survivor's view does 
 choose the target (the nearest in reach is taken), and the dragged ragdoll has not been seen on a stock
 client.
 
+A new survivor keeps the body colours and bone sliders picked on the creation screen: worn, saved in
+the profile, and the hair colour is told back before a haircut (`survivor_look.blood`). Missing: the
+female body, hair and beard styles, showing looks on other players' screens has no stock-client proof.
+
 - `APrimalBuff`: RequestRelatedMissionData
 - `APrimalBuff_Grappled`: _SetGrappleState, _SuggestTetherLength, _SuggestTetherLengths, _SyncOwnerInputs
 - `APrimalCharacter`: CaptureDermis
 - `APrimalWheeledVehicleCharacter`: Honk
-- `AShooterPlayerController`: DataSetRPC, GetOriginalHairColor, RemovePassenger, UnbanPlayer
+- `AShooterPlayerController`: DataSetRPC, RemovePassenger, UnbanPlayer
 - `UCharacterMovementComponent`: JumpOutOfWater
 - `UWheeledVehicleMovementComponent`: UpdateState
 

@@ -1037,7 +1037,7 @@ pub fn ArkProfile.new_minimal(
 }
 
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0)
-priv fn ArkProfile.my_data(p: ArkProfile) -> Option<StrProps> {
+fn ArkProfile.my_data(p: ArkProfile) -> Option<StrProps> {
     if p.container.objects.is_empty() {
         return .None
     }

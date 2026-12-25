@@ -302,6 +302,7 @@ pub fn ArkServer.handle_create_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: De
     let zone = if fields[40] is .Int32 { v } { v } else { 0i32 }
     if !chosen.is_empty() && ai < srv.metadata.len() { srv.metadata[ai].player_name = move chosen }
     let pt = resolve_island_spawn_point(0i32, zone, srv.collision)
+    srv.keep_look(pi, fields.clone())
     srv.respawn_survivor(pi, pt, 0.0f32)
     true
 }

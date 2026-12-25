@@ -125,6 +125,7 @@ priv fn fast_travel_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, port: u
 priv fn transfer_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> str needs { std.sys.Net } {
     let nc = build_player_controller_net_cache()
     add_ark_survivor_rpcs(mut nc)
+    add_hair_color_rpcs(mut nc)
     let mv = build_character_movement_net_cache()
     let layout = build_player_controller_layout()
     let news = ""
@@ -144,11 +145,12 @@ priv fn transfer_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGuid, 
             for j in 0..dec.blocks.len() {
                 let .Rpc { rpc: said, .. } = dec.blocks[j] else { continue }
                 let called = said.function_name.clone()
-                if !called.contains("Character") { continue }
+                if !called.contains("Character") && !called.contains("HairColor") { continue }
                 news = "${news}$called"
                 for a in 0..said.args.len() {
                     match said.args[a] {
                         .Bool { v } => { news = "$news,$v" }
+                        .Struct { fields } => { if fields[0] is .Float { v: red } { news = "$news,$red" } }
                         .Array { items } => {
                             news = "${news}#${items.len()}"
                             if items.len() > 0u64 && items[0] is .Struct { fields } && fields[1] is .Str { v } { news = "$news:$v" }
@@ -263,7 +265,9 @@ test "over UDP a character goes up from one server, comes down on another, and a
         add_ark_survivor_ps_rpcs(mut ps_nc)
         let config = Vec.new<RepPropValue>()
         config.push(.Bool { v: true })
-        for _ in 0..16u8 { config.push(.Float { v: 0.5f32 }) }
+        other.save_dir = "${tmp.path()}/b"
+        // Skin, hair, eyes and a fourth colour, each a different grey.
+        for k in 0..16u8 { config.push(.Float { v: (k / 4u8 + 1u8).to_f32() * 0.125f32 }) }
         config.push(.Str { v: "Ash" })
         for _ in 0..22u8 { config.push(.Float { v: 0.0f32 }) }
         config.push(.Int32 { v: 0i32 })
@@ -271,6 +275,22 @@ test "over UDP a character goes up from one server, comes down on another, and a
         send_slice9_pc_rpc(far, mut there, game, mut ps_ch, ps_nc, ps, "ServerRequestCreateNewPlayer", [RepPropValue.Struct { fields: move config }], mut pm2, cache2)?
         other.poll_udp(qfd, gfd, 5u64)
         assert !other.departed.contains(bi) && other.metadata[bi].player_name == "Ash" && other.gameplay.extra_level[bi] == 0u16
+
+        // The looks are worn, saved in the profile, and the hair colour is told back.
+        let worn = other.build_char_props(bi, other.peers[0].pc_guid, "Ash")
+        assert other.layout_char.get_by_name(worn, "BodyColors.R[1]") == .Some(.Float { v: 0.25f32 })
+        let ask_nc = build_player_controller_net_cache()
+        add_hair_color_rpcs(mut ask_nc)
+        send_slice9_pc_rpc(far, mut there, game, mut ch2, ask_nc, pc2, "ServerGetOriginalHairColor", Vec.new<RepPropValue>(), mut pm2, cache2)?
+        other.poll_udp(qfd, gfd, 6u64)
+        other.replicate_tick(gfd)
+        assert transfer_news(far, mut there, pc2, mut pm2, mut cache2).contains("ClientReceiveOriginalHairColor,0.25")
+        let _ = other.flush_pending_profile_saves()
+        let raw = std.sys.Fs.read("${other.save_dir}/$account.arkprofile")?
+        let saved = try { parse_ark_profile(raw.view_of())? } catch { SaveError { .. } => { assert false; return } }
+        let .Some(md) = saved.my_data() else { assert false; return }
+        let kept = read_look(md)
+        assert kept.len() == LOOK_VALUES && kept[4] == 0.25f32 && kept[12] == 0.5f32
         true
     } catch { std.sys.IoError { .. } => false }
     assert played

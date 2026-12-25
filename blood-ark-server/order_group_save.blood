@@ -112,6 +112,7 @@ pub fn ArkServer.store_order_groups(srv: ArkServer, player_id: u32, mut prof: Ar
             st.upsert(StrProperty.new_byte("PlayerState_DefaultItemSlotEngrams", i.to_i32(), engram))
         }
         md.replace_struct("MyPersistentCharacterStats", st)?
+        store_look(srv.order_groups.survivors[s].look, mut md)?
         prof.container.objects[0].properties.replace_struct("MyData", md)?
         return
     }
@@ -131,6 +132,11 @@ priv fn ArkServer.read_order_groups(mut srv: ArkServer, player_id: u32, prof: Ar
     if prof.container.objects.is_empty() { return }
     let .Some(md_prop) = prof.container.objects[0].properties.find_cloned("MyData") else { return }
     let md = md_prop.as_struct_props()?
+    let look = read_look(md)
+    if !look.is_empty() {
+        let s = srv.order_groups.slot(player_id)
+        srv.order_groups.survivors[s].look = move look
+    }
     let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else { return }
     let st = st_prop.as_struct_props()?
     let .Some(selected) = st.find_cloned("CurrentlySelectedDinoOrderGroup") else { return }

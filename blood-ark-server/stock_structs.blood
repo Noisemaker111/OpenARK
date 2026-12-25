@@ -48,6 +48,7 @@ pub enum StockStructKind {
     ArkTributePlayerData
     PlayerCharacterConfig
     DinoAncestorsEntry
+    LinearColor
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -76,6 +77,9 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
     match k {
+        .LinearColor => {
+            for _ in 0..4u8 { f.push(.Float) }
+        }
         .DinoAncestorsEntry => {
             // FDinoAncestorsEntry: the male's name and ids, then the female's.
             f.push(.Str)

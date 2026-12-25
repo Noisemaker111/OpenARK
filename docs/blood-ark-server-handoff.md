@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-25
 
-**183 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**185 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -49,6 +49,11 @@ it, spend stamina and ram what is in the way. No knock-back; no stock client has
 
 Bred creatures remember their parents and grandparents for the ancestors screen, and take their
 colours from them. Lines read back from our own saves; a stock server has never read them.
+
+## Survivor looks
+
+Body colours and body sliders from the creation screen are kept and saved. Female characters are still
+shown with the male body, and hair and beard styles are not kept.
 
 ## Flyers and small verbs
 

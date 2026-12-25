@@ -1,0 +1,138 @@
+/// How a survivor was made on the creation screen: body colours and bone sliders, kept in the
+/// survivor profile, worn by the pawn, and the hair colour the game asks back before a haircut.
+namespace blood_ark_server
+
+/// Four `BodyColors` as RGBA, then 22 `RawBoneModifiers`.
+pub const LOOK_VALUES: u64 = 38u64
+const LOOK_BONES_FIRST: u64 = 16u64
+/// `BodyColors[1]`, the one `ServerGetOriginalHairColor` reads.
+const HAIR_FIRST: u64 = 4u64
+
+/// Keeps the looks in a `ServerRequestCreateNewPlayer` configuration: colours from field 1, bone
+/// sliders from field 18.
+/// @derived ShooterGameServer.pdb FPrimalPlayerCharacterConfigStructReplicated BodyColors, RawBoneModifiers
+fn ArkServer.keep_look(mut srv: ArkServer, pi: u64, fields: Vec<RepPropValue>) {
+    if fields.len() < 40u64 { return }
+    let look = Vec.with_capacity<f32>(LOOK_VALUES)
+    for i in 0..LOOK_VALUES {
+        let at = if i < LOOK_BONES_FIRST { 1u64 + i } else { 2u64 + i }
+        look.push(if fields[at] is .Float { v } { v } else { 0.0f32 })
+    }
+    let s = srv.order_groups.slot(srv.player_id(pi))
+    srv.order_groups.survivors[s].look = move look
+    srv.queue_profile_save(pi)
+}
+
+/// The looks of the survivor with `player_id`, empty when none were chosen here.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::MyData MyPlayerCharacterConfig
+fn ArkServer.look_of(srv: ArkServer, player_id: u32) -> Vec<f32> {
+    for s in 0..srv.order_groups.survivors.len() {
+        if srv.order_groups.survivors[s].player_id == player_id { return srv.order_groups.survivors[s].look.clone() }
+    }
+    Vec.new<f32>()
+}
+
+/// The colours and bone sliders on the pawn of actor `actor_idx`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ApplyCharacterSnapshot BodyColors, RawBoneModifiers (replicated InitialOnly)
+fn ArkServer.set_look_props(srv: ArkServer, mut vals: Vec<RepPropValue>, actor_idx: u64) {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx != .Some(actor_idx) { continue }
+        let look = srv.look_of(srv.player_id(pi))
+        if look.len() != LOOK_VALUES { return }
+        for i in 0..LOOK_VALUES {
+            let _ = srv.layout_char.set_by_name(mut vals, look_prop(i), .Float { v: look[i] })
+        }
+        return
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps BodyColors[4], RawBoneModifiers[22]
+priv fn look_prop(i: u64) -> str {
+    if i >= LOOK_BONES_FIRST {
+        let bone = i - LOOK_BONES_FIRST
+        return if bone == 0u64 { "RawBoneModifiers" } else { "RawBoneModifiers[$bone]" }
+    }
+    let color = i / 4u64
+    let at = if color == 0u64 { "" } else { "[$color]" }
+    let channel = if i % 4u64 == 0u64 { "R" } else if i % 4u64 == 1u64 { "G" } else if i % 4u64 == 2u64 { "B" } else { "A" }
+    "BodyColors.$channel$at"
+}
+
+/// Answers the hair colour the survivor was made with; false for any other call.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerGetOriginalHairColor_Implementation (0x00e7b4c0) MyPlayerCharacterConfig.BodyColors[1], ClientReceiveOriginalHairColor
+pub fn ArkServer.handle_hair_color_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+    if rpc.function_name != "ServerGetOriginalHairColor" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let look = srv.look_of(srv.player_id(pi))
+    if look.len() != LOOK_VALUES { return true }
+    let color = Vec.with_capacity<RepPropValue>(4u64)
+    for k in 0..4u64 { color.push(.Float { v: look[HAIR_FIRST + k] }) }
+    let _ = srv.send_pc_rpc(pi, "ClientReceiveOriginalHairColor", [RepPropValue.Struct { fields: move color }])
+    true
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ClientReceiveOriginalHairColor 185, ServerGetOriginalHairColor 272
+pub fn add_hair_color_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(185u32, "ClientReceiveOriginalHairColor", 0x01820CC0u32, [RpcParamDef { name: "HairColor", ty: .Struct { kind: .LinearColor } }])
+    c.add_rpc(272u32, "ServerGetOriginalHairColor", 0x00220CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// A struct the engine writes as its raw bytes, such as `LinearColor`.
+/// @derived ShooterGameServer.pdb FPropertyTag::SerializeTaggedProperty (0x01f73b00)
+priv fn StrProperty.new_raw_struct(name: str, struct_type: str, index: i32, move bytes: Vec<u8>) -> StrProperty {
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("StructProperty"),
+        size: bytes.len().to_i32(),
+        index,
+        tag: .Struct { struct_name: ArkStr.from_str(struct_type) },
+        value: move bytes,
+    }
+}
+
+/// Writes the looks into the profile's `MyPlayerCharacterConfig`; `LinearColor` is stored as its
+/// sixteen raw bytes.
+/// @derived ShooterGameServer.pdb FPrimalPlayerCharacterConfigStruct BodyColors FLinearColor[4], RawBoneModifiers float[22]
+pub fn store_look(look: Vec<f32>, mut my_data: StrProps) fails { SaveError } {
+    if look.len() != LOOK_VALUES { return }
+    let .Some(cfg_prop) = my_data.find_cloned("MyPlayerCharacterConfig") else { return }
+    let cfg = cfg_prop.as_struct_props()?
+    for color in 0..4u64 {
+        let bytes = std.bytes.Bytes.with_capacity(16u64)
+        for k in 0..4u64 { bytes.push_u32_le(std.f32.to_bits(look[color * 4u64 + k])) }
+        cfg.upsert(StrProperty.new_raw_struct("BodyColors", "LinearColor", color.to_u32().to_i32(), std.bytes.Bytes.into_vec(move bytes)))
+    }
+    for bone in 0..LOOK_VALUES - LOOK_BONES_FIRST {
+        let slider = StrProperty.new_f32("RawBoneModifiers", look[LOOK_BONES_FIRST + bone])
+        slider.index = bone.to_u32().to_i32()
+        cfg.upsert(move slider)
+    }
+    my_data.replace_struct("MyPlayerCharacterConfig", cfg)?
+}
+
+/// The looks a saved profile holds, empty when it has no body colours.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile (0x00870bd0) MyPlayerCharacterConfig
+pub fn read_look(my_data: StrProps) -> Vec<f32> {
+    let none = Vec.new<f32>()
+    let .Some(cfg_prop) = my_data.find_cloned("MyPlayerCharacterConfig") else { return none }
+    let parsed: Option<StrProps> = try { .Some(cfg_prop.as_struct_props()?) } catch { SaveError { .. } => .None }
+    let .Some(cfg) = parsed else { return none }
+    let look = Vec.with_capacity<f32>(LOOK_VALUES)
+    for _ in 0..LOOK_VALUES { look.push(0.0f32) }
+    let colored = false
+    for i in 0..cfg.props.len() {
+        let at = cfg.props[i].index.to_u32().to_u64()
+        if cfg.props[i].name.eq_ignore_ascii_case("BodyColors") && at < 4u64 && cfg.props[i].value.len() == 16u64 {
+            colored = true
+            for k in 0..4u64 {
+                let word = std.bytes.load_u32_le(cfg.props[i].value.view_of(), k * 4u64)
+                look[at * 4u64 + k] = std.f32.from_bits(word)
+            }
+        }
+        if cfg.props[i].name.eq_ignore_ascii_case("RawBoneModifiers") && at < LOOK_VALUES - LOOK_BONES_FIRST {
+            look[LOOK_BONES_FIRST + at] = cfg.props[i].as_f32() ?? 0.0f32
+        }
+    }
+    if colored { look } else { none }
+}

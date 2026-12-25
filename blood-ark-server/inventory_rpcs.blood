@@ -84,6 +84,8 @@ pub fn ActorInventory.has_all(inv: ActorInventory, cost: Vec<(u16, u32)>) -> boo
 pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     add_paint_rpc(mut c)
     add_ancestry_rpcs(mut c)
+    add_hair_color_rpcs(mut c)
+    c.add_rpc(360u32, "ServerVerifyStructurePlacementItemData", 0x04220CC0u32, [RpcParamDef { name: "PlaceUsingItemID", ty: .Struct { kind: .ItemNetId } }])
     let item: RepPropType = .Struct { kind: .ItemNetId }
     let repair = Vec.with_capacity<RpcParamDef>(2u64)
     repair.push(RpcParamDef { name: "InventoryComp", ty: .Object })
@@ -155,12 +157,23 @@ priv fn is_worn_removal(name: str) -> bool {
     name == "ServerRequestRemoveItemSkin" || name == "ServerRequestRemoveItemSkinOnly" || name == "ServerRequestRemoveWeaponAccessoryOnly"
 }
 
+/// Sends the survivor the item they are placing with again, at most once every 1.5 s.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerVerifyStructurePlacementItemData_Implementation (0x00e4e680) LastVerifyStructureItemTime, NotifyClientsItemStatus
+priv fn ArkServer.resend_placing_item(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetId) {
+    let now = srv.last_now_ms.to_f64() / 1000.0
+    if now - (srv.placement_checked.get(pi) ?? -1000.0) <= 1.5 { return }
+    let .Some(slot) = srv.inventories[ai].find_by_id(item) else { return }
+    let add = srv.encode_client_add_item_for_peer(pi, srv.inventories[ai].inv_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add)
+    srv.placement_checked.insert(pi, now)
+}
+
 /// Handles the inventory verbs; false when `rpc` is none of them.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20)
 pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     if srv.handle_folder_rpc(pi, rpc) { return true }
     let name = rpc.function_name.clone()
-    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory" || name == "ServerRemovePawnItem" || name == "ServerRequestRemoveWeaponClipAmmo" || is_worn_removal(name.clone())
+    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory" || name == "ServerRemovePawnItem" || name == "ServerRequestRemoveWeaponClipAmmo" || is_worn_removal(name.clone()) || name == "ServerVerifyStructurePlacementItemData"
     if !ours { return false }
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -169,6 +182,10 @@ pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
     let args = rpc.args
     if name == "ServerRequestDropAllItems" {
         srv.drop_all(pi, ai, .None, arg_text(args, 0), arg_text(args, 1))
+        return true
+    }
+    if name == "ServerVerifyStructurePlacementItemData" {
+        if arg_item(args, 0) is .Some(item) { srv.resend_placing_item(pi, ai, item) }
         return true
     }
     if name == "ServerRemovePawnItem" {
