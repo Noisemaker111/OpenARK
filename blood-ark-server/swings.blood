@@ -110,3 +110,19 @@ pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool)
     }
     srv.foliage.nodes.is_empty() || best_dino >= 0i32
 }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::Use equipping a weapon; UPrimalItem::IsBroken (0x007d0900)
+pub fn ActorInventory.equip_item(mut inv: ActorInventory, id: ItemNetId) -> Option<u16> {
+    let .Some(idx) = inv.find_by_id(id) else { return .None }
+    let kind = inv.items[idx].kind
+    if !item_spec(kind).equippable {
+        return .None
+    }
+    // A broken tool cannot be taken up again until it is repaired.
+    if item_uses_stats(kind) && item_max_durability(kind) > 0.0f32 && !(inv.items[idx].durability > 0.0f32) { return .None }
+    for it in mut inv.items {
+        if worn_slot(it.kind).is_none() { it.equipped = it.id == id }
+    }
+    inv.equipped_item_id = .Some(id)
+    .Some(kind)
+}
