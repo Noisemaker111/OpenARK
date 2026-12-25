@@ -64,6 +64,15 @@ pub fn frustum_accepts_aabb(f: CFrustum, has_bounds: bool, min_x: f32, min_y: f3
     true
 }
 
+/// Tests a bounding sphere `(cx, cy, cz, radius)` against a 6-plane frustum.
+/// @derived FConvexVolume::IntersectSphere (ShooterGame.pdb)
+pub fn frustum_accepts_sphere(f: CFrustum, cx: f32, cy: f32, cz: f32, rad: f32) -> bool {
+    for p in 0u64..6u64 {
+        if f.nx[p] * cx + f.ny[p] * cy + f.nz[p] * cz + f.d[p] < -rad { return false }
+    }
+    true
+}
+
 /// @derived FProjectedShadowInfo::SetupWholeSceneProjection (ShooterGame.pdb)
 priv fn gc_floor(x: f32) -> f32 {
     let i = x.to_i32().to_f32()

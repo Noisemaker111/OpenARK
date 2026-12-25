@@ -289,7 +289,7 @@ pub fn gpu_land_init() -> GpuLandState needs { std.sys.Env, std.sys.Fs, WgpuFfi,
     st.pipe_layout = wgpu_create_pipeline_layout_2(st.ps_bgl, st.vs_bgl)
 
     let desc = std.bytes.Bytes.with_capacity(400u64)
-    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
         true, WGPU_FMT_DEPTH24_PLUS, true, WGPU_CMP_LESS, 0i32, 0.0f32, 1u32, 6u32, true)
     desc.push_u32_le(96u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(6u32)
     for loc in 0u32..6u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(loc * 16u32); desc.push_u32_le(loc) }

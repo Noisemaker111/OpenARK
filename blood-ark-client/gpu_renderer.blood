@@ -16,6 +16,10 @@ pub struct GpuMeshSlot {
     pub inst_buf: u64
     pub inst_count: u32
     pub inst_cap: u32
+    pub local_radius: f32
+    pub vis_inst_buf: u64
+    pub vis_inst_count: u32
+    pub has_inst_cpu: bool
     pub diff_tex: u64
     pub diff_view: u64
     pub diff_srgb_view: u64
@@ -162,6 +166,26 @@ pub struct GpuRenderer {
     pub env_trace: Vec<f32>
     pub trace_snap: Vec<u32>
     pub trace_ready: bool
+    // WebGPU RenderBundle cache (pre-validated BasePass + 3-Cascade Shadow bundles, keyed by scene_gen + visibility hash)
+    pub scene_gen: u64
+    pub base_bnd: u64
+    pub base_bnd_hash: u64
+    pub base_bnd_draws: u32
+    pub base_bnd_insts: u64
+    pub base_bnd_tris: u64
+    pub base_bnd_has_vm: bool
+    pub base_bnd_has_beam: bool
+    pub sh_bnd: Vec<u64>
+    pub sh_bnd_hash: Vec<u64>
+    pub sh_bnd_draws: Vec<u32>
+    pub sh_msk_bnd: Vec<u64>
+    pub sh_msk_bnd_hash: Vec<u64>
+    pub sh_msk_bnd_draws: Vec<u32>
+    pub last_cam_cull_hash: u64
+    pub last_sh_cull_hash: u64
+    pub inst_cpu: Vec<Vec<u8>>
+    pub sh_inst_buf: Vec<u64>
+    pub sh_inst_count: Vec<u32>
 }
 
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
@@ -169,6 +193,7 @@ priv fn gpu_mesh_slot_empty() -> GpuMeshSlot {
     GpuMeshSlot {
         active: false, vbo: 0u64, dxbc_vbo: 0u64, ibo: 0u64, index_count: 0u32,
         inst_buf: 0u64, inst_count: 0u32, inst_cap: 0u32,
+        local_radius: 1.0f32, vis_inst_buf: 0u64, vis_inst_count: 0u32, has_inst_cpu: false,
         diff_tex: 0u64, diff_view: 0u64, diff_srgb_view: 0u64, norm_tex: 0u64, norm_view: 0u64,
         pool_diff_idx: -1i32, pool_norm_idx: -1i32,
         mat_buf: 0u64, mat_bg: 0u64, dxbc_cb3: 0u64, dxbc_bg: 0u64, fx_vs_cb2: 0u64, fx_vs_bg: 0u64,
@@ -215,6 +240,15 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
         env_trace: Vec.filled(48u64, 0.0f32), trace_snap: Vec.filled(68u64, 0u32), trace_ready: false,
+        scene_gen: 1u64,
+        base_bnd: 0u64, base_bnd_hash: 0u64, base_bnd_draws: 0u32, base_bnd_insts: 0u64, base_bnd_tris: 0u64,
+        base_bnd_has_vm: false, base_bnd_has_beam: false,
+        sh_bnd: Vec.filled(3u64, 0u64), sh_bnd_hash: Vec.filled(3u64, 0u64), sh_bnd_draws: Vec.filled(3u64, 0u32),
+        sh_msk_bnd: Vec.filled(3u64, 0u64), sh_msk_bnd_hash: Vec.filled(3u64, 0u64), sh_msk_bnd_draws: Vec.filled(3u64, 0u32),
+        last_cam_cull_hash: 0u64, last_sh_cull_hash: 0u64,
+        inst_cpu: Vec.new<Vec<u8>>(),
+        sh_inst_buf: Vec.filled(MAX_GPU_MESH_SLOTS * 3u64, 0u64),
+        sh_inst_count: Vec.filled(MAX_GPU_MESH_SLOTS * 3u64, 0u32),
     }
 }
 
@@ -404,7 +438,8 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     r.shadow_r32_tex = WgpuFfi.create_texture(2048u32, 2048u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_r32_view = WgpuFfi.create_view(r.shadow_r32_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
 
-    r.lin_samp = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 16u32, 0u32)
+    // Stock ARK BaseScalability.ini [TextureQuality@2] r.MaxAnisotropy=4
+    r.lin_samp = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 4u32, 0u32)
     r.clamp_samp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
     r.near_samp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, 1u32, 0u32)
 
@@ -483,7 +518,7 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
 
 /// Pure-Blood `ArkWgpuHost` layer backed by `std.sync.Mutex<GpuRenderer>` and thin `WgpuFfi`.
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
-pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, WgpuFfi } {
     let state: std.sync.Mutex<GpuRenderer> = std.sync.Mutex.new<GpuRenderer>(gpu_renderer_empty())
 
     fn init(width: u32, height: u32) -> i32 {
@@ -517,8 +552,20 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, WgpuFfi
             let ib = WgpuFfi.create_buffer(isz, WGPU_BUF_INDEX | WGPU_BUF_COPY_DST)
             let _ = WgpuFfi.write_buffer(vb, 0u64, verts)
             let _ = WgpuFfi.write_buffer(ib, 0u64, idxs)
+            // Compute local bounding sphere radius from 64B vertices for exact per-instance frustum culling
+            let max_r2 = 0.0f32
+            let vcnt = verts.len() / 64u64
+            for vi in 0u64..vcnt {
+                let vo = vi * 64u64
+                let vx = std.f32.from_bits(std.bytes.load_u32_le(verts, vo))
+                let vy = std.f32.from_bits(std.bytes.load_u32_le(verts, vo + 4u64))
+                let vz = std.f32.from_bits(std.bytes.load_u32_le(verts, vo + 8u64))
+                let d2 = vx * vx + vy * vy + vz * vz
+                if d2 > max_r2 { max_r2 = d2 }
+            }
+            r.meshes[idx].local_radius = if max_r2 > 0.01f32 { std.f32.sqrt(max_r2) } else { 1.0f32 }
             r.meshes[idx].vbo = vb; r.meshes[idx].ibo = ib; r.meshes[idx].index_count = index_count
-            r.meshes[idx].active = true; r.meshes[idx].mat_dirty = true
+            r.meshes[idx].active = true; r.meshes[idx].mat_dirty = true; r.scene_gen += 1u64
             if idx + 1u64 > r.max_slot_used { r.max_slot_used = idx + 1u64 }
             0i32
         }
@@ -570,6 +617,14 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, WgpuFfi
             }
             let _ = WgpuFfi.write_buffer(r.meshes[idx].inst_buf, 0u64, insts[0u64..need])
             r.meshes[idx].inst_count = count
+            // Keep compact CPU copy for exact per-instance camera & shadow cascade frustum culling
+            let cp = Vec.filled(need, 0u8)
+            for bi in 0u64..need { cp[bi] = insts[bi] }
+            while r.inst_cpu.len() <= idx { r.inst_cpu.push(Vec.new<u8>()) }
+            r.inst_cpu[idx] = move cp
+            r.meshes[idx].has_inst_cpu = true
+            r.meshes[idx].vis_inst_count = count
+            r.scene_gen += 1u64
             0i32
         }
     }
@@ -760,14 +815,14 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, WgpuFfi
         state.with { mut r =>
             let idx = slot.to_u64()
             if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
-            r.meshes[idx] = gpu_mesh_slot_empty()
+            r.meshes[idx] = gpu_mesh_slot_empty(); r.scene_gen += 1u64
             0i32
         }
     }
     fn clear_all_meshes() -> i32 {
         state.with { mut r =>
             for i in 0u64..r.max_slot_used { r.meshes[i] = gpu_mesh_slot_empty() }
-            r.max_slot_used = 0u64
+            r.max_slot_used = 0u64; r.scene_gen += 1u64
             0i32
         }
     }
@@ -783,9 +838,27 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, WgpuFfi
     }
     fn render_only(uniforms: [u8]) -> i32 {
         state.with { mut r =>
-            let rc = gpu_encode_and_submit(mut r, r.targets.color_view, uniforms, false, 0u32)
+            let pm = if std.sys.Env.var("OPENARK_PROFILE") is .Some(v) {
+                if v == "3" { 3u32 } else if v == "2" { 2u32 } else if v == "1" { 1u32 } else { 0u32 }
+            } else { 0u32 }
+            if pm == 0u32 {
+                let rc = gpu_encode_and_submit(mut r, r.targets.color_view, uniforms, false, 0u32)
+                if rc != 0i32 { return rc }
+                return WgpuFfi.poll_wait()
+            }
+            let t0 = std.sys.Clock.now()
+            let rc = gpu_encode_and_submit_prof(mut r, r.targets.color_view, uniforms, pm)
             if rc != 0i32 { return rc }
-            WgpuFfi.poll_wait()
+            let t1 = std.sys.Clock.now()
+            let prc = WgpuFfi.poll_wait()
+            let t2 = std.sys.Clock.now()
+            if pm == 1u32 {
+                let enc_ms = (t1 - t0).to_f64() / 1000000.0
+                let gpu_ms = (t2 - t1).to_f64() / 1000000.0
+                let tot_ms = (t2 - t0).to_f64() / 1000000.0
+                write_line("prof1: cpu_encode_ms=${enc_ms} gpu_wait_ms=${gpu_ms} total_ms=${tot_ms}")
+            }
+            prc
         }
     }
     fn attach_window_win32(hinstance: u64, hwnd: u64) -> i32 {

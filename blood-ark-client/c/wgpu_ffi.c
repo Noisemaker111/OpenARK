@@ -38,7 +38,8 @@ typedef WGPUBool (*WfProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex c
 enum {
     WF_H_NONE = 0, WF_H_BUF = 1, WF_H_TEX = 2, WF_H_VIEW = 3, WF_H_SAMP = 4,
     WF_H_SHAD = 5, WF_H_BGL = 6, WF_H_PLAY = 7, WF_H_BG = 8, WF_H_RPIPE = 9,
-    WF_H_CPIPE = 10, WF_H_ENC = 11, WF_H_RPASS = 12, WF_H_CPASS = 13, WF_H_SURF = 14
+    WF_H_CPIPE = 10, WF_H_ENC = 11, WF_H_RPASS = 12, WF_H_CPASS = 13, WF_H_SURF = 14,
+    WF_H_RBENC = 15, WF_H_RBUNDLE = 16
 };
 
 #define WF_MAX_HANDLES 16384u
@@ -205,6 +206,8 @@ int32_t wgpu_ffi_release(uint64_t h);
         case WF_H_RPASS: g_wf_api.wgpuRenderPassEncoderRelease((WGPURenderPassEncoder)p); break;
         case WF_H_CPASS: g_wf_api.wgpuComputePassEncoderRelease((WGPUComputePassEncoder)p); break;
         case WF_H_SURF:  g_wf_api.wgpuSurfaceRelease((WGPUSurface)p); break;
+        case WF_H_RBENC: g_wf_api.wgpuRenderBundleEncoderRelease((WGPURenderBundleEncoder)p); break;
+        case WF_H_RBUNDLE: g_wf_api.wgpuRenderBundleRelease((WGPURenderBundle)p); break;
         default: break;
     }
     return 0;
@@ -402,7 +405,23 @@ int32_t wgpu_ffi_release(uint64_t h);
 /* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rpass_set_scissor(uint64_t rp, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { WGPURenderPassEncoder r = (WGPURenderPassEncoder)wf_get_h(rp, WF_H_RPASS); if (r) g_wf_api.wgpuRenderPassEncoderSetScissorRect(r, x, y, w, h); }
 /* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rpass_draw(uint64_t rp, uint32_t vc, uint32_t ic, uint32_t fv, uint32_t fi) { WGPURenderPassEncoder r = (WGPURenderPassEncoder)wf_get_h(rp, WF_H_RPASS); if (r) g_wf_api.wgpuRenderPassEncoderDraw(r, vc, ic, fv, fi); }
 /* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rpass_draw_indexed(uint64_t rp, uint32_t ic, uint32_t inst, uint32_t fi, int32_t bv, uint32_t finst) { WGPURenderPassEncoder r = (WGPURenderPassEncoder)wf_get_h(rp, WF_H_RPASS); if (r) g_wf_api.wgpuRenderPassEncoderDrawIndexed(r, ic, inst, fi, bv, finst); }
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rpass_execute_bundle(uint64_t rp, uint64_t bnd) { WGPURenderPassEncoder r = (WGPURenderPassEncoder)wf_get_h(rp, WF_H_RPASS); WGPURenderBundle b = (WGPURenderBundle)wf_get_h(bnd, WF_H_RBUNDLE); if (r && b) g_wf_api.wgpuRenderPassEncoderExecuteBundles(r, 1u, &b); }
 /* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rpass_end(uint64_t rp) { WGPURenderPassEncoder r = (WGPURenderPassEncoder)wf_get_h(rp, WF_H_RPASS); if (r) { g_wf_api.wgpuRenderPassEncoderEnd(r); wgpu_ffi_release(rp); } }
+
+/* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_begin_render_bundle(const uint8_t *fmts, size_t len, uint32_t dfmt) {
+    if (!g_wf_dev) return 0u;
+    size_t nc = len / 4u; if (nc > 8u) nc = 8u;
+    WGPUTextureFormat cf[8]; for (size_t i = 0u; i < nc; i++) cf[i] = (WGPUTextureFormat)wf_u32(fmts, i * 4u);
+    WGPURenderBundleEncoderDescriptor d = WGPU_RENDER_BUNDLE_ENCODER_DESCRIPTOR_INIT;
+    d.colorFormatCount = nc; d.colorFormats = nc ? cf : NULL; d.depthStencilFormat = (WGPUTextureFormat)dfmt; d.sampleCount = 1u;
+    return wf_alloc_h(g_wf_api.wgpuDeviceCreateRenderBundleEncoder(g_wf_dev, &d), WF_H_RBENC);
+}
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rb_set_pipeline(uint64_t rb, uint64_t p) { WGPURenderBundleEncoder e = (WGPURenderBundleEncoder)wf_get_h(rb, WF_H_RBENC); WGPURenderPipeline pl = (WGPURenderPipeline)wf_get_h(p, WF_H_RPIPE); if (e && pl) g_wf_api.wgpuRenderBundleEncoderSetPipeline(e, pl); }
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rb_set_bg(uint64_t rb, uint32_t g, uint64_t bg) { WGPURenderBundleEncoder e = (WGPURenderBundleEncoder)wf_get_h(rb, WF_H_RBENC); WGPUBindGroup b = (WGPUBindGroup)wf_get_h(bg, WF_H_BG); if (e && b) g_wf_api.wgpuRenderBundleEncoderSetBindGroup(e, g, b, 0u, NULL); }
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rb_set_vb(uint64_t rb, uint32_t s, uint64_t buf, uint64_t off, uint64_t sz) { WGPURenderBundleEncoder e = (WGPURenderBundleEncoder)wf_get_h(rb, WF_H_RBENC); WGPUBuffer b = (WGPUBuffer)wf_get_h(buf, WF_H_BUF); if (e && b) g_wf_api.wgpuRenderBundleEncoderSetVertexBuffer(e, s, b, off, sz ? sz : WGPU_WHOLE_SIZE); }
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rb_set_ib(uint64_t rb, uint64_t buf, uint32_t fmt, uint64_t off, uint64_t sz) { WGPURenderBundleEncoder e = (WGPURenderBundleEncoder)wf_get_h(rb, WF_H_RBENC); WGPUBuffer b = (WGPUBuffer)wf_get_h(buf, WF_H_BUF); if (e && b) g_wf_api.wgpuRenderBundleEncoderSetIndexBuffer(e, b, (WGPUIndexFormat)fmt, off, sz ? sz : WGPU_WHOLE_SIZE); }
+/* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_rb_draw_indexed(uint64_t rb, uint32_t ic, uint32_t inst, uint32_t fi, int32_t bv, uint32_t finst) { WGPURenderBundleEncoder e = (WGPURenderBundleEncoder)wf_get_h(rb, WF_H_RBENC); if (e) g_wf_api.wgpuRenderBundleEncoderDrawIndexed(e, ic, inst, fi, bv, finst); }
+/* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_rb_finish(uint64_t rb) { WGPURenderBundleEncoder e = (WGPURenderBundleEncoder)wf_get_h(rb, WF_H_RBENC); if (!e) return 0u; WGPURenderBundleDescriptor d = WGPU_RENDER_BUNDLE_DESCRIPTOR_INIT; WGPURenderBundle b = g_wf_api.wgpuRenderBundleEncoderFinish(e, &d); wgpu_ffi_release(rb); return wf_alloc_h(b, WF_H_RBUNDLE); }
 
 /* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_begin_compute_pass(uint64_t enc_h) { WGPUCommandEncoder enc = (WGPUCommandEncoder)wf_get_h(enc_h, WF_H_ENC); if (!enc) return 0u; WGPUComputePassDescriptor d = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT; return wf_alloc_h(g_wf_api.wgpuCommandEncoderBeginComputePass(enc, &d), WF_H_CPASS); }
 /* @derived FD3D11DynamicRHI::Init */ void wgpu_ffi_cpass_set_pipeline(uint64_t cp, uint64_t p) { WGPUComputePassEncoder c = (WGPUComputePassEncoder)wf_get_h(cp, WF_H_CPASS); WGPUComputePipeline pl = (WGPUComputePipeline)wf_get_h(p, WF_H_CPIPE); if (c && pl) g_wf_api.wgpuComputePassEncoderSetPipeline(c, pl); }

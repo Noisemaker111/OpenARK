@@ -189,7 +189,7 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
     let mplay = wgpu_create_pipeline_layout_2(st.msk_ps_bgl, st.ism_vs_bgl)
 
     let desc = std.bytes.Bytes.with_capacity(420u64)
-    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+    wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
         true, WGPU_FMT_DEPTH24_PLUS, true, WGPU_CMP_LESS, 0i32, 0.0f32, 2u32, 6u32, true)
     desc.push_u32_le(80u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(5u32)
     for loc in 0u32..5u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(loc * 16u32); desc.push_u32_le(loc) }
@@ -197,11 +197,20 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
     for a in 0u32..3u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(a * 16u32); desc.push_u32_le(5u32 + a) }
     wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     for _ in 1u32..6u32 { wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
+    let mdesc = std.bytes.Bytes.with_capacity(420u64)
+    wgpu_rpipe_push_hdr(mut mdesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+        true, WGPU_FMT_DEPTH24_PLUS, true, WGPU_CMP_LESS, 0i32, 0.0f32, 2u32, 6u32, true)
+    mdesc.push_u32_le(80u32); mdesc.push_u32_le(WGPU_STEP_VERTEX); mdesc.push_u32_le(5u32)
+    for loc in 0u32..5u32 { mdesc.push_u32_le(WGPU_VTX_FLOAT32X4); mdesc.push_u32_le(loc * 16u32); mdesc.push_u32_le(loc) }
+    mdesc.push_u32_le(64u32); mdesc.push_u32_le(WGPU_STEP_INSTANCE); mdesc.push_u32_le(3u32)
+    for a in 0u32..3u32 { mdesc.push_u32_le(WGPU_VTX_FLOAT32X4); mdesc.push_u32_le(a * 16u32); mdesc.push_u32_le(5u32 + a) }
+    wgpu_rpipe_push_target(mut mdesc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    for _ in 1u32..6u32 { wgpu_rpipe_push_target(mut mdesc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
     let ive = std.bytes.of_str("vs_ism_dxbc")
     let ofe = std.bytes.of_str("fs_world_opq_dxbc")
     let mfe = std.bytes.of_str("fs_world_msk_dxbc")
     st.opq_pipeline = WgpuFfi.create_render_pipeline(oplay, st.ism_vs_mod, ive.view_of(), opq_ps, ofe.view_of(), desc.view_of())
-    st.msk_pipeline = WgpuFfi.create_render_pipeline(mplay, st.ism_vs_mod, ive.view_of(), msk_ps, mfe.view_of(), desc.view_of())
+    st.msk_pipeline = WgpuFfi.create_render_pipeline(mplay, st.ism_vs_mod, ive.view_of(), msk_ps, mfe.view_of(), mdesc.view_of())
 
     let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
     st.vs_cb0 = WgpuFfi.create_buffer(51u64 * 16u64, cu)

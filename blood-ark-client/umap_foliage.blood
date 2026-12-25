@@ -239,13 +239,14 @@ priv fn select_prop_cluster_lod(
     is_foliage: bool,
 ) -> u64 {
     if lods.len() <= 1u64 { return 0u64 }
-    // Keep near foliage on LOD0/LOD1; use LOD2 for rocks >160m and distant horizon trees >220m;
-    // use coarsest real 3D non-billboard LOD for far-horizon ridges (>340m) so 1.35km forests stay dense & fast!
-    let want = if is_foliage && cluster_dist_m > 420.0f32 && lods.len() > 3u64 {
+    // Real UE4 BaseScalability.ini [ViewDistanceQuality@2] / UStaticMesh ScreenSize LOD transitions:
+    // LOD0 close-up (<30m rocks / <38m foliage), LOD1 mid (30-90m / 38-100m), LOD2 far (90-200m / 100-220m),
+    // coarsest real 3D non-billboard LOD for distant horizon ridges (>220m).
+    let want = if is_foliage && cluster_dist_m > 220.0f32 && lods.len() > 3u64 {
         lods.len() - 1u64
-    } else if lods.len() > 2u64 && ((!is_foliage && cluster_dist_m > 180.0f32) || (is_foliage && cluster_dist_m > 340.0f32)) {
+    } else if lods.len() > 2u64 && ((!is_foliage && cluster_dist_m > 90.0f32) || (is_foliage && cluster_dist_m > 100.0f32)) {
         2u64
-    } else if (!is_foliage && cluster_dist_m > 55.0f32) || (is_foliage && cluster_dist_m > 110.0f32) {
+    } else if (!is_foliage && cluster_dist_m > 30.0f32) || (is_foliage && cluster_dist_m > 38.0f32) {
         1u64
     } else {
         0u64
@@ -695,17 +696,18 @@ pub fn load_seekfree_umap_instanced_props_ring(
             if cluster_tfs.is_empty() { continue }
 
             let cluster_dist = std.f32.sqrt(c_min_dist2)
-            // Authentic UE4 HISM CullDistance using world-scaled radius (never unscaled local_r_m, which
-            // falsely culled 6x-7.5x scaled AfricanOlive_SM trees!): small grass/flowers/dry palm leaves cull
-            // at 140m (matching cooked EndCullDistance=14000 in e2_near_wip) and medium shrubs/ferns at 200m
-            // (matching cooked EndCullDistance=20000 in e2_near_wip), while all scaled ridge trees stay visible!
-            if cluster_max_r_m < 1.2f32 && cluster_dist > 140.0f32 {
+            let c_mid_x = (b_min_x + b_max_x) * 0.5f32
+            let c_mid_z = (b_min_z + b_max_z) * 0.5f32
+            let lod_dist = if cluster_dist > 18.0f32 { std.f32.sqrt(c_mid_x * c_mid_x + c_mid_z * c_mid_z) } else { cluster_dist }
+            // Authentic UE4 HISM CullDistance using world-scaled radius: small grass/pebbles cull at 90m,
+            // medium shrubs/ferns at 165m, while all scaled ridge trees stay visible!
+            if cluster_max_r_m < 1.2f32 && cluster_dist > 90.0f32 {
                 continue
             }
-            if cluster_max_r_m < 3.8f32 && cluster_dist > 200.0f32 {
+            if cluster_max_r_m < 2.8f32 && cluster_dist > 165.0f32 {
                 continue
             }
-            let lod_idx = select_prop_cluster_lod(sm.lods.view_of(), mat_bboard.view_of(), cluster_dist, is_foliage_mesh)
+            let lod_idx = select_prop_cluster_lod(sm.lods.view_of(), mat_bboard.view_of(), lod_dist, is_foliage_mesh)
             let use_lod = sm.lods[lod_idx]
             let use_vb = lod_vbs[lod_idx]
             let sec_count = use_lod.sections.len()
