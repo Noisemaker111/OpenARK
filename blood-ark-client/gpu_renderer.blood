@@ -648,7 +648,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             if r.meshes[idx].diff_srgb_view != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].diff_srgb_view) }
             if r.meshes[idx].diff_view != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].diff_view) }
             if r.meshes[idx].diff_tex != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].diff_tex) }
-            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, true)
+            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, true, true)
             r.meshes[idx].diff_tex = t; r.meshes[idx].diff_view = v; r.meshes[idx].diff_srgb_view = sv
             r.meshes[idx].pool_diff_idx = -1i32; r.meshes[idx].mat_dirty = true
             if t != 0u64 { 0i32 } else { -2i32 }
@@ -736,7 +736,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     }
     fn set_bloom_dirt(fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 {
         state.with { mut r =>
-            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, true)
+            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, true, true)
             if t == 0u64 { return -2i32 }
             r.bloom_dirt_tex = t; r.bloom_dirt_view = if sv != 0u64 { sv } else { v }
             gpu_targets_rebuild_tonemap_bg(mut r.targets, r.pvs_h[71u64], r.tonemap_cb0, r.tonemap_cb1, r.clamp_samp, r.def_blk_view, r.lut_3d_view,
@@ -759,7 +759,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             if r.tex_pool[idx].srgb_view != 0u64 { let _ = WgpuFfi.release(r.tex_pool[idx].srgb_view) }
             if r.tex_pool[idx].view != 0u64 { let _ = WgpuFfi.release(r.tex_pool[idx].view) }
             if r.tex_pool[idx].tex != 0u64 { let _ = WgpuFfi.release(r.tex_pool[idx].tex) }
-            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, false, true)
+            let (t, v, sv) = gpu_tex_create_2d(fmt, width, height, pixels, true, true)
             r.tex_pool[idx] = GpuPoolTex { tex: t, view: v, srgb_view: sv, active: t != 0u64 }
             if t != 0u64 { 0i32 } else { -2i32 }
         }

@@ -340,16 +340,16 @@ pub fn try_load_slice_cache_to_gpu(
         }
     }
 
-    // 2. LandscapeComponent tile meshes — merge into 4 quadrant mega-tiles for 20x fewer draw calls
+    // 2. LandscapeComponent tile meshes — sort front-to-back before merging into 4 quadrant mega-tiles
+    // so Hardware Early-Z rejects occluded distant hillsides before 44-texture MI_NewIsland runs!
     let slot = 0u32
     let total_verts = 0u64
     let total_tris = 0u64
     let .Some(tile_cnt) = read_u32_at(d, mut pos) else { return .None }
-    let lq_vb = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
-    let lq_ib = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
-    let lq_vcnt = Vec.filled(4u64, 0u32); let lq_icnt = Vec.filled(4u64, 0u32)
-    let lq_bmin_x = Vec.filled(4u64, 1.0e9f32); let lq_bmin_y = Vec.filled(4u64, 1.0e9f32); let lq_bmin_z = Vec.filled(4u64, 1.0e9f32)
-    let lq_bmax_x = Vec.filled(4u64, -1.0e9f32); let lq_bmax_y = Vec.filled(4u64, -1.0e9f32); let lq_bmax_z = Vec.filled(4u64, -1.0e9f32)
+    let t_ic = Vec.new<u32>(); let t_d2 = Vec.new<f32>()
+    let t_b0x = Vec.new<f32>(); let t_b0y = Vec.new<f32>(); let t_b0z = Vec.new<f32>()
+    let t_b1x = Vec.new<f32>(); let t_b1y = Vec.new<f32>(); let t_b1z = Vec.new<f32>()
+    let t_vs = Vec.new<u64>(); let t_ve = Vec.new<u64>(); let t_is = Vec.new<u64>(); let t_ie = Vec.new<u64>()
     for _ in 0..tile_cnt {
         let .Some(idx_cnt) = read_u32_at(d, mut pos) else { return .None }
         let .Some(min_x) = read_f32_at(d, mut pos) else { return .None }
@@ -362,23 +362,47 @@ pub fn try_load_slice_cache_to_gpu(
         let .Some((is0, ie0)) = read_slice_at(d, mut pos) else { return .None }
         if idx_cnt > 0u32 && ve > vs && ie0 >= is0 + idx_cnt.to_u64() * 4u64 {
             let cx = (min_x + max_x) * 0.5f32; let cz = (min_z + max_z) * 0.5f32
-            let q = (if cx >= 0.0f32 { 1u64 } else { 0u64 }) | (if cz >= 0.0f32 { 2u64 } else { 0u64 })
-            let vbase = lq_vcnt[q]
-            lq_vb[q].push_bytes(d[vs..ve])
-            for ii in 0u64..idx_cnt.to_u64() {
-                let idx_v = std.bytes.load_u32_le(d, is0 + ii * 4u64) + vbase
-                lq_ib[q].push_u32_le(idx_v)
-            }
-            let tv = ((ve - vs) / GPU_VERTEX_STRIDE).to_u32()
-            lq_vcnt[q] = vbase + tv; lq_icnt[q] += idx_cnt
-            if min_x < lq_bmin_x[q] { lq_bmin_x[q] = min_x }
-            if min_y < lq_bmin_y[q] { lq_bmin_y[q] = min_y }
-            if min_z < lq_bmin_z[q] { lq_bmin_z[q] = min_z }
-            if max_x > lq_bmax_x[q] { lq_bmax_x[q] = max_x }
-            if max_y > lq_bmax_y[q] { lq_bmax_y[q] = max_y }
-            if max_z > lq_bmax_z[q] { lq_bmax_z[q] = max_z }
-            total_verts += tv.to_u64(); total_tris += idx_cnt.to_u64() / 3u64
+            t_ic.push(idx_cnt); t_d2.push(cx * cx + cz * cz)
+            t_b0x.push(min_x); t_b0y.push(min_y); t_b0z.push(min_z)
+            t_b1x.push(max_x); t_b1y.push(max_y); t_b1z.push(max_z)
+            t_vs.push(vs); t_ve.push(ve); t_is.push(is0); t_ie.push(ie0)
         }
+    }
+    let ord = Vec.new<u64>()
+    for i in 0u64..t_ic.len() { ord.push(i) }
+    for i in 1u64..ord.len() {
+        let key = ord[i]; let kd = t_d2[key]; let j = i
+        while j > 0u64 && t_d2[ord[j - 1u64]] > kd { ord[j] = ord[j - 1u64]; j -= 1u64 }
+        ord[j] = key
+    }
+    let lq_vb = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
+    let lq_ib = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
+    let lq_vcnt = Vec.filled(4u64, 0u32); let lq_icnt = Vec.filled(4u64, 0u32)
+    let lq_bmin_x = Vec.filled(4u64, 1.0e9f32); let lq_bmin_y = Vec.filled(4u64, 1.0e9f32); let lq_bmin_z = Vec.filled(4u64, 1.0e9f32)
+    let lq_bmax_x = Vec.filled(4u64, -1.0e9f32); let lq_bmax_y = Vec.filled(4u64, -1.0e9f32); let lq_bmax_z = Vec.filled(4u64, -1.0e9f32)
+    for oi in 0u64..ord.len() {
+        let ti = ord[oi]
+        let idx_cnt = t_ic[ti]
+        let min_x = t_b0x[ti]; let min_y = t_b0y[ti]; let min_z = t_b0z[ti]
+        let max_x = t_b1x[ti]; let max_y = t_b1y[ti]; let max_z = t_b1z[ti]
+        let vs = t_vs[ti]; let ve = t_ve[ti]; let is0 = t_is[ti]
+        let cx = (min_x + max_x) * 0.5f32; let cz = (min_z + max_z) * 0.5f32
+        let q = (if cx >= 0.0f32 { 1u64 } else { 0u64 }) | (if cz >= 0.0f32 { 2u64 } else { 0u64 })
+        let vbase = lq_vcnt[q]
+        lq_vb[q].push_bytes(d[vs..ve])
+        for ii in 0u64..idx_cnt.to_u64() {
+            let idx_v = std.bytes.load_u32_le(d, is0 + ii * 4u64) + vbase
+            lq_ib[q].push_u32_le(idx_v)
+        }
+        let tv = ((ve - vs) / GPU_VERTEX_STRIDE).to_u32()
+        lq_vcnt[q] = vbase + tv; lq_icnt[q] += idx_cnt
+        if min_x < lq_bmin_x[q] { lq_bmin_x[q] = min_x }
+        if min_y < lq_bmin_y[q] { lq_bmin_y[q] = min_y }
+        if min_z < lq_bmin_z[q] { lq_bmin_z[q] = min_z }
+        if max_x > lq_bmax_x[q] { lq_bmax_x[q] = max_x }
+        if max_y > lq_bmax_y[q] { lq_bmax_y[q] = max_y }
+        if max_z > lq_bmax_z[q] { lq_bmax_z[q] = max_z }
+        total_verts += tv.to_u64(); total_tris += idx_cnt.to_u64() / 3u64
     }
     for q in 0u64..4u64 {
         if lq_icnt[q] == 0u32 { continue }

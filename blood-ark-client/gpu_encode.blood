@@ -277,6 +277,20 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
                     }
                 }
             }
+            // 2. MM_CheapDistantWater Ocean BEFORE MI_NewIsland Landscape so Hardware Early-Z rejects underwater 44-tex seabed shading!
+            if r.wat_pipe != 0u64 && r.wat_ps_bg != 0u64 && r.wat_vs_bg != 0u64 && r.wat_has_vbo && r.wat_vbo != 0u64 {
+                let ws = r.wat_slot.to_u64()
+                if ws < MAX_GPU_MESH_SLOTS && cam_vis[ws] != 0u8 {
+                    let ms = r.meshes[ws]
+                    if ms.active && ms.slot_kind == SLOT_KIND_OCEAN && ms.ibo != 0u64 && ms.index_count > 0u32 {
+                        WgpuFfi.rb_set_pipeline(rb, r.wat_pipe); WgpuFfi.rb_set_bg(rb, 0u32, r.wat_ps_bg); WgpuFfi.rb_set_bg(rb, 1u32, r.wat_vs_bg)
+                        WgpuFfi.rb_set_vb(rb, 0u32, r.wat_vbo, 0u64, 0u64); WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+                        WgpuFfi.rb_draw_indexed(rb, ms.index_count, 1u32, 0u32, 0i32, 0u32)
+                        b_draws += 1u32
+                    }
+                }
+            }
+            // 3. MI_NewIsland Landscape (front-to-back)
             if r.land_pipe != 0u64 && r.land_ps_bg != 0u64 && r.land_vs_bg != 0u64 {
                 WgpuFfi.rb_set_pipeline(rb, r.land_pipe); WgpuFfi.rb_set_bg(rb, 0u32, r.land_ps_bg); WgpuFfi.rb_set_bg(rb, 1u32, r.land_vs_bg)
                 for bi in 0u32..3u32 {
@@ -289,6 +303,7 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
                     }
                 }
             }
+            // 4. World Masked Foliage (front-to-back)
             if msk_p != 0u64 && vs_bg != 0u64 {
                 WgpuFfi.rb_set_pipeline(rb, msk_p); WgpuFfi.rb_set_bg(rb, 1u32, vs_bg)
                 for bi in 0u32..3u32 {
@@ -301,18 +316,6 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
                         WgpuFfi.rb_set_bg(rb, 0u32, ms.dxbc_bg); WgpuFfi.rb_set_vb(rb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_vb(rb, 1u32, ibuf, 0u64, 0u64)
                         WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rb_draw_indexed(rb, ms.index_count, icnt, 0u32, 0i32, 0u32)
                         b_draws += 1u32; b_insts += icnt.to_u64(); b_tris += (ms.index_count.to_u64() / 3u64) * icnt.to_u64()
-                    }
-                }
-            }
-            if r.wat_pipe != 0u64 && r.wat_ps_bg != 0u64 && r.wat_vs_bg != 0u64 && r.wat_has_vbo && r.wat_vbo != 0u64 {
-                let ws = r.wat_slot.to_u64()
-                if ws < MAX_GPU_MESH_SLOTS && cam_vis[ws] != 0u8 {
-                    let ms = r.meshes[ws]
-                    if ms.active && ms.slot_kind == SLOT_KIND_OCEAN && ms.ibo != 0u64 && ms.index_count > 0u32 {
-                        WgpuFfi.rb_set_pipeline(rb, r.wat_pipe); WgpuFfi.rb_set_bg(rb, 0u32, r.wat_ps_bg); WgpuFfi.rb_set_bg(rb, 1u32, r.wat_vs_bg)
-                        WgpuFfi.rb_set_vb(rb, 0u32, r.wat_vbo, 0u64, 0u64); WgpuFfi.rb_set_ib(rb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
-                        WgpuFfi.rb_draw_indexed(rb, ms.index_count, 1u32, 0u32, 0i32, 0u32)
-                        b_draws += 1u32
                     }
                 }
             }

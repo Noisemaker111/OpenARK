@@ -221,8 +221,9 @@ pub fn gpu_bloom_init(pp: [u8]) -> GpuBloomState needs { std.sys.Env, std.sys.Fs
         }
     }
 
-    st.lf = gpu_lf_init(st.w[0u64], st.h[0u64], st.pp_vs, st.vs_bgl)
-    gpu_lf_build_bgs(mut st.lf, clamp_s, st.out_view[0u64], st.out_view[2u64])
+    // Stock UE4 FRCPassPostProcessLensFlares runs at quarter-res (st.w[1] x st.h[1])
+    st.lf = gpu_lf_init(st.w[1u64], st.h[1u64], st.pp_vs, st.vs_bgl)
+    gpu_lf_build_bgs(mut st.lf, clamp_s, st.out_view[1u64], st.out_view[2u64])
 
     if pp.len() >= 180u64 {
         let cooked = Vec.filled(20u64, 0.0f32)
