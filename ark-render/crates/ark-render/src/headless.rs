@@ -121,6 +121,10 @@ pub fn install() {
         ("?Init@FThreadedMusicPlayer@@UEAA_NXZ", no),
         ("?Init@FMediaFoundationMovieStreamer@@UEAA_NAEBV?$TArray@VFString@@V?$TSizedDefaultAllocator@$0CA@@@@@M_N@Z", no),
         (irradiance, &[0xc3]),
+        // Ray traced distance field shadows release textures the null renderer never made: the
+        // render thread crashes under The Island's sun a few seconds after joining.
+        ("?BeginRenderRayTracedDistanceFieldProjection@FProjectedShadowInfo@@QEAAXAEAVFRHICommandListImmediate@@AEBVFViewInfo@@@Z", &[0xc3]),
+        ("?RenderRayTracedDistanceFieldProjection@FProjectedShadowInfo@@QEAAXAEAVFRHICommandListImmediate@@AEBVFViewInfo@@@Z", &[0xc3]),
     ] {
         match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
             Some(f) if unsafe { crate::ue::patch_bytes(f, stub) } => {}
