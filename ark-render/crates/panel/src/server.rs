@@ -532,7 +532,7 @@ pub async fn backup_map_fast(c: &Config, map: &str, reason: &str) -> Result<Stri
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     run_logged(Path::new("tar"), &arg_refs, None).await?;
     job_log(format!("{map}: backed up to {name}"));
-    prune_backups(c);
+    prune_after(c, reason);
     Ok(name)
 }
 
@@ -579,7 +579,7 @@ pub async fn restore_map_fast(c: &Config, map: &str, name: &str) -> Result<Strin
     if is_active(&c.unit(&map)).await {
         stop(c, &map).await?;
     }
-    let _ = backup_map_fast(c, &map, "pre-restore").await;
+    backup_map_fast(c, &map, "pre-restore").await.map_err(|e| format!("{map}: nothing restored and the map is stopped, the safety copy failed: {e}"))?;
 
     let extract_root = if extract_into_ark_dir {
         c.ark_dir.clone()
@@ -650,7 +650,7 @@ pub async fn backup(c: &Config, reason: &str) -> Result<String, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     run_logged(Path::new("tar"), &args, None).await?;
     job_log(format!("backed up to {name}"));
-    prune_backups(c);
+    prune_after(c, reason);
     Ok(name)
 }
 
@@ -687,6 +687,13 @@ fn backups_to_prune(sorted_newest_first: &[String]) -> Vec<String> {
     out
 }
 
+/// The safety copy a restore takes never prunes: it could delete the archive being restored.
+fn prune_after(c: &Config, reason: &str) {
+    if !reason.ends_with("restore") {
+        prune_backups(c);
+    }
+}
+
 /// Keeps disk usage bounded: retains the 10 newest automatic stop/restart/update backups
 /// while preserving manual, pre-mod, and pre-restore backups separately (up to 25 each).
 fn prune_backups(c: &Config) {
@@ -696,8 +703,8 @@ fn prune_backups(c: &Config) {
     }
 }
 
-/// Puts a backup's worlds and cluster folder back, keeping the current ones as another
-/// backup. Maps that were running start again. New archives are rooted at `ark_dir`
+/// Puts back the worlds and cluster folder a backup holds, keeping the current ones as
+/// another backup; whatever it does not hold stays. Maps that were running start again. New archives are rooted at `ark_dir`
 /// (`server/...`, `maps/...`, `cluster/`); old ones are rooted at `Saved/` plus `cluster/`.
 pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     let file = c.backups_dir().join(name);
@@ -713,13 +720,20 @@ pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     for m in &was {
         stop(c, m).await?;
     }
-    backup(c, "before-restore").await?;
+    backup(c, "before-restore").await.map_err(|e| format!("nothing restored and the maps are stopped, the safety copy failed: {e}"))?;
     let saved = c.saved_dir();
-    for m in save_folders(c) {
-        let _ = std::fs::remove_dir_all(saved.join(&m));
-        let _ = std::fs::remove_file(saved.join("SavedArks").join(format!("{m}.ark")));
+    // What the archive puts back, relative to ark_dir (old archives are rooted at `Saved/`).
+    let held: BTreeSet<String> = entries
+        .iter()
+        .map(|e| {
+            let e = e.strip_prefix("./").unwrap_or(e);
+            if new_layout || e.starts_with("cluster/") { e.to_string() } else { format!("server/ShooterGame/Saved/{e}") }
+        })
+        .collect();
+    let has_cluster = held.iter().any(|e| e.starts_with("cluster/"));
+    if has_cluster {
+        let _ = std::fs::remove_dir_all(c.cluster_dir());
     }
-    let _ = std::fs::remove_dir_all(c.cluster_dir());
     let archive = file.display().to_string();
     if new_layout {
         // Everything unpacks back where it came from, relative to ark_dir; panel.json
@@ -728,7 +742,21 @@ pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     } else {
         // Legacy full-cluster archives: worlds unpack into Saved/, cluster into ark_dir.
         run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &saved.display().to_string(), "--exclude=cluster"], None).await?;
-        let _ = run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &c.ark_dir.display().to_string(), "cluster"], None).await;
+        if has_cluster {
+            run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &c.ark_dir.display().to_string(), "cluster"], None).await?;
+        }
+    }
+    // A restored world's other copy goes, or a newer file there would pass for the live one.
+    for m in save_folders(c) {
+        let spots = [format!("server/ShooterGame/Saved/SavedArks/{m}.ark"), format!("server/ShooterGame/Saved/{m}/{m}.ark")];
+        if spots.iter().any(|s| held.contains(s)) {
+            for other in spots.iter().filter(|s| !held.contains(*s)) {
+                match std::fs::remove_file(c.ark_dir.join(other)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("remove {other}: {e}")),
+                    _ => {}
+                }
+            }
+        }
     }
     job_log(format!("restored {name}"));
     for m in &was {
@@ -949,6 +977,127 @@ mod job_tests {
             "maps/Ragnarok/live-mods.txt".to_string(),
         ];
         assert!(select_map_restore_entries(&rag_only, "TheIsland").1.is_empty());
+    }
+
+    /// A made-up ARK folder. `cluster_maps` is emptied so no restore can see, stop or start a
+    /// real `ark-map@*` unit on the machine running the test.
+    fn made_up_ark(tag: &str) -> (Config, PathBuf) {
+        let root = std::env::temp_dir().join(format!("openark-{tag}-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut c = crate::config::tests::sample_config();
+        c.ark_dir = root.clone();
+        c.maps = vec![];
+        (c, root)
+    }
+
+    fn put(root: &Path, rel: &str, body: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    }
+
+    fn read(root: &Path, rel: &str) -> String {
+        std::fs::read_to_string(root.join(rel)).unwrap_or_else(|_| "<gone>".into())
+    }
+
+    fn pack(root: &Path, name: &str, base: &str, parts: &[&str]) {
+        std::fs::create_dir_all(root.join("backups")).unwrap();
+        let ok = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(root.join("backups").join(name))
+            .arg("-C")
+            .arg(root.join(base))
+            .args(parts)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    }
+
+    #[tokio::test]
+    async fn restore_only_removes_what_the_archive_puts_back() {
+        let (c, root) = made_up_ark("restore-scope");
+        let saved = "server/ShooterGame/Saved";
+        let island = format!("{saved}/SavedArks/TheIsland.ark");
+        let rag = format!("{saved}/SavedArks/Ragnarok.ark");
+        put(&root, &rag, "old rag");
+        pack(&root, "saves-20261225-010000-pre-mod-Ragnarok.tar.gz", "", &[&rag]);
+        // An older archive rooted at `Saved/`, again with one map and no cluster folder.
+        put(&root, "legacy/Ragnarok/Ragnarok.ark", "legacy rag");
+        pack(&root, "saves-20261225-000000-manual.tar.gz", "legacy", &["Ragnarok"]);
+
+        for (name, restored_to, want) in [
+            ("saves-20261225-010000-pre-mod-Ragnarok.tar.gz", rag.clone(), "old rag"),
+            ("saves-20261225-000000-manual.tar.gz", format!("{saved}/Ragnarok/Ragnarok.ark"), "legacy rag"),
+        ] {
+            put(&root, &island, "island");
+            put(&root, &format!("{saved}/TheIsland/TheIsland.ark"), "island second copy");
+            put(&root, &rag, "new rag");
+            put(&root, "cluster/transfer.bin", "carried dino");
+            restore(&c, name).await.unwrap();
+            assert_eq!(read(&root, &restored_to), want, "{name}");
+            assert_eq!(read(&root, &island), "island", "{name} took TheIsland's world");
+            assert_eq!(read(&root, &format!("{saved}/TheIsland/TheIsland.ark")), "island second copy", "{name}");
+            assert_eq!(read(&root, "cluster/transfer.bin"), "carried dino", "{name} took the cluster folder");
+            if restored_to != rag {
+                assert_eq!(read(&root, &rag), "<gone>", "{name}: a newer world elsewhere would shadow the restored one");
+            }
+        }
+
+        // An archive with the cluster folder does replace it, so later uploads don't linger.
+        put(&root, "cluster/transfer.bin", "then");
+        pack(&root, "saves-20261225-020000-manual.tar.gz", "", &["cluster"]);
+        put(&root, "cluster/later.bin", "later");
+        restore(&c, "saves-20261225-020000-manual.tar.gz").await.unwrap();
+        assert_eq!(read(&root, "cluster/transfer.bin"), "then");
+        assert_eq!(read(&root, "cluster/later.bin"), "<gone>");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn the_safety_copy_never_prunes_the_backup_being_restored() {
+        let (mut c, root) = made_up_ark("restore-prune");
+        c.custom_maps = vec![serde_json::from_value(serde_json::json!({"map": "RestoreTestMap", "title": "Restore Test", "mod_id": "1"})).unwrap()];
+        let world = "server/ShooterGame/Saved/SavedArks/RestoreTestMap.ark";
+        // The oldest of the 25 protected backups that are kept: one more pushes it out.
+        let chosen = "saves-20261201-000000-pre-mod-RestoreTestMap.tar.gz";
+        put(&root, world, "old world");
+        pack(&root, chosen, "", &[world]);
+        for i in 0..24 {
+            put(&root, &format!("backups/saves-20261202-{i:06}-manual.tar.gz"), "x");
+        }
+        let kept = std::fs::read(root.join("backups").join(chosen)).unwrap();
+        for one_map in [true, false] {
+            put(&root, world, "current world");
+            std::fs::write(root.join("backups").join(chosen), &kept).unwrap();
+            let got = if one_map {
+                restore_map_fast(&c, "RestoreTestMap", chosen).await.map(drop)
+            } else {
+                restore(&c, chosen).await
+            };
+            assert!(root.join("backups").join(chosen).exists(), "one_map={one_map}: the chosen backup was pruned: {got:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn one_map_restore_stops_when_the_safety_copy_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut c, root) = made_up_ark("restore-nocopy");
+        c.custom_maps = vec![serde_json::from_value(serde_json::json!({"map": "RestoreTestMap", "title": "Restore Test", "mod_id": "1"})).unwrap()];
+        let world = "server/ShooterGame/Saved/SavedArks/RestoreTestMap.ark";
+        put(&root, world, "old world");
+        pack(&root, "saves-20261225-010000-manual-RestoreTestMap.tar.gz", "", &[world]);
+        put(&root, world, "current world");
+        // No new file fits in backups/, as on a full backups disk (not true for root).
+        let mode = |m| std::fs::set_permissions(root.join("backups"), std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let got = restore_map_fast(&c, "RestoreTestMap", "latest").await;
+        mode(0o755);
+        assert_eq!(read(&root, world), "current world", "overwritten with no safety copy: {got:?}");
+        let e = got.unwrap_err();
+        assert!(e.contains("safety copy"), "{e}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

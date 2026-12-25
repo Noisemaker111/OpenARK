@@ -564,7 +564,7 @@ impl Command for BackupRestore {
     type Args = BackupName;
     type Output = Value;
     const NAME: &'static str = "backup restore";
-    const SUMMARY: &'static str = "restore every world from a cluster backup (stops the maps)";
+    const SUMMARY: &'static str = "restore the worlds a cluster backup holds, leaving the rest (stops the maps)";
     const ARGS: &'static [Arg] = BACKUP_NAME;
     const JOB: bool = true;
     async fn run(ctx: Ctx, a: BackupName) -> Result<Value, ApiError> {

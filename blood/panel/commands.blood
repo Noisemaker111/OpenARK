@@ -170,7 +170,7 @@ pub fn command_table() -> Vec<CmdSpec> {
     settings_rows(mut t)
     t.push(job_row("backup", "manage", "save every running map and back up every world now", [arg("optional", "reason", "backup reason in the file name (default manual, e.g. offsite)")]))
     t.push(row("backups", "view", "work", "list world backups", []))
-    t.push(job_row("backup restore", "own", "restore every world from a cluster backup (stops the maps)", backup_name_arg()))
+    t.push(job_row("backup restore", "own", "restore the worlds a cluster backup holds, leaving the rest (stops the maps)", backup_name_arg()))
     t.push(row("backup delete", "own", "work", "delete a backup file", backup_name_arg()))
     process_rows(mut t)
     access_rows(mut t)

@@ -523,6 +523,10 @@ priv fn take_backup(id: u64, c: Cluster, reason: str) needs { std.sys.Fs, std.sy
         fail cmd_fail(500u16, "tar exited with ${std.text.show(r.code)}")
     }
     JobBoard.add_line(id, "backed up to $name")
+    // The safety copy a restore takes never prunes: it could delete the archive being restored.
+    if reason.ends_with("restore") {
+        return
+    }
     let prune = backups_to_prune(list_backup_names(c.ark_dir))
     for i in 0u64..prune.len() {
         std.sys.Fs.remove(std.path.join(dir, prune[i])) catch { std.sys.IoError { .. } => () }
@@ -545,27 +549,37 @@ priv fn restore_backup_job(id: u64, c: Cluster, name: str) needs { std.sys.Fs, s
         fail cmd_fail(500u16, "$name does not read as a backup: ${listing.stderr.trim()}")
     }
     let entries = listing.stdout.lines()
-    let new_layout = for i in 0u64..entries.len() {
+    let names: Vec<str> = []
+    let new_layout = false
+    let has_cluster = false
+    for i in 0u64..entries.len() {
         let e = entries[i].trim()
         let clean = if e.starts_with("./") { e[2u64..e.len()].clone() } else { e.clone() }
         if clean.starts_with("server/") || clean.starts_with("maps/") {
-            break true
+            new_layout = true
         }
-    } else {
-        false
+        if clean.starts_with("cluster/") {
+            has_cluster = true
+        }
+        names.push(clean)
+    }
+    // What the archive puts back, relative to the ARK directory (old archives are rooted at `Saved/`).
+    let held: Vec<str> = []
+    for i in 0u64..names.len() {
+        held.push(if new_layout { names[i].clone() } else { "server/ShooterGame/Saved/${names[i]}" })
     }
     let was = running_maps(c)
     for i in 0u64..was.len() {
         stop_map(id, c, was[i])?
     }
-    take_backup(id, c, "before-restore")?
-    let saved = cl_saved_dir(c)
-    let folders = save_folders(c)
-    for i in 0u64..folders.len() {
-        remove_if_there(std.path.join(saved, folders[i]))
-        remove_if_there(std.path.join(saved, "SavedArks/${folders[i]}.ark"))
+    match (try take_backup(id, c, "before-restore")) {
+        .Ok(_) => (),
+        .Err(e) => fail cmd_fail(500u16, "nothing restored and the maps are stopped, the safety copy failed: ${e.message}"),
     }
-    remove_if_there(std.path.join(c.ark_dir, "cluster"))
+    let saved = cl_saved_dir(c)
+    if has_cluster {
+        remove_if_there(std.path.join(c.ark_dir, "cluster"))
+    }
     if new_layout {
         // Everything unpacks where it came from; panel.json stays out so a restore never
         // overwrites the panel's own settings.
@@ -573,7 +587,25 @@ priv fn restore_backup_job(id: u64, c: Cluster, name: str) needs { std.sys.Fs, s
     } else {
         // Older full-cluster archives: worlds unpack into Saved/, cluster into the ARK directory.
         run_logged(id, "tar", ["-xzf", file.clone(), "-C", saved.clone(), "--exclude=cluster"], 1800u64)?
-        let _ = try run_logged(id, "tar", ["-xzf", file.clone(), "-C", c.ark_dir.clone(), "cluster"], 1800u64)
+        if has_cluster {
+            run_logged(id, "tar", ["-xzf", file.clone(), "-C", c.ark_dir.clone(), "cluster"], 1800u64)?
+        }
+    }
+    // A restored world's other copy goes, or a newer file there would pass for the live one.
+    let folders = save_folders(c)
+    for i in 0u64..folders.len() {
+        let map = folders[i]
+        let spots: Vec<str> = ["server/ShooterGame/Saved/SavedArks/$map.ark", "server/ShooterGame/Saved/$map/$map.ark"]
+        if !held.contains(spots[0u64]) && !held.contains(spots[1u64]) {
+            continue
+        }
+        for k in 0u64..spots.len() {
+            if !held.contains(spots[k]) && is_file_under(c.ark_dir, spots[k]) {
+                std.sys.Fs.remove(std.path.join(c.ark_dir, spots[k])) catch {
+                    std.sys.IoError { .. } => fail cmd_fail(500u16, "could not remove ${spots[k]}"),
+                }
+            }
+        }
     }
     JobBoard.add_line(id, "restored $name")
     for i in 0u64..was.len() {
@@ -625,5 +657,46 @@ pub fn run_job(move spec: JobSpec) needs { std.sys.Fs, std.sys.Process, std.sys.
             JobBoard.add_line(spec.id, "failed: ${e.message}")
             JobBoard.finish(spec.id, false)
         }
+    }
+}
+
+priv layer NoRcon: RconExec {
+    fn exec(host: str, port: u16, password: str, cmd: str) -> str fails { RconError } {
+        fail RconError.AuthRefused
+    }
+}
+
+test "a restore removes only what the archive puts back, and never prunes that archive" {
+    provide { std.sys.Host, NoRcon, JobBoardMem } {
+        let root = "/tmp/openark-restore-test-${std.text.show(std.sys.Clock.wall().ns)}"
+        let saved = "$root/server/ShooterGame/Saved"
+        std.sys.Fs.make_dir_all("$saved/SavedArks")?
+        std.sys.Fs.make_dir_all("$saved/TheIsland")?
+        std.sys.Fs.make_dir_all("$root/cluster")?
+        std.sys.Fs.make_dir_all("$root/backups")?
+        std.sys.write_text("$saved/SavedArks/Ragnarok.ark", "old rag")?
+        // The oldest of the 25 protected backups that are kept: the safety copy would push it out.
+        let name = "saves-20261201-000000-pre-mod-Ragnarok.tar.gz"
+        let packed = run_tool("tar", ["-czf", "$root/backups/$name", "-C", root.clone(), "server/ShooterGame/Saved/SavedArks/Ragnarok.ark"], 60u64)
+        assert packed.code == 0i64
+        for i in 0u64..24u64 {
+            std.sys.write_text("$root/backups/saves-20261202-${std.text.show(100000u64 + i)}-manual.tar.gz", "x")?
+        }
+        std.sys.write_text("$saved/SavedArks/Ragnarok.ark", "new rag")?
+        std.sys.write_text("$saved/SavedArks/TheIsland.ark", "island")?
+        std.sys.write_text("$saved/TheIsland/TheIsland.ark", "island second copy")?
+        std.sys.write_text("$root/cluster/transfer.bin", "carried dino")?
+
+        // No listed maps: no real `ark-map@*` unit on this machine is looked at.
+        let c = cluster_from_doc(root, jobj([("maps", jstrs([]))]))
+        let id = JobBoard.begin("restore", "test", .None)?
+        run_job(JobSpec { id: id, kind: "restore", arg: name.clone(), cluster: c })
+
+        assert std.sys.Fs.exists("$saved/SavedArks/TheIsland.ark")?
+        assert std.sys.Fs.exists("$saved/TheIsland/TheIsland.ark")?
+        assert std.sys.Fs.exists("$root/cluster/transfer.bin")?
+        assert std.sys.Fs.exists("$root/backups/$name")?
+        assert std.sys.Fs.read_text("$saved/SavedArks/Ragnarok.ark")? == "old rag"
+        std.sys.Fs.remove_tree(root)?
     }
 }
