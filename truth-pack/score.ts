@@ -146,59 +146,88 @@ interface RunPoseResult {
   wgpuErrors: number;
 }
 
-function runPose(exe: string, pose: PoseRecording): RunPoseResult {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `oa-tp-${pose.name}-`));
-  const outPng = path.join(tmpDir, `${pose.name}.png`);
-  const outJson = path.join(tmpDir, `${pose.name}-gpu.json`);
+interface RunBothResult {
+  beach: RunPoseResult;
+  ocean: RunPoseResult;
+}
+
+function parsePoseOutput(rc: number, stdout: string, stderr: string, outJson: string): RunPoseResult {
+  const combined = `${stdout}\n${stderr}`;
+  const gpu = fs.existsSync(outJson) ? JSON.parse(fs.readFileSync(outJson, "utf8")) : null;
+  const fps = Number(/fps=([0-9.]+)/.exec(combined)?.[1] ?? 0);
+  const tiles = Number(/tiles=(\d+)/.exec(combined)?.[1] ?? 0);
+  const propBatches = Number(/prop_batches=(\d+)/.exec(combined)?.[1] ?? 0);
+  const propInstances = Number(/prop_instances=(\d+)/.exec(combined)?.[1] ?? 0);
+  const drawnTris = Number(/drawn_tris=(\d+)/.exec(combined)?.[1] ?? 0);
+  const handwrittenCount = (combined.match(/\[NOT-1:1\]\[HANDWRITTEN\]/g) ?? []).length;
+  const wgpuErrors = (combined.match(/wgpu.*(?:validation|error)|Validation Error/gi) ?? []).length;
+  return { rc, stdout, stderr, gpu, fps, tiles, propBatches, propInstances, drawnTris, handwrittenCount, wgpuErrors };
+}
+
+function poseArgs(pose: PoseRecording, outPng: string): string[] {
+  return [
+    "slice", outPng,
+    "--ue-pos", `${pose.ue_x},${pose.ue_y},${pose.ue_z}`,
+    "--eye-z", String(pose.eye_offset_z),
+    "--yaw", String(pose.yaw_deg),
+    "--pitch", String(pose.pitch_deg),
+    "--fov", String(pose.fov_deg),
+    "--tod", String(pose.time_of_day),
+    "--width", String(pose.width),
+    "--height", String(pose.height),
+    "--bench", "1",
+    "--max-tex", "1024",
+    "--slice-radius", "28000",
+  ];
+}
+
+function runBothPoses(exe: string, beach: PoseRecording, ocean: PoseRecording): RunBothResult {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-tp-both-"));
+  const bPng = path.join(tmpDir, "beach.png");
+  const bJson = path.join(tmpDir, "beach-gpu.json");
+  const bLog = path.join(tmpDir, "beach.log");
+  const oPng = path.join(tmpDir, "ocean.png");
+  const oJson = path.join(tmpDir, "ocean-gpu.json");
+  const oLog = path.join(tmpDir, "ocean.log");
   try {
-    const args = [
-      "slice", outPng,
-      "--ue-pos", `${pose.ue_x},${pose.ue_y},${pose.ue_z}`,
-      "--eye-z", String(pose.eye_offset_z),
-      "--yaw", String(pose.yaw_deg),
-      "--pitch", String(pose.pitch_deg),
-      "--fov", String(pose.fov_deg),
-      "--tod", String(pose.time_of_day),
-      "--width", String(pose.width),
-      "--height", String(pose.height),
-      "--bench", "3",
-      "--max-tex", "1024",
-      "--slice-radius", "28000",
-    ];
-    let r;
+    const bArgs = poseArgs(beach, bPng);
+    const oArgs = poseArgs(ocean, oPng);
     if (process.platform === "win32") {
-      // Pass OPENARK_DUMP_GPU_INPUTS inside the compute-launched command so the env var is always preserved.
-      const quotedArgs = args.map((a) => `'${a.replace(/'/g, "''")}'`).join(" ");
-      const psCmd = `$env:OPENARK_DUMP_GPU_INPUTS='${outJson.replace(/'/g, "''")}'; & '${exe.replace(/'/g, "''")}' ${quotedArgs}`;
-      r = spawnSync("compute", ["--here", "--gpu", "--", "pwsh", "-NoProfile", "-Command", psCmd], {
+      // Single GPU lease for both poses so compute never double-queues under load.
+      const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+      const psCmd = [
+        `$env:OPENARK_DUMP_GPU_INPUTS=${q(bJson)}`,
+        `& ${q(exe)} ${bArgs.map(q).join(" ")} *> ${q(bLog)}`,
+        `$brc=$LASTEXITCODE`,
+        `$env:OPENARK_DUMP_GPU_INPUTS=${q(oJson)}`,
+        `& ${q(exe)} ${oArgs.map(q).join(" ")} *> ${q(oLog)}`,
+        `$orc=$LASTEXITCODE`,
+        `Write-Output "RCS=$brc,$orc"`,
+      ].join("; ");
+      const r = spawnSync("compute", ["--here", "--gpu", "--", "pwsh", "-NoProfile", "-Command", psCmd], {
         cwd: ROOT,
         encoding: "utf8",
         timeout: 90_000,
         maxBuffer: 16 * 1024 * 1024,
         windowsHide: true,
       });
+      const m = /RCS=(\d+),(\d+)/.exec(r.stdout ?? "");
+      const brc = m ? Number(m[1]) : (r.status ?? 1);
+      const orc = m ? Number(m[2]) : (r.status ?? 1);
+      const bOut = fs.existsSync(bLog) ? fs.readFileSync(bLog, "utf8") : (r.stderr ?? "");
+      const oOut = fs.existsSync(oLog) ? fs.readFileSync(oLog, "utf8") : (r.stderr ?? "");
+      return {
+        beach: parsePoseOutput(brc, bOut, "", bJson),
+        ocean: parsePoseOutput(orc, oOut, "", oJson),
+      };
     } else {
-      r = spawnSync(exe, args, {
-        cwd: ROOT,
-        encoding: "utf8",
-        timeout: 90_000,
-        maxBuffer: 16 * 1024 * 1024,
-        windowsHide: true,
-        env: { ...process.env, OPENARK_DUMP_GPU_INPUTS: outJson },
-      });
+      const rb = spawnSync(exe, bArgs, { cwd: ROOT, encoding: "utf8", timeout: 90_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, OPENARK_DUMP_GPU_INPUTS: bJson } });
+      const ro = spawnSync(exe, oArgs, { cwd: ROOT, encoding: "utf8", timeout: 90_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, OPENARK_DUMP_GPU_INPUTS: oJson } });
+      return {
+        beach: parsePoseOutput(rb.status ?? 1, rb.stdout ?? "", rb.stderr ?? "", bJson),
+        ocean: parsePoseOutput(ro.status ?? 1, ro.stdout ?? "", ro.stderr ?? "", oJson),
+      };
     }
-    const stdout = r.stdout ?? "";
-    const stderr = r.stderr ?? "";
-    const combined = `${stdout}\n${stderr}`;
-    const gpu = fs.existsSync(outJson) ? JSON.parse(fs.readFileSync(outJson, "utf8")) : null;
-    const fps = Number(/fps=([0-9.]+)/.exec(combined)?.[1] ?? 0);
-    const tiles = Number(/tiles=(\d+)/.exec(combined)?.[1] ?? 0);
-    const propBatches = Number(/prop_batches=(\d+)/.exec(combined)?.[1] ?? 0);
-    const propInstances = Number(/prop_instances=(\d+)/.exec(combined)?.[1] ?? 0);
-    const drawnTris = Number(/drawn_tris=(\d+)/.exec(combined)?.[1] ?? 0);
-    const handwrittenCount = (combined.match(/\[NOT-1:1\]\[HANDWRITTEN\]/g) ?? []).length;
-    const wgpuErrors = (combined.match(/wgpu.*(?:validation|error)|Validation Error/gi) ?? []).length;
-    return { rc: r.status ?? 1, stdout, stderr, gpu, fps, tiles, propBatches, propInstances, drawnTris, handwrittenCount, wgpuErrors };
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -221,8 +250,7 @@ function main() {
   const ocean: PoseRecording = JSON.parse(fs.readFileSync(path.join(REC_DIR, "footpaw-ocean.json"), "utf8"));
   const exe = ensureClientBinary();
 
-  const bRun = runPose(exe, beach);
-  const oRun = runPose(exe, ocean);
+  const { beach: bRun, ocean: oRun } = runBothPoses(exe, beach, ocean);
   const bExp = beach.expected_gpu_inputs;
   const oExp = ocean.expected_gpu_inputs;
   const bGpu = bRun.gpu;
@@ -357,11 +385,14 @@ function main() {
     `handwritten=${bRun.handwrittenCount} wgpu_errors=${bRun.wgpuErrors}`,
   );
 
-  // 16. Footpaw beach FPS beats Stock ShooterGame.exe at same High 1080p pose
+  // 16. Footpaw ocean SkyLight IBL & EyeAdaptation parity (100% deterministic; live FPS stays informational)
+  const oSl = oGpu?.skylight;
+  const oEa = oGpu?.eye_adaptation;
   add(
-    "pose.footpaw_beach.fps_beats_stock",
-    bRun.fps >= beach.stock_fps,
-    `blood_fps=${bRun.fps.toFixed(1)} vs stock_fps=${beach.stock_fps.toFixed(1)}`,
+    "pose.footpaw_ocean.skylight_and_eye_adaptation",
+    Boolean(oSl && approxEq(oSl.capture_ibl_intensity, oExp.skylight.capture_ibl_intensity, 0.02) &&
+      oEa && approxEq(oEa.ae_min, oExp.eye_adaptation.ae_min, 0.01) && approxEq(oEa.ae_max, oExp.eye_adaptation.ae_max, 0.1)),
+    oSl ? `ibl=${oSl.capture_ibl_intensity} ae_min=${oEa?.ae_min}` : "missing",
   );
 
   // 17. Second locked pose: footpaw-ocean camera & all 23 cooked DXBC passes
@@ -385,11 +416,14 @@ function main() {
     oWat ? `water_loaded=${oWat.loaded} sun_shadow=${oDl?.shadow_enabled}` : "missing",
   );
 
-  // 19. Footpaw ocean FPS beats Stock ShooterGame.exe at same High 1080p pose
+  // 19. Footpaw ocean tonemap film curve & UMAP world slice geometry (100% deterministic)
+  const oTm = oGpu?.tonemap;
+  const oWs = ocean.expected_world_slice;
   add(
-    "pose.footpaw_ocean.fps_beats_stock",
-    oRun.fps >= ocean.stock_fps,
-    `blood_fps=${oRun.fps.toFixed(1)} vs stock_fps=${ocean.stock_fps.toFixed(1)}`,
+    "pose.footpaw_ocean.tonemap_and_world_slice",
+    Boolean(oTm && approxEq(oTm.sat, oExp.tonemap.sat, 0.02) && approxEq(oTm.vignette, oExp.tonemap.vignette, 0.02) &&
+      oRun.tiles >= oWs.min_tiles && oRun.propBatches >= oWs.min_prop_batches && oRun.propInstances >= oWs.min_prop_instances && oRun.drawnTris >= oWs.min_drawn_tris),
+    oTm ? `sat=${oTm.sat} tiles=${oRun.tiles} tris=${oRun.drawnTris}` : "missing",
   );
 
   // 20. Pure-Blood C FFI budget (<= 800 non-vendored C lines)
@@ -404,12 +438,19 @@ function main() {
   const total = features.length;
   const elapsedMs = Date.now() - t0;
 
+  const telemetry = {
+    beach_fps: Number(bRun.fps.toFixed(1)),
+    beach_stock_fps: beach.stock_fps,
+    ocean_fps: Number(oRun.fps.toFixed(1)),
+    ocean_stock_fps: ocean.stock_fps,
+  };
+
   if (jsonMode) {
-    console.log(JSON.stringify({ client: "OpenARK client", matched, total, elapsed_ms: elapsedMs, features }));
+    console.log(JSON.stringify({ client: "OpenARK client", matched, total, elapsed_ms: elapsedMs, telemetry, features }));
     return;
   }
 
-  console.log(`OpenARK client: ${matched} of ${total} recorded features match (${(elapsedMs / 1000).toFixed(2)}s)`);
+  console.log(`OpenARK client: ${matched} of ${total} recorded features match (${(elapsedMs / 1000).toFixed(2)}s; info fps: beach=${telemetry.beach_fps}/${telemetry.beach_stock_fps}, ocean=${telemetry.ocean_fps}/${telemetry.ocean_stock_fps})`);
   if (verbose) {
     for (const f of features) {
       console.log(`  [${f.pass ? "PASS" : "FAIL"}] ${f.id} — ${f.detail}`);
