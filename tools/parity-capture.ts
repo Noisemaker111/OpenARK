@@ -65,13 +65,100 @@ const PRESET_POSES: Record<string, Omit<PoseManifest, "stock_png">> = {
   },
 };
 
-function run(cmd: string, args: string[], cwd?: string): { rc: number; stdout: string; stderr: string } {
-  const res = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+function run(
+  cmd: string,
+  args: string[],
+  cwd?: string,
+  extraEnv?: Record<string, string>,
+): { rc: number; stdout: string; stderr: string } {
+  const res = spawnSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+  });
   return {
     rc: res.status ?? 1,
     stdout: res.stdout ?? "",
     stderr: res.stderr ?? "",
   };
+}
+
+export interface GpuInputTrace {
+  schema: string;
+  resolution: [number, number];
+  camera_pos: [number, number, number];
+  render_targets: Record<string, string | number>;
+  passes_ready: Record<string, boolean>;
+  mi_new_island_cb4: { loaded: boolean; diff_mult: number; spec_def: number; wet_rgh: number; far_sand: number };
+  mm_cheap_distant_water_cb3: { loaded: boolean; var_b: number[]; macro: number[]; tile_a: number; spec: number; rough: number };
+  deferred_light: { sun_radiance_rgb: number[]; sun_dir: number[]; dir_mult: number; shadow_enabled: boolean };
+  skylight: { capture_ibl_intensity: number; pp_ibl_mult: number; sh_r: number[]; sh_g: number[]; sh_b: number[] };
+  atmospheric_fog: { b_visible: number; ts_haze: number; eff_fog_mult: number; eff_dist_scale: number; eff_start_km: number; sky_rad_rgb: number[] };
+  eye_adaptation: { low_pct: number; high_pct: number; ae_min: number; ae_max: number; speed_up: number; speed_down: number };
+  tonemap: { sat: number; contrast: number; bloom_int: number; bloom_thr: number; vignette: number; dirt: number; eff_expo: number; lut_strip_loaded: boolean; film_cm0_cd2_cm1_ch3: number[]; film_ch1_ch2: number[] };
+}
+
+export function validateGpuInputTrace(trace: GpuInputTrace): string[] {
+  const issues: string[] = [];
+  if (trace.schema !== "openark-gpu-inputs-v1") issues.push(`unexpected schema: ${trace.schema}`);
+  for (const [k, ok] of Object.entries(trace.passes_ready ?? {})) {
+    if (!ok) issues.push(`pass not ready: ${k}`);
+  }
+  const rt = trace.render_targets ?? {};
+  if (rt.scene_color !== "RGBA16Float") issues.push(`scene_color format=${rt.scene_color}`);
+  if (rt.shadow_depth !== "Depth32Float" || rt.shadow_r32 !== "R32Float") issues.push(`shadow RT mismatch`);
+  if (Number(rt.shadow_map_size) !== 2048 || Number(rt.shadow_cascades) !== 3) issues.push(`shadow CSM mismatch`);
+  const land = trace.mi_new_island_cb4;
+  if (!land?.loaded) issues.push("MI_NewIsland cooked cb4 not loaded");
+  else {
+    if (Math.abs(land.diff_mult - 0.75) > 0.01) issues.push(`MI_NewIsland diff_mult=${land.diff_mult} (expected 0.75)`);
+    if (Math.abs(land.spec_def - 0.015) > 0.002) issues.push(`MI_NewIsland spec_def=${land.spec_def} (expected 0.015)`);
+    if (Math.abs(land.wet_rgh - 0.2) > 0.01) issues.push(`MI_NewIsland wet_rgh=${land.wet_rgh} (expected 0.20)`);
+    if (Math.abs(land.far_sand - 128.0) > 0.5) issues.push(`MI_NewIsland far_sand=${land.far_sand} (expected 128)`);
+  }
+  const water = trace.mm_cheap_distant_water_cb3;
+  if (!water?.loaded) issues.push("MM_CheapDistantWater cooked cb3 not loaded");
+  else {
+    if (Math.abs(water.tile_a - 20.0) > 0.1) issues.push(`MM_CheapDistantWater tile_a=${water.tile_a} (expected 20.0)`);
+    if (Math.abs(water.spec - 0.5) > 0.01) issues.push(`MM_CheapDistantWater spec=${water.spec} (expected 0.50)`);
+  }
+  if (!trace.deferred_light?.shadow_enabled) issues.push("deferred_light shadow_enabled=false");
+  if (Math.abs((trace.eye_adaptation?.ae_min ?? 0) - 0.995) > 0.01) issues.push(`eye_adaptation ae_min=${trace.eye_adaptation?.ae_min}`);
+  if (Math.abs((trace.tonemap?.vignette ?? 0) - 0.33) > 0.02) issues.push(`tonemap vignette=${trace.tonemap?.vignette}`);
+  return issues;
+}
+
+export function diffGpuInputTraces(actual: unknown, expected: unknown, tol = 1e-3, prefix = ""): string[] {
+  const diffs: string[] = [];
+  if (typeof actual === "number" && typeof expected === "number") {
+    if (!Number.isFinite(actual) || !Number.isFinite(expected) || Math.abs(actual - expected) > tol) {
+      diffs.push(`${prefix}: actual=${actual} expected=${expected} (tol=${tol})`);
+    }
+    return diffs;
+  }
+  if (typeof actual !== typeof expected || actual === null || expected === null) {
+    if (actual !== expected) diffs.push(`${prefix}: actual=${JSON.stringify(actual)} expected=${JSON.stringify(expected)}`);
+    return diffs;
+  }
+  if (Array.isArray(actual) && Array.isArray(expected)) {
+    const n = Math.max(actual.length, expected.length);
+    for (let i = 0; i < n; i++) {
+      diffs.push(...diffGpuInputTraces(actual[i], expected[i], tol, `${prefix}[${i}]`));
+    }
+    return diffs;
+  }
+  if (typeof actual === "object") {
+    const aObj = actual as Record<string, unknown>;
+    const eObj = expected as Record<string, unknown>;
+    const keys = new Set([...Object.keys(aObj), ...Object.keys(eObj)]);
+    for (const k of keys) {
+      diffs.push(...diffGpuInputTraces(aObj[k], eObj[k], tol, prefix ? `${prefix}.${k}` : k));
+    }
+    return diffs;
+  }
+  if (actual !== expected) diffs.push(`${prefix}: actual=${JSON.stringify(actual)} expected=${JSON.stringify(expected)}`);
+  return diffs;
 }
 
 function parseArgs(argv: string[]) {
@@ -327,10 +414,12 @@ function main() {
   if (typeof opts["drop-norm"] === "string") sliceArgs.push("--drop-norm", opts["drop-norm"]);
 
   const useCompute = !opts["no-compute"];
+  const tracePath = `${outPrefix}-gpu-inputs.json`;
+  const traceEnv = { OPENARK_DUMP_GPU_INPUTS: path.resolve(tracePath) };
   const t0 = performance.now();
   const runRes = useCompute
-    ? run("compute", ["--here", "--gpu", "--", clientExe, ...sliceArgs])
-    : run(clientExe, sliceArgs);
+    ? run("compute", ["--here", "--gpu", "--", clientExe, ...sliceArgs], undefined, traceEnv)
+    : run(clientExe, sliceArgs, undefined, traceEnv);
   const wallMs = performance.now() - t0;
 
   process.stdout.write(runRes.stdout);
@@ -378,14 +467,34 @@ function main() {
     compositeSideBySide(pose.stock_png, bloodPng, sbsPng, leftTitle, rightTitle, subBanner);
   }
 
+  let traceIssues: string[] = [];
+  let traceDiffs: string[] = [];
+  let tracePassCount = 0;
+  if (fs.existsSync(tracePath)) {
+    const trace = JSON.parse(fs.readFileSync(tracePath, "utf8")) as GpuInputTrace;
+    traceIssues = validateGpuInputTrace(trace);
+    tracePassCount = Object.values(trace.passes_ready ?? {}).filter(Boolean).length;
+    if (typeof opts["compare-trace"] === "string" && fs.existsSync(opts["compare-trace"])) {
+      const refTrace = JSON.parse(fs.readFileSync(opts["compare-trace"], "utf8"));
+      const tol = opts["trace-tol"] ? Number(opts["trace-tol"]) : 1e-3;
+      traceDiffs = diffGpuInputTraces(trace, refTrace, tol);
+    }
+  } else {
+    traceIssues.push(`missing GPU shader-input trace: ${tracePath}`);
+  }
+
   console.log(
     JSON.stringify(
       {
         pose: pose.name,
         blood_png: bloodPng,
+        gpu_inputs_json: tracePath,
         not_1to1_handwritten: not1to1Hits,
         dxbc_load_lines: dxbcLines,
+        dxbc_passes_ready: tracePassCount,
         wgpu_errors: wgpuErrors,
+        trace_issues: traceIssues,
+        trace_diffs: traceDiffs,
         cache_hit: cacheHit,
         ttff_ms: Number(ttffMs.toFixed(1)),
         wall_ms: Number(wallMs.toFixed(1)),
@@ -399,6 +508,9 @@ function main() {
       2,
     ),
   );
+  if (not1to1Hits > 0 || wgpuErrors > 0 || traceIssues.length > 0 || traceDiffs.length > 0) {
+    process.exit(2);
+  }
 }
 
-main();
+if (import.meta.main) main();

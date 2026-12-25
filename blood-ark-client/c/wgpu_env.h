@@ -6,6 +6,7 @@
  * Included by wgpu_shim.c after wgpu_land.h. */
 #ifndef OPENARK_WGPU_ENV_H
 #define OPENARK_WGPU_ENV_H
+#include "wgpu_trace.h"
 
 /* Updates deferred lighting, skylight, atmospheric fog, sky clouds, and tonemap constant buffers
  * from cooked TheIsland Matinee_MasterDayCycle / Global_PostProcess_Blueprint_C / TrueSky data.
@@ -31,7 +32,6 @@ static void ark_env_update_frame_cbs(
     float pp_ae_min     = (g_host.pp_cfg_set && g_host.pp_cfg[8] > 0.05f)  ? g_host.pp_cfg[8]  : 0.995f;
     float pp_ae_max     = (g_host.pp_cfg_set && g_host.pp_cfg[9] > 0.05f)  ? g_host.pp_cfg[9]  : 2.9f;
     float pp_dir_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[10] > 0.05f) ? g_host.pp_cfg[10] : 6.5f;
-    float pp_sky_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[11] > 0.01f) ? g_host.pp_cfg[11] : 0.12f;
     float pp_ts_bright  = (g_host.pp_cfg_set && g_host.pp_cfg[12] > 0.1f)  ? g_host.pp_cfg[12] : 3.0f;
     float pp_ts_r       = (g_host.pp_cfg_set && g_host.pp_cfg[13] > 0.05f) ? g_host.pp_cfg[13] : 1.0f;
     float pp_ts_g       = (g_host.pp_cfg_set && g_host.pp_cfg[14] > 0.05f) ? g_host.pp_cfg[14] : 0.98f;
@@ -189,6 +189,23 @@ static void ark_env_update_frame_cbs(
     }
 
     /* Pass 2.7 SSR + FReflectionApplyPS001 + FExponentialHeightFogPS<1> CBs (VP at u_f[0..15]) */
+    float af_cb1_trace[110 * 4]; memset(af_cb1_trace, 0, sizeof(af_cb1_trace));
+    if (g_host.atmo_fog_cb0 && g_host.atmo_fog_cb1) {
+        float atmo_dist_scale = (g_host.pp_cfg_set && g_host.pp_cfg[18] > 0.1f) ? g_host.pp_cfg[18] : 16.0f;
+        float atmo_start_cm   = (g_host.pp_cfg_set && g_host.pp_cfg[19] >= 0.0f) ? g_host.pp_cfg[19] : 2900.0f;
+        float atmo_fog_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[20] > 0.05f) ? g_host.pp_cfg[20] : 2.0f;
+        int clear_truesky     = (pp_atmo_vis < 0.5f && pp_ts_haze < 0.05f) ? 1 : 0;
+        float eff_dist_scale  = clear_truesky ? 1.0f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
+        float eff_fog_mult    = clear_truesky ? 0.34f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.34f);
+        float eff_start_km    = clear_truesky ? 0.07f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
+        float sky_rad = (24.2f + fminf(pp_ts_bright, 3.0f) * 6.8f) * (hdr_ae * 1.00f);
+        af_cb1_trace[105 * 4 + 0] = eff_fog_mult;
+        af_cb1_trace[106 * 4 + 0] = eff_dist_scale;
+        af_cb1_trace[107 * 4 + 0] = fmaxf(0.02f, eff_start_km);
+        af_cb1_trace[109 * 4 + 0] = sun_nr * sky_rad * 0.96f;
+        af_cb1_trace[109 * 4 + 1] = sun_ng * sky_rad * 1.00f;
+        af_cb1_trace[109 * 4 + 2] = sun_nb * sky_rad * 1.05f;
+    }
     ark_ssr_update_cb(
         u_f, inv_vp, camx, camy, camz, sx, sy, sz,
         hr * 2.60f, hg * 2.60f, hb * 2.60f,
@@ -212,14 +229,14 @@ static void ark_env_update_frame_cbs(
         ark_fog_update_cb(inv_vp, camx, camy, camz, fog_cb0, fog_dens > 0.0001f);
         ark_pt_update_cb(u_f, inv_vp, camx, camy, camz);
     }
+    float eye_p[12] = {
+        0.75f, 0.76f, pp_ae_min, pp_ae_max,
+        1.0f, 1.0f / 30.0f, 3.0f, 3.0f,
+        1.0f / 12.0f, 8.0f / 12.0f, 0.0f, 0.0f
+    };
     {
         /* Exact FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue (rva 0x39a1a80)
          * from Default__Global_PostProcess_Blueprint_C: Low=75%, High=76%, Min=0.995, Max=2.9, Speed=3.0 */
-        float eye_p[12] = {
-            0.75f, 0.76f, pp_ae_min, pp_ae_max,
-            1.0f, 1.0f / 30.0f, 3.0f, 3.0f,
-            1.0f / 12.0f, 8.0f / 12.0f, 0.0f, 0.0f
-        };
         ark_eye_update_cb(eye_p, camx, camy, camz);
         ark_eye_update_tonemap_vs(g_host.width, g_host.height);
         ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
@@ -304,6 +321,13 @@ static void ark_env_update_frame_cbs(
     float tm_cb1[4] = { dirt, dirt, dirt, 1.0f };
     if (g_host.tonemap_cb0) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb0, 0, tm_cb0, sizeof(tm_cb0));
     if (g_host.tonemap_cb1) g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.tonemap_cb1, 0, tm_cb1, sizeof(tm_cb1));
+    ark_gpu_trace_dump_if_enabled(
+        dl_cb1, sky_cb0, sky_cb1, af_cb1_trace, eye_p, tm_cb0,
+        camx, camy, camz,
+        pp_sat, pp_contrast, pp_bloom_int, pp_bloom_thr,
+        pp_ae_min, pp_ae_max, pp_dir_mult, pp_ibl_mult,
+        pp_atmo_vis, pp_ts_haze, pp_vignette, dirt, eff_expo
+    );
 }
 
 #endif /* OPENARK_WGPU_ENV_H */

@@ -1,4 +1,4 @@
-/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 46b: 58 DXBC shaders — cooked CSM ShadowDepthVS ISM/Landscape + Masked PS; wgpu_shaders.h DELETED, ZERO hand-written 3D shaders!).
+/* Thin C11 wgpu-native v29 dynamic-load 3D shim for OpenARK Blood Client (Slice 47c: cooked FPostProcessVS for Bloom+LensFlareBase, TDeferredLightVS for PointLight, + automated GPU shader-input trace).
  * Dynamically loads libwgpu_native.so / wgpu_native.dll at runtime so Blood builds stay
  * hermetic across Linux and Windows without system GPU dev packages.
  * Exposes sky dome + instanced 3D world mesh pipeline with Depth24Plus, per-slot GPU

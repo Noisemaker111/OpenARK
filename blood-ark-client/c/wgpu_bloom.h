@@ -24,6 +24,10 @@ typedef struct {
     uint32_t w[ARK_BLOOM_STAGES], h[ARK_BLOOM_STAGES];
 } ArkBloom;
 static ArkBloom g_bloom;
+/* Forward-declared cooked FPostProcessVS getters implemented in wgpu_eye.h */
+static WGPUShaderModule ark_eye_pp_vs_shader(void);
+static WGPUBindGroupLayout ark_eye_vs_bgl(void);
+
 #include "wgpu_lensflare.h"
 
 /// @derived UE4 ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process (PostProcessWeightedSampleSum.cpp Compute1DGaussianFilterKernel)
@@ -113,14 +117,7 @@ static char *ark_bloom_filter_wgsl(uint32_t n, uint32_t combine) {
         len += (size_t)snprintf(out + len, cap - len, "%.*s%s", (int)(at - cur), cur, to);
         cur = at + strlen(from);
     }
-    snprintf(out + len, cap - len, "%s\n@group(0) @binding(1) var<uniform> ofs: array<vec4<f32>, 16>;\n"
-        "@vertex fn vs(@builtin(vertex_index) vid: u32) -> DxbcIn {\n"
-        "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));\n"
-        "  var o: DxbcIn;\n"
-        "  o.pos = vec4<f32>(p[vid], 0.0, 1.0);\n"
-        "  o.in0 = vec4<f32>(p[vid].x * 0.5 + 0.5, 0.5 - p[vid].y * 0.5, 0.0, 0.0);\n"
-        "  return o;\n"
-        "}\n", cur);
+    snprintf(out + len, cap - len, "%s\n@group(0) @binding(1) var<uniform> ofs: array<vec4<f32>, 16>;\n", cur);
     free(ps);
     return out;
 }
@@ -152,13 +149,24 @@ static WGPURenderPipeline ark_bloom_pipeline(uint32_t n, uint32_t combine) {
     WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; md.nextInChain = &src.chain;
     WGPUShaderModule mod = g_api.wgpuDeviceCreateShaderModule(g_host.device, &md);
     free(wgsl);
+    WGPUShaderModule pp_vs = ark_eye_pp_vs_shader();
+    WGPUBindGroupLayout vs_bgl = ark_eye_vs_bgl();
+    if (!pp_vs || !vs_bgl) { g_api.wgpuShaderModuleRelease(mod); return NULL; }
     WGPUBindGroupLayout bgl = ark_bloom_layout(combine);
-    WGPUPipelineLayoutDescriptor pl = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pl.bindGroupLayoutCount = 1; pl.bindGroupLayouts = &bgl;
+    WGPUBindGroupLayout bgls[2] = { bgl, vs_bgl };
+    WGPUPipelineLayoutDescriptor pl = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT; pl.bindGroupLayoutCount = 2; pl.bindGroupLayouts = bgls;
     WGPUPipelineLayout layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pl);
+    WGPUVertexAttribute va[2] = {
+        { NULL, WGPUVertexFormat_Float32x4,  0u, 0u },
+        { NULL, WGPUVertexFormat_Float32x4, 16u, 1u },
+    };
+    WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    vbl.arrayStride = 32u; vbl.stepMode = WGPUVertexStepMode_Vertex; vbl.attributeCount = 2u; vbl.attributes = va;
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT; ct.format = WGPUTextureFormat_RGBA16Float; ct.writeMask = WGPUColorWriteMask_All;
     WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT; fs.module = mod; fs.entryPoint = sv("fs"); fs.targetCount = 1; fs.targets = &ct;
     WGPURenderPipelineDescriptor rp = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    rp.layout = layout; rp.vertex.module = mod; rp.vertex.entryPoint = sv("vs");
+    rp.layout = layout; rp.vertex.module = pp_vs; rp.vertex.entryPoint = sv("vs_pp_dxbc");
+    rp.vertex.bufferCount = 1u; rp.vertex.buffers = &vbl;
     rp.primitive.topology = WGPUPrimitiveTopology_TriangleList; rp.primitive.cullMode = WGPUCullMode_None;
     rp.multisample.count = 1; rp.multisample.mask = 0xFFFFFFFFu; rp.fragment = &fs;
     g_bloom.pipe[n][combine] = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &rp);
@@ -231,13 +239,15 @@ static void ark_bloom_write(const float *cooked) {
 }
 
 /// @derived UE4 ShooterGame.exe FRCPassPostProcessWeightedSampleSum::Process TFilterPS shader fullscreen draw
-static void ark_bloom_pass(WGPUCommandEncoder enc, WGPUTextureView dst, WGPURenderPipeline pipe, WGPUBindGroup bg) {
+static void ark_bloom_pass(WGPUCommandEncoder enc, WGPUTextureView dst, WGPURenderPipeline pipe, WGPUBindGroup bg, WGPUBindGroup eye_bg, WGPUBuffer eye_vbo) {
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = dst; ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;
     WGPURenderPassDescriptor rd = WGPU_RENDER_PASS_DESCRIPTOR_INIT; rd.colorAttachmentCount = 1; rd.colorAttachments = &ca;
     WGPURenderPassEncoder p = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rd);
     g_api.wgpuRenderPassEncoderSetPipeline(p, pipe);
     g_api.wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 0, NULL);
+    if (eye_bg) g_api.wgpuRenderPassEncoderSetBindGroup(p, 1, eye_bg, 0, NULL);
+    if (eye_vbo) g_api.wgpuRenderPassEncoderSetVertexBuffer(p, 0, eye_vbo, 0, WGPU_WHOLE_SIZE);
     g_api.wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(p);
     g_api.wgpuRenderPassEncoderRelease(p);
@@ -273,10 +283,10 @@ static uint32_t ark_bloom_encode(WGPUCommandEncoder enc, WGPUBindGroup eye_bg, W
     }
     for (uint32_t st = 0; st < ARK_BLOOM_STAGES; st++) {
         uint32_t m = ARK_BLOOM_STAGES - 1u - st;
-        ark_bloom_pass(enc, g_bloom.ping_view[m], g_bloom.stage_pipe[st][0], g_bloom.bg[st][0]);
-        ark_bloom_pass(enc, g_bloom.out_view[m], g_bloom.stage_pipe[st][1], g_bloom.bg[st][1]);
+        ark_bloom_pass(enc, g_bloom.ping_view[m], g_bloom.stage_pipe[st][0], g_bloom.bg[st][0], eye_bg, eye_vbo);
+        ark_bloom_pass(enc, g_bloom.out_view[m], g_bloom.stage_pipe[st][1], g_bloom.bg[st][1], eye_bg, eye_vbo);
     }
-    return ARK_BLOOM_STAGES * 3u + ark_lf_encode(enc);
+    return ARK_BLOOM_STAGES * 3u + ark_lf_encode(enc, eye_bg, eye_vbo);
 }
 
 /* FPostProcessTonemapPS0 inputs: t0 = BloomDirtMask, t1 = scene, t2 = bloom, t3 = LUT. */

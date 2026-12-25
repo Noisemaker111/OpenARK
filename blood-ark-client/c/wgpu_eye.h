@@ -890,6 +890,11 @@ static void ark_eye_set_lut_strip(const uint8_t *lut_rgba, size_t lut_len, uint3
     g_api.wgpuQueueWriteTexture(g_host.queue, &dst, lut3d, sizeof(lut3d), &lay, &ext);
 }
 
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessVS */
+static WGPUShaderModule ark_eye_pp_vs_shader(void) { return g_eye.pp_vs_shader; }
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessVS */
+static WGPUBindGroupLayout ark_eye_vs_bgl(void) { return g_eye.vs_bgl; }
+
 /* @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue */
 static void ark_eye_update_cb(const float *eye_params3, float camx, float camy, float camz) {
     if (!g_eye.hist_cb || !g_eye.red_cb0 || !g_eye.eye_cb0) return;

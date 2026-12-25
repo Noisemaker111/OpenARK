@@ -84,24 +84,10 @@ static void ark_pt_init(void) {
     free(dx);
     if (rc != 0 || !ps_wgsl) { free(ps_wgsl); return; }
 
-    static const char *pt_vs =
-        "\nstruct PtVOut { @builtin(position) pos: vec4<f32>, @location(0) in0: vec4<f32>, };\n"
-        "@vertex fn vs_pt_dxbc(@builtin(vertex_index) vid: u32) -> PtVOut {\n"
-        "  let t = 2.0 + 1.0;\n"
-        "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
-        "  return PtVOut(vec4<f32>(p[vid], 0.0, 1.0), vec4<f32>(p[vid], 0.0, 1.0));\n"
-        "}\n";
-
-    size_t flen = strlen(ps_wgsl) + strlen(pt_vs) + 1u;
-    char *full = (char *)malloc(flen);
-    if (full) {
-        memcpy(full, ps_wgsl, strlen(ps_wgsl));
-        memcpy(full + strlen(ps_wgsl), pt_vs, strlen(pt_vs) + 1u);
-        WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT; wgsl.code = sv(full);
-        WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; smd.nextInChain = &wgsl.chain;
-        g_pt.shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
-        free(full);
-    }
+    if (!g_eye.dl_vs_shader || !g_eye.dl_vs_bgl) { free(ps_wgsl); return; }
+    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT; wgsl.code = sv(ps_wgsl);
+    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT; smd.nextInChain = &wgsl.chain;
+    g_pt.shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
     free(ps_wgsl);
     if (!g_pt.shader) return;
 
@@ -125,8 +111,9 @@ static void ark_pt_init(void) {
     WGPUBindGroupLayoutDescriptor bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
     bgld.entryCount = 20; bgld.entries = le;
     g_pt.bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bgld);
+    WGPUBindGroupLayout bgls[2] = { g_pt.bgl, g_eye.dl_vs_bgl };
     WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    pld.bindGroupLayoutCount = 1; pld.bindGroupLayouts = &g_pt.bgl;
+    pld.bindGroupLayoutCount = 2; pld.bindGroupLayouts = bgls;
     g_pt.pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pld);
 
     WGPUBufferDescriptor bd0 = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -138,6 +125,12 @@ static void ark_pt_init(void) {
         g_pt.cb1[li] = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd1);
     }
 
+    WGPUVertexAttribute dl_va[2] = {
+        { NULL, WGPUVertexFormat_Float32x4,  0u, 0u },
+        { NULL, WGPUVertexFormat_Float32x4, 16u, 1u },
+    };
+    WGPUVertexBufferLayout dl_vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    dl_vbl.arrayStride = 32u; dl_vbl.stepMode = WGPUVertexStepMode_Vertex; dl_vbl.attributeCount = 2u; dl_vbl.attributes = dl_va;
     WGPUBlendState bl = WGPU_BLEND_STATE_INIT;
     bl.color.operation = WGPUBlendOperation_Add; bl.color.srcFactor = WGPUBlendFactor_One; bl.color.dstFactor = WGPUBlendFactor_One;
     bl.alpha.operation = WGPUBlendOperation_Add; bl.alpha.srcFactor = WGPUBlendFactor_Zero; bl.alpha.dstFactor = WGPUBlendFactor_One;
@@ -146,7 +139,8 @@ static void ark_pt_init(void) {
     WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
     fs.module = g_pt.shader; fs.entryPoint = sv("fs_pt_dxbc"); fs.targetCount = 1; fs.targets = &ct;
     WGPURenderPipelineDescriptor rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    rpd.layout = g_pt.pipe_layout; rpd.vertex.module = g_pt.shader; rpd.vertex.entryPoint = sv("vs_pt_dxbc");
+    rpd.layout = g_pt.pipe_layout; rpd.vertex.module = g_eye.dl_vs_shader; rpd.vertex.entryPoint = sv("vs_dl_dxbc");
+    rpd.vertex.bufferCount = 1u; rpd.vertex.buffers = &dl_vbl;
     rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList; rpd.primitive.frontFace = WGPUFrontFace_CCW;
     rpd.primitive.cullMode = WGPUCullMode_None; rpd.multisample.count = 1; rpd.multisample.mask = 0xFFFFFFFFu;
     rpd.fragment = &fs;
@@ -211,6 +205,8 @@ static uint32_t ark_pt_encode(WGPUCommandEncoder enc) {
     rpd.colorAttachmentCount = 1; rpd.colorAttachments = &ca;
     WGPURenderPassEncoder rp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
     g_api.wgpuRenderPassEncoderSetPipeline(rp, g_pt.pipeline);
+    if (g_eye.dl_vs_bg) g_api.wgpuRenderPassEncoderSetBindGroup(rp, 1, g_eye.dl_vs_bg, 0, NULL);
+    if (g_eye.vs_vbo) g_api.wgpuRenderPassEncoderSetVertexBuffer(rp, 0, g_eye.vs_vbo, 0, WGPU_WHOLE_SIZE);
     uint32_t draws = 0u;
     for (uint32_t i = 0; i < g_pt.count; i++) {
         if (!g_pt.bg[i]) continue;
