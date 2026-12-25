@@ -35,9 +35,7 @@ pub const CH_IDX_PLAYER_WEAPON: u32 = 30u32
 
 pub const CH_IDX_PLAYER_WEAPON_POOL_BASE: u32 = 48u32
 
-pub const CH_IDX_FIRST_SUPPLY_CRATE: u32 = 32u32
 
-pub const MAX_REPLICATED_CRATES_PER_PEER: u64 = 16u64
 
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
@@ -79,7 +77,6 @@ pub struct PeerSession {
     pub structure_guids: Vec<NetworkGuid>
     pub crate_channels: Vec<ActorChannel>
     pub crate_indices: Vec<u64>
-    pub crate_guids: Vec<NetworkGuid>
     pub last_structure_rev: u64
     pub last_events_rev: u64
     pub post_join: PostJoinRpcState
@@ -183,7 +180,6 @@ pub struct ArkServer {
     pub layout_inv: RepLayout
     pub layout_move: RepLayout
     pub layout_structure: RepLayout
-    pub layout_supply_crate: RepLayout
     pub pc_net_cache: ClassNetCache
     pub ps_net_cache: ClassNetCache
     pub char_net_cache: ClassNetCache
@@ -444,7 +440,6 @@ pub fn ArkServer.new(
         layout_inv: build_inventory_component_layout(),
         layout_move: build_character_movement_layout(),
         layout_structure: build_structure_rep_layout(),
-        layout_supply_crate: build_supply_crate_rep_layout(),
         pc_net_cache: move pc_net_cache,
         ps_net_cache: move ps_net_cache,
         char_net_cache: move char_net_cache,
@@ -632,7 +627,6 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         structure_guids: Vec.new<NetworkGuid>(),
         crate_channels: Vec.new<ActorChannel>(),
         crate_indices: Vec.new<u64>(),
-        crate_guids: Vec.new<NetworkGuid>(),
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
         viewing_container: NetworkGuid.invalid(),
@@ -768,7 +762,6 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         structure_guids: Vec.new<NetworkGuid>(),
         crate_channels: Vec.new<ActorChannel>(),
         crate_indices: Vec.new<u64>(),
-        crate_guids: Vec.new<NetworkGuid>(),
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
         viewing_container: NetworkGuid.invalid(),

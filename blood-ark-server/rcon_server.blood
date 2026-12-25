@@ -433,13 +433,30 @@ priv fn format_time_of_day(secs_f: f32) -> str {
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame server settings, UShooterCheatManager::ForceUpdateDynamicConfig
 pub fn ArkServer.use_dynamic_config(mut srv: ArkServer, path: str) -> u64 needs { std.sys.Fs } {
     srv.dynamic_config_path = path.clone()
+    srv.use_settings_file(path)
+}
+
+/// Applies one settings file; a file that is not there changes nothing.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame server settings
+fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std.sys.Fs } {
     let text: Option<str> = try {
-        .Some(std.sys.Fs.read_text(srv.dynamic_config_path)?)
+        .Some(std.sys.Fs.read_text(path)?)
     } catch {
         std.sys.IoError { .. } => .None
         std.Malformed { .. } => .None
     }
     match text { .Some(t) => apply_dynamic_config_ini(mut srv, t), .None => 0u64 }
+}
+
+/// Applies the owner's `GameUserSettings.ini` and `Game.ini` from where ARK keeps them under its
+/// save folder. Returns how many settings took effect.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame server settings, FPaths::GeneratedConfigDir (Saved/Config/<platform>Server)
+pub fn ArkServer.use_saved_settings(mut srv: ArkServer, save_dir: str) -> u64 needs { std.sys.Fs } {
+    let applied = 0u64
+    for platform in ["LinuxServer", "WindowsServer"] {
+        for file in ["GameUserSettings.ini", "Game.ini"] { applied += srv.use_settings_file("$save_dir/Config/$platform/$file") }
+    }
+    applied
 }
 
 /// Stock `GFI` takes any part of a class name, so `gfi StoneWall` is the stone wall and not stone;
@@ -506,6 +523,9 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
             applied += 1u64
         } else if key == "playerdamagemultiplier" {
             srv.multipliers.player_damage_mult = fv
+            applied += 1u64
+        } else if key == "globalspoilingtimemultiplier" {
+            srv.spoil_book.server = fv
             applied += 1u64
         } else if key == "difficultyoffset" {
             offset = fv

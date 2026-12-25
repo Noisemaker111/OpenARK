@@ -30,7 +30,9 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.character_shapes = load_character_collision_shapes(roots)
     srv.melee_traces = load_melee_trace_specs(roots)
     srv.recipes = load_recipe_book(roots)
+    let spoil_setting = srv.spoil_book.server
     srv.spoil_book = load_spoil_book(roots)
+    srv.spoil_book.server = spoil_setting
     srv.recipes.link_subclasses(srv.spoil_book)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
     srv.pawn_cdo_colors = load_pawn_cdo_colors(roots)

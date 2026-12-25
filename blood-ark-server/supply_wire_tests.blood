@@ -17,6 +17,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     assert srv.drops.rules[ri].min_level == 3i32 && srv.drops.rules[ri].sets_without_replacement
     assert std.f32.abs(srv.drops.rules[ri].lifetime_secs - 605.0f32) < 0.01f32
     assert std.f32.abs(srv.drops.rules[ri].descent_secs - 142.857f32) < 0.01f32
+    assert srv.drops.rules[ri].always_relevant && srv.drops.rules[ri].wear.health(199.0f32) == 100.0f32 && std.f32.abs(srv.drops.rules[ri].wear.health(246.0f32) - 80.0f32) < 0.01f32
 
     // Nothing before the first volume's cooked delay; crates appear once the timers run.
     assert srv.world_events.crates.is_empty()
@@ -56,11 +57,13 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
 
     // A cave crate needs no descent, never wears out, and goes once emptied.
     let cave = "/Game/PrimalEarth/Structures/SupplyCrate_Cave_QualityTier1"
-    srv.load_crate_rules(cave)
-    let _ = srv.spawn_cooked_crate(cave, 0.0f32, 0.0f32, 0.0f32, -1i32)
+    srv.load_crate_rules(cave.clone())
+    let _ = srv.spawn_cooked_crate(cave.clone(), 0.0f32, 0.0f32, 0.0f32, -1i32)
     let c = srv.world_events.crates.len() - 1u64
     assert srv.world_events.crates[c].state == SUPPLY_STATE_LANDED && srv.world_events.crates[c].lifetime_secs == 0.0f32
     assert srv.world_events.crates[c].min_level == 10i32
+    let .Some(cr) = srv.crate_rules(cave) else { assert false; return }
+    assert !srv.drops.rules[cr].always_relevant && srv.drops.rules[cr].wear.losses(9999.0f32) == 0u32
     srv.world_events.crates[c].inventory.items.clear()
     assert srv.world_events.check_crate_empty_cleanup(c)
 
@@ -126,5 +129,86 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     let .Some(at) = inv.find_by_id(made[0].result.crafted_id) else { assert false; return }
     assert inv.items[at].roll == roll && !inv.items[at].is_blueprint && inv.items[at].durability > item_max_durability(ITEM_STONE_PICK)
     assert inv.count_kind(cost[2].0) == 0u32
+    }
+}
+
+test "over UDP a stock client far away is given a falling crate, told it landed and told each loss of health; the owner's Game.ini slows spoiling" {
+    provide { std.sys.Host } {
+        let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+        let local = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let srv = ArkServer.new("Crate wire", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.dino_registry.roots = find_ark_content_roots("")
+
+        let tmp = std.r#test.TempDir.with_prefix("blood_ark_settings_")?
+        defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+        std.sys.Fs.make_dir_all("${tmp.path()}/Config/LinuxServer")?
+        std.sys.write_text("${tmp.path()}/Config/LinuxServer/Game.ini", "[/script/shootergame.shootergamemode]\nGlobalSpoilingTimeMultiplier=2.5\n")?
+        assert srv.use_saved_settings(tmp.path()) == 1u64 && srv.spoil_book.server == 2.5f32
+
+        let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, std.sys.SocketAddr.V4 { ip: lo, port }, "Watcher", "76561198000000782", false)?
+        let level3 = "/Game/PrimalEarth/Structures/SupplyCrate_Level03"
+        srv.load_crate_rules(level3.clone())
+        let _ = srv.spawn_cooked_crate(level3.clone(), 200_000.0f32, -90_000.0f32, 30.0f32, -1i32)
+        let ci = srv.world_events.crates.len() - 1u64
+        let guid = srv.world_events.crates[ci].actor_guid
+        let layout = build_crate_layout(true)
+        let vals = layout.default_values()
+        let pc_layout = build_player_controller_layout()
+        let pc_vals = pc_layout.default_values()
+        let pc_nc = build_player_controller_net_cache()
+        let sub_nc = build_inventory_component_net_cache()
+        let channel = 0u32
+        let landed = false
+        let told = Vec.new<f32>()
+        let rx = std.bytes.Bytes.with_capacity(4096u64)
+        // In the air, on the ground, one loss, two losses.
+        for (step, dt) in [(0u64, 1.0f32), (1u64, 142.0f32), (2u64, 57.5f32), (3u64, 45.0f32)] {
+            srv.step_supply_drops(dt)
+            srv.replicate_tick_ms(gfd, 9000u64 + step * 40u64)
+            loop () {
+                rx.clear()
+                let packet: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+                if packet.is_none() { break }
+                let decoded: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+                let .Some(pkt) = decoded else { continue }
+                for i in 0..pkt.delivered_bunches.len() {
+                    let bunch = pkt.delivered_bunches[i].dup()
+                    if bunch.ch_type != CH_TYPE_ACTOR { continue }
+                    if channel == 0u32 && srv.peers[0].crate_channels.len() == 1u64 { channel = srv.peers[0].crate_channels[0].ch_index }
+                    let ours = bunch.ch_index == channel
+                    if !ours && bunch.ch_index != CH_IDX_PLAYER_CONTROLLER { continue }
+                    let msg = if ours {
+                        process_actor_bunch(bunch, guid, false, layout, build_crate_net_cache(true), sub_nc, mut vals, mut pm, mut cache)?
+                    } else {
+                        process_actor_bunch(bunch, pc, false, pc_layout, pc_nc, sub_nc, mut pc_vals, mut pm, mut cache)?
+                    }
+                    for j in 0..msg.blocks.len() {
+                        let .Rpc { rpc, .. } = msg.blocks[j] else { continue }
+                        if ours && rpc.function_name == "NetSetContainerActive" { landed = rpc.args[0] == (.Bool { v: true }) }
+                        if rpc.function_name == "ClientProcessNetExecCommandUnreliable" && rpc.args[0] == (.Object { v: guid }) && rpc.args[2] is .Struct { fields } && fields[2] is .Float { v } { told.push(v) }
+                    }
+                }
+            }
+            if step == 0u64 {
+                assert channel != 0u32 && !landed
+                assert layout.get_by_name(vals, "MaxHealth") == .Some(.Float { v: 100.0f32 }) && layout.get_by_name(vals, "bFinishedSpawn") == .Some(.Bool { v: false })
+                assert layout.get_by_name(vals, "InitialLoc") == .Some(.Vector { v: Vec3.new(200_000.0f32, -90_000.0f32, 30.0f32) })
+            }
+        }
+        assert landed && layout.get_by_name(vals, "bFinishedSpawn") == .Some(.Bool { v: true })
+        assert told.len() == 2u64 && std.f32.abs(told[0] - 90.0f32) < 0.01f32 && std.f32.abs(told[1] - 80.0f32) < 0.01f32
+        // The property stays at what the crate opened with, as stock leaves it.
+        assert layout.get_by_name(vals, "ReplicatedHealth") == .Some(.Float { v: 100.0f32 })
     }
 }

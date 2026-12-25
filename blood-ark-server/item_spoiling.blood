@@ -26,6 +26,8 @@ pub struct SpoilRule {
 @derive(Eq, Show)
 pub struct SpoilBook {
     pub rules: Vec<SpoilRule>
+    /// The server's `GlobalSpoilingTimeMultiplier`, on every item everywhere.
+    pub server: f32
 }
 
 /// One `FItemMultiplier` of `ItemSpoilingTimeMultipliers`.
@@ -52,7 +54,7 @@ pub fn SpoilProfile.none() -> SpoilProfile {
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 pub fn SpoilBook.empty() -> SpoilBook {
-    SpoilBook { rules: Vec.new<SpoilRule>() }
+    SpoilBook { rules: Vec.new<SpoilRule>(), server: 1.0f32 }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::CanSpoil (0x0081aa90), cooked SpoilingTime / SpoilingItem
@@ -107,7 +109,7 @@ pub fn ActorInventory.refresh_spoiling(
             continue
         }
         let into = book.rules[kind.to_u64()].into
-        let full = (book.rules[kind.to_u64()].seconds * book.multiplier(kind, profile, active)).to_f64()
+        let full = (book.rules[kind.to_u64()].seconds * book.server * book.multiplier(kind, profile, active)).to_f64()
         if full <= 0.0 {
             i += 1u64
             continue

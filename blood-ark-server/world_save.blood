@@ -810,13 +810,13 @@ pub fn hydrate_world_events_from_save(
             if package.is_empty() { continue }
             let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
             let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$cid")
-            let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
+            let ig = guid_cache.get_or_assign_static(ag, crate_inventory_component(package), .None)
             let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32)
             inv.inv_guid = ig
             items_loaded += lit
             ev.crates.push(SupplyCrate {
                 crate_id: cid,
-                class_guid: guid_cache.register_static_path(crate_class_path(package.clone()), Guid.zero()),
+                archetype: crate_archetype(mut guid_cache, package),
                 package,
                 state,
                 min_level: (ws_read_i64(save, obj, "MinLevelToAccess", 0i32) ?? 0i64).to_i32(),

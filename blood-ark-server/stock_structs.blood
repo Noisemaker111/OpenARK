@@ -30,6 +30,8 @@ pub enum StockStructKind {
     ItemNetId
     GuidStruct
     NetExecParams
+    /// `FNetExecParams`, which native code sends; `NetExecParams` is Blueprint's `FBPNetExecParams`.
+    NetExecParamsNative
     ChatMessage
     TribeGovernment
     ItemNetInfo
@@ -189,6 +191,12 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Int32)
             f.push(.Int32)
             f.push(.Int32)
+        }
+        .NetExecParamsNative => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Float)
+            f.push(.Object)
         }
         .NetExecParams => {
             f.push(.Int32)

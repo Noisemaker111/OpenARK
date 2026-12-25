@@ -1,5 +1,5 @@
-/// The item classes the wire names: each catalog item's static NetGUID, and the one cooked class
-/// default that changes what `FItemNetInfo` carries for it.
+/// The item classes the wire names: each catalog item's static NetGUID, and the cooked class
+/// defaults that change what `FItemNetInfo` carries for it.
 namespace blood_ark_server
 
 /// Static NetGUID registry for all stock survival item archetypes.
@@ -9,6 +9,8 @@ pub struct SurvivalItemGuidRegistry {
     /// class sets it. A stock client reads nothing more and nothing less, and drops the connection
     /// when the two disagree.
     pub cooked_stats: Map<u16, bool>
+    /// Whether the class tells clients when an item was made: `bUsesCreationTime`, or it spoils.
+    pub cooked_dated: Map<u16, bool>
 }
 
 /// Every catalog item class as a static object ref, the way the stock package map writes one.
@@ -22,7 +24,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
             m.insert(k, g)
         }
     }
-    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>() }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>() }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -30,11 +32,12 @@ pub fn SurvivalItemGuidRegistry.guid_for(reg: SurvivalItemGuidRegistry, kind: u1
     reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
 }
 
-/// Reads every catalog item's cooked `bUseItemStats` (unset anywhere in its chain is the native
-/// false). Returns how many classes could not be read.
+/// Reads every catalog item's cooked `bUseItemStats` and whether it is dated (unset anywhere in its
+/// chain is the native false). Returns how many classes could not be read.
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) UPrimalItem::bUseItemStats
 pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegistry, roots: ArkMapRoots) -> u64 needs { std.sys.Fs } {
     reg.cooked_stats = Map.new<u16, bool>()
+    reg.cooked_dated = Map.new<u16, bool>()
     let unread = 0u64
     for k in 1u16..=MAX_ITEM_KIND {
         let path = item_spec(k).blueprint_path
@@ -44,9 +47,24 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
             unread += 1u64
             continue
         }
+        reg.cooked_dated.insert(k, read_cooked_item_dated(roots, package.clone()))
         reg.cooked_stats.insert(k, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
     }
     unread
+}
+
+/// Whether items of the class in `package` carry the time they were made.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo (0x007a6c00) bUsesCreationTime, SpoilingTime
+pub fn read_cooked_item_dated(roots: ArkMapRoots, package: str) -> bool needs { std.sys.Fs } {
+    if read_cooked_class_bool(roots, package.clone(), "bUsesCreationTime") ?? false { return true }
+    (read_cooked_class_f32(roots, package, "SpoilingTime") ?? 0.0f32) > 0.0f32
+}
+
+/// Whether `kind`'s `FItemNetInfo` carries its creation time. Without its cooked class (reported by
+/// `cooked-item-stats`) only an item already on a spoil clock does.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo (0x007a6c00)
+pub fn SurvivalItemGuidRegistry.sends_creation_time(reg: SurvivalItemGuidRegistry, kind: u16, spoils: bool) -> bool {
+    reg.cooked_dated.lookup(kind) ?? spoils
 }
 
 /// Whether `kind`'s `FItemNetInfo` carries stat values. Without its cooked class (no content, or

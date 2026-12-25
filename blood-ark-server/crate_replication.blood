@@ -1,0 +1,241 @@
+/// What a stock client is sent about supply crates: the actor, that it landed, and its wear.
+///
+/// Missing: the spawn-in matinee actor a client plays the fall with. A client that joins during a
+/// fall sees the crate hang where it was and drop to the ground when it lands.
+namespace blood_ark_server
+
+/// One crate class's wear: seconds to the first loss, seconds between losses, the share of
+/// `MaxHealth` each takes.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::StartLosingHealth (0x009dc460), LoseHealth (0x009dc2f0)
+@derive(Copy, Eq, Show)
+pub struct CrateWear {
+    pub first: f32
+    pub every: f32
+    pub share: f32
+    pub max_health: f32
+}
+
+/// How many times a crate `age` seconds old has lost health: once when the wait ends, then on a loop.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::BeginPlay (0x009dbf00) InitialTimeToLoseHealth timer, StartLosingHealth (0x009dc460)
+pub fn CrateWear.losses(wear: CrateWear, age: f32) -> u32 {
+    if wear.first <= 0.0f32 || wear.every <= 0.0f32 || wear.share <= 0.0f32 || age < wear.first { return 0u32 }
+    1u32 + std.f32.floor((age - wear.first) / wear.every).to_u32()
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::LoseHealth (0x009dc2f0) Health -= IntervalPercentHealthToLose * GetMaxHealth()
+pub fn CrateWear.health(wear: CrateWear, age: f32) -> f32 {
+    std.f32.max(wear.max_health * (1.0f32 - wear.share * wear.losses(age).to_f32()), 0.0f32)
+}
+
+/// A crate that falls is a `SupplyCrateBaseBP`, whose three variables follow the 78 native handles;
+/// one that appears in place is a `SupplyCrateBaseBP_Instantaneous`, which adds none.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::GetLifetimeReplicatedProps (0x009de590), cooked SupplyCrateBaseBP InitialLoc, InitialRot, bFinishedSpawn
+pub fn build_crate_layout(falls: bool) -> RepLayout {
+    let l = build_stock_structure_layout(true)
+    l.add(78u16, "bAppliedBuff", .Bool, .InitialOnly)
+    if falls {
+        l.add(79u16, "InitialLoc", .Vector, .None)
+        l.add(80u16, "InitialRot", .RotatorShort, .None)
+        l.add(81u16, "bFinishedSpawn", .Bool, .None)
+    }
+    l
+}
+
+/// The crate's one multicast. `falls` picks the class, whose field count sizes the index.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalStructureItemContainer NetSetContainerActive 93
+fn build_crate_net_cache(falls: bool) -> ClassNetCache {
+    let c = ClassNetCache.new("PrimalStructureItemContainer_SupplyCrate", 101u32, if falls { 105u32 } else { 102u32 })
+    let p = Vec.with_capacity<RpcParamDef>(3u64)
+    p.push(RpcParamDef { name: "bActive", ty: .Bool })
+    p.push(RpcParamDef { name: "FuelItemClass", ty: .Object })
+    p.push(RpcParamDef { name: "FuelColorIndex", ty: .Int16 })
+    c.add_rpc(93u32, "NetSetContainerActive", 0x00024CC0u32, move p)
+    c
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PlayerController ClientProcessNetExecCommandUnreliable 59
+pub fn add_net_exec_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(3u64)
+    p.push(RpcParamDef { name: "forActor", ty: .Object })
+    p.push(RpcParamDef { name: "CommandName", ty: .Name })
+    p.push(RpcParamDef { name: "ExecParams", ty: .Struct { kind: .NetExecParamsNative } })
+    c.add_rpc(59u32, "ClientProcessNetExecCommandUnreliable", 0x01020C40u32, move p)
+}
+
+/// The inventory component a client's own copy of the crate builds (`SCS_Node.VariableName`).
+/// @derived cooked SupplyCrateBaseBP and SupplyCrate_Cave_QualityTier1 PrimalInventoryBP_SupplyCrate_C1, ArtifactCrate_Instantaneous_Alt PrimalInventoryBP_ArtifactCrate_C1
+pub fn crate_inventory_component(package: str) -> str {
+    if package.contains("/ArtifactCrates/") { "PrimalInventoryBP_ArtifactCrate_C1" } else { "PrimalInventoryBP_SupplyCrate_C1" }
+}
+
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) the class default object
+pub fn crate_archetype(mut cache: NetGuidCache, package: str) -> NetworkGuid {
+    let (_, _, cdo) = cache.register_class_and_archetype(package, class_name_of(package), Guid.zero())
+    cdo
+}
+
+/// Whether peer `pi` should have crate `i`: overland crates are always relevant, crates that appear
+/// in place cook `bAlwaysRelevant` off and go by distance.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsNetRelevantFor (0x0095a250)
+priv fn ArkServer.crate_relevant(srv: ArkServer, pi: u64, i: u64) -> bool {
+    if srv.world_events.crates[i].state == SUPPLY_STATE_EXPIRED { return false }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    let .Some(ri) = srv.crate_rules(srv.world_events.crates[i].package) else { return false }
+    if srv.drops.rules[ri].always_relevant { return true }
+    srv.in_net_range(ai, srv.world_events.crates[i].x, srv.world_events.crates[i].y, srv.world_events.crates[i].ground_z, srv.drops.rules[ri].cull_squared)
+}
+
+/// The slot in which peer `pi` has crate `id` open.
+/// @derived ShooterGameServer.pdb APlayerController::NetConnectionHasActiveActor (0x026355e0)
+priv fn ArkServer.crate_slot(srv: ArkServer, pi: u64, id: u64) -> Option<u64> {
+    for k in 0..srv.peers[pi].crate_indices.len() {
+        if srv.peers[pi].crate_indices[k] == id { return .Some(k) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0), APrimalStructureItemContainer::GetLifetimeReplicatedProps (0x009b3e20)
+priv fn ArkServer.new_crate_values(srv: ArkServer, layout: RepLayout, i: u64) -> Vec<RepPropValue> {
+    let c = srv.world_events.crates[i]
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    if srv.crate_rules(c.package) is .Some(ri) {
+        let _ = layout.set_by_name(mut vals, "ReplicatedHealth", .Float { v: srv.drops.rules[ri].wear.health(c.age) })
+        let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: srv.drops.rules[ri].wear.max_health })
+    }
+    let _ = layout.set_by_name(mut vals, "LastInAllyRangeTime", .Double { v: srv.world_time_secs() - c.age.to_f64() })
+    let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: c.crate_id })
+    let _ = layout.set_by_name(mut vals, "InitialLoc", .Vector { v: Vec3.new(c.x, c.y, c.ground_z) })
+    vals
+}
+
+/// Opens, updates and closes the crate channels of one peer. A crate's health goes only with its
+/// first bunch; after that `step_crate_wear` tells it.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+pub fn ArkServer.replicate_crates(mut srv: ArkServer, pi: u64) {
+    let changed = srv.peers[pi].last_events_rev != srv.world_events.rep_revision
+    for k in 0..srv.peers[pi].crate_indices.len() {
+        let id = srv.peers[pi].crate_indices[k]
+        if id == 0u64 { continue }
+        let kept = for i in 0..srv.world_events.crates.len() {
+            if srv.world_events.crates[i].crate_id.to_u64() == id { break srv.crate_relevant(pi, i) }
+        } else { false }
+        if kept { continue }
+        let bunch = srv.peers[pi].crate_channels[k].build_close_bunch(false)
+        let ch = bunch.ch_index
+        let _ = srv.queue_peer_bunch(pi, move bunch, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        srv.peers[pi].crate_indices[k] = 0u64
+    }
+    for i in 0..srv.world_events.crates.len() {
+        let id = srv.world_events.crates[i].crate_id.to_u64()
+        let slot = srv.crate_slot(pi, id)
+        if slot.is_some() && !changed { continue }
+        if slot.is_none() && !srv.crate_relevant(pi, i) { continue }
+        srv.send_crate(pi, i, slot)
+    }
+    srv.peers[pi].last_events_rev = srv.world_events.rep_revision
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
+priv fn ArkServer.send_crate(mut srv: ArkServer, pi: u64, i: u64, slot: Option<u64>) {
+    let guid = srv.world_events.crates[i].actor_guid
+    let landed = srv.world_events.crates[i].state == SUPPLY_STATE_LANDED
+    let falls = srv.world_events.crates[i].descent_secs > 0.0f32
+    let at = Vec3.new(srv.world_events.crates[i].x, srv.world_events.crates[i].y, srv.world_events.crates[i].z)
+    let still = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let layout = build_crate_layout(falls)
+    let vals = match slot {
+        .Some(k) => srv.peers[pi].crate_channels[k].rep_state.values.clone(),
+        .None => srv.new_crate_values(layout, i),
+    }
+    if slot.is_some() && landed && falls && layout.get_by_name(vals, "bFinishedSpawn") == .Some(.Bool { v: false }) {
+        // The client was given the crate in the air and has no matinee to bring it down.
+        let down = RepMovement.zero()
+        down.location = at
+        let _ = layout.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move down })
+        srv.not_1to1("supply-crate-fall", "a client is not sent the spawn-in matinee: a falling crate drops when it lands")
+    }
+    let _ = layout.set_by_name(mut vals, "bFinishedSpawn", .Bool { v: landed })
+    let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: landed })
+    let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: srv.world_events.crates[i].inventory.items.len().to_i32() })
+    let k = match slot {
+        .Some(k) => k,
+        .None => {
+            let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
+            let id = srv.world_events.crates[i].crate_id.to_u64()
+            match srv.crate_slot(pi, 0u64) {
+                .Some(free) => {
+                    let _ = try srv.peers[pi].crate_channels.replace(free, move ch)
+                    srv.peers[pi].crate_indices[free] = id
+                    free
+                }
+                .None => {
+                    srv.peers[pi].crate_channels.push(move ch)
+                    srv.peers[pi].crate_indices.push(id)
+                    srv.peers[pi].crate_indices.len() - 1u64
+                }
+            }
+        }
+    }
+    let spawn = ActorSpawnHeader.dynamic(guid, srv.world_events.crates[i].archetype, at, still)
+    let flags = ReplicationFlags { net_initial: slot.is_none(), net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        srv.peers[pi].crate_channels[k].replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { detail } => {
+        srv.log_net("[net-crate] pi=$pi crate not sent: $detail")
+        .None
+    } }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) && slot.is_none() { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+}
+
+/// Tells every client that has a crate what the next `dt` seconds do to it: it lands, or it loses
+/// health. Runs before the crates age.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::UpdatedHealth (0x00a75fd0) ReplicatedHealth, AActor::SendExecCommand (0x02474e80), APrimalStructureItemContainer_SupplyCrate::SetContainerActive (0x009defb0)
+pub fn ArkServer.step_crate_wear(mut srv: ArkServer, dt: f32) {
+    for i in 0..srv.world_events.crates.len() {
+        if srv.world_events.crates[i].state == SUPPLY_STATE_EXPIRED { continue }
+        let age = srv.world_events.crates[i].age
+        let lands = srv.world_events.crates[i].state == SUPPLY_STATE_DESCENDING && age + dt >= srv.world_events.crates[i].descent_secs
+        let .Some(ri) = srv.crate_rules(srv.world_events.crates[i].package) else { continue }
+        let wear = srv.drops.rules[ri].wear
+        let worn = wear.losses(age + dt) > wear.losses(age)
+        if !lands && !worn { continue }
+        let id = srv.world_events.crates[i].crate_id.to_u64()
+        for q in 0..srv.peers.len() {
+            let .Some(k) = srv.crate_slot(q, id) else { continue }
+            if lands { srv.tell_crate_landed(q, k, i) }
+            if !worn { continue }
+            let said = Vec.with_capacity<RepPropValue>(4u64)
+            said.push(.Int32 { v: 0i32 })
+            said.push(.Int32 { v: 0i32 })
+            said.push(.Float { v: wear.health(age + dt) })
+            said.push(.Object { v: NetworkGuid.invalid() })
+            let args = Vec.with_capacity<RepPropValue>(3u64)
+            args.push(.Object { v: srv.world_events.crates[i].actor_guid })
+            args.push(.Name { v: .Dynamic { text: "ReplicatedHealth", number: 0i32 } })
+            args.push(.Struct { fields: move said })
+            let _ = srv.send_pc_rpc(q, "ClientProcessNetExecCommandUnreliable", args)
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::SetContainerActive (0x009defb0) NetSetContainerActive
+priv fn ArkServer.tell_crate_landed(mut srv: ArkServer, q: u64, k: u64, i: u64) {
+    let guid = srv.world_events.crates[i].actor_guid
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Bool { v: true })
+    args.push(.Object { v: NetworkGuid.invalid() })
+    args.push(.Int16 { v: 0i16 })
+    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_actor_rpc_bunch(
+            srv.peers[q].crate_channels[k].ch_index, guid, build_crate_net_cache(true), guid, NetworkGuid.invalid(), false,
+            "NetSetContainerActive", args, mut srv.peers[q].package_map, srv.guid_cache,
+        )?)
+    } catch { NetError { .. } => .None }
+    if built is .Some((b, ex)) { let _ = srv.queue_peer_bunch(q, move b, ex) }
+}

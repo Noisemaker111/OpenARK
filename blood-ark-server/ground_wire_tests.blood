@@ -88,6 +88,8 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
         // no stats; sending them anyway made ShooterGame.exe drop the connection.
         assert srv.item_guids.load_cooked_stats(roots.clone()) == 0u64
         assert srv.item_guids.sends_stats(ITEM_STONE_PICK) && !srv.item_guids.sends_stats(dung)
+        // Stock dates an item only when its class spoils or asks for it.
+        assert srv.item_guids.sends_creation_time(ITEM_RAW_MEAT, false) && !srv.item_guids.sends_creation_time(ITEM_STONE_PICK, true)
         let loose = ActorInventory.new(wild, NetworkGuid.invalid(), 0.0f32)
         let _ = loose.add_item(dung, 1u32, -1i32)
         let info = loose.to_stock_item_net_info_prop_for(0u64, srv.item_guids, "")

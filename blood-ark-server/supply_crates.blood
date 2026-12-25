@@ -94,6 +94,8 @@ pub struct CrateRules {
     pub sets_power: f32
     pub sets_without_replacement: bool
     pub cull_squared: f32
+    pub always_relevant: bool
+    pub wear: CrateWear
     pub sets: Vec<LootSet>
     pub min_quality_mult: f32
     pub max_quality_mult: f32
@@ -116,7 +118,7 @@ pub fn SupplyDrops.off() -> SupplyDrops {
 pub struct SupplyCrate {
     pub crate_id: u32
     pub package: str
-    pub class_guid: NetworkGuid
+    pub archetype: NetworkGuid
     pub state: u8
     pub min_level: i32
     pub max_level: i32
@@ -305,6 +307,9 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f3
         sets_power: chain_f32(chain, "NumItemSetsPower", 0i32, 1.0f32),
         sets_without_replacement: chain_bool(chain, "bSetsRandomWithoutReplacement", false),
         cull_squared: chain_f32(chain, "NetCullDistanceSquared", 0i32, 225_000_000.0f32),
+        // The native class is always relevant; crates that appear in place cook it off.
+        always_relevant: chain_bool(chain, "bAlwaysRelevant", true),
+        wear: CrateWear { first, every, share, max_health: chain_f32(chain, "MaxHealth", 0i32, 100.0f32) },
         sets,
         min_quality_mult: crate_quality_mult(chain_f32(chain, "MinQualityMultiplier", 0i32, 1.0f32), above_one),
         max_quality_mult: crate_quality_mult(chain_f32(chain, "MaxQualityMultiplier", 0i32, 1.0f32), above_one),
@@ -486,8 +491,8 @@ pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f3
     let id = srv.world_events.next_crate_id
     srv.world_events.next_crate_id += 1u32
     let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$id")
-    let inv_guid = srv.guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
-    let class_guid = srv.guid_cache.register_static_path(crate_class_path(package.clone()), Guid.zero())
+    let inv_guid = srv.guid_cache.get_or_assign_static(actor_guid, crate_inventory_component(package), .None)
+    let archetype = crate_archetype(mut srv.guid_cache, package)
     let inv = ActorInventory.new(300_000u64 + id.to_u64(), inv_guid, 10_000.0f32)
     srv.roll_crate_loot(ri, mut inv)
     let descent_secs = srv.drops.rules[ri].descent_secs
@@ -495,7 +500,7 @@ pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f3
     srv.world_events.crates.push(SupplyCrate {
         crate_id: id,
         package,
-        class_guid,
+        archetype,
         state: if descent_secs > 0.0f32 { SUPPLY_STATE_DESCENDING } else { SUPPLY_STATE_LANDED },
         min_level: srv.drops.rules[ri].min_level,
         max_level: srv.drops.rules[ri].max_level,
@@ -581,10 +586,10 @@ pub fn WorldEventsState.step_supply_crates(mut ev: WorldEventsState, curve: Vec<
             if ev.crates[i].age >= ev.crates[i].descent_secs {
                 ev.crates[i].z = ev.crates[i].ground_z
                 ev.crates[i].state = SUPPLY_STATE_LANDED
+                ev.rep_revision += 1u64
             } else {
                 ev.crates[i].z = ev.crates[i].ground_z + descent_height(curve, ev.crates[i].age)
             }
-            ev.rep_revision += 1u64
         }
         if ev.crates[i].inventory.items.is_empty() || (ev.crates[i].lifetime_secs > 0.0f32 && ev.crates[i].age >= ev.crates[i].lifetime_secs) {
             ev.expire_crate(i)
@@ -703,6 +708,7 @@ priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) {
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::RemoveCrate, CheckCrateSpawn
 pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) {
     srv.drops.clock += dt.to_f64()
+    srv.step_crate_wear(dt)
     srv.world_events.step_supply_crates(srv.drops.descent, dt)
     if srv.drops.volumes.is_empty() { return }
     let live = Vec.with_capacity<u64>(srv.drops.volumes.len())
@@ -808,111 +814,6 @@ priv fn actor_location(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64)
     let .Some(root) = cooked_export_props(pkg, raw, (index - 1i32).to_u64()) else { return .None }
     let .Some(v) = prop_named(pkg, root, "RelativeLocation") else { return .None }
     cooked_vec3(v)
-}
-
-/// @derived blood-ark-server crate replication layout (not a stock FRepLayout)
-pub fn build_supply_crate_rep_layout() -> RepLayout {
-    let l = RepLayout.new("SupplyCrate")
-    l.add(1u16, "bHidden", .Bool, .None)
-    l.add(2u16, "CrateID", .UInt32, .None)
-    l.add(4u16, "CrateState", .Byte, .None)
-    l.add(5u16, "MinLevelToAccess", .Int32, .None)
-    l.add(6u16, "Location", .Vector, .None)
-    l.add(7u16, "ItemCount", .UInt32, .None)
-    l
-}
-
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
-pub fn build_supply_crate_rep_values(layout: RepLayout, c: SupplyCrate) -> Vec<RepPropValue> {
-    let vals = layout.default_values()
-    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: c.state == SUPPLY_STATE_EXPIRED })
-    let _ = layout.set_by_name(mut vals, "CrateID", .UInt32 { v: c.crate_id })
-    let _ = layout.set_by_name(mut vals, "CrateState", .Byte { v: c.state })
-    let _ = layout.set_by_name(mut vals, "MinLevelToAccess", .Int32 { v: c.min_level })
-    let _ = layout.set_by_name(mut vals, "Location", .Vector { v: Vec3.new(c.x, c.y, c.z) })
-    let _ = layout.set_by_name(mut vals, "ItemCount", .UInt32 { v: c.inventory.items.len().to_u32() })
-    vals
-}
-
-/// The crate a peer's slot should keep showing: still there and within its cull distance.
-/// @derived ShooterGameServer.pdb AActor::IsNetRelevantFor NetCullDistanceSquared
-priv fn ArkServer.crate_relevant(srv: ArkServer, pi: u64, id: u64) -> Option<u64> {
-    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
-    for i in 0..srv.world_events.crates.len() {
-        if srv.world_events.crates[i].crate_id.to_u64() != id || srv.world_events.crates[i].state == SUPPLY_STATE_EXPIRED { continue }
-        let cull = 225_000_000.0f32
-        for r in 0..srv.drops.rules.len() {
-            if srv.drops.rules[r].package == srv.world_events.crates[i].package { cull = srv.drops.rules[r].cull_squared }
-        }
-        let dx = srv.world_events.crates[i].x - srv.actors.px[ai]
-        let dy = srv.world_events.crates[i].y - srv.actors.py[ai]
-        let dz = srv.world_events.crates[i].ground_z - srv.actors.pz[ai]
-        return if dx * dx + dy * dy + dz * dz <= cull { .Some(i) } else { .None }
-    }
-    .None
-}
-
-/// Opens, updates and closes the crate channels of one peer.
-/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors relevancy open and close
-pub fn ArkServer.replicate_crates(mut srv: ArkServer, pi: u64, sim_flags: ReplicationFlags) {
-    let changed = srv.peers[pi].last_events_rev != srv.world_events.rep_revision
-    for k in 0..srv.peers[pi].crate_indices.len() {
-        let id = srv.peers[pi].crate_indices[k]
-        if id == 0u64 || srv.crate_relevant(pi, id).is_some() { continue }
-        let bunch = srv.peers[pi].crate_channels[k].build_close_bunch(false)
-        let _ = srv.queue_peer_bunch(pi, move bunch, Vec.new<NetworkGuid>())
-        srv.peers[pi].crate_indices[k] = 0u64
-    }
-    for i in 0..srv.world_events.crates.len() {
-        let id = srv.world_events.crates[i].crate_id.to_u64()
-        if srv.crate_relevant(pi, id).is_none() { continue }
-        let slot: Option<u64> = Option.None
-        let free: Option<u64> = Option.None
-        for k in 0..srv.peers[pi].crate_indices.len() {
-            if srv.peers[pi].crate_indices[k] == id { slot = .Some(k) }
-            if srv.peers[pi].crate_indices[k] == 0u64 && free.is_none() { free = .Some(k) }
-        }
-        let fresh = slot.is_none()
-        if !fresh && !changed { continue }
-        let guid = srv.world_events.crates[i].actor_guid
-        let k = match slot {
-            .Some(k) => k,
-            .None => {
-                let at = free ?? srv.peers[pi].crate_indices.len()
-                if at >= MAX_REPLICATED_CRATES_PER_PEER { continue }
-                let channel = ActorChannel.new(CH_IDX_FIRST_SUPPLY_CRATE + at.to_u32(), guid, srv.layout_supply_crate)
-                if at == srv.peers[pi].crate_indices.len() {
-                    srv.peers[pi].crate_channels.push(move channel)
-                    srv.peers[pi].crate_indices.push(id)
-                    srv.peers[pi].crate_guids.push(guid)
-                } else {
-                    let _ = try srv.peers[pi].crate_channels.replace(at, move channel)
-                    srv.peers[pi].crate_indices[at] = id
-                    srv.peers[pi].crate_guids[at] = guid
-                }
-                at
-            }
-        }
-        let values = build_supply_crate_rep_values(srv.layout_supply_crate, srv.world_events.crates[i])
-        let header = ActorSpawnHeader.dynamic(
-            guid,
-            srv.world_events.crates[i].class_guid,
-            Vec3.new(srv.world_events.crates[i].x, srv.world_events.crates[i].y, srv.world_events.crates[i].z),
-            Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
-        )
-        let subobjects = Vec.with_capacity<NetworkGuid>(1u64)
-        subobjects.push(srv.world_events.crates[i].inv_guid)
-        if (try {
-            srv.peers[pi].crate_channels[k].replicate_properties(
-                header, subobjects, srv.layout_supply_crate, values, sim_flags,
-                mut srv.peers[pi].package_map, srv.guid_cache,
-            )?
-        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-            let was_open = b.open
-            if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
-        }
-    }
-    srv.peers[pi].last_events_rev = srv.world_events.rep_revision
 }
 
 /// Everything the map itself puts in the world: wild dinos and supply crates.

@@ -618,7 +618,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles, max_hism)
         write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} engrams=${srv.engrams.entries.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
-            srv.save_dir = save_dir.clone(); srv.load_admin_lists(save_dir.clone())
+            srv.save_dir = save_dir.clone(); srv.load_admin_lists(save_dir.clone()); write_line("SETTINGS: ${srv.use_saved_settings(save_dir)} applied from $save_dir/Config")
             let tribes_loaded = try { srv.tribes.load_tribes_from_dir(save_dir)? } catch { std.sys.IoError { .. } => 0u64 }
             if tribes_loaded > 0u64 {
                 write_line("TRIBES-LOAD ok: $tribes_loaded .arktribe file(s) from $save_dir")

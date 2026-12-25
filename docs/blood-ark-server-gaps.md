@@ -21,7 +21,11 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.
-   Missing: other maps, `GameUserSettings.ini`, spawner level multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
+   The world save folder's own `Config/LinuxServer/` (or `WindowsServer/`) `GameUserSettings.ini` and
+   `Game.ini` are read at start for difficulty and the XP, taming, harvest, dino damage, player damage and
+   spoiling (`GlobalSpoilingTimeMultiplier`) multipliers. Every other setting in them is still ignored:
+   stack size, day length, breeding, crops, food and water drain, per-level stats, engram overrides.
+   Missing: other maps, spawner level multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
    decomposed dinos' rows. All 113 classes in the Island's spawn tables load, the untameable ants,
    leeches and ammonites included; no stock client has seen those.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
@@ -140,10 +144,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    damage and durability. A looted blueprint crafts items of its own quality, needing no engram and
    costing more by its rating (`calcResourceQuantityRequired`); craft time does not scale with it.
    Missing: harvested and tamed-saddle items have no quality roll, weight and clip-size stats do nothing, and no stock
-   client has been shown a quality item. Also missing: the health a crate loses over time, which the real server sends everyone as
-   `ClientProcessNetExecCommandUnreliable` `ReplicatedHealth_0`; additional item sets, random points inside a volume, dinos guarding cave
-   crates, event crates, other maps, and a check that a stock client draws them (the crate
-   replication layout is this server's own).
+   client has been shown a quality item. Crates go out on the stock layout
+   (`crate_replication.blood`): overland ones to every player at any range, with where they will land, then the
+   landing (`NetSetContainerActive`) and each cooked loss of health (`ReplicatedHealth`: 10% at 200 s, then
+   every 45 s). Not scored yet: the replay server is too young for a crate to lose health. Missing: the
+   spawn-in matinee actor, so a stock client may see a falling crate only once it lands; additional item
+   sets, random points inside a volume, dinos guarding cave crates, event crates, other maps, and a check
+   that a stock client draws them.
 
 7. **Obelisks and boss arenas** (`boss_arena.blood`, `death_loot.blood`, TheIsland): the three obelisk
    terminals are the map's own, listing the nine tribute portals its world settings add. A portal
@@ -245,7 +252,8 @@ item count stock sends; a stack moved whole keeps its id, and one taken back ret
 (`remote_inventory.blood`). A mod's `Remap_Items` classes are what the client is told an item is, with that class's
 spoil time, stack size and weight (`mod_item_classes.blood`). A fired arrow sticks where it hit and goes to
 the nearest conscious survivor within its cooked radius, unless it broke (`stuck_arrows.blood`); in the one recorded
-shot the real server gave five back for one, cause unknown, and ours gives one. Missing: `UploadEarliestValidTime` on items.
+shot the real server gave five back for one, cause unknown, and ours gives one. An item's creation time is sent only for classes that cook
+it or can spoil. Missing: `UploadEarliestValidTime` on items.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
 into an item cache), swap, repair and structure PIN codes work (`inventory_rpcs.blood`). Repairs queue
 in the inventory, take the cooked share of the full repair time and pay

@@ -66,6 +66,7 @@ pub fn ArkServer.use_remapped_items(mut srv: ArkServer, roots: ArkMapRoots) need
                     override_asset: class_name_of(to),
                 })
             }
+            srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, to.clone()))
             srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, to, "bUseItemStats") ?? false)
             if kind.to_u64() < srv.spoil_book.rules.len() {
                 // The native default never spoils.
