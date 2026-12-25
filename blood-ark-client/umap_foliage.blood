@@ -391,7 +391,7 @@ priv fn collect_umap_placements_in_ring(
                     static_actor_count += 1u64
                 }
             }
-        } else if cls == "HierarchicalInstancedStaticMeshComponent" && ex.serial_size <= 32_000_000u64 {
+        } else if (cls == "HierarchicalInstancedStaticMeshComponent" || cls == "InstancedStaticMeshComponent") && ex.serial_size <= 32_000_000u64 {
             let buf_opt: Option<Vec<u8>> = try {
                 .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
             } catch {
