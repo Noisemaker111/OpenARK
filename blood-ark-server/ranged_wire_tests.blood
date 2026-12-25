@@ -287,7 +287,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     // Loaded round, ammunition and wear survive a save and reload.
     let rounds = rounds_of(srv, pai, rifle)
     let worn = srv.inventories[pai].items[srv.inventories[pai].find_by_id(rifle) ?? 0u64].durability
-    assert rounds == 1u16 && worn < 40.0f32
+    assert rounds == 1u16 && worn < item_max_durability(ITEM_LONGNECK_RIFLE)
     assert (try { srv.checkpoint_world_atomic()?.is_some() } catch { std.sys.IoError { .. } => false })
     let back = ArkServer.new("Ranged restarted", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
     back.on_fixture = true

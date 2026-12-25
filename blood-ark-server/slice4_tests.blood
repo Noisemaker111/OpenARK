@@ -104,7 +104,7 @@ priv fn encode_player_open_bunch_for_test(
 
 test "golden wire-level verification for initial PrimalCharacterStatusComponent & PrimalInventoryComponent subobject blocks" {
     // 1. Golden standalone FRepLayout payload byte check for PrimalInventoryComponent
-    //    Handles 1 (bIsActive=true), 2 (bReplicates=true), 3 (MaxInventoryWeight=200.0f32 = 0x43480000)
+    //    Handle 3 (MaxInventoryWeight=200.0f32 = 0x43480000); 1 and 2 are as the class has them
     let layout_inv = build_inventory_component_layout()
     let inv_vals = build_initial_player_inventory_values(layout_inv, 200.0f32)
     let inv_shadow = RepState.new(layout_inv)
@@ -115,16 +115,14 @@ test "golden wire-level verification for initial PrimalCharacterStatusComponent 
     let n_inv = layout_inv.send_properties(mut inv_bw, inv_vals, mut inv_shadow, inv_flags, mut pm0, gc0) catch {
         NetError { .. } => { assert false; 0u64 }
     }
-    assert n_inv == 3u64
+    assert n_inv == 1u64
     // Bit layout:
     //   do_checksum=0 (1b)
-    //   handle 1 (8b: 0x02), bool true (1b: 1)
-    //   handle 2 (8b: 0x04), bool true (1b: 1)
     //   handle 3 (8b: 0x06), f32 200.0 LE (32b: 00 00 48 43)
     //   end handle 0 (8b: 0x00)
-    // Total = 1 + 9 + 9 + 40 + 8 = 67 bits (9 bytes)
-    assert inv_bw.num_bits == 67u64
-    let expected_inv_bytes = [0x04u8, 0x12u8, 0x34u8, 0x00u8, 0x00u8, 0x40u8, 0x1Au8, 0x02u8, 0x00u8]
+    // Total = 1 + 40 + 8 = 49 bits (7 bytes)
+    assert inv_bw.num_bits == 49u64
+    let expected_inv_bytes = [0x0Cu8, 0x00u8, 0x00u8, 0x90u8, 0x86u8, 0x00u8, 0x00u8]
     assert inv_bw.buf.len() == expected_inv_bytes.len()
     for i in 0..expected_inv_bytes.len() {
         assert inv_bw.buf[i] == expected_inv_bytes[i]
@@ -136,7 +134,7 @@ test "golden wire-level verification for initial PrimalCharacterStatusComponent 
         NetError { .. } => { assert false; return }
     }
     assert inv_r.at_end()
-    assert inv_changed.len() == 3u64
+    assert inv_changed.len() == 1u64
     assert layout_inv.get_by_name(inv_dst, "bIsActive") == .Some(.Bool { v: true })
     assert layout_inv.get_by_name(inv_dst, "bReplicates") == .Some(.Bool { v: true })
     assert layout_inv.get_by_name(inv_dst, "MaxInventoryWeight") == .Some(.Float { v: 200.0f32 })

@@ -154,13 +154,13 @@ test "StockNetGuidRegistry outer chains and full 194-handle GameState + 94-handl
     let w = BitWriter.new()
     let init_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     let sent = gs.send_properties(mut w, live, mut shadow, init_flags, mut spm, cache) catch { NetError { .. } => { assert false; 0u64 } }
-    assert sent == 7u64
+    assert sent == 5u64 // both roles are the class's own
 
     let r = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
-    let recv = gs.default_values()
+    let recv = gs.client_values()
     let changed = gs.receive_properties(mut r, w.buf.view_of(), mut recv, cpm) catch { NetError { .. } => { assert false; Vec.new<str>() } }
     assert r.at_end()
-    assert changed.len() == 7u64
+    assert changed.len() == 5u64
     assert gs.get_by_name(recv, "Role") == .Some(.Byte { v: 1u8 })
     assert gs.get_by_name(recv, "RemoteRole") == .Some(.Byte { v: 3u8 })
     assert gs.get_by_name(recv, "DayNumber") == .Some(.Int32 { v: 7i32 })
@@ -176,11 +176,11 @@ test "StockNetGuidRegistry outer chains and full 194-handle GameState + 94-handl
     let sshadow = RepState.new(st)
     let sw = BitWriter.new()
     let ssent = st.send_properties(mut sw, slive, mut sshadow, init_flags, mut spm, cache) catch { NetError { .. } => { assert false; 0u64 } }
-    assert ssent == 4u64
+    assert ssent == 3u64
     let sr = BitReader.new(sw.buf.len(), sw.num_bits) catch { NetError { .. } => { assert false; return } }
     let srecv = st.default_values()
     let schanged = st.receive_properties(mut sr, sw.buf.view_of(), mut srecv, cpm) catch { NetError { .. } => { assert false; Vec.new<str>() } }
     assert sr.at_end()
-    assert schanged.len() == 4u64
+    assert schanged.len() == 3u64
     assert st.get_by_name(srecv, "CurrentStatusStates[6]") == .Some(.Int8 { v: -2i8 })
 }

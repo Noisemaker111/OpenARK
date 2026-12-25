@@ -1,0 +1,123 @@
+/// One class's replicated properties: their order, conditions, and the values a new actor of the
+/// class starts with.
+namespace blood_ark_server
+
+/// One replicated property entry in `RepLayout`.
+@derive(Eq, Show)
+pub struct RepProperty {
+    pub handle: u16
+    pub name: str
+    pub ty: RepPropType
+    pub condition: LifetimeCondition
+}
+
+/// Compiled UE 4.5 `FRepLayout` for one `UClass`.
+pub struct RepLayout {
+    pub class_name: str
+    pub properties: Vec<RepProperty>
+    /// Each property's value on a new actor of the class. Only what differs from it is sent.
+    pub defaults: Vec<RepPropValue>
+    pub role_index: Option<u64>
+    pub remote_role_index: Option<u64>
+    pub do_checksum: bool
+}
+
+/// Per-channel shadow property state (`FRepState`).
+pub struct RepState {
+    pub values: Vec<RepPropValue>
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepState.new(layout: RepLayout) -> RepState {
+    RepState { values: layout.default_values() }
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.new(class_name: str) -> RepLayout {
+    RepLayout {
+        class_name: class_name.clone(),
+        properties: Vec.new<RepProperty>(),
+        defaults: Vec.new<RepPropValue>(),
+        role_index: .None,
+        remote_role_index: .None,
+        do_checksum: false,
+    }
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0), AActor::AActor Role = ROLE_Authority, AActor::PostInitProperties RemoteRole = bReplicates
+pub fn RepLayout.add(mut l: RepLayout, handle: u16, name: str, ty: RepPropType, condition: LifetimeCondition) {
+    let idx = l.properties.len()
+    if name == "Role" {
+        l.role_index = .Some(idx)
+    } else if name == "RemoteRole" {
+        l.remote_role_index = .Some(idx)
+    }
+    l.defaults.push(if name == "Role" { .Byte { v: 3u8 } } else if name == "RemoteRole" { .Byte { v: 1u8 } } else { ty.default_value() })
+    l.properties.push(RepProperty { handle, name: name.clone(), ty, condition })
+}
+
+/// The value the last added property has on a new actor of the class.
+/// @derived ShooterGameServer.pdb FRepLayout::InitRepState class default object as the first shadow
+fn RepLayout.starts_as(mut l: RepLayout, move val: RepPropValue) {
+    l.defaults[l.defaults.len() - 1u64] = move val
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.property_index(l: RepLayout, name: str) -> Option<u64> {
+    for i in 0..l.properties.len() {
+        if l.properties[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.index_by_handle(l: RepLayout, handle: u16) -> Option<u64> {
+    if handle == 0u16 {
+        return .None
+    }
+    for i in 0..l.properties.len() {
+        if l.properties[i].handle == handle {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.default_values(l: RepLayout) -> Vec<RepPropValue> {
+    let out = Vec.with_capacity<RepPropValue>(l.properties.len())
+    for i in 0..l.defaults.len() { out.push(l.defaults[i].dup()) }
+    out
+}
+
+/// What a client's copy of a new actor starts with: the class's values, the two roles exchanged.
+/// @derived ShooterGameServer.pdb AActor::ExchangeNetRoles on spawn from the network
+pub fn RepLayout.client_values(l: RepLayout) -> Vec<RepPropValue> {
+    let out = l.default_values()
+    if l.role_index is .Some(mine) && l.remote_role_index is .Some(theirs) {
+        out[mine] = l.defaults[theirs].dup()
+        out[theirs] = l.defaults[mine].dup()
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.set_by_name(l: RepLayout, mut values: Vec<RepPropValue>, name: str, move val: RepPropValue) -> bool {
+    let .Some(idx) = l.property_index(name) else { return false }
+    if idx < values.len() {
+        values[idx] = move val
+        return true
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
+pub fn RepLayout.get_by_name(l: RepLayout, values: Vec<RepPropValue>, name: str) -> Option<RepPropValue> {
+    let .Some(idx) = l.property_index(name) else { return .None }
+    if idx < values.len() {
+        return .Some(values[idx].dup())
+    }
+    .None
+}

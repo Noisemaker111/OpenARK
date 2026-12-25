@@ -102,7 +102,7 @@ test "UActorChannel spawn, MustBeMappedGUIDs, FRepLayout Role/RemoteRole swap, a
     // Decode on client: verifies NetGUID import + MustBeMappedGUIDs + spawn + Role/RemoteRole swap!
     let cli_pm = PackageMapClient.new()
     let cli_cache = NetGuidCache.new()
-    let cli_props = layout.default_values()
+    let cli_props = layout.client_values()
     let dec = process_actor_bunch(bunch1, NetworkGuid.invalid(), false, layout, char_nc, mv_nc, mut cli_props, mut cli_pm, mut cli_cache) catch {
         NetError { .. } => { assert false; return }
     }

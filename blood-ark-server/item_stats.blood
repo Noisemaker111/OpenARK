@@ -38,6 +38,8 @@ pub fn cooked_craft_scale(kind: u16) -> (f32, f32) {
     if kind == 54u16 { return (1f32, 1f32) }
     if kind == 55u16 { return (1f32, 1f32) }
     if kind == 67u16 { return (1f32, 1f32) }
+    if kind == 192u16 { return (1f32, 1f32) }
+    if kind == 193u16 { return (1f32, 1f32) }
     if kind == 197u16 { return (1f32, 1f32) }
     if kind == 198u16 { return (1f32, 1f32) }
     if kind == 199u16 { return (1f32, 1f32) }
@@ -250,6 +252,19 @@ pub fn cooked_item_stat(kind: u16, stat: u8) -> Option<StatRule> {
         if stat >= 8u8 { return .None }
         if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 40.00f32, rating: 0.65f32, max: 0.00f32 }) }
         if stat == 3u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.1f32, scale: 0.001f32, initial: 1.00f32, rating: 1.40f32, max: 0.00f32 }) }
+        return .None
+    }
+    if kind == 192u16 {
+        if stat >= 8u8 { return .None }
+        if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 70.00f32, rating: 0.65f32, max: 0.00f32 }) }
+        if stat == 3u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.1f32, scale: 0.001f32, initial: 1.00f32, rating: 1.40f32, max: 0.00f32 }) }
+        return .None
+    }
+    if kind == 193u16 {
+        if stat >= 8u8 { return .None }
+        if stat == 2u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.25f32, scale: 0.001f32, initial: 60.00f32, rating: 0.65f32, max: 0.00f32 }) }
+        if stat == 3u8 { return .Some(StatRule { base: 0.00f32, range: 1000.00f32, power: 0.50f32, mult: 0.1f32, scale: 0.001f32, initial: 1.00f32, rating: 1.40f32, max: 0.00f32 }) }
+        if stat == 4u8 { return .Some(StatRule { base: 0.00f32, range: 0.00f32, power: 0.50f32, mult: 0f32, scale: 1f32, initial: 1.00f32, rating: 1.15f32, max: 0.00f32 }) }
         return .None
     }
     if kind == 197u16 {
