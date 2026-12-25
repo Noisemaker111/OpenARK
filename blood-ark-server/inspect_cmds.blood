@@ -1,6 +1,7 @@
 /// `inspect-profile` and `inspect-tribe`: print what a saved player or tribe file holds.
 namespace blood_ark_server
 
+/// @derived ShooterGameServer.pdb UPrimalPlayerData: prints a saved `.arkprofile`
 fn cmd_inspect_profile(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let raw = try {
         std.sys.Fs.read(path)?
@@ -37,6 +38,7 @@ fn cmd_inspect_profile(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if exact { 0u8 } else { 1u8 }
 }
 
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadTribeData: prints a saved `.arktribe`
 fn cmd_inspect_tribe(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let raw = try {
         std.sys.Fs.read(path)?

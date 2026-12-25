@@ -15,6 +15,7 @@ struct RecordedInput {
     data: str,
 }
 
+/// @derived records what ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170) receives, and admin commands
 pub fn ArkServer.record_input(mut srv: ArkServer, peer: str, kind: str, data: str) {
     if srv.record_net {
         // Not `log_net`: its per-tick cap would drop input.
@@ -22,6 +23,7 @@ pub fn ArkServer.record_input(mut srv: ArkServer, peer: str, kind: str, data: st
     }
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): the packet it hands to the connection
 pub fn ArkServer.record_datagram(mut srv: ArkServer, pi: u64, bytes: [u8]) {
     if !srv.record_net { return }
     let out = std.bytes.Bytes.with_capacity(bytes.len() * 2u64)
@@ -33,14 +35,17 @@ pub fn ArkServer.record_datagram(mut srv: ArkServer, pi: u64, bytes: [u8]) {
     srv.record_input("$pi", "data", hex)
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): packet bytes as log text
 priv fn push_hex_nibble(mut out: std.bytes.Bytes, nib: u8) {
     out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib })
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): packet bytes back from log text
 priv fn hex_digit(ch: u8) -> u8 {
     if ch <= 57u8 { ch - 48u8 } else { ch - 87u8 }
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): the recorded tick and clock
 priv fn replay_number(s: str) -> u64 {
     let n = 0u64
     for i in 0..s.len() {
@@ -51,6 +56,7 @@ priv fn replay_number(s: str) -> u64 {
     n
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): the recorded inputs, in order
 priv fn parse_recorded_inputs(log: str) -> Vec<RecordedInput> {
     let out = Vec.new<RecordedInput>()
     let lines = log.split("\n")
@@ -79,11 +85,13 @@ priv fn parse_recorded_inputs(log: str) -> Vec<RecordedInput> {
 }
 
 /// The stand-in address of recorded peer `peer`: replies go to a loopback port nothing listens on.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): one address per recorded connection
 priv fn replay_peer_addr(peer: str) -> std.sys.SocketAddr {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
     std.sys.SocketAddr.V4 { ip: lo, port: (40_000u64 + replay_number(peer)).to_u16() }
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170): one recorded packet, connect, close or admin command
 fn ArkServer.replay_input(mut srv: ArkServer, input: RecordedInput, game_fd: std.os.Fd) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     if input.kind == "rcon" {
         let _ = execute_rcon_command(mut srv, input.data.clone())
@@ -111,6 +119,7 @@ fn ArkServer.replay_input(mut srv: ArkServer, input: RecordedInput, game_fd: std
 }
 
 /// Runs a recorded session to its end, printing the server's log. False when the log holds no recorded input.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick without sockets to read
 pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.Fd) -> bool needs { blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let text: Option<str> = try { .Some(std.sys.Fs.read_text(log_path)?) } catch {
         std.sys.IoError { .. } => .None
