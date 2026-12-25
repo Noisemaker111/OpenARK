@@ -9,9 +9,10 @@ fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs }
     if srv.peers[pi].weapon_guid.is_valid() { return }
     // The client now holds fists, so a weapon still marked equipped from the last session must not
     // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
+    // Worn armor stays on.
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
         for item_ref in mut srv.inventories[ai].items {
-            item_ref.equipped = false
+            if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
         }
         srv.inventories[ai].equipped_item_id = .None
     }
@@ -170,9 +171,9 @@ priv fn ArkServer.send_inventory_entries(mut srv: ArkServer, pi: u64, target_inv
     let sent = 0u64
     for ki in 0..inv.items.len() {
         let it = inv.items[ki]
-        // Held weapons stay in InventoryItems (hotbar/bag); only worn armor slots belong
+        // Held weapons stay in InventoryItems (hotbar/bag); worn armor and saddles belong
         // in EquippedItems.
-        let in_equipped_list = it.equipped && !item_spec(it.kind).equippable
+        let in_equipped_list = it.equipped && (worn_slot(it.kind) is .Some(_) || !item_spec(it.kind).equippable)
         if in_equipped_list != equipped_only { continue }
         // Compact `FItemNetInfo` has no `bIsEngram`, so an engram would show as a real item.
         if compat && it.is_engram { continue }
