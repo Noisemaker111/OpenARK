@@ -280,6 +280,7 @@ pub struct ActorGameplay {
     pub cast_left: f32
     /// Above 0, this creature's own flying speed limit (a boss on its flight path).
     pub fly_cap: f32
+    pub flight: FlightState
     /// What buffs like `Buff_Webbed` leave of its speed.
     pub buff_speed: f32
     pub ride_tag: str
@@ -394,6 +395,7 @@ pub fn make_actor_gameplay_row(
         cast_slot: 0u8,
         cast_left: 0.0f32,
         fly_cap: 0.0f32,
+        flight: FlightState.fresh(),
         buff_speed: 1.0f32,
         ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
@@ -614,7 +616,7 @@ pub fn apply_final_damage(
 
 /// Deterministic zero-alloc pseudo-random step for grounded AI wander headings.
 @budget(max_heap_allocs: 0)
-priv fn ai_hash_f32(seed: u32) -> f32 {
+fn ai_hash_f32(seed: u32) -> f32 {
     let x = seed.wrapping_mul(747796405u32).wrapping_add(2891336453u32)
     let word = ((x >> ((x >> 28u32) + 4u32)) ^ x).wrapping_mul(277803737u32)
     let out = (word >> 22u32) ^ word
@@ -677,6 +679,8 @@ priv fn steer_toward_grounded(
     let thrust = 1500.0f32 * speed_frac
     actors.ax[i] = dir_x * thrust
     actors.ay[i] = dir_y * thrust
+    // In the air it holds its height.
+    actors.az[i] = if actors.mode[i] == MODE_FLYING { actors.vz[i] * -4.0f32 } else { 0.0f32 }
     actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI), 360.0f32)
     actors.flags[i] = if sprint { FLAG_SPRINT } else { FLAG_NONE }
 }
@@ -896,6 +900,11 @@ pub fn step_ai_and_status_tick(
         let acquired = acquire_targets(actors, mut gp, i, tick_num, bosses)
         let st = tame_settings_tick(actors, mut gp, i, acquired)
         let is_boss_or_minion = is_boss_species(gp.species_id[i])
+
+        let calm = st == AI_STATE_IDLE || st == AI_STATE_WANDER
+        if calm && actors.kind[i] == KIND_FLYER && gp.is_tamed[i] == 0u8 && gp.fly_cap[i] <= 0.0f32 && fly_wild(mut actors, mut gp, collision, i, tick_num, dt) {
+            continue
+        }
 
         if st == AI_STATE_IDLE {
             actors.ax[i] = 0.0f32
@@ -1129,6 +1138,8 @@ pub fn step_world_tick_grounded_ai(
                 let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 40.0f32, actors.floor_z[i])
                 actors.floor_z[i] = gz
                 actors.pz[i] = gz
+            } else if actors.mode[i] == MODE_FLYING && gp.fly_cap[i] <= 0.0f32 {
+                fall_from_flight(mut actors, collision, i, dt)
             }
             actors.vx[i] = 0.0f32
             actors.vy[i] = 0.0f32
@@ -1223,7 +1234,7 @@ pub fn step_world_tick_grounded_ai(
             vy = vy + ay * dt
             vz = vz + az * dt
             let sp_sq = vx * vx + vy * vy + vz * vz
-            let fly_top = std.f32.max(MAX_FLY_SPEED, gp.fly_cap[i])
+            let fly_top = std.f32.max(gp.ai[i].flight.top_speed, gp.fly_cap[i])
             if sp_sq > fly_top * fly_top {
                 let sc = fly_top / std.f32.sqrt(sp_sq)
                 vx = vx * sc
@@ -1233,8 +1244,8 @@ pub fn step_world_tick_grounded_ai(
             px = px + vx * dt
             py = py + vy * dt
             pz = pz + vz * dt
-            if pz < gz0 + 180.0f32 {
-                pz = gz0 + 180.0f32
+            if pz < gz0 {
+                pz = gz0
                 if vz < 0.0f32 { vz = 0.0f32 }
             }
         } else if mode == MODE_SWIMMING {

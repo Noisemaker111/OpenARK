@@ -41,7 +41,10 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    builds stock aggro that packmates share by distance and that fades after the cooked grace period,
    dinos turn on whoever angered them most, a hurt survivor's tribe dinos within 22 m take that anger
    too (neutral and aggressive ones come to defend; unchecked against the real game), and they pick among their damaging `AttackInfos` by
-   cooked weight, range, interval and tamed/untamed limits (`dino_aggro.blood`). Missing: the
+   cooked weight, range, interval and tamed/untamed limits (`dino_aggro.blood`). Wild flyers roll to
+   take off and land at their own tree's intervals and chances, fly legs of their cooked length and
+   height, and drop when killed or knocked out in the air (`wild_flight.blood`; they still flee and
+   attack from wherever they are, without taking off for it, and turn at once). Missing: the
    behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
    grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,

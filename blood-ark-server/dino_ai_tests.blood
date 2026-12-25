@@ -179,3 +179,43 @@ test "hurting a survivor brings their nearby neutral tames down on the attacker,
     let _ = apply_final_damage(mut actors, mut gp, 0u64, -1i32, 1.0f32, 0.0f32)
     assert gp.aggro[5].of(6i32) == 0.0f32
 }
+
+test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; killed in the air it falls" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(ptero) = load_dino_ai(roots, species_asset(SPECIES_PTERO).bp_package, load_team_rules(roots)) else { assert false; return }
+        let f = ptero.flight
+        assert f.leg_min == 850.0f32 && f.leg_extra == 2700.0f32 && f.highest == 5000.0f32 && f.fly_every == 20.0f32 && f.land_every == 17.0f32
+        assert f32_abs(f.fly_chance - 0.3f32) < 0.001f32 && f.top_speed == 600.0f32
+        let (actors, gp) = herd(1u64)
+        let world = CollisionWorld.build_island_beach_fixture()
+        actors.px[0] = 90000.0f32
+        actors.kind[1] = KIND_FLYER
+        gp.ai[1] = ptero
+        gp.temperament[1] = TEMPER_NEUTRAL
+        let flown = 0u64
+        let landings = 0u64
+        let fastest = 0.0f32
+        let was = actors.mode[1]
+        let shapes = Vec.new<CharacterCollisionShape>()
+        for t in 0u64..36000u64 {
+            let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, t, GameplayMultipliers.stock())
+            // The fixture ends at 16000; keep it over land.
+            if std.f32.abs(actors.px[1]) > 11_000.0f32 || std.f32.abs(actors.py[1]) > 11_000.0f32 {
+                actors.px[1] = 0.0f32
+                actors.py[1] = 0.0f32
+                actors.pz[1] = std.f32.max(actors.pz[1], 1500.0f32)
+            }
+            if actors.mode[1] == MODE_FLYING { flown += 1u64 }
+            if was == MODE_FLYING && actors.mode[1] == MODE_WALKING { landings += 1u64 }
+            was = actors.mode[1]
+            fastest = std.f32.max(fastest, Vec3.new(actors.vx[1], actors.vy[1], actors.vz[1]).len_sq())
+        }
+        assert flown > 3000u64 && landings >= 1u64 && fastest > 350_000.0f32 && fastest < 361_000.0f32
+        actors.mode[1] = MODE_FLYING
+        actors.pz[1] = actors.pz[1] + 900.0f32
+        gp.is_dead[1] = 1u8
+        for t in 0u64..300u64 { let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, t, GameplayMultipliers.stock()) }
+        assert actors.mode[1] == MODE_WALKING && actors.pz[1] == actors.floor_z[1]
+    }
+}

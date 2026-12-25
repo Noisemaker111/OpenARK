@@ -933,7 +933,7 @@ pub fn hydrate_full_world_from_save(
         let (flies, swims) = species_table.locomotion(sp_id)
         let is_flyer = !is_player_obj && flies
         let is_aquatic = !is_player_obj && swims
-        let flying_now = is_flyer && (ws_read_bool(save, obj, "bIsFlying", 0i32) ?? !is_tamed)
+        let flying_now = is_flyer && (ws_read_bool(save, obj, "bIsFlying", 0i32) ?? false)
         let mode = if flying_now { MODE_FLYING } else if is_aquatic { MODE_SWIMMING } else { MODE_WALKING }
         let kind = if is_player_obj { KIND_PLAYER } else if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
         let flz = if is_aquatic { -500.0f32 } else if is_player_obj { loc.z - 88.0f32 } else { loc.z }

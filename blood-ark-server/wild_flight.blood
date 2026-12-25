@@ -1,0 +1,242 @@
+/// Wild flyers leave the ground, wander through the air and come down again, by the numbers of
+/// their own AI controller and of the behaviour tree it names for having no enemy.
+namespace blood_ark_server
+
+/// Reach of the tree's `MoveDirectlyToward` in the air and to a landing spot, and the time limit of both.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTTask_MoveDirectlyToward_14 AcceptableRadius, BTDecorator_TimeLimit_59; DinoFlyerSeek_BT.uasset BTTask_MoveDirectlyToward_0
+priv const LEG_REACH_CM: f32 = 300.0f32
+priv const LANDING_REACH_CM: f32 = 150.0f32
+priv const LEG_SECS: f32 = 30.0f32
+/// How far below a destination the ground is looked for, and above which height a flyer only descends.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
+priv const GROUND_PROBE_CM: f32 = 30_000.0f32
+priv const DESCEND_ABOVE_Z: f32 = 24_000.0f32
+priv const LEG_TRIES: u32 = 4u32
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetLandingLocation
+priv const LANDING_TRIES: u32 = 15u32
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent MaxAcceleration
+priv const FLIGHT_ACCEL: f32 = 2048.0f32
+
+/// What one kind of flyer does in the air.
+@derive(Copy, Eq, Show)
+pub struct FlightFacts {
+    pub leg_min: f32
+    pub leg_extra: f32
+    /// Share of a leg that may go up or down, and the heights above ground it is held between.
+    pub climb: f32
+    pub highest: f32
+    pub lowest: f32
+    /// Seconds between rolls, their spread, and the chance of each; `fly_every` 0 never takes off.
+    pub fly_every: f32
+    pub fly_chance: f32
+    pub land_every: f32
+    pub land_spread: f32
+    pub land_chance: f32
+    /// How far down a landing spot is looked for, and from what height it can touch down.
+    pub land_probe: f32
+    pub touch_down: f32
+    pub top_speed: f32
+}
+
+/// Where one flyer is in its flight.
+@derive(Copy, Eq, Show)
+pub struct FlightState {
+    pub fly_in: f32
+    pub land_in: f32
+    pub leg_left: f32
+    pub landing: bool
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310)
+pub fn FlightState.fresh() -> FlightState {
+    FlightState { fly_in: 0.0f32, land_in: 0.0f32, leg_left: 0.0f32, landing: false }
+}
+
+/// The native numbers, with no tree to roll for a take-off.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), UCharacterMovementComponent::UCharacterMovementComponent MaxFlySpeed
+pub fn FlightFacts.unread() -> FlightFacts {
+    FlightFacts {
+        leg_min: 650.0f32, leg_extra: 1000.0f32, climb: 0.25f32, highest: 0.0f32, lowest: 0.0f32,
+        fly_every: 0.0f32, fly_chance: 0.4f32, land_every: 0.0f32, land_spread: 0.0f32, land_chance: 0.25f32,
+        land_probe: 6000.0f32, touch_down: 200.0f32, top_speed: MAX_FLY_SPEED,
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController cooked defaults, PrimalEarth/CoreAI/DinoFlyerSeek_BT.uasset FlyingDinoSeek_SRV_C_0, DinoShouldLand_SRV_C_0
+fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) -> FlightFacts needs { std.sys.Fs } {
+    let native = FlightFacts.unread()
+    let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
+    if tree.is_empty() { return native }
+    let .Some(fly_every) = read_cooked_subobject_f32(roots, tree, "FlyingDinoSeek_SRV_C_0", "Interval") else { return native }
+    FlightFacts {
+        leg_min: chain_f32(controller, "FlyingWanderFixedDistanceAmount", 0i32, native.leg_min),
+        leg_extra: chain_f32(controller, "FlyingWanderRandomDistanceAmount", 0i32, native.leg_extra),
+        climb: chain_f32(controller, "WanderFlyingZScaler", 0i32, native.climb),
+        highest: chain_f32(controller, "WanderFlyingClampZHeightAboveGround", 0i32, native.highest),
+        lowest: chain_f32(controller, "WanderFlyingMinZHeightAboveGround", 0i32, native.lowest),
+        fly_every,
+        fly_chance: chain_f32(controller, "SeekingPercentChanceToFly", 0i32, native.fly_chance),
+        land_every: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "Interval") ?? native.land_every,
+        land_spread: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "RandomDeviation") ?? native.land_spread,
+        land_chance: chain_f32(controller, "SeekingPercentChanceToLand", 0i32, native.land_chance),
+        land_probe: -chain_f32(controller, "FindLandingPositionZOffset", 0i32, -native.land_probe),
+        touch_down: chain_f32(controller, "AIFlightMaxLandingZDistance", 0i32, native.touch_down),
+        top_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxFlySpeed") ?? native.top_speed,
+    }
+}
+
+/// A random point one leg away, or none when the tries all end in the ground or under water.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
+@budget(max_heap_allocs: 0)
+priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: u32) -> Option<Vec3> {
+    for t in 0u32..LEG_TRIES {
+        let s = seed.wrapping_add(t.wrapping_mul(7919u32))
+        let far = f.leg_min + ai_hash_f32(s) * f.leg_extra
+        let up = f.climb * ai_hash_f32(s ^ 0xA5A5u32)
+        if ai_hash_f32(s ^ 0x3C3Cu32) < 0.25f32 || at.z > DESCEND_ABOVE_Z { up = -up }
+        let way = Vec3.new(ai_hash_f32(s ^ 0x5A5Au32) * 2.0f32 - 1.0f32, ai_hash_f32(s ^ 0xC3C3u32) * 2.0f32 - 1.0f32, up)
+        let to = at.add(way.normalize_or(Vec3.zero()).scale(far))
+        if f.highest > 0.0f32 && collision.raycast(to, Vec3.new(0.0f32, 0.0f32, -GROUND_PROBE_CM), 1.0f32) is .Some(ground) {
+            let ground_z = ground.impact_point.z
+            to = Vec3.new(to.x, to.y, ground_z + std.f32.max(std.f32.min(to.z - ground_z, f.highest), f.lowest))
+        }
+        if collision.raycast(at, to.sub(at), 1.0f32).is_some() { continue }
+        if collision.water_z_at(to.x, to.y, to.z) is .Some(surface) && to.z < surface { continue }
+        return .Some(to)
+    }
+    .None
+}
+
+/// Dry ground below a random point one leg away.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetLandingLocation
+@budget(max_heap_allocs: 0)
+priv fn landing_spot(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: u32) -> Option<Vec3> {
+    for t in 0u32..LANDING_TRIES {
+        let s = seed.wrapping_add(t.wrapping_mul(7919u32))
+        let far = f.leg_min + ai_hash_f32(s) * f.leg_extra
+        let way = Vec3.new(ai_hash_f32(s ^ 0x5A5Au32) * 2.0f32 - 1.0f32, ai_hash_f32(s ^ 0xC3C3u32) * 2.0f32 - 1.0f32, 0.0f32)
+        let above = at.add(way.normalize_or(Vec3.zero()).scale(far))
+        let .Some(ground) = collision.raycast(above, Vec3.new(0.0f32, 0.0f32, -f.land_probe), 1.0f32) else { continue }
+        let spot = ground.impact_point
+        if collision.water_z_at(spot.x, spot.y, spot.z) is .Some(surface) && spot.z < surface { continue }
+        return .Some(spot)
+    }
+    .None
+}
+
+/// Speeds a flyer towards `goal`, or to a hover when it has none.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysFlying, MaxAcceleration
+@budget(max_heap_allocs: 0)
+priv fn fly_toward(mut actors: WorldActor.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
+    let v = Vec3.new(actors.vx[i], actors.vy[i], actors.vz[i])
+    let want = Vec3.zero()
+    if goal is .Some(to) {
+        let way = to.sub(Vec3.new(actors.px[i], actors.py[i], actors.pz[i])).normalize_or(Vec3.zero())
+        want = way.scale(speed)
+        if way.x != 0.0f32 || way.y != 0.0f32 {
+            actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(way.y, way.x) * (180.0f32 / std.f32.PI), 360.0f32)
+        }
+    }
+    let push = want.sub(v).scale(1.0f32 / dt)
+    let hard = std.f32.sqrt(push.len_sq())
+    if hard > FLIGHT_ACCEL { push = push.scale(FLIGHT_ACCEL / hard) }
+    actors.ax[i] = push.x
+    actors.ay[i] = push.y
+    actors.az[i] = push.z
+    actors.flags[i] = FLAG_NONE
+}
+
+/// One tick of a wild flyer with nothing to chase or flee; false leaves it walking.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoShouldFly_SRV.uasset, DinoShouldLand_SRV.uasset, BeginFly_TK.uasset, EndLanding_TK.uasset, RandomWait_TK.uasset
+@budget(max_heap_allocs: 0)
+fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, i: u64, tick_num: u64, dt: f32) -> bool {
+    let f = gp.ai[i].flight
+    let s = gp.flight[i]
+    let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
+    let next_land = f.land_every + (ai_hash_f32(seed ^ 0x1111u32) * 2.0f32 - 1.0f32) * f.land_spread
+    if actors.mode[i] != MODE_FLYING {
+        if f.fly_every <= 0.0f32 || actors.mode[i] != MODE_WALKING { return false }
+        s.fly_in = s.fly_in - dt
+        let up = s.fly_in <= 0.0f32 && ai_hash_f32(seed ^ 0x2222u32) < f.fly_chance
+        if s.fly_in <= 0.0f32 { s.fly_in = f.fly_every }
+        if up { s = FlightState { fly_in: f.fly_every, land_in: next_land, leg_left: 0.0f32, landing: false } }
+        gp.flight[i] = s
+        if !up { return false }
+        actors.mode[i] = MODE_FLYING
+        gp.ai_state[i] = AI_STATE_WANDER
+    }
+    let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i])
+    s.leg_left = s.leg_left - dt
+    if !s.landing {
+        s.land_in = s.land_in - dt
+        if s.land_in <= 0.0f32 {
+            s.land_in = next_land
+            if ai_hash_f32(seed ^ 0x3333u32) < f.land_chance && landing_spot(collision, f, at, seed) is .Some(spot) {
+                s.landing = true
+                s.leg_left = LEG_SECS
+                gp.goal_x[i] = spot.x
+                gp.goal_y[i] = spot.y
+                gp.goal_z[i] = spot.z
+            }
+        }
+    }
+    let goal = Vec3.new(gp.goal_x[i], gp.goal_y[i], gp.goal_z[i])
+    let reach = if s.landing { LANDING_REACH_CM } else { LEG_REACH_CM }
+    // Between legs `ai_state` is idle and the flyer hovers out its wait.
+    let on_leg = gp.ai_state[i] == AI_STATE_WANDER
+    let done = s.leg_left <= 0.0f32 || (on_leg && goal.sub(at).len_sq() < reach * reach)
+    if done && s.landing {
+        s.landing = false
+        s.leg_left = 0.0f32
+        let ground = collision.ground_z_at(at.x, at.y, at.z + 60.0f32, actors.floor_z[i])
+        if at.z - ground <= f.touch_down {
+            actors.mode[i] = MODE_WALKING
+            actors.floor_z[i] = ground
+            actors.pz[i] = ground
+            actors.vx[i] = 0.0f32
+            actors.vy[i] = 0.0f32
+            actors.vz[i] = 0.0f32
+            actors.ax[i] = 0.0f32
+            actors.ay[i] = 0.0f32
+            actors.az[i] = 0.0f32
+            s.fly_in = f.fly_every
+            gp.ai_state[i] = AI_STATE_IDLE
+            gp.flight[i] = s
+            return true
+        }
+    }
+    if done {
+        if next_leg(collision, f, at, seed) is .Some(to) {
+            goal = to
+            s.leg_left = LEG_SECS
+            gp.goal_x[i] = to.x
+            gp.goal_y[i] = to.y
+            gp.goal_z[i] = to.z
+            gp.ai_state[i] = AI_STATE_WANDER
+        } else {
+            s.leg_left = 2.0f32 + ai_hash_f32(seed ^ 0x4444u32) * 5.0f32
+            gp.ai_state[i] = AI_STATE_IDLE
+        }
+    }
+    gp.flight[i] = s
+    let ahead: Option<Vec3> = if gp.ai_state[i] == AI_STATE_WANDER || s.landing { .Some(goal) } else { .None }
+    fly_toward(mut actors, i, ahead, f.top_speed, dt)
+    true
+}
+
+/// A flyer killed or knocked out in the air drops to the ground.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysFalling, UPhysicsSettings DefaultGravityZ
+@budget(max_heap_allocs: 0)
+fn fall_from_flight(mut actors: WorldActor.SoA, collision: CollisionWorld, i: u64, dt: f32) {
+    let vz = actors.vz[i] + GRAVITY_Z * dt
+    let z = actors.pz[i] + vz * dt
+    let ground = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
+    if z <= ground {
+        z = ground
+        vz = 0.0f32
+        actors.mode[i] = MODE_WALKING
+    }
+    actors.floor_z[i] = ground
+    actors.pz[i] = z
+    actors.vz[i] = vz
+}
