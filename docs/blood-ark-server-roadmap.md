@@ -186,7 +186,9 @@ A server pass needs a real stock client, which hot reload cannot carry: `bun too
 - Seen on the null renderer only: clicking Respawn after a death left the stock client waiting on its loading movie (`FDefaultGameMoviePlayer::WaitForMovieToFinish`); restarting the client rejoins fine.
 - Seen working: three tranquilizer darts from a quality Longneck knock out a level-15 Phiomia. A hook on the stock client read `bIsSleeping` set and its torpor at 418.8, draining from 441.6. The null renderer draws nothing, so the fall itself was not watched.
 - Fixed in the payload: the headless client asserted when the inventory screen opened, because the sky-light capture reads pixels back from a renderer that draws none (`ReflectionEnvironmentDiffuseIrradiance.cpp`). `-arkheadless` now skips that read.
-- Not tried against stock: taming past the knockout, riding, whistles, order groups and the tame menu, electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
+- Seen working: feeding a knocked-out Phiomia Mejoberries through its inventory until it tamed (at 20x taming speed); the tame's radial menu then listed riding, inventory, behavior, ordering groups, harvest settings and options.
+- Fixed, with a wire test: a saddled creature still offered "(Equip Saddle to Ride)". The server saddled it but never told the client; a worn saddle now goes to everyone who has the creature open.
+- Not tried against stock: whistles, order groups and the tame menu's entries, electricity and turrets, tribe ranks and alliances, farming and the greenhouse, the ARK data screen, and everything else in the newer waves.
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.

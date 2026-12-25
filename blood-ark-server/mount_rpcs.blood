@@ -92,7 +92,30 @@ fn ArkServer.saddle_in_use(srv: ArkServer, di: u64, item_id: ItemNetId) -> bool 
 fn ArkServer.drop_missing_saddle(mut srv: ArkServer, di: u64) {
     if di >= srv.gameplay.len() || di >= srv.inventories.len() || srv.gameplay.saddle_item_kind[di] == ITEM_NONE { return }
     let id = ItemNetId { item_id1: srv.gameplay.saddle_item_id1[di], item_id2: srv.gameplay.saddle_item_id2[di] }
-    if srv.inventories[di].find_by_id(id) is .None { let _ = unequip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di) }
+    if srv.inventories[di].find_by_id(id) is .None && unequip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di) is .Some(_) {
+        srv.show_saddle(di, id, false)
+    }
+}
+
+/// Tells everyone who has the dino open what entered or left its saddle slot: the client draws
+/// the saddle and offers Ride from its equipped list, which the bag snapshot does not feed. A
+/// saddle taken off and still in the bag goes back to tribe mates as a bag item.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0): a worn item goes to every player its owner is relevant to
+fn ArkServer.show_saddle(mut srv: ArkServer, di: u64, item_id: ItemNetId, on: bool) {
+    let guid = srv.inventories[di].inv_guid
+    if !guid.is_valid() { return }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        let open = false
+        for k in 0..srv.peers[pi].dino_actor_indices.len() { open = open || srv.peers[pi].dino_actor_indices[k] == di }
+        if !open { continue }
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, item_id, false))
+        let .Some(at) = srv.inventories[di].find_by_id(item_id) else { continue }
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if !on && srv.gameplay.targeting_team[ai] != srv.gameplay.targeting_team[di] { continue }
+        let add = srv.encode_client_add_item_for_peer(pi, guid, srv.inventories[di], at, ClientAddItemOptions { equip_item: on, show_hud: false })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add)
+    }
 }
 
 /// Takes a ridden flyer off the ground, or starts it landing.

@@ -281,7 +281,11 @@ pub fn ArkServer.prepare_ride(mut srv: ArkServer, di: u64) needs { std.sys.Fs } 
 /// @derived ShooterGameServer.pdb UPrimalItem::Use equipping a dino's saddle slot
 pub fn ArkServer.saddle_dino(mut srv: ArkServer, di: u64, item_id: ItemNetId) needs { std.sys.Fs } {
     srv.prepare_ride(di)
-    let _ = equip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di, item_id)
+    let old = ItemNetId { item_id1: srv.gameplay.saddle_item_id1[di], item_id2: srv.gameplay.saddle_item_id2[di] }
+    let worn = srv.gameplay.saddle_item_kind[di] != ITEM_NONE
+    if equip_dino_saddle(mut srv.inventories[di], mut srv.gameplay, di, item_id) is .None { return }
+    if worn && old != item_id { srv.show_saddle(di, old, false) }
+    srv.show_saddle(di, item_id, true)
 }
 
 /// Whether actor `rider` got onto dino `di`.

@@ -70,6 +70,8 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     srv.poll_udp(qfd, gfd, 2u64)
     assert srv.gameplay.saddle_item_kind[0] == ITEM_PTERO_SADDLE
     assert srv.gameplay.mounted_dino_idx[pai] == 0i32
+    // The client is told the saddle is worn; without that it never offers Ride.
+    assert replies(cfd, mut conn, CH_IDX_PLAYER_CONTROLLER, pc_guid, build_player_controller_layout(), pc_nc, mut pm, mut ccache).contains("worn item")
 
     // A whistle from the saddle reaches the other tame, not the mount.
     assert execute_rcon_command(mut srv, "Summon Dilo_Character_BP_C").starts_with("Summoned")
@@ -330,7 +332,10 @@ fn replies(cfd: std.os.Fd, mut conn: NetConnection, channel: u32, actor: Network
             } catch { NetError { .. } => .None }
             let .Some(dec) = decoded else { continue }
             for j in 0..dec.blocks.len() {
-                if dec.blocks[j] is .Rpc { rpc, .. } { names.push(rpc.function_name.clone()) }
+                if dec.blocks[j] is .Rpc { rpc, .. } {
+                    names.push(rpc.function_name.clone())
+                    if rpc.function_name == "ClientAddActorItem" && rpc.args.len() > 2u64 && rpc.args[2] is .Bool { v: true } { names.push("worn item") }
+                }
             }
         }
     }
