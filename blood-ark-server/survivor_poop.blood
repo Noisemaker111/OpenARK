@@ -1,0 +1,37 @@
+/// A survivor relieving themselves: allowed once enough of the last meal has gone through, and it
+/// drops the cooked poop item on the ground.
+namespace blood_ark_server
+
+priv const POOP_ITEM_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_HumanPoop"
+priv const SURVIVOR_STATUS_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalCharacter ServerTryPoop 123, ClientDidPoop 60, ClientFailedPoop 62
+pub fn add_poop_rpcs(mut pawn: ClassNetCache) {
+    pawn.add_rpc(123u32, "ServerTryPoop", 0x04220CC0u32, Vec.new<RpcParamDef>())
+    pawn.add_rpc(60u32, "ClientDidPoop", 0x05020CC0u32, Vec.new<RpcParamDef>())
+    pawn.add_rpc(62u32, "ClientFailedPoop", 0x01020CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// A survivor's `poop_in` counts the food still to go through, past the cooked minimum.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ServerTryPoop_Implementation PoopItemFoodConsumptionCache, APrimalCharacter::Poop (0x005270c0) ClientDidPoop, EmitPoop; cooked PlayerPawnTest PoopItemClass
+fn ArkServer.try_poop(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    if srv.gameplay.poop_in[ai] > 0.0f32 {
+        let _ = srv.send_char_rpc(pi, "ClientFailedPoop", Vec.new<RepPropValue>())
+        return
+    }
+    let roots = srv.dino_registry.roots.clone()
+    let kind = item_kind_for_package(POOP_ITEM_PACKAGE)
+    let holder = ActorInventory.new(ai, NetworkGuid.invalid(), 0.0f32)
+    holder.next_item_seq = srv.structures.next_ground_id
+    let _ = holder.add_item(kind, 1u32, -1i32)
+    if kind == ITEM_NONE || holder.items.is_empty() { return }
+    let least = read_cooked_class_f32(roots.clone(), SURVIVOR_STATUS_PACKAGE, "PoopItemMinFoodConsumptionInterval") ?? 0.0f32
+    let most = read_cooked_class_f32(roots.clone(), SURVIVOR_STATUS_PACKAGE, "PoopItemMaxFoodConsumptionInterval") ?? least
+    srv.gameplay.poop_in[ai] = (most - least) * ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2246822519u32) ^ ai.to_u32())
+    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let life = dropped_life_secs(roots, kind)
+    srv.drop_on_ground(holder.items[0], pos, "", life)
+    let _ = srv.send_char_rpc(pi, "ClientDidPoop", Vec.new<RepPropValue>())
+}

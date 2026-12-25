@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 151 dispatched, 187 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 155 dispatched, 183 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -112,7 +112,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (11 RPCs)
+### 1. Dino orders and riding (9 RPCs)
 
 Whistles work on foot and from the saddle (`dino_orders.blood`): follow, stay, move, attack my
 target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock's five levels) and
@@ -121,7 +121,8 @@ passive-flee tame runs from what hits it. Dino order groups (`dino_order_groups.
 remove classes and single tames, rename, clear and select, refresh the client, and limit radius
 whistles to the selected group. The ten groups and the selected one are saved in the survivor's
 `.arkprofile` under stock's property names (`order_group_save.blood`) and sent again at every join. A client saddles (`ServerEquipToRemoteInventory`), rides, takes off
-and lands (`ServerRequestToggleFlight`) and attacks (`ServerRequestAttack`, weapon fire) over the
+and lands (`ServerRequestToggleFlight`; the server names the spot under the flyer, the rider's client
+flies there and reports back, or calls it off) and attacks (`ServerRequestAttack`, weapon fire) over the
 stock RPCs (`mount_rpcs.blood`). Every mount reads one cooked profile (`ride_facts.blood`): speeds,
 capsule, jump, stamina, the rider's `RiderSocket` in the mesh reference pose, and the damage, reach,
 stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goes on the dino whose
@@ -134,9 +135,10 @@ answer it, `dino_settings.blood`; ignore ally look, collect items and targeting 
 yet);
 pounce and charge root motion, mounted harvest effectiveness (a mount harvests at the hand or
 hatchet rate), attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown
-and platform saddle building.
+and platform saddle building. The landing spot is the ground straight below, and no stock client has
+flown one of these landings.
 
-- `APrimalDinoCharacter`: FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
+- `APrimalDinoCharacter`: GiveDefaultWeapon, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
 ### 2. Inventory, items and repair (18 RPCs)
@@ -238,7 +240,7 @@ Missing: join / leave pop-ups, merging, what a government setting or an alliance
 per-dino rank settings (so rank groups do not yet limit inventory access, riding or orders), and log
 entries for kills, tames and demolishes.
 
-### 6. Respawn, travel, transfer and taming list (8 RPCs)
+### 6. Respawn, travel, transfer and taming list (7 RPCs)
 
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
@@ -271,19 +273,20 @@ it until it is fed again (`taming_list.blood`). Missing: the species icon, and f
 kept on the list.
 
 - `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoAncestors, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote
-- `AShooterPlayerState`: RequestSpawnPointsForDownloadedCharacters
 
-### 7. Everything else (14 RPCs)
+### 7. Everything else (13 RPCs)
 
 Character verbs and movement extras. Dragging a knocked-out creature, a body or a logged-off sleeper
 works (`drag.blood`): cooked drag weight against the survivor's carry weight, PvE team rules with the
-war exception, and it drops when either can no longer keep hold. Missing: the survivor's view does not
+war exception, and it drops when either can no longer keep hold. A survivor can relieve themselves
+once enough food has gone through since the last time (cooked 30 to 60), leaving the cooked item on the
+ground (`survivor_poop.blood`; no animation). Missing: the survivor's view does not
 choose the target (the nearest in reach is taken), and the dragged ragdoll has not been seen on a stock
 client.
 
 - `APrimalBuff`: RequestRelatedMissionData
 - `APrimalBuff_Grappled`: _SetGrappleState, _SuggestTetherLength, _SuggestTetherLengths, _SyncOwnerInputs
-- `APrimalCharacter`: CaptureDermis, TryPoop
+- `APrimalCharacter`: CaptureDermis
 - `APrimalWheeledVehicleCharacter`: Honk
 - `AShooterPlayerController`: DataSetRPC, GetOriginalHairColor, RemovePassenger, UnbanPlayer
 - `UCharacterMovementComponent`: JumpOutOfWater

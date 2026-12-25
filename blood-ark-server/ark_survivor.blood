@@ -29,9 +29,13 @@ pub fn add_ark_survivor_rpcs(mut c: ClassNetCache) {
     c.add_rpc(134u32, "ClientDownloadPlayerCharacterRequestFinished", 0x01020CC0u32, [RpcParamDef { name: "Success", ty: .Bool }])
 }
 
-/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewPlayer
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewPlayer, ServerRequestSpawnPointsForDownloadedCharacters (0x00f11730)
 pub fn add_ark_survivor_ps_rpcs(mut c: ClassNetCache) {
     c.add_rpc(82u32, "ServerRequestCreateNewPlayer", 0x00220CC0u32, [RpcParamDef { name: "PlayerCharacterConfig", ty: .Struct { kind: .PlayerCharacterConfig } }])
+    let beds = Vec.with_capacity<RpcParamDef>(2u64)
+    beds.push(RpcParamDef { name: "PlayerDataID", ty: .UInt64 })
+    beds.push(RpcParamDef { name: "IgnoreBedID", ty: .Int32 })
+    c.add_rpc(96u32, "ServerRequestSpawnPointsForDownloadedCharacters", 0x00220CC0u32, move beds)
 }
 
 /// The survivor has left this server: its pawn goes without a body and nothing of its progress

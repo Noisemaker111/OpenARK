@@ -1,6 +1,6 @@
-# Blood server stock RPC climb, 2026-12-24
+# Blood server stock RPC climb, 2026-12-25
 
-**151 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**155 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -23,6 +23,12 @@
 - Dino order groups and hotbar defaults survive a server restart (survivor profile).
 - Custom inventory folders (saved in the world file), folder-limited transfer all and drop all.
 - Naming a tame from the text box, holstering to bare hands, repeated radial picks, aiming.
+
+## Flyers and small verbs
+
+Landing a flyer now works the stock way: the server names the spot, the rider's client flies down and
+reports back. Before this it simply dropped. No stock client has flown one. A survivor can also relieve
+themselves.
 
 ## Menu picks (not counted: they arrive on one call the server already handled)
 
@@ -52,11 +58,11 @@ used to leave the levelled survivor to rejoin with, so it existed twice; fixed.
 
 ## The count
 
-- 36 calls are new: 6 character transfer, 2 taming list, 1 drop-not-uploadable, 6 ARK data (a seventh, tame download, was already counted though only our own
+- 40 calls are new: 2 flyer landing, 1 relieving yourself, 1 spawn points after travel, 6 character transfer, 2 taming list, 1 drop-not-uploadable, 6 ARK data (a seventh, tame download, was already counted though only our own
   command reached it), 1 drag, 12 tribe governance, 4 folder and text box, 4 small survivor calls.
 - 5 already worked and had been left out of the old count (two weapon calls, tribe ownership
   transfer, and a 2-call arithmetic slip).
-- `docs/blood-ark-server-gaps.md` lists the 96 still missing that matter for play; 91 more are
+- `docs/blood-ark-server-gaps.md` lists the 92 still missing that matter for play; 91 more are
   admin, spectator, voice, mission and ship calls.
 
 ## Fixed on the way

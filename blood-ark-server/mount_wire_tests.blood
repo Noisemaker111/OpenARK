@@ -192,10 +192,19 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert stamina - srv.actors.stamina[0] > 40.0f32
     assert srv.actors.pz[pai] > srv.actors.pz[0]
 
+    // Toggling again asks the client to land; it can call that off, or report back once down.
+    for (call, answer) in [("ServerRequestToggleFlight", "ClientStartLanding"), ("ServerInterruptLanding", "ClientInterruptLanding"), ("ServerRequestToggleFlight", "ClientStartLanding")] {
+        assert call_of(cfd, game_addr, mut conn, mut dino_ch, dino_nc, dino_guid, call, Vec.new<RepPropValue>(), mut pm, ccache)
+        srv.poll_udp(qfd, gfd, 3u64)
+        srv.replicate_tick(gfd)
+        assert replies(cfd, mut conn, CH_IDX_FIRST_DINO, dino_guid, build_dino_character_layout(), dino_nc, mut pm, mut ccache).contains(answer)
+        assert srv.actors.mode[0] == MODE_FLYING
+    }
+
     // A ridden saddle stays on; landing and dismounting free it.
     let _ = try {
         let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(dino_inv, saddle, 1i32, -1i32, false), mut pm, ccache)?
-        let (b, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerRequestToggleFlight", Vec.new<RepPropValue>(), mut pm, ccache)?
+        let (b, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerFinishedLanding", Vec.new<RepPropValue>(), mut pm, ccache)?
         let (c, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerClearRider", encode_server_clear_rider_args(1i32), mut pm, ccache)?
         let (d, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(dino_inv, saddle, 1i32, -1i32, false), mut pm, ccache)?
         conn.send_bunch(move a)?
@@ -211,15 +220,34 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert srv.gameplay.saddle_item_kind[0] == ITEM_NONE
     assert srv.inventories[pai].count_kind(ITEM_PTERO_SADDLE) == 1u32
 
+    // Stock lets a survivor relieve themselves once, then not again until more food has gone through.
+    let pawn = srv.peers[0].char_guid
+    let pawn_nc = build_shooter_character_net_cache()
+    add_player_pref_rpcs(mut build_player_controller_net_cache(), mut build_player_state_net_cache(), mut pawn_nc)
+    let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
+    let dropped = srv.structures.ground.len()
+    for answer in ["ClientDidPoop", "ClientFailedPoop"] {
+        assert call_of(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, "ServerTryPoop", Vec.new<RepPropValue>(), mut pm, ccache)
+        srv.poll_udp(qfd, gfd, 4u64)
+        srv.replicate_tick(gfd)
+        assert replies(cfd, mut conn, CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout(), pawn_nc, mut pm, mut ccache).contains(answer)
+        assert srv.structures.ground.len() == dropped + 1u64
+    }
+    assert srv.gameplay.poop_in[pai] > 0.0f32 && srv.gameplay.poop_in[pai] <= 30.0f32
+
+    // The respawn screen of a travelling character asks for beds by its own id.
+    let bed_nc = build_player_state_net_cache()
+    add_ark_survivor_ps_rpcs(mut bed_nc)
+    assert call_of(cfd, game_addr, mut conn, mut ps_ch, bed_nc, ps, "ServerRequestSpawnPointsForDownloadedCharacters", [RepPropValue.UInt64 { v: 7u64 }, .Int32 { v: -1i32 }], mut pm, ccache)
+    srv.poll_udp(qfd, gfd, 4u64)
+    srv.replicate_tick(gfd)
+    assert replies(cfd, mut conn, CH_IDX_PLAYER_STATE, ps, build_player_state_layout(), bed_nc, mut pm, mut ccache).contains("ClientReceiveSpawnPoints")
+
     // Drag the knocked-out Dilo: it follows, is let go on the next press, and drops when it wakes.
     srv.gameplay.unconscious[other] = 1u8
     srv.gameplay.torpor[other] = srv.gameplay.max_torpor[other]
     srv.actors.px[other] = srv.actors.px[pai] + 150.0f32
     srv.actors.py[other] = srv.actors.py[pai]
-    let pawn = srv.peers[0].char_guid
-    let pawn_nc = build_shooter_character_net_cache()
-    add_player_pref_rpcs(mut build_player_controller_net_cache(), mut build_player_state_net_cache(), mut pawn_nc)
-    let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
     assert press_drag(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, mut pm, ccache)
     srv.poll_udp(qfd, gfd, 4u64)
     assert srv.gameplay.dragging[pai] == other.to_i32()
@@ -257,6 +285,42 @@ priv fn press_drag(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnecti
     } catch { NetError { .. } => false }
     send_all(cfd, to, mut conn)
     sent
+}
+
+priv fn call_of(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection, mut ch: ActorChannel, nc: ClassNetCache, actor: NetworkGuid, name: str, args: Vec<RepPropValue>, mut pm: PackageMapClient, ccache: NetGuidCache) -> bool needs { std.sys.Net } {
+    let sent = try {
+        let (b, _) = ch.build_client_rpc_bunch(nc, actor, name, args, mut pm, ccache)?
+        conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, to, mut conn)
+    sent
+}
+
+/// The client calls the server has made on one actor's channel since last read.
+priv fn replies(cfd: std.os.Fd, mut conn: NetConnection, channel: u32, actor: NetworkGuid, layout: RepLayout, nc: ClassNetCache, mut pm: PackageMapClient, mut ccache: NetGuidCache) -> Vec<str> needs { std.sys.Net } {
+    let names = Vec.new<str>()
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != channel { continue }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try {
+                .Some(process_actor_bunch(b, actor, false, layout, nc, nc, mut props, mut pm, mut ccache)?)
+            } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } { names.push(rpc.function_name.clone()) }
+            }
+        }
+    }
+    names
 }
 
 /// What the client was last told about its first order group.

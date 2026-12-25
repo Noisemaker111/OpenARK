@@ -201,6 +201,10 @@ pub fn ArkServer.drop_pawn_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNe
 pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     for i in 0..n {
+        if srv.actors.kind[i] == KIND_PLAYER {
+            if srv.gameplay.poop_in[i] > 0.0f32 { srv.gameplay.poop_in[i] = srv.gameplay.poop_in[i] - srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * dt }
+            continue
+        }
         let kind = srv.gameplay.ai[i].poop_item
         if kind == ITEM_NONE || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
         let left = srv.gameplay.poop_in[i]

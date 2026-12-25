@@ -11,7 +11,14 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         return
     }
     if rpc.function_name == "ServerRequestMySpawnPoints" {
-        srv.send_spawn_points(pi)
+        srv.send_spawn_points(pi, -1i32)
+        return
+    }
+    if rpc.function_name == "ServerRequestSpawnPointsForDownloadedCharacters" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        let ignore = if rpc.args.len() > 1u64 && rpc.args[1] is .Int32 { v } { v } else { -1i32 }
+        srv.send_spawn_points(pi, ignore)
         return
     }
     if srv.handle_order_group_rpc(pi, rpc) || srv.handle_governance_rpc(pi, rpc) || srv.handle_create_survivor_rpc(pi, rpc) { return }

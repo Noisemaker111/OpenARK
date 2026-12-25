@@ -14,6 +14,7 @@ pub fn add_player_pref_rpcs(mut pc: ClassNetCache, mut ps: ClassNetCache, mut pa
     ps.add_rpc(98u32, "ServerSetDefaultItemSlotClass", 0x00220CC0u32, move slot)
     pawn.add_rpc(119u32, "ServerGiveDefaultWeapon", 0x00220CC0u32, Vec.new<RpcParamDef>())
     add_drag_rpc(mut pawn)
+    add_poop_rpcs(mut pawn)
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter ServerSetTargeting 194
@@ -62,6 +63,12 @@ pub fn ArkServer.handle_pawn_pref_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         srv.request_drag(pi)
+        return true
+    }
+    if rpc.function_name == "ServerTryPoop" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        srv.try_poop(pi)
         return true
     }
     let aim = rpc.function_name == "ServerSetTargeting"

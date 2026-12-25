@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 pub const ITEM_COOKED_GEAR_FIRST: u16 = 197u16
-pub const ITEM_COOKED_GEAR_LAST: u16 = 450u16
+pub const ITEM_COOKED_GEAR_LAST: u16 = 451u16
 
 /// One cooked item: `slot` is its `EPrimalEquipmentType` (255 for none), `family` 1 for a
 /// `ShooterWeapon_Instant` gun, 2 for a `ShooterWeapon_Projectile` launcher, 3 for a `PrimalWeaponBow`, then the base armor, durability and insulation stats.
@@ -274,6 +274,7 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
     if kind == 448u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs/Metal/PrimalItemStructure_MetalRoof.PrimalItemStructure_MetalRoof_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 449u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs/Metal/PrimalItemStructure_MetalWall_Sloped_Left.PrimalItemStructure_MetalWall_Sloped_Left_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 450u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Roofs/Metal/PrimalItemStructure_MetalWall_Sloped_Right.PrimalItemStructure_MetalWall_Sloped_Right_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 451u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_HumanPoop.PrimalItemConsumable_HumanPoop_C", weight: 0.10f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 1000.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     .None
 }
 

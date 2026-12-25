@@ -1,0 +1,51 @@
+/// A ridden flyer's landing: the server names the spot, the rider's client flies itself there and
+/// reports back, or calls it off.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StartLanding LandingLocation, ClientStartLanding
+fn ArkServer.start_landing(mut srv: ArkServer, pi: u64, di: u64) {
+    if srv.landing.contains(di) { return }
+    let ground = srv.collision.ground_z_at(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di] + 80.0f32, srv.actors.floor_z[di])
+    let spot = Vec3.new(srv.actors.px[di], srv.actors.py[di], ground + ride_of(srv.gameplay, di).capsule_half_height)
+    let _ = srv.landing.insert(di)
+    let _ = srv.send_dino_rpc(pi, di, "ClientStartLanding", [RepPropValue.Vector { v: spot }])
+}
+
+/// The client reached the spot: flight ends and the dino stands, or drops the rest of the way.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerFinishedLanding_Implementation SetFlight, MOVE_Falling
+fn ArkServer.finish_landing(mut srv: ArkServer, ai: u64, di: u64) {
+    if !srv.landing.remove(di) || srv.actors.mode[di] != MODE_FLYING { return }
+    let ground = srv.collision.ground_z_at(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di] + 80.0f32, srv.actors.floor_z[di])
+    srv.actors.floor_z[di] = ground
+    srv.actors.vz[di] = 0.0f32
+    if srv.actors.pz[di] <= ground + ride_of(srv.gameplay, di).capsule_half_height + 20.0f32 {
+        srv.actors.pz[di] = ground
+        srv.actors.mode[di] = MODE_WALKING
+    } else {
+        srv.actors.mode[di] = MODE_FALLING
+    }
+    srv.seat_rider(ai, di)
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::InterruptLanding ClientInterruptLanding
+fn ArkServer.interrupt_landing(mut srv: ArkServer, pi: u64, di: u64) {
+    if !srv.landing.remove(di) { return }
+    let _ = srv.send_dino_rpc(pi, di, "ClientInterruptLanding", Vec.new<RepPropValue>())
+}
+
+/// A client call on dino `di`'s channel; false when this client has not been shown it.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
+fn ArkServer.send_dino_rpc(mut srv: ArkServer, pi: u64, di: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
+    let slot = 0u64
+    while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != di { slot += 1u64 }
+    if slot == srv.peers[pi].dino_actor_indices.len() { return false }
+    let guid = srv.peers[pi].dino_guids[slot]
+    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(build_actor_rpc_bunch(
+            srv.peers[pi].dino_channels[slot].ch_index, guid, srv.dino_net_cache, guid, NetworkGuid.invalid(), false,
+            func_name, args, mut srv.peers[pi].package_map, srv.guid_cache,
+        )?)
+    } catch { NetError { .. } => .None }
+    let .Some((b, ex)) = built else { return false }
+    srv.queue_peer_bunch(pi, move b, ex)
+}

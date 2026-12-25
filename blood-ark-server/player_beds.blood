@@ -104,7 +104,7 @@ pub fn add_spawn_point_rpcs(mut c: ClassNetCache) {
 
 /// Sends survivor `pi` every bed their tribe owns, with when each can next be used.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestMySpawnPoints_Implementation (0x00f02930) APrimalStructureBed::GetSpawnPointInfo (0x0098a770)
-pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64) {
+pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64, ignore_bed: i32) {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.len() { return }
     let team = srv.gameplay.targeting_team[ai]
@@ -112,7 +112,7 @@ pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64) {
     let now = srv.world_time_secs()
     let beds = Vec.new<RepPropValue>()
     for i in 0..srv.structures.structures.len() {
-        if srv.structures.structures[i].destroyed || srv.structures.structures[i].bed_id <= 0i32 { continue }
+        if srv.structures.structures[i].destroyed || srv.structures.structures[i].bed_id <= 0i32 || srv.structures.structures[i].bed_id == ignore_bed { continue }
         if !is_structure_friendly(srv.structures.structures[i], team, steam_id) { continue }
         let st = srv.structures.structures[i]
         let fields = Vec.with_capacity<RepPropValue>(7u64)
