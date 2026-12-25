@@ -2443,7 +2443,7 @@ pub fn load_map_dir(
     max_hf_tiles: u64,
     max_hism_per_comp: u64,
     mut guid_cache: NetGuidCache,
-) -> MapBootResult needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
     load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut guid_cache)?
 }
 
@@ -2457,7 +2457,7 @@ pub fn load_map_dir_for_map(
     max_hf_tiles: u64,
     max_hism_per_comp: u64,
     mut guid_cache: NetGuidCache,
-) -> MapBootResult needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
     let t0 = std.sys.Clock.now()
     let roots = resolve_ark_map_roots_for_map(map_dir, map_name)
     let desc = resolve_ark_map_descriptor(roots.map_name)
@@ -2571,7 +2571,7 @@ pub fn load_map_dir_for_map(
 }
 
 /// Builds a live zero-alloc `CollisionWorld` directly from one or more loaded cooked `.umap` packages.
-pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld {
+pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld needs { std.tasks.Tasks } {
     let all_tiles = Vec.new<LandscapeTile>()
     let all_tris = Vec.new<WorldTri>()
     let all_water = Vec.new<WaterVolume>()
@@ -2609,7 +2609,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
             ocean_water_z = umaps[ui].ocean_water_z
         }
     }
-    let bvh = TriMeshBvh.build(move all_tris, 4u64, false)
+    let bvh = TriMeshBvh.build_on_all_cores(move all_tris, 4u64, false)
     CollisionWorld {
         has_terrain: false,
         terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),

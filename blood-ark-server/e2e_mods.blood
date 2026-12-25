@@ -30,7 +30,7 @@ pub fn run_slice10_e2e(
     map_dir: str,
     mods_dir: str,
     mods_csv: str,
-) -> Slice10E2eReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+) -> Slice10E2eReport needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("blood_s10_")?
     defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
 

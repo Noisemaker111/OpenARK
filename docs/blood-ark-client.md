@@ -54,7 +54,7 @@ blood-ark-client.exe slice out.png --ue-pos -113927,234913,-14341.5137 --ue-rot 
 openark-blood-studio.exe slice out-raptor.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,0 --drop-asset <mesh.uasset> --drop-diff <diff.uasset> --drop-norm <norm.uasset>
 
 # 3D engine-derivation & telemetry verification at a locked pose ([NOT-1:1]=0, DXBC count, 0 wgpu errors; never 3D pixel-SSIM)
-bun tools/parity-capture.ts --pose footpaw-beach --out-prefix out-prefix --bench 12
+bun truth/record.ts client capture --pose footpaw-beach --out-prefix out-prefix --bench 12
 
 # Still of the placement preview (needs --ue-pos)
 blood-ark-client.exe island out.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,-18 --build-preview PrimalItemStructure_StoneFloor_C

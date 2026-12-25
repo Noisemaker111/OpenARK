@@ -248,7 +248,7 @@ fn ws_set_u16_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, pr
 fn ws_find_prop(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<PropValue> {
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
-        if p.index == arr_index && save.name_of(p.name) == prop_name {
+        if p.index == arr_index && save.name_is(p.name, prop_name) {
             return .Some(decode_property(save, p))
         }
     }
@@ -308,7 +308,7 @@ priv fn ws_read_obj_array_indices(save: ArkSave, obj: SaveObject, prop_name: str
     let out = Vec.new<i32>()
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
-        if save.name_of(p.name) == prop_name && save.name_of(p.ty) == "ArrayProperty" {
+        if save.name_is(p.name, prop_name) && save.name_is(p.ty, "ArrayProperty") {
             let v = p.value
             if v.len() >= 4u64 {
                 let cnt_i = std.bytes.load_i32_le(v.view_of(), 0u64)
@@ -338,7 +338,7 @@ fn ws_read_u16_array(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<u16>
     let out = Vec.new<u16>()
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
-        if save.name_of(p.name) == prop_name && save.name_of(p.ty) == "ArrayProperty" {
+        if save.name_is(p.name, prop_name) && save.name_is(p.ty, "ArrayProperty") {
             let v = p.value
             if v.len() >= 4u64 {
                 let cnt_i = std.bytes.load_i32_le(v.view_of(), 0u64)
@@ -1003,6 +1003,8 @@ pub fn hydrate_structures_from_save(
     let sw = StructureWorld.new()
     let structs_loaded = 0u64
     let items_loaded = 0u64
+    // Thousands of dinos share a few hundred class names; each is matched once.
+    let kinds = Map.new<str, u16>()
 
     for oi in 0..save.objects.len() {
         let obj = save.objects[oi]
@@ -1018,7 +1020,14 @@ pub fn hydrate_structures_from_save(
         // Check PlacedStructure
         let skind_u16 = match ws_read_u64(save, obj, "StructureKind", 0i32) {
             .Some(k) => k.to_u16()
-            .None => structure_kind_from_class_name(cls_name)
+            .None => match kinds.lookup(cls_name.clone()) {
+                .Some(k) => k
+                .None => {
+                    let k = structure_kind_from_class_name(cls_name)
+                    kinds.insert(cls_name.clone(), k)
+                    k
+                }
+            }
         }
         if skind_u16 == STRUCT_NONE {
             continue

@@ -23,6 +23,8 @@ fn ArkServer.drag_weight_of(srv: ArkServer, t: u64) -> f32 {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::CanBeDragged (0x00508430) bIsBeingDragged
 fn ArkServer.is_dragged(srv: ArkServer, t: u64) -> bool {
+    // `drag_tick` lets go of anything that stands up, so only a downed body needs the search.
+    if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return false }
     for i in 0..srv.gameplay.len() {
         if srv.gameplay.dragging[i] == t.to_i32() { return true }
     }

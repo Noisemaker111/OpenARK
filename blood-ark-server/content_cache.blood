@@ -1,0 +1,33 @@
+namespace blood_ark_server
+
+/// Cooked game files as they were first seen. Species, recipes, spawners and structures each read
+/// the same Blueprint parents during boot, so one package is asked for dozens of times.
+struct SeenContent {
+    files: Map<str, Vec<u8>> = Map.new<str, Vec<u8>>()
+    present: Map<str, bool> = Map.new<str, bool>()
+}
+
+/// Reads each cooked `.uasset` once while it is provided; everything else goes straight to disk.
+/// It lives as long as the boot that provides it, so a running server keeps none of it.
+pub layer ContentOnceFs: std.sys.Fs needs { std.sys.Fs } {
+    let seen: std.sync.Mutex<SeenContent> = std.sync.Mutex.new<SeenContent>(SeenContent {})
+
+    fn exists(path: str) -> bool fails { std.sys.IoError } {
+        if !path.ends_with(".uasset") { return std.sys.Fs.exists(path)? }
+        let known = seen.with { mut s => s.present.lookup(path.clone()) }
+        if known is .Some(v) { return v }
+        let there = std.sys.Fs.exists(path)?
+        seen.with { mut s => s.present.insert(path.clone(), there) }
+        there
+    }
+
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        if !path.ends_with(".uasset") { return std.sys.Fs.read(path)? }
+        let held = seen.with { mut s => s.files.lookup(path.clone()) }
+        if held is .Some(v) { return v }
+        let bytes = std.sys.Fs.read(path)?
+        seen.with { mut s => s.files.insert(path.clone(), bytes.clone()) }
+        bytes
+    }
+    ..
+}

@@ -272,7 +272,7 @@ test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC w
 }
 
 test "slice9 live E2E: Tek Tier power/replicator/teleporter/turret/cryofridge + RCON SaveWorld + .ark v9 reload" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
     let r = run_slice9_tek_multimap_e2e("", "Ragnarok") catch {
         std.sys.IoError { .. } => { assert false; return }
     }

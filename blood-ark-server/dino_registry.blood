@@ -53,25 +53,80 @@ fn prefer_package(held: str, found: str) -> bool {
     found.len() < held.len()
 }
 
+/// A dino package, or a folder still to be looked through.
+struct DinoFind {
+    path: str
+    game_path: str
+    class_name: str
+    folder: bool
+}
+
+/// What one folder holds, in the order the disk lists it.
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
-priv fn index_dino_packages(dir: str, game_path: str, depth: u32, mut index: Map<str, str>) needs { std.sys.Fs } {
-    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+priv fn dino_finds_in(dir: str, game_path: str) -> Vec<DinoFind> needs { std.sys.Fs } {
+    let out = Vec.new<DinoFind>()
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return out }
     for i in 0..entries.len() {
         let name = entries[i].name.clone()
         if entries[i].kind == .Dir {
-            if depth < 10u32 { index_dino_packages(std.path.join(dir, name), "$game_path/$name", depth + 1u32, mut index) }
+            out.push(DinoFind { path: std.path.join(dir, name), game_path: "$game_path/$name", class_name: "", folder: true })
         } else if entries[i].kind == .File && name.ends_with(".uasset") {
             let stem = name[0u64..name.len() - 7u64].clone()
-            if !is_dino_package_stem(stem) { continue }
-            let class_name = "${stem}_C"
-            let package = "$game_path/$stem"
-            let take = match index.lookup(class_name.clone()) {
-                .Some(held) => prefer_package(held, package)
-                .None => true
-            }
-            if take { index.insert(move class_name, move package) }
+            if is_dino_package_stem(stem) { out.push(DinoFind { path: "", game_path: "$game_path/$stem", class_name: "${stem}_C", folder: false }) }
         }
     }
+    out
+}
+
+/// A folder's contents in its place, or the package itself.
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
+priv fn dino_find_opened(find: DinoFind) -> Vec<DinoFind> needs { std.sys.Fs } {
+    if find.folder { return dino_finds_in(find.path, find.game_path) }
+    let out = Vec.new<DinoFind>()
+    out.push(find.clone())
+    out
+}
+
+/// Every dino package in and under a find, in listing order.
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
+priv fn dino_finds_under(find: DinoFind, depth: u32) -> Vec<DinoFind> needs { std.sys.Fs } {
+    let out = Vec.new<DinoFind>()
+    if !find.folder { out.push(find.clone()); return out }
+    if depth > 10u32 { return out }
+    let here = dino_finds_in(find.path, find.game_path)
+    for i in 0..here.len() {
+        let deeper = dino_finds_under(here[i], depth + 1u32)
+        for k in 0..deeper.len() { out.push(deeper[k].clone()) }
+    }
+    out
+}
+
+/// Indexes the packages found, keeping the preferred one when two hold the same class.
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
+priv fn DinoRegistry.keep(mut reg: DinoRegistry, finds: Vec<DinoFind>) {
+    for i in 0..finds.len() {
+        let take = match reg.index.lookup(finds[i].class_name.clone()) {
+            .Some(held) => prefer_package(held, finds[i].game_path)
+            .None => true
+        }
+        if take { reg.index.insert(finds[i].class_name.clone(), finds[i].game_path.clone()) }
+    }
+}
+
+/// Finds every dino class under the content folder, its folders shared out over the cores.
+/// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
+pub fn DinoRegistry.index_on_all_cores(mut reg: DinoRegistry, content_root: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    if content_root.is_empty() { return }
+    let work = dino_finds_in(content_root, "/Game")
+    for _ in 0..2 {
+        let wider = Vec.new<DinoFind>()
+        let inside = std.tasks.par_map_dynamic(work, 1u64, { f => dino_find_opened(f) })
+        for i in 0..inside.len() { for k in 0..inside[i].len() { wider.push(inside[i][k].clone()) } }
+        work = move wider
+    }
+    let found = std.tasks.par_map_dynamic(work, 1u64, { f => dino_finds_under(f, 3u32) })
+    for i in 0..found.len() { reg.keep(found[i]) }
+    reg.indexed = true
 }
 
 /// The cooked package of a dino class, or `.None` when no content has it.
@@ -80,7 +135,7 @@ pub fn DinoRegistry.package_of(mut reg: DinoRegistry, class_name: str) -> Option
     if !reg.indexed && !reg.index.contains(class_name) {
         reg.indexed = true
         if !reg.roots.content_root.is_empty() {
-            index_dino_packages(reg.roots.content_root.clone(), "/Game", 0u32, mut reg.index)
+            reg.keep(dino_finds_under(DinoFind { path: reg.roots.content_root.clone(), game_path: "/Game", class_name: "", folder: true }, 0u32))
         }
     }
     reg.index.lookup(class_name)

@@ -261,7 +261,7 @@ pub fn run_survival_loop_e2e(
     map_dir: str,
     actor_count: u64,
     ticks: u64,
-) -> SurvivalE2eReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+) -> SurvivalE2eReport needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
     let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
 

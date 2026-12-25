@@ -317,6 +317,10 @@ pub fn ArkServer.step_structure_repairs(mut srv: ArkServer, dt: f32) {
 pub fn ArkServer.step_structure_ally_range(mut srv: ArkServer) {
     if srv.tick_count % 30u64 != 0u64 || srv.structures.structures.is_empty() { return }
     let now = srv.world_time_secs()
+    let survivors = Vec.new<u64>()
+    for a in 0..std.num.min(srv.actors.len(), srv.gameplay.len()) {
+        if srv.actors.kind[a] == KIND_PLAYER && srv.actors.mode[a] != MODE_NONE { survivors.push(a) }
+    }
     for i in 0..srv.structures.structures.len() {
         if srv.structures.structures[i].destroyed { continue }
         if srv.structures.structures[i].last_ally_secs <= 0.0 {
@@ -329,8 +333,9 @@ pub fn ArkServer.step_structure_ally_range(mut srv: ArkServer) {
         if srv.structure_profiles[k] is .Some(p) { range = p.ally_range }
         if range <= 0.0f32 { continue }
         let tribe = srv.structures.structures[i].owner_tribe_id
-        for a in 0..srv.actors.len() {
-            if a >= srv.gameplay.len() || srv.actors.kind[a] != KIND_PLAYER || srv.actors.mode[a] == MODE_NONE || srv.gameplay.targeting_team[a] != tribe { continue }
+        for k in 0..survivors.len() {
+            let a = survivors[k]
+            if srv.gameplay.targeting_team[a] != tribe { continue }
             let dx = srv.actors.px[a] - srv.structures.structures[i].x
             let dy = srv.actors.py[a] - srv.structures.structures[i].y
             if dx * dx + dy * dy <= range * range {

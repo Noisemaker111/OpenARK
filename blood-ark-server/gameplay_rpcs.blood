@@ -1015,40 +1015,6 @@ pub fn item_name(kind: u16) -> str {
     tail
 }
 
-/// Class name inside a lowercased blueprint path, GiveItem reference or bare class, without `_c`.
-/// @derived UE4 object path syntax of PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset
-priv fn lower_class_stem(text: str) -> str {
-    let end = text.len()
-    while end > 0u64 && (text.byte(end - 1u64) == 39u8 || text.byte(end - 1u64) == 34u8) { end = end - 1u64 }
-    let start = end
-    while start > 0u64 && text.byte(start - 1u64) != 46u8 && text.byte(start - 1u64) != 47u8 { start = start - 1u64 }
-    let cls = text[start..end].clone()
-    if cls.ends_with("_c") { return cls[0u64..(cls.len() - 2u64)].clone() }
-    cls
-}
-
-/// Catalog item named by a blueprint path, class name or short name. An exact cooked class wins;
-/// otherwise the longest catalog short name in the text, so a mod's
-/// `PrimalItem_WeaponStonePick_Gen2` resolves to its stock parent.
-/// @derived PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset generated class name
-pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
-    let lo = ascii_lower_str(bp)
-    let want = lower_class_stem(lo)
-    for k in 1u16..=MAX_ITEM_KIND {
-        if lower_class_stem(ascii_lower_str(item_class_name(k))) == want { return k }
-    }
-    let best = ITEM_NONE
-    let best_len = 0u64
-    for k in 1u16..=MAX_ITEM_KIND {
-        let name = ascii_lower_str(item_name(k))
-        if name.len() > best_len && lo.contains(name) {
-            best = k
-            best_len = name.len()
-        }
-    }
-    best
-}
-
 // ============================================================================
 // 2. Per-Actor `PrimalInventoryComponent` State (`ActorInventory`)
 // ============================================================================

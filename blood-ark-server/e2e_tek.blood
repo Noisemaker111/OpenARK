@@ -109,7 +109,7 @@ priv fn place_e2e_tek_structure(
 pub fn run_slice9_tek_multimap_e2e(
     map_dir: str,
     map_name: str,
-) -> Slice9TekMultiMapE2eReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+) -> Slice9TekMultiMapE2eReport needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_slice9_")?
     defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
     let save_path = "${tmp.path()}/Slice9World.ark"

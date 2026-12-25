@@ -111,7 +111,7 @@ fn drain_slice8_client_pc_rpcs(
 ///   Element + Tek Engram (`ClientNotifyUnlockedEngram`) victory rewards & safe return teleport!
 pub fn run_slice8_rcon_chat_e2e(
     map_dir: str,
-) -> Slice8RconChatE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+) -> Slice8RconChatE2eReport needs { std.tasks.Tasks, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_s8_")?
     defer {
         let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false }

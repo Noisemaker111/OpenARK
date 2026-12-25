@@ -527,6 +527,26 @@ pub fn ArkSave.name_of(s: ArkSave, r: NameRef) -> str {
     }
 }
 
+/// Whether `r` reads as `want`, without building the string: loading a world asks this for every
+/// property of every object.
+/// @derived ShooterGameServer.pdb FName::operator== compares the entry, not its text
+pub fn ArkSave.name_is(s: ArkSave, r: NameRef, want: str) -> bool {
+    if r.instance <= 0i32 && r.index > 0i32 && (r.index - 1i32).to_u64() < s.names.len() {
+        if s.names[(r.index - 1i32).to_u64()] is .Narrow { bytes } {
+            let w: [u8] = want
+            let n = w.len()
+            for i in 0..n {
+                if w[i] >= 0x80u8 { return s.name_of(r) == want }
+                if i >= bytes.len() || bytes[i] != w[i] { return false }
+            }
+            // A saved name ends at its first zero, which is its length on disk.
+            if bytes.len() > n && bytes[n] != 0u8 { return false }
+            return true
+        }
+    }
+    s.name_of(r) == want
+}
+
 priv fn name_is_none(names: Vec<ArkStr>, r: NameRef) -> bool {
     if r.instance != 0i32 || r.index <= 0i32 {
         return false
@@ -1044,7 +1064,7 @@ pub fn decode_property(save: ArkSave, p: SaveProperty) -> PropValue {
 priv fn find_prop_value(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<PropValue> {
     for i in 0..obj.properties.len() {
         let p = obj.properties[i]
-        if save.name_of(p.name) == prop_name {
+        if save.name_is(p.name, prop_name) {
             return .Some(decode_property(save, p))
         }
     }

@@ -4,7 +4,7 @@ namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010)
 @budget(max_heap_allocs: 0)
-pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64) -> u8 {
+pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64, bosses: LivingBosses) -> u8 {
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
     let st = gp.ai_state[i]
     let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
@@ -16,7 +16,13 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
             let best_pi = -1i32
             let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
+            let (my_x, my_y) = (actors.px[i], actors.py[i])
             for j in 0..n {
+                // Nearly the whole map is out of reach, so that is asked first.
+                let near_x = actors.px[j] - my_x
+                if near_x * near_x >= best_d2 { continue }
+                let near_y = actors.py[j] - my_y
+                if near_x * near_x + near_y * near_y >= best_d2 { continue }
                 if j == i || gp.is_dead[j] != 0u8 { continue }
                 let valid_prey = if is_boss_or_minion {
                     actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
@@ -67,7 +73,16 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
             let best_enemy = -1i32
             let scan_r = if gp.aggro_range[i] > 2400.0f32 { gp.aggro_range[i] } else { 2400.0f32 }
             let best_d2 = scan_r * scan_r
-            for j in 0..n {
+            let (my_x, my_y) = (actors.px[i], actors.py[i])
+            // Only an aggressive tame looks beyond the bosses.
+            let everyone = gp.stance[i] == STANCE_AGGRESSIVE || bosses.count > BOSS_LIST
+            for k in 0..(if everyone { n } else { bosses.count }) {
+                let j = if everyone { k } else { bosses.at[k].to_u64() }
+                let dx = actors.px[j] - my_x
+                if dx * dx >= best_d2 { continue }
+                let dy = actors.py[j] - my_y
+                let d2 = dx * dx + dy * dy
+                if d2 >= best_d2 { continue }
                 if j == i || gp.is_dead[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER {
                     continue
                 }
@@ -79,13 +94,8 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                 if !j_boss_hostile && !(gp.stance[i] == STANCE_AGGRESSIVE && gp.ai[j].hunts_players && gp.unconscious[j] == 0u8) {
                     continue
                 }
-                let dx = actors.px[j] - actors.px[i]
-                let dy = actors.py[j] - actors.py[i]
-                let d2 = dx * dx + dy * dy
-                if d2 < best_d2 {
-                    best_d2 = d2
-                    best_enemy = j.to_i32()
-                }
+                best_d2 = d2
+                best_enemy = j.to_i32()
             }
             if best_enemy >= 0i32 {
                 gp.target_actor_idx[i] = best_enemy
@@ -118,6 +128,27 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         }
     }
     st
+}
+
+const BOSS_LIST: u64 = 1024u64
+
+/// The living bosses and boss minions, in actor order. A tick allocates nothing, so past `BOSS_LIST`
+/// only the count goes on and readers look at everyone.
+pub struct LivingBosses {
+    pub at: [u32; 1024]
+    pub count: u64
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBossDino (cooked boss Blueprints under PrimalEarth/Dinos)
+pub fn living_bosses(actors: WorldActor.SoA, gp: ActorGameplay.SoA) -> LivingBosses {
+    let out = LivingBosses { at: [0u32; 1024], count: 0u64 }
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    for j in 0..n {
+        if !is_boss_species(gp.species_id[j]) || gp.is_dead[j] != 0u8 { continue }
+        if out.count < BOSS_LIST { out.at[out.count] = j.to_u32() }
+        out.count += 1u64
+    }
+    out
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBossDino (cooked boss Blueprints under PrimalEarth/Dinos)

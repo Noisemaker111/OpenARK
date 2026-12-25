@@ -1,0 +1,352 @@
+namespace blood_ark_server
+
+const NUM_SAH_BINS: u64 = 12u64
+
+@derive(Copy)
+struct SahBin {
+    priv bounds: Aabb
+    priv count: u32
+}
+
+@derive(Copy)
+struct BuildTask {
+    priv node_idx: u64
+    priv start: u64
+    priv count: u64
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn partition_tris(
+    mut tris: Vec<WorldTri>,
+    mut bounds: Vec<Aabb>,
+    mut centroids: Vec<Vec3>,
+    start: u64,
+    count: u64,
+    axis: u32,
+    split: f32,
+) -> u64 {
+    let i = start
+    let j = start + count
+    while i < j {
+        if centroids[i].axis(axis) < split {
+            i += 1u64
+        } else {
+            j -= 1u64
+            let tt = tris[i]
+            tris[i] = tris[j]
+            tris[j] = tt
+            let tb = bounds[i]
+            bounds[i] = bounds[j]
+            bounds[j] = tb
+            let tc = centroids[i]
+            centroids[i] = centroids[j]
+            centroids[j] = tc
+        }
+    }
+    i
+}
+
+/// The box around a run of triangles and the box around their centers.
+@derive(Copy)
+struct RunBoxes {
+    whole: Aabb
+    centers: Aabb
+}
+
+/// Twelve bins along each axis.
+@derive(Copy)
+struct RunBins {
+    x: [SahBin; 12]
+    y: [SahBin; 12]
+    z: [SahBin; 12]
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn boxes_of(bounds: Vec<Aabb>, centroids: Vec<Vec3>, start: u64, count: u64) -> RunBoxes {
+    let whole = Aabb.empty()
+    let centers = Aabb.empty()
+    for i in start..(start + count) {
+        whole.grow_aabb(bounds[i])
+        centers.grow_point(centroids[i])
+    }
+    RunBoxes { whole, centers }
+}
+
+/// One walk over the triangles fills the bins of all three axes.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn bins_of(bounds: Vec<Aabb>, centroids: Vec<Vec3>, start: u64, count: u64, centers: Aabb) -> RunBins {
+    let none = SahBin { bounds: Aabb.empty(), count: 0u32 }
+    let row = [none, none, none, none, none, none, none, none, none, none, none, none]
+    let bins = RunBins { x: row, y: row, z: row }
+    let low = centers.min
+    let size = centers.max.sub(low)
+    let to_bin = Vec3 {
+        x: if size.x < 1.0e-6f32 { 0.0f32 } else { NUM_SAH_BINS.to_f32() / size.x },
+        y: if size.y < 1.0e-6f32 { 0.0f32 } else { NUM_SAH_BINS.to_f32() / size.y },
+        z: if size.z < 1.0e-6f32 { 0.0f32 } else { NUM_SAH_BINS.to_f32() / size.z },
+    }
+    for i in start..(start + count) {
+        let c = centroids[i]
+        let b = bounds[i]
+        let bx = std.num.min(((c.x - low.x) * to_bin.x).to_u64(), NUM_SAH_BINS - 1u64)
+        let by = std.num.min(((c.y - low.y) * to_bin.y).to_u64(), NUM_SAH_BINS - 1u64)
+        let bz = std.num.min(((c.z - low.z) * to_bin.z).to_u64(), NUM_SAH_BINS - 1u64)
+        bins.x[bx].count += 1u32
+        bins.x[bx].bounds.grow_aabb(b)
+        bins.y[by].count += 1u32
+        bins.y[by].bounds.grow_aabb(b)
+        bins.z[bz].count += 1u32
+        bins.z[bz].bounds.grow_aabb(b)
+    }
+    bins
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn SahBin.join(mut a: SahBin, b: SahBin) {
+    a.count += b.count
+    a.bounds.grow_aabb(b.bounds)
+}
+
+const RUNS: u64 = 16u64
+
+/// `boxes_of` and `bins_of` for the few nodes at the top that hold most of the map, on every core.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn walk_on_all_cores(bounds: Vec<Aabb>, centroids: Vec<Vec3>, start: u64, count: u64) -> (RunBoxes, RunBins) needs { std.tasks.Tasks } {
+    let step = count / RUNS + 1u64
+    let parts = std.tasks.run_workers(RUNS, { k =>
+        let from = std.num.min(k * step, count)
+        boxes_of(bounds, centroids, start + from, std.num.min(step, count - from))
+    })
+    let boxes = parts[0]
+    for k in 1..RUNS {
+        boxes.whole.grow_aabb(parts[k].whole)
+        boxes.centers.grow_aabb(parts[k].centers)
+    }
+    let centers = boxes.centers
+    let counted = std.tasks.run_workers(RUNS, { k =>
+        let from = std.num.min(k * step, count)
+        bins_of(bounds, centroids, start + from, std.num.min(step, count - from), centers)
+    })
+    let bins = counted[0]
+    for k in 1..RUNS {
+        for b in 0..12 {
+            bins.x[b].join(counted[k].x[b])
+            bins.y[b].join(counted[k].y[b])
+            bins.z[b].join(counted[k].z[b])
+        }
+    }
+    (boxes, bins)
+}
+
+/// Settles one node: makes it a leaf, or splits its triangles and queues both halves.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn split_node(
+    mut nodes: Vec<BvhNode>,
+    mut tris: Vec<WorldTri>,
+    mut bounds: Vec<Aabb>,
+    mut centroids: Vec<Vec3>,
+    mut stack: Vec<BuildTask>,
+    task: BuildTask,
+    max_leaf: u64,
+    boxes: RunBoxes,
+    bins_in: Option<RunBins>,
+) {
+    let node_idx = task.node_idx
+    let start = task.start
+    let count = task.count
+
+    let node_aabb = boxes.whole
+    let cent_aabb = boxes.centers
+    nodes[node_idx].min = node_aabb.min
+    nodes[node_idx].max = node_aabb.max
+
+    if count <= max_leaf {
+        nodes[node_idx].left_or_first = start.to_u32()
+        nodes[node_idx].count = count.to_u32()
+        return
+    }
+
+    let parent_area = f32_max(node_aabb.surface_area(), 1.0e-12f32)
+    let leaf_cost = count.to_f32()
+    let best_cost = std.f32.INFINITY
+    let best_axis = 0u32
+    let best_split = 0.0f32
+
+    let cent_ext = cent_aabb.max.sub(cent_aabb.min)
+    let walked = bins_in ?? bins_of(bounds, centroids, start, count, cent_aabb)
+    for ax in 0..3 {
+        let axis = ax.to_u32()
+        let extent = cent_ext.axis(axis)
+        if extent < 1.0e-6f32 {
+            continue
+        }
+        let bins = if ax == 0 { walked.x } else if ax == 1 { walked.y } else { walked.z }
+        let cmin = cent_aabb.min.axis(axis)
+
+        let left_area = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+        let left_cnt = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+        let acc_box = Aabb.empty()
+        let acc_c = 0u32
+        for bi in 0..11 {
+            acc_c += bins[bi].count
+            acc_box.grow_aabb(bins[bi].bounds)
+            left_cnt[bi] = acc_c
+            left_area[bi] = acc_box.surface_area()
+        }
+
+        let right_box = Aabb.empty()
+        let right_c = 0u32
+        let rev_i = 10u64
+        loop () {
+            right_c += bins[rev_i + 1u64].count
+            right_box.grow_aabb(bins[rev_i + 1u64].bounds)
+            if left_cnt[rev_i] > 0u32 && right_c > 0u32 {
+                let cost = 0.5f32 + (left_area[rev_i] * left_cnt[rev_i].to_f32() + right_box.surface_area() * right_c.to_f32()) / parent_area
+                if cost < best_cost {
+                    best_cost = cost
+                    best_axis = axis
+                    best_split = cmin + (rev_i + 1u64).to_f32() * (extent / NUM_SAH_BINS.to_f32())
+                }
+            }
+            if rev_i == 0u64 {
+                break
+            }
+            rev_i -= 1u64
+            continue()
+        }
+    }
+
+    if best_cost >= leaf_cost && count <= max_leaf * 2u64 {
+        nodes[node_idx].left_or_first = start.to_u32()
+        nodes[node_idx].count = count.to_u32()
+        return
+    }
+
+    let mid = if std.f32.is_finite(best_cost) {
+        partition_tris(mut tris, mut bounds, mut centroids, start, count, best_axis, best_split)
+    } else {
+        start
+    }
+    if mid == start || mid == start + count {
+        // Fallback split along longest centroid axis midpoint or half
+        let f_axis = if cent_ext.x >= cent_ext.y && cent_ext.x >= cent_ext.z {
+            0u32
+        } else if cent_ext.y >= cent_ext.z {
+            1u32
+        } else {
+            2u32
+        }
+        let pivot = (cent_aabb.min.axis(f_axis) + cent_aabb.max.axis(f_axis)) * 0.5f32
+        mid = partition_tris(mut tris, mut bounds, mut centroids, start, count, f_axis, pivot)
+        if mid == start || mid == start + count {
+            mid = start + count / 2u64
+        }
+    }
+
+    let left_idx = nodes.len()
+    nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: 0u32 })
+    nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: 0u32 })
+    nodes[node_idx].left_or_first = left_idx.to_u32()
+    nodes[node_idx].count = 0u32
+
+    let left_count = mid - start
+    let right_count = start + count - mid
+    if left_count > right_count {
+        stack.push(BuildTask { node_idx: left_idx, start, count: left_count })
+        stack.push(BuildTask { node_idx: left_idx + 1u64, start: mid, count: right_count })
+    } else {
+        stack.push(BuildTask { node_idx: left_idx + 1u64, start: mid, count: right_count })
+        stack.push(BuildTask { node_idx: left_idx, start, count: left_count })
+    }
+}
+
+/// A branch of the tree with its own nodes and triangles, numbered from zero.
+struct BvhBranch {
+    nodes: Vec<BvhNode>
+    tris: Vec<WorldTri>
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn build_branch(move tris_in: Vec<WorldTri>, max_leaf: u64) -> BvhBranch {
+    let tris = move tris_in
+    let n = tris.len()
+    let bounds = Vec.with_capacity<Aabb>(n)
+    let centroids = Vec.with_capacity<Vec3>(n)
+    for i in 0..n {
+        let ab = Aabb.from_tri(tris[i].v0, tris[i].v1, tris[i].v2)
+        centroids.push(ab.center())
+        bounds.push(ab)
+    }
+    let nodes = Vec.with_capacity<BvhNode>((2u64 * n) / (if max_leaf < 2u64 { 2u64 } else { max_leaf }) + 4u64)
+    nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: n.to_u32() })
+    let stack = Vec.with_capacity<BuildTask>(64u64)
+    stack.push(BuildTask { node_idx: 0u64, start: 0u64, count: n })
+    while !stack.is_empty() {
+        let task = stack.pop() catch { std.NotFound { .. } => break }
+        let boxes = boxes_of(bounds, centroids, task.start, task.count)
+        split_node(mut nodes, mut tris, mut bounds, mut centroids, mut stack, task, max_leaf, boxes, .None)
+    }
+    BvhBranch { nodes: move nodes, tris: move tris }
+}
+
+/// Builds a 12-bin SAH BVH over `tris`, reordering `tris` in-place into leaf order.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+pub fn TriMeshBvh.build(move tris_in: Vec<WorldTri>, max_leaf_size: u64, double_sided: bool) -> TriMeshBvh {
+    let tris = move tris_in
+    if tris.is_empty() { return TriMeshBvh { nodes: Vec.new<BvhNode>(), tris: move tris, double_sided } }
+    let whole = build_branch(move tris, if max_leaf_size < 1u64 { 1u64 } else { max_leaf_size })
+    TriMeshBvh { nodes: move whole.nodes, tris: move whole.tris, double_sided }
+}
+
+/// The same tree as `build`, for a whole map: the top is split here and its branches are built on
+/// every core. Only the order of the nodes in memory differs.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+pub fn TriMeshBvh.build_on_all_cores(move tris_in: Vec<WorldTri>, max_leaf_size: u64, double_sided: bool) -> TriMeshBvh needs { std.tasks.Tasks } {
+    let tris = move tris_in
+    let n = tris.len()
+    if n < 65_536u64 { return TriMeshBvh.build(move tris, max_leaf_size, double_sided) }
+    let max_leaf = if max_leaf_size < 1u64 { 1u64 } else { max_leaf_size }
+    let bounds = Vec.with_capacity<Aabb>(n)
+    let centroids = Vec.with_capacity<Vec3>(n)
+    for i in 0..n {
+        let ab = Aabb.from_tri(tris[i].v0, tris[i].v1, tris[i].v2)
+        centroids.push(ab.center())
+        bounds.push(ab)
+    }
+    let nodes = Vec.with_capacity<BvhNode>((2u64 * n) / (if max_leaf < 2u64 { 2u64 } else { max_leaf }) + 4u64)
+    nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: n.to_u32() })
+    let stack = Vec.with_capacity<BuildTask>(64u64)
+    let branches = Vec.new<BuildTask>()
+    stack.push(BuildTask { node_idx: 0u64, start: 0u64, count: n })
+    let small = n / 48u64
+    while !stack.is_empty() {
+        let task = stack.pop() catch { std.NotFound { .. } => break }
+        if task.count <= small {
+            branches.push(task)
+        } else {
+            let (boxes, bins) = walk_on_all_cores(bounds, centroids, task.start, task.count)
+            split_node(mut nodes, mut tris, mut bounds, mut centroids, mut stack, task, max_leaf, boxes, .Some(bins))
+        }
+    }
+    let built = std.tasks.par_map_dynamic(branches, 1u64, { b =>
+        let mine = Vec.with_capacity<WorldTri>(b.count)
+        for i in b.start..(b.start + b.count) { mine.push(tris[i]) }
+        build_branch(move mine, max_leaf)
+    })
+    for k in 0..branches.len() {
+        let b = branches[k]
+        for i in 0..b.count { tris[b.start + i] = built[k].tris[i] }
+        // The branch's root takes the node its parent already points at; the rest go at the end.
+        let base = nodes.len()
+        for i in 0..built[k].nodes.len() {
+            let node = built[k].nodes[i]
+            node.left_or_first = if node.count > 0u32 {
+                node.left_or_first + b.start.to_u32()
+            } else {
+                node.left_or_first + base.to_u32() - 1u32
+            }
+            if i == 0u64 { nodes[b.node_idx] = node } else { nodes.push(node) }
+        }
+    }
+    TriMeshBvh { nodes: move nodes, tris: move tris, double_sided }
+}

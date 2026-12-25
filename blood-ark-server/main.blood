@@ -609,12 +609,13 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
 
         let srv = ArkServer.new(server_name, init_map, actual_gport, move initial_actors)
         defer srv.bp_runtime.close_aot()
-        srv.verbose_net = verbose_net
-        srv.record_net = record_net
-        srv.handshake_cfg.steam_auth_mode = steam_auth_mode
+        srv.verbose_net = verbose_net; srv.record_net = record_net; srv.handshake_cfg.steam_auth_mode = steam_auth_mode
         srv.handshake_cfg.no_steam_auth = steam_auth_mode == .LoopbackNoAuth; srv.admin.password = admin_password.clone()
         srv.set_max_players(max_players)
-        srv.load_cooked_content(map_dir)
+        let rcon_holders = Vec.new_linear<RconServer>()
+        defer rcon_holders.drain_with { move rs => rs.close() }
+        provide { ContentOnceFs } {
+        let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles, max_hism)
         write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} engrams=${srv.engrams.entries.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone(); srv.load_admin_lists(save_dir.clone())
@@ -628,8 +629,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
             let mwarns = srv.load_workshop_mods(mods_dir, map_dir, mods_csv)
             write_line("MODS-LOAD ok: mods=${srv.workshop_mods.mods.len()} item_overrides=${srv.workshop_mods.item_overrides.len()} splus_pickup=${srv.structures.mod_rules.allow_pickup} warnings=${mwarns.len()}")
         }
-        let rcon_holders = Vec.new_linear<RconServer>()
-        defer rcon_holders.drain_with { move rs => rs.close() }
         if rcon_port > 0u16 {
             let rs = RconServer.bind(lo, rcon_port, admin_password)?
             write_line("RCON-LISTEN ok: tcp://127.0.0.1:${rs.port}")
@@ -641,7 +640,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         }
         if !map_dir.is_empty() {
             let boot_res: Result<MapBootSummary, str> = try {
-                .Ok(srv.boot_from_map_dir_named(map_dir, map_name, max_sublevels, max_tiles, max_hism)?)
+                .Ok(srv.enter_map(move prepared, map_dir)?)
             } catch {
                 UmapError { detail } => .Err(detail)
             }
@@ -687,6 +686,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                     write_line("SAVE-INIT ok: new world save target $save_path actors=${srv.actors.len()} autosave_ticks=$autosave_ticks")
                 }
             }
+        }
         }
         if !bp_aot_cache.is_empty() { srv.bp_runtime.enable_aot(bp_aot_cache.clone()) }
         write_line(srv.bp_runtime.format_events())
@@ -833,7 +833,7 @@ priv fn derive_umap_pkg_path(file_path: str) -> str {
     "/Game/Maps/TheIslandSubMaps/$stem"
 }
 
-priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if args.len() < 2u64 {
         write_line("usage: blood-ark-server inspect-umap <file.umap> [--max-tiles N] [file2.umap ...]")
         return 2u8
@@ -979,7 +979,7 @@ priv fn verify_all_stock_tables() -> bool {
     NetworkGuid.from_u32(42u32).is_dynamic()
 }
 
-priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if args.len() < 2u64 {
         write_line("usage: blood-ark-server boot-map <map-dir> [--map <MapName>] [--max-sublevels N] [--max-tiles N] [--max-hism N]")
         return 2u8
@@ -1153,7 +1153,7 @@ priv fn cmd_exec_bp(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
     }
 }
 
-priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let map_dir = ""
     let actors_n = 256u64
     let ticks = 60u64
@@ -1210,7 +1210,7 @@ priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Cloc
     }
 }
 
-priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
     let map_dir = ""
     let clients_n = 20u64
     let dinos_n = 500u64
@@ -1327,7 +1327,7 @@ priv fn cmd_e2e_cluster(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock
     }
 }
 
-priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Fs } {
     let map_dir = ""
     let i = 1u64
     while i < args.len() {
@@ -1368,7 +1368,7 @@ priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock,
     }
 }
 
-priv fn cmd_e2e_slice8(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn cmd_e2e_slice8(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let map_dir = ""
     let i = 1u64
     while i < args.len() {
@@ -1412,7 +1412,7 @@ priv fn cmd_e2e_slice8(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock,
     }
 }
 
-priv fn cmd_e2e_slice9(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn cmd_e2e_slice9(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let map_dir = ""
     let map_name = ""
     let i = 1u64
@@ -1499,7 +1499,7 @@ priv fn cmd_inspect_mods(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
     0u8
 }
 
-priv fn cmd_e2e_slice10(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+priv fn cmd_e2e_slice10(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let map_dir = ""
     let mods_dir = ""
     let mods_csv = "731604991,761535755"

@@ -258,8 +258,9 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     }
     if actor_idx < srv.inventories.len() {
         let bps = prof.engram_blueprints()
+        let names = ItemNames.new()
         for bi in 0..bps.len() {
-            let k = item_kind_from_blueprint_name(bps[bi])
+            let k = names.kind_of(bps[bi])
             if k != ITEM_NONE {
                 let _ = srv.inventories[actor_idx].unlock_engram(k)
             }

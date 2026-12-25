@@ -178,7 +178,7 @@ test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & at
 }
 
 test "slice 8 e2e: live loopback TCP RCON + UDP tribes and chat" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
     let rep = run_slice8_rcon_chat_e2e("") catch {
         std.sys.IoError { .. } => { assert false; return }
     }

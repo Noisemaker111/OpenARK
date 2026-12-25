@@ -143,12 +143,11 @@ pub fn ArkServer.in_net_range(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f3
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetNetStasisAndRangeMultiplier (0x006ebe60), cooked NetCullDistanceSquared
 fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
-    if ai >= srv.gameplay.len() || ai >= srv.actors.len() { return false }
+    // Asked for every creature on the map each tick; both callers pass indexes inside both tables.
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
+    if srv.in_net_range(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.gameplay.ai[ai].net_cull_sq) { return true }
     // The pawn a survivor is riding is always relevant to them.
-    if viewer < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32() { return true }
-    let rule = srv.gameplay.ai[ai]
-    srv.in_net_range(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], rule.net_cull_sq)
+    srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }
 
 /// The stably named status component a dino builds on itself, carrying its levels and stats;
@@ -292,6 +291,7 @@ pub fn ArkServer.channel_label(srv: ArkServer, pi: u64, ch: u32) -> str {
 pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
     let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    if viewer >= n { return }
     let open = Vec.with_capacity<bool>(n)
     for _ in 0..n { open.push(false) }
     for k in 0..srv.peers[pi].dino_actor_indices.len() {

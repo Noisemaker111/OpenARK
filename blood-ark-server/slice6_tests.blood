@@ -599,7 +599,7 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
 }
 
 test "multi-player stress benchmark smoke: 20 concurrent UDP clients + active harvesting/building/combat" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
     let r = run_island_stress_bench("", 20u64, 64u64, 24u64, 0u64, 0u64) catch {
         std.sys.IoError { .. } => { assert false; return }
     }

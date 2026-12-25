@@ -173,7 +173,7 @@ Stock `ShooterGame.exe` v361.7 (ARK (Stream) content) against a local server:
 
 ### Stock client with no graphics (2026-12-24)
 
-A server pass needs a real stock client, which hot reload cannot carry: `bun tools/accept/rig.ts up --headless` starts `ShooterGame.exe` with Unreal's null renderer (`-arkheadless`), so it draws nothing and takes no GPU. Join with `openark game console "open 127.0.0.1:<port>"`. The server needs full game content: a Tiny (streaming) install is not enough for `--map-dir`.
+A server pass needs a real stock client, which hot reload cannot carry: `bun truth/record.ts client up --headless` starts `ShooterGame.exe` with Unreal's null renderer (`-arkheadless`), so it draws nothing and takes no GPU. Join with `openark game console "open 127.0.0.1:<port>"`. The server needs full game content: a Tiny (streaming) install is not enough for `--map-dir`.
 
 - Seen working: rejoining a saved survivor onto a beach with dropped items, staying connected.
 - Fixed, with a wire test: the client dropped the connection (`ConnectionLost`) as soon as a dropped dung pile replicated. The server guessed which items carry stat values; it now reads each item's cooked `bUseItemStats`. The guess was wrong for dung, fertilizer, the paintbrush, rocket launcher, blood extractor, Tek trident, Thalassian launcher, and Gallimimus and Megalosaurus saddles.

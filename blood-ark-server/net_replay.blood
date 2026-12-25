@@ -137,7 +137,8 @@ fn ArkServer.replay_input(mut srv: ArkServer, input: RecordedInput, game_fd: std
 
 /// Runs a recorded session to its end, printing the server's log. False when the log holds no recorded input.
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick without sockets to read
-pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.Fd) -> bool needs { blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.Fd) -> bool needs { std.tasks.Tasks, blood_ark_bpvm.BpAotBridge, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if log_path.starts_with("sessions:") { return srv.step_sessions(replay_number(log_path[9u64..log_path.len()])) }
     let text: Option<str> = try { .Some(std.sys.Fs.read_text(log_path)?) } catch {
         std.sys.IoError { .. } => .None
         std.Malformed { .. } => .None
@@ -184,4 +185,57 @@ pub fn ArkServer.replay_net(mut srv: ArkServer, log_path: str, game_fd: std.os.F
     let ms = (std.sys.Clock.now() - started) / 1_000_000u64
     write_line("REPLAY ok: inputs=${inputs.len()} ticks=${srv.tick_count} in $ms ms")
     true
+}
+
+/// The most sessions one start serves at once.
+const REPLAY_SESSIONS: u64 = 32u64
+
+/// `--replay-net sessions:<n>`: one start, then `n` sessions, each with this server's world to itself. A session has real
+/// sockets and a clock socket: each tick runs when its clock (`<ms>`) arrives there, and `[step]` goes back once everything
+/// that tick sends is on the wire. `[session] <k> game=<port> query=<port> clock=<port>` says where. The truth pack replays
+/// stock sessions this way. Ends when a session gets an empty clock and all have had theirs.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
+priv fn ArkServer.step_sessions(srv: ArkServer, count: u64) -> bool needs { std.tasks.Tasks, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if count == 0u64 || count > REPLAY_SESSIONS {
+        write_line("FAIL replay: sessions:<1 to $REPLAY_SESSIONS>")
+        return false
+    }
+    let ended = std.tasks.run_workers(count, { k =>
+        // Copies share memory until one of them writes, so a session starts at once and none sees another.
+        let mine = srv.clone()
+        mine.save_dir = "${srv.save_dir}/session-$k"
+        mine.save_file_path = ""
+        try { mine.step_session(k)?; true } catch { std.sys.IoError { .. } => false }
+    })
+    for k in 0..count { if !ended[k] { return false } }
+    true
+}
+
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
+priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let query_fd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move query_fd)
+    std.sys.Net.set_nonblocking(query_fd, true)?
+    let game_fd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move game_fd)
+    std.sys.Net.set_nonblocking(game_fd, true)?
+    let clock_fd = std.sys.bind_udp(any)?
+    defer std.sys.Net.close_quiet(move clock_fd)
+    write_line("[session] $k game=${std.sys.Net.local_port(game_fd)?} query=${std.sys.Net.local_port(query_fd)?} clock=${std.sys.Net.local_port(clock_fd)?}")
+    let input = std.bytes.Bytes.with_capacity(64u64)
+    loop {
+        input.clear()
+        let from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
+        if input.len() == 0u64 { return }
+        let now_ms = replay_number(input.to_str() catch { std.Malformed { .. } => "" })
+        srv.poll_udp_ms(query_fd, game_fd, now_ms)
+        let _ = srv.tick_blueprints(FIXED_DT_30HZ)
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.replicate_tick_ms(game_fd, now_ms)
+        for li in 0..srv.net_log.len() { write_line("[$k] ${srv.net_log[li]}") }
+        srv.net_log.clear()
+        srv.tick_count += 1u64
+        let _ = std.sys.Net.send_to(clock_fd, from.addr, "[step]")?
+    }
 }

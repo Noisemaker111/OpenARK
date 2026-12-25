@@ -62,14 +62,29 @@
   "leak": {
     "public": true
   },
-  "truthPack": {
-    "when": [
-      "blood-ark-client/**"
-    ],
-    "score": "bun truth-pack/score.ts --json",
-    "baseline": "truth-pack/baseline.json",
-    "manifest": "truth-pack/manifest.sha256"
-  },
+  "truthPack": [
+    {
+      "when": [
+        "blood-ark-client/**"
+      ],
+      "score": "bun truth-pack/score.ts --json",
+      "baseline": "truth-pack/baseline.json",
+      "manifest": "truth-pack/manifest.sha256"
+    },
+    {
+      "when": [
+        "blood-ark-server/**",
+        "blood-ark-core/**",
+        "blood-ark-bpvm/**"
+      ],
+      "score": "bun truth/score.ts --base {base}",
+      "locked": [
+        "truth/**"
+      ],
+      "key": "truth/recorder.pub",
+      "manifest": "truth/manifest"
+    }
+  ],
   "live": "~/Projects/OpenARK",
   "after": [
     {

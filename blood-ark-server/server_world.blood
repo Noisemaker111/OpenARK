@@ -12,8 +12,39 @@ pub fn ArkServer.boot_from_map_dir(
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
     max_hism_per_comp: u64,
-) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
     srv.boot_from_map_dir_named(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp)?
+}
+
+/// A map read off disk, with network ids of its own until a server takes it in.
+pub struct PreparedMap {
+    pub map: Result<MapBootResult, str>
+    pub ids: NetGuidCache
+}
+
+/// @derived ShooterGameServer.pdb UWorld::AddToWorld streams a level's actors before the world takes them in
+pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
+    let ids = NetGuidCache.new()
+    if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids } }
+    let map: Result<MapBootResult, str> = try {
+        .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut ids)?)
+    } catch {
+        UmapError { detail } => .Err(detail)
+    }
+    PreparedMap { map: move map, ids: move ids }
+}
+
+/// Loads the cooked items, creatures and rules while another core reads the map.
+/// @derived ShooterGameServer.pdb FAsyncPackage::Tick loads packages beside the game thread
+pub fn ArkServer.load_content_beside_map(
+    mut srv: ArkServer, map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64,
+) -> PreparedMap needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    scope {
+        let map = fork { prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp) }
+        srv.dino_registry.index_on_all_cores(find_ark_content_roots(map_dir).content_root)
+        srv.load_cooked_content(map_dir)
+        std.tasks.Task.join_ok(move map)
+    }
 }
 
 /// Multi-map variant of `boot_from_map_dir` supporting `--map <MapName>` for any real cooked
@@ -25,15 +56,22 @@ pub fn ArkServer.boot_from_map_dir_named(
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
     max_hism_per_comp: u64,
-) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    let booted = load_map_dir_for_map(
-        map_dir,
-        map_name,
-        max_adjacent_sublevels,
-        max_hf_tiles,
-        max_hism_per_comp,
-        mut srv.guid_cache,
-    )?
+) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    srv.enter_map(prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp), map_dir)?
+}
+
+/// Makes a prepared map this server's world.
+/// @derived ShooterGameServer.pdb UWorld::AddToWorld
+pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_dir: str) -> MapBootSummary needs { std.sys.Fs } fails { UmapError } {
+    let ours = srv.guid_cache.adopt(prepared.ids)
+    let booted = match move prepared.map {
+        .Ok(m) => move m
+        .Err(detail) => fail UmapError { detail }
+    }
+    for i in 0..booted.foliage.nodes.len() {
+        let id = booted.foliage.nodes[i].component_guid.val
+        booted.foliage.nodes[i].component_guid = NetworkGuid { val: ours.lookup(id) ?? id }
+    }
     srv.collision = move booted.collision
     srv.foliage = move booted.foliage
     srv.world_bounds = booted.summary.world_bounds
@@ -254,4 +292,20 @@ priv fn ArkServer.load_save_species(mut srv: ArkServer, save: ArkSave) needs { s
         if obj.is_item != 0i32 || ws_read_u64(save, obj, "DinoID1", 0i32) is .None { continue }
         let _ = srv.ensure_dino_species(save.name_of(obj.class_name))
     }
+}
+
+/// Takes over the static ids another cache handed out, in the order it did, and says which of ours
+/// each became. A map loaded beside the server numbers its actors on its own first.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
+pub fn NetGuidCache.adopt(mut c: NetGuidCache, from: NetGuidCache) -> Map<u32, u32> {
+    let ours = Map.new<u32, u32>()
+    let val = NetGuidCache.new().next_static
+    while val < from.next_static {
+        if from.by_guid.lookup(val) is .Some(e) {
+            let outer = if e.outer.val == 0u32 { e.outer } else { NetworkGuid { val: ours.lookup(e.outer.val) ?? 0u32 } }
+            ours.insert(val, c.get_or_assign_static(outer, e.path_name, e.package_guid).val)
+        }
+        val += 2u32
+    }
+    ours
 }

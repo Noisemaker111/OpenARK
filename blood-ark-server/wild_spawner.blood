@@ -584,7 +584,19 @@ priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, m
 /// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone NPC count
 pub fn ArkServer.zone_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec<u64> {
     let out = Vec.new<u64>()
+    // The box around the zone's volumes: nearly every dino on the map is outside it.
+    let (x0, x1, y0, y1) = (std.f32.INFINITY, 0.0f32 - std.f32.INFINITY, std.f32.INFINITY, 0.0f32 - std.f32.INFINITY)
+    for k in 0..w.zones[zi].count_volumes.len() {
+        let vi = w.zones[zi].count_volumes[k]
+        x0 = std.f32.min(x0, w.volumes[vi].lo.x)
+        x1 = std.f32.max(x1, w.volumes[vi].hi.x)
+        y0 = std.f32.min(y0, w.volumes[vi].lo.y)
+        y1 = std.f32.max(y1, w.volumes[vi].hi.y)
+    }
     for i in 0..srv.actors.len() {
+        let x = srv.actors.px[i]
+        if x < x0 || x > x1 { continue }
+        if srv.actors.py[i] < y0 || srv.actors.py[i] > y1 { continue }
         if srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
         if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.is_tamed[i] != 0u8 { continue }
         for k in 0..w.zones[zi].count_volumes.len() {

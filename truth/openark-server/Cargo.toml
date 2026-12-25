@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "openark-server-truth"
+version = "0.1.0"
+edition = "2024"
+description = "Replays recorded stock ARK sessions into a server build and counts the recorded features it matches"
+
+[dependencies]
+ark-server-net = { path = "../../games/evolved/ark-server-net" }
+
+[profile.release]
+debug = false

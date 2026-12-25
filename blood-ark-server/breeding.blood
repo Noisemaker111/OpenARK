@@ -334,7 +334,7 @@ priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) {
 /// Takes one item of `kind` out of an inventory and tells whoever has it open.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CheckForAutoUseItem
 priv fn ArkServer.eat_one(mut srv: ArkServer, at: InventoryRef, kind: u16) -> bool {
-    if at is .Actor { i } && i >= srv.inventories.len() { return false }
+    if at is .Actor { i } && (i >= srv.inventories.len() || srv.inventories[i].count_kind(kind) == 0u32) { return false }
     let .Some(inv) = srv.copy_inventory(at) else { return false }
     if inv.count_kind(kind) == 0u32 { return false }
     let _ = inv.consume_kind(kind, 1u32)
@@ -350,7 +350,7 @@ priv fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) {
     let troughs = if feeding { srv.troughs() } else { Vec.new<u64>() }
     for i in 0..n {
         if srv.gameplay.is_tamed[i] == 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
-        if feeding { srv.feed_tame(i, troughs.clone()) }
+        if feeding { srv.feed_tame(i, troughs) }
         if srv.gameplay.is_baby[i] == 0u8 { continue }
         let extra = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * (BABY_FOOD_RATE - 1.0f32) * dt
         srv.gameplay.food[i] = std.f32.max(srv.gameplay.food[i] - extra, 0.0f32)

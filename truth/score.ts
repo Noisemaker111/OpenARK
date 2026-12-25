@@ -1,0 +1,165 @@
+#!/usr/bin/env bun
+// windows-only: the recordings stay on Jon's PC.
+// How much of the real ARK server this checkout's Blood server matches. Prints "ARK server: N of M recorded features match".
+//
+//   bun truth/score.ts                    the score
+//   bun truth/score.ts --why <text>       what each matching feature name still gets wrong
+//   bun truth/score.ts --base <commit>    also refuses (exit 1) any feature that commit matches and this checkout does not;
+//                                         `door` runs this on every server change
+//
+// Real players' sessions on the real server are replayed into the Blood server. They hold names and chat, so they stay on
+// Jon's PC and only their hashes are here (pack.json). `door` refuses a change to truth/ that the recorder did not sign.
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dir, "..");
+export const ACCEPT = join(process.env.LOCALAPPDATA ?? tmpdir(), "OpenARK-accept");
+/** The recordings, the scorer that reads them, and every server build and score so far. */
+export const STORE = join(ACCEPT, "truth");
+export const CONTENT = join(ACCEPT, "server-content");
+/** What a server build is made of. */
+const SOURCES = ["blood-ark-server", "blood-ark-core", "blood-ark-bpvm"];
+
+export type Pack = { files: Record<string, string>; scorer: string; content: string };
+type Score = { matched: number; total: number; features: Record<string, string | null> };
+
+export const sha256 = (b: string | Uint8Array): string => createHash("sha256").update(b).digest("hex");
+
+export function filesUnder(dir: string, at = ""): string[] {
+  return readdirSync(join(dir, at), { withFileTypes: true }).flatMap((e) => {
+    const p = at ? `${at}/${e.name}` : e.name;
+    return e.isDirectory() ? filesUnder(dir, p) : [p];
+  }).sort();
+}
+
+/** The game files the server reads, by name and size: hashing their 2 GB would take longer than the replay. */
+export function contentPrint(): string {
+  return sha256(filesUnder(CONTENT).map((f) => `${f} ${statSync(join(CONTENT, f)).size}`).join("\n"));
+}
+
+function run(cmd: string[], cwd = ROOT, env: Record<string, string> = {}): string {
+  const r = Bun.spawnSync(cmd, { cwd, env: { ...process.env, ...env }, stderr: "pipe", windowsHide: true });
+  if (r.exitCode !== 0) throw new Error(`${cmd.slice(0, 4).join(" ")} failed:\n${`${r.stdout}${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`);
+  return r.stdout.toString();
+}
+
+/** The files to score: a commit's, or this checkout's as they are, saved to git or not. */
+function treeOf(commit?: string): string {
+  if (commit) return commit;
+  const index = join(tmpdir(), `truth-index-${process.pid}`);
+  try {
+    const env = { GIT_INDEX_FILE: index };
+    run(["git", "read-tree", "HEAD"], ROOT, env);
+    run(["git", "add", "-A", "--", ...SOURCES], ROOT, env);
+    return run(["git", "write-tree"], ROOT, env).trim();
+  } finally {
+    rmSync(index, { force: true });
+  }
+}
+
+/** Names a server by what it is built from, so the same sources anywhere are the same server. */
+function sourceKey(tree: string): string {
+  const listed = run(["git", "ls-tree", "-r", tree, "--", ...SOURCES]).split("\n").filter((l) => /\.(blood|c|h|lock)$/.test(l) && !l.endsWith("_tests.blood"));
+  return sha256(listed.join("\n") + run(["blood", "--version"])).slice(0, 20);
+}
+
+/** One score at a time: they share the build store, and two would slow each other past the limit. */
+async function turn(): Promise<() => void> {
+  const lock = join(STORE, "turn");
+  for (let told = false; ; await Bun.sleep(200)) {
+    try {
+      const fd = openSync(lock, "wx");
+      writeFileSync(fd, String(process.pid));
+      closeSync(fd);
+      return () => rmSync(lock, { force: true });
+    } catch {
+      const owner = Number(existsSync(lock) ? readFileSync(lock, "utf8") : 0);
+      let alive = owner > 0;
+      try { process.kill(owner, 0); } catch { alive = false; }
+      if (owner > 0 && !alive) rmSync(lock, { force: true });
+      else if (!told) { console.error("another score is running; waiting for it"); told = true; }
+    }
+  }
+}
+
+/** The server built from `tree`, kept by what it was built from. */
+function build(tree: string, key: string): string {
+  const kept = join(STORE, "servers", `${key}.exe`);
+  if (existsSync(kept)) return kept;
+  console.error("building the server (this source has not been scored before)");
+  // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
+  const source = join(STORE, "source");
+  mkdirSync(source, { recursive: true });
+  run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "source.index") });
+  const fresh = join(STORE, "servers", `new-${process.pid}.exe`);
+  // Blood's linker takes forward slashes only.
+  run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, "blood-ark-server"));
+  renameSync(fresh, kept);
+  return kept;
+}
+
+function score(server: string, key: string, pack: Pack): Score {
+  // A score belongs to one build and one pack, so it is the same every time and kept.
+  const kept = join(STORE, "scores", `${key}-${sha256(JSON.stringify(pack)).slice(0, 12)}.json`);
+  if (!existsSync(kept)) {
+    run([join(STORE, "bin", `${pack.scorer}.exe`), "score", "--pack", join(STORE, "pack"), "--server", server, "--content", CONTENT, "--out", `${kept}.new`]);
+    renameSync(`${kept}.new`, kept);
+  }
+  return JSON.parse(readFileSync(kept, "utf8")) as Score;
+}
+
+/** Refuses to score with anything but what the recorder signed. */
+function checkPack(pack: Pack): void {
+  const dir = join(STORE, "pack");
+  if (!existsSync(dir)) throw new Error(`the recordings are on Jon's PC only (${dir}): they hold players' names`);
+  const here = Object.fromEntries(filesUnder(dir).map((f) => [f, sha256(readFileSync(join(dir, f)))]));
+  const wrong = [...new Set([...Object.keys(pack.files), ...Object.keys(here)])].filter((f) => pack.files[f] !== here[f]);
+  if (wrong.length) throw new Error(`REFUSED: the recordings are not the ones the recorder signed: ${wrong.join(", ")}`);
+  const exe = join(STORE, "bin", `${pack.scorer}.exe`);
+  if (!existsSync(exe) || sha256(readFileSync(exe)) !== pack.scorer) throw new Error("REFUSED: the scorer is not the one the recorder signed");
+  if (contentPrint() !== pack.content) throw new Error(`REFUSED: the game files in ${CONTENT} are not the ones the recorder signed`);
+}
+
+async function main(args: string[]): Promise<number> {
+  const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+  const pack = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
+  for (const d of ["servers", "scores"]) mkdirSync(join(STORE, d), { recursive: true });
+  const t0 = performance.now();
+  const done = await turn();
+  try {
+    checkPack(pack);
+    const now = scoreTree(treeOf(), pack);
+    const why = flag("--why");
+    if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
+    const said = `ARK server: ${now.matched} of ${now.total} recorded features match`;
+    const base = flag("--base");
+    let lost: string[] = [];
+    // The commit that brings the pack in has nothing before it to compare with.
+    if (base && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0) {
+      const was = scoreTree(treeOf(base), pack);
+      lost = Object.keys(now.features).filter((f) => was.features[f] === null && now.features[f] !== null);
+      console.log(`${said}${lost.length ? ` (REFUSED: ${lost.length} that matched no longer do)` : ` (trunk: ${was.matched})`}`);
+      for (const f of lost) console.log(`  LOST ${f}: ${now.features[f]}`);
+    } else {
+      console.log(said);
+    }
+    console.error(`${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    return lost.length ? 1 : 0;
+  } finally {
+    done();
+  }
+}
+
+function scoreTree(tree: string, pack: Pack): Score {
+  const key = sourceKey(tree);
+  return score(build(tree, key), key, pack);
+}
+
+if (import.meta.main) {
+  process.exit(await main(process.argv.slice(2)).catch((e: Error) => {
+    console.error(`truth: ${e.message}`);
+    return 2;
+  }));
+}
