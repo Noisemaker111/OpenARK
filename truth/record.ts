@@ -56,14 +56,16 @@ function cut(from: string, name: string, seconds: string): void {
 /** Sends what a runner lacks of `files` (paths under ACCEPT). A file is the same when its name and size are; the scorer hashes the rest. */
 async function send(runner: string, files: string[]): Promise<string> {
   const there = "$HOME/.local/share/OpenARK-accept";
+  // A machine can be reached as one account and have door run by another: the files belong to the one that runs it.
+  const asDoor = (cmd: string) => `for h in /home/*; do u=$(stat -c %U "$h"); [ "$u" != "$(id -un)" ] && sudo -n -u "$u" test -f "$h/.door/config.json" 2>/dev/null && exec sudo -n -u "$u" -H bash -c '${cmd}'; done; exec bash -c '${cmd}'`;
   const ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", runner];
-  const listed = Bun.spawnSync([...ssh, `mkdir -p "${there}" && cd "${there}" && find . -type f -printf '%P %s\\n'`], { windowsHide: true });
+  const listed = Bun.spawnSync([...ssh, asDoor(`mkdir -p "${there}" && cd "${there}" && find . -type f -printf "%P %s\\n"`)], { windowsHide: true });
   if (listed.exitCode !== 0) throw new Error(`${runner} did not answer: ${listed.stderr.toString().trim().slice(-200)}`);
   const has = new Set(listed.stdout.toString().split("\n"));
   const missing = files.filter((f) => !has.has(`${f} ${statSync(join(ACCEPT, f)).size}`));
   if (!missing.length) return `${runner}: has everything`;
   const tar = Bun.spawn(["C:/Windows/System32/tar.exe", "-cf", "-", "-C", ACCEPT, "-T", "-"], { stdin: new Blob([missing.join("\n")]), stdout: "pipe", stderr: "inherit", windowsHide: true });
-  const put = Bun.spawn([...ssh, `cd "${there}" && tar -xf - && chmod -R u+rwX,go-rwx truth && chmod +x truth/bin/*`], { stdin: tar.stdout, stdout: "inherit", stderr: "inherit", windowsHide: true });
+  const put = Bun.spawn([...ssh, asDoor(`cd "${there}" && tar -xf - && chmod -R u+rwX,go-rwx truth && chmod +x truth/bin/*`)], { stdin: tar.stdout, stdout: "inherit", stderr: "inherit", windowsHide: true });
   if (await put.exited || await tar.exited) throw new Error(`sending to ${runner} failed`);
   return `${runner}: got ${missing.length} files`;
 }
