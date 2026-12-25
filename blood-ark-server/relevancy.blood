@@ -534,9 +534,18 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, st.x, st.y, st.z), index: si })
     }
     nearest_first(mut waiting)
+    // Open floor structures before pieces placed on them so `PlacedOnFloorStructure` resolves to the spawned floor actor.
+    // @derived ShooterGameServer.pdb APrimalStructure::PlacedOnFloorStructure
+    let ordered = Vec.with_capacity<Waiting>(waiting.len())
     for i in 0..waiting.len() {
+        if !srv.structures.structures[waiting[i].index].placed_on_floor_guid.is_valid() { ordered.push(waiting[i]) }
+    }
+    for i in 0..waiting.len() {
+        if srv.structures.structures[waiting[i].index].placed_on_floor_guid.is_valid() { ordered.push(waiting[i]) }
+    }
+    for i in 0..ordered.len() {
         if i >= budget { break }
-        let si = waiting[i].index
+        let si = ordered[i].index
         let st = srv.structures.structures[si]
         let slot = 0u64
         while slot < srv.peers[pi].structure_indices.len() && srv.peers[pi].structure_indices[slot] != NO_ACTOR { slot += 1u64 }

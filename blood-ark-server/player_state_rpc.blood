@@ -23,7 +23,11 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     }
     if srv.handle_order_group_rpc(pi, rpc) || srv.handle_governance_rpc(pi, rpc) || srv.handle_create_survivor_rpc(pi, rpc) { return }
     let my_id = srv.player_id(pi)
-    let my_name = srv.peers[pi].handshake.player_name.clone()
+    // @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewTribe_Implementation uses PlayerCharacterName
+    let my_name = match srv.profiles.get_view(srv.peers[pi].handshake.steam_id) {
+        .Some(p) => p.character_name() ?? srv.peers[pi].handshake.player_name.clone()
+        .None => srv.peers[pi].handshake.player_name.clone()
+    }
     if rpc.function_name == "ServerRequestCreateNewTribe" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
