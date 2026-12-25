@@ -2,15 +2,15 @@
 # swaps a piece, and uses a storage box in it.
 goto:61500,250137
 goto:59057,249303
+# The box goes on open ground: on the new floor it would land on their own feet.
+look:135:-30
+build:Storage Box
 look:-135:-30
 build:Thatch Foundation
 build:Thatch Doorframe
 # A wall on the doorframe's edge replaces it.
 build:Thatch Wall
-build:Storage Box
-look-at:StorageBox
-sleep:500
-access-inventory
+use:StorageBox,access-inventory
 wait:remote_inventory
 sleep:500
 deposit:item=Wood,target=StorageBox_Small_C,qty=10

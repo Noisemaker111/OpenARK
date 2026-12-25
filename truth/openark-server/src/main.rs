@@ -165,6 +165,7 @@ fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Re
     std::fs::create_dir_all(work.join("save"))?;
     for f in std::fs::read_dir(world)? {
         let f = f?;
+        if !f.file_type()?.is_file() { continue; }
         std::fs::copy(f.path(), work.join("save").join(f.file_name()))?;
         if f.path().extension().is_some_and(|e| e == "ark") {
             continue;
@@ -184,8 +185,18 @@ fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Re
     std::fs::File::create(work.join("server.log"))
 }
 
-/// Where a session started: the pack's world, or the one it names.
+/// The session a session carries on from: the server saved, stopped, and started again from its own save in between.
+fn before(pack: &Path, name: &str) -> Option<String> {
+    std::fs::read_to_string(pack.join("sessions").join(name).join("after.txt")).ok().map(|s| s.trim().to_string())
+}
+
+/// Where a session started: the pack's world, the one it names, or what the session before it left behind.
 fn world_of(pack: &Path, name: &str) -> Res<PathBuf> {
+    if let Some(first) = before(pack, name) {
+        // Takes of one scene compare with each other, so they share a name for it.
+        let scene = first.split("-take").next().unwrap_or(&first);
+        return Ok(world_of(pack, &first)?.join(format!("after-{scene}")));
+    }
     let named = pack.join("sessions").join(name).join("world.txt");
     if !named.exists() { return Ok(pack.join("world")); }
     Ok(pack.join("worlds").join(read(&named)?.trim()))
@@ -194,46 +205,91 @@ fn world_of(pack: &Path, name: &str) -> Res<PathBuf> {
 /// Every recorded session at once, with one server for each world they started from.
 fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
     let mut worlds = std::collections::BTreeMap::<PathBuf, Vec<String>>::new();
-    for n in names {
-        worlds.entry(world_of(pack, n)?).or_default().push(n.clone());
+    // A session that carries on is played by the one before it, asked for or not.
+    let firsts: std::collections::BTreeSet<String> = names.iter().map(|n| before(pack, n).unwrap_or_else(|| n.clone())).collect();
+    for n in firsts {
+        worlds.entry(world_of(pack, &n)?).or_default().push(n);
     }
     let mut all: Vec<Session> = std::thread::scope(|s| {
         let runs: Vec<_> = worlds.iter().enumerate().map(|(k, (world, names))| s.spawn(move || play_in(pack, world, k, names, server, content))).collect();
         runs.into_iter().map(|r| r.join().map_err(|_| "a world crashed".to_string())?).collect::<Res<Vec<_>>>()
     })?.into_iter().flatten().collect();
+    all.retain(|s| names.contains(&s.name));
     all.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(all)
+}
+
+/// The server under test, on what `stage` laid out in `work`.
+fn serve(pack: &Path, work: &Path, sessions: usize, server: &str, content: &str) -> Res<Command> {
+    // The mods the recordings were made with, in their load order.
+    let mods = read(&pack.join("mods.txt"))?;
+    let mut c = Command::new(server);
+    c.args(["serve", "--map", "TheIsland", "--map-dir", content, "--game-port", "0", "--query-port", "0"]);
+    c.args(["--mods", mods.trim()]);
+    c.arg("--replay-net").arg(format!("sessions:{sessions}"));
+    c.arg("--save-dir").arg(work.join("save")).arg("--cluster-dir").arg(work.join("cluster"));
+    Ok(c)
+}
+
+/// What the server said for one session, why the replay stopped early, and how it went.
+type Said = (Vec<WireEvent>, Option<String>, String);
+
+/// The session after another: the server is told to save (`save` on the clock socket, answered `[saved]` once `TheIsland.ark` and the
+/// survivor's files are in the session's folder), and a new one starts from that folder and nothing else.
+fn restarted(pack: &Path, name: &str, folder: &Path, at: gameplay::clock::Session, server: &str, content: &str) -> Res<Said> {
+    let ask = || -> std::io::Result<bool> {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        s.connect(("127.0.0.1", at.clock))?;
+        s.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
+        s.send(b"save")?;
+        let mut said = [0; 16];
+        let n = s.recv(&mut said)?;
+        Ok(&said[..n] == b"[saved]")
+    };
+    if !ask().unwrap_or(false) || !folder.join("TheIsland.ark").is_file() {
+        return Ok((Vec::new(), Some("the server did not save".into()), "the server did not save".into()));
+    }
+    let work = PathBuf::from(format!("{}-{name}", folder.display()));
+    let log = stage(pack, folder, &work, 1).map_err(|e| format!("{}: {e}", work.display()))?;
+    let (up, at) = gameplay::clock::Server::start(serve(pack, &work, 1, server, content)?, 1, log)?;
+    let said = ours(pack, name, at[0]);
+    drop(up);
+    said
 }
 
 /// The sessions that started from one world, each in its own copy of it.
 fn play_in(pack: &Path, world: &Path, k: usize, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
     let work = std::env::temp_dir().join(format!("openark-truth-{}-{k}", std::process::id()));
     let log = stage(pack, world, &work, names.len()).map_err(|e| format!("{}: {e}", work.display()))?;
-    // The mods the recordings were made with, in their load order.
-    let mods = read(&pack.join("mods.txt"))?;
-    let mut c = Command::new(server);
-    c.args(["serve", "--map", "TheIsland", "--cluster-id", "truth", "--map-dir", content, "--game-port", "0", "--query-port", "0"]);
-    c.args(["--mods", mods.trim()]);
-    c.arg("--replay-net").arg(format!("sessions:{}", names.len()));
-    c.arg("--save-dir").arg(work.join("save")).arg("--cluster-dir").arg(work.join("cluster"));
+    let c = serve(pack, &work, names.len(), server, content)?;
+    let all = crate::names(pack)?;
+    let next: Vec<Option<String>> = names.iter().map(|n| all.iter().find(|a| before(pack, a).as_ref() == Some(n)).cloned()).collect();
     let done = std::thread::scope(|s| {
         // The stock side is decoded while the server starts.
-        let stock: Vec<_> = names.iter().map(|n| s.spawn(move || recorded(pack, n))).collect();
+        let every: Vec<&String> = names.iter().chain(next.iter().flatten()).collect();
+        let stock: Vec<_> = every.iter().map(|&n| s.spawn(move || recorded(pack, n))).collect();
         let t = Instant::now();
         let (up, at) = gameplay::clock::Server::start(c, names.len(), log)?;
         let boot = t.elapsed();
-        let runs: Vec<_> = names.iter().zip(at).map(|(n, at)| s.spawn(move || ours(pack, n, at))).collect();
-        let ours: Vec<_> = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect::<Res<_>>()?;
+        let runs: Vec<_> = names.iter().zip(&next).zip(at).enumerate().map(|(k, ((n, next), at))| {
+            let folder = work.join("save").join(format!("session-{k}"));
+            s.spawn(move || -> Res<(Said, Option<Said>)> {
+                let first = ours(pack, n, at)?;
+                Ok((first, next.as_ref().map(|a| restarted(pack, a, &folder, at, server, content)).transpose()?))
+            })
+        }).collect();
+        let played = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect::<Res<Vec<_>>>()?;
         drop(up);
         eprintln!("server start {:.1} s", boot.as_secs_f64());
+        let (firsts, thens): (Vec<_>, Vec<_>) = played.into_iter().unzip();
         let stock = stock.into_iter().map(|r| r.join().map_err(|_| "the decoder crashed".to_string())?);
-        names.iter().zip(ours).zip(stock).map(|((name, (ours, unsent, note)), stock)| {
+        every.into_iter().zip(firsts.into_iter().chain(thens.into_iter().flatten())).zip(stock).map(|((name, (ours, unsent, note)), stock)| {
             if std::env::var_os("TRUTH_KEEP").is_some() {
                 let to = work.join(format!("{name}.txt"));
                 std::fs::write(&to, listing(&ours)).map_err(|e| format!("{}: {e}", to.display()))?;
                 eprintln!("what the server said: {}", to.display());
             }
-            Ok(Session { name: name.clone(), world: world.display().to_string(), stock: stock?, ours, unsent, note })
+            Ok(Session { name: name.clone(), world: world_of(pack, name)?.display().to_string(), stock: stock?, ours, unsent, note })
         }).collect()
     });
     if std::env::var_os("TRUTH_KEEP").is_none() {
@@ -247,8 +303,8 @@ fn recorded(pack: &Path, name: &str) -> Res<Vec<WireEvent>> {
     Ok(redecode_with_layout(&read(&dir.join("stock.jsonl"))?, false, Some(&read(&dir.join("net-layout.txt"))?))?.1)
 }
 
-/// What the server under test sent for one recording's requests, why the replay stopped early, and how long it took.
-fn ours(pack: &Path, name: &str, at: gameplay::clock::Session) -> Res<(Vec<WireEvent>, Option<String>, String)> {
+/// What the server under test sent for one recording's requests.
+fn ours(pack: &Path, name: &str, at: gameplay::clock::Session) -> Res<Said> {
     let raw = read(&pack.join("sessions").join(name).join("stock.jsonl"))?;
     let t = Instant::now();
     gameplay::clock::start(at)?;

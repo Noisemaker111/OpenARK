@@ -1,0 +1,26 @@
+# Founds a tribe, builds a floor and a storage box beside it, puts wood in the box and walks off a little: what a save has to keep.
+goto:61500,250137
+goto:59057,249303
+inventory
+sleep:600
+click:tribe
+sleep:800
+fill:tribe_name=Recorder Tribe
+sleep:400
+click:create_tribe
+sleep:2000
+close
+sleep:800
+look:135:-30
+build:Storage Box
+look:-135:-30
+build:Thatch Foundation
+use:StorageBox,access-inventory
+wait:remote_inventory
+sleep:500
+deposit:item=Wood,target=StorageBox_Small_C,qty=10
+sleep:900
+close
+sleep:800
+goto:59250,249500
+sleep:3000

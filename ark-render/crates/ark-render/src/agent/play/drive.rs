@@ -301,12 +301,29 @@ fn aim_point(actor: usize, is_dino: bool) -> Option<[f32; 3]> {
     at::<[f32; 3]>(part, USceneComponent_Bounds).filter(|p| p.iter().all(|v| v.is_finite()) && *p != [0.0; 3]).or_else(|| crate::ue::actor_location(ptr))
 }
 
-/// `look-at:<class substring>`: turn to the nearest matching dino or structure.
+/// A creature's level as the player sees it.
+fn level_of(status: *mut c_void) -> i32 {
+    let base: i32 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_BaseCharacterLevel);
+    let extra: u16 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_ExtraCharacterLevel);
+    base + i32::from(extra)
+}
+
+/// `look-at:<class substring>[:<level>]`: turn to the nearest matching dino or structure.
 pub(super) fn look_at(pc: *mut c_void, query: &str) -> AgentResponse {
     let Some((eye, _)) = player_eye(pc) else { return AgentResponse::err("GetPlayerViewPoint not in this build's symbols") };
     let q = query.trim().to_ascii_lowercase();
+    let (q, level) = match q.rsplit_once(':').and_then(|(c, n)| Some((c, n.parse::<i32>().ok()?))) {
+        Some((class, n)) => (class, Some(n)),
+        None => (q.as_str(), None),
+    };
     let near = actors_near(pc, eye);
-    let Some((d, actor, is_dino)) = near.iter().find(|(_, a, _)| crate::agent::ui::class_name(*a).to_ascii_lowercase().contains(&q)) else {
+    let of_level = |actor: usize, is_dino: bool| {
+        level.is_none_or(|n| {
+            let status = status_of(std::ptr::without_provenance_mut(actor));
+            is_dino && valid(status.cast_const()) && level_of(status) == n
+        })
+    };
+    let Some((d, actor, is_dino)) = near.iter().find(|(_, a, dino)| crate::agent::ui::class_name(*a).to_ascii_lowercase().contains(q) && of_level(*a, *dino)) else {
         let mut seen: Vec<String> = near.iter().take(NEARBY_MAX).map(|(_, a, _)| crate::agent::ui::class_name(*a)).collect();
         seen.dedup();
         return AgentResponse::err(format!("no dino or structure matching {query:?}; nearest: {}", seen.join(", ")));
@@ -455,9 +472,7 @@ pub(super) fn tree(f: &Fns, pc: *mut c_void) -> AgentResponse {
                         );
                         row["health"] = json!(now[0]);
                         row["torpidity"] = json!(now[2]);
-                        let base: i32 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_BaseCharacterLevel);
-                        let extra: u16 = read_or(status.cast_const(), UPrimalCharacterStatusComponent_ExtraCharacterLevel);
-                        row["level"] = json!(base + i32::from(extra));
+                        row["level"] = json!(level_of(status));
                         row["max_health"] = json!(read12(status.cast_const(), UPrimalCharacterStatusComponent_MaxStatusValues)[0]);
                     }
                 } else {

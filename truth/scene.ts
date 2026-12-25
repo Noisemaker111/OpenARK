@@ -4,8 +4,12 @@
 //   bun truth/record.ts stock open <name>        boots the clone and starts recording its port
 //   bun truth/record.ts stock join               the hidden rig game joins it
 //   bun truth/record.ts stock play [<step>...]   plays these steps (rig.ts drive's), or truth/scenes/<name>.txt with none given
+//   bun truth/record.ts stock restart            the player leaves, the server saves and starts again from its own save, and a second
+//                                                recording starts; then `join`, and `play` with truth/scenes/<name>-after.txt
 //   bun truth/record.ts stock close              keeps the recording and removes the clone (also after a failure)
 //   bun truth/record.ts stock quit               closes the game after the last scene
+//   bun truth/record.ts stock take <name>...     all of the above for each scene in turn, one server starting while another plays; a scene
+//                                                that goes wrong is said at the end and the rest go on
 //   bun truth/record.ts stock keep <world>       saves the open clone as another world to start scenes from
 //
 // A scene starts from the pack's world, or from worlds/<w> when its script says `# world: <w>`. Only a scene called prepare-<w>
@@ -13,7 +17,7 @@
 //
 // Each one refuses while Jon has a game open.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { sshPullFile, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
 import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
@@ -36,7 +40,7 @@ const OPEN = join(STORE, "raw", "open");
 const AT_ONCE = 2;
 const SAVED = "/srv/ark/server/ShooterGame/Saved";
 
-type Scene = { name: string; world?: string; testmap: string; dir: string; game: number; asked?: boolean; hashes: Parameters<typeof bootVerdict>[2]; joined?: boolean };
+type Scene = { name: string; world?: string; testmap: string; dir: string; game: number; asked?: boolean; hashes: Parameters<typeof bootVerdict>[2]; joined?: boolean; after?: string };
 
 /** Every open scene, first opened first. */
 const all = (): Scene[] => (existsSync(OPEN) ? filesUnder(OPEN) : []).map((f) => JSON.parse(readFileSync(join(OPEN, f), "utf8")) as Scene)
@@ -63,18 +67,23 @@ const rig = (args: string[], must = true) => tool(["tools/accept/rig.ts", args[0
 
 type Libs = Pick<Awaited<ReturnType<typeof buildServerLibs>>, "arkfix" | "livemods" | "hashes">;
 
-/** Our two server libraries, which every test map loads and `--arkfix-mask 0x0` switches off. Any build of them will do, so the last one is kept. */
+/** arkfix takes the packets down and, at `--arkfix-mask 0x0`, passes everything else to the game. Our add-ons (livemods) must not be
+ *  there at all: what they change is what players are told. Every test map is given a livemods file, so this one is given a line of text,
+ *  which arkfix refuses; `join` goes on only when the server says so. Any arkfix will do, so the last one built is kept. */
 async function libs(): Promise<Libs> {
   const file = join(STORE, "raw", "libs.json");
-  if (existsSync(file)) {
-    const kept = JSON.parse(readFileSync(file, "utf8")) as Libs;
-    const there = await box(`sha256sum ${kept.arkfix} ${kept.livemods} 2>/dev/null || true`);
-    if (there.includes(kept.hashes.arkfix!) && there.includes(kept.hashes.livemods!)) return kept;
+  const none = Buffer.from("a stock recording runs without livemods\n");
+  let kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Libs : null;
+  if (!kept || !(await box(`sha256sum ${kept.arkfix} 2>/dev/null || true`)).includes(kept.hashes.arkfix!)) {
+    const { arkfix, livemods, hashes } = await buildServerLibs();
+    kept = { arkfix, livemods, hashes };
+    mkdirSync(join(STORE, "raw"), { recursive: true });
+    writeFileSync(file, JSON.stringify(kept, null, 2));
   }
-  const { arkfix, livemods, hashes } = await buildServerLibs();
-  mkdirSync(join(STORE, "raw"), { recursive: true });
-  writeFileSync(file, JSON.stringify({ arkfix, livemods, hashes }, null, 2));
-  return { arkfix, livemods, hashes };
+  const livemods = `${dirname(kept.arkfix)}/no-livemods.txt`;
+  const put = await sshRun(`cat > ${livemods}`, { input: none, capture: true });
+  if (put.status) throw new Error("could not place the file that stands in for livemods");
+  return { arkfix: kept.arkfix, livemods, hashes: { ...kept.hashes, livemods: sha256(none) } };
 }
 
 async function open(name: string): Promise<void> {
@@ -118,11 +127,14 @@ async function join_(): Promise<void> {
   rig(["session", SLOT, "--only", "--ttl", "5400"]);
   // The game is staged while the server is still loading.
   if (!rigPid(SLOT)) rig(["install"]);
-  await box(testmapLineScript(s.testmap, RECORDING_LINE, 200));
+  await box(testmapLineScript(s.testmap, RECORDING_LINE, 200, s.after ? 2 : 1));
   await box(`ark wait ${s.testmap} ready`);
   const boot = bootVerdict(await box(bootScript([s.testmap])), [{ name: s.testmap, label: "stock", mask: "0x0" }], s.hashes);
   boot.lines.forEach((l) => console.log(l));
   if (boot.errors.length) throw new Error(`not a stock boot: ${boot.errors.join("; ")}`);
+  const addons = JSON.parse(await box(`cat /srv/ark/testmaps/${s.testmap}/state/livemods-loaded.json`)) as { ok: boolean; gen: number };
+  if (addons.ok || addons.gen !== 0) throw new Error("not a stock boot: livemods is loaded");
+  console.log("no livemods in this server");
   refuseWhilePlaying();
   // A cold game loads 40,000 assets on its first join; when that outlasts this command, the next `join` waits for the rest.
   if (s.asked && rigPid(SLOT)) {
@@ -170,6 +182,16 @@ async function approach(what: string, near: number, pid: number): Promise<void> 
   throw new Error(`never got within ${near} cm of ${what}`);
 }
 
+/** Uses a thing (`use:<what>,<step>`): looks at it and presses the key; when something is in the way, a step to the side and again. */
+async function use(what: string, step: string, pid: number): Promise<void> {
+  for (let n = 0; n < 8; n++) {
+    if (await drive(["act", `look-at:${what}`, "sleep:600"], pid)) throw new Error(`no ${what} is in sight`);
+    if (!(await drive(["act", step], pid))) return;
+    if (n % 2) await drive(["act", `key:${n % 4 === 1 ? "A" : "D"}:press`, `sleep:${150 * n}`, `key:${n % 4 === 1 ? "A" : "D"}:release`, "sleep:400"], pid);
+  }
+  throw new Error(`could not ${step} ${what}`);
+}
+
 /** Shorthand for what a player's hands do, spelled out in the rig's steps. */
 function spelled(step: string): string[] {
   const [verb, a = "", b = ""] = step.split(":");
@@ -186,7 +208,7 @@ async function play(given: string[]): Promise<void> {
   const s = now();
   const pid = rigPid(SLOT);
   if (!s.joined || !pid) throw new Error("the game is not in the world: bun truth/record.ts stock join");
-  const script = join(import.meta.dir, "scenes", `${s.name}.txt`);
+  const script = join(import.meta.dir, "scenes", `${s.name}${s.after ? "-after" : ""}.txt`);
   const lines = given.length ? given : readFileSync(script, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   const steps = lines.flatMap(spelled);
   if (steps.some((l) => l.startsWith("console:"))) {
@@ -208,6 +230,11 @@ async function play(given: string[]): Promise<void> {
     if (step.startsWith("approach:")) {
       const [what, near] = step.slice(9).split(",");
       await approach(what!, Number(near), pid);
+      continue;
+    }
+    if (step.startsWith("use:")) {
+      const [what, what2] = step.slice(4).split(",");
+      await use(what!, what2!, pid);
       continue;
     }
     if (["tree", "state", "ui"].includes(step) ? await drive([step, "--json"], pid) : await drive(["act", step], pid)) throw new Error(`stopped at: ${step}`);
@@ -234,30 +261,70 @@ async function keepWorld(name: string): Promise<void> {
   console.log(`kept ${to}`);
 }
 
+/** Ends the recording and brings it here with what the server ran with. */
+async function take(s: Scene): Promise<void> {
+  const state = `/srv/ark/testmaps/${s.testmap}/state`;
+  const n = s.after ? 2 : 1;
+  await box(placeScript(s.testmap, NET_LAYOUT_REQ, "layout"));
+  await box(testmapLineScript(s.testmap, NET_LAYOUT_DONE, 60, n));
+  await box(placeScript(s.testmap, NET_RECORD_STOP, "stop"));
+  await box(testmapLineScript(s.testmap, NET_RECORD_DONE, 60, n));
+  for (const f of [NET_RECORD_BIN, NET_LAYOUT_TXT]) {
+    await sshPullFile(`${state}/${f}`, join(s.dir, f));
+    if (!(await box(`sha256sum ${state}/${f}`)).startsWith(sha256(readFileSync(join(s.dir, f))))) throw new Error(`${f} did not arrive whole`);
+  }
+  // What this server ran with, not what we think it did: the clone starts with its own settings, not the live map's.
+  mkdirSync(join(s.dir, "settings"), { recursive: true });
+  for (const f of ["Game.ini", "GameUserSettings.ini"]) {
+    const all = (await box(`cat ${SAVED}/TestMap_${s.testmap}/Config/LinuxServer/${f}`)).replaceAll("\r", "");
+    const game = all.split(/^(?=\[)/m).filter((part) => !part.startsWith("[/Script/ShooterGame.ShooterGameUserSettings]")).join("");
+    writeFileSync(join(s.dir, "settings", f), game.split("\n").filter((l) => !/^[^=(]*(pass|token|secret|webhook|rcon|admin|session)[^=]*=/i.test(l)).join("\n"));
+  }
+  if (await convertRecording([join(s.dir, NET_RECORD_BIN), join(s.dir, "stock.jsonl"), "--peer", "last"])) throw new Error("the recording did not convert");
+}
+
+/** Runs a command at the server's own console. The password stays on the box. */
+const consoleScript = (testmap: string, command: string): string => `python3 - <<'E'
+import re, socket, struct
+at = "/srv/ark/testmaps/${testmap}/url.txt"
+url = open(at).read()
+port, word = (re.search(k + r"=([^?\\s]*)", url).group(1) for k in ("RCONPort", "ServerAdminPassword"))
+c = socket.create_connection(("127.0.0.1", int(port)), 10); c.settimeout(60)
+def ask(kind, text):
+    b = struct.pack("<ii", 7, kind) + text.encode() + b"\\0\\0"
+    c.sendall(struct.pack("<i", len(b)) + b)
+    n = struct.unpack("<i", c.recv(4, socket.MSG_WAITALL))[0]
+    got = c.recv(n, socket.MSG_WAITALL)
+    return struct.unpack("<i", got[:4])[0], got[8:-2].decode(errors="replace").strip()
+if ask(3, word)[0] != 7: raise SystemExit("the console refused the password")
+print(ask(2, ${JSON.stringify(command)})[1])
+E`;
+
+/** What an owner does overnight: the server saves, stops, and starts again from what it saved. */
+async function restart(): Promise<void> {
+  const s = now();
+  if (!s.joined || s.after) throw new Error("only a joined scene restarts, and only once");
+  rig(["openark", "game", "disconnect", "--timeout", "30"]);
+  await take(s);
+  const saved = `${SAVED}/TestMap_${s.testmap}/TheIsland.ark`;
+  const before = (await box(`stat -c %Y ${saved}`)).trim();
+  console.log(await box(consoleScript(s.testmap, "SaveWorld")));
+  await box(`for i in $(seq 60); do [ "$(stat -c %Y ${saved})" != "${before}" ] && exit 0; sleep 1; done; echo no save; exit 1`);
+  await box(`systemctl --user restart ark-test-${s.testmap}.service`);
+  const dir = join(STORE, "raw", `${s.name}-after-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "after.txt"), `${basename(s.dir)}\n`);
+  await box(placeScript(s.testmap, NET_RECORD_REQ, String(s.game)));
+  keep({ ...s, dir, after: s.dir, asked: false, joined: false });
+  console.log(`recorded ${s.dir}; the server is starting again; next: bun truth/record.ts stock join`);
+}
+
 /** Never throws before the clone and the game are gone. */
 async function close(): Promise<void> {
   const s = now();
-  const state = `/srv/ark/testmaps/${s.testmap}/state`;
   let wrong: unknown;
   try {
-    if (s.joined) {
-      await box(placeScript(s.testmap, NET_LAYOUT_REQ, "layout"));
-      await box(testmapLineScript(s.testmap, NET_LAYOUT_DONE, 60));
-      await box(placeScript(s.testmap, NET_RECORD_STOP, "stop"));
-      await box(testmapLineScript(s.testmap, NET_RECORD_DONE, 60));
-      for (const f of [NET_RECORD_BIN, NET_LAYOUT_TXT]) {
-        await sshPullFile(`${state}/${f}`, join(s.dir, f));
-        if (!(await box(`sha256sum ${state}/${f}`)).startsWith(sha256(readFileSync(join(s.dir, f))))) throw new Error(`${f} did not arrive whole`);
-      }
-      // What this server ran with, not what we think it did: the clone starts with its own settings, not the live map's.
-      mkdirSync(join(s.dir, "settings"), { recursive: true });
-      for (const f of ["Game.ini", "GameUserSettings.ini"]) {
-        const all = (await box(`cat ${SAVED}/TestMap_${s.testmap}/Config/LinuxServer/${f}`)).replaceAll("\r", "");
-        const game = all.split(/^(?=\[)/m).filter((part) => !part.startsWith("[/Script/ShooterGame.ShooterGameUserSettings]")).join("");
-        writeFileSync(join(s.dir, "settings", f), game.split("\n").filter((l) => !/^[^=(]*(pass|token|secret|webhook|rcon|admin|session)[^=]*=/i.test(l)).join("\n"));
-      }
-      if (await convertRecording([join(s.dir, NET_RECORD_BIN), join(s.dir, "stock.jsonl"), "--peer", "last"])) throw new Error("the recording did not convert");
-    }
+    if (s.joined) await take(s);
   } catch (e) {
     wrong = e;
   }
@@ -272,6 +339,41 @@ async function close(): Promise<void> {
   console.log(s.joined ? `recorded ${s.dir}` : "nothing was recorded; the clone is gone");
 }
 
+/** Records the scenes in turn. Each step is a command of its own, so one that dies takes nothing else with it. */
+async function takes(names: string[]): Promise<void> {
+  if (all().length) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
+  const step = async (...args: string[]) => {
+    const p = Bun.spawn(["bun", join(import.meta.dir, "record.ts"), "stock", ...args], { cwd: ROOT, stdin: "ignore", stdout: "inherit", stderr: "inherit", windowsHide: true });
+    if (await p.exited) throw new Error(`${args.join(" ")} failed`);
+  };
+  const said: string[] = [];
+  let next = step("open", names[0]!);
+  for (const [i, name] of names.entries()) {
+    const up = await next.then(() => null, (e: Error) => e);
+    // Never two opening at once: this one is up before the one after it starts.
+    next = names[i + 1] ? step("open", names[i + 1]!) : Promise.resolve();
+    next.catch(() => {});
+    let wrong = up;
+    try {
+      if (wrong) throw wrong;
+      await step("join");
+      await step("play");
+      if (existsSync(join(import.meta.dir, "scenes", `${name}-after.txt`))) {
+        await step("restart");
+        await step("join");
+        await step("play");
+      }
+    } catch (e) {
+      wrong = e as Error;
+    }
+    // `close` takes the oldest one open or the one the game is in: this one, unless it never opened.
+    if (!up) await step("close").catch((e: Error) => { wrong ??= e; });
+    said.push(wrong ? `WENT WRONG ${name}: ${wrong.message}` : `recorded ${name}`);
+  }
+  console.log(said.join("\n"));
+  if (said.some((l) => l.startsWith("WENT"))) process.exitCode = 1;
+}
+
 /** Closes the game and gives the slot back: the last thing after the last scene. */
 function quit(): void {
   if (all().length) throw new Error(`${now().name} is still open: bun truth/record.ts stock close`);
@@ -281,9 +383,10 @@ function quit(): void {
 export async function stock([verb, ...rest]: string[]): Promise<void> {
   if (verb === "close" && !rest.length) return close();
   if (verb === "quit" && !rest.length) return quit();
+  if (verb === "restart" && !rest.length) return restart();
   if (verb === "keep" && rest.length === 1) return keepWorld(rest[0]!);
-  const go = verb === "open" && rest.length === 1 ? () => open(rest[0]!) : verb === "join" && !rest.length ? join_ : verb === "play" ? () => play(rest) : null;
-  if (!go || rest.some((a) => a.startsWith("-"))) throw new Error("usage: bun truth/record.ts stock open <name> | join | play [<step>...] | close | quit");
+  const go = verb === "open" && rest.length === 1 ? () => open(rest[0]!) : verb === "join" && !rest.length ? join_ : verb === "play" ? () => play(rest) : verb === "take" && rest.length ? () => takes(rest) : null;
+  if (!go || rest.some((a) => a.startsWith("-"))) throw new Error("usage: bun truth/record.ts stock open <name> | join | play [<step>...] | restart | close | quit | take <name>...");
   refuseWhilePlaying();
   await go();
 }

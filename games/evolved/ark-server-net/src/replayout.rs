@@ -1322,6 +1322,16 @@ impl RepLayout {
     }
 }
 
+/// Marks a struct whose fields each have a handle of their own in a list: element * fields + field + 1.
+pub const FLAT: &str = "flat ";
+
+fn flat_fields(ty: &PropType) -> Option<&[(String, PropType)]> {
+    match ty {
+        PropType::Struct { name, fields } if name.starts_with(FLAT) && !fields.is_empty() => Some(fields),
+        _ => None,
+    }
+}
+
 /// Dynamic array delta wire format (`FRepLayout::SendProperties_DynamicArray_r`, `0x02662630`):
 /// `u16 ArrayNum`, then `(SerializeIntPacked(elem_index + 1), element_value)` for every changed
 /// element, terminated by `SerializeIntPacked(0)` (and optional checksum sentinel).
@@ -1337,6 +1347,9 @@ fn write_dynamic_array_delta(
     cache: &NetGuidCache,
 ) -> Result<(), String> {
     let array_num = u16::try_from(live.len()).map_err(|_| "dynamic array exceeds u16::MAX")?;
+    if array_num > 0 && flat_fields(inner_ty).is_some() {
+        return Err("lists of flattened structs are read, not written".into());
+    }
     w.write_u16(array_num);
     for (i, item) in live.iter().enumerate() {
         let changed = force_all || shadow.get(i).is_none_or(|s| !item.net_eq(s));
@@ -1370,9 +1383,26 @@ fn read_dynamic_array_delta(
         if elem_handle == 0 {
             break;
         }
-        let elem_idx = (elem_handle - 1) as usize;
+        let mut elem_idx = (elem_handle - 1) as usize;
+        let flat = flat_fields(inner_ty).map(|fields| {
+            let field = elem_idx % fields.len();
+            elem_idx /= fields.len();
+            (field, &fields[field].1)
+        });
         if elem_idx >= target.len() {
             return Err(format!("dynamic array handle {elem_handle} out of bounds ({})", target.len()));
+        }
+        if let Some((field, ty)) = flat {
+            let PropValue::Struct(values) = &mut target[elem_idx] else { return Err("a list element is not a struct".into()) };
+            let value = values.get_mut(field).ok_or("a struct has fewer fields than its type")?;
+            if let PropType::DynamicArray(inner) = ty {
+                if !matches!(value, PropValue::Array(_)) { *value = PropValue::Array(Vec::new()); }
+                let PropValue::Array(items) = value else { unreachable!() };
+                read_dynamic_array_delta(r, inner, items, has_checksum, pm, cache)?;
+            } else {
+                *value = read_prop_value(r, ty, pm, cache)?;
+            }
+            continue;
         }
         target[elem_idx] = read_prop_value(r, inner_ty, pm, cache)?;
     }

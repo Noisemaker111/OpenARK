@@ -186,6 +186,24 @@ impl StockClassSpec {
     }
 }
 
+/// The fields of the structs a replicated list holds, flattened as `FRepLayout` does: the server's own `FRepLayoutCmd`s, as a
+/// testmap dumps them (`ark_contracts::net_layout`). A struct that is not here is refused, never guessed.
+fn flat_struct(name: &str) -> Vec<PropType> {
+    use PropType::*;
+    match name {
+        "ItemMaxItemQuantityOverride" => vec![Object, Int32, Bool],
+        "EngramEntryOverride" => vec![Str, Int32, Bool, Int32, Int32, Bool],
+        "InventoryComponentDefaultItemsAppend" => vec![DynamicArray(Box::new(Object)), DynamicArray(Box::new(Object)), DynamicArray(Box::new(Object)), Bool],
+        "DinoDownloadData" => vec![UInt32, Object],
+        "DataSet" => vec![Name, DynamicArray(Box::new(Name)), DynamicArray(Box::new(Str)), DynamicArray(Box::new(Int32)), DynamicArray(Box::new(Float)), DynamicArray(Box::new(Object)), DynamicArray(Box::new(Object))],
+        "WorldBuffPersistantData" => vec![Name, Int32, Double],
+        "TribeAlliance" => vec![Str, UInt32, DynamicArray(Box::new(Str)), DynamicArray(Box::new(UInt32)), DynamicArray(Box::new(UInt32))],
+        "TribeWar" => vec![Int32, Int32, Int32, Float, Float, Bool, Int32, Str],
+        "TribeRankGroup" => vec![Str, Byte, Byte, Byte, Byte, Byte, Byte, Byte, Byte, Byte, Byte, Byte, Byte, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Byte, Byte, Bool],
+        _ => Vec::new(),
+    }
+}
+
 fn prop_type_from_stock(
     prop_class: &str,
     detail: &str,
@@ -245,7 +263,14 @@ fn prop_type_from_stock(
                 .unwrap_or(PropType::Struct { name: detail.to_string(), fields: Vec::new() }),
         },
         "ArrayProperty" => {
-            let inner = prop_type_from_stock(array_inner_class, array_inner_detail, "-", "-");
+            let of = detail.strip_prefix("StructProperty(").and_then(|d| d.strip_suffix(')'));
+            let inner = match of {
+                Some(name) if array_inner_detail.starts_with("FlattenedStruct") => PropType::Struct {
+                    name: format!("{}{name}", crate::replayout::FLAT),
+                    fields: flat_struct(name).into_iter().enumerate().map(|(i, t)| (i.to_string(), t)).collect(),
+                },
+                _ => prop_type_from_stock(array_inner_class, array_inner_detail, "-", "-"),
+            };
             PropType::DynamicArray(Box::new(inner))
         }
         _ => PropType::Byte,

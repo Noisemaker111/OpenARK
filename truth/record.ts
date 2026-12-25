@@ -7,14 +7,17 @@
 //   bun truth/record.ts client up|restart|ab|capture [<options>]   the same for what the real game draws: the hidden
 //                                                              rig game (rig.ts), or parity-capture.ts
 //   bun truth/record.ts cut <recording dir> <name> <seconds>   puts the play of a pulled recording in the pack as <name>
-//   bun truth/record.ts cut <recording dir> <name> <seconds> held   holds it out instead: no builder sees it or what it gets wrong
-//   bun truth/record.ts held                                   how many held-out features this checkout's server matches
-//   bun truth/record.ts sign                                   takes the people out of the pack (names.txt beside it lists them),
-//                                                              checks it, builds its scorer, signs both, and shares them
-//   bun truth/record.ts share                                  puts the signed pack, scorer and game files on every build
-//                                                              runner that lacks them (sign does this too)
+//   bun truth/record.ts cut <recording dir> <name> <seconds> held   leaves it out of the pack, for the signer to hold out
+//   bun truth/record.ts held <folder>                          how many of a folder's held-out features this checkout's server
+//                                                              matches; only the signer's account can read that folder
+//   bun truth/record.ts stage                                  takes the people out of the pack (names.txt beside it lists them),
+//                                                              checks it, builds its scorer, writes the manifest to sign, and
+//                                                              shares them
+//   bun truth/record.ts share                                  puts the staged pack, scorer and game files on every build
+//                                                              runner that lacks them (stage does this too)
 //
-// `door` lets a change to truth/ in only with this signature. The key is in ~/.openark-recorder, outside every checkout.
+// `door` lets a change to truth/ in only with the signature of truth/manifest. Nothing here can make one: the key is in a folder this
+// account cannot open, and Jon approves each signature (tokens-and-context tools/sign-truth-pack.ps1).
 import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -25,7 +28,6 @@ const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
 /** The real server's own files for the next pack: the Island, the recorded mods, and what those and the saved worlds refer to. */
 const CONTENT = join(ACCEPT, "game-files", "making");
-const KEY = join(homedir(), ".openark-recorder", "key");
 /** Everything the signature covers besides itself. */
 const LOCKED = ["truth"];
 
@@ -57,26 +59,29 @@ function scorer(linux = false): string {
   return kept;
 }
 
-/** Recordings no builder is to see: kept with the key, never shared, and scored here with nothing said but how many match. */
-const HELD = join(KEY, "..", "held");
+/** Recordings held out wait here, never shared, until the signer moves them to the folder its key is in. */
+const HELD = join(STORE, "raw", "to-hold-out");
 
 function cut(from: string, name: string, seconds: string, held = false): void {
   if (held) for (const part of ["world", "worlds", "settings", "mods.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
   const to = join(held ? HELD : PACK, "sessions", name);
   if (!/^[a-z0-9-]+$/.test(name) || existsSync(to)) throw new Error(`${name}: a new name in lower case`);
+  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording made after a restart, and only that, is called <the first half>-after`);
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
   // Which world it started from, when that is not the pack's first one.
   if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
+  // The second half of a restart goes with its first half: `save-take1-after` with `save-take1`.
+  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), `${name.slice(0, -"-after".length)}\n`);
   if (held) cpSync(from, join(HELD, `raw-${name}`), { recursive: true });
-  console.log(held ? `${name} is held out: bun truth/record.ts held` : `${name} is in the pack; sign it next`);
+  console.log(held ? `${name} waits in ${HELD} for the signer` : `${name} is in the pack; stage it next`);
 }
 
 /** How this checkout's server does on the recordings held out. What it gets wrong there is not said, not even by name. */
-async function held(): Promise<void> {
-  const out = join(HELD, "score.json");
-  run([BUILT, "score", "--pack", HELD, "--server", await serverHere(), "--content", CONTENT, "--out", out]);
+async function held(folder: string): Promise<void> {
+  const out = join(folder, "score.json");
+  run([scorer(), "score", "--pack", folder, "--server", await serverHere(), "--content", CONTENT, "--out", out]);
   const { matched, total } = JSON.parse(readFileSync(out, "utf8")) as { matched: number; total: number };
   console.log(`held out: ${matched} of ${total} recorded features match`);
 }
@@ -109,7 +114,7 @@ async function send(runner: string, files: string[]): Promise<string> {
   return `${runner}: got ${missing.length} files`;
 }
 
-/** Every build runner scores with exactly what this PC signed. */
+/** Every build runner scores with exactly what this PC staged. */
 async function share(): Promise<void> {
   const pack = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   const under = (dir: string) => filesUnder(dir).map((f) => `${relative(ACCEPT, dir).replaceAll("\\", "/")}/${f}`);
@@ -121,7 +126,7 @@ async function share(): Promise<void> {
   if (done.some((d) => d.status === "rejected")) process.exitCode = 1;
 }
 
-async function sign(): Promise<void> {
+async function stage(): Promise<void> {
   const exe = scorer();
   const PACK = join(STORE, "stripped");
   rmSync(PACK, { recursive: true, force: true });
@@ -162,15 +167,11 @@ async function sign(): Promise<void> {
   }
   writeFileSync(join(import.meta.dir, "pack.json"), `${JSON.stringify(pack, null, 2)}\n`);
 
-  if (!existsSync(KEY)) {
-    mkdirSync(join(KEY, ".."), { recursive: true });
-    run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "openark-recorder", "-f", KEY]);
-  }
   // The recordings cannot be made again: a second copy, away from the one the scorer reads.
-  cpSync(MAKING, join(KEY, "..", "pack"), { recursive: true });
-  writeFileSync(join(import.meta.dir, "recorder.pub"), readFileSync(`${KEY}.pub`));
+  cpSync(MAKING, join(homedir(), ".openark-recordings"), { recursive: true });
   const manifest = join(import.meta.dir, "manifest");
-  const before = existsSync(manifest) ? Number(/^(\d+) {2}serial$/m.exec(readFileSync(manifest, "utf8"))?.[1] ?? 0) : 0;
+  // One past the last one landed, however often it is staged.
+  const before = Number(/^(\d+) {2}serial$/m.exec(run(["git", "show", "origin/main:truth/manifest"]))?.[1] ?? 0);
   const block = (JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8")) as { truthPack: unknown }).truthPack;
   run(["git", "add", "-A", "--", ...LOCKED, "door.json"]);
   // What git stores, so a checkout's line endings do not matter.
@@ -179,9 +180,8 @@ async function sign(): Promise<void> {
   const stored = (f: string) => sha256(new Uint8Array(Bun.spawnSync(["git", "cat-file", "blob", `:${f}`], { cwd: ROOT, windowsHide: true }).stdout));
   writeFileSync(manifest, [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n");
   rmSync(`${manifest}.sig`, { force: true });
-  run(["ssh-keygen", "-q", "-Y", "sign", "-f", KEY, "-n", "truth-pack", manifest]);
-  run(["git", "add", "--", ...own]);
-  console.log(`signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Commit it as it is and land.`);
+  run(["git", "add", "-A", "--", ...own]);
+  console.log(`staged, not signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Jon approves the signature; then commit it as it is and land.`);
   await share();
 }
 
@@ -202,10 +202,10 @@ try {
   else if (verb === "client" && ["up", "restart", "ab"].includes(rest[0] ?? "")) play(["tools/accept/rig.ts", ...rest]);
   else if (verb === "cut" && rest.length === 3) cut(rest[0]!, rest[1]!, rest[2]!);
   else if (verb === "cut" && rest.length === 4 && rest[3] === "held") cut(rest[0]!, rest[1]!, rest[2]!, true);
-  else if (verb === "held" && !rest.length) await held();
-  else if (verb === "sign" && !rest.length) await sign();
+  else if (verb === "held" && rest.length === 1) await held(rest[0]!);
+  else if (verb === "stage" && !rest.length) await stage();
   else if (verb === "share" && !rest.length) await share();
-  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> [held] | held | sign | share");
+  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> [held] | held <folder> | stage | share");
 } catch (e) {
   console.error(`recorder: ${(e as Error).message}`);
   process.exit(1);

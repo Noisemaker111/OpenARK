@@ -1,20 +1,18 @@
 # world: obelisk
 # Puts a dodo to sleep with one tranquilizer dart, feeds it kibble, and names it when it joins the survivor.
 hotbar:2
-# The hungry one of the two dodos is level 17.
-approach:Dodo:17,450
+# The hungry dodo beside the obelisk.
+approach:Dodo,450
 key:RightMouseButton:press
 sleep:500
-look-at:Dodo:17
+look-at:Dodo
 sleep:120
 click
 sleep:600
 key:RightMouseButton:release
 sleep:1500
-approach:Dodo:17,140
-look-at:Dodo:17
-sleep:400
-access-inventory
+approach:Dodo,140
+use:Dodo,access-inventory
 wait:remote_inventory
 sleep:500
 deposit:item=Basic Kibble,target=Dodo_Character_BP_C
