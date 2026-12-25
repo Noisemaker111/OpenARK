@@ -151,6 +151,8 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         care: m.care.duplicate(),
         last_ally_secs: m.last_ally_secs,
         original_creation_time: m.original_creation_time,
+        uploaded_from_server_name: m.uploaded_from_server_name.clone(),
+        saved_pitch: m.saved_pitch,
         wild_random_scale: m.wild_random_scale,
         owning_player_id: m.owning_player_id,
         owning_player_name: m.owning_player_name.clone(),

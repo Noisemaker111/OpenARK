@@ -149,6 +149,27 @@ fn ArkServer.spawn_initial_channels(
                 let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: granted - pep })
             }
         }
+        if p.my_data() is .Some(md) && md.find_cloned("MyPersistentCharacterStats") is .Some(st_p) {
+            let st_opt: Option<StrProps> = try { .Some(st_p.as_struct_props()?) } catch { SaveError { .. } => .None }
+            if st_opt is .Some(st) {
+                if st.find_cloned("PerMapExplorerNoteUnlocks") is .Some(np) {
+                    let notes = np.as_u32_array() catch { SaveError { .. } => Vec.new<u32>() }
+                    if !notes.is_empty() {
+                        let arr = Vec.with_capacity<RepPropValue>(notes.len())
+                        for ni in 0..notes.len() { arr.push(.UInt32 { v: notes[ni] }) }
+                        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct", .Array { items: move arr })
+                    }
+                }
+                if st.find_cloned("EmoteUnlocks") is .Some(ep) {
+                    let emotes = ep.as_string_array() catch { SaveError { .. } => Vec.new<str>() }
+                    if !emotes.is_empty() {
+                        let arr = Vec.with_capacity<RepPropValue>(emotes.len())
+                        for ei in 0..emotes.len() { arr.push(.Name { v: .Dynamic { text: emotes[ei].clone(), number: 0i32 } }) }
+                        let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct_1", .Array { items: move arr })
+                    }
+                }
+            }
+        }
     }
     let ps_spawn = ActorSpawnHeader.dynamic(ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     if (try {

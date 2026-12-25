@@ -113,13 +113,32 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentTorpor", .Float { v: srv.gameplay.torpor[ai] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxTorpor", .Float { v: srv.gameplay.max_torpor[ai] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedWeight", .Float { v: srv.gameplay.weight[ai] })
+    if srv.metadata[ai].original_creation_time > 0.0 {
+        let _ = srv.layout_char.set_by_name(mut vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
+    }
     let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
     let layout = build_status_component_layout()
+    let svals = build_live_player_status_values(layout, srv.actors, srv.gameplay, ai)
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues", .Float { v: srv.actors.max_health[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[1]", .Float { v: srv.actors.max_stamina[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[2]", .Float { v: srv.gameplay.max_torpor[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[3]", .Float { v: srv.gameplay.max_oxygen[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[4]", .Float { v: srv.gameplay.max_food[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[5]", .Float { v: srv.gameplay.max_water[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalMaxStatusValues[7]", .Float { v: srv.gameplay.max_weight[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues", .Float { v: srv.actors.health[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[1]", .Float { v: srv.actors.stamina[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[2]", .Float { v: srv.gameplay.torpor[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[3]", .Float { v: srv.gameplay.oxygen[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[4]", .Float { v: srv.gameplay.food[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[5]", .Float { v: srv.gameplay.water[ai] })
+    let _ = layout.set_by_name(mut svals, "ReplicatedGlobalCurrentStatusValues[7]", .Float { v: srv.gameplay.weight[ai] })
     subs.push(SubobjectRepEntry {
         guid: srv.guid_cache.get_or_assign_static(guid, "PlayerCharacterStatus", .None),
         class_guid: srv.stock_guids.status_component_class,
         stably_named: true,
-        live_values: build_live_player_status_values(layout, srv.actors, srv.gameplay, ai),
+        live_values: move svals,
         rep_state: RepState.new(layout),
         layout: move layout,
     })

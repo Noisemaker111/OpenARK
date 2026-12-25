@@ -195,13 +195,19 @@ pub fn ArkServer.load_world_from_save_file(
     srv.load_sleeper_pitches(parsed)
     srv.load_held_weapons(parsed)
     srv.world_save = .Some(move parsed)
-    // Snap walking actors to current collision ground height if terrain is loaded
+    // Snap walking actors to current collision ground height if terrain is loaded,
+    // and mark submerged non-player actors as swimming.
     for i in 0..srv.actors.len() {
         if srv.actors.mode[i] == MODE_WALKING && !srv.collision.extra_tiles.is_empty() {
             let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, srv.actors.floor_z[i])
             srv.actors.floor_z[i] = gz
             if srv.actors.pz[i] < gz {
                 srv.actors.pz[i] = gz
+            }
+            if srv.actors.kind[i] != KIND_PLAYER {
+                if srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) is .Some(wz) && srv.actors.pz[i] < wz - 10.0f32 {
+                    srv.actors.mode[i] = MODE_SWIMMING
+                }
             }
         }
     }

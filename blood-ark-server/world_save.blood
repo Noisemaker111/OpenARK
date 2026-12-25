@@ -931,7 +931,8 @@ pub fn hydrate_full_world_from_save(
         let (flies, swims) = species_table.locomotion(sp_id)
         let is_flyer = !is_player_obj && flies
         let is_aquatic = !is_player_obj && swims
-        let mode = if is_flyer { MODE_FLYING } else if is_aquatic { MODE_SWIMMING } else { MODE_WALKING }
+        let flying_now = is_flyer && (ws_read_bool(save, obj, "bIsFlying", 0i32) ?? !is_tamed)
+        let mode = if flying_now { MODE_FLYING } else if is_aquatic { MODE_SWIMMING } else { MODE_WALKING }
         let kind = if is_player_obj { KIND_PLAYER } else if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
         let flz = if is_aquatic { -500.0f32 } else if is_player_obj { loc.z - 88.0f32 } else { loc.z }
         let wz = if is_aquatic { 0.0f32 } else { -200.0f32 }
@@ -1062,6 +1063,8 @@ pub fn hydrate_full_world_from_save(
             care: read_care(save, obj, Vec3.new(loc.x, loc.y, loc.z)),
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             original_creation_time: ws_read_f64(save, obj, "OriginalCreationTime", 0i32) ?? 0.0,
+            uploaded_from_server_name: ws_read_str(save, obj, "UploadedFromServerName", 0i32) ?? "",
+            saved_pitch: loc.pitch,
             wild_random_scale: ws_read_f32(save, obj, "WildRandomScale", 0i32) ?? 1.0f32,
             owning_player_id: (ws_read_i64(save, obj, "OwningPlayerID", 0i32) ?? 0i64).to_i32(),
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",

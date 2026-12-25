@@ -16,9 +16,11 @@ pub struct ActorMetadata {
     pub family: Family
     /// Its imprinting (`imprinting.blood`).
     pub care: Care
-    /// Saved `LastInAllyRangeTime`, `OriginalCreationTime`, `WildRandomScale`, `OwningPlayerID`, `OwningPlayerName`.
+    /// Saved `LastInAllyRangeTime`, `OriginalCreationTime`, `UploadedFromServerName`, `WildRandomScale`, `OwningPlayerID`, `OwningPlayerName`.
     pub last_ally_secs: f64
     pub original_creation_time: f64
+    pub uploaded_from_server_name: str
+    pub saved_pitch: f32
     pub wild_random_scale: f32
     pub owning_player_id: i32
     pub owning_player_name: str
@@ -41,6 +43,8 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         care: Care.none(),
         last_ally_secs: 0.0,
         original_creation_time: 0.0,
+        uploaded_from_server_name: "",
+        saved_pitch: 0.0f32,
         wild_random_scale: 1.0f32,
         owning_player_id: 0i32,
         owning_player_name: "",
@@ -63,6 +67,8 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         care: Care.none(),
         last_ally_secs: 0.0,
         original_creation_time: 0.0,
+        uploaded_from_server_name: "",
+        saved_pitch: 0.0f32,
         wild_random_scale: 1.0f32,
         owning_player_id: 0i32,
         owning_player_name: "",

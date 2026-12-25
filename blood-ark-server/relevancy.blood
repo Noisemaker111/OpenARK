@@ -310,11 +310,23 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let d_vals = srv.build_dino_props(ai)
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+    let pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+    if std.f32.abs(pitch) > 0.01f32 {
+        let pos_p = if pitch < 0.0f32 { pitch + 360.0f32 } else { pitch }
+        let rvp = ((pos_p * 255.0f32 / 360.0f32).to_i32() & 255i32).to_u8()
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: rvp })
+    }
+    if srv.actors.mode[ai] == MODE_FLYING {
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "bIsFlying", .Bool { v: true })
+    }
     let d_paint_guid = srv.guid_cache.get_or_assign_static(d_guid, "PaintingComponent", .None)
     let _ = srv.layout_dino.set_by_name(mut d_vals, "PaintingComponent", .Object { v: d_paint_guid })
     if ai < srv.metadata.len() && srv.metadata[ai].original_creation_time > 0.0 {
         let _ = srv.layout_dino.set_by_name(mut d_vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
+    }
+    if ai < srv.metadata.len() && !srv.metadata[ai].uploaded_from_server_name.is_empty() {
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "UploadedFromServerName", .Str { v: srv.metadata[ai].uploaded_from_server_name.clone() })
     }
     srv.set_dino_movement_base(ai, mut d_vals)
     let d_spawn = ActorSpawnHeader.dynamic(
