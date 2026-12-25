@@ -143,6 +143,7 @@ priv fn class_packages(roots: ArkMapRoots, path: str) -> Vec<str> needs { std.sy
     out
 }
 
+/// @derived UE4.5 UStruct::IsChildOf
 priv fn is_child_of(chain: Vec<str>, parent: str) -> bool {
     for i in 0..chain.len() {
         if chain[i] == parent { return true }
@@ -177,16 +178,19 @@ priv fn member(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Property
     .None
 }
 
+/// @derived UE4.5 tagged struct serialization of numeric members
 priv fn member_number(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str, native: f32) -> f32 {
     let .Some(v) = member(pkg, props, name) else { return native }
     harvest_number(v)
 }
 
+/// @derived UE4.5 FObjectProperty import reference inside a cooked struct
 priv fn member_package(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> str {
     let .Some(v) = member(pkg, props, name) else { return "" }
     match v { .Object { index } => import_package_path(pkg, index), _ => "" }
 }
 
+/// @derived cooked FHarvestResourceEntry float arrays (PrimalEarth/CoreBlueprints/HarvestComponents/StoneHarvestComponent.uasset)
 priv fn member_numbers(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Vec<f32> {
     let out = Vec.new<f32>()
     let .Some(v) = member(pkg, props, name) else { return out }
@@ -195,6 +199,7 @@ priv fn member_numbers(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.
     out
 }
 
+/// @derived UE4.5 TArray<TSubclassOf> cooked as import references
 priv fn object_list(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<str> {
     let out = Vec.new<str>()
     let .Array { items } = v else { return out }
@@ -282,6 +287,7 @@ fn load_harvest_class(roots: ArkMapRoots, package: str) -> Option<HarvestClass> 
     })
 }
 
+/// @derived UE4.5 FIntProperty cooked default, else the native constructor value passed in
 priv fn link_int(chain: Vec<ChainLink>, prop: str, native: i32) -> i32 {
     let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return native }
     cooked_i32(v) ?? native
@@ -443,6 +449,7 @@ pub fn ArkServer.harvest_class(mut srv: ArkServer, node_idx: u64) -> Option<u64>
     if found < 0i32 { .None } else { .Some(found.to_u32().to_u64()) }
 }
 
+/// @derived ShooterGameServer.pdb UShooterDamageType class default, loaded once per class
 priv fn ArkServer.damage_type_at(mut srv: ArkServer, package: str) -> u64 needs { std.sys.Fs } {
     for i in 0..srv.harvest.types.len() {
         if srv.harvest.types[i].package == package { return i }
@@ -710,6 +717,7 @@ pub fn ArkServer.bite_node(mut srv: ArkServer, node_idx: u64, species_id: u16, s
     srv.strike_cooked(node_idx, class, damage_type, attack_damage, 1.0f32, rate)
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent stacks each yield onto the same item
 priv fn HarvestGain.absorb(mut gain: HarvestGain, other: HarvestGain) {
     for i in 0..other.items.len() {
         let (kind, amount) = other.items[i]
