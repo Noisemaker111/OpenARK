@@ -111,19 +111,21 @@ pub fn install() {
     // Likewise the intro and loading movies (Media Foundation, into a texture on the
     // render thread): nothing shows them, and under Wine, which has no decoder for them,
     // the render thread asserts. The streamer's `Init` saying no means "no movie".
-    for name in ["?Init@FThreadedMusicPlayer@@UEAA_NXZ", "?Init@FMediaFoundationMovieStreamer@@UEAA_NAEBV?$TArray@VFString@@V?$TSizedDefaultAllocator@$0CA@@@@@M_N@Z"] {
-        match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
-            Some(f) if unsafe { crate::ue::patch_bytes(f, &[0x31, 0xc0, 0xc3]) } => {}
-            _ => crate::log(&format!("headless: could not turn off {name}")),
-        }
-    }
     // The inventory screen's preview scene captures its sky light, and this reads the
     // filtered cube back to the CPU: the null renderer returns no pixels and the read
     // asserts (ReflectionEnvironmentDiffuseIrradiance.cpp:370). Nothing is lit here.
     let irradiance = "?ComputeDiffuseIrradiance@@YAXAEAVFRHICommandListImmediate@@W4Type@ERHIFeatureLevel@@V?$TRefCountPtr@VFRHITexture@@@@HPEAV?$TSHVectorRGB@$02@@@Z";
-    match s.rva(irradiance).map(|r| (base + r as usize) as *mut u8) {
-        Some(f) if unsafe { crate::ue::patch_bytes(f, &[0xc3]) } => {}
-        _ => crate::log("headless: could not skip ComputeDiffuseIrradiance"),
+    // `xor eax, eax; ret` for an `Init` that answers no, `ret` for the capture read.
+    let no: &[u8] = &[0x31, 0xc0, 0xc3];
+    for (name, stub) in [
+        ("?Init@FThreadedMusicPlayer@@UEAA_NXZ", no),
+        ("?Init@FMediaFoundationMovieStreamer@@UEAA_NAEBV?$TArray@VFString@@V?$TSizedDefaultAllocator@$0CA@@@@@M_N@Z", no),
+        (irradiance, &[0xc3]),
+    ] {
+        match s.rva(name).map(|r| (base + r as usize) as *mut u8) {
+            Some(f) if unsafe { crate::ue::patch_bytes(f, stub) } => {}
+            _ => crate::log(&format!("headless: could not turn off {name}")),
+        }
     }
     // `-arkoffpc`: the VPS client (tools/bench/winclient.sh). It runs on the Goldberg
     // Steam emulator, whose workshop answers make `InstallSubscriptions` (Steam init, in
