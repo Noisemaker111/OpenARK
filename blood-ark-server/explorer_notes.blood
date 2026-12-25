@@ -175,6 +175,7 @@ pub fn ExplorerNoteState.load_cooked(mut st: ExplorerNoteState, roots: ArkMapRoo
     st.cooked_buff_uassets_loaded
 }
 
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::IsPerMapExplorerNoteUnlocked
 pub fn ExplorerNoteState.has_unlocked(st: ExplorerNoteState, steam_id: u64, note_id: i32) -> bool {
     if st.player_progress.get_view(steam_id) is .Some(prog) {
         for i in 0..prog.unlocked_notes.len() {
@@ -196,10 +197,12 @@ pub fn ExplorerNoteState.active_xp_mult(st: ExplorerNoteState, steam_id: u64) ->
 }
 
 /// Seconds left on the ordinary note buff.
+/// @derived cooked Buff_ExplorerNoteXP DeactivateAfterTime
 pub fn ExplorerNoteState.boost_remaining_secs(st: ExplorerNoteState, steam_id: u64) -> f32 {
     if st.player_progress.get_view(steam_id) is .Some(prog) { prog.xp_boost_remaining_secs } else { 0.0f32 }
 }
 
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct PerMapExplorerNoteUnlocks
 pub fn ExplorerNoteState.unlocked_note_ids(st: ExplorerNoteState, steam_id: u64) -> Vec<i32> {
     if st.player_progress.get_view(steam_id) is .Some(prog) { prog.unlocked_notes.clone() } else { Vec.new<i32>() }
 }
@@ -224,6 +227,7 @@ priv fn ExplorerNoteState.progress_of(st: ExplorerNoteState, steam_id: u64) -> P
 }
 
 /// Restores a survivor's notes and ordinary buff from a loaded `.arkprofile`.
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct PerMapExplorerNoteUnlocks
 pub fn ExplorerNoteState.restore_player(
     mut st: ExplorerNoteState,
     steam_id: u64,
