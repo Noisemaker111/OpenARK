@@ -977,25 +977,26 @@ pub fn upload_ark_post_process_and_clouds(
     write_f32_le(mut ps, 184u64, ms.truesky_haze)
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
 
+    let sg_dir = std.path.parent(content_root) ?? ""
     let lut_rgba = Vec.new<u8>()
     let lut_w = 0u32
     let lut_h = 0u32
-    if ms.color_grading_intensity > 0.001f32 {
-        let lut_path = std.path.join(content_root, "PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset")
-        let lut_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(lut_path)?) } catch { std.sys.IoError { .. } => .None }
-        if lut_opt is .Some(lb) {
-            if (try decode_texture2d_raw(lb.view_of(), 512u64)) is .Ok(ltex) {
-                if ltex.top_mip.width == 256u64 && ltex.top_mip.height == 16u64 {
-                    lut_rgba = decode_texture_pixels(ltex.format, ltex.top_mip.raw_bytes.view_of(), 256u64, 16u64)
-                    lut_w = 256u32
-                    lut_h = 16u32
-                }
+    let lut_p1 = std.path.join(content_root, "PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset")
+    let lut_p2 = std.path.join(sg_dir, "Content/PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset")
+    let lut_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(lut_p1)?) } catch {
+        std.sys.IoError { .. } => try { .Some(std.sys.Fs.read(lut_p2)?) } catch { std.sys.IoError { .. } => .None }
+    }
+    if lut_opt is .Some(lb) {
+        if (try decode_texture2d_raw(lb.view_of(), 512u64)) is .Ok(ltex) {
+            if ltex.top_mip.width == 256u64 && ltex.top_mip.height == 16u64 {
+                lut_rgba = decode_texture_pixels(ltex.format, ltex.top_mip.raw_bytes.view_of(), 256u64, 16u64)
+                lut_w = 256u32
+                lut_h = 16u32
             }
         }
     }
     let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of())
 
-    let sg_dir = std.path.parent(content_root) ?? ""
     let ark_root = std.path.parent(sg_dir) ?? ""
     // BloomDirtMask referenced by Global_PostProcess_Blueprint_C
     let dirt_path = std.path.join(ark_root, "Engine/Content/MapTemplates/T_ScreenDirt02_w.uasset")
