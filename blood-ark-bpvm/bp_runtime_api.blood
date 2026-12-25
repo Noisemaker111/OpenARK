@@ -35,7 +35,7 @@ pub fn BpRuntimeSession.new(aot_cache_dir: str) -> BpRuntimeSession {
 /// @derived UWorld::SpawnActor / FPaths::GameContentDir runtime session with explicit Content root
 pub fn BpRuntimeSession.with_content_root(aot_cache_dir: str, root: str) -> BpRuntimeSession {
     let s = BpRuntimeSession.new(aot_cache_dir)
-    s.content_root = .Some(move root)
+    s.content_root = .Some(root.clone())
     s
 }
 
