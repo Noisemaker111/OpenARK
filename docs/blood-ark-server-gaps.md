@@ -35,8 +35,6 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
    a class with no cooked Blueprint stays in the save and is not shown.
 
-Structures sleep on the network as stock's do: about a second after its spawn arrives a structure's channel closes as dormant, a change wakes it, and each 2,500 units the player walks the sleeping ones out of range are deleted and the ones in range opened (`structure_relevancy.blood`). The Blood client cannot read a dormant close yet, so its structures stay on open channels.
-
 Actor relevancy: dinos and structures whose cooked `StasisComponent` sphere touches the 22,000-unit view box, and other survivors inside it, are
 replicated, nearest first, and dropped after stock's 5 s relevancy timeout (`relevancy.blood`,
 `player_replication.blood`). Missing: stock's byte budget (8 new actors a tick while fewer than 64

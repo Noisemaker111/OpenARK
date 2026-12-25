@@ -54,7 +54,6 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         }
         if !compat && water_role(st.kind) == .Some(ROLE_CROP) { srv.set_crop_values(layout, mut svals, si) }
         if !compat && is_manned_turret(st.kind) { srv.add_seat_values(mut layout, mut svals, st.structure_id) }
-        if srv.peers[pi].view.structure_sleep.asleep[k] && !srv.wake_structure(pi, k, layout, svals, sim_flags) { continue }
         let archetype = srv.struct_guids.archetype_for(st.kind)
         let sspawn = ActorSpawnHeader.dynamic(
             st.actor_guid,
@@ -97,7 +96,6 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             )?
         } catch { NetError { .. } => .None }) is .Some((b, ex)) {
             let was_open = b.open
-            srv.peers[pi].view.structure_sleep.told[k] = srv.tick_count
             if srv.queue_peer_bunch(pi, move b, ex) && was_open {
                 srv.peers[pi].actor_spawns_sent += 1u64
                 srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${srv.peers[pi].structure_channels[k].ch_index} compat=$compat")
