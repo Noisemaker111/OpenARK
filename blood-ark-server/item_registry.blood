@@ -16,8 +16,6 @@ pub struct SurvivalItemGuidRegistry {
     pub cooked_quantity: Map<u16, u32>
     /// The durability of catalog items no generated table lists, such as what a waterskin holds.
     pub cooked_full: Map<u16, StatRule>
-    /// Cooked `CustomItemDatas` of the classes that have any: what an item holds until something changes it.
-    pub cooked_data: Map<u16, Vec<CustomRecord>>
     /// Every known item class by its lowercased name, the ones a save brought (`loaded`) with it.
     pub by_class: Map<str, u16>
     pub loaded: Vec<LoadedItem>
@@ -41,7 +39,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
             if !by_class.contains(class) { by_class.insert(class, k) }
         }
     }
-    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), cooked_full: Map.new<u16, StatRule>(), cooked_data: Map.new<u16, Vec<CustomRecord>>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), most_in_stack: Map.new<u16, u32>() }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), cooked_full: Map.new<u16, StatRule>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), most_in_stack: Map.new<u16, u32>() }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)

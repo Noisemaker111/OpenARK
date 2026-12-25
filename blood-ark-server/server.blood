@@ -138,8 +138,12 @@ pub struct ArkServer {
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
     pub mod_actors: Vec<ModActor>
+    /// Level scripts of the map's sublevels that clients must delete.
+    pub level_scripts: Vec<NetworkGuid>
     /// Buffs the mods' own scripts put on every survivor who spawns, by package.
     pub spawn_buffs: Vec<str>
+    /// Buffs mods put on every survivor already in the world when they start.
+    pub resident_buffs: Vec<str>
     /// Saved pitch of every survivor not woken yet, by actor row.
     pub sleeper_pitch: Map<u64, f32>
     /// Saved `BodyColors` + `RawBoneModifiers` of every survivor loaded from the save, by actor row.
@@ -413,7 +417,9 @@ pub fn ArkServer.new(
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
         mod_actors: Vec.new<ModActor>(),
+        level_scripts: Vec.new<NetworkGuid>(),
         spawn_buffs: Vec.new<str>(),
+        resident_buffs: Vec.new<str>(),
         sleeper_pitch: Map.new<u64, f32>(),
         sleeper_look: Map.new<u64, Vec<f32>>(),
         pawn_cdo_colors: Vec.new<f32>(),

@@ -79,6 +79,8 @@ pub struct PeerView {
     pub sleepers: Vec<SeenSleeper>
     /// How many of the server's mod actors this client has been given.
     pub mod_actors: u64
+    /// It has been told to delete the level scripts the server keeps to itself.
+    pub level_scripts_told: bool
     pub foliage: Vec<FoliageChannel>
     /// Level weather actors this client has a channel on.
     pub weather: Vec<WeatherChannel>
@@ -108,6 +110,7 @@ pub fn PeerView.new() -> PeerView {
         players: Vec.new<ActorChannel>(),
         sleepers: Vec.new<SeenSleeper>(),
         mod_actors: 0u64,
+        level_scripts_told: false,
         foliage: Vec.new<FoliageChannel>(),
         weather: Vec.new<WeatherChannel>(),
         remains: Vec.new<SeenRemains>(),

@@ -53,7 +53,7 @@ fn ArkServer.reopen_held_weapon(mut srv: ArkServer, pi: u64, ai: u64) needs { st
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let kind = srv.inventories[ai].items[slot].kind
-    if !is_hand_held(kind) { return }
+    if worn_slot(kind).is_some() || !item_spec(kind).equippable { return }
     let _ = srv.ranged_profile(kind, srv.inventories[ai].items[slot].clip.ammo_kind)
     let team = srv.sleeper_weapon_team.remove(ai) ?? srv.gameplay.targeting_team[ai]
     let prop = srv.weapon_item_prop(pi, ai, slot)
@@ -180,7 +180,7 @@ priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) {
 fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) {
     if srv.inventories[ai].equipped_item_id is .None { return }
     for item_ref in mut srv.inventories[ai].items {
-        if is_hand_held(item_ref.kind) { item_ref.equipped = false }
+        if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
     }
     srv.start_weapon_switch(pi)
     srv.inventories[ai].equipped_item_id = .None

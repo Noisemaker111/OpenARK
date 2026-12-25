@@ -63,12 +63,6 @@ pub fn worn_slot(kind: u16) -> Option<u8> {
     match cooked_gear(kind) { .Some(g) => if g.slot < 5u8 { .Some(g.slot) } else { .None }, .None => .None }
 }
 
-/// Whether `kind` is carried in the hands when equipped; armor, saddles and skins are worn.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem EquippedItems, UPrimalItem::WeaponTemplate
-pub fn is_hand_held(kind: u16) -> bool {
-    worn_slot(kind).is_none() && !is_saddle_item(kind) && item_spec(kind).equippable
-}
-
 /// @derived ShooterGame/Content PrimalItem_Weapon* WeaponTemplate parent /Script/ShooterGame.ShooterWeapon_Instant
 pub fn is_cooked_gun(kind: u16) -> bool {
     match cooked_gear(kind) { .Some(g) => g.family == 1u8, .None => false }

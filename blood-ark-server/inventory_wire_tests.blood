@@ -325,7 +325,7 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "rocks" }, .Int32 { v: 1i32 }], mut pm, cache)?
 
-        // Aiming is kept on the pawn, and the holster call leaves bare hands and a worn skin (a chibi) on.
+        // Aiming is kept on the pawn, and the holster call leaves bare hands.
         let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
         assert srv.inventories[ai].equip_item(hatchet) is .Some(_)
         let pawn_nc = build_shooter_character_net_cache()

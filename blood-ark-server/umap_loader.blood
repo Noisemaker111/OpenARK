@@ -2241,7 +2241,7 @@ priv fn umap_priority_rank_for_map(
     60u64
 }
 
-priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
+fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let desc = resolve_ark_map_descriptor(roots.map_name)
     let by_lower = Map.new<str, str>()
     let size_by_lower = Map.new<str, u64>()
