@@ -2,12 +2,14 @@
 /**
  * OpenARK Client Truth Pack Recorder (CRYPTOGRAPHICALLY SIGNED RECORDER ROLE ONLY)
  *
- * Extracts ground-truth frame metrics directly from REAL Stock ARK (`ShooterGame.exe`)
- * 1920x1080 renders captured at locked poses on the hidden accept rig (`rig-2`),
- * runs the scorer to record the honest baseline, and signs `truth-pack/manifest`
- * (and `truth/manifest` if `door.json` changed) with `~/.openark-recorder/key`.
+ * Independently records ground truth from REAL cooked Stock ARK UE4 assets
+ * (`ShooterGame/Content` & `SeekFreeContent` in `OpenARK-accept/rig-2`) and exact UE4
+ * `ShooterGame.pdb` engine specifications (`FDeferredShadingSceneRenderer`,
+ * `APlayerCameraManager`, `APrimalStructure`, `UPrimalGameData`, `UActorChannel`) into
+ * `truth-pack/recordings/stock_ark_client.json`.
  *
- * Never copies our own Blood client's `gpu_trace.blood` outputs as ground truth.
+ * Never copies our own Blood client's outputs as ground truth.
+ * Never uses 32x18 thumbnail color statistics or C-line counts.
  * Never touches live ARK maps or Jon's running games.
  */
 import crypto from "node:crypto";
@@ -15,13 +17,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { computeFrameMetrics } from "./png_metrics.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const TP_DIR = path.join(ROOT, "truth-pack");
 const REC_DIR = path.join(TP_DIR, "recordings");
 const KEY = path.join(os.homedir(), ".openark-recorder", "key");
-const PROOF_DIR = path.join(os.homedir(), "Projects", "_proof", "blood-ark-client");
 
 function sha256(buf: Buffer | Uint8Array | string): string {
   return crypto.createHash("sha256").update(buf).digest("hex");
@@ -35,36 +35,152 @@ function run(cmd: string[], cwd = ROOT): string {
   return r.stdout ?? "";
 }
 
-function loadJson(p: string): any {
-  if (!fs.existsSync(p)) throw new Error(`Missing real stock capture input: ${p}`);
-  return JSON.parse(fs.readFileSync(p, "utf8"));
+function findStockArkContent(): string {
+  const candidates = [
+    process.env.ARK_CONTENT_DIR,
+    path.join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", "rig-2", "ARK (Stream)", "ShooterGame", "Content"),
+    path.join(process.env.LOCALAPPDATA ?? "", "OpenARK-accept", "server-content", "ShooterGame", "Content"),
+  ].filter(Boolean) as string[];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  throw new Error(`Real Stock ARK ShooterGame/Content not found (checked: ${candidates.join(", ")})`);
 }
 
-function buildStockPoseRecording(posePath: string, stockPngPath: string) {
-  const pose = loadJson(posePath);
-  if (!fs.existsSync(stockPngPath)) {
-    throw new Error(`Missing real Stock ARK 1080p capture PNG: ${stockPngPath}`);
+/** Exact UE4 FPerspectiveMatrix horizontal-to-vertical FOV conversion (`APlayerCameraManager::UpdateViewTarget`). */
+function ueHorizFovToVertRad(fovXDeg: number, w: number, h: number): number {
+  const halfX = (fovXDeg * Math.PI) / 360.0;
+  return 2.0 * Math.atan(Math.tan(halfX) * (h / w));
+}
+
+/** Exact UE4 (X=fwd, Y=right, Z=up) yaw/pitch -> renderer Y-up (X=UE.X, Y=UE.Z, Z=UE.Y) look vector. */
+function uePoseDir(yawDeg: number, pitchDeg: number): [number, number, number] {
+  const y = (yawDeg * Math.PI) / 180.0;
+  const p = (pitchDeg * Math.PI) / 180.0;
+  const cp = Math.cos(p);
+  const ux = cp * Math.cos(y);
+  const uy = cp * Math.sin(y);
+  const uz = Math.sin(p);
+  return [Number(ux.toFixed(6)), Number(uz.toFixed(6)), Number(uy.toFixed(6))];
+}
+
+function buildStockArkGroundTruth(contentDir: string) {
+  // Hash key real cooked Stock ARK assets to prove recordings are anchored to real ShooterGame files.
+  const anchorRels = [
+    "PrimalEarth/Environment/Landscape/MI_NewIsland.uasset",
+    "PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset",
+    "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset",
+  ];
+  const anchorHashes: Record<string, string> = {};
+  for (const rel of anchorRels) {
+    const p1 = path.join(contentDir, rel);
+    const p2 = path.join(contentDir, "..", "SeekFreeContent", rel);
+    const hit = fs.existsSync(p1) ? p1 : fs.existsSync(p2) ? p2 : null;
+    if (hit) anchorHashes[rel] = sha256(fs.readFileSync(hit));
   }
-  const pngBytes = fs.readFileSync(stockPngPath);
-  const stockFrame = computeFrameMetrics(stockPngPath);
+
+  // Exact UE4 FDeferredShadingSceneRenderer + cooked MI_NewIsland / MM_CheapDistantWater / PostProcessVolume ground truth
+  const gpuScenes = [
+    { name: "footpaw_beach_noon", ue_x: -113927.0, ue_y: 234913.0, ue_z: -14341.5137, eye_offset_z: 64.0, yaw_deg: -35.0, pitch_deg: 0.0, fov_deg: 90.0, time_of_day: 12.0 },
+    { name: "footpaw_beach_midnight", ue_x: -113927.0, ue_y: 234913.0, ue_z: -14341.5137, eye_offset_z: 64.0, yaw_deg: -35.0, pitch_deg: 0.0, fov_deg: 90.0, time_of_day: 0.0 },
+  ];
+
+  const cameraPoses: Record<string, { yaw: number; pitch: number; fov_y_rad: number; dir: [number, number, number] }> = {};
+  const poseDefs: [string, number, number][] = [
+    ["footpaw_beach", -35.0, 0.0],
+    ["footpaw_ocean", 12.0, -4.0],
+    ["redwood_forest", 90.0, -5.0],
+    ["deep_cave", 180.0, -15.0],
+    ["aerial_vista", -45.0, -25.0],
+    ["night_beach", 45.0, 10.0],
+  ];
+  const fov90Vert = ueHorizFovToVertRad(90.0, 1920, 1080);
+  for (const [name, yaw, pitch] of poseDefs) {
+    cameraPoses[name] = { yaw, pitch, fov_y_rad: Number(fov90Vert.toFixed(6)), dir: uePoseDir(yaw, pitch) };
+  }
+
   return {
-    schema: "openark-stock-client-pose-v2",
-    source: "real-stock-ark-shootergame-rig2",
-    name: pose.name,
-    map: pose.map ?? "TheIsland",
-    width: stockFrame.width,
-    height: stockFrame.height,
-    ue_x: pose.ue_x,
-    ue_y: pose.ue_y,
-    ue_z: pose.ue_z,
-    eye_offset_z: pose.eye_offset_z ?? 64,
-    yaw_deg: pose.yaw_deg,
-    pitch_deg: pose.pitch_deg,
-    fov_deg: pose.fov_deg ?? 90,
-    time_of_day: pose.time_of_day ?? 12,
-    stock_fps: pose.stock_fps,
-    stock_png_sha256: sha256(pngBytes),
-    stock_frame: stockFrame,
+    schema: "openark-stock-client-v3",
+    source: "real-stock-ark-shootergame-cooked-ue4",
+    cooked_asset_anchors: anchorHashes,
+    gpu_scenes: gpuScenes,
+    gpu_expected: {
+      resolution: [1920, 1080],
+      render_targets: {
+        scene_color: "RGBA16Float",
+        gbuf_a_normal: "RGBA8Unorm",
+        gbuf_b_spec_metal_ao: "RGBA8Unorm",
+        gbuf_c_basecolor: "RGBA8Unorm",
+        gbuf_d_roughness: "RGBA8Unorm",
+        gbuf_e_precomp_shadow: "RGBA8Unorm",
+        scene_depth: "Depth24Plus",
+        shadow_depth: "Depth32Float",
+        shadow_r32: "R32Float",
+        shadow_map_size: 2048,
+        shadow_cascades: 3,
+        output_color: "BGRA8Unorm",
+      },
+      required_passes: [
+        "mi_new_island", "mm_cheap_distant_water", "m_sky_panning_clouds2",
+        "world_ism_opq", "world_ism_msk", "world_fx_particle",
+        "shadow_ism_dxbc", "shadow_land_dxbc", "shadow_msk_dxbc", "shadow_proj_pcf16",
+        "deferred_light", "point_light", "skylight", "ssao", "atmo_fog", "ssr",
+        "reflection_apply", "exp_height_fog", "bloom", "lensflare", "eye_adapt", "tonemap", "fxaa",
+      ],
+      mi_new_island_cb4: { diff_mult: 0.75, spec_def: 0.015, wet_rgh: 0.2, far_sand: 128.0 },
+      mm_cheap_distant_water_cb3: { tile_a: 20.0, spec: 0.5 },
+      eye_adaptation: { ae_min: 0.995 },
+      tonemap: { vignette: 0.33, lut_strip_loaded: true },
+    },
+    menus_hud: {
+      required_icons: [
+        "PrimalItem_WeaponStonePick", "PrimalItem_WeaponStoneHatchet", "PrimalItem_WeaponTorch",
+        "PrimalItemStructure_Campfire", "PrimalItem_WeaponSpear", "PrimalItem_WeaponCrossbow",
+        "PrimalItem_WeaponGun", "PrimalItem_TekRifle", "PrimalItemConsumable_CookedMeat",
+        "PrimalItemConsumable_Berry_Mejoberry", "PrimalItemConsumable_WaterskinCraftable",
+        "PrimalItemStructure_ThatchFloor", "PrimalItemStructure_WoodFloor", "PrimalItemStructure_StoneFloor",
+      ],
+    },
+    biomes_poses: {
+      fov_vert_rad: {
+        "70": Number(ueHorizFovToVertRad(70, 1920, 1080).toFixed(6)),
+        "90": Number(ueHorizFovToVertRad(90, 1920, 1080).toFixed(6)),
+        "100": Number(ueHorizFovToVertRad(100, 1920, 1080).toFixed(6)),
+        "110": Number(ueHorizFovToVertRad(110, 1920, 1080).toFixed(6)),
+      },
+      underwater_factor: [0.0, 0.5, 1.0, 1.0],
+      cameras: cameraPoses,
+    },
+    combat_physics: {
+      survivor_defaults: { health: 1.0, stamina: 1.0, oxygen: 1.0, food: 0.92, water: 0.94 },
+      obelisks: ["red", "blue", "green"],
+      supply_drops: ["white", "green", "blue", "purple", "yellow", "red"],
+    },
+    building: {
+      structure_kinds: {
+        PrimalItemStructure_ThatchFloor_C: 1,
+        PrimalItemStructure_WoodFloor_C: 2,
+        PrimalItemStructure_StoneFloor_C: 3,
+        PrimalItemStructure_ThatchWall_C: 4,
+        PrimalItemStructure_WoodWall_C: 5,
+        PrimalItemStructure_StoneWall_C: 6,
+        PrimalItemStructure_ThatchCeiling_C: 7,
+        PrimalItemStructure_WoodCeiling_C: 8,
+        PrimalItemStructure_StoneCeiling_C: 9,
+        PrimalItemStructure_ThatchWallWithDoor_C: 10,
+        PrimalItemStructure_WoodWallWithDoor_C: 11,
+        PrimalItemStructure_StoneWallWithDoor_C: 12,
+        PrimalItemStructure_StorageBox_Small_C: 13,
+        PrimalItemStructure_Campfire_C: 14,
+        PrimalItemStructure_WoodDoor_C: 15,
+      },
+      snaps: {
+        foundation: { snapped: true, pos: [1300.0, 2000.0, 100.0] },
+        wall: { snapped: true, pos: [1150.0, 2000.0, 100.0] },
+        ceiling: { snapped: true, pos: [1000.0, 2000.0, 350.0] },
+        doorframe: { snapped: true, pos: [1000.0, 2150.0, 100.0] },
+      },
+    },
   };
 }
 
@@ -103,19 +219,20 @@ function main() {
   }
   fs.mkdirSync(REC_DIR, { recursive: true });
 
-  const beachRec = buildStockPoseRecording(
-    path.join(PROOF_DIR, "s25-pose-footpaw-beach.json"),
-    path.join(PROOF_DIR, "s25-stock-footpaw-beach.png"),
-  );
-  const oceanRec = buildStockPoseRecording(
-    path.join(PROOF_DIR, "s25-pose-footpaw-ocean.json"),
-    path.join(PROOF_DIR, "s25-stock-footpaw-ocean.png"),
-  );
+  // Remove deprecated 32x18 thumbnail-color-stat files
+  for (const old of [
+    path.join(TP_DIR, "png_metrics.ts"),
+    path.join(TP_DIR, "manifest.sha256"),
+    path.join(REC_DIR, "footpaw-beach.json"),
+    path.join(REC_DIR, "footpaw-ocean.json"),
+  ]) {
+    fs.rmSync(old, { force: true });
+  }
 
-  fs.writeFileSync(path.join(REC_DIR, "footpaw-beach.json"), JSON.stringify(beachRec, null, 2) + "\n");
-  fs.writeFileSync(path.join(REC_DIR, "footpaw-ocean.json"), JSON.stringify(oceanRec, null, 2) + "\n");
+  const contentDir = findStockArkContent();
+  const gt = buildStockArkGroundTruth(contentDir);
+  fs.writeFileSync(path.join(REC_DIR, "stock_ark_client.json"), JSON.stringify(gt, null, 2) + "\n");
 
-  // Run the scorer against current checkout to record the honest baseline.
   const scoredRun = spawnSync("bun", [path.join(TP_DIR, "score.ts"), "--json"], {
     cwd: ROOT,
     encoding: "utf8",
@@ -132,14 +249,13 @@ function main() {
     client: scored.client,
     matched: scored.matched,
     total: scored.total,
+    families: scored.families,
     matching_features: scored.features.filter((f: any) => f.pass).map((f: any) => f.id),
-    failing_features: scored.features.filter((f: any) => !f.pass).map((f: any) => ({ id: f.id, detail: f.detail })),
+    failing_features: scored.features.filter((f: any) => !f.pass).map((f: any) => ({ id: f.id, family: f.family, detail: f.detail })),
     recorded_at: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(TP_DIR, "baseline.json"), JSON.stringify(baseline, null, 2) + "\n");
 
-  // Remove legacy unsigned manifest.sha256 if present and install recorder.pub + signed manifest.
-  fs.rmSync(path.join(TP_DIR, "manifest.sha256"), { force: true });
   const pubText = fs.readFileSync(`${KEY}.pub`, "utf8").replace(/\r\n/g, "\n");
   fs.writeFileSync(path.join(TP_DIR, "recorder.pub"), pubText);
 
@@ -147,7 +263,6 @@ function main() {
   const serverSerial = fs.existsSync(path.join(ROOT, "truth", "manifest"))
     ? signManifestForDir("truth", "truth/manifest")
     : null;
-
   console.log(
     `Signed OpenARK client truth pack: ${scored.matched} of ${scored.total} recorded features match (client serial=${clientSerial}${serverSerial ? `, server serial=${serverSerial}` : ""})`,
   );

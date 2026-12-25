@@ -2548,9 +2548,8 @@ pub fn main() -> u8 {
             }
             return cmd_audio_check(ark_dir, wav_out)
         }
-        if cmd == "slice" {
-            return cmd_slice(parse_slice_args(args.view_of()))
-        }
+        if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
+        if cmd == "slice" { return cmd_slice(parse_slice_args(args.view_of())) }
         if cmd == "island" {
             let cfg = IslandConfig {
                 out_path: "real-island-official-hud-1080p.png",

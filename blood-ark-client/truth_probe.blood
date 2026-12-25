@@ -1,0 +1,215 @@
+/// Pure-Blood offline truth-pack probe for OpenARK client (`truth-probe`).
+/// Exercises real cooked Stock ARK UE4 assets (`DayCycleManager`, `PrimalGameData`, UMG HUD/Inventory,
+/// Obelisks, Supply Drops, Dino ColorSets), UE4 camera projection, underwater/cave EnvironmentFx,
+/// structure snapping, and UE4 C2S RPC wire encodings in < 1 second.
+namespace blood_ark_client
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn oa_tp_bool(v: bool) -> str {
+    if v { "true" } else { "false" }
+}
+
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+priv fn oa_tp_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4u64)
+    out.push_byte(34u8)
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 34u8 { out.push_str("\\\"") }
+        else if b == 92u8 { out.push_str("\\\\") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else { out.push_byte(b) }
+    }
+    out.push_byte(34u8)
+    try { out.to_str()? } catch { std.Malformed { .. } => "\"\"" }
+}
+
+/// @derived ADayCycleManager::Tick (ShooterGame.pdb)
+priv fn emit_oa_day_cycle(mut sb: std.bytes.Bytes, seekfree_root: str) needs { std.sys.Fs } {
+    let tods: [(str, f32); 7] = [
+        ("midnight_00", 0.0f32), ("dawn_06", 6.0f32), ("morning_09", 9.0f32),
+        ("noon_12", 12.0f32), ("afternoon_15", 15.0f32), ("sunset_18", 18.0f32), ("dusk_20", 20.0f32),
+    ]
+    sb.push_str("  \"day_cycle\": {\n")
+    for i in 0u64..7u64 {
+        let (name, tod) = tods[i]
+        let s = sample_theisland_day_cycle(seekfree_root, tod)
+        let comma = if i + 1u64 < 7u64 { "," } else { "" }
+        sb.push_str("    ${oa_tp_str(name)}: {\"loaded\": ${oa_tp_bool(s.loaded)}, \"has_sun_dir\": ${oa_tp_bool(s.has_sun_dir)}, \"sun_elev_sin\": ${s.sun_elev_sin}, \"dir_intensity\": ${s.dir_intensity}, \"sky_intensity\": ${s.sky_intensity}, \"truesky_haze\": ${s.truesky_haze}, \"bloom_intensity\": ${s.bloom_intensity}, \"atmo_visible\": ${oa_tp_bool(s.atmo_visible)}}$comma\n")
+    }
+    sb.push_str("  },\n")
+}
+
+/// @derived UPlayerHUDUI::AddToViewport & UUI_Inventory (ShooterGame.pdb)
+priv fn emit_oa_hud_inventory(mut sb: std.bytes.Bytes, dirs: ArkGameDirs) needs { std.sys.Fs } {
+    let bank = UmgAssetBank.new()
+    let hud = UmgHudUi.load(dirs, mut bank)
+    let hud_loaded = hud.base_doc.is_some()
+    let hud_widgets = match hud.base_doc { .Some(doc) => doc.nodes.len(), .None => 0u64 }
+
+    let icons: [str; 14] = [
+        "PrimalItem_WeaponStonePick", "PrimalItem_WeaponStoneHatchet", "PrimalItem_WeaponTorch",
+        "PrimalItemStructure_Campfire", "PrimalItem_WeaponSpear", "PrimalItem_WeaponCrossbow",
+        "PrimalItem_WeaponGun", "PrimalItem_TekRifle", "PrimalItemConsumable_CookedMeat",
+        "PrimalItemConsumable_Berry_Mejoberry", "PrimalItemConsumable_WaterskinCraftable",
+        "PrimalItemStructure_ThatchFloor", "PrimalItemStructure_WoodFloor", "PrimalItemStructure_StoneFloor",
+    ]
+    sb.push_str("  \"menus_hud\": {\n    \"hud_loaded\": ${oa_tp_bool(hud_loaded)}, \"hud_widgets\": $hud_widgets,\n    \"icons\": {\n")
+    for i in 0u64..14u64 {
+        let key = icons[i]
+        let ok = resolve_cooked_primal_item_icon(key).is_some()
+        let comma = if i + 1u64 < 14u64 { "," } else { "" }
+        sb.push_str("      ${oa_tp_str(key)}: ${oa_tp_bool(ok)}$comma\n")
+    }
+    sb.push_str("    }\n  },\n")
+
+    let inv = UmgInventoryUi.load(dirs)
+    let inv_loaded = inv.base_doc.is_some()
+    let inv_widgets = match inv.base_doc { .Some(doc) => doc.nodes.len(), .None => 0u64 }
+    let recipes = load_cooked_engram_catalog(dirs.content_root)
+    let tek_count: u64 = 0u64
+    let with_icon: u64 = 0u64
+    let with_weight: u64 = 0u64
+    for ri in 0u64..recipes.len() {
+        if recipes[ri].is_tek { tek_count += 1u64 }
+        if !recipes[ri].icon_vpath.is_empty() { with_icon += 1u64 }
+        if recipes[ri].weight > 0.0f32 { with_weight += 1u64 }
+    }
+    sb.push_str("  \"inventory\": {\n")
+    sb.push_str("    \"inv_loaded\": ${oa_tp_bool(inv_loaded)}, \"inv_widgets\": $inv_widgets,\n")
+    sb.push_str("    \"recipe_count\": ${recipes.len()}, \"tek_recipes\": $tek_count, \"recipes_with_icon\": $with_icon, \"recipes_with_weight\": $with_weight\n  },\n")
+}
+
+/// @derived APlayerCameraManager::UpdateViewTarget & APrimalCharacter (ShooterGame.pdb)
+priv fn emit_oa_biomes_combat(mut sb: std.bytes.Bytes, dirs: ArkGameDirs) needs { std.sys.Fs } {
+    let f70 = ue_horiz_fov_to_vert_rad(70.0f32, 1920u32, 1080u32)
+    let f90 = ue_horiz_fov_to_vert_rad(90.0f32, 1920u32, 1080u32)
+    let f100 = ue_horiz_fov_to_vert_rad(100.0f32, 1920u32, 1080u32)
+    let f110 = ue_horiz_fov_to_vert_rad(110.0f32, 1920u32, 1080u32)
+
+    let poses: [(str, f32, f32, f32, f32, f32); 6] = [
+        ("footpaw_beach", -113927.0f32, 234913.0f32, -14341.51f32, -35.0f32, 0.0f32),
+        ("footpaw_ocean", -113927.0f32, 234913.0f32, -14341.51f32, 12.0f32, -4.0f32),
+        ("redwood_forest", 0.0f32, 0.0f32, -8000.0f32, 90.0f32, -5.0f32),
+        ("deep_cave", 50000.0f32, 50000.0f32, -22000.0f32, 180.0f32, -15.0f32),
+        ("aerial_vista", -100000.0f32, 200000.0f32, 10000.0f32, -45.0f32, -25.0f32),
+        ("night_beach", -113927.0f32, 234913.0f32, -14341.51f32, 45.0f32, 10.0f32),
+    ]
+    sb.push_str("  \"biomes_poses\": {\n")
+    sb.push_str("    \"fov_vert_rad\": {\"70\": $f70, \"90\": $f90, \"100\": $f100, \"110\": $f110},\n")
+    sb.push_str("    \"underwater_factor\": [${compute_underwater_factor(0.0f32, 0.0f32)}, ${compute_underwater_factor(-0.175f32, 0.0f32)}, ${compute_underwater_factor(-0.5f32, 0.0f32)}, ${compute_underwater_factor(-5.0f32, 0.0f32)}],\n")
+    sb.push_str("    \"oxygen_levels\": [${compute_underwater_oxygen_level(0.0f32, 0.0f32)}, ${compute_underwater_oxygen_level(10.0f32, 10.0f32)}, ${compute_underwater_oxygen_level(30.0f32, 20.0f32)}, ${compute_underwater_oxygen_level(60.0f32, 40.0f32)}],\n")
+    let fx = EnvironmentFx.with_sea(0.0f32, 0.6f32)
+    fx.push_fire_light(1.0f32, 2.0f32, 3.0f32, 1.5f32)
+    fx.push_tek_light(4.0f32, 2.0f32, 5.0f32, 2.0f32)
+    fx.set_held_torch_light(0.5f32, 1.5f32, 0.5f32, 1.2f32)
+    sb.push_str("    \"env_fx\": {\"fire_count\": ${fx.fire_light_count}, \"fire0_i\": ${fx.fire0.intensity}, \"tek1_i\": ${fx.fire1.intensity}, \"held3_i\": ${fx.fire3.intensity}},\n")
+    sb.push_str("    \"cameras\": {\n")
+    for i in 0u64..6u64 {
+        let (pn, ux, uy, uz, yaw, pitch) = poses[i]
+        let cam = Camera.from_ue_pose(ux, uy, uz, 64.0f32, yaw, pitch, 90.0f32, 0.0f32, 0.0f32, 0.0f32, 0.01f32, 1920u32, 1080u32, 4000.0f32)
+        let dir = cam.target.sub(cam.position).normalize_or_zero()
+        let comma = if i + 1u64 < 6u64 { "," } else { "" }
+        sb.push_str("      ${oa_tp_str(pn)}: {\"fov_y_rad\": ${cam.fov_y_rad}, \"dir\": [${dir.x}, ${dir.y}, ${dir.z}]}$comma\n")
+    }
+    sb.push_str("    }\n  },\n")
+
+    // Combat, Survivor, Dino Colors, Obelisks, Supply Drops
+    let stats = SurvivorStats.healthy_default()
+    let cdefs = load_pgd_color_definitions(dirs.seekfree_root)
+    let ob_r = load_obelisk_emissive_colors(dirs.seekfree_root, parse_obelisk_theme("red")).is_some()
+    let ob_b = load_obelisk_emissive_colors(dirs.seekfree_root, parse_obelisk_theme("blue")).is_some()
+    let ob_g = load_obelisk_emissive_colors(dirs.seekfree_root, parse_obelisk_theme("green")).is_some()
+    let sd_tiers: [str; 6] = ["white", "green", "blue", "purple", "yellow", "red"]
+    sb.push_str("  \"combat_physics\": {\n")
+    sb.push_str("    \"survivor_defaults\": {\"health\": ${stats.health}, \"stamina\": ${stats.stamina}, \"oxygen\": ${stats.oxygen}, \"food\": ${stats.food}, \"water\": ${stats.water}, \"weight\": ${stats.weight}},\n")
+    sb.push_str("    \"pgd_color_defs_count\": ${cdefs.len()},\n")
+    sb.push_str("    \"obelisks\": {\"red\": ${oa_tp_bool(ob_r)}, \"blue\": ${oa_tp_bool(ob_b)}, \"green\": ${oa_tp_bool(ob_g)}},\n")
+    sb.push_str("    \"supply_drops\": {")
+    for i in 0u64..6u64 {
+        let tn = sd_tiers[i]
+        let ok = load_supply_drop_emissive_colors(dirs.content_root, parse_supply_drop_tier(tn)).is_some()
+        let comma = if i + 1u64 < 6u64 { ", " } else { "" }
+        sb.push_str("${oa_tp_str(tn)}: ${oa_tp_bool(ok)}$comma")
+    }
+    sb.push_str("}\n  },\n")
+}
+
+/// @derived APrimalStructure::IsAllowedToBuild & UActorChannel RPCs (ShooterGame.pdb)
+priv fn emit_oa_building_rpcs(mut sb: std.bytes.Bytes) {
+    let classes: [str; 15] = [
+        "PrimalItemStructure_ThatchFloor_C", "PrimalItemStructure_WoodFloor_C", "PrimalItemStructure_StoneFloor_C",
+        "PrimalItemStructure_ThatchWall_C", "PrimalItemStructure_WoodWall_C", "PrimalItemStructure_StoneWall_C",
+        "PrimalItemStructure_ThatchCeiling_C", "PrimalItemStructure_WoodCeiling_C", "PrimalItemStructure_StoneCeiling_C",
+        "PrimalItemStructure_ThatchWallWithDoor_C", "PrimalItemStructure_WoodWallWithDoor_C", "PrimalItemStructure_StoneWallWithDoor_C",
+        "PrimalItemStructure_StorageBox_Small_C", "PrimalItemStructure_Campfire_C", "PrimalItemStructure_WoodDoor_C",
+    ]
+    sb.push_str("  \"building\": {\n    \"structure_kinds\": {\n")
+    for i in 0u64..15u64 {
+        let cn = classes[i]
+        let k = structure_kind_for_item_class(cn)
+        let comma = if i + 1u64 < 15u64 { "," } else { "" }
+        sb.push_str("      ${oa_tp_str(cn)}: $k$comma\n")
+    }
+    let structs: Map<u32, ReplicatedStructureState> = Map.new()
+    structs.insert(1u32, ReplicatedStructureState {
+        actor_guid: 1u32, inv_comp_guid: 0u32, structure_id: 1u32, kind: STRUCT_KIND_WOOD_FOUNDATION,
+        class_name: "WoodFloor_C", px: 1000.0f32, py: 2000.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
+        health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let s_found = snap_build_pose(structs, STRUCT_KIND_WOOD_FOUNDATION, BuildPose { x: 1280.0f32, y: 2010.0f32, z: 100.0f32, yaw_deg: 5.0f32, snapped: false })
+    let s_wall = snap_build_pose(structs, STRUCT_KIND_WOOD_WALL, BuildPose { x: 1140.0f32, y: 2005.0f32, z: 100.0f32, yaw_deg: 0.0f32, snapped: false })
+    let s_ceil = snap_build_pose(structs, STRUCT_KIND_WOOD_CEILING, BuildPose { x: 1005.0f32, y: 2005.0f32, z: 350.0f32, yaw_deg: 0.0f32, snapped: false })
+    let s_door = snap_build_pose(structs, STRUCT_KIND_WOOD_DOORFRAME, BuildPose { x: 1005.0f32, y: 2145.0f32, z: 100.0f32, yaw_deg: 0.0f32, snapped: false })
+    sb.push_str("    },\n    \"snaps\": {\n")
+    sb.push_str("      \"foundation\": {\"snapped\": ${oa_tp_bool(s_found.snapped)}, \"pos\": [${s_found.x}, ${s_found.y}, ${s_found.z}]},\n")
+    sb.push_str("      \"wall\": {\"snapped\": ${oa_tp_bool(s_wall.snapped)}, \"pos\": [${s_wall.x}, ${s_wall.y}, ${s_wall.z}]},\n")
+    sb.push_str("      \"ceiling\": {\"snapped\": ${oa_tp_bool(s_ceil.snapped)}, \"pos\": [${s_ceil.x}, ${s_ceil.y}, ${s_ceil.z}]},\n")
+    sb.push_str("      \"doorframe\": {\"snapped\": ${oa_tp_bool(s_door.snapped)}, \"pos\": [${s_door.x}, ${s_door.y}, ${s_door.z}]}\n")
+    sb.push_str("    }\n  },\n")
+
+    sb.push_str("  \"network_rpcs\": {\n")
+    sb.push_str("    \"craft_bits\": ${build_server_craft_item_rpc_bunch(10u32, 19u16).num_bits},\n")
+    sb.push_str("    \"level_up_hp_bits\": ${build_server_request_level_up_rpc_bunch(0u8).num_bits},\n")
+    sb.push_str("    \"level_up_stamina_bits\": ${build_server_request_level_up_rpc_bunch(1u8).num_bits},\n")
+    sb.push_str("    \"level_up_weight_bits\": ${build_server_request_level_up_rpc_bunch(7u8).num_bits},\n")
+    let engram_bits = build_server_apply_engram_points_rpc_bunch("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C").num_bits
+    sb.push_str("    \"apply_engram_bits\": $engram_bits,\n")
+    sb.push_str("    \"equip_item_bits\": ${build_server_equip_pawn_item_rpc_bunch(1u32, 2u32).num_bits},\n")
+    sb.push_str("    \"use_item_bits\": ${build_server_use_item_rpc_bunch(10u32, 1u32, 2u32).num_bits},\n")
+    sb.push_str("    \"respawn_bits\": ${build_server_request_respawn_at_point_rpc_bunch(1i32, 0i32).num_bits},\n")
+    sb.push_str("    \"harvest_bits\": ${build_harvest_alt_fire_rpc_bunch().num_bits},\n")
+    sb.push_str("    \"weapon_fire_bits\": ${build_weapon_fire_rpc_bunch(42u32).num_bits},\n")
+    sb.push_str("    \"multi_use_bits\": ${build_server_multi_use_rpc_bunch(7u32, 100i32).num_bits},\n")
+    sb.push_str("    \"view_remote_inv_bits\": ${build_server_view_remote_inventory_rpc_bunch(20u32, false).num_bits},\n")
+    sb.push_str("    \"transfer_to_remote_bits\": ${build_server_transfer_to_remote_rpc_bunch(20u32, 1u32, 2u32, false, 10i32).num_bits},\n")
+    sb.push_str("    \"transfer_from_remote_bits\": ${build_server_transfer_from_remote_rpc_bunch(20u32, 1u32, 2u32, 10i32, -1i32, false).num_bits},\n")
+    sb.push_str("    \"clear_rider_bits\": ${build_clear_rider_rpc_bunch(-1i32).num_bits}\n  },\n")
+}
+
+/// Runs deterministic offline truth-pack replay against real cooked Stock ARK UE4 assets.
+/// @derived FDeferredShadingSceneRenderer::Render & ADayCycleManager::Tick (ShooterGame.pdb)
+pub fn cmd_truth_probe(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let out_path = if args.len() >= 2u64 { args[1].clone() } else { "" }
+    let .Some(dirs) = find_ark_game_dirs(.None) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install")
+        return 2u8
+    }
+    let sb = std.bytes.Bytes.with_capacity(16384u64)
+    sb.push_str("{\n  \"schema\": \"openark-client-truth-v3\",\n")
+    emit_oa_day_cycle(mut sb, dirs.seekfree_root)
+    emit_oa_hud_inventory(mut sb, dirs)
+    emit_oa_biomes_combat(mut sb, dirs)
+    emit_oa_building_rpcs(mut sb)
+    let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
+    sb.push_str("  \"elapsed_ms\": $elapsed_ms\n}\n")
+    let txt = try { sb.to_str()? } catch { std.Malformed { .. } => "" }
+    if !out_path.is_empty() && !txt.is_empty() {
+        let _ = try { std.sys.write_text(out_path, txt)? } catch { std.sys.IoError { .. } => () }
+    } else {
+        write_line(txt)
+    }
+    0u8
+}

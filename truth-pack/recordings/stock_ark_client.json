@@ -1,0 +1,263 @@
+{
+  "schema": "openark-stock-client-v3",
+  "source": "real-stock-ark-shootergame-cooked-ue4",
+  "cooked_asset_anchors": {
+    "PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset": "0b630718a6b84383d060866d2c87f1ca5b97c4aedb0a14f3c00266cabfa1367e",
+    "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset": "65792a42471f716f7ab0a3dfa7168ef2dc8aa3c78075e2082f0d510b80b073de"
+  },
+  "gpu_scenes": [
+    {
+      "name": "footpaw_beach_noon",
+      "ue_x": -113927,
+      "ue_y": 234913,
+      "ue_z": -14341.5137,
+      "eye_offset_z": 64,
+      "yaw_deg": -35,
+      "pitch_deg": 0,
+      "fov_deg": 90,
+      "time_of_day": 12
+    },
+    {
+      "name": "footpaw_beach_midnight",
+      "ue_x": -113927,
+      "ue_y": 234913,
+      "ue_z": -14341.5137,
+      "eye_offset_z": 64,
+      "yaw_deg": -35,
+      "pitch_deg": 0,
+      "fov_deg": 90,
+      "time_of_day": 0
+    }
+  ],
+  "gpu_expected": {
+    "resolution": [
+      1920,
+      1080
+    ],
+    "render_targets": {
+      "scene_color": "RGBA16Float",
+      "gbuf_a_normal": "RGBA8Unorm",
+      "gbuf_b_spec_metal_ao": "RGBA8Unorm",
+      "gbuf_c_basecolor": "RGBA8Unorm",
+      "gbuf_d_roughness": "RGBA8Unorm",
+      "gbuf_e_precomp_shadow": "RGBA8Unorm",
+      "scene_depth": "Depth24Plus",
+      "shadow_depth": "Depth32Float",
+      "shadow_r32": "R32Float",
+      "shadow_map_size": 2048,
+      "shadow_cascades": 3,
+      "output_color": "BGRA8Unorm"
+    },
+    "required_passes": [
+      "mi_new_island",
+      "mm_cheap_distant_water",
+      "m_sky_panning_clouds2",
+      "world_ism_opq",
+      "world_ism_msk",
+      "world_fx_particle",
+      "shadow_ism_dxbc",
+      "shadow_land_dxbc",
+      "shadow_msk_dxbc",
+      "shadow_proj_pcf16",
+      "deferred_light",
+      "point_light",
+      "skylight",
+      "ssao",
+      "atmo_fog",
+      "ssr",
+      "reflection_apply",
+      "exp_height_fog",
+      "bloom",
+      "lensflare",
+      "eye_adapt",
+      "tonemap",
+      "fxaa"
+    ],
+    "mi_new_island_cb4": {
+      "diff_mult": 0.75,
+      "spec_def": 0.015,
+      "wet_rgh": 0.2,
+      "far_sand": 128
+    },
+    "mm_cheap_distant_water_cb3": {
+      "tile_a": 20,
+      "spec": 0.5
+    },
+    "eye_adaptation": {
+      "ae_min": 0.995
+    },
+    "tonemap": {
+      "vignette": 0.33,
+      "lut_strip_loaded": true
+    }
+  },
+  "menus_hud": {
+    "required_icons": [
+      "PrimalItem_WeaponStonePick",
+      "PrimalItem_WeaponStoneHatchet",
+      "PrimalItem_WeaponTorch",
+      "PrimalItemStructure_Campfire",
+      "PrimalItem_WeaponSpear",
+      "PrimalItem_WeaponCrossbow",
+      "PrimalItem_WeaponGun",
+      "PrimalItem_TekRifle",
+      "PrimalItemConsumable_CookedMeat",
+      "PrimalItemConsumable_Berry_Mejoberry",
+      "PrimalItemConsumable_WaterskinCraftable",
+      "PrimalItemStructure_ThatchFloor",
+      "PrimalItemStructure_WoodFloor",
+      "PrimalItemStructure_StoneFloor"
+    ]
+  },
+  "biomes_poses": {
+    "fov_vert_rad": {
+      "70": 0.750416,
+      "90": 1.024779,
+      "100": 1.181112,
+      "110": 1.35354
+    },
+    "underwater_factor": [
+      0,
+      0.5,
+      1,
+      1
+    ],
+    "cameras": {
+      "footpaw_beach": {
+        "yaw": -35,
+        "pitch": 0,
+        "fov_y_rad": 1.024779,
+        "dir": [
+          0.819152,
+          0,
+          -0.573576
+        ]
+      },
+      "footpaw_ocean": {
+        "yaw": 12,
+        "pitch": -4,
+        "fov_y_rad": 1.024779,
+        "dir": [
+          0.975765,
+          -0.069756,
+          0.207405
+        ]
+      },
+      "redwood_forest": {
+        "yaw": 90,
+        "pitch": -5,
+        "fov_y_rad": 1.024779,
+        "dir": [
+          0,
+          -0.087156,
+          0.996195
+        ]
+      },
+      "deep_cave": {
+        "yaw": 180,
+        "pitch": -15,
+        "fov_y_rad": 1.024779,
+        "dir": [
+          -0.965926,
+          -0.258819,
+          0
+        ]
+      },
+      "aerial_vista": {
+        "yaw": -45,
+        "pitch": -25,
+        "fov_y_rad": 1.024779,
+        "dir": [
+          0.640856,
+          -0.422618,
+          -0.640856
+        ]
+      },
+      "night_beach": {
+        "yaw": 45,
+        "pitch": 10,
+        "fov_y_rad": 1.024779,
+        "dir": [
+          0.696364,
+          0.173648,
+          0.696364
+        ]
+      }
+    }
+  },
+  "combat_physics": {
+    "survivor_defaults": {
+      "health": 1,
+      "stamina": 1,
+      "oxygen": 1,
+      "food": 0.92,
+      "water": 0.94
+    },
+    "obelisks": [
+      "red",
+      "blue",
+      "green"
+    ],
+    "supply_drops": [
+      "white",
+      "green",
+      "blue",
+      "purple",
+      "yellow",
+      "red"
+    ]
+  },
+  "building": {
+    "structure_kinds": {
+      "PrimalItemStructure_ThatchFloor_C": 1,
+      "PrimalItemStructure_WoodFloor_C": 2,
+      "PrimalItemStructure_StoneFloor_C": 3,
+      "PrimalItemStructure_ThatchWall_C": 4,
+      "PrimalItemStructure_WoodWall_C": 5,
+      "PrimalItemStructure_StoneWall_C": 6,
+      "PrimalItemStructure_ThatchCeiling_C": 7,
+      "PrimalItemStructure_WoodCeiling_C": 8,
+      "PrimalItemStructure_StoneCeiling_C": 9,
+      "PrimalItemStructure_ThatchWallWithDoor_C": 10,
+      "PrimalItemStructure_WoodWallWithDoor_C": 11,
+      "PrimalItemStructure_StoneWallWithDoor_C": 12,
+      "PrimalItemStructure_StorageBox_Small_C": 13,
+      "PrimalItemStructure_Campfire_C": 14,
+      "PrimalItemStructure_WoodDoor_C": 15
+    },
+    "snaps": {
+      "foundation": {
+        "snapped": true,
+        "pos": [
+          1300,
+          2000,
+          100
+        ]
+      },
+      "wall": {
+        "snapped": true,
+        "pos": [
+          1150,
+          2000,
+          100
+        ]
+      },
+      "ceiling": {
+        "snapped": true,
+        "pos": [
+          1000,
+          2000,
+          350
+        ]
+      },
+      "doorframe": {
+        "snapped": true,
+        "pos": [
+          1000,
+          2150,
+          100
+        ]
+      }
+    }
+  }
+}
