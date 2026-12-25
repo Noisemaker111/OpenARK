@@ -408,6 +408,28 @@ priv fn opt_param(pkg: Ue4Package, ov: MiNewIslandOverrides, maps: [Vec<u8>], na
     fallback
 }
 
+/// Cooked `MI_NewIsland` `LayerMask_*` slot index (`1..17`) in `LandscapeMaterialInstanceConstant_1872`
+/// (`cb4[1..17]`), packed into bits `8..12` of `land_params.layer[k].w` for `wgpu_land_dxbc.h`.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+priv fn land_layer_mi_mask_idx(layer: str) -> u32 {
+    match layer {
+        "Shared_Grass_01_LayerInfo" => 1u32
+        "Beach_Sands_01_LayerInfo" => 2u32
+        "Beach_Sands_02_LayerInfo" => 3u32
+        "Beach_Sands_Wet_LayerInfo" => 4u32
+        "Jungle_Leaves_01_LayerInfo" => 5u32
+        "Jungle_Pebbles_01_LayerInfo" => 6u32
+        "Shared_Cliffs_01_LayerInfo" => 7u32
+        "Beach_Sands_Dirt_01_LayerInfo" => 8u32
+        "Beach_Sands_Dirt_02_LayerInfo" => 9u32
+        "Beach_Sands_Pebbles_01_LayerInfo" => 10u32
+        "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_02_LayerInfo" => 11u32
+        "Shared_Cliffs_02_LayerInfo" => 12u32
+        "Shared_WetDirt_01_LayerInfo" => 16u32
+        _ => 0u32
+    }
+}
+
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
 priv fn push_uniform(mut out: std.bytes.Bytes, a: f32, b: f32, c: f32, d: f32) {
     out.push_u32_le(a.to_bits())
@@ -477,6 +499,7 @@ pub fn land_uniform(
             + (if use_sand_rgh { 16.0f32 } else { 0.0f32 })
             + (if use_grass_rgh { 32.0f32 } else { 0.0f32 })
             + (if is_bsw { 64.0f32 } else { 0.0f32 })
+            + (land_layer_mi_mask_idx(bound[k]) * 256u32).to_f32()
         push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
         if use_sand_rgh {
             // MM_NewIsland [4776]: BeachSands01_Specular.G sampled at quad / (BeachSands01 Specular Scale)
@@ -705,12 +728,13 @@ pub fn upload_landscape(
             out.push(LandUpload { layer: li.to_u32(), kind: kind.to_u32(), tex: move tex })
         }
     }
-    // MM_NewIsland [4776] & [4777]: real cooked BeachSands01_Specular.G & Grass01_Roughness.G roughness maps
-    let shared_rgh: [str; 2] = [
+    // MM_NewIsland [4776], [4777] & MI_NewIsland FarFoliage Normal: cooked shared roughness/normal maps
+    let shared_rgh: [str; 3] = [
         "PrimalEarth/Environment/Landscape/Beach/Optimized/BeachSands01_Specular.uasset",
         "PrimalEarth/Environment/Landscape/Shared/Optimized/Grass01_Roughness.uasset",
+        "PrimalEarth/Environment/Landscape/Jungle/FarJungleLeaves_N.uasset",
     ]
-    for si in 0u64..2u64 {
+    for si in 0u64..3u64 {
         let spath = std.path.join(content_root, shared_rgh[si])
         let sbytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(spath)?) } catch { std.sys.IoError { .. } => .None }
         if sbytes is .Some(sb) {

@@ -352,10 +352,8 @@ int ark_dxbc_find_in_uasset(
             ArkDxbcInfo info;
             if (ark_dxbc_inspect(buf + i, total, &info) != 0) continue;
             uint32_t nc = 0, nt = 0;
-            for (int b = 0; b < 16; b++) {
-                if (info.cb_mask & (1u << b)) nc++;
-                if (info.tex_mask & (1u << b)) nt++;
-            }
+            for (int b = 0; b < 16; b++) if (info.cb_mask & (1u << b)) nc++;
+            for (int b = 0; b < 64; b++) if (info.tex_mask & (1ULL << b)) nt++;
             if (nc < min_cbs || nt < min_tex) continue;
         }
         if (seen == match_index) {
@@ -651,8 +649,8 @@ int ark_dxbc_inspect(const uint8_t *dxbc, size_t dxbc_len, ArkDxbcInfo *out_info
         } else if (op == OP_DCL_RESOURCE && ilen >= 3u) {
             uint32_t at = 1;
             DecOp d;
-            if (decode_operand(toks + pos, ilen, &at, &d) == 0 && d.n_idx >= 1u && d.idx[0].imm < 32u) {
-                out_info->tex_mask |= (1u << d.idx[0].imm);
+            if (decode_operand(toks + pos, ilen, &at, &d) == 0 && d.n_idx >= 1u && d.idx[0].imm < 64u) {
+                out_info->tex_mask |= (1ULL << d.idx[0].imm);
             }
         } else if (op == OP_DCL_SAMPLER && ilen >= 3u) {
             uint32_t at = 1;
@@ -967,8 +965,8 @@ int ark_dxbc_to_wgsl(
     }
 
     /* Pre-scan resource dimensions & indexable temps */
-    uint32_t tex_dim[32];
-    for (int i = 0; i < 32; i++) tex_dim[i] = 3u; /* D3D10_SB_RESOURCE_DIMENSION_TEXTURE2D */
+    uint32_t tex_dim[64];
+    for (int i = 0; i < 64; i++) tex_dim[i] = 3u; /* D3D10_SB_RESOURCE_DIMENSION_TEXTURE2D */
     uint32_t idx_temp_sz[16];
     memset(idx_temp_sz, 0, sizeof(idx_temp_sz));
 
@@ -993,7 +991,7 @@ int ark_dxbc_to_wgsl(
             uint32_t dim = (tok >> 11) & 0x1fu;
             uint32_t at = 1;
             DecOp d;
-            if (decode_operand(toks + pos, ilen, &at, &d) == 0 && d.n_idx >= 1u && d.idx[0].imm < 32u) {
+            if (decode_operand(toks + pos, ilen, &at, &d) == 0 && d.n_idx >= 1u && d.idx[0].imm < 64u) {
                 tex_dim[d.idx[0].imm] = dim;
             }
         } else if (op == OP_DCL_INDEXABLE_TEMP && ilen >= 4u) {
@@ -1018,8 +1016,8 @@ int ark_dxbc_to_wgsl(
                 cb_grp, cb_base + i, i, sz);
         }
     }
-    for (uint32_t i = 0; i < 32u; i++) {
-        if (info.tex_mask & (1u << i)) {
+    for (uint32_t i = 0; i < 64u; i++) {
+        if (info.tex_mask & (1ULL << i)) {
             const char *t_type = "texture_2d<f32>";
             if (tex_dim[i] == 5u) t_type = "texture_3d<f32>";
             else if (tex_dim[i] == 6u) t_type = "texture_cube<f32>";
@@ -1524,7 +1522,7 @@ int ark_dxbc_to_wgsl(
             uint8_t m = dst_mask_of(&ops[0]);
             uint32_t tslot = ops[2].idx[0].imm;
             uint32_t sslot = ops[3].idx[0].imm;
-            uint32_t dim = (tslot < 32u) ? tex_dim[tslot] : 2u;
+            uint32_t dim = (tslot < 64u) ? tex_dim[tslot] : 2u;
             char sw[8];
             fmt_swiz_for_mask(&ops[2], m, sw);
             emit_assign_open(&sb, &ops[0], sat, m);

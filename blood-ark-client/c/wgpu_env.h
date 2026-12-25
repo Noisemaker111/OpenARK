@@ -225,7 +225,8 @@ static void ark_env_update_frame_cbs(
         ark_eye_update_dl_vs(inv_vp, camx, camy, camz);
     }
 
-    /* Real cooked MM_CheapDistantWater & M_Sky_Panning_Clouds2 DXBC constant buffers */
+    /* Real cooked MI_NewIsland, MM_CheapDistantWater, World/Foliage & M_Sky_Panning_Clouds2 DXBC constant buffers */
+    ark_land_dxbc_update_cb(u_f);
     ark_ocean_dxbc_update_cb(u_f, camx, camy, camz, u_f[39]);
     ark_world_dxbc_update_cb(u_f, g_host.preview_enabled ? g_host.preview_vp_mat : NULL);
     if (g_host.sky_clouds_ready) {

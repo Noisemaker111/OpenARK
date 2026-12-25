@@ -1,39 +1,14 @@
 /* Real UE 4.5 Screen-Space Reflections Pass (Pass 2.7)
  * Transpiles Wildcard's cooked `FPostProcessScreenSpaceReflectionsPS121` (5776B DXBC, 200 SM5 ops)
  * directly from `Engine/GlobalShaderCache-PCD3D_SM5.bin` via `dxbc_wgsl.c`.
- * A minimal 2-MRT prep copy extracts per-pixel roughness (`gbuf_nrm.a`) and UE4 Reverse-Z HZB
- * (`1.0 - gbuf_depth.r`), and copies `gbuf_dir_tex` -> `hdr_sky_tex` so the cooked DXBC SSR shader
- * reflects real lit trees, cliffs, and boulders onto water and glossy wet shoreline sand.
+ * Reads per-pixel roughness written directly into `g_ssr.rough_view` (GBufferD out4) by all 6-MRT
+ * cooked DXBC BasePass shaders (Landscape, World, Foliage, Viewmodel, Ocean) and Reverse-Z depth
+ * resolved into `g_ssr.hzb_view` by `ark_ocean_dxbc_resolve_depth`.
  * Included by wgpu_shim.c after wgpu_land.h and before wgpu_env.h. */
 #ifndef OPENARK_WGPU_SSR_H
 #define OPENARK_WGPU_SSR_H
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121, TDeferredLightPS
- * @derived Maps/TheIslandSubMaps/C3_Near_WIP.umap Palm01Leaf_MatIns, BananaTreeLeaf_MatIns, Plant05Leaf_MatIns */
-static const char *ARK_SSR_PREP_WGSL =
-    "@group(0) @binding(0) var t_nrm: texture_2d<f32>;\n"
-    "@group(0) @binding(1) var t_dep: texture_2d<f32>;\n"
-    "@group(0) @binding(2) var t_alb: texture_2d<f32>;\n"
-    "struct POut { @location(0) rough: vec4<f32>, @location(1) hzb: f32, };\n"
-    "@vertex fn vs_ssr_prep(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {\n"
-    "  let t = 2.0 + 1.0;\n"
-    "  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(t, -1.0), vec2<f32>(-1.0, t));\n"
-    "  return vec4<f32>(p[vid], 0.0, 1.0);\n"
-    "}\n"
-    "@fragment fn fs_ssr_prep(@builtin(position) pos: vec4<f32>) -> POut {\n"
-    "  let px = vec2<i32>(pos.xy);\n"
-    "  let r = textureLoad(t_nrm, px, 0).a;\n"
-    "  let d = textureLoad(t_dep, px, 0).r;\n"
-    "  let sss = sqrt(max(textureLoad(t_alb, px, 0).rgb, vec3<f32>(0.0))) * (0.25 * 0.5);\n"
-    "  return POut(vec4<f32>(r, sss.x, sss.y, sss.z), 1.0 - d);\n"
-    "}\n";
-
 static struct {
-    WGPUShaderModule prep_shader;
-    WGPUBindGroupLayout prep_bgl;
-    WGPUPipelineLayout prep_pipe_layout;
-    WGPURenderPipeline prep_pipeline;
-    WGPUBindGroup prep_bg;
 
     WGPUShaderModule ssr_shader;
     WGPUBindGroupLayout ssr_bgl;
@@ -66,7 +41,6 @@ static struct {
 static void ark_ssr_release_bg(void) {
     if (g_ssr.ibl_bg) { g_api.wgpuBindGroupRelease(g_ssr.ibl_bg); g_ssr.ibl_bg = NULL; }
     if (g_ssr.ssr_bg) { g_api.wgpuBindGroupRelease(g_ssr.ssr_bg); g_ssr.ssr_bg = NULL; }
-    if (g_ssr.prep_bg) { g_api.wgpuBindGroupRelease(g_ssr.prep_bg); g_ssr.prep_bg = NULL; }
     if (g_ssr.rough_view) { g_api.wgpuTextureViewRelease(g_ssr.rough_view); g_ssr.rough_view = NULL; }
     if (g_ssr.rough_tex) { g_api.wgpuTextureRelease(g_ssr.rough_tex); g_ssr.rough_tex = NULL; }
     if (g_ssr.hzb_view) { g_api.wgpuTextureViewRelease(g_ssr.hzb_view); g_ssr.hzb_view = NULL; }
@@ -93,10 +67,6 @@ static void ark_ssr_release(void) {
     if (g_ssr.sky_cube_view) { g_api.wgpuTextureViewRelease(g_ssr.sky_cube_view); g_ssr.sky_cube_view = NULL; }
     if (g_ssr.sky_cube_tex) { g_api.wgpuTextureRelease(g_ssr.sky_cube_tex); g_ssr.sky_cube_tex = NULL; }
     g_ssr.cube_ready = 0;
-    if (g_ssr.prep_pipeline) { g_api.wgpuRenderPipelineRelease(g_ssr.prep_pipeline); g_ssr.prep_pipeline = NULL; }
-    if (g_ssr.prep_pipe_layout) { g_api.wgpuPipelineLayoutRelease(g_ssr.prep_pipe_layout); g_ssr.prep_pipe_layout = NULL; }
-    if (g_ssr.prep_bgl) { g_api.wgpuBindGroupLayoutRelease(g_ssr.prep_bgl); g_ssr.prep_bgl = NULL; }
-    if (g_ssr.prep_shader) { g_api.wgpuShaderModuleRelease(g_ssr.prep_shader); g_ssr.prep_shader = NULL; }
     ark_fog_release();
 }
 
@@ -128,43 +98,7 @@ static void ark_ssr_init(void) {
     if (!g_host.device || g_ssr.ssr_pipeline) return;
     ark_ssr_create_brdf_lut();
 
-    /* 1. Prep pipeline (extracts gbuf_nrm.a -> rough_tex and 1 - gbuf_depth.r -> Reverse-Z hzb_tex) */
-    WGPUShaderSourceWGSL pwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    pwgsl.code = sv(ARK_SSR_PREP_WGSL);
-    WGPUShaderModuleDescriptor psmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-    psmd.nextInChain = &pwgsl.chain;
-    g_ssr.prep_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &psmd);
-    if (!g_ssr.prep_shader) return;
-
-    WGPUBindGroupLayoutEntry pe[3];
-    for (uint32_t i = 0; i < 3u; i++) {
-        WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-        pe[i] = init; pe[i].binding = i; pe[i].visibility = WGPUShaderStage_Fragment;
-        pe[i].texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
-        pe[i].texture.viewDimension = WGPUTextureViewDimension_2D;
-    }
-    WGPUBindGroupLayoutDescriptor pbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    pbgld.entryCount = 3; pbgld.entries = pe;
-    g_ssr.prep_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &pbgld);
-    WGPUPipelineLayoutDescriptor ppld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    ppld.bindGroupLayoutCount = 1; ppld.bindGroupLayouts = &g_ssr.prep_bgl;
-    g_ssr.prep_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &ppld);
-
-    WGPUColorTargetState pct[2] = { WGPU_COLOR_TARGET_STATE_INIT, WGPU_COLOR_TARGET_STATE_INIT };
-    pct[0].format = WGPUTextureFormat_RGBA8Unorm; pct[0].writeMask = WGPUColorWriteMask_All;
-    pct[1].format = WGPUTextureFormat_R32Float;   pct[1].writeMask = WGPUColorWriteMask_All;
-    WGPUFragmentState pfs = WGPU_FRAGMENT_STATE_INIT;
-    pfs.module = g_ssr.prep_shader; pfs.entryPoint = sv("fs_ssr_prep"); pfs.targetCount = 2; pfs.targets = pct;
-    WGPURenderPipelineDescriptor prpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    prpd.layout = g_ssr.prep_pipe_layout;
-    prpd.vertex.module = g_ssr.prep_shader; prpd.vertex.entryPoint = sv("vs_ssr_prep");
-    prpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-    prpd.primitive.frontFace = WGPUFrontFace_CCW; prpd.primitive.cullMode = WGPUCullMode_None;
-    prpd.multisample.count = 1; prpd.multisample.mask = 0xFFFFFFFFu;
-    prpd.fragment = &pfs;
-    g_ssr.prep_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &prpd);
-
-    /* 2. Real cooked FPostProcessScreenSpaceReflectionsPS121 DXBC -> WGSL (with cooked FPostProcessVS) */
+    /* 1. Real cooked FPostProcessScreenSpaceReflectionsPS121 DXBC -> WGSL (with cooked FPostProcessVS) */
     char root[1024], path[1280];
     if (ark_dxbc_find_ark_root(root, sizeof(root)) != 0 || !g_eye.pp_vs_shader || !g_eye.vs_bgl) return;
     snprintf(path, sizeof(path), "%s/Engine/GlobalShaderCache-PCD3D_SM5.bin", root);
@@ -315,7 +249,7 @@ static void ark_ssr_init(void) {
 static void ark_ssr_create_bind_group(void) {
     ark_ssr_init();
     ark_ssr_release_bg();
-    if (!g_ssr.ssr_bgl || !g_ssr.prep_bgl || !g_ssr.cb0 || !g_ssr.cb1
+    if (!g_ssr.ssr_bgl || !g_ssr.cb0 || !g_ssr.cb1
         || !g_host.hdr_sky_view || !g_host.gbuf_depth_view || !g_host.gbuf_nrm_view
         || !g_host.gbuf_msk_view || !g_host.gbuf_alb_view || !g_ssr.brdf_view) return;
 
@@ -331,14 +265,6 @@ static void ark_ssr_create_bind_group(void) {
     if (!g_ssr.rough_tex || !g_ssr.hzb_tex) return;
     g_ssr.rough_view = g_api.wgpuTextureCreateView(g_ssr.rough_tex, NULL);
     g_ssr.hzb_view = g_api.wgpuTextureCreateView(g_ssr.hzb_tex, NULL);
-
-    WGPUBindGroupEntry pe[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
-    pe[0].binding = 0; pe[0].textureView = g_host.gbuf_nrm_view;
-    pe[1].binding = 1; pe[1].textureView = g_host.gbuf_depth_view;
-    pe[2].binding = 2; pe[2].textureView = g_host.gbuf_alb_view;
-    WGPUBindGroupDescriptor pbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    pbgd.layout = g_ssr.prep_bgl; pbgd.entryCount = 3; pbgd.entries = pe;
-    g_ssr.prep_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &pbgd);
 
     WGPUBindGroupEntry se[18];
     for (uint32_t i = 0; i < 18u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; se[i] = init; }
@@ -514,26 +440,6 @@ static void ark_ssr_update_cb(
     cb1[44 * 4 + 3] = 1.0f; /* ViewOrigin = (0,0,0) in TranslatedWorld */
     cb1[47 * 4 + 3] = 1.0f;
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_ssr.cb1, 0, cb1, sizeof(cb1));
-}
-
-/* Runs the lightweight 2-MRT prep copy (gbuf_nrm.a -> rough_view, 1 - gbuf_depth.r -> hzb_view)
- * right after Pass 1 (G-buffer) so BOTH Pass 2 (TDeferredLightPS t3 roughness) and Pass 2.7 (SSR121)
- * read exact per-pixel roughness & Reverse-Z depth.
- * @derived Engine/GlobalShaderCache-PCD3D_SM5.bin TDeferredLightPS, FPostProcessScreenSpaceReflectionsPS121 */
-static uint32_t ark_ssr_prep_encode(WGPUCommandEncoder enc) {
-    if (!g_ssr.prep_pipeline || !g_ssr.prep_bg || !g_ssr.rough_view || !g_ssr.hzb_view) return 0u;
-    WGPURenderPassColorAttachment pca[2] = { WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT, WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT };
-    pca[0].view = g_ssr.rough_view; pca[0].loadOp = WGPULoadOp_Clear; pca[0].storeOp = WGPUStoreOp_Store;
-    pca[1].view = g_ssr.hzb_view;   pca[1].loadOp = WGPULoadOp_Clear; pca[1].storeOp = WGPUStoreOp_Store;
-    WGPURenderPassDescriptor prpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-    prpd.colorAttachmentCount = 2; prpd.colorAttachments = pca;
-    WGPURenderPassEncoder pp = g_api.wgpuCommandEncoderBeginRenderPass(enc, &prpd);
-    g_api.wgpuRenderPassEncoderSetPipeline(pp, g_ssr.prep_pipeline);
-    g_api.wgpuRenderPassEncoderSetBindGroup(pp, 0, g_ssr.prep_bg, 0, NULL);
-    g_api.wgpuRenderPassEncoderDraw(pp, 3, 1, 0, 0);
-    g_api.wgpuRenderPassEncoderEnd(pp);
-    g_api.wgpuRenderPassEncoderRelease(pp);
-    return 1u;
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */

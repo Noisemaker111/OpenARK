@@ -30,7 +30,7 @@ typedef struct ArkDxbcInfo {
     uint32_t num_instrs;
     uint32_t num_temps;
     uint32_t cb_mask;
-    uint32_t tex_mask;
+    uint64_t tex_mask;
     uint32_t samp_mask;
     uint32_t cb_sizes[16];
     uint32_t in_count;

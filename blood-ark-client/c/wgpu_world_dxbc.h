@@ -72,6 +72,9 @@ static int ark_world_dxbc_read_at(
  * @derived FInstancedStaticMeshVertexFactory (ShooterGame.pdb) */
 static void ark_world_dxbc_upload_vbo(uint32_t slot, const uint8_t *verts, size_t vlen) {
     if (!g_host.device || slot >= MAX_MESH_SLOTS || !verts || vlen < 64u) return;
+    uint32_t mat_id0 = 0u;
+    memcpy(&mat_id0, verts + 60u, 4u);
+    if (mat_id0 == 1u || mat_id0 == 7u) return; /* MAT_OCEAN and MAT_LANDSCAPE_SPLAT have dedicated DXBC VBOs */
     MeshSlot *ms = &g_host.meshes[slot];
     if (ms->dxbc_vbo) { g_api.wgpuBufferRelease(ms->dxbc_vbo); ms->dxbc_vbo = NULL; }
     size_t vcnt = vlen / 64u;

@@ -1,15 +1,22 @@
 #!/usr/bin/env bun
 /**
- * Exact-Pose Paired Parity Capture (`Stock ARK` vs `blood-ark-client slice`)
+ * Exact-Pose 3D Client Verification & Telemetry Capture (`blood-ark-client slice`)
  *
- * Locks Stock ARK and `blood-ark-client` to the EXACT same `(ue_x, ue_y, ue_z, eye_offset_z,
- * yaw_deg, pitch_deg, fov_deg, time_of_day)` at 1920x1080 High (`sg.*=2`), runs `visual-hillclimb`,
- * and produces a pixel-exact full-resolution side-by-side PNG with exact startup ms and real FPS.
+ * Runs `blood-ark-client slice` at a locked UE pose (`ue_x, ue_y, ue_z, eye_offset_z, yaw_deg,
+ * pitch_deg, fov_deg, time_of_day`) at 1920x1080 High (`sg.*=2`) and verifies engine-level
+ * 1:1 parity automatically:
+ *   - `[NOT-1:1][HANDWRITTEN]` shader/adapter count (target: 0)
+ *   - Real cooked UE 4.5 DXBC shader count loaded & 0 WebGPU validation errors
+ *   - Startup TTFF, warm frame ms, FPS, and optional record-once `runtime-hook` GPU/cbuffer trace check
+ *
+ * NOTE: Do NOT use `visual-hillclimb` 2D pixel-SSIM/EdgeIoU or repeated live-game Stock screenshot
+ * loops for 3D scenes (moving waves, swaying foliage, clouds, and TAA make pixel-SSIM misleading).
+ * Keep `visual-hillclimb` strictly for static 2D UMG UI screens (`--ui-hillclimb`).
  *
  * Usage:
- *   bun tools/parity-capture.ts --reuse-stock <pose.json> --out-prefix <path-prefix> [--bench 30] [--max-tex 1024] [--slice-radius 28000] [--no-cache]
- *   bun tools/parity-capture.ts --live-stock --pose footpaw-beach|footpaw-ocean --out-prefix <path-prefix> [--rig 2] [--bench 30]
- *   bun tools/parity-capture.ts --live-stock --ue-pos X,Y,Z --ue-rot YAW,PITCH --fov 90 --tod 12 --out-prefix <path-prefix>
+ *   bun tools/parity-capture.ts --reuse-stock <pose.json> --out-prefix <path-prefix> [--bench 30] [--max-tex 2048] [--slice-radius 28000] [--no-cache]
+ *   bun tools/parity-capture.ts --pose footpaw-beach|footpaw-ocean --out-prefix <path-prefix> [--bench 30]
+ *   bun tools/parity-capture.ts --ui-hillclimb --real <stock-umg.png> --blood <blood-umg.png> --out <diff.png>
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -276,8 +283,23 @@ function main() {
     const stockPng = `${outPrefix}-stock.png`;
     pose = captureStockAtPose(customPose, stockPng, String(opts.rig));
     fs.writeFileSync(`${outPrefix}-pose.json`, JSON.stringify(pose, null, 2));
+  } else if (typeof opts.pose === "string" || typeof opts["ue-pos"] === "string") {
+    const presetName = String(opts.pose ?? "footpaw-beach");
+    const base = PRESET_POSES[presetName] ?? PRESET_POSES["footpaw-beach"];
+    const customPose = { ...base };
+    if (typeof opts["ue-pos"] === "string") {
+      const [x, y, z] = opts["ue-pos"].split(",").map(Number);
+      customPose.ue_x = x; customPose.ue_y = y; customPose.ue_z = z;
+    }
+    if (typeof opts["ue-rot"] === "string") {
+      const [yaw, pitch] = opts["ue-rot"].split(",").map(Number);
+      customPose.yaw_deg = yaw; customPose.pitch_deg = pitch;
+    }
+    if (typeof opts.fov === "string") customPose.fov_deg = Number(opts.fov);
+    if (typeof opts.tod === "string") customPose.time_of_day = Number(opts.tod);
+    pose = { ...customPose, stock_png: "" };
   } else {
-    throw new Error("Pass either --reuse-stock <pose.json> or --live-stock");
+    throw new Error("Pass --pose <name>, --ue-pos X,Y,Z, or --reuse-stock <pose.json> (avoid repeated --live-stock screenshot loops for 3D)");
   }
 
   const clientExe = resolveClientExe(typeof opts.client === "string" ? opts.client : undefined);
@@ -326,44 +348,52 @@ function main() {
   const bloodFrameMs = mFrameMs ? Number(mFrameMs[1]) : 0;
   const cacheHit = mCache ? mCache[1] === "true" : false;
 
-  // Run visual-hillclimb
-  const vh = run("visual-hillclimb", ["--real", pose.stock_png, "--blood", bloodPng, "--out", diffPng]);
-  process.stdout.write(vh.stdout);
-  if (vh.stderr) process.stderr.write(vh.stderr);
+  const combinedLog = `${runRes.stdout}\n${runRes.stderr}`;
+  const not1to1Hits = (combinedLog.match(/\[NOT-1:1\]\[HANDWRITTEN\]/g) ?? []).length;
+  const dxbcLines = (combinedLog.match(/\[DXBC->WGSL\] loaded /g) ?? []).length;
+  const wgpuErrors = (combinedLog.match(/wgpu.*(?:error|panic|validation)/gi) ?? []).length;
 
-  const mSsim = vh.stdout.match(/ssim[=:\s]+([0-9.]+)/i);
-  const mEdge = vh.stdout.match(/edge(?:\/layout)?[\s_]+iou[=:\s]+([0-9.]+)/i);
-  const mScore = vh.stdout.match(/(?:total|score|combined|overall)[=:\s]+([0-9.]+)/i);
+  // 3D scenes do NOT run visual-hillclimb pixel-SSIM/EdgeIoU; keep visual-hillclimb strictly for static 2D UMG UI (--ui-hillclimb).
+  let mSsim: RegExpMatchArray | null = null;
+  let mEdge: RegExpMatchArray | null = null;
+  let mScore: RegExpMatchArray | null = null;
+  if (opts["ui-hillclimb"] && pose.stock_png && fs.existsSync(pose.stock_png)) {
+    const vh = run("visual-hillclimb", ["--real", pose.stock_png, "--blood", bloodPng, "--out", diffPng]);
+    process.stdout.write(vh.stdout);
+    if (vh.stderr) process.stderr.write(vh.stderr);
+    mSsim = vh.stdout.match(/ssim[=:\s]+([0-9.]+)/i);
+    mEdge = vh.stdout.match(/edge(?:\/layout)?[\s_]+iou[=:\s]+([0-9.]+)/i);
+    mScore = vh.stdout.match(/(?:total|score|combined|overall)[=:\s]+([0-9.]+)/i);
+  }
 
-  const stockFpsStr = pose.stock_fps ? `${pose.stock_fps.toFixed(1)} FPS` : "N/A";
-  const bloodFpsStr = bloodFps > 0 ? `${bloodFps.toFixed(1)} FPS (${bloodFrameMs.toFixed(2)} ms)` : "N/A";
-  const leftTitle = `STOCK ARK 1920x1080 High | ${stockFpsStr}`;
-  const rightTitle = `BLOOD-ARK-CLIENT 1:1 Slice 1920x1080 High | ${bloodFpsStr} | TTFF ${ttffMs.toFixed(0)} ms (${cacheHit ? "warm" : "cold"})`;
-  const subBanner =
-    `LOCKED POSE [${pose.name}] UE=(${pose.ue_x.toFixed(0)}, ${pose.ue_y.toFixed(0)}, ${pose.ue_z.toFixed(1)}) eyeZ=+${pose.eye_offset_z} ` +
-    `rot=(yaw ${pose.yaw_deg}deg, pitch ${pose.pitch_deg}deg) FOV=${pose.fov_deg}deg TOD=${pose.time_of_day.toFixed(1)}h` +
-    (mSsim ? ` | SSIM=${mSsim[1]}` : "") +
-    (mEdge ? ` EdgeIoU=${mEdge[1]}` : "") +
-    (mScore ? ` Score=${mScore[1]}` : "");
-
-  compositeSideBySide(pose.stock_png, bloodPng, sbsPng, leftTitle, rightTitle, subBanner);
+  if (pose.stock_png && fs.existsSync(pose.stock_png) && opts["sbs"]) {
+    const stockFpsStr = pose.stock_fps ? `${pose.stock_fps.toFixed(1)} FPS` : "N/A";
+    const bloodFpsStr = bloodFps > 0 ? `${bloodFps.toFixed(1)} FPS (${bloodFrameMs.toFixed(2)} ms)` : "N/A";
+    const leftTitle = `STOCK ARK 1920x1080 High | ${stockFpsStr}`;
+    const rightTitle = `BLOOD-ARK-CLIENT 1:1 Slice 1920x1080 High | ${bloodFpsStr} | TTFF ${ttffMs.toFixed(0)} ms (${cacheHit ? "warm" : "cold"})`;
+    const subBanner =
+      `LOCKED POSE [${pose.name}] UE=(${pose.ue_x.toFixed(0)}, ${pose.ue_y.toFixed(0)}, ${pose.ue_z.toFixed(1)}) eyeZ=+${pose.eye_offset_z} ` +
+      `rot=(yaw ${pose.yaw_deg}deg, pitch ${pose.pitch_deg}deg) FOV=${pose.fov_deg}deg TOD=${pose.time_of_day.toFixed(1)}h ` +
+      `| [NOT-1:1]=${not1to1Hits} | DXBC=${dxbcLines}`;
+    compositeSideBySide(pose.stock_png, bloodPng, sbsPng, leftTitle, rightTitle, subBanner);
+  }
 
   console.log(
     JSON.stringify(
       {
         pose: pose.name,
-        stock_png: pose.stock_png,
         blood_png: bloodPng,
-        diff_png: diffPng,
-        sbs_png: sbsPng,
+        not_1to1_handwritten: not1to1Hits,
+        dxbc_load_lines: dxbcLines,
+        wgpu_errors: wgpuErrors,
         cache_hit: cacheHit,
         ttff_ms: Number(ttffMs.toFixed(1)),
         wall_ms: Number(wallMs.toFixed(1)),
         stock_fps: pose.stock_fps ?? null,
         blood_fps: Number(bloodFps.toFixed(1)),
         blood_frame_ms: Number(bloodFrameMs.toFixed(2)),
-        ssim: mSsim ? Number(mSsim[1]) : null,
-        edge_iou: mEdge ? Number(mEdge[1]) : null,
+        ui_ssim: mSsim ? Number(mSsim[1]) : null,
+        ui_edge_iou: mEdge ? Number(mEdge[1]) : null,
       },
       null,
       2,

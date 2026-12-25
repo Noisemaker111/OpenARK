@@ -1,12 +1,14 @@
-/* Static WGSL geometry-buffer & sky-cloud shaders for OpenARK Blood Client (`c/wgpu_shim.c`).
- * Note: UE 4.5 deferred lighting, atmospheric fog, tonemapping, masked alpha-cutout, and Slate/UMG
- * shaders are extracted & transpiled at runtime from real cooked DXBC in GlobalShaderCache-PCD3D_SM5.bin
- * and cooked `.uasset` material packages by `c/dxbc_wgsl.c`. */
+/* Static WGSL depth-adapter for OpenARK Blood Client (`c/wgpu_shim.c`).
+ * ALL 3D scene passes (Sky Clouds, Ocean, Instanced World, Masked Two-Sided Foliage, Viewmodel,
+ * CharacterViewPanel Preview, Beams/Torch FX, AND MI_NewIsland Landscape) plus Deferred Lighting,
+ * SkyLight, SSAO, Atmospheric Fog, SSR, ReflectionApply IBL, ExponentialHeightFog, Bloom,
+ * EyeAdaptation, Tonemapping, FXAA, and Slate/UMG UI are extracted & transpiled at runtime from
+ * real cooked UE 4.5 DXBC by `c/dxbc_wgsl.c` — ZERO hand-written 3D scene shaders remain! */
 #ifndef OPENARK_WGPU_SHADERS_H
 #define OPENARK_WGPU_SHADERS_H
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FShadowProjectionPS1false, TDeferredLightPS, TDynamicSkyLightDiffusePS, FPostProcessTonemapPS0
- * Pure vertex/depth adapter for 2048x2048 shadow map pass with R32Float depth export (masked cutout runs in real cooked DXBC). */
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FShadowProjectionPS3false, TDeferredLightPS, TDynamicSkyLightDiffusePS, FPostProcessTonemapPS0
+ * Pure vertex/depth adapter for 2048x2048 CSM shadow map pass with R32Float depth export (masked cutout runs in real cooked DXBC). */
 static const char *ARK_DEPTH_ADAPTER_WGSL =
     "struct FrameData {\n"
     "  vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
@@ -25,107 +27,5 @@ static const char *ARK_DEPTH_ADAPTER_WGSL =
     "  return SOut(u.proj_sh * vec4<f32>(wp, 1.0));\n"
     "}\n"
     "@fragment fn fs_depth(f: SOut) -> @location(0) f32 { return f.clip.z; }\n";
-
-/* @derived maps/theislandsubmaps/landscapesublevel.umap MI_NewIsland material: cooked layer textures and parameters.
- * Landscape 5-MRT G-buffer pack: weight blend of the bound layers, no lighting/fog/tonemapping math.
- * Stands in for MI_NewIsland's compiled base-pass shader, which is not transpiled yet. */
-static const char *ARK_GBUF_LAND_WGSL =
-    "struct FrameData {\n"
-    "  vp: mat4x4<f32>, inv_vp: mat4x4<f32>, cam_pos: vec4<f32>, sun_dir: vec4<f32>,\n"
-    "  horizon_col: vec4<f32>, zenith_col: vec4<f32>, proj_sh: mat4x4<f32>, sun_color: vec4<f32>,\n"
-    "  atmo_params: vec4<f32>, water_params: vec4<f32>, fire_lights: array<vec4<f32>, 4>, uw_tint: vec4<f32>,\n"
-    "};\n"
-    "const LAND_EPS: f32 = 0.001;\n"
-    "struct LandData { p0: vec4<f32>, p1: vec4<f32>, p2: vec4<f32>, layer: array<vec4<f32>, 8>, rough: array<vec4<f32>, 4>, };\n"
-    "@group(0) @binding(0) var<uniform> u: FrameData; @group(0) @binding(1) var t_dep: texture_depth_2d; @group(0) @binding(2) var s_cmp: sampler_comparison;\n"
-    "@group(1) @binding(0) var t_w0: texture_2d<f32>; @group(1) @binding(1) var t_w1: texture_2d<f32>;\n"
-    "@group(1) @binding(2) var t_d0: texture_2d<f32>; @group(1) @binding(3) var t_d1: texture_2d<f32>; @group(1) @binding(4) var t_d2: texture_2d<f32>; @group(1) @binding(5) var t_d3: texture_2d<f32>;\n"
-    "@group(1) @binding(6) var t_d4: texture_2d<f32>; @group(1) @binding(7) var t_d5: texture_2d<f32>; @group(1) @binding(8) var t_d6: texture_2d<f32>; @group(1) @binding(9) var t_d7: texture_2d<f32>;\n"
-    "@group(1) @binding(10) var t_n0: texture_2d<f32>; @group(1) @binding(11) var t_n1: texture_2d<f32>; @group(1) @binding(12) var t_n2: texture_2d<f32>; @group(1) @binding(13) var t_n3: texture_2d<f32>;\n"
-    "@group(1) @binding(14) var t_n4: texture_2d<f32>; @group(1) @binding(15) var t_n5: texture_2d<f32>; @group(1) @binding(16) var t_n6: texture_2d<f32>; @group(1) @binding(17) var t_n7: texture_2d<f32>;\n"
-    "@group(1) @binding(18) var t_f0: texture_2d<f32>; @group(1) @binding(19) var t_f1: texture_2d<f32>; @group(1) @binding(20) var t_f2: texture_2d<f32>; @group(1) @binding(21) var t_f3: texture_2d<f32>;\n"
-    "@group(1) @binding(22) var t_f4: texture_2d<f32>; @group(1) @binding(23) var t_f5: texture_2d<f32>; @group(1) @binding(24) var t_f6: texture_2d<f32>; @group(1) @binding(25) var t_f7: texture_2d<f32>;\n"
-    "@group(1) @binding(26) var t_sand_rgh: texture_2d<f32>; @group(1) @binding(27) var t_grass_rgh: texture_2d<f32>;\n"
-    "@group(1) @binding(28) var s_rep: sampler; @group(1) @binding(29) var s_clp: sampler; @group(1) @binding(30) var<uniform> lp: LandData;\n"
-    "struct VIn {\n"
-    "  @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) tangent: vec4<f32>,\n"
-    "  @location(3) uv: vec2<f32>, @location(4) color: vec3<f32>, @location(5) mat_id: u32,\n"
-    "  @location(6) r0: vec4<f32>, @location(7) r1: vec4<f32>, @location(8) r2: vec4<f32>, @location(9) tint: vec4<f32>,\n"
-    "};\n"
-    "struct LOut { @builtin(position) clip: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) wn: vec3<f32>, @location(2) uv: vec2<f32>, };\n"
-    "struct GOut {\n"
-    "  @location(0) rt0_nrm: vec4<f32>, @location(1) rt1_alb: vec4<f32>,\n"
-    "  @location(2) rt2_msk: vec4<f32>, @location(3) rt3_dir: vec4<f32>,\n"
-    "  @location(4) rt4_dep: f32,\n"
-    "};\n"
-    "@vertex fn vs_gbuf_land(v: VIn) -> LOut {\n"
-    "  let wp = vec3<f32>(dot(v.r0.xyz, v.pos)+v.r0.w, dot(v.r1.xyz, v.pos)+v.r1.w, dot(v.r2.xyz, v.pos)+v.r2.w);\n"
-    "  let wn = normalize(vec3<f32>(dot(v.r0.xyz, v.normal), dot(v.r1.xyz, v.normal), dot(v.r2.xyz, v.normal)));\n"
-    "  return LOut(u.vp * vec4<f32>(wp, 1.0), wp, wn, v.uv);\n"
-    "}\n"
-    "struct Layer { alb: vec3<f32>, nxy: vec2<f32>, spec: f32, h: f32, hb: f32, rgh: f32, };\n"
-    "fn land_layer(td: texture_2d<f32>, tn: texture_2d<f32>, tf: texture_2d<f32>, k: i32, quad: vec2<f32>, wp_q: vec3<f32>, n_geo: vec3<f32>, fade: f32) -> Layer {\n"
-    "  let c = lp.layer[k]; let flags = u32(c.w);\n"
-    "  let has_far = f32(flags & 1u);\n"
-    "  let is_ag = f32((flags >> 1u) & 1u);\n"
-    "  let is_tri = f32((flags >> 2u) & 1u);\n"
-    "  let is_hb = f32((flags >> 3u) & 1u);\n"
-    "  let is_sr = f32((flags >> 4u) & 1u);\n"
-    "  let is_gr = f32((flags >> 5u) & 1u);\n"
-    "  let is_bsw = f32((flags >> 6u) & 1u);\n"
-    "  let an = abs(n_geo);\n"
-    "  let side_uv = mix(wp_q.zy, wp_q.xy, step(an.x, an.z));\n"
-    "  let tri_uv = mix(side_uv, wp_q.xz, step(max(an.x, an.z), an.y));\n"
-    "  let base_uv = mix(quad, tri_uv, is_tri);\n"
-    "  let uv = base_uv * c.x;\n"
-    "  let alb_s = textureSample(td, s_rep, uv);\n"
-    "  let alb_far = textureSample(tf, s_rep, base_uv * c.y).rgb;\n"
-    "  let ns = textureSample(tn, s_rep, uv);\n"
-    "  let nxy = mix(ns.xy, ns.ag, is_ag) * 2.0 - vec2<f32>(1.0);\n"
-    "  let rp = lp.rough[k >> 1];\n"
-    "  let rmm = mix(rp.xy, rp.zw, f32(k & 1));\n"
-    "  let r_t = mix(1.0 - alb_s.a, ns.b, is_ag);\n"
-    "  let s_rgh = textureSample(t_sand_rgh, s_rep, quad * rmm.x).g;\n"
-    "  let g_rgh = textureSample(t_grass_rgh, s_rep, uv).g;\n"
-    "  let rgh0 = mix(rmm.x, rmm.y, r_t);\n"
-    "  let rgh = mix(mix(rgh0, s_rgh, is_sr), g_rgh, is_gr);\n"
-    "  return Layer(mix(alb_s.rgb, alb_far, fade * has_far) * mix(1.0, lp.p2.y, is_bsw), nxy, c.z, alb_s.a, is_hb, rgh);\n"
-    "}\n"
-    "fn lb_w(w: f32, l: Layer) -> f32 { return mix(w, clamp(w * 2.0 - 1.0 + l.h, 0.0, 1.0), l.hb); }\n"
-    "@fragment fn fs_gbuf_land(f: LOut) -> GOut {\n"
-    "  let w0 = textureSample(t_w0, s_clp, f.uv); let w1 = textureSample(t_w1, s_clp, f.uv);\n"
-    "  let n_geo = normalize(f.wn);\n"
-    "  let wp_q = f.wp / lp.p0.y;\n"
-    "  let quad = wp_q.xz + lp.p0.zw;\n"
-    "  let fade = clamp((distance(f.wp, u.cam_pos.xyz) - lp.p1.x) / lp.p1.y, 0.0, 1.0);\n"
-    "  let l0 = land_layer(t_d0, t_n0, t_f0, 0, quad, wp_q, n_geo, fade);\n"
-    "  let l1 = land_layer(t_d1, t_n1, t_f1, 1, quad, wp_q, n_geo, fade);\n"
-    "  let l2 = land_layer(t_d2, t_n2, t_f2, 2, quad, wp_q, n_geo, fade);\n"
-    "  let l3 = land_layer(t_d3, t_n3, t_f3, 3, quad, wp_q, n_geo, fade);\n"
-    "  let l4 = land_layer(t_d4, t_n4, t_f4, 4, quad, wp_q, n_geo, fade);\n"
-    "  let l5 = land_layer(t_d5, t_n5, t_f5, 5, quad, wp_q, n_geo, fade);\n"
-    "  let l6 = land_layer(t_d6, t_n6, t_f6, 6, quad, wp_q, n_geo, fade);\n"
-    "  let l7 = land_layer(t_d7, t_n7, t_f7, 7, quad, wp_q, n_geo, fade);\n"
-    "  let hw0 = vec4<f32>(lb_w(w0.r, l0), lb_w(w0.g, l1), lb_w(w0.b, l2), lb_w(w0.a, l3));\n"
-    "  let hw1 = vec4<f32>(lb_w(w1.r, l4), lb_w(w1.g, l5), lb_w(w1.b, l6), lb_w(w1.a, l7));\n"
-    "  let inv = 1.0 / max(dot(hw0, vec4<f32>(1.0)) + dot(hw1, vec4<f32>(1.0)), 0.01);\n"
-    "  let alb_srgb = (l0.alb * hw0.r + l1.alb * hw0.g + l2.alb * hw0.b + l3.alb * hw0.a + l4.alb * hw1.r + l5.alb * hw1.g + l6.alb * hw1.b + l7.alb * hw1.a) * inv;\n"
-    "  let nxy_raw = (l0.nxy * hw0.r + l1.nxy * hw0.g + l2.nxy * hw0.b + l3.nxy * hw0.a + l4.nxy * hw1.r + l5.nxy * hw1.g + l6.nxy * hw1.b + l7.nxy * hw1.a) * inv;\n"
-    "  let dry_spec = (l0.spec * hw0.r + l1.spec * hw0.g + l2.spec * hw0.b + l3.spec * hw0.a + l4.spec * hw1.r + l5.spec * hw1.g + l6.spec * hw1.b + l7.spec * hw1.a) * inv;\n"
-    "  let dry_rgh = (l0.rgh * hw0.r + l1.rgh * hw0.g + l2.rgh * hw0.b + l3.rgh * hw0.a + l4.rgh * hw1.r + l5.rgh * hw1.g + l6.rgh * hw1.b + l7.rgh * hw1.a) * inv;\n"
-    "  let wet_raw = clamp((lp.p0.x + lp.p1.z - f.wp.y) / max(lp.p1.z, 0.5), 0.0, 1.0);\n"
-    "  let wet_w = wet_raw * wet_raw;\n"
-    "  let wet_mul = clamp((1.0 - wet_w) + lp.p2.w, 0.0, 1.0);\n"
-    "  let sub_w = clamp(lp.p0.x - f.wp.y, 0.0, 1.0);\n"
-    "  let alb_lin = alb_srgb * alb_srgb * mix(vec3<f32>(1.0), alb_srgb, vec3<f32>(0.5 * 0.5)) * wet_mul * mix(1.0, 0.5, sub_w);\n"
-    "  let t_vec = normalize(vec3<f32>(n_geo.y, -n_geo.x, 0.0));\n"
-    "  let b_vec = cross(t_vec, n_geo);\n"
-    "  let nxy = nxy_raw * (1.0 - fade * (1.0 - 0.5 * 0.5));\n"
-    "  let nz = sqrt(max(1.0 - dot(nxy, nxy), 0.0));\n"
-    "  let wn = normalize(t_vec * nxy.x + b_vec * nxy.y + n_geo * nz);\n"
-    "  let rough = mix(mix(dry_rgh, clamp(dry_rgh * lp.p2.x, 0.0, 1.0), wet_w), 1.0, sub_w);\n"
-    "  let spec = mix(dry_spec, clamp(dry_spec * lp.p2.z, 0.0, 1.0), wet_w) * (1.0 - sub_w);\n"
-    "  return GOut(vec4<f32>(wn * 0.5 + vec3<f32>(0.5), rough), vec4<f32>(alb_lin, 1.0), vec4<f32>(0.0, spec, 0.0, 0.1), vec4<f32>(0.0, 0.0, 0.0, 1.0), f.clip.z);\n"
-    "}\n";
 
 #endif /* OPENARK_WGPU_SHADERS_H */
