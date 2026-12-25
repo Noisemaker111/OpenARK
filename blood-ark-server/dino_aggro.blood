@@ -103,11 +103,14 @@ pub struct AttackSpec {
     pub interval: f32
     pub damage: f32
     pub flags: u8
+    /// Its number in the cooked `AttackInfos`, and how many `AttackAnimations` it cooks.
+    pub slot: u8
+    pub anims: u8
 }
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo
 pub fn AttackSpec.none() -> AttackSpec {
-    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8 }
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8, slot: 0u8, anims: 0u8 }
 }
 
 /// The attacks the AI may use: not `bSkipAI`, and doing damage (roars and stance changes are not
@@ -123,6 +126,7 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
         if count.to_u64() >= ATTACK_SLOTS { break }
         let .Struct { props } = items[i] else { continue }
         let a = AttackSpec.none()
+        a.slot = i.to_u8()
         let skip_ai = false
         for j in 0..props.props.len() {
             let p = props.props[j]
@@ -133,6 +137,7 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
             else if name == "MinAttackRange" { a.min_range = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "MeleeDamageAmount" { a.damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
+            else if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
             else if name == "bSkipAI" { skip_ai = on }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
@@ -224,6 +229,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         let own = gp.ai[i].melee_damage
         damage = if own > 0.0f32 { gp.ai[i].attacks[k].damage * (damage / own) } else { gp.ai[i].attacks[k].damage }
         gp.attack_ready[i][k] = gp.ai[i].attacks[k].interval
+        gp.swing[i] = attack_swing(gp.ai[i].attacks[k].slot, gp.ai[i].attacks[k].anims, tick_num.to_u32() ^ i.to_u32())
     }
     let _ = apply_damage_and_torpor(mut actors, mut gp, target, i.to_i32(), damage, damage * 0.25f32, mults)
     gp.attack_cooldown[i] = 1.1f32

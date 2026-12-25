@@ -1,0 +1,50 @@
+/// Attack animations: what the server tells clients to play when a creature swings.
+namespace blood_ark_server
+
+/// A swing waiting to be shown: the cooked attack and one of its montages, 0 when it has none.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayAttackAnimationOfAnimationArray AttackIndexOfPlayedAnimation, LastPlayedAttackAnimation
+pub fn attack_swing(slot: u8, anims: u8, roll: u32) -> u32 {
+    if anims == 0u8 { return 0u32 }
+    let pick = (roll.wrapping_mul(2654435761u32) >> 16u32) % anims.to_u32()
+    65536u32 | (slot.to_u32() << 8u32) | pick
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerToClientsPlayAttackAnimation 222
+pub fn add_attack_anim_rpc(mut c: ClassNetCache) {
+    let p = Vec.with_capacity<RpcParamDef>(7u64)
+    p.push(RpcParamDef { name: "AttackinfoIndex", ty: .Int8 })
+    p.push(RpcParamDef { name: "animationIndex", ty: .Int8 })
+    p.push(RpcParamDef { name: "InPlayRate", ty: .Float })
+    p.push(RpcParamDef { name: "StartSectionName", ty: .Name })
+    p.push(RpcParamDef { name: "bForceTickPoseAndServerUpdateMesh", ty: .Bool })
+    p.push(RpcParamDef { name: "bForceTickPoseOnServer", ty: .Bool })
+    p.push(RpcParamDef { name: "MyTarget", ty: .Object })
+    c.add_rpc(222u32, "ServerToClientsPlayAttackAnimation", 0x00024CC0u32, move p)
+}
+
+/// Sends each waiting swing to every client that has the creature.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerToClientsPlayAttackAnimation NetMulticast, InPlayRate 1, StartSectionName None
+fn ArkServer.step_attack_anims(mut srv: ArkServer) {
+    for i in 0..srv.gameplay.len() {
+        let swing = srv.gameplay.swing[i]
+        if swing == 0u32 { continue }
+        srv.gameplay.swing[i] = 0u32
+        let target = srv.gameplay.target_actor_idx[i]
+        for q in 0..srv.peers.len() {
+            let seen = NetworkGuid.invalid()
+            for k in 0..srv.peers[q].dino_actor_indices.len() {
+                if target >= 0i32 && srv.peers[q].dino_actor_indices[k] == target.to_u64() && k < srv.peers[q].dino_guids.len() { seen = srv.peers[q].dino_guids[k] }
+            }
+            let args: Vec<RepPropValue> = [
+                .Int8 { v: ((swing >> 8u32) & 255u32).to_i8() },
+                .Int8 { v: (swing & 255u32).to_i8() },
+                .Float { v: 1.0f32 },
+                .Name { v: .Hardcoded { index: 0u32 } },
+                .Bool { v: true },
+                .Bool { v: true },
+                .Object { v: seen },
+            ]
+            let _ = srv.send_dino_rpc(q, i, "ServerToClientsPlayAttackAnimation", args)
+        }
+    }
+}

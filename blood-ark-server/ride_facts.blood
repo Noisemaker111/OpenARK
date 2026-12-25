@@ -67,6 +67,9 @@ pub struct MountProfile {
     pub capsule_radius: f32
     pub capsule_half_height: f32
     pub primary_damage: f32
+    /// Cooked `AttackAnimations` of each ridden attack.
+    pub primary_anims: u8
+    pub secondary_anims: u8
     pub primary_range_cm: f32
     pub primary_cooldown: f32
     pub primary_stamina_cost: f32
@@ -85,6 +88,7 @@ pub fn MountProfile.unread() -> MountProfile {
         walk_speed: 0.0f32, sprint_speed: 0.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
         sprint_stamina_per_sec: 0.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
         rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
+        primary_anims: 0u8, secondary_anims: 0u8,
         primary_damage: 0.0f32, primary_range_cm: 0.0f32, primary_cooldown: 0.0f32, primary_stamina_cost: 0.0f32,
         secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 0.0f32, secondary_stamina_cost: 0.0f32,
         secondary_is_roar: false,
@@ -117,6 +121,7 @@ priv struct CookedAttack {
     priv radius: f32
     priv prevented_with_rider: bool
     priv sockets: Vec<str>
+    priv anims: u8
 }
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo AttackRange, AttackInterval, RiderAttackInterval, StaminaCost, MeleeDamageAmount, MeleeSwingRadius, MeleeSwingSockets
@@ -128,7 +133,7 @@ priv fn read_attacks(chain: Vec<ChainLink>) -> Vec<CookedAttack> {
         let .Struct { props } = items[k] else { continue }
         let a = CookedAttack {
             name: "", range: 0.0f32, interval: 0.0f32, rider_interval: 0.0f32, stamina: 0.0f32, damage: 0.0f32,
-            radius: 0.0f32, prevented_with_rider: false, sockets: Vec.new<str>(),
+            radius: 0.0f32, prevented_with_rider: false, sockets: Vec.new<str>(), anims: 0u8,
         }
         for j in 0..props.props.len() {
             let p = props.props[j]
@@ -139,6 +144,7 @@ priv fn read_attacks(chain: Vec<ChainLink>) -> Vec<CookedAttack> {
             if name == "RiderAttackInterval" { a.rider_interval = cooked_f32(p.value) ?? 0.0f32 }
             if name == "StaminaCost" { a.stamina = cooked_f32(p.value) ?? 0.0f32 }
             if name == "MeleeDamageAmount" { a.damage = (cooked_i32(p.value) ?? 0i32).to_f32() }
+            if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
             if name == "MeleeSwingRadius" { a.radius = cooked_f32(p.value) ?? 0.0f32 }
             if name == "bPreventWithRider" && p.tag is .Bool { value } { a.prevented_with_rider = value != 0u8 }
             if name == "MeleeSwingSockets" && p.value is .Array { items: names } {
@@ -229,11 +235,13 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
         let reach = if roar { attacks[i].range } else { swing_reach(rig, chain, attacks[i].sockets, swing, radius) }
         if i == 0u64 {
             prof.primary_damage = damage
+            prof.primary_anims = attacks[i].anims
             prof.primary_range_cm = reach
             prof.primary_cooldown = interval
             prof.primary_stamina_cost = stamina
         } else {
             prof.secondary_damage = damage
+            prof.secondary_anims = attacks[i].anims
             prof.secondary_range_cm = reach
             prof.secondary_cooldown = interval
             prof.secondary_stamina_cost = stamina

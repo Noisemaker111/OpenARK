@@ -80,6 +80,7 @@ pub const DINO_UPDATE_TICKS: u64 = 4u64
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
 pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_ms: u64) needs { std.sys.Net } {
     srv.last_now_ms = now_ms
+    srv.step_attack_anims()
     // Always keep SNS links alive (including peers in AwaitingJoin while loading TheIsland!).
     let sns_ka = srv.sns.tick_keepalives(now_ms)
     for ki in 0..sns_ka.len() {

@@ -122,7 +122,7 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         let roots = find_ark_content_roots("")
         let .Some(raptor) = load_dino_ai(roots, species_asset(SPECIES_RAPTOR).bp_package, load_team_rules(roots)) else { assert false; return }
         // Bite and Pounce; the roar does no damage and the fourth entry is `bSkipAI`.
-        assert raptor.attack_count == 2u8 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32
+        assert raptor.attack_count == 2u8 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32 && raptor.attacks[0].anims > 0u8 && raptor.attacks[0].slot == 0u8
         let ready = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
         // Pounce cooks `bSkipUntamed`: only a tame picks it, and not again inside its interval.
         assert choose_attack(raptor, ready, 200.0f32, false, true, 0.99f32) == .Some(0u64)

@@ -191,6 +191,8 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert srv.total_mount_attacks == 1u64
     assert stamina - srv.actors.stamina[0] > 40.0f32
     assert srv.actors.pz[pai] > srv.actors.pz[0]
+    srv.replicate_tick(gfd)
+    assert replies(cfd, mut conn, CH_IDX_FIRST_DINO, dino_guid, build_dino_character_layout(), dino_nc, mut pm, mut ccache).contains("ServerToClientsPlayAttackAnimation")
 
     // Toggling again asks the client to land; it can call that off, or report back once down.
     for (call, answer) in [("ServerRequestToggleFlight", "ClientStartLanding"), ("ServerInterruptLanding", "ClientInterruptLanding"), ("ServerRequestToggleFlight", "ClientStartLanding")] {

@@ -232,6 +232,8 @@ pub struct ActorGameplay {
     pub aggro: AggroList
     /// Seconds until each of `ai.attacks` may be used again.
     pub attack_ready: [f32; 8]
+    /// An attack animation not yet shown to clients (`attack_anims.blood`), 0 for none.
+    pub swing: u32
     /// Seconds until a wild creature next leaves dung.
     pub poop_in: f32
     /// `TamedAggressionLevel`.
@@ -346,6 +348,7 @@ pub fn make_actor_gameplay_row(
         ai: DinoAi.unread(),
         aggro: AggroList.empty(),
         attack_ready: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32],
+        swing: 0u32,
         poop_in: 0.0f32,
         stance: STANCE_NEUTRAL,
         follow_level: 0u8,

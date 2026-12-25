@@ -11,6 +11,9 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
     let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
     if !out.performed { return }
     srv.total_mount_attacks += 1u64
+    let ride = ride_of(srv.gameplay, di)
+    let second = attack_index == MOUNT_ATTACK_SECONDARY
+    srv.gameplay.swing[di] = attack_swing(if second { 1u8 } else { 0u8 }, if second { ride.secondary_anims } else { ride.primary_anims }, srv.total_mount_attacks.to_u32())
     if out.targets_hit > 0u32 { srv.total_weapon_hits += out.targets_hit.to_u64() }
     if out.harvested_node {
         srv.total_harvests += 1u64
@@ -149,6 +152,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerRequestAttack 217, ServerRequestToggleFlight 219, landing 170, 172, 215, 216
 pub fn add_riding_rpcs(mut c: ClassNetCache) {
+    add_attack_anim_rpc(mut c)
     let attack = Vec.with_capacity<RpcParamDef>(1u64)
     attack.push(RpcParamDef { name: "AttackIndex", ty: .Int32 })
     c.add_rpc(217u32, "ServerRequestAttack", 0x04220CC0u32, move attack)

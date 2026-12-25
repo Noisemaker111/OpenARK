@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 168 dispatched, 170 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 169 dispatched, 169 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -112,7 +112,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (9 RPCs)
+### 1. Dino orders and riding (8 RPCs)
 
 Whistles work on foot and from the saddle (`dino_orders.blood`): follow, stay, move, attack my
 target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock's five levels) and
@@ -128,6 +128,8 @@ capsule, jump, stamina, the rider's `RiderSocket` in the mesh reference pose, an
 stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goes on the dino whose
 `CustomTag` it names (`saddle_items.blood`, rebuilt with `bun blood-ark-server/gen-saddles.ts`). A
 mount carrying more than its weight stat does not move.
+Creature swings are now shown: every wild, tame and ridden attack sends the stock attack-animation
+call with one of the attack's cooked montages (`attack_anims.blood`); no stock client has watched one.
 Missing: order groups have not been shown on a stock client, nor read back by a stock server; the
 tribe rank pet orders, neuter, baby care and turret mode on a dino's radial menu (ride, dismount,
 mating, follow distance, targeting range, wandering, the other toggles, copy, unclaim and claim
@@ -138,7 +140,7 @@ hatchet rate), attacks past the second, ridden projectiles, swimming, partial en
 and platform saddle building. The landing spot is the ground straight below, and no stock client has
 flown one of these landings.
 
-- `APrimalDinoCharacter`: GiveDefaultWeapon, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
+- `APrimalDinoCharacter`: GiveDefaultWeapon, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
 ### 2. Inventory, items and repair (18 RPCs)
