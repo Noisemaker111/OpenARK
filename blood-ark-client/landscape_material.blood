@@ -79,7 +79,11 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
         "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" =>
             src_spec("shared/groundpebbles_01_d", "shared/groundpebbles_01_n", "shared/cliffs_01_d", "GroundPebbles01 Scale", "Ground Pebbles 01 Scale", "GroundPebbles01 Specular")
         "Jungle_Leaves_01_LayerInfo" =>
-            src("jungle/ground_leaves01_d", "jungle/ground_leaves01_n", "jungle/farjungleleaves_bc", "JungleLeaves01 Scale", "FarFoliage Scale")
+            .Some(LandLayerSource {
+                diff: "jungle/ground_leaves01_d", norm: "jungle/ground_leaves01_n", far: "jungle/farjungleleaves_bc",
+                scale_param: "JungleLeaves01 Scale", far_scale_param: "FarFoliage Scale", spec_param: "",
+                world_uv: true, normal_in_ag: false,
+            })
         "Jungle_Pebbles_01_LayerInfo" =>
             src("jungle/ground_pebbles01_d", "jungle/ground_pebbles01_n", "", "JunglePebbles01 Scale", "")
         "Shared_Cliffs_01_LayerInfo" =>

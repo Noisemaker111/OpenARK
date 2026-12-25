@@ -250,20 +250,20 @@ static void ark_env_update_frame_cbs(
         sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.036f;
         sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.036f;
         sc_buf[27] = 1.0f;
-        /* Bright sunlit TrueSky cumulus clouds (TheIsland_LessFog_Manual cloudiness=0.609) tuned to match Stock noon bank without bloom halo */
-        float c_boost = 1.72f + fminf(pp_ts_bright, 3.0f) * 0.36f;
+        /* Bright sunlit TrueSky cumulus clouds (TheIsland_LessFog_Manual cloudiness=0.609) */
+        float c_boost = 1.84f + fminf(pp_ts_bright, 3.0f) * 0.38f;
         sc_buf[28] = g_host.cloud_col[0] * c_boost * pp_ts_r;
         sc_buf[29] = g_host.cloud_col[1] * c_boost * pp_ts_g;
         sc_buf[30] = g_host.cloud_col[2] * c_boost * pp_ts_b;
         sc_buf[31] = 1.0f;
         float cov = fmaxf(0.05f, fminf(g_host.cloud_params[0], 0.95f));
         float edge = fmaxf(0.05f, fminf(g_host.cloud_params[1], 0.80f));
-        float thresh = fmaxf(0.24f, 1.0f - cov * 1.12f);
-        float inv_span = 1.0f / fmaxf((1.0f - thresh) * (0.52f + edge), 0.34f);
+        float thresh = fmaxf(0.22f, 1.0f - cov * 1.16f);
+        float inv_span = 1.0f / fmaxf((1.0f - thresh) * (0.50f + edge), 0.34f);
         float tm = u_f[39];
         sc_buf[32] = 0.999992f; sc_buf[33] = 200000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
         sc_buf[36] = thresh;    sc_buf[37] = inv_span;  sc_buf[38] = 0.012f;      sc_buf[39] = 5.50f;
-        sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.78f; sc_buf[43] = 0.36f;
+        sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.86f; sc_buf[43] = 0.36f;
         sc_buf[44] = 0.94f; sc_buf[45] = 0.96f; sc_buf[46] = 0.99f; sc_buf[47] = 0.0f;
         sc_buf[48] = 1.08f; sc_buf[49] = 1.08f; sc_buf[50] = 1.06f; sc_buf[51] = 0.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.sky_clouds_cb, 0, sc_buf, sizeof(sc_buf));

@@ -4246,10 +4246,10 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
 
         /* [ShadowQuality@2] r.Shadow.CSM.MaxCascades=3, r.ShadowQuality=3 (16-tap PCF via FShadowProjectionPS3false) */
-        const float c_rad[SHADOW_CASCADES]  = { 28.0f,  95.0f, 240.0f };
-        const float c_fwd_d[SHADOW_CASCADES] = { 14.0f,  52.0f, 125.0f };
-        const float c_bias[SHADOW_CASCADES] = { 0.0018f, 0.0028f, 0.0044f };
-        const float c_depth[SHADOW_CASCADES] = { 420.0f, 640.0f, 920.0f };
+        const float c_rad[SHADOW_CASCADES]   = { 28.0f,   95.0f,  260.0f };
+        const float c_fwd_d[SHADOW_CASCADES] = { 14.0f,   52.0f,  135.0f };
+        const float c_bias[SHADOW_CASCADES]  = { 0.0012f, 0.0018f, 0.0024f };
+        const float c_depth[SHADOW_CASCADES] = { 260.0f,  380.0f,  520.0f };
         for (uint32_t ci = 0; ci < SHADOW_CASCADES; ci++) {
             build_ortho_light_vp_c(
                 camx + c_fwd[0] * c_fwd_d[ci],
@@ -4573,7 +4573,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 }
                 if (!frustum_accepts_slot(&cascade_frust[ci], ms)) continue;
                 if (ms->slot_kind == SLOT_KIND_WORLD && ms->mat_data.flags[2] > 0.0f && g_host.shadow_masked_earlyz_pipeline && g_host.shadow_masked_export_pipeline) {
-                    if (ci < 2u) has_masked_shadow = 1;
+                    has_masked_shadow = 1;
                     continue;
                 }
                 WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
@@ -4699,7 +4699,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
 
     /* Pass 2.6: Real cooked UE 4.5 Sky Cloud Dome (T_Sky_Clouds_M + C_Sky_Cloud_Color + TheIsland_LessFog_Manual) on sky pixels */
     encode_sky_clouds_pass(enc, &fstats);
-    /* Pass 2.7: Screen-Space Reflections + Sky/Water Specular Reflections (wgpu_ssr.h) */
+    /* Pass 2.7: Screen-Space Reflections + FReflectionApplyPS001 Specular Reflections (wgpu_ssr.h) */
     fstats.main_draw_calls += ark_ssr_encode(enc);
 
     /* Pass 2.75: Viewmodel Translucency (TorchFire_FPV Smoke/Heat + Additive Fire/Licks/Embers) AFTER sky & lighting,

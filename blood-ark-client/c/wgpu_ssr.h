@@ -40,6 +40,18 @@ static struct {
     WGPUBuffer cb0;
     WGPUBuffer cb1;
 
+    WGPUShaderModule ibl_shader;
+    WGPUBindGroupLayout ibl_bgl;
+    WGPUPipelineLayout ibl_pipe_layout;
+    WGPURenderPipeline ibl_pipeline;
+    WGPUBindGroup ibl_bg;
+    WGPUBuffer ibl_cb0;
+    WGPUBuffer ibl_cb1;
+    WGPUTexture sky_cube_tex;
+    WGPUTextureView sky_cube_view;
+    float cube_key[9];
+    int cube_ready;
+
     WGPUTexture rough_tex, hzb_tex, brdf_tex;
     WGPUTextureView rough_view, hzb_view, brdf_view;
     uint32_t w, h;
@@ -47,6 +59,7 @@ static struct {
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
 static void ark_ssr_release_bg(void) {
+    if (g_ssr.ibl_bg) { g_api.wgpuBindGroupRelease(g_ssr.ibl_bg); g_ssr.ibl_bg = NULL; }
     if (g_ssr.ssr_bg) { g_api.wgpuBindGroupRelease(g_ssr.ssr_bg); g_ssr.ssr_bg = NULL; }
     if (g_ssr.prep_bg) { g_api.wgpuBindGroupRelease(g_ssr.prep_bg); g_ssr.prep_bg = NULL; }
     if (g_ssr.rough_view) { g_api.wgpuTextureViewRelease(g_ssr.rough_view); g_ssr.rough_view = NULL; }
@@ -66,6 +79,15 @@ static void ark_ssr_release(void) {
     if (g_ssr.ssr_shader) { g_api.wgpuShaderModuleRelease(g_ssr.ssr_shader); g_ssr.ssr_shader = NULL; }
     if (g_ssr.cb0) { g_api.wgpuBufferRelease(g_ssr.cb0); g_ssr.cb0 = NULL; }
     if (g_ssr.cb1) { g_api.wgpuBufferRelease(g_ssr.cb1); g_ssr.cb1 = NULL; }
+    if (g_ssr.ibl_pipeline) { g_api.wgpuRenderPipelineRelease(g_ssr.ibl_pipeline); g_ssr.ibl_pipeline = NULL; }
+    if (g_ssr.ibl_pipe_layout) { g_api.wgpuPipelineLayoutRelease(g_ssr.ibl_pipe_layout); g_ssr.ibl_pipe_layout = NULL; }
+    if (g_ssr.ibl_bgl) { g_api.wgpuBindGroupLayoutRelease(g_ssr.ibl_bgl); g_ssr.ibl_bgl = NULL; }
+    if (g_ssr.ibl_shader) { g_api.wgpuShaderModuleRelease(g_ssr.ibl_shader); g_ssr.ibl_shader = NULL; }
+    if (g_ssr.ibl_cb0) { g_api.wgpuBufferRelease(g_ssr.ibl_cb0); g_ssr.ibl_cb0 = NULL; }
+    if (g_ssr.ibl_cb1) { g_api.wgpuBufferRelease(g_ssr.ibl_cb1); g_ssr.ibl_cb1 = NULL; }
+    if (g_ssr.sky_cube_view) { g_api.wgpuTextureViewRelease(g_ssr.sky_cube_view); g_ssr.sky_cube_view = NULL; }
+    if (g_ssr.sky_cube_tex) { g_api.wgpuTextureRelease(g_ssr.sky_cube_tex); g_ssr.sky_cube_tex = NULL; }
+    g_ssr.cube_ready = 0;
     if (g_ssr.prep_pipeline) { g_api.wgpuRenderPipelineRelease(g_ssr.prep_pipeline); g_ssr.prep_pipeline = NULL; }
     if (g_ssr.prep_pipe_layout) { g_api.wgpuPipelineLayoutRelease(g_ssr.prep_pipe_layout); g_ssr.prep_pipe_layout = NULL; }
     if (g_ssr.prep_bgl) { g_api.wgpuBindGroupLayoutRelease(g_ssr.prep_bgl); g_ssr.prep_bgl = NULL; }
@@ -213,6 +235,90 @@ static void ark_ssr_init(void) {
     srpd.multisample.count = 1; srpd.multisample.mask = 0xFFFFFFFFu;
     srpd.fragment = &sfs;
     g_ssr.ssr_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &srpd);
+
+    /* 3. Real cooked UE 4.5 FReflectionApplyPS001 DXBC -> WGSL (Pass 2.75 Sky Cubemap IBL + Lagarde SpecularOcclusion) */
+    uint8_t *ra_dx = NULL; size_t ra_len = 0;
+    if (ark_dxbc_find_in_global_cache(path, "FReflectionApplyPS001", &ra_dx, &ra_len) == 0 && ra_dx) {
+        ArkDxbcBindMap rbm; memset(&rbm, 0, sizeof(rbm)); rbm.entry_name = "fs_ra_dxbc";
+        char *ra_wgsl = NULL; ArkDxbcInfo rinfo; char rerr[256] = {0};
+        int rrc = ark_dxbc_to_wgsl(ra_dx, ra_len, &rbm, &ra_wgsl, &rinfo, rerr, sizeof(rerr));
+        free(ra_dx);
+        if (rrc == 0 && ra_wgsl) {
+            size_t rlen = strlen(ra_wgsl) + strlen(ssr_vs) + 1u;
+            char *rfull = (char *)malloc(rlen);
+            if (rfull) {
+                memcpy(rfull, ra_wgsl, strlen(ra_wgsl));
+                memcpy(rfull + strlen(ra_wgsl), ssr_vs, strlen(ssr_vs) + 1u);
+                WGPUShaderSourceWGSL rwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+                rwgsl.code = sv(rfull);
+                WGPUShaderModuleDescriptor rsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+                rsmd.nextInChain = &rwgsl.chain;
+                g_ssr.ibl_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &rsmd);
+                free(rfull);
+            }
+            free(ra_wgsl);
+        }
+        if (g_ssr.ibl_shader) {
+            fprintf(stderr, "[DXBC->WGSL] loaded FReflectionApplyPS001 (%uB DXBC, %u SM5 ops)\n",
+                    (unsigned)ra_len, (unsigned)rinfo.num_instrs);
+            WGPUBindGroupLayoutEntry ie[20];
+            for (uint32_t i = 0; i < 20u; i++) {
+                WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+                ie[i] = init; ie[i].visibility = WGPUShaderStage_Fragment;
+            }
+            ie[0].binding = 0; ie[0].buffer.type = WGPUBufferBindingType_Uniform;
+            ie[1].binding = 1; ie[1].buffer.type = WGPUBufferBindingType_Uniform;
+            for (uint32_t i = 0; i < 9u; i++) {
+                ie[2u + i].binding = 16u + i;
+                ie[2u + i].sampler.type = WGPUSamplerBindingType_Filtering;
+                ie[11u + i].binding = 32u + i;
+                ie[11u + i].texture.sampleType = WGPUTextureSampleType_Float;
+                ie[11u + i].texture.viewDimension = (i == 6u || i == 7u) ? WGPUTextureViewDimension_Cube : WGPUTextureViewDimension_2D;
+            }
+            WGPUBindGroupLayoutDescriptor ibgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+            ibgld.entryCount = 20; ibgld.entries = ie;
+            g_ssr.ibl_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &ibgld);
+            WGPUPipelineLayoutDescriptor ipld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+            ipld.bindGroupLayoutCount = 1; ipld.bindGroupLayouts = &g_ssr.ibl_bgl;
+            g_ssr.ibl_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &ipld);
+            WGPUBufferDescriptor ibd0 = WGPU_BUFFER_DESCRIPTOR_INIT;
+            ibd0.size = 1u * 16u; ibd0.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+            g_ssr.ibl_cb0 = g_api.wgpuDeviceCreateBuffer(g_host.device, &ibd0);
+            WGPUBufferDescriptor ibd1 = WGPU_BUFFER_DESCRIPTOR_INIT;
+            ibd1.size = 130u * 16u; ibd1.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+            g_ssr.ibl_cb1 = g_api.wgpuDeviceCreateBuffer(g_host.device, &ibd1);
+            WGPUTextureDescriptor ctd = WGPU_TEXTURE_DESCRIPTOR_INIT;
+            ctd.size = (WGPUExtent3D){ 32u, 32u, 6u }; ctd.mipLevelCount = 6u; ctd.sampleCount = 1u;
+            ctd.dimension = WGPUTextureDimension_2D; ctd.format = WGPUTextureFormat_RGBA8Unorm;
+            ctd.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+            g_ssr.sky_cube_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &ctd);
+            if (g_ssr.sky_cube_tex) {
+                WGPUTextureViewDescriptor cvd = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+                cvd.format = WGPUTextureFormat_RGBA8Unorm; cvd.dimension = WGPUTextureViewDimension_Cube;
+                cvd.baseMipLevel = 0u; cvd.mipLevelCount = 6u; cvd.baseArrayLayer = 0u; cvd.arrayLayerCount = 6u;
+                g_ssr.sky_cube_view = g_api.wgpuTextureCreateView(g_ssr.sky_cube_tex, &cvd);
+            }
+            WGPUBlendState ibl_bl = WGPU_BLEND_STATE_INIT;
+            ibl_bl.color.operation = WGPUBlendOperation_Add;
+            ibl_bl.color.srcFactor = WGPUBlendFactor_OneMinusDstAlpha;
+            ibl_bl.color.dstFactor = WGPUBlendFactor_One;
+            ibl_bl.alpha.operation = WGPUBlendOperation_Add;
+            ibl_bl.alpha.srcFactor = WGPUBlendFactor_Zero;
+            ibl_bl.alpha.dstFactor = WGPUBlendFactor_One;
+            WGPUColorTargetState ict = WGPU_COLOR_TARGET_STATE_INIT;
+            ict.format = WGPUTextureFormat_RGBA16Float; ict.blend = &ibl_bl; ict.writeMask = WGPUColorWriteMask_All;
+            WGPUFragmentState ifs = WGPU_FRAGMENT_STATE_INIT;
+            ifs.module = g_ssr.ibl_shader; ifs.entryPoint = sv("fs_ra_dxbc"); ifs.targetCount = 1; ifs.targets = &ict;
+            WGPURenderPipelineDescriptor irpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+            irpd.layout = g_ssr.ibl_pipe_layout;
+            irpd.vertex.module = g_ssr.ibl_shader; irpd.vertex.entryPoint = sv("vs_ssr_dxbc");
+            irpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+            irpd.primitive.frontFace = WGPUFrontFace_CCW; irpd.primitive.cullMode = WGPUCullMode_None;
+            irpd.multisample.count = 1; irpd.multisample.mask = 0xFFFFFFFFu;
+            irpd.fragment = &ifs;
+            g_ssr.ibl_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &irpd);
+        }
+    }
 }
 
 /* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
@@ -262,9 +368,94 @@ static void ark_ssr_create_bind_group(void) {
     WGPUBindGroupDescriptor sbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     sbgd.layout = g_ssr.ssr_bgl; sbgd.entryCount = 18; sbgd.entries = se;
     g_ssr.ssr_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &sbgd);
+
+    if (g_ssr.ibl_bgl && g_ssr.ibl_cb0 && g_ssr.ibl_cb1 && g_ssr.sky_cube_view && g_host.default_white_view) {
+        WGPUBindGroupEntry ie[20];
+        for (uint32_t i = 0; i < 20u; i++) { WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; ie[i] = init; }
+        ie[0].binding = 0; ie[0].buffer = g_ssr.ibl_cb0; ie[0].size = 1u * 16u;
+        ie[1].binding = 1; ie[1].buffer = g_ssr.ibl_cb1; ie[1].size = 130u * 16u;
+        for (uint32_t i = 0; i < 9u; i++) { ie[2u + i].binding = 16u + i; ie[2u + i].sampler = g_host.clamp_sampler; }
+        ie[11].binding = 32; ie[11].textureView = g_host.gbuf_nrm_view;
+        ie[12].binding = 33; ie[12].textureView = g_host.gbuf_msk_view;
+        ie[13].binding = 34; ie[13].textureView = g_host.gbuf_alb_view;
+        ie[14].binding = 35; ie[14].textureView = g_ssr.rough_view;
+        ie[15].binding = 36; ie[15].textureView = g_host.ssao_view ? g_host.ssao_view : g_host.default_white_view;
+        ie[16].binding = 37; ie[16].textureView = g_ssr.brdf_view;
+        ie[17].binding = 38; ie[17].textureView = g_ssr.sky_cube_view;
+        ie[18].binding = 39; ie[18].textureView = g_ssr.sky_cube_view;
+        ie[19].binding = 40; ie[19].textureView = g_host.default_white_view;
+        WGPUBindGroupDescriptor ibgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        ibgd.layout = g_ssr.ibl_bgl; ibgd.entryCount = 20; ibgd.entries = ie;
+        g_ssr.ibl_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &ibgd);
+    }
 }
 
-/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121 */
+/* Populates the 6-face, 6-mip UE4 SkyLight reflection cubemap for FReflectionApplyPS001 t6/t7
+ * from Bruneton horizon/zenith/sun radiance (normalized to hdr_scale=3.0, applied via cb1[114]).
+ * @derived ShooterGame.exe FSkyLightSceneProxy / FReflectionApplyPS001 */
+static void ark_ssr_update_env_cube(
+    float sx, float sy, float sz,
+    float hr, float hg, float hb,
+    float zr, float zg, float zb
+) {
+    if (!g_ssr.sky_cube_tex) return;
+    float key[9] = { sx, sy, sz, hr, hg, hb, zr, zg, zb };
+    if (g_ssr.cube_ready) {
+        float diff = 0.0f;
+        for (int i = 0; i < 9; i++) diff += fabsf(key[i] - g_ssr.cube_key[i]);
+        if (diff < 0.01f) return;
+    }
+    memcpy(g_ssr.cube_key, key, sizeof(key));
+    g_ssr.cube_ready = 1;
+    float sl = sqrtf(sx * sx + sz * sz);
+    float sdx = (sl > 0.001f) ? (sx / sl) : 1.0f, sdz = (sl > 0.001f) ? (sz / sl) : 0.0f;
+    uint8_t buf[32u * 32u * 4u];
+    for (uint32_t mip = 0u; mip < 6u; mip++) {
+        uint32_t sz_m = 32u >> mip;
+        float mg = (mip < 3u) ? 1.0f : (mip < 5u ? exp2f(-2.0f * (float)(mip - 2u)) : 0.0f);
+        for (uint32_t face = 0u; face < 6u; face++) {
+            for (uint32_t y = 0u; y < sz_m; y++) {
+                float v = ((float)y + 0.5f) / (float)sz_m * 2.0f - 1.0f;
+                for (uint32_t x = 0u; x < sz_m; x++) {
+                    float u = ((float)x + 0.5f) / (float)sz_m * 2.0f - 1.0f;
+                    float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+                    if (face == 0u)      { dx =  1.0f; dy = -v;   dz = -u; }
+                    else if (face == 1u) { dx = -1.0f; dy = -v;   dz =  u; }
+                    else if (face == 2u) { dx =  u;    dy = 1.0f; dz =  v; }
+                    else if (face == 3u) { dx =  u;    dy = -1.0f;dz = -v; }
+                    else if (face == 4u) { dx =  u;    dy = -v;   dz =  1.0f; }
+                    else                 { dx = -u;    dy = -v;   dz = -1.0f; }
+                    float invl = 1.0f / sqrtf(dx * dx + dy * dy + dz * dz);
+                    dx *= invl; dy *= invl; dz *= invl;
+                    float r = 0.0f, g = 0.0f, b = 0.0f;
+                    if (dy >= 0.0f) {
+                        float hl = sqrtf(dx * dx + dz * dz);
+                        float az = (hl > 0.001f) ? fmaxf(0.0f, (dx * sdx + dz * sdz) / hl) : 0.0f;
+                        float mie = 0.5f + az * az * (1.0f - dy) * 2.0f;
+                        float se = sqrtf(dy);
+                        r = ((hr * mie) * (1.0f - se) + zr * se) * mg;
+                        g = ((hg * mie) * (1.0f - se) + zg * se) * mg;
+                        b = ((hb * mie) * (1.0f - se) + zb * se) * mg;
+                    }
+                    uint32_t off = (y * sz_m + x) * 4u;
+                    buf[off + 0u] = (uint8_t)(fmaxf(0.0f, fminf(r / 3.0f, 1.0f)) * 255.0f + 0.5f);
+                    buf[off + 1u] = (uint8_t)(fmaxf(0.0f, fminf(g / 3.0f, 1.0f)) * 255.0f + 0.5f);
+                    buf[off + 2u] = (uint8_t)(fmaxf(0.0f, fminf(b / 3.0f, 1.0f)) * 255.0f + 0.5f);
+                    buf[off + 3u] = 255u;
+                }
+            }
+            WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+            dst.texture = g_ssr.sky_cube_tex; dst.mipLevel = mip;
+            dst.origin = (WGPUOrigin3D){ 0u, 0u, face }; dst.aspect = WGPUTextureAspect_All;
+            WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+            lay.bytesPerRow = sz_m * 4u; lay.rowsPerImage = sz_m;
+            WGPUExtent3D ext = { sz_m, sz_m, 1u };
+            g_api.wgpuQueueWriteTexture(g_host.queue, &dst, buf, (size_t)(sz_m * sz_m * 4u), &lay, &ext);
+        }
+    }
+}
+
+/* @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121, FReflectionApplyPS001 */
 static void ark_ssr_update_cb(
     const float *vp, const float *inv_vp,
     float camx, float camy, float camz,
@@ -273,8 +464,26 @@ static void ark_ssr_update_cb(
     float zr, float zg, float zb,
     float sr, float sg, float sb
 ) {
-    (void)sx; (void)sy; (void)sz; (void)hr; (void)hg; (void)hb; (void)zr; (void)zg; (void)zb; (void)sr; (void)sg; (void)sb;
+    (void)sr; (void)sg; (void)sb;
     if (!g_ssr.cb0 || !g_ssr.cb1 || fabsf(inv_vp[11]) < 1e-9f) return;
+    ark_ssr_update_env_cube(sx, sy, sz, hr, hg, hb, zr, zg, zb);
+    if (g_ssr.ibl_cb0 && g_ssr.ibl_cb1) {
+        float rcb0[4] = { 0.0f, 0.0f, 1.0f, 0.0f }; /* cb0[0].z=1 (no avg-norm), cb0[0].w=0 (no DFAO bent-normal) */
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_ssr.ibl_cb0, 0, rcb0, sizeof(rcb0));
+        float rcb1[130 * 4]; memset(rcb1, 0, sizeof(rcb1));
+        float w_mid = inv_vp[11] * 0.5f + inv_vp[15];
+        if (fabsf(w_mid) > 1e-9f) {
+            float iw = 1.0f / w_mid;
+            for (int r = 0; r < 3; r++) {
+                rcb1[28 * 4 + r] = inv_vp[0 + r] * iw;
+                rcb1[29 * 4 + r] = inv_vp[4 + r] * iw;
+                rcb1[30 * 4 + r] = (inv_vp[8 + r] * 0.5f + inv_vp[12 + r]) * iw - (r == 0 ? camx : (r == 1 ? camy : camz));
+            }
+        }
+        rcb1[47 * 4 + 3] = 1.0f; /* SpecularColor scale = 1.0 */
+        rcb1[114 * 4 + 0] = 3.0f; rcb1[114 * 4 + 1] = 3.0f; rcb1[114 * 4 + 2] = 3.0f; rcb1[114 * 4 + 3] = 1.0f;
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_ssr.ibl_cb1, 0, rcb1, sizeof(rcb1));
+    }
     float cb0[19 * 4]; memset(cb0, 0, sizeof(cb0));
     cb0[16 * 4 + 0] = (float)g_host.width * 0.5f;
     cb0[16 * 4 + 1] = -(float)g_host.height * 0.5f;
@@ -353,7 +562,21 @@ static uint32_t ark_ssr_encode(WGPUCommandEncoder enc) {
     g_api.wgpuRenderPassEncoderDraw(sp, 3, 1, 0, 0);
     g_api.wgpuRenderPassEncoderEnd(sp);
     g_api.wgpuRenderPassEncoderRelease(sp);
-    return 1u;
+    uint32_t draws = 1u;
+    if (g_ssr.ibl_pipeline && g_ssr.ibl_bg) {
+        WGPURenderPassColorAttachment ica = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        ica.view = g_host.gbuf_dir_view; ica.loadOp = WGPULoadOp_Load; ica.storeOp = WGPUStoreOp_Store;
+        WGPURenderPassDescriptor irpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+        irpd.colorAttachmentCount = 1; irpd.colorAttachments = &ica;
+        WGPURenderPassEncoder ip = g_api.wgpuCommandEncoderBeginRenderPass(enc, &irpd);
+        g_api.wgpuRenderPassEncoderSetPipeline(ip, g_ssr.ibl_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(ip, 0, g_ssr.ibl_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderDraw(ip, 3, 1, 0, 0);
+        g_api.wgpuRenderPassEncoderEnd(ip);
+        g_api.wgpuRenderPassEncoderRelease(ip);
+        draws++;
+    }
+    return draws;
 }
 
 #endif /* OPENARK_WGPU_SSR_H */
