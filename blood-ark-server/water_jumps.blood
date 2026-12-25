@@ -1,0 +1,52 @@
+/// Leaving the water from the saddle: the hop a swimming mount takes onto a ledge and the manta's leap.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UClass::Link NetFields, UCharacterMovementComponent::ServerJumpOutOfWater before ServerMove 8
+priv const FIELD_SERVER_JUMP_OUT_OF_WATER: u32 = 7u32
+/// @derived ShooterGameServer.pdb UClass::Link NetFields, APrimalDinoCharacter::ServerRequestWaterSurfaceJump after ToggleFlight 219
+priv const FIELD_SERVER_SURFACE_JUMP: u32 = 220u32
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_UCharacterMovementComponent_ServerJumpOutOfWater flags 0x220C40
+pub fn add_water_exit_rpc(mut c: ClassNetCache) {
+    c.add_rpc(FIELD_SERVER_JUMP_OUT_OF_WATER, "ServerJumpOutOfWater", 0x00220C40u32, [RpcParamDef { name: "WallNormal", ty: .QuantizeVector { q: .Hundredth } }, RpcParamDef { name: "JumpFlag", ty: .Byte }].to_vec())
+}
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_APrimalDinoCharacter_ServerRequestWaterSurfaceJump flags 0x220CC0
+pub fn add_surface_jump_rpc(mut c: ClassNetCache) {
+    c.add_rpc(FIELD_SERVER_SURFACE_JUMP, "ServerRequestWaterSurfaceJump", 0x00220CC0u32, Vec.new<RpcParamDef>())
+}
+
+/// Whether mount `di` is swimming at the surface or has only just broken it.
+/// @derived ShooterGameServer.pdb ServerRequestWaterSurfaceJump_Implementation: falling within 0.3 s of the surface
+priv fn ArkServer.at_water_surface(srv: ArkServer, di: u64, half: f32) -> bool {
+    let wz = srv.actors.water_z[di]
+    let z = srv.actors.pz[di]
+    if wz < -1.0e8f32 || z > wz + half { return false }
+    let mode = srv.actors.mode[di]
+    (mode == MODE_SWIMMING || mode == MODE_FALLING) && z >= wz - 0.75f32 * half - 60.0f32
+}
+
+/// Handles a ridden mount's water jumps; false for any other call. The mount then falls under
+/// gravity, steered by the rider's moves, until it lands or drops back into the water.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerJumpOutOfWater_Implementation (OutofWaterZ), APrimalDinoCharacter::ServerRequestWaterSurfaceJump_Implementation
+pub fn ArkServer.handle_water_jump(mut srv: ArkServer, ai: u64, di: u64, name: str) -> bool {
+    let leap = name == "ServerRequestWaterSurfaceJump"
+    if !leap && name != "ServerJumpOutOfWater" { return false }
+    let prof = ride_of(srv.gameplay, di)
+    if mount_overloaded(srv.gameplay, ai, di) { return true }
+    if !leap {
+        if !prof.stays_in_water && srv.actors.mode[di] == MODE_SWIMMING {
+            srv.actors.mode[di] = MODE_FALLING
+            srv.actors.vz[di] = prof.water_exit_z
+        }
+        return true
+    }
+    let up = prof.surface_jump.z
+    if up <= 0.0f32 || srv.actors.stamina[di] < prof.surface_jump_stamina || !srv.at_water_surface(di, prof.capsule_half_height) { return true }
+    // One leap each time it breaks the surface.
+    if srv.actors.mode[di] == MODE_FALLING && srv.actors.vz[di] > 0.5f32 * up { return true }
+    srv.actors.stamina[di] = srv.actors.stamina[di] - prof.surface_jump_stamina
+    srv.actors.mode[di] = MODE_FALLING
+    srv.actors.vz[di] = up
+    true
+}

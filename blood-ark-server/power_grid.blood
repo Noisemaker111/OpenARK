@@ -155,7 +155,7 @@ fn load_device_spec(roots: ArkMapRoots, class_path: str) -> DeviceSpec needs { s
 }
 
 /// @derived UE4.5 cooked FVector class default, zero when none is cooked
-priv fn chain_vec3(chain: Vec<ChainLink>, prop: str) -> Vec3 {
+fn chain_vec3(chain: Vec<ChainLink>, prop: str) -> Vec3 {
     let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return Vec3.zero() }
     cooked_vec3(v) ?? Vec3.zero()
 }

@@ -267,7 +267,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
         srv.finish_landing(ai, di)
     } else if rpc.function_name == "ServerInterruptLanding" {
         srv.interrupt_landing(pi, di)
-    } else {
+    } else if !srv.handle_water_jump(ai, di, rpc.function_name) {
         srv.not_1to1("rpc-unported:PrimalDinoCharacter::${rpc.function_name}", "received and ignored")
     }
 }
@@ -276,6 +276,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
 pub fn add_riding_rpcs(mut c: ClassNetCache) {
     add_attack_anim_rpc(mut c)
     add_charge_rpc(mut c)
+    add_surface_jump_rpc(mut c)
     c.add_rpc(119u32, "ServerGiveDefaultWeapon", 0x00220CC0u32, Vec.new<RpcParamDef>())
     add_paint_dino_rpc(mut c)
     let attack = Vec.with_capacity<RpcParamDef>(1u64)

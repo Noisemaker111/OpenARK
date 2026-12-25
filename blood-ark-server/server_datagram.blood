@@ -316,6 +316,8 @@ fn ArkServer.process_ue_datagram(
                                         }
                                     }
                                 }
+                            } else if rpc.function_name == "ServerJumpOutOfWater" {
+                                // The survivor's own moves carry the hop out of the water.
                             } else if rpc.function_name == "ServerSplitItemStack" {
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64

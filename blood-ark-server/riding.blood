@@ -336,8 +336,9 @@ pub fn step_mounted_move(
 
     let req = if loaded { from } else { mv.client_loc }
     let half = prof.capsule_half_height
-    // A capsule in water swims, unless it is in the air on its wings.
-    let swimming = mode != MODE_FLYING && (mode == MODE_SWIMMING || col.is_swimming_at(req.x, req.y, req.z + half, half).is_some())
+    // A capsule in water swims, unless it is in the air on its wings or still leaping out of it.
+    let rising = mode == MODE_FALLING && actors.vz[dino_idx] > 0.0f32
+    let swimming = !rising && mode != MODE_FLYING && (mode == MODE_SWIMMING || col.is_swimming_at(req.x, req.y, req.z + half, half).is_some())
     if swimming { mode = MODE_SWIMMING }
 
     // 2. Compute authoritative max speed & clamp single-frame request
@@ -350,6 +351,8 @@ pub fn step_mounted_move(
         prof.swim_speed * run * speed_mult
     } else if mode == MODE_FLYING {
         (if can_sprint { prof.fly_speed * 1.25f32 } else { prof.fly_speed }) * speed_mult
+    } else if mode == MODE_FALLING {
+        std.f32.max(if can_sprint { prof.sprint_speed } else { prof.walk_speed }, prof.swim_speed + prof.surface_jump.x) * speed_mult
     } else if can_sprint {
         prof.sprint_speed * speed_mult
     } else {

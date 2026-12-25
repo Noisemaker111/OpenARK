@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 197 dispatched, 141 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 199 dispatched, 139 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 76 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -167,7 +167,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (6 RPCs)
+### 1. Dino orders and riding (5 RPCs)
 
 Whistles work on foot and from the saddle (`dino_orders.blood`): follow, stay, move, attack my
 target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock's five levels) and
@@ -197,10 +197,12 @@ yet);
 pounce root motion, attacks past the second, ridden projectiles, partial encumbrance slowdown
 and platform saddle building. A ridden creature swims in water (cooked swim speed, rocks and the
 surface stop it, water creatures stay in, getting off leaves you swimming); no stock client has
-swum one, jumping out of the water and attacks barred while swimming are missing. The landing spot is the ground straight below, and no stock client has
+swum one. A swimming mount can hop out onto a ledge, and a creature cooked for it (the manta) leaps from the
+surface for its cooked stamina (`water_jumps.blood`); the leap animation is not shown to others,
+attacks are not barred while swimming, and no stock client has jumped. The landing spot is the ground straight below, and no stock client has
 flown one of these landings.
 
-- `APrimalDinoCharacter`: RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, UpdateAttackTargets
+- `APrimalDinoCharacter`: RequestBraking, SetRiderMountedWeaponRotation, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
 
 ### 2. Inventory, items and repair (16 RPCs)
@@ -408,7 +410,7 @@ cluster transfers. Missing: mutations (counts are sent as zero), and no stock cl
 
 - `AShooterPlayerController`: DownloadTransferredPlayer, RequestDinoCharStats, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult
 
-### 7. Everything else (11 RPCs)
+### 7. Everything else (10 RPCs)
 
 Character verbs and movement extras. Dragging a knocked-out creature, a body or a logged-off sleeper
 works (`drag.blood`): cooked drag weight against the survivor's carry weight, PvE team rules with the
@@ -434,7 +436,6 @@ and no stock client.
 - `APrimalCharacter`: CaptureDermis
 - `APrimalWheeledVehicleCharacter`: Honk
 - `AShooterPlayerController`: DataSetRPC, RemovePassenger
-- `UCharacterMovementComponent`: JumpOutOfWater
 - `UWheeledVehicleMovementComponent`: UpdateState
 
 ## Regenerate

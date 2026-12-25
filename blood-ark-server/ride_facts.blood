@@ -83,6 +83,11 @@ pub struct MountProfile {
     pub secondary_cooldown: f32
     pub secondary_stamina_cost: f32
     pub secondary_is_roar: bool
+    /// Upward speed of a swimming jump onto a ledge.
+    pub water_exit_z: f32
+    /// The leap from the water's surface (forward, right, up), zero for creatures without one.
+    pub surface_jump: Vec3
+    pub surface_jump_stamina: f32
     /// Ground speed of the charge now running, or zero.
     pub charge_speed: f32
 }
@@ -96,6 +101,7 @@ pub fn MountProfile.unread() -> MountProfile {
         sprint_stamina_per_sec: 0.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
         rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
         primary_anims: 0u8, secondary_anims: 0u8,
+        water_exit_z: 0.0f32, surface_jump: Vec3.zero(), surface_jump_stamina: 0.0f32,
         primary_damage: 0.0f32, primary_range_cm: 0.0f32, primary_cooldown: 0.0f32, primary_stamina_cost: 0.0f32,
         secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 0.0f32, secondary_stamina_cost: 0.0f32,
         secondary_is_roar: false, charge_speed: 0.0f32,
@@ -223,6 +229,12 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     prof.stays_in_water = match read_cooked_subobject_property(roots, pkg, "CharMoveComp", "bPreventExitingWater") {
         .Some(p) => if p.tag is .Bool { value } { value != 0u8 } else { false }
         .None => false
+    }
+    prof.water_exit_z = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "OutofWaterZ") ?? 420.0f32
+    if chain_flag(chain, "bAllowWaterSurfaceExtraJump") {
+        prof.surface_jump = chain_vec3(chain, "WaterSurfaceExtraJumpVector")
+        if prof.surface_jump.len_sq() == 0.0f32 { prof.surface_jump = Vec3.new(0.0f32, 0.0f32, 800.0f32) }
+        prof.surface_jump_stamina = chain_f32(chain, "AllowWaterSurfaceExtraJumpStaminaCost", 0i32, 0.0f32)
     }
     prof.fly_speed = if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 }
     prof.jump_z = jump_z

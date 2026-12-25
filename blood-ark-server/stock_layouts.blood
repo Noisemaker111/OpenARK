@@ -24,7 +24,7 @@ pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x7352BA2Bu32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
 pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xB64537E5u32
 pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0xDDCE3932u32
-pub const STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT: u32 = 0x8E7E9064u32
+pub const STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT: u32 = 0x59DFBDA6u32
 
 // Key stock v361.7 handle constants
 pub const HANDLE_WS_WORLD_GRAVITY_Z: u16 = 17u16
@@ -1351,7 +1351,7 @@ pub fn build_character_movement_layout() -> RepLayout {
     l
 }
 
-/// Full stock v361.7 `FClassNetCache` for `/Script/Engine.CharacterMovementComponent` (FieldsBase=2, MaxIndex=16, Checksum=0x8E7E9064).
+/// Full stock v361.7 `FClassNetCache` for `/Script/Engine.CharacterMovementComponent` (FieldsBase=2, MaxIndex=16, Checksum=0x59DFBDA6).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_character_movement_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("CharacterMovementComponent", 2u32, 16u32)
@@ -1454,7 +1454,7 @@ pub fn build_character_movement_net_cache() -> ClassNetCache {
     p_15.push(RpcParamDef { name: "ClientBaseBoneName", ty: .Name })
     p_15.push(RpcParamDef { name: "ClientMovementMode", ty: .Byte })
     p_15.push(RpcParamDef { name: "ClientRotation", ty: .RotatorShort })
-    c.add_rpc(15u32, "ServerMoveWithRotation", 0x80A20C40u32, move p_15)
+    c.add_rpc(15u32, "ServerMoveWithRotation", 0x80A20C40u32, move p_15); add_water_exit_rpc(mut c)
     c
 }
 
