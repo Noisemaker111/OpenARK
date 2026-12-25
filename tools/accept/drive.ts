@@ -17,6 +17,7 @@ export const DRIVE_USAGE = `drive [--owner <who>] [--slot <slot>] [--json] tree 
   tree     screen, your inventory and the open remote one (item ids), hotbar, what you aim at (with its use menu), nearby dinos
   act      each step is one player action, in order, stopping at the first failure:
              inventory | access-inventory (F on the aimed target) | target | look-at:<dino or box class> | look:<yaw>:<pitch>
+             menu:<label> (pick that entry of the aimed target's radial/use menu; a miss lists the entries)
              key:<UE key>[:press|release] (F, I, E, One, SpaceBar, LeftMouseButton, ...)
              deposit:item=<name>|id=<a>:<b>,target=<class>[,qty=<n>] | withdraw:... | craft:item=<engram>
              level:<stat> | learn:<engram> (stock drops the craft of an unlearned engram; the tree lists learned ones)

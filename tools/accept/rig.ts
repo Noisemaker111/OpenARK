@@ -675,6 +675,8 @@ export interface UpOpts {
   mods?: string;
   /** Env for the game process (payload switches such as ARK_*=0 for an A/B; never a code edit). */
   env?: Record<string, string>;
+  /** The whole client on Unreal's null renderer (`-arkheadless`): nothing is drawn and the GPU is untouched; server work needs no more. */
+  headless?: boolean;
 }
 
 /** `launch` args for UpOpts. `--unattended` is always present: stock
@@ -683,7 +685,7 @@ export interface UpOpts {
  * 13+ min inside MessageBoxExt and only a client restart recovered it, Dec 18). */
 export function launchArgsOf(o: UpOpts): string[] {
   if (o.mods && !o.map) throw new Error("--mods needs --map (a local listen world)");
-  return ["--unattended", ...(o.map ? ["--map", o.map] : []), ...(o.mods ? ["--mods", o.mods] : [])];
+  return ["--unattended", ...(o.map ? ["--map", o.map] : []), ...(o.mods ? ["--mods", o.mods] : []), ...(o.headless ? ["--switches", "-arkheadless"] : [])];
 }
 
 /** `K=V` pairs from repeated `--opt K=V` flags. */
@@ -797,8 +799,10 @@ const USAGE = `usage: bun tools/accept/rig.ts <verb> [flags]
   session <rig-1|rig-2|any> --owner <who> [--only] [--ttl <s>] [--wait-timeout <s>]
                        one lease for <who> across every later rig.ts call until \`down\`/\`release\` (waits, printing the holder each minute)
   install [--owner <who>] [--ref <sha>]          build + stage OpenARK.exe, loader + payload (--ref: payload + loader from that commit)
-  up [--owner <who>] [--map <Map>] [--mods <ids>] [--opt K=V]... [--timeout <s>]
-                       start the slot's ARK (--map: a local listen world, no Steam session; waits for the world, not the menu)
+  up [--owner <who>] [--map <Map>] [--mods <ids>] [--opt K=V]... [--headless] [--timeout <s>]
+                       start the slot's ARK (--map: a local listen world, no Steam session; waits for the world, not the menu;
+                       --headless: null renderer, nothing drawn; for server work, join with
+                       \`openark game console "open 127.0.0.1:<port>"\`)
   dev [--owner <who>] [--settle <s>]             live payload swap into the running rig ARK (openark dev into the slot; stays in world)
   ab --map <Map> [--runs <n>] [--a-opt K=V]... [--b-opt K=V]... [--a-ref <sha>] [--b-ref <sha>] [--mods <ids>]
                        A then B launches on one lease: seconds to world, or the crash, per run
@@ -855,6 +859,7 @@ function parseCliOpts(rest: string[]) {
     runs: num("--runs", 1),
     a: { ref: get("--a-ref"), env: parseOpts(getAll("--a-opt")) },
     b: { ref: get("--b-ref"), env: parseOpts(getAll("--b-opt")) },
+    headless: rest.includes("--headless"),
     only: rest.includes("--only"),
     keep: rest.includes("--keep"),
     wait: rest.includes("--wait"),
@@ -975,7 +980,7 @@ async function main(argv: string[]): Promise<number> {
       const o = parseCliOpts(rest);
       const lease = await stepLease(o);
       try {
-        const pid = up(lease, o.timeoutS, [], lease.paths.desktop, true, { map: o.map, mods: o.mods, env: o.env });
+        const pid = up(lease, o.timeoutS, [], lease.paths.desktop, true, { map: o.map, mods: o.mods, env: o.env, headless: o.headless });
         // The lease follows the live ARK pid (or the caller's --holder-pid) after this CLI exits. A session lease
         // keeps its session flag too, so it stays its owner's after the game closes; the live pid also makes
         // rig code from before sessions (other checkouts) see it as held.

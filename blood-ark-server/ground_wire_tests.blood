@@ -84,6 +84,14 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
         assert srv.structures.ground.is_empty()
         srv.step_dung(400.0f32)
         assert srv.structures.ground.len() == 1u64 && srv.structures.ground[0].item.kind == dung
+        // Stock reads stat values only for a class that cooks bUseItemStats. Dung has a durability and
+        // no stats; sending them anyway made ShooterGame.exe drop the connection.
+        assert srv.item_guids.load_cooked_stats(roots.clone()) == 0u64
+        assert srv.item_guids.sends_stats(ITEM_STONE_PICK) && !srv.item_guids.sends_stats(dung)
+        let loose = ActorInventory.new(wild, NetworkGuid.invalid(), 0.0f32)
+        let _ = loose.add_item(dung, 1u32, -1i32)
+        let info = loose.to_stock_item_net_info_prop_for(0u64, srv.item_guids, "")
+        assert info is .Struct { fields } && fields[6] is .UInt32 { v: flags } && (flags & 65536u32) == 0u32
         srv.step_ground_items(61.0f32)
         assert srv.structures.ground.is_empty()
 

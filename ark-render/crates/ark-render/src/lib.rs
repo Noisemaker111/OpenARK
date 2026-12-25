@@ -400,8 +400,12 @@ pub unsafe extern "C" fn ark_payload_activate_v1(
             if opt_on(ids::VISFIX) {
                 visfix::install();
             }
-            shaderfix::install();
-            cullfix::install();
+            // Both hand real Direct3D objects to the GPU, and the `-arkheadless` null renderer has none:
+            // the shader swap crashed the client as soon as The Island's sun shadows rendered.
+            if !headless::requested() {
+                shaderfix::install();
+                cullfix::install();
+            }
             if opt_on(ids::VIS_ORACLE) {
                 vis_oracle::install();
             }

@@ -369,14 +369,17 @@ export function recordInReceipt(win64: string, fileName: string, bytes: Buffer):
     if (!existsSync(file)) continue;
     const receipt = JSON.parse(readFileSync(file, "utf8"));
     const files = receipt.files;
-    const key = files && typeof files === "object" && !Array.isArray(files)
-      ? Object.keys(files).find((k) => k.toLowerCase().endsWith(`binaries/win64/${fileName.toLowerCase()}`))
-      : undefined;
-    if (!key) continue;
-    files[key].sha256 = hash;
-    files[key].bytes = bytes.length;
-    writeAtomic(file, `${JSON.stringify(receipt, null, 2)}\n`);
-    return `receipt ${name} updated (sha ${hash.slice(0, 12)})`;
+    if (!files || typeof files !== "object" || Array.isArray(files)) continue;
+    // A superseded payload that is gone must leave the receipt too, or launch reports it missing and fails on a repair.
+    const gone = Object.keys(files).filter((k) => /ark-payload\/payload-v\d+\.(dll|manifest\.json)$/i.test(k) && !existsSync(join(root, k)));
+    for (const k of gone) delete files[k];
+    const key = Object.keys(files).find((k) => k.toLowerCase().endsWith(`binaries/win64/${fileName.toLowerCase()}`));
+    if (key) {
+      files[key].sha256 = hash;
+      files[key].bytes = bytes.length;
+    }
+    if (key || gone.length) writeAtomic(file, `${JSON.stringify(receipt, null, 2)}\n`);
+    if (key) return `receipt ${name} updated (sha ${hash.slice(0, 12)})`;
   }
   return `no receipt entry for ${fileName}`;
 }

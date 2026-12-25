@@ -449,6 +449,7 @@ enum ParsedAction {
     Tree,
     Target,
     LookAt(String),
+    Menu(String),
     Craft(CraftSpec),
     Place(PlaceSpec),
     Invalid(String),
@@ -501,6 +502,9 @@ fn parse_action(raw: &str) -> ParsedAction {
             if let Some(query) = strip_prefix_ascii_ci(trimmed, "look-at:") {
                 return ParsedAction::LookAt(query.to_string());
             }
+            if let Some(label) = strip_prefix_ascii_ci(trimmed, "menu:") {
+                return ParsedAction::Menu(label.to_string());
+            }
             if let Some(n) = name.strip_prefix("hotbar:") {
                 return n.parse::<u8>().ok().filter(|v| *v <= 9).map_or(ParsedAction::Unknown, ParsedAction::Hotbar);
             }
@@ -545,7 +549,7 @@ fn parse_action(raw: &str) -> ParsedAction {
     }
 }
 
-const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], craft:id=<id1>:<id2>|item=<name>, place:status, place:equip:id=<id1>:<id2>|item=<name>, place:confirm:id=<id1>:<id2>|item=<name>, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>], tree, target, look-at:<class>, key:<UE key>[:press|release], hotbar-assign:id=<id1>:<id2>|item=<name>,slot=<0-9>";
+const KNOWN_ACTIONS: &str = "jump, use, pickup, access-inventory, transfer:list, deposit:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], withdraw:id=<id1>:<id2>|item=<name>,target=<container>[,qty=<n>], craft:id=<id1>:<id2>|item=<name>, place:status, place:equip:id=<id1>:<id2>|item=<name>, place:confirm:id=<id1>:<id2>|item=<name>, fire, reload, hotbar:<0-9>, emote:<n>, eat, drink, suicide, inventory, wheel:<commands|ammo|tame>[:<n>], tree, target, look-at:<class>, menu:<use menu label>, key:<UE key>[:press|release], hotbar-assign:id=<id1>:<id2>|item=<name>,slot=<0-9>";
 
 fn filter_engrams(rows: &[EngramRow], learnable_only: bool) -> Vec<EngramRow> {
     rows.iter().filter(|r| !learnable_only || r.learnable).cloned().collect()
@@ -1007,6 +1011,7 @@ fn action(f: &Fns, pc: *mut c_void, name: &str) -> AgentResponse {
         ParsedAction::Tree => drive::tree(f, pc),
         ParsedAction::Target => drive::target(pc),
         ParsedAction::LookAt(query) => drive::look_at(pc, &query),
+        ParsedAction::Menu(label) => drive::menu(pc, &label),
         ParsedAction::Hotbar(n) => {
             let Some(call) = f.hotbar[n as usize] else {
                 return AgentResponse::err(format!("hotbar slot {n} handler not in this build's symbols"));

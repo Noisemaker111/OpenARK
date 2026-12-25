@@ -1,0 +1,53 @@
+/// The item classes the wire names: each catalog item's static NetGUID, and the one cooked class
+/// default that changes what `FItemNetInfo` carries for it.
+namespace blood_ark_server
+
+/// Static NetGUID registry for all stock survival item archetypes.
+pub struct SurvivalItemGuidRegistry {
+    pub guids_by_kind: Map<u16, NetworkGuid>
+    /// Cooked `UPrimalItem::bUseItemStats`: the eight stat values are on the wire exactly when the
+    /// class sets it. A stock client reads nothing more and nothing less, and drops the connection
+    /// when the two disagree.
+    pub cooked_stats: Map<u16, bool>
+}
+
+pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> SurvivalItemGuidRegistry {
+    let m = Map.new<u16, NetworkGuid>()
+    for k in 1u16..=MAX_ITEM_KIND {
+        let sp = item_spec(k)
+        if !sp.blueprint_path.is_empty() {
+            let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
+            m.insert(k, g)
+        }
+    }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>() }
+}
+
+pub fn SurvivalItemGuidRegistry.guid_for(reg: SurvivalItemGuidRegistry, kind: u16) -> NetworkGuid {
+    reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
+}
+
+/// Reads every catalog item's cooked `bUseItemStats` (unset anywhere in its chain is the native
+/// false). Returns how many classes could not be read.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) UPrimalItem::bUseItemStats
+pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegistry, roots: ArkMapRoots) -> u64 needs { std.sys.Fs } {
+    reg.cooked_stats = Map.new<u16, bool>()
+    let unread = 0u64
+    for k in 1u16..=MAX_ITEM_KIND {
+        let path = item_spec(k).blueprint_path
+        if path.is_empty() { continue }
+        let package = package_of_class_path(path)
+        if read_cooked_package(roots, package.clone()).is_none() {
+            unread += 1u64
+            continue
+        }
+        reg.cooked_stats.insert(k, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
+    }
+    unread
+}
+
+/// Whether `kind`'s `FItemNetInfo` carries stat values. Without its cooked class (no content, or
+/// reported by `cooked-item-stats`) the server's own durability list stands in.
+pub fn SurvivalItemGuidRegistry.sends_stats(reg: SurvivalItemGuidRegistry, kind: u16) -> bool {
+    reg.cooked_stats.lookup(kind) ?? item_uses_stats(kind)
+}

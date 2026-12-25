@@ -271,6 +271,28 @@ pub(super) fn target(pc: *mut c_void) -> AgentResponse {
     r
 }
 
+/// `menu:<label>`: pick one entry of the aimed target's use menu, sent the way ARK's radial sends
+/// it. An exact label wins; otherwise the one entry containing the text.
+pub(super) fn menu(pc: *mut c_void, label: &str) -> AgentResponse {
+    let Some(actor) = crate::wheel::game::aimed_use_actor(pc) else { return AgentResponse::err(aim_text(pc)) };
+    let commands: Vec<_> = crate::wheel::game::tame_commands(pc, actor).into_iter().filter(|c| !c.hidden && !c.disabled).collect();
+    let want = label.trim().to_ascii_lowercase();
+    let mut found: Vec<_> = commands.iter().filter(|c| c.label.to_ascii_lowercase() == want).collect();
+    if found.is_empty() {
+        found = commands.iter().filter(|c| c.label.to_ascii_lowercase().contains(&want)).collect();
+    }
+    let [one] = found.as_slice() else {
+        let labels: Vec<&str> = commands.iter().map(|c| c.label.as_str()).collect();
+        return AgentResponse::err(format!("menu: {} entries match {label:?}; offered: [{}]", found.len(), labels.join(" | ")));
+    };
+    if !crate::wheel::game::run_command(pc, actor, one) {
+        return AgentResponse::err("menu: ServerMultiUse is not in this build's symbols");
+    }
+    let mut r = AgentResponse::ok();
+    r.text = Some(format!("picked {:?} (use index {})", one.label, one.use_index));
+    r
+}
+
 /// The one-line reason shown when the access-inventory key finds nothing to open.
 pub(super) fn aim_text(pc: *mut c_void) -> String {
     match aim(pc) {
