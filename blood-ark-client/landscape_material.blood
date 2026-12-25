@@ -13,9 +13,9 @@ namespace blood_ark_client
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
 pub const LAND_LAYER_SLOTS: u64 = 8u64
 
-/// Floats in the landscape uniform block: 3 header vectors plus one vector per layer slot.
+/// Floats in the landscape uniform block: 3 header vectors + 8 layer vectors + 4 packed roughness min/max vectors.
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
-pub const LAND_UNIFORM_FLOATS: u64 = 12u64 + 8u64 * 4u64
+pub const LAND_UNIFORM_FLOATS: u64 = 12u64 + 8u64 * 4u64 + 4u64 * 4u64
 
 /// Cooked textures and parameter names for one landscape layer. Paths are under
 /// `PrimalEarth/Environment/Landscape/`; an empty `far` means the layer has no far texture.
@@ -113,6 +113,27 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
                 world_uv: true, normal_in_ag: false, height_blend: true,
             })
         _ => .None
+    }
+}
+
+/// Cooked `MM_NewIsland` / `MI_NewIsland` per-layer `(Roughness Min, Roughness Max)` parameter
+/// names read directly from `Maps/TheIslandSubMaps/LandscapeSublevel.umap` exports `[4256..4339]`.
+/// @derived PrimalEarth/Environment/Landscape/MI_NewIsland (landscapesublevel.umap)
+pub fn land_layer_roughness_params(layer: str) -> (str, str) {
+    match layer {
+        "Shared_Cliffs_01_LayerInfo" | "Shared_Cliffs_02_LayerInfo" =>
+            ("SharedCliffs01 Roughness Min", "SharedCliffs01 Roughness Max")
+        "Jungle_Leaves_01_LayerInfo" =>
+            ("Jungle Leaves Roughness Min", "Jungle Leaves Roughness Max")
+        "Ground_Pebbles_01_LayerInfo" | "Shared_Ground_Pebbles_01_LayerInfo" =>
+            ("GroundPebbles01 Roughness - Min", "GroundPebbles01 Roughness - Max")
+        "Beach_Sands_Dirt_01_LayerInfo" =>
+            ("BeachSandsDirt01 Roughness - Min", "BeachSandsDirt01 Roughness - Max")
+        "Beach_Sands_Dirt_02_LayerInfo" =>
+            ("BeachSandsDirt02 Roughness - Min", "BeachSandsDirt02 Roughness - Max")
+        "Beach_Sands_Pebbles_01_LayerInfo" =>
+            ("BeachSandsPebble01 Roughness - Min", "BeachSandsPebble01 Roughness - Max")
+        _ => ("", "")
     }
 }
 
@@ -425,9 +446,13 @@ pub fn land_uniform(
     push_uniform(mut out, near_m, range_m, water_line_h_m, dry_rough)
     // p2: wet_rough, wet_power, wet_spec, diffuse_mult (all from MI_NewIsland)
     push_uniform(mut out, wet_rough, wet_power, wet_spec, ov.diffuse_mult)
+    let r_mins = Vec.with_capacity<f32>(LAND_LAYER_SLOTS)
+    let r_maxs = Vec.with_capacity<f32>(LAND_LAYER_SLOTS)
     for k in 0..LAND_LAYER_SLOTS {
         if k >= bound.len() {
             push_uniform(mut out, 1.0f32, 0.0f32, spec, 0.0f32)
+            r_mins.push(dry_rough)
+            r_maxs.push(dry_rough)
             continue
         }
         let .Some(s) = land_layer_source(bound[k]) else { fail uerr("no texture row for ${bound[k]}") }
@@ -445,6 +470,26 @@ pub fn land_uniform(
             + (if s.world_uv { 4.0f32 } else { 0.0f32 })
             + (if s.height_blend { 8.0f32 } else { 0.0f32 })
         push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
+        if bound[k] == "Beach_Sands_Wet_LayerInfo" {
+            r_mins.push(wet_rough)
+            r_maxs.push(wet_rough)
+        } else {
+            let (pmin, pmax) = land_layer_roughness_params(bound[k])
+            if !pmin.is_empty() && !pmax.is_empty() {
+                let rlo = opt_param(pkg, ov, maps, pmin, dry_rough)
+                let rhi = opt_param(pkg, ov, maps, pmax, dry_rough)
+                r_mins.push(std.f32.max(0.05f32, std.f32.min(rlo, 1.0f32)))
+                r_maxs.push(std.f32.max(0.05f32, std.f32.min(rhi, 1.0f32)))
+            } else {
+                r_mins.push(dry_rough)
+                r_maxs.push(dry_rough)
+            }
+        }
+    }
+    for p in 0u64..4u64 {
+        let i0 = p * 2u64
+        let i1 = i0 + 1u64
+        push_uniform(mut out, r_mins[i0], r_maxs[i0], r_mins[i1], r_maxs[i1])
     }
     std.bytes.Bytes.into_vec(move out)
 }

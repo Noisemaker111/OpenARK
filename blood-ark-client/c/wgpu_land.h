@@ -8,7 +8,7 @@
 #define LAND_LAYERS 8u
 #define LAND_TEXTURES (2u + 3u * LAND_LAYERS)
 #define LAND_ENTRIES (LAND_TEXTURES + 3u)
-#define LAND_UNIFORM_BYTES ((12u + 4u * LAND_LAYERS) * 4u)
+#define LAND_UNIFORM_BYTES ((12u + 6u * LAND_LAYERS) * 4u)
 
 /* @derived maps/theislandsubmaps/landscapesublevel.umap */
 /* Texture slots: [0..1] weights, then diffuse, normal and far blocks of LAND_LAYERS each. */

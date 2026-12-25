@@ -180,8 +180,9 @@ pub fn should_keep_foliage_instance(
     {
         return inst_y_m >= sea_y_m - 0.50f32
     }
-    // Keep genuine shoreline palms while filtering genuinely submerged trees
-    terrain_y_m >= sea_y_m - 0.12f32 && inst_y_m >= sea_y_m - 0.12f32
+    // Keep genuine shoreline palms & cove-bank trees whose cooked placement is above sea level even
+    // when a coarse terrain heightfield sample dips slightly below sea_y_m on a sloped bank.
+    inst_y_m >= sea_y_m - 0.15f32 && terrain_y_m >= sea_y_m - 0.45f32
 }
 
 /// Hardware-instanced world props + solid colliders streamed from one SeekFree `.umap` sublevel.

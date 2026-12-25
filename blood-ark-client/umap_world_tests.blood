@@ -274,4 +274,15 @@ test "MI_NewIsland LB_HeightBlend flags, opaque BC3 mip format code, and fallen 
     assert should_keep_foliage_instance("LandedPalm_SM", sea_y - 0.42f32, sea_y - 0.38f32, sea_y)
     assert !should_keep_foliage_instance("TrunkLanded_01_SM", sea_y - 0.85f32, sea_y - 0.80f32, sea_y)
     assert !should_keep_foliage_instance("SM_PalmTree_02", sea_y - 0.35f32, sea_y - 0.30f32, sea_y)
+    // Shoreline palms placed cleanly above sea level on a sloped cove bank survive minor coarse-grid dips
+    assert should_keep_foliage_instance("BigPalm_SM", sea_y + 0.05f32, sea_y - 0.25f32, sea_y)
+
+    // Cooked MI_NewIsland per-layer roughness parameter bindings & 240-byte LandUniform size
+    assert LAND_UNIFORM_FLOATS == 60u64
+    let (jmin, jmax) = land_layer_roughness_params("Jungle_Leaves_01_LayerInfo")
+    assert jmin == "Jungle Leaves Roughness Min" && jmax == "Jungle Leaves Roughness Max"
+    let (cmin, cmax) = land_layer_roughness_params("Shared_Cliffs_01_LayerInfo")
+    assert cmin == "SharedCliffs01 Roughness Min" && cmax == "SharedCliffs01 Roughness Max"
+    let (pmin, pmax) = land_layer_roughness_params("Ground_Pebbles_01_LayerInfo")
+    assert pmin == "GroundPebbles01 Roughness - Min" && pmax == "GroundPebbles01 Roughness - Max"
 }
