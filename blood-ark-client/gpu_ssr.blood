@@ -301,17 +301,17 @@ priv fn ssr_build_cube(mut st: GpuSsrState, key: [f32]) needs { WgpuFfi } {
 /// Updates SSR + ReflectionApply CBs and reflection cubemap for the current frame in pure Blood.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessScreenSpaceReflectionsPS121, FReflectionApplyPS001
 pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp: [f32]) needs { WgpuFfi } {
-    if st.cb0 == 0u64 || st.cb1 == 0u64 || uniforms.len() < 160u64 || vp.len() < 16u64 || inv_vp.len() < 16u64 { return }
+    if st.cb0 == 0u64 || st.cb1 == 0u64 || uniforms.len() < 192u64 || vp.len() < 16u64 || inv_vp.len() < 16u64 { return }
     let i11 = inv_vp[11u64]
     if (if i11 < 0.0f32 { -i11 } else { i11 }) < 0.000000001f32 { return }
-    let camx = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 64u64))
-    let camy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 68u64))
-    let camz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 72u64))
+    let camx = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 128u64))
+    let camy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 132u64))
+    let camz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 136u64))
     let key = Vec.filled(9u64, 0.0f32)
     for c in 0u64..3u64 {
-        key[c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (20u64 + c) * 4u64))
-        key[3u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (24u64 + c) * 4u64)) * 2.60f32
-        key[6u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (28u64 + c) * 4u64)) * 2.00f32
+        key[c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (36u64 + c) * 4u64))
+        key[3u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (40u64 + c) * 4u64)) * 2.60f32
+        key[6u64 + c] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (44u64 + c) * 4u64)) * 2.00f32
     }
     ssr_build_cube(mut st, key.view_of())
 

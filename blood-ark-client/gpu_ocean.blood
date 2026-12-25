@@ -351,9 +351,9 @@ pub fn gpu_water_init() -> GpuWaterState needs { std.sys.Env, std.sys.Fs, WgpuFf
 /// @derived PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset
 pub fn gpu_water_update_cb(st: GpuWaterState, uniforms: [u8]) needs { WgpuFfi } {
     if st.vs_cb0 == 0u64 || st.ps_cb1 == 0u64 || uniforms.len() < 160u64 { return }
-    let camx = wat_f32_le(uniforms, 64u64)
-    let camy = wat_f32_le(uniforms, 68u64)
-    let camz = wat_f32_le(uniforms, 72u64)
+    let camx = wat_f32_le(uniforms, 128u64)
+    let camy = wat_f32_le(uniforms, 132u64)
+    let camz = wat_f32_le(uniforms, 136u64)
     let real_time = wat_f32_le(uniforms, 156u64)
 
     let vcb0 = Vec.filled(204u64, 0.0f32)

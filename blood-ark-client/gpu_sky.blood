@@ -360,22 +360,22 @@ pub fn gpu_sky_set_clouds_meta(
 /// @derived Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset
 pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     if !st.clouds_ready || st.vs_cb0 == 0u64 || st.ps_cb0 == 0u64 || st.ps_cb1 == 0u64 || st.ps_cb2 == 0u64 { return }
-    if uniforms.len() < 160u64 || st.pp_cfg.len() < 48u64 { return }
+    if uniforms.len() < 272u64 || st.pp_cfg.len() < 48u64 { return }
     let pp_ae_max = st.pp_cfg[9u64]
     let pp_dir_mult = st.pp_cfg[10u64]
     let pp_ts_bright = st.pp_cfg[12u64]
 
-    let camx = sky_f32_le(uniforms, 64u64)
-    let camy = sky_f32_le(uniforms, 68u64)
-    let camz = sky_f32_le(uniforms, 72u64)
-    let sx = sky_f32_le(uniforms, 80u64)
-    let sy = sky_f32_le(uniforms, 84u64)
-    let sz = sky_f32_le(uniforms, 88u64)
+    let camx = sky_f32_le(uniforms, 128u64)
+    let camy = sky_f32_le(uniforms, 132u64)
+    let camz = sky_f32_le(uniforms, 136u64)
+    let sx = sky_f32_le(uniforms, 144u64)
+    let sy = sky_f32_le(uniforms, 148u64)
+    let sz = sky_f32_le(uniforms, 152u64)
     let real_time = sky_f32_le(uniforms, 156u64)
 
     let sun_max = 0.001f32
     for c in 0u64..3u64 {
-        let v = sky_f32_le(uniforms, (36u64 + c) * 4u64)
+        let v = sky_f32_le(uniforms, (64u64 + c) * 4u64)
         if v > sun_max { sun_max = v }
     }
     let hdr_ae = if pp_ae_max > 0.5f32 { pp_ae_max } else { 1.0f32 }
@@ -411,7 +411,7 @@ pub fn gpu_dome_update_cb(st: GpuSkyState, uniforms: [u8]) needs { WgpuFfi } {
     pcb2[12u64] = -sx; pcb2[13u64] = -sz; pcb2[14u64] = -sy
     for c in 0u64..3u64 {
         let ts_c = st.pp_cfg[13u64 + c]
-        let sn_c = sky_f32_le(uniforms, (36u64 + c) * 4u64) / sun_max
+        let sn_c = sky_f32_le(uniforms, (64u64 + c) * 4u64) / sun_max
         pcb2[16u64 + c] = sn_c * sun_scale * ts_c * 0.12f32
         pcb2[20u64 + c] = st.cloud_col[c] * c_boost * ts_c
     }
