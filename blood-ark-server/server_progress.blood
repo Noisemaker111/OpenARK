@@ -77,10 +77,21 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "MatchState", .Name { v: .Dynamic { text: "InProgress", number: 0i32 } })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerActors", .Int32 { v: joined_now.to_i32() })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
+    let npc_total = 0i32
+    let npc_active = 0i32
+    let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for ai in 0..n_actors {
+        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        npc_total += 1i32
+        if srv.peers[pi].player_actor_idx is .Some(vi) && srv.dino_relevant(vi, ai) { npc_active += 1i32 }
+    }
+    if npc_total > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumNPC", .Int32 { v: npc_total }) }
+    if npc_active > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumActiveNPC", .Int32 { v: npc_active }) }
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .Float { v: 30.0f32 })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: srv.day_number })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayTime", .Float { v: srv.day_time_secs })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NetworkTime", .Double { v: srv.world_time_secs() })
+    if srv.utc_secs > 0u32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "TimeUTC", .UInt32 { v: srv.utc_secs }) }
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bIsDediServer", .Bool { v: true })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerPVE", .Bool { v: srv.a2s_state.is_pve })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bAllowThirdPersonPlayer", .Bool { v: true })

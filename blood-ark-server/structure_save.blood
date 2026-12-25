@@ -173,6 +173,7 @@ pub fn hydrate_structures_from_save(
     let structs_loaded = 0u64
     let items_loaded = 0u64
     let floor_refs = Vec.new<Option<u64>>()
+    let linked_refs = Vec.new<Vec<i32>>()
     // Thousands of dinos share a few hundred class names; each is matched once.
     let kinds = Map.new<str, u16>()
 
@@ -302,18 +303,32 @@ pub fn hydrate_structures_from_save(
             },
         })
         floor_refs.push(ws_read_obj_index(save, obj, "PlacedOnFloorStructure"))
+        linked_refs.push(ws_read_obj_array_indices(save, obj, "LinkedStructures"))
         structs_loaded += 1u64
     }
     let save_to_guid = Map.new<i64, NetworkGuid>()
+    let save_to_sid = Map.new<i64, u32>()
     for i in 0..sw.structures.len() {
         if sw.structures[i].save_object_index >= 0i64 {
             save_to_guid.insert(sw.structures[i].save_object_index, sw.structures[i].actor_guid)
+            save_to_sid.insert(sw.structures[i].save_object_index, sw.structures[i].structure_id)
         }
     }
     for i in 0..floor_refs.len() {
         if floor_refs[i] is .Some(target_oi) {
             if save_to_guid.lookup(target_oi.to_i64()) is .Some(fg) {
                 sw.structures[i].placed_on_floor_guid = fg
+            }
+        }
+        if !linked_refs[i].is_empty() {
+            let ids = Vec.with_capacity<u32>(linked_refs[i].len())
+            for li in 0..linked_refs[i].len() {
+                if save_to_sid.lookup(linked_refs[i][li].to_i64()) is .Some(lsid) {
+                    ids.push(lsid)
+                }
+            }
+            if !ids.is_empty() {
+                sw.linked_ids.insert(sw.structures[i].structure_id, move ids)
             }
         }
     }

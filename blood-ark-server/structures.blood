@@ -584,6 +584,7 @@ pub struct StructureWorld {
     pub cooked_health: Vec<f32>
     /// Cooked snap points per structure kind; empty without content.
     pub snaps: Vec<Option<SnapFacts>>
+    pub linked_ids: Map<u32, Vec<u32>>
     /// Cooked `NetworkAndStasisRangeMultiplier` per structure kind.
     pub net_ranges: Vec<f32>
     /// Radius of the `StasisComponent` sphere per structure kind.
@@ -607,6 +608,7 @@ pub fn StructureWorld.new() -> StructureWorld {
         repairs: Vec.new<StructureRepair>(),
         cooked_health: Vec.new<f32>(),
         snaps: Vec.new<Option<SnapFacts>>(),
+        linked_ids: Map.new<u32, Vec<u32>>(),
         net_ranges: Vec.new<f32>(),
         stasis_radii: Vec.new<f32>(),
         loaded: Vec.new<LoadedStructure>(),

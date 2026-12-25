@@ -44,7 +44,14 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
             build_stock_structure_values(layout, st, capacity)
         }
-        if !compat { set_paint_values(layout, mut svals, st.dyes) }
+        if !compat {
+            set_paint_values(layout, mut svals, st.dyes)
+            if srv.structures.linked_ids.get_view(st.structure_id) is .Some(lids) && !lids.is_empty() {
+                let arr = Vec.with_capacity<RepPropValue>(lids.len())
+                for li in 0..lids.len() { arr.push(.UInt32 { v: lids[li] }) }
+                let _ = layout.set_by_name(mut svals, "LinkedStructuresID", .Array { items: move arr })
+            }
+        }
         if !compat && water_role(st.kind) == .Some(ROLE_CROP) { srv.set_crop_values(layout, mut svals, si) }
         if !compat && is_manned_turret(st.kind) { srv.add_seat_values(mut layout, mut svals, st.structure_id) }
         let archetype = srv.struct_guids.archetype_for(st.kind)
@@ -205,6 +212,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 continue
             }
             let dvals = srv.build_dino_props(ai)
+            srv.set_dino_identity_props(ai, srv.peers[pi].dino_guids[di], mut dvals)
             srv.set_dino_movement_base(ai, mut dvals)
             let flags = if srv.own_mount(pi, ai, mut dvals) { ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false } } else { sim_flags }
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])

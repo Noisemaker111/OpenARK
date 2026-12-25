@@ -153,6 +153,7 @@ pub struct ArkServer {
     pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
+    pub utc_secs: u32
     pub day_clock: DayClock
     pub shutdown_requested: bool
     pub dynamic_config_path: str
@@ -419,6 +420,7 @@ pub fn ArkServer.new(
         explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
+        utc_secs: 0u32,
         day_clock: DayClock.native(),
         shutdown_requested: false,
         dynamic_config_path: "",
@@ -1090,6 +1092,7 @@ pub fn ArkServer.poll_udp_ms(
     game_fd: std.os.Fd,
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    srv.utc_secs = (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u32()
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)
     srv.last_now_ms = now_ms
