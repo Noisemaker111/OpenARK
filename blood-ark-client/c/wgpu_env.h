@@ -166,9 +166,9 @@ static void ark_env_update_frame_cbs(
     sky_cb1[46 * 4 + 3] = 1.0f;
     sky_cb1[114 * 4 + 0] = 1.0f; sky_cb1[114 * 4 + 1] = 1.0f; sky_cb1[114 * 4 + 2] = 1.0f; sky_cb1[114 * 4 + 3] = 1.0f;
     float sky_gain = 0.65f + 0.30f * fminf(amb_sc, 1.2f);
-    float base_r = (hr * 0.22f + zr * 0.78f) * sky_gain;
-    float base_g = (hg * 0.22f + zg * 0.78f) * sky_gain;
-    float base_b = (hb * 0.22f + zb * 0.78f) * sky_gain;
+    float base_r = (hr * 0.42f + zr * 0.58f) * sky_gain;
+    float base_g = (hg * 0.42f + zg * 0.58f) * sky_gain;
+    float base_b = (hb * 0.42f + zb * 0.58f) * sky_gain;
     sky_cb1[115 * 4 + 0] = sun_nr * 0.14f * sx;
     sky_cb1[115 * 4 + 1] = sun_nr * 0.14f * sy + (zr - hr) * 0.22f;
     sky_cb1[115 * 4 + 2] = sun_nr * 0.14f * sz;
@@ -195,9 +195,9 @@ static void ark_env_update_frame_cbs(
         float atmo_start_cm   = (g_host.pp_cfg_set && g_host.pp_cfg[19] >= 0.0f) ? g_host.pp_cfg[19] : 2900.0f;
         float atmo_fog_mult   = (g_host.pp_cfg_set && g_host.pp_cfg[20] > 0.05f) ? g_host.pp_cfg[20] : 2.0f;
         int clear_truesky     = (pp_atmo_vis < 0.5f && pp_ts_haze < 0.05f) ? 1 : 0;
-        float eff_dist_scale  = clear_truesky ? 1.65f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
-        float eff_fog_mult    = clear_truesky ? 0.78f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
-        float eff_start_km    = clear_truesky ? 0.062f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
+        float eff_dist_scale  = clear_truesky ? 1.0f : fmaxf(1.0f, fminf(atmo_dist_scale * 0.20f, 3.2f));
+        float eff_fog_mult    = clear_truesky ? 0.30f : (fog_dens > 0.01f ? fminf(atmo_fog_mult * 0.36f, 0.96f) : 0.54f);
+        float eff_start_km    = clear_truesky ? 0.22f : (eff_dist_scale * 1.0e-5f * atmo_start_cm);
         float af_cb0[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         float af_cb1[110 * 4]; memset(af_cb1, 0, sizeof(af_cb1));
         memcpy(&af_cb1[0], inv_vp, 64u);
@@ -224,11 +224,11 @@ static void ark_env_update_frame_cbs(
         af_cb1[107 * 4 + 1] = 0.0f;
         af_cb1[107 * 4 + 2] = 1.0f;
         uint32_t alt_n = 32u; memcpy(&af_cb1[108 * 4 + 0], &alt_n, 4u);
-        /* Bruneton sky radiance matching Stock noon sky brightness (both Beach zenith & sun-facing Ocean R0C2) */
-        float sky_rad = 25.0f + fminf(pp_ts_bright, 3.0f) * 7.0f;
-        af_cb1[109 * 4 + 0] = sun_nr * sky_rad * 0.86f * pp_ts_r;
-        af_cb1[109 * 4 + 1] = sun_ng * sky_rad * 1.05f * pp_ts_g;
-        af_cb1[109 * 4 + 2] = sun_nb * sky_rad * 1.35f * pp_ts_b;
+        /* Physical UE 4.5 Bruneton SunColor (Rayleigh LUT already provides sky blue without artificial RGB bias) */
+        float sky_rad = 26.0f + fminf(pp_ts_bright, 3.0f) * 7.5f;
+        af_cb1[109 * 4 + 0] = sun_nr * sky_rad * pp_ts_r;
+        af_cb1[109 * 4 + 1] = sun_ng * sky_rad * pp_ts_g;
+        af_cb1[109 * 4 + 2] = sun_nb * sky_rad * pp_ts_b;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb0, 0, af_cb0, sizeof(af_cb0));
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.atmo_fog_cb1, 0, af_cb1, sizeof(af_cb1));
     }
@@ -236,8 +236,8 @@ static void ark_env_update_frame_cbs(
     /* Pass 2.7 SSR + FReflectionApplyPS001 + FExponentialHeightFogPS<1> CBs (VP at u_f[0..15]) */
     ark_ssr_update_cb(
         u_f, inv_vp, camx, camy, camz, sx, sy, sz,
-        hr * 2.55f, hg * 2.75f, hb * 2.95f,
-        zr * 1.80f, zg * 2.15f, zb * 2.55f,
+        hr * 2.70f, hg * 2.70f, hb * 2.70f,
+        zr * 2.10f, zg * 2.10f, zb * 2.10f,
         sun_nr * pp_ts_r, sun_ng * pp_ts_g, sun_nb * pp_ts_b
     );
     {
@@ -262,9 +262,9 @@ static void ark_env_update_frame_cbs(
         memcpy(&sc_buf[0], inv_vp, 64u);
         sc_buf[16] = camx; sc_buf[17] = camy; sc_buf[18] = camz; sc_buf[19] = 1.0f;
         sc_buf[20] = sx;   sc_buf[21] = sy;   sc_buf[22] = sz;   sc_buf[23] = 0.0f;
-        sc_buf[24] = dl_cb1[1 * 4 + 0] * 0.036f;
-        sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.036f;
-        sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.036f;
+        sc_buf[24] = dl_cb1[1 * 4 + 0] * 0.085f;
+        sc_buf[25] = dl_cb1[1 * 4 + 1] * 0.085f;
+        sc_buf[26] = dl_cb1[1 * 4 + 2] * 0.085f;
         sc_buf[27] = 1.0f;
         /* Bright sunlit TrueSky cumulus clouds (TheIsland_LessFog_Manual cloudiness=0.609) */
         float c_boost = 2.35f + fminf(pp_ts_bright, 3.0f) * 0.48f;
@@ -278,7 +278,7 @@ static void ark_env_update_frame_cbs(
         float inv_span = 1.0f / fmaxf((1.0f - thresh) * (0.50f + edge), 0.34f);
         float tm = u_f[39];
         sc_buf[32] = 0.999992f; sc_buf[33] = 200000.0f; sc_buf[34] = 0.15915494f; sc_buf[35] = 0.63661977f;
-        sc_buf[36] = thresh;    sc_buf[37] = inv_span;  sc_buf[38] = 0.012f;      sc_buf[39] = 5.50f;
+        sc_buf[36] = thresh;    sc_buf[37] = inv_span;  sc_buf[38] = 0.004f;      sc_buf[39] = 14.0f;
         sc_buf[40] = tm * 0.0012f; sc_buf[41] = -tm * 0.0008f + 0.37f; sc_buf[42] = 0.94f; sc_buf[43] = 0.36f;
         sc_buf[44] = 0.94f; sc_buf[45] = 0.96f; sc_buf[46] = 0.99f; sc_buf[47] = 0.0f;
         sc_buf[48] = 1.08f; sc_buf[49] = 1.08f; sc_buf[50] = 1.06f; sc_buf[51] = 0.0f;

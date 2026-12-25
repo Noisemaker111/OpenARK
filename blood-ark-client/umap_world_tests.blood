@@ -285,4 +285,7 @@ test "MI_NewIsland LB_HeightBlend flags, opaque BC3 mip format code, and fallen 
     assert cmin == "SharedCliffs01 Roughness Min" && cmax == "SharedCliffs01 Roughness Max"
     let (pmin, pmax) = land_layer_roughness_params("Ground_Pebbles_01_LayerInfo")
     assert pmin == "GroundPebbles01 Roughness - Min" && pmax == "GroundPebbles01 Roughness - Max"
+    // MM_NewIsland [3698]: Beach_Sands_Wet uses BeachSands02_D_NEW; Beach_Sands_Dirt_01 uses SandsDirt_MNR + Specular
+    let .Some(bsd1) = land_layer_source("Beach_Sands_Dirt_01_LayerInfo") else { assert false; return }
+    assert bsw.diff == "beach/beachsands02_d_new" && bsd1.normal_in_ag && bsd1.spec_param == "BeachSandsDirt01 Specular"
 }

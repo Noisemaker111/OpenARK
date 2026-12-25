@@ -57,10 +57,10 @@ priv fn src_spec(diff: str, norm: str, far: str, scale_param: str, far_scale_par
 }
 
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
-priv fn packed(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str) -> Option<LandLayerSource> {
+priv fn packed(diff: str, norm: str, far: str, scale_param: str, far_scale_param: str, spec_param: str) -> Option<LandLayerSource> {
     .Some(LandLayerSource {
         diff: diff.clone(), norm: norm.clone(), far: far.clone(),
-        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: "", world_uv: false, normal_in_ag: true, height_blend: true,
+        scale_param: scale_param.clone(), far_scale_param: far_scale_param.clone(), spec_param: spec_param.clone(), world_uv: false, normal_in_ag: true, height_blend: true,
     })
 }
 
@@ -75,15 +75,15 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
         "Beach_Sands_01_LayerInfo" =>
             src("beach/beach_sands_01_d_new", "beach/beach_sands_01_n", far_sand, "BeachSands01 Scale", "FarSand Scale")
         "Beach_Sands_Wet_LayerInfo" =>
-            src_weight("beach/beach_sands_01_d_new", "beach/beach_sands_01_n", far_sand, "BeachSands01 Scale", "FarSand Scale")
+            src_weight("beach/beachsands02_d_new", "beach/beachsands02_n", far_sand, "BeachSands02 Scale", "FarSand Scale")
         "Beach_Sands_02_LayerInfo" =>
             src_weight("beach/beachsands02_d_new", "beach/beachsands02_n", far_sand, "BeachSands02 Scale", "FarSand Scale")
         "Beach_Sands_Dirt_01_LayerInfo" =>
-            src("beach/sandsdirt/sandsdirt_d_new", "beach/sandsdirt/sandsdirt_n", far_dirt, "BeachSandsDirt01 Scale", "FarSand Scale")
+            packed("beach/sandsdirt/sandsdirt_d_new", "beach/sandsdirt/sandsdirt_mnr", far_dirt, "BeachSandsDirt01 Scale", "FarSand Scale", "BeachSandsDirt01 Specular")
         "Beach_Sands_Dirt_02_LayerInfo" =>
-            packed("beach/sandsdirtv02/sandstwigs_d_new", "beach/sandsdirtv02/sandstwigs_mnr", far_dirt, "BeachSandsDirt02 Scale", "FarSand Scale")
+            packed("beach/sandsdirtv02/sandstwigs_d_new", "beach/sandsdirtv02/sandstwigs_mnr", far_dirt, "BeachSandsDirt02 Scale", "FarSand Scale", "BeachSandsDirt02 Specular")
         "Beach_Sands_Pebbles_01_LayerInfo" =>
-            packed("beach/sandspebles/sandspebles_d_new", "beach/sandspebles/sandspebbles_mnr", far_sand, "BeachSandsPebble01 Scale", "FarSand Scale")
+            packed("beach/sandspebles/sandspebles_d_new", "beach/sandspebles/sandspebbles_mnr", far_sand, "BeachSandsPebble01 Scale", "FarSand Scale", "BeachSandsPebble01 Specular")
         "Shared_Grass_01_LayerInfo" =>
             src("shared/grass01_d", "shared/grass01_n", "shared/fargrass_d", "SharedGrass01 Scale", "FarGrass Scale")
         "Shared_WetDirt_01_LayerInfo" =>
@@ -441,6 +441,8 @@ pub fn land_uniform(
     let wet_rough = opt_param(pkg, ov, maps, "Wetness Roughness", 0.2f32)
     let wet_spec = opt_param(pkg, ov, maps, "Wetness Specular", 0.4f32)
     let dry_rough = opt_param(pkg, ov, maps, "Roughness - High Mult", 0.92f32)
+    let sand_rgh_scale = opt_param(pkg, ov, maps, "BeachSands01 Specular Scale", 5.0f32)
+    let sand_rgh_inv = if sand_rgh_scale > 0.01f32 { 1.0f32 / sand_rgh_scale } else { 0.2f32 }
     push_uniform(mut out, sea_y_m, quad_uu * world_scale, origin_qx, origin_qy)
     // p1: near_m, range_m, water_line_h_m, dry_rough (all from MI_NewIsland / MM_NewIsland)
     push_uniform(mut out, near_m, range_m, water_line_h_m, dry_rough)
@@ -465,12 +467,20 @@ pub fn land_uniform(
             if s.world_uv { quad_uu / fs } else { 1.0f32 / fs }
         }
         let layer_spec = if s.spec_param.is_empty() { spec } else { opt_param(pkg, ov, maps, s.spec_param, spec) }
+        let use_sand_rgh = bound[k] == "Beach_Sands_01_LayerInfo" || bound[k] == "Beach_Sands_02_LayerInfo"
+        let use_grass_rgh = bound[k] == "Shared_Grass_01_LayerInfo"
         let flags = (if s.far.is_empty() { 0.0f32 } else { 1.0f32 })
             + (if s.normal_in_ag { 2.0f32 } else { 0.0f32 })
             + (if s.world_uv { 4.0f32 } else { 0.0f32 })
             + (if s.height_blend { 8.0f32 } else { 0.0f32 })
+            + (if use_sand_rgh { 16.0f32 } else { 0.0f32 })
+            + (if use_grass_rgh { 32.0f32 } else { 0.0f32 })
         push_uniform(mut out, near_inv, far_inv, layer_spec, flags)
-        if bound[k] == "Beach_Sands_Wet_LayerInfo" {
+        if use_sand_rgh {
+            // MM_NewIsland [4776]: BeachSands01_Specular.G sampled at quad / (BeachSands01 Specular Scale)
+            r_mins.push(sand_rgh_inv)
+            r_maxs.push(dry_rough)
+        } else if bound[k] == "Beach_Sands_Wet_LayerInfo" {
             r_mins.push(wet_rough)
             r_maxs.push(wet_rough)
         } else {
@@ -691,6 +701,23 @@ pub fn upload_landscape(
                 fail uerr("landscape texture $path was rejected by the GPU")
             }
             out.push(LandUpload { layer: li.to_u32(), kind: kind.to_u32(), tex: move tex })
+        }
+    }
+    // MM_NewIsland [4776] & [4777]: real cooked BeachSands01_Specular.G & Grass01_Roughness.G roughness maps
+    let shared_rgh: [str; 2] = [
+        "PrimalEarth/Environment/Landscape/Beach/Optimized/BeachSands01_Specular.uasset",
+        "PrimalEarth/Environment/Landscape/Shared/Optimized/Grass01_Roughness.uasset",
+    ]
+    for si in 0u64..2u64 {
+        let spath = std.path.join(content_root, shared_rgh[si])
+        let sbytes: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(spath)?) } catch { std.sys.IoError { .. } => .None }
+        if sbytes is .Some(sb) {
+            if (try decode_texture2d_raw(sb.view_of(), max_tex)) is .Ok(raw) {
+                let tex = prepare_gpu_tex_for_cache(raw, bc_ok)
+                if ArkWgpuHost.set_landscape_layer(si.to_u32(), 3u32, tex.fmt_code, tex.width, tex.height, tex.bytes.view_of()) == 0i32 {
+                    out.push(LandUpload { layer: si.to_u32(), kind: 3u32, tex: move tex })
+                }
+            }
         }
     }
     out

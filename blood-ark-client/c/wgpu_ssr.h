@@ -438,9 +438,10 @@ static void ark_ssr_update_env_cube(
                         float az = (hl > 0.001f) ? fmaxf(0.0f, (dx * sdx + dz * sdz) / hl) : 0.0f;
                         float mie = 0.18f + az * az * (1.0f - dy) * 2.4f;
                         float se = sqrtf(dy);
-                        r = ((hr * mie) * (1.0f - se) + zr * se) * mg;
-                        g = ((hg * mie) * (1.0f - se) + zg * se) * mg;
-                        b = ((hb * mie) * (1.0f - se) + zb * se) * mg;
+                        float za = 0.35f + 0.65f * az;
+                        r = ((hr * mie) * (1.0f - se) + zr * za * se) * mg;
+                        g = ((hg * mie) * (1.0f - se) + zg * za * se) * mg;
+                        b = ((hb * mie) * (1.0f - se) + zb * za * se) * mg;
                     }
                     uint32_t off = (y * sz_m + x) * 4u;
                     buf[off + 0u] = (uint8_t)(fmaxf(0.0f, fminf(r / 3.0f, 1.0f)) * 255.0f + 0.5f);

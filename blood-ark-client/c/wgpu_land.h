@@ -6,7 +6,7 @@
 #define OPENARK_WGPU_LAND_H
 
 #define LAND_LAYERS 8u
-#define LAND_TEXTURES (2u + 3u * LAND_LAYERS)
+#define LAND_TEXTURES (2u + 3u * LAND_LAYERS + 2u)
 #define LAND_ENTRIES (LAND_TEXTURES + 3u)
 #define LAND_UNIFORM_BYTES ((12u + 6u * LAND_LAYERS) * 4u)
 
@@ -117,9 +117,13 @@ int32_t ark_wgpu_set_landscape_splatmap(uint32_t which, uint32_t width, uint32_t
 }
 
 /* @derived maps/theislandsubmaps/landscapesublevel.umap */
-/* kind: 0 = diffuse, 1 = normal, 2 = far diffuse. */
+/* kind: 0 = diffuse, 1 = normal, 2 = far diffuse, 3 = shared roughness map (0=BeachSands01_Specular, 1=Grass01_Roughness). */
 int32_t ark_wgpu_set_landscape_layer(uint32_t layer, uint32_t kind, uint32_t fmt_code, uint32_t width,
                                      uint32_t height, const uint8_t *pixels, size_t len) {
+    if (kind == 3u) {
+        if (layer >= 2u) return -1;
+        return land_set_texture(2u + 3u * LAND_LAYERS + layer, fmt_code, width, height, pixels, len);
+    }
     if (layer >= LAND_LAYERS || kind > 2u) return -1;
     return land_set_texture(2u + kind * LAND_LAYERS + layer, fmt_code, width, height, pixels, len);
 }
