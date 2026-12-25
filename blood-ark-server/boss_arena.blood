@@ -107,6 +107,7 @@ pub fn BossWorld.terminal_by_actor(b: BossWorld, guid: NetworkGuid) -> Option<u6
     .None
 }
 
+/// @derived cooked PrimalWorldSettings InventoryComponentAppends object arrays
 priv fn object_refs_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<i32> {
     let out = Vec.new<i32>()
     let items = array_of(v)
@@ -116,12 +117,14 @@ priv fn object_refs_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<i32> {
     out
 }
 
+/// @derived cooked UPackage import table (BlueprintGeneratedClass path)
 priv fn cooked_class_path(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
     let package = import_package_path(pkg, index)
     "$package.${import_object_name(pkg, index)}"
 }
 
 /// The first export of class `class_prefix` whose outer is export `owner` (1-based).
+/// @derived cooked UPackage export table OuterIndex (actor components)
 priv fn export_under(pkg: blood_ark_core.UassetPackage, owner: u64, class_prefix: str) -> Option<u64> {
     for i in 0..pkg.exports.len() {
         if pkg.exports[i].outer.to_i64() != owner.to_u32().to_i32().to_i64() { continue }
@@ -130,6 +133,7 @@ priv fn export_under(pkg: blood_ark_core.UassetPackage, owner: u64, class_prefix
     .None
 }
 
+/// @derived cooked USceneComponent RelativeLocation of a level actor
 priv fn located_at(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64) -> Option<Vec3> {
     let .Some(root) = export_under(pkg, actor + 1u64, "SceneComponent") else { return .None }
     let .Some(props) = cooked_export_props(pkg, raw, root) else { return .None }
@@ -138,6 +142,7 @@ priv fn located_at(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64) -> 
 }
 
 /// The position of the level point actor a manager property names.
+/// @derived TheIsland.umap BossArenaManager PlayerTeleportPos, BossSpawnPos ServerSidePoint
 priv fn point_of(pkg: blood_ark_core.UassetPackage, raw: [u8], props: blood_ark_core.PropertyList, name: str) -> Option<Vec3> {
     let .Some(.Object { index }) = prop_named(pkg, props, name) else { return .None }
     if index <= 0i32 { return .None }
@@ -195,6 +200,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer) needs { std.sys.Fs } {
     }
 }
 
+/// @derived TheIsland.umap BossArenaManager_* and its cooked class defaults
 priv fn ArkServer.read_boss_arena(mut srv: ArkServer, mut world: BossWorld, pkg: blood_ark_core.UassetPackage, raw: [u8], i: u64, class: str) needs { std.sys.Fs } {
     let .Some(props) = cooked_export_props(pkg, raw, i) else { return }
     let .Some(player_spawn) = point_of(pkg, raw, props, "PlayerTeleportPos") else { return }
@@ -216,6 +222,7 @@ priv fn ArkServer.read_boss_arena(mut srv: ArkServer, mut world: BossWorld, pkg:
     })
 }
 
+/// @derived cooked boss DeathGiveEngramClasses, DeathGiveItemClasses
 priv fn reward_kinds(chain: Vec<ChainLink>, prop: str) -> Vec<u16> {
     let out = Vec.new<u16>()
     let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return out }
@@ -227,6 +234,7 @@ priv fn reward_kinds(chain: Vec<ChainLink>, prop: str) -> Vec<u16> {
     out
 }
 
+/// @derived cooked PrimalItem_BossTribute* and its BossTeleporter buff defaults
 priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, roots: ArkMapRoots, item: str) needs { std.sys.Fs } {
     let kind = item_kind_for_class_path(item.clone())
     if kind == ITEM_NONE { return }
@@ -313,6 +321,7 @@ pub fn ArkServer.replicate_terminals(mut srv: ArkServer, pi: u64) {
     }
 }
 
+/// @derived UPrimalCharacterStatusComponent BaseCharacterLevel plus ExtraCharacterLevel
 priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
     srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32()
 }
@@ -382,6 +391,7 @@ pub fn ArkServer.note_boss_barred(mut srv: ArkServer, species: u16, package: str
     }
 }
 
+/// @derived cooked BossTeleporter and BossArenaManager teleports
 fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
     srv.actors.px[i] = at.x
     srv.actors.py[i] = at.y
@@ -397,6 +407,7 @@ fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
     srv.gameplay.target_actor_idx[i] = -1i32
 }
 
+/// @derived cooked BossArenaManager fight lifecycle (dead players leave it)
 priv fn ArkServer.living(srv: ArkServer, list: Vec<u64>) -> Vec<u64> {
     let out = Vec.new<u64>()
     for i in 0..list.len() {
@@ -464,6 +475,7 @@ priv fn ArkServer.reward_arena(mut srv: ArkServer, fight: BossFight) {
     srv.bosses.victories += 1u64
 }
 
+/// @derived cooked BossArenaManager ReturnTeleportPosOffset, SummonCooldown
 priv fn ArkServer.leave_arena(mut srv: ArkServer, fight: BossFight) {
     let back = srv.bosses.terminals[fight.terminal].pos.add(srv.bosses.arenas[fight.arena].return_offset)
     let players = srv.living(fight.players)
@@ -473,6 +485,7 @@ priv fn ArkServer.leave_arena(mut srv: ArkServer, fight: BossFight) {
     srv.bosses.arenas[fight.arena].free_at = srv.world_time_secs() + srv.bosses.arenas[fight.arena].cooldown_secs.to_f64()
 }
 
+/// @derived cooked BossArenaManager reset of an unbeaten fight
 priv fn ArkServer.remove_boss(mut srv: ArkServer, boss: u64) {
     if boss >= srv.gameplay.len() || srv.gameplay.is_dead[boss] != 0u8 { return }
     srv.actors.health[boss] = 0.0f32
@@ -482,6 +495,7 @@ priv fn ArkServer.remove_boss(mut srv: ArkServer, boss: u64) {
 }
 
 /// One tick of one fight; `.None` once it is over.
+/// @derived cooked BossArenaManager ArenaKillAllPlayersAfterTime, TeleportToHomeTime, TimeToResetWhenNoActivePlayers
 priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32) -> Option<BossFight> {
     fight.left = fight.left - dt
     if fight.stage == STAGE_GATHER {
