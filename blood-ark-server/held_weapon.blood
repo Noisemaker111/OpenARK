@@ -180,7 +180,7 @@ priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) {
 fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) {
     if srv.inventories[ai].equipped_item_id is .None { return }
     for item_ref in mut srv.inventories[ai].items {
-        if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
+        if held_in_hand(item_ref.kind) { item_ref.equipped = false }
     }
     srv.start_weapon_switch(pi)
     srv.inventories[ai].equipped_item_id = .None

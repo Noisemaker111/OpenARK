@@ -55,6 +55,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.load_climate(roots)
     srv.load_day_clock(roots)
     let _ = srv.explorer_notes.load_cooked(roots)
+    srv.join_gifts.load_cooked(roots)
     srv.load_bp_events(roots)
     srv.load_player_level_rules(roots)
     srv.breeding.clear()
