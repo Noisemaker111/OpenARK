@@ -100,7 +100,7 @@ priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let s = gp.shared[i]
     let load = s.known != 0u8 && gp.weight[i] != s.weight
-    if s.left != 0u8 && actors.health[i] < s.left_health { gp.heal_in[i] = gp.tame[i].heals_after }
+    if s.left != 0u8 && actors.health[i] < s.left_health { gp.unhurt_for[i] = 0.0f32 }
     if s.left != 0u8 && (load || actors.health[i] != s.left_health || gp.torpor[i] != s.left_torpor || gp.food[i] > s.left_food || gp.water[i] > s.left_water) {
         share_now(actors, mut gp, i)
         note_left(actors, mut gp, i)

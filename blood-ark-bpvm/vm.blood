@@ -1068,6 +1068,12 @@ priv fn find_bp_function(host: MemoryHost, class_name: str, func_name: str) -> O
     .None
 }
 
+/// Whether the object's own class or a parent Blueprint has the function.
+/// @derived ShooterGameServer.pdb UObject::FindFunction
+pub fn MemoryHost.has_script(host: MemoryHost, obj: ObjectId, func_name: str) -> bool {
+    match host.objects.get_view(obj.id) { .Some(inst) => find_bp_function(host, inst.class_name, func_name).is_some(), .None => false }
+}
+
 pub fn MemoryHost.resolve_function(
     host: MemoryHost,
     obj: Option<ObjectId>,

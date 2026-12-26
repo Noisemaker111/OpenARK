@@ -528,8 +528,8 @@ pub fn call_actor_thunk(
             if !args.is_empty() { args[0] = .Array(found.clone()) }
             .Some(.Array(move found))
         }
-        "getscaledcapsulehalfheight" => .Some(.Float(88.0f32))
-        "getscaledcapsuleradius" => .Some(.Float(42.0f32))
+        "getscaledcapsulehalfheight" => .Some(.Float(match target { .Some(id) => (host.capsules.lookup(id.id) ?? (42.0f32, 88.0f32)).1, .None => 88.0f32 }))
+        "getscaledcapsuleradius" => .Some(.Float(match target { .Some(id) => (host.capsules.lookup(id.id) ?? (42.0f32, 88.0f32)).0, .None => 42.0f32 }))
         "getnumsplinepoints" => .Some(.Int(0i32))
         "getsplinelength" => .Some(.Float(0.0f32))
         "getworldlocationatsplinepoint" | "getworldlocationatdistancealongspline" => {

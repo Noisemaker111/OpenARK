@@ -495,6 +495,10 @@ pub struct ArkNativeHost {
     /// How deep each character stands in water, 0 to 1, and the physics volume it is in.
     pub immersion: Map<u64, f32>
     pub volumes: Map<u64, ObjectId>
+    /// Each character's capsule: its radius and half height.
+    pub capsules: Map<u64, (f32, f32)>
+    /// What each controller holds against whom, by controller and then attacker.
+    pub aggro: Map<u64, Map<u64, f32>>
     pub actor_tags: Map<u64, Vec<str>>
     pub actor_custom_tags: Map<u64, str>
     pub actor_paths: Map<u64, str>
@@ -589,7 +593,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         controllers: Map.new(),
         pawns: Map.new(),
         immersion: Map.new(),
-        volumes: Map.new(),
+        volumes: Map.new(), capsules: Map.new(), aggro: Map.new(),
         actor_tags: Map.new(),
         actor_custom_tags: Map.new(),
         actor_paths: Map.new(),
@@ -656,7 +660,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         controllers: Map.new(),
         pawns: Map.new(),
         immersion: Map.new(),
-        volumes: Map.new(),
+        volumes: Map.new(), capsules: Map.new(), aggro: Map.new(),
         actor_tags: Map.new(),
         actor_custom_tags: Map.new(),
         actor_paths: Map.new(),
@@ -1032,6 +1036,8 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.pawns.remove(id)
         let _ = host.immersion.remove(id)
         let _ = host.volumes.remove(id)
+        let _ = host.capsules.remove(id)
+        let _ = host.aggro.remove(id)
         let _ = host.actor_tags.remove(id)
         let _ = host.actor_custom_tags.remove(id)
         let _ = host.actor_paths.remove(id)
@@ -1404,6 +1410,21 @@ pub fn ArkNativeHost.find_actors_by_class(host: ArkNativeHost, class_name: str) 
     }
     out.sort_by { a, b =>
         if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal }
+    }
+    out
+}
+
+/// Characters whose capsule's box meets the box `reach` either way of `center`.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMultiInternalOctree FBoxCenterAndExtent
+pub fn ArkNativeHost.characters_in_box(host: ArkNativeHost, center: Vec3, reach: f32) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    let keys = host.capsules.keys_view()
+    for i in 0..keys.len() {
+        let id = ObjectId { id: keys[i] }
+        let .Some(at) = host.transforms.get_view(id.id) else { continue }
+        let (wide, tall) = host.capsules.lookup(id.id) ?? (0.0f32, 0.0f32)
+        let d = Vec3.new(at.translation.x - center.x, at.translation.y - center.y, at.translation.z - center.z)
+        if std.f32.abs(d.x) <= reach + wide && std.f32.abs(d.y) <= reach + wide && std.f32.abs(d.z) <= reach + tall && host.is_valid_object(id) { out.push(id) }
     }
     out
 }

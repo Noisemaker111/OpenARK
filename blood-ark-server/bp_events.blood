@@ -12,7 +12,7 @@ pub struct BpEvents {
     /// Species that override `BPAdjustDamage`, with the Blueprint class to run it on.
     pub damage_classes: Map<u64, str>
     /// One Blueprint instance per damaged dino, by actor id, so its own variables persist.
-    priv objects: Map<u64, blood_ark_bpvm.ObjectId>
+    objects: Map<u64, blood_ark_bpvm.ObjectId>
     priv packages: Set<str>
     pub hunting: HuntingScripts
     pub tek_class: str

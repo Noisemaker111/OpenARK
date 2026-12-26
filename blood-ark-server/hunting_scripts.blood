@@ -5,6 +5,11 @@
 /// it reads of the two of them is set from the world just before.
 namespace blood_ark_server
 
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter LastTookDamageTime -1000: no creature starts out hurt
+const NEVER_HURT_SECS: f32 = 1000000.0f32
+/// A hunter looks for prey every eighth tick.
+priv const LOOK_SECS: f32 = 8.0f32 / 30.0f32
+
 pub struct HuntingScripts {
     /// Per species that asks a script: its body's class and its controller's.
     priv classes: Map<u64, (str, str)>
@@ -15,6 +20,8 @@ pub struct HuntingScripts {
     /// The world's water and air volumes, once made.
     priv water: Option<blood_ark_bpvm.ObjectId>
     priv air: Option<blood_ark_bpvm.ObjectId>
+    /// Hunters that stand where they do in the script machine now, with the tick they were put there.
+    priv placed: Map<u64, u64>
     pub asked: u64
 }
 
@@ -22,7 +29,7 @@ pub struct HuntingScripts {
 pub fn HuntingScripts.none() -> HuntingScripts {
     HuntingScripts {
         classes: Map.new<u64, (str, str)>(), controllers: Map.new<u64, blood_ark_bpvm.ObjectId>(), prey: Map.new<u64, blood_ark_bpvm.ObjectId>(),
-        water: .None, air: .None, asked: 0u64,
+        water: .None, air: .None, placed: Map.new<u64, u64>(), asked: 0u64,
     }
 }
 
@@ -67,9 +74,9 @@ priv fn ArkServer.show_to_scripts(mut srv: ArkServer, i: u64, obj: blood_ark_bpv
     let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
     let mode = srv.actors.mode[i]
     let slot = srv.gameplay.species_id[i].to_u64()
-    let half = if srv.actors.kind[i] != KIND_PLAYER && slot < srv.character_shapes.len() { srv.character_shapes[slot].half_height } else { CharacterCollisionShape.native().half_height }
+    let shape = if srv.actors.kind[i] != KIND_PLAYER && slot < srv.character_shapes.len() { srv.character_shapes[slot] } else { CharacterCollisionShape.native() }
     let walks: u8 = if mode == MODE_SWIMMING { blood_ark_bpvm.MOVE_SWIMMING } else if mode == MODE_FLYING { blood_ark_bpvm.MOVE_FLYING } else if mode == MODE_FALLING { blood_ark_bpvm.MOVE_FALLING } else { blood_ark_bpvm.MOVE_WALKING }
-    let wet = immersion_at(at.z, half, srv.actors.water_z[i])
+    let wet = immersion_at(at.z, shape.half_height, srv.actors.water_z[i])
     srv.bp_runtime.host.set_actor_location(obj, blood_ark_bpvm.Vec3.new(at.x, at.y, at.z))
     let mv = srv.bp_runtime.host.take_or_init_movement(obj)
     mv.movement_mode = walks
@@ -79,10 +86,13 @@ priv fn ArkServer.show_to_scripts(mut srv: ArkServer, i: u64, obj: blood_ark_bpv
     st.unconscious = srv.gameplay.unconscious[i] != 0u8
     srv.bp_runtime.host.statuses.insert(obj.id, move st)
     srv.bp_runtime.host.immersion.insert(obj.id, wet)
+    srv.bp_runtime.host.capsules.insert(obj.id, (shape.radius, shape.half_height))
     let volume = if wet > 0.0f32 { srv.bp_runtime.events.hunting.water } else { srv.bp_runtime.events.hunting.air }
     if volume is .Some(v) { srv.bp_runtime.host.volumes.insert(obj.id, v) }
     srv.bp_runtime.host.memory.set_property(obj, "MovementMode", .Byte(walks))?
     srv.bp_runtime.host.memory.set_property(obj, "TargetingTeam", .Int(srv.gameplay.targeting_team[i]))?
+    let hurt = srv.gameplay.unhurt_for[i]
+    srv.bp_runtime.host.memory.set_property(obj, "LastTookDamageTime", .Double(if hurt < NEVER_HURT_SECS { srv.world_time_secs() - hurt.to_f64() } else { -1000.0 }))?
     srv.bp_runtime.host.memory.set_property(obj, "bIsDead", .Bool(srv.gameplay.is_dead[i] != 0u8))?
     srv.bp_runtime.host.memory.set_property(obj, "DragWeight", .Float(srv.gameplay.ai[i].drag_weight))?
     srv.bp_runtime.host.memory.set_property(obj, "CurrentTameAffinity", .Float(srv.gameplay.taming_affinity[i]))?
@@ -125,8 +135,13 @@ fn ArkServer.ask_hunting_scripts(mut srv: ArkServer) {
                 let .Some(controller) = hunter else { continue }
                 let .Some(prey) = srv.prey_object(j) else { continue }
                 srv.show_to_scripts(j, prey)?
+                let held = Map.new<u64, f32>()
+                let _ = held.insert(prey.id, srv.gameplay.aggro[i].of(j.to_i32()))
+                srv.bp_runtime.host.aggro.insert(controller.id, move held)
                 let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(prey)), .Float(srv.gameplay.ai[i].wants(srv.gameplay, j))]
                 let out = srv.bp_runtime.call_function(controller, "BPGetTargetingDesire", args)?
+                // The stand-in is only there while it is asked about.
+                let _ = srv.bp_runtime.host.transforms.remove(prey.id)
                 match out.return_value {
                     .Float(v) => .Ok(v)
                     other => .Err("returned ${format_bp_value(other)}")
@@ -151,9 +166,35 @@ fn ArkServer.ask_hunting_scripts(mut srv: ArkServer) {
     }
 }
 
+/// Puts every awake hunter that asks a script where it is now, once a tick, and takes away those that sleep or are gone:
+/// a pack counts who is near.
+/// @derived ShooterGameServer.pdb AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
+priv fn ArkServer.place_hunters(mut srv: ArkServer) fails { blood_ark_bpvm.VmError } {
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let tick = srv.tick_count
+    for i in 0..n {
+        if !srv.gameplay.ai[i].asks_script || srv.gameplay.stasis[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        let id = srv.actors.actor_id[i]
+        if srv.bp_runtime.events.hunting.placed.lookup(id.to_u64()) == .Some(tick) { return }
+        let body = match srv.bp_runtime.events.hunting.classes.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(c) => c.0.clone(), .None => continue }
+        let pawn = srv.bp_runtime.creature_object(body, id, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
+        srv.show_to_scripts(i, pawn)?
+        let _ = srv.bp_runtime.events.hunting.placed.insert(id.to_u64(), tick)
+    }
+    let gone = Vec.new<u64>()
+    let ids = srv.bp_runtime.events.hunting.placed.keys_view()
+    for k in 0..ids.len() {
+        if srv.bp_runtime.events.hunting.placed.lookup(ids[k]) != .Some(tick) { gone.push(ids[k]) }
+    }
+    for k in 0..gone.len() {
+        let _ = srv.bp_runtime.events.hunting.placed.remove(gone[k])
+        if srv.bp_runtime.events.objects.lookup(gone[k]) is .Some(o) { let _ = srv.bp_runtime.host.transforms.remove(o.id) }
+    }
+}
+
 /// Hunter `i`'s controller, with its body and the world set as they are now.
 /// @derived ShooterGameServer.pdb AController::Possess, UWorld::GetTimeSeconds
-priv fn ArkServer.hunter_object(mut srv: ArkServer, i: u64, body: str, controller: str) -> blood_ark_bpvm.ObjectId fails { blood_ark_bpvm.VmError } {
+priv fn ArkServer.hunter_object(mut srv: ArkServer, i: u64, body: str, controller: str) -> blood_ark_bpvm.ObjectId fails { blood_ark_bpvm.VmError, BpRuntimeError } {
     if srv.bp_runtime.events.hunting.water.is_none() {
         let water = srv.bp_runtime.spawn_bp_actor("PhysicsVolume", Vec3.zero(), .None)
         srv.bp_runtime.host.memory.set_property(water, "bWaterVolume", .Bool(true))?
@@ -163,10 +204,19 @@ priv fn ArkServer.hunter_object(mut srv: ArkServer, i: u64, body: str, controlle
         srv.bp_runtime.events.hunting.air = .Some(air)
     }
     srv.bp_runtime.host.world_time = srv.world_time_secs()
+    let day = srv.bp_runtime.host.singleton_day_cycle
+    srv.bp_runtime.host.memory.set_property(day, "CurrentTime", .Float(srv.day_time_secs))?
+    srv.bp_runtime.host.memory.set_property(day, "DayTimeStart", .Float(srv.day_clock.day_start))?
+    srv.bp_runtime.host.memory.set_property(day, "DayTimeEnd", .Float(srv.day_clock.day_end))?
     let id = srv.actors.actor_id[i]
     let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+    srv.place_hunters()?
     let pawn = srv.bp_runtime.creature_object(body, id, at)
-    srv.show_to_scripts(i, pawn)?
+    // Its own script hears of a hit since it last looked, as a Hesperornis notes the time.
+    if srv.gameplay.unhurt_for[i] < LOOK_SECS && srv.bp_runtime.host.memory.has_script(pawn, "ReceiveAnyDamage") {
+        let hit: Vec<blood_ark_bpvm.Value> = [.Float(0.0f32), .Object(.None), .Object(.None), .Object(.None)]
+        let _ = srv.bp_runtime.call_function(pawn, "ReceiveAnyDamage", hit)?
+    }
     if srv.bp_runtime.events.hunting.controllers.lookup(id.to_u64()) is .Some(c) { return c }
     let c = srv.bp_runtime.spawn_bp_actor(controller, at, .None)
     srv.bp_runtime.host.pawns.insert(c.id, pawn)
@@ -222,5 +272,44 @@ test "a Hesperornis and an Ichthyornis hunt fish and leave what walks on land al
             assert srv.gameplay.script_pick[hunter] == -1i32
         }
         assert srv.bp_runtime.events.hunting.asked >= 4u64
+    }
+}
+
+@tag("game-files")
+test "three Troodons together take on what one alone leaves be" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Troodon pack", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let troodon = srv.ensure_dino_species("Troodon_Character_BP_C") ?? 0u16
+        let turtle = srv.ensure_dino_species("Turtle_Character_BP_C") ?? 0u16
+        assert troodon != 0u16 && turtle != 0u16
+        srv.world_time_offset = 100000.0
+        srv.day_time_secs = 3600.0f32
+        let at = Vec3.new(1000.0f32, 1000.0f32, 0.0f32)
+        let first = srv.spawn_wild_dino(troodon, at, -200000.0f32, 1i32, 0.0f32)
+        let prey = srv.spawn_wild_dino(turtle, Vec3.new(at.x + 900.0f32, at.y, 0.0f32), -200000.0f32, 1i32, 0.0f32)
+        let picks = [0i32, 0i32]
+        for pack in 0u64..2u64 {
+            if pack == 1u64 {
+                for k in 0u64..2u64 { let _ = srv.spawn_wild_dino(troodon, Vec3.new(at.x, at.y + 150.0f32 * (k + 1u64).to_f32(), 0.0f32), -200000.0f32, 1i32, 0.0f32) }
+            }
+            for k in 0..srv.gameplay.len() {
+                let species = srv.gameplay.species_id[k].to_u64()
+                if srv.dino_ai[species] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, k) }
+                srv.gameplay.stasis[k] = 0u8
+                // Wild prey is hunted only inside 250, where even a lone one attacks; look further, as at a survivor.
+                srv.gameplay.ai[k].wild_range_mult = 1.0f32
+            }
+            for _ in 0..8 {
+                srv.tick_count += 1u64
+                srv.ask_hunting_scripts()
+            }
+            picks[pack] = srv.gameplay.script_pick[first]
+        }
+        let trouble = if srv.bp_runtime.events.errors.is_empty() { "" } else { srv.bp_runtime.events.errors[0].1.clone() }
+        assert trouble == ""
+        assert picks[0] == -1i32
+        assert picks[1] == prey.to_i32()
     }
 }
