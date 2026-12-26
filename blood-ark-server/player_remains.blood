@@ -388,6 +388,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.peers[pi].inv_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
     srv.inventories[ai].inv_guid = srv.peers[pi].inv_comp_guid
     srv.inventories[ai].seed_stock_survivor_defaults()
+    srv.gameplay.gave_items[ai] = 0u8
 
     srv.actors.px[ai] = pt.x
     srv.actors.py[ai] = pt.y
