@@ -1287,8 +1287,47 @@ fn execute_release(
         }
     }
 
-    // No staging phase: it boots the stock server, which a release never does. `cmd_promote` refuses a library
-    // without a pass on every target before it changes any map.
+    // Offline verification (replaces booting a test ShooterGameServer): checks ELF exports,
+    // all ShooterGameServer prologues/GOT/globals, and isolated dlopen(RTLD_NOW)+dlsym, then
+    // records the verified per-build pass before any live map is touched.
+    if manifest.has_server_libs() {
+        let verify_opts = super::verify::VerifyOpts {
+            server_exe: None,
+            by: by.clone(),
+            record_pass: true,
+            skip_dlopen: false,
+        };
+        for (kind, file) in [("arkfix", "libarkfix.so"), ("livemods", "liblivemods.so")] {
+            let lib_path = rel_dir.join(file);
+            if !lib_path.is_file() {
+                continue;
+            }
+            let lib_hash = hash_file(&lib_path)?;
+            if super::store::read_pass(&c.gate_dir(), kind, "offline", &lib_hash)
+                .is_some_and(|p| p.client_connected && p.save_copied)
+            {
+                continue;
+            }
+            let tv0 = Instant::now();
+            match super::verify::verify_library_offline(c, kind, &lib_path, &verify_opts) {
+                Ok(res) => {
+                    append_release_timing(
+                        &releases_dir,
+                        sha,
+                        &ReleaseTimingEvent {
+                            run: sha.into(),
+                            stage: format!("verify_{kind}"),
+                            ms: tv0.elapsed().as_millis() as u64,
+                            items: res.server.prologues_checked as u64,
+                            detail: format!("offline verify {kind} {}", short_hash(&res.hash)),
+                            ..Default::default()
+                        },
+                    );
+                }
+                Err(e) => return fail_and_err(&mut state, format!("offline verify failed for {kind}: {e}")),
+            }
+        }
+    }
 
     // Capture pre-cutover rollback snapshot for all running maps + panel + client.
     let running_maps: Vec<String> = c
