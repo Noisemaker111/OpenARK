@@ -64,7 +64,6 @@ pub struct SpawnZone {
     pub spawn_volumes: Vec<(u64, f32)>
     pub never_water: bool
     pub only_water: bool
-    pub only_sublevel_water: bool
     pub interval: f32
     pub interval_max: f32
     pub next_at: f64
@@ -384,7 +383,6 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
             spawn_volumes: Vec.new<(u64, f32)>(),
             never_water: flag_of(pkg, props, chains[ci], "bNeverSpawnInWater", false),
             only_water: flag_of(pkg, props, chains[ci], "bOnlySpawnInWater", false),
-            only_sublevel_water: flag_of(pkg, props, chains[ci], "bOnlyCheckMySublevelWater", false),
             interval,
             interval_max: f32_of(pkg, props, chains[ci], "TheIncreaseNPCIntervalMax", 0.0f32),
             next_at: 0.0f64,
@@ -491,7 +489,7 @@ pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, wat
 priv fn ArkServer.spawn_floor(srv: ArkServer, v: SpawnVolume, x: f32, y: f32) -> Option<f32> {
     let best: Option<f32> = .None
     if srv.collision.static_bvh.raycast(Vec3.new(x, y, v.hi.z), Vec3.new(0.0f32, 0.0f32, v.lo.z - v.hi.z), 1.0f32) is .Some(hit) {
-        if hit.normal.z >= MIN_FLOOR_NORMAL { best = .Some(hit.impact_point.z) }
+        if hit.normal.z >= MIN_FLOOR_NORMAL && !static_base_path_for_face(srv.collision, hit.face_index).starts_with("/Game/Maps/TheIslandSubMaps/Cave_1.") { best = .Some(hit.impact_point.z) }
     }
     if srv.collision.landscape_z_at(x, y, v.hi.z) is .Some(land) && land >= v.lo.z && land > (best ?? -1.0e9f32) { best = .Some(land) }
     best
@@ -529,20 +527,7 @@ priv fn ArkServer.spawn_keepouts(srv: ArkServer, mut out: Vec<(Vec3, f32)>) {
 /// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs water checks
 priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, species: u16, x: f32, y: f32, min_water: f32) -> bool {
     let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return false }
-    let is_cave_zone = !w.zones[zi].manual && ascii_lower_str(w.zones[zi].name).contains("cave")
-    if is_cave_zone {
-        // Cave sublevel spawners only populate once a survivor is inside the cave's volume.
-        let near = for p in 0..srv.actors.len() {
-            if srv.actors.kind[p] != KIND_PLAYER || srv.actors.mode[p] == MODE_NONE { continue }
-            if std.f32.abs(srv.actors.px[p] - x) <= WAKE_HALF_SIZE_CM && std.f32.abs(srv.actors.py[p] - y) <= WAKE_HALF_SIZE_CM && srv.actors.pz[p] >= w.volumes[vi].lo.z && srv.actors.pz[p] <= w.volumes[vi].hi.z { break true }
-        } else { false }
-        if !near { return false }
-    }
-    let surface = (if is_cave_zone && w.zones[zi].only_sublevel_water {
-        srv.collision.volume_water_z_at(x, y, floor + 1.0f32)
-    } else {
-        srv.collision.water_z_at(x, y, floor + 1.0f32)
-    }) ?? -1.0e9f32
+    let surface = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -1.0e9f32
     let depth = surface - floor
     let (_, swims) = srv.species_stats.locomotion(species)
     let z = floor

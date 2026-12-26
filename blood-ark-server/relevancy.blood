@@ -347,7 +347,7 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
 
 /// Returns the cooked static mesh component path owning `face` in `w.static_bvh`, or `""`.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0)
-priv fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
     let lo = 0u64
     let hi = w.tri_sources.len()
     while lo < hi {
