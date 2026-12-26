@@ -1005,10 +1005,10 @@ pub fn step_ai_and_status_tick(
         } else if st == AI_STATE_WANDER {
             let dx = gp.goal_x[i] - actors.px[i]
             let dy = gp.goal_y[i] - actors.py[i]
-            if (dx * dx + dy * dy) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
+            let dz = if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 }
+            if (dx * dx + dy * dy + dz * dz) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
                 gp.ai_state[i] = AI_STATE_IDLE
-                // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset RandomWait_TK_C_518 FixedWait=2.0, RandomWait=5.0
-                gp.ai_state_timer[i] = 2.0f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 5.0f32
+                gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 2.0f32
                 gp.stuck_ticks[i] = 0u16
                 actors.ax[i] = 0.0f32
                 actors.ay[i] = 0.0f32
