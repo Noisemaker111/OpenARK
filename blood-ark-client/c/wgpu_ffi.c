@@ -54,6 +54,7 @@ static WGPUSurface g_wf_surf = NULL;
 static WGPUTexture g_wf_surf_tex = NULL;
 static char g_wf_adp_name[256];
 
+static void wf_release_raw(void *p, uint8_t k);
 /* @derived FD3D11DynamicRHI::Init */ static uint64_t wf_alloc_h(void *p, uint8_t k) {
     if (!p) return 0u;
     for (uint32_t n = 0u; n < WF_MAX_HANDLES - 1u; n++) {
@@ -61,6 +62,7 @@ static char g_wf_adp_name[256];
         if (g_wf_next >= WF_MAX_HANDLES) g_wf_next = 1u;
         if (!g_wf_ptr[i]) { g_wf_ptr[i] = p; g_wf_kind[i] = k; return (uint64_t)i; }
     }
+    wf_release_raw(p, k);
     return 0u;
 }
 /* @derived FD3D11DynamicRHI::Init */ static void *wf_get_h(uint64_t h, uint8_t k) {
@@ -190,10 +192,7 @@ int32_t wgpu_ffi_release(uint64_t h);
     return 0;
 }
 
-/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_release(uint64_t h) {
-    if (h == 0u || h >= WF_MAX_HANDLES || !g_wf_ptr[h]) return 0;
-    void *p = g_wf_ptr[h]; uint8_t k = g_wf_kind[h];
-    g_wf_ptr[h] = NULL; g_wf_kind[h] = WF_H_NONE;
+static void wf_release_raw(void *p, uint8_t k) {
     switch (k) {
         case WF_H_BUF:   g_wf_api.wgpuBufferRelease((WGPUBuffer)p); break;
         case WF_H_TEX:   g_wf_api.wgpuTextureRelease((WGPUTexture)p); break;
@@ -213,6 +212,12 @@ int32_t wgpu_ffi_release(uint64_t h);
         case WF_H_RBUNDLE: g_wf_api.wgpuRenderBundleRelease((WGPURenderBundle)p); break;
         default: break;
     }
+}
+/* @derived FD3D11DynamicRHI::Init */ int32_t wgpu_ffi_release(uint64_t h) {
+    if (h == 0u || h >= WF_MAX_HANDLES || !g_wf_ptr[h]) return 0;
+    void *p = g_wf_ptr[h]; uint8_t k = g_wf_kind[h];
+    g_wf_ptr[h] = NULL; g_wf_kind[h] = WF_H_NONE;
+    wf_release_raw(p, k);
     return 0;
 }
 
@@ -329,18 +334,23 @@ int32_t wgpu_ffi_release(uint64_t h);
     if (n_tgt > 8u) n_tgt = 8u;
     size_t pos = 48u;
     WGPUVertexBufferLayout vbls[8]; WGPUVertexAttribute attrs[64]; uint32_t attr_off = 0u;
+    uint32_t real_vbl = 0u;
     for (uint32_t i = 0u; i < n_vbl && pos + 12u <= dlen; i++) {
         WGPUVertexBufferLayout init = WGPU_VERTEX_BUFFER_LAYOUT_INIT; vbls[i] = init;
         vbls[i].arrayStride = wf_u32(desc, pos); vbls[i].stepMode = (WGPUVertexStepMode)wf_u32(desc, pos + 4u);
         uint32_t na = wf_u32(desc, pos + 8u); pos += 12u;
-        vbls[i].attributes = &attrs[attr_off]; vbls[i].attributeCount = na;
-        for (uint32_t a = 0u; a < na && attr_off < 64u && pos + 12u <= dlen; a++, attr_off++, pos += 12u) {
+        uint32_t real_na = 0u;
+        vbls[i].attributes = &attrs[attr_off];
+        for (uint32_t a = 0u; a < na && attr_off < 64u && pos + 12u <= dlen; a++, attr_off++, pos += 12u, real_na++) {
             attrs[attr_off].nextInChain = NULL; attrs[attr_off].format = (WGPUVertexFormat)wf_u32(desc, pos);
             attrs[attr_off].offset = wf_u32(desc, pos + 4u); attrs[attr_off].shaderLocation = wf_u32(desc, pos + 8u);
         }
+        vbls[i].attributeCount = real_na;
+        real_vbl++;
     }
     WGPUColorTargetState cts[8]; WGPUBlendState bls[8];
-    for (uint32_t i = 0u; i < n_tgt && pos + 36u <= dlen; i++, pos += 36u) {
+    uint32_t real_tgt = 0u;
+    for (uint32_t i = 0u; i < n_tgt && pos + 36u <= dlen; i++, pos += 36u, real_tgt++) {
         WGPUColorTargetState ci = WGPU_COLOR_TARGET_STATE_INIT; cts[i] = ci;
         cts[i].format = (WGPUTextureFormat)wf_u32(desc, pos); cts[i].writeMask = (WGPUColorWriteMask)wf_u32(desc, pos + 4u);
         if (wf_u32(desc, pos + 8u)) {
@@ -354,10 +364,10 @@ int32_t wgpu_ffi_release(uint64_t h);
     ds.format = (WGPUTextureFormat)dfmt; ds.depthWriteEnabled = dwr ? WGPUOptionalBool_True : WGPUOptionalBool_False;
     ds.depthCompare = (WGPUCompareFunction)dcmp; ds.depthBias = dbias; ds.depthBiasSlopeScale = dslope;
     WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
-    if (has_fs) { fs.module = (WGPUShaderModule)wf_get_h(fs_h, WF_H_SHAD); fs.entryPoint = (WGPUStringView){ (const char *)fse, fsel }; fs.targetCount = n_tgt; fs.targets = cts; }
+    if (has_fs) { fs.module = (WGPUShaderModule)wf_get_h(fs_h, WF_H_SHAD); fs.entryPoint = (WGPUStringView){ (const char *)fse, fsel }; fs.targetCount = real_tgt; fs.targets = cts; }
     WGPURenderPipelineDescriptor rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
     rpd.layout = play; rpd.vertex.module = vsm; rpd.vertex.entryPoint = (WGPUStringView){ (const char *)vse, vsel };
-    rpd.vertex.bufferCount = n_vbl; rpd.vertex.buffers = vbls;
+    rpd.vertex.bufferCount = real_vbl; rpd.vertex.buffers = vbls;
     rpd.primitive.topology = (WGPUPrimitiveTopology)topo; rpd.primitive.frontFace = (WGPUFrontFace)front; rpd.primitive.cullMode = (WGPUCullMode)cull;
     if (has_d) rpd.depthStencil = &ds;
     rpd.multisample.count = 1u; rpd.multisample.mask = 0xFFFFFFFFu;
@@ -383,7 +393,8 @@ int32_t wgpu_ffi_release(uint64_t h);
     uint32_t nc = wf_u32(desc, 0), has_d = wf_u32(desc, 4);
     if (nc > 8u) nc = 8u;
     WGPURenderPassColorAttachment ca[8]; size_t pos = 8u;
-    for (uint32_t i = 0u; i < nc && pos + 32u <= dlen; i++, pos += 32u) {
+    uint32_t real_nc = 0u;
+    for (uint32_t i = 0u; i < nc && pos + 32u <= dlen; i++, pos += 32u, real_nc++) {
         WGPURenderPassColorAttachment init = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT; ca[i] = init;
         ca[i].view = (WGPUTextureView)wf_get_h(wf_u64(desc, pos), WF_H_VIEW);
         ca[i].loadOp = (WGPULoadOp)wf_u32(desc, pos + 8u); ca[i].storeOp = (WGPUStoreOp)wf_u32(desc, pos + 12u);
@@ -399,7 +410,7 @@ int32_t wgpu_ffi_release(uint64_t h);
         }
     }
     WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-    rpd.colorAttachmentCount = nc; rpd.colorAttachments = ca; if (has_d) rpd.depthStencilAttachment = &da;
+    rpd.colorAttachmentCount = real_nc; rpd.colorAttachments = ca; if (has_d) rpd.depthStencilAttachment = &da;
     return wf_alloc_h(g_wf_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd), WF_H_RPASS);
 }
 
