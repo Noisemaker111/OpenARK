@@ -326,6 +326,7 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                             v.text("sr_t", trunc_label(msg, if wide { 62u64 } else { 38u64 }), st_mono(mut v, 10.5, if res.ok { c_good() } else { c_bad() }))
                             v.space()
                             if res.ok && !res.out_path.is_empty() {
+                                draw_small_btn(mut v, "sl_open", "Open Render", true, false, .Studio(.OpenLastSlice))
                                 draw_small_btn(mut v, "sl_cp", "Copy Path", false, false, .Studio(.CopyLastSlicePath))
                             }
                         }

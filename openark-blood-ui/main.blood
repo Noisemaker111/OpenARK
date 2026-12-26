@@ -1329,6 +1329,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
             if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
             if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, local_app_data: local_app_data.clone(), dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.studio.pending_open_slice, .None) is .Some(png_path) { if !dry_run_launch { let _ = win_shell_open_uri(png_path) } }
             if std.mem.replace(mut state.studio.pending_validate_mod, .None) is .Some(mod_id) { let _ = cmd_sink.try_send(.ValidateWorkshopMod { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_id }) }
             if state.studio.scan_requested {
                 state.studio.scan_requested = false

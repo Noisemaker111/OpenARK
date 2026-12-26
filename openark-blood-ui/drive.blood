@@ -158,6 +158,7 @@ pub fn drive_effects(s: AppState) -> Vec<str> {
     if s.pending_blood_client_launch is .Some(_) { out.push("blood-client-launch") }
     if s.studio.pending_slice is .Some(_) { out.push("world-slice-launch") }
     if s.studio.scan_requested { out.push("scan-studio-assets") }
+    if s.studio.pending_open_slice.is_some() { out.push("open-slice-png") }
     if s.studio.pending_validate_mod.is_some() { out.push("validate-mod-builtin") }
     if s.pending_clipboard_copy is .Some(_) { out.push("copy") }
     if s.pending_add_probe is .Some(_) { out.push("add-server-probe") }
@@ -414,7 +415,7 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
             page: .Play
             client_tool: DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-client.exe"), source: "app_dir" }
             server_tool: DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-server.exe"), source: "app_dir" }
-            studio_tool: DetectedTool { found: true, path: .Some("C:\\OpenARK\\openark-blood-studio.exe"), source: "app_dir" }
+            studio_tool: DetectedTool {}
         }
         state.steam.ark_dir = .Some(ark_root.clone())
         state.steam.installed_mods.push(InstalledModInfo { id: 731604991u64, name: "Structures Plus (S+)", local_bytes: 162_529_280u64, in_workshop_dir: true, in_game_mods_dir: true })
@@ -505,12 +506,12 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         }))
         draw_headless(mut state, mut scene, mut sh)
         assert !state.studio.slice_running
+        assert drive_step(mut state, mut scene, mut sh, "click:Open Render").is_ok()
+        assert drive_effects(state).contains("open-slice-png")
         assert drive_step(mut state, mut scene, mut sh, "click:Copy Path").is_ok()
         assert state.pending_clipboard_copy is .Some(cp) && cp.text == slice_png
 
         // 6. Validate installed Workshop mod in pure Blood (zero external openark-blood-studio.exe), then add to Host Server
-        state.studio_tool = DetectedTool {}
-        draw_headless(mut state, mut scene, mut sh)
         assert drive_step(mut state, mut scene, mut sh, "click:Validate").is_ok()
         assert drive_effects(state).contains("validate-mod-builtin")
         assert state.studio.pending_validate_mod is .Some(vmid) && vmid == 731604991u64
