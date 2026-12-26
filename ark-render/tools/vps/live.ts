@@ -1,6 +1,6 @@
 // `vps.ts live` (and `openark dev --server`): put the current server source live on running maps, players on.
 //
-//   bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--stage-map <Map>] [--dry-run]
+//   bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--dry-run]
 //   bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]
 //
 // `--libs <dir>` promotes libraries already built on the host (a `$WS/live/<arkfix12>-<livemods12>/` dir,
@@ -15,8 +15,9 @@
 //            and the gate tools into `$WS/live/gate-<hash12>/`; every `ark` below is that one (GATE_TOOLS).
 //   probe    per map: running pid and whether its arkfix host can hot-swap (arkfix-loaded.json)
 //   plan     `ark promote all --arkfix A --livemods L --maps <..> --dry-run --json` (the gate's own plan)
-//   stage    only when a changing library has no staging pass: `vps.ts stage all --no-client --map <stage-map>`
-//            on a held staging copy with arkswarm bots connected; a failure stops everything (nothing promoted)
+//   verify   `ark gate verify` offline check (ELF exports, ShooterGameServer prologues/GOT/globals,
+//            isolated dlopen(RTLD_NOW)+dlsym) + local mod-infra/offset-lint/wire-pdb-lint; records a
+//            verified pass in /srv/ark/gate/passes/ without ever booting ShooterGameServer
 //   promote  `ark promote all ... --maps <changing maps>`: canary first; a host that can hot-swap takes the
 //            libraries in place (world saved first), any other goes through the seamless handover (new server
 //            in the background, players moved over, nothing lost; `ark gate handover`); auto-rollback + block
@@ -38,6 +39,7 @@ import {
   uploadArkServer,
 } from "./rust-engine.ts";
 import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./ship.ts";
+import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./verify-offline.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, MAIN_WORKSPACE, packWorkspaceFiles, syncPrelude, targetSpec, workspaceRoots } from "./build.ts";
 
 export const SERVER_LIBS = ["arkfix", "livemods"] as const;
@@ -125,7 +127,6 @@ export interface LiveOpts {
   libs?: string;
   /** Rehearse against a prod-gate supervised testmap instead of live cluster maps. */
   testmap?: string;
-  stageMap: string;
   dryRun: boolean;
   note: string;
   rollback?: boolean;
@@ -325,41 +326,6 @@ export async function promotePlan(ark: string, arkfix: string, livemods: string,
   return p;
 }
 
-/**
- * Runs `vps.ts stage all` (the gate: staging copy + arkswarm bots held across the swaps) as a
- * child with this checkout's `ark`; streams output live and keeps it for failures. `--no-client`:
- * for libraries the gate's verdict is arkswarm's, and the Wine client's ~6 min map load only added
- * load and retries beside it.
- */
-function stageGate(ark: string, stageMap: string, arkfix: string, livemods: string, say?: (s: string) => void): Promise<{ code: number; out: string }> {
-  return new Promise((done) => {
-    const args = [join(REPO, "tools", "vps.ts"), "stage", "all", "--no-client", "--map", stageMap, "--arkfix", arkfix, "--livemods", livemods];
-    const p = spawn(process.execPath, args, {
-      cwd: REPO,
-      env: { ...process.env, ARK_BIN: ark },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let out = "";
-    const pump = (src: NodeJS.ReadableStream) => {
-      let buf = "";
-      src.on("data", (d) => {
-        const text = String(d);
-        out += text;
-        buf += text;
-        const lines = buf.split(/\r?\n/);
-        buf = lines.pop() ?? "";
-        for (const l of lines) if (l.trim()) (say ?? console.log)(`  ${l.trimEnd()}`);
-      });
-      src.on("end", () => {
-        if (buf.trim()) (say ?? console.log)(`  ${buf.trimEnd()}`);
-      });
-    };
-    pump(p.stdout);
-    pump(p.stderr);
-    p.on("exit", (c) => done({ code: c ?? 1, out }));
-  });
-}
-
 /** Copies real staging passes for exact library hashes from /srv/ark/gate/passes into a prod-gate testmap's gate dir. */
 async function syncTestmapPasses(testmap: string, arkfixHash: string, livemodsHash: string): Promise<void> {
   const script = `set -euo pipefail
@@ -414,8 +380,18 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
         target: `server ${f.map}`,
         version: "(dry run)",
         state: "planned" as const,
-        reason: `would build on Boat, gate on ${o.stageMap}'s staging copy, then ${applyHow(f.map, facts)}; players stay on`,
+        reason: `would build on Boat, run offline ELF/dlopen verify, then ${applyHow(f.map, facts)}; players stay on`,
       }));
+  }
+  if (!o.libs) {
+    await o.step("checks", () => {
+      const rep = runOfflineRepoChecks(REPO);
+      if (!rep.ok) {
+        const bad = rep.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+        throw new Error(`offline repo checks failed: ${bad.join("; ")}; nothing promoted`);
+      }
+      o.say(`  offline checks ok: ${rep.checks.map((c) => c.name).join(", ")}`);
+    });
   }
   const built = await o.step("build", () => buildServerLibs(o.libs, computeCargoBuild, o.say));
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
@@ -436,12 +412,22 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   const needs = stagingNeeds(plan);
   if (needs.blocked.length) throw new Error(`gate: blocked build(s) ${needs.blocked.join(", ")} (a past rollout failed on them); nothing promoted`);
   if (needs.stage.length) {
-    await o.step("stage", async () => {
-      const r = await stageGate(built.ark, o.stageMap, built.arkfix, built.livemods, o.say);
-      if (r.code !== 0) throw new Error(`gate: staging on ${o.stageMap}'s copy failed (exit ${r.code}); nothing promoted\n${tail(r.out)}`);
+    await o.step("verify", async () => {
+      const cmd = buildRemoteVerifyCommand(built.ark, {
+        kinds: needs.stage,
+        arkfix: built.arkfix,
+        livemods: built.livemods,
+        by: o.note.replace(/\s+/g, ":"),
+      });
+      const r = await sshRun(`${cmd} 2>&1`, { capture: true });
+      const out = String(r.stdout).trim();
+      for (const l of out.split(/\r?\n/)) if (l.trim()) o.say(`  ${l.trimEnd()}`);
+      if (r.status !== 0) {
+        throw new Error(`offline verify failed for ${needs.stage.join(" + ")} (exit ${r.status}): ${tail(out, 10)}; nothing promoted`);
+      }
     });
-    if (o.testmap) await syncTestmapPasses(o.testmap, built.hashes.arkfix!, built.hashes.livemods!);
-  } else o.say(`  gate: ${changing.length ? "both libraries already passed staging" : "nothing to stage"}`);
+  }
+  if (o.testmap) await syncTestmapPasses(o.testmap, built.hashes.arkfix!, built.hashes.livemods!);
 
   const result = await o.step("promote", async () => {
     const maps = changing.join(",");
@@ -603,7 +589,7 @@ export async function cmdLiveHandover(args: string[], say: (s: string) => void):
 export async function cmdLive(args: string[]) {
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--stage-map <Map>] [--dry-run]\n" +
+    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--dry-run]\n" +
       "       bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]");
     return;
   }
@@ -631,7 +617,6 @@ export async function cmdLive(args: string[]) {
       maps: opt("--maps") ?? "all",
       libs: opt("--libs"),
       testmap: opt("--testmap"),
-      stageMap: opt("--stage-map") ?? "TheIsland",
       dryRun: args.includes("--dry-run"),
       note: `dev ${head}`,
       rollback: rb.rollback,

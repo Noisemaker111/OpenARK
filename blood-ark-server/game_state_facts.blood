@@ -1,0 +1,128 @@
+/// What the game state tells a joining game besides the owner's settings: the season, the engram a
+/// multiplayer server hides, what the map adds to inventories and what the world allows.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterGameState
+pub struct GameStateFacts {
+    /// The map's own `InventoryComponentAppends`, as they go out.
+    pub appends: Vec<RepPropValue>
+    /// Whether the season was chosen; the server does it once, when it starts.
+    pub season_picked: bool
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameState::AShooterGameState
+pub fn GameStateFacts.empty() -> GameStateFacts {
+    GameStateFacts { appends: Vec.new<RepPropValue>(), season_picked: false }
+}
+
+/// The engram a server that is not a single player's hides from everyone.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SingleplayerSetupValues (0x00cc46f0) L"EngramEntry_TekATV_C"
+pub const MULTIPLAYER_HIDDEN_ENGRAM: str = "EngramEntry_TekATV_C"
+
+/// Stock hides that engram without setting its cost or its last flag, so both go out as what its stack
+/// held: the same in all 22 joins of the recorded server. A hidden engram's cost is never read.
+/// @derived ShooterGameServer.pdb FEngramEntryOverride::FEngramEntryOverride (0x00cc3e80) sets the name only
+priv const HIDDEN_ENGRAM_LEFTOVER_COST: i32 = 28i32
+
+/// The month and day of a UTC time.
+/// @derived ShooterGameServer.pdb FDateTime::GetDate
+fn utc_month_day(secs: u32) -> (i64, i64) {
+    let z = secs.to_i64() / 86400i64 + 719468i64
+    let doe = z % 146097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    (if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }, doy - (153i64 * mp + 2i64) / 5i64 + 1i64)
+}
+
+/// The event stock runs on that day, "None" outside every season.
+/// @derived ShooterGameServer.pdb UShooterGameInstance::SetupActiveEvent (0x00c7db20) month and day bounds
+fn season_on(month: i64, day: i64) -> str {
+    let at = month * 100i64 + day
+    if at >= 209i64 && at <= 216i64 { return "vday" }
+    if at >= 411i64 && at <= 425i64 { return "Easter" }
+    if at >= 611i64 && at <= 624i64 { return "Birthday" }
+    if at >= 630i64 && at <= 721i64 { return "Summer" }
+    if at >= 1019i64 && at <= 1102i64 { return "FearEvolved" }
+    if at >= 1122i64 && at <= 1207i64 { return "TurkeyTrial" }
+    if at >= 1214i64 || at <= 105i64 { return "WinterWonderland" }
+    "None"
+}
+
+/// Chooses the season once, by the day the server starts, unless the owner named an event.
+/// @derived ShooterGameServer.pdb UShooterGameInstance::SetupActiveEvent (0x00c7db20) [ServerSettings] ActiveEvent, then FDateTime::UtcNow
+fn ArkServer.pick_season(mut srv: ArkServer) {
+    if srv.game_facts.season_picked { return }
+    srv.game_facts.season_picked = true
+    let (month, day) = utc_month_day(srv.utc_secs)
+    srv.handshake_cfg.active_event = season_on(month, day)
+}
+
+/// The classes one array of an append row names.
+/// @derived TheIsland.umap PrimalWorldSettings InventoryComponentAppends
+priv fn append_classes(mut cache: NetGuidCache, pkg: blood_ark_core.UassetPackage, row: blood_ark_core.PropertyList, name: str) -> RepPropValue {
+    let items = Vec.new<RepPropValue>()
+    if prop_named(pkg, row, name) is .Some(.Array { items: refs }) {
+        for i in 0..refs.len() {
+            let .Object { index } = refs[i] else { continue }
+            items.push(.Object { v: cache.register_static_path("${import_package_path(pkg, index)}.${import_object_name(pkg, index)}", Guid.zero()) })
+        }
+    }
+    .Array { items: move items }
+}
+
+/// The map's additions to inventories, which the server passes on to every client.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGameState (APrimalWorldSettings::InventoryComponentAppends to the game state)
+fn ArkServer.keep_inventory_appends(mut srv: ArkServer, pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList) {
+    let out = Vec.new<RepPropValue>()
+    if prop_named(pkg, props, "InventoryComponentAppends") is .Some(.Array { items: rows }) {
+        for r in 0..rows.len() {
+            let .Struct { props: row } = rows[r] else { continue }
+            let fields = Vec.new<RepPropValue>()
+            for name in ["InventoryComponentClasses", "AddItems", "RemoveItems"] { fields.push(append_classes(mut srv.guid_cache, pkg, row, name)) }
+            let craft = false
+            for i in 0..row.props.len() {
+                if pkg.name_is(row.props[i].name, "bAddToForceAllowCrafting") && row.props[i].tag is .Bool { value } { craft = value != 0u8 }
+            }
+            fields.push(.Bool { v: craft })
+            out.push(.Struct { fields: move fields })
+        }
+    }
+    srv.game_facts.appends = move out
+}
+
+/// The player count stock sends is not one: it is a negative sum of what the world allows. 8 is
+/// `bAllowRidingFliers`, which the world settings start with.
+/// @derived ShooterGameServer.pdb AShooterGameState::InitializedGameState NumPlayerActors, APrimalWorldSettings::APrimalWorldSettings
+fn told_as_count(rules: Vec<GameRule>) -> i32 {
+    let sum = 8i32
+    for i in 0..rules.len() {
+        if rules[i].held == 0.0f32 { continue }
+        if rules[i].prop == "bOnlyDecayUnsnappedCoreStructures" { sum += 2i32 }
+        if rules[i].prop == "bFastDecayUnsnappedCoreStructures" { sum += 4i32 }
+    }
+    -sum
+}
+
+/// Writes these facts into the game state's values.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGameState (0x00d071e0), AShooterGameState::InitializedGameState (NumPlayerActors as flags)
+fn ArkServer.tell_game_facts(mut srv: ArkServer, mut vals: Vec<RepPropValue>) {
+    let _ = srv.layout_gs.set_by_name(mut vals, "NumPlayerActors", .Int32 { v: told_as_count(srv.game_rules) })
+    if srv.engrams.hidden_index >= 0i32 {
+        let fields = Vec.new<RepPropValue>()
+        fields.push(.Str { v: "" })
+        fields.push(.Int32 { v: srv.engrams.hidden_index })
+        fields.push(.Bool { v: true })
+        fields.push(.Int32 { v: HIDDEN_ENGRAM_LEFTOVER_COST })
+        fields.push(.Int32 { v: 0i32 })
+        fields.push(.Bool { v: true })
+        let rows = Vec.new<RepPropValue>()
+        rows.push(.Struct { fields: move fields })
+        let _ = srv.layout_gs.set_by_name(mut vals, "OverrideEngramEntries", .Array { items: move rows })
+    }
+    // Stock carries the season to the client as the last name of this list.
+    let names = Vec.new<RepPropValue>()
+    names.push(.Str { v: srv.handshake_cfg.active_event.clone() })
+    let _ = srv.layout_gs.set_by_name(mut vals, "PreventDinoTameClassNames", .Array { items: move names })
+    let _ = srv.layout_gs.set_by_name(mut vals, "InventoryComponentAppends", .Array { items: srv.game_facts.appends.clone() })
+}

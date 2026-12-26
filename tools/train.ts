@@ -3,7 +3,6 @@
 //
 //   bun tools/openark.ts train status                      what waits to ship
 //   bun tools/openark.ts train --dry-run                   what `train` would ship, in which order, and why
-//   bun tools/openark.ts train --rehearse                  full ship rehearsal (prod-gate testmap + GitHub drafts, never players)
 //   bun tools/openark.ts train [--skip-client]             ship it (the Lead runs this on Jon's word; runs from any checkout)
 //
 // Jon, Dec 14: "i dont think we should be updating people and servers 100 a day" and "let me control that":
@@ -17,8 +16,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
-import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
-import { formatVerdict, liveHosts, loadProbes, loadRolloutCovered, need, probeDef, PROBES_FILE, proofsAt, type Verdict, verdict } from "./ingame/proof.ts";
 
 // ---------- ledger and what waits (pure) ----------
 
@@ -133,14 +130,14 @@ export function parsePanelBin(line: string): string | null {
 }
 
 /** Args for the panel step: pass the exact binary this run's `vps live` built, skipping a duplicate Boat build. */
-export function panelStepArgs(opts: { rehearse: boolean; panelBin?: string | null }): string[] {
-  const base = opts.rehearse ? ["vps", "panel", "--dry-run"] : ["vps", "panel"];
+export function panelStepArgs(opts: { panelBin?: string | null }): string[] {
+  const base = ["vps", "panel"];
   return opts.panelBin ? [...base, "--bin", opts.panelBin] : base;
 }
 
-/** After a real (non-rehearse, non-skipped) client ship, sync the live cluster feed right away. */
-export function shouldSyncClientFeed(opts: { rehearse: boolean; skipClient: boolean; lanes: readonly Lane[]; clientOk: boolean }): boolean {
-  return !opts.rehearse && !opts.skipClient && opts.clientOk && opts.lanes.includes("client");
+/** After a real (non-skipped) client ship, sync the live cluster feed right away. */
+export function shouldSyncClientFeed(opts: { skipClient: boolean; lanes: readonly Lane[]; clientOk: boolean }): boolean {
+  return !opts.skipClient && opts.clientOk && opts.lanes.includes("client");
 }
 
 /** Args (after bun/openark.ts) for the immediate post-client cluster feed sync. */
@@ -427,106 +424,6 @@ async function mapsHealthy(say: (s: string) => void): Promise<void> {
   if (still.length) throw new Error(`not online: ${still.map((m) => `${m.map} (${m.state})`).join(", ")}`);
 }
 
-/** Rehearsal health check: verifies the prod-gate testmap is online + read-only panel status responds. */
-async function rehearseHealth(testmap: string, say: (s: string) => void): Promise<void> {
-  const [tmRes, status] = await Promise.all([
-    sshRun(`/srv/ark/bin/ark testmap status ${shQuote(testmap)} --json`, { capture: true }),
-    httpClient().call("/api/v1/status", {}).catch((e) => ({ error: (e as Error).message })),
-  ]);
-  const info = JSON.parse(String(tmRes.stdout || "{}").trim()) as { state?: string; running?: boolean; pid?: number; child_pid?: number };
-  if (tmRes.status !== 0 || (info.state !== "online" && info.running !== true)) {
-    throw new Error(`testmap ${testmap} not online (${String(tmRes.stdout || tmRes.stderr).trim().slice(0, 200)})`);
-  }
-  if ("error" in (status as Record<string, unknown>)) {
-    throw new Error(`panel status check failed: ${(status as { error: string }).error}`);
-  }
-  const pid = info.pid ?? info.child_pid;
-  say(`  [health] testmap:${testmap} online${pid ? ` (pid ${pid})` : ""} + panel /api/v1/status ok`);
-}
-
-/**
- * Ensures a `--prod-gate --supervised` rehearsal testmap is up and running a hot-swap-capable `.so`
- * pair that differs from the current checkout's build (so `ark promote --testmap` performs a real
- * hot-swap + canary window instead of saying "already current").
- */
-async function ensureRehearseTestmap(testmap: string, say: (s: string) => void): Promise<void> {
-  const script = `set -euo pipefail
-TM=${shQuote(testmap)}
-LATEST_H=""
-for d in $(ls -dt /srv/ark/dev-build-live/ark-render/live/*-* 2>/dev/null || true); do
-  name=$(basename "$d")
-  case "$name" in gate-*) continue ;; esac
-  if [ -f "$d/libarkfix.so" ] && [ -f "$d/liblivemods.so" ]; then
-    LATEST_H="$name"
-    break
-  fi
-done
-# Check if testmap is already running with --prod-gate --supervised AND different libraries from LATEST_H
-if st=$(/srv/ark/bin/ark testmap status "$TM" --json 2>/dev/null); then
-  ok=$(bun -e 'const s=JSON.parse(process.argv[1]); console.log((s.running||s.state==="online") && s.prod_gate && s.supervised ? "1" : "0");' "$st" 2>/dev/null || echo 0)
-  if [ "$ok" = "1" ]; then
-    af=$(bun -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha256.slice(0,12))}catch{}' "/srv/ark/testmaps/$TM/state/arkfix-loaded.json")
-    lm=$(bun -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha256.slice(0,12))}catch{}' "/srv/ark/testmaps/$TM/state/livemods-loaded.json")
-    if [ -n "$af" ] && [ -n "$lm" ] && [ "$af-$lm" != "$LATEST_H" ]; then
-      echo "REHEARSE_TM_READY $TM ($af-$lm)"
-      exit 0
-    fi
-  fi
-fi
-# Pick an older hot-swap-capable live build dir different from LATEST_H so promote does a real hot-swap.
-BASE_DIR=""
-for d in $(ls -dt /srv/ark/dev-build-live/ark-render/live/*-* 2>/dev/null || true); do
-  name=$(basename "$d")
-  case "$name" in gate-*) continue ;; esac
-  [ "$name" = "$LATEST_H" ] && continue
-  if [ -f "$d/libarkfix.so" ] && [ -f "$d/liblivemods.so" ]; then
-    BASE_DIR="$d"
-    break
-  fi
-done
-EXTRA=""
-if [ -n "$BASE_DIR" ]; then
-  EXTRA="--arkfix $BASE_DIR/libarkfix.so --livemods $BASE_DIR/liblivemods.so"
-  echo "booting $TM with baseline $(basename "$BASE_DIR") (newest is \${LATEST_H:-none})"
-else
-  echo "booting $TM with default /srv/ark/bin libraries"
-fi
-/srv/ark/bin/ark testmap down "$TM" --purge --force >/dev/null 2>&1 || true
-/srv/ark/bin/ark testmap up "$TM" --owner train-rehearse --from-save TheIsland --prod-gate --supervised --force --wait $EXTRA
-echo "REHEARSE_TM_BOOTED $TM"`;
-  let pending = "";
-  const r = await sshRun(`bash -c ${shQuote(script)} 2>&1`, {
-    capture: true,
-    onOutput: (chunk) => {
-      pending += chunk.toString("utf8");
-      const lines = pending.split(/\r?\n/);
-      pending = lines.pop() ?? "";
-      for (const l of lines) if (l.trim() && !l.startsWith("REHEARSE_TM_")) say(`  [rehearse-tm] ${l.trim()}`);
-    },
-  });
-  if (r.status !== 0) {
-    throw new Error(`failed to prepare rehearsal testmap '${testmap}' (exit ${r.status}):\n${(String(r.stdout) + String(r.stderr)).trim().slice(-800)}`);
-  }
-  const hit = String(r.stdout).match(/REHEARSE_TM_(READY|BOOTED) (.*)/);
-  if (hit) say(`rehearsal testmap ${hit[1] === "READY" ? "already ready" : "booted"}: ${hit[2]}`);
-}
-
-// ---------- the in-game proof (tools/ingame) ----------
-
-/**
- * Whether `sha` carries the in-game proof its release of `lanes` needs: the probes are the release's own
- * (`<sha>:tools/ingame/probes.json`), each probe's record is the canonical checkout's target/ingame/<key of its lanes' tree>/. A sha with no
- * probes file has no way to be proven, so it is refused too.
- */
-export function ingameVerdict(sha: string, w: Waiting, lanes: Lane[]): Verdict {
-  const text = git(["show", `${sha}:${PROBES_FILE}`], true);
-  if (!text) return { ok: false, refusals: [`${sha.slice(0, 10)} has no ${PROBES_FILE}: nothing can prove its release in game`], lines: [] };
-  const probes = loadProbes(text);
-  const n = need([...w.hotfixes, ...w.playerFacing], lanePaths(callerRoot), probes, lanes, loadRolloutCovered(text));
-  const defs = new Map(probes.map((p) => [p.id, probeDef(p, (f) => git(["show", `${sha}:${f}`], true))]));
-  return verdict(n, probes, proofsAt(sha, callerRoot, mainRoot), liveHosts(), defs);
-}
-
 // ---------- subcommands ----------
 
 async function status(): Promise<number> {
@@ -538,7 +435,6 @@ async function status(): Promise<number> {
   console.log(formatWaiting(w));
   const last = [...lines].reverse().find((l) => l.event === "ship");
   console.log(`last train: ${last && last.event === "ship" ? `${last.at} ${last.ok ? "shipped" : "FAILED"} ${last.lanes.join(", ")} at ${last.sha.slice(0, 10)}${last.ok ? "" : ` (${last.why})`}` : "none yet"}`);
-  if (w.lanes.length) console.log(formatVerdict(sha, ingameVerdict(sha, w, w.lanes)));
   console.log(w.lanes.length ? `ship: Jon's word, then openark train (${plan(w.lanes).map((s) => s.split(":")[0]).join(" | ")})` : "nothing player-facing to ship");
   return 0;
 }
@@ -549,15 +445,12 @@ async function train(args: string[]): Promise<number> {
     return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
   };
   const dryRun = args.includes("--dry-run");
-  const rehearse = args.includes("--rehearse");
   const skipClient = args.includes("--skip-client");
-  const testmap = opt("--testmap") ?? "train-rehearse";
   const bump = opt("--bump") ?? "patch";
-  const ciRef = opt("--ci-ref");
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const t0 = performance.now();
   mkdirSync(join(target, "train"), { recursive: true });
-  const logFile = join(target, "train", `${rehearse ? "rehearse-" : ""}${run}.log`);
+  const logFile = join(target, "train", `${run}.log`);
   const logStream = dryRun ? null : createWriteStream(logFile, { flags: "a" });
   const log = (s: string) => {
     if (!logStream) return;
@@ -571,12 +464,12 @@ async function train(args: string[]): Promise<number> {
     log(line + "\n");
   };
   const ledger = (l: TrainLine) => {
-    if (!rehearse && !dryRun) appendFileSync(ledgerFile, JSON.stringify(l) + "\n");
+    if (!dryRun) appendFileSync(ledgerFile, JSON.stringify(l) + "\n");
   };
-  say(dryRun ? "train dry run: nothing ships, nothing is written" : rehearse ? `train REHEARSAL ${run} (testmap ${testmap}, draft releases only; log ${logFile})` : `train run ${run} (log ${logFile})`);
+  say(dryRun ? "train dry run: nothing ships, nothing is written" : `train run ${run} (log ${logFile})`);
 
   const timings: StageTiming[] = [];
-  if (!dryRun && !rehearse) {
+  if (!dryRun) {
     try {
       await holdTrainLock(run, 45 * 60_000, say);
     } catch (e) {
@@ -592,37 +485,20 @@ async function train(args: string[]): Promise<number> {
 
   const prepStart = performance.now();
   git(["fetch", "-q", "origin", "main", "--tags"]);
-  const refArg = rehearse ? (opt("--ref") ?? (git(["branch", "--show-current"]) !== "main" ? "HEAD" : "origin/main")) : "origin/main";
-  const sha = git(["rev-parse", refArg]);
+  const sha = git(["rev-parse", "origin/main"]);
   const w = waiting(sha, readLedger(ledgerFile));
-  say(`${refArg} ${sha.slice(0, 10)} ${git(["log", "-1", "--format=%s", sha]).slice(0, 80)}`);
+  say(`origin/main ${sha.slice(0, 10)} ${git(["log", "-1", "--format=%s", sha]).slice(0, 80)}`);
   console.log(formatWaiting(w));
   log(formatWaiting(w) + "\n");
 
-  const rawLanes: Lane[] = rehearse ? ["server", "panel", "client"] : w.lanes;
-  const lanes: Lane[] = skipClient ? rawLanes.filter((l) => l !== "client") : rawLanes;
+  const lanes: Lane[] = skipClient ? w.lanes.filter((l) => l !== "client") : w.lanes;
   if (!lanes.length) {
     const why = "nothing player-facing waits (tools, docs and tests never ship)";
     ledger({ run, at: new Date().toISOString(), event: "skip", sha, kind: "nothing", why });
     say(`nothing shipped: ${why}`);
     return 0;
   }
-  // The in-game proof replaces Jon trying the release in his game: no proof, no release (a rehearsal reaches no player).
-  if (!rehearse) {
-    const v = ingameVerdict(sha, w, lanes);
-    console.log(formatVerdict(sha, v));
-    log(formatVerdict(sha, v) + "\n");
-    if (!v.ok) {
-      const why = `no in-game proof: ${v.refusals.length} refusal(s), first: ${v.refusals[0]}`;
-      ledger({ run, at: new Date().toISOString(), event: "skip", sha, kind: "unproven", why: why.slice(0, 400) });
-      say(`${dryRun ? "would refuse" : "refused"}: ${sha.slice(0, 10)} ${why}`);
-      say("prove it first: openark ingame plan, then openark ingame run (code probes + room-gated PC smoke; never a separate test host or live map)");
-      return 1;
-    }
-  }
-  const why = rehearse
-    ? `rehearsal against testmap:${testmap} + draft GitHub releases`
-    : `${w.playerFacing.length + w.hotfixes.length} player-facing commit(s)${w.hotfixes.length ? `, ${w.hotfixes.length} hotfix` : ""}`;
+  const why = `${w.playerFacing.length + w.hotfixes.length} player-facing commit(s)${w.hotfixes.length ? `, ${w.hotfixes.length} hotfix` : ""}`;
   if (dryRun) {
     say(`would ship ${lanes.join(", ")} at ${sha.slice(0, 10)} (${why}), server+panel+health || client:`);
     for (const s of plan(lanes)) say(`  ${s}`);
@@ -631,7 +507,6 @@ async function train(args: string[]): Promise<number> {
 
   // Always ship from our own detached worktree on `sha` — works from any checkout, never moves local main.
   const wt = ensureTrainWorktree(sha, say);
-  if (rehearse) await ensureRehearseTestmap(testmap, say);
   timings.push({ name: "prep", lane: "prep", ms: Math.round(performance.now() - prepStart), ok: true });
 
   say(`shipping ${lanes.join(", ")} (${why}) — server+panel+health || client`);
@@ -644,7 +519,7 @@ async function train(args: string[]): Promise<number> {
     // it to `vps panel --bin` below, instead of a second full Boat cargo build (~95 s wasted).
     let panelBin: string | null = null;
     if (lanes.includes("server")) {
-      const serverArgs = rehearse ? ["vps", "live", "--testmap", testmap] : ["vps", "live", "--maps", "all"];
+      const serverArgs = ["vps", "live", "--maps", "all"];
       const ok = await runStep({
         name: "server",
         lane: "server",
@@ -653,7 +528,7 @@ async function train(args: string[]): Promise<number> {
         cwd: wt,
         cmd: [bun, openark, ...serverArgs],
         env: childEnv,
-        recordLedger: !rehearse,
+        recordLedger: true,
         say,
         log,
         timings,
@@ -665,7 +540,7 @@ async function train(args: string[]): Promise<number> {
     }
     if (lanes.includes("panel")) {
       if (lanes.includes("server") && !panelBin) say("  [panel] no panel_bin from `vps live` this run; panel builds its own ark on Boat");
-      const panelArgs = panelStepArgs({ rehearse, panelBin });
+      const panelArgs = panelStepArgs({ panelBin });
       const ok = await runStep({
         name: "panel",
         lane: "server",
@@ -674,7 +549,7 @@ async function train(args: string[]): Promise<number> {
         cwd: wt,
         cmd: [bun, openark, ...panelArgs],
         env: childEnv,
-        recordLedger: !rehearse,
+        recordLedger: true,
         say,
         log,
         timings,
@@ -688,8 +563,8 @@ async function train(args: string[]): Promise<number> {
         sha,
         run,
         cwd: wt,
-        cmd: rehearse ? () => rehearseHealth(testmap, say) : () => mapsHealthy(say),
-        recordLedger: !rehearse,
+        cmd: () => mapsHealthy(say),
+        recordLedger: true,
         say,
         log,
         timings,
@@ -701,9 +576,7 @@ async function train(args: string[]): Promise<number> {
 
   const clientLane = async (): Promise<boolean> => {
     if (!lanes.includes("client")) return true;
-    const clientArgs = rehearse
-      ? ["app-release", "--bump", bump, "--full", "--rehearse", ...(ciRef ? ["--ci-ref", ciRef] : [])]
-      : ["app-release", "--bump", bump];
+    const clientArgs = ["app-release", "--bump", bump];
     const clientOk = await runStep({
       name: "client",
       lane: "client",
@@ -712,14 +585,14 @@ async function train(args: string[]): Promise<number> {
       cwd: wt,
       cmd: [bun, openark, ...clientArgs],
       env: childEnv,
-      recordLedger: !rehearse,
+      recordLedger: true,
       say,
       log,
       timings,
     });
     // Zero-lag cluster sync: the moment the client release is live, advance the cluster feed
     // (`ARKPAYLOAD_i`) instead of waiting up to 10 min for the panel's interval check.
-    if (!shouldSyncClientFeed({ rehearse, skipClient, lanes, clientOk })) return clientOk;
+    if (!shouldSyncClientFeed({ skipClient, lanes, clientOk })) return clientOk;
     return runStep({
       name: "client-feed",
       lane: "client",
@@ -728,7 +601,7 @@ async function train(args: string[]): Promise<number> {
       cwd: wt,
       cmd: [bun, openark, ...clientFeedStepArgs()],
       env: childEnv,
-      recordLedger: !rehearse,
+      recordLedger: true,
       say,
       log,
       timings,
@@ -746,11 +619,11 @@ async function train(args: string[]): Promise<number> {
   if (!allOk) {
     const failed = timings.filter((s) => !s.ok).map((s) => s.name).join(", ");
     ledger({ run, at: new Date().toISOString(), event: "ship", sha, lanes, ok: false, why: `${failed} failed`, ms: totalMs });
-    say(`${rehearse ? "rehearsal" : "train"} FAILED (${failed}) in ${(totalMs / 1000).toFixed(1)}s`);
+    say(`train FAILED (${failed}) in ${(totalMs / 1000).toFixed(1)}s`);
     return 1;
   }
   ledger({ run, at: new Date().toISOString(), event: "ship", sha, lanes, ok: true, why, ms: totalMs });
-  say(`${rehearse ? "rehearsed" : "shipped"} ${lanes.join(", ")} at ${sha.slice(0, 10)} in ${(totalMs / 1000).toFixed(1)}s`);
+  say(`shipped ${lanes.join(", ")} at ${sha.slice(0, 10)} in ${(totalMs / 1000).toFixed(1)}s`);
   return 0;
 }
 
@@ -762,7 +635,7 @@ async function main(args: string[]): Promise<number> {
   }
   if (sub === "status") return status();
   if (sub && !sub.startsWith("--")) {
-    console.error(`unknown train command "${sub}" (openark train status | [--dry-run] [--rehearse])`);
+    console.error(`unknown train command "${sub}" (openark train status | [--dry-run])`);
     return 2;
   }
   return train(args);

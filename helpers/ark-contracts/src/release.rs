@@ -243,8 +243,8 @@ impl ReleasePhase {
         use ReleasePhase::*;
         matches!(
             (self, next),
-            (Prepared, Building | Staging | CuttingOver | Failed | RolledBack)
-                | (Building, Prepared | Staging | CuttingOver | Failed)
+            (Prepared, Building | Staging | PromotingCanary | CuttingOver | Failed | RolledBack)
+                | (Building, Prepared | Staging | PromotingCanary | CuttingOver | Failed)
                 | (Staging, PromotingCanary | CuttingOver | Failed)
                 | (PromotingCanary, PromotingCluster | CuttingOver | Failed | RolledBack)
                 | (PromotingCluster, CuttingOver | Failed | RolledBack)

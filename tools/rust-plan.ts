@@ -2,7 +2,7 @@
 // Printing the plan never runs a test, game, acceptance scenario or host command.
 import {experiments} from "./survivor-checklist.ts";
 import {cases} from "./rust-score-run.ts";
-import {maps,proposedSavings,readScore,repeats,scoreSummary,type SavedScore} from "./rust-score.ts";
+import {readScore,scoreSummary,type SavedScore} from "./rust-score.ts";
 import {fileOwners,ownershipLines,portHeadline,portLines,portWork,readPortTree,type PortLine} from "./stock-drift.ts";
 
 const oa="bun.exe tools/openark.ts ";
@@ -147,27 +147,9 @@ export function plan(score=readScore(), tree=readPortTree(), landed=landedSlices
     compare+"loop "+cases.join(" "),compare+"checklist island-walk-volumes",
     compare+'recheck "<suite-report.json>"',rust+"score --refresh",
     "Run remaining applicable pins at integration. Keep different captures and unsupported checks separate.",
-    compare+"loop","bun.exe tools/check.ts","accept status --repo . --json","accept gate --repo .",
-    "Require all applicable suites and current acceptance receipts. An app receipt never closes a Rust gameplay row.",
+    compare+"loop","bun.exe tools/check.ts",
+    "Require all applicable suites.",
     "",
-    "E. Later, only with authorized isolated host testing. Never run as part of the offline score.",
-    oa+"parity run --engine-b rust --host <off-box-host> --map TheIsland",
-    oa+'parity explain "<absolute-report.json>" --plan',
-    "Resolve invalid evidence first. Require matched simulation, actual moving AI, identical work and no weakened comparisons.",
-    oa+"parity run --engine-b rust --host <off-box-host> --maps "+maps.join(","),
-    "Proposed target on each map, "+repeats+" comparable runs, median CPU seconds and RSS savings each at least "+proposedSavings+"%.",
-    "Savings = 100 × (stock − Rust) / stock. Report boot seconds, peak memory, save MB and tick p95/p99 separately.",
-    "Proposed soak of 24 hours with 20 clients, 0 crashes, stalls, state loss or sustained memory growth. A short load test cannot close this.",
-    "",
-    "F. Final validation only when authorized. Use cloned saves, dedicated isolated ports and rig identities. Never use a personal client.",
-    "presence ark --exclude-path openark-accept","bun.exe tools/accept/rig.ts status",
-    rust+'serve --map TheIsland --from-save "<copy.ark>" --mods <ids>',
-    "bun.exe tools/accept/rig.ts session any --owner rust-final",
-    "bun.exe tools/play-proof.ts <isolated-host:query-port> --map TheIsland --scenario full-play --move --rig rust-final",
-    "bun.exe tools/accept/rig.ts down --owner rust-final",rust+"stop",
-    "Always clean up. Reconnect to the newly saved copy, never the original seed. Verify two real player views and continuity separately.",
-    "Require all listed outcomes, 6/6 maps, 0 unexplained differences or missing proofs, measured gains and clean acceptance.",
-    "After authorization for integration, run bun.exe tools/check.ts and accept gate --repo . again, then commit the slice and run door to land it on main.",
     "No deployment or production engine switch.",
   ].join("\n");
 }

@@ -730,6 +730,22 @@ priv fn history_list(c: Cluster, limit: u64) -> Vec<std.json.Value> needs { std.
     out
 }
 
+/// Writes `maps/<map>/live-mods.txt` atomically when the cluster mod list changes, so
+/// `liblivemods.so` mounts/disables mods live instead of reverting a map to a stale `live-mods.txt`.
+priv fn write_live_mods_files(old: Cluster, new: Cluster) needs { std.sys.Fs } fails { CmdFail } {
+    if vget(old.doc, "mods") == vget(new.doc, "mods") {
+        return
+    }
+    let ids = cl_mods(new)
+    let body = if ids.is_empty() { "" } else { "${std.text.join(ids, "\n")}\n" }
+    for m in 0u64..new.maps.len() {
+        let path = std.path.join(cl_map_dir(new, new.maps[m].map), "live-mods.txt")
+        if (try write_text_atomic(path, body)) is .Err(_) {
+            fail cmd_fail(500u16, "could not write $path")
+        }
+    }
+}
+
 /// Applies a Settings patch (the website's Save, `settings set/put/undo`, `mods add/remove`).
 priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Who) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, AuditTrail } fails { CmdFail } {
     let new = patched(c, patch, who)?
@@ -737,6 +753,7 @@ priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Wh
         fail forbid("only an Owner can change the server's download addresses")
     }
     check_cluster(new)?
+    check_builtin_mods(c, new)?
     let changes = change_lines(c, new)
     if changes.is_empty() {
         return jobj([("ok", jbool(true)), ("dry_run", jbool(dry_run)), ("changes", jstrs(changes)), ("note", jstr("Nothing changed."))])
@@ -767,6 +784,8 @@ priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Wh
     save_cluster(new)?
     AuditTrail.cluster_changed()
     AuditTrail.record(who, "changed ${std.text.join(changes, "; ")}")
+    write_feature_toggles(new, setting_diffs(c, new))?
+    write_live_mods_files(c, new)?
     let applied = apply_live(new, who.name, reasons, difficulty)
     let note = vstr(applied, "note") ?? ""
     let maps: Vec<str> = []

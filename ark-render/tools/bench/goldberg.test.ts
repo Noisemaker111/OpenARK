@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stageClientModeArgs } from "../vps/stage.ts";
 import { goldbergModsDir, goldbergSteamDir, installGoldbergIdentity, installServerMods, isGoldbergIdentityInstalled, linkWorkshopMods, parseModIds, rigSlotIdentity, waitsForLiveMount, withholdMods, withLiveAdds } from "./goldberg.ts";
 
 /** Symlinks need Developer Mode or admin on Windows; the winclient slots run on Linux, where CI runs these for real. */
@@ -66,12 +65,6 @@ describe("winclient Workshop mods come from the shared SteamCMD folder", () => {
 });
 
 describe("the staging copy matches the client that checks it", () => {
-
-  test("with a client attached the gate's verdict is that client unless the caller chose", () => {
-    expect(stageClientModeArgs(false, ["--map", "TheIsland"])).toEqual(["--client-mode", "warm"]);
-    expect(stageClientModeArgs(true, ["--map", "TheIsland"])).toEqual([]);
-    expect(stageClientModeArgs(false, ["--client-mode", "swarm"])).toEqual([]);
-  });
 
   test.skipIf(!canSymlink)("a Tiny slot withholds mods: links and copies removed, the server's tree untouched", () => {
     const root = mkdtempSync(join(tmpdir(), "ark-winclient-tiny-"));

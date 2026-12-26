@@ -4,7 +4,7 @@
 /// the identity.
 namespace blood_ark_server
 
-/// Loaded kinds come in pairs, the piece without an inventory first, so a kind alone tells its category.
+/// Loaded kinds come in triples (fixture, container, door) so a kind alone tells its category.
 pub const STRUCT_LOADED_FIRST: u16 = MAX_STRUCT_KIND + 1u16
 
 /// A structure class read from cooked content.
@@ -18,7 +18,12 @@ pub struct LoadedStructure {
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (MyInventoryComponent)
 pub fn is_loaded_container(kind: u16) -> bool {
-    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 2u16 == 1u16
+    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 3u16 == 1u16
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureDoor::APrimalStructureDoor
+pub fn is_loaded_door(kind: u16) -> bool {
+    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 3u16 == 2u16
 }
 
 /// The native class a cooked Blueprint ends in, such as `PrimalStructureItemContainer`.
@@ -121,10 +126,11 @@ priv fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) need
     // Obelisk terminals and dropped crates have their own replication.
     if !native.starts_with("PrimalStructure") || package.contains("TributeTerminal") || class_name.starts_with("SupplyCrate_") { return }
     let container = native.starts_with("PrimalStructureItemContainer")
-    let first = STRUCT_LOADED_FIRST + 2u16 * srv.structures.loaded.len().to_u32().to_u16()
-    let kind = if container { first + 1u16 } else { first }
+    let door = !container && native.starts_with("PrimalStructureDoor")
+    let first = STRUCT_LOADED_FIRST + 3u16 * srv.structures.loaded.len().to_u32().to_u16()
+    let kind = if container { first + 1u16 } else if door { first + 2u16 } else { first }
     let class_path = "$package.$class_name"
-    for k in first..=first + 1u16 {
+    for k in first..=first + 2u16 {
         let path = if k == kind { class_path.clone() } else { "" }
         srv.push_container_facts(roots, k, path.clone())
         srv.push_structure_rules(roots, k, path, class_name)

@@ -461,7 +461,8 @@ pub fn live_settings_text(c: Cluster, map: str) -> str {
         let item = all[i]
         let mode = vstr(item, "apply_mode") ?? "restart"
         let kind = vstr(item, "kind") ?? ""
-        if mode == "restart" || (kind != "number" && kind != "int" && kind != "bool") {
+        // A feature file's switch is written to that file, not to the game.
+        if !(vstr(item, "file") ?? "").ends_with(".ini") || mode == "restart" || (kind != "number" && kind != "int" && kind != "bool") {
             continue
         }
         let name = vstr(item, "name") ?? ""

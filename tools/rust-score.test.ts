@@ -18,16 +18,14 @@ test("every outcome has a quantitative goal and a real Rust test command",()=>{
     expect(existsSync(join(root,"games/evolved/ark-server/tests",target+".rs"))).toBe(true);
   }
   const saved=baseline({source:"before",started:"today",finished:"now",errors:[]},"after");
-  const text=plan({...saved,dir:"",scope:"Saved Island comparisons",performance:performanceRows([],""),app:null});
+  const text=plan({...saved,dir:"",scope:"Saved Island comparisons",performance:performanceRows([],"")});
   expect(text).toContain("Required checks 0/18 matched | 0 different | 18 unverified");
   expect(text).toContain("Resolve missing, changed or stale receipts before choosing a gameplay change.");
   expect(text).toContain("Match the original ASE server on The Island with default settings and no Workshop mods.");
   expect(text).toContain("Prove player outcomes on stock defaults first. Then exercise menu-set multipliers and the real mod set");
   expect(text).toContain("Full player outcomes unverified by these receipts | goal 20/20");
   expect(text).toContain("loop "+cases.join(" "));
-  expect(text).toContain("--maps "+maps.join(","));
-  const offline=text.split("E. Later")[0];
-  expect(offline).not.toMatch(/parity run|serve --map|play-proof|accept run|land --queue/);
+  expect(text).not.toMatch(/parity run|serve --map|play-proof|accept run|land --queue/);
 });
 
 test("the denominator stays fixed when checks disappear, repeat, or come from unrelated recordings",()=>{

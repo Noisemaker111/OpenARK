@@ -1,11 +1,12 @@
-// One-command ship (`vps.ts ship`): durable atomic `ark release` (thin push, parallel VPS build + ark-payload, 180B challenge-sign, systemd-run stage/canary/cluster/cutover, inotify watch) with legacy fallback and 1-command rollback.
+// One-command ship (`vps.ts ship`): durable atomic `ark release` (thin push, parallel VPS build + ark-payload, 180B challenge-sign, systemd-run canary/cluster/cutover, inotify watch) with legacy fallback and 1-command rollback.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
-import { stageTestmapName } from "../lib/env.ts";
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
+import { lockedOutBy, MANIFEST_FILE, parseManifest } from "../../../tools/mod-infra.ts";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
@@ -15,8 +16,8 @@ import {
   type SigningChallenge,
 } from "../publish-client-dll.ts";
 import { dllMembers, remoteArtifactPath, runBuild } from "./build.ts";
-import { runStage, usersSeeCheck } from "./stage.ts";
-import { runWarm } from "./warm.ts";
+import { usersSeeCheck } from "./deploy.ts";
+import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./verify-offline.ts";
 
 /**
  * Default client build args for `ship`: builds `-p ark-render` ONLY (`ark_payload.dll`),
@@ -63,9 +64,10 @@ export interface VpsPreflightSnapshot {
     size?: number;
   } | null;
   supportsRelease: boolean;
-  supportsStaging: boolean;
   supportsThinPush: boolean;
   advertisePushOptions: boolean;
+  /** Mod ids the cluster lists (panel.json). */
+  liveMods: string[];
 }
 
 export interface ReleasePrepareJson {
@@ -115,8 +117,8 @@ console.log(JSON.stringify({
   repoTip: tip.status === 0 ? tip.stdout.trim() || null : null,
   liveRelease: readJson("/srv/ark/releases/live.json"),
   payloadLatest: readJson("/srv/ark/client/payload-latest.json"),
+  liveMods: readJson("/srv/ark/panel.json")?.mods ?? [],
   supportsRelease: /\\bark release prepare\\b/.test(relText) || /\\bark release\\b/.test(helpText),
-  supportsStaging: /\\bark staging\\b/.test(helpText),
   supportsThinPush: hookText.includes("release=1") || hookText.includes("refs/releases/*"),
   advertisePushOptions: pushOpt.status === 0 && pushOpt.stdout.trim() === "true",
 }));
@@ -143,9 +145,9 @@ export function parsePreflightSnapshot(raw: string): VpsPreflightSnapshot | null
           ? (o.payloadLatest as VpsPreflightSnapshot["payloadLatest"])
           : null,
       supportsRelease: Boolean(o.supportsRelease),
-      supportsStaging: Boolean(o.supportsStaging),
       supportsThinPush: Boolean(o.supportsThinPush),
       advertisePushOptions: Boolean(o.advertisePushOptions),
+      liveMods: Array.isArray(o.liveMods) ? o.liveMods.map(String) : [],
     };
   } catch {
     return null;
@@ -362,12 +364,9 @@ export async function cmdShip(args: string[]) {
     process.exit(1);
   }
   const skipClient = has("--skip-client");
-  const withClient = has("--with-client");
   const forceLegacy = has("--legacy");
   const foreground = has("--foreground");
   const maps = opt("--maps");
-  const stageMap = opt("--stage-map") ?? "TheIsland";
-  const clientMode = opt("--client-mode") ?? (withClient ? "warm" : "swarm");
   const note = opt("--note");
 
   const t0 = performance.now();
@@ -398,6 +397,13 @@ export async function cmdShip(args: string[]) {
     if (!dryRun) fail("REFUSED: user-visible change check failed");
     console.log("[ship] (dry run) would refuse: user-visible change check failed");
   }
+  const modRoot = fileURLToPath(new URL("../../../", import.meta.url));
+  const offlineChecks = runOfflineRepoChecks(modRoot);
+  if (!offlineChecks.ok) {
+    const problems = offlineChecks.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+    if (!dryRun) fail(`REFUSED: ${problems.join("\n")}`);
+    console.log(`[ship] (dry run) would refuse: ${problems.join("; ")}`);
+  }
   const dist = checkPanelDistFreshness(REPO);
   if (!dist.ok) {
     if (!dryRun) fail(`REFUSED: ${dist.message}`);
@@ -421,6 +427,12 @@ export async function cmdShip(args: string[]) {
     }
     liveSha = preflight.liveRelease?.full_sha || preflight.liveRelease?.release_sha || preflight.repoTip;
     payload = preflight.payloadLatest ?? {};
+    const manifest = parseManifest(readFileSync(join(modRoot, MANIFEST_FILE), "utf8"));
+    const locked = lockedOutBy(manifest, preflight.liveMods, payload.version ?? 0);
+    if (locked.length) {
+      if (!dryRun) fail(`REFUSED: players are locked out of the live maps: ${locked.join("; ")}`);
+      console.log(`[ship] (dry run) would refuse: ${locked.join("; ")}`);
+    }
   }
 
   const clientSha = payloadGitSha(payload.note);
@@ -461,8 +473,6 @@ export async function cmdShip(args: string[]) {
       subject,
       dryRun,
       offline,
-      stageMap,
-      clientMode,
       foreground,
       note,
       preflight,
@@ -491,7 +501,6 @@ export async function cmdShip(args: string[]) {
     dryRun,
     offline,
     maps,
-    stageMap,
     note,
     payload,
     plan,
@@ -518,8 +527,6 @@ async function runAtomicReleaseShip(ctx: {
   subject: string;
   dryRun: boolean;
   offline: boolean;
-  stageMap: string;
-  clientMode: string;
   foreground: boolean;
   note?: string;
   preflight: VpsPreflightSnapshot | null;
@@ -536,8 +543,6 @@ async function runAtomicReleaseShip(ctx: {
     subject,
     dryRun,
     offline,
-    stageMap,
-    clientMode,
     foreground,
     note,
     preflight,
@@ -562,7 +567,6 @@ async function runAtomicReleaseShip(ctx: {
     const parallelSteps = [
       `ark release prepare --sha ${shortSha} --build --json`,
       plan.buildClient && `bun tools/vps.ts build ${[...SHIP_DLL_BUILD_ARGS, "--no-download"].join(" ")}`,
-      clientMode === "swarm" && (!preflight || preflight.supportsStaging) && `ark staging up --map ${stageMap}`,
     ].filter(Boolean);
     console.log(`[ship] would run in parallel: ${parallelSteps.join(" + ")}`);
     if (plan.buildClient) {
@@ -571,11 +575,8 @@ async function runAtomicReleaseShip(ctx: {
         `[ship] would challenge-sign on PC (<1 ms, 0 MB WAN): v${nextVer} (${remoteClientDll}) + forward-rollback v${nextVer + 1} (live v${payload.version ?? "?"})`,
       );
     }
-    if (clientMode === "warm") {
-      console.log(`[ship] --with-client: would ensure warm ShooterGame.exe on ${stageTestmapName(stageMap)} before staging`);
-    }
     console.log(
-      `[ship] would start durable VPS unit: ark release start --sha ${shortSha} --map ${stageMap} --client-mode ${clientMode} --skip-build${foreground ? " --foreground" : ""}`,
+      `[ship] would start durable VPS unit: releases/${shortSha}/ark release start --sha ${shortSha} --skip-build${foreground ? " --foreground" : ""}`,
     );
     console.log(`[ship] would stream inotify watch: ark release watch --sha ${shortSha}`);
     if (offline) {
@@ -599,7 +600,7 @@ async function runAtomicReleaseShip(ctx: {
     timings.push(["push", null]);
   }
 
-  // 2. Parallel Phase 1: server/panel release build + ark-payload build (0 MB download) + resident staging check.
+  // 2. Parallel Phase 1: server/panel release build + ark-payload build (0 MB download).
   let prepared: ReleasePrepareJson | null = null;
   await timed("build", async () => {
     const prepCmd = [
@@ -652,28 +653,8 @@ async function runAtomicReleaseShip(ctx: {
       );
     }
 
-    if (clientMode === "swarm" && preflight?.supportsStaging) {
-      jobs.push(
-        (async () => {
-          const st = await sshRun([ARK_BIN, "staging", "up", "--map", stageMap].map(shQuote).join(" "));
-          if (st.status !== 0) fail(`ark staging up --map ${stageMap} failed (exit ${st.status})`);
-        })(),
-      );
-    }
-
     await Promise.all(jobs);
   });
-
-  // If --with-client (warm mode), ensure real ShooterGame.exe warm client is ready before durable start.
-  if (clientMode === "warm") {
-    const tm = stageTestmapName(stageMap);
-    const w = await queryVpsWarmStatus(tm);
-    const warm = Boolean(w.active && w.status?.serving && w.status?.in_body);
-    if (!warm) {
-      const c = await timed("warm_up", () => runWarm(["up", "--map", stageMap]));
-      if (c !== 0) fail(`warm up failed (exit ${c})`);
-    }
-  }
 
   // 3. Stage client DLL on VPS (0 MB WAN transfer) + local <1 ms Ed25519 challenge-sign (+ forward-rollback v(N+1)).
   let primarySig: string | null = null;
@@ -736,16 +717,13 @@ async function runAtomicReleaseShip(ctx: {
   }
 
   // 4. Start durable systemd-run release on VPS (survives PC SSH disconnect from this point on!).
+  // The release's own `ark`, not the installed one: runs offline ELF/prologue/dlopen verify before promote.
   const startArgs = [
-    ARK_BIN,
+    `/srv/ark/releases/${shortSha}/ark`,
     "release",
     "start",
     "--sha",
     shortSha,
-    "--map",
-    stageMap,
-    "--client-mode",
-    clientMode,
     "--skip-build",
   ];
   if (primarySig) startArgs.push("--sig", primarySig);
@@ -771,7 +749,6 @@ async function runAtomicReleaseShip(ctx: {
   });
   const parsedStatus = parseReleaseStatusJson(String(statusRes.stdout));
   const pe = parsedStatus?.state.phase_elapsed_ms ?? {};
-  timings.push(["stage", pe.staging !== undefined ? pe.staging : null]);
   timings.push(["canary", pe.promoting_canary !== undefined ? pe.promoting_canary : null]);
   timings.push(["cluster", pe.promoting_cluster !== undefined ? pe.promoting_cluster : null]);
   timings.push(["cutover", pe.cutting_over !== undefined ? pe.cutting_over : null]);
@@ -785,7 +762,6 @@ async function runLegacyShip(ctx: {
   dryRun: boolean;
   offline: boolean;
   maps?: string;
-  stageMap: string;
   note?: string;
   payload: { version?: number; sha256?: string; note?: string };
   plan: ShipPlan;
@@ -794,7 +770,7 @@ async function runLegacyShip(ctx: {
   timed: <T>(name: string, f: () => Promise<T>) => Promise<T>;
   fail: (msg: string) => never;
 }) {
-  const { headSha, dryRun, offline, maps, stageMap, note, payload, plan, t0, timings, timed } = ctx;
+  const { headSha, dryRun, offline, maps, note, payload, plan, t0, timings, timed } = ctx;
   const fail: (msg: string) => never = ctx.fail;
   const payloadDll = join(TARGET_DIR, "vps", "ark_payload.dll");
   if (dryRun) {
@@ -847,25 +823,20 @@ async function runLegacyShip(ctx: {
     if (dryRun && plan.deploy) console.log("[ship] (dry run) the plan above is for the libraries staged now; the deploy would stage HEAD's");
   }
   if (needs.blocked.length) fail(`REFUSED: blocked build(s) ${needs.blocked.join(", ")}; fix and ship a new build`);
-
+  // Offline verification (replaces booting a test ShooterGameServer): verifies ELF exports,
+  // ShooterGameServer prologues/GOT/globals, and isolated dlopen(RTLD_NOW)+dlsym, then writes the pass.
   if (needs.stage.length) {
-    const tm = stageTestmapName(stageMap);
+    const verifyCmd = buildRemoteVerifyCommand(ARK_BIN, {
+      kinds: needs.stage,
+      by: (note ?? `ship:${headSha.slice(0, 9)}`).replace(/\s+/g, ":"),
+    });
     if (dryRun) {
-      console.log(`[ship] would stage ${needs.stage.join(" + ")} with 'ark stage all' on testmap ${tm}`);
+      console.log(`[ship] (dry run) would run offline verify: ${verifyCmd}`);
     } else {
-      await timed("stage", async () => {
-        const w = await queryVpsWarmStatus(tm);
-        const warm = Boolean(w.active && w.status?.serving && w.status?.in_body);
-        if (!warm) {
-          const c = await timed("  warm_up", () => runWarm(["up", "--map", stageMap]));
-          if (c) fail(`warm up failed (exit ${c})`);
-        }
-        const c = await runStage(["all", "--map", stageMap, "--testmap", tm]);
-        if (!warm) await runWarm(["down", "--map", stageMap]);
-        if (c) fail(`staging failed (exit ${c}); nothing was promoted`);
-      });
+      const c = await timed("verify", async () => (await sshRun(verifyCmd)).status ?? 1);
+      if (c) fail(`offline verify failed for ${needs.stage.join(" + ")} (exit ${c}); nothing was promoted`);
     }
-  } else timings.push(["stage", null]);
+  }
 
   const promoteNeeded = !promotePlan || promotePlan.changes.some((c) => c.maps.length > 0) || plan.deploy;
   if (dryRun) {
