@@ -529,15 +529,16 @@ priv fn ArkServer.spawn_keepouts(srv: ArkServer, mut out: Vec<(Vec3, f32)>) {
 /// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs water checks
 priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, species: u16, x: f32, y: f32, min_water: f32) -> bool {
     let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return false }
-    if w.zones[zi].only_sublevel_water && ascii_lower_str(w.zones[zi].name).contains("cave_1.umap:") {
-        // Cave sublevel spawners only populate once a survivor is inside the cave's wake range.
+    let is_cave_zone = !w.zones[zi].manual && ascii_lower_str(w.zones[zi].name).contains("cave")
+    if is_cave_zone {
+        // Cave sublevel spawners only populate once a survivor is inside the cave's volume.
         let near = for p in 0..srv.actors.len() {
             if srv.actors.kind[p] != KIND_PLAYER || srv.actors.mode[p] == MODE_NONE { continue }
-            if std.f32.abs(srv.actors.px[p] - x) <= WAKE_HALF_SIZE_CM && std.f32.abs(srv.actors.py[p] - y) <= WAKE_HALF_SIZE_CM && std.f32.abs(srv.actors.pz[p] - floor) <= 5000.0f32 { break true }
+            if std.f32.abs(srv.actors.px[p] - x) <= WAKE_HALF_SIZE_CM && std.f32.abs(srv.actors.py[p] - y) <= WAKE_HALF_SIZE_CM && srv.actors.pz[p] >= w.volumes[vi].lo.z && srv.actors.pz[p] <= w.volumes[vi].hi.z { break true }
         } else { false }
         if !near { return false }
     }
-    let surface = (if w.zones[zi].only_sublevel_water {
+    let surface = (if is_cave_zone && w.zones[zi].only_sublevel_water {
         srv.collision.volume_water_z_at(x, y, floor + 1.0f32)
     } else {
         srv.collision.water_z_at(x, y, floor + 1.0f32)
