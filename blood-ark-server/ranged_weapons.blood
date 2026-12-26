@@ -24,6 +24,9 @@ pub struct PendingTorpor {
     pub left: f32
 }
 
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::StatusValueModifiers empty
+pub fn PendingTorpor.none() -> PendingTorpor { PendingTorpor { victim: 0u64, attacker: 0u64, per_sec: 0.0f32, left: 0.0f32 } }
+
 /// One species' physics bodies, read when a shot first leaves near it.
 priv struct CreatureBodies {
     species: u16
@@ -712,6 +715,11 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
         i = i + 1u64
     }
     if srv.ranged.projectiles.is_empty() { srv.ranged.struck.clear() }
+    for i in 0..srv.gameplay.len() {
+        if srv.gameplay.sting[i].left <= 0.0f32 { continue }
+        srv.ranged.torpor.push(srv.gameplay.sting[i])
+        srv.gameplay.sting[i] = PendingTorpor.none()
+    }
     let k = 0u64
     while k < srv.ranged.torpor.len() {
         let owed = srv.ranged.torpor[k]

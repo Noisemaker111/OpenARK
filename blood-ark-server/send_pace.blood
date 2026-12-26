@@ -1,0 +1,117 @@
+/// How often a client is sent each creature: at once when its movement jumps or it does something, otherwise the further
+/// away it is, the less often.
+namespace blood_ark_server
+
+/// What decides when a creature is next sent, whoever it is sent to.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::LastForcedNetVelocity, AActor::LastActorForceReplicationTime
+@derive(Copy, Eq, Show)
+pub struct SendPace {
+    /// Its velocity when a change of it last sent it at once.
+    pub told: Vec3
+    /// The tick it was last sent at once, 0 for never.
+    pub at: u64
+    /// Set for one tick: everyone who sees it is sent it now.
+    pub now: bool
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent all zero
+pub fn SendPace.none() -> SendPace { SendPace { told: Vec3.zero(), at: 0u64, now: false } }
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter NetUpdateFrequency 7
+const CREATURE_UPDATES_PER_SEC: f32 = 7.0f32
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent (0x024b5880) 55.0
+const SPEED_JUMP: f32 = 55.0f32
+/// The cosine of the sharpest turn that can wait.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent (0x024b5880) 0.6
+const TURN_THAT_WAITS: f32 = 0.6f32
+/// Ticks between two speed jumps of a creature near a survivor: more than 0.17 s.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent (0x024b5880) 0.17
+const JUMP_WAIT_TICKS: u64 = 6u64
+/// How near a survivor makes a creature's body matter to the game.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::TickStasisForCharacter 1650.0, USkeletalMeshComponent::LastMeshGameplayRelevantTime
+const BODY_MATTERS_CM: f32 = 1650.0f32
+
+/// Whether this change of velocity sends the creature at once: it started, stopped, turned sharply, or its speed jumped.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent (0x024b5880)
+@budget(max_heap_allocs: 0)
+fn velocity_jumped(told: Vec3, vel: Vec3, waited: bool) -> bool {
+    let was = std.f32.sqrt(told.x * told.x + told.y * told.y)
+    let is = std.f32.sqrt(vel.x * vel.x + vel.y * vel.y)
+    if (was == 0.0f32) != (is == 0.0f32) { return true }
+    if was > 0.0f32 && vel.normalize_or(Vec3.zero()).dot(told.normalize_or(Vec3.zero())) < TURN_THAT_WAITS { return true }
+    waited && std.f32.abs(is - was) > SPEED_JUMP
+}
+
+/// Seconds between two sends of a creature `distance` from the eyes of a client's survivor, on a server with `players` on it.
+/// @derived ShooterGameServer.pdb AShooterGameState::GetClientReplicationRateFor (0x00d8dbd0), UNetDriver::ServerReplicateActors (0x025ff350) 1 / NetUpdateFrequency
+@budget(max_heap_allocs: 0)
+fn send_gap(distance: f32, ridden: bool, players: u64) -> f32 {
+    let crowd = if players > 15u64 { std.f32.min((players - 15u64).to_f32(), 55.0f32) / 55.0f32 } else { 0.0f32 }
+    let (few, many) = if distance < 700.0f32 { return 0.026f32 + 1.0f32 / CREATURE_UPDATES_PER_SEC }
+        else if distance < 1500.0f32 { (0.125f32, 0.125f32) }
+        else if distance < 4000.0f32 { (0.24f32, 0.38f32) }
+        else if distance < 10000.0f32 { (0.36f32, 0.57f32) }
+        else if distance < 20000.0f32 { (0.57f32, 0.85f32) }
+        else { (0.84f32, 1.4f32) }
+    (few + (many - few) * crowd) * (if ridden { 0.45f32 } else { 1.0f32 }) + 1.0f32 / CREATURE_UPDATES_PER_SEC
+}
+
+/// After everything moved: marks the creatures whose movement jumped or that began an attack, for every client.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent (0x024b5880) ForceReplicateNow, ForceImmediateReplicationFrame; UPrimalAIStateDinoMeleeState::OnBegin (0x003fc3a0) ForceNetUpdate
+fn ArkServer.mark_jumps(mut srv: ArkServer) {
+    let survivors = srv.played_survivors()
+    let now = srv.tick_count
+    for i in 0..srv.gameplay.len() {
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.stasis[i] != 0u8 { continue }
+        let pace = srv.gameplay.pace[i]
+        if srv.gameplay.swing[i] != 0u32 { pace.now = true }
+        let vel = Vec3.new(srv.actors.vx[i], srv.actors.vy[i], srv.actors.vz[i])
+        if velocity_jumped(pace.told, vel, pace.at == 0u64 || now - pace.at >= JUMP_WAIT_TICKS) {
+            pace.told = vel
+            pace.now = true
+            let near = srv.gameplay.rider_actor_idx[i] >= 0i32
+            for k in 0..survivors.len() {
+                let s = survivors[k]
+                let to = Vec3.new(srv.actors.px[i] - srv.actors.px[s], srv.actors.py[i] - srv.actors.py[s], srv.actors.pz[i] - srv.actors.pz[s])
+                if to.dot(to) < BODY_MATTERS_CM * BODY_MATTERS_CM { near = true }
+            }
+            // Only one whose body matters is stamped: the rest may jump again the very next tick.
+            if near { pace.at = now }
+        }
+        srv.gameplay.pace[i] = pace
+    }
+}
+
+/// Whether client `pi` is sent the creature in its slot `di` this tick.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) UActorChannel::LastUpdateTime, bForceNetUpdate
+fn ArkServer.creature_due(mut srv: ArkServer, pi: u64, di: u64, ai: u64) -> bool {
+    if !srv.gameplay.pace[ai].now && srv.peers[pi].player_actor_idx is .Some(viewer) {
+        let to = Vec3.new(srv.actors.px[ai] - srv.actors.px[viewer], srv.actors.py[ai] - srv.actors.py[viewer], srv.actors.pz[ai] - srv.actors.pz[viewer])
+        let players = 0u64
+        for q in 0..srv.peers.len() { if srv.peers[q].handshake.state == .Joined { players += 1u64 } }
+        let gap = send_gap(std.f32.sqrt(to.dot(to)), srv.gameplay.rider_actor_idx[ai] >= 0i32, players)
+        if (srv.tick_count - srv.peers[pi].view.dino_sent[di]).to_f32() * FIXED_DT_30HZ <= gap { return false }
+    }
+    srv.peers[pi].view.dino_sent[di] = srv.tick_count
+    true
+}
+
+test "a creature is sent as often as stock sends it" {
+    // The gaps stock's recordings peak at, in 30 Hz ticks: 6, 9, 12, 16, 22 and 30.
+    let at: Vec<(f32, u64)> = [(300.0f32, 6u64), (1000.0f32, 9u64), (3000.0f32, 12u64), (8000.0f32, 16u64), (15000.0f32, 22u64), (30000.0f32, 30u64)]
+    for k in 0..at.len() {
+        let gap = send_gap(at[k].0, false, 1u64)
+        let ticks = 1u64
+        while ticks.to_f32() * FIXED_DT_30HZ <= gap { ticks += 1u64 }
+        assert ticks == at[k].1
+    }
+    assert send_gap(30000.0f32, false, 70u64) > send_gap(30000.0f32, false, 1u64)
+}
+
+test "only a jump of velocity is sent at once" {
+    let walk = Vec3.new(150.0f32, 0.0f32, 0.0f32)
+    assert velocity_jumped(Vec3.zero(), walk, false) && velocity_jumped(walk, Vec3.zero(), false)
+    assert velocity_jumped(walk, Vec3.new(0.0f32, 150.0f32, 0.0f32), false)
+    assert !velocity_jumped(walk, Vec3.new(140.0f32, 40.0f32, 0.0f32), true)
+    assert velocity_jumped(walk, Vec3.new(210.0f32, 0.0f32, 0.0f32), true) && !velocity_jumped(walk, Vec3.new(210.0f32, 0.0f32, 0.0f32), false)
+}

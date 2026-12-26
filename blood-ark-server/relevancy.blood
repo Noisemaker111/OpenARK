@@ -76,6 +76,8 @@ pub struct PeerView {
     pub dino_seen: Vec<u64>
     /// What this client last got of each open dino's status component, by dino slot.
     pub dino_status: Vec<RepState>
+    /// The tick each open dino was last looked at for this client, by dino slot.
+    pub dino_sent: Vec<u64>
     pub structure_seen: Vec<u64>
     pub structure_sleep: StructureSleep
     pub pawns: Vec<SeenPawn>
@@ -115,6 +117,7 @@ pub fn PeerView.new() -> PeerView {
         pawns_waiting: false,
         dino_seen: Vec.new<u64>(),
         dino_status: Vec.new<RepState>(),
+        dino_sent: Vec.new<u64>(),
         structure_seen: Vec.new<u64>(),
         structure_sleep: StructureSleep.new(),
         pawns: Vec.new<SeenPawn>(),
@@ -442,6 +445,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         srv.peers[pi].dino_inv_guids.push(d_inv_guid)
         srv.peers[pi].view.dino_seen.push(srv.tick_count)
         srv.peers[pi].view.dino_status.push(move status_sent)
+        srv.peers[pi].view.dino_sent.push(srv.tick_count)
     } else {
         srv.peers[pi].dino_channels[slot] = move d_ch
         srv.peers[pi].dino_actor_indices[slot] = ai
@@ -449,6 +453,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         srv.peers[pi].dino_inv_guids[slot] = d_inv_guid
         srv.peers[pi].view.dino_seen[slot] = srv.tick_count
         srv.peers[pi].view.dino_status[slot] = move status_sent
+        srv.peers[pi].view.dino_sent[slot] = srv.tick_count
     }
     true
 }

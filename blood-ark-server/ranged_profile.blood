@@ -200,13 +200,25 @@ fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
     out
 }
 
-/// Torpor the damage type adds per point of damage: at once, later, and over how long.
+/// Torpor a damage type adds per point of damage: at once, later, and over how long.
+/// @derived ShooterGameServer.pdb UShooterDamageType::DamageTorpidityIncreaseMultiplier, FDamageCharacterStatusValueModifier
+@derive(Copy, Eq, Show)
+pub struct TorporPerDamage {
+    pub at_once: f32
+    pub later: f32
+    pub secs: f32
+}
+
+/// @derived ShooterGameServer.pdb UShooterDamageType::UShooterDamageType DamageTorpidityIncreaseMultiplier 0
+pub fn TorporPerDamage.none() -> TorporPerDamage { TorporPerDamage { at_once: 0.0f32, later: 0.0f32, secs: 0.0f32 } }
+
 /// @derived ShooterGameServer.pdb UShooterDamageType::DamageTorpidityIncreaseMultiplier, DamageCharacterStatusValueModifiers[Torpidity].DamageMultiplierAmountToAdd, SpeedToAdd
-priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats) needs { std.sys.Fs } {
+fn torpor_of(roots: ArkMapRoots, type_package: str, damage: f32) -> TorporPerDamage needs { std.sys.Fs } {
+    let out = TorporPerDamage.none()
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, type_package, mut chain)
-    out.torpor_now = chain_f32(chain, "DamageTorpidityIncreaseMultiplier", 0i32, 0.0f32)
-    let .Some((c, v)) = chain_value(chain, "DamageCharacterStatusValueModifiers", 0i32) else { return }
+    out.at_once = chain_f32(chain, "DamageTorpidityIncreaseMultiplier", 0i32, 0.0f32)
+    let .Some((c, v)) = chain_value(chain, "DamageCharacterStatusValueModifiers", 0i32) else { return out }
     let rows = Vec.new<blood_ark_core.PropertyValue>()
     if v is .Array { items } {
         for k in 0..items.len() { rows.push(items[k].clone()) }
@@ -235,10 +247,18 @@ priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats)
         }
         if torpor {
             // An absolute amount is taken per direct hit (`DmgType_Melee_SpiderBoss_Acid`: 30).
-            out.torpor_later = if amount == 0.0f32 && out.damage > 0.0f32 { fixed / out.damage } else { amount }
-            out.torpor_secs = secs
+            out.later = if amount == 0.0f32 && damage > 0.0f32 { fixed / damage } else { amount }
+            out.secs = secs
         }
     }
+    out
+}
+
+priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats) needs { std.sys.Fs } {
+    let torpor = torpor_of(roots, type_package, out.damage)
+    out.torpor_now = torpor.at_once
+    out.torpor_later = torpor.later
+    out.torpor_secs = torpor.secs
 }
 
 /// The profile of weapon item `item_package` loaded with `ammo_kind` (`ITEM_NONE`: its own
