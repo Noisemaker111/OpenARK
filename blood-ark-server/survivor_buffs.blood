@@ -12,8 +12,10 @@ pub struct SkinBuff {
 fn ArkServer.load_skin_buffs(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
     srv.environment.skin_buffs = Map.new<u64, Vec<SkinBuff>>()
+    srv.environment.body_teams = Map.new<u64, i32>()
     for ai in 0..srv.actors.len() {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 { continue }
+        srv.environment.body_teams.insert(ai, srv.gameplay.targeting_team[ai])
         let at = srv.gameplay.save_object_index[ai].to_u64()
         if at >= save.objects.len() { continue }
         let .Some(bag) = ws_read_obj_index(save, save.objects[at], "MyInventoryComponent") else { continue }
@@ -86,10 +88,15 @@ priv fn ArkServer.want_buffs_on(mut srv: ArkServer, pi: u64, ai: u64, pawn: Netw
             let seen = srv.peers[pi].view.observed[k]
             if seen.guid.is_valid() && seen.buff == archetype && seen.on == pawn { break .Some(seen.guid) }
         } else { .None }
+        // A mod's script reaches the body before its player's own team does.
+        // @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) TargetingTeam of the instigator at that moment
+        let scripted = srv.spawn_buffs.contains(pkg) || srv.resident_buffs.contains(pkg)
+        let kept: Option<i32> = if scripted { srv.environment.body_teams.lookup(ai) } else { .None }
+        let team = kept ?? srv.gameplay.targeting_team[ai]
         let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff_${class}_${ai}_${srv.peers[pi].handshake.client_id}")
         out.push(Wanted {
             guid, archetype, pawn, at, vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[ai], weapon: false, buff: true, active: true,
+            team, weapon: false, buff: true, active: true,
             from_gear, replicates_char_refs: class == "Buff_UnderwaterWalking_C",
         })
     }

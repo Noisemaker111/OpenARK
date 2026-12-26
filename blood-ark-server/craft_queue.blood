@@ -24,11 +24,11 @@ pub struct CraftJob {
     pub paid: bool
 }
 
-/// Craft time of one `kind`: cooked `BlueprintTimeToCraft` over an inventory crafting speed of 1.
+/// Craft time of one `kind`: cooked `BlueprintTimeToCraft` over the inventory's crafting speed.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
-pub fn craft_seconds(book: RecipeBook, kind: u16) -> f64 {
+pub fn craft_seconds(book: RecipeBook, kind: u16, speed: f32) -> f64 {
     let .Some(ri) = book.index_of(kind) else { return CRAFT_MIN_SECONDS }
-    std.f64.max(book.recipes[ri].seconds.to_f64(), CRAFT_MIN_SECONDS)
+    std.f64.max((book.recipes[ri].seconds / speed).to_f64(), CRAFT_MIN_SECONDS)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements
@@ -52,7 +52,7 @@ pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kin
         }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
-    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: false })
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind, 1.0f32), crafter, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: false })
     .Ok(true)
 }
 
@@ -97,7 +97,7 @@ pub fn ActorInventory.queue_blueprint(mut inv: ActorInventory, book: RecipeBook,
         }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
-    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .Some(item), paid: false })
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind, 1.0f32), crafter, repair: .None, multiplier: 0.0f32, blueprint: .Some(item), paid: false })
     .Ok(true)
 }
 
@@ -158,7 +158,7 @@ priv fn ActorInventory.make_head(mut inv: ActorInventory, book: RecipeBook, mods
 /// Advances the head job by `seconds`. A unit takes its ingredients as it starts, and one whose
 /// ingredients are gone drops its whole entry.
 /// @derived ShooterGameServer.pdb UPrimalItem::TickCraftingItem (0x0080b760), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
-pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState, seconds: f64) -> Vec<CraftStep> {
+pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState, speed: f32, seconds: f64) -> Vec<CraftStep> {
     let steps = Vec.new<CraftStep>()
     let left = seconds
     let next = false
@@ -171,6 +171,8 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
                 continue
             }
             inv.craft_queue[0].paid = true
+            // The speed that counts is the one it starts at.
+            if inv.craft_queue[0].repair.is_none() { inv.craft_queue[0].remaining = craft_seconds(book, inv.craft_queue[0].kind, speed) }
             steps.push(.Started { job: inv.craft_queue[0], spent: move spent, next })
         }
         let job = inv.craft_queue[0]
@@ -183,7 +185,7 @@ pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook
         next = job.count > 1u16
         if next {
             inv.craft_queue[0].count = job.count - 1u16
-            inv.craft_queue[0].remaining = craft_seconds(book, job.kind)
+            inv.craft_queue[0].remaining = craft_seconds(book, job.kind, speed)
             inv.craft_queue[0].paid = false
         } else {
             inv.drop_head_job()
@@ -259,14 +261,16 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
 fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool {
     let before_w = if at is .Actor { i } && i < srv.inventories.len() { srv.inventories[i].total_weight_modded(srv.workshop_mods) } else { 0.0f32 }
     let steps: Vec<CraftStep> = match at {
-        .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+        .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, seconds)
         .Structure { i } => {
             let .Some(inv) = std.mem.take(mut srv.structures.structures[i].inventory) else { return false }
-            let done = inv.step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+            let kind = srv.structures.structures[i].kind.to_u64()
+            let speed = if kind < srv.container_craft_speeds.len() { srv.container_craft_speeds[kind] } else { 1.0f32 }
+            let done = inv.step_craft_queue(srv.recipes, srv.workshop_mods, speed, seconds)
             srv.structures.structures[i].inventory = .Some(move inv)
             done
         }
-        .Terminal { i } => srv.bosses.terminals[i].inventory.step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+        .Terminal { i } => srv.bosses.terminals[i].inventory.step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, seconds)
         _ => return false
     }
     if steps.is_empty() { return false }

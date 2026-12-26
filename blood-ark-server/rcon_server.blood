@@ -445,7 +445,9 @@ fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std
         std.sys.IoError { .. } => .None
         std.Malformed { .. } => .None
     }
-    match text { .Some(t) => apply_dynamic_config_ini(mut srv, t), .None => 0u64 }
+    let .Some(t) = text else { return 0u64 }
+    srv.script_settings.take_text(t, path.ends_with("/Game.ini"))
+    apply_dynamic_config_ini(mut srv, t)
 }
 
 /// Applies the owner's `GameUserSettings.ini` and `Game.ini` from where ARK keeps them under its

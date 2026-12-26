@@ -301,6 +301,20 @@ pub fn ServerBpRuntime.spawn_bp_actor(
     id
 }
 
+/// Whether a loaded Blueprint of `class` has this function of its own.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+fn ServerBpRuntime.has_script(rt: ServerBpRuntime, class: str, function: str) -> bool {
+    rt.host.memory.resolve_function(.None, .Some(class.clone()), function) is .Some(.Blueprint(_))
+}
+
+/// Lets the scripts look options up in the owner's settings files.
+/// @derived ShooterGameServer.pdb AShooterGameMode::GetIntOptionIni, GetFloatOptionIni, GetBoolOptionIni
+fn ServerBpRuntime.take_settings(mut rt: ServerBpRuntime, settings: blood_ark_bpvm.IniConfigState) {
+    let pve = rt.host.ini.server_pve
+    rt.host.ini = settings.clone()
+    rt.host.ini.server_pve = pve
+}
+
 /// Executes a Blueprint function by name on `object` through `blood_ark_bpvm.Vm` with all 919
 /// stock `ark-bp-thunks` enabled (interpreter path).
 pub fn ServerBpRuntime.call_function(

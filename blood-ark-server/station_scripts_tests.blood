@@ -1,0 +1,71 @@
+/// A mod station starts the way its own script starts it, with the owner's settings.
+namespace blood_ark_server
+
+/// A server with Structures Plus and Ultra Stacks that has met these structure classes.
+priv fn modded_server(settings: str, classes: Vec<str>) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
+    let srv = ArkServer.new("Stations", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.load_cooked_content("")
+    srv.script_settings.take_text(settings, false)
+    let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991,761535755")
+    for i in 0..classes.len() { srv.load_structure_class(classes[i]) }
+    srv
+}
+
+@tag("game-files")
+test "Structures Plus stations take their size and speed from the owner's settings" {
+    provide { std.sys.Host } {
+        let forge = "BP_ForgePlus_C"
+        let srv = modded_server("[StructuresPlus]\nForgeSlotCount=120\nForgeCraftingSpeed=4.0\n", [forge, "BP_MortarPestlePlus_C"])
+        let k = srv.structures.loaded_kind(forge)
+        assert k != STRUCT_NONE
+        assert srv.container_capacities[k.to_u64()] == 120i32 && srv.container_craft_speeds[k.to_u64()] == 4.0f32
+        let .Some(spec) = srv.container_processors[k.to_u64()] else { assert false; return }
+        assert spec.capacity == 120i32 && spec.craft_speed == 4.0f32
+        // Nothing is set for the mortar, so it keeps the script's own numbers.
+        let m = srv.structures.loaded_kind("BP_MortarPestlePlus_C").to_u64()
+        assert srv.container_capacities[m] == 50i32 && srv.container_craft_speeds[m] == 1.0f32
+        // The client is told the slots right behind the container's own properties.
+        let layout = build_stock_structure_layout(true)
+        srv.structure_scripts.extend_layout(k, mut layout)
+        assert layout.property_index("InventorySlots").is_some() && layout.property_index("UpdateData").is_some()
+        let .Some(props) = srv.structure_scripts.kinds.get_view(k) else { assert false; return }
+        assert props[0].handle == 78u16
+        for i in 0..props.len() {
+            if props[i].name == "InventorySlots" { assert props[i].started == .Some(.Int32 { v: 120i32 }) }
+        }
+    }
+}
+
+@tag("game-files")
+test "a Structures Plus smithy lists what the mod adds to it, and its trough shows it is filled" {
+    provide { std.sys.Host } {
+        let srv = modded_server("", ["BP_SmithyPlus_C", "BP_FeedingTroughPlus_C"])
+        let s = srv.structures.loaded_kind("BP_SmithyPlus_C")
+        assert srv.container_capacities[s.to_u64()] == 300i32
+        let .Some(props) = srv.structure_scripts.kinds.get_view(s) else { assert false; return }
+        let engrams = for i in 0..props.len() { if props[i].name == "AllEngrams" { break props[i].started } } else { .None }
+        let .Some(.Array { items }) = engrams else { assert false; return }
+        // The recorded server sends this many.
+        assert items.len() == 107u64
+        let .Object { v: last } = items[106] else { assert false; return }
+        let listed = for i in 0..srv.container_blueprints[s.to_u64()].len() { if srv.container_blueprints[s.to_u64()][i].0 == last { break true } } else { false }
+        assert listed
+        let t = srv.structures.loaded_kind("BP_FeedingTroughPlus_C")
+        let .Some(rule) = srv.structure_scripts.filled.get_view(t) else { assert false; return }
+        let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 100.0f32)
+        assert !rule.filled_by(inv)
+        let _ = inv.add_item(ITEM_RAW_MEAT, 1u32, -1i32)
+        assert rule.filled_by(inv)
+    }
+}
+
+test "blueprints a station is made with take no slot, and one somebody put in does" {
+    let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 100.0f32)
+    let _ = inv.add_item(ITEM_STONE, 1u32, -1i32)
+    let _ = inv.add_item(ITEM_WOOD, 1u32, -1i32)
+    let _ = inv.add_item(ITEM_THATCH, 1u32, -1i32)
+    inv.items[0].is_blueprint = true
+    inv.items[0].allow_removal = false
+    inv.items[1].is_blueprint = true
+    assert inv.held_count() == 2i32
+}

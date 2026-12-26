@@ -1,0 +1,311 @@
+/// What a structure's own Blueprint adds to it: the properties it sends to clients, and what its script
+/// sets when it starts. A Structures Plus smithy takes its slot count and crafting speed from the
+/// owner's settings that way, and the list of what it can make from another inventory.
+namespace blood_ark_server
+
+/// First handle after `APrimalStructureItemContainer`'s own.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetLifetimeReplicatedProps (0x009b3e20)
+priv const CONTAINER_SCRIPT_HANDLE: u16 = 78u16
+/// First handle after `APrimalStructure`'s own.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0)
+priv const STRUCTURE_SCRIPT_HANDLE: u16 = 46u16
+
+/// The one property a container that shows whether it holds anything adds before its Blueprint's.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::GetLifetimeReplicatedProps bHasItems
+priv const HAS_ITEMS: str = "bHasItems"
+
+/// The name the script runtime knows a container's inventory by.
+priv const STATION_INVENTORY: str = "StationInventory"
+
+/// One property a structure's Blueprint sends.
+pub struct StructureScriptProp {
+    pub handle: u16
+    pub name: str
+    pub ty: RepPropType
+    pub condition: LifetimeCondition
+    pub default: RepPropValue
+    /// What the script made of it as the structure started, when that is not the class default.
+    pub started: Option<RepPropValue>
+}
+
+/// Which items make a container look filled.
+pub struct FilledRule {
+    pub ignores_blueprints: bool
+    pub ignores_engrams: bool
+    /// Only these kinds count, when it lists any.
+    pub kinds: Vec<u16>
+}
+
+/// The Blueprint properties of every loaded structure kind, and what the save holds for each structure.
+pub struct StructureScripts {
+    pub kinds: Map<u16, Vec<StructureScriptProp>>
+    pub filled: Map<u16, FilledRule>
+    pub saved: Map<u32, Vec<(str, RepPropValue)>>
+}
+
+/// @derived ShooterGameServer.pdb UClass::ClassReps
+pub fn StructureScripts.empty() -> StructureScripts {
+    StructureScripts { kinds: Map.new<u16, Vec<StructureScriptProp>>(), filled: Map.new<u16, FilledRule>(), saved: Map.new<u32, Vec<(str, RepPropValue)>>() }
+}
+
+/// A class's Blueprint packages, the most derived first.
+/// @derived UE4.5 UStruct::SuperStruct in the cooked export table
+priv fn blueprint_line(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let cur = package.clone()
+    while !cur.is_empty() && out.len() < 12u64 {
+        let .Some(class) = read_cooked_class(roots, cur) else { break }
+        out.push(cur)
+        cur = class.parent.clone()
+    }
+    out
+}
+
+/// The properties a Blueprint class sends to a client only as it opens the actor.
+/// @derived UE4.5 UBlueprintGeneratedClass::GetLifetimeBlueprintReplicationList; cooked ReplicatedPropertiesInitialOnly
+priv fn opening_only(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "BlueprintGeneratedClass" { continue }
+        let .Some(list) = cooked_export_props(pkg, raw, i) else { continue }
+        for k in 0..list.props.len() {
+            if !pkg.name_is(list.props[k].name, "ReplicatedPropertiesInitialOnly") { continue }
+            if list.props[k].value is .Array { items } {
+                for n in 0..items.len() { if items[n] is .Name { v } { out.push(pkg.name(v)) } }
+            }
+        }
+    }
+    out
+}
+
+/// What the Blueprints from `package` up add behind the native class's handles.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) (handles run on from the parent's)
+fn read_structure_props(roots: ArkMapRoots, package: str, first: u16) -> Vec<StructureScriptProp> needs { std.sys.Fs } {
+    let out = Vec.new<StructureScriptProp>()
+    let line = blueprint_line(roots, package)
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    let handle = first
+    for k in 0..line.len() {
+        let .Some(raw) = read_cooked_package(roots, line[line.len() - 1u64 - k]) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let own = declared_net_properties(pkg, raw.view_of())
+        let once = opening_only(pkg, raw.view_of())
+        for i in 0..own.len() {
+            if wire_type(own[i].kind, own[i].inner) is .Some(ty) {
+                let condition: LifetimeCondition = if once.contains(own[i].name) { .InitialOnly } else { .None }
+                out.push(StructureScriptProp { handle, name: own[i].name.clone(), ty, condition, default: class_default(chain, own[i].name, ty), started: .None })
+            }
+            // Past a struct of unread size no later handle is known.
+            if !takes_one_handle(own[i].kind, own[i].inner) { return out }
+            handle += 1u16
+        }
+    }
+    out
+}
+
+/// Puts a kind's Blueprint properties behind its native ones.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
+fn StructureScripts.extend_layout(scripts: StructureScripts, kind: u16, mut layout: RepLayout) {
+    if scripts.filled.contains(kind) { layout.add(CONTAINER_SCRIPT_HANDLE, HAS_ITEMS, .Bool, .None) }
+    let .Some(props) = scripts.kinds.get_view(kind) else { return }
+    for i in 0..props.len() {
+        layout.add(props[i].handle, props[i].name.clone(), props[i].ty, props[i].condition)
+        layout.starts_as(props[i].default.dup())
+    }
+}
+
+/// The same with the structure's values: what its script set, else what the save holds, else the default.
+/// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties, then AActor::BeginPlay ReceiveBeginPlay
+fn StructureScripts.extend_values(scripts: StructureScripts, s: PlacedStructure, mut layout: RepLayout, mut vals: Vec<RepPropValue>) {
+    scripts.extend_layout(s.kind, mut layout)
+    if scripts.filled.get_view(s.kind) is .Some(rule) {
+        vals.push(.Bool { v: if s.inventory is .Some(inv) { rule.filled_by(inv) } else { false } })
+    }
+    let .Some(props) = scripts.kinds.get_view(s.kind) else { return }
+    for i in 0..props.len() { vals.push(props[i].default.dup()) }
+    if scripts.saved.get_view(s.structure_id) is .Some(saved) {
+        for i in 0..saved.len() { let _ = layout.set_by_name(mut vals, saved[i].0, saved[i].1.dup()) }
+    }
+    for i in 0..props.len() {
+        if props[i].started is .Some(v) { let _ = layout.set_by_name(mut vals, props[i].name, v.dup()) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::NotifyItemAdded ItemClassesToCheck, bIgnoreBlueprints, bIgnoreEngrams
+fn FilledRule.filled_by(rule: FilledRule, inv: ActorInventory) -> bool {
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if !rule.kinds.is_empty() {
+            if rule.kinds.contains(it.kind) && !it.is_blueprint { return true }
+        } else if !(rule.ignores_blueprints && it.is_blueprint) && !(rule.ignores_engrams && it.is_engram) { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::ItemClassesToCheck (0xed8), bIgnoreBlueprints (0xee8), bIgnoreEngrams (0xee9)
+priv fn read_filled_rule(roots: ArkMapRoots, package: str) -> FilledRule needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    let kinds = Vec.new<u16>()
+    let listed = chain_packages(chain, "ItemClassesToCheck")
+    for i in 0..listed.len() {
+        let kind = roots.item_kind(listed[i])
+        if kind != ITEM_NONE { kinds.push(kind) }
+    }
+    FilledRule { ignores_blueprints: chain_bool(chain, "bIgnoreBlueprints", false), ignores_engrams: chain_bool(chain, "bIgnoreEngrams", false), kinds: move kinds }
+}
+
+/// Keeps what the save says of every structure whose Blueprint has something to send.
+/// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
+fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) {
+    srv.structure_scripts.saved.clear()
+    for i in 0..srv.structures.structures.len() {
+        let at = srv.structures.structures[i].save_object_index
+        if at < 0i64 || at.to_u64() >= save.objects.len() { continue }
+        let .Some(props) = srv.structure_scripts.kinds.get_view(srv.structures.structures[i].kind) else { continue }
+        let kept = Vec.new<(str, RepPropValue)>()
+        let obj = save.objects[at.to_u64()]
+        for p in 0..obj.properties.len() {
+            for k in 0..props.len() {
+                if !save.name_is(obj.properties[p].name, props[k].name) { continue }
+                if saved_value(save, obj.properties[p], props[k].ty) is .Some(v) { kept.push((props[k].name.clone(), v)) }
+            }
+        }
+        if !kept.is_empty() { srv.structure_scripts.saved.insert(srv.structures.structures[i].structure_id, kept) }
+    }
+}
+
+/// How long a list a script object holds under `name`.
+priv fn listed(rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, name: str) -> Vec<blood_ark_bpvm.Value> {
+    let held: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(id, name)?) } catch { _ => .None }
+    match held { .Some(.Array(items)) => items, _ => Vec.new<blood_ark_bpvm.Value>() }
+}
+
+/// Reads what a structure class's Blueprint sends, and starts a container's script once to learn what it
+/// sets: every structure of the kind starts the same.
+/// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
+fn ArkServer.load_structure_script(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str, native: str) needs { std.sys.Fs } {
+    let shows = native == "PrimalStructureItemContainer_VisualItems"
+    let container = shows || native == "PrimalStructureItemContainer"
+    if !container && native != "PrimalStructure" { return }
+    if shows { srv.structure_scripts.filled.insert(kind, read_filled_rule(roots, package)) }
+    let first = if shows { CONTAINER_SCRIPT_HANDLE + 1u16 } else if container { CONTAINER_SCRIPT_HANDLE } else { STRUCTURE_SCRIPT_HANDLE }
+    let props = read_structure_props(roots, package, first)
+    if container && package.starts_with("/Game/Mods/") { srv.start_station(roots, kind.to_u64(), package, mut props) }
+    if !props.is_empty() { srv.structure_scripts.kinds.insert(kind, move props) }
+}
+
+/// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
+priv fn ArkServer.start_station(mut srv: ArkServer, roots: ArkMapRoots, kind: u64, package: str, mut props: Vec<StructureScriptProp>) needs { std.sys.Fs } {
+    let class = class_name_of(package)
+    let .Some((_, _, inventory)) = cooked_inventory_template(roots, package) else { return }
+    let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
+    rt.take_settings(srv.script_settings)
+    let packages = Map.new<str, str>()
+    let named = Vec.new<str>()
+    let line = blueprint_line(roots, package)
+    for k in 0..line.len() {
+        let .Some(raw) = read_cooked_package(roots, line[k]) else { continue }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
+        // The game's own bases only dress the structure up.
+        if !line[k].starts_with("/Game/Mods/") { break }
+        let more = named_classes(raw, pkg)
+        for i in 0..more.len() { if !named.contains(more[i]) { named.push(more[i].clone()) } }
+    }
+    let made: Option<(blood_ark_bpvm.ObjectId, blood_ark_bpvm.ObjectId)> = .None
+    let cooked = 0u64
+    let ran: Result<bool, str> = try {
+        rt.load_class_chain(roots, package)?
+        rt.load_class_chain(roots, inventory)?
+        for i in 0..named.len() {
+            rt.load_class_chain(roots, named[i])?
+            note_class_package(mut packages, named[i])
+        }
+        let bag = rt.host.memory.spawn_object(STATION_INVENTORY, if inventory.starts_with("/Script/") { "PrimalInventoryComponent" } else { class_name_of(inventory) })
+        let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
+        let _ = rt.host.memory.try_set_property(id, "MyInventoryComponent", .Object(.Some(bag)))
+        made = .Some((id, bag))
+        // The structure's own cooked settings for the inventory go before the component class's.
+        let _ = rt.host.memory.try_set_property(bag, "MaxInventoryItems", .Int(srv.container_capacities[kind]))
+        let _ = rt.host.memory.try_set_property(bag, "CraftingItemSpeed", .Float(srv.container_craft_speeds[kind]))
+        cooked = listed(rt, bag, "DefaultInventoryItems").len()
+        rt.construct(id, class)?
+        if read_cooked_class_bool(roots, package.clone(), "bBPPostInitializeComponents") == .Some(true) && rt.has_script(class, "BPPostInitializeComponents") {
+            let _ = rt.call_function(id, "BPPostInitializeComponents", Vec.new<blood_ark_bpvm.Value>())?
+        }
+        if rt.has_script(class, "ReceiveBeginPlay") {
+            let _ = rt.call_function(id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
+        }
+        .Ok(true)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+    }
+    if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
+    let .Some((id, bag)) = made else { return }
+    for i in 0..props.len() {
+        let held: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(id, props[i].name)?) } catch { _ => .None }
+        let .Some(val) = held else { continue }
+        let .Some(now) = srv.station_value(val, props[i].ty, packages) else { continue }
+        if now != props[i].default { props[i].started = .Some(move now) }
+    }
+    let slots: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(bag, "MaxInventoryItems")?) } catch { _ => .None }
+    if slots is .Some(.Int(n)) && n > 0i32 {
+        srv.container_capacities[kind] = n
+        if srv.container_processors[kind] is .Some(spec) {
+            let sized = spec.clone()
+            sized.capacity = n
+            srv.container_processors[kind] = .Some(move sized)
+        }
+    }
+    let speed: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(bag, "CraftingItemSpeed")?) } catch { _ => .None }
+    if speed is .Some(.Float(f)) && f > 0.0f32 { srv.set_craft_speed(kind, f) }
+    srv.take_station_recipes(rt, bag, kind, cooked, packages)
+}
+
+/// Runs a new actor's construction script, which comes before any other of its scripts.
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction ProcessUserConstructionScript
+fn ServerBpRuntime.construct(mut rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, class: str) fails { BpRuntimeError } {
+    if rt.has_script(class, "UserConstructionScript") { let _ = rt.call_function(id, "UserConstructionScript", Vec.new<blood_ark_bpvm.Value>())? }
+}
+
+/// The recipes a script gave the inventory after its cooked ones.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10) DefaultInventoryItems, bAllDefaultInventoryIsEngrams
+priv fn ArkServer.take_station_recipes(mut srv: ArkServer, rt: ServerBpRuntime, bag: blood_ark_bpvm.ObjectId, kind: u64, cooked: u64, packages: Map<str, str>) needs { std.sys.Fs } {
+    let now = listed(rt, bag, "DefaultInventoryItems")
+    if now.len() <= cooked || srv.container_blueprints[kind].is_empty() { return }
+    // They are listed as the cooked ones are.
+    let (_, like) = srv.container_blueprints[kind][0]
+    for i in cooked..now.len() {
+        let .Class(.Some(name)) = now[i] else { continue }
+        let .Some(guid) = srv.script_class_guid(name, packages) else { continue }
+        let known = for k in 0..srv.container_blueprints[kind].len() { if srv.container_blueprints[kind][k].0 == guid { break true } } else { false }
+        if !known { srv.container_blueprints[kind].push((guid, like)) }
+    }
+}
+
+/// The network id of a class a script names.
+/// @derived ShooterGameServer.pdb UObject::GetPathName, UPackageMapClient::SerializeObject
+priv fn ArkServer.script_class_guid(mut srv: ArkServer, name: str, packages: Map<str, str>) -> Option<NetworkGuid> needs { std.sys.Fs } {
+    let known = packages.lookup(ascii_lower_str(name)) ?? ""
+    let package = if known.is_empty() { srv.dino_registry.package_of(name.clone()) ?? "" } else { known }
+    if package.is_empty() { return .None }
+    .Some(srv.guid_cache.register_static_path("$package.$name", Guid.zero()))
+}
+
+/// A script's value as the wire takes it.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem
+priv fn ArkServer.station_value(mut srv: ArkServer, val: blood_ark_bpvm.Value, ty: RepPropType, packages: Map<str, str>) -> Option<RepPropValue> needs { std.sys.Fs } {
+    match (ty, val) {
+        (.DynamicArray { elem: .Object }, .Array(items)) => {
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() {
+                let guid: Option<NetworkGuid> = match items[i] { .Class(.Some(name)) => srv.script_class_guid(name, packages), _ => .None }
+                let .Some(v) = guid else { return .None }
+                out.push(.Object { v })
+            }
+            .Some(.Array { items: move out })
+        }
+        _ => bpvm_to_rep_value(val, ty)
+    }
+}

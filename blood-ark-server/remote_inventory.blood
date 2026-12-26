@@ -57,6 +57,16 @@ pub fn read_cooked_container_bool(roots: ArkMapRoots, class_path: str, flag: str
     read_cooked_class_bool(roots, path, flag)
 }
 
+/// The same for a number.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CraftingItemSpeed
+fn read_cooked_container_f32(roots: ArkMapRoots, class_path: str, name: str) -> Option<f32> needs { std.sys.Fs } {
+    let .Some((tpl, props, path)) = cooked_inventory_template(roots, class_path) else { return .None }
+    if props is .Some(own) {
+        for i in 0..own.props.len() { if tpl.name_is(own.props[i].name, name) { return cooked_f32(own.props[i].value) } }
+    }
+    read_cooked_class_f32(roots, path, name)
+}
+
 /// The queue of a station whose panel is opening; an inventory without one is not mentioned.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) bUseCraftQueue, FItemCraftQueueEntry
 fn ArkServer.send_craft_queue(mut srv: ArkServer, pi: u64, inventory: NetworkGuid) {
