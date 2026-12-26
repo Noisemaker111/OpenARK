@@ -367,7 +367,7 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
     }
     if kind >= STRUCT_LOADED_FIRST {
         return StructureSpec {
-            kind, item_kind: ITEM_NONE, category: if is_loaded_container(kind) { STRUCT_CAT_STORAGE } else { STRUCT_CAT_FIXTURE }, tier: 1u8,
+            kind, item_kind: ITEM_NONE, category: if is_loaded_container(kind) { STRUCT_CAT_STORAGE } else if is_loaded_door(kind) { STRUCT_CAT_DOOR } else { STRUCT_CAT_FIXTURE }, tier: 1u8,
             class_name: "", blueprint_path: "", max_health: 0.0f32,
             half_x: 0.0f32, half_y: 0.0f32, half_z: 0.0f32,
             is_walkable_surface: false, blocks_movement: false,
