@@ -731,15 +731,6 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     fs.main_draw_calls += hzb_d
     if hzb_d > 0u32 && r.ssr_bg != 0u64 { exec_fb |= (1u32 << 4u32) }
     exec_pb |= ge_encode_shadows(enc, mut r, mut fs)
-    // Pass 1.28 Cooked UE4 Distance Field Shadows Upsample (`TDistanceFieldShadowingUpsamplePSFF` -> min-blend into LightAttenuation)
-    gpu_cooked_ext_update_cbs(mut r.cooked_ext, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
-    if r.cooked_ext.dfs_pipe != 0u64 && r.cooked_ext.dfs_bg != 0u64 && r.cooked_ext.dfs_occ_view != 0u64 && r.targets.light_atten_view != 0u64 {
-        let clr_dfs = ge_begin_c1(enc, mut r.scratch_rp, r.cooked_ext.dfs_occ_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
-        WgpuFfi.rpass_end(clr_dfs)
-        let dfs_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.light_atten_view, WGPU_LOAD_LOAD, r.cooked_ext.dfs_pipe, r.cooked_ext.dfs_bg, vbg1, vbo)
-        fs.main_draw_calls += dfs_d
-        if dfs_d > 0u32 { exec_fb |= (1u32 << 6u32) }
-    }
 
     // Pass 1.5 SkyLight + Pass 1.6 3x SSAO
     let sl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo)
@@ -812,52 +803,6 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         WgpuFfi.rpass_set_vb(ehp, 0u32, r.ehf_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(ehp, 3u32, 1u32, 0u32, 0u32); WgpuFfi.rpass_end(ehp); fs.main_draw_calls += 1u32
         exec_pb |= (1u32 << 17u32)
     }
-    // Pass 2.75 Cooked UE4 Tiled Deferred Lighting (`FTiledDeferredLightingCS0` cs_5_0 -> SceneColor)
-    if r.cooked_ext.td_pipe != 0u64 && r.cooked_ext.td_bg != 0u64 && r.cooked_ext.td_out_tex != 0u64
-        && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64
-    {
-        WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-        let cp = WgpuFfi.begin_compute_pass(enc)
-        if cp != 0u64 {
-            WgpuFfi.cpass_set_pipeline(cp, r.cooked_ext.td_pipe)
-            WgpuFfi.cpass_set_bg(cp, 0u32, r.cooked_ext.td_bg)
-            let gx = (r.targets.width + 15u32) / 16u32
-            let gy = (r.targets.height + 15u32) / 16u32
-            WgpuFfi.cpass_dispatch(cp, gx, gy, 1u32)
-            WgpuFfi.cpass_end(cp)
-            WgpuFfi.copy_tex_to_tex(enc, r.cooked_ext.td_out_tex, 0u32, 0u32, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-            exec_fb |= (1u32 << 7u32)
-        }
-    }
-    // Pass 2.76 Cooked UE4 GPU Particle Simulation (`TParticleSimulationPS<false>` 2-MRT -> additive sprite draw into SceneColor)
-    if r.cooked_ext.pt_sim_pipe != 0u64 && r.cooked_ext.pt_draw_pipe != 0u64 && vbg1 != 0u64 && vbo != 0u64 {
-        let p_prev = (r.cooked_ext.pt_ping & 1u32).to_u64()
-        let p_cur = p_prev ^ 1u64
-        let sbg = r.cooked_ext.pt_sim_bg[p_prev]
-        let dbg = r.cooked_ext.pt_draw_bg[p_cur]
-        let pos_v = r.cooked_ext.pt_pos_view[p_cur]
-        let vel_v = r.cooked_ext.pt_vel_view[p_cur]
-        if sbg != 0u64 && dbg != 0u64 && pos_v != 0u64 && vel_v != 0u64 {
-            r.scratch_rp.clear()
-            r.scratch_rp.push_u32_le(2u32); r.scratch_rp.push_u32_le(0u32)
-            ge_push_ca(mut r.scratch_rp, pos_v, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
-            ge_push_ca(mut r.scratch_rp, vel_v, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
-            let psp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
-            WgpuFfi.rpass_set_pipeline(psp, r.cooked_ext.pt_sim_pipe)
-            WgpuFfi.rpass_set_bg(psp, 0u32, sbg); WgpuFfi.rpass_set_bg(psp, 1u32, vbg1)
-            WgpuFfi.rpass_set_vb(psp, 0u32, vbo, 0u64, 0u64)
-            WgpuFfi.rpass_draw(psp, 3u32, 1u32, 0u32, 0u32)
-            WgpuFfi.rpass_end(psp)
-            let pdp = ge_begin_c1(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-            WgpuFfi.rpass_set_pipeline(pdp, r.cooked_ext.pt_draw_pipe)
-            WgpuFfi.rpass_set_bg(pdp, 0u32, dbg)
-            WgpuFfi.rpass_draw(pdp, 6u32, 64u32, 0u32, 0u32)
-            WgpuFfi.rpass_end(pdp)
-            r.cooked_ext.pt_ping = p_cur.to_u32()
-            fs.main_draw_calls += 2u32
-            exec_fb |= (1u32 << 5u32)
-        }
-    }
     let (eye_d, eye_ran) = ge_encode_eye_and_lut(enc, mut r)
     fs.main_draw_calls += eye_d
     if eye_ran { exec_pb |= (1u32 << 20u32) }
@@ -869,63 +814,6 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let (bl_d, bl_bits) = ge_encode_bloom(enc, mut r)
     fs.main_draw_calls += bl_d
     exec_pb |= bl_bits
-
-    // Pass 2.92 Cooked UE4 Light Shafts (Downsample -> Radial Blur -> Additive Apply into SceneColor)
-    gpu_cooked_post_update_cbs(r.cooked_post, r.scratch_uf.view_of(), r.pp_cfg.view_of(), r.targets.width, r.targets.height)
-    let ls_d0 = ge_fs_pass(enc, mut r.scratch_rp, r.cooked_post.ls_rt0_view, WGPU_LOAD_CLEAR, r.cooked_post.ls_down_pipe, r.cooked_post.ls_down_bg, r.pvs_h[29u64], vbo)
-    if ls_d0 > 0u32 {
-        let ls_d1 = ge_fs_pass(enc, mut r.scratch_rp, r.cooked_post.ls_rt1_view, WGPU_LOAD_CLEAR, r.cooked_post.ls_blur_pipe, r.cooked_post.ls_blur_bg, vbg1, vbo)
-        if ls_d1 > 0u32 {
-            let ls_d2 = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.cooked_post.ls_app_pipe, r.cooked_post.ls_app_bg, vbg1, vbo)
-            fs.main_draw_calls += ls_d0 + ls_d1 + ls_d2
-            if ls_d2 > 0u32 { exec_fb |= (1u32 << 10u32) }
-        }
-    }
-    // Pass 2.93 Cooked UE4 Translucent Distortion (`FDistortionApplyScreenPS` -> SceneColor)
-    if r.cooked_post.dist_pipe != 0u64 && r.cooked_post.dist_bg != 0u64 && r.cooked_post.dist_view != 0u64
-        && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64
-    {
-        let clr_d = ge_begin_c1(enc, mut r.scratch_rp, r.cooked_post.dist_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        WgpuFfi.rpass_end(clr_d)
-        WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-        let dist_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.cooked_post.dist_pipe, r.cooked_post.dist_bg, vbg1, vbo)
-        fs.main_draw_calls += dist_d
-        if dist_d > 0u32 { exec_fb |= (1u32 << 9u32) }
-    }
-    // Pass 2.94 Cooked UE4 Subsurface Scattering (`FPostProcessSubsurfaceSetupPS0` -> `TPostProcessSubsurfacePS20` -> SceneColor)
-    if r.cooked_post.sss_set_pipe != 0u64 && r.cooked_post.sss_rec_pipe != 0u64 && r.cooked_post.sss_rt_view != 0u64
-        && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64
-    {
-        let sss_d0 = ge_fs_pass(enc, mut r.scratch_rp, r.cooked_post.sss_rt_view, WGPU_LOAD_CLEAR, r.cooked_post.sss_set_pipe, r.cooked_post.sss_set_bg, vbg1, vbo)
-        if sss_d0 > 0u32 {
-            WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-            let sss_d1 = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.cooked_post.sss_rec_pipe, r.cooked_post.sss_rec_bg, vbg1, vbo)
-            fs.main_draw_calls += sss_d0 + sss_d1
-            if sss_d1 > 0u32 { exec_fb |= (1u32 << 8u32) }
-        }
-    }
-    // Pass 2.945 Cooked UE4 Bokeh DOF Recombine (`FPostProcessBokehDOFRecombinePS1` -> SceneColor)
-    if r.cooked_post.dof_pipe != 0u64 && r.cooked_post.dof_bg != 0u64 && r.cooked_post.dof_rt_view != 0u64
-        && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64
-    {
-        let clr_dof = ge_begin_c1(enc, mut r.scratch_rp, r.cooked_post.dof_rt_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        WgpuFfi.rpass_end(clr_dof)
-        WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-        let dof_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.cooked_post.dof_pipe, r.cooked_post.dof_bg, vbg1, vbo)
-        fs.main_draw_calls += dof_d
-        if dof_d > 0u32 { exec_fb |= (1u32 << 11u32) }
-    }
-    // Pass 2.948 Cooked UE4 Motion Blur (`FPostProcessMotionBlurPS1` -> premultiplied alpha into SceneColor)
-    if r.cooked_ext.mb_pipe != 0u64 && r.cooked_ext.mb_bg != 0u64 && r.cooked_ext.mb_vel_view != 0u64
-        && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64
-    {
-        let clr_mb = ge_begin_c1(enc, mut r.scratch_rp, r.cooked_ext.mb_vel_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        WgpuFfi.rpass_end(clr_mb)
-        WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-        let mb_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.cooked_ext.mb_pipe, r.cooked_ext.mb_bg, vbg1, vbo)
-        fs.main_draw_calls += mb_d
-        if mb_d > 0u32 { exec_fb |= (1u32 << 12u32) }
-    }
 
     // Pass 2.95 Real Temporal AA (previous-frame RGBA16Float history ping-pong -> copied into gbuf_dir_tex for Tonemap)
     if r.vol_taa.taa_pipe != 0u64 && r.targets.gbuf_dir_tex != 0u64 && vbg1 != 0u64 && vbo != 0u64 {
