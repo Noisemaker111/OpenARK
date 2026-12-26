@@ -45,9 +45,9 @@ type Scene = { name: string; world?: string; testmap: string; dir: string; game:
 /** Every open scene, first opened first. */
 const all = (): Scene[] => (existsSync(OPEN) ? filesUnder(OPEN) : []).map((f) => JSON.parse(readFileSync(join(OPEN, f), "utf8")) as Scene)
   .sort((a, b) => basename(a.dir).slice(-15).localeCompare(basename(b.dir).slice(-15)));
-/** The scene the game is in, or the next in line. */
+/** The scene the game is in, else the one whose server is starting again, else the next in line. */
 const now = (): Scene => {
-  const s = all().find((x) => x.asked) ?? all()[0];
+  const s = all().find((x) => x.asked) ?? all().find((x) => x.after) ?? all()[0];
   if (!s) throw new Error("no scene is open: bun truth/record.ts stock open <name>");
   return s;
 };
