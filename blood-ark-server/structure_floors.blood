@@ -91,6 +91,61 @@ pub fn StructureWorld.floor_under(sw: StructureWorld, at: Vec3, half_height: f32
     best
 }
 
+/// Sweeps a survivor capsule horizontally against cooked wall/door `StructureMesh` collision
+/// with tangent sliding, matching UE4 `UCharacterMovementComponent::SafeMoveUpdatedComponent`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SlideAlongSurface, cooked StructureMesh BodySetup AggGeom
+@budget(max_heap_allocs: 0)
+pub fn StructureWorld.sweep_walls(sw: StructureWorld, from: Vec3, to: Vec3, half_height: f32) -> (Vec3, bool) {
+    let horiz = Vec3.new(to.x - from.x, to.y - from.y, 0.0f32)
+    if horiz.len_sq() <= 1.0e-6f32 { return (to, false) }
+    let r = SURVIVOR_CAPSULE_RADIUS
+    let seg = f32_max(half_height - r - 2.4f32, 0.0f32)
+    let cur = to
+    let blocked = false
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || k >= sw.floors.len() { continue }
+        let spec = structure_spec(s.kind)
+        if spec.category != STRUCT_CAT_WALL && !(spec.category == STRUCT_CAT_DOOR && !s.is_door_open) { continue }
+        let .Some(floor) = sw.floors[k] else { continue }
+        let far = floor.reach + r + horiz.len() + 10.0f32
+        let (dx0, dy0) = (from.x - s.x, from.y - s.y)
+        if dx0 * dx0 + dy0 * dy0 > far * far { continue }
+        let origin = s.z - s.lift
+        let (lx0, ly0) = rotate_xy_yaw(dx0, dy0, -s.yaw)
+        let (lx1, ly1) = rotate_xy_yaw(cur.x - s.x, cur.y - s.y, -s.yaw)
+        let lfrom = Vec3.new(lx0, ly0, from.z - origin)
+        let ldelta = Vec3.new(lx1 - lx0, ly1 - ly0, 0.0f32)
+        if ldelta.len_sq() <= 1.0e-6f32 { continue }
+        let .Some(hit) = floor.faces.sweep_capsule(lfrom, ldelta, r, seg, 1.0f32) else { continue }
+        if hit.normal.z >= SURVIVOR_WALKABLE_FLOOR_Z || (hit.start_penetrating && hit.normal.dot(ldelta) > 0.0f32) { continue }
+        blocked = true
+        let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+        let sx = lx0 + ldelta.x * safe_t
+        let sy = ly0 + ldelta.y * safe_t
+        let rem_x = (1.0f32 - safe_t) * ldelta.x
+        let rem_y = (1.0f32 - safe_t) * ldelta.y
+        let push = rem_x * hit.normal.x + rem_y * hit.normal.y
+        let sl_x = rem_x - hit.normal.x * push
+        let sl_y = rem_y - hit.normal.y * push
+        let fin_x = sx + sl_x
+        let fin_y = sy + sl_y
+        if sl_x * sl_x + sl_y * sl_y > 1.0e-6f32 {
+            if floor.faces.sweep_capsule(Vec3.new(sx, sy, lfrom.z), Vec3.new(sl_x, sl_y, 0.0f32), r, seg, 1.0f32) is .Some(sh) {
+                if sh.normal.z < SURVIVOR_WALKABLE_FLOOR_Z && !(sh.start_penetrating && sh.normal.dot(Vec3.new(sl_x, sl_y, 0.0f32)) > 0.0f32) {
+                    let st = if sh.t > 0.02f32 { sh.t - 0.02f32 } else { 0.0f32 }
+                    fin_x = sx + sl_x * st
+                    fin_y = sy + sl_y * st
+                }
+            }
+        }
+        let (wx, wy) = rotate_xy_yaw(fin_x, fin_y, s.yaw)
+        cur = Vec3.new(s.x + wx, s.y + wy, cur.z)
+    }
+    (cur, blocked)
+}
+
 @tag("game-files")
 test "a stone floor holds a survivor at its cooked top, and over its edge until the capsule slips off" {
     provide { std.sys.Host } {

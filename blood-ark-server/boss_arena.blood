@@ -565,9 +565,15 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
         srv.log_net("[net-boss] pi=$pi opened the Tek cave")
         return
     }
+    // @derived cooked BossTeleporter.uasset ExecuteUbergraph_BossTeleporter Delay(30.5) before DeactivateAfterTime (31.0)
+    let teleport_delay = if srv.bosses.tributes[found].countdown_secs > 0.5f32 {
+        srv.bosses.tributes[found].countdown_secs - 0.5f32
+    } else {
+        srv.bosses.tributes[found].countdown_secs
+    }
     srv.bosses.fights.push(BossFight {
         arena, terminal: t, tribute: found, team: srv.gameplay.targeting_team[ai], stage: STAGE_GATHER,
-        left: srv.bosses.tributes[found].countdown_secs, empty_secs: 0.0f32, boss: 0u64,
+        left: teleport_delay, empty_secs: 0.0f32, boss: 0u64,
         players: Vec.new<u64>(), tames: Vec.new<u64>(),
     })
     srv.open_portal(t, found)
@@ -606,13 +612,19 @@ fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
     srv.actors.px[i] = at.x
     srv.actors.py[i] = at.y
     srv.actors.pz[i] = at.z
-    srv.actors.floor_z[i] = at.z
+    srv.actors.floor_z[i] = srv.collision.ground_z_at(at.x, at.y, at.z, at.z - 2000.0f32)
     srv.actors.vx[i] = 0.0f32
     srv.actors.vy[i] = 0.0f32
     srv.actors.vz[i] = 0.0f32
     srv.actors.mode[i] = MODE_WALKING
     srv.clear_fall(i)
     srv.gameplay.target_actor_idx[i] = -1i32
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(i) {
+            srv.peers[pi].view.resync_moves = 8u32
+            srv.peers[pi].view.teleport_resync = true
+        }
+    }
 }
 
 /// @derived cooked BossArenaManager fight lifecycle (dead players leave it)
@@ -645,8 +657,17 @@ priv fn ArkServer.enter_arena(mut srv: ArkServer, mut fight: BossFight) -> bool 
     if fight.players.is_empty() { return false }
     let arena = fight.arena
     let spawn = srv.bosses.arenas[arena].player_spawn
-    for k in 0..fight.players.len() { srv.place_actor(fight.players[k], spawn) }
-    for k in 0..fight.tames.len() { srv.place_actor(fight.tames[k], spawn) }
+    // @derived cooked BossTeleporter.uasset DoTeleport: preserves each survivor/tame's offset from the teleporter with FMax(dz, 0)
+    for k in 0..fight.players.len() {
+        let p = fight.players[k]
+        let dz = std.f32.max(srv.actors.pz[p] - at.z, 0.0f32)
+        srv.place_actor(p, Vec3.new(spawn.x + srv.actors.px[p] - at.x, spawn.y + srv.actors.py[p] - at.y, spawn.z + dz))
+    }
+    for k in 0..fight.tames.len() {
+        let d = fight.tames[k]
+        let dz = std.f32.max(srv.actors.pz[d] - at.z, 0.0f32)
+        srv.place_actor(d, Vec3.new(spawn.x + srv.actors.px[d] - at.x, spawn.y + srv.actors.py[d] - at.y, spawn.z + dz))
+    }
     let home = srv.bosses.arenas[arena].boss_spawn
     fight.boss = srv.spawn_wild_dino(srv.bosses.tributes[t].boss_species, home, home.z - 100_000.0f32, srv.bosses.arenas[arena].boss_level, 0.0f32)
     srv.bosses.arriving.push(fight.boss)

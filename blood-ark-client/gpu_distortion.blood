@@ -1,0 +1,212 @@
+/// Pure-Blood cooked UE 4.5 Translucent Distortion pass (`FDistortionApplyScreenPS`).
+/// Accumulates real cooked `MM_CheapDistantWater` ocean wave-normal refraction offsets from
+/// `GBufferA` on visible `SLOT_KIND_OCEAN` geometry (depth-tested against `depth_view`) into
+/// `DistortionRT` (`RGBA16Float`), then applies cooked `FDistortionApplyScreenPS` to `SceneColor`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FDistortionApplyScreenPS
+/// @derived PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset
+namespace blood_ark_client
+
+/// Refraction UV amplitude scale converting cooked `MM_CheapDistantWater` wave normal `(nx, nz)`
+/// into UE4 `DistortionRT` `(+dx, +dy, -dx, -dy)` offsets (multiplied by `0.25` in `FDistortionApplyScreenPS`).
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FDistortionApplyScreenPS
+priv const DIST_REFRACT_SCALE: f32 = 0.012f32
+
+/// Minimal water-surface distortion accumulator reading cooked `MM_CheapDistantWater` GBufferA wave normals.
+/// @derived PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset
+priv const WATER_DISTORT_ACCUM_FS: str =
+    "@group(0) @binding(0) var<uniform> cb0: array<vec4<f32>, 1>;\n@group(0) @binding(32) var t_gbuf_nrm: texture_2d<f32>;\n@fragment fn fs_water_distort_accum(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n  let n = textureLoad(t_gbuf_nrm, vec2<i32>(pos.xy), 0).xyz * 2.0 - vec3<f32>(1.0);\n  let s = cb0[0].x;\n  let dx = clamp(n.x * s, -0.04, 0.04);\n  let dy = clamp(n.z * s, -0.04, 0.04);\n  return vec4<f32>(max(dx, 0.0), max(dy, 0.0), max(-dx, 0.0), max(-dy, 0.0));\n}\n"
+
+/// Opaque `WgpuFfi` handles for the cooked `FDistortionApplyScreenPS` + ocean `DistortionRT` pass.
+pub struct GpuDistortionState {
+    pub accum_bgl: u64
+    pub accum_pipe: u64
+    pub accum_cb0: u64
+    pub accum_bg: u64
+    pub apply_bgl: u64
+    pub apply_pipe: u64
+    pub apply_cb0: u64
+    pub apply_bg: u64
+    pub dist_tex: u64
+    pub dist_view: u64
+    pub wat_vs_bgl: u64
+}
+
+/// Returns an empty `GpuDistortionState`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FDistortionApplyScreenPS
+pub fn gpu_dist_empty() -> GpuDistortionState {
+    GpuDistortionState {
+        accum_bgl: 0u64, accum_pipe: 0u64, accum_cb0: 0u64, accum_bg: 0u64,
+        apply_bgl: 0u64, apply_pipe: 0u64, apply_cb0: 0u64, apply_bg: 0u64,
+        dist_tex: 0u64, dist_view: 0u64, wat_vs_bgl: 0u64,
+    }
+}
+
+/// @derived FSceneRenderTargets::ReleaseDynamicRHI (ShooterGame.pdb)
+priv fn dist_rel(h: u64) -> u64 needs { WgpuFfi } {
+    if h != 0u64 { let _ = WgpuFfi.release(h) }
+    0u64
+}
+
+/// Releases RT-sized `DistortionRT` texture and bind groups owned by `GpuDistortionState`.
+/// @derived FSceneRenderTargets::ReleaseDynamicRHI (ShooterGame.pdb)
+pub fn gpu_dist_release_rts(mut st: GpuDistortionState) needs { WgpuFfi } {
+    st.accum_bg = dist_rel(st.accum_bg)
+    st.apply_bg = dist_rel(st.apply_bg)
+    st.dist_view = dist_rel(st.dist_view)
+    st.dist_tex = dist_rel(st.dist_tex)
+}
+
+/// Initializes cooked `FDistortionApplyScreenPS` + `MM_CheapDistantWater` `DistortionRT` accumulator.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FDistortionApplyScreenPS
+pub fn gpu_dist_init(mut st: GpuDistortionState, pvs_h: [u64]) needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    if st.apply_pipe != 0u64 || pvs_h.len() < 15u64 { return }
+    let scr_vs = pvs_h[6u64]
+    let vs_bgl = pvs_h[11u64]
+    if scr_vs == 0u64 || vs_bgl == 0u64 { return }
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
+    let .Some(dx) = dxbc_find_in_global_cache(gsc, "FDistortionApplyScreenPS") else { return }
+    let bm = DxbcBindMap {
+        cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
+        samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_distort_apply_dxbc",
+        use_explicit_bindings: false, preserve_cb_layout: true,
+    }
+    let .Some(wgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return }
+    let apply_ps = wgpu_create_shader_str(wgsl)
+    if apply_ps == 0u64 { return }
+
+    // Apply BGL: cb0 (0), s0..s1 (16..17), t0=SceneColor (32), t1=DistortionRT (33)
+    let ab = std.bytes.Bytes.with_capacity(144u64)
+    wgpu_bgl_push_buf(mut ab, 0u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_samp(mut ab, 16u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_samp(mut ab, 17u32, WGPU_STAGE_FRAGMENT, true)
+    wgpu_bgl_push_tex(mut ab, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    wgpu_bgl_push_tex(mut ab, 33u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    st.apply_bgl = WgpuFfi.create_bgl(ab.view_of())
+    let apl = wgpu_create_pipeline_layout_2(st.apply_bgl, vs_bgl)
+    st.apply_pipe = pv_make_fs_pipe(apl, scr_vs, "vs_screen_dxbc", apply_ps, "fs_distort_apply_dxbc",
+        32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    let _ = WgpuFfi.release(apl)
+    let _ = WgpuFfi.release(apply_ps)
+    if st.apply_pipe == 0u64 { return }
+
+    let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    st.apply_cb0 = WgpuFfi.create_buffer(16u64, cu)
+    let uv_bounds = Vec.filled(4u64, 0.0f32)
+    uv_bounds[2u64] = 1.0f32; uv_bounds[3u64] = 1.0f32
+    let _ = wgpu_write_f32s(st.apply_cb0, uv_bounds.view_of())
+
+    // Ocean DistortionRT accumulator pipeline using cooked MM_CheapDistantWater VS[4]
+    let wat_path = "$root/ShooterGame/Content/PrimalEarth/Environment/Water/MM_CheapDistantWater.uasset"
+    if dxbc_find_in_uasset(wat_path, 1i32, 1u32, 0u32, 500u32, 10000u32, 4u32) is .Some(vdx) {
+        let vbm = DxbcBindMap {
+            cb_group: 1u32, cb_binding_base: 0u32, tex_group: 1u32, tex_binding_base: 32u32,
+            samp_group: 1u32, samp_binding_base: 16u32, entry_name: "vs_ocean_dist_dxbc",
+            use_explicit_bindings: true, preserve_cb_layout: true,
+        }
+        if dxbc_to_wgsl_cached(vdx.view_of(), vbm) is .Some(vwgsl) {
+            let wat_vs = wgpu_create_shader_str(vwgsl)
+            let acc_ps = wgpu_create_shader_str(WATER_DISTORT_ACCUM_FS)
+            if wat_vs != 0u64 && acc_ps != 0u64 {
+                let gb0 = std.bytes.Bytes.with_capacity(48u64)
+                wgpu_bgl_push_buf(mut gb0, 0u32, WGPU_STAGE_FRAGMENT)
+                wgpu_bgl_push_tex(mut gb0, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+                st.accum_bgl = WgpuFfi.create_bgl(gb0.view_of())
+                let gb1 = std.bytes.Bytes.with_capacity(48u64)
+                wgpu_bgl_push_buf(mut gb1, 0u32, WGPU_STAGE_VERTEX)
+                wgpu_bgl_push_buf(mut gb1, 1u32, WGPU_STAGE_VERTEX)
+                st.wat_vs_bgl = WgpuFfi.create_bgl(gb1.view_of())
+                let pl = wgpu_create_pipeline_layout_2(st.accum_bgl, st.wat_vs_bgl)
+                let d = std.bytes.Bytes.with_capacity(260u64)
+                wgpu_rpipe_push_hdr(mut d, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_NONE,
+                    true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, false, WGPU_CMP_LESS_EQUAL, 0i32, 0.0f32, 1u32, 1u32, true)
+                d.push_u32_le(80u32); d.push_u32_le(WGPU_STEP_VERTEX); d.push_u32_le(5u32)
+                for loc in 0u32..5u32 { d.push_u32_le(WGPU_VTX_FLOAT32X4); d.push_u32_le(loc * 16u32); d.push_u32_le(loc) }
+                wgpu_rpipe_push_target(mut d, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true,
+                    WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE)
+                let ve = std.bytes.of_str("vs_ocean_dist_dxbc"); let fe = std.bytes.of_str("fs_water_distort_accum")
+                st.accum_pipe = WgpuFfi.create_render_pipeline(pl, wat_vs, ve.view_of(), acc_ps, fe.view_of(), d.view_of())
+                let _ = WgpuFfi.release(pl)
+                st.accum_cb0 = WgpuFfi.create_buffer(16u64, cu)
+                let ac = Vec.filled(4u64, 0.0f32)
+                ac[0u64] = DIST_REFRACT_SCALE
+                let _ = wgpu_write_f32s(st.accum_cb0, ac.view_of())
+            }
+            if wat_vs != 0u64 { let _ = WgpuFfi.release(wat_vs) }
+            if acc_ps != 0u64 { let _ = WgpuFfi.release(acc_ps) }
+        }
+    }
+}
+
+/// Rebuilds `DistortionRT` (`RGBA16Float`) and bind groups on resize.
+/// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
+pub fn gpu_dist_rebuild_rts(
+    mut st: GpuDistortionState,
+    t: GpuTargets,
+    clamp_samp: u64,
+) needs { WgpuFfi } {
+    gpu_dist_release_rts(mut st)
+    if st.apply_pipe == 0u64 || st.apply_bgl == 0u64 || t.width < 4u32 || t.height < 4u32 { return }
+    if t.hdr_sky_view == 0u64 || t.gbuf_nrm_view == 0u64 || clamp_samp == 0u64 { return }
+    let rtu = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING
+    st.dist_tex = WgpuFfi.create_texture(t.width, t.height, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, rtu, 0u32)
+    if st.dist_tex == 0u64 { return }
+    st.dist_view = WgpuFfi.create_view(st.dist_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    if st.dist_view == 0u64 { gpu_dist_release_rts(mut st); return }
+
+    let ag = std.bytes.Bytes.with_capacity(5u64 * 32u64)
+    wgpu_bg_push_buf(mut ag, 0u32, st.apply_cb0, 0u64, 16u64)
+    wgpu_bg_push_samp(mut ag, 16u32, clamp_samp)
+    wgpu_bg_push_samp(mut ag, 17u32, clamp_samp)
+    wgpu_bg_push_view(mut ag, 32u32, t.hdr_sky_view)
+    wgpu_bg_push_view(mut ag, 33u32, st.dist_view)
+    st.apply_bg = WgpuFfi.create_bg(st.apply_bgl, ag.view_of())
+
+    if st.accum_bgl != 0u64 && st.accum_cb0 != 0u64 {
+        let cg = std.bytes.Bytes.with_capacity(2u64 * 32u64)
+        wgpu_bg_push_buf(mut cg, 0u32, st.accum_cb0, 0u64, 16u64)
+        wgpu_bg_push_view(mut cg, 32u32, t.gbuf_nrm_view)
+        st.accum_bg = WgpuFfi.create_bg(st.accum_bgl, cg.view_of())
+    }
+}
+
+/// Encodes `DistortionRT` ocean wave-normal accumulation + cooked `FDistortionApplyScreenPS`.
+/// @derived FDeferredShadingSceneRenderer::RenderDistortion (ShooterGame.pdb)
+pub fn gpu_dist_encode(
+    enc: u64,
+    mut rp_buf: std.bytes.Bytes,
+    st: GpuDistortionState,
+    t: GpuTargets,
+    wat_vbo: u64,
+    wat_ibo: u64,
+    wat_idx_cnt: u32,
+    wat_vs_bg: u64,
+    eye_vs_bg: u64,
+    vbo: u64,
+) -> u32 needs { WgpuFfi } {
+    if st.apply_pipe == 0u64 || st.apply_bg == 0u64 || st.dist_view == 0u64 { return 0u32 }
+    if t.gbuf_dir_tex == 0u64 || t.gbuf_dir_view == 0u64 || t.hdr_sky_tex == 0u64 || eye_vs_bg == 0u64 || vbo == 0u64 { return 0u32 }
+
+    // 1. Clear DistortionRT to (0,0,0,0) and accumulate visible ocean wave-normal refraction (depth-tested)
+    rp_buf.clear()
+    rp_buf.push_u32_le(1u32); rp_buf.push_u32_le(if t.depth_view != 0u64 { 2u32 } else { 0u32 })
+    ge_push_ca(mut rp_buf, st.dist_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    if t.depth_view != 0u64 { ge_push_da(mut rp_buf, t.depth_view, WGPU_LOAD_LOAD, 1.0f32) }
+    let ap = WgpuFfi.begin_render_pass(enc, rp_buf.view_of())
+    let draws = 0u32
+    if st.accum_pipe != 0u64 && st.accum_bg != 0u64 && wat_vbo != 0u64 && wat_ibo != 0u64 && wat_idx_cnt > 0u32 && wat_vs_bg != 0u64 && t.depth_view != 0u64 {
+        WgpuFfi.rpass_set_pipeline(ap, st.accum_pipe)
+        WgpuFfi.rpass_set_bg(ap, 0u32, st.accum_bg)
+        WgpuFfi.rpass_set_bg(ap, 1u32, wat_vs_bg)
+        WgpuFfi.rpass_set_vb(ap, 0u32, wat_vbo, 0u64, 0u64)
+        WgpuFfi.rpass_set_ib(ap, wat_ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+        WgpuFfi.rpass_draw_indexed(ap, wat_idx_cnt, 1u32, 0u32, 0i32, 0u32)
+        draws += 1u32
+    }
+    WgpuFfi.rpass_end(ap)
+
+    // 2. Copy SceneColor -> hdr_sky_tex and apply cooked FDistortionApplyScreenPS back to SceneColor
+    WgpuFfi.copy_tex_to_tex(enc, t.gbuf_dir_tex, 0u32, 0u32, t.hdr_sky_tex, 0u32, 0u32, t.width, t.height, 1u32)
+    draws += ge_fs_pass(enc, mut rp_buf, t.gbuf_dir_view, WGPU_LOAD_CLEAR, st.apply_pipe, st.apply_bg, eye_vs_bg, vbo)
+    draws
+}

@@ -269,8 +269,8 @@ pub fn gpu_land_init() -> GpuLandState needs { std.sys.Env, std.sys.Fs, WgpuFfi,
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_land_dxbc",
         use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some((vwgsl, _vi)) = dxbc_to_wgsl(vdx.view_of(), vbm) else { return st }
-    let .Some((pwgsl0, _pi)) = dxbc_to_wgsl(pdx.view_of(), pbm) else { return st }
+    let .Some(vwgsl) = dxbc_to_wgsl_cached(vdx.view_of(), vbm) else { return st }
+    let .Some(pwgsl0) = dxbc_to_wgsl_cached(pdx.view_of(), pbm) else { return st }
     let pwgsl = gpu_land_swizzle_out1(pwgsl0)
     st.vs_mod = wgpu_create_shader_str(vwgsl)
     st.ps_mod = wgpu_create_shader_str(pwgsl)

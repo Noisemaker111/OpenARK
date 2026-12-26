@@ -15,6 +15,7 @@ pub struct GpuWorldState {
     pub fx_vs_bgl: u64
     pub fx_ps_bgl: u64
     pub opq_pipeline: u64
+    pub opq_base_pipeline: u64
     pub msk_pipeline: u64
     pub depth_prepass_pipeline: u64
     pub fx_beam_pipeline: u64
@@ -47,7 +48,7 @@ pub struct GpuWorldState {
 pub fn gpu_world_empty() -> GpuWorldState {
     GpuWorldState {
         ism_vs_mod: 0u64, ism_vs_bgl: 0u64, opq_ps_bgl: 0u64, msk_ps_bgl: 0u64,
-        fx_vs_bgl: 0u64, fx_ps_bgl: 0u64, opq_pipeline: 0u64, msk_pipeline: 0u64,
+        fx_vs_bgl: 0u64, fx_ps_bgl: 0u64, opq_pipeline: 0u64, opq_base_pipeline: 0u64, msk_pipeline: 0u64,
         depth_prepass_pipeline: 0u64,
         fx_beam_pipeline: 0u64, fx_flame_pipeline: 0u64, fx_translucent_pipeline: 0u64,
         vs_cb0: 0u64, vs_cb0_preview: 0u64, vs_cb1: 0u64, vs_bg: 0u64, vs_bg_preview: 0u64,
@@ -219,6 +220,18 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
     let ofe = std.bytes.of_str("fs_world_opq_dxbc")
     let mfe = std.bytes.of_str("fs_world_msk_dxbc")
     st.opq_pipeline = WgpuFfi.create_render_pipeline(oplay, st.ism_vs_mod, ive.view_of(), opq_ps, ofe.view_of(), desc.view_of())
+    // Early-Z opaque BasePass pipeline after Z-only Depth Prepass (depthWrite=false, Equal)
+    let ob_desc = std.bytes.Bytes.with_capacity(420u64)
+    wgpu_rpipe_push_hdr(mut ob_desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
+        true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, false, WGPU_CMP_LESS_EQUAL, 0i32, 0.0f32, 2u32, 6u32, true)
+    ob_desc.push_u32_le(80u32); ob_desc.push_u32_le(WGPU_STEP_VERTEX); ob_desc.push_u32_le(5u32)
+    for loc in 0u32..5u32 { ob_desc.push_u32_le(WGPU_VTX_FLOAT32X4); ob_desc.push_u32_le(loc * 16u32); ob_desc.push_u32_le(loc) }
+    ob_desc.push_u32_le(64u32); ob_desc.push_u32_le(WGPU_STEP_INSTANCE); ob_desc.push_u32_le(3u32)
+    for a in 0u32..3u32 { ob_desc.push_u32_le(WGPU_VTX_FLOAT32X4); ob_desc.push_u32_le(a * 16u32); ob_desc.push_u32_le(5u32 + a) }
+    wgpu_rpipe_push_target(mut ob_desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    wgpu_rpipe_push_target(mut ob_desc, WGPU_FMT_RGB10A2_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    for _ in 2u32..6u32 { wgpu_rpipe_push_target(mut ob_desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
+    st.opq_base_pipeline = WgpuFfi.create_render_pipeline(oplay, st.ism_vs_mod, ive.view_of(), opq_ps, ofe.view_of(), ob_desc.view_of())
     st.msk_pipeline = WgpuFfi.create_render_pipeline(mplay, st.ism_vs_mod, ive.view_of(), msk_ps, mfe.view_of(), mdesc.view_of())
     // Z-only Depth Prepass pipeline (RTV=0, DSV=Depth32FloatStencil8, Less, depthWrite=true)
     let dp_empty = std.bytes.Bytes.new()
@@ -307,8 +320,8 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
         st.fx_vs_bg = WgpuFfi.create_bg(st.fx_vs_bgl, fvg.view_of())
     }
 
-    // Publish all 29 handles to ArkWgpuHost (consumed by gpu_shadow_init & command encoder)
-    let pkt = std.bytes.Bytes.with_capacity(29u64 * 8u64)
+    // Publish all 30 handles to ArkWgpuHost (consumed by gpu_shadow_init & command encoder)
+    let pkt = std.bytes.Bytes.with_capacity(30u64 * 8u64)
     pkt.push_u64_le(st.ism_vs_mod); pkt.push_u64_le(st.ism_vs_bgl)
     pkt.push_u64_le(st.opq_ps_bgl); pkt.push_u64_le(st.msk_ps_bgl)
     pkt.push_u64_le(st.fx_vs_bgl); pkt.push_u64_le(st.fx_ps_bgl)
@@ -321,6 +334,7 @@ pub fn gpu_world_init() -> GpuWorldState needs { std.sys.Env, std.sys.Fs, WgpuFf
     pkt.push_u64_le(st.fx_vs_cb0); pkt.push_u64_le(st.fx_vs_cb1); pkt.push_u64_le(st.fx_vs_bg)
     pkt.push_u64_le(st.fx_ps_cb0); pkt.push_u64_le(st.fx_ps_cb1)
     pkt.push_u64_le(st.depth_prepass_pipeline)
+    pkt.push_u64_le(st.opq_base_pipeline)
     let _ = ArkWgpuHost.set_world_pass(pkt.view_of())
     st
 }

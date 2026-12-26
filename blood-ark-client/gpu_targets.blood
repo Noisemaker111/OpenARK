@@ -270,13 +270,10 @@ pub fn gpu_targets_rebuild_downsample_bgs(
     t.downsample_bg0 = out[0u64]; t.downsample_bg1 = out[1u64]; t.downsample_bg2 = out[2u64]; t.downsample_bg3 = out[3u64]
 }
 
-/// Compiles the 21 cooked deferred/post-process shader modules from `GlobalShaderCache-PCD3D_SM5.bin`.
-/// `[0..10]` are the core deferred/post PS shaders; `[11..20]` are the extended UE4 pipeline shaders
-/// (`hzb_build`, `gpu_particles`, `distance_field_shadows`, `tiled_deferred_light`, `subsurface_scattering`,
-/// `translucent_distortion`, `light_shafts`, `bokeh_dof`, `motion_blur`, `taa`).
+/// Compiles the 12 active cooked deferred/post-process shader modules from `GlobalShaderCache-PCD3D_SM5.bin`.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
 pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
-    let out = Vec.filled(21u64, 0u64)
+    let out = Vec.filled(12u64, 0u64)
     let .Some(root) = dxbc_find_ark_root() else { return out }
     let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
     let names: Vec<str> = [
@@ -292,25 +289,14 @@ pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs
         "FPostProcessAmbientOcclusionPS1000",
         "FPostProcessBasePassAOPS",
         "THZBBuildPS<0>",
-        "FParticleInjectionPS",
-        "TDistanceFieldShadowingUpsamplePSFF",
-        "FClearTilesCS",
-        "FPostProcessSubsurfaceSetupPS0",
-        "FDistortionApplyScreenPS",
-        "TDownsampleLightShaftsPixelShaderLightType_Spotfalse",
-        "FPostProcessBokehDOFRecombinePS1",
-        "FPostProcessMotionBlurSetupPS",
-        "FPostProcessAntiAliasingPS4",
     ]
     let entries: Vec<str> = [
         "fs_shproj_dxbc", "fs_lit_dxbc", "fs_sky_dxbc", "fs_atmo_dxbc",
         "fs_tm_dxbc", "fs_fxaa_dxbc", "fs_bloom_setup_dxbc", "fs_downsample_dxbc",
         "fs_ssao_setup_dxbc", "fs_ssao_dxbc", "fs_basepass_ao_dxbc",
-        "fs_hzb_build_dxbc", "fs_gpu_particles_dxbc", "fs_dfs_upsample_dxbc", "cs_clear_tiles_dxbc",
-        "fs_sss_setup_dxbc", "fs_distortion_dxbc", "fs_light_shafts_dxbc",
-        "fs_bokeh_dof_dxbc", "fs_motion_blur_dxbc", "fs_taa_dxbc",
+        "fs_hzb_build_dxbc",
     ]
-    for i in 0u64..21u64 {
+    for i in 0u64..12u64 {
         let dx_opt = dxbc_find_in_global_cache(gsc, names[i])
         let dx_use = if i == 0u64 && dx_opt.is_none() { dxbc_find_in_global_cache(gsc, "FShadowProjectionPS1false") } else { move dx_opt }
         if dx_use is .Some(dx) {
@@ -319,7 +305,7 @@ pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs
                 samp_group: 0u32, samp_binding_base: 16u32, entry_name: entries[i].clone(),
                 use_explicit_bindings: false, preserve_cb_layout: true,
             }
-            if dxbc_to_wgsl(dx.view_of(), bm) is .Some((wgsl, _info)) {
+            if dxbc_to_wgsl_cached(dx.view_of(), bm) is .Some(wgsl) {
                 out[i] = wgpu_create_shader_str(wgsl)
             }
         }

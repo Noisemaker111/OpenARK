@@ -102,6 +102,8 @@ pub struct PeerView {
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
     pub resync_moves: u32
+    /// True after a server-side teleport until the first post-teleport move arrives near the destination.
+    pub teleport_resync: bool
     pub move_clock: MoveClock
 }
 
@@ -129,6 +131,7 @@ pub fn PeerView.new() -> PeerView {
         death_told: false,
         ridden: .None,
         resync_moves: 0u32,
+        teleport_resync: false,
         move_clock: MoveClock { body: .None, stamp: 0.0f32 },
     }
 }
