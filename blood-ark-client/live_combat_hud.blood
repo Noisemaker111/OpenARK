@@ -1,0 +1,157 @@
+/// Live multiplayer combat target, damage flash, and knockout/taming HUD overlay.
+/// Renders a top-center creature status readout onto the cooked `PlayerHUDNew_C` canvas
+/// whenever the player looks at or damages a nearby replicated dino (zero nodes when idle).
+/// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Aimed creature combat/taming telemetry displayed on the top-center HUD.
+/// @derived APrimalDinoCharacter::GetHUDText (ShooterGame.pdb)
+@derive(Eq, Show)
+pub struct HudTargetInfo {
+    pub active: bool
+    pub species_label: str
+    pub health: f32
+    pub max_health: f32
+    pub is_hurt: bool
+    pub is_knocked_out: bool
+    pub dist_m: f32
+}
+
+/// Returns an inactive `HudTargetInfo` (emits zero HUD widgets).
+/// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
+pub fn HudTargetInfo.none() -> HudTargetInfo {
+    HudTargetInfo {
+        active: false, species_label: "", health: 0.0f32, max_health: 0.0f32,
+        is_hurt: false, is_knocked_out: false, dist_m: 0.0f32,
+    }
+}
+
+/// Finds the closest living replicated dino within 20 m inside the player's forward look cone.
+/// @derived AShooterPlayerController::GetTargetedActor (ShooterGame.pdb)
+pub fn find_aimed_live_dino(
+    actors: Map<u32, ReplicatedActorState>,
+    p_ue_x: f32,
+    p_ue_y: f32,
+    yaw_rad: f32,
+) -> HudTargetInfo {
+    let fwd_x = std.f32.sin(yaw_rad)
+    let fwd_y = std.f32.cos(yaw_rad)
+    let best_d2 = 4_000_000.0f32 // 20 m in UE cm^2
+    let best = HudTargetInfo.none()
+    let keys = actors.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = actors.lookup(keys[i]) else { continue }
+        if st.is_dead || st.health <= 0.0f32 { continue }
+        let dx = st.px - p_ue_x; let dy = st.py - p_ue_y
+        let d2 = dx * dx + dy * dy
+        if d2 <= 1.0f32 || d2 >= best_d2 { continue }
+        let dist = std.f32.sqrt(d2)
+        let dot = (dx * fwd_x + dy * fwd_y) / dist
+        if dot < 0.75f32 { continue }
+        best_d2 = d2
+        let hp_pct = if st.max_health > 0.0f32 { st.health / st.max_health } else { 1.0f32 }
+        best = HudTargetInfo {
+            active: true,
+            species_label: dino_species_display_name(st.species_kind),
+            health: st.health,
+            max_health: st.max_health,
+            is_hurt: st.hurt_seq > 0u32 && st.health < st.max_health,
+            is_knocked_out: hp_pct <= 0.25f32 && st.hurt_seq > 0u32,
+            dist_m: dist * 0.01f32,
+        }
+    }
+    best
+}
+
+/// Updates `umg_hud.hud_state.target` from the live replicated actor map and marks HUD dirty on change.
+/// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
+pub fn sync_hud_combat_target(
+    live_sess_opt: Option<LiveUdpSession>,
+    surv: SurvivorController,
+    eye: math.Vec3,
+    mut umg_hud: UmgHudUi,
+    mut inv_ui_dirty: bool,
+) {
+    let next = if live_sess_opt is .Some(ls) {
+        let px = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+        let py = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+        find_aimed_live_dino(ls.actors, px, py, surv.yaw_rad)
+    } else {
+        HudTargetInfo.none()
+    }
+    if next != umg_hud.hud_state.target {
+        umg_hud.hud_state.target = move next
+        inv_ui_dirty = true
+    }
+}
+
+/// Appends a top-center floating creature nameplate + HP/combat/knockout readout onto `PlayerHUDNew_C`.
+/// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
+pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTargetInfo) {
+    if !t.active { return }
+    let hp_i = std.f32.round(t.health).to_i32()
+    let max_i = std.f32.round(t.max_health).to_i32()
+    let dist_i = std.f32.round(t.dist_m).to_i32()
+    let tag = if t.is_knocked_out { "  [KNOCKED OUT - FEED TO TAME]" } else if t.is_hurt { "  [HIT]" } else { "" }
+    let label = "${t.species_label}  HP ${hp_i}/${max_i}  (${dist_i}m)$tag"
+    let col = if t.is_knocked_out {
+        UmgColor.rgba(0.75f32, 0.45f32, 1.0f32, 1.0f32)
+    } else if t.is_hurt {
+        UmgColor.rgba(1.0f32, 0.42f32, 0.32f32, 1.0f32)
+    } else {
+        UmgColor.rgba(0.95f32, 0.98f32, 0.82f32, 0.96f32)
+    }
+    let nid = doc.nodes.len()
+    let sl = UmgSlotData.default_canvas()
+    sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.0f32
+    sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.0f32
+    sl.off_left = -220.0f32; sl.off_top = 28.0f32
+    sl.off_right = 440.0f32; sl.off_bottom = 28.0f32
+    sl.z_order = 22i32
+    let fnt = UmgFontInfo.default_ark()
+    fnt.size = 18i32
+    doc.nodes.push(UmgWidgetNode {
+        id: nid, export_idx: 0u64, name: "HudTargetReadout", scope_path: "hud/target_readout",
+        class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+        visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+        render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+        brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+        brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+        color_and_opacity: col, has_color_and_opacity: true,
+        child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+        pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+        is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+        is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+        text: move label, hint_text: "", font: move fnt,
+        justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+        shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+        has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+        width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+        max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+        active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+        grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+        scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+        data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+        data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+        data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+        use_foreground_color: false, clip_children: false,
+        display_string: "", display_string_color: UmgColor.white(),
+        display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+        display_string_with_item: false, explicit_slot_index: -1i32,
+        item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+        item_equipped: false, item_durability: -1.0f32,
+    })
+    doc.nodes[root_id].children.push(nid)
+}
+
+test "find_aimed_live_dino detects injured and knocked-out dinos in forward cone" {
+    let actors: Map<u32, ReplicatedActorState> = Map.new()
+    actors.insert(20u32, ReplicatedActorState {
+        actor_id: 20u32, species_kind: DINO_SPECIES_REX, px: 0.0f32, py: 800.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 20.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 3u32,
+    })
+    let hit = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 0.0f32)
+    assert hit.active && hit.species_label == "Rex" && hit.is_hurt && hit.is_knocked_out
+    let miss = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 3.14159f32)
+    assert !miss.active
+}

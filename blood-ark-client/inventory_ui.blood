@@ -135,6 +135,8 @@ pub enum InventoryUiAction {
     UpgradeStat { stat_idx: u32 }
     SelectRemoteSlot { slot_idx: u64 }
     TransferFromRemote { slot_idx: u64 }
+    TransferAllToRemote
+    TransferAllFromRemote
     ToggleRemoteContainer
 }
 
@@ -1103,6 +1105,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
         inv_set_vis(mut doc, "remoteinventorypanel/receivingitemslabel", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/showengramsbox", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/showunlearnedengramsbox", .Collapsed)
+        inv_tag_action(mut doc, "remoteinventorypanel/transferallbutton", "remote_transfer_all")
         inv_set_vis(mut doc, "remoteinventorypanel/craftingqueueheader", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/craftingqueueslots", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/craftingbutton", .Collapsed)
@@ -1279,6 +1282,12 @@ pub fn UmgInventoryUi.hit_test_pointer(
     }
     if tag == "toggle_remote_container" {
         return (move scope, .ToggleRemoteContainer)
+    }
+    if tag == "transfer_all" {
+        return (move scope, .TransferAllToRemote)
+    }
+    if tag == "remote_transfer_all" {
+        return (move scope, .TransferAllFromRemote)
     }
     if tag.starts_with("remote_slot:") {
         let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {

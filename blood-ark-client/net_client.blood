@@ -1025,25 +1025,7 @@ priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
 // 3. Replicated Actor Movement & Control Channel Client Framing
 // ============================================================================
 
-/// Species tag inferred from a replicated `PrimalDinoCharacter` archetype path.
-pub const DINO_SPECIES_UNKNOWN: u8 = 0u8
-pub const DINO_SPECIES_DODO: u8 = 1u8
-pub const DINO_SPECIES_RAPTOR: u8 = 2u8
-pub const DINO_SPECIES_PARA: u8 = 3u8
-pub const DINO_SPECIES_DILO: u8 = 4u8
-pub const DINO_SPECIES_PTERO: u8 = 5u8
-
-/// Infers core TheIsland dino species from a cooked UE4 Blueprint path.
-/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero}
-pub fn infer_dino_species_kind(arch_path: str) -> u8 {
-    if net_contains_nocase(arch_path, "dodo") { return DINO_SPECIES_DODO }
-    if net_contains_nocase(arch_path, "raptor") { return DINO_SPECIES_RAPTOR }
-    if net_contains_nocase(arch_path, "para") { return DINO_SPECIES_PARA }
-    if net_contains_nocase(arch_path, "dilo") { return DINO_SPECIES_DILO }
-    if net_contains_nocase(arch_path, "ptero") { return DINO_SPECIES_PTERO }
-    DINO_SPECIES_UNKNOWN
-}
-
+/// Replicated live actor state (species constants live in `live_creatures.blood`).
 @derive(Copy, Eq, Show)
 pub struct ReplicatedActorState {
     pub actor_id: u32
@@ -1493,7 +1475,7 @@ pub fn decode_actor_channel_bunch_full_into(
             let (lx, ly, lz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
             let yaw = read_rotator_short_yaw(mut r, buf)?
             let (vx, vy, vz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
-            let arch_path = guid_cache.full_path(arch_guid)
+            let arch_path = guid_cache.full_path(arch_guid); record_held_weapon_open(mut rpc_events, b.ch_index, ag, arch_path)
             if arch_path.contains("PlayerController") || b.ch_index == CLIENT_CH_PLAYER_CONTROLLER {
                 let _net_player_idx = r.read_u8(buf)?
             }

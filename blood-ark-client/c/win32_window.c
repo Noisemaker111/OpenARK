@@ -9,7 +9,8 @@
 typedef struct {
     HINSTANCE hinst; HWND hwnd;
     int32_t running, width, height, key_mask, key_latched, mouse_dx, mouse_dy, drag_active;
-    int32_t last_mx, last_my, mouse_x, mouse_y, lmb_clicks, wheel_delta, ui_cursor_unlocked;
+    int32_t last_mx, last_my, mouse_x, mouse_y, lmb_clicks, wheel_delta, ui_cursor_unlocked, chat_mode;
+    uint8_t text_buf[128]; int32_t text_len;
 } WinState;
 static WinState g_win;
 
@@ -28,6 +29,8 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == VK_TAB) return 1 << 19;
     if (vk == 'E') return 1 << 20;
     if (vk == 'F') return 1 << 23;
+    if (vk == VK_RETURN) return 1 << 24;
+    if (vk == 'T') return 1 << 25;
     return 0;
 }
 
@@ -38,8 +41,20 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         case WM_CLOSE: case WM_DESTROY: clear_all_inputs(); g_win.running = 0; PostQuitMessage(0); return 0;
         case WM_SIZE: { int32_t w = (int32_t)(lp & 0xFFFFu), h = (int32_t)((lp >> 16) & 0xFFFFu); if (w > 0 && h > 0) { g_win.width = w; g_win.height = h; } return 0; }
         case WM_KEYDOWN:
+            if (g_win.chat_mode) {
+                if (wp == VK_ESCAPE || wp == VK_RETURN || wp == VK_BACK) {
+                    uint8_t ch = (wp == VK_ESCAPE) ? 27u : (wp == VK_RETURN ? 13u : 8u);
+                    if (g_win.text_len < 128) g_win.text_buf[g_win.text_len++] = ch;
+                }
+                return 0;
+            }
             if (wp == VK_ESCAPE) { clear_all_inputs(); g_win.running = 0; PostMessageA(hwnd, WM_CLOSE, 0, 0); return 0; }
             { int32_t b = vk_to_bit(wp); g_win.key_mask |= b; g_win.key_latched |= b; } return 0;
+        case WM_CHAR:
+            if (g_win.chat_mode && wp >= 32u && wp < 127u && g_win.text_len < 128) {
+                g_win.text_buf[g_win.text_len++] = (uint8_t)wp;
+            }
+            return 0;
         case WM_KEYUP: g_win.key_mask &= ~vk_to_bit(wp); return 0;
         case WM_RBUTTONDOWN: g_win.drag_active = 1; g_win.key_mask |= (1 << 7); g_win.last_mx = (int16_t)(lp & 0xFFFFu); g_win.last_my = (int16_t)((lp >> 16) & 0xFFFFu); SetCapture(hwnd); return 0;
         case WM_RBUTTONUP: g_win.drag_active = 0; g_win.key_mask &= ~(1 << 7); if (GetCapture() == hwnd) ReleaseCapture(); return 0;
@@ -93,12 +108,31 @@ int32_t ark_win32_poll(uint8_t *out_state, size_t out_len) {
     memcpy(out_state, p, out_len >= 40u ? 40u : 24u);
     return g_win.running;
 }
+/* @derived FWindowsApplication::ProcessMessage */
+int32_t ark_win32_set_chat_mode(int32_t active) {
+    g_win.chat_mode = active ? 1 : 0;
+    if (g_win.chat_mode) { g_win.key_mask = 0; g_win.key_latched = 0; }
+    else { g_win.text_len = 0; }
+    return 0;
+}
+/* @derived FWindowsApplication::ProcessMessage */
+int32_t ark_win32_poll_text(uint8_t *out, size_t max_len) {
+    if (!out || max_len == 0u || g_win.text_len <= 0) return 0;
+    size_t n = (size_t)g_win.text_len < max_len ? (size_t)g_win.text_len : max_len;
+    memcpy(out, g_win.text_buf, n);
+    g_win.text_len = 0;
+    return (int32_t)n;
+}
 int32_t ark_win32_destroy(void) { if (g_win.hwnd) { DestroyWindow(g_win.hwnd); g_win.hwnd = NULL; } g_win.running = 0; return 0; }
 #else
 int32_t ark_win32_create(uint32_t w, uint32_t h, const uint8_t *t, size_t tl) { (void)w; (void)h; (void)t; (void)tl; return -99; }
 uint64_t ark_win32_hinstance(void) { return 0; }
 uint64_t ark_win32_hwnd(void) { return 0; }
 int32_t ark_win32_set_cursor_mode(int32_t u) { (void)u; return 0; }
+/* @derived FWindowsApplication::ProcessMessage */
+int32_t ark_win32_set_chat_mode(int32_t a) { (void)a; return 0; }
+/* @derived FWindowsApplication::ProcessMessage */
+int32_t ark_win32_poll_text(uint8_t *o, size_t l) { (void)o; (void)l; return 0; }
 int32_t ark_win32_poll(uint8_t *o, size_t l) { if (o && l >= 24u) memset(o, 0, l >= 40u ? 40u : 24u); return 0; }
 int32_t ark_win32_destroy(void) { return 0; }
 #endif
