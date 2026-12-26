@@ -192,14 +192,26 @@ async function use(what: string, step: string, pid: number): Promise<void> {
   throw new Error(`could not ${step} ${what}`);
 }
 
+const CLICK = ["key:LeftMouseButton:press", "sleep:150", "key:LeftMouseButton:release"];
+
+/** Places a piece (`build:<item>`) where the player looks; while the game will not have it there, a little higher or lower and again. */
+async function build(item: string, looking: string, pid: number): Promise<void> {
+  const [yaw = "0", pitch = "-30"] = looking.split(":");
+  await drive(["act", `hotbar-assign:item=${item},slot=9`, "sleep:500", "hotbar:9", "sleep:1700"], pid);
+  for (const p of [pitch, "-25", "-20", "-15", "-10", "-40", "-50"]) {
+    let said = "";
+    // The first click fixes the spot and the second the rotation; a piece with no rotation to choose is placed by the first.
+    await drive(["act", `look:${yaw}:${p}`, "sleep:500", ...CLICK, "sleep:700", ...CLICK, "sleep:900", "place:status"], pid, (l) => { said += l; });
+    if (said.includes("placer_active=false")) return console.log(`placed ${item} looking ${p}`);
+  }
+  throw new Error(`the game would not have ${item} anywhere near`);
+}
+
 /** Shorthand for what a player's hands do, spelled out in the rig's steps. */
 function spelled(step: string): string[] {
   const [verb, a = "", b = ""] = step.split(":");
-  const click = ["key:LeftMouseButton:press", "sleep:150", "key:LeftMouseButton:release"];
-  if (step === "click") return click;
+  if (step === "click") return CLICK;
   if (verb === "walk") return [`look:${a}:0`, "key:LeftShift:press", "key:W:press", `sleep:${b}`, "key:W:release", "key:LeftShift:release"];
-  // The first click fixes the spot and the second the rotation; a piece with no rotation to choose is placed by the first.
-  if (verb === "build") return [`hotbar-assign:item=${a},slot=9`, "sleep:500", "hotbar:9", "sleep:1700", ...click, "sleep:700", ...click, "sleep:900"];
   if (verb === "cheat") return [`console:cheat ${step.slice(6)}`];
   return [step];
 }
@@ -217,6 +229,7 @@ async function play(given: string[]): Promise<void> {
     rig(["openark", "game", "console", `enablecheats ${own}`, "--timeout", "90"]);
   }
   let checked = performance.now();
+  let looking = "0:-30";
   for (const step of steps) {
     if (performance.now() - checked > 10_000) {
       refuseWhilePlaying();
@@ -230,6 +243,11 @@ async function play(given: string[]): Promise<void> {
     if (step.startsWith("approach:")) {
       const [what, near] = step.slice(9).split(",");
       await approach(what!, Number(near), pid);
+      continue;
+    }
+    if (step.startsWith("look:")) looking = step.slice(5);
+    if (step.startsWith("build:")) {
+      await build(step.slice(6), looking, pid);
       continue;
     }
     if (step.startsWith("use:")) {

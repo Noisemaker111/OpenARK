@@ -1,7 +1,11 @@
 # Places a crafting station from the Structures Plus mod, opens it, and demolishes it.
 goto:61500,250137
 goto:59057,249303
+# Stock refuses it off a floor: the floor first, then a little higher, so that it lands on the floor's far half.
 look:135:-30
+build:Thatch Foundation
+look:135:-20
+sleep:600
 build:S+ Crafting Station
 use:SPlusCraftingStation,access-inventory
 wait:remote_inventory

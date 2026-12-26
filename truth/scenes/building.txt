@@ -2,11 +2,12 @@
 # swaps a piece, and uses a storage box in it.
 goto:61500,250137
 goto:59057,249303
-# The box goes on open ground: on the new floor it would land on their own feet.
+# Stock refuses it off a floor: the floor first, then a little higher, so that it lands on the floor's far half.
 look:135:-30
-build:Storage Box
-look:-135:-30
 build:Thatch Foundation
+look:135:-20
+sleep:600
+build:Storage Box
 build:Thatch Doorframe
 # A wall on the doorframe's edge replaces it.
 build:Thatch Wall

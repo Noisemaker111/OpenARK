@@ -88,6 +88,9 @@ impl World {
         if event.kind == "subobject" {
             if event.name.as_deref() == Some("deleted") {
                 self.objects.remove(&id);
+            } else if event.class.is_none() && self.objects.get(&id).is_some_and(|o| o.channel.is_some()) {
+                // A dormant actor has no channel, so what it does is sent on the player controller's, under its own number.
+                // That says nothing about what it is: it stays the actor it was spawned as.
             } else if let (Some(parent), Some(name)) = (event.actor_guid, event.name.as_ref()) {
                 let here = Some((parent, name.clone()));
                 self.objects.retain(|_, o| o.component != here);
@@ -979,6 +982,24 @@ mod tests {
         assert_eq!(src.resolve(4, &dst), Some(22));
         dst.objects.insert(24, dst.objects[&22].clone());
         assert_eq!(src.resolve(4, &dst), None);
+    }
+
+    #[test]
+    fn a_dormant_actor_heard_on_the_controllers_channel_stays_itself() {
+        let mut world = World::default();
+        actor(&mut world, 2, "PlayerControllerBlueprint_C", 1);
+        actor(&mut world, 1460, "Thatch_Floor_C", 9);
+        let heard = ParsedEvent {
+            dir: Some(WireDir::S2C),
+            kind: "subobject".into(),
+            guid: Some(1460),
+            actor_guid: Some(2),
+            name: Some("subobject_1460".into()),
+            ..Default::default()
+        };
+        world.observe(&heard, Some(1));
+        assert_eq!(world.objects[&1460].class, "Thatch_Floor_C");
+        assert!(world.objects[&1460].component.is_none());
     }
 
     #[test]
