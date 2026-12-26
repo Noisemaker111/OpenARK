@@ -427,7 +427,7 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
                 let _ = srv.layout_dino.set_by_name(mut d_vals, "TamedFollowTarget", .Object { v: fg })
             }
             // @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) Cast<APawn>(CurrentGoal) != null
-            if mode == MODE_WALKING && std.f32.abs(view_pitch) <= 0.01f32 {
+            if std.f32.abs(view_pitch) <= 0.01f32 {
                 let tdx = srv.actors.px[fi] - srv.actors.px[ai]
                 let tdy = srv.actors.py[fi] - srv.actors.py[ai]
                 let target_z = if srv.actors.kind[fi] == KIND_PLAYER {

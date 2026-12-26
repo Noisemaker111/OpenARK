@@ -1313,10 +1313,22 @@ pub fn step_world_tick_grounded_ai(
                     vz = vz * 0.25f32
                 }
             }
-            let seabed = collision.ground_z_at(next_px, next_py, actors.water_z[i], gz0)
+            let aquatic = is_aquatic_species(gp.species_id[i])
+            let in_water_vol = if !aquatic {
+                if collision.water_z_at(next_px, next_py, next_pz) is .Some(wz) {
+                    actors.water_z[i] = wz
+                    true
+                } else {
+                    false
+                }
+            } else {
+                true
+            }
+            let seabed = collision.ground_z_at(next_px, next_py, actors.water_z[i] + 500.0f32, gz0)
             actors.floor_z[i] = seabed
-            // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysSwimming: amphibious creatures exit water to walking on shallow shore
-            if !is_aquatic_species(gp.species_id[i]) && seabed >= actors.water_z[i] - 25.0f32 {
+            let swim_half = character_collision_shape(shapes, gp.species_id[i]).half_height
+            // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysSwimming, ImmersionDepth < 0.5 -> MOVE_Walking
+            if !aquatic && (!in_water_vol || seabed >= actors.water_z[i] - swim_half) {
                 actors.mode[i] = MODE_WALKING
                 px = next_px
                 py = next_py
