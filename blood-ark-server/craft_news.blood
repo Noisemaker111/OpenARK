@@ -1,0 +1,407 @@
+/// What stock tells the players looking into an inventory while something is made there: the
+/// ingredients it takes, the sounds, the item, the recipe's progress and the queue.
+namespace blood_ark_server
+
+/// The interface sounds of making things, by cooked name.
+/// @derived cooked COREMEDIA_PrimalGameData_BP Sound_AddToCraftQueue, Sound_ItemStartCrafting, Sound_ItemFinishCrafting, Sound_ItemStartRepairing, Sound_ItemFinishRepairing, Sound_AddItemToSlot
+pub struct CraftSounds {
+    pub queue: NetworkGuid
+    pub start: NetworkGuid
+    pub finish: NetworkGuid
+    pub repair_start: NetworkGuid
+    pub repair_finish: NetworkGuid
+    pub add_to_slot: NetworkGuid
+    /// `ItemCraftingSoundOverride` and `OverrideCraftingFinishedSound` of the survivor's own
+    /// inventory, each structure kind's and each terminal's.
+    pub own: (NetworkGuid, NetworkGuid)
+    pub stations: Vec<(NetworkGuid, NetworkGuid)>
+    pub terminals: Vec<(NetworkGuid, NetworkGuid)>
+    /// When each inventory last played `queue`.
+    pub queued_at: Map<u32, f64>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610) no sound override
+pub fn CraftSounds.none() -> CraftSounds {
+    let no = NetworkGuid.invalid()
+    CraftSounds {
+        queue: no, start: no, finish: no, repair_start: no, repair_finish: no, add_to_slot: no, own: (no, no),
+        stations: Vec.new<(NetworkGuid, NetworkGuid)>(), terminals: Vec.new<(NetworkGuid, NetworkGuid)>(), queued_at: Map.new<u32, f64>(),
+    }
+}
+
+/// @derived cooked USoundBase object reference on the class chain
+priv fn ArkServer.chain_sound(mut srv: ArkServer, chain: Vec<ChainLink>, prop: str) -> NetworkGuid {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return NetworkGuid.invalid() }
+    let .Object { index } = v else { return NetworkGuid.invalid() }
+    if index >= 0i32 { return NetworkGuid.invalid() }
+    srv.guid_cache.register_static_path("${import_package_path(chain[c].pkg, index)}.${import_object_name(chain[c].pkg, index)}", Guid.zero())
+}
+
+/// The two sounds an inventory puts in place of the game's own.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ItemCraftingSoundOverride, OverrideCraftingFinishedSound
+priv fn ArkServer.sound_overrides(mut srv: ArkServer, roots: ArkMapRoots, class_path: str) -> (NetworkGuid, NetworkGuid) needs { std.sys.Fs } {
+    let no = NetworkGuid.invalid()
+    let .Some((pkg, props, component)) = cooked_inventory_template(roots, class_path) else { return (no, no) }
+    let chain = Vec.new<ChainLink>()
+    if props is .Some(own) { chain.push(ChainLink { pkg: pkg.clone(), props: own.clone() }) }
+    push_class_chain(roots, component, mut chain)
+    (srv.chain_sound(chain, "ItemCraftingSoundOverride"), srv.chain_sound(chain, "OverrideCraftingFinishedSound"))
+}
+
+/// Reads the game's own craft sounds, the survivor's and the terminals'; each structure kind adds its own with its facts.
+/// @derived cooked COREMEDIA_PrimalGameData_BP, PlayerPawnTest PrimalInventoryComponent_0
+pub fn ArkServer.load_craft_sounds(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    let data = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut data)
+    srv.craft_sounds.queue = srv.chain_sound(data, "Sound_AddToCraftQueue")
+    srv.craft_sounds.start = srv.chain_sound(data, "Sound_ItemStartCrafting")
+    srv.craft_sounds.finish = srv.chain_sound(data, "Sound_ItemFinishCrafting")
+    srv.craft_sounds.repair_start = srv.chain_sound(data, "Sound_ItemStartRepairing")
+    srv.craft_sounds.repair_finish = srv.chain_sound(data, "Sound_ItemFinishRepairing")
+    srv.craft_sounds.add_to_slot = srv.chain_sound(data, "Sound_AddItemToSlot")
+    srv.craft_sounds.own = srv.sound_overrides(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest")
+    srv.craft_sounds.terminals.clear()
+    for t in 0..srv.bosses.terminals.len() {
+        let pair = srv.sound_overrides(roots, srv.bosses.terminals[t].package.clone())
+        srv.craft_sounds.terminals.push(pair)
+    }
+}
+
+/// @derived cooked structure Blueprint inventory component
+fn ArkServer.push_station_sounds(mut srv: ArkServer, roots: ArkMapRoots, class_path: str, holds: bool) needs { std.sys.Fs } {
+    let no = NetworkGuid.invalid()
+    let pair = if holds { srv.sound_overrides(roots, class_path) } else { (no, no) }
+    srv.craft_sounds.stations.push(pair)
+}
+
+/// The wire id of the inventory at `at`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent NetGUID
+priv fn ArkServer.inventory_guid(srv: ArkServer, at: InventoryRef) -> NetworkGuid {
+    match at {
+        .Actor { i } => {
+            for p in 0..srv.peers.len() { if srv.peers[p].player_actor_idx == .Some(i) { return srv.peers[p].inv_comp_guid } }
+            srv.inventories[i].inv_guid
+        }
+        .Structure { i } => srv.structures.structures[i].inv_guid
+        .Terminal { i } => srv.bosses.terminals[i].inv_guid
+        _ => NetworkGuid.invalid()
+    }
+}
+
+/// Everyone the inventory answers to: its own survivor and whoever has it open.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryViewersPlayLocalSound (0x0075bd90) RemoteViewingInventoryPlayerControllers
+priv fn ArkServer.inventory_viewers(srv: ArkServer, guid: NetworkGuid) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if !guid.is_valid() { return out }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid) { out.push(pi) }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryViewersPlayLocalSound (0x0075bd90), InventoryViewersStopLocalSound (0x0075c210)
+priv fn ArkServer.viewers_sound(mut srv: ArkServer, viewers: Vec<u64>, sound: NetworkGuid, attach: bool, stop: bool) {
+    if !sound.is_valid() { return }
+    for n in 0..viewers.len() {
+        if srv.peers[viewers[n]].blood_compat { continue }
+        if stop {
+            let _ = srv.send_pc_rpc(viewers[n], "ClientStopLocalSound", [RepPropValue.Object { v: sound }].to_vec())
+        } else {
+            let _ = srv.send_pc_rpc(viewers[n], "ClientPlayLocalSound", [RepPropValue.Object { v: sound }, .Bool { v: attach }].to_vec())
+        }
+    }
+}
+
+/// @derived cooked PrimalInventoryComponent bUseCraftQueue
+fn ArkServer.uses_craft_queue(srv: ArkServer, at: InventoryRef) -> bool {
+    match at {
+        .Actor { i } => i < srv.actors.len() && srv.actors.kind[i] == KIND_PLAYER
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind.to_u64()
+            kind < srv.container_queues.len() && srv.container_queues[kind]
+        }
+        _ => false
+    }
+}
+
+/// A request was just queued at `at`: its sound, the queue, and the head starting if it can.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0), UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
+fn ArkServer.begin_crafts(mut srv: ArkServer, at: InventoryRef) {
+    let queues = srv.uses_craft_queue(at)
+    if queues {
+        srv.queue_sound(at)
+        srv.tell_craft_queue(at)
+    }
+    let running = match at { .Structure { i } => srv.station_running(i), _ => true }
+    if running && srv.run_craft_queue(at, 0.0) && queues { srv.tell_craft_queue(at) }
+    if !queues { srv.queue_sound(at) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) LastAddToCraftQueueSoundTime 0.15 s apart
+fn ArkServer.queue_sound(mut srv: ArkServer, at: InventoryRef) {
+    let guid = srv.inventory_guid(at)
+    let now = srv.world_time_secs()
+    if srv.craft_sounds.queued_at.get_view(guid.val) is .Some(last) && now - last <= 0.15 { return }
+    srv.craft_sounds.queued_at.insert(guid.val, now)
+    srv.viewers_sound(srv.inventory_viewers(guid), srv.craft_sounds.queue, false, false)
+}
+
+/// The queue at `at`, to everyone looking. The unit being made is no longer counted in it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UpdatedCraftQueue (0x007812e0), FItemCraftQueueEntry
+fn ArkServer.tell_craft_queue(mut srv: ArkServer, at: InventoryRef) {
+    if !srv.uses_craft_queue(at) { return }
+    let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    for n in 0..viewers.len() { srv.send_craft_queue(viewers[n], guid) }
+}
+
+/// A recipe as the client knows it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::FindItem, ItemCraftQueueEntries
+pub struct RecipeEntry {
+    pub id: ItemNetId
+    /// Where it lies in the inventory; a station's own is only listed, by class and flags.
+    pub slot: Option<u64>
+    pub class: NetworkGuid
+    pub flags: u32
+}
+
+/// The recipe a job is made from.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::FindItem, ItemCraftQueueEntries
+fn ArkServer.recipe_entry(srv: ArkServer, at: InventoryRef, job: CraftJob) -> Option<RecipeEntry> {
+    let no = NetworkGuid.invalid()
+    let .Some(inv) = srv.copy_inventory(at) else { return .None }
+    let named = if job.repair.is_some() { job.repair } else { job.blueprint }
+    if named is .Some(id) {
+        let .Some(slot) = inv.find_by_id(id) else { return .None }
+        return .Some(RecipeEntry { id, slot: .Some(slot), class: no, flags: 0u32 })
+    }
+    for k in 0..inv.items.len() {
+        if inv.items[k].is_engram && inv.items[k].kind == job.kind { return .Some(RecipeEntry { id: inv.items[k].id, slot: .Some(k), class: no, flags: 0u32 }) }
+    }
+    let class = srv.item_guids.guid_for(job.kind)
+    let listed = srv.listed_recipes(at)
+    for i in 0..listed.len() {
+        if listed[i].0 == class {
+            return .Some(RecipeEntry { id: listed_recipe_id(srv.inventory_guid(at), i), slot: .None, class, flags: listed[i].1 })
+        }
+    }
+    .None
+}
+
+/// Sends a job's recipe again with how many are being made and when the next is done; the client
+/// draws its progress from that.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0), FItemNetInfo CraftQueue, NextCraftCompletionTime
+fn ArkServer.tell_recipe(mut srv: ArkServer, at: InventoryRef, job: CraftJob, making: bool) {
+    let .Some(entry) = srv.recipe_entry(at, job) else { return }
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    let count = if making { job.count.to_u32() } else { 0u32 }
+    let done_at = if making { srv.world_time_secs() + job.remaining } else { 0.0 }
+    for n in 0..viewers.len() {
+        let pi = viewers[n]
+        if srv.peers[pi].blood_compat { continue }
+        let args = if entry.slot is .Some(k) {
+            srv.encode_client_add_item_for_peer(pi, guid, inv, k, ClientAddItemOptions { equip_item: false, show_hud: true })
+        } else {
+            listed_recipe_args(guid, entry.id, entry.class, entry.flags)
+        }
+        args[1] = with_craft_progress(args[1].clone(), count, done_at)
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+    }
+}
+
+/// What a station or an obelisk lists by class, in stock's order.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10) DefaultInventoryItems
+fn ArkServer.listed_recipes(srv: ArkServer, at: InventoryRef) -> Vec<(NetworkGuid, u32)> {
+    match at {
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind.to_u64()
+            if kind < srv.container_blueprints.len() { srv.container_blueprints[kind].clone() } else { Vec.new<(NetworkGuid, u32)>() }
+        }
+        .Terminal { i } => srv.bosses.listed_at(i)
+        _ => Vec.new<(NetworkGuid, u32)>()
+    }
+}
+
+/// The item id of the `nth` recipe an inventory lists. Stock draws both halves at random when it
+/// gives the item; these come from the inventory and the place, so nothing has to be kept.
+/// @derived ShooterGameServer.pdb UPrimalItem::GenerateItemID (0x0080b6f0) FItemNetID ItemID1, ItemID2
+fn listed_recipe_id(inventory: NetworkGuid, nth: u64) -> ItemNetId {
+    let seed = inventory.val.wrapping_mul(747796405u32).wrapping_add(nth.to_u32().wrapping_mul(2891336453u32))
+    ItemNetId { item_id1: item_id_half(seed), item_id2: item_id_half(seed ^ 2654435761u32) }
+}
+
+/// One half of an item id: 1 up to a billion, as stock draws it.
+/// @derived ShooterGameServer.pdb UPrimalItem::GenerateItemID (0x0080b6f0)
+priv fn item_id_half(seed: u32) -> u32 {
+    let word = ((seed >> ((seed >> 28u32) + 4u32)) ^ seed).wrapping_mul(277803737u32)
+    ((word >> 22u32) ^ word) % 1000000000u32 + 1u32
+}
+
+/// Which listed recipe an id names.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) FindItem
+fn ArkServer.nth_listed_recipe(srv: ArkServer, at: InventoryRef, id: ItemNetId) -> Option<u64> {
+    let guid = srv.inventory_guid(at)
+    for i in 0..srv.listed_recipes(at).len() {
+        if listed_recipe_id(guid, i) == id { return .Some(i) }
+    }
+    .None
+}
+
+/// `ClientAddActorItem` for a recipe a station lists by its class alone.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), FItemNetInfo::NetSerialize (0x007a3760)
+fn listed_recipe_args(inventory: NetworkGuid, id: ItemNetId, class: NetworkGuid, flags: u32) -> Vec<RepPropValue> {
+    let fields = Vec.with_capacity<RepPropValue>(9u64)
+    fields.push(.Object { v: class })
+    fields.push(.UInt32 { v: id.item_id1 })
+    fields.push(.UInt32 { v: id.item_id2 })
+    fields.push(.UInt32 { v: 1u32 })
+    fields.push(.Int32 { v: -1i32 })
+    fields.push(.Int32 { v: 0i32 })
+    fields.push(.UInt32 { v: flags })
+    fields.push(.Float { v: 0.0f32 })
+    fields.push(.Float { v: 0.0f32 })
+    let args = Vec.with_capacity<RepPropValue>(4u64)
+    args.push(.Object { v: inventory })
+    args.push(.Struct { fields: move fields })
+    args.push(.Bool { v: false })
+    args.push(.Bool { v: true })
+    args
+}
+
+/// Tells everyone looking which stacks the ingredients came from. One used up runs down to nothing
+/// first, and everyone who sees the station learns its new count.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310) SetNextItemConsumptionID, ClientUpdateItemQuantity, ClientRemoveActorItem
+priv fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNetId, u32)>) {
+    let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    let held: i32 = if srv.copy_inventory(at) is .Some(inv) { inv.held_count() } else { 0i32 }
+    for i in 0..spent.len() { if spent[i].1 == 0u32 { held += 1i32 } }
+    for i in 0..spent.len() {
+        let (id, left) = spent[i]
+        for n in 0..viewers.len() {
+            let pi = viewers[n]
+            if srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
+            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, id, left.to_i32()))
+        }
+        if left > 0u32 { continue }
+        held -= 1i32
+        srv.tell_item_count(at, held)
+        for n in 0..viewers.len() { let _ = srv.send_pc_rpc(viewers[n], "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, true)) }
+    }
+}
+
+/// How many items a structure or terminal holds, to everyone who sees it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded, NotifyItemRemoved CurrentItemCount
+fn ArkServer.tell_item_count(mut srv: ArkServer, at: InventoryRef, count: i32) {
+    match at {
+        .Structure { i } => srv.multicast_structure_value(i, "CurrentItemCount", ws_bytes_i32(count))
+        .Terminal { i } => {
+            if srv.bosses.terminals[i].saved.is_none() { return }
+            let actor = srv.bosses.terminals[i].actor_guid
+            for pi in 0..srv.peers.len() {
+                if !srv.bosses.open.contains((srv.peers[pi].handshake.client_id, i)) { continue }
+                if !srv.send_property(pi, actor, "CurrentItemCount", ws_bytes_i32(count)) { srv.log_net("[net-boss] pi=$pi could not send terminal $i's item count") }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The start and finish sounds at `at`: its own, else the game's.
+/// @derived ShooterGameServer.pdb UPrimalItem::CraftBlueprint (0x008017f0) ItemCraftingSoundOverride, UPrimalItem::FinishCraftingBlueprint (0x00803a20) OverrideCraftingFinishedSound
+priv fn ArkServer.craft_sounds_at(srv: ArkServer, at: InventoryRef, repair: bool) -> (NetworkGuid, NetworkGuid) {
+    if repair { return (srv.craft_sounds.repair_start, srv.craft_sounds.repair_finish) }
+    let no = NetworkGuid.invalid()
+    let (start, finish) = match at {
+        .Actor { i } => if i < srv.actors.len() && srv.actors.kind[i] == KIND_PLAYER { srv.craft_sounds.own } else { (no, no) }
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind.to_u64()
+            if kind < srv.craft_sounds.stations.len() { srv.craft_sounds.stations[kind] } else { (no, no) }
+        }
+        .Terminal { i } => if i < srv.craft_sounds.terminals.len() { srv.craft_sounds.terminals[i] } else { (no, no) }
+        _ => (no, no)
+    }
+    (if start.is_valid() { start } else { srv.craft_sounds.start }, if finish.is_valid() { finish } else { srv.craft_sounds.finish })
+}
+
+/// Sends what the queue at `at` just did.
+/// @derived ShooterGameServer.pdb UPrimalItem::CraftBlueprint (0x008017f0), UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::StopCraftingRepairing (0x008035b0)
+fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<CraftStep>) {
+    let viewers = srv.inventory_viewers(srv.inventory_guid(at))
+    for n in 0..steps.len() {
+        match steps[n].clone() {
+            .Started { job, spent, next } => {
+                let (start, _) = srv.craft_sounds_at(at, job.repair.is_some())
+                srv.tell_spent(at, spent)
+                if next { srv.tell_recipe(at, job, true) }
+                srv.viewers_sound(viewers, start, job.repair.is_none(), false)
+                if !next { srv.tell_recipe(at, job, true) }
+            }
+            .Made { job, result } => {
+                srv.total_items_crafted += 1u64
+                srv.log_net("[net-craft] made ${item_name(result.crafted_kind)} x${result.crafted_qty}")
+                srv.tell_made(at, job, result)
+                let (start, finish) = srv.craft_sounds_at(at, job.repair.is_some())
+                if job.repair.is_none() { srv.viewers_sound(viewers, start, false, true) }
+                srv.viewers_sound(viewers, finish, false, false)
+                for p in 0..srv.peers.len() {
+                    let .Some(ai) = srv.peers[p].player_actor_idx else { continue }
+                    if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { let _ = srv.award_player_xp(p, ai, result.xp_gained) }
+                }
+            }
+            .Ended { job } => srv.tell_recipe(at, job, false)
+        }
+    }
+}
+
+/// A made item is announced as it goes in and again once it is filled out. A survivor's returns to
+/// the hotbar slot they gave its class.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem (0x007b2790), UPrimalItem::AddToInventory AShooterPlayerState::DefaultItemSlotClasses
+priv fn ArkServer.tell_made(mut srv: ArkServer, at: InventoryRef, job: CraftJob, made: CraftResult) {
+    let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let .Some(slot) = inv.find_by_id(made.crafted_id) else { return }
+    if made.was_new_stack { srv.tell_item_count(at, inv.held_count()) }
+    let repaired = job.repair.is_some()
+    for n in 0..viewers.len() {
+        let pi = viewers[n]
+        if repaired {
+            // Durability travels with the whole item, so the stack is sent again.
+            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, made.crafted_id, false))
+        } else if !made.was_new_stack {
+            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, made.crafted_id, made.crafted_qty.to_i32()))
+            continue
+        }
+        let first = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: !repaired })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", first)
+        if repaired || srv.peers[pi].blood_compat { continue }
+        let again = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", again)
+        if at is .Actor { i } && srv.peers[pi].player_actor_idx == .Some(i) { srv.restore_hotbar_slot(pi, i, made.crafted_id) }
+    }
+}
+
+/// Puts an item on the survivor's hotbar: the one it displaces is sent first, then it, then the sound.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerAddItemToSlot_Implementation (0x00774e80), UPrimalItem::AddToSlot UpdatedItem
+fn ArkServer.put_on_hotbar(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, slot: i32) {
+    if slot < 0i32 || slot.to_u32().to_u64() >= ITEM_SLOTS || ai >= srv.inventories.len() { return }
+    let .Some(at) = srv.inventories[ai].find_by_id(id) else { return }
+    let guid = srv.peers[pi].inv_comp_guid
+    let touched = Vec.with_capacity<u64>(2u64)
+    for i in 0..srv.inventories[ai].items.len() {
+        if i != at && srv.inventories[ai].items[i].slot_index == slot {
+            srv.inventories[ai].items[i].slot_index = -1i32
+            touched.push(i)
+        }
+    }
+    srv.inventories[ai].items[at].slot_index = slot
+    touched.push(at)
+    for n in 0..touched.len() {
+        let args = srv.encode_client_add_item_for_peer(pi, guid, srv.inventories[ai], touched[n], ClientAddItemOptions { equip_item: false, show_hud: true })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+    }
+    srv.viewers_sound(srv.inventory_viewers(guid), srv.craft_sounds.add_to_slot, false, false)
+}

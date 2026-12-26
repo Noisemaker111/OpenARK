@@ -192,7 +192,7 @@ test "over UDP stacks and a tame go up to the ARK, are listed, come back once, a
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerLoadArkInventoryItems", [RepPropValue.Array { items: Vec.new<RepPropValue>() }, .Bool { v: true }], mut pm, cache)?
         srv.poll_udp(qfd, gfd, 3u64)
         srv.replicate_tick(gfd)
-        assert ark_news(cfd, mut conn, pc, mut pm, mut cache) == "ClientSetArkTributeLimits,false,false,false;ClientLoadArkItems#1,true,true;ClientFinishedLoadArkItems;"
+        assert ark_news(cfd, mut conn, pc, mut pm, mut cache) == "ClientLoadArkItems#1,true,true;ClientFinishedLoadArkItems;"
 
         // Three back, then the rest; a third ask finds nothing.
         let held = ItemNetId { item_id1: up[0].id1, item_id2: up[0].id2 }

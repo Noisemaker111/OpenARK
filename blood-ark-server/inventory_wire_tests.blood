@@ -112,7 +112,7 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRepairItem", [RepPropValue.Object { v: own }, pick.to_prop_value()], mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        assert srv.inventories[ai].craft_queue.len() == 1u64 && srv.inventories[ai].count_kind(first_kind) == stocked
+        assert srv.inventories[ai].craft_queue.len() == 1u64 && stocked - srv.inventories[ai].count_kind(first_kind) == first_qty
         srv.step_craft_queues(60.0)
         let mended = srv.inventories[ai].find_by_id(pick) ?? 0u64
         assert srv.inventories[ai].items[mended].durability == full && srv.inventories[ai].craft_queue.is_empty()

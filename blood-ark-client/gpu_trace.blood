@@ -21,6 +21,12 @@ priv fn tr_bool(bits: u32, bit: u32) -> str {
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_trace_dump_if_enabled() needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
     let .Some(path) = std.sys.Env.var("OPENARK_DUMP_GPU_INPUTS") else { return }
+    gpu_trace_dump_to_path(path)
+}
+
+/// Writes one `openark-gpu-inputs-v1` JSON snapshot to `path` if non-empty.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_trace_dump_to_path(path: str) needs { std.sys.Fs, ArkWgpuHost } {
     if path.is_empty() { return }
     let snap = Vec.filled(288u64, 0u8)
     let rc = ArkWgpuHost.read_trace_snapshot(mut snap.items.slice_mut(0u64, 288u64))

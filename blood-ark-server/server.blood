@@ -299,6 +299,7 @@ pub struct ArkServer {
     pub world_time_offset: f64
     pub container_blueprints: Vec<Vec<(NetworkGuid, u32)>>
     pub container_queues: Vec<bool>
+    pub craft_sounds: CraftSounds
     /// By structure kind: the cooked inventory opens for its own tribe only, locked or not.
     pub container_tribe_only: Vec<bool>
     pub character_shapes: Vec<CharacterCollisionShape>
@@ -549,6 +550,7 @@ pub fn ArkServer.new(
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
         container_queues: Vec.new<bool>(),
+        craft_sounds: CraftSounds.none(),
         container_tribe_only: Vec.new<bool>(),
         character_shapes: Vec.new<CharacterCollisionShape>(),
         melee_traces: Vec.new<MeleeTraceSpec>(),
