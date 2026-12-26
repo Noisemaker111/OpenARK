@@ -54,7 +54,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     vals
 }
 
-priv fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> NetworkGuid {
+fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> NetworkGuid {
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx == .Some(actor_idx) {
             return srv.peers[pi].char_guid
@@ -133,6 +133,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID1", .UInt32 { v: srv.gameplay.dino_id1[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID2", .UInt32 { v: srv.gameplay.dino_id2[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsFlying", .Bool { v: srv.actors.mode[actor_idx] == MODE_FLYING })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bRemoteRunning", .Bool { v: (srv.actors.flags[actor_idx] & FLAG_SPRINT) != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsCharging", .Bool { v: srv.charges.active.contains(actor_idx) })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsFemale", .Bool { v: srv.gameplay.is_female[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "bEnableTamedMating", .Bool { v: srv.gameplay.mating_enabled[actor_idx] != 0u8 })
