@@ -97,18 +97,15 @@ fn ArkServer.ark_item_info(srv: ArkServer, pi: u64, id1: u32, id2: u32, item: Tr
     .Some(args[1].clone())
 }
 
-/// Lists the account's uploads and limits when the client opens the ARK data tab. Off a cluster the
-/// client keeps that list itself, and there is nothing to send.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::OnArkTributeAllClustersInventoryItemsLoaded ClientSetArkTributeLimits, LoadArkTriuteItems
+/// Lists the account's uploads when the client opens the ARK data tab. Off a cluster the client keeps
+/// that list itself, and there is nothing to send. Limits go out only from a controller with a local
+/// profile, which a dedicated server's never has.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::OnArkTributeAllClustersInventoryItemsLoaded (0x00e96810) PrimalLocalProfile, LoadArkTriuteItems
 fn ArkServer.send_ark_items(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs, std.sys.Clock } {
     if !srv.cluster_cfg.is_enabled() { return }
     let account = srv.ark_account(pi, ai)
     let held = cluster_ark_items(srv.cluster_cfg, account)
-    let dinos = cluster_list_uploaded_dinos(srv.cluster_cfg, account).len()
     let inv = srv.peers[pi].inv_comp_guid
-    let limits: Vec<RepPropValue> = [RepPropValue.Bool { v: held.len() >= ARK_ITEM_LIMIT }, .Bool { v: dinos >= ARK_DINO_LIMIT }, .Bool { v: false },
-        .Int32 { v: ARK_ITEM_LIMIT.to_u32().to_i32() }, .Int32 { v: ARK_DINO_LIMIT.to_u32().to_i32() }, .Int32 { v: ARK_CHARACTER_LIMIT }]
-    let _ = srv.send_pc_rpc(pi, "ClientSetArkTributeLimits", limits)
     let infos = Vec.with_capacity<RepPropValue>(held.len())
     for i in 0..held.len() {
         if srv.ark_item_info(pi, held[i].id1, held[i].id2, held[i].item) is .Some(info) { infos.push(info) }

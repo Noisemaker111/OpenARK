@@ -68,6 +68,10 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
         let guid = srv.structures.structures[si].inv_guid
         let want = station_recipe(mut srv, kind)
         assert want != ITEM_NONE
+        // A client names the recipe by the id its row in the station's list came with.
+        let class = srv.item_guids.guid_for(want)
+        let rows = srv.listed_recipes(.Structure { i: si })
+        let row: u64 = for i in 0..rows.len() { if rows[i].0 == class { break i } } else { 999u64 }
         let .Some(ri) = srv.recipes.index_of(want) else { assert false; return }
         let _ = srv.inventories[ai].unlock_engram(want)
         if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
@@ -93,7 +97,7 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
                 }
             }
             let _ = try {
-                let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerCraftItem", encode_server_craft_item_args(guid, ItemNetId { item_id1: want.to_u32(), item_id2: 0u32 }), mut pm, ccache)?
+                let (a, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerCraftItem", encode_server_craft_item_args(guid, listed_recipe_id(guid, row)), mut pm, ccache)?
                 conn.send_bunch(move a)?
                 true
             } catch { NetError { .. } => false }

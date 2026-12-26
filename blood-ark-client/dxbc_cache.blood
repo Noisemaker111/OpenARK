@@ -131,7 +131,17 @@ pub fn dxbc_find_in_uasset(
     min_shex: u32,
     max_shex: u32,
     match_index: u32,
-) -> Option<Vec<u8>> needs { std.sys.Fs } {
+) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
+    let base = std.path.file_name(uasset_path) ?? "uasset"
+    let dcache = dxbc_disk_cache_path(uasset_path, "ua_${base}_${want_stage}_${min_cbs}_${min_tex}_${min_shex}_${max_shex}_${match_index}")
+    if dcache is .Some(cp) {
+        let cached_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cp)?) } catch { std.sys.IoError { .. } => .None }
+        if cached_opt is .Some(cbuf) {
+            if dxbc_container_len(cbuf.view_of()) is .Some(tot) {
+                if tot == cbuf.len() { return .Some(move cbuf) }
+            }
+        }
+    }
     let buf = try { std.sys.Fs.read(uasset_path)? } catch { std.sys.IoError { .. } => return .None }
     let bv = buf.view_of()
     let fsz = bv.len()
@@ -196,7 +206,11 @@ pub fn dxbc_find_in_uasset(
             }
         }
         if seen == match_index {
-            return .Some(buf.slice(i, i + total))
+            let out = buf.slice(i, i + total)
+            if dcache is .Some(cp) {
+                let _ = try { std.sys.Fs.write(cp, out.clone())? } catch { std.sys.IoError { .. } => () }
+            }
+            return .Some(move out)
         }
         seen += 1u32
         i += total

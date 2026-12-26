@@ -44,6 +44,14 @@ pub fn PackageMapClient.read_object_path_ref(pm: PackageMapClient, mut r: BitRea
     (guid, move path)
 }
 
+/// The path of the component a client's content block is for.
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30), UPackageMapClient::InternalLoadObject (0x02615e20)
+pub fn component_path(at: BitReader, buf: [u8]) -> str fails { NetError } {
+    let r = at
+    let (_, _, path) = read_object_ref_depth(mut r, buf, 0u32)?
+    path
+}
+
 /// An `.Object` call parameter. A client names a component it has no NetGUID for yet by path: its
 /// owning actor, then its name. The owner is what a handler can act on, so it arrives as
 /// `.NetworkGuid`, which no parser takes for the object itself.

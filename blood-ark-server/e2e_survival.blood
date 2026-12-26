@@ -51,7 +51,6 @@ priv struct SurvivalClientCtx {
     priv dino_props: Vec<RepPropValue>
     priv items_received: Vec<ItemNetInfo>
     priv harvest_anims: u64
-    priv net_slot_acks: u64
     priv saw_dino_sleeping: bool
     priv saw_dino_tamed: bool
     priv saw_leveled_hp: bool
@@ -211,8 +210,6 @@ priv fn drain_survival_client(
                                     }
                                 } else if rpc.function_name == "ClientPlayHarvestAnim" {
                                     cl.harvest_anims += 1u64
-                                } else if rpc.function_name == "NetAddItemToSlot" {
-                                    cl.net_slot_acks += 1u64
                                 }
                             }
                         }
@@ -395,7 +392,6 @@ pub fn run_survival_loop_e2e(
         dino_props: layout_dino.default_values(),
         items_received: Vec.new<ItemNetInfo>(),
         harvest_anims: 0u64,
-        net_slot_acks: 0u64,
         saw_dino_sleeping: false,
         saw_dino_tamed: false,
         saw_leveled_hp: false,
@@ -535,7 +531,7 @@ pub fn run_survival_loop_e2e(
     )?
 
     let pai_final = srv.peers[0].player_actor_idx ?? 0u64
-    let club_slotted_ok = cl.net_slot_acks > 0u64 && srv.inventories[pai_final].find_by_id(club_id).is_some()
+    let club_slotted_ok = (for i in 0..cl.items_received.len() { if cl.items_received[i].item_id1 == club_id.item_id1 && cl.items_received[i].item_id2 == club_id.item_id2 && cl.items_received[i].slot_index == 0i32 { break true } } else { false }) && srv.inventories[pai_final].find_by_id(club_id).is_some()
     let club_equipped_ok = srv.inventories[pai_final].equipped_item_id == .Some(club_id)
     let dino_tamed_ok = srv.gameplay.is_tamed[0] != 0u8 && srv.gameplay.targeting_team[0] == srv.gameplay.targeting_team[pai_final]
     let dino_tamed_follow_ok = srv.gameplay.ai_state[0] == AI_STATE_TAMED_FOLLOW && srv.actors.px[0] > 350.0f32

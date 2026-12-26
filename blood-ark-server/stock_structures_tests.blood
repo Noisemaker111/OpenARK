@@ -390,7 +390,7 @@ priv fn assert_container_snapshot(cfd: std.os.Fd, mut conn: NetConnection, mut p
                             reading = false
                             complete = true
                         } else if rpc.function_name == "ClientAddActorItem" && reading && rpc.args[1] is .Struct { fields } {
-                            if fields[1] == (.UInt32 { v: inv.val }) { templates += 1u64 } else { stacks += 1u64 }
+                            if (for n in 0..6u64 { if fields[1] == (.UInt32 { v: listed_recipe_id(inv, n).item_id1 }) { break true } } else { false }) { templates += 1u64 } else { stacks += 1u64 }
                         }
                     }
                 }

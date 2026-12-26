@@ -18,12 +18,12 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x0EB39904u32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0xEE48B2E0u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x286A8470u32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x3016AB53u32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
 pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xB64537E5u32
-pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0xDDCE3932u32
+pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0x75BC9D79u32
 pub const STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT: u32 = 0x59DFBDA6u32
 
 // Key stock v361.7 handle constants
@@ -1314,7 +1314,7 @@ pub fn build_initial_movement_component_values(layout: RepLayout) -> Vec<RepProp
     vals
 }
 
-/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.PrimalInventoryComponent` (FieldsBase=2, MaxIndex=16, Checksum=0xDDCE3932).
+/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.PrimalInventoryComponent` (FieldsBase=2, MaxIndex=16, Checksum=0x75BC9D79).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_inventory_component_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalInventoryComponent", 2u32, 16u32)
@@ -1338,9 +1338,9 @@ pub fn build_inventory_component_net_cache() -> ClassNetCache {
     c.add_rpc(10u32, "ServerMergeItemStack", 0x00220CC0u32, move p_10)
     c.add_rpc(11u32, "ServerRemoveItemFromSlot", 0x00220CC0u32, move p_11)
     let p_12 = Vec.with_capacity<RpcParamDef>(2u64)
-    p_12.push(RpcParamDef { name: "ItemID", ty: .Struct { kind: .ItemNetId } })
-    p_12.push(RpcParamDef { name: "AmountToSplit", ty: .Int32 })
+    p_12.push(RpcParamDef { name: "ItemID", ty: .Struct { kind: .ItemNetId } }); p_12.push(RpcParamDef { name: "AmountToSplit", ty: .Int32 })
     c.add_rpc(12u32, "ServerSplitItemStack", 0x00220CC0u32, move p_12)
+    c.add_rpc(13u32, "SetNextItemConsumptionID", 0x00024CC0u32, [RpcParamDef { name: "NextItemID", ty: .Struct { kind: .ItemNetId } }])
     c
 }
 

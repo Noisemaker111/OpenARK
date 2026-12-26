@@ -37,6 +37,8 @@ pub struct StockItemNetInfo {
     pub pod: Option<PodData>
     /// Saved `FCustomItemData` to send as it is.
     pub records: Vec<CustomRecord>
+    pub craft_queue: u32
+    pub craft_done: f64
 }
 
 /// What a filled cryopod's `FCustomItemData` named `Dino` holds.
@@ -73,6 +75,8 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
         pod: .None,
         records: Vec.new<CustomRecord>(),
+        craft_queue: 0u32,
+        craft_done: 0.0,
         has_init_data: false,
         init_gender: "",
         init_sample_id: "",
@@ -212,7 +216,14 @@ pub fn StockItemNetInfo.write_attached(
     if info.allow_removal_from_inventory { flags = flags | 32u64 }
     if info.hide_from_inventory_display { flags = flags | 64u64 }
     w.write_u64_bits(flags, 11u64)
-    w.write_bit(false) // bHasCraftData
+    let crafting = info.craft_queue != 0u32 || info.craft_done != 0.0
+    w.write_bit(crafting) // bHasCraftData
+    if crafting {
+        write_default_pack_u32(mut w, info.craft_queue, 1u32)
+        write_pack_time(mut w, info.craft_done, 0.0)
+        write_default_pack_f32(mut w, 0.0f32, 0.0f32) // CraftingSkill
+        write_default_pack_f32(mut w, 0.0f32, 0.0f32) // CraftedSkillBonus
+    }
     w.write_bit(false) // bHasCrafterName
     w.write_bit(false) // WeaponClipAmmo == default
     let has_dur = info.durability != 0.0f32 || info.item_rating != 0.0f32 || info.item_quality_index != 0u8 || custom.is_valid()
@@ -329,8 +340,18 @@ pub fn StockItemNetInfo.read_attached(
     let is_engram = (flags & 2u64) != 0u64
     let allow_removal_from_inventory = (flags & 32u64) != 0u64
     let hide_from_inventory_display = (flags & 64u64) != 0u64
-    if r.read_bit(buf)? { let _ = r.read_fstring(buf)? }
-    if r.read_bit(buf)? { let _ = r.read_fstring(buf)? }
+    let craft_queue = 0u32
+    let craft_done = 0.0
+    if r.read_bit(buf)? {
+        craft_queue = read_default_pack_u32(mut r, buf, 1u32)?
+        craft_done = read_pack_time(mut r, buf, 0.0)?
+        let _ = read_default_pack_f32(mut r, buf, 0.0f32)?
+        let _ = read_default_pack_f32(mut r, buf, 0.0f32)?
+    }
+    if r.read_bit(buf)? {
+        let _ = r.read_fstring(buf)?
+        let _ = r.read_fstring(buf)?
+    }
     if r.read_bit(buf)? { let _ = r.read_u32(buf)? }
     let durability = 0.0f32
     let item_rating = 0.0f32
@@ -453,6 +474,8 @@ pub fn StockItemNetInfo.read_attached(
         last_spoil,
         pod: move pod,
         records: Vec.new<CustomRecord>(),
+        craft_queue,
+        craft_done,
     }
     (info, skin, custom, dyes)
 }
@@ -546,6 +569,8 @@ pub fn StockItemNetInfo.write_rolled(
         rolled.custom_item_description = x.description.clone()
         rolled.records = x.data.clone()
         rolled.custom_item_id = x.custom_id
+        rolled.craft_queue = x.craft_queue
+        rolled.craft_done = x.craft_done
     }
     rolled.item_quality_index = roll.quality
     rolled.item_rating = roll.rating
