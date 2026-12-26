@@ -518,11 +518,13 @@ fn kind(feature: &str) -> &str {
 pub fn score(sessions: &[Session]) -> Vec<Feature> {
     let sessions: Vec<&Session> = sessions.iter().collect();
     let views = read(&sessions);
-    let Some(changed) = sessions.iter().find_map(|s| s.addon.clone()) else { return judge(&sessions, &views) };
+    // Everything stock shows anywhere, so that leaving out the recordings made with the add-on makes no kind of thing unheard of.
+    let shown: BTreeSet<String> = views.iter().flat_map(|(s, _)| s.seen.keys().cloned()).collect();
+    let Some(changed) = sessions.iter().find_map(|s| s.addon.clone()) else { return judge(&sessions, &views, &shown) };
     let (clean, clean_views): (Vec<&Session>, Vec<Pair>) = sessions.iter().copied().zip(views.iter().cloned()).filter(|(s, _)| s.addon.is_none()).unzip();
     let (all, clean) = std::thread::scope(|t| {
-        let clean = t.spawn(|| judge(&clean, &clean_views));
-        (judge(&sessions, &views), clean.join().expect("the recordings without the add-on could not be judged"))
+        let clean = t.spawn(|| judge(&clean, &clean_views, &shown));
+        (judge(&sessions, &views, &shown), clean.join().expect("the recordings without the add-on could not be judged"))
     });
     let mut out: Vec<Feature> = all.into_iter().filter(|f| !changed.contains(kind(&f.name))).collect();
     out.extend(clean.into_iter().filter(|f| changed.contains(kind(&f.name))));
@@ -537,7 +539,9 @@ pub fn changed(with: &[Session], without: &[Session]) -> BTreeSet<String> {
     let against = |on: &[&Session], by: &[&Session], shift: usize| -> BTreeMap<String, bool> {
         let pairs: Vec<Session> = on.iter().enumerate().map(|(k, s)| Session::new(s.name.clone(), String::new(), s.stock.clone(), by[(k + shift) % by.len()].stock.clone())).collect();
         let pairs: Vec<&Session> = pairs.iter().collect();
-        judge(&pairs, &read(&pairs)).into_iter().map(|f| (kind(&f.name).to_string(), f.why.is_none())).collect()
+        let views = read(&pairs);
+        let shown = views.iter().flat_map(|(s, _)| s.seen.keys().cloned()).collect();
+        judge(&pairs, &views, &shown).into_iter().map(|f| (kind(&f.name).to_string(), f.why.is_none())).collect()
     };
     let one = |of: &str| -> BTreeMap<String, bool> {
         let takes = |all: &'_ [Session]| -> Vec<usize> { (0..all.len()).filter(|k| scene(&all[*k].name) == of).collect() };
@@ -564,7 +568,7 @@ pub fn changed(with: &[Session], without: &[Session]) -> BTreeSet<String> {
     seen.into_iter().filter(|(_, (scenes, differ))| *differ >= 2 && differ == scenes).map(|(k, _)| k).collect()
 }
 
-fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
+fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec<Feature> {
     let mut sheet = Sheet::default();
     let t = std::time::Instant::now();
     let said = |what: &str| if std::env::var_os("TRUTH_TIMES").is_some() { eprintln!("  {what} {:.1} s", t.elapsed().as_secs_f64()) };
@@ -604,7 +608,7 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
         said(&format!("joined {of}"));
-        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, &mut sheet);
+        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, known, &mut sheet);
     }
     said("nothing more");
     walked(sessions, views, &mut sheet);
@@ -766,7 +770,7 @@ fn shown(takes: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, unc
 
 /// Nothing in the world that stock does not have there, and nothing a player's game could not read. What wanders into view
 /// differs between stock's own recordings, so a build may have as many strangers as stock's oddest recording has.
-fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
+fn nothing_more(name: &str, takes: &[Take], every: &[Take], known: &BTreeSet<String>, sheet: &mut Sheet) {
     let runs: Vec<&Session> = takes.iter().map(|t| t.0).collect();
     // How many more of each class than any (other) recording of stock has, and one of them.
     let strangers = |v: &View, takes: &[Take], but: Option<usize>| -> BTreeMap<String, (u32, String)> {
@@ -791,9 +795,9 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         !is_creature(class) && (placed_anew(class).is_some() || most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has))
     }).collect();
     let kinds: BTreeSet<String> = anew.iter().map(|class| family(class)).collect();
-    // One kind of crate stock drew only once is still a crate.
-    let drawn: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
-        anew.contains(class) || (kinds.contains(&family(class)) && every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count() == 1)
+    // One kind of crate stock drew only once, or only in a recording that is not judged here, is still a crate.
+    let drawn: BTreeSet<&String> = known.iter().filter(|class| {
+        anew.contains(class) || (!is_creature(class) && kinds.contains(&family(class)) && every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count() <= 1)
     }).collect();
     let in_all = |v: &View| -> BTreeMap<String, u32> {
         let mut m = BTreeMap::new();
