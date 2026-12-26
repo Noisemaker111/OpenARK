@@ -783,13 +783,30 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += af_d
         if af_d > 0u32 { exec_pb |= (1u32 << 14u32) }
     }
-    // Pass 2.6 Sky Dome Clouds
+    // Pass 2.6 Sky Dome Clouds + Half-Res Volumetric Atmosphere Day-Cycle Blend (FAtmosphereDayCycleBlendPS -> 2-MRT RGBA16Float)
     if r.sky_pipe != 0u64 && r.sky_ps_bg != 0u64 && r.sky_vs_bg != 0u64 && r.sky_vbo != 0u64 && r.sky_ibo != 0u64 && r.sky_clouds_ready {
         let skp = ge_begin_6mrt(enc, mut r, r.targets.depth_view, false, false)
         WgpuFfi.rpass_set_pipeline(skp, r.sky_pipe); WgpuFfi.rpass_set_bg(skp, 0u32, r.sky_ps_bg); WgpuFfi.rpass_set_bg(skp, 1u32, r.sky_vs_bg)
         WgpuFfi.rpass_set_vb(skp, 0u32, r.sky_vbo, 0u64, 0u64); WgpuFfi.rpass_set_ib(skp, r.sky_ibo, WGPU_IDX_UINT32, 0u64, 0u64)
         WgpuFfi.rpass_draw_indexed(skp, r.sky_idx_cnt, 1u32, 0u32, 0i32, 0u32); WgpuFfi.rpass_end(skp); fs.main_draw_calls += 1u32
         exec_pb |= (1u32 << 2u32)
+    }
+    if r.ext.ts_pipe != 0u64 && r.ext.ts_bg != 0u64 && r.ext.ts_rt0_view != 0u64 && r.ext.ts_rt1_view != 0u64 && vbg1 != 0u64 && vbo != 0u64 {
+        r.scratch_rp.clear()
+        r.scratch_rp.push_u32_le(2u32); r.scratch_rp.push_u32_le(0u32)
+        ge_push_ca(mut r.scratch_rp, r.ext.ts_rt0_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        ge_push_ca(mut r.scratch_rp, r.ext.ts_rt1_view, WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        let tsp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
+        if tsp != 0u64 {
+            WgpuFfi.rpass_set_pipeline(tsp, r.ext.ts_pipe)
+            WgpuFfi.rpass_set_bg(tsp, 0u32, r.ext.ts_bg)
+            WgpuFfi.rpass_set_bg(tsp, 1u32, vbg1)
+            WgpuFfi.rpass_set_vb(tsp, 0u32, vbo, 0u64, 0u64)
+            WgpuFfi.rpass_draw(tsp, 3u32, 1u32, 0u32, 0u32)
+            WgpuFfi.rpass_end(tsp)
+            fs.main_draw_calls += 1u32
+            exec_pb |= (1u32 << 24u32)
+        }
     }
     // Pass 2.7 SSR + ReflectionApply + PointLights + ExpHeightFog + EyeAdaptation/LUT
     if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
