@@ -1853,14 +1853,10 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let sim_t = cfg.anim_time
         let last_ns = std.sys.Clock.now()
         let last_move_rpc_t = 0.0f32
-        let active_hb_slot = cfg.hotbar_slot
-        let prev_e_down = false
-        let prev_lmb_down = false
-        let inv_ui_on = cfg.inventory_ui
-        let prev_i_down = false
-        let prev_f_down = false
-        let prev_c_down = false
-        let prev_tab_down = false
+        let active_hb_slot = cfg.hotbar_slot; let prev_hb_mask = 0u32; let mounted_dino_guid = 0u32
+        let prev_e_down = false; let prev_lmb_down = false
+        let inv_ui_on = cfg.inventory_ui; let prev_i_down = false; let prev_f_down = false
+        let prev_c_down = false; let prev_tab_down = false
         let active_remote_struct_guid = 0u32
         let inv_active_tab = cfg.inventory_tab
         let sel_recipe = cfg.craft_recipe_idx
@@ -1890,7 +1886,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             handle_hotbar_and_fire(
                 pst, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
-                mut active_hb_slot, mut inv_ui_dirty, mut prev_lmb_down, mut build,
+                mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
             handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt)
@@ -1898,7 +1894,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
                 mut surv, mut flyer_ctrl, mut live_sess_opt,
                 mut inv_ui_on, mut inv_active_tab, mut active_remote_struct_guid,
-                mut inv_ui_dirty, mut prev_e_down,
+                mut inv_ui_dirty, mut prev_e_down, mut mounted_dino_guid,
             )
 
             handle_island_ui_input(

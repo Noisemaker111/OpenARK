@@ -14,12 +14,16 @@ fn handle_hotbar_and_fire(
     mut umg_hud: UmgHudUi,
     mut vm_bank_opt: Option<MultiToolViewmodelBank>,
     mut active_hb_slot: u32,
+    mut prev_hb_mask: u32,
     mut inv_ui_dirty: bool,
     mut prev_lmb_down: bool,
     mut build: BuildMode,
 ) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost } {
-            // Live hotbar slot selection (keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
-            let req_hotbar_opt: Option<u32> = decode_hotbar_key_slot(pst.key_mask)
+            // Live hotbar slot selection (edge-triggered keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
+            let hb_bits = pst.key_mask & ((0x1FFu32 << 8u32) | WIN_KEY_HOTBAR_0)
+            let newly_pressed_hb = hb_bits & (prev_hb_mask ^ 0xFFFF_FFFFu32)
+            prev_hb_mask = hb_bits
+            let req_hotbar_opt: Option<u32> = decode_hotbar_key_slot(newly_pressed_hb)
             let hotbar_clicked = false
             if !inv_ui_on && pst.lmb_clicks > 0i32 {
                 let (_, hud_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
@@ -33,12 +37,16 @@ fn handle_hotbar_and_fire(
                 let held: Option<ReplicatedInventoryItem> = if live_sess_opt is .Some(ls) {
                     ls.item_at_hotbar_slot(req_slot)
                 } else { .None }
-                if build.kind == 0u16 && build.hold(held) {
+                let was_building = build.kind != 0u16
+                if !was_building && build.hold(held) {
+                    active_hb_slot = req_slot
+                    umg_hud.hud_state.active_hotbar_slot = active_hb_slot
+                    inv_ui_dirty = true
                     write_line("build_mode: holding kind=${build.kind} slot=${req_slot + 1u32}")
                 } else {
                     let _ = build.hold(.None)
                 }
-                if req_slot != active_hb_slot && build.kind == 0u16 {
+                if build.kind == 0u16 {
                     active_hb_slot = req_slot
                     umg_hud.hud_state.active_hotbar_slot = active_hb_slot
                     umg_hud.hud_state.show_hotbar = !underwater_cam
@@ -126,16 +134,21 @@ fn handle_e_interact(
     mut active_remote_struct_guid: u32,
     mut inv_ui_dirty: bool,
     mut prev_e_down: bool,
+    mut mounted_dino_guid: u32,
 ) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
     let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
     if e_down && !prev_e_down && !inv_ui_on {
         if flyer_ctrl.mounted {
             surv = flyer_ctrl.dismount_to_survivor(terrain, colliders, surv.stats)
+            let dg_out = mounted_dino_guid
+            mounted_dino_guid = 0u32
             match std.mem.replace(mut live_sess_opt, .None) {
                 .Some(sess) => {
-                    if sess.first_replicated_dino_guid() is .Some(dg) {
-                        let _ = sess.send_dismount_dino_rpc(dg)
-                        let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                    let target_dg = if dg_out != 0u32 { dg_out } else { sess.first_replicated_dino_guid() ?? 0u32 }
+                    if target_dg != 0u32 {
+                        let _ = sess.send_dismount_dino_rpc(target_dg)
+                        let _ = sess.send_clear_rider_rpc(target_dg, 1i32)
+                        write_line("dino_dismount: dino_guid=$target_dg")
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
@@ -179,7 +192,13 @@ fn handle_e_interact(
                     handled = true
                 } else if find_nearest_live_dino_guid(sess.actors, p_ue_x, p_ue_y, 500.0f32) is .Some(dg) {
                     let sent = sess.send_mount_dino_rpc(dg)
-                    if has_mounted_argent { flyer_ctrl.mounted = true }
+                    if sent {
+                        mounted_dino_guid = dg
+                        flyer_ctrl.x = surv.x; flyer_ctrl.y = surv.y + 1.2f32; flyer_ctrl.z = surv.z
+                        flyer_ctrl.yaw_rad = surv.yaw_rad; flyer_ctrl.pitch_rad = 0.0f32
+                        flyer_ctrl.vx = 0.0f32; flyer_ctrl.vy = 0.0f32; flyer_ctrl.vz = 0.0f32
+                        flyer_ctrl.mounted = true
+                    }
                     write_line("dino_mount: dino_guid=$dg rpc_sent=$sent")
                     handled = true
                 }

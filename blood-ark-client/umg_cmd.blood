@@ -462,6 +462,50 @@ priv fn handle_island_ui_input(
                 }
                 inv_ui_dirty = true
             }
+            .TransferAllToRemote => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let rguid = sess.rpc_events.remote_inventory_guid
+                        if rguid != 0u32 {
+                            let moved = 0u32
+                            let n = sess.rpc_events.inventory_items.len()
+                            for i in 0..n {
+                                let it = sess.rpc_events.inventory_items[i]
+                                if it.equipped || it.quantity == 0u32 || it.slot_index >= 0i32 { continue }
+                                if sess.send_transfer_to_remote_rpc(rguid, it.item_id1, it.item_id2, false, it.quantity.to_i32()) {
+                                    moved += 1u32
+                                }
+                            }
+                            write_line("ui_action: transfer_all_to_remote inv_guid=$rguid moved=$moved")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .TransferAllFromRemote => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let rguid = sess.rpc_events.remote_inventory_guid
+                        if rguid != 0u32 {
+                            let moved = 0u32
+                            let n = sess.rpc_events.remote_inventory_items.len()
+                            for i in 0..n {
+                                let rit = sess.rpc_events.remote_inventory_items[i]
+                                if rit.quantity == 0u32 { continue }
+                                if sess.send_transfer_from_remote_rpc(rguid, rit.item_id1, rit.item_id2, rit.quantity.to_i32(), -1i32, false) {
+                                    moved += 1u32
+                                }
+                            }
+                            write_line("ui_action: transfer_all_from_remote inv_guid=$rguid moved=$moved")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
             .ToggleRemoteContainer => {
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
