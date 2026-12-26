@@ -319,6 +319,18 @@ pub fn ArkServer.load_player_level_rules(mut srv: ArkServer, roots: ArkMapRoots)
         return
     }
     srv.player_levels = .Some(move rules)
+    // What the class starts with is not sent.
+    for stat in 0u64..12u64 {
+        let native = if stat < 6u64 { 100.0f32 } else { 0.0f32 }
+        let v = chain_f32(chain, "MaxStatusValues", stat.to_u32().to_i32(), native)
+        srv.layout_player_status.named_starts_as(status_value_name("MaxStatusValues", stat), .Float { v })
+    }
+}
+
+/// How a layout names one entry of a fixed status array.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass one command for each static array entry
+fn status_value_name(array: str, stat: u64) -> str {
+    if stat == 0u64 { array.clone() } else { "$array[$stat]" }
 }
 
 /// Spends one of survivor `ai`'s level-ups on stat `stat`. False when the cooked component does

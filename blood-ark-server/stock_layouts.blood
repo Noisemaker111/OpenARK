@@ -1138,6 +1138,7 @@ pub fn build_status_component_layout() -> RepLayout {
     l.add(14u16, "MaxStatusValues[11]", .Float, .None)
     l.add(15u16, "bAllowLevelUps", .Bool, .None)
     l.add(16u16, "BaseCharacterLevel", .Int32, .None)
+    l.starts_as(.Int32 { v: 1i32 })
     l.add(17u16, "ExtraCharacterLevel", .UInt16, .None)
     l.add(18u16, "ReplicatedExperiencePoints", .Float, .None)
     l.add(19u16, "HypoCharacterInsulationValue", .Float, .None)
@@ -1247,6 +1248,8 @@ pub fn build_player_status_component_layout() -> RepLayout {
             l.properties[i].condition = .SimulatedOnly
         }
     }
+    // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent MaxStatusValues[0..5]; `load_player_level_rules` puts the Blueprint's over them
+    for stat in 0u64..6u64 { l.named_starts_as(status_value_name("MaxStatusValues", stat), .Float { v: 100.0f32 }) }
     l
 }
 
@@ -1270,25 +1273,13 @@ pub fn build_initial_player_status_values(
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[3]", .Float { v: 100.0f32 })
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[4]", .Float { v: 100.0f32 })
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[5]", .Float { v: 100.0f32 })
-    let _ = layout.set_by_name(mut vals, "MaxStatusValues[6]", .Float { v: 0.0f32 })
     let _ = layout.set_by_name(mut vals, "MaxStatusValues[7]", .Float { v: max_inventory_weight })
-    let _ = layout.set_by_name(mut vals, "MaxStatusValues[8]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "MaxStatusValues[9]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "MaxStatusValues[10]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "MaxStatusValues[11]", .Float { v: 0.0f32 })
     let _ = layout.set_by_name(mut vals, "BaseCharacterLevel", .Int32 { v: base_character_level })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues", .Float { v: current_health })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[1]", .Float { v: 100.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[2]", .Float { v: 0.0f32 })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[3]", .Float { v: 100.0f32 })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: 100.0f32 })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: 100.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[8]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[9]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[10]", .Float { v: 0.0f32 })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[11]", .Float { v: 0.0f32 })
     let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: -2i8 })
     vals
 }
