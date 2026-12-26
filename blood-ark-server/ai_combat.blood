@@ -740,7 +740,13 @@ priv fn steer_toward_3d_aquatic(
     }
     let dx = target_x - px
     let dy = target_y - py
-    let dz = clamped_tz - pz
+    let horiz = std.f32.sqrt(dx * dx + dy * dy)
+    let raw_dz = clamped_tz - pz
+    let max_dz = horiz * 0.5f32
+    let dz = clamp_f32(raw_dz, -max_dz, max_dz)
+    if !is_aquatic_species(gp.species_id[i]) && pz >= water_z - 35.0f32 && dz > 0.0f32 {
+        dz = 0.0f32
+    }
     let d3_sq = dx * dx + dy * dy + dz * dz
     if d3_sq < 25.0f32 {
         actors.ax[i] = 0.0f32
@@ -961,22 +967,31 @@ pub fn step_ai_and_status_tick(
                 let gx = gp.home_x[i] + std.f32.cos(ang) * rad
                 let gy = gp.home_y[i] + std.f32.sin(ang) * rad
                 let gz = if is_aquatic {
-                    let seabed = collision.ground_z_at(gx, gy, actors.water_z[i], actors.floor_z[i])
-                    let lo_z = seabed + 60.0f32
-                    let hi_z = actors.water_z[i] - 80.0f32
-                    if lo_z < hi_z {
-                        let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
-                        // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
-                        let biased = if gp.species_id[i] == SPECIES_MOSA {
-                            zfrac * 0.45f32
-                        } else if gp.species_id[i] == SPECIES_COEL {
-                            0.45f32 + zfrac * 0.50f32
-                        } else {
-                            0.20f32 + zfrac * 0.65f32
-                        }
-                        lo_z + (hi_z - lo_z) * biased
+                    let probe_top = if is_aquatic_species(gp.species_id[i]) { actors.water_z[i] } else { actors.water_z[i] + 500.0f32 }
+                    let seabed = collision.ground_z_at(gx, gy, probe_top, actors.floor_z[i])
+                    if !is_aquatic_species(gp.species_id[i]) && seabed >= actors.water_z[i] - 80.0f32 {
+                        seabed
                     } else {
-                        (seabed + actors.water_z[i]) * 0.5f32
+                        let lo_z = if is_aquatic_species(gp.species_id[i]) {
+                            seabed + 60.0f32
+                        } else {
+                            std.f32.max(seabed + 20.0f32, actors.water_z[i] - 120.0f32)
+                        }
+                        let hi_z = if is_aquatic_species(gp.species_id[i]) { actors.water_z[i] - 80.0f32 } else { actors.water_z[i] - 20.0f32 }
+                        if lo_z < hi_z {
+                            let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
+                            // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
+                            let biased = if gp.species_id[i] == SPECIES_MOSA {
+                                zfrac * 0.45f32
+                            } else if gp.species_id[i] == SPECIES_COEL {
+                                0.45f32 + zfrac * 0.50f32
+                            } else {
+                                0.20f32 + zfrac * 0.65f32
+                            }
+                            lo_z + (hi_z - lo_z) * biased
+                        } else {
+                            (seabed + actors.water_z[i]) * 0.5f32
+                        }
                     }
                 } else {
                     collision.ground_z_at(gx, gy, actors.pz[i] + 500.0f32, actors.floor_z[i])
@@ -990,10 +1005,10 @@ pub fn step_ai_and_status_tick(
         } else if st == AI_STATE_WANDER {
             let dx = gp.goal_x[i] - actors.px[i]
             let dy = gp.goal_y[i] - actors.py[i]
-            let dz = if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 }
-            if (dx * dx + dy * dy + dz * dz) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
+            if (dx * dx + dy * dy) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
                 gp.ai_state[i] = AI_STATE_IDLE
-                gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 2.0f32
+                // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset RandomWait_TK_C_518 FixedWait=2.0, RandomWait=5.0
+                gp.ai_state_timer[i] = 2.0f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 5.0f32
                 gp.stuck_ticks[i] = 0u16
                 actors.ax[i] = 0.0f32
                 actors.ay[i] = 0.0f32
@@ -1079,7 +1094,7 @@ pub fn step_ai_and_status_tick(
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
-                        actors.flags[i] = FLAG_NONE
+                        actors.flags[i] = FLAG_SPRINT
                     } else if d2 > leash * leash {
                         gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                         gp.target_actor_idx[i] = -1i32
@@ -1120,7 +1135,7 @@ pub fn step_ai_and_status_tick(
                     actors.ax[i] = 0.0f32
                     actors.ay[i] = 0.0f32
                     actors.az[i] = 0.0f32
-                    actors.flags[i] = FLAG_NONE
+                    actors.flags[i] = FLAG_SPRINT
                     actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
                     if gp.attack_cooldown[i] <= 0.0f32 {
                         if melee_swing(mut actors, mut gp, i, tu, std.f32.sqrt(d2), tick_num, mults) { counters.attacks_landed += 1u32 }

@@ -295,7 +295,10 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     srv.note_boss_barred(roots, species_id, package.clone())
     srv.load_attack_states(species_id, ai)
     srv.load_death_loot(roots, species_id, package.clone())
-    if read_cooked_class_bool(roots, package.clone(), "bIsFlyerDino") ?? false { srv.species_stats.flyers.push(species_id) }
+    let can_fly = (read_cooked_class_bool(roots, package.clone(), "bIsFlyerDino") ?? false)
+        || (read_cooked_class_bool(roots, package.clone(), "bIsFlying") ?? false)
+        || (match ai { .Some(a) => a.flight.fly_every > 0.0f32 || a.default_land_mode == MODE_FLYING, .None => false })
+    if can_fly { srv.species_stats.flyers.push(species_id) }
     if read_cooked_class_bool(roots, package.clone(), "bIsWaterDino") ?? false { srv.species_stats.swimmers.push(species_id) }
 
     let slot = species_id.to_u64()
