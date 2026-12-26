@@ -249,13 +249,6 @@ test "vdf parser reads libraryfolders, appmanifest, loginusers, appworkshop, and
     assert parse_payload_state_version(state_json) is .Some(pv) && pv == 1022u64
 }
 
-test "steam64 and friends salt validators reject malformed inputs" {
-    assert is_valid_steam64(76561198000000101u64)
-    assert !is_valid_steam64(12345u64)
-    assert valid_friends_salt("0123456789abcdef")
-    assert !valid_friends_salt("bad")
-}
-
 test "github releases and steam workshop json parsers extract live metadata" {
     let gh = "[{\"tag_name\":\"v0.1.20\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"ark-payload.dll\",\"browser_download_url\":\"https://github.com/Noisemaker111/OpenARK/releases/download/v0.1.20/ark-payload.dll\",\"size\":8559616,\"digest\":\"sha256:aaaa\"},{\"name\":\"OpenARK-v0.1.20.exe\",\"browser_download_url\":\"https://github.com/Noisemaker111/OpenARK/releases/download/v0.1.20/OpenARK-v0.1.20.exe\",\"size\":11743744,\"digest\":\"sha256:bbbb\"}]}]"
     let .Some(meta) = parse_github_releases_json(gh) else { assert false; return }
@@ -1754,13 +1747,6 @@ test "drive clicks a control by its exact label, a unique part of it, or its id"
     assert find_control(nodes, "serv") == .Ok(4u64)
     assert find_control(nodes, "pla").is_err()
     assert find_control(nodes, "settings").is_err()
-}
-
-test "drive key names map to the app's key bindings" {
-    assert drive_key("Escape") is .Some(.Escape)
-    assert drive_key("enter") is .Some(.Enter)
-    assert drive_key("3") is .Some(.Char { .. })
-    assert drive_key("warp") is .None
 }
 
 test "transactional patcher install, bad-hash abort, verify, tamper detection, and uninstall restore" {

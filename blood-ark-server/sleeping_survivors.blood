@@ -143,6 +143,21 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
     let _ = srv.layout_char.set_by_name(mut vals, "bIsSleeping", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
+    let linked_pid = srv.metadata[ai].steam_id
+    if linked_pid != 0u64 {
+        let keys = srv.profiles.keys()
+        for ki in 0..keys.len() {
+            let sid = keys[ki]
+            if srv.profiles.get_view(sid) is .Some(prof) && prof.player_data_id() == .Some(linked_pid) {
+                let _ = srv.layout_char.set_by_name(mut vals, "PlatformProfileID", .UniqueNetId { v: .Some("$sid") })
+                if prof.player_name() is .Some(pname) && !pname.is_empty() {
+                    let _ = srv.layout_char.set_by_name(mut vals, "PlatformProfileName", .Str { v: pname })
+                }
+                let _ = srv.layout_char.set_by_name(mut vals, "UniqueNetIdTypeHash", .UInt32 { v: (sid & 0xFFFF_FFFFu64).to_u32() })
+                break
+            }
+        }
+    }
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentTorpor", .Float { v: srv.gameplay.torpor[ai] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxTorpor", .Float { v: srv.gameplay.max_torpor[ai] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedWeight", .Float { v: srv.gameplay.weight[ai] })

@@ -16,6 +16,7 @@ priv fn gap_place(mut srv: ArkServer, ai: u64, class_name: str, at: Vec3) -> u64
     si
 }
 
+@tag("game-files")
 test "over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -184,6 +185,7 @@ priv fn paint_item(srv: ArkServer, ai: u64, id: ItemNetId) -> (u32, f32) {
     (srv.inventories[ai].items[slot].dyes, srv.inventories[ai].items[slot].durability)
 }
 
+@tag("game-files")
 test "over UDP a dye loads a paintbrush that paints a tame and a storage box, and the colours are saved" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

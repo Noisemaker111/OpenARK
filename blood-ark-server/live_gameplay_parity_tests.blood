@@ -118,6 +118,7 @@ test "cooked terrain water queries and zero-alloc resolve_stock_character_move v
     assert swim_ocean
 }
 
+@tag("game-files")
 test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity & crafting" {
     provide { std.sys.Host } {
         let cache = NetGuidCache.new()
@@ -174,7 +175,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
             init_sample_id: "100",
             init_player_name: "Survivor",
             next_spoil: 0.0,
-            last_spoil: 0.0, pod: .None, records: Vec.new<CustomRecord>(),
+            last_spoil: 0.0, pod: .None, records: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0,
         }
         let bw_imp = BitWriter.new()
         imp_info.write_to(mut bw_imp, mut spm, cache)
@@ -220,16 +221,12 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
             init_sample_id: "",
             init_player_name: "",
             next_spoil: 0.0,
-            last_spoil: 0.0, pod: .None, records: Vec.new<CustomRecord>(),
+            last_spoil: 0.0, pod: .None, records: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0,
         }
         let bw_pick = BitWriter.new()
         pick_info.write_to(mut bw_pick, mut spm, cache)
-        let br_pick = BitReader.new(bw_pick.buf.len(), bw_pick.num_bits) catch {
-            NetError { .. } => { assert false; return }
-        }
-        let dec_pick = StockItemNetInfo.read_from(mut br_pick, bw_pick.buf.view_of(), cpm, true, -1.0f32) catch {
-            NetError { .. } => { assert false; return }
-        }
+        let br_pick = BitReader.new(bw_pick.buf.len(), bw_pick.num_bits) catch { NetError { .. } => { assert false; return } }
+        let dec_pick = StockItemNetInfo.read_from(mut br_pick, bw_pick.buf.view_of(), cpm, true, -1.0f32) catch { NetError { .. } => { assert false; return } }
         assert br_pick.at_end()
         assert dec_pick.item_quantity == 1u32
         assert dec_pick.slot_index == 0i32
@@ -250,17 +247,20 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
         assert dec_st.item_quantity == 4u32
         assert dec_st.slot_index == -1i32
 
-        // Harvest ingredients & craft Stone Pick + Torch, verifying auto-hotbar slots 0 & 1
+        // Harvest ingredients & craft Stone Pick + Torch; a crafted item takes no hotbar slot by itself
         let _ = inv.add_item(ITEM_STONE, 4u32, -1i32)
         let _ = inv.add_item(ITEM_THATCH, 10u32, -1i32)
         let _ = inv.add_item(ITEM_WOOD, 3u32, -1i32)
         let _ = inv.add_item(ITEM_FLINT, 2u32, -1i32)
-        assert inv.find_free_hotbar_slot() == 0i32
         let book = load_recipe_book(find_ark_content_roots(""))
-        assert inv.craft_kind(book, ITEM_STONE_PICK).is_some()
-        assert inv.find_free_hotbar_slot() == 1i32
-        assert inv.craft_kind(book, ITEM_TORCH).is_some()
-        assert inv.find_free_hotbar_slot() == 2i32
+        for kind in [ITEM_STONE_PICK, ITEM_TORCH] {
+            assert inv.queue_craft(book, kind, 1u64) is .Ok(_)
+            let steps = inv.step_craft_queue(book, WorkshopModState.empty(), 1000.0)
+            assert steps.len() == 3u64 && steps[0] is .Started { .. } && steps[2] is .Ended { .. }
+            let .Made { result, .. } = steps[1].clone() else { assert false; return }
+            let .Some(at) = inv.find_by_id(result.crafted_id) else { assert false; return }
+            assert inv.items[at].kind == kind && inv.items[at].slot_index == -1i32
+        }
         assert inv.count_kind(ITEM_STONE) == 2u32
         assert inv.count_kind(ITEM_THATCH) == 0u32
         assert inv.count_kind(ITEM_WOOD) == 1u32

@@ -48,6 +48,7 @@ priv fn kind_named(name: str) -> u16 {
     STRUCT_NONE
 }
 
+@tag("game-files")
 test "cooked snap points join floors, walls, doors, ramps, gates, hatches, triangles and stairs" {
     provide { std.sys.Host } {
     let roots = find_ark_content_roots("")
@@ -108,6 +109,7 @@ test "cooked snap points join floors, walls, doors, ramps, gates, hatches, trian
     }
 }
 
+@tag("game-files")
 test "stock container count is occupied stacks and capacity comes from the cooked inventory" {
     provide { std.sys.Host } {
         check_stock_container_counts()
@@ -149,6 +151,7 @@ priv fn check_stock_container_counts() needs { std.sys.Env, std.sys.Fs } {
     }
 }
 
+@tag("game-files")
 test "cooked fuel burners load the station recipe set and process different resources on the same clock" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -203,6 +206,7 @@ test "cooked fuel burners load the station recipe set and process different reso
     }
 }
 
+@tag("game-files")
 test "stock UDP container placement, inventory transfer and light resume cooking through an atomic save" {
     provide { std.sys.Host } {
         let ok = try { check_container_survival_protocol()?; true }
@@ -211,6 +215,7 @@ test "stock UDP container placement, inventory transfer and light resume cooking
     }
 }
 
+@tag("game-files")
 test "cooked Cooking Pot recipe accepts filled water subclasses and returns the cooked replacement" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -385,7 +390,7 @@ priv fn assert_container_snapshot(cfd: std.os.Fd, mut conn: NetConnection, mut p
                             reading = false
                             complete = true
                         } else if rpc.function_name == "ClientAddActorItem" && reading && rpc.args[1] is .Struct { fields } {
-                            if fields[1] == (.UInt32 { v: inv.val }) { templates += 1u64 } else { stacks += 1u64 }
+                            if (for n in 0..6u64 { if fields[1] == (.UInt32 { v: listed_recipe_id(inv, n).item_id1 }) { break true } } else { false }) { templates += 1u64 } else { stacks += 1u64 }
                         }
                     }
                 }

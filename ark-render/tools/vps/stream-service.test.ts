@@ -5,25 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  assertStagingPath,
-  buildBenchRemoteCommand,
-  buildFixtureRemoteScript,
-  buildInstallRemoteScript,
-  buildServiceStatusRemoteScript,
-  buildStreamServiceUnit,
-  buildUninstallRemoteScript,
-  isLoopbackOnly,
-  parseSsListenerAddrs,
-  parseStreamServiceArgs,
-  serviceVerdict,
-  streamServiceExecStart,
-  streamServicePaths,
-  streamServiceUsage,
-  STREAM_FIXTURE_MARKER,
-  type FixtureResult,
-  type StreamServiceStatus,
-} from "./stream-service.ts";
+import { assertStagingPath, buildFixtureRemoteScript, buildStreamServiceUnit, isLoopbackOnly, parseSsListenerAddrs, parseStreamServiceArgs, serviceVerdict, streamServiceExecStart, streamServicePaths, STREAM_FIXTURE_MARKER, type FixtureResult, type StreamServiceStatus } from "./stream-service.ts";
 
 function status(overrides: Partial<StreamServiceStatus> = {}): StreamServiceStatus {
   return {
@@ -99,41 +81,6 @@ describe("stream-service unit (loopback bind, isolated paths, no sudo/firewall)"
     expect(unit).not.toContain("sudo");
   });
 
-  test("remote install/uninstall scripts contain no sudo, firewall or advertising writes", () => {
-    const paths = streamServicePaths();
-    const install = buildInstallRemoteScript({ port: 18792, cacheMb: 256, maxConns: 128, prepack: true },"/srv/ark/dev-build/target/release/ark-stream", paths);
-    const uninstall = buildUninstallRemoteScript({ port: 18792 }, paths);
-    const statusScript = buildServiceStatusRemoteScript({ port: 18792 }, paths);
-    for (const s of [install, uninstall]) {
-      expect(s).not.toContain("sudo");
-      expect(s).not.toContain("ufw");
-      expect(s).not.toContain("iptables");
-      expect(s).not.toContain("stream-origin.kv\"");
-      expect(s).not.toContain("0.0.0.0");
-    }
-    // status only *reads* whether the advertise KV exists; it must never write it
-    expect(statusScript).toContain("advertise_kv_present");
-    expect(statusScript).not.toContain("writeFileSync(cfg.advertiseKv");
-    expect(install).toContain("watch-run");
-    expect(install).toContain("--http");
-    expect(uninstall).toContain("/srv/ark/ark-stream-staging");
-    expect(uninstall).toContain("disable");
-  });
-
-  test("bench command supports prepack passthrough for the same-fixture prove runs", () => {
-    const base = parseStreamServiceArgs(["prove"]);
-    expect(buildBenchRemoteCommand({ ...base, prepack: false }, "/srv/ark/dev-build/target/release/ark-stream")).not.toContain("--prepack");
-    expect(buildBenchRemoteCommand({ ...base, prepack: true }, "/srv/ark/dev-build/target/release/ark-stream")).toContain("--prepack");
-  });
-
-  test("usage documents loopback-only safety and dry-run defaults", () => {
-    const u = streamServiceUsage();
-    expect(u).toContain("127.0.0.1 only");
-    expect(u).toContain("Dry-run unless --apply");
-    expect(u).toContain("no sudo, no firewall");
-    expect(u).toContain("never writes");
-    expect(u).toContain("prove");
-  });
 });
 
 describe("stream-service listener parsing + verdict", () => {

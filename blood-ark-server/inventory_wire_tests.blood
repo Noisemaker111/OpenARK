@@ -20,6 +20,7 @@ priv fn pin_args(target: NetworkGuid, pin: i32, setting: bool) -> Vec<RepPropVal
     [RepPropValue.Object { v: target }, .Int32 { v: pin }, .Bool { v: setting }, .Int32 { v: 0i32 }]
 }
 
+@tag("game-files")
 test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly what stock moves and survive a reload" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -111,7 +112,7 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRepairItem", [RepPropValue.Object { v: own }, pick.to_prop_value()], mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        assert srv.inventories[ai].craft_queue.len() == 1u64 && srv.inventories[ai].count_kind(first_kind) == stocked
+        assert srv.inventories[ai].craft_queue.len() == 1u64 && stocked - srv.inventories[ai].count_kind(first_kind) == first_qty
         srv.step_craft_queues(60.0)
         let mended = srv.inventories[ai].find_by_id(pick) ?? 0u64
         assert srv.inventories[ai].items[mended].durability == full && srv.inventories[ai].craft_queue.is_empty()
@@ -325,7 +326,7 @@ test "over UDP the text box makes folders and names a tame, folders limit drop a
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerAddItemToCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "Bits" }, .Int32 { v: 1i32 }, wood.to_prop_value()], mut pm, cache)?
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerDeleteCustomFolder", [RepPropValue.Object { v: own }, .Str { v: "rocks" }, .Int32 { v: 1i32 }], mut pm, cache)?
 
-        // Aiming is kept on the pawn, and the holster call leaves bare hands and a worn skin (a chibi) on.
+        // Aiming is kept on the pawn, and the holster call leaves bare hands.
         let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
         assert srv.inventories[ai].equip_item(hatchet) is .Some(_)
         let pawn_nc = build_shooter_character_net_cache()

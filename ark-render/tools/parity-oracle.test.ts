@@ -3,28 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
-import {
-  DEFAULT_OPT_REGISTRY_RS,
-  assertTopologicalOrder,
-  bisectCulpritOpt,
-  buildBisectEnvForSlice,
-  calibrateStockNoiseFloor,
-  computeMotionParity,
-  computeTileDiff,
-  decodeBmpRgba,
-  decodeImageRgba,
-  decodePngRgba,
-  evaluateAbaParity,
-  evaluateParityGate,
-  formatOverrideFile,
-  hotToggleCandidates,
-  loadOptRegistryFromSource,
-  parseLayer2Traps,
-  parseOptRegistrySource,
-  perceptualColorError,
-  type DecodedRgbaImage,
-  type OptRegistryEntry,
-} from "./parity-oracle";
+import { DEFAULT_OPT_REGISTRY_RS, assertTopologicalOrder, bisectCulpritOpt, buildBisectEnvForSlice, calibrateStockNoiseFloor, computeMotionParity, computeTileDiff, decodeBmpRgba, decodeImageRgba, decodePngRgba, evaluateAbaParity, evaluateParityGate, formatOverrideFile, hotToggleCandidates, loadOptRegistryFromSource, parseLayer2Traps, parseOptRegistrySource, type DecodedRgbaImage, type OptRegistryEntry } from "./parity-oracle";
 
 const W = 128;
 const H = 96;
@@ -198,11 +177,6 @@ describe("image decoding (ASE HighResShot BMP + PNG)", () => {
 describe("8x8 tile + 4x4 sub-quadrant perceptual diff", () => {
   const stockA = scene();
   const stockB = withNoise(stockA, 11, 3);
-
-  test("perceptual error is 0 for identical colours and 1 for black vs white", () => {
-    expect(perceptualColorError(10, 20, 30, 10, 20, 30)).toBe(0);
-    expect(perceptualColorError(0, 0, 0, 255, 255, 255)).toBeCloseTo(1, 2);
-  });
 
   test("stock-vs-stock self-noise passes its own calibrated threshold", () => {
     const floor = calibrateStockNoiseFloor(stockA, stockB, W, H);

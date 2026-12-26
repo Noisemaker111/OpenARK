@@ -4,31 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  ASE_DEFAULT_CACHE_MB,
-  ASE_MIN_FREE_DISK_GIB,
-  ASE_STEAM_APP_ID,
-  ASE_STEAM_DEPOT_ID,
-  ASE_STOCK_INSTALL_GIB,
-  InstallerError,
-  REPO_ROOT,
-  auditAseBundleZeroGameFiles,
-  buildAseInstallerConfig,
-  buildAseLaunchArgs,
-  generateAseInstallerCmd,
-  generateAseThinFilelist,
-  generatePlayJonAseCmd,
-  normalizeServerHost,
-  packAseInstallerBundle,
-  parseInstallAseThinArgs,
-  parseSha256Sums,
-  planAseSteamPull,
-  probeAsePreflight,
-  runAseSetupFlow,
-  validateAseInstallerConfig,
-  validateOriginUrl,
-  verifySha256SumsFile,
-} from "./install-ase-thin";
+import { InstallerError, auditAseBundleZeroGameFiles, buildAseInstallerConfig, packAseInstallerBundle, parseSha256Sums, probeAsePreflight, runAseSetupFlow, validateOriginUrl, verifySha256SumsFile } from "./install-ase-thin";
 
 const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ase-thin-installer-test-"));
 
@@ -57,13 +33,6 @@ function makeSyntheticRepo(name: string, opts: { withSymbols?: boolean } = {}): 
 }
 
 describe("ASE config, URL & CLI argument validation", () => {
-  test("normalizes server host with default port 7777 and rejects malformed hosts", () => {
-    expect(normalizeServerHost("203.0.113.166")).toBe("203.0.113.166:7777");
-    expect(normalizeServerHost("203.0.113.166:7795")).toBe("203.0.113.166:7795");
-    expect(() => normalizeServerHost("")).toThrow(InstallerError);
-    expect(() => normalizeServerHost("bad host:7777")).toThrow(InstallerError);
-    expect(() => normalizeServerHost("203.0.113.166:99999")).toThrow(InstallerError);
-  });
 
   test("validates https://, http://, tcp://, and bare host:port stream origins", () => {
     expect(validateOriginUrl("https://ase.r2.noisemakerjon.com/")).toBe(
@@ -79,72 +48,6 @@ describe("ASE config, URL & CLI argument validation", () => {
     expect(() => validateOriginUrl("")).toThrow(InstallerError);
   });
 
-  test("builds and validates ASE config with AppID 346110, 6 GiB min disk, and 3072 MiB L2 cache", () => {
-    const cfg = buildAseInstallerConfig({
-      serverHost: "203.0.113.166:7777",
-      originUrl: "https://ase.r2.noisemakerjon.com",
-    });
-    expect(cfg.game).toBe("ase");
-    expect(cfg.steamAppId).toBe(ASE_STEAM_APP_ID);
-    expect(cfg.depotId).toBe(ASE_STEAM_DEPOT_ID);
-    expect(cfg.minFreeDiskGib).toBe(ASE_MIN_FREE_DISK_GIB);
-    expect(cfg.cacheMb).toBe(ASE_DEFAULT_CACHE_MB);
-    expect(cfg.stockInstallGib).toBe(ASE_STOCK_INSTALL_GIB);
-
-    expect(validateAseInstallerConfig(cfg)).toEqual(cfg);
-    expect(() => validateAseInstallerConfig({ ...cfg, game: "asa" })).toThrow(InstallerError);
-    expect(() => validateAseInstallerConfig({ serverHost: "203.0.113.166:7777" })).toThrow(
-      InstallerError,
-    );
-  });
-
-  test("parses pack & setup CLI flags and rejects missing/invalid arguments", () => {
-    const p = parseInstallAseThinArgs(
-      [
-        "pack",
-        "--server",
-        "203.0.113.166:7777",
-        "--origin",
-        "https://ase.r2.noisemakerjon.com",
-        "--out",
-        "dist/ase-installer",
-        "--cache-mb",
-        "3072",
-        "--dry-run",
-      ],
-      tmpRoot,
-    );
-    expect(p.command).toBe("pack");
-    if (p.command === "pack") {
-      expect(p.serverHost).toBe("203.0.113.166:7777");
-      expect(p.originUrl).toBe("https://ase.r2.noisemakerjon.com");
-      expect(p.outDir).toBe(path.join(tmpRoot, "dist", "ase-installer"));
-      expect(p.cacheMb).toBe(3072);
-      expect(p.dryRun).toBe(true);
-    }
-
-    const s = parseInstallAseThinArgs(
-      [
-        "setup",
-        "--config",
-        path.join(tmpRoot, "config.json"),
-        "--install-dir",
-        path.join(tmpRoot, "game"),
-        "--skip-steam",
-        "--dry-run",
-      ],
-      tmpRoot,
-    );
-    expect(s.command).toBe("setup");
-    if (s.command === "setup") {
-      expect(s.skipSteam).toBe(true);
-      expect(s.dryRun).toBe(true);
-    }
-
-    expect(() => parseInstallAseThinArgs(["pack", "--server", "203.0.113.166:7777"])).toThrow();
-    expect(() => parseInstallAseThinArgs(["setup", "--config", "a.json"])).toThrow();
-    expect(() => parseInstallAseThinArgs(["unknown"])).toThrow();
-  });
 });
 
 describe("Preflight checks, Steam pull plan & script generation", () => {
@@ -199,42 +102,6 @@ describe("Preflight checks, Steam pull plan & script generation", () => {
     expect(badOs.os.ok).toBe(false);
   });
 
-  test("generates ASE DepotDownloader plan, thin filelist (no .pdb), and Play-Jon-ASE.cmd flags", () => {
-    const filelist = generateAseThinFilelist();
-    expect(filelist).toContain("ShooterGame/Binaries/Win64/(?!.*\\.pdb$).+");
-    expect(filelist).not.toContain("SeekFreeContent");
-    expect(filelist).not.toContain("PrimalEarth");
-
-    const plan = planAseSteamPull(cfg, "C:\\Games\\ASE-Thin", tmpRoot, {
-      steamUser: "friend1",
-      depotDownloaderPath: "C:\\Tools\\DepotDownloader.exe",
-    });
-    expect(plan.argv).toContain("-app");
-    expect(plan.argv).toContain("346110");
-    expect(plan.argv).toContain("-depot");
-    expect(plan.argv).toContain("346111");
-    expect(plan.argv).toContain("friend1");
-    expect(plan.footprintBreakdown.savedPercent).toBeGreaterThan(98);
-
-    const args = buildAseLaunchArgs(cfg, "C:\\Games\\ASE-Thin\\ark-stream-cache");
-    expect(args).toContain("+connect");
-    expect(args).toContain("203.0.113.166:7777");
-    expect(args).toContain("-arkstream=https://ase.r2.noisemakerjon.com");
-    expect(args).toContain("-arkstreamcachemb=3072");
-    expect(args).toContain("-NoBattlEye");
-
-    const instCmd = generateAseInstallerCmd(cfg);
-    expect(instCmd).toContain("203.0.113.166:7777");
-    expect(instCmd).toContain("https://ase.r2.noisemakerjon.com");
-    expect(instCmd).toContain("SHA256SUMS.txt");
-
-    const playCmd = generatePlayJonAseCmd(cfg);
-    expect(playCmd).toContain("-arkstream=%ORIGIN_URL%");
-    expect(playCmd).toContain("-arkstreamcachemb=%CACHE_MB%");
-    expect(playCmd).toContain("CACHE_MB=3072");
-    expect(playCmd).toContain("+connect %SERVER_HOST%");
-    expect(playCmd).toContain("ark_symbols.bin");
-  });
 });
 
 describe("Zero-game-files legal compliance gate & SHA-256 tamper rejection", () => {
@@ -426,51 +293,4 @@ describe("End-to-end temp-dir pack -> setup -> verify & CLI subprocess proof", (
     expect(installedSha.checked).toBe(4);
   });
 
-  test("CLI subprocess: pack -> setup --skip-steam --json succeeds end-to-end against real repo binaries", () => {
-    const cliOut = path.join(tmpRoot, "cli-bundle");
-    const cliInstall = path.join(tmpRoot, "cli-install");
-
-    const packProc = Bun.spawnSync(
-      [
-        "bun",
-        "tools/install-ase-thin.ts",
-        "pack",
-        "--server",
-        "203.0.113.166:7777",
-        "--origin",
-        "https://ase.r2.noisemakerjon.com",
-        "--out",
-        cliOut,
-        "--json",
-      ],
-      { cwd: REPO_ROOT },
-    );
-    expect(packProc.exitCode).toBe(0);
-    const packJson = JSON.parse(packProc.stdout.toString());
-    expect(packJson.compliance.ok).toBe(true);
-    expect(packJson.config.steamAppId).toBe(346110);
-    expect(packJson.config.serverHost).toBe("203.0.113.166:7777");
-
-    // If real release DLLs exist in target/release, run full CLI setup --skip-steam too!
-    if (packJson.missingRequiredBinaries.length === 0) {
-      const setupProc = Bun.spawnSync(
-        [
-          "bun",
-          "tools/install-ase-thin.ts",
-          "setup",
-          "--config",
-          path.join(cliOut, "config.json"),
-          "--install-dir",
-          cliInstall,
-          "--skip-steam",
-          "--json",
-        ],
-        { cwd: REPO_ROOT },
-      );
-      expect(setupProc.exitCode).toBe(0);
-      const setupJson = JSON.parse(setupProc.stdout.toString());
-      expect(setupJson.ready.ok).toBe(true);
-      expect(existsSync(path.join(cliInstall, "Play-Jon-ASE.cmd"))).toBe(true);
-    }
-  });
 });

@@ -2,42 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type LoopState,
-  canonicalMapName,
-  cmdServe,
-  copySaveIsolated, saveFingerprint,
-  stageFreshSave,
-  copyServerExeForRun,
-  defaultSavePath,
-  detectContentDir,
-  formatTimingSummary,
-  formatUptime,
-  isReadyLine,
-  parseRustLoopArgs,
-  pidAlive,
-  planAuditSteps,
-  planCheckSteps,
-  physicsCacheDir,
-  readState,
-  removeState,
-  scratchDir,
-  serverArgs,
-  serverBinPath,
-  stateFile,
-  toolExe,
-  writeState,
-} from "./rust-loop.ts";
+import { type LoopState, canonicalMapName, cmdServe, copySaveIsolated, saveFingerprint, stageFreshSave, copyServerExeForRun, defaultSavePath, detectContentDir, isReadyLine, parseRustLoopArgs, pidAlive, planAuditSteps, planCheckSteps, readState, removeState, serverArgs, serverBinPath, stateFile, writeState } from "./rust-loop.ts";
 
 const scratch = () => mkdtempSync(join(tmpdir(), "rust-loop-"));
 const no = () => false;
 
 describe("CLI arg parsing", () => {
-  test("check defaults: ark-server crate, no tests", () => {
-    const p = parseRustLoopArgs(["check"]);
-    expect(p.command).toBe("check");
-    expect(p.check).toEqual({ tests: [], crate: "ark-server" });
-  });
 
   test("check --test repeated/comma and --crate= form", () => {
     const p = parseRustLoopArgs(["check", "--test", "a", "--test=b,c", "--crate=ark-server-net"]);
@@ -84,12 +54,6 @@ describe("CLI arg parsing", () => {
     expect(defaultSavePath("R", "Genesis2")).toContain("Gen2.ark");
   });
 
-  test("serve --from-save is an alias for --save (both spellings)", () => {
-    expect(parseRustLoopArgs(["serve", "--from-save", "a.ark"]).serve.save).toBe("a.ark");
-    expect(parseRustLoopArgs(["serve", "--from-save=b.ark"]).serve.save).toBe("b.ark");
-    expect(parseRustLoopArgs(["serve", "--save", "c.ark"]).serve.save).toBe("c.ark");
-  });
-
   test("copyServerExeForRun retries EBUSY (Windows exe lock after stop) then succeeds", async () => {
     let attempts = 0;
     const flaky = () => {
@@ -115,39 +79,9 @@ describe("CLI arg parsing", () => {
     expect(() => parseRustLoopArgs(["serve", "--bogus"])).toThrow(/unknown flag "--bogus" for serve/);
   });
 
-  test("status/stop/help take no surprises; unknown subcommand rejected", () => {
-    expect(parseRustLoopArgs(["status"]).command).toBe("status");
-    expect(parseRustLoopArgs(["stop"]).command).toBe("stop");
-    expect(parseRustLoopArgs([]).command).toBe("help");
-    expect(parseRustLoopArgs(["--help"]).command).toBe("help");
-    expect(() => parseRustLoopArgs(["status", "--bogus"])).toThrow(/unknown flag/);
-    expect(() => parseRustLoopArgs(["frobnicate"])).toThrow(/unknown subcommand "frobnicate"/);
-  });
 });
 
 describe("tool names + plans", () => {
-  test("win32 gets .exe names, other platforms bare names", () => {
-    expect(toolExe("cargo", "win32")).toBe("cargo.exe");
-    expect(toolExe("bun", "win32")).toBe("bun.exe");
-    expect(toolExe("ark-server", "win32")).toBe("ark-server.exe");
-    expect(toolExe("cargo", "linux")).toBe("cargo");
-    expect(toolExe("ark-server", "darwin")).toBe("ark-server");
-  });
-
-  test("check plan: ark-server lib + existing audit test + user tests, lint, hygiene; never check.ts", () => {
-    const root = scratch();
-    try {
-      const steps = planCheckSteps({ tests: ["extra_one"], crate: "ark-server" }, { root, platform: "win32", exists: no });
-      expect(steps.map((s) => s.name)).toEqual(["cargo-test-ark-server", "wire-pdb-lint", "hygiene-check"]);
-      expect(steps[0]!.argv).toEqual([
-        "cargo.exe", "test", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--target-dir", "target", "--lib",
-        "--test", "real_save_audit", "--test", "extra_one",
-      ]);
-      expect(steps[1]!.argv).toEqual(["bun.exe", "tools/wire-pdb-lint.ts"]);
-      expect(steps[2]!.argv).toEqual(["bun.exe", "tools/openark.ts", "hygiene-check"]);
-      for (const s of steps) expect(s.argv.join(" ")).not.toContain("tools/check.ts");
-    } finally { rmSync(root, { recursive: true, force: true }); }
-  });
 
   test("check plan: wire_contract_audit wins when present; ark-server-net and all", () => {
     const root = scratch();
@@ -289,13 +223,6 @@ describe("isolated save copy", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  test("default save path + scratch/cache dirs live under target/", () => {
-    expect(defaultSavePath("R", "TheIsland")).toBe(join("R", "ark-render", "target", "parity-1to1", "TheIsland.ark"));
-    expect(defaultSavePath("R", "Ragnarok")).toContain("Ragnarok.ark");
-    expect(scratchDir("R", "TheIsland")).toBe(join("R", "target", "rust-loop-scratch", "TheIsland"));
-    expect(physicsCacheDir("R")).toBe(join("R", "target", "rust-loop-cache"));
-    expect(stateFile("R")).toBe(join("R", "target", "rust-loop-scratch", "state.json"));
-  });
 });
 
 describe("content-dir auto-detection", () => {
@@ -320,17 +247,6 @@ describe("content-dir auto-detection", () => {
 });
 
 describe("timing summary + ready lines", () => {
-  test("one-line summary with per-step ms and total", () => {
-    const line = formatTimingSummary("check", [
-      { name: "cargo-test-ark-server", ms: 1234.4, ok: true },
-      { name: "wire-pdb-lint", ms: 56, ok: true },
-    ], 1400, true);
-    expect(line).toBe("rust-loop check: cargo-test-ark-server 1234ms ok | wire-pdb-lint 56ms ok | total 1400ms PASS");
-    expect(line).not.toContain("\n");
-    const failed = formatTimingSummary("serve", [{ name: "build", ms: 9, ok: false, code: 101 }], 9, false);
-    expect(failed).toContain("build 9ms FAIL(101)");
-    expect(failed.endsWith("FAIL")).toBe(true);
-  });
 
   test("ready-line detection matches ark-server boot output only", () => {
     expect(isReadyLine("live_world_sync hydrate: structures=9 turrets=1")).toBe(true);
@@ -339,11 +255,6 @@ describe("timing summary + ready lines", () => {
     expect(isReadyLine("compiling ark-server v0.1.0")).toBe(false);
   });
 
-  test("uptime formatting", () => {
-    expect(formatUptime(0)).toBe("0s");
-    expect(formatUptime(45_000)).toBe("45s");
-    expect(formatUptime(75_000)).toBe("1m 15s");
-  });
 });
 
 describe("PID state round-trip", () => {

@@ -6,6 +6,14 @@ namespace blood_ark_client
 // Fast ~300ms 1:1 Real-World Slice Capture & Mod Studio Test Area (`slice`)
 // ============================================================================
 
+/// Dispatches `slice` and `slice-batch` CLI subcommands.
+/// @derived ULevelStreaming / FDeferredShadingSceneRenderer (ShooterGame.pdb)
+fn dispatch_slice_cmd(cmd: str, args: [str]) -> Option<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, WgpuFfi, ArkAudioHost } {
+    if cmd == "slice" { return .Some(cmd_slice(parse_slice_args(args))) }
+    if cmd == "slice-batch" { return .Some(cmd_slice_batch(args)) }
+    .None
+}
+
 priv struct SliceConfig {
     priv out_path: str
     priv width: u32
@@ -40,6 +48,7 @@ priv struct SliceConfig {
     priv combat_cook: bool
     priv remote_inv_out: str
     priv show_hud: bool
+    priv show_inventory: bool
     priv weapon_name: str
 }
 
@@ -80,6 +89,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         combat_cook: false,
         remote_inv_out: "",
         show_hud: false,
+        show_inventory: false,
         weapon_name: "",
     }
     let has_prop_r = false
@@ -157,6 +167,8 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
             cfg.remote_inv_out = args[i + 1u64].clone(); i += 2u64
         } else if a == "--show-hud" {
             cfg.show_hud = true; i += 1u64
+        } else if a == "--show-inventory" || a == "--show-inv" {
+            cfg.show_inventory = true; cfg.show_hud = true; i += 1u64
         } else if a == "--weapon" && i + 1u64 < args.len() {
             cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
         } else {
@@ -193,7 +205,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     // Init GPU host: skip unused UMG Slate shader compilation on pure 3D slices (init_flags=1),
     // enable full cooked UMG HUD shaders when `--connect` or `--show-hud` is active (init_flags=0).
-    let need_umg = cfg.show_hud || !cfg.connect_str.is_empty()
+    let need_umg = cfg.show_hud || cfg.show_inventory || !cfg.connect_str.is_empty()
     let t_init0 = std.sys.Clock.now()
     let init_rc = init_gpu_renderer(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
     let t_init1 = std.sys.Clock.now()
@@ -366,6 +378,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     let offline_hud_quads = 0u64
     let offline_hud_batches = 0u64
+    let offline_inv_quads = 0u64
+    let offline_inv_widgets = 0u64
     if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
         defer sess.close()
         let (hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen) = run_live_slice_session(mut sess, cfg, slice, cam)
@@ -373,6 +387,19 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             sess, cfg, dirs, slice, cam, mut slot, mut env_fx, mut live_audit,
             hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen,
         )
+    } else if cfg.show_inventory {
+        let umg_inv = UmgInventoryUi.load(dirs)
+        let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+        umg_hud.hud_state.show_status_bars = false
+        umg_hud.hud_state.show_hotbar = true
+        let inv_st = build_inventory_ui_state(
+            "BloodSurvivor", dm.name, false,
+            ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(),
+            umg_inv.recipes.view_of(), 0u32, 0u64, .None, "", cfg.time_of_day,
+        )
+        let istats = umg_inv.sync_gpu_ui(umg_hud, true, inv_st, true, cfg.width, cfg.height)
+        offline_inv_quads = istats.quad_count
+        offline_inv_widgets = istats.widget_count
     } else if cfg.show_hud {
         let bank = UmgAssetBank.new()
         let umg_hud = UmgHudUi.load(dirs, mut bank)
@@ -461,7 +488,9 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
     )
-    if offline_hud_quads > 0u64 {
+    if offline_inv_quads > 0u64 {
+        write_line("umg_inventory_overlay: quads=$offline_inv_quads widgets=$offline_inv_widgets")
+    } else if offline_hud_quads > 0u64 {
         write_line("umg_hud_overlay: hud_quads=$offline_hud_quads batches=$offline_hud_batches")
     }
     write_line(
@@ -944,4 +973,440 @@ priv fn upload_live_slice_entities(
         "live_slice_gameplay: joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_actors=${sess.actors.len()} dodos_drawn=$n_dod raptors_drawn=$n_rap live_structures=${sess.structures.len()} structs_uploaded=$structs_uploaded campfire_flames=$fire_flames_drawn melee_swings=$melee_swings moves_sent=${sess.rpc_events.server_moves_sent} move_adjusts=${sess.rpc_events.move_adjusts_received} harvest_anims=${sess.rpc_events.harvest_anims_received} items_rx=${sess.rpc_events.items_received} inv='$inv_str' remote_inv='$rinv_str' cooked_meat=$cooked_meat_seen ignited=$ignited_campfire xp=${sess.player_status.experience_points} hud_replicated=${sess.player_status.received_subobject}",
     )
     live_remote_snap
+}
+
+// ============================================================================
+// Single-Process Multi-Scene Batch Renderer (`slice-batch`)
+// ============================================================================
+
+priv struct SliceBatchJob {
+    priv stem: str
+    priv out_path: str
+    priv trace_path: str
+    priv ue_x: f32
+    priv ue_y: f32
+    priv ue_z: f32
+    priv eye_z: f32
+    priv yaw_deg: f32
+    priv pitch_deg: f32
+    priv fov_deg: f32
+    priv tod: f32
+    priv width: u32
+    priv height: u32
+    priv max_tex: u64
+    priv slice_radius_uu: f32
+    priv show_hud: bool
+    priv show_inv: bool
+    priv cfile: str
+}
+
+/// Loads or builds + zstd-caches the static offline UMG HUD GPU textures & draw batches so
+/// `slice-batch` avoids re-reading 38 MB of `Base_ExtraResourcesContainer_4/2.uasset` on every run.
+/// @derived UPlayerHUDStatusBarsWidget / FDerivedDataCacheInterface (ShooterGame.pdb)
+priv fn load_or_build_offline_hud_cached(
+    dirs: ArkGameDirs,
+    cdir: str,
+    width: u32,
+    height: u32,
+) -> (u64, u64) needs { std.sys.Fs, ArkWgpuHost } {
+    let sf4 = std.path.join(dirs.seekfree_root, SEEKFREE_UI_BUNDLE_REL)
+    let sf2 = std.path.join(dirs.seekfree_root, SEEKFREE_UI_ICONS_BUNDLE_REL)
+    let sz4 = try { std.sys.Fs.lstat(sf4)?.len } catch { std.sys.IoError { .. } => 0u64 }
+    let sz2 = try { std.sys.Fs.lstat(sf2)?.len } catch { std.sys.IoError { .. } => 0u64 }
+    let fp = (sz4.wrapping_mul(1099511628211u64)) ^ sz2 ^ ((width.to_u64() << 16u64) | height.to_u64())
+    let hfile = std.path.join(cdir, "hud_v1_${width}x${height}.zst")
+
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(hfile)?) } catch { std.sys.IoError { .. } => .None }
+    if raw_opt is .Some(raw) {
+        let rv = raw.view_of()
+        if rv.len() >= 20u64 && std.bytes.load_u64_le(rv, 0u64) == 0x3156445548414F55u64
+            && std.bytes.load_u64_le(rv, 8u64) == fp
+        {
+            let raw_len = std.bytes.load_u32_le(rv, 16u64).to_u64()
+            let dec_opt: Option<Vec<u8>> = try {
+                .Some(std.compress.zstd.decompress(rv[20u64..rv.len()], raw_len + 64u64)?)
+            } catch { _ => .None }
+            if dec_opt is .Some(dec) {
+                let d = dec.view_of()
+                let pos = 0u64
+                if d.len() >= 12u64 {
+                    let hq = std.bytes.load_u32_le(d, pos).to_u64(); pos += 4u64
+                    let tcnt = std.bytes.load_u32_le(d, pos); pos += 4u64
+                    let ok = true
+                    for _ in 0u32..tcnt {
+                        if pos + 17u64 > d.len() { ok = false; break }
+                        let gs = std.bytes.load_u32_le(d, pos); pos += 4u64
+                        let tw = std.bytes.load_u32_le(d, pos); pos += 4u64
+                        let th = std.bytes.load_u32_le(d, pos); pos += 4u64
+                        let rep = d[pos].to_u32(); pos += 1u64
+                        let rlen = std.bytes.load_u32_le(d, pos).to_u64(); pos += 4u64
+                        if pos + rlen > d.len() { ok = false; break }
+                        let _ = ArkWgpuHost.umg_upload_tex(gs, tw, th, d[pos..(pos + rlen)], rep)
+                        pos += rlen
+                    }
+                    if ok && pos + 4u64 <= d.len() {
+                        let bcnt = std.bytes.load_u32_le(d, pos); pos += 4u64
+                        let _ = ArkWgpuHost.umg_clear_batches()
+                        for _ in 0u32..bcnt {
+                            if pos + 36u64 > d.len() { ok = false; break }
+                            let ts = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let sk = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let cx = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let cy = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let cw = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let ch = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let ic = std.bytes.load_u32_le(d, pos); pos += 4u64
+                            let vl = std.bytes.load_u32_le(d, pos).to_u64(); pos += 4u64
+                            if pos + vl + 4u64 > d.len() { ok = false; break }
+                            let vs = pos; pos += vl
+                            let il = std.bytes.load_u32_le(d, pos).to_u64(); pos += 4u64
+                            if pos + il > d.len() { ok = false; break }
+                            let is0 = pos; pos += il
+                            let _ = umg_submit_batch_clipped(ts, sk, cx, cy, cw, ch, d[vs..(vs + vl)], d[is0..(is0 + il)], ic)
+                        }
+                        if ok {
+                            let _ = ArkWgpuHost.umg_set_enabled(0u32)
+                            return (hq, bcnt.to_u64())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let bank = UmgAssetBank.new()
+    let umg_hud = UmgHudUi.load(dirs, mut bank)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
+    umg_hud.hud_state.show_status_bars = umg_hud.base_doc.is_some()
+    umg_hud.hud_state.show_hotbar = true
+    let quads = Vec.new<UmgDrawQuad>()
+    let _ = umg_hud.emit_quads(width, height, 0i32, dirs.content_root, mut bank, mut quads)
+    let hud_quads = quads.len()
+    let batches = umg_build_gpu_batches(mut quads, width, height)
+    let hud_batches = batches.len()
+    let _ = bank.sync_gpu_textures()
+    let _ = ArkWgpuHost.umg_clear_batches()
+    for bi in 0u64..batches.len() {
+        let b = batches[bi]
+        let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+    }
+    let _ = ArkWgpuHost.umg_set_enabled(0u32)
+
+    // Persist zstd-compressed HUD cache for sub-5ms / ~0.3 MB warm loads
+    let payload = std.bytes.Bytes.with_capacity(65_536u64)
+    payload.push_u32_le(hud_quads.to_u32())
+    payload.push_u32_le(bank.textures.len().to_u32())
+    for ti in 0u64..bank.textures.len() {
+        let t = bank.textures[ti]
+        payload.push_u32_le(t.gpu_slot)
+        payload.push_u32_le(t.width)
+        payload.push_u32_le(t.height)
+        payload.push_byte(if t.repeat_uv { 1u8 } else { 0u8 })
+        payload.push_u32_le(t.rgba.len().to_u32())
+        payload.push_bytes(t.rgba.view_of())
+    }
+    payload.push_u32_le(batches.len().to_u32())
+    for bi in 0u64..batches.len() {
+        let b = batches[bi]
+        payload.push_u32_le(b.tex_slot); payload.push_u32_le(b.shader_kind)
+        payload.push_u32_le(b.clip_x); payload.push_u32_le(b.clip_y)
+        payload.push_u32_le(b.clip_w); payload.push_u32_le(b.clip_h)
+        payload.push_u32_le(b.index_count)
+        payload.push_u32_le(b.vertices.len().to_u32()); payload.push_bytes(b.vertices.view_of())
+        payload.push_u32_le(b.indices.len().to_u32()); payload.push_bytes(b.indices.view_of())
+    }
+    let pv = payload.view_of()
+    let comp = std.compress.zstd.compress(pv)
+    let out = std.bytes.Bytes.with_capacity(20u64 + comp.len())
+    out.push_u64_le(0x3156445548414F55u64)
+    out.push_u64_le(fp)
+    out.push_u32_le(pv.len().to_u32())
+    out.push_bytes(comp.view_of())
+    let _ = try { std.sys.Fs.make_dir_all(cdir)?; true } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Fs.write(hfile, std.bytes.Bytes.into_vec(move out))?; true } catch { std.sys.IoError { .. } => false }
+    (hud_quads, hud_batches)
+}
+
+/// Renders an entire TSV batch of real-world slices in ONE long-lived GPU process, sharing
+/// GPU init, sky/LUT/cloud textures, UMG HUD, decoded zstd blobs, and GPU texture pool slots
+/// across all scenes (and reusing already-uploaded GPU geometry for same-location scenes).
+/// @derived FDeferredShadingSceneRenderer / FDerivedDataCacheInterface (ShooterGame.pdb)
+priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi } {
+    if args.len() < 2u64 {
+        write_line("usage: blood-ark-client slice-batch <jobs.tsv> [--cache-dir DIR] [--ark-dir DIR] [--map NAME]")
+        return 2u8
+    }
+    let jobs_path = args[1]
+    let cache_dir_arg = ""
+    let ark_dir_arg: Option<str> = .None
+    let map_name = "TheIsland"
+    let ai = 2u64
+    while ai < args.len() {
+        let a = args[ai]
+        if a == "--cache-dir" && ai + 1u64 < args.len() {
+            cache_dir_arg = args[ai + 1u64].clone(); ai += 2u64
+        } else if a == "--ark-dir" && ai + 1u64 < args.len() {
+            ark_dir_arg = .Some(args[ai + 1u64].clone()); ai += 2u64
+        } else if a == "--map" && ai + 1u64 < args.len() {
+            map_name = args[ai + 1u64].clone(); ai += 2u64
+        } else {
+            ai += 1u64
+        }
+    }
+
+    let raw_txt_opt: Option<str> = try { .Some(std.sys.Fs.read_text(jobs_path)?) } catch { _ => .None }
+    let .Some(raw_txt) = raw_txt_opt else {
+        write_line("error: could not read batch file $jobs_path")
+        return 2u8
+    }
+    let cdir = default_slice_cache_dir(cache_dir_arg)
+    let jobs = Vec.new<SliceBatchJob>()
+    let lines = raw_txt.split("\n")
+    for li in 0u64..lines.len() {
+        let line = lines[li].trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let cols = line.split("\t")
+        if cols.len() < 16u64 { continue }
+        let ux = parse_f32_or(cols[3], 0.0f32)
+        let uy = parse_f32_or(cols[4], 0.0f32)
+        let uz = parse_f32_or(cols[5], 0.0f32)
+        let ez = parse_f32_or(cols[6], 0.0f32)
+        let yaw = parse_f32_or(cols[7], 0.0f32)
+        let pitch = parse_f32_or(cols[8], 0.0f32)
+        let fov = parse_f32_or(cols[9], 112.5f32)
+        let tod = parse_f32_or(cols[10], 12.0f32)
+        let w = parse_u64_or(cols[11], 1920u64).to_u32()
+        let h = parse_u64_or(cols[12], 1080u64).to_u32()
+        let mt = parse_u64_or(cols[13], 512u64)
+        let sr = parse_f32_or(cols[14], 28000.0f32)
+        let shud_s = cols[15].trim()
+        let sinv = shud_s == "2" || shud_s == "inv"
+        let shud = shud_s == "1" || sinv
+        let hr = if sr > 160000.0f32 { sr } else { 160000.0f32 }
+        let cf = slice_cache_file_path(cdir, map_name, ux, uy, hr, mt)
+        jobs.push(SliceBatchJob {
+            stem: cols[0].clone(),
+            out_path: cols[1].clone(),
+            trace_path: cols[2].clone(),
+            ue_x: ux, ue_y: uy, ue_z: uz, eye_z: ez,
+            yaw_deg: yaw, pitch_deg: pitch, fov_deg: fov, tod,
+            width: w, height: h, max_tex: mt, slice_radius_uu: sr,
+            show_hud: shud, show_inv: sinv, cfile: move cf,
+        })
+    }
+    if jobs.is_empty() {
+        write_line("error: no valid jobs in $jobs_path")
+        return 2u8
+    }
+
+    let .Some(dirs) = find_ark_game_dirs(ark_dir_arg) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install")
+        return 2u8
+    }
+    let .Some(dm) = resolve_ark_map(dirs, map_name) else {
+        write_line("error: map '$map_name' not found")
+        return 2u8
+    }
+
+    let width = jobs[0].width
+    let height = jobs[0].height
+    let max_tex0 = jobs[0].max_tex
+    let any_hud = for ji in 0u64..jobs.len() { if jobs[ji].show_hud { break true } } else { false }
+    let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
+        write_line("error: GpuBookkeeper init failed for ${width}x${height}")
+        return 2u8
+    }
+    let init_rc = init_gpu_renderer(width, height, if any_hud { 0u32 } else { 1u32 })
+    if init_rc != 0i32 {
+        write_line("error: ark_wgpu_init_opts failed with code $init_rc")
+        return 3u8
+    }
+    defer {
+        let _ = ArkWgpuHost.shutdown()
+    }
+    let has_bc = ArkWgpuHost.has_bc() != 0i32
+    let _ = ArkWgpuHost.clear_all_meshes()
+
+    // Pre-collect all unique times-of-day and open `theisland.umap` ONCE for both base sky & day-cycle tracks!
+    let tod_keys = Vec.new<f32>()
+    for ji in 0u64..jobs.len() {
+        let jt = jobs[ji].tod
+        let seen = for ti in 0u64..tod_keys.len() {
+            if std.f32.abs(tod_keys[ti] - jt) < 0.001f32 { break true }
+        } else { false }
+        if !seen { tod_keys.push(jt) }
+    }
+    let (map_sky_base, dc_batch) = load_map_sky_and_day_cycles(dirs.seekfree_root, tod_keys.view_of())
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky_base, dirs.content_root, max_tex0)
+
+    // Pre-build (or load zstd-cached) offline UMG HUD batches ONCE if any scene requests --show-hud
+    let (hud_quads, hud_batches) = if any_hud {
+        load_or_build_offline_hud_cached(dirs, cdir, width, height)
+    } else {
+        (0u64, 0u64)
+    }
+
+    // Group jobs by cache file so identical-location scenes (e.g. home-inventory & home-night)
+    // run consecutively and reuse the exact same uploaded GPU slice with zero reload!
+    let order = Vec.new<u64>()
+    for ji in 0u64..jobs.len() { order.push(ji) }
+    for i in 1u64..order.len() {
+        let key = order[i]
+        let kc = jobs[key].cfile
+        let j = i
+        while j > 0u64 && jobs[order[j - 1u64]].cfile > kc {
+            order[j] = order[j - 1u64]
+            j -= 1u64
+        }
+        order[j] = key
+    }
+
+    let blobs = SliceBlobCache.new(cdir, true)
+    let tod_skies = Vec.with_capacity<MapSkySettings>(tod_keys.len())
+    for ti in 0u64..tod_keys.len() {
+        let ms = map_sky_base.clone()
+        if ti < dc_batch.len() { apply_day_cycle_sample_into(mut ms, dc_batch[ti]) }
+        load_ark_sky_curves_into(mut ms, dirs.content_root, tod_keys[ti])
+        tod_skies.push(move ms)
+    }
+    let loaded_cfile = ""
+    let cur_slice_opt: Option<LoadedWorldSlice> = .None
+    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    let aligned_bpr = bk.readback_layout.aligned_bpr()
+    let bgra_len = aligned_bpr * height.to_u64()
+    let bgra_buf = Vec.filled(bgra_len, 0u8)
+
+    for oi in 0u64..order.len() {
+        let job = jobs[order[oi]]
+        let prop_r = if job.slice_radius_uu > 52000.0f32 { job.slice_radius_uu } else { 52000.0f32 }
+        let horizon_r = if job.slice_radius_uu > 160000.0f32 { job.slice_radius_uu } else { 160000.0f32 }
+
+        if job.cfile != loaded_cfile || cur_slice_opt.is_none() {
+            let _ = ArkWgpuHost.clear_all_meshes()
+            let umap_rels = Vec.new<str>()
+            let far_umap_rels = Vec.new<str>()
+            if str_eq_nocase(dm.name, "TheIsland") {
+                let near_subs = select_theisland_sublevels_for_area(job.ue_x, job.ue_y, prop_r, false)
+                for si in 0..near_subs.len() { umap_rels.push(near_subs[si].clone()) }
+                let coastal_subs = select_theisland_coastal_sublevels(job.ue_x, job.ue_y, prop_r)
+                for ci in 0..coastal_subs.len() { umap_rels.push(coastal_subs[ci].clone()) }
+                let far_subs = select_theisland_far_horizon_sublevels(job.ue_x, job.ue_y, horizon_r + 30000.0f32)
+                for fi in 0..far_subs.len() { far_umap_rels.push(far_subs[fi].clone()) }
+            } else {
+                let lim = if dm.sublevel_umap_rels.len() > 4u64 { 4u64 } else { dm.sublevel_umap_rels.len() }
+                for li in 0..lim { umap_rels.push(dm.sublevel_umap_rels[li].clone()) }
+            }
+            let cfp = compute_slice_source_fingerprint(
+                dm.landscape_umap_path, dirs.seekfree_root, umap_rels.view_of(), far_umap_rels.view_of(),
+                horizon_r, job.max_tex,
+            )
+            let s_opt = try_load_slice_cache_to_gpu_with_blobs(job.cfile, cfp, has_bc, mut gpu_passes.land, mut blobs)
+            let loaded_s = match move s_opt {
+                .Some(s) => move s
+                .None => {
+                    decode_upload_and_cache_world_slice_with_blobs(
+                        dirs, dm.landscape_umap_path, umap_rels.view_of(), far_umap_rels.view_of(),
+                        job.ue_x, job.ue_y, horizon_r, prop_r, job.ue_z + job.eye_z,
+                        job.max_tex, job.cfile, cfp, true, mut gpu_passes.land, mut blobs,
+                    ) catch {
+                        Ue4Error { detail } => {
+                            write_line("===SCENE_BEGIN ${job.stem}===")
+                            write_line("error: failed decoding real world slice: $detail")
+                            write_line("===SCENE_END ${job.stem}===")
+                            continue
+                        }
+                    }
+                }
+            }
+            loaded_cfile = job.cfile.clone()
+            cur_slice_opt = .Some(move loaded_s)
+        }
+
+        let .Some(slice) = cur_slice_opt else { continue }
+
+        // Resolve per-TOD sky settings (cached by TOD so identical TODs never re-read theisland.umap!)
+        let sky_idx = -1i64
+        for ti in 0u64..tod_keys.len() {
+            if std.f32.abs(tod_keys[ti] - job.tod) < 0.001f32 {
+                sky_idx = ti.to_i64()
+                break
+            }
+        }
+        if sky_idx < 0i64 {
+            let ms = map_sky_base.clone()
+            apply_day_cycle_into(mut ms, dirs.seekfree_root, job.tod)
+            load_ark_sky_curves_into(mut ms, dirs.content_root, job.tod)
+            sky_idx = tod_keys.len().to_i64()
+            tod_keys.push(job.tod)
+            tod_skies.push(move ms)
+        }
+        let map_sky = tod_skies[sky_idx.to_u64()]
+        update_ark_post_process_for_scene(mut gpu_passes, map_sky)
+
+        let inv_quads = 0u64
+        let inv_widgets = 0u64
+        if job.show_inv {
+            let umg_inv = UmgInventoryUi.load(dirs)
+            let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+            umg_hud.hud_state.show_status_bars = false
+            umg_hud.hud_state.show_hotbar = true
+            let inv_st = build_inventory_ui_state(
+                "BloodSurvivor", dm.name, false,
+                ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(),
+                umg_inv.recipes.view_of(), 0u32, 0u64, .None, "", job.tod,
+            )
+            let istats = umg_inv.sync_gpu_ui(umg_hud, true, inv_st, true, job.width, job.height)
+            inv_quads = istats.quad_count
+            inv_widgets = istats.widget_count
+        } else {
+            let _ = ArkWgpuHost.umg_set_enabled(if job.show_hud && hud_batches > 0u64 { 1u32 } else { 0u32 })
+        }
+        let cam = Camera.from_ue_pose(
+            job.ue_x, job.ue_y, job.ue_z, job.eye_z,
+            job.yaw_deg, job.pitch_deg, job.fov_deg,
+            slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z,
+            slice.world_scale, job.width, job.height, 2750.0f32,
+        )
+        let sky = SkyParams.from_map_settings(map_sky, job.tod, 0.42f32)
+        let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
+        pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+
+        let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { continue }
+        gpu_passes_rebuild_bgs(mut gpu_passes)
+        gpu_passes_update_frame(mut gpu_passes, uni_buf.view_of())
+        let ren_rc = ArkWgpuHost.render_frame(uni_buf.view_of(), mut bgra_buf.items.slice_mut(0u64, bgra_len), aligned_bpr.to_u32())
+        if ren_rc == 0i32 { gpu_trace_dump_to_path(job.trace_path) }
+        let _ = bk.complete_frame(fence0)
+        if ren_rc != 0i32 {
+            write_line("===SCENE_BEGIN ${job.stem}===")
+            write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
+            write_line("===SCENE_END ${job.stem}===")
+            continue
+        }
+        let fstats = query_frame_stats()
+        if (try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), job.width, job.height)) is .Ok(img) {
+            if (try image.png_encode(img)) is .Ok(png_bytes) {
+                let _ = try { std.sys.Fs.write(job.out_path, png_bytes)?; true } catch { std.sys.IoError { .. } => false }
+            }
+        }
+
+        write_line("===SCENE_BEGIN ${job.stem}===")
+        write_line(
+            "world_slice: map='${dm.name}' cache_hit=${slice.cache_hit} ue_pos=(${job.ue_x},${job.ue_y},${job.ue_z}) eye_z=${job.eye_z} ue_rot=(${job.yaw_deg},${job.pitch_deg}) fov=${job.fov_deg} tod=${job.tod} tiles=${slice.tile_count} prop_batches=${slice.prop_batches} prop_instances=${slice.prop_instances} drop='none'",
+        )
+        write_line(
+            "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
+        )
+        if inv_quads > 0u64 {
+            write_line("umg_inventory_overlay: quads=$inv_quads widgets=$inv_widgets")
+            // Restore cached HUD batches for any subsequent HUD-only scenes in this batch
+            if hud_batches > 0u64 { let _ = load_or_build_offline_hud_cached(dirs, cdir, width, height) }
+        } else if job.show_hud && hud_quads > 0u64 {
+            write_line("umg_hud_overlay: hud_quads=$hud_quads batches=$hud_batches")
+        }
+        write_line("===SCENE_END ${job.stem}===")
+    }
+    0u8
 }

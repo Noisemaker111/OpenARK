@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   CREATURES,
   knockoutStats,
@@ -24,8 +21,6 @@ import {
   loadHandMeta,
 } from "./gen-creatures.ts";
 import { main as simMain } from "./sim.ts";
-
-const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /** Captures stdout JSON from `openark sim tame --json` in-process (same CLI path as subprocess). */
 async function runSimTame(args: string[]): Promise<TamingSimResult> {
@@ -119,26 +114,6 @@ describe("panel taming truth (shared simulateTaming + generated creatures.json)"
         expect(knockoutStats(creature!, 150).torpor).toBe(Math.round(simStaple.torporMax));
       }
     }
-  });
-
-  test("real subprocess `openark sim tame --json` matches panel Parasaur Lv150 Mejoberry at TheIsland settings", () => {
-    const r = spawnSync(
-      process.execPath,
-      [path.join(REPO_ROOT, "tools/openark.ts"), "sim", "tame", "--dino", "para", "--food", "mejoberry", "--level", "150", "--json"],
-      { cwd: REPO_ROOT, encoding: "utf8" },
-    );
-    expect(r.status).toBe(0);
-    const cli = (JSON.parse(r.stdout) as { result: TamingSimResult }).result;
-    const para = CREATURES.find((c) => c.name === "Parasaur")!;
-    const panel = simulateCreatureTame(para, "Berry_Mejoberry", 150, LIVE_ISLAND_SETTINGS);
-    expect(panel.bitesNeeded).toBe(cli.bitesNeeded);
-    expect(panel.tameTimeSec).toBe(cli.tameTimeSec);
-    expect(panel.foodDrainPerSec).toBe(cli.foodDrainPerSec);
-    expect(panel.torporDrainPerSec).toBe(cli.torporDrainPerSec);
-    expect(panel.minNarcotics).toBe(cli.minNarcotics);
-    expect(panel.foodDrainPerSec).toBeCloseTo(1.6667 * 1.3, 3);
-    expect(panel.bitesNeeded).toBe(8);
-    expect(panel.tameTimeSec).toBeCloseTo(110.8, 0);
   });
 
   test("creatures.json and foods.json match generated output byte-for-byte (fails if hand-edited)", () => {

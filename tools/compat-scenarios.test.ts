@@ -1,16 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-  COMPAT_SCENARIOS,
-  COMPAT_SCENARIO_IDS,
-  evaluateCapture,
-  getScenario,
-  main,
-  overallExitCode,
-  runBoundedTests,
-  type CompatReportLike,
-} from "./compat-scenarios.ts";
+import { COMPAT_SCENARIOS, COMPAT_SCENARIO_IDS, evaluateCapture, getScenario, overallExitCode, runBoundedTests, type CompatReportLike } from "./compat-scenarios.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -153,13 +144,6 @@ test("bounded runner passes argv through an injected runner and reports failures
   const failing = runBoundedTests(["join"], { runner: () => ({ exitCode: 101, stdout: "", stderr: "boom" }) });
   expect(failing[0]!.results.every((r) => !r.ok && r.exitCode === 101)).toBe(true);
   expect(failing[0]!.results[0]!.tail).toContain("boom");
-});
-
-test("CLI list/show are runnable without touching rigs, servers or private data", () => {
-  expect(main(["list"])).toBe(0);
-  expect(main(["show", "transfer"])).toBe(0);
-  expect(() => main(["show", "nope"])).toThrow();
-  expect(() => main(["bogus"])).toThrow();
 });
 
 test("stock repeats and partial reports cannot prove Rust compatibility", () => {

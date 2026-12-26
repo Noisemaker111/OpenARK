@@ -352,6 +352,7 @@ test "crash-safe atomic .ark v9 world save & reload preserves untouched blobs an
     }
 }
 
+@tag("game-files")
 test "live UDP Slice 5 survival E2E: harvest -> craft -> slot -> equip -> KO -> tame -> follow -> level-up -> atomic .ark save & restart" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let rep = run_survival_loop_e2e("", 64u64, 60u64) catch {

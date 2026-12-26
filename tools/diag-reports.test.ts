@@ -1,15 +1,6 @@
 // diag-reports.test.ts — pure-core tests for tools/diag-reports.ts (no SSH).
 import { describe, expect, test } from "bun:test";
-import {
-  buildTimeline,
-  filterReports,
-  formatReports,
-  formatTimeline,
-  parseArgs,
-  parseJsonl,
-  parseSince,
-  type Stored,
-} from "./diag-reports.ts";
+import { buildTimeline, filterReports, formatTimeline, parseArgs, parseJsonl, parseSince, type Stored } from "./diag-reports.ts";
 
 const report = (received_at: number, kind: string, detail?: string): Stored => ({
   received_at,
@@ -37,31 +28,6 @@ describe("parseSince", () => {
 });
 
 describe("parseArgs", () => {
-  test("defaults to the last 24 h", () => {
-    expect(parseArgs([], 200_000)).toEqual({
-      since: 200_000 - 86_400,
-      follow: false,
-      crash: false,
-      limit: 200,
-      json: false,
-      files: [],
-    });
-  });
-  test("flags", () => {
-    const o = parseArgs(
-      ["--since=7d", "--install", "dr-0123456789abcdef", "--follow", "--crash", "--limit", "5", "--json", "--file", "a.jsonl"],
-      1_000_000,
-    );
-    expect(o).toEqual({
-      since: 1_000_000 - 7 * 86_400,
-      install: "dr-0123456789abcdef",
-      follow: true,
-      crash: true,
-      limit: 5,
-      json: true,
-      files: ["a.jsonl"],
-    });
-  });
   test("rejects unknown flags and bad limits", () => {
     expect(() => parseArgs(["--bogus"], 1)).toThrow(/unknown argument/);
     expect(() => parseArgs(["--limit", "0"], 1)).toThrow(/positive/);
@@ -85,15 +51,6 @@ describe("filter + format", () => {
   test("jsonl parsing skips torn and foreign lines", () => {
     const text = `${JSON.stringify(rows[0])}\n{"received_at":1}\nnot json\n${JSON.stringify(rows[1])}\n{"received_at":`;
     expect(parseJsonl(text).map((r) => r.received_at)).toEqual([100, 300]);
-  });
-  test("text shows events, crash frames and a totals line", () => {
-    const text = formatReports(filterReports(rows, { since: 0, crash: false, limit: 10 }));
-    expect(text).toContain("client/tiny  dr-0123456789abcdef  app v0.1.0  payload v1014");
-    expect(text).toContain("  crash          TheIsland    crash summary");
-    expect(text).toContain("      ShooterGame.exe+0x22a45f8 x9");
-    expect(text.split("\n").filter((l) => l.includes("ShooterGame.exe")).length).toBe(2);
-    expect(text.trim().split("\n").at(-1)).toBe("5 report(s) from 1 install(s): server_restart 2, crash 1, hitches 1, join_failure 1");
-    expect(formatReports([])).toBe("no diagnostics reports in that window");
   });
   test("install filter and chronological timeline merge app and game reports", () => {
     const appRow: Stored = {

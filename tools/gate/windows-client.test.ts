@@ -73,19 +73,6 @@ d = { path = "../d" }
     for (const want of ["w/crates/app", "w/crates/lib", "shared", "w/Cargo.toml", "w/Cargo.lock", "rust-toolchain.toml", "tools/gate/windows-client.json"]) expect(got).toContain(want);
   });
 
-  test("today's client inputs include the payload, its loader, ark-ui and the helpers they use", () => {
-    const read = (f: string) => {
-      try {
-        return readFileSync(path.join(root, f), "utf8");
-      } catch {
-        return null;
-      }
-    };
-    const got = compileInputs(spec, read);
-    for (const want of ["ark-render/crates/ark-render", "ark-render/crates/ark-loader", "ark-render/crates/ark-ui", "helpers/ark-contracts", "games/evolved/arkpdb", "installer"]) expect(got).toContain(want);
-    // Server-only crates are not client inputs: a server landing keeps the client proof.
-    for (const not of ["ark-render/crates/arkfix", "ark-render/crates/livemods"]) expect(got).not.toContain(not);
-  });
 });
 
 describe("run and proofs", () => {

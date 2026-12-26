@@ -179,6 +179,7 @@ priv fn chosen_character(id: u64) -> RepPropValue {
     .Struct { fields: move f }
 }
 
+@tag("game-files")
 test "over UDP a character goes up from one server, comes down on another, and a new one replaces it" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

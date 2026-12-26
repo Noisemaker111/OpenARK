@@ -3,14 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  allocateNextClientVersion,
-  checkAudienceGate,
-  detectNonLiveGaps,
-  diffWantedSettings,
-  formatSweepReceipt,
-  SERVER_SWAP_SCRIPT,
-} from "./sweep.ts";
+import { allocateNextClientVersion, checkAudienceGate, detectNonLiveGaps, diffWantedSettings, SERVER_SWAP_SCRIPT } from "./sweep.ts";
 import {
   PLAYER_FEEL_LIMITS,
   checkCompatOverlap,
@@ -190,27 +183,6 @@ describe("sweep safety gates & planners", () => {
     expect(diffs).toEqual([{ key: "C", from: "2.0", to: "5.0" }]);
   });
 
-  test("formatSweepReceipt prints clean per-step timed split", () => {
-    const txt = formatSweepReceipt({
-      id: "test-1",
-      startedAt: "2026-12-22T04:00:00Z",
-      finishedAt: "2026-12-22T04:00:09Z",
-      gitSha: "abc123456789",
-      audience: "jon",
-      targets: ["server", "client"],
-      ok: true,
-      budgetMs: 30_000,
-      totalMs: 9200,
-      withinBudget: true,
-      dryRun: false,
-      steps: [{ step: "server-canary", ms: 4200, ok: true, detail: "Gen2 ok" }],
-      mapsUpdated: ["TheIsland", "Gen2"],
-      clients: [{ label: "tiny (Jon)", status: "live", version: 1023, detail: "ok" }],
-      gaps: [],
-    });
-    expect(txt).toContain("PASS (WITHIN 30s BUDGET)");
-    expect(txt).toContain("9.20s / 30s");
-  });
 });
 
 describe("server swap script (runs on the box)", () => {

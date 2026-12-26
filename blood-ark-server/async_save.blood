@@ -138,6 +138,7 @@ priv fn clone_actor_inventory(inv: ActorInventory) -> ActorInventory {
         next_item_seq: inv.next_item_seq,
         craft_queue: inv.craft_queue.clone(),
         folders: inv.folders.clone(),
+        last_prevent_spoil_mult: inv.last_prevent_spoil_mult,
     }
 }
 
@@ -307,6 +308,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             base_level: src.base_level[i],
             extra_level: src.extra_level[i],
             xp: src.xp[i],
+            replicated_xp: src.replicated_xp[i],
+            xp_rep_timer: src.xp_rep_timer[i],
             torpor: src.torpor[i],
             max_torpor: src.max_torpor[i],
             torpor_drain_rate: src.torpor_drain_rate[i],

@@ -14,6 +14,8 @@ pub struct ActorInventory {
     /// Timed crafts waiting in this inventory; the head entry is the one being made.
     pub craft_queue: Vec<CraftJob>
     pub folders: Vec<CustomFolder>
+    /// `UPrimalInventoryComponent::bLastPreventUseItemSpoilingTimeMultipliers` (native default `false`).
+    pub last_prevent_spoil_mult: bool
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent
@@ -28,6 +30,7 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
         next_item_seq: 1u32,
         craft_queue: Vec.new<CraftJob>(),
         folders: Vec.new<CustomFolder>(),
+        last_prevent_spoil_mult: false,
     }
 }
 

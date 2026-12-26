@@ -54,6 +54,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         }
         if !compat && water_role(st.kind) == .Some(ROLE_CROP) { srv.set_crop_values(layout, mut svals, si) }
         if !compat && is_manned_turret(st.kind) { srv.add_seat_values(mut layout, mut svals, st.structure_id) }
+        if srv.peers[pi].view.structure_sleep.asleep[k] && !srv.wake_structure(pi, k, layout, svals, sim_flags) { continue }
         let archetype = srv.struct_guids.archetype_for(st.kind)
         let sspawn = ActorSpawnHeader.dynamic(
             st.actor_guid,
@@ -96,6 +97,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             )?
         } catch { NetError { .. } => .None }) is .Some((b, ex)) {
             let was_open = b.open
+            srv.peers[pi].view.structure_sleep.told[k] = srv.tick_count
             if srv.queue_peer_bunch(pi, move b, ex) && was_open {
                 srv.peers[pi].actor_spawns_sent += 1u64
                 srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${srv.peers[pi].structure_channels[k].ch_index} compat=$compat")
@@ -154,6 +156,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let _ = srv.layout_char.set_by_name(mut cvals, "PlayerState", .Object { v: srv.peers[pi].ps_guid })
             let _ = srv.layout_char.set_by_name(mut cvals, "bIsConnected", .Bool { v: true })
             let _ = srv.layout_char.set_by_name(mut cvals, "LinkedPlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
+            let _ = srv.layout_char.set_by_name(mut cvals, "UniqueNetIdTypeHash", .UInt32 { v: (srv.peers[pi].handshake.steam_id & 0xFFFF_FFFFu64).to_u32() })
             let _ = srv.layout_char.set_by_name(mut cvals, "ReplicatedMaxTorpor", .Float { v: 200.0f32 })
             if srv.peers[pi].weapon_guid.is_valid() {
                 let _ = srv.layout_char.set_by_name(mut cvals, "CurrentWeapon", .Object { v: srv.peers[pi].weapon_guid })
@@ -164,6 +167,10 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 let (hypo, hyper) = srv.insulation(ai)
                 if hypo != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HypoCharacterInsulationValue", .Float { v: hypo }) }
                 if hyper != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HyperCharacterInsulationValue", .Float { v: hyper }) }
+                // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[1] HighThresholdStatusStateType[0]=Crafting
+                if ai < srv.inventories.len() && !srv.inventories[ai].craft_queue.is_empty() {
+                    let _ = srv.layout_player_status.set_by_name(mut sv, "CurrentStatusStates[1]", .Int8 { v: 1i8 })
+                }
                 sv
             } else {
                 build_initial_player_status_values(srv.layout_player_status, srv.actors.max_health[ai], srv.actors.health[ai], 200.0f32, 1i32)
@@ -241,6 +248,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         // 3. Other survivors.
         srv.replicate_other_players(pi)
         srv.replicate_sleepers(pi)
+        srv.delete_level_scripts(pi)
         srv.replicate_mod_actors(pi)
         srv.replicate_observed_actors(pi)
         srv.replicate_remains(pi)

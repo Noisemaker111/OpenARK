@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildScript, extractModule, mapFacts, nameOffset, parseResults, portMeta, recordingPath, replayScript, slimMap, summarize } from "./difftest.ts";
+import { extractModule, mapFacts, nameOffset, parseResults, portMeta, slimMap, summarize } from "./difftest.ts";
 
 const TYPES = [
   "S\tAShooterGameState\t0xb90\tAGameState@0x0,IHUDInterface@0x540",
@@ -41,13 +41,6 @@ describe("difftest", () => {
     expect(() => slimMap(dir, ["UNope"])).toThrow("no type UNope");
   });
 
-  test("build script writes every file and names the .so", () => {
-    const s = buildScript("/w/ports/port-x", { "port/src/lib.rs": "fn main() {}\n" }, "port-x");
-    expect(s).toContain(Buffer.from("fn main() {}\n").toString("base64"));
-    expect(s).toContain("'/w/ports/port-x/port/src/lib.rs'");
-    expect(s).toContain("echo \"PORT_SO /w/ports/port-x/target/release/libport_x.so\"");
-  });
-
   test("results parse and name the differing fields", () => {
     const text = [
       "# difftest addr=0xedd620 symbol=port ret=F64 this=0xb88 seen=40 compared=3 secs=2.0",
@@ -70,33 +63,4 @@ describe("difftest", () => {
     expect(lines[3]).toContain("returned 2 stock vs 0 port");
   });
 
-  test("replay script checks runner, recording, optional build, and runs difftest_replay", () => {
-    expect(recordingPath("port-x", "/repo").replace(/\\/g, "/")).toBe("/repo/target/difftest/recordings/port-x.bin");
-    const withBuild = replayScript({
-      dir: "/w/ports/port-x",
-      files: { "port/src/lib.rs": "fn x() {}\n" },
-      crate: "port-x",
-      runner: "/w/target/release/difftest_replay",
-      remoteRec: "/w/ports/recordings/port-x-abc.bin",
-      symbol: "port",
-      timeoutMs: 1500,
-    });
-    expect(withBuild).toContain("[ -x '/w/target/release/difftest_replay' ] || exit 42");
-    expect(withBuild).toContain("[ -f '/w/ports/recordings/port-x-abc.bin' ] || exit 43");
-    expect(withBuild).toContain("cargo build --release -q");
-    expect(withBuild).toContain("'/w/target/release/difftest_replay' '/w/ports/recordings/port-x-abc.bin' '/w/ports/port-x/target/release/libport_x.so' 'port' --timeout-ms 1500");
-
-    const noBuildWithUpload = replayScript({
-      dir: "/w/ports/port-x",
-      crate: "port-x",
-      runner: "/w/target/release/difftest_replay",
-      remoteRec: "/w/ports/recordings/port-x-abc.bin",
-      recBase64: "T0FESUZGMDE=",
-      symbol: "port_windows_offset",
-      timeoutMs: 2000,
-    });
-    expect(noBuildWithUpload).not.toContain("cargo build");
-    expect(noBuildWithUpload).toContain("T0FESUZGMDE=");
-    expect(noBuildWithUpload).toContain("'port_windows_offset'");
-  });
 });

@@ -221,7 +221,7 @@ pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
 
 /// The survivor's own inventory by its component id, else whatever inventory it names.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-priv fn ArkServer.named_inventory(srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid) -> Option<InventoryRef> {
+fn ArkServer.named_inventory(srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid) -> Option<InventoryRef> {
     if comp == srv.peers[pi].inv_comp_guid { return .Some(.Actor { i: ai }) }
     srv.inventory_ref(comp)
 }
@@ -398,7 +398,7 @@ priv fn ArkServer.repairing_class(srv: ArkServer, ai: u64, at: InventoryRef) -> 
     }
 }
 
-/// Queues a repair of `item`; it takes the cooked share of the full repair time and is paid when done.
+/// Queues a repair of `item`; it takes the cooked share of the full repair time and is paid as it starts.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRepairItem_Implementation (0x00e56d40), UPrimalInventoryComponent::ServerRepairItem (0x0077a720)
 priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, item: ItemNetId) needs { std.sys.Fs } {
     let .Some(at) = srv.named_inventory(pi, ai, comp) else { return }
@@ -431,7 +431,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
     if !inv.has_all(cost) { return }
     let seconds = std.f64.max((facts.full_seconds * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: facts.resource_multiplier, blueprint: .None }
+    let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: facts.resource_multiplier, blueprint: .None, paid: false }
     match at {
         .Actor { i } => srv.inventories[i].craft_queue.push(job)
         .Structure { i } => {
@@ -442,6 +442,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
         }
         _ => {}
     }
+    srv.begin_crafts(at)
 }
 
 /// Sets, or enters, a structure's PIN. Only its tribe may set one; a right code lets an outsider use

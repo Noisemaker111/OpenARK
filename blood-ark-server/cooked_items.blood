@@ -291,7 +291,7 @@ fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blo
             let ci = pkg.exports[i].class_index
             if ci >= 0i32 || pkg.exports[i].outer <= 0i32 { continue }
             let path = import_package_path(pkg, ci)
-            let direct = path == "/Script/ShooterGame" && import_object_name(pkg, ci) == "PrimalInventoryComponent"
+            let direct = path == "/Script/ShooterGame" && is_native_inventory(import_object_name(pkg, ci))
             if !direct && !is_cooked_inventory_class(roots, path) { continue }
             let props = cooked_export_props(pkg, raw.view_of(), i)
             return .Some((move pkg, move props, move path))
@@ -301,6 +301,10 @@ fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blo
     }
     .None
 }
+
+/// The two native inventory classes a Blueprint can extend.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent, UPrimalInventoryComponent_Static
+priv fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UObjectBaseUtility::IsA on UPrimalInventoryComponent
 priv fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
@@ -313,7 +317,7 @@ priv fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool
             let ex = pkg.exports[i]
             if ex.super_index >= 0i32 || !pkg.name(ex.object_name).ends_with("_C") { continue }
             if import_package_path(pkg, ex.super_index) == "/Script/ShooterGame" {
-                return import_object_name(pkg, ex.super_index) == "PrimalInventoryComponent"
+                return is_native_inventory(import_object_name(pkg, ex.super_index))
             }
         }
         cur = parent_blueprint_package(pkg)
@@ -474,12 +478,20 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0), APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers (0x009be8a0)
 pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilProfile needs { std.sys.Fs } {
     let out = SpoilProfile.none()
-    out.only_when_active = read_cooked_class_bool(roots, package_of_class_path(class_path), "bOnlyUseSpoilingMultipliersIfActivated") ?? false
-    let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
-    if override_props is .Some(props) {
-        if read_spoil_multipliers(pkg, props, mut out) { return out }
+    let pkg_path = package_of_class_path(class_path)
+    out.only_when_active = read_cooked_class_bool(roots, pkg_path.clone(), "bOnlyUseSpoilingMultipliersIfActivated") ?? false
+    // Tamed dinos name their inventory component class on `TamedInventoryComponentTemplate`
+    // (inheriting e.g. `DinoTamedInventoryComponent_BP_Base`'s 4x eatable spoil multiplier).
+    let tamed_inv = read_cooked_class_reference(roots, pkg_path, "TamedInventoryComponentTemplate")
+    let cur = if !tamed_inv.is_empty() {
+        package_of_class_path(tamed_inv)
+    } else {
+        let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
+        if override_props is .Some(props) {
+            if read_spoil_multipliers(pkg, props, mut out) { return out }
+        }
+        path
     }
-    let cur = path
     for _ in 0..12 {
         if cur.is_empty() { break }
         let .Some(raw) = read_cooked_package(roots, cur) else { break }

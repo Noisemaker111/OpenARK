@@ -159,25 +159,28 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
     let elev = env_clamp(sy, 0.0f32, 1.0f32)
     let is_day_sky = sy > 0.02f32 && sun_max > 1.0f32
+    let dusk_t = env_clamp((0.8682f32 - elev) / 0.48f32, 0.0f32, 1.0f32)
     let sky_scale = if is_day_sky {
-        (0.86f32 + 0.15f32 * elev) * env_clamp(sun_max / 30.0f32, 0.05f32, 1.0f32)
+        (0.993f32 - 0.043f32 * dusk_t) * std.f32.sqrt(env_clamp(sun_max / 30.0f32, 0.0025f32, 1.0f32))
     } else {
         0.003f32 * env_clamp(sun_max / 0.15f32, 0.2f32, 2.0f32)
     }
     // UE4 FSkyLightSceneProxy SH hemisphere integral from cooked C_Sky_Horizon_Color + C_Sky_Zenith_Color
-    // plus lower-hemisphere sunlit ground bounce (balances cool upper sky with warm terrain bounce).
-    let bounce_gain = 0.60f32 + 0.12f32 * elev
+    // plus lower-hemisphere sunlit ground bounce (horizon band widens as solar elevation drops).
+    let hw = 0.55f32 + 0.11f32 * dusk_t
+    let zw = 1.0f32 - hw
+    let bounce_gain = 0.697f32 - 0.117f32 * dusk_t
     for c in 0u64..3u64 {
         let hc = env_f32(uniforms, 40u64 + c)
         let zc = env_f32(uniforms, 44u64 + c)
-        let sky_hemi = (hc * 0.55f32 + zc * 0.45f32) * sky_scale
+        let sky_hemi = (hc * hw + zc * zw) * sky_scale
         let bounce_raw = (1.22f32 * sky_scale - sky_hemi) * bounce_gain
         let ground_bounce = if bounce_raw > 0.0f32 { bounce_raw } else { 0.0f32 }
         let l0 = sky_hemi + ground_bounce
-        let l1_up = sky_hemi * 0.50f32 + 0.145f32 * sky_scale
+        let l1_up = sky_hemi * (0.50f32 - 0.12f32 * dusk_t) + (0.145f32 + 0.115f32 * dusk_t) * sky_scale
         let row = (115u64 + c) * 4u64
-        sky_cb1[row + 0u64] = (sky_hemi - 0.82f32 * sky_scale) * 0.22f32 * (if elev > 0.6f32 { 1.0f32 } else { 0.0f32 }) - 0.10f32 * (if elev <= 0.6f32 { sky_scale } else { 0.0f32 })
-        sky_cb1[row + 1u64] = -sx * 0.16f32 * sky_scale
+        sky_cb1[row + 0u64] = (sky_hemi - 0.82f32 * sky_scale) * 0.22f32 * (1.0f32 - dusk_t) - 0.105f32 * sky_scale * dusk_t
+        sky_cb1[row + 1u64] = -sx * (0.16f32 + 0.015f32 * dusk_t) * sky_scale * (if c == 2u64 { 1.0f32 - 0.55f32 * dusk_t } else { 1.0f32 })
         sky_cb1[row + 2u64] = l1_up
         sky_cb1[row + 3u64] = l0
     }
@@ -190,7 +193,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let atmo_fog_mult = if ps && st.pp_cfg[20u64] > 0.05f32 { st.pp_cfg[20u64] } else { 2.0f32 }
     let clear_ts = pp_atmo_vis < 0.5f32 && pp_ts_haze < 0.05f32
     let eff_dist = if clear_ts { 2.2f32 } else { env_clamp(atmo_dist_scale * 0.20f32, 1.0f32, 3.2f32) }
-    let eff_fmult = if clear_ts { 0.42f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.42f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.42f32 }
+    let eff_fmult = if clear_ts { 0.14f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.42f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.42f32 }
     let eff_skm0 = if clear_ts { atmo_start_cm * 0.000018f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }

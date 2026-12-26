@@ -25,6 +25,7 @@ test "taking down a foundation drops what stood on it and leaves the foundation 
     assert sw.collapse(idx).is_empty()
 }
 
+@tag("game-files")
 test "a structure is found by its own cooked sphere, so one just past the view box is still shown" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")

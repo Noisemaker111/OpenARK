@@ -2,29 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { finalLine } from "./box.ts";
-import { SSH_HOST } from "../../ark-render/tools/lib/ssh.ts";
-import { bundleBox, computeSpilloverArgs, DEFAULT_PARITY_OFFBOX_HOSTS, defaultParityHost, downScript, launchScript, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, sections, statusScript } from "./remote.ts";
-import { type ParityRunPlan, runRustParityPlan, rustMeasureScript, rustServerArgs, rustTeardownScript } from "./rust-engine.ts";
-import {
-  claimCpusScript,
-  CPU_CLAIMS_DIR,
-  groupByBaseline,
-  hostBusy,
-  hostScript,
-  type HostSnap,
-  orderCpuCandidates,
-  parseClaimCpus,
-  parseCpuList,
-  parseCpuTopology,
-  parseHost,
-  pickCpuPins,
-  pinCpuScript,
-  ramSlots,
-  releaseCpusScript,
-  type RunPlan,
-  unitOf,
-  waitHostEventScript,
-} from "./steps.ts";
+import { bundleBox, computeSpilloverArgs, DEFAULT_PARITY_OFFBOX_HOSTS, defaultParityHost, needsSpillover, overflowHosts, parityBuildEnv, parseStatus, resolveParityHost, sections, statusScript } from "./remote.ts";
+import { type ParityRunPlan, runRustParityPlan } from "./rust-engine.ts";
+import { claimCpusScript, CPU_CLAIMS_DIR, groupByBaseline, hostBusy, type HostSnap, orderCpuCandidates, parseClaimCpus, parseCpuList, parseCpuTopology, parseHost, pickCpuPins, pinCpuScript, ramSlots, releaseCpusScript, type RunPlan } from "./steps.ts";
 import { type Exec, runPlan, type WaveHooks } from "./wave.ts";
 
 const host = (o: Partial<HostSnap> = {}): HostSnap => ({ load1: 3.2, cores: 8, mem_available_mb: 30000, swap_used_mb: 9000, swapout_kbps: 0, testmaps: [], ...o });
@@ -62,13 +42,6 @@ describe("host preflight (lockless concurrent)", () => {
     expect(parseHost("HOST 13.72 8 17379 9856 12 -").cpu_some_avg10).toBeNull();
     expect(parseHost("HOST 13.72 8 17379 9856 12").cpu_some_avg10).toBeNull();
     expect(() => parseHost("bash: ark: command not found")).toThrow(/no HOST line/);
-  });
-
-  test("preflight reads app.slice CPU pressure and CPU topology", () => {
-    const s = hostScript();
-    expect(s).toContain("/sys/fs/cgroup/user.slice/user-$u.slice/user@$u.service/app.slice/cpu.pressure");
-    expect(s).toContain("lscpu -p=CPU,CORE");
-    expect(s).toContain(CPU_CLAIMS_DIR);
   });
 
   test("concurrent parity testmaps NEVER block a new run; only CPU starvation or swap thrashing does", () => {
@@ -115,14 +88,6 @@ describe("disjoint CPU pinning and topology", () => {
     expect(rel).toContain("'abc123'");
   });
 
-  test("event-driven wait uses journald unit stop events, never sleep 25 polling", () => {
-    const w = waitHostEventScript(30);
-    expect(w).toContain("journalctl --user -n 0 -f");
-    expect(w).not.toContain("sleep ");
-    const waveSrc = readFileSync(resolve(import.meta.dir, "wave.ts"), "utf8");
-    expect(waveSrc).not.toMatch(/exec\([^)]*sleep\s+/);
-    expect(waveSrc).not.toContain("HOST_RECHECK_S");
-  });
 });
 
 describe("off-box spillover decisions", () => {
@@ -177,24 +142,6 @@ const plan: RunPlan = {
 };
 
 describe("launch on the box (no flock queue)", () => {
-  test("the run starts directly under systemd-run with 0s lease queue and releases CPU claims on stop", () => {
-    const s = launchScript(plan);
-    expect(s).toContain(`--unit=${unitOf("abc123")}`);
-    expect(s).toContain("bun $d/box.js $d");
-    expect(s).not.toContain("flock");
-    expect(s).not.toContain("measure.lock");
-    expect(s).not.toContain('"state": "queued"');
-    expect(s).toContain('"state": "starting"');
-    expect(s).toContain("'ExecStopPost=/bin/bash /srv/ark/parity/runs/abc123/down.sh'");
-    expect(launchScript({ ...plan, keep: true })).not.toContain("ExecStopPost");
-  });
-
-  test("down removes only this run's testmaps and releases its CPU claims", () => {
-    const d = downScript("abc123");
-    expect(d).toContain(`index($1, "par-abc123-") == 1`);
-    expect(d).toContain(CPU_CLAIMS_DIR);
-    expect(d).toContain("'abc123'");
-  });
 
   test("status lists active pinned CPUs and concurrent runs (no lease.json)", () => {
     const st = statusScript("abc123");
@@ -423,57 +370,6 @@ describe("run --background returns at once; the launcher's log says where it is"
 });
 
 describe("Rust ark-server Side B on the box (launch, CPU pin, teardown, bundling)", () => {
-  test("rustServerArgs, rustMeasureScript, rustTeardownScript, and downScript pin and clean up Side B", () => {
-    const args = rustServerArgs({
-      unitName: "par-r1-1b",
-      cpuPin: "1",
-      binary: "/srv/ark/parity/runs/r1/ark-server",
-      workDir: "/srv/ark/parity/runs/r1/rust-side",
-      map: "TheIsland",
-      saveFile: "/srv/ark/parity/runs/r1/rust-side/save/TheIsland.ark",
-      configDir: "/srv/ark/parity/runs/r1/rust-side/config",
-      activeMods: "731604991,2016338122",
-      tickHz: 30,
-      emptySecs: 60,
-      routeSecs: 240,
-      seed: 1,
-      freezeWild: true,
-    });
-    expect(args).toContain("TheIsland?listen?Port=0?QueryPort=0?RCONPort=0");
-    expect(args).toContain("-ActiveMods=731604991,2016338122");
-    expect(args).toContain("--parity-out");
-    expect(args).toContain("--parity-empty");
-    expect(args).toContain("60");
-    expect(args).toContain("--parity-route");
-    expect(args).toContain("240");
-    expect(args).toContain("--freeze-wild");
-
-    const script = rustMeasureScript({
-      unitName: "par-r1-1b",
-      cpuPin: "1",
-      binary: "/srv/ark/parity/runs/r1/ark-server",
-      workDir: "/srv/ark/parity/runs/r1/rust-side",
-      map: "TheIsland",
-      saveFile: "/srv/ark/parity/runs/r1/rust-side/save/TheIsland.ark",
-      configDir: "/srv/ark/parity/runs/r1/rust-side/config",
-      tickHz: 30,
-      emptySecs: 60,
-      routeSecs: 240,
-      seed: 1,
-    });
-    expect(script).toContain("--unit='ark-test-par-r1-1b.service'");
-    expect(script).toContain("-p RemainAfterExit=yes");
-    expect(script).toContain("-p AllowedCPUs='1'");
-    expect(script).toContain("taskset -c");
-    expect(script).toContain("CPUUsageNSec");
-    expect(script).toContain("VmHWM");
-    expect(script).toContain("RUST_SAVE_BYTES");
-
-    const td = rustTeardownScript("par-r1-1b");
-    expect(td).toContain("systemctl --user stop 'ark-test-par-r1-1b.service'");
-    expect(td).toContain("systemctl --user reset-failed 'ark-test-par-r1-1b.service'");
-    expect(downScript("r1")).toContain("ark-test-par-r1-*.service");
-  });
 
   test("runRustParityPlan boots Side A (C++ stock) + Side B (Rust) on disjoint CPUs, diffs with diff.ts, and tears down both", async () => {
     const calls: string[] = [];

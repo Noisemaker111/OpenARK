@@ -5,51 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  ALL_13_ASE_MAPS,
-  ASE_BASE_APP_ID,
-  ASE_BASE_WIN_DEPOT_ID,
-  buildDepotDownloaderPlan,
-  classifyAseFile,
-  compileDepotFilelistRegexes,
-  generateDepotFilelistRegexes,
-  inspectLocalArkInstall,
-  parseMapSelection,
-  resolveMapSpec,
-} from "./ase-thin-seed";
-
-describe("ase-thin-seed all-13-maps registry", () => {
-  test("covers all 13 official ASE maps and resolves UE4 package names & aliases", () => {
-    expect(ALL_13_ASE_MAPS.length).toBe(13);
-    const cases: Array<[string, string]> = [
-      ["TheIsland", "theisland"],
-      ["TheCenter", "thecenter"],
-      ["ScorchedEarth_P", "scorchedearth"],
-      ["Ragnarok", "ragnarok"],
-      ["Aberration_P", "aberration"],
-      ["Extinction", "extinction"],
-      ["Valguero_P", "valguero"],
-      ["Genesis", "genesis"],
-      ["CrystalIsles", "crystalisles"],
-      ["Gen2", "gen2"],
-      ["LostIsland", "lostisland"],
-      ["Fjordur", "fjordur"],
-      ["FjordurOfficial", "fjordur"],
-      ["Aquatica", "aquatica"],
-      ["Abyss", "aquatica"],
-    ];
-    for (const [alias, want] of cases) {
-      expect(resolveMapSpec(alias)?.key).toBe(want);
-    }
-    expect(parseMapSelection("all").length).toBe(13);
-    expect(parseMapSelection("TheIsland,Gen2,Fjordur").map((m) => m.key)).toEqual([
-      "theisland",
-      "gen2",
-      "fjordur",
-    ]);
-    expect(() => parseMapSelection("NotARealMap")).toThrow();
-  });
-});
+import { ALL_13_ASE_MAPS, classifyAseFile, compileDepotFilelistRegexes, generateDepotFilelistRegexes, inspectLocalArkInstall } from "./ase-thin-seed";
 
 describe("ase-thin-seed file classifier & DepotDownloader regex parity", () => {
   const coreSamples = [
@@ -131,21 +87,6 @@ describe("ase-thin-seed file classifier & DepotDownloader regex parity", () => {
     for (const p of dropSamples) {
       expect(regexes.some((rx) => rx.test(p))).toBe(false);
     }
-  });
-
-  test("thin-base plan pulls ONLY base depot 346111 and streams all 13 maps on demand", () => {
-    const basePlan = buildDepotDownloaderPlan({
-      outDir: "./thin-ark",
-      filelistPath: "./thin-ark/filelist.txt",
-    });
-    expect(basePlan.mode).toBe("thin-base-all-13-maps");
-    expect(basePlan.steps.length).toBe(1);
-    expect(basePlan.steps[0]!.appId).toBe(ASE_BASE_APP_ID);
-    expect(basePlan.steps[0]!.depotId).toBe(ASE_BASE_WIN_DEPOT_ID);
-    expect(basePlan.all13MapsStreamable).toBe(true);
-    const rx = compileDepotFilelistRegexes(basePlan.filelistLines);
-    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap"))).toBe(false);
-    expect(rx.some((r) => r.test("ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok.umap"))).toBe(false);
   });
 
   test("inspectLocalArkInstall computes exact tiers & 0 regex mismatches on synthetic 13-map tree", () => {

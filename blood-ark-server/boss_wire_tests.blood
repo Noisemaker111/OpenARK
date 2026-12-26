@@ -10,6 +10,7 @@ priv fn boss_tribute_of(srv: ArkServer, stem: str) -> u64 {
     0u64
 }
 
+@tag("game-files")
 test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother in the cooked arena and returns" {
     provide { std.sys.Host } {
         let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -72,7 +73,7 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         }
 
         // The portal's entry in the terminal's list; level 30 is needed to make it.
-        let portal = encode_server_craft_item_args(inv_guid, ItemNetId { item_id1: inv_guid.val, item_id2: spider.to_u32() + 1u32 })
+        let portal = encode_server_craft_item_args(inv_guid, listed_recipe_id(inv_guid, srv.bosses.makes.len() + spider))
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", portal.clone(), mut pm, cache)?
         srv.poll_udp(qfd, gfd, 410u64)
         assert srv.bosses.fights.is_empty() && !srv.bosses.terminals[t].inventory.items.is_empty()
@@ -227,7 +228,7 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         }
         srv.gameplay.extra_level[ai] = 70u16
         let before = srv.actors.len()
-        srv.craft_at_terminal(0u64, ai, cave, ItemNetId { item_id1: cave_inv.val, item_id2: 1u32 })
+        srv.craft_at_terminal(0u64, ai, cave, listed_recipe_id(cave_inv, 0u64))
         assert srv.bosses.cave.active && srv.bosses.cave.easy.len() == 7u64 && srv.actors.len() > before
         // Someone inside keeps it open until its hour is up; then everything inside dies.
         srv.place_actor(ai, Vec3.new(srv.actors.px[before], srv.actors.py[before], srv.actors.pz[before]))

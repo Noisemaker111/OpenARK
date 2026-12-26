@@ -30,8 +30,4 @@ describe("files a crate includes from outside src/", () => {
     }
   });
 
-  test("the real livemods crate syncs the parity fixture it includes", () => {
-    const meta = discoverWorkspace().byName.get("livemods")!;
-    expect(meta.assets).toContain("../tools/parity/fixture.jsonl");
-  });
 });

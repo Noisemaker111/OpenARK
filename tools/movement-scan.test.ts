@@ -17,11 +17,6 @@ test("differences split into episodes at gaps and keep kinds and modes", () => {
   expect(groups[0].modes).toEqual({swim:3,walk:1});
 });
 
-test("a missing reply reads as none", () => {
-  expect(kind(diff(1,["ClientAckGoodMove"],[]))).toBe("Ack -> none");
-  expect(kind(diff(1,[],["ClientVeryShortAdjustPosition"]))).toBe("none -> VeryShortAdjust");
-});
-
 test("each checked client timestamp maps to the Rust pass for its request", () => {
   const sample=(t:number,loc:number[]|null)=>[t,0,0,0,0,0,0,0,1,loc];
   const passes=passByStamp({

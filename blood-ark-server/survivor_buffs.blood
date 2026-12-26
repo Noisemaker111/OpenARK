@@ -1,0 +1,94 @@
+/// The buff actors clients are shown: what each survivor in view has from mods, worn gear, its skins and food.
+namespace blood_ark_server
+
+/// A buff a saved survivor's worn item gives through the skin on it. It lasts as long as the item is worn.
+pub struct SkinBuff {
+    pub item: ItemNetId
+    pub package: str
+}
+
+/// Reads the skin on everything a saved survivor wears and keeps the buff its class gives.
+/// @derived ShooterGameServer.pdb UPrimalItem::ItemSkinTemplate save property, UPrimalItem::BuffToGiveOwnerWhenEquipped (0x0b0)
+fn ArkServer.load_skin_buffs(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    srv.environment.skin_buffs = Map.new<u64, Vec<SkinBuff>>()
+    for ai in 0..srv.actors.len() {
+        if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 { continue }
+        let at = srv.gameplay.save_object_index[ai].to_u64()
+        if at >= save.objects.len() { continue }
+        let .Some(bag) = ws_read_obj_index(save, save.objects[at], "MyInventoryComponent") else { continue }
+        let worn = ws_read_obj_array_indices(save, save.objects[bag], "EquippedItems")
+        let buffs = Vec.new<SkinBuff>()
+        for w in 0..worn.len() {
+            if worn[w] < 0i32 || worn[w].to_u64() >= save.objects.len() { continue }
+            let item = save.objects[worn[w].to_u64()]
+            let .Some(.ObjPath { path }) = ws_find_prop(save, item, "ItemSkinTemplate", 0i32) else { continue }
+            let .Some(id) = ws_item_id(save, item) else { continue }
+            // A saved class reference is written out as its type, a space and its path.
+            let start = path.find("/Game/") ?? 0u64
+            let package = read_cooked_class_reference(roots, path[start..path.len()].clone(), "BuffToGiveOwnerWhenEquipped")
+            if !package.is_empty() { buffs.push(SkinBuff { item: id, package }) }
+        }
+        if !buffs.is_empty() { srv.environment.skin_buffs.insert(ai, move buffs) }
+    }
+}
+
+/// Every buff survivor `ai` has, as the package of its class. `joined` is whether they spawned since the
+/// server started, else their body was here before the mods were.
+/// @derived ShooterGame/Content PrimalItemArmor_ScubaBoots_Flippers EquippedBuff; ShooterGameServer.pdb APrimalCharacter::Buffs
+priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<str> {
+    let out = Vec.new<str>()
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return out }
+    if srv.cryo_cooldown(ai) > 0.0 { out.push("/Game/Extinction/CoreBlueprints/Buffs/Buff_CryoCooldown") }
+    for g in 0..srv.environment.worn_buffs.len() {
+        let (kind, package) = srv.environment.worn_buffs[g]
+        let worn = for i in 0..srv.inventories[ai].items.len() {
+            let it = srv.inventories[ai].items[i]
+            if it.kind == kind && it.equipped && it.durability > 0.0f32 { break true }
+        } else { false }
+        if worn { out.push(package.clone()) }
+    }
+    if srv.environment.skin_buffs.get_view(ai) is .Some(skins) {
+        for k in 0..skins.len() {
+            let worn = match srv.inventories[ai].find_by_id(skins[k].item) { .Some(i) => srv.inventories[ai].items[i].equipped, .None => false }
+            if worn { out.push(skins[k].package.clone()) }
+        }
+    }
+    let modded = if joined { srv.spawn_buffs } else { srv.resident_buffs }
+    for b in 0..modded.len() { out.push(modded[b].clone()) }
+    let eaten = srv.food_buff_packages(ai)
+    for i in 0..eaten.len() { out.push(eaten[i].clone()) }
+    out
+}
+
+/// The buffs of the client's own survivor and of every sleeping one it is shown: a buff goes where the
+/// pawn that owns it goes.
+/// @derived ShooterGameServer.pdb AActor::NetworkSpatializationChildren (0x160), FParallelNetConnectionTask::PrepareSpatialization (0x025fb6e0)
+fn ArkServer.want_buffs(mut srv: ArkServer, pi: u64, viewer: u64, mut out: Vec<Wanted>) {
+    let own = srv.peers[pi].char_guid
+    if own.is_valid() { srv.want_buffs_on(pi, viewer, own, true, mut out) }
+    for k in 0..srv.peers[pi].view.sleepers.len() {
+        let ai = srv.peers[pi].view.sleepers[k].actor
+        srv.want_buffs_on(pi, ai, srv.peers[pi].view.sleepers[k].ch.actor_guid, false, mut out)
+    }
+}
+
+/// One buff actor per buff of `ai` on `pawn`. An open one keeps its guid.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) SetupForInstigator
+priv fn ArkServer.want_buffs_on(mut srv: ArkServer, pi: u64, ai: u64, pawn: NetworkGuid, joined: bool, mut out: Vec<Wanted>) {
+    let packages = srv.buffs_of(ai, joined)
+    let at = if joined { Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]) } else { srv.sleeper_at(ai) }
+    for p in 0..packages.len() {
+        let class = class_name_of(packages[p])
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(packages[p].clone(), class.clone(), Guid.zero())
+        let open: Option<NetworkGuid> = for k in 0..srv.peers[pi].view.observed.len() {
+            let seen = srv.peers[pi].view.observed[k]
+            if seen.guid.is_valid() && seen.buff == archetype && seen.on == pawn { break .Some(seen.guid) }
+        } else { .None }
+        let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff_${class}_${ai}_${srv.peers[pi].handshake.client_id}")
+        out.push(Wanted {
+            guid, archetype, pawn, at, vel: Vec3.zero(),
+            team: srv.gameplay.targeting_team[ai], weapon: false, buff: true,
+        })
+    }
+}

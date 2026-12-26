@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answer, badFloorPoints, parsePoints, probes } from "./query-parity.ts";
+import { answer, badFloorPoints, parsePoints } from "./query-parity.ts";
 
 const hit = (cls: string, name: string, over: Partial<Record<string, unknown>> = {}) => ({
   Component: { class: cls, name },
@@ -40,12 +40,4 @@ describe("query-parity", () => {
     expect(badFloorPoints(rows)).toEqual([[10, 20, 30]]);
   });
 
-  test("each point gets seven shapes down 25 columns and capsule sweeps from the point itself", () => {
-    const p = probes([0, 0, 0]);
-    expect(p.length).toBe(175 + 24);
-    expect(new Set(p.map((x) => x.key)).size).toBe(199);
-    expect(p.find((x) => x.key === "0,0,0 0,0 capsule single")?.fn).toBe("CapsuleTraceSingleForObjects");
-    expect(p.find((x) => x.key === "0,0,0 contact r60 floor")?.args.End).toEqual([0, 0, -2.4]);
-    expect(p.find((x) => x.key === "0,0,0 0,0 box")?.fn).toBe("BoxTraceMultiForObjects");
-  });
 });

@@ -1,6 +1,7 @@
 /// TheIsland's cooked supply crate volumes: spawn timers, descent, loot, level gate and wear.
 namespace blood_ark_server
 
+@tag("game-files")
 test "cooked spawning volumes drop a crate that descends, fills from its loot sets, gates by level and wears out" {
     provide { std.sys.Host } {
     let srv = ArkServer.new("Supply drops", "TheIsland", 17798u16, spawn_dino_herd(1u64))
@@ -134,13 +135,15 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     for j in 0..cost.len() { let _ = inv.add_item(cost[j].0, cost[j].1, -1i32) }
     assert inv.queue_blueprint(book, bp, 1u64) is .Ok(_)
     let made = inv.step_craft_queue(book, WorkshopModState.empty(), 1000.0)
-    assert made.len() == 1u64
-    let .Some(at) = inv.find_by_id(made[0].result.crafted_id) else { assert false; return }
+    assert made.len() == 3u64
+    let .Made { result, .. } = made[1].clone() else { assert false; return }
+    let .Some(at) = inv.find_by_id(result.crafted_id) else { assert false; return }
     assert inv.items[at].roll == roll && !inv.items[at].is_blueprint && inv.items[at].durability > item_max_durability(ITEM_STONE_PICK)
     assert inv.count_kind(cost[2].0) == 0u32
     }
 }
 
+@tag("game-files")
 test "over UDP a stock client far away is given a falling crate, told it landed and told each loss of health; the owner's settings files are followed" {
     provide { std.sys.Host } {
         let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

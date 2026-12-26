@@ -24,6 +24,7 @@ priv fn stocked(srv: ArkServer, si: u64, kind: u16) -> u32 {
     if srv.structures.structures[si].inventory is .Some(inv) { inv.count_kind(kind) } else { 0u32 }
 }
 
+@tag("game-files")
 test "over UDP a fuelled generator powers a cabled auto turret that shoots wild dinos, and it all survives a restart" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

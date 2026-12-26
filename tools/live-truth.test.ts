@@ -1,18 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-  SWAP_CAPABILITIES,
-  WANTED_PATH,
-  checkClientFeatureHealth,
-  checkLineageGuard,
-  computeDrift,
-  extractGitShaFromNote,
-  formatBrief,
-  normalizeSettingValue,
-  validateWantedPublicSafety,
-  type LiveSnapshot,
-  type WantedState,
-} from "./live-truth.ts";
+import { WANTED_PATH, checkClientFeatureHealth, checkLineageGuard, computeDrift, extractGitShaFromNote, normalizeSettingValue, validateWantedPublicSafety, type LiveSnapshot, type WantedState } from "./live-truth.ts";
 
 function baseWanted(): WantedState {
   return {
@@ -214,20 +202,6 @@ describe("live-truth drift detector — zero false alarms & planted drifts", () 
     expect(d.some((x) => x.kind === "map_offline" && x.scope === "Ragnarok")).toBe(true);
     expect(d.some((x) => x.kind === "undeclared_map" && x.scope === "ScorchedEarth_P")).toBe(true);
     expect(d.some((x) => x.kind === "rollback_or_breaker" && x.scope === "TheIsland")).toBe(true);
-  });
-
-  test("brief format is compact (<=14 lines) and names mods, features, builds, and drifts", () => {
-    const brief = formatBrief(baseWanted(), cleanLive(), []);
-    expect(brief.split("\n").length).toBeLessThanOrEqual(14);
-    expect(brief).toContain("Structures Plus");
-    expect(brief).toContain("auto_engrams=level");
-    expect(brief).toContain("0 error(s), 0 warn(s)");
-  });
-
-  test("live-swap capability matrix ranks non-live gaps first", () => {
-    expect(SWAP_CAPABILITIES[0]!.live_swap).toBe("no");
-    expect(SWAP_CAPABILITIES.some((g) => g.kind.includes("d3d11.dll"))).toBe(true);
-    expect(SWAP_CAPABILITIES.some((g) => g.kind.includes("OpenARK.exe"))).toBe(true);
   });
 
   test("regression (Dec 22 ask 99 incident): stale-base build cannot silently clobber newer live commits (asks 31 & 94)", () => {

@@ -95,6 +95,7 @@ pub struct PeerSession {
     pub last_harvest_tick: u64
     pub view_pitch: f32
     pub viewing_container: NetworkGuid
+    pub is_viewing_inventory: bool
 }
 
 pub struct ArkServer {
@@ -129,6 +130,8 @@ pub struct ArkServer {
     pub held: HeldItems
     pub departed: Set<u64>
     pub bosses: BossWorld
+    /// The largest `stasis_radius` any creature has been given.
+    pub widest_stasis: f32
     pub consumption: Consumption
     pub food_buffs: FoodBuffs
     pub admin: AdminState
@@ -138,8 +141,12 @@ pub struct ArkServer {
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
     pub mod_actors: Vec<ModActor>
+    /// Level scripts of the map's sublevels that clients must delete.
+    pub level_scripts: Vec<NetworkGuid>
     /// Buffs the mods' own scripts put on every survivor who spawns, by package.
     pub spawn_buffs: Vec<str>
+    /// Buffs mods put on every survivor already in the world when they start.
+    pub resident_buffs: Vec<str>
     /// Saved pitch of every survivor not woken yet, by actor row.
     pub sleeper_pitch: Map<u64, f32>
     /// Saved `BodyColors` + `RawBoneModifiers` of every survivor loaded from the save, by actor row.
@@ -295,6 +302,7 @@ pub struct ArkServer {
     pub world_time_offset: f64
     pub container_blueprints: Vec<Vec<(NetworkGuid, u32)>>
     pub container_queues: Vec<bool>
+    pub craft_sounds: CraftSounds
     /// By structure kind: the cooked inventory opens for its own tribe only, locked or not.
     pub container_tribe_only: Vec<bool>
     pub character_shapes: Vec<CharacterCollisionShape>
@@ -404,6 +412,7 @@ pub fn ArkServer.new(
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
         bosses: BossWorld.empty(),
+        widest_stasis: 0.0f32,
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
@@ -413,7 +422,9 @@ pub fn ArkServer.new(
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
         mod_actors: Vec.new<ModActor>(),
+        level_scripts: Vec.new<NetworkGuid>(),
         spawn_buffs: Vec.new<str>(),
+        resident_buffs: Vec.new<str>(),
         sleeper_pitch: Map.new<u64, f32>(),
         sleeper_look: Map.new<u64, Vec<f32>>(),
         pawn_cdo_colors: Vec.new<f32>(),
@@ -544,6 +555,7 @@ pub fn ArkServer.new(
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
         container_queues: Vec.new<bool>(),
+        craft_sounds: CraftSounds.none(),
         container_tribe_only: Vec.new<bool>(),
         character_shapes: Vec.new<CharacterCollisionShape>(),
         melee_traces: Vec.new<MeleeTraceSpec>(),
@@ -644,6 +656,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
         viewing_container: NetworkGuid.invalid(),
+        is_viewing_inventory: false,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -780,6 +793,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         last_structure_rev: 0u64,
         view_pitch: 0.0f32,
         viewing_container: NetworkGuid.invalid(),
+        is_viewing_inventory: false,
         last_events_rev: 0u64,
         post_join: PostJoinRpcState.new(),
         rep_packets_sent: 0u64,
@@ -867,8 +881,16 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             }
         }
     }
+    // Each species is looked up once: 1 is not hooked, 2 is.
+    let looked = [0u8; 1024]
     for i in 0..n {
-        let dino = srv.actors.kind[i] != KIND_PLAYER && srv.bp_runtime.events.damage_classes.contains(srv.gameplay.species_id[i].to_u64())
+        let species = srv.gameplay.species_id[i].to_u64()
+        let k = species & 1023u64
+        if looked[k] == 0u8 || species > 1023u64 {
+            looked[k] = if srv.bp_runtime.events.damage_classes.contains(species) { 2u8 } else { 1u8 }
+        }
+        let dino = srv.actors.kind[i] != KIND_PLAYER && looked[k] == 2u8
+        if species > 1023u64 { looked[k] = 0u8 }
         srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
     }
     srv.step_bp_events()
@@ -876,13 +898,16 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         if !srv.gameplay.ai[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_ai.len() {
-                if srv.dino_ai[species] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, i) }
+                if srv.dino_ai[species] is .Some(a) {
+                    a.apply(mut srv.actors, mut srv.gameplay, i)
+                    srv.widest_stasis = std.f32.max(srv.widest_stasis, a.stasis_radius)
+                }
             }
         }
     }
     // Sync unconscious dino inventories into SoA taming food columns (only touches unconscious dinos!)
     for i in 0..n {
-        if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 && i < srv.inventories.len() {
+        if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 && i < srv.inventories.len() {
             sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
         }
     }

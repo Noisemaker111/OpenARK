@@ -107,12 +107,12 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
             if i < srv.gameplay.len() {
                 let before_w = before.total_weight_modded(srv.workshop_mods)
                 let after_w = inv.total_weight_modded(srv.workshop_mods)
-                if i < srv.actors.len() && srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.weight[i] > 0.0f32 && std.f32.abs(srv.gameplay.weight[i] - before_w) > 0.01f32 {
+                if i < srv.actors.len() && srv.gameplay.weight[i] > 0.0f32 && std.f32.abs(srv.gameplay.weight[i] - before_w) > 0.01f32 {
                     srv.gameplay.weight[i] = std.f32.max(srv.gameplay.weight[i] + (after_w - before_w), 0.0f32)
                 } else {
                     srv.gameplay.weight[i] = after_w
                 }
-                if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
+                if i < srv.actors.len() && srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
                     sync_dino_inventory_to_soa(inv, mut srv.gameplay, i, srv.dino_rules)
                 }
             }
@@ -131,7 +131,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
             srv.world_events.crates[i].inventory = move inv
             let _ = srv.world_events.check_crate_empty_cleanup(i)
         }
-        .Terminal { i } => srv.bosses.terminals[i].inventory = move inv
+        .Terminal { i } => srv.set_terminal_inventory(i, inv)
     }
 }
 
@@ -237,8 +237,8 @@ fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: Ite
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ActivePlayerInventoryTick (0x00780520), UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
     if srv.tick_count % INVENTORY_REFRESH_TICKS != 0u64 { return }
-    for i in 0..srv.inventories.len() {
-        if i >= srv.actors.len() || i >= srv.gameplay.len() { break }
+    let rows = std.num.min(srv.actors.len(), srv.gameplay.len())
+    for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
     }

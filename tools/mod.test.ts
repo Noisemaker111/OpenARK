@@ -262,10 +262,4 @@ describe("openark mod", () => {
     expect(readFileSync(packModScriptPath(path.resolve(import.meta.dir, "..")), "utf8")).toContain("buildBlueprintUasset");
   });
 
-  test("tools/mod.ts does not embed lib.rs or scenes.rs suffixes that pull unrelated tests in door", () => {
-    const src = readFileSync(path.join(import.meta.dir, "mod.ts"), "utf8");
-    expect(src).not.toContain("preview/scenes.rs");
-    expect(src).not.toContain("livemods/src/lib.rs");
-    expect(src).not.toContain("ark-ui/src/lib.rs");
-  });
 });

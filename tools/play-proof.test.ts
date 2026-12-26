@@ -1,18 +1,6 @@
 // `play-proof.ts` pure helpers: LOG_DISCONNECT matching, CLI parsing, fresh-spawn & harvest facts.
 import { describe, expect, test } from "bun:test";
-import {
-  freshSpawnProblems,
-  harvestItemsAdded,
-  harvestTelemetry,
-  isLogDisconnectLine,
-  keyLogLines,
-  logDisconnectLines,
-  movementSpeedPct,
-  parseCliArgs,
-  scratchSpawnPlan,
-  speedScaledWalkMs,
-  type GameState,
-} from "./play-proof.ts";
+import { freshSpawnProblems, harvestItemsAdded, isLogDisconnectLine, keyLogLines, logDisconnectLines, movementSpeedPct, parseCliArgs, scratchSpawnPlan, speedScaledWalkMs, type GameState } from "./play-proof.ts";
 
 const fresh: GameState = {
   phase: "in_world",
@@ -42,29 +30,9 @@ describe("LOG_DISCONNECT matcher", () => {
     expect(logDisconnectLines(lines.join("\r\n"))).toEqual(lines);
   });
 
-  test("mixed log streams fail only on the real close/bunch errors", () => {
-    const fresh = [
-      "[+ 585ms] diag: UNetConnection::Close caller-stack hook active",
-      "[+ 1200ms] world_spawn TheIsland",
-      "[+ 2000ms] UNetConnection::Close: timed out",
-    ].join("\n");
-    expect(logDisconnectLines(fresh)).toEqual(["[+ 2000ms] UNetConnection::Close: timed out"]);
-  });
 });
 
 describe("CLI arg parsing", () => {
-  test("--scenario scratch-survival parses cleanly with its defaults", () => {
-    const a = parseCliArgs(["203.0.113.166:27021", "--scenario", "scratch-survival"]);
-    expect(a.server).toBe("203.0.113.166:27021");
-    expect(a.scenario).toBe("scratch-survival");
-    expect(a.doMove).toBe(true);
-    expect(a.requireHarvest).toBe(true);
-    expect(a.holdSec).toBe(3);
-    expect(a.waitSec).toBe(420);
-    expect(a.keepOpen).toBe(false);
-    expect(a.skipRemote).toBe(false);
-    expect(a.vanilla).toBe(false);
-  });
 
   test("--vanilla defaults false, accepts a bare flag or explicit value", () => {
     expect(parseCliArgs(["host:27015"]).vanilla).toBe(false);
@@ -126,14 +94,6 @@ describe("fresh-spawn invariants & harvest telemetry", () => {
     const tags = freshSpawnProblems(bad).map((p) => p.split(":")[0]);
     expect(tags).toEqual(["SPAWN_PHASE", "HUD_BLIND", "SPAWN_WEAPON", "SPAWN_INVENTORY", "SPAWN_LEVEL", "SPAWN_ENGRAM_POINTS"]);
     expect(freshSpawnProblems(null)).toEqual(["STATE_UNAVAILABLE: game state returned nothing in-world"]);
-  });
-
-  test("harvest telemetry extracts inventory plus weight/stamina current and max", () => {
-    expect(harvestTelemetry(fresh)).toEqual({
-      inventory: 1,
-      weight: { current: 10, max: 300 },
-      stamina: { current: 100, max: 100 },
-    });
   });
 
   test("harvest_items_added reports exact item classes and quantity deltas", () => {

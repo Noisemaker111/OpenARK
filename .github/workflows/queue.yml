@@ -1,0 +1,33 @@
+name: queue
+# Merges green pull requests. Everything waiting is put on trunk together, the recorded score runs once on that, and all of
+# it merges; when a feature is lost, only the change that lost it hears so, on its pull request. Draft ones are left alone.
+on:
+  workflow_run:
+    workflows: [checks]
+    types: [completed]
+  schedule:
+    - cron: "*/10 * * * *" # one opened, or taken out of draft, after its checks had ended
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+  checks: read
+concurrency:
+  group: queue
+  cancel-in-progress: false
+jobs:
+  queue:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: [self-hosted, queue] # a runner of its own, ahead of everything else on that machine
+    # Many judgements, each held to 5 minutes by the tool.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node /opt/checks/tokens-and-context/tools/merge-queue.mjs main
+        env:
+          GH_TOKEN: ${{ github.token }}

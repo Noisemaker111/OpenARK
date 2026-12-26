@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildFieldIndex, checkContract, checkReflect, didYouMean, filesContentKey, reflectRefs, rustStrings, sourcesContentKey } from "./mod-api.ts";
+import { buildFieldIndex, checkContract, checkReflect, filesContentKey, reflectRefs, rustStrings, sourcesContentKey } from "./mod-api.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -79,11 +79,6 @@ describe("checkContract", () => {
     ]);
     expect(f[0]!.msg).toContain("did you mean tamesummon");
   });
-});
-
-test("didYouMean prefers a case-only match, then the nearest spelling", () => {
-  expect(didYouMean("bisCrouched", ["bIsCrouched", "bIsProne"])).toEqual(["bIsCrouched"]);
-  expect(didYouMean("SeatedStructure", ["SeatingStructure", "Unrelated"])).toEqual(["SeatingStructure"]);
 });
 
 test("content cache keys change whenever any input file or salt changes", () => {

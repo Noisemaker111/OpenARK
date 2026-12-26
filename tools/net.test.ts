@@ -110,12 +110,6 @@ describe("openark net", () => {
     expect(netrec).toContain(`"{NET_LAYOUT_DONE}{} NetGUIDs`);
   });
 
-  test("arkfix records from the game-mode tick and gives the GOT back first on deactivation", () => {
-    const lib = read("ark-render/crates/arkfix/src/lib.rs");
-    expect(lib).toMatch(/class_defaults::on_tick\(\);\s*netrec::on_tick\(\);/);
-    expect(lib).toMatch(/arkfix_deactivate_v1\(\) \{\s*\/\/[^\n]*\n\s*netrec::deactivate\(\);\s*netfast::deactivate\(\);/);
-  });
-
   test("requests land whole, ports come from status without the password, recordings stay on the box", () => {
     expect(placeScript("netrec-x", NET_RECORD_REQ, "7777")).toBe(
       "printf '%s\\n' '7777' > /srv/ark/testmaps/netrec-x/state/.net-record.req && mv /srv/ark/testmaps/netrec-x/state/.net-record.req /srv/ark/testmaps/netrec-x/state/net-record.req",

@@ -364,6 +364,24 @@ pub fn gpu_land_set_splatmap(mut st: GpuLandState, which: u32, width: u32, heigh
     gpu_land_set_tex_slot(mut st, which, GPU_TEX_RGBA8, width, height, rgba, false)
 }
 
+/// Clears a cooked landscape layer texture slot so switching biomes in `slice-batch` never leaks
+/// a previous scene's far/normal layer into a biome that omits it (e.g. beach -> snow).
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn gpu_land_clear_layer(mut st: GpuLandState, layer: u32, kind: u32) needs { WgpuFfi } {
+    let slot = if kind == 3u32 {
+        if layer >= 4u32 { return }
+        26u32 + layer
+    } else {
+        if layer >= GPU_LAND_LAYERS || kind > 2u32 { return }
+        2u32 + kind * GPU_LAND_LAYERS + layer
+    }
+    let si = slot.to_u64()
+    if st.srgb_view[si] != 0u64 { let _ = WgpuFfi.release(st.srgb_view[si]); st.srgb_view[si] = 0u64 }
+    if st.view[si] != 0u64 { let _ = WgpuFfi.release(st.view[si]); st.view[si] = 0u64 }
+    if st.tex[si] != 0u64 { let _ = WgpuFfi.release(st.tex[si]); st.tex[si] = 0u64 }
+    st.dxbc_dirty = true
+}
+
 /// Uploads a cooked landscape layer texture (`kind`: 0=diff sRGB, 1=norm, 2=far sRGB, 3=shared).
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
 pub fn gpu_land_set_layer(mut st: GpuLandState, layer: u32, kind: u32, fmt_code: u32, width: u32, height: u32, pixels: [u8]) -> bool needs { WgpuFfi } {
@@ -462,10 +480,29 @@ pub fn gpu_land_sync_resources(mut st: GpuLandState) needs { WgpuFfi, ArkWgpuHos
     for m in 1u64..18u64 { for c in 0u64..4u64 { cb4[m * 4u64 + c] = 0.0f32 } }
 
     let bound_mi = Vec.filled(8u64, 0u32)
+    let used_mi = Vec.filled(18u64, false)
     if st.has_params {
         for k in 0u64..8u64 {
             let fl = st.params_f[12u64 + k * 4u64 + 3u64].to_u32()
-            bound_mi[k] = (fl >> 8u32) & 31u32
+            let mi = (fl >> 8u32) & 31u32
+            bound_mi[k] = mi
+            if mi >= 1u32 && mi <= 17u32 { used_mi[mi.to_u64()] = true }
+        }
+        // Snow/biome layers (`mi >= 18`) dynamically reuse unused `MI_NewIsland` texture+weightmap slots.
+        let free_pool: [u32; 10] = [2u32, 3u32, 1u32, 5u32, 6u32, 8u32, 9u32, 10u32, 11u32, 16u32]
+        for k in 0u64..8u64 {
+            if bound_mi[k] >= 18u32 {
+                let assigned = 0u32
+                for pi in 0u64..10u64 {
+                    let cand = free_pool[pi]
+                    if !used_mi[cand.to_u64()] {
+                        used_mi[cand.to_u64()] = true
+                        assigned = cand
+                        break
+                    }
+                }
+                bound_mi[k] = assigned
+            }
         }
     }
 

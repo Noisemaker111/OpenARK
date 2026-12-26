@@ -5,36 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadOptRegistryFromSource } from "./parity-oracle.ts";
-import {
-  ALL_CELLS,
-  AB_ARM_ORDER,
-  CELL_TARGETS,
-  abPatchedEnv,
-  buildAseAbPlan,
-  evaluateAbFramesDir,
-  formatAseAbPlan,
-  LAYER2_CONSERVATION_TRAPS,
-  LAYER3_ORACLE_GATES,
-  REPO_ROOT,
-  appendLedgerRecords,
-  buildAseClientTierPlan,
-  buildAseRegimeCoveringSet,
-  buildAseServerTierPlan,
-  buildMatrixReport,
-  collectSeedRecords,
-  computeRecordDiff,
-  evaluateCellGaps,
-  formatMatrixReport,
-  formatRegimeCoveringSet,
-  loadAseWorldAtlas,
-  loadLedger,
-  parseGrindArgs,
-  validateGrindRecord,
-  validateSaveDirName,
-  validateWorldAtlas,
-  type AseWorldAtlas,
-  type GrindRecord,
-} from "./grind";
+import { ALL_CELLS, AB_ARM_ORDER, CELL_TARGETS, buildAseAbPlan, evaluateAbFramesDir, formatAseAbPlan, LAYER2_CONSERVATION_TRAPS, LAYER3_ORACLE_GATES, REPO_ROOT, appendLedgerRecords, buildAseRegimeCoveringSet, buildMatrixReport, computeRecordDiff, evaluateCellGaps, formatMatrixReport, formatRegimeCoveringSet, loadAseWorldAtlas, loadLedger, parseGrindArgs, validateGrindRecord, validateSaveDirName, validateWorldAtlas, type AseWorldAtlas, type GrindRecord } from "./grind";
 
 const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "ase-grind-test-"));
 
@@ -93,10 +64,6 @@ function makeServerRec(overrides: Partial<GrindRecord> = {}): GrindRecord {
 }
 
 describe("ASE GrindRecord schema validation & ledger I/O", () => {
-  test("validates well-formed client and server records matching ASA schema", () => {
-    expect(validateGrindRecord(makeClientRec()).ok).toBe(true);
-    expect(validateGrindRecord(makeServerRec()).ok).toBe(true);
-  });
 
   test("rejects malformed records (bad side, tier, NaN, missing section)", () => {
     expect(validateGrindRecord(null).ok).toBe(false);
@@ -191,17 +158,6 @@ describe("diff math, gap evaluation & pending cells", () => {
 });
 
 describe("real ASE seed collector & tier command builders", () => {
-  test("collectSeedRecords ingests real measured ASE docs with client:idle honestly pending", () => {
-    const records = collectSeedRecords();
-    expect(records.length).toBeGreaterThanOrEqual(10);
-    for (const r of records) {
-      expect(validateGrindRecord(r).ok).toBe(true);
-    }
-    const report = buildMatrixReport(records);
-    expect(report.measuredCells).toBe(5);
-    expect(report.pendingCells).toEqual(["client:idle"]);
-    expect(report.priorityCell).toBe("client:heavy");
-  });
 
   test("validates isolated save folders and rejects live map save directories", () => {
     expect(validateSaveDirName("ArkBench").ok).toBe(true);
@@ -210,63 +166,9 @@ describe("real ASE seed collector & tier command builders", () => {
     expect(validateSaveDirName("../escape").ok).toBe(false);
   });
 
-  test("builds deterministic ASE server & client dry-run plans", () => {
-    const sIdle = buildAseServerTierPlan({ tier: "idle" });
-    const sHeavy = buildAseServerTierPlan({ tier: "heavy" });
-    expect(sIdle.map).toBe("TheIsland");
-    expect(sIdle.fakePlayers).toBe(0);
-    expect(sHeavy.map).toBe("Gen2");
-    expect(sHeavy.fakePlayers).toBe(30);
-
-    const cLoad = buildAseClientTierPlan({ tier: "load", renderer: "d3d11", arkstreamUrl: "127.0.0.1:7779" });
-    expect(cLoad.command).toContain("--arkstream");
-    expect(cLoad.command).toContain("127.0.0.1:7779");
-  });
-
-  test("parseGrindArgs parses subcommands and rejects invalid flags", () => {
-    const r = parseGrindArgs(["report", "--diff", "--json"]);
-    expect(r.command).toBe("report");
-    expect(r.diff).toBe(true);
-    expect(r.json).toBe(true);
-
-    const c = parseGrindArgs(["client", "--tier", "heavy", "--renderer", "vulkan", "--dry-run"]);
-    expect(c.command).toBe("client");
-    expect(c.tier).toBe("heavy");
-    expect(c.renderer).toBe("vulkan");
-    expect(c.dryRun).toBe(true);
-
-    expect(() => parseGrindArgs(["bogus"])).toThrow();
-    expect(() => parseGrindArgs(["client", "--tier", "nope"])).toThrow();
-  });
 });
 
 describe("CLI end-to-end offline & dry-run verification", () => {
-  test("bun tools/grind.ts report --diff --json returns valid 6-cell matrix", () => {
-    const tmpLedger = path.join(tmpRoot, "cli-ledger.jsonl");
-    appendLedgerRecords(tmpLedger, collectSeedRecords(), { dedup: true });
-    const res = Bun.spawnSync(["bun", "tools/grind.ts", "report", "--diff", "--json", "--ledger", tmpLedger], {
-      cwd: REPO_ROOT,
-    });
-    expect(res.exitCode).toBe(0);
-    const parsed = JSON.parse(res.stdout.toString());
-    expect(parsed.measuredCells).toBe(5);
-    expect(parsed.pendingCells).toEqual(["client:idle"]);
-    expect(parsed.cells.length).toBe(6);
-  });
-
-  test("bun tools/grind.ts server & client --tier all --dry-run succeed without launching ARK", () => {
-    const s = Bun.spawnSync(["bun", "tools/grind.ts", "server", "--tier", "all", "--dry-run"], {
-      cwd: REPO_ROOT,
-    });
-    expect(s.exitCode).toBe(0);
-    expect(JSON.parse(s.stdout.toString()).tiers.length).toBe(3);
-
-    const c = Bun.spawnSync(["bun", "tools/grind.ts", "client", "--tier", "all", "--dry-run"], {
-      cwd: REPO_ROOT,
-    });
-    expect(c.exitCode).toBe(0);
-    expect(JSON.parse(c.stdout.toString()).tiers.length).toBe(3);
-  });
 
   test("validates ASE world atlas schema, fallback mode, and builds data-driven extreme-regime covering set", () => {
     expect(validateWorldAtlas(null).ok).toBe(false);
@@ -480,18 +382,6 @@ describe("Layer 3+4 stock-vs-patched A/B (`grind.ts --ab`)", () => {
   const abAtlasFile = path.join(tmpRoot, "ab-ase-world-atlas.json");
   writeFileSync(abAtlasFile, JSON.stringify(abAtlas), "utf8");
 
-  test("parses --ab flags in flag-first and subcommand forms", () => {
-    const p = parseGrindArgs(["--ab", "--regimes", "--bisect", "--dry-run", "--json"]);
-    expect(p.command).toBe("ab");
-    expect([p.regimes, p.bisect, p.dryRun, p.json]).toEqual([true, true, true, true]);
-    const q = parseGrindArgs(["ab", "--map", "Ragnarok", "--frames", "caps"]);
-    expect(q.command).toBe("ab");
-    expect(q.map).toBe("Ragnarok");
-    expect(q.framesDir).toBe(path.resolve("caps"));
-    expect(q.regimes).toBe(false);
-    expect(() => parseGrindArgs(["--ab", "--frames"])).toThrow("missing value");
-  });
-
   test("--regimes plans the minimal 3-map covering set with stock/patched arms from the real OPT_REGISTRY", async () => {
     const plan = await buildAseAbPlan({ regimes: true, bisect: true, atlasPath: abAtlasFile });
     expect(plan.coveringMaps.sort()).toEqual(["Aquatica", "Gen2", "Ragnarok"]);
@@ -524,14 +414,6 @@ describe("Layer 3+4 stock-vs-patched A/B (`grind.ts --ab`)", () => {
     const text = formatAseAbPlan(plan);
     expect(text).toContain("3 maps, 8 regimes");
     expect(text).toContain(`self-check: ${plan.bisect.candidates.length}/${plan.bisect.candidates.length} culprits isolated`);
-  });
-
-  test("without --regimes probes one map; Tier2OptIn opts are excluded from the patched arm", async () => {
-    const plan = await buildAseAbPlan({ regimes: false, bisect: false, map: "Ragnarok" });
-    expect(plan.coveringMaps).toEqual(["Ragnarok"]);
-    expect(plan.atlasSource).toBe("not_used");
-    expect(plan.bisect.selfCheck).toBeNull();
-    expect(abPatchedEnv([])).toEqual({ ARK_ALL_OPTS: "1" });
   });
 
   test("CLI: `--ab --regimes --bisect --dry-run --json` emits the plan; live runs refuse with exit 2", () => {

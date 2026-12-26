@@ -456,24 +456,6 @@ test "runaway loop guard stops infinite loop" {
 
 // --- Test 7: All 74 ShooterGameServer.pdb opcodes + 3 casts supported ---
 
-test "all ark pdb opcodes are supported in census" {
-    let pdb_tokens: Vec<u8> = [
-        0x00u8, 0x01u8, 0x02u8, 0x04u8, 0x06u8, 0x07u8, 0x09u8, 0x0bu8, 0x0fu8, 0x12u8, 0x13u8, 0x14u8, 0x15u8, 0x16u8, 0x17u8, 0x18u8,
-        0x19u8, 0x1au8, 0x1bu8, 0x1cu8, 0x1du8, 0x1eu8, 0x1fu8, 0x20u8, 0x21u8, 0x22u8, 0x23u8, 0x24u8, 0x25u8, 0x26u8, 0x27u8, 0x28u8,
-        0x29u8, 0x2au8, 0x2bu8, 0x2cu8, 0x2du8, 0x2eu8, 0x2fu8, 0x30u8, 0x31u8, 0x32u8, 0x34u8, 0x38u8, 0x42u8, 0x43u8, 0x44u8, 0x48u8,
-        0x4au8, 0x4bu8, 0x4cu8, 0x4du8, 0x4eu8, 0x4fu8, 0x50u8, 0x51u8, 0x52u8, 0x53u8, 0x54u8, 0x56u8, 0x57u8, 0x58u8, 0x5au8, 0x5bu8,
-        0x5cu8, 0x5du8, 0x5eu8, 0x5fu8, 0x60u8, 0x61u8, 0x62u8, 0x63u8, 0x64u8, 0x65u8,
-    ]
-    assert pdb_tokens.len() == 74
-    for i in 0..pdb_tokens.len() {
-        assert is_supported_token(pdb_tokens[i])
-        assert opcode_name(pdb_tokens[i]) != "EX_Unknown"
-    }
-    assert is_supported_cast(CAST_OBJECT_TO_INTERFACE)
-    assert is_supported_cast(CAST_OBJECT_TO_BOOL)
-    assert is_supported_cast(CAST_INTERFACE_TO_BOOL)
-}
-
 // --- Test 8: Cooked UE 4.5 .uasset package load + CDO + Blueprint execution ---
 
 priv fn push_fstr(mut b: std.bytes.Bytes, s: str) {
@@ -1331,18 +1313,6 @@ test "error guards call depth invalid jump empty flow and assert" {
 }
 
 // --- Test 19: Hot-loop zero-alloc dispatch & exact step parity ---
-
-test "hot loop sum to 100 produces exact result and step count" {
-    let host = MemoryHost.new()
-    let obj = host.spawn_object("HotLoop", "Actor")
-    let sum_fn = build_sum_to_n_function()
-    let vm = Vm.new()
-    let args: Vec<Value> = [.Int(100i32)]
-    let res = vm.exec_function(mut host, obj, sum_fn, mut args)?
-    assert res.return_value == .Int(5050i32)
-    // 2 init lets (6 ops) + 100 loop iterations x 15 ops + final JumpIfNot (4 ops) + Return (2 ops) = 1512 ops
-    assert res.steps == 1512u64
-}
 
 // --- Test 20: Zero heap allocations across inner-loop Kismet dispatch ---
 

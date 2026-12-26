@@ -14,6 +14,15 @@ fn ArkServer.station_lists(mut srv: ArkServer, kind: u64, recipe_kind: u16) -> b
     false
 }
 
+/// The item whose class a client knows by this id.
+/// @derived ShooterGameServer.pdb UPrimalItem::StaticClass, FItemNetInfo ItemArchetype
+fn ArkServer.kind_of_class(srv: ArkServer, class: NetworkGuid) -> u16 {
+    for kind in 1u16..=MAX_ITEM_KIND {
+        if srv.item_guids.guid_for(kind) == class { return kind }
+    }
+    ITEM_NONE
+}
+
 /// Stations with an activation toggle only craft while switched on.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480), UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
@@ -35,8 +44,11 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     let listed: u16 = if srv.structures.structures[si].inventory is .Some(sinv) {
         match sinv.find_by_id(item_id) { .Some(at) => sinv.items[at].kind, .None => ITEM_NONE }
     } else { ITEM_NONE }
+    let at: InventoryRef = .Structure { i: si }
     let recipe_kind: u16 = if listed != ITEM_NONE {
         listed
+    } else if srv.nth_listed_recipe(at, item_id) is .Some(n) {
+        srv.kind_of_class(srv.listed_recipes(at)[n].0)
     } else if item_id.item_id1 >= 1u32 && item_id.item_id1 <= MAX_ITEM_KIND.to_u32() {
         item_id.item_id1.to_u16()
     } else {
@@ -68,5 +80,8 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     } else {
         .Err("station has no inventory")
     }
-    if res is .Err(why) { srv.log_net("[net-craft] pi=$pi refused ${item_name(recipe_kind)}: $why") }
+    match res {
+        .Ok(_) => srv.begin_crafts(.Structure { i: si })
+        .Err(why) => srv.log_net("[net-craft] pi=$pi refused ${item_name(recipe_kind)}: $why")
+    }
 }

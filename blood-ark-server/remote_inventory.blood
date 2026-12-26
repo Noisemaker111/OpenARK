@@ -5,6 +5,7 @@ namespace blood_ark_server
 /// @derived FClassNetCache ShooterPlayerController field 178 ClientPlayLocalSound(aSound, bAttach), field 225 ClientUpdateInventoryCraftQueue(forInventory, CraftQueueEntries)
 pub fn add_remote_inventory_rpcs(mut c: ClassNetCache) {
     c.add_rpc(178u32, "ClientPlayLocalSound", 0x05020CC0u32, [RpcParamDef { name: "aSound", ty: .Object }, RpcParamDef { name: "bAttach", ty: .Bool }])
+    c.add_rpc(220u32, "ClientStopLocalSound", 0x01020CC0u32, [RpcParamDef { name: "aSound", ty: .Object }])
     let queue: RepPropType = .DynamicArray { elem: .Struct { kind: .ItemCraftQueueEntry } }
     c.add_rpc(225u32, "ClientUpdateInventoryCraftQueue", 0x01020CC0u32, [RpcParamDef { name: "forInventory", ty: .Object }, RpcParamDef { name: "CraftQueueEntries", ty: queue }])
 }
@@ -59,40 +60,24 @@ pub fn read_cooked_container_bool(roots: ArkMapRoots, class_path: str, flag: str
 /// The queue of a station whose panel is opening; an inventory without one is not mentioned.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) bUseCraftQueue, FItemCraftQueueEntry
 fn ArkServer.send_craft_queue(mut srv: ArkServer, pi: u64, inventory: NetworkGuid) {
-    let .Some(si) = srv.structures.find_storage_by_inv_guid(inventory) else { return }
-    let kind = srv.structures.structures[si].kind.to_u64()
-    if srv.peers[pi].blood_compat || kind >= srv.container_queues.len() || !srv.container_queues[kind] { return }
+    let .Some(at) = srv.inventory_ref(inventory) else { return }
+    if srv.peers[pi].blood_compat || !srv.uses_craft_queue(at) { return }
     let entries = Vec.new<RepPropValue>()
-    if srv.structures.structures[si].inventory is .Some(inv) {
-        for q in 0..inv.craft_queue.len() {
-            let job = inv.craft_queue[q]
-            let own_id = if job.repair.is_some() { job.repair } else { job.blueprint }
-            let saved: Option<ItemNetId> = for k in 0..inv.items.len() { if inv.items[k].is_engram && inv.items[k].kind == job.kind { break .Some(inv.items[k].id) } } else { .None }
-            let .Some(id) = (if own_id.is_some() { own_id } else if saved.is_some() { saved } else { srv.listed_blueprint(kind, inventory, job.kind) }) else { continue }
-            let fields = Vec.with_capacity<RepPropValue>(6u64)
-            fields.push(id.to_prop_value())
-            fields.push(.Int32 { v: job.count.to_i32() })
-            fields.push(.Bool { v: job.repair.is_some() })
-            fields.push(.Bool { v: false })
-            fields.push(.Float { v: if job.repair.is_some() { 1.0f32 } else { 0.0f32 } })
-            fields.push(.Float { v: 1.0f32 })
-            entries.push(.Struct { fields: move fields })
-        }
+    let queue = if srv.copy_inventory(at) is .Some(inv) { inv.craft_queue.clone() } else { Vec.new<CraftJob>() }
+    for q in 0..queue.len() {
+        let job = queue[q]
+        let .Some(entry) = srv.recipe_entry(at, job) else { continue }
+        let waiting = if job.paid { job.count - 1u16 } else { job.count }
+        let fields = Vec.with_capacity<RepPropValue>(3u64)
+        fields.push(entry.id.to_prop_value())
+        fields.push(.Int32 { v: waiting.to_i32() })
+        fields.push(.Bool { v: job.repair.is_some() })
+        entries.push(.Struct { fields: move fields })
     }
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Object { v: inventory })
     args.push(.Array { items: move entries })
     let _ = srv.send_pc_rpc(pi, "ClientUpdateInventoryCraftQueue", args)
-}
-
-/// The id `send_blueprint_entries` gave a station's built-in blueprint of `item`.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10)
-priv fn ArkServer.listed_blueprint(srv: ArkServer, kind: u64, inventory: NetworkGuid, item: u16) -> Option<ItemNetId> {
-    let class = srv.item_guids.guid_for(item)
-    for i in 0..srv.container_blueprints[kind].len() {
-        if srv.container_blueprints[kind][i].0 == class { return .Some(ItemNetId { item_id1: inventory.val, item_id2: i.to_u32() + 1u32 }) }
-    }
-    .None
 }
 
 /// Tells everyone who sees a box how many items it now holds.
@@ -122,7 +107,7 @@ fn ArkServer.play_local_sound(mut srv: ArkServer, pi: u64) {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory, UPrimalItem::AllowSlotting
-priv fn ArkServer.restore_hotbar_slot(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) {
+fn ArkServer.restore_hotbar_slot(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) {
     let .Some(at) = srv.inventories[ai].find_by_id(id) else { return }
     let item = srv.inventories[ai].items[at]
     if item.slot_index >= 0i32 || item.is_blueprint { return }

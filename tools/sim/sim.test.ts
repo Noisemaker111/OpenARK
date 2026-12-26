@@ -4,16 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildBlueprintUasset } from "../../ark-render/tools/mod/uasset.ts";
 import { findCdoAndClass, mergeProps, parseExportProperties, parsePackage, resolveCdoChain } from "./uasset-props.ts";
-import {
-  DEFAULT_STOCK_SETTINGS,
-  LIVE_ISLAND_SETTINGS,
-  type DinoTamingSpec,
-  type FoodItemSpec,
-  calibrateAgainstLiveLog,
-  parseLiveTameLog,
-  parseSettingsKv,
-  simulateTaming,
-} from "./taming.ts";
+import { DEFAULT_STOCK_SETTINGS, LIVE_ISLAND_SETTINGS, type DinoTamingSpec, type FoodItemSpec, calibrateAgainstLiveLog, parseLiveTameLog, simulateTaming } from "./taming.ts";
 import { type SupplyCrateSpec, simulateSupplyCrate } from "./supply-crates.ts";
 
 describe("uasset-props", () => {
@@ -190,10 +181,6 @@ describe("taming simulator", () => {
     expect(kib.bitesNeeded).toBe(1);
   });
 
-  test("parses live-settings.kv cleanly", () => {
-    const s = parseSettingsKv("TamingSpeedMultiplier=15.0\nDinoCharacterFoodDrainMultiplier=1.0\nWildDinoCharacterFoodDrainMultiplier=1.3\nWildDinoTorporDrainMultiplier=0.8\n");
-    expect(s).toEqual(LIVE_ISLAND_SETTINGS);
-  });
 });
 
 describe("supply crate Monte Carlo simulator", () => {

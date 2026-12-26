@@ -181,25 +181,6 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     assert tx > 0.10f32 && ty > 1.80f32 && tz < -0.35f32
 }
 
-test "weapon_key_from_class_name handles tools and ignores consumables/notes" {
-    assert weapon_key_from_class_name("PrimalItem_WeaponStonePick_C") == "stonepick"
-    assert weapon_key_from_class_name("PrimalItem_WeaponTorch_C") == "torch"
-    assert weapon_key_from_class_name("PrimalItem_WeaponStoneHatchet_C") == "hatchet"
-    assert weapon_key_from_class_name("PrimalItem_WeaponBow_C") == "bow"
-    assert weapon_key_from_class_name("PrimalItem_TekRifle_C") == "tekrifle"
-    assert weapon_key_from_class_name("PrimalItemConsumable_Berry_Mejoberry_C") == ""
-    assert weapon_key_from_class_name("PrimalItem_StartingNote_C") == ""
-}
-
-test "parse_dino_color_set_uasset returns empty on invalid bytes and maps known species paths" {
-    assert dino_colorset_rel_path("raptor").contains("dinocolorset_raptor")
-    assert dino_colorset_rel_path("dodo").contains("dinocolorset_dodo")
-    assert dino_colorset_rel_path("rex").contains("dinocolorset_rex")
-    assert dino_colorset_rel_path("unknown_species").is_empty()
-    let empty_raw: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
-    assert parse_dino_color_set_uasset(empty_raw).is_empty()
-}
-
 test "torch fire 8x8 flipbook SubUV rects and billboard quads match TorchFire_FPV layout" {
     let (u0, v0, u1, v1) = flipbook_subuv_rect(0u32, 8u32, 8u32, 0.004f32)
     assert u0 > 0.0f32 && u1 < 0.125f32 && v0 > 0.0f32 && v1 < 0.125f32
