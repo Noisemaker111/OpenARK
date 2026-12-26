@@ -195,7 +195,7 @@ async function stage(same = false): Promise<void> {
   const stored = (f: string) => sha256(new Uint8Array(Bun.spawnSync(["git", "cat-file", "blob", `:${f}`], { cwd: ROOT, windowsHide: true }).stdout));
   writeFileSync(manifest, [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n");
   rmSync(`${manifest}.sig`, { force: true });
-  run(["git", "add", "-A", "--", ...own]);
+  run(["git", "add", "-A", "--", "truth"]);
   console.log(`staged, not signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Jon approves the signature; then commit it as it is and land.`);
   await share();
 }
