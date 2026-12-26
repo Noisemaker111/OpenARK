@@ -127,7 +127,7 @@ priv fn landing_spot(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: 
 /// Speeds a flyer towards `goal`, or to a hover when it has none.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysFlying, MaxAcceleration
 @budget(max_heap_allocs: 0)
-priv fn fly_toward(mut actors: WorldActor.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
+fn fly_toward(mut actors: WorldActor.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
     let v = Vec3.new(actors.vx[i], actors.vy[i], actors.vz[i])
     let want = Vec3.zero()
     if goal is .Some(to) {

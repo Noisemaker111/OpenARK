@@ -10,6 +10,13 @@ pub struct DinoAi {
     /// False until cooked content was applied to the row.
     pub cooked: bool
     pub sight_range: f32
+    /// `DayTimeTargetingRange` / `NightTimeTargetingRange` (e.g. Troodon); 0 keeps `sight_range`.
+    pub day_sight_range: f32
+    pub night_sight_range: f32
+    /// `WaterSubmergedDepthThreshold` (default 0.5 in `APrimalCharacter`, 0.36 on Beaver).
+    pub water_submerged_depth: f32
+    /// `CharMoveComp.DefaultLandMovementMode` (`MODE_FALLING` on Tapejara/Dimorph, else `MODE_WALKING`).
+    pub default_land_mode: u8
     pub wander_min: f32
     pub wander_extra: f32
     pub follow_stop: f32
@@ -18,6 +25,8 @@ pub struct DinoAi {
     pub draggable: bool
     pub attack_range: f32
     pub melee_damage: f32
+    /// `bDamageImpulseOnly` on the dino's primary `MeleeDamageType` (e.g. Diplodocus nudge deals 0 HP).
+    pub impulse_only_melee: bool
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
@@ -79,6 +88,10 @@ pub fn DinoAi.unread() -> DinoAi {
     DinoAi {
         cooked: false,
         sight_range: 0.0f32,
+        day_sight_range: 0.0f32,
+        night_sight_range: 0.0f32,
+        water_submerged_depth: 0.5f32,
+        default_land_mode: MODE_WALKING,
         wander_min: 250.0f32,
         wander_extra: 550.0f32,
         follow_stop: DEFAULT_FOLLOW_STOP_DIST_CM,
@@ -86,6 +99,7 @@ pub fn DinoAi.unread() -> DinoAi {
         draggable: true,
         attack_range: DEFAULT_ATTACK_RANGE_CM,
         melee_damage: 0.0f32,
+        impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
         flee_health: 0.0f32,
@@ -132,6 +146,18 @@ pub fn DinoAi.temperament(a: DinoAi) -> u8 {
     if a.flees { TEMPER_PASSIVE_FLEE } else if a.hunts_players || a.hunts != 0u64 { TEMPER_AGGRESSIVE } else { TEMPER_NEUTRAL }
 }
 
+/// Effective targeting range for the current time of day.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset DayTimeTargetingRange, NightTimeTargetingRange
+pub fn DinoAi.sight_range_for(a: DinoAi, is_day: bool) -> f32 {
+    if is_day && a.day_sight_range > 0.0f32 {
+        a.day_sight_range
+    } else if !is_day && a.night_sight_range > 0.0f32 {
+        a.night_sight_range
+    } else {
+        a.sight_range
+    }
+}
+
 /// Puts a dino's cooked behaviour on actor row `i`. A tamed dino keeps the team it was tamed to.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, APrimalDinoAIController::Possess
 pub fn DinoAi.apply(a: DinoAi, mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
@@ -141,7 +167,7 @@ pub fn DinoAi.apply(a: DinoAi, mut actors: WorldActor.SoA, mut gp: ActorGameplay
     gp.aggro_range[i] = if a.hunts_players || a.hunts != 0u64 { a.sight_range } else { 0.0f32 }
     gp.attack_range[i] = a.attack_range
     gp.follow_stop_dist[i] = a.follow_stop
-    if a.melee_damage > 0.0f32 { gp.base_melee_damage[i] = a.melee_damage }
+    if a.impulse_only_melee { gp.base_melee_damage[i] = 0.0f32 } else if a.melee_damage > 0.0f32 { gp.base_melee_damage[i] = a.melee_damage }
     if a.walk_speed > 0.0f32 && i < actors.len() { actors.max_walk_speed[i] = a.walk_speed }
 }
 
@@ -152,6 +178,8 @@ pub struct TeamRule {
     pub inclusion: bool
     /// `bTargetPlayersAndTamedOnly`: it ignores every wild dino.
     pub players_only: bool
+    /// `bForceTargetPlayersAndTamed`: targets players and tames even on an inclusion list (e.g. `Herbivores_Large_Aggressive`).
+    pub force_players: bool
     pub list: Vec<str>
 }
 
@@ -167,7 +195,7 @@ pub fn load_team_rules(roots: ArkMapRoots) -> Vec<TeamRule> needs { std.sys.Fs }
         let owner = game_data[i].file
         let .Array { items } = game_data[i].prop.value else { continue }
         for k in 0..items.len() {
-            let rule = TeamRule { name: "", exclusion: false, inclusion: false, players_only: false, list: Vec.new<str>() }
+            let rule = TeamRule { name: "", exclusion: false, inclusion: false, players_only: false, force_players: false, list: Vec.new<str>() }
             if items[k] is .Struct { props } {
                 for j in 0..props.props.len() {
                     let p = props.props[j]
@@ -180,6 +208,8 @@ pub fn load_team_rules(roots: ArkMapRoots) -> Vec<TeamRule> needs { std.sys.Fs }
                         if p.tag is .Bool { value } { rule.inclusion = value != 0u8 }
                     } else if prop == "bTargetPlayersAndTamedOnly" {
                         if p.tag is .Bool { value } { rule.players_only = value != 0u8 }
+                    } else if prop == "bForceTargetPlayersAndTamed" {
+                        if p.tag is .Bool { value } { rule.force_players = value != 0u8 }
                     } else if prop == "TeamNameList" {
                         if p.value is .Array { items: names } {
                             for n in 0..names.len() {
@@ -209,7 +239,7 @@ priv fn team_targets(teams: Vec<TeamRule>, own: str) -> (bool, u64) {
                 mask = mask | (1u64 << other.to_u32())
             }
         }
-        return (teams[t].exclusion, if teams[t].players_only { 0u64 } else { mask })
+        return (teams[t].exclusion || teams[t].force_players, if teams[t].players_only { 0u64 } else { mask })
     }
     (false, 0u64)
 }
@@ -232,19 +262,32 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let (hunts_players, hunts) = team_targets(teams, team)
 
     let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
-    let (reach, melee) = first_attack(body)
-    let (attacks, attack_count) = read_ai_attacks(body)
+    let (reach, melee, impulse_only) = first_attack(roots, body)
+    let (attacks, attack_count) = read_ai_attacks(roots, body)
     let poop_item = roots.item_kind(package_of_class_path(chain_object(body, "PoopItemClass")))
+    let land_mode_name = read_cooked_subobject_enum_name(roots, dino.clone(), "CharMoveComp", "DefaultLandMovementMode") ?? ""
+    let default_land_mode = if land_mode_name == "MOVE_Falling" {
+        MODE_FALLING
+    } else if land_mode_name == "MOVE_Flying" {
+        MODE_FLYING
+    } else {
+        MODE_WALKING
+    }
     .Some(DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
+        day_sight_range: chain_f32(body, "DayTimeTargetingRange", 0i32, 0.0f32),
+        night_sight_range: chain_f32(body, "NightTimeTargetingRange", 0i32, 0.0f32),
+        water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.5f32),
+        default_land_mode,
         wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
-        melee_damage: if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
+        melee_damage: if impulse_only { 0.0f32 } else if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
+        impulse_only_melee: impulse_only,
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
@@ -282,21 +325,28 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
 }
 
 /// Reach and damage of `AttackInfos[0]`, the attack a dino uses unless its Blueprint picks another.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackRange (0x005b6770)
-priv fn first_attack(body: Vec<ChainLink>) -> (f32, f32) {
-    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (0.0f32, 0.0f32) }
-    let .Array { items } = v else { return (0.0f32, 0.0f32) }
-    if items.is_empty() { return (0.0f32, 0.0f32) }
-    let .Struct { props } = items[0] else { return (0.0f32, 0.0f32) }
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackRange (0x005b6770), UPrimalDamageType::bDamageImpulseOnly
+priv fn first_attack(roots: ArkMapRoots, body: Vec<ChainLink>) -> (f32, f32, bool) needs { std.sys.Fs } {
+    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (0.0f32, 0.0f32, false) }
+    let .Array { items } = v else { return (0.0f32, 0.0f32, false) }
+    if items.is_empty() { return (0.0f32, 0.0f32, false) }
+    let .Struct { props } = items[0] else { return (0.0f32, 0.0f32, false) }
     let reach = 0.0f32
     let damage = 0.0f32
+    let impulse_only = false
     for j in 0..props.props.len() {
         let p = props.props[j]
         let name = body[c].pkg.name(p.name)
         if name == "AttackRange" { reach = cooked_f32(p.value) ?? 0.0f32 }
         if name == "MeleeDamageAmount" { damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
+        if name == "MeleeDamageType" && p.value is .Object { index } && index != 0i32 {
+            let dmg_pkg = import_package_path(body[c].pkg, index)
+            if !dmg_pkg.is_empty() && (read_cooked_class_bool(roots, dmg_pkg, "bDamageImpulseOnly") ?? false) {
+                impulse_only = true
+            }
+        }
     }
-    (reach, damage)
+    (reach, if impulse_only { 0.0f32 } else { damage }, impulse_only)
 }
 
 /// Attack-target tames turn on what their survivor, on foot or in the saddle, hits.

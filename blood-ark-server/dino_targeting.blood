@@ -13,7 +13,9 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
     // Aggressive wild dinos & Bosses periodically scan nearby enemies (every 8 ticks, staggered).
     // Bosses & Boss minions engage BOTH players AND tribe-tamed dinos in the Boss Arena!
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
-    if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
+    let seeks_target = gp.temperament[i] == TEMPER_AGGRESSIVE
+        || (gp.ai[i].flees && (gp.ai[i].hunts_players || gp.ai[i].hunts != 0u64))
+    if gp.is_tamed[i] == 0u8 && seeks_target && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
         if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
             let best_pi = -1i32
             let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
@@ -60,8 +62,15 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
             }
             if best_pi >= 0i32 {
                 startle(mut gp, i)
-                switch_target(mut gp, i, best_pi, 15.0f32)
-                st = AI_STATE_AGGRO_CHASE
+                if gp.ai[i].flees {
+                    gp.target_actor_idx[i] = best_pi
+                    gp.ai_state[i] = AI_STATE_FLEE
+                    gp.ai_state_timer[i] = gp.ai[i].flee_secs
+                    st = AI_STATE_FLEE
+                } else {
+                    switch_target(mut gp, i, best_pi, 15.0f32)
+                    st = AI_STATE_AGGRO_CHASE
+                }
             }
         }
     }

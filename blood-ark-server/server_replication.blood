@@ -66,7 +66,7 @@ fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> Network
 /// The simulation keeps a walking dino's `pz` at its feet; stock uses the capsule centre.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
 fn ArkServer.dino_replicated_pos(srv: ArkServer, i: u64) -> Vec3 {
-    let lift = if srv.actors.mode[i] == MODE_WALKING && i < srv.gameplay.len() {
+    let lift = if (srv.actors.mode[i] == MODE_WALKING || srv.actors.mode[i] == MODE_FALLING) && i < srv.gameplay.len() {
         character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
     } else { 0.0f32 }
     Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + lift)
