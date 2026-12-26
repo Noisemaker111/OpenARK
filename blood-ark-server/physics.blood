@@ -1205,6 +1205,8 @@ pub struct TriMeshBvh {
     pub nodes: Vec<BvhNode>
     pub tris: Vec<WorldTri>
     pub double_sided: bool
+    /// The trees and rocks, which share their meshes.
+    pub placed: PlacedSolids
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
@@ -1763,6 +1765,13 @@ priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>, delta: Vec3) -> bool
 /// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
 pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
+    let still = bvh.raycast_tris(origin, delta, t_max_in)
+    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None }, t_max_in, still)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+priv fn TriMeshBvh.raycast_tris(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
     if bvh.nodes.is_empty() {
         return .None
     }
@@ -1802,7 +1811,6 @@ pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: 
             let end = first + node.count.to_u64()
             for i in first..end {
                 let tri = bvh.tris[i]
-                if tri.face_index >= HIDDEN_TRI { continue }
                 if ray_triangle(origin, delta, t_max, tri.v0, tri.v1, tri.v2, bvh.double_sided, tri.face_index, tri.material_index) is .Some(h) {
                     if hit_is_better(h, best, delta) {
                         t_max = h.t
@@ -1903,6 +1911,16 @@ priv fn TriMeshBvh.sweep_capsule_filtered(
     bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
     walkable_floor_z: Option<f32>,
 ) -> Option<PhysHit> {
+    let still = bvh.sweep_tris(start, delta, radius, half_height, t_max_in, walkable_floor_z)
+    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z }, t_max_in, still)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn TriMeshBvh.sweep_tris(
+    bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
+    walkable_floor_z: Option<f32>,
+) -> Option<PhysHit> {
     if bvh.nodes.is_empty() {
         return .None
     }
@@ -1943,7 +1961,6 @@ priv fn TriMeshBvh.sweep_capsule_filtered(
             let end = first + node.count.to_u64()
             for i in first..end {
                 let tri = bvh.tris[i]
-                if tri.face_index >= HIDDEN_TRI { continue }
                 if sweep_capsule_triangle(
                     start, delta, radius, half_height, t_max,
                     tri.v0, tri.v1, tri.v2, tri.face_normal,
@@ -2895,5 +2912,6 @@ pub fn CollisionWorld.compute_world_bounds(w: CollisionWorld) -> Aabb {
         b.grow_point(n0.min)
         b.grow_point(n0.max)
     }
+    if !w.static_bvh.placed.nodes.is_empty() { b.grow_aabb(w.static_bvh.placed.nodes[0].aabb()) }
     b
 }

@@ -94,6 +94,18 @@ pub struct HarvestTool {
     /// A survivor weapon's durability per connecting swing and stamina per swing.
     pub wear: f32
     pub stamina: f32
+    /// How it is swung at nothing and at something that stands still, and how long before the end of one swing the next may start.
+    pub swings: Vec<SwingAnim>
+    pub hits: Vec<SwingAnim>
+    pub early: f32
+}
+
+/// One melee animation: when its blow lands and how long it runs.
+@derive(Eq, Show)
+pub struct SwingAnim {
+    pub montage: str
+    pub lands: f32
+    pub length: f32
 }
 
 pub struct HarvestBook {
@@ -144,7 +156,7 @@ pub fn HarvestBook.empty() -> HarvestBook {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource draws rand() / RAND_MAX
-priv fn draw(mut seed: u64) -> f32 {
+fn draw(mut seed: u64) -> f32 {
     seed = seed.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
     ((seed >> 33u64) % 32768u64).to_u32().to_f32() / 32767.0f32
 }
@@ -393,13 +405,35 @@ priv fn load_weapon_tool(roots: ArkMapRoots, key: str, package: str) -> HarvestT
         usable_radius: chain_f32(links, "MeleeAttackHarvetUsableComponentsRadius", 0i32, 0.0f32),
         wear: chain_f32(links, "ItemDurabilityToConsumePerMeleeHit", 0i32, 2.0f32),
         stamina: chain_f32(links, "MeleeConsumesStamina", 0i32, 1.5f32),
+        swings: swing_anims(roots, links, "MeleeAnimList", "MeleeAnim"),
+        hits: swing_anims(roots, links, "MeleeWithHitAnimList", ""),
+        early: chain_f32(links, "AllowMeleeTimeBeforeAnimationEnd", 0i32, 0.15f32),
     }
+}
+
+/// The third-person animations of `list`, or of `one` when the list is empty.
+/// @derived ShooterGameServer.pdb AShooterWeapon::SelectMeleeAttackAnim MeleeAnimList, MeleeWithHitAnimList, MeleeAnim (FWeaponAnim::Pawn3P); cooked AnimMontage notify MeleeSwing
+priv fn swing_anims(roots: ArkMapRoots, links: Vec<ChainLink>, list: str, one: str) -> Vec<SwingAnim> needs { std.sys.Fs } {
+    let out = Vec.new<SwingAnim>()
+    for name in [list.clone(), one.clone()] {
+        if name.is_empty() || !out.is_empty() { continue }
+        let .Some((c, v)) = chain_value(links, name, 0i32) else { continue }
+        let rows = match v { .Array { items } => items, .Struct { props } => [blood_ark_core.PropertyValue.Struct { props }].to_vec(), _ => continue }
+        for i in 0..rows.len() {
+            let .Struct { props } = rows[i] else { continue }
+            let montage = member_package(links[c].pkg, props, "Pawn3P")
+            if montage.is_empty() { continue }
+            let (lands, _, length) = montage_window(roots, montage, "MeleeSwing")
+            out.push(SwingAnim { montage, lands, length })
+        }
+    }
+    out
 }
 
 /// A creature strikes with the damage type of the attack it uses (`AttackInfos[slot]`).
 /// @derived ShooterGameServer.pdb FDinoAttackInfo MeleeDamageAmount, MeleeDamageType
 priv fn load_dino_tool(roots: ArkMapRoots, key: str, package: str, slot: u64) -> HarvestTool needs { std.sys.Fs } {
-    let tool = HarvestTool { key: key.clone(), damage: 0.0f32, damage_type: "", quantity: 1.0f32, usable_type: "", usable_damage: 0.0f32, usable_radius: 0.0f32, wear: 0.0f32, stamina: 0.0f32 }
+    let tool = HarvestTool { key: key.clone(), damage: 0.0f32, damage_type: "", quantity: 1.0f32, usable_type: "", usable_damage: 0.0f32, usable_radius: 0.0f32, wear: 0.0f32, stamina: 0.0f32, swings: Vec.new<SwingAnim>(), hits: Vec.new<SwingAnim>(), early: 0.0f32 }
     let links = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut links)
     if chain_value(links, "AttackInfos", 0i32) is .Some((c, v)) {
@@ -543,14 +577,7 @@ priv fn give_one(
     let quantity = (mins[pick] + extra * (effectiveness * entries[pick].effectiveness + 1.0f32)).to_u32()
     if quantity == 0u32 { return }
     let kind = entries[pick].item
-    let amount = std.num.min(quantity, item_spec(kind).max_stack)
-    for k in 0..gain.items.len() {
-        if gain.items[k].0 == kind {
-            gain.items[k] = (kind, gain.items[k].1 + amount)
-            return
-        }
-    }
-    gain.items.push((kind, amount))
+    gain.items.push((kind, std.num.min(quantity, item_spec(kind).max_stack)))
 }
 
 /// What a strike left behind.
@@ -837,20 +864,9 @@ pub fn ArkServer.bite_node(mut srv: ArkServer, node_idx: u64, species_id: u16, s
     srv.strike_cooked(node_idx, class, damage_type, attack_damage, 1.0f32, rate)
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent stacks each yield onto the same item
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource gives each yield by itself
 priv fn HarvestGain.absorb(mut gain: HarvestGain, other: HarvestGain) {
-    for i in 0..other.items.len() {
-        let (kind, amount) = other.items[i]
-        let merged = false
-        for k in 0..gain.items.len() {
-            if gain.items[k].0 == kind {
-                gain.items[k] = (kind, gain.items[k].1 + amount)
-                merged = true
-                break
-            }
-        }
-        if !merged { gain.items.push((kind, amount)) }
-    }
+    for i in 0..other.items.len() { gain.items.push(other.items[i]) }
     gain.xp = gain.xp + other.xp
     gain.depleted_now = gain.depleted_now || other.depleted_now
     gain.wear = std.f32.max(gain.wear, other.wear)
@@ -863,7 +879,7 @@ pub fn ArkServer.take_harvest(mut srv: ArkServer, pi: u64, ai: u64, gain: Harves
     if gain.depleted_now { srv.note_foliage_depleted() }
     srv.wear_weapon(pi, ai, gain.wear)
     for i in 0..gain.items.len() {
-        srv.grant_player_item_and_replicate(pi, ai, gain.items[i].0, gain.items[i].1)
+        srv.give_yield(pi, ai, gain.items[i].0, gain.items[i].1)
     }
     if gain.xp > 0.0f32 { let _ = srv.award_player_xp(pi, ai, gain.xp) }
     if gain.self_damage > 0.0f32 && ai < srv.actors.len() {

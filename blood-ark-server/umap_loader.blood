@@ -752,6 +752,8 @@ pub struct LoadedUmap {
     pub foliage_instances: Vec<RawFoliageInstance>
     pub heightfield_tiles: Vec<LandscapeTile>
     pub extracted_tris: Vec<WorldTri>
+    pub solid_meshes: Vec<NamedMesh>
+    pub solids: Vec<PlacedSolid>
     pub water_volumes: Vec<WaterVolume>
     pub has_water_plane: bool
     pub ocean_water_z: f32
@@ -1337,14 +1339,16 @@ priv fn MeshCollisionCache.get_or_load_external(
     }
 }
 
+/// The number of a mesh among those this file places, added the first time.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::StaticMesh
+priv fn number_mesh(mut meshes: Vec<NamedMesh>, name: str, tris: Vec<WorldTri>) -> u32 {
+    for i in 0..meshes.len() { if meshes[i].name == name { return i.to_u32() } }
+    meshes.push(NamedMesh { name: name.clone(), tris: tris.clone() })
+    meshes.len().to_u32() - 1u32
+}
+
 fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
-    if !std.f32.is_finite(xform.translation.x) || !std.f32.is_finite(xform.translation.y) || !std.f32.is_finite(xform.translation.z) {
-        return 0u64
-    }
-    let s_abs = f32_abs(xform.scale.x) + f32_abs(xform.scale.y) + f32_abs(xform.scale.z)
-    if s_abs < 1.0e-5f32 || s_abs > 1.0e6f32 {
-        return 0u64
-    }
+    if !is_placeable(xform) { return 0u64 }
     for i in 0..local_tris.len() {
         let lt = local_tris[i]
         let w0 = xform.apply_point(lt.v0)
@@ -1792,7 +1796,7 @@ pub fn load_umap_file(
 ) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
     let empty_roots = ArkMapRoots.empty()
     let mesh_cache = MeshCollisionCache.new()
-    load_umap_file_with_assets(path, package_path, max_hf_tiles, empty_roots, 0u64, mut mesh_cache, mut guid_cache)?
+    load_umap_file_with_assets(path, package_path, max_hf_tiles, empty_roots, mut mesh_cache, mut guid_cache)?
 }
 
 /// Full cooked `.umap` loader with external `UStaticMesh` `.uasset` `UBodySetup` resolution via
@@ -1802,7 +1806,6 @@ pub fn load_umap_file_with_assets(
     package_path: str,
     max_hf_tiles: u64,
     roots: ArkMapRoots,
-    max_hism_per_comp: u64,
     mut mesh_cache: MeshCollisionCache,
     mut guid_cache: NetGuidCache,
 ) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
@@ -1887,6 +1890,8 @@ pub fn load_umap_file_with_assets(
     let foliage_instances = Vec.new<RawFoliageInstance>()
     let tiles = Vec.new<LandscapeTile>()
     let tris = Vec.new<WorldTri>()
+    let solid_meshes = Vec.new<NamedMesh>()
+    let solids = Vec.new<PlacedSolid>()
     let water_volumes = Vec.new<WaterVolume>()
     let has_water_plane = false
     let ocean_water_z = -14_350.0f32
@@ -1990,7 +1995,7 @@ pub fn load_umap_file_with_assets(
                 }
             }
         }
-        if !blocking || (is_hism && max_hism_per_comp == 0u64) {
+        if !blocking {
             continue
         }
 
@@ -2032,8 +2037,8 @@ pub fn load_umap_file_with_assets(
                             emb_sm_inst += 1u64
                         }
                     } else if hism_span is .Some((arr_off, cnt)) {
-                        let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
-                        hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
+                        let mesh = number_mesh(mut solid_meshes, "$package_path#$sm_idx", cached.tris)
+                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, mut solids, mut foliage_instances, own_from)
                     }
                 }
             }
@@ -2050,8 +2055,8 @@ pub fn load_umap_file_with_assets(
                                 ext_sm_inst += 1u64
                             }
                         } else if hism_span is .Some((arr_off, cnt)) {
-                            let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
-                            hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
+                            let mesh = number_mesh(mut solid_meshes, key, cached.tris)
+                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, mut solids, mut foliage_instances, own_from)
                         }
                     }
                 }
@@ -2156,6 +2161,8 @@ pub fn load_umap_file_with_assets(
         foliage_instances: move foliage_instances,
         heightfield_tiles: move tiles,
         extracted_tris: move tris,
+        solid_meshes: move solid_meshes,
+        solids: move solids,
         water_volumes: move water_volumes,
         has_water_plane,
         ocean_water_z,
@@ -2340,10 +2347,9 @@ pub fn load_map_dir(
     map_dir: str,
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
-    max_hism_per_comp: u64,
     mut guid_cache: NetGuidCache,
 ) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut guid_cache)?
+    load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, mut guid_cache)?
 }
 
 /// Multi-map boot loader: auto-discovers the main persistent `.umap`, primary landscape sublevel,
@@ -2354,7 +2360,6 @@ pub fn load_map_dir_for_map(
     map_name: str,
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
-    max_hism_per_comp: u64,
     mut guid_cache: NetGuidCache,
 ) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
     let t0 = std.sys.Clock.now()
@@ -2379,7 +2384,7 @@ pub fn load_map_dir_for_map(
     let total_hism = 0u64
     let all_foliage = Vec.new<RawFoliageInstance>()
     let tile_bounds = Aabb.empty()
-    let tris_before = 0u32
+    let solids_before = 0u32
     for i in 0..umap_list.len() {
         let (fpath, pkg_path) = umap_list[i]
         let u_opt: Option<LoadedUmap> = try {
@@ -2388,7 +2393,6 @@ pub fn load_map_dir_for_map(
                 pkg_path,
                 max_hf_tiles,
                 roots,
-                max_hism_per_comp,
                 mut mesh_cache,
                 mut guid_cache,
             )?)
@@ -2420,10 +2424,10 @@ pub fn load_map_dir_for_map(
         total_hism += u.hism_instances_loaded
         for fi in 0..u.foliage_instances.len() {
             let placed = u.foliage_instances[fi]
-            placed.solid.first += tris_before
+            if placed.solid.number is .Some(n) { placed.solid.number = .Some(n + solids_before) }
             all_foliage.push(placed)
         }
-        tris_before += u.extracted_tris.len().to_u32()
+        solids_before += u.solids.len().to_u32()
         umap_names.push(u.package_path.clone())
         loaded.push(move u)
     }
@@ -2476,6 +2480,9 @@ pub fn load_map_dir_for_map(
 pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld needs { std.tasks.Tasks } {
     let all_tiles = Vec.new<LandscapeTile>()
     let all_tris = Vec.new<WorldTri>()
+    let meshes = Vec.new<BvhBranch>()
+    let mesh_numbers = Map.new<str, u32>()
+    let solids = Vec.new<PlacedSolid>()
     let all_water = Vec.new<WaterVolume>()
     let has_water_plane = false
     let ocean_water_z = -14_350.0f32
@@ -2503,6 +2510,18 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
             tri.face_index = all_tris.len().to_u32()
             all_tris.push(tri)
         }
+        let first = solids.len()
+        for si in 0..umaps[ui].solids.len() { solids.push(umaps[ui].solids[si]) }
+        for mi in 0..umaps[ui].solid_meshes.len() {
+            let name = umaps[ui].solid_meshes[mi].name.clone()
+            if !mesh_numbers.contains(name) {
+                mesh_numbers.insert(name.clone(), meshes.len().to_u32())
+                meshes.push(build_branch(umaps[ui].solid_meshes[mi].tris.clone(), 4u64))
+            }
+        }
+        for si in first..solids.len() {
+            solids[si].mesh = mesh_numbers.lookup(umaps[ui].solid_meshes[solids[si].mesh.to_u64()].name) ?? 0u32
+        }
         for wi in 0..umaps[ui].water_volumes.len() {
             all_water.push(umaps[ui].water_volumes[wi])
         }
@@ -2512,6 +2531,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         }
     }
     let bvh = TriMeshBvh.build_on_all_cores(move all_tris, 4u64, false)
+    bvh.placed = PlacedSolids.build(move meshes, move solids)
     CollisionWorld {
         has_terrain: false,
         terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),

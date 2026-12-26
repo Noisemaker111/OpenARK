@@ -10,7 +10,6 @@ pub struct DinoSpecies {
     pub class_name: str
     pub bp_package: str
     pub inventory_package: str
-    pub has_base_inventory: bool
 }
 
 /// Cooked dino Blueprints by class name, and the species loaded from them so far.
@@ -152,16 +151,6 @@ pub fn DinoRegistry.find(reg: DinoRegistry, species_id: u16) -> Option<u64> {
     if i < reg.species.len() { .Some(i) } else { .None }
 }
 
-/// Whether this dino's cooked Blueprint declares a stably-named `BaseInventory` SCS component
-/// that replicates even while wild and conscious (e.g. `Gacha_Claus_Character_BP_C`).
-/// @derived UE4.5 cooked USimpleConstructionScript USCS_Node::VariableName = "BaseInventory"
-pub fn ArkServer.dino_has_base_inventory(srv: ArkServer, species_id: u16) -> bool {
-    if srv.dino_registry.find(species_id) is .Some(i) {
-        return srv.dino_registry.species[i].has_base_inventory
-    }
-    false
-}
-
 /// The client-facing class and inventory of a species, or `.None` for an id nothing was loaded for.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) spawns the actor from its class archetype
 pub fn ArkServer.dino_asset(srv: ArkServer, species_id: u16) -> Option<SpeciesAsset> {
@@ -267,8 +256,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     let .Some(row) = stats else { return .None }
     if ai is .None { srv.not_1to1("dino-ai:$class_name", "cooked AI controller unreadable; it stands neutral") }
 
-    let has_base_inventory = cooked_has_scs_variable(roots, package.clone(), "BaseInventory")
-    let lands = DinoSpecies { species_id, class_name: class_name.clone(), bp_package: package.clone(), inventory_package: move inventory, has_base_inventory }
+    let lands = DinoSpecies { species_id, class_name: class_name.clone(), bp_package: package.clone(), inventory_package: move inventory }
     srv.dino_registry.species.push(move lands)
     let .Some(asset) = srv.dino_asset(species_id) else { return .None }
     srv.stock_guids.add_dino(mut srv.guid_cache, species_id, asset.bp_package, asset.class_name, srv.dino_registry.species[srv.dino_registry.species.len() - 1u64].inventory_package.clone(), asset.inventory_class)

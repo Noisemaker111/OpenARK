@@ -450,7 +450,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
     let map_name = ""
     let max_sublevels = 6u64
     let max_tiles = 0u64
-    let max_hism = 128u64
     let bp_uasset = ""
     let bp_func = ""
     let bp_aot_cache = ""
@@ -503,9 +502,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
             i += 2u64
         } else if a == "--max-tiles" && i + 1u64 < args.len() {
             max_tiles = parse_u64_or(args[i + 1u64], 0u64)
-            i += 2u64
-        } else if a == "--max-hism" && i + 1u64 < args.len() {
-            max_hism = parse_u64_or(args[i + 1u64], 128u64)
             i += 2u64
         } else if a == "--bp-uasset" && i + 1u64 < args.len() {
             bp_uasset = args[i + 1u64].clone()
@@ -615,7 +611,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let rcon_holders = Vec.new_linear<RconServer>()
         defer rcon_holders.drain_with { move rs => rs.close() }
         provide { ContentOnceFs } {
-        let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles, max_hism)
+        let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles)
         write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} engrams=${srv.engrams.entries.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone(); srv.load_admin_lists(save_dir.clone()); write_line("SETTINGS: ${srv.use_saved_settings(save_dir)} applied from $save_dir/Config")
@@ -981,14 +977,13 @@ priv fn verify_all_stock_tables() -> bool {
 
 priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if args.len() < 2u64 {
-        write_line("usage: blood-ark-server boot-map <map-dir> [--map <MapName>] [--max-sublevels N] [--max-tiles N] [--max-hism N]")
+        write_line("usage: blood-ark-server boot-map <map-dir> [--map <MapName>] [--max-sublevels N] [--max-tiles N]")
         return 2u8
     }
     let map_dir = args[1].clone()
     let map_name = ""
     let max_sublevels = 6u64
     let max_tiles = 0u64
-    let max_hism = 128u64
     let i = 2u64
     while i < args.len() {
         if args[i] == "--map" && i + 1u64 < args.len() {
@@ -1000,9 +995,6 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, 
         } else if args[i] == "--max-tiles" && i + 1u64 < args.len() {
             max_tiles = parse_u64_or(args[i + 1u64], 0u64)
             i += 2u64
-        } else if args[i] == "--max-hism" && i + 1u64 < args.len() {
-            max_hism = parse_u64_or(args[i + 1u64], 128u64)
-            i += 2u64
         } else {
             i += 1u64
         }
@@ -1011,7 +1003,7 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, 
     let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
     let srv = ArkServer.new("OpenARK Blood Island", init_map, 17777u16, move actors)
     let boot_res: Result<MapBootSummary, str> = try {
-        .Ok(srv.boot_from_map_dir_named(map_dir, map_name, max_sublevels, max_tiles, max_hism)?)
+        .Ok(srv.boot_from_map_dir_named(map_dir, map_name, max_sublevels, max_tiles)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
@@ -1216,7 +1208,6 @@ priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
     let dinos_n = 500u64
     let ticks = 120u64
     let max_sublevels = 6u64
-    let max_hism = 128u64
     let i = 1u64
     while i < args.len() {
         let a = args[i]
@@ -1235,15 +1226,12 @@ priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
         } else if a == "--max-sublevels" && i + 1u64 < args.len() {
             max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
             i += 2u64
-        } else if a == "--max-hism" && i + 1u64 < args.len() {
-            max_hism = parse_u64_or(args[i + 1u64], 128u64)
-            i += 2u64
         } else {
             i += 1u64
         }
     }
     let res: Result<IslandBenchReport, str> = try {
-        .Ok(run_island_stress_bench(map_dir, clients_n, dinos_n, ticks, max_sublevels, max_hism)?)
+        .Ok(run_island_stress_bench(map_dir, clients_n, dinos_n, ticks, max_sublevels)?)
     } catch {
         std.sys.IoError { .. } => .Err("UDP/FS I/O error")
     }

@@ -426,8 +426,8 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`).
 An emptied tree or rock stops blocking until it grows back (`foliage_solids.blood`), and a real save's
 harvested ones load emptied, with half the usual wait as the real server gives them
-(`saved_foliage.blood`). Missing: at most 128 instances of one foliage component get collision
-(`--max-hism`), and a harvested kind the server does not count as a resource still blocks.
+(`saved_foliage.blood`). Every tree and rock has collision; each kind shares one mesh.
+Missing: a harvested kind the server does not count as a resource still blocks.
 
 A returning survivor holds the weapon their save says they held, with its own rounds, and a reload takes
 the weapon's real time (`held_weapon.blood`). The ammunition a real save has loaded in a weapon loads too.

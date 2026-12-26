@@ -267,7 +267,7 @@ struct BvhBranch {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn build_branch(move tris_in: Vec<WorldTri>, max_leaf: u64) -> BvhBranch {
+fn build_branch(move tris_in: Vec<WorldTri>, max_leaf: u64) -> BvhBranch {
     let tris = move tris_in
     let n = tris.len()
     let bounds = Vec.with_capacity<Aabb>(n)
@@ -293,9 +293,9 @@ priv fn build_branch(move tris_in: Vec<WorldTri>, max_leaf: u64) -> BvhBranch {
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn TriMeshBvh.build(move tris_in: Vec<WorldTri>, max_leaf_size: u64, double_sided: bool) -> TriMeshBvh {
     let tris = move tris_in
-    if tris.is_empty() { return TriMeshBvh { nodes: Vec.new<BvhNode>(), tris: move tris, double_sided } }
+    if tris.is_empty() { return TriMeshBvh { nodes: Vec.new<BvhNode>(), tris: move tris, double_sided, placed: PlacedSolids.none() } }
     let whole = build_branch(move tris, if max_leaf_size < 1u64 { 1u64 } else { max_leaf_size })
-    TriMeshBvh { nodes: move whole.nodes, tris: move whole.tris, double_sided }
+    TriMeshBvh { nodes: move whole.nodes, tris: move whole.tris, double_sided, placed: PlacedSolids.none() }
 }
 
 /// The same tree as `build`, for a whole map: the top is split here and its branches are built on
@@ -348,5 +348,5 @@ pub fn TriMeshBvh.build_on_all_cores(move tris_in: Vec<WorldTri>, max_leaf_size:
             if i == 0u64 { nodes[b.node_idx] = node } else { nodes.push(node) }
         }
     }
-    TriMeshBvh { nodes: move nodes, tris: move tris, double_sided }
+    TriMeshBvh { nodes: move nodes, tris: move tris, double_sided, placed: PlacedSolids.none() }
 }

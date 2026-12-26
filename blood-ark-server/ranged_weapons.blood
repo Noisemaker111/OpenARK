@@ -36,6 +36,7 @@ priv const BODY_READ_RANGE: f32 = 30000.0f32
 pub struct RangedState {
     pub profiles: Vec<RangedProfile>
     pub shooters: Map<u64, ShooterState>
+    pub swings: Map<u64, Swing>
     pub projectiles: Vec<LiveProjectile>
     pub stuck: Vec<StuckArrow>
     pub torpor: Vec<PendingTorpor>
@@ -53,6 +54,7 @@ pub fn RangedState.new() -> RangedState {
         lit: Map.new<u64, u32>(),
         profiles: Vec.new<RangedProfile>(),
         shooters: Map.new<u64, ShooterState>(),
+        swings: Map.new<u64, Swing>(),
         projectiles: Vec.new<LiveProjectile>(),
         stuck: Vec.new<StuckArrow>(),
         torpor: Vec.new<PendingTorpor>(),
@@ -238,7 +240,6 @@ fn ArkServer.resend_item(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) {
 /// Takes `qty` of ammunition `kind` out of the survivor's stacks.
 /// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0)
 fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
-    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
     let inv_guid = srv.peers[pi].inv_comp_guid
     let left = qty
     while left > 0u32 {
@@ -256,7 +257,7 @@ fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32
             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, id, rem.to_i32()))
         }
     }
-    srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
 }
 
 /// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.

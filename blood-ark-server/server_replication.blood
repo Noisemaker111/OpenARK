@@ -20,7 +20,6 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     let _ = srv.layout_char.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
-    let _ = srv.layout_char.set_by_name(mut vals, "Owner", .Object { v: pc_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "Controller", .Object { v: pc_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })

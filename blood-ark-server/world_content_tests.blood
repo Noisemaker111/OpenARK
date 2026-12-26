@@ -72,7 +72,7 @@ test "a harvested rock waits its own cooked replenish time and survives a save" 
         let file = std.path.join(srv.respawns.roots.content_root.clone(), "$sublevel.umap")
         let mesh_cache = MeshCollisionCache.new()
         let loaded: Option<LoadedUmap> = try {
-            .Some(load_umap_file_with_assets(file, "/Game/$sublevel", 1u64, srv.respawns.roots, 64u64, mut mesh_cache, mut srv.guid_cache)?)
+            .Some(load_umap_file_with_assets(file, "/Game/$sublevel", 1u64, srv.respawns.roots, mut mesh_cache, mut srv.guid_cache)?)
         } catch { UmapError { .. } => .None }
         let .Some(umap) = loaded else { assert false; return }
         assert !umap.foliage_instances.is_empty()

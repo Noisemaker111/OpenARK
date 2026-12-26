@@ -329,12 +329,11 @@ fn ArkServer.process_ue_datagram(
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 if parse_inv_remove_item_from_slot_args(rpc.args) is .Some(item_id) {
                                     if srv.peers[pi].player_actor_idx is .Some(ai) {
-                                        if ai < srv.inventories.len() {
-                                            let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
-                                            if srv.inventories[ai].remove_by_id(item_id, 0u32).is_some() {
-                                                srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
-                                                let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, item_id, false))
+                                        if ai < srv.inventories.len() && srv.inventories[ai].remove_by_id(item_id, 0u32).is_some() {
+                                            if ai < srv.gameplay.len() {
+                                                srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
                                             }
+                                            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, item_id, false))
                                         }
                                     }
                                 }
@@ -404,14 +403,9 @@ fn ArkServer.process_ue_datagram(
                                     srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
                                 }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {
-                                    let _ = srv.send_weapon_rpc(pi, "ClientSimulateWeaponFire", Vec.new<RepPropValue>())
-                                    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() {
-                                        if ai < srv.inventories.len() && ai < srv.gameplay.len() && !srv.melee_swing(pi, ai, rpc.function_name == "ServerStartAltFire") {
-                                            srv.harvest_beach_or_foliage_for_peer(pi, ai, srv.inventories[ai].equipped_weapon_spec().kind)
-                                        }
-                                    }
+                                    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.pull_melee(pi, ai, rpc.function_name == "ServerStartAltFire") }
                                 } else if rpc.function_name == "ServerStopFire" || rpc.function_name == "ServerStopAltFire" {
-                                    let _ = srv.send_weapon_rpc(pi, "ClientStopSimulatingWeaponFire", Vec.new<RepPropValue>())
+                                    srv.release_melee(pi)
                                 }
                             }
                         }
