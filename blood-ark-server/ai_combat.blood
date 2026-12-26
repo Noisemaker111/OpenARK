@@ -1038,7 +1038,9 @@ pub fn step_ai_and_status_tick(
             }
         } else if st == AI_STATE_AGGRO_CHASE {
             let ti = gp.target_actor_idx[i]
-            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 {
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.stasis[ti.to_u64()] != 0u8
+                || (gp.ai[i].impulse_only_melee && gp.ai_state_timer[i] <= 0.0f32)
+            {
                 gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                 gp.target_actor_idx[i] = -1i32
                 gp.ai_state_timer[i] = 1.5f32
@@ -1087,7 +1089,9 @@ pub fn step_ai_and_status_tick(
             }
         } else if st == AI_STATE_MELEE_ATTACK {
             let ti = gp.target_actor_idx[i]
-            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 {
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.stasis[ti.to_u64()] != 0u8
+                || (gp.ai[i].impulse_only_melee && gp.ai_state_timer[i] <= 0.0f32)
+            {
                 gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                 gp.target_actor_idx[i] = -1i32
             } else {
@@ -1365,7 +1369,8 @@ pub fn step_world_tick_grounded_ai(
                     vz = vz * 0.25f32
                 }
             }
-            let seabed = collision.ground_z_at(next_px, next_py, actors.water_z[i], gz0)
+            let probe_top = if is_aquatic_species(gp.species_id[i]) { actors.water_z[i] } else { actors.water_z[i] + 500.0f32 }
+            let seabed = collision.ground_z_at(next_px, next_py, probe_top, gz0)
             actors.floor_z[i] = seabed
             let swim_shape = character_collision_shape(shapes, gp.species_id[i])
             let sub_thresh = gp.ai[i].water_submerged_depth
