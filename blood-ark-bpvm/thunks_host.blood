@@ -66,6 +66,8 @@ pub fn CharacterMovementState.at(loc: Vec3) -> CharacterMovementState {
 pub struct CharacterStatusState {
     pub current_values: Vec<f32>
     pub max_values: Vec<f32>
+    /// The class's own maximums, before any level.
+    pub base_values: Vec<f32>
     pub wild_points: Vec<u8>
     pub tamed_points: Vec<u8>
     pub is_tamed: bool
@@ -83,6 +85,7 @@ pub fn CharacterStatusState.human_player() -> CharacterStatusState {
     let z: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
     CharacterStatusState {
         current_values: move cur_v,
+        base_values: max_v.clone(),
         max_values: move max_v,
         wild_points: z.clone(),
         tamed_points: move z,
@@ -102,6 +105,7 @@ pub fn CharacterStatusState.rex() -> CharacterStatusState {
     let z: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
     CharacterStatusState {
         current_values: move cur_v,
+        base_values: max_v.clone(),
         max_values: move max_v,
         wild_points: z.clone(),
         tamed_points: move z,

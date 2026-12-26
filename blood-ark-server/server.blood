@@ -313,6 +313,7 @@ pub struct ArkServer {
     pub harvest: HarvestBook
     pub dino_anims: DinoAnims
     pub script_values: ScriptValues
+    pub creature_scripts: CreatureScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -582,6 +583,7 @@ pub fn ArkServer.new(
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
+        creature_scripts: CreatureScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -996,6 +998,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
     srv.step_day_clock(dt)
+    srv.run_creature_scripts(dt)
     srv.step_supply_drops(dt)
     srv.step_ground_items(dt)
     srv.step_dung(dt)
