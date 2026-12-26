@@ -7,6 +7,8 @@
 namespace blood_ark_server
 
 pub const RESPAWN_RETRY_SECS: f32 = 1.0f32
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::UPrimalHarvestingComponent MinNonCoreStructureDistanceReplenishing
+const NON_CORE_DISTANCE: f32 = 540.0f32
 
 /// Cooked `UPrimalHarvestingComponent` replenish defaults.
 @derive(Copy, Eq, Show)
@@ -15,7 +17,10 @@ pub struct HarvestRespawn {
     pub min_secs: f32
     pub max_secs: f32
     pub player_distance: f32
+    /// How far a core building piece (floor, wall, ceiling, roof, stair) holds it off.
     pub structure_distance: f32
+    /// How far any other structure does.
+    pub other_structure_distance: f32
 }
 
 /// A node waiting to come back, as the world save keeps it.
@@ -81,6 +86,7 @@ pub fn load_harvest_respawn(roots: ArkMapRoots, component_class_package: str) ->
         max_secs: chain_f32(chain, "BaseMaxTimeAfterDepletionReplenishing", 0i32, 0.0f32),
         player_distance: chain_f32(chain, "MinPlayerDistanceReplenishing", 0i32, 0.0f32),
         structure_distance: chain_f32(chain, "MinStructureDistanceReplenishing", 0i32, 0.0f32),
+        other_structure_distance: chain_f32(chain, "MinNonCoreStructureDistanceReplenishing", 0i32, NON_CORE_DISTANCE),
     })
 }
 
@@ -178,29 +184,48 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
     }
 }
 
-/// A due node stays away while a survivor or a structure is inside its cooked hold-off distance.
-/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode (ResourceNoReplenishRadius multipliers 1), UPrimalHarvestingComponent::MinPlayerDistanceReplenishing
+/// Whether two boxes given by their middles and half sizes touch.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMulti with FCollisionShape::MakeBox, as FAttachedInstancedHarvestingElement::CheckForRepopulation (0x00746610) asks it
+fn boxes_touch(a: Vec3, reach: f32, b: Vec3, half: Vec3) -> bool {
+    f32_abs(a.x - b.x) <= reach + half.x && f32_abs(a.y - b.y) <= reach + half.y && f32_abs(a.z - b.z) <= reach + half.z
+}
+
+/// Whether something near keeps a due node from coming back: a survivor somebody is playing, a core
+/// building piece inside the structure distance, or any structure inside the shorter one.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::CheckForRepopulation (0x00746610), APrimalStructure::SetStructureCollisionChannels (0x008ec7f0)
+fn ArkServer.respawn_is_crowded(srv: ArkServer, rule: HarvestRespawn, at: Vec3) -> bool {
+    let body = character_collision_shape(srv.character_shapes, 0u16)
+    for p in 0..srv.peers.len() {
+        let .Some(a) = srv.peers[p].player_actor_idx else { continue }
+        if srv.actors.mode[a] == MODE_NONE || (a < srv.gameplay.len() && srv.gameplay.is_dead[a] != 0u8) { continue }
+        let stands = Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])
+        if boxes_touch(at, rule.player_distance, stands, Vec3.new(body.radius, body.radius, body.half_height)) { return true }
+    }
+    let widest = std.f32.max(rule.structure_distance, rule.other_structure_distance)
+    for s in 0..srv.structures.structures.len() {
+        let st = srv.structures.structures[s]
+        if st.destroyed { continue }
+        let kind = st.kind.to_u64()
+        let core = kind < srv.structures.core.len() && srv.structures.core[kind]
+        let reach = if core { widest } else { rule.other_structure_distance }
+        let spec = structure_spec(st.kind)
+        let c = f32_abs(std.f32.cos(st.yaw * 0.017453292f32))
+        let n = f32_abs(std.f32.sin(st.yaw * 0.017453292f32))
+        let half = Vec3.new(spec.half_x * c + spec.half_y * n, spec.half_x * n + spec.half_y * c, spec.half_z)
+        if boxes_touch(at, reach, Vec3.new(st.x, st.y, st.z), half) { return true }
+    }
+    false
+}
+
+/// A due node stays away while it is crowded, and is asked about again a moment later.
+/// @derived ShooterGameServer.pdb AShooterGameMode::CheckForRepopulation (0x00cf4ad0)
 pub fn ArkServer.hold_crowded_respawns(mut srv: ArkServer, dt: f32) {
     for d in 0..srv.foliage.depleted_indices.len() {
         let ni = srv.foliage.depleted_indices[d].to_u64()
         if srv.foliage.nodes[ni].regrow_timer > dt { continue }
         let .Some(rule) = srv.respawns.holds.lookup(srv.foliage.nodes[ni].node_id) else { continue }
-        let x = srv.foliage.nodes[ni].x
-        let y = srv.foliage.nodes[ni].y
-        let held = false
-        for a in 0..srv.actors.len() {
-            if srv.actors.kind[a] != KIND_PLAYER || srv.actors.mode[a] == MODE_NONE { continue }
-            let dx = srv.actors.px[a] - x
-            let dy = srv.actors.py[a] - y
-            if dx * dx + dy * dy < rule.player_distance * rule.player_distance { held = true; break }
-        }
-        for s in 0..srv.structures.structures.len() {
-            if held || srv.structures.structures[s].destroyed { continue }
-            let dx = srv.structures.structures[s].x - x
-            let dy = srv.structures.structures[s].y - y
-            if dx * dx + dy * dy < rule.structure_distance * rule.structure_distance { held = true }
-        }
-        if held { srv.foliage.nodes[ni].regrow_timer = dt + RESPAWN_RETRY_SECS }
+        let at = Vec3.new(srv.foliage.nodes[ni].x, srv.foliage.nodes[ni].y, srv.foliage.nodes[ni].z)
+        if srv.respawn_is_crowded(rule, at) { srv.foliage.nodes[ni].regrow_timer = dt + RESPAWN_RETRY_SECS }
     }
 }
 
@@ -285,4 +310,26 @@ pub fn depleted_nodes_from_save(save: ArkSave) -> Vec<DepletedNode> {
         if obj.location is .Some(l) { out.push(DepletedNode { x: l.x, y: l.y, z: l.z, remaining }) }
     }
     out
+}
+
+test "a campfire holds a plant off only up close, a foundation from far, and height counts" {
+    let srv = ArkServer.new("Regrowth", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    for k in STRUCT_NONE..=MAX_STRUCT_KIND { srv.structures.core.push(k == STRUCT_WOOD_FOUNDATION) }
+    let rule = HarvestRespawn { replenishes: true, min_secs: 240.0f32, max_secs: 340.0f32, player_distance: 10000.0f32, structure_distance: 3000.0f32, other_structure_distance: 540.0f32 }
+    let at = Vec3.zero()
+    let req = PlaceStructureRequest {
+        kind: STRUCT_CAMPFIRE, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 1i32, owner_steam_id: 1u64,
+    }
+    assert srv.structures.place_structure(req, "Keeper", "", srv.collision, mut srv.guid_cache) is .Placed { .. }
+    srv.structures.structures[0].z = 0.0f32
+    srv.structures.structures[0].x = 2000.0f32
+    assert !srv.respawn_is_crowded(rule, at)
+    srv.structures.structures[0].x = 540.0f32
+    assert srv.respawn_is_crowded(rule, at)
+    srv.structures.structures[0].kind = STRUCT_WOOD_FOUNDATION
+    srv.structures.structures[0].x = 2000.0f32
+    assert srv.respawn_is_crowded(rule, at)
+    srv.structures.structures[0].z = 4000.0f32
+    assert !srv.respawn_is_crowded(rule, at)
 }

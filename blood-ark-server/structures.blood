@@ -591,6 +591,8 @@ pub struct StructureWorld {
     pub net_ranges: Vec<f32>
     /// Radius of the `StasisComponent` sphere per structure kind.
     pub stasis_radii: Vec<f32>
+    /// Cooked `bIsCoreStructure` per structure kind.
+    pub core: Vec<bool>
     /// Classes past the built-in table.
     pub loaded: Vec<LoadedStructure>
     /// `PlacementHitLocOffset` height of each kind.
@@ -618,6 +620,7 @@ pub fn StructureWorld.new() -> StructureWorld {
         linked_ids: Map.new<u32, Vec<u32>>(),
         net_ranges: Vec.new<f32>(),
         stasis_radii: Vec.new<f32>(),
+        core: Vec.new<bool>(),
         loaded: Vec.new<LoadedStructure>(),
         rises: Vec.new<f32>(),
         replacing: .None,
