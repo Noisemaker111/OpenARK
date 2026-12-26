@@ -109,8 +109,7 @@ pub fn NetGuidCache.new() -> NetGuidCache {
     }
 }
 
-/// One object is one id however its name is spelled: an engine name has no case.
-/// @derived ShooterGameServer.pdb FName::operator== (comparison index), UPackageMapClient::InternalWriteObject (0x02615a30)
+/// @derived ShooterGameServer.pdb FName::operator== (case-insensitive), UPackageMapClient::InternalWriteObject (0x02615a30)
 priv fn guid_key(outer: NetworkGuid, path_name: str) -> str {
     "${outer.val}:${ascii_lower_str(path_name)}"
 }

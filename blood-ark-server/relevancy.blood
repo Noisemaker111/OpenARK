@@ -102,6 +102,8 @@ pub struct PeerView {
     /// True after a server-side teleport until the first post-teleport move arrives near the destination.
     pub teleport_resync: bool
     pub move_clock: MoveClock
+    /// UE4 `FNetworkPredictionData_Server_Character::PendingAdjustment`, flushed once per tick.
+    pub pending_move_reply: Option<(f32, Option<ClientAdjustPositionArgs>)>
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (empty channel table)
@@ -129,6 +131,7 @@ pub fn PeerView.new() -> PeerView {
         resync_moves: 0u32,
         teleport_resync: false,
         move_clock: MoveClock { body: .None, stamp: 0.0f32 },
+        pending_move_reply: .None,
     }
 }
 
@@ -378,7 +381,7 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
     let ray_z = pz + 60.0f32
     for _ in 0..4 {
-        let .Some(hit) = srv.collision.static_bvh.raycast(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) else { break }
+        let .Some(hit) = srv.collision.static_bvh.raycast_tris(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) else { break }
         if hit.normal.z < 0.45f32 { break }
         let path = static_base_path_for_face(srv.collision, hit.face_index)
         let path_lo = ascii_lower_str(path.clone())

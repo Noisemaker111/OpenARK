@@ -216,9 +216,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             base_relative: false,
             server_movement_mode: srv.wire_movement_mode(ai),
         }
-        if srv.send_move_reply(pi, mv.timestamp, .Some(adj)) { srv.peers[pi].adjustments_sent += 1u64 }
-    } else if srv.send_move_reply(pi, mv.timestamp, .None) {
-        srv.peers[pi].acks_sent += 1u64
+        srv.peers[pi].view.pending_move_reply = .Some((mv.timestamp, .Some(adj)))
+    } else if !(srv.peers[pi].view.pending_move_reply is .Some((_, .Some(_)))) {
+        srv.peers[pi].view.pending_move_reply = .Some((mv.timestamp, .None))
     }
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
@@ -329,6 +329,19 @@ fn ArkServer.wire_movement_mode(srv: ArkServer, ai: u64) -> u8 {
     let mode = srv.actors.mode[ai]
     if mode != MODE_SWIMMING || ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return mode }
     if ride_of(srv.gameplay, srv.gameplay.mounted_dino_idx[ai].to_u64()).water_dino { MODE_FLYING } else { mode }
+}
+
+/// Flushes `PendingAdjustment` once per server tick, matching `UCharacterMovementComponent::SendClientAdjustment`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SendClientAdjustment (0x024dae00)
+pub fn ArkServer.send_pending_move_reply(mut srv: ArkServer, pi: u64) {
+    let pending = srv.peers[pi].view.pending_move_reply
+    srv.peers[pi].view.pending_move_reply = .None
+    if pending is .Some((ts, adj)) {
+        let is_adj = adj.is_some()
+        if srv.send_move_reply(pi, ts, adj) {
+            if is_adj { srv.peers[pi].adjustments_sent += 1u64 } else { srv.peers[pi].acks_sent += 1u64 }
+        }
+    }
 }
 
 /// `ClientAdjustPosition`, or `ClientAckGoodMove` when there is nothing to correct, addressed to
