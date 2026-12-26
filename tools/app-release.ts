@@ -635,13 +635,12 @@ async function runCli(args: string[]): Promise<number> {
         return true;
       };
       if (!(current && (sourcesSame || codeSame) && (await reuseReleased(current)))) {
-        const built = await buildFreshPayload();
-        // Sign and symbol export are independent (different outputs in bundleDir):
-        // run them overlapped instead of serially (Stage 134).
-        await Promise.all([
-          step("sign", () => signLocal(join(built, "ark_payload.dll"), bundleDir, note)),
-          step("symbols", () => console.log(`   ${exportSymbols(join(bundleDir, "ark_symbols.bin"), arkWin64Dir())}`)),
+        // The symbols come from the game's PDB, not from this build, so they are read while it compiles.
+        const [built] = await Promise.all([
+          buildFreshPayload(),
+          step("symbols", async () => say(`   ${await exportSymbols(join(bundleDir, "ark_symbols.bin"), arkWin64Dir())}`)),
         ]);
+        await step("sign", () => signLocal(join(built, "ark_payload.dll"), bundleDir, note));
         copyFileSync(join(built, "d3d11.dll"), join(bundleDir, "d3d11.dll"));
       }
 

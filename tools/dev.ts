@@ -554,7 +554,7 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     mkdirSync(out, { recursive: true });
     return new Map(plan.targets.map((t) => {
       const bin = join(out, `${t.name}.bin`);
-      say(`  ${t.name}: ${exportSymbols(bin, pdbDir, join(t.dir, "ShooterGame.exe"))}`);
+      say(`  ${t.name}: ${await exportSymbols(bin, pdbDir, join(t.dir, "ShooterGame.exe"))}`);
       return [t.dir, readFileSync(bin)];
     }));
   });
