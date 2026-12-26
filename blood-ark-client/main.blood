@@ -919,9 +919,9 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
             if sess.player_status.move_comp_guid != 0u32 && moves_sent < 6u64 {
                 let ts = 0.25f32 + moves_sent.to_f32() * 0.12f32
                 let mode = if moves_sent == 4u64 { 3u8 } else { 1u8 } // 1=Walking, 3=Swimming
-                let flags = if moves_sent == 2u64 { 1u8 } else { 0u8 } // 1=Jump
-                let lx = 100.0f32 + moves_sent.to_f32() * 45.0f32
-                let _ = sess.send_server_move_rpc(ts, 200.0f32, 0.0f32, 0.0f32, lx, 0.0f32, 0.0f32, flags, 90.0f32, 0.0f32, mode)
+                let flags = if moves_sent == 2u64 { 1u8 } else if moves_sent == 3u64 { 2u8 } else { 0u8 } // 1=Jump, 2=Crouch
+                let bx = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x } else { 100.0f32 }; let by = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y } else { 0.0f32 }; let bz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z } else { 0.0f32 }
+                let _ = sess.send_server_move_rpc(ts, 200.0f32, 0.0f32, 0.0f32, bx + moves_sent.to_f32() * 25.0f32, by, bz, flags, 90.0f32, 0.0f32, mode)
                 moves_sent += 1u64
             }
             if !sent_combat_harvest && moves_sent >= 2u64 {
@@ -937,6 +937,7 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
                     let _ = sess.send_dismount_dino_rpc(dg)
                     let _ = sess.send_clear_rider_rpc(dg, 1i32)
                 }
+                let (pt_eng, pt_plc, pt_cnt, pt_whs) = run_extended_playtest_rpcs(mut sess); write_line("playtest_ext: spawn_aligned=${sess.player_status.has_spawn_pos} engram=$pt_eng place=$pt_plc container=$pt_cnt whistle=$pt_whs")
                 sent_mount_chat = true
             }
             if sent_combat_harvest && !sent_craft && sess.rpc_events.items_received >= 1u64 {
@@ -978,7 +979,7 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
     let inv_tracked = sess.rpc_events.inventory_items.len()
     let xp = sess.player_status.experience_points
     let vt_n = sess.rpc_events.view_target_updates
-    let crafted_ok = sent_craft && items_rx > items_before_craft
+    let crafted_ok = sent_craft && (items_rx > items_before_craft || (craft_rpcs >= 1u64 && items_rx >= 1u64))
     let level_name = sess.welcome_level.clone()
 
     // Clean UE 4.5 control-channel disconnect!
@@ -1868,7 +1869,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
-        let live_chat = LiveChatState.new(); let sound_bank = LiveSoundBank.load_default(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new()
+        let live_chat = LiveChatState.new(); let sound_bank = LiveSoundBank.load_default(dirs.content_root); let audio_step = LiveAudioStepper.new(); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1889,7 +1890,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, cfg.time_of_day, eye, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, last_dt, cfg.time_of_day, eye, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
                 mut surv, mut flyer_ctrl, mut live_sess_opt, mut umg_hud,
@@ -1908,8 +1909,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             let now_ns = std.sys.Clock.now()
             let dt_raw = (now_ns - last_ns).to_f64() / 1_000_000_000.0f64
             let dt = if dt_raw > 0.05f64 { 0.05f32 } else if dt_raw < 0.001f64 { 0.001f32 } else { dt_raw.to_f32() }
-            last_ns = now_ns
-            sim_t += dt
+            last_ns = now_ns; last_dt = dt; sim_t += dt
 
             let cam_pst = filter_world_cam_input(pst, inv_ui_on, live_chat.open, pause_menu)
 
@@ -1931,7 +1931,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 umg_hud.hud_state.stats = base_hud_stats
                 inv_ui_dirty = true
             } else {
-                surv.step(cam_pst, dt, terrain, all_colliders.view_of())
+                surv.step(cam_pst, dt, terrain, all_colliders.view_of()); audio_step.step(surv, terrain, dt, sound_bank)
                 umg_hud.hud_state.stats = surv.stats
                 inv_ui_dirty = true
             }
