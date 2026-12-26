@@ -99,6 +99,8 @@ pub struct HudUiState {
     pub pause_sens: f32
     pub pause_fov: f32
     pub craft_banner: str
+    pub ext_hud_open: bool
+    pub ext_hud_text: str
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
@@ -126,6 +128,8 @@ pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar:
         pause_sens: 1.0f32
         pause_fov: 0.78f32
         craft_banner: ""
+        ext_hud_open: false
+        ext_hud_text: ""
     }
 }
 
@@ -449,7 +453,7 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
     if !st.toasts.is_empty() && doc.root_id is .Some(rid) {
         hud_append_toast_overlay(mut doc, rid, st.toasts.view_of())
     }
-    if (st.pause_open || !st.craft_banner.is_empty()) && doc.root_id is .Some(rid) {
+    if (st.pause_open || !st.craft_banner.is_empty() || st.ext_hud_open) && doc.root_id is .Some(rid) {
         hud_append_pause_and_craft_overlay(mut doc, rid, st)
     }
 

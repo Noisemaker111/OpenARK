@@ -20,13 +20,15 @@ pub struct HudMapMarker {
     pub norm_y: f32
     pub label: str
     pub is_player: bool
+    pub bed_id: i32 = 0i32
 }
 
-/// Live `M`-key map overlay state (emits zero HUD widgets when `open == false`).
+/// Live `M`-key map overlay & Bed Fast-Travel state (emits zero HUD widgets when `open == false`).
 /// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
 @derive(Eq, Show)
 pub struct HudMapState {
     pub open: bool
+    pub fast_travel: bool
     pub player_lat: f32
     pub player_lon: f32
     pub markers: Vec<HudMapMarker>
@@ -35,7 +37,7 @@ pub struct HudMapState {
 /// Returns a closed `HudMapState`.
 /// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
 pub fn HudMapState.closed() -> HudMapState {
-    HudMapState { open: false, player_lat: 50.0f32, player_lon: 50.0f32, markers: Vec.new<HudMapMarker>() }
+    HudMapState { open: false, fast_travel: false, player_lat: 50.0f32, player_lon: 50.0f32, markers: Vec.new<HudMapMarker>() }
 }
 
 /// Converts UE4 world coordinates (cm) to TheIsland GPS `(lat, lon)` in `0..100`.
@@ -111,8 +113,36 @@ pub fn handle_live_whistles_and_map(
     if !inv_ui_on && !chat_open {
         if (newly & WIN_KEY_M) != 0u32 {
             umg_hud.hud_state.map_state.open = !umg_hud.hud_state.map_state.open
+            umg_hud.hud_state.map_state.fast_travel = false
             inv_ui_dirty = true
             write_line("map_overlay: open=${umg_hud.hud_state.map_state.open}")
+        }
+        if umg_hud.hud_state.map_state.open && umg_hud.hud_state.map_state.fast_travel {
+            let hb_bits = pst.key_mask & ((0x1FFu32 << 8u32) | WIN_KEY_HOTBAR_0)
+            if decode_hotbar_key_slot(hb_bits) is .Some(bed_idx) {
+                let b_seen = 0u32
+                let chosen_bed = 0i32
+                for mi in 0..umg_hud.hud_state.map_state.markers.len() {
+                    let mk = umg_hud.hud_state.map_state.markers[mi]
+                    if mk.bed_id > 0i32 {
+                        if b_seen == bed_idx { chosen_bed = mk.bed_id; break }
+                        b_seen += 1u32
+                    }
+                }
+                if chosen_bed > 0i32 {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let sent = sess.send_respawn_rpc(chosen_bed, 0i32)
+                            write_line("bed_fast_travel: bed_id=$chosen_bed rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                    umg_hud.hud_state.map_state.open = false
+                    umg_hud.hud_state.map_state.fast_travel = false
+                    inv_ui_dirty = true
+                }
+            }
         }
         let whistle_rpc = if (newly & WIN_KEY_J) != 0u32 { RPC_CHAR_SERVER_CALL_FOLLOW }
             else if (newly & WIN_KEY_U) != 0u32 { RPC_CHAR_SERVER_CALL_STAY }
@@ -145,15 +175,18 @@ pub fn handle_live_whistles_and_map(
                 py = ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32
             }
             let sks = ls.structures.keys_view()
+            let bed_num = 1u32
             for si in 0..sks.len() {
                 let .Some(st) = ls.structures.lookup(sks[si]) else { continue }
                 if st.destroyed || st.bed_id <= 0i32 { continue }
                 let (blat, blon) = ue_xy_to_theisland_lat_lon(st.px, st.py)
-                markers.push(HudMapMarker { norm_x: blon * 0.01f32, norm_y: blat * 0.01f32, label: "BED #${st.bed_id}", is_player: false })
+                let lbl = if umg_hud.hud_state.map_state.fast_travel { "[$bed_num] BED #${st.bed_id}" } else { "BED #${st.bed_id}" }
+                markers.push(HudMapMarker { norm_x: blon * 0.01f32, norm_y: blat * 0.01f32, label: move lbl, is_player: false, bed_id: st.bed_id })
+                bed_num += 1u32
             }
         }
         let (plat, plon) = ue_xy_to_theisland_lat_lon(px, py)
-        markers.push(HudMapMarker { norm_x: plon * 0.01f32, norm_y: plat * 0.01f32, label: "ME", is_player: true })
+        markers.push(HudMapMarker { norm_x: plon * 0.01f32, norm_y: plat * 0.01f32, label: "ME", is_player: true, bed_id: 0i32 })
         umg_hud.hud_state.map_state.player_lat = plat
         umg_hud.hud_state.map_state.player_lon = plon
         umg_hud.hud_state.map_state.markers = move markers

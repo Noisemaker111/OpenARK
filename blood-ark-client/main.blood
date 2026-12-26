@@ -1889,10 +1889,10 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, active_remote_struct_guid, build.kind != 0u16, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, cfg.time_of_day, eye, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
-                mut surv, mut flyer_ctrl, mut live_sess_opt,
+                mut surv, mut flyer_ctrl, mut live_sess_opt, mut umg_hud,
                 mut inv_ui_on, mut inv_active_tab, mut active_remote_struct_guid,
                 mut inv_ui_dirty, mut prev_e_down, mut mounted_dino_guid,
             )
@@ -1953,7 +1953,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                             (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.vx, flyer_ctrl.vy, flyer_ctrl.vz, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad, if flyer_ctrl.airborne { 5u8 } else { 1u8 }, 0u8)
                         } else {
                             let md = if surv.swimming { 3u8 } else if !surv.grounded { 2u8 } else { 1u8 }
-                            let fl = if (pst.key_mask & WIN_KEY_UP) != 0u32 { 1u8 } else { 0u8 }
+                            let fl = (if (pst.key_mask & WIN_KEY_UP) != 0u32 { 1u8 } else { 0u8 }) | (if surv.stance > 0u8 { 2u8 } else { 0u8 })
                             (surv.x, surv.y, surv.z, surv.vx, surv.vy, surv.vz, surv.yaw_rad, surv.pitch_rad, md, fl)
                         }
                         // Express local camera/survivor displacement relative to the server's authoritative spawn
