@@ -19,7 +19,7 @@ fi
 mkdir -p "$part/ShooterGame/Content/Mods"
 # shellcheck source=/dev/null
 . ~/.ssh/door_hub
-ssh -i ~/.ssh/tunnel -p "$DOOR_HUB_PORT" -o BatchMode=yes "$DOOR_HUB" mods | tar -xzf - -C "$part/ShooterGame/Content/Mods" &
+ssh -i ~/.ssh/tunnel -p "$DOOR_HUB_PORT" -o BatchMode=yes "$DOOR_HUB" mods | tar -xf - -C "$part/ShooterGame/Content/Mods" &
 mods=$!
 (cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" -max-downloads 32 >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; }
 wait "$mods"
