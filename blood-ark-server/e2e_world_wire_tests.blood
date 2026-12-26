@@ -543,12 +543,12 @@ priv fn die_and_respawn(cfd: std.os.Fd, cfd2: std.os.Fd, mut w: WireClient, mut 
     let wood = for i in 0..srv.structures.death_bags[0].inventory.items.len() {
         if srv.structures.death_bags[0].inventory.items[i].kind == ITEM_WOOD { break srv.structures.death_bags[0].inventory.items[i].id }
     } else { ItemNetId { item_id1: 0u32, item_id2: 0u32 } }
+    let counts = count_named(late.pc_rpcs, "ClientUpdateItemQuantity")
     wire_pc(cfd2, mut late, mut srv, qfd, gfd, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(inv_guid, wood, 0i32, -1i32, false))?
-    assert srv.inventories[second].count_kind(ITEM_WOOD) >= 40u32
+    assert srv.inventories[second].count_kind(ITEM_WOOD) >= 40u32 && count_named(late.pc_rpcs, "ClientUpdateItemQuantity") == counts + 2u64
 
     // Decomposing closes the corpse and opens the item cache with what is left.
-    let closes = late.remains_closes
-    let opened = late.remains.len()
+    let (closes, opened) = (late.remains_closes, late.remains.len())
     srv.structures.death_bags[0].body_secs = 0.05f32
     wire_frames(cfd2, mut late, mut srv, qfd, gfd, 10u64)
     assert late.remains_closes == closes + 1u64
