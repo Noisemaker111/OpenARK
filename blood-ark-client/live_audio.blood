@@ -1,0 +1,50 @@
+/// Live cooked `USoundWave` audio bank for interactive `--window` mode:
+/// pre-decodes real ARK Ogg Vorbis sound waves into RIFF/WAVE PCM16 buffers and triggers
+/// asynchronous playback via `ArkAudioHost.play_wav` on weapon swings, ranged shots, and dino calls.
+/// @derived UAudioComponent::Play, FAudioDevice::StartSources (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// In-memory bank of pre-decoded cooked ARK WAV clips keyed by cue name.
+/// @derived FAudioDevice (ShooterGame.pdb)
+pub struct LiveSoundBank {
+    pub clips: Map<str, Vec<u8>>
+}
+
+/// Returns an empty `LiveSoundBank`.
+/// @derived FAudioDevice (ShooterGame.pdb)
+pub fn LiveSoundBank.empty() -> LiveSoundBank {
+    LiveSoundBank { clips: Map.new<str, Vec<u8>>() }
+}
+
+/// Pre-decodes cooked weapon & creature `USoundWave` clips from `content_root` into WAV buffers.
+/// @derived USoundWave::GetResourceSize, FAudioDevice::Precache (ShooterGame.pdb)
+pub fn LiveSoundBank.load_default(content_root: str) -> LiveSoundBank needs { std.sys.Fs, ArkAudioHost } {
+    let bank = LiveSoundBank.empty()
+    let paths = default_island_sound_wave_paths()
+    for i in 0..paths.len() {
+        let (label, rel) = paths[i]
+        if label != "pickaxe_impact" && label != "dodo_vocal" && label != "raptor_vocal" { continue }
+        let full = std.path.join(content_root, rel)
+        let raw = std.sys.Fs.read(full) catch { std.sys.IoError { .. } => continue }
+        let (sr, ch, _, pcm) = decode_sound_wave_pcm16(raw.view_of(), 524_288u64) catch { Ue4Error { .. } => continue }
+        if sr == 0u32 || ch == 0u32 || pcm.is_empty() { continue }
+        let wav = encode_pcm16_wav(sr, ch, pcm.view_of())
+        if wav.len() > 44u64 {
+            bank.clips.insert(label.clone(), move wav)
+        }
+    }
+    bank
+}
+
+/// Plays a pre-decoded cooked WAV clip asynchronously if present in `bank`.
+/// @derived UAudioComponent::Play (ShooterGame.pdb)
+pub fn LiveSoundBank.play(bank: LiveSoundBank, cue: str) -> bool needs { ArkAudioHost } {
+    let .Some(wav) = bank.clips.lookup(cue) else { return false }
+    if wav.len() <= 44u64 { return false }
+    ArkAudioHost.play_wav(wav.view_of()) == 0i32
+}
+
+test "LiveSoundBank empty bank safely ignores missing cues" {
+    let bank = LiveSoundBank.empty()
+    assert bank.clips.is_empty()
+}

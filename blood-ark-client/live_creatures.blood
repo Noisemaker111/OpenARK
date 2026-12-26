@@ -16,9 +16,15 @@ pub const DINO_SPECIES_TRIKE: u8 = 6u8
 pub const DINO_SPECIES_STEGO: u8 = 7u8
 pub const DINO_SPECIES_REX: u8 = 8u8
 pub const DINO_SPECIES_CARNO: u8 = 9u8
+pub const DINO_SPECIES_BRONTO: u8 = 10u8
+pub const DINO_SPECIES_ANKYLO: u8 = 11u8
+pub const DINO_SPECIES_DOED: u8 = 12u8
+pub const DINO_SPECIES_ARGENT: u8 = 13u8
+pub const DINO_SPECIES_MEGALODON: u8 = 14u8
+pub const DINO_SPECIES_SARCO: u8 = 15u8
 
 /// Infers core TheIsland dino species from a cooked UE4 Blueprint path.
-/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero,Trike,Stego,Rex,Carno}
+/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero,Trike,Stego,Rex,Carno,Sauropod,Ankylo,Doedicurus,Argentavis,Megalodon,Sarco}
 pub fn infer_dino_species_kind(arch_path: str) -> u8 {
     if net_contains_nocase(arch_path, "dodo") { return DINO_SPECIES_DODO }
     if net_contains_nocase(arch_path, "raptor") { return DINO_SPECIES_RAPTOR }
@@ -29,7 +35,34 @@ pub fn infer_dino_species_kind(arch_path: str) -> u8 {
     if net_contains_nocase(arch_path, "stego") { return DINO_SPECIES_STEGO }
     if net_contains_nocase(arch_path, "rex") { return DINO_SPECIES_REX }
     if net_contains_nocase(arch_path, "carno") { return DINO_SPECIES_CARNO }
+    if net_contains_nocase(arch_path, "sauropod") || net_contains_nocase(arch_path, "bronto") { return DINO_SPECIES_BRONTO }
+    if net_contains_nocase(arch_path, "ankylo") { return DINO_SPECIES_ANKYLO }
+    if net_contains_nocase(arch_path, "doed") { return DINO_SPECIES_DOED }
+    if net_contains_nocase(arch_path, "argent") { return DINO_SPECIES_ARGENT }
+    if net_contains_nocase(arch_path, "megalodon") || net_contains_nocase(arch_path, "shark") { return DINO_SPECIES_MEGALODON }
+    if net_contains_nocase(arch_path, "sarco") { return DINO_SPECIES_SARCO }
     DINO_SPECIES_UNKNOWN
+}
+
+/// Returns the human-readable creature species name for HUD target readouts.
+/// @derived APrimalDinoCharacter::DescriptiveName (ShooterGame.pdb)
+pub fn dino_species_display_name(sp: u8) -> str {
+    if sp == DINO_SPECIES_DODO { return "Dodo" }
+    if sp == DINO_SPECIES_RAPTOR { return "Raptor" }
+    if sp == DINO_SPECIES_PARA { return "Parasaur" }
+    if sp == DINO_SPECIES_DILO { return "Dilophosaur" }
+    if sp == DINO_SPECIES_PTERO { return "Pteranodon" }
+    if sp == DINO_SPECIES_TRIKE { return "Trike" }
+    if sp == DINO_SPECIES_STEGO { return "Stego" }
+    if sp == DINO_SPECIES_REX { return "Rex" }
+    if sp == DINO_SPECIES_CARNO { return "Carno" }
+    if sp == DINO_SPECIES_BRONTO { return "Bronto" }
+    if sp == DINO_SPECIES_ANKYLO { return "Ankylo" }
+    if sp == DINO_SPECIES_DOED { return "Doedicurus" }
+    if sp == DINO_SPECIES_ARGENT { return "Argentavis" }
+    if sp == DINO_SPECIES_MEGALODON { return "Megalodon" }
+    if sp == DINO_SPECIES_SARCO { return "Sarco" }
+    "Wild Creature"
 }
 
 /// One animated skeletal mesh slot belonging to a replicated creature species.
@@ -225,6 +258,66 @@ pub fn LiveDinoBank.load_all(
         palette_name: "carno", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
         rough: 0.55f32, spec: 0.38f32, max_tex, anim_time,
     }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_BRONTO, "Bronto body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Sauropod/sauropod.uasset",
+        anim_rel: "PrimalEarth/Dinos/Sauropod/Animations/sauropod-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Sauropod/Colorizations/sauropodbody_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Sauropod/sauropodbody_normal.uasset",
+        mask_rel: "PrimalEarth/Dinos/Sauropod/Colorizations/sauropodbody_colorize_m.uasset",
+        palette_name: "sauro", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.60f32, spec: 0.32f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_ANKYLO, "Ankylo body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Ankylo/ankylo.uasset",
+        anim_rel: "PrimalEarth/Dinos/Ankylo/Animations/ankylo-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Ankylo/Colorizations/ankylobody_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Ankylo/ankylobody_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Ankylo/Colorizations/ankylobody_colorize_m.uasset",
+        palette_name: "trike", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.34f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_DOED, "Doedicurus body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Doedicurus/doedicurus.uasset",
+        anim_rel: "PrimalEarth/Dinos/Doedicurus/Animations/doedicurus-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Doedicurus/doedicurus_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Doedicurus/doedicurus_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Doedicurus/doedicurus_colorize_m.uasset",
+        palette_name: "doed", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.62f32, spec: 0.30f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_ARGENT, "Argentavis body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: ARGENT_MESH_REL,
+        anim_rel: "PrimalEarth/Dinos/Argentavis/Animations/argentavis-ground-idle.uasset",
+        diff_rel: ARGENT_DIFF_REL,
+        norm_rel: ARGENT_NORM_REL,
+        mask_rel: ARGENT_MASK_REL,
+        palette_name: "argent", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.34f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_MEGALODON, "Megalodon body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Megalodon/megalodon.uasset",
+        anim_rel: "PrimalEarth/Dinos/Megalodon/Animations/megalodon-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Megalodon/Colorization/megalodon_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Megalodon/megalodon_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Megalodon/Colorization/megalodon_colorize_m.uasset",
+        palette_name: "mega", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.42f32, spec: 0.52f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_SARCO, "Sarco body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Sarco/Sarco_New/sarco-new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Sarco/Animations/sarco-ground-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Sarco/Sarco_New/sarco_colorized_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Sarco/Sarco_New/sarco_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Sarco/Sarco_New/sarco_colorized_m.uasset",
+        palette_name: "sarco", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.48f32, spec: 0.44f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
     bank
 }
 
@@ -299,12 +392,14 @@ pub fn LiveDinoBank.upload_instances(
     let n_rap = 0u32
     let n_dod = 0u32
     let n_tot = 0u32
-    let species_list: [u8; 9] = [
+    let species_list: [u8; 15] = [
         DINO_SPECIES_DODO, DINO_SPECIES_RAPTOR, DINO_SPECIES_PARA, DINO_SPECIES_DILO,
         DINO_SPECIES_PTERO, DINO_SPECIES_TRIKE, DINO_SPECIES_STEGO, DINO_SPECIES_REX, DINO_SPECIES_CARNO,
+        DINO_SPECIES_BRONTO, DINO_SPECIES_ANKYLO, DINO_SPECIES_DOED, DINO_SPECIES_ARGENT,
+        DINO_SPECIES_MEGALODON, DINO_SPECIES_SARCO,
     ]
     let buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    for si in 0u64..9u64 {
+    for si in 0u64..15u64 {
         let sp = species_list[si]
         let cnt = 0u32
         let sc = if sp == DINO_SPECIES_DODO { 1.14f32 } else { 1.10f32 }
@@ -329,7 +424,7 @@ pub fn LiveDinoBank.upload_instances(
     (n_rap, n_dod, n_tot)
 }
 
-test "infer_dino_species_kind recognizes all 9 core TheIsland species" {
+test "infer_dino_species_kind recognizes all 15 core TheIsland species" {
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C") == DINO_SPECIES_DODO
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP_C") == DINO_SPECIES_RAPTOR
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP_C") == DINO_SPECIES_PARA
@@ -339,5 +434,11 @@ test "infer_dino_species_kind recognizes all 9 core TheIsland species" {
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP.Stego_Character_BP_C") == DINO_SPECIES_STEGO
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C") == DINO_SPECIES_REX
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Carno/Carno_Character_BP.Carno_Character_BP_C") == DINO_SPECIES_CARNO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Sauropod/Sauropod_Character_BP.Sauropod_Character_BP_C") == DINO_SPECIES_BRONTO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Ankylo/Ankylo_Character_BP.Ankylo_Character_BP_C") == DINO_SPECIES_ANKYLO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Doedicurus/Doed_Character_BP.Doed_Character_BP_C") == DINO_SPECIES_DOED
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP.Argent_Character_BP_C") == DINO_SPECIES_ARGENT
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP.Megalodon_Character_BP_C") == DINO_SPECIES_MEGALODON
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP.Sarco_Character_BP_C") == DINO_SPECIES_SARCO
     assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/Structures/Campfire_C") == DINO_SPECIES_UNKNOWN
 }

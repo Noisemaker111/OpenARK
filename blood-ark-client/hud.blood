@@ -92,6 +92,7 @@ pub struct HudUiState {
     pub chat_lines: Vec<str>
     pub chat_draft: str
     pub chat_open: bool
+    pub target: HudTargetInfo
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
@@ -112,6 +113,7 @@ pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar:
         chat_lines: Vec.new<str>()
         chat_draft: ""
         chat_open: false
+        target: HudTargetInfo.none()
     }
 }
 
@@ -425,6 +427,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
 
     if (st.chat_open || !st.chat_lines.is_empty()) && doc.root_id is .Some(rid) {
         hud_append_chat_overlay(mut doc, rid, st)
+    }
+    if st.target.active && doc.root_id is .Some(rid) {
+        hud_append_target_overlay(mut doc, rid, st.target)
     }
 
     doc

@@ -11,6 +11,7 @@ fn handle_hotbar_and_fire(
     dirs: ArkGameDirs,
     max_tex: u64,
     inv_ui_on: bool,
+    sound_bank: LiveSoundBank,
     mut live_sess_opt: Option<LiveUdpSession>,
     mut umg_inv: UmgInventoryUi,
     mut umg_hud: UmgHudUi,
@@ -20,7 +21,7 @@ fn handle_hotbar_and_fire(
     mut inv_ui_dirty: bool,
     mut prev_lmb_down: bool,
     mut build: BuildMode,
-) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost } {
+) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost, ArkAudioHost } {
             // Live hotbar slot selection (edge-triggered keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
             let hb_bits = pst.key_mask & ((0x1FFu32 << 8u32) | WIN_KEY_HOTBAR_0)
             let newly_pressed_hb = hb_bits & (prev_hb_mask ^ 0xFFFF_FFFFu32)
@@ -112,6 +113,7 @@ fn handle_hotbar_and_fire(
                         .None => {}
                     }
                 } else if !lmb_down && prev_lmb_down {
+                    let _ = sound_bank.play("pickaxe_impact")
                     if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                         bank.trigger_swing(true)
                         vm_bank_opt = .Some(move bank)
@@ -132,6 +134,7 @@ fn handle_hotbar_and_fire(
                 }
             } else if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked {
                 let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
+                let _ = sound_bank.play("pickaxe_impact")
                 if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                     bank.trigger_swing(is_ranged)
                     write_line("weapon_swing: slot=${active_hb_slot + 1u32} weapon='${bank.active_weapon_name}' ranged=$is_ranged")
@@ -168,6 +171,7 @@ fn handle_e_interact(
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
     has_mounted_argent: bool,
+    sound_bank: LiveSoundBank,
     mut surv: SurvivorController,
     mut flyer_ctrl: MountedFlyerController,
     mut live_sess_opt: Option<LiveUdpSession>,
@@ -177,7 +181,7 @@ fn handle_e_interact(
     mut inv_ui_dirty: bool,
     mut prev_e_down: bool,
     mut mounted_dino_guid: u32,
-) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
+) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host, ArkAudioHost } {
     let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
     if e_down && !prev_e_down && !inv_ui_on {
         if flyer_ctrl.mounted {
@@ -240,6 +244,7 @@ fn handle_e_interact(
                         flyer_ctrl.yaw_rad = surv.yaw_rad; flyer_ctrl.pitch_rad = 0.0f32
                         flyer_ctrl.vx = 0.0f32; flyer_ctrl.vy = 0.0f32; flyer_ctrl.vz = 0.0f32
                         flyer_ctrl.mounted = true
+                        let _ = sound_bank.play("raptor_vocal")
                     }
                     write_line("dino_mount: dino_guid=$dg rpc_sent=$sent")
                     handled = true
