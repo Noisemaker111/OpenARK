@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { decodePngRgbaCore } from "../../../tools/kit/parity-png";
+import { CRAFTING_STATIONS } from "./stations";
 import {
   buildBlueprintUasset,
   buildDotMod,
@@ -102,6 +103,36 @@ function resolveModAssetRef(folder: string, refStr: string) {
   return parseAssetRef(`/Game/Mods/${folder}/${refStr}.${short}_C`);
 }
 
+/**
+ * What stock sets alongside an item's `CraftingRequiresInventoryComponent`, filled in so no mod writes it:
+ * its engram does not put the blueprint in the player's own inventory (the native default is true), and
+ * each required station's structures list it in `AdditionalStructureEngrams`.
+ */
+function wireStations(folder: string, assets: ModAssetManifest[]) {
+  const itemRef = (asset: ModAssetManifest) => resolveModAssetRef(folder, asset.name);
+  const stationItems = new Map<string, ReturnType<typeof parseAssetRef>[]>();
+  const stationOnly = new Set<string>();
+  for (const asset of assets) {
+    const required = asset.properties.CraftingRequiresInventoryComponent;
+    if (required?.type !== "object_array" || required.refs.length === 0) continue;
+    stationOnly.add(itemRef(asset).packagePath.toLowerCase());
+    for (const inventory of required.refs) {
+      const station = CRAFTING_STATIONS.find((s) => parseAssetRef(s.inventory).packagePath === inventory.packagePath);
+      for (const structure of station?.structures ?? []) {
+        stationItems.set(structure, [...(stationItems.get(structure) ?? []), itemRef(asset)]);
+      }
+    }
+  }
+  return {
+    engramDefaults(properties: Record<string, PropValue>): Record<string, PropValue> {
+      const entry = properties.BluePrintEntry;
+      if (entry?.type !== "object" || !stationOnly.has(entry.ref.packagePath.toLowerCase())) return properties;
+      return { bGiveBlueprintToPlayerInventory: { type: "bool", value: false }, ...properties };
+    },
+    rows: [...stationItems].map(([structure, additions]) => ({ forClass: parseAssetRef(structure), additions })),
+  };
+}
+
 export function buildMod(dirPath: string): { id: string; folder: string; distDir: string; files: string[]; ms: number } {
   const t0 = performance.now();
   const dir = resolve(dirPath);
@@ -129,6 +160,8 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
     written.push(`${id}/${name}.uasset (${uasset.length} B)`);
   }
 
+  const stations = wireStations(folder, m.assets ?? []);
+
   // 1. Build every custom Blueprint asset (items, engrams, dinos, spawn tables).
   for (const asset of m.assets ?? []) {
     const cleanRel = asset.name.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
@@ -155,7 +188,7 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
       assetName: shortName,
       parent: parseAssetRef(asset.parent),
       classConfigName: asset.classConfigName ?? "Game",
-      properties: resolvedProps,
+      properties: stations.engramDefaults(resolvedProps),
     });
     const outPath = join(modDir, `${cleanRel}.uasset`);
     mkdirSync(resolve(outPath, ".."), { recursive: true });
@@ -173,6 +206,13 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
     pgdProps.AdditionalEngramBlueprintClasses = {
       type: "object_array",
       refs: m.engrams.map((e) => resolveModAssetRef(folder, e)),
+    };
+  }
+  if (stations.rows.length > 0) {
+    const own = pgdProps.AdditionalStructureEngrams;
+    pgdProps.AdditionalStructureEngrams = {
+      type: "class_additions",
+      entries: [...(own?.type === "class_additions" ? own.entries : []), ...stations.rows],
     };
   }
   const addRemaps = (field: string, list?: Array<{ from: string; to: string }>) => {
