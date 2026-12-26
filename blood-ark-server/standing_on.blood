@@ -47,6 +47,20 @@ fn CollisionWorld.floor_under(w: CollisionWorld, center: Vec3, shape: CharacterC
     .Some(line.placed_copy() ?? NO_COPY)
 }
 
+/// Whether something keeps a body with its feet at `feet` from falling: a floor under any part of it, or something it
+/// is stuck in, which stock pushes it out of first.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking (0x024cac60) IsWalkableFloor, HitResult.bStartPenetrating
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.holds_body(w: CollisionWorld, feet: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> bool {
+    let center = feet.add(Vec3.new(0.0f32, 0.0f32, shape.half_height))
+    if w.floor_under(center, shape, floor_z).is_some() { return true }
+    let down = Vec3.new(0.0f32, 0.0f32, -(shape.step_height + FLOOR_REACH))
+    match w.sweep_capsule(center, down, shape.radius, f32_max(shape.half_height - shape.radius, 0.0f32), 1.0f32) {
+        .Some(hit) => hit.start_penetrating
+        .None => false
+    }
+}
+
 /// What `ground_z_at` rests a creature's feet on, for a body wedged where its sweep finds no floor.
 /// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
@@ -71,7 +85,9 @@ priv fn CollisionWorld.terrain_name_at(w: CollisionWorld, x: f32, y: f32) -> str
 /// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::SetBaseFromFloor
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
-    if ai < srv.gameplay.len() && srv.gameplay.is_dead[ai] != 0u8 { return }
+    // A sleeping creature has no base until it wakes.
+    // @derived ShooterGameServer.pdb AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
+    if ai < srv.gameplay.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8) { return }
     let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[ai])
     let feet = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let walkable = if srv.gameplay.is_tamed[ai] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }

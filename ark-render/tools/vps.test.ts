@@ -19,7 +19,7 @@ import {
   waitDwellWindow,
   WATCH_RUN_SSH_MAX_CMD_BYTES,
 } from "./vps/bench-testmap.ts";
-import { buildBenchTestmapRemoteScript, buildBenchTestmapWatchRunArgs, DEFAULT_DWELL_SECS, devWorkspace, dllMembers, linuxMembers, packWorkspaceFiles, parseBenchTestmapArgs, parseBenchTestmapOutput, parsePerfStatCsv, parsePreflightSnapshot, parsePrepareJson, parseProcStat, parsePromotePlan, parseReleaseStatusJson, parseSmapsRollup, payloadGitSha, planShip, remoteArtifactPath, resolveBuildCargoArgs, selectShipMode, SHIP_DLL_BUILD_ARGS, stagingNeeds, summarizeCargoTest, targetSpec } from "./vps.ts";
+import { buildBenchTestmapRemoteScript, buildBenchTestmapWatchRunArgs, DEFAULT_DWELL_SECS, devWorkspace, dllMembers, linuxMembers, packWorkspaceFiles, parseBenchTestmapArgs, parseBenchTestmapOutput, parsePerfStatCsv, parseProcStat, parsePromotePlan, parseSmapsRollup, remoteArtifactPath, resolveBuildCargoArgs, stagingNeeds, summarizeCargoTest, targetSpec } from "./vps.ts";
 import {
   buildCanonicalChallenge,
   compressDllGzip9,
@@ -32,36 +32,6 @@ import {
 import { DLL_RELEASE_CARGO_ARGS } from "./vps/build.ts";
 import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./vps/verify-offline.ts";
 import { buildStatusRemoteScript, buildStreamOriginUnit, buildWatchRunSshArgs, extractMarkedJson, formatStatus, parseStreamOriginArgs, portCollisions, STREAM_ORIGIN_PORT, STREAM_ORIGIN_UNIT, STREAM_STATUS_MARKER, statusVerdict, type StreamOriginStatus } from "./vps/stream-origin.ts";
-
-const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const LIVE = "671146fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-
-describe("ship plan", () => {
-  test("deploys only when HEAD is not live, builds the client only when client crates changed", () => {
-    const same = planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["ark-render/crates/panel/src/gate/mod.rs"], skipClient: false });
-    expect(same.deploy).toBe(false);
-    expect(same.buildClient).toBe(false);
-
-    const both = planShip({ headSha: HEAD, liveSha: LIVE, clientSha: "abc1234", changedSinceClient: ["ark-render/crates/ark-render/src/lib.rs", "ark-render/crates/arkfix/src/lib.rs"], skipClient: false });
-    expect(both.deploy).toBe(true);
-    expect(both.buildClient).toBe(true);
-
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["ark-render\\crates\\dxbc\\src\\spirv.rs"], skipClient: false }).buildClient).toBe(true);
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["helpers/ark-contracts/src/lib.rs"], skipClient: false }).buildClient).toBe(true);
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: "abc1234", changedSinceClient: ["games/evolved/arkpdb-tools/x.rs"], skipClient: false }).buildClient).toBe(false);
-  });
-
-  test("an unknown live payload commit builds the client (bytes decide publishing); --skip-client never builds", () => {
-    expect(planShip({ headSha: HEAD, liveSha: null, clientSha: null, changedSinceClient: null, skipClient: false })).toMatchObject({ deploy: true, buildClient: true });
-    expect(planShip({ headSha: HEAD, liveSha: HEAD, clientSha: null, changedSinceClient: null, skipClient: true }).buildClient).toBe(false);
-  });
-
-  test("the payload note carries the commit it was built from", () => {
-    expect(payloadGitSha("ship adb73ee git=4f69639aaaaa")).toBe("4f69639aaaaa");
-    expect(payloadGitSha("payload v12")).toBeNull();
-    expect(payloadGitSha(undefined)).toBeNull();
-  });
-});
 
 describe("rollout plan from the VPS", () => {
   const out = [
@@ -390,7 +360,6 @@ describe("shared Bun delta unpacker & ark env parser", () => {
     expect(resolveBuildCargoArgs(dll, { profile: "release", shrink: false })).toEqual([]);
     expect(resolveBuildCargoArgs(dll, { profile: "fast", shrink: false })).toEqual([]);
     expect(resolveBuildCargoArgs(dll, { profile: "release", shrink: true })).toEqual(DLL_RELEASE_CARGO_ARGS);
-    expect(SHIP_DLL_BUILD_ARGS).toEqual(["ark-payload", "--release"]);
 
     // ark-payload compiles ONLY ark-render (skipping unchanged ark-loader d3d11.dll).
     const payload = targetSpec("ark-payload");
@@ -502,76 +471,6 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
         keys,
       ),
     ).toThrow(/forward-rollback version/i);
-  });
-
-  test("batched preflight parser, release prepare/status parsers, and atomic vs legacy mode selection", () => {
-    const rawPreflight = [
-      "some ssh banner line",
-      JSON.stringify({
-        repoTip: HEAD,
-        liveRelease: { release_sha: "4ef6a50", full_sha: LIVE, client_version: 8, client_sha256: "a".repeat(64) },
-        payloadLatest: { version: 8, sha256: "a".repeat(64), note: "ship 4ef6a50 git=671146fbbbb", size: 2_000_000 },
-        supportsRelease: true,
-        supportsThinPush: true,
-        advertisePushOptions: true,
-      }),
-    ].join("\n");
-    const snap = parsePreflightSnapshot(rawPreflight)!;
-    expect(snap.repoTip).toBe(HEAD);
-    expect(snap.liveRelease?.release_sha).toBe("4ef6a50");
-    expect(snap.payloadLatest?.version).toBe(8);
-    expect(snap.supportsRelease).toBe(true);
-    expect(snap.supportsThinPush).toBe(true);
-    expect(snap.advertisePushOptions).toBe(true);
-
-    expect(parsePreflightSnapshot("no json here")).toBeNull();
-    expect(parsePreflightSnapshot("{bad json")).toBeNull();
-
-    // Mode selection: atomic when VPS supports ark release + thin push (or HEAD already pushed); legacy fallback otherwise.
-    expect(selectShipMode(snap, { headSha: HEAD }).atomic).toBe(true);
-    expect(selectShipMode({ ...snap, supportsRelease: false }, { headSha: HEAD }).atomic).toBe(false);
-    expect(selectShipMode({ ...snap, repoTip: LIVE, supportsThinPush: false }, { headSha: HEAD }).atomic).toBe(false);
-    // Already pushed -> no git push needed, so supportsThinPush=false still uses atomic release!
-    expect(selectShipMode({ ...snap, repoTip: HEAD, supportsThinPush: false }, { headSha: HEAD }).atomic).toBe(true);
-    expect(selectShipMode(snap, { headSha: HEAD, forceLegacy: true }).atomic).toBe(false);
-    expect(selectShipMode(snap, { headSha: HEAD, maps: "TheIsland,Gen2" }).atomic).toBe(false);
-    expect(selectShipMode(snap, { headSha: HEAD, maps: "all" }).atomic).toBe(true);
-
-    // Prepare JSON parser tolerates preceding Cargo / sync stdout lines.
-    const prepOut = [
-      "[release] synced release-build: 2 changed, 140 unchanged (mtimes kept), 0 removed",
-      "    Finished `release` profile [optimized] target(s) in 4.12s",
-      JSON.stringify(
-        {
-          manifest: { release_sha: "a0d4858", client_version: 9 },
-          state: { release_sha: "a0d4858", phase: "prepared", phase_elapsed_ms: {} },
-        },
-        null,
-        2,
-      ),
-    ].join("\n");
-    const prep = parsePrepareJson(prepOut);
-    expect(prep?.manifest.release_sha).toBe("a0d4858");
-    expect(prep?.state.phase).toBe("prepared");
-    expect(parsePrepareJson("no json")).toBeNull();
-
-    const status = parseReleaseStatusJson(
-      JSON.stringify(
-        {
-          state: {
-            release_sha: "a0d4858",
-            phase: "live",
-            phase_elapsed_ms: { staging: 1500, promoting_canary: 3400, promoting_cluster: 1200, cutting_over: 550 },
-          },
-          live: { release_sha: "a0d4858" },
-        },
-        null,
-        2,
-      ),
-    );
-    expect(status?.state.phase).toBe("live");
-    expect(status?.state.phase_elapsed_ms?.staging).toBe(1500);
-    expect(status?.state.phase_elapsed_ms?.cutting_over).toBe(550);
   });
 
 });

@@ -38,7 +38,7 @@ import {
   rustServerRemoteBin,
   uploadArkServer,
 } from "./rust-engine.ts";
-import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./ship.ts";
+import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./promote-plan.ts";
 import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./verify-offline.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, MAIN_WORKSPACE, packWorkspaceFiles, syncPrelude, targetSpec, workspaceRoots } from "./build.ts";
 
@@ -348,7 +348,7 @@ let receipt = null; try { receipt = JSON.parse(fs.readFileSync(dir + "/arkfix-lo
 console.log(JSON.stringify({ map: "testmap:" + ${JSON.stringify(testmap)}, pid, alive: pid ? fs.existsSync("/proc/" + pid) : false, receipt }));`;
 }
 
-/** The server leg of `openark dev` and `openark train`: one row per map. Throws only on a build or gate failure. */
+/** The server leg of `openark dev` and `openark ship`: one row per map. Throws only on a build or gate failure. */
 export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
   if (!o.dryRun && !o.testmap) {
@@ -396,7 +396,7 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   const built = await o.step("build", () => buildServerLibs(o.libs, computeCargoBuild, o.say));
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
   o.say(`  ${built.compiled}; ${version}; gate ${built.ark}`);
-  // Machine-readable same-run handoff: `train` passes this exact host path to `vps panel --bin`
+  // Machine-readable same-run handoff: `ship` passes this exact host path to `vps panel --bin`
   // so the panel step reuses this build instead of running a second Boat cargo build.
   o.say(`panel_bin: ${built.ark}`);
 

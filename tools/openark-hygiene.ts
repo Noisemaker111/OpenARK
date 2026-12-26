@@ -14,6 +14,8 @@
 //       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
 //   (f) README.md "What OpenARK does" map: every Code path exists and every `openark`/`vps`/`ark`/
 //       `OpenARK.exe`/`bun run` command in How is a real command (CAPABILITY_COMMAND_SOURCES).
+//   (g) Doc freshness: every backticked repo path, relative markdown link, and documented `openark`/
+//       `bun` command in README.md and AGENTS.md exists (plus relative markdown links in docs/*.md).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -514,17 +516,30 @@ export function checkHygiene(root: string, opts: {
     }
   }
   add("fstring:scan", true, `${fstringFiles} .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs`);
-  // 6. README "What OpenARK does" map: every owner path exists, every named command is real.
-  const mapProblems = checkCapabilityMap(root, { exists, readFile, walk });
+  // 6. README "What OpenARK does" map + doc freshness + have-map share one command-set scan.
+  const commandSets = loadCommandSets(root, { exists, readFile, walk });
+  const mapProblems = checkCapabilityMap(root, { exists, readFile, walk, sets: commandSets });
   add(
     "capability-map",
     mapProblems.length === 0,
     mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
   );
 
+  // 6b. Doc freshness: backticked repo paths, relative markdown links, and openark/bun commands in
+  // README.md + AGENTS.md (plus relative markdown links in docs/**/*.md) must exist.
+  const docFiles = allMd.filter((f) => f.startsWith("docs/"));
+  const freshnessProblems = checkDocFreshness(root, { exists, readFile, walk, sets: commandSets, docsFiles: docFiles });
+  add(
+    "doc-freshness",
+    freshnessProblems.length === 0,
+    freshnessProblems.length === 0
+      ? `README.md, AGENTS.md, and ${docFiles.length} docs/*.md links/paths/commands are fresh`
+      : freshnessProblems.join("; "),
+  );
+
   // 7. tools/have-map.json (`openark have`): every domain path, crate, and command exists when present.
   if (exists(path.join(root, HAVE_MAP_FILE))) {
-    const haveProblems = checkHaveMap(root, { exists, readFile, walk });
+    const haveProblems = checkHaveMap(root, { exists, readFile, walk, sets: commandSets });
     add(
       "have-map",
       haveProblems.length === 0,
@@ -700,6 +715,7 @@ export function checkCapabilityMap(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
   walk?: (dir: string) => string[];
+  sets?: Record<CommandKind, Set<string> | null>;
 } = {}): string[] {
   const exists = opts.exists ?? existsSync;
   const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
@@ -707,7 +723,7 @@ export function checkCapabilityMap(root: string, opts: {
   try { readme = readFile(path.join(root, "README.md")); } catch { return ["README.md unreadable"]; }
   const { rows, error } = parseCapabilityMap(readme);
   if (error) return [error];
-  const sets = loadCommandSets(root, opts);
+  const sets = opts.sets ?? loadCommandSets(root, opts);
   const problems: string[] = [];
   for (const r of rows) {
     const at = `README.md:${r.line}`;
@@ -721,6 +737,161 @@ export function checkCapabilityMap(root: string, opts: {
       if (e) problems.push(`${at} ${e}`);
     }
   }
+  return problems;
+}
+
+// ---------- doc freshness check (README.md, AGENTS.md, docs/*.md links) ----------
+
+const DOC_SOURCE_FILE_EXT = /\.(?:ts|tsx|js|mjs|cjs|rs|blood|md|json|yml|yaml|toml|ps1|sh|c|h|cpp|wgsl|sql|html|css)$/i;
+const LOWERCASE_REPO_DIR_RE = /^[a-z0-9._-]+(?:\/[a-z0-9._-]+)*\/$/;
+
+function expandBracePath(token: string): string[] {
+  const m = /^([^{]*)\{([^{}]+)\}(.*)$/.exec(token);
+  if (!m) return [token];
+  return m[2]!.split(",").map((part) => `${m[1]}${part.trim()}${m[3]}`);
+}
+
+/** Check a single command snippet (`openark <verb>`, `bun <script>.ts`, `bun run <script>`). Returns null if valid or not one of those commands. */
+function checkDocCommand(
+  cmd: string,
+  root: string,
+  exists: (p: string) => boolean,
+  sets: Record<CommandKind, Set<string> | null>,
+): string | null {
+  const mBun = /^bun\s+([A-Za-z0-9_./-]+\.(?:ts|js|mjs))(?:\s+([a-z0-9-]+))?/.exec(cmd);
+  if (mBun) {
+    const script = mBun[1]!.replace(/^\.\//, "");
+    if (!exists(path.join(root, script))) return `script \`${script}\` does not exist`;
+    if (script === "tools/openark.ts" && mBun[2] && !mBun[2].startsWith("-")) {
+      return checkCapabilityCommand(`openark ${mBun[2]}`, sets);
+    }
+    return null;
+  }
+  const mRun = /^bun\s+run\s+([a-z0-9:_-]+)/.exec(cmd);
+  if (mRun) return checkCapabilityCommand(`bun run ${mRun[1]}`, sets);
+  const mOpenark = /^openark\s+([a-z0-9-]+)(?:\s+([a-z0-9_-]+))?/.exec(cmd);
+  if (mOpenark) {
+    const verb = mOpenark[1]!;
+    const sub = mOpenark[2];
+    const normalized = verb === "vps" && sub && !sub.startsWith("-") ? `openark vps ${sub}` : `openark ${verb}`;
+    return checkCapabilityCommand(normalized, sets);
+  }
+  return null;
+}
+
+/**
+ * Fast (<50 ms) doc-freshness check:
+ * - In README.md and AGENTS.md: every backticked repo file/folder path, every relative markdown
+ *   link `[text](path)`, and every documented `openark <verb>` / `bun <script>.ts` / `bun run <script>`
+ *   command (inline or in fenced code blocks) must exist.
+ * - In docs/**\/*.md: every relative markdown link `[text](path)` must exist.
+ */
+export function checkDocFreshness(root: string, opts: {
+  exists?: (p: string) => boolean;
+  readFile?: (p: string) => string;
+  walk?: (dir: string) => string[];
+  sets?: Record<CommandKind, Set<string> | null>;
+  docsFiles?: string[];
+} = {}): string[] {
+  const exists = opts.exists ?? existsSync;
+  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
+  const walk = opts.walk ?? walkFiles;
+  const sets = opts.sets ?? loadCommandSets(root, { exists, readFile, walk });
+  const problems: string[] = [];
+
+  const checkMarkdownLinks = (docRel: string, line: string, lineNo: number) => {
+    const stripped = line.replace(/`[^`]*`/g, "");
+    for (const m of stripped.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+      const raw = m[1]!;
+      const clean = raw.split("#")[0]!.split("?")[0]!;
+      if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.startsWith("//")) continue;
+      const target = path.resolve(path.dirname(path.join(root, docRel)), clean);
+      if (!exists(target)) problems.push(`${docRel}:${lineNo} broken markdown link \`${raw}\` (file does not exist)`);
+    }
+  };
+
+  for (const docRel of HYGIENE_DOC_FILES) {
+    const abs = path.join(root, docRel);
+    if (!exists(abs)) continue;
+    let text = "";
+    try { text = readFile(abs); } catch { continue; }
+    const lines = text.split(/\r?\n/);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      const lineNo = i + 1;
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) {
+        const trimmed = line.trim().replace(/^\$\s+/, "").replace(/\s+#.*$/, "");
+        if (trimmed) {
+          const cmdErr = checkDocCommand(trimmed, root, exists, sets);
+          if (cmdErr) problems.push(`${docRel}:${lineNo} ${cmdErr}`);
+        }
+        continue;
+      }
+
+      checkMarkdownLinks(docRel, line, lineNo);
+
+      for (const m of line.matchAll(/`([^`]+)`/g)) {
+        const tok = m[1]!.trim();
+        if (!tok) continue;
+
+        if (/^(?:bun|openark)\s+/.test(tok)) {
+          const cmdErr = checkDocCommand(tok, root, exists, sets);
+          if (cmdErr) problems.push(`${docRel}:${lineNo} ${cmdErr}`);
+          continue;
+        }
+
+        // Repo file/folder path check: skip placeholders, URLs, flags, env vars, absolute/home/Windows paths.
+        if (/[\s<>*?|:~%$@\\]/.test(tok)) continue;
+        if (tok.startsWith("/") || tok.startsWith("http") || tok.includes("..")) continue;
+        if (!tok.includes("/")) continue;
+
+        const sample = tok.replace(/\{[^}]+\}/g, "x").replace(/^\.\//, "");
+        const firstSeg = sample.split("/")[0]!;
+        const isLowerRepoDir = LOWERCASE_REPO_DIR_RE.test(sample);
+        const hasSourceExt = DOC_SOURCE_FILE_EXT.test(sample);
+        const hasKnownTop = Boolean(firstSeg) && exists(path.join(root, firstSeg));
+        if (!isLowerRepoDir && !hasSourceExt && !hasKnownTop) continue;
+
+        for (const expanded of expandBracePath(tok)) {
+          const clean = expanded.replace(/^\.\//, "");
+          if (!exists(path.join(root, clean))) {
+            problems.push(`${docRel}:${lineNo} path \`${expanded}\` does not exist`);
+          }
+        }
+      }
+    }
+  }
+
+  const docsFiles = opts.docsFiles ?? (() => {
+    const docsAbs = path.join(root, "docs");
+    if (!exists(docsAbs)) return [];
+    return walk(docsAbs)
+      .map((f) => path.relative(root, f).replace(/\\/g, "/"))
+      .filter((f) => f.toLowerCase().endsWith(".md"));
+  })();
+
+  for (const docRel of docsFiles) {
+    const abs = path.join(root, docRel);
+    if (!exists(abs)) continue;
+    let text = "";
+    try { text = readFile(abs); } catch { continue; }
+    const lines = text.split(/\r?\n/);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (!inFence) checkMarkdownLinks(docRel, line, i + 1);
+    }
+  }
+
   return problems;
 }
 
@@ -765,6 +936,7 @@ export function checkHaveMap(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
   walk?: (dir: string) => string[];
+  sets?: Record<CommandKind, Set<string> | null>;
 } = {}): string[] {
   const exists = opts.exists ?? existsSync;
   const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
@@ -775,7 +947,7 @@ export function checkHaveMap(root: string, opts: {
   try { map = JSON.parse(readFile(mapPath)) as HaveMapFile; } catch (e) { return [`${HAVE_MAP_FILE} invalid JSON: ${String(e)}`]; }
   const problems: string[] = [];
   if (!map.domains?.length) return [`${HAVE_MAP_FILE} has no domains`];
-  const sets = loadCommandSets(root, { exists, readFile, walk });
+  const sets = opts.sets ?? loadCommandSets(root, { exists, readFile, walk });
   const crateNames = loadCrateNames(root, { exists, readFile, walk });
   for (const d of map.domains) {
     const at = `${HAVE_MAP_FILE} domain:${d.id ?? "?"}`;
@@ -1008,6 +1180,16 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
         actions.push({
           fix: `[capability-map] ${problem}`,
           how: `Edit README.md "${CAPABILITY_MAP_HEADING.slice(3)}" -> point the row at a real path/command (sources: ${Object.values(CAPABILITY_COMMAND_SOURCES).join(", ")})`,
+        });
+      }
+      continue;
+    }
+    if (check.id === "doc-freshness") {
+      for (const problem of check.detail.split("; ")) {
+        const doc = problem.split(":")[0] ?? "README.md";
+        actions.push({
+          fix: `[doc-freshness] ${problem}`,
+          how: `Edit ${doc} -> update or remove the stale path, markdown link, or command so docs stay accurate`,
         });
       }
       continue;

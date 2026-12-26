@@ -986,7 +986,9 @@ pub fn step_ai_and_status_tick(
             }
         } else if st == AI_STATE_AGGRO_CHASE {
             let ti = gp.target_actor_idx[i]
-            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 {
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.stasis[ti.to_u64()] != 0u8
+                || (gp.ai[i].impulse_only_melee && gp.ai_state_timer[i] <= 0.0f32)
+            {
                 gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                 gp.target_actor_idx[i] = -1i32
                 gp.ai_state_timer[i] = 1.5f32
@@ -1035,7 +1037,9 @@ pub fn step_ai_and_status_tick(
             }
         } else if st == AI_STATE_MELEE_ATTACK {
             let ti = gp.target_actor_idx[i]
-            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 {
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.stasis[ti.to_u64()] != 0u8
+                || (gp.ai[i].impulse_only_melee && gp.ai_state_timer[i] <= 0.0f32)
+            {
                 gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                 gp.target_actor_idx[i] = -1i32
             } else {
@@ -1160,7 +1164,8 @@ pub fn step_world_tick_grounded_ai(
         if gp.stasis[i] != 0u8 { continue }
         if actors.mode[i] == MODE_NONE || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 {
             if actors.mode[i] == MODE_WALKING && actors.kind[i] != KIND_PLAYER {
-                let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 40.0f32, actors.floor_z[i])
+                let body = character_collision_shape(shapes, gp.species_id[i])
+                let gz = collision.floor_from_middle(Vec3.new(actors.px[i], actors.py[i], actors.pz[i]), body.half_height, actors.floor_z[i])
                 actors.floor_z[i] = gz
                 actors.pz[i] = gz
             } else if actors.mode[i] == MODE_FLYING && gp.fly_cap[i] <= 0.0f32 {
@@ -1186,7 +1191,14 @@ pub fn step_world_tick_grounded_ai(
         let stood = gp.fly_cap[i] <= 0.0f32 && stands_at(actors, i, begun)
 
         // A boss on its authored flight path is in open air: no floor holds it up.
-        let gz0 = if gp.fly_cap[i] > 0.0f32 { -WORLD_HALF_EXTENT } else {
+        // Player-built floors are not in this world, so a tame is left where it stood.
+        let on_foot = gp.is_tamed[i] == 0u8 && (actors.mode[i] == MODE_WALKING || actors.mode[i] == MODE_FALLING)
+        let gz0 = if gp.fly_cap[i] > 0.0f32 { -WORLD_HALF_EXTENT } else if on_foot {
+            // With a map loaded, no floor found means none is there.
+            let none = if collision.extra_tiles.is_empty() { actors.floor_z[i] } else { -WORLD_HALF_EXTENT }
+            let body = character_collision_shape(shapes, gp.species_id[i])
+            collision.floor_from_middle(Vec3.new(actors.px[i], actors.py[i], actors.pz[i]), body.half_height, none)
+        } else {
             collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
         }
         actors.floor_z[i] = gz0
@@ -1201,6 +1213,20 @@ pub fn step_world_tick_grounded_ai(
         let ay = finite_or_zero(actors.ay[i])
         let az = finite_or_zero(actors.az[i])
 
+        // Nothing within a step below: it falls, as one saved under the terrain does when it wakes.
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking (0x024cac60) CurrentFloor, StartFalling (0x024c7850)
+        if on_foot && actors.mode[i] == MODE_WALKING && gp.fly_cap[i] <= 0.0f32 {
+            let body = character_collision_shape(shapes, gp.species_id[i])
+            if actors.pz[i] - gz0 > body.step_height + FLOOR_REACH {
+                if collision.holds_body(Vec3.new(px, py, actors.pz[i]), body, body.floor_z) {
+                    gz0 = actors.pz[i]
+                    actors.floor_z[i] = gz0
+                } else {
+                    actors.mode[i] = MODE_FALLING
+                    vz = 0.0f32
+                }
+            }
+        }
         let mode = actors.mode[i]
         let flags = actors.flags[i]
         let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i]
@@ -1258,8 +1284,11 @@ pub fn step_world_tick_grounded_ai(
             actors.floor_z[i] = gz1
             px = next_px
             py = next_py
-            // @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500), StartFalling (0x024ca800)
-            if pz - gz1 > shape.step_height + 2.4f32 && gz0 - gz1 > shape.step_height + 2.4f32 {
+            // @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500), StartFalling (0x024c7850)
+            if on_foot && pz - gz1 > shape.step_height + FLOOR_REACH && collision.holds_body(Vec3.new(px, py, pz), shape, walkable_z) {
+                actors.floor_z[i] = pz
+                vz = 0.0f32
+            } else if pz - gz1 > shape.step_height + FLOOR_REACH && (on_foot || gz0 - gz1 > shape.step_height + FLOOR_REACH) {
                 actors.mode[i] = MODE_FALLING
                 vz = 0.0f32
             } else {
@@ -1314,7 +1343,8 @@ pub fn step_world_tick_grounded_ai(
                     vz = vz * 0.25f32
                 }
             }
-            let seabed = collision.ground_z_at(next_px, next_py, actors.water_z[i], gz0)
+            let probe_top = if is_aquatic_species(gp.species_id[i]) { actors.water_z[i] } else { actors.water_z[i] + 500.0f32 }
+            let seabed = collision.ground_z_at(next_px, next_py, probe_top, gz0)
             actors.floor_z[i] = seabed
             let swim_shape = character_collision_shape(shapes, gp.species_id[i])
             let sub_thresh = gp.ai[i].water_submerged_depth
@@ -1355,12 +1385,14 @@ pub fn step_world_tick_grounded_ai(
             // MODE_FALLING
             vz = vz + GRAVITY_Z * dt
             if vz < -TERMINAL_VELOCITY { vz = -TERMINAL_VELOCITY }
+            let fall_shape = character_collision_shape(shapes, gp.species_id[i])
+            let from_z = pz
             px = px + vx * dt
             py = py + vy * dt
             pz = pz + vz * dt
-            let gz1 = collision.ground_z_at(px, py, pz + 60.0f32, gz0)
+            // Looked for from where this tick's fall began, so that a fast one does not pass a floor by.
+            let gz1 = collision.floor_from_middle(Vec3.new(px, py, from_z), fall_shape.half_height, gz0)
             actors.floor_z[i] = gz1
-            let fall_shape = character_collision_shape(shapes, gp.species_id[i])
             let sub_thresh = gp.ai[i].water_submerged_depth
             if collision.water_z_at(px, py, pz + fall_shape.half_height) is .Some(wz) && (wz - pz) > 2.0f32 * fall_shape.half_height * sub_thresh {
                 actors.water_z[i] = wz

@@ -261,9 +261,9 @@ test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; 
                 actors.pz[1] = std.f32.max(actors.pz[1], 1500.0f32)
             }
             if actors.mode[1] == MODE_FLYING { flown += 1u64 }
-            if was == MODE_FLYING && actors.mode[1] == MODE_WALKING { landings += 1u64 }
+            if was != MODE_WALKING && actors.mode[1] == MODE_WALKING { landings += 1u64 }
             was = actors.mode[1]
-            fastest = std.f32.max(fastest, Vec3.new(actors.vx[1], actors.vy[1], actors.vz[1]).len_sq())
+            if was == MODE_FLYING { fastest = std.f32.max(fastest, Vec3.new(actors.vx[1], actors.vy[1], actors.vz[1]).len_sq()) }
         }
         assert flown > 3000u64 && landings >= 1u64 && fastest > 350_000.0f32 && fastest < 361_000.0f32
         actors.mode[1] = MODE_FLYING

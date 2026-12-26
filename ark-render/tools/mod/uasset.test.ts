@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
+import { buildMod } from "./mod";
 import { decodePngRgbaCore } from "../../../tools/kit/parity-png";
 import { extractTextureFromUasset } from "../ark-assets";
 import {
@@ -164,15 +166,16 @@ describe("ARK cooked uasset & .mod packager", () => {
     const expectedGuid = guidHexUpper("arkmod:999000095:OpenARKSpellBook");
     expect(distMeta.includes(Buffer.from(expectedGuid))).toBe(true);
     expect(distInfo.equals(buildModInfo("OpenARKSpellBook", ["OpenARKSpellBook"], 0n))).toBe(true);
-    for (const asset of manifest.assets as Array<{ name: string; parent: string; properties: Record<string, unknown> }>) {
-      const built = buildBlueprintUasset({
-        packagePath: `/Game/Mods/${manifest.folder}/${asset.name}`,
-        assetName: asset.name,
-        parent: parseAssetRef(asset.parent),
-        properties: asset.properties as Parameters<typeof buildBlueprintUasset>[0]["properties"],
-      });
-      const onDisk = readFileSync(resolve(distDir, "999000095", `${asset.name}.uasset`));
-      expect(onDisk.equals(built)).toBe(true);
+    const fresh = mkdtempSync(join(tmpdir(), "openark-dino-books-"));
+    try {
+      cpSync(resolve(import.meta.dir, "spell-book"), fresh, { recursive: true });
+      for (const file of readdirSync(buildMod(fresh).distDir, { recursive: true, withFileTypes: true })) {
+        if (!file.isFile()) continue;
+        const rel = relative(join(fresh, "dist"), join(file.parentPath, file.name));
+        expect({ rel, same: readFileSync(join(distDir, rel)).equals(readFileSync(join(fresh, "dist", rel))) }).toEqual({ rel, same: true });
+      }
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
     }
   });
 

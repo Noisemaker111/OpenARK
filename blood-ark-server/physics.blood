@@ -2376,6 +2376,14 @@ pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f3
     ground
 }
 
+/// The floor under a body whose feet are at `feet`: looked for from its middle down, so terrain over that is not one.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) CapsuleLocation, downward sweep and line
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.floor_from_middle(w: CollisionWorld, feet: Vec3, half_height: f32, none: f32) -> f32 {
+    // `ground_z_at` itself starts 60 above the height it is given.
+    w.ground_z_at(feet.x, feet.y, feet.z + half_height - 60.0f32, none)
+}
+
 /// Resolves horizontal + vertical actor capsule movement against `CollisionWorld` with
 /// blocking-wall slide and ground-snap (0 heap allocations).
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)

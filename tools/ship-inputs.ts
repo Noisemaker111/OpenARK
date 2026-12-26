@@ -1,28 +1,11 @@
 // What each player-facing ship is built from: the paths whose change means players or servers get an update.
-// app-release reads the client lists (payload, exe); the train (tools/train.ts) reads all three lanes to decide
-// what waits to ship and in which order. Tools, docs and tests alone are in none of them, so they never ship.
-import { existsSync, readFileSync } from "node:fs";
+// Read from the sources (Cargo path deps, `include_bytes!`, the built-in mod list), never kept by hand: the hand-kept lists
+// missed the Blood panel and the built-in mods, so `ship` called a finished mod "not player-facing" (#246, Dec 26).
+// Tools, docs and tests alone are in none of them, so they never ship.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { builtinModDirs, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 
-/** Paths the client payload (ark_payload.dll + d3d11.dll) compiles from: the two crates and every path
- *  dependency they reach (train.test.ts fails when a new one is missing; before Dec 21 the wheel, KO card
- *  and what-changed card in ark-ui were not here, so a change to them alone shipped nothing). */
-export const PAYLOAD_INPUTS = [
-  "ark-render/Cargo.toml",
-  "ark-render/Cargo.lock",
-  "ark-render/crates/ark-render",
-  "ark-render/crates/ark-loader",
-  "ark-render/crates/ark-loader-abi",
-  "ark-render/crates/ark-mesh-preview",
-  "ark-render/crates/ark-stream",
-  "ark-render/crates/ark-ui",
-  "ark-render/crates/arkrcon",
-  "ark-render/crates/dino-motion",
-  "ark-render/crates/dxbc",
-  "ark-render/crates/ui-raster",
-  "helpers",
-  "games/evolved",
-];
 /** A change under any of these needs a new OpenARK.exe: the app itself, the site and the workflow that builds
  *  it. Everything else that changes only the payload ships payload-only. */
 export const EXE_INPUTS = [
@@ -34,7 +17,11 @@ export const EXE_INPUTS = [
 /** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the panel binaries `vps panel` installs. */
 const SERVER_CRATES = ["ark-render/crates/arkfix", "ark-render/crates/livemods"];
 const PANEL_CRATES = ["ark-render/crates/panel", "ark-render/crates/arkswarm"];
-const RUST_WORKSPACE = ["ark-render/Cargo.toml", "ark-render/Cargo.lock", "rust-toolchain"];
+/** The signed payload (ark_payload.dll) and its loader (d3d11.dll). */
+const PAYLOAD_CRATES = ["ark-render/crates/ark-render", "ark-render/crates/ark-loader"];
+const RUST_WORKSPACE = ["ark-render/Cargo.toml", "ark-render/Cargo.lock", "rust-toolchain.toml"];
+/** The website and API the box runs (`openark-panel`). */
+export const PANEL_BLOOD_INPUTS = ["blood/panel", "blood/workspace.blood", "blood/package.lock"];
 
 /** A crate dir and every crate it reaches through `path = "..."` dependencies, repo-relative. */
 export function pathDepClosure(root: string, crates: string[]): string[] {
@@ -53,15 +40,56 @@ export function pathDepClosure(root: string, crates: string[]): string[] {
   return [...seen].sort();
 }
 
-export type Lane = "server" | "panel" | "client";
-export const LANES: Lane[] = ["server", "panel", "client"];
+/** Files outside those crates that their code embeds (`include_str!`, `include_bytes!`). */
+export function embeddedFiles(root: string, dirs: string[]): string[] {
+  const out = new Set<string>();
+  const scan = (dir: string) => {
+    for (const e of existsSync(join(root, dir)) ? readdirSync(join(root, dir), { withFileTypes: true }) : []) {
+      const file = `${dir}/${e.name}`;
+      if (e.isDirectory()) {
+        if (e.name !== "target" && e.name !== "node_modules") scan(file);
+      } else if (e.name.endsWith(".rs")) {
+        for (const m of readFileSync(join(root, file), "utf8").matchAll(/\binclude_(?:str|bytes)!\(\s*"(\.\.\/[^"]+)"/g)) {
+          const to = posix.normalize(posix.join(dir, m[1]!));
+          if (!dirs.some((d) => under(to, d))) out.add(to);
+        }
+      }
+    }
+  };
+  dirs.forEach(scan);
+  return [...out].sort();
+}
+
+const crateInputs = (root: string, crates: string[]) => {
+  const dirs = pathDepClosure(root, crates);
+  return [...dirs, ...embeddedFiles(root, dirs), ...RUST_WORKSPACE];
+};
+/** What `ark` and `arkswarm` compile from. */
+export const panelRustInputs = (root: string) => crateInputs(root, PANEL_CRATES);
+/** What the signed client payload compiles from, the built-in mods it carries included. */
+export const payloadInputs = (root: string) => crateInputs(root, PAYLOAD_CRATES);
+/** The crates something we ship is built from; every other one belongs to a paused product. */
+export const shippedCrates = (root: string) => pathDepClosure(root, [...SERVER_CRATES, ...PANEL_CRATES, ...PAYLOAD_CRATES, "installer"]);
+
+/** The cooked files of the built-in mods, as the game server loads them. */
+export function modInputs(root: string): string[] {
+  const dirs = builtinModDirs(root);
+  return parseManifest(readFileSync(join(root, MANIFEST_FILE), "utf8")).flatMap((m) =>
+    m.server_files.map((f) => `${posix.relative(root.replaceAll("\\", "/"), dirs.get(m.id)!.dist.replaceAll("\\", "/"))}/${f}`),
+  );
+}
+
+export type Lane = "mods" | "server" | "panel" | "client" | "app";
+export const LANES: Lane[] = ["mods", "server", "panel", "client", "app"];
 
 /** Each lane's paths; a file under any of them ships that lane. */
 export function lanePaths(root: string): Record<Lane, string[]> {
   return {
-    server: [...pathDepClosure(root, SERVER_CRATES), ...RUST_WORKSPACE],
-    panel: [...pathDepClosure(root, PANEL_CRATES), ...RUST_WORKSPACE],
-    client: [...new Set([...PAYLOAD_INPUTS, ...EXE_INPUTS])],
+    mods: modInputs(root),
+    server: crateInputs(root, SERVER_CRATES),
+    panel: [...PANEL_BLOOD_INPUTS, ...panelRustInputs(root)],
+    client: payloadInputs(root),
+    app: EXE_INPUTS,
   };
 }
 
@@ -69,7 +97,7 @@ export const under = (file: string, path: string) => file === path || file.start
 
 /** The changed files that ship each lane (a lane with none is not shipped). */
 export function laneChanges(changed: string[], paths: Record<Lane, string[]>): Record<Lane, string[]> {
-  const out = { server: [], panel: [], client: [] } as Record<Lane, string[]>;
+  const out = {} as Record<Lane, string[]>;
   for (const lane of LANES) out[lane] = changed.filter((f) => paths[lane].some((p) => under(f, p)));
   return out;
 }

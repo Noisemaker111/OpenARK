@@ -394,7 +394,7 @@ export interface Delegation {
   blurb: string;
   /** repo -> script path relative to that repo root (either-repo commands list both) */
   script?: Partial<Record<RepoId, string>>;
-  /** argv prefix inserted before user args (e.g. ark ship lives under vps.ts ship) */
+  /** argv prefix inserted before user args */
   prefix?: string[];
   /** built binary relative path in its repo (pdb/tool) */
   bin?: { repo: RepoId; path: string };
@@ -409,7 +409,7 @@ export const REGISTRY: Delegation[] = [
   { name: "ship-artifacts", group: "build", blurb: "content-addressed build-once-ship-unchanged artifact cache (`key|verify|show <win-client|linux-server|panel> [<rev>]`)", script: { ark: "../tools/ship-artifacts.ts" }, ownsFlags: true },
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
   { name: "native-check", group: "build", blurb: "batched cloud Linux cargo test (+clippy, +ark-server build) for games/evolved crates in ONE compute run: `--crates <a,b|all> --profile <fast|debug|release> [--clippy] [--build-server [--out <path>]] [--dry-run]`", script: { ark: "../tools/native-check.ts" }, ownsFlags: true },
-  { name: "train", group: "package", blurb: "ship what landed to players when Jon says: `status` lists what waits (hotfixes first, player-facing vs not), `--dry-run` the plan; ships server (vps live) -> panel -> maps healthy -> client (app-release); ledger target/train.jsonl", script: { ark: "../tools/train.ts" }, ownsFlags: true },
+  { name: "ship", group: "package", blurb: "THE way trunk reaches players, on Jon's word: compares trunk with the live box and ships only what differs (mods, panel, server libraries, signed client payload), independent lanes at once, then hands over running maps with older mod files; `--dry-run` prints the plan, `--app` also publishes a new OpenARK.exe", script: { ark: "../tools/ship.ts" }, ownsFlags: true },
   { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
   { name: "client-compile", group: "build", blurb: "the Windows client compile (payload, loader, installer for x86_64-pc-windows-msvc on a door runner, never this PC): `verify [<rev>]` exits 0 when that client tree passed, `ensure [<rev>]` compiles it now if not (reload requires it), `key [<rev>]`, `provision` (pinned ShooterGame.pdb + target on every runner, then warm every door slot at origin/main for the Windows and Linux door compiles); the door runs it before every client land", script: { ark: "../tools/gate/windows-client.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
@@ -427,7 +427,6 @@ export const REGISTRY: Delegation[] = [
   { name: "sweep", group: "server", blurb: "30 s in-place sweep across all servers, settings & connected clients (`plan`, `sim`, `rollback`, `status`, `--dry-run`, `--audience jon|all`)", script: { ark: "../tools/sweep.ts" }, ownsFlags: true },
   { name: "server", group: "server", blurb: "every server owner action over HTTPS, no SSH: `openark server <cmd>` (help lists them), `openark server mcp` (MCP stdio)", script: { ark: "../tools/server-mcp.ts" }, ownsFlags: true },
   { name: "vps", group: "server", blurb: "ASE cluster/host operations; no args lists every verb with an example (never raw ssh to the game host)", script: { ark: "tools/vps.ts" }, ownsFlags: true },
-  { name: "ship", group: "server", blurb: "ship ASE payloads live (vps.ts ship)", script: { ark: "tools/vps.ts" }, prefix: [] },
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
   { name: "compat-scenarios", group: "server", blurb: "list, show, run offline tests or evaluate capture evidence for player scenarios", script: { ark: "../tools/compat-scenarios.ts" }, ownsFlags: true },
   { name: "stock-compare", group: "server", blurb: "moves: replay movement for all scored captures in ~30 s and group differing replies; moves --at <ts> shows stock vs Rust side by side. Also pin recordings and loop through gameplay, comparisons and cold rejoins. Compare ASE sessions, replay on a clone, or review <run-dir>", script: { ark: "../tools/stock-compare.ts" }, ownsFlags: true },
@@ -557,7 +556,7 @@ async function delegate(entry: Delegation, flags: ReturnType<typeof readDispatch
     return commandError(`no ${entry.name} implementation${selected}`, json);
   }
   const root = roots[repo];
-  const prefix = entry.name === "ship" && repo === "ark" ? ["ship"] : (entry.prefix ?? []);
+  const prefix = entry.prefix ?? [];
   const target = entry.bin
     ? path.resolve(root, entry.bin.path) + (process.platform === "win32" ? ".exe" : "")
     : path.join(root, entry.script![repo]!);

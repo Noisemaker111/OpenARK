@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, w
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
+import { CAPABILITY_COMMAND_SOURCES, CAPABILITY_MAP_HEADING, checkDocFreshness, countRailPatterns, countStringHeuristicContains, formatHygieneActionPlan, isHeuristicsScopedPath, isRailsExemptPath, tightenHeuristicsBaseline, tightenRailsBaseline } from "./openark-hygiene.ts";
 import { DEFAULT_MIN_AGE_MIN, checkHygiene, compileSearch, computeNextReleaseTag, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, isPatchEquivalent, latestReleaseTag, readDispatchFlags, parseMergedBranches, parsePruneWorktreesArgs, parseVersionTag, parseWorktreeListPorcelain, selectPrunableWorktrees, worktreeAgeMs, HYGIENE_DOC_FILES, type WorktreeEntry } from "./openark.ts";
 
 /** Drives real git + bun processes end to end (~5-10 s on Windows, more while cargo builds); bun's 5 s default fails it. */
@@ -460,6 +460,66 @@ describe("hygiene-check", () => {
       for (const s of ['openark "nope"', 'vps "nope"', 'ark "nope"', 'OpenARK.exe "mods nope"', 'package.json script "nope"']) expect(d).toContain(s);
     });
     withHygieneFixture(failing("| Elsewhere | Odd | Automatic | none |"), (root) => { const d = detail(root).detail; expect(d).toContain('side "Elsewhere"'); expect(d).toContain("Code cell names no `path`"); });
+  });
+
+  test("doc-freshness: dead backticked paths, broken markdown links, and removed openark/bun commands fail; valid refs pass", () => {
+    const setupValid = (root: string) => {
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.openark, `const R = [\n  { name: "have", group: "meta" },\n];\nconst I = {\n  "hygiene-check": { blurb: "x" },\n};\n`);
+      writeRel(root, CAPABILITY_COMMAND_SOURCES.scripts, JSON.stringify({ scripts: { check: "bun tools/check.ts" } }));
+      writeRel(root, "blood/panel/api.blood", "// ok\n");
+      writeRel(root, "docs/guide.md", "# guide\nSee [README](../README.md).\n");
+      writeRel(
+        root,
+        "AGENTS.md",
+        "# OpenARK\nPanel lives in `blood/panel/` (`blood/panel/api.blood`).\nRun `openark have <words>`, `bun tools/openark.ts hygiene-check`, and `bun run check`.\nSee [guide](docs/guide.md) and [external](https://example.com/x).\nIgnore `/api/v1`, `PUT /api/settings`, `<ARK_DIR>/foo.uasset`, `OAuth2/PKCE`.\n",
+      );
+    };
+
+    // Valid fixture passes cleanly.
+    withHygieneFixture(setupValid, (root) => {
+      const r = checkHygiene(root);
+      expect(r.ok, r.violations.join("\n")).toBe(true);
+      expect(r.checks.find((c) => c.id === "doc-freshness")?.ok).toBe(true);
+    });
+
+    // Dead backticked repo path, dead markdown link, dead openark verb, and dead bun script in AGENTS.md fail.
+    withHygieneFixture((root) => {
+      setupValid(root);
+      writeRel(
+        root,
+        "AGENTS.md",
+        [
+          "# OpenARK",
+          "Deleted folder `blood/old-panel/` and file `tools/removed-script.ts`.",
+          "Broken [missing doc](docs/deleted.md).",
+          "Dead command `openark ghost-verb` and `bun tools/nope.ts`.",
+          "```sh",
+          "bun tools/openark.ts ghost-sub",
+          "```",
+        ].join("\n"),
+      );
+    }, (root) => {
+      const r = checkHygiene(root);
+      expect(r.ok).toBe(false);
+      const check = r.checks.find((c) => c.id === "doc-freshness")!;
+      expect(check.ok).toBe(false);
+      expect(check.detail).toContain("AGENTS.md:2 path `blood/old-panel/` does not exist");
+      expect(check.detail).toContain("AGENTS.md:2 path `tools/removed-script.ts` does not exist");
+      expect(check.detail).toContain("AGENTS.md:3 broken markdown link `docs/deleted.md`");
+      expect(check.detail).toContain('AGENTS.md:4 `openark ghost-verb`: openark "ghost-verb" is not a command');
+      expect(check.detail).toContain("AGENTS.md:4 script `tools/nope.ts` does not exist");
+      expect(check.detail).toContain('AGENTS.md:6 `openark ghost-sub`: openark "ghost-sub" is not a command');
+      expect(formatHygieneActionPlan(r)).toContain("[doc-freshness] AGENTS.md:");
+    });
+
+    // Broken relative markdown link inside docs/*.md also fails.
+    withHygieneFixture((root) => {
+      setupValid(root);
+      writeRel(root, "docs/guide.md", "# guide\nSee [gone](missing-sibling.md).\n");
+    }, (root) => {
+      const problems = checkDocFreshness(root);
+      expect(problems).toContain("docs/guide.md:2 broken markdown link `missing-sibling.md` (file does not exist)");
+    });
   });
 
   test("docs/ is allowed; stray root markdown or nested AGENTS.md fails closed on root-docs-only", () => {

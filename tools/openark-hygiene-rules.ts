@@ -44,9 +44,9 @@ export function fileRules(root: string, relPath: string): FileRules {
   const rules: string[] = [];
   if (r.toLowerCase().endsWith(".md")) {
     rules.push((HYGIENE_DOC_FILES as readonly string[]).includes(r)
-      ? `doc: must not contain the banned stale phrases (${BANNED_DOC_PHRASES.length})`
+      ? `doc: must not contain the banned stale phrases (${BANNED_DOC_PHRASES.length}); every backticked repo path, relative markdown link, and openark/bun command must exist`
       : r.startsWith("docs/")
-        ? "doc: research/notes under docs/ are allowed"
+        ? "doc: research/notes under docs/ are allowed (relative markdown links must exist)"
         : "doc: keep only README.md and AGENTS.md at root; put research/notes in docs/");
   }
   let rails: FileRules["rails"] = null;

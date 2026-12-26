@@ -9,6 +9,7 @@
 // nothing compiles to "0 tests" silently.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { shippedCrates } from "../ship-inputs.ts";
 
 export type GateOs = "windows" | "linux" | "macos";
 
@@ -153,6 +154,17 @@ export function reachedPackages(packages: CargoPackage[], changed: string[]): Se
   return reached;
 }
 
+/**
+ * What a change has to test: of the crates it reaches, those something we ship is built from, and those of a paused product
+ * only when the change is in that product. #245 (client) built the paused Rust server for 283 s because one crate is shared.
+ */
+export function testedPackages(packages: CargoPackage[], changed: string[], shipped: string[]): Set<string> {
+  const live = new Set(shipped);
+  const owner = (f: string) => packages.filter((p) => p.dir !== "." && f.startsWith(`${p.dir}/`)).sort((a, b) => b.dir.length - a.dir.length)[0];
+  const own = reachedPackages(packages, changed.filter((f) => owner(f) && !live.has(owner(f)!.dir)));
+  return new Set([...reachedPackages(packages, changed)].filter((d) => live.has(d) || d === "." || own.has(d)));
+}
+
 /** Only what the change reaches: each workspace keeps the packages to test, or is skipped when there are none. */
 export function onlyReached(root: string, workspaces: CargoWorkspace[], changed: string[]): CargoWorkspace[] {
   const rel = (p: string) => path.relative(root, p).replaceAll("\\", "/") || ".";
@@ -162,7 +174,8 @@ export function onlyReached(root: string, workspaces: CargoWorkspace[], changed:
     const meta = JSON.parse(r.stdout.toString()) as { packages: { name: string; manifest_path: string; dependencies: { path?: string }[] }[] };
     return meta.packages.map((p) => ({ name: p.name, dir: rel(path.dirname(p.manifest_path)), needs: p.dependencies.flatMap((d) => (d.path ? [rel(d.path)] : [])) }));
   });
-  const reached = reachedPackages(read.flat(), changed);
+  const packages = read.flat();
+  const reached = testedPackages(packages, changed, shippedCrates(root));
   return workspaces.map((ws, i) => {
     const only = read[i].filter((p) => reached.has(p.dir) && !ws.excluded.some((e) => e.name === p.name)).map((p) => p.name);
     return { ...ws, only, skip: ws.skip ?? (only.length ? undefined : "nothing here is built from this change") };
