@@ -277,7 +277,11 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
 /// Runs every actor, station and terminal queue. A station only works while switched on.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
+    // Asking a table of this many columns its length is slow, so it is asked once.
+    let rows = srv.gameplay.len()
     for ai in 0..srv.inventories.len() {
+        // A creature in stasis does not tick, so neither does its inventory.
+        if ai < rows && srv.gameplay.stasis[ai] != 0u8 { continue }
         if srv.inventories[ai].craft_queue.is_empty() { continue }
         if srv.run_craft_queue(.Actor { i: ai }, seconds) { srv.tell_craft_queue(.Actor { i: ai }) }
     }

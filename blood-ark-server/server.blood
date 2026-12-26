@@ -130,6 +130,8 @@ pub struct ArkServer {
     pub held: HeldItems
     pub departed: Set<u64>
     pub bosses: BossWorld
+    /// The largest `stasis_radius` any creature has been given.
+    pub widest_stasis: f32
     pub consumption: Consumption
     pub food_buffs: FoodBuffs
     pub admin: AdminState
@@ -410,6 +412,7 @@ pub fn ArkServer.new(
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
         bosses: BossWorld.empty(),
+        widest_stasis: 0.0f32,
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
@@ -878,8 +881,16 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             }
         }
     }
+    // Each species is looked up once: 1 is not hooked, 2 is.
+    let looked = [0u8; 1024]
     for i in 0..n {
-        let dino = srv.actors.kind[i] != KIND_PLAYER && srv.bp_runtime.events.damage_classes.contains(srv.gameplay.species_id[i].to_u64())
+        let species = srv.gameplay.species_id[i].to_u64()
+        let k = species & 1023u64
+        if looked[k] == 0u8 || species > 1023u64 {
+            looked[k] = if srv.bp_runtime.events.damage_classes.contains(species) { 2u8 } else { 1u8 }
+        }
+        let dino = srv.actors.kind[i] != KIND_PLAYER && looked[k] == 2u8
+        if species > 1023u64 { looked[k] = 0u8 }
         srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
     }
     srv.step_bp_events()
@@ -887,7 +898,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         if !srv.gameplay.ai[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_ai.len() {
-                if srv.dino_ai[species] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, i) }
+                if srv.dino_ai[species] is .Some(a) {
+                    a.apply(mut srv.actors, mut srv.gameplay, i)
+                    srv.widest_stasis = std.f32.max(srv.widest_stasis, a.stasis_radius)
+                }
             }
         }
     }

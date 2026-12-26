@@ -5,7 +5,7 @@ namespace blood_ark_server
 /// A sleeping creature's parts are out of the world, so no search finds it.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
-pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64, bosses: LivingBosses) -> u8 {
+pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64, lists: TargetLists) -> u8 {
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
     let st = gp.ai_state[i]
     let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
@@ -18,8 +18,11 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
             let best_pi = -1i32
             let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
             let (my_x, my_y) = (actors.px[i], actors.py[i])
-            for j in 0..n {
-                // Nearly the whole map is out of reach, so that is asked first.
+            // Only the awake can be prey, and nearly the whole map sleeps.
+            let all_rows = lists.awake > AWAKE_LIST
+            for k in 0..(if all_rows { n } else { lists.awake }) {
+                let j = if all_rows { k } else { lists.awake_at[k].to_u64() }
+                // Most of the rest are out of reach, so that is asked first.
                 let near_x = actors.px[j] - my_x
                 if near_x * near_x >= best_d2 { continue }
                 let near_y = actors.py[j] - my_y
@@ -77,9 +80,11 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
             let best_d2 = scan_r * scan_r
             let (my_x, my_y) = (actors.px[i], actors.py[i])
             // Only an aggressive tame looks beyond the bosses.
-            let everyone = gp.stance[i] == STANCE_AGGRESSIVE || bosses.count > BOSS_LIST
-            for k in 0..(if everyone { n } else { bosses.count }) {
-                let j = if everyone { k } else { bosses.at[k].to_u64() }
+            let beyond = gp.stance[i] == STANCE_AGGRESSIVE
+            let count = if beyond { lists.awake } else { lists.bosses }
+            let all_rows = count > (if beyond { AWAKE_LIST } else { BOSS_LIST })
+            for k in 0..(if all_rows { n } else { count }) {
+                let j = if all_rows { k } else if beyond { lists.awake_at[k].to_u64() } else { lists.boss_at[k].to_u64() }
                 let dx = actors.px[j] - my_x
                 if dx * dx >= best_d2 { continue }
                 let dy = actors.py[j] - my_y
@@ -135,22 +140,29 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
 }
 
 const BOSS_LIST: u64 = 1024u64
+const AWAKE_LIST: u64 = 4096u64
 
-/// The living bosses and boss minions, in actor order. A tick allocates nothing, so past `BOSS_LIST`
-/// only the count goes on and readers look at everyone.
-pub struct LivingBosses {
-    pub at: [u32; 1024]
-    pub count: u64
+/// Who a search looks at this tick, in actor order: the living bosses and boss minions, and everyone awake.
+/// A tick allocates nothing, so past a list's end only its count goes on and readers look at every row.
+pub struct TargetLists {
+    pub boss_at: [u32; 1024]
+    pub bosses: u64
+    pub awake_at: [u32; 4096]
+    pub awake: u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBossDino (cooked boss Blueprints under PrimalEarth/Dinos)
-pub fn living_bosses(actors: WorldActor.SoA, gp: ActorGameplay.SoA) -> LivingBosses {
-    let out = LivingBosses { at: [0u32; 1024], count: 0u64 }
+pub fn target_lists(actors: WorldActor.SoA, gp: ActorGameplay.SoA) -> TargetLists {
+    let out = TargetLists { boss_at: [0u32; 1024], bosses: 0u64, awake_at: [0u32; 4096], awake: 0u64 }
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
     for j in 0..n {
+        if gp.stasis[j] == 0u8 {
+            if out.awake < AWAKE_LIST { out.awake_at[out.awake] = j.to_u32() }
+            out.awake += 1u64
+        }
         if !is_boss_species(gp.species_id[j]) || gp.is_dead[j] != 0u8 { continue }
-        if out.count < BOSS_LIST { out.at[out.count] = j.to_u32() }
-        out.count += 1u64
+        if out.bosses < BOSS_LIST { out.boss_at[out.bosses] = j.to_u32() }
+        out.bosses += 1u64
     }
     out
 }

@@ -83,6 +83,20 @@ pub struct WildSpawner {
     pub spawned: u64
     /// Survivors and tames this tick, with how far a spawn must stay from each.
     pub keepouts: Vec<(Vec3, f32)>
+    /// Where each west-to-east strip of the map starts in `strip_rows`, one past the last strip at the end.
+    pub strip_start: Vec<u32>
+    /// Every actor row as this tick's first zone visit found it, strip by strip.
+    pub strip_rows: Vec<u32>
+}
+
+const STRIPS: u64 = 256u64
+const STRIP_CM: f32 = 4000.0f32
+
+/// The strip `x` is in; never lower for a larger `x`, and the outermost strips hold everything beyond them.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone overlap query broadphase
+priv fn strip_of(x: f32) -> u64 {
+    let s = x / STRIP_CM + 128.0f32
+    if s >= 255.0f32 { 255u64 } else if s > 0.0f32 { s.to_u64() } else { 0u64 }
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame: no zone managers before a map is loaded
@@ -90,7 +104,7 @@ pub fn WildSpawner.off() -> WildSpawner {
     WildSpawner {
         enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
         containers: Vec.new<SpawnContainer>(), cursor: 0u64, started_tick: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
-        keepouts: Vec.new<(Vec3, f32)>(),
+        keepouts: Vec.new<(Vec3, f32)>(), strip_start: Vec.new<u32>(), strip_rows: Vec.new<u32>(),
     }
 }
 
@@ -582,6 +596,57 @@ priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, m
 /// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone NPC count
 pub fn ArkServer.zone_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec<u64> {
     let out = Vec.new<u64>()
+    let area = w.zone_area(zi)
+    for i in 0..srv.actors.len() {
+        if srv.counts_in_zone(w, zi, area, i) { out.push(i) }
+    }
+    out
+}
+
+/// `zone_population` from this tick's strips and the rows spawned since they were made: the same rows in the same order.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone NPC count
+priv fn ArkServer.strip_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let area = w.zone_area(zi)
+    if area.0 > area.1 { return out }
+    let first = w.strip_start[strip_of(area.0)].to_u64()
+    let last = w.strip_start[strip_of(area.1) + 1u64].to_u64()
+    for k in first..last {
+        let i = w.strip_rows[k].to_u64()
+        if srv.counts_in_zone(w, zi, area, i) { out.push(i) }
+    }
+    out.sort()
+    for i in w.strip_rows.len()..srv.actors.len() {
+        if srv.counts_in_zone(w, zi, area, i) { out.push(i) }
+    }
+    out
+}
+
+/// Sorts every actor row into strips, so a zone is counted from the few it crosses.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone overlap query broadphase
+priv fn ArkServer.sort_into_strips(srv: ArkServer, mut w: WildSpawner) {
+    let n = srv.actors.len()
+    w.strip_start.clear()
+    for _ in 0..STRIPS + 1u64 { w.strip_start.push(0u32) }
+    for i in 0..n {
+        let s = strip_of(srv.actors.px[i]) + 1u64
+        w.strip_start[s] = w.strip_start[s] + 1u32
+    }
+    for s in 0..STRIPS { w.strip_start[s + 1u64] = w.strip_start[s + 1u64] + w.strip_start[s] }
+    w.strip_rows.clear()
+    for _ in 0..n { w.strip_rows.push(0u32) }
+    let at = [0u32; 256]
+    for s in 0..STRIPS { at[s] = w.strip_start[s] }
+    for i in 0..n {
+        let s = strip_of(srv.actors.px[i])
+        w.strip_rows[at[s].to_u64()] = i.to_u32()
+        at[s] = at[s] + 1u32
+    }
+}
+
+/// West, east, south and north of the box around the zone's count volumes.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone linked count volumes
+priv fn WildSpawner.zone_area(w: WildSpawner, zi: u64) -> (f32, f32, f32, f32) {
     // The box around the zone's volumes: nearly every dino on the map is outside it.
     let (x0, x1, y0, y1) = (std.f32.INFINITY, 0.0f32 - std.f32.INFINITY, std.f32.INFINITY, 0.0f32 - std.f32.INFINITY)
     for k in 0..w.zones[zi].count_volumes.len() {
@@ -591,24 +656,27 @@ pub fn ArkServer.zone_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec
         y0 = std.f32.min(y0, w.volumes[vi].lo.y)
         y1 = std.f32.max(y1, w.volumes[vi].hi.y)
     }
-    for i in 0..srv.actors.len() {
-        let x = srv.actors.px[i]
-        if x < x0 || x > x1 { continue }
-        if srv.actors.py[i] < y0 || srv.actors.py[i] > y1 { continue }
-        if srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
-        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.is_tamed[i] != 0u8 { continue }
-        for k in 0..w.zones[zi].count_volumes.len() {
-            let vi = w.zones[zi].count_volumes[k]
-            if !w.volumes[vi].holds(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) { continue }
-            let (_, swims) = srv.species_stats.locomotion(srv.gameplay.species_id[i])
-            if (swims && !w.volumes[vi].count_water) || (!swims && !w.volumes[vi].count_land) { continue }
-            if !w.zones[zi].only_classes.is_empty() && !w.zones[zi].only_classes.contains(srv.metadata[i].class_name) { continue }
-            if w.zones[zi].ignore_classes.contains(srv.metadata[i].class_name) { continue }
-            out.push(i)
-            break
-        }
+    (x0, x1, y0, y1)
+}
+
+/// Whether row `i` is a live wild dino the zone counts.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone NPC count
+priv fn ArkServer.counts_in_zone(srv: ArkServer, w: WildSpawner, zi: u64, area: (f32, f32, f32, f32), i: u64) -> bool {
+    let x = srv.actors.px[i]
+    if x < area.0 || x > area.1 { return false }
+    if srv.actors.py[i] < area.2 || srv.actors.py[i] > area.3 { return false }
+    if srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { return false }
+    if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.is_tamed[i] != 0u8 { return false }
+    for k in 0..w.zones[zi].count_volumes.len() {
+        let vi = w.zones[zi].count_volumes[k]
+        if !w.volumes[vi].holds(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) { continue }
+        let (_, swims) = srv.species_stats.locomotion(srv.gameplay.species_id[i])
+        if (swims && !w.volumes[vi].count_water) || (!swims && !w.volumes[vi].count_land) { continue }
+        if !w.zones[zi].only_classes.is_empty() && !w.zones[zi].only_classes.contains(srv.metadata[i].class_name) { continue }
+        if w.zones[zi].ignore_classes.contains(srv.metadata[i].class_name) { continue }
+        return true
     }
-    out
+    false
 }
 
 /// Sleeps every wild dino that no survivor is close enough to keep awake.
@@ -624,10 +692,11 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
         let asleep = srv.gameplay.is_tamed[i] == 0u8
         if asleep {
-            let species = srv.gameplay.species_id[i].to_u64()
-            let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_range } else { 0.0f32 }
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
+                if past_any_bounds(players[p], here, srv.widest_stasis, WAKE_HALF_SIZE_CM) { continue }
+                let species = srv.gameplay.species_id[i].to_u64()
+                let range = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_range } else { 0.0f32 }
                 if in_wake_box(players[p], here, stasis_extent(srv.gameplay.ai[i].stasis_radius, srv.actors.yaw[i]), range) { asleep = false }
             }
         }
@@ -647,18 +716,24 @@ pub fn ArkServer.step_wild_spawner(mut srv: ArkServer, dt: f32) {
     let before = w.spawned
     let visited = 0u64
     let groups = 0u64
-    srv.spawn_keepouts(mut w.keepouts)
+    let listed = false
     for _ in 0..w.zones.len() {
         if visited >= ZONES_PER_TICK || groups >= GROUPS_PER_TICK || w.spawned - before >= SPAWNS_PER_TICK { break }
         let zi = w.cursor % w.zones.len()
         w.cursor = zi + 1u64
         if w.zones[zi].manual || now < w.zones[zi].next_at { continue }
+        // No one moves during this step, so the first zone looked at sorts the map for the rest.
+        if visited == 0u64 { srv.sort_into_strips(mut w) }
         visited += 1u64
-        let counted = srv.zone_population(w, zi)
+        let counted = srv.strip_population(w, zi)
         let tries = if full { FULL_INCREASE_TRIES } else { 1u32 }
         for _ in 0..tries {
             if counted.len() >= w.zones[zi].desired.to_u64() || groups >= GROUPS_PER_TICK || w.spawned - before >= SPAWNS_PER_TICK { break }
             groups += 1u64
+            if !listed {
+                srv.spawn_keepouts(mut w.keepouts)
+                listed = true
+            }
             srv.spawn_group(mut w, zi, mut counted)
         }
         let wait = if w.zones[zi].interval_max > w.zones[zi].interval {
