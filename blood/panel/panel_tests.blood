@@ -2161,6 +2161,12 @@ test "Dino Books cannot be turned on before the client is out, and its switch wr
                     // The client is out, but the server has no mod files yet.
                     assert send(server, .Post, "/api/v1/mods/add", "bearer", add).status == 409u16
 
+                    // Once the server mod files exist, adding the mod updates live-mods.txt for each map.
+                    std.sys.Fs.make_dir_all("/srv/ark/server/ShooterGame/Content/Mods/999000095")?
+                    std.sys.write_text("/srv/ark/server/ShooterGame/Content/Mods/999000095.mod", "mod")?
+                    assert send(server, .Post, "/api/v1/mods/add", "bearer", add).status == 200u16
+                    assert std.sys.Fs.read_text("/srv/ark/maps/TheIsland/live-mods.txt")?.contains("999000095\n")
+
                     assert send(server, .Post, "/api/v1/settings/set", "bearer", on).status == 200u16
                     let lit = std.sys.Fs.read_text(book)?
                     assert lit.contains("\"enabled\":true") && lit.contains("Tome")
