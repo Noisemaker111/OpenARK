@@ -13,7 +13,7 @@ pub enum ArrayElemType {
     Str
     Object
     VectorQuantizeWhole
-    RotatorShort
+    RotatorBytes
     FlattenedStruct { field_count: u8 }
     /// A replicated array of a stock struct whose fields are known.
     Struct { kind: StockStructKind }
@@ -71,7 +71,7 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .Str => .Str
         .Object => .Object
         .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
-        .RotatorShort => .RotatorShort
+        .RotatorBytes => .RotatorBytes
         .FlattenedStruct { .. } => .Byte
         .Struct { kind } => .Struct { kind }
         .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }

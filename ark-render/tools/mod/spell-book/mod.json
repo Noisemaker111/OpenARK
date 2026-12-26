@@ -8,6 +8,54 @@
     "EngramEntry_DinoBook_Fab",
     "EngramEntry_DinoBook_Tek"
   ],
+  "gameDataProperties": {
+    "AdditionalStructureEngrams": {
+      "type": "class_additions",
+      "entries": [
+        {
+          "forClass": {
+            "packagePath": "/Game/PrimalEarth/Structures/StorageBox_AnvilBench",
+            "objectName": "StorageBox_AnvilBench_C"
+          },
+          "additions": [
+            {
+              "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal",
+              "objectName": "PrimalItem_DinoBook_Metal_C"
+            }
+          ]
+        },
+        {
+          "forClass": {
+            "packagePath": "/Game/PrimalEarth/Structures/StorageBox_Fabricator",
+            "objectName": "StorageBox_Fabricator_C"
+          },
+          "additions": [
+            {
+              "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Fab",
+              "objectName": "PrimalItem_DinoBook_Fab_C"
+            }
+          ]
+        },
+        {
+          "forClass": {
+            "packagePath": "/Game/PrimalEarth/Structures/StorageBox_TekReplicator",
+            "objectName": "StorageBox_TekReplicator_C"
+          },
+          "additions": [
+            {
+              "packagePath": "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Tek",
+              "objectName": "PrimalItem_DinoBook_Tek_C"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "icons": {
+    "T_DinoTome_Metal": "icons/T_DinoTome_Metal.png",
+    "T_DinoCodex_Fabricator": "icons/T_DinoCodex_Fabricator.png",
+    "T_DinoGrimoire_Tek": "icons/T_DinoGrimoire_Tek.png"
+  },
   "assets": [
     {
       "name": "PrimalItem_DinoBook_Metal",
@@ -22,8 +70,8 @@
         "ItemIcon": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Items/Misc/Icons/Note_Icon",
-            "objectName": "Note_Icon",
+            "packagePath": "/Game/Mods/OpenARKSpellBook/T_DinoTome_Metal",
+            "objectName": "T_DinoTome_Metal",
             "classPackage": "/Script/Engine",
             "className": "Texture2D"
           }
@@ -83,8 +131,8 @@
         "ItemIcon": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Items/Notes/Icons/Recipe_Icon",
-            "objectName": "Recipe_Icon",
+            "packagePath": "/Game/Mods/OpenARKSpellBook/T_DinoCodex_Fabricator",
+            "objectName": "T_DinoCodex_Fabricator",
             "classPackage": "/Script/Engine",
             "className": "Texture2D"
           }
@@ -144,8 +192,8 @@
         "ItemIcon": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Items/Misc/Icons/PortalBlue_Icon",
-            "objectName": "PortalBlue_Icon",
+            "packagePath": "/Game/Mods/OpenARKSpellBook/T_DinoGrimoire_Tek",
+            "objectName": "T_DinoGrimoire_Tek",
             "classPackage": "/Script/Engine",
             "className": "Texture2D"
           }
@@ -190,8 +238,7 @@
           }
         },
         "RequiredCharacterLevel": { "type": "int", "value": 85 },
-        "RequiredEngramPoints": { "type": "int", "value": 40 },
-        "bForceIsTekEngram": { "type": "bool", "value": true }
+        "RequiredEngramPoints": { "type": "int", "value": 40 }
       }
     }
   ]

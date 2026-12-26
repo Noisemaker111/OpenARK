@@ -164,7 +164,14 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "MeleeDamageAmount" { a.damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
             else if name == "MeleeDamageType" && p.value is .Object { index } {
-                if index == 0i32 { null_damage_type = true } else { damage_type = import_package_path(body[c].pkg, index) }
+                if index == 0i32 {
+                    null_damage_type = true
+                } else {
+                    damage_type = import_package_path(body[c].pkg, index)
+                    if !damage_type.is_empty() && (read_cooked_class_bool(roots, damage_type, "bDamageImpulseOnly") ?? false) {
+                        null_damage_type = true
+                    }
+                }
             }
             else if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
             else if name == "bSkipAI" { skip_ai = on }

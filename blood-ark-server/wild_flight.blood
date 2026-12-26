@@ -32,6 +32,7 @@ pub struct FlightFacts {
     pub fly_chance: f32
     pub land_every: f32
     pub land_spread: f32
+    pub land_wait: f32
     pub land_chance: f32
     /// How far down a landing spot is looked for, and from what height it can touch down.
     pub land_probe: f32
@@ -58,7 +59,7 @@ pub fn FlightState.fresh() -> FlightState {
 pub fn FlightFacts.unread() -> FlightFacts {
     FlightFacts {
         leg_min: 650.0f32, leg_extra: 1000.0f32, climb: 0.25f32, highest: 0.0f32, lowest: 0.0f32, under: 2.0f32,
-        fly_every: 0.0f32, fly_chance: 0.4f32, land_every: 0.0f32, land_spread: 0.0f32, land_chance: 0.25f32,
+        fly_every: 0.0f32, fly_chance: 0.4f32, land_every: 0.0f32, land_spread: 0.0f32, land_wait: 26.0f32, land_chance: 0.25f32,
         land_probe: 6000.0f32, touch_down: 200.0f32, top_speed: MAX_FLY_SPEED,
     }
 }
@@ -84,6 +85,7 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
         fly_chance: chain_f32(controller, "SeekingPercentChanceToFly", 0i32, native.fly_chance),
         land_every: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "Interval") ?? native.land_every,
         land_spread: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "RandomDeviation") ?? native.land_spread,
+        land_wait: chain_f32(controller, "SeekingIntervalCheckToLand", 0i32, native.land_wait),
         land_chance: chain_f32(controller, "SeekingPercentChanceToLand", 0i32, native.land_chance),
         land_probe: -chain_f32(controller, "FindLandingPositionZOffset", 0i32, -native.land_probe),
         touch_down: chain_f32(controller, "AIFlightMaxLandingZDistance", 0i32, native.touch_down),
@@ -139,7 +141,7 @@ priv fn landing_spot(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: 
 /// Speeds a flyer towards `goal`, or to a hover when it has none.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysFlying, MaxAcceleration
 @budget(max_heap_allocs: 0)
-priv fn fly_toward(mut actors: WorldActor.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
+fn fly_toward(mut actors: WorldActor.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
     let v = Vec3.new(actors.vx[i], actors.vy[i], actors.vz[i])
     let want = Vec3.zero()
     if goal is .Some(to) {
@@ -180,9 +182,12 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
     let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i])
     s.leg_left = s.leg_left - dt
     if !s.landing {
+        if s.land_in == 0.0f32 {
+            s.land_in = std.f32.max(f.land_wait, next_land)
+        }
         s.land_in = s.land_in - dt
         if s.land_in <= 0.0f32 {
-            s.land_in = next_land
+            s.land_in = std.f32.max(f.land_wait, next_land)
             if ai_hash_f32(seed ^ 0x3333u32) < f.land_chance && landing_spot(collision, f, at, seed) is .Some(spot) {
                 s.landing = true
                 s.leg_left = LEG_SECS

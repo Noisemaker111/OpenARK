@@ -62,6 +62,14 @@ test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
         assert quetz.idle.walks && quetz.idle.secs == 120.0f32 && quetz.idle.reach == 300.0f32
         let .Some(clam) = load_dino_ai(roots, "/Game/Abyss/Dinos/Tridacna/Tridacna_Character_BP", teams) else { assert false; return }
         assert !clam.idle.walks
+        let .Some(diplo) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Diplodocus/Diplodocus_Character_BP", teams) else { assert false; return }
+        assert diplo.hunts_players && diplo.impulse_only_melee && diplo.melee_damage == 0.0f32
+        assert troodon.day_sight_range == 395.0f32 && troodon.night_sight_range == 4800.0f32
+        assert troodon.sight_range_for(true) == 395.0f32 && troodon.sight_range_for(false) == 4800.0f32
+        let .Some(beaver) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Beaver/Beaver_Character_BP", teams) else { assert false; return }
+        assert f32_abs(beaver.water_submerged_depth - 0.36f32) < 0.001f32
+        let .Some(tapejara) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Tapejara/Tapejara_Character_BP", teams) else { assert false; return }
+        assert tapejara.default_land_mode == MODE_FALLING && tapejara.flees && tapejara.hunts_players
     }
 }
 

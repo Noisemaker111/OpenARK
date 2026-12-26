@@ -193,6 +193,9 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     // --- Primal Globals (GameData singleton reached via GEngine->GameSingleton) ---
     ("UPrimalGlobals", "PrimalGameData"),
     ("UPrimalGlobals", "PrimalGameDataOverride"),
+    ("UPrimalGlobals", "PrimalGameDataAsset"),
+    ("UPrimalGlobals", "PrimalGameDataAssetExtended"),
+    ("UPrimalGlobals", "bGameMediaLoaded"),
 
     // --- Actors, Pawns, Components & Movement ---
     ("AActor", "RootComponent"),

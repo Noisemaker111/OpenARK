@@ -39,10 +39,21 @@ pub fn DayClock.rate_at(c: DayClock, now: f32) -> f32 {
 /// A new day starts when the looping matinee brings the clock back past midnight.
 /// @derived ShooterGameServer.pdb ADayCycleManager::Tick DayNumber + 1 when CurrentTime falls below LastCurrentTime
 pub fn ArkServer.step_day_clock(mut srv: ArkServer, dt: f32) {
+    let was_day = srv.day_clock.is_day(srv.day_time_secs)
     srv.day_time_secs += srv.day_clock.rate_at(srv.day_time_secs) * dt
     if srv.day_time_secs >= DAY_SECS {
         srv.day_time_secs -= DAY_SECS
         srv.day_number += 1i32
+    }
+    let now_day = srv.day_clock.is_day(srv.day_time_secs)
+    if now_day != was_day {
+        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        for i in 0..n {
+            let a = srv.gameplay.ai[i]
+            if (a.day_sight_range > 0.0f32 || a.night_sight_range > 0.0f32) && (a.hunts_players || a.hunts != 0u64) {
+                srv.gameplay.aggro_range[i] = a.sight_range_for(now_day)
+            }
+        }
     }
 }
 

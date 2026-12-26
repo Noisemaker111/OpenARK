@@ -27,10 +27,31 @@ fn ArkServer.load_skin_buffs(mut srv: ArkServer, save: ArkSave) needs { std.sys.
             // A saved class reference is written out as its type, a space and its path.
             let start = path.find("/Game/") ?? 0u64
             let package = read_cooked_class_reference(roots, path[start..path.len()].clone(), "BuffToGiveOwnerWhenEquipped")
-            if !package.is_empty() { buffs.push(SkinBuff { item: id, package }) }
+            if package.is_empty() { continue }
+            srv.note_buff_walks(roots, package)
+            buffs.push(SkinBuff { item: id, package })
         }
         if !buffs.is_empty() { srv.environment.skin_buffs.insert(ai, move buffs) }
     }
+}
+
+/// Keeps whether a buff class lets its wearer walk the sea floor.
+/// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator (0x0042dc40) bEnableUnderwaterWalking
+fn ArkServer.note_buff_walks(mut srv: ArkServer, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    if srv.environment.sea_walkers.contains(package) { return }
+    if read_cooked_class_bool(roots, package, "bEnableUnderwaterWalking") ?? false { srv.environment.sea_walkers.push(package.clone()) }
+}
+
+/// Whether a buff on survivor `ai` lets them walk the sea floor.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetUnderwaterWalkingEnabled (0x0054e520)
+fn ArkServer.walks_sea_floor(srv: ArkServer, ai: u64, joined: bool) -> bool {
+    if srv.environment.sea_walkers.is_empty() { return false }
+    let buffs = srv.buffs_of(ai, joined)
+    for b in 0..buffs.len() {
+        let (package, _) = buffs[b]
+        if srv.environment.sea_walkers.contains(package) { return true }
+    }
+    false
 }
 
 /// Every buff survivor `ai` has, as the package of its class. `joined` is whether they spawned since the

@@ -48,12 +48,13 @@ priv fn most_wanted(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, lists
     best
 }
 
-/// Whether wild hunter `i` looks for prey this tick.
+/// Whether wild creature `i` looks this tick for prey, or for what it flees from.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck
 @budget(max_heap_allocs: 0)
 fn looks_for_prey(gp: ActorGameplay.SoA, i: u64, tick_num: u64) -> bool {
     let st = gp.ai_state[i]
-    gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER)
+    let hunts = gp.temperament[i] == TEMPER_AGGRESSIVE || (gp.ai[i].flees && (gp.ai[i].hunts_players || gp.ai[i].hunts != 0u64))
+    gp.is_tamed[i] == 0u8 && hunts && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER)
         && (is_boss_species(gp.species_id[i]) || ((tick_num + i) & 7u64) == 0u64)
 }
 
@@ -72,8 +73,15 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
             let best_pi = if gp.ai[i].asks_script { gp.script_pick[i] } else { most_wanted(actors, gp, i, lists) }
             if best_pi >= 0i32 {
                 startle(mut gp, i)
-                switch_target(mut gp, i, best_pi, 15.0f32)
-                st = AI_STATE_AGGRO_CHASE
+                if gp.ai[i].flees {
+                    gp.target_actor_idx[i] = best_pi
+                    gp.ai_state[i] = AI_STATE_FLEE
+                    gp.ai_state_timer[i] = gp.ai[i].flee_secs
+                    st = AI_STATE_FLEE
+                } else {
+                    switch_target(mut gp, i, best_pi, 15.0f32)
+                    st = AI_STATE_AGGRO_CHASE
+                }
             }
         }
     }

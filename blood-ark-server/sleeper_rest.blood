@@ -70,7 +70,7 @@ priv fn Turn.rotator(t: Turn) -> Rotator {
 }
 
 /// @derived UE4.5 FArchive three little-endian floats
-priv fn vec3_le(b: Vec<u8>, at: u64) -> Vec3 {
+fn vec3_le(b: Vec<u8>, at: u64) -> Vec3 {
     Vec3.new(f32_le(b, at), f32_le(b, at + 4u64), f32_le(b, at + 8u64))
 }
 
