@@ -2030,7 +2030,7 @@ pub fn load_umap_file_with_assets(
                         }
                     } else if hism_span is .Some((arr_off, cnt)) {
                         let mesh = number_mesh(mut solid_meshes, "$package_path#$sm_idx", cached.tris)
-                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, mut solids, mut foliage_instances, own_from)
+                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some(), comp_xf, mut solids, mut foliage_instances, own_from)
                     }
                 }
             }
@@ -2048,7 +2048,7 @@ pub fn load_umap_file_with_assets(
                             }
                         } else if hism_span is .Some((arr_off, cnt)) {
                             let mesh = number_mesh(mut solid_meshes, key, cached.tris)
-                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, mut solids, mut foliage_instances, own_from)
+                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some(), comp_xf, mut solids, mut foliage_instances, own_from)
                         }
                     }
                 }

@@ -20,8 +20,15 @@ pub fn FoliageSolid.none() -> FoliageSolid { FoliageSolid { number: .None } }
 pub struct PlacedSolid {
     pub mesh: u32
     pub hidden: bool
+    /// Whether bodies walk on it and into it. The rest only meet a swing.
+    pub walked: bool
     pub at: PhysTransform
 }
+
+/// How many of one component's instances hold up and stop bodies. Stock's all do; ours wait until
+/// survivors and creatures step over rocks as stock's do.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies has one body for every instance
+priv const WALKED_INSTANCES: u64 = 128u64
 
 /// A mesh a map file places, by the name it has in every file.
 pub struct NamedMesh {
@@ -58,7 +65,7 @@ fn is_placeable(xf: PhysTransform) -> bool {
 /// on, which solid is its own. Returns how many were added.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies (one body per PerInstanceSMData entry)
 fn place_instances(
-    mesh: u32, data: [u8], at: u64, count: u64, component: PhysTransform,
+    mesh: u32, data: [u8], at: u64, count: u64, all_walked: bool, component: PhysTransform,
     mut solids: Vec<PlacedSolid>, mut placed: Vec<RawFoliageInstance>, from: u64,
 ) -> u64 {
     let before = solids.len()
@@ -70,7 +77,7 @@ fn place_instances(
         if next < placed.len() && placed[next].instance_index.to_u64() == i {
             placed[next].solid = FoliageSolid { number: .Some(solids.len().to_u32()) }
         }
-        solids.push(PlacedSolid { mesh, hidden: false, at: xf })
+        solids.push(PlacedSolid { mesh, hidden: false, walked: all_walked || i < WALKED_INSTANCES, at: xf })
     }
     solids.len() - before
 }
@@ -144,6 +151,8 @@ struct Mover {
     half_height: f32
     /// Floors this flat are not met.
     walkable_floor_z: Option<f32>
+    /// A swing meets every tree and rock, a body only those that are walked on.
+    is_swing: bool
 }
 
 /// The first solid `m` meets, if it comes before `found` and `t_max_in`.
@@ -168,7 +177,7 @@ fn PlacedSolids.meet(p: PlacedSolids, m: Mover, t_max_in: f32, found: Option<Phy
         let first = node.left_or_first.to_u64()
         for i in first..(first + node.count.to_u64()) {
             let number = p.order[i]
-            if p.solids[number.to_u64()].hidden { continue }
+            if p.solids[number.to_u64()].hidden || !(m.is_swing || p.solids[number.to_u64()].walked) { continue }
             best = p.meet_one(number, m, t_max, best)
             if best is .Some(h) { t_max = h.t }
         }
@@ -249,7 +258,7 @@ priv fn Vec3.times(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x * b.x, a.y * b.y, a.
 @budget(max_heap_allocs: 0)
 pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
     let still = bvh.raycast_tris(origin, delta, t_max_in)
-    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None }, t_max_in, still)
+    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None, is_swing: false }, t_max_in, still)
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
@@ -259,46 +268,21 @@ fn TriMeshBvh.sweep_capsule_filtered(
     walkable_floor_z: Option<f32>,
 ) -> Option<PhysHit> {
     let still = bvh.sweep_tris(start, delta, radius, half_height, t_max_in, walkable_floor_z)
-    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z }, t_max_in, still)
+    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z, is_swing: false }, t_max_in, still)
+}
+
+/// The first thing a swing from `start` along `delta` meets, the ground included. No `radius` is a look.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) UWorld::LineTraceSingle, UWorld::SweepSingle
+fn CollisionWorld.meet_swing(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32) -> Option<PhysHit> {
+    let look = radius == 0.0f32
+    let still = if look { w.raycast(start, delta, 1.0f32) } else { w.sweep_sphere(start, delta, radius, 1.0f32) }
+    w.static_bvh.placed.meet(Mover { start, delta, is_ray: look, radius, half_height: 0.0f32, walkable_floor_z: .None, is_swing: true }, 1.0f32, still)
 }
 
 /// The tree or rock that was hit, by its number.
 /// @derived ShooterGameServer.pdb FHitResult::Item
 fn PhysHit.placed_solid(h: PhysHit) -> Option<u32> {
     if h.face_index & PLACED_SOLID == 0u32 { .None } else { .Some(h.face_index - PLACED_SOLID) }
-}
-
-/// Where a creature's feet are at (x, y) when it comes down from `probe_z`: its whole body lands on
-/// what is under it, and does not slip into a gap between rocks that only its middle would fit.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor, ComputeFloorDist (capsule sweep, SWEEP_EDGE_REJECT_DISTANCE 0.15)
-@budget(max_heap_allocs: 0)
-pub fn CollisionWorld.standing_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f32, fallback_z: f32, shape: CharacterCollisionShape) -> f32 {
-    let ground = w.ground_z_at(x, y, probe_z, fallback_z)
-    let drop = probe_z - ground
-    if drop <= 0.0f32 { return ground }
-    let start = Vec3.new(x, y, probe_z + shape.half_height)
-    let segment = f32_max(shape.half_height - shape.radius, 0.0f32)
-    let met = w.static_bvh.sweep_capsule(start, Vec3.new(0.0f32, 0.0f32, -drop), f32_max(shape.radius - 0.1501f32, 0.0f32), segment, 1.0f32)
-    if met is .Some(h) && !h.start_penetrating { probe_z - drop * h.t } else { ground }
-}
-
-/// The mesh a creature with its feet at `feet` stands on, by the face its whole body comes down on, or
-/// nothing where the ground holds it up. What is too steep to stand on is asked again with a ray.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (capsule sweep first, line trace when it finds no floor), FindFloor (0x024dd3a0)
-fn CollisionWorld.mesh_stood_on(w: CollisionWorld, feet: Vec3, shape: CharacterCollisionShape) -> Option<u32> {
-    let down = Vec3.new(0.0f32, 0.0f32, -2.0f32 * shape.step_height)
-    let start = feet.add(Vec3.new(0.0f32, 0.0f32, shape.half_height + shape.step_height))
-    let radius = f32_max(shape.radius - 0.1501f32, 0.0f32)
-    let segment = f32_max(shape.half_height - shape.radius, 0.0f32)
-    if w.static_bvh.sweep_capsule(start, down, radius, segment, 1.0f32) is .Some(mesh) && !mesh.start_penetrating && mesh.impact_normal.z >= 0.45f32 {
-        let .Some(first) = w.sweep_capsule(start, down, radius, segment, 1.0f32) else { return .None }
-        return if first.start_penetrating || first.t >= mesh.t { .Some(mesh.face_index) } else { .None }
-    }
-    let above = feet.z + 60.0f32
-    let .Some(hit) = w.static_bvh.raycast(Vec3.new(feet.x, feet.y, above), Vec3.new(0.0f32, 0.0f32, -2000.0f32), 1.0f32) else { return .None }
-    if hit.normal.z < 0.45f32 { return .None }
-    if w.landscape_z_at(feet.x, feet.y, above) is .Some(land) && hit.impact_point.z <= land - 5.0f32 { return .None }
-    .Some(hit.face_index)
 }
 
 /// Makes one foliage node block or stop blocking, as it empties or grows back.

@@ -180,7 +180,7 @@ priv fn ArkServer.swing_line(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u1
 /// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) bLastMeleeHitStationary: the component hit does not move
 priv fn ArkServer.swing_meets_solid(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> bool {
     let (eye, along, radius) = srv.swing_line(ai, pitch_deg, weapon)
-    if srv.collision.raycast(eye, along, 1.0f32).is_some() || srv.collision.sweep_sphere(eye, along, radius, 1.0f32).is_some() { return true }
+    if srv.collision.meet_swing(eye, along, 0.0f32).is_some() || srv.collision.meet_swing(eye, along, radius).is_some() { return true }
     let k = weapon.to_u64()
     k < srv.melee_traces.len() && srv.structures.struck_by_swing(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.actors.yaw[ai], srv.melee_traces[k].range + radius).is_some()
 }
@@ -189,10 +189,9 @@ priv fn ArkServer.swing_meets_solid(srv: ArkServer, ai: u64, pitch_deg: f32, wea
 /// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) LineTraceSingle, then SweepSingle; UHierarchicalInstancedStaticMeshComponent hit item
 fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<u64> {
     let (eye, along, radius) = srv.swing_line(ai, pitch_deg, weapon)
-    for wide in [false, true] {
+    for width in [0.0f32, radius] {
         // The ground in front of it stops the swing.
-        let met = if wide { srv.collision.sweep_sphere(eye, along, radius, 1.0f32) } else { srv.collision.raycast(eye, along, 1.0f32) }
-        let .Some(hit) = met else { continue }
+        let .Some(hit) = srv.collision.meet_swing(eye, along, width) else { continue }
         let .Some(number) = hit.placed_solid() else { continue }
         let at = srv.collision.static_bvh.placed.solids[number.to_u64()].at.translation
         let near = srv.foliage.nodes_within(at.x, at.y, at.z, 1.0f32)

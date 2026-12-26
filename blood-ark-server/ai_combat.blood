@@ -1188,9 +1188,7 @@ pub fn step_world_tick_grounded_ai(
 
         // A boss on its authored flight path is in open air: no floor holds it up.
         let gz0 = if gp.fly_cap[i] > 0.0f32 { -WORLD_HALF_EXTENT } else {
-            let shape = character_collision_shape(shapes, gp.species_id[i])
-            if actors.mode[i] == MODE_WALKING { collision.standing_z_at(actors.px[i], actors.py[i], actors.pz[i] + shape.step_height, actors.floor_z[i], shape) }
-                else { collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i]) }
+            collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
         }
         actors.floor_z[i] = gz0
 
@@ -1238,7 +1236,7 @@ pub fn step_world_tick_grounded_ai(
                 let start = Vec3.new(px, py, pz)
                 let delta = Vec3.new(dvx, dvy, 0.0f32)
                 if collision.sweep_grounded_obstacle(start, delta, shape, walkable_z) is .Some(hit) {
-                    let step_floor = collision.standing_z_at(next_px, next_py, pz + shape.step_height, gz0, shape)
+                    let step_floor = collision.ground_z_at(next_px, next_py, pz + shape.step_height, gz0)
                     let can_step = step_floor > pz && step_floor - pz <= shape.step_height
                         && collision.sweep_grounded_obstacle(Vec3.new(px, py, step_floor), delta, shape, walkable_z).is_none()
                     if !can_step {
@@ -1256,7 +1254,7 @@ pub fn step_world_tick_grounded_ai(
                     }
                 }
             }
-            let gz1 = collision.standing_z_at(next_px, next_py, pz + shape.step_height, gz0, shape)
+            let gz1 = collision.ground_z_at(next_px, next_py, pz + shape.step_height, gz0)
             actors.floor_z[i] = gz1
             px = next_px
             py = next_py
