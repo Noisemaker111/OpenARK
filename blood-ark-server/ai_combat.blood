@@ -784,7 +784,7 @@ pub fn step_ai_and_status_tick(
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
 
     // 1. Update status values, torpor, unconscious taming, and AI state machine transitions
-    let bosses = living_bosses(actors, gp)
+    let lists = target_lists(actors, gp)
     for i in 0..n {
         if gp.is_dead[i] != 0u8 || actors.health[i] <= 0.0f32 {
             gp.is_dead[i] = 1u8
@@ -919,7 +919,7 @@ pub fn step_ai_and_status_tick(
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        let acquired = acquire_targets(actors, mut gp, i, tick_num, bosses)
+        let acquired = acquire_targets(actors, mut gp, i, tick_num, lists)
         let st = tame_settings_tick(actors, mut gp, i, acquired)
         let is_boss_or_minion = is_boss_species(gp.species_id[i])
 
@@ -1406,6 +1406,7 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: gp.food[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: gp.water[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: gp.temperature[idx] })
+    let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(gp.temperature[idx], 0.0f32, 0.0f32) })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: gp.weight[idx] })
     // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[7] HighThresholdStatusStateValues[0]=0.85 (Encumbered)
     if gp.max_weight[idx] > 0.0f32 && gp.weight[idx] >= gp.max_weight[idx] * 0.85f32 {

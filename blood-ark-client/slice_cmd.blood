@@ -48,6 +48,7 @@ priv struct SliceConfig {
     priv combat_cook: bool
     priv remote_inv_out: str
     priv show_hud: bool
+    priv show_inventory: bool
     priv weapon_name: str
 }
 
@@ -88,6 +89,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         combat_cook: false,
         remote_inv_out: "",
         show_hud: false,
+        show_inventory: false,
         weapon_name: "",
     }
     let has_prop_r = false
@@ -165,6 +167,8 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
             cfg.remote_inv_out = args[i + 1u64].clone(); i += 2u64
         } else if a == "--show-hud" {
             cfg.show_hud = true; i += 1u64
+        } else if a == "--show-inventory" || a == "--show-inv" {
+            cfg.show_inventory = true; cfg.show_hud = true; i += 1u64
         } else if a == "--weapon" && i + 1u64 < args.len() {
             cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
         } else {
@@ -201,7 +205,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     // Init GPU host: skip unused UMG Slate shader compilation on pure 3D slices (init_flags=1),
     // enable full cooked UMG HUD shaders when `--connect` or `--show-hud` is active (init_flags=0).
-    let need_umg = cfg.show_hud || !cfg.connect_str.is_empty()
+    let need_umg = cfg.show_hud || cfg.show_inventory || !cfg.connect_str.is_empty()
     let t_init0 = std.sys.Clock.now()
     let init_rc = init_gpu_renderer(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
     let t_init1 = std.sys.Clock.now()
@@ -338,6 +342,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let t_drop1 = std.sys.Clock.now()
 
     let sky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time)
+    let uw_ext = load_underwater_extinction(dirs.content_root)
     let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
 
     // Optional live UDP gameplay session against headless `blood-ark-server` on the exact same single renderer:
@@ -374,6 +379,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     let offline_hud_quads = 0u64
     let offline_hud_batches = 0u64
+    let offline_inv_quads = 0u64
+    let offline_inv_widgets = 0u64
     if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
         defer sess.close()
         let (hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen) = run_live_slice_session(mut sess, cfg, slice, cam)
@@ -381,6 +388,19 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             sess, cfg, dirs, slice, cam, mut slot, mut env_fx, mut live_audit,
             hurt_dodo_guid, melee_swings, ignited_campfire, cooked_meat_seen,
         )
+    } else if cfg.show_inventory {
+        let umg_inv = UmgInventoryUi.load(dirs)
+        let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+        umg_hud.hud_state.show_status_bars = false
+        umg_hud.hud_state.show_hotbar = true
+        let inv_st = build_inventory_ui_state(
+            "BloodSurvivor", dm.name, false,
+            ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(),
+            umg_inv.recipes.view_of(), 0u32, 0u64, .None, "", cfg.time_of_day,
+        )
+        let istats = umg_inv.sync_gpu_ui(umg_hud, true, inv_st, true, cfg.width, cfg.height)
+        offline_inv_quads = istats.quad_count
+        offline_inv_widgets = istats.widget_count
     } else if cfg.show_hud {
         let bank = UmgAssetBank.new()
         let umg_hud = UmgHudUi.load(dirs, mut bank)
@@ -403,6 +423,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
     }
 
+    env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -469,7 +490,9 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
     )
-    if offline_hud_quads > 0u64 {
+    if offline_inv_quads > 0u64 {
+        write_line("umg_inventory_overlay: quads=$offline_inv_quads widgets=$offline_inv_widgets")
+    } else if offline_hud_quads > 0u64 {
         write_line("umg_hud_overlay: hud_quads=$offline_hud_quads batches=$offline_hud_batches")
     }
     write_line(
@@ -975,6 +998,7 @@ priv struct SliceBatchJob {
     priv max_tex: u64
     priv slice_radius_uu: f32
     priv show_hud: bool
+    priv show_inv: bool
     priv cfile: str
 }
 
@@ -1159,7 +1183,9 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         let h = parse_u64_or(cols[12], 1080u64).to_u32()
         let mt = parse_u64_or(cols[13], 512u64)
         let sr = parse_f32_or(cols[14], 28000.0f32)
-        let shud = cols[15].trim() == "1"
+        let shud_s = cols[15].trim()
+        let sinv = shud_s == "2" || shud_s == "inv"
+        let shud = shud_s == "1" || sinv
         let hr = if sr > 160000.0f32 { sr } else { 160000.0f32 }
         let cf = slice_cache_file_path(cdir, map_name, ux, uy, hr, mt)
         jobs.push(SliceBatchJob {
@@ -1169,7 +1195,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             ue_x: ux, ue_y: uy, ue_z: uz, eye_z: ez,
             yaw_deg: yaw, pitch_deg: pitch, fov_deg: fov, tod,
             width: w, height: h, max_tex: mt, slice_radius_uu: sr,
-            show_hud: shud, cfile: move cf,
+            show_hud: shud, show_inv: sinv, cfile: move cf,
         })
     }
     if jobs.is_empty() {
@@ -1189,6 +1215,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
     let width = jobs[0].width
     let height = jobs[0].height
     let max_tex0 = jobs[0].max_tex
+    let uw_ext = load_underwater_extinction(dirs.content_root)
     let any_hud = for ji in 0u64..jobs.len() { if jobs[ji].show_hud { break true } } else { false }
     let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
         write_line("error: GpuBookkeeper init failed for ${width}x${height}")
@@ -1321,7 +1348,24 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         let map_sky = tod_skies[sky_idx.to_u64()]
         update_ark_post_process_for_scene(mut gpu_passes, map_sky)
 
-        let _ = ArkWgpuHost.umg_set_enabled(if job.show_hud && hud_batches > 0u64 { 1u32 } else { 0u32 })
+        let inv_quads = 0u64
+        let inv_widgets = 0u64
+        if job.show_inv {
+            let umg_inv = UmgInventoryUi.load(dirs)
+            let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+            umg_hud.hud_state.show_status_bars = false
+            umg_hud.hud_state.show_hotbar = true
+            let inv_st = build_inventory_ui_state(
+                "BloodSurvivor", dm.name, false,
+                ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(),
+                umg_inv.recipes.view_of(), 0u32, 0u64, .None, "", job.tod,
+            )
+            let istats = umg_inv.sync_gpu_ui(umg_hud, true, inv_st, true, job.width, job.height)
+            inv_quads = istats.quad_count
+            inv_widgets = istats.widget_count
+        } else {
+            let _ = ArkWgpuHost.umg_set_enabled(if job.show_hud && hud_batches > 0u64 { 1u32 } else { 0u32 })
+        }
         let cam = Camera.from_ue_pose(
             job.ue_x, job.ue_y, job.ue_z, job.eye_z,
             job.yaw_deg, job.pitch_deg, job.fov_deg,
@@ -1330,6 +1374,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         )
         let sky = SkyParams.from_map_settings(map_sky, job.tod, 0.42f32)
         let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
+        env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
         pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
         let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { continue }
@@ -1358,7 +1403,11 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         write_line(
             "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
         )
-        if job.show_hud && hud_quads > 0u64 {
+        if inv_quads > 0u64 {
+            write_line("umg_inventory_overlay: quads=$inv_quads widgets=$inv_widgets")
+            // Restore cached HUD batches for any subsequent HUD-only scenes in this batch
+            if hud_batches > 0u64 { let _ = load_or_build_offline_hud_cached(dirs, cdir, width, height) }
+        } else if job.show_hud && hud_quads > 0u64 {
             write_line("umg_hud_overlay: hud_quads=$hud_quads batches=$hud_batches")
         }
         write_line("===SCENE_END ${job.stem}===")

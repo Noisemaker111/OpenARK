@@ -206,9 +206,9 @@ export function linuxPackages(root:string, crates:{dir:string}[]): Set<string> |
 }
 
 /** The Linux-only crates a change to `changed` (repo-relative paths) needs run. */
-export function linuxCratesTouched(crates: { name: string; dir: string }[], changed: string[], root?:string): { name: string; dir: string }[] {
+export function linuxCratesTouched(crates: { name: string; dir: string }[], changed: string[], root?:string, packagesOf=linuxPackages): { name: string; dir: string }[] {
   const gameRust=/^(games\/evolved\/[^/]+)\/(?:src|tests)\/.+\.rs$/;
-  const packages=root && changed.some(f=>gameRust.test(f)) ? linuxPackages(root,crates) : undefined;
+  const packages=root && changed.some(f=>gameRust.test(f)) ? packagesOf(root,crates) : undefined;
   const shared = changed.some(f=>{
     const dir=gameRust.exec(f)?.[1];
     if (dir && root && packages && existsSync(path.join(root,dir,"Cargo.toml")) &&

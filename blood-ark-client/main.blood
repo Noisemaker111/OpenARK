@@ -1555,11 +1555,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     // 2C. Decode & verify real read-only cooked ARK USoundWave Ogg Vorbis audio clips (silent offline verification)
     let decoded_audio = verify_island_audio_clips(dirs.content_root)
 
-    // 2D. Initialize environment FX (sea level caustics)
+    // 2D. Initialize environment FX (sea level caustics + cooked PP_underwaterExtinction_Inst)
+    let uw_ext = load_underwater_extinction(dirs.content_root)
     let env_fx = EnvironmentFx.with_sea(terrain.sea_y_m, if cfg.underwater_cam { 2.25f32 } else { 1.65f32 })
-    if cfg.underwater_cam {
-        env_fx.underwater_fog_density = 0.024f32
-    }
+    env_fx.apply_underwater_extinction(uw_ext, terrain.sea_y_m - 10.0f32)
 
     // 3. First-person viewmodel bank: always loaded in interactive `--window` mode so equipping a
     //    crafted Stone Pick or Torch immediately displays its real cooked mesh (unarmed when empty).
@@ -2341,7 +2340,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         base_hud_stats.oxygen = uw_o2
         umg_hud.hud_state.stats = base_hud_stats
         env_fx.caustic_strength = 2.25f32
-        env_fx.underwater_fog_density = 0.024f32
+        env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
     }
     // Headless still of the placement preview a held structure item shows (needs `--ue-pos`).
     if !cfg.build_preview.is_empty() && build.hold(.Some(ReplicatedInventoryItem {

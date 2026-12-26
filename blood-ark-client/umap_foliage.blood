@@ -360,6 +360,7 @@ pub fn load_seekfree_umap_instanced_props_validated(
 priv fn collect_umap_placements_in_ring(
     fd: std.os.Fd,
     pkg: Ue4Package,
+    umap_path: str,
     center_ue_x: f32,
     center_ue_y: f32,
     min_radius_uu: f32,
@@ -369,6 +370,7 @@ priv fn collect_umap_placements_in_ring(
     let placements = Vec.new<RawPlacement>()
     let min_r2 = min_radius_uu * min_radius_uu
     let r2 = radius_uu * radius_uu
+    let is_tile_near = min_r2 <= 0.0f32 && contains_nocase(umap_path, "_near.umap")
     let static_actor_count = 0u64
     let hism_instance_count = 0u64
 
@@ -386,7 +388,9 @@ priv fn collect_umap_placements_in_ring(
                 let dx = pl.tf.tx - center_ue_x
                 let dy = pl.tf.ty - center_ue_y
                 let d2 = dx * dx + dy * dy
-                if d2 >= min_r2 && d2 <= r2 {
+                // Tile-scoped *_near.umap sublevels (e.g. e3_near.umap Shell_3, Cave_01_Landscape_A_Entrance)
+                // store giant cave shells with baked world-offset vertices and actor pivots near world origin.
+                if (d2 >= min_r2 && d2 <= r2) || is_tile_near {
                     placements.push(pl)
                     static_actor_count += 1u64
                 }
@@ -446,7 +450,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
     defer std.sys.Fs.close_quiet(move fd)
 
     let (placements, static_actor_count, hism_instance_count) = collect_umap_placements_in_ring(
-        fd, pkg, center_ue_x, center_ue_y, min_radius_uu, radius_uu, max_instances_per_mesh,
+        fd, pkg, umap_path, center_ue_x, center_ue_y, min_radius_uu, radius_uu, max_instances_per_mesh,
     )
 
     // Collect unique StaticMesh export indices along with their instance counts, prioritizing rich meshes
@@ -1052,6 +1056,9 @@ pub fn select_theisland_sublevels_for_area(
         let rl = row_letters[c_row[i]]
         let cd = col_digits[c_col[i]]
         out.push("Maps/TheIslandSubMaps/${rl}${cd}_near_wip.umap")
+        if (rl == "a" && (cd == "1" || cd == "5")) || (rl == "b" && cd == "2") || ((rl == "d" || rl == "e") && cd == "3") {
+            out.push("Maps/TheIslandSubMaps/${rl}${cd}_near.umap")
+        }
         if include_far {
             out.push("Maps/TheIslandSubMaps/${rl}${cd}_far_wip.umap")
         }

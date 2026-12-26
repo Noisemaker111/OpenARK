@@ -329,8 +329,9 @@ fn ArkServer.drop_stacks(mut srv: ArkServer, pi: u64, ai: u64, owner: u64, ids: 
     for i in 0..ids.len() {
         srv.peers_lose_item(pi, chosen.inv_guid, ids[i])
     }
+    let before_w = chosen.total_weight_modded(srv.workshop_mods)
     chosen.items = move kept
-    srv.gameplay.weight[owner] = chosen.total_weight_modded(srv.workshop_mods)
+    srv.apply_weight_delta(owner, before_w, chosen.total_weight_modded(srv.workshop_mods))
     srv.inventories[owner] = move chosen
     if owner != ai { srv.drop_missing_saddle(owner) }
 }

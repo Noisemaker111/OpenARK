@@ -326,7 +326,7 @@ priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: 
     for i in 0..listed.len() {
         let (guid, flags) = listed[i]
         if saved.contains(guid) { continue }
-        let args = listed_recipe_args(inv_guid, listed_recipe_id(inv_guid, i), guid, flags)
+        let args = listed_recipe_args(inv_guid, listed_recipe_id(inv_guid, i), guid, flags, srv.item_guids.listed_durability.lookup(guid.val) ?? 0.0f32)
         if srv.send_pc_rpc(pi, "ClientAddActorItem", args) { sent += 1u64 }
     }
     sent
@@ -536,10 +536,9 @@ pub fn ArkServer.grant_player_item_and_replicate(
 ) {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
+    let before_w = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
     let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
-    if actor_idx < srv.gameplay.len() {
-        srv.gameplay.weight[actor_idx] = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
-    }
+    srv.apply_weight_delta(actor_idx, before_w, srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods))
     if is_new {
         // Start the new stack's timer before it is sent.
         let (profile, book_now) = (srv.player_spoil.clone(), srv.world_time_secs())

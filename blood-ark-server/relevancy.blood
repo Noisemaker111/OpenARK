@@ -86,6 +86,8 @@ pub struct PeerView {
     pub foliage: Vec<FoliageChannel>
     /// Level weather actors this client has a channel on.
     pub weather: Vec<WeatherChannel>
+    /// The matinees of the crates this client sees fall.
+    pub matinees: Vec<SeenMatinee>
     pub remains: Vec<SeenRemains>
     /// Weapons in other hands and projectiles in flight.
     pub observed: Vec<SeenActor>
@@ -116,6 +118,7 @@ pub fn PeerView.new() -> PeerView {
         level_scripts_told: false,
         foliage: Vec.new<FoliageChannel>(),
         weather: Vec.new<WeatherChannel>(),
+        matinees: Vec.new<SeenMatinee>(),
         remains: Vec.new<SeenRemains>(),
         observed: Vec.new<SeenActor>(),
         weapon_archetype: NetworkGuid.invalid(),
@@ -195,6 +198,14 @@ pub fn in_wake_box(from: Vec3, at: Vec3, extent: Vec3, range: f32) -> bool {
     bounds_in_box(from, at, extent, range, WAKE_HALF_SIZE_CM)
 }
 
+/// Whether `at` is outside the box however a creature of radius `widest` or less is turned (a turn widens it by at most
+/// the square root of two), so its own bounds need not be worked out.
+/// @derived ShooterGameServer.pdb FBoxSphereBounds::TransformBy (0x01ef0980)
+pub fn past_any_bounds(from: Vec3, at: Vec3, widest: f32, half: f32) -> bool {
+    let reach = half + widest * 1.4143f32
+    std.f32.abs(at.x - from.x) > reach || std.f32.abs(at.y - from.y) > reach
+}
+
 /// @derived ShooterGameServer.pdb UWorld::GetPrimitiveOctreeIterator, AActor::GetNetStasisAndRangeMultiplier (0x02476df0)
 priv fn bounds_in_box(from: Vec3, at: Vec3, extent: Vec3, range: f32, half: f32) -> bool {
     let d = at.sub(from)
@@ -214,7 +225,7 @@ fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
     let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    if in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) { return true }
+    if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) { return true }
     // The pawn a survivor is riding is always relevant to them.
     srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }
@@ -393,7 +404,21 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let d_subs = Vec.new<SubobjectRepEntry>()
     let inventory = srv.dino_inventory_sub(ai)
     let holds = inventory.is_some()
-    if inventory is .Some(sub) { d_subs.push(sub) }
+    if inventory is .Some(sub) {
+        d_subs.push(sub)
+    } else if srv.dino_has_base_inventory(species) {
+        let base_guid = srv.guid_cache.get_or_assign_static(d_guid, "BaseInventory", .None)
+        let base_layout = build_inventory_component_layout()
+        let base_vals = base_layout.default_values()
+        let _ = base_layout.set_by_name(mut base_vals, "bIsActive", .Bool { v: true })
+        let base_sent = RepState.new(base_layout)
+        let _ = base_layout.set_by_name(mut base_sent.values, "bIsActive", .Bool { v: false })
+        d_subs.push(SubobjectRepEntry {
+            guid: base_guid, class_guid: srv.stock_guids.inventory_component_class, stably_named: true,
+            layout: move base_layout, live_values: move base_vals, rep_state: move base_sent,
+        })
+        holds = true
+    }
     if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     let native = d_vals.len()
