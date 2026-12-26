@@ -49,8 +49,8 @@ jobs:
             ~/.blood
             ~/.cache/blood
             .blood
-          key: blood-${{ github.sha }}
-          restore-keys: blood-
+          key: blood-for-${{ github.sha }}
+          restore-keys: blood-for-
       - name: Blood
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
@@ -62,11 +62,7 @@ jobs:
       - run: |
           blood pkg fetch
       - run: |
-          # Every other member of the workspace, read from it, so that a new package is never left out.
-          # By name (`-k`): naming a package itself also runs every test elsewhere that uses it.
-          others=$(grep -oP '"\K[^", ]+(?=")' workspace.blood | while read d; do grep -m1 -oP '^ *name: *"\K[^"]+' "$d/package.blood"; done | grep -vx blood_ark_server | sed 's/.*/-k &./')
-          # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          timeout 200 blood test $others --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
+          bash .github/blood-tests.sh blood
   blood-server: # the biggest package has a machine of its own
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -84,8 +80,8 @@ jobs:
             ~/.blood
             ~/.cache/blood
             .blood
-          key: blood-${{ github.sha }}
-          restore-keys: blood-
+          key: blood-server-for-${{ github.sha }}
+          restore-keys: blood-server-for-
       - name: Blood
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
@@ -97,5 +93,4 @@ jobs:
       - run: |
           blood pkg fetch
       - run: |
-          # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          timeout 200 blood test -k blood_ark_server. --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
+          bash .github/blood-tests.sh blood-server
