@@ -32,6 +32,7 @@ pub struct SurvivorEnvironment {
     /// Cooked stamina and walking rules, each survivor's last move time and when their stamina ran out.
     pub stamina: StaminaRules,
     pub move_stamps: Map<u64, f32>,
+    walkers: Map<u64, (Walker, f32)>,
     pub depleted_at: Map<u64, f64>,
     pub jumping: Set<u64>,
     pub breathing: Vec<BreathingGear>,
@@ -43,7 +44,7 @@ pub struct SurvivorEnvironment {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), walkers: Map.new<u64, (Walker, f32)>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed

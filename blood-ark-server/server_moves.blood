@@ -40,6 +40,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         auth_pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         blocked = true
     } else {
+        srv.shadow_walk(pi, ai, mv)
         let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         let req = mv.client_loc
         // Clamp step length to reasonable single-frame displacement (max 300 cm/frame)
@@ -179,6 +180,37 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
+}
+
+fn ArkServer.shadow_walk(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArgs) {
+    let skip = mv.client_loc.x == 1.0f32 && mv.client_loc.y == 2.0f32 && mv.client_loc.z == 3.0f32
+    if mv.client_movement_mode != MODE_WALKING { let _ = srv.environment.walkers.remove(ai); return }
+    let crouch = (mv.compressed_move_flags & 0x02u8) != 0u8
+    let prone = (mv.compressed_move_flags & 0x20u8) != 0u8
+    let rules = srv.environment.stamina
+    let yaw = mv.yaw() * (std.f32.PI / 180.0f32)
+    let running = srv.peers[pi].wants_to_run && srv.actors.stamina[ai] > 0.0f32 && !(srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * 0.85f32) && srv.actors.health[ai] > 30.0f32
+    let base = if prone { 75.0f32 } else if crouch { rules.crouch_speed } else { rules.walk_speed }
+    let fwd = Vec3.new(std.f32.cos(yaw), std.f32.sin(yaw), 0.0f32)
+    let old = srv.environment.walkers.lookup(ai)
+    let going = match old { .Some((last, _)) => last.vel, .None => Vec3.zero() }
+    let run = if running && going.unit_flat().dot(fwd) > 0.8f32 { rules.running_modifier } else { 1.0f32 }
+    let r = WalkRules {
+        radius: SURVIVOR_CAPSULE_RADIUS, half: if prone { 15.0f32 } else if crouch { 40.0f32 } else { SURVIVOR_CAPSULE_HALF_HEIGHT },
+        step: SURVIVOR_MAX_STEP_HEIGHT, floor_z: SURVIVOR_WALKABLE_FLOOR_Z,
+        max_speed: base * run * srv.survivor_speed_modifier(ai), walk_speed: base, backwards: 0.65f32, forward: fwd,
+    }
+    let k = Walker.stand(srv.collision, r, mv.client_loc, Vec3.zero())
+    if old is .Some((last, stamp)) {
+        k = last
+        k.walk(srv.collision, r, mv.in_accel, f32_min(mv.timestamp - stamp, 0.125f32))
+        if !skip {
+            let d = k.at.sub(mv.client_loc)
+            srv.log_net("[walk] ts=${mv.timestamp} dt=${mv.timestamp - stamp} err=${d.len()} d=${d.x},${d.y},${d.z} v=${k.vel.x},${k.vel.y} top=${r.max_speed} run=$running acc=${mv.in_accel.x},${mv.in_accel.y} floor=${k.floor.dist}/${k.floor.walkable}/${k.floor.line} fall=${k.falling} fl=${mv.compressed_move_flags} at=${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}")
+            if d.len() > 3.0f32 || k.falling { let v = k.vel; k = Walker.stand(srv.collision, r, mv.client_loc, v) }
+        }
+    } else if skip { return }
+    srv.environment.walkers.insert(ai, (k, mv.timestamp))
 }
 
 /// A water creature's rider swims it in the flying mode, as its cooked movement component names.

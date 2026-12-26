@@ -33,6 +33,19 @@ fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str,
     srv.handle_server_move(pi, mv)
 }
 
+/// The earlier of the two moves in one call; its place is the one that is never checked.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveDual_Implementation (0x024d8e30) ClientLoc (1, 2, 3)
+fn first_of_two(call: str, args: Vec<RepPropValue>, second: ServerMoveArgs) -> Option<ServerMoveArgs> {
+    if (call != "ServerMoveDual" && call != "ServerMoveDualWithRotation") || args.len() < 4u64 { return .None }
+    let first = second
+    first.client_loc = Vec3.new(1.0f32, 2.0f32, 3.0f32)
+    first.timestamp = match args[0] { .Float { v } => v, _ => return .None }
+    first.in_accel = match args[1] { .Vector { v } => v, _ => return .None }
+    first.compressed_move_flags = match args[2] { .Byte { v } => v, _ => return .None }
+    first.view = match args[3] { .UInt32 { v } => v, _ => return .None }
+    .Some(first)
+}
+
 /// Where the player faces, in degrees: the upper half of the packed view.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670) View >> 16 is Yaw, View & 0xffff is Pitch
 fn view_yaw(view: u32) -> f32 { (view >> 16u32).to_f32() * (360.0f32 / 65536.0f32) }
