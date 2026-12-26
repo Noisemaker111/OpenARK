@@ -809,7 +809,9 @@ struct Told<'a> {
     range: Option<Range>,
     /// Each value written out -> itself, and how often each recording says it.
     said: HashMap<String, (&'a WireValue, Vec<usize>)>,
-    /// How many values a recording of stock has that no other does.
+    /// How many values each recording of stock has that no other does.
+    own: Vec<usize>,
+    /// How many such values a build may have.
     allowed: usize,
     /// The recordings are alike but for how often the value was sent by their end, which is luck. Its first change is not.
     uncounted: bool,
@@ -821,7 +823,7 @@ impl<'a> Told<'a> {
     fn of(stock: Vec<&'a Vec<WireValue>>, uncounted: bool) -> Self {
         let set = !uncounted && stock.iter().all(|s| alike(s, stock[0]));
         let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter())) };
-        let mut told = Self { set, range, said: HashMap::new(), allowed: 0, uncounted, timed: false, stock };
+        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, stock };
         if told.set || told.range.is_some() {
             return told;
         }
@@ -831,8 +833,20 @@ impl<'a> Told<'a> {
             }
         }
         let own = |k: usize| told.said.iter().filter(|(text, (v, times))| times[k] > 0 && !told.known(text, v, Some(k))).map(|(_, (_, times))| times[k]).sum();
-        told.allowed = (0..told.stock.len()).map(own).max().unwrap_or(0);
+        told.own = (0..told.stock.len()).map(own).collect();
+        told.allowed = told.own.iter().copied().max().unwrap_or(0);
         told
+    }
+
+    /// Two takes of a scene do not show the most stock ever says, no more than they show how far a decimal goes: a build may say as
+    /// many more as they are apart. `scenes` are those of `stock`, in its order.
+    fn vary(&mut self, scenes: &[String]) {
+        let mut of: BTreeMap<&String, (usize, usize)> = BTreeMap::new();
+        for (scene, own) in scenes.iter().zip(&self.own).filter(|(scene, _)| !scene.is_empty()) {
+            let (lo, hi) = of.entry(scene).or_insert((*own, *own));
+            (*lo, *hi) = ((*lo).min(*own), (*hi).max(*own));
+        }
+        self.allowed += of.values().map(|(lo, hi)| hi - lo).max().unwrap_or(0);
     }
 
     /// Whether a recording other than `but` says this too, or a decimal as good as the same.
@@ -928,6 +942,10 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
             let mut stock = Told::of(if heads {
                 every.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect()
             } else if set && !strays && !uncounted { stock } else { everywhere }, uncounted);
+            // Where each recording says the same there is nothing to vary.
+            if !stock.set && !heads {
+                stock.vary(&world.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).map(|(run, _)| scene(&run.name)).collect::<Vec<_>>());
+            }
             stock.timed = prop == "ServerFramerate";
             // A thing's parts are called `<its class>/<part>`.
             let whose = (class.split('/').next().unwrap_or(class).to_string(), id.clone());
