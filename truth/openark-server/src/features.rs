@@ -674,15 +674,13 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<(String, String)>]
                 continue;
             }
             let everywhere: Vec<&Vec<WireValue>> = world.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect();
-            // Stock does not say which creature an unnamed one is, so two of them may be two animals: only what every one of its
-            // kind has in common can be asked of ours.
-            if id == UNNAMED && is_creature(class) {
+            // Stock does not say which creature an unnamed one is, so two of them may be two animals. Where its own differ, ours has
+            // to say something, and what it says is not compared.
+            let differs = id == UNNAMED && is_creature(class) && {
                 let mut said = everywhere.iter().flat_map(|s| s.iter());
                 let first = said.next();
-                if said.any(|v| first.is_some_and(|f| !same(f, v))) {
-                    continue;
-                }
-            }
+                said.any(|v| first.is_some_and(|f| !same(f, v)))
+            };
             let set = everywhere.iter().all(|s| s.first().zip(everywhere[0].first()).is_some_and(|(a, b)| same(a, b)));
             let stock = Told::of(if set { stock } else { everywhere });
             // A thing's parts are called `<its class>/<part>`.
@@ -691,6 +689,7 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<(String, String)>]
                 let why = match get(o, key, id) {
                     None if excused.contains(&whose) => None,
                     None => Some("never sent".to_string()),
+                    Some(_) if differs => None,
                     Some(ours) => stock.wrong(ours),
                 };
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
