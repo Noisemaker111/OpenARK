@@ -340,6 +340,14 @@ fn blocks(text: &str) -> Vec<(&str, String)> {
     all
 }
 
+/// What a dump says each part of a thing is: `StructurePainting1`, a StructurePaintingComponent. A part goes by that name on the wire.
+fn parts(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines().filter_map(|l| l.strip_prefix("G\t")).filter_map(|l| {
+        let mut of = l.split('\t').skip(2);
+        Some((of.next()?.rsplit_once('.')?.1, of.next()?))
+    })
+}
+
 /// What the real server had for every class it replicated in this recording, and after it for the classes only another recording of
 /// the same game has: a build may show a raptor where stock had none in view, and it reads the same there.
 fn tables(pack: &Path, name: &str) -> Res<String> {
@@ -348,6 +356,11 @@ fn tables(pack: &Path, name: &str) -> Res<String> {
     let every = EVERY.get_or_init(|| names(pack)?.iter().map(|n| of(n)).collect()).as_ref().map_err(Clone::clone)?;
     let mut text = of(name)?;
     if !text.ends_with('\n') { text.push('\n') }
+    // And for its parts: which class each is, where no two recordings say otherwise.
+    let own: std::collections::HashSet<String> = parts(&text).map(|(part, _)| part.to_string()).collect();
+    let mut others = std::collections::BTreeMap::<&str, std::collections::BTreeSet<&str>>::new();
+    for (part, class) in every.iter().flat_map(|other| parts(other)).filter(|(part, _)| !own.contains(*part)) { others.entry(part).or_default().insert(class); }
+    let borrowed: String = others.iter().filter(|(_, of)| of.len() == 1).map(|(part, of)| format!("G\t0\t0\t/Recorded/Elsewhere.{part}\t{}\n", of.iter().next().expect("one class"))).collect();
     let mut have: std::collections::HashSet<String> = blocks(&text).iter().map(|(class, _)| class.to_string()).collect();
     for other in every {
         let more: Vec<_> = blocks(other).into_iter().filter(|(class, _)| !have.contains(*class)).collect();
@@ -356,6 +369,7 @@ fn tables(pack: &Path, name: &str) -> Res<String> {
             text += block;
         }
     }
+    text += &borrowed;
     Ok(text)
 }
 
