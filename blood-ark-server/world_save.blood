@@ -1002,7 +1002,6 @@ pub fn hydrate_full_world_from_save(
         let gprow = make_actor_gameplay_row(sp_stats, loc.x, loc.y, loc.z, base_lvl, is_player_obj, aid)
         gprow.extra_level = extra_lvl
         gprow.xp = xp
-        gprow.replicated_xp = xp
         gprow.torpor = torp
         if saved_max_torp is .Some(mt) { gprow.max_torpor = mt }
         gprow.food = food

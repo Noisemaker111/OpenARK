@@ -484,7 +484,6 @@ fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: Deco
     let viewing = if !rpc.args.is_empty() {
         match rpc.args[0] { .Bool { v } => v, _ => false }
     } else { false }
-    srv.peers[pi].is_viewing_inventory = viewing
     srv.log_net("[net-rpc] pi=$pi Char::ServerSetViewingInventory viewing=$viewing")
     if viewing && srv.peers[pi].blood_compat {
         let inv_guid = srv.peers[pi].inv_comp_guid
