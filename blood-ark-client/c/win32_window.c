@@ -30,6 +30,7 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == 'E') return 1 << 20;
     if (vk == 'F') return 1 << 23;
     if (vk == VK_RETURN) return 1 << 24;
+    if (vk == 'T') return 1 << 25;
     return 0;
 }
 

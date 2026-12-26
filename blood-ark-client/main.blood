@@ -1856,7 +1856,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let active_hb_slot = cfg.hotbar_slot; let prev_hb_mask = 0u32; let mounted_dino_guid = 0u32
         let prev_e_down = false; let prev_lmb_down = false
         let inv_ui_on = cfg.inventory_ui; let prev_i_down = false; let prev_f_down = false
-        let prev_c_down = false; let prev_tab_down = false
+        let prev_c_down = false; let prev_tab_down = false; let prev_t_down = false
         let active_remote_struct_guid = 0u32
         let inv_active_tab = cfg.inventory_tab
         let sel_recipe = cfg.craft_recipe_idx
@@ -1900,7 +1900,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             handle_island_ui_input(
                 pst, surv, eye, active_map_name, dirs, cfg.max_tex, cfg.time_of_day,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
-                mut inv_ui_on, mut prev_i_down, mut prev_f_down, mut prev_c_down, mut prev_tab_down,
+                mut inv_ui_on, mut prev_i_down, mut prev_f_down, mut prev_c_down, mut prev_tab_down, mut prev_t_down,
                 mut active_remote_struct_guid, mut inv_active_tab, mut sel_recipe, mut sel_inv_slot,
                 mut active_hb_slot, mut hovered_scope, mut inv_ui_dirty, mut build,
             )

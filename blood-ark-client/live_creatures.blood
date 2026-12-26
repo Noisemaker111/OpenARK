@@ -5,6 +5,33 @@
 /// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero}
 namespace blood_ark_client
 
+/// Species tag inferred from a replicated `PrimalDinoCharacter` archetype path.
+pub const DINO_SPECIES_UNKNOWN: u8 = 0u8
+pub const DINO_SPECIES_DODO: u8 = 1u8
+pub const DINO_SPECIES_RAPTOR: u8 = 2u8
+pub const DINO_SPECIES_PARA: u8 = 3u8
+pub const DINO_SPECIES_DILO: u8 = 4u8
+pub const DINO_SPECIES_PTERO: u8 = 5u8
+pub const DINO_SPECIES_TRIKE: u8 = 6u8
+pub const DINO_SPECIES_STEGO: u8 = 7u8
+pub const DINO_SPECIES_REX: u8 = 8u8
+pub const DINO_SPECIES_CARNO: u8 = 9u8
+
+/// Infers core TheIsland dino species from a cooked UE4 Blueprint path.
+/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero,Trike,Stego,Rex,Carno}
+pub fn infer_dino_species_kind(arch_path: str) -> u8 {
+    if net_contains_nocase(arch_path, "dodo") { return DINO_SPECIES_DODO }
+    if net_contains_nocase(arch_path, "raptor") { return DINO_SPECIES_RAPTOR }
+    if net_contains_nocase(arch_path, "para") { return DINO_SPECIES_PARA }
+    if net_contains_nocase(arch_path, "dilo") { return DINO_SPECIES_DILO }
+    if net_contains_nocase(arch_path, "ptero") { return DINO_SPECIES_PTERO }
+    if net_contains_nocase(arch_path, "trike") { return DINO_SPECIES_TRIKE }
+    if net_contains_nocase(arch_path, "stego") { return DINO_SPECIES_STEGO }
+    if net_contains_nocase(arch_path, "rex") { return DINO_SPECIES_REX }
+    if net_contains_nocase(arch_path, "carno") { return DINO_SPECIES_CARNO }
+    DINO_SPECIES_UNKNOWN
+}
+
 /// One animated skeletal mesh slot belonging to a replicated creature species.
 /// @derived USkeletalMeshComponent (ShooterGame.pdb)
 pub struct LiveDinoMeshPart {
@@ -158,6 +185,46 @@ pub fn LiveDinoBank.load_all(
         palette_name: "ptero", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
         rough: 0.54f32, spec: 0.40f32, max_tex, anim_time,
     }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_TRIKE, "Trike body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Trike/Trike_New/trike_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Trike/Animations/trike-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Trike/Trike_New/trike_colorized_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Trike/Trike_New/trike_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Trike/Trike_New/trike_colorized_m.uasset",
+        palette_name: "trike", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.34f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_STEGO, "Stego body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Stego/Stego_New/sk_stego_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Stego/Animations/stego-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Stego/Stego_New/Textures/t_stego_new_colorized_bc.uasset",
+        norm_rel: "PrimalEarth/Dinos/Stego/Stego_New/Textures/t_stego_new_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Stego/Stego_New/Textures/t_stego_new_colorized_m.uasset",
+        palette_name: "stego", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.34f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_REX, "Rex body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Rex/Rex_New/rex_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Rex/Animations/rex-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexlegs_colorized_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexlegs_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexlegs_colorized_m.uasset",
+        palette_name: "rex", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.54f32, spec: 0.40f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_CARNO, "Carno body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Carno/carno.uasset",
+        anim_rel: "PrimalEarth/Dinos/Carno/Animations/carno-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Carno/Colorization/t_carno_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Carno/Textures/t_carno_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Carno/Colorization/t_carno_colorize_m.uasset",
+        palette_name: "carno", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.55f32, spec: 0.38f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
     bank
 }
 
@@ -232,9 +299,12 @@ pub fn LiveDinoBank.upload_instances(
     let n_rap = 0u32
     let n_dod = 0u32
     let n_tot = 0u32
-    let species_list: [u8; 5] = [DINO_SPECIES_DODO, DINO_SPECIES_RAPTOR, DINO_SPECIES_PARA, DINO_SPECIES_DILO, DINO_SPECIES_PTERO]
+    let species_list: [u8; 9] = [
+        DINO_SPECIES_DODO, DINO_SPECIES_RAPTOR, DINO_SPECIES_PARA, DINO_SPECIES_DILO,
+        DINO_SPECIES_PTERO, DINO_SPECIES_TRIKE, DINO_SPECIES_STEGO, DINO_SPECIES_REX, DINO_SPECIES_CARNO,
+    ]
     let buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    for si in 0u64..5u64 {
+    for si in 0u64..9u64 {
         let sp = species_list[si]
         let cnt = 0u32
         let sc = if sp == DINO_SPECIES_DODO { 1.14f32 } else { 1.10f32 }
@@ -259,11 +329,15 @@ pub fn LiveDinoBank.upload_instances(
     (n_rap, n_dod, n_tot)
 }
 
-test "infer_dino_species_kind recognizes all 5 core TheIsland species" {
+test "infer_dino_species_kind recognizes all 9 core TheIsland species" {
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C") == DINO_SPECIES_DODO
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP_C") == DINO_SPECIES_RAPTOR
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP_C") == DINO_SPECIES_PARA
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Dilo/Dilo_Character_BP.Dilo_Character_BP_C") == DINO_SPECIES_DILO
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Ptero/Ptero_Character_BP.Ptero_Character_BP_C") == DINO_SPECIES_PTERO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP.Trike_Character_BP_C") == DINO_SPECIES_TRIKE
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Stego/Stego_Character_BP.Stego_Character_BP_C") == DINO_SPECIES_STEGO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C") == DINO_SPECIES_REX
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Carno/Carno_Character_BP.Carno_Character_BP_C") == DINO_SPECIES_CARNO
     assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/Structures/Campfire_C") == DINO_SPECIES_UNKNOWN
 }
