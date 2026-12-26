@@ -9,30 +9,32 @@ pub struct WaterVolume {
     pub surface_z: f32
     pub priority: i32
     pub wet: bool
+    /// The steepest floor that can be walked on inside.
+    pub floor_z: f32
 }
 
 /// A volume from its body's triangles.
 /// @derived ShooterGame/Content TheIsland `PhysicsVolume` brushes; native APhysicsVolume Priority 0
-fn physics_volume(tris: Vec<WorldTri>, facts: (bool, i32)) -> Option<WaterVolume> {
+fn physics_volume(tris: Vec<WorldTri>, facts: (bool, i32, f32)) -> Option<WaterVolume> {
     let bounds = Aabb.empty()
     for i in 0..tris.len() {
         bounds.grow_point(tris[i].v0)
         bounds.grow_point(tris[i].v1)
         bounds.grow_point(tris[i].v2)
     }
-    let (wet, priority) = facts
-    if bounds.is_valid() { .Some(WaterVolume { bounds, surface_z: bounds.max.z, priority, wet }) } else { .None }
+    let (wet, priority, floor_z) = facts
+    if bounds.is_valid() { .Some(WaterVolume { bounds, surface_z: bounds.max.z, priority, wet, floor_z }) } else { .None }
 }
 
-/// Whether a volume actor holds water, and its priority.
-/// @derived ShooterGame/Content TheIsland `PhysicsVolume` bWaterVolume, Priority
-fn read_volume_facts(hdr: UmapHeader, fd: std.os.Fd, file_len: u64, actor: i32, named_wet: bool) -> (bool, i32) needs { std.sys.Fs } {
-    if actor <= 0i32 || (actor - 1i32).to_u64() >= hdr.exports.len() { return (named_wet, 0i32) }
+/// Whether a volume actor holds water, its priority, and how steep its floors may be.
+/// @derived ShooterGame/Content TheIsland `PhysicsVolume` bWaterVolume, Priority, PhysicsMinWalkableFloorZ (native 1)
+fn read_volume_facts(hdr: UmapHeader, fd: std.os.Fd, file_len: u64, actor: i32, named_wet: bool) -> (bool, i32, f32) needs { std.sys.Fs } {
+    if actor <= 0i32 || (actor - 1i32).to_u64() >= hdr.exports.len() { return (named_wet, 0i32, 1.0f32) }
     let exp = hdr.exports[(actor - 1i32).to_u64()]
-    if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || exp.serial_size >= 131072i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len { return (named_wet, 0i32) }
-    let data = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch { std.sys.IoError { .. } => return (named_wet, 0i32) }
-    let body = split_export_body(hdr, exp, data.view_of()) catch { UmapError { .. } => return (named_wet, 0i32) }
-    (named_wet || prop_bool(body.props, "bwatervolume") == .Some(true), prop_i32(body.props, data.view_of(), "priority") ?? 0i32)
+    if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || exp.serial_size >= 131072i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len { return (named_wet, 0i32, 1.0f32) }
+    let data = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch { std.sys.IoError { .. } => return (named_wet, 0i32, 1.0f32) }
+    let body = split_export_body(hdr, exp, data.view_of()) catch { UmapError { .. } => return (named_wet, 0i32, 1.0f32) }
+    (named_wet || prop_bool(body.props, "bwatervolume") == .Some(true), prop_i32(body.props, data.view_of(), "priority") ?? 0i32, prop_f32(body.props, data.view_of(), "physicsminwalkablefloorz") ?? 1.0f32)
 }
 
 /// Zero-allocation query for the active cooked water surface Z at `(x, y, z)` across cooked
@@ -59,4 +61,19 @@ pub fn CollisionWorld.water_z_at(w: CollisionWorld, x: f32, y: f32, z: f32) -> O
     }
     if best.is_none() && dry.is_none() && w.has_water_plane { return .Some(w.ocean_water_z) }
     best
+}
+
+/// How steep a floor may be at a point and still be walked on, as the volume there has it.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWalkable (0x024d0350) GetPhysicsVolume PhysicsMinWalkableFloorZ
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.floor_z_at(w: CollisionWorld, at: Vec3) -> f32 {
+    let best: Option<WaterVolume> = .None
+    for i in 0..w.water_volumes.len() {
+        let v = w.water_volumes[i]
+        let b = v.bounds
+        if at.x < b.min.x || at.x > b.max.x || at.y < b.min.y || at.y > b.max.y || at.z < b.min.z || at.z > b.max.z { continue }
+        if best is .Some(o) && o.priority >= v.priority { continue }
+        best = .Some(v)
+    }
+    if best is .Some(v) { v.floor_z } else { 1.0f32 }
 }

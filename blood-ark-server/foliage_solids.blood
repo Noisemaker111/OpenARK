@@ -15,12 +15,26 @@ pub struct FoliageSolid {
 /// @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0) skips a null InstanceBodies entry
 pub fn FoliageSolid.none() -> FoliageSolid { FoliageSolid { number: .None } }
 
+/// How flat a kind of tree or rock must be to be walked on; zero leaves that to whoever walks, two
+/// and over is never.
+@derive(Copy, Eq, Show)
+pub struct FloorLimits {
+    pub creature: f32
+    pub player: f32
+}
+
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetOverrideWalkableZ (0x02582cf0) OverrideWalkableFloorZ, PlayerOverrideWalkableFloorZ
+fn read_floor_limits(props: Vec<RawTagProp>, data: [u8]) -> FloorLimits {
+    FloorLimits { creature: prop_f32(props, data, "overridewalkablefloorz") ?? 0.0f32, player: prop_f32(props, data, "playeroverridewalkablefloorz") ?? 0.0f32 }
+}
+
 /// One tree or rock: a mesh and where it stands.
 @derive(Copy)
 pub struct PlacedSolid {
     pub mesh: u32
     pub hidden: bool
     pub at: PhysTransform
+    pub limits: FloorLimits
 }
 
 /// A mesh a map file places, by the name it has in every file.
@@ -56,7 +70,7 @@ fn is_placeable(xf: PhysTransform) -> bool {
 /// on, which solid is its own. Returns how many were added.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies (one body per PerInstanceSMData entry)
 fn place_instances(
-    mesh: u32, data: [u8], at: u64, count: u64, component: PhysTransform,
+    mesh: u32, data: [u8], at: u64, count: u64, component: PhysTransform, limits: FloorLimits,
     mut solids: Vec<PlacedSolid>, mut placed: Vec<RawFoliageInstance>, from: u64,
 ) -> u64 {
     let before = solids.len()
@@ -68,7 +82,7 @@ fn place_instances(
         if next < placed.len() && placed[next].instance_index.to_u64() == i {
             placed[next].solid = FoliageSolid { number: .Some(solids.len().to_u32()) }
         }
-        solids.push(PlacedSolid { mesh, hidden: false, at: xf })
+        solids.push(PlacedSolid { mesh, hidden: false, at: xf, limits })
     }
     solids.len() - before
 }
@@ -186,8 +200,7 @@ priv fn PlacedSolids.meet_one(p: PlacedSolids, number: u32, m: Mover, t_max_in: 
         }
         let first = node.left_or_first.to_u64()
         for i in first..(first + node.count.to_u64()) {
-            let own = p.meshes[mesh].tris[i]
-            let tri = WorldTri.new(xf.apply_point(own.v0), xf.apply_point(own.v1), xf.apply_point(own.v2), number | PLACED_SOLID, own.material_index)
+            let tri = p.meshes[mesh].tris[i].placed(xf, number | PLACED_SOLID)
             let met = if m.is_ray {
                 ray_triangle(m.start, m.delta, t_max, tri.v0, tri.v1, tri.v2, false, tri.face_index, tri.material_index)
             } else {

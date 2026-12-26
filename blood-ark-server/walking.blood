@@ -26,6 +26,8 @@ struct Contact {
     normal: Vec3
     impact: Vec3
     depth: f32
+    /// The flatness its own kind asks of a floor, or zero.
+    limit: f32
     from: Vec3
     to: Vec3
 }
@@ -33,7 +35,7 @@ struct Contact {
 /// @derived ShooterGameServer.pdb FHitResult::FHitResult
 priv fn no_contact() -> Contact {
     let z = Vec3.zero()
-    Contact { hit: false, pen: false, t: 1.0f32, at: z, point: z, normal: z, impact: z, depth: 0.0f32, from: z, to: z }
+    Contact { hit: false, pen: false, t: 1.0f32, at: z, point: z, normal: z, impact: z, depth: 0.0f32, limit: 0.0f32, from: z, to: z }
 }
 
 /// @derived ShooterGameServer.pdb FHitResult::IsValidBlockingHit
@@ -61,6 +63,8 @@ struct WalkRules {
     half: f32
     step: f32
     floor_z: f32
+    /// The volume the body is in can let it walk steeper floors.
+    volume_z: f32
     max_speed: f32
     walk_speed: f32
     backwards: f32
@@ -154,12 +158,25 @@ priv fn CollisionWorld.sweep_body(w: CollisionWorld, sw: StructureWorld, near: V
         c.normal = h.normal
         c.impact = h.impact_normal
         c.depth = h.penetration_depth
+        c.limit = w.player_limit(h)
     }
     c
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWalkable (0x024d0350)
-priv fn WalkRules.walkable(r: WalkRules, c: Contact) -> bool { c.blocks() && c.impact.z >= SMALL && c.impact.z >= r.floor_z }
+priv fn WalkRules.walkable(r: WalkRules, c: Contact) -> bool { c.blocks() && r.flat_enough(c.impact.z, c.limit) }
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWalkable (0x024d0350)
+priv fn WalkRules.flat_enough(r: WalkRules, z: f32, limit: f32) -> bool {
+    if limit >= 2.0f32 { return false }
+    z >= SMALL && z >= f32_min(if limit != 0.0f32 { limit } else { r.floor_z }, r.volume_z)
+}
+
+/// The flatness a survivor needs of the rock that was met, or zero when it does not say.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetOverrideWalkableZ (0x02582cf0)
+priv fn CollisionWorld.player_limit(w: CollisionWorld, h: PhysHit) -> f32 {
+    if h.placed_solid() is .Some(n) { w.static_bvh.placed.solids[n.to_u64()].limits.player } else { 0.0f32 }
+}
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWithinEdgeTolerance (0x024d0620)
 priv fn within_edge(at: Vec3, point: Vec3, radius: f32) -> bool {
@@ -237,12 +254,13 @@ priv fn CollisionWorld.floor_dist(w: CollisionWorld, sw: StructureWorld, near: V
     if sw.nearer(near, at, ray, .None, w.raycast(at, ray, 1.0f32)) is .Some(h) && h.t > 0.0f32 {
         let d = f32_max(h.t * line - r.half, -f32_max(MAX_FLOOR, r.radius))
         f.hit = true
-        if d <= reach && h.impact_normal.z >= r.floor_z {
+        if d <= reach && r.flat_enough(h.impact_normal.z, w.player_limit(h)) {
             if c.hit {
                 f.c.point = h.impact_point
                 f.c.impact = h.impact_normal
                 f.c.normal = h.normal
                 f.c.pen = false
+                f.c.limit = w.player_limit(h)
                 f.line = true
                 f.line_dist = d
                 f.walkable = true
@@ -263,7 +281,7 @@ priv fn Walker.find_floor(k: Walker, w: CollisionWorld, sw: StructureWorld, near
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight (0x024ccc90)
 priv fn Walker.settle(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules) {
     if !k.floor.hit { return }
-    let old = if k.floor.line { k.floor.line_dist } else { k.floor.dist }
+    let old = k.floor.dist
     if k.floor.line && old < MIN_FLOOR { return }
     if old >= MIN_FLOOR && old <= MAX_FLOOR { return }
     let z = k.at.z
@@ -339,7 +357,7 @@ priv fn Walker.step_up(mut k: Walker, w: CollisionWorld, sw: StructureWorld, nea
     let side = met.impact.z
     let feet = base
     if k.floor.walkable {
-        let d = if k.floor.line { k.floor.line_dist } else { k.floor.dist }
+        let d = k.floor.dist
         up = f32_max(up - f32_max(d, 0.0f32), 0.0f32)
         if !k.floor.line && within_edge(met.at, met.point, r.radius) { feet = k.floor.c.point.z } else { feet -= d }
     }

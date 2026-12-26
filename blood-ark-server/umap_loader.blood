@@ -1350,19 +1350,7 @@ priv fn number_mesh(mut meshes: Vec<NamedMesh>, name: str, tris: Vec<WorldTri>) 
 fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
     if !is_placeable(xform) { return 0u64 }
     for i in 0..local_tris.len() {
-        let lt = local_tris[i]
-        let w0 = xform.apply_point(lt.v0)
-        let w1 = xform.apply_point(lt.v1)
-        let w2 = xform.apply_point(lt.v2)
-        let fnrm = w1.sub(w0).cross(w2.sub(w0)).normalize_or(Vec3.unit_z())
-        out.push(WorldTri {
-            v0: w0,
-            v1: w1,
-            v2: w2,
-            face_normal: fnrm,
-            face_index: lt.face_index,
-            material_index: lt.material_index,
-        })
+        out.push(local_tris[i].placed(xform, local_tris[i].face_index))
     }
     local_tris.len()
 }
@@ -2038,7 +2026,7 @@ pub fn load_umap_file_with_assets(
                         }
                     } else if hism_span is .Some((arr_off, cnt)) {
                         let mesh = number_mesh(mut solid_meshes, "$package_path#$sm_idx", cached.tris)
-                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, mut solids, mut foliage_instances, own_from)
+                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, read_floor_limits(span.props, edata.view_of()), mut solids, mut foliage_instances, own_from)
                     }
                 }
             }
@@ -2056,7 +2044,7 @@ pub fn load_umap_file_with_assets(
                             }
                         } else if hism_span is .Some((arr_off, cnt)) {
                             let mesh = number_mesh(mut solid_meshes, key, cached.tris)
-                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, mut solids, mut foliage_instances, own_from)
+                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, comp_xf, read_floor_limits(span.props, edata.view_of()), mut solids, mut foliage_instances, own_from)
                         }
                     }
                 }

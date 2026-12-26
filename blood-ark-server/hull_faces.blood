@@ -1,0 +1,38 @@
+/// A face of a hull has one plane however many triangles it is cut into. What a body met is that
+/// plane, which can differ a little from each triangle.
+namespace blood_ark_server
+
+/// `t` facing the way `normal` points, on the same side as its corners say.
+/// @derived ShooterGameServer.pdb FindConvexMeshOpposingNormal (0x0281ffa0) PxHullPolygon mPlane
+fn WorldTri.facing(t: WorldTri, normal: Vec3) -> WorldTri {
+    if !(normal.len_sq() > 1.0e-12f32) || !std.f32.is_finite(normal.len_sq()) { return t }
+    let n = normal.normalize_or(t.face_normal)
+    WorldTri { v0: t.v0, v1: t.v1, v2: t.v2, face_normal: if n.dot(t.face_normal) < 0.0f32 { n.neg() } else { n }, face_index: t.face_index, material_index: t.material_index }
+}
+
+/// The plane of a mesh's own face once the mesh stands at `xf`.
+/// @derived ShooterGameServer.pdb TransformNormalToShapeSpace (0x0281eea0)
+@budget(max_heap_allocs: 0)
+fn PhysTransform.apply_normal(xf: PhysTransform, n: Vec3) -> Vec3 {
+    xf.rotation.rotate_vec3(Vec3.new(n.x / xf.scale.x, n.y / xf.scale.y, n.z / xf.scale.z))
+}
+
+/// A mesh's own triangle where the mesh stands.
+/// @derived ShooterGameServer.pdb FBodyInstance::InitBody
+@budget(max_heap_allocs: 0)
+fn WorldTri.placed(own: WorldTri, xf: PhysTransform, face_index: u32) -> WorldTri {
+    WorldTri.new(xf.apply_point(own.v0), xf.apply_point(own.v1), xf.apply_point(own.v2), face_index, own.material_index)
+        .facing(xf.apply_normal(own.face_normal))
+}
+
+test "a face keeps its hull's plane where the mesh stands" {
+    let flat = WorldTri.new(Vec3.zero(), Vec3.new(1.0f32, 0.0f32, 0.0f32), Vec3.new(0.0f32, 1.0f32, 0.01f32), 0u32, 0u16)
+    let own = flat.facing(Vec3.unit_z())
+    assert own.face_normal == Vec3.unit_z()
+    let turned = PhysTransform { translation: Vec3.new(5.0f32, 6.0f32, 7.0f32), rotation: Quat { x: 1.0f32, y: 0.0f32, z: 0.0f32, w: 0.0f32 }, scale: Vec3.new(2.0f32, 3.0f32, 4.0f32) }
+    let there = own.placed(turned, 9u32)
+    assert there.face_index == 9u32
+    assert f32_abs(there.face_normal.z + 1.0f32) < 1.0e-6f32
+    // A plane that says nothing leaves the triangle's own.
+    assert flat.facing(Vec3.zero()).face_normal == flat.face_normal
+}

@@ -197,7 +197,7 @@ fn ArkServer.shadow_walk(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArg
     let run = if running && going.unit_flat().dot(fwd) > 0.8f32 { rules.running_modifier } else { 1.0f32 }
     let r = WalkRules {
         radius: SURVIVOR_CAPSULE_RADIUS, half: if prone { 15.0f32 } else if crouch { 40.0f32 } else { SURVIVOR_CAPSULE_HALF_HEIGHT },
-        step: SURVIVOR_MAX_STEP_HEIGHT, floor_z: SURVIVOR_WALKABLE_FLOOR_Z,
+        step: SURVIVOR_MAX_STEP_HEIGHT, floor_z: SURVIVOR_WALKABLE_FLOOR_Z, volume_z: srv.collision.floor_z_at(mv.client_loc),
         max_speed: base * run * srv.survivor_speed_modifier(ai), walk_speed: base, backwards: 0.65f32, forward: fwd,
     }
     let near = srv.structures.pieces_near(match old { .Some((last, _)) => last.at, .None => mv.client_loc })
@@ -208,7 +208,7 @@ fn ArkServer.shadow_walk(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArg
         if !skip {
             let d = k.at.sub(mv.client_loc)
             srv.log_net("[walk] ts=${mv.timestamp} dt=${mv.timestamp - stamp} err=${d.len()} d=${d.x},${d.y},${d.z} v=${k.vel.x},${k.vel.y} top=${r.max_speed} run=$running acc=${mv.in_accel.x},${mv.in_accel.y} floor=${k.floor.dist}/${k.floor.walkable}/${k.floor.line} fall=${k.falling} fl=${mv.compressed_move_flags} at=${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}")
-            if d.len() > 3.0f32 || k.falling { let v = k.vel; k = Walker.stand(srv.collision, srv.structures, near, r, mv.client_loc, v) }
+            if true { let v = k.vel; k = Walker.stand(srv.collision, srv.structures, near, r, mv.client_loc, v) }
         }
     } else if skip { return }
     srv.environment.walkers.insert(ai, (k, mv.timestamp))

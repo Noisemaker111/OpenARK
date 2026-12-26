@@ -53,7 +53,7 @@ priv fn build_test_beach_collision_world() -> CollisionWorld {
     let wvols = Vec.new<WaterVolume>()
     wvols.push(WaterVolume {
         bounds: Aabb { min: Vec3.new(0.0f32, 2000.0f32, -14300.0f32), max: Vec3.new(400.0f32, 2600.0f32, -13950.0f32) },
-        surface_z: -13950.0f32, priority: 0i32, wet: true,
+        surface_z: -13950.0f32, priority: 0i32, wet: true, floor_z: 1.0f32,
     })
 
     CollisionWorld {
