@@ -47,9 +47,11 @@ const MOVES: [&str; 12] = [
     "RPCStayAlive",
 ];
 /// What every client asks as it joins; the answers are judged together, as joining.
-const JOINING: [&str; 10] = [
+const JOINING: [&str; 12] = [
     "ServerReceivedPlayerControllerAck", "ServerSetSupressAdminIcon", "ServerShortTimeout", "ServerReadMessageOFTheDay", "ServerGlobalCommand",
     "ServerAcknowledgePossession", "ServerAddAchievementID", "ServerSetSubscribedApp", "ServerRequestDinoOrderGroups", "ServerCheckClientPossession",
+    // Structures Plus asks for what can be pulled by itself as soon as the player is in, and says each thing's name back.
+    "UpdatePullListFromServerEvent", "SendTranslatedPullListToServer",
 ];
 /// How long after a request its replies still count as replies.
 const REPLY_MS: u64 = 1500;
@@ -560,6 +562,7 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         roaming.entry(&takes[0].0.world).or_default().extend(if of.is_empty() { BTreeSet::new() } else { roamers(&takes) });
     }
     let drawn = drawn(views);
+    let uncounted = uncounted(sessions, views);
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().copied().zip(views).filter(|(s, _)| scene(&s.name) == of).collect();
         // Where a drawn thing lands is chance, so no build has to have one at the same place.
@@ -568,7 +571,7 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         let roamers = &chance;
         let excused = strayed(&takes, roamers);
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
-        shown(&takes, &excused, roamers, &mut sheet);
+        shown(&takes, &excused, roamers, &uncounted, &mut sheet);
         said(&format!("shown {of}"));
         stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &mut sheet);
         said(&format!("stated {of}"));
@@ -614,20 +617,32 @@ fn drawn(views: &[Pair]) -> BTreeSet<String> {
     }).cloned().collect()
 }
 
+/// What stock shows another number of times in another take of the same scene, as the volumes that wait a random while to drop a
+/// crate. That two takes of some other scene have as many is luck, so everywhere it only has to be there.
+fn uncounted(sessions: &[&Session], views: &[Pair]) -> BTreeSet<Who> {
+    let mut had: BTreeMap<(String, &String, &String), BTreeSet<u32>> = BTreeMap::new();
+    for (s, (stock, _)) in sessions.iter().zip(views).filter(|(s, _)| !scene(&s.name).is_empty()) {
+        for (class, ids) in stock.seen.iter().filter(|(class, _)| !is_creature(class)) {
+            for (id, n) in ids { had.entry((scene(&s.name), class, id)).or_default().insert(*n); }
+        }
+    }
+    had.into_iter().filter(|(_, n)| n.len() > 1).map(|((_, class, id), _)| (class.clone(), id.clone())).collect()
+}
+
 /// For each recording, what stock shows there that a build may leave out: `roamers` it does not show.
 fn strayed(takes: &[Take], roamers: &BTreeSet<Who>) -> Vec<BTreeSet<Who>> {
     takes.iter().map(|(_, (s, o))| roamers.iter().filter(|who| times(s, &who.0, &who.1) > 0 && times(o, &who.0, &who.1) == 0).cloned().collect()).collect()
 }
 
 /// Everything the world shows: the same things, as many times.
-fn shown(takes: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, sheet: &mut Sheet) {
+fn shown(takes: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, uncounted: &BTreeSet<Who>, sheet: &mut Sheet) {
     let classes: BTreeSet<&String> = takes.iter().flat_map(|(_, (s, _))| s.seen.keys()).collect();
     for class in classes {
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.seen.get(class)).flat_map(|m| m.keys()).collect();
         for id in ids {
             let stock: Vec<u32> = takes.iter().map(|(_, (s, _))| times(s, class, id)).filter(|c| *c > 0).collect();
             // A creature can walk out of sight and back, so only a thing that stays put is counted.
-            let moves = is_creature(class) || id == UNNAMED;
+            let moves = is_creature(class) || id == UNNAMED || uncounted.contains(&(class.clone(), id.clone()));
             if !most(stock.len(), takes.len()) || (!moves && stock.iter().any(|c| *c != stock[0])) {
                 continue;
             }

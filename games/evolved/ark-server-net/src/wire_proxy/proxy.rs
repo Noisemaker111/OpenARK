@@ -287,7 +287,7 @@ pub fn redecode_with_layout(trace_text: &str, packets: bool, layout: Option<&str
         decoder.set_level_content(Path::new(&content), supplement.as_deref().map(Path::new));
     }
     if let Some(text) = layout {
-        decoder.recorded_rpcs = recorded_rpc::caches(&ark_contracts::net_layout::parse(text)?)?;
+        decoder.recorded(text)?;
     }
     decoder.record_datagrams = false;
     decoder.record_packets = packets;

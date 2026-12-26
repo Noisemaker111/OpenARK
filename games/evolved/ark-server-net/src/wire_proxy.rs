@@ -26,6 +26,7 @@
 
 pub mod gameplay;
 mod passive_decode;
+mod recorded_layout;
 mod recorded_rpc;
 
 use crate::actor_channel::{ActorSpawnHeader, ContentBlockHeader};
@@ -541,6 +542,7 @@ struct ChannelInfo {
 
 fn channel_actor_class(
     cache: &NetGuidCache,
+    placed: &HashMap<String, String>,
     level_classes: &mut ark_package::level::LevelClasses,
     actor: NetworkGuid,
     archetype: NetworkGuid,
@@ -550,6 +552,9 @@ fn channel_actor_class(
     }
     if !actor.is_static() {
         return None;
+    }
+    if let Some(class) = cache.full_path(actor).and_then(|path| placed.get(&path.to_ascii_lowercase())) {
+        return Some(class.clone());
     }
     let mut outer = actor;
     for _ in 0..16 {
@@ -704,6 +709,8 @@ struct DecoderState {
     /// Latest decoded property values per target NetGUID (actor or subobject).
     values: HashMap<NetworkGuid, Vec<PropValue>>,
     seen_subobjects: HashSet<NetworkGuid>,
+    /// The class of each thing the map holds, by its path in lower case, as the recording's server had it.
+    placed: HashMap<String, String>,
 }
 
 // The wire has no presence flag for item stats. Cache the class decision per
@@ -777,6 +784,14 @@ pub struct PassiveDecoder {
 }
 
 impl PassiveDecoder {
+    /// Reads everything by the real server's own layouts, as they were in the recorded session.
+    fn recorded(&mut self, layout: &str) -> Result<(), String> {
+        let dump = ark_contracts::net_layout::parse(layout)?;
+        self.recorded_rpcs = recorded_rpc::caches(&dump)?;
+        recorded_layout::seed(&mut self.state, &dump);
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self {
             recorded_rpcs: HashMap::new(),
@@ -1142,6 +1157,7 @@ impl PassiveDecoder {
             channels,
             values,
             seen_subobjects,
+            placed,
         } = state;
         let pm: &mut PackageMapClient = if dir == WireDir::C2S { pm_c2s } else { pm_s2c };
 
@@ -1195,7 +1211,7 @@ impl PassiveDecoder {
             match ActorSpawnHeader::read_from(&mut r, pm, cache) {
                 Ok(spawn) => {
                     actor_guid = spawn.actor_guid;
-                    let actor_class = channel_actor_class(cache, level_classes, actor_guid, spawn.archetype_guid)
+                    let actor_class = channel_actor_class(cache, placed, level_classes, actor_guid, spawn.archetype_guid)
                         .unwrap_or_default();
                     channels.insert(
                         bunch.ch_index,
@@ -1242,7 +1258,7 @@ impl PassiveDecoder {
             .unwrap_or_default();
         if actor_class.is_empty()
             && let Some(info) = channels.get_mut(&bunch.ch_index)
-            && let Some(class) = channel_actor_class(cache, level_classes, info.actor_guid, info.archetype_guid)
+            && let Some(class) = channel_actor_class(cache, placed, level_classes, info.actor_guid, info.archetype_guid)
         {
             actor_class = class;
             info.actor_class.clone_from(&actor_class);

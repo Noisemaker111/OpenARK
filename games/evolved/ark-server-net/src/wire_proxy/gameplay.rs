@@ -44,6 +44,9 @@ struct World {
     by_path: HashSet<(u32, String)>,
     /// Every item the server put in an inventory, in order.
     items: Vec<Item>,
+    /// The game's own files the server gave a number, by number and by path in lower case.
+    files: HashMap<u32, String>,
+    numbers: HashMap<String, u32>,
 }
 
 struct Item {
@@ -121,6 +124,13 @@ impl World {
             }
         }
         let Some(id) = event.guid else { return };
+        if event.kind == "path" {
+            if let Some(path) = event.name.as_ref().map(|p| p.to_ascii_lowercase()) {
+                self.numbers.insert(path.clone(), id);
+                self.files.insert(id, path);
+            }
+            return;
+        }
         if event.kind == "spawn" {
             if let Some(ch) = channel {
                 // An actor that comes back into view keeps its number and its components' numbers, and the server does
@@ -264,7 +274,7 @@ impl World {
         if id <= 1 {
             return Some(id);
         } // UE null and default-object sentinels
-        let src = self.objects.get(&id)?;
+        let Some(src) = self.objects.get(&id) else { return live.numbers.get(self.files.get(&id)?).copied() };
         // A thing the map itself holds, such as the rock someone stands on, goes by the same path in every session.
         if src.path.is_some() {
             return live.unique(|_, o| o.path == src.path);
@@ -363,7 +373,7 @@ impl World {
 
     /// What an object of the recording is, for a reader who has only its number.
     fn describe(&self, id: u32) -> String {
-        let Some(o) = self.objects.get(&id) else { return "never described in the recording".into() };
+        let Some(o) = self.objects.get(&id) else { return self.files.get(&id).cloned().unwrap_or_else(|| "never described in the recording".into()) };
         match (&o.component, o.spawn_location) {
             (Some((parent, name)), _) => format!("{name} of {}", self.objects.get(parent).map_or("?", |p| p.class.as_str())),
             (None, Some([x, y, z])) => format!("{} at {x:.0},{y:.0},{z:.0}", o.class),
@@ -510,7 +520,7 @@ impl Client<'_> {
     }
 
     /// `loading` is how long the recorded game took to load the map before it joined. The world goes on meanwhile.
-    fn join(&mut self, rig3: bool, loading: Duration) -> Result<(), String> {
+    fn join(&mut self, rig3: bool, name: &str, loading: Duration) -> Result<(), String> {
         let mut pre = build_ark_preconnect(ARK_BUILD_ID);
         // The real game signs this packet; an unsigned one asks our server for its own client's shortcut.
         pre[0x54..0x68].fill(0x5a);
@@ -532,7 +542,7 @@ impl Client<'_> {
         self.conn.send_bunch(
             ControlMessage::Login {
                 client_response: "OK".into(),
-                request_url: "?Name=Replay".into(),
+                request_url: format!("?Name={name}"),
                 unique_id: UniqueNetIdRepl::steam(if rig3 { 76561198999000003 } else { 76561198999000001 }),
                 flags: 0,
             }
@@ -946,9 +956,14 @@ fn replay(
         given_up: HashSet::new(),
     };
     if let Some(text) = layout {
-        client.decoder.recorded_rpcs = super::recorded_rpc::caches(&ark_contracts::net_layout::parse(text)?)?;
+        client.decoder.recorded(text)?;
     }
-    client.join(rig3, Duration::from_millis(loading))?;
+    // The player goes by the name they had: the first the server calls them by.
+    let name = events.iter().find_map(|(e, _)| match e.props.get("PlayerName") {
+        Some(WireValue::Str(name)) if e.dir == Some(WireDir::S2C) && !name.is_empty() => Some(name.as_str()),
+        _ => None,
+    });
+    client.join(rig3, name.unwrap_or("Replay"), Duration::from_millis(loading))?;
     let mut original = World::default();
     let mut base = None;
     let mut count = 0;
