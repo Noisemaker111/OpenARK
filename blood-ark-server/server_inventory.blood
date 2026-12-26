@@ -237,8 +237,8 @@ fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: Ite
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ActivePlayerInventoryTick (0x00780520), UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
     if srv.tick_count % INVENTORY_REFRESH_TICKS != 0u64 { return }
-    for i in 0..srv.inventories.len() {
-        if i >= srv.actors.len() || i >= srv.gameplay.len() { break }
+    let rows = std.num.min(srv.actors.len(), srv.gameplay.len())
+    for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
     }

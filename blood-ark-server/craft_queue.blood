@@ -311,7 +311,11 @@ priv fn unslot_crafts(mut inv: ActorInventory, done: Vec<CraftDone>) {
 /// Runs every actor and station queue. A station only works while switched on.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
+    // Asking a table of this many columns its length is slow, so it is asked once.
+    let rows = srv.gameplay.len()
     for ai in 0..srv.inventories.len() {
+        // A creature in stasis does not tick, so neither does its inventory.
+        if ai < rows && srv.gameplay.stasis[ai] != 0u8 { continue }
         if srv.inventories[ai].craft_queue.is_empty() { continue }
         let done = srv.inventories[ai].step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
         if ai >= srv.metadata.len() || srv.metadata[ai].steam_id == 0u64 { unslot_crafts(mut srv.inventories[ai], done) }
