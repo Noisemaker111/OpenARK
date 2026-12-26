@@ -1330,18 +1330,6 @@ pub fn step_world_tick_grounded_ai(
             } else {
                 pz = gz1
                 vz = 0.0f32
-                // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysicsVolumeChanged (0x024cea00), ImmersionDepth (0x024bce20):
-                // walking creatures that move into deep water transition to swimming.
-                if (dvx != 0.0f32 || dvy != 0.0f32) && actors.kind[i] != KIND_FLYER {
-                    let sub_thresh = gp.ai[i].water_submerged_depth
-                    if collision.water_z_at(px, py, pz + shape.half_height) is .Some(wz)
-                        && (wz - pz) > 2.0f32 * shape.half_height * sub_thresh
-                        && wz - pz > 30.0f32
-                    {
-                        actors.water_z[i] = wz
-                        actors.mode[i] = MODE_SWIMMING
-                    }
-                }
             }
         } else if mode == MODE_FLYING {
             vx = vx + ax * dt
