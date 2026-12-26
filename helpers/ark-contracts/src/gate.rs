@@ -166,6 +166,12 @@ pub fn verify_mod_mount(map_dir: &Path, mod_id: u64) -> Result<String, String> {
     )
 }
 
+/// Why this mod content may not go into a running map, when it is on the crash blocklist. A
+/// loaded mod's new content needs no staging pass: a restart loads the same files unchecked.
+pub fn mod_content_blocked(map_dir: &Path, hash: &str) -> Option<String> {
+    check_blocked_reason(&gate_dir(Some(map_dir)), hash, "crashed earlier")
+}
+
 pub fn verify_spawns_mode_in(
     map_dir: &Path,
     spec: &str,

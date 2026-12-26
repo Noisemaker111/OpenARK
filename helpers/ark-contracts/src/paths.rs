@@ -39,6 +39,9 @@ pub const LIVE_MODS_TXT: &str = "live-mods.txt";
 pub const LIVE_MODS_JSON: &str = "live-mods.json";
 pub const LIVE_MOD_RELOAD_REQ: &str = "live-mod-reload.req";
 pub const LIVE_MOD_RELOAD_RES: &str = "live-mod-reload.res";
+/// Which mod content a running map shows after an in-place reload: `pid=`, then `<mod id>=<content
+/// sha256>` and `<mod id>.at_ms=` per reloaded mod. Another `pid` means the map restarted since.
+pub const LIVE_MODS_SHOWN_KV: &str = "live-mods-shown.kv";
 pub const LIVE_RECONNECT_TXT: &str = "live-reconnect.txt";
 pub const LIVE_RECONNECT_DONE: &str = "live-reconnect.done";
 pub const LIVE_SETTINGS_KV: &str = "live-settings.kv";

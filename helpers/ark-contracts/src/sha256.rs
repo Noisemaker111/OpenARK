@@ -164,12 +164,7 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 pub fn hash_mod(mods_dir: &Path, mod_id: &str) -> Result<String, String> {
     let dot_mod = mods_dir.join(format!("{mod_id}.mod"));
     let dot_bytes = std::fs::read(&dot_mod).map_err(|e| format!("read {}: {e}", dot_mod.display()))?;
-    let mut s = Sha256::new();
-    s.update(b"ark-mod-v1\0");
-    s.update(mod_id.as_bytes());
-    s.update(b"\0modfile\0");
-    s.update(&(dot_bytes.len() as u64).to_le_bytes());
-    s.update(&dot_bytes);
+    let mut s = mod_hasher(mod_id, &dot_bytes);
 
     let root = mods_dir.join(mod_id);
     if !root.is_dir() {
@@ -183,10 +178,7 @@ pub fn hash_mod(mods_dir: &Path, mod_id: &str) -> Result<String, String> {
         let full = root.join(&rel);
         let mut f = std::fs::File::open(&full).map_err(|e| format!("read {}: {e}", full.display()))?;
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-        s.update(b"file\0");
-        s.update(rel.as_bytes());
-        s.update(b"\0");
-        s.update(&len.to_le_bytes());
+        start_file(&mut s, &rel, len);
         loop {
             let n = f.read(&mut buf).map_err(|e| format!("read {}: {e}", full.display()))?;
             if n == 0 {
@@ -196,6 +188,35 @@ pub fn hash_mod(mods_dir: &Path, mod_id: &str) -> Result<String, String> {
         }
     }
     Ok(s.finish_hex())
+}
+
+fn mod_hasher(mod_id: &str, dot_mod: &[u8]) -> Sha256 {
+    let mut s = Sha256::new();
+    s.update(b"ark-mod-v1\0");
+    s.update(mod_id.as_bytes());
+    s.update(b"\0modfile\0");
+    s.update(&(dot_mod.len() as u64).to_le_bytes());
+    s.update(dot_mod);
+    s
+}
+
+fn start_file(s: &mut Sha256, rel: &str, len: u64) {
+    s.update(b"file\0");
+    s.update(rel.as_bytes());
+    s.update(b"\0");
+    s.update(&len.to_le_bytes());
+}
+
+/// [`hash_mod`] of a mod held in memory: its `.mod` and the files of its folder.
+pub fn hash_mod_files(mod_id: &str, dot_mod: &[u8], files: &[(&str, &[u8])]) -> String {
+    let mut s = mod_hasher(mod_id, dot_mod);
+    let mut files = files.to_vec();
+    files.sort();
+    for (rel, bytes) in files {
+        start_file(&mut s, rel, bytes.len() as u64);
+        s.update(bytes);
+    }
+    s.finish_hex()
 }
 
 pub fn hash_mod_u64(mods_dir: &Path, mod_id: u64) -> Result<String, String> {

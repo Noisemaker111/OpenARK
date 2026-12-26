@@ -15,6 +15,7 @@ use core::ffi::c_void;
 use game_toolkit::call::{GameFn, OrigSlot};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 pub const DINO_BOOKS_MOD_ID: u64 = 999_000_095;
 
@@ -69,59 +70,85 @@ pub fn is_builtin(id: u64) -> bool {
     id == DINO_BOOKS_MOD_ID
 }
 
-fn is_up_to_date(mods_dir: &Path) -> bool {
-    let mod_dir = mods_dir.join(DINO_BOOKS_MOD_ID.to_string());
-    if std::fs::read(mods_dir.join(format!("{DINO_BOOKS_MOD_ID}.mod"))).ok().as_deref() != Some(DINO_BOOKS_DOT_MOD) {
-        return false;
-    }
-    DINO_BOOKS_FILES
-        .iter()
-        .all(|(name, bytes)| std::fs::read(mod_dir.join(name)).ok().as_deref() == Some(*bytes))
+/// The bundle as `Content/Mods/<id>/` holds it.
+pub(super) fn bundle() -> Vec<(String, Vec<u8>)> {
+    DINO_BOOKS_FILES.iter().map(|(name, bytes)| ((*name).to_string(), bytes.to_vec())).collect()
 }
 
-/// Ensures `999000095/` and `999000095.mod` match the embedded bundle on disk, writing atomically
-/// with `999000095.mod` last. Returns `Ok(true)` when files were written, `Ok(false)` when current.
-pub fn ensure_installed(mods_dir: &Path) -> Result<bool, String> {
-    if is_up_to_date(mods_dir) {
+/// The bundle's content hash, the one a server names in `modshown`.
+pub(super) fn bundle_hash() -> String {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| ark_contracts::sha256::hash_mod_files(&DINO_BOOKS_MOD_ID.to_string(), DINO_BOOKS_DOT_MOD, DINO_BOOKS_FILES)).clone()
+}
+
+/// What [`ensure_installed`] left on disk.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Installed {
+    Current,
+    Wrote,
+    /// ARK has these files open and Windows refuses to replace them; everything else is written.
+    InUse(Vec<String>),
+}
+
+static IN_USE: AtomicBool = AtomicBool::new(false);
+
+/// True while some file on disk is still the old one because ARK has it open.
+pub(super) fn files_in_use() -> bool {
+    IN_USE.load(Ordering::Acquire)
+}
+
+/// Puts `bytes` at `path` in one step. `Ok(false)`: already there.
+fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
+    if std::fs::read(path).is_ok_and(|have| have == bytes) {
         return Ok(false);
     }
-    let e = |err: std::io::Error| format!("builtin mod {DINO_BOOKS_MOD_ID}: {err}");
-    std::fs::create_dir_all(mods_dir).map_err(e)?;
-    let staging = mods_dir.join(format!(".{DINO_BOOKS_MOD_ID}.staging"));
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging).map_err(e)?;
-    for (name, bytes) in DINO_BOOKS_FILES {
-        std::fs::write(staging.join(name), bytes).map_err(|err| {
-            let _ = std::fs::remove_dir_all(&staging);
-            format!("builtin mod {DINO_BOOKS_MOD_ID} ({name}): {err}")
-        })?;
-    }
-    let dest = mods_dir.join(DINO_BOOKS_MOD_ID.to_string());
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).map_err(|err| {
-            let _ = std::fs::remove_dir_all(&staging);
-            format!("builtin mod {DINO_BOOKS_MOD_ID} remove old: {err}")
-        })?;
-    }
-    std::fs::rename(&staging, &dest).map_err(|err| {
-        let _ = std::fs::remove_dir_all(&staging);
-        format!("builtin mod {DINO_BOOKS_MOD_ID} rename dir: {err}")
-    })?;
-    let tmp_mod = mods_dir.join(format!(".{DINO_BOOKS_MOD_ID}.mod.tmp"));
-    let dst_mod = mods_dir.join(format!("{DINO_BOOKS_MOD_ID}.mod"));
-    std::fs::write(&tmp_mod, DINO_BOOKS_DOT_MOD).map_err(e)?;
-    let _ = std::fs::remove_file(&dst_mod);
-    std::fs::rename(&tmp_mod, &dst_mod).map_err(|err| {
-        let _ = std::fs::remove_file(&tmp_mod);
-        format!("builtin mod {DINO_BOOKS_MOD_ID} rename .mod: {err}")
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
     })?;
     Ok(true)
 }
 
+/// Makes `999000095/` and `999000095.mod` match the embedded bundle, file by file and
+/// `999000095.mod` last. A running game may have some open; those are named, not fatal.
+pub fn ensure_installed(mods_dir: &Path) -> Result<Installed, String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = mods_dir.join(DINO_BOOKS_MOD_ID.to_string());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("builtin mod {DINO_BOOKS_MOD_ID}: {e}"))?;
+    let dot_mod = format!("{DINO_BOOKS_MOD_ID}.mod");
+    let files = DINO_BOOKS_FILES
+        .iter()
+        .map(|(name, bytes)| (dir.join(name), *name, *bytes))
+        .chain([(mods_dir.join(&dot_mod), dot_mod.as_str(), DINO_BOOKS_DOT_MOD)]);
+    let (mut wrote, mut in_use) = (false, Vec::new());
+    for (path, name, bytes) in files {
+        match replace_file(&path, bytes) {
+            Ok(new) => wrote |= new,
+            Err(_) if path.exists() => in_use.push(name.to_string()),
+            Err(e) => return Err(format!("builtin mod {DINO_BOOKS_MOD_ID} ({name}): {e}")),
+        }
+    }
+    for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if !DINO_BOOKS_FILES.iter().any(|(name, _)| old.file_name() == *name) {
+            wrote |= std::fs::remove_file(old.path()).is_ok();
+        }
+    }
+    IN_USE.store(!in_use.is_empty(), Ordering::Release);
+    Ok(match (in_use.is_empty(), wrote) {
+        (false, _) => Installed::InUse(in_use),
+        (true, true) => Installed::Wrote,
+        (true, false) => Installed::Current,
+    })
+}
+
 static STAGED: AtomicBool = AtomicBool::new(false);
 
-/// Ensures built-in mod files are staged once per payload generation on both full Steam and Tiny,
-/// on a one-shot background thread so the game thread never blocks on disk I/O.
+/// Writes the built-in mod files once per payload on both full Steam and Tiny, on a one-shot
+/// background thread so the game thread never blocks on disk. A payload that arrived mid-game
+/// also shows them (`builtin_reload`).
 pub fn ensure_on_boot() {
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::AcqRel) {
@@ -130,17 +157,23 @@ pub fn ensure_on_boot() {
     let Some(mods_dir) = super::anon::mods_dir_for(&crate::exe_dir()) else {
         return;
     };
+    let fresh_game = !crate::host::is_hotswap();
     let _ = std::thread::Builder::new().name("ark-builtin-mods".into()).spawn(move || {
+        if fresh_game {
+            game_toolkit::mod_reload::remove_stages(&mods_dir, std::time::Duration::ZERO);
+        }
         match ensure_installed(&mods_dir) {
-            Ok(true) => {
-                STAGED.store(true, Ordering::Release);
-                crate::log(&format!(
-                    "modsync: staged built-in Dino Books mod {DINO_BOOKS_MOD_ID} into {}",
-                    mods_dir.display()
-                ));
+            Ok(Installed::InUse(names)) => {
+                crate::log(&format!("modsync: ARK has {} open; written when it closes them", names.join(", ")));
             }
-            Ok(false) => {
+            Ok(done) => {
                 STAGED.store(true, Ordering::Release);
+                if fresh_game {
+                    super::builtin_reload::set_shown(&bundle_hash());
+                }
+                if done == Installed::Wrote {
+                    crate::log(&format!("modsync: staged built-in Dino Books mod {DINO_BOOKS_MOD_ID} into {}", mods_dir.display()));
+                }
             }
             Err(err) => crate::log(&format!("modsync: {err}")),
         }
@@ -159,9 +192,11 @@ pub fn try_ensure_ready(id: u64) -> bool {
         return false;
     };
     match ensure_installed(&mods_dir) {
-        Ok(wrote) => {
+        // Complete, only some of it older: the game can load it.
+        Ok(Installed::InUse(_)) => true,
+        Ok(done) => {
             STAGED.store(true, Ordering::Release);
-            if wrote {
+            if done == Installed::Wrote {
                 crate::log(&format!("modsync: refreshed built-in mod {id} before join"));
             }
             true
@@ -287,16 +322,40 @@ mod tests {
         let root = std::env::temp_dir().join(format!("openark-builtin-mod-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mods = root.join("ShooterGame/Content/Mods");
-        assert!(ensure_installed(&mods).unwrap(), "first call stages all files");
+        assert_eq!(ensure_installed(&mods).unwrap(), Installed::Wrote, "first call writes all files");
         assert!(super::super::local_mod_installed_in(&mods, DINO_BOOKS_MOD_ID));
-        assert!(!ensure_installed(&mods).unwrap(), "second call sees identical bytes");
+        assert_eq!(ensure_installed(&mods).unwrap(), Installed::Current, "second call sees identical bytes");
+        assert_eq!(ark_contracts::sha256::hash_mod_u64(&mods, DINO_BOOKS_MOD_ID).unwrap(), bundle_hash(), "the server hashes the same");
         // Tamper with a single asset; ensure_installed repairs it cleanly.
         std::fs::write(mods.join(DINO_BOOKS_MOD_ID.to_string()).join("modmeta.info"), b"corrupt").unwrap();
-        assert!(ensure_installed(&mods).unwrap(), "corrupt file triggers atomic repair");
+        let removed = mods.join(DINO_BOOKS_MOD_ID.to_string()).join("T_Removed.uasset");
+        std::fs::write(&removed, b"old").unwrap();
+        assert_eq!(ensure_installed(&mods).unwrap(), Installed::Wrote, "corrupt file triggers atomic repair");
+        assert!(!removed.exists());
         assert_eq!(
             std::fs::read(mods.join(DINO_BOOKS_MOD_ID.to_string()).join("modmeta.info")).unwrap(),
             DINO_BOOKS_FILES.iter().find(|(n, _)| *n == "modmeta.info").unwrap().1
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+    /// ARK keeps a loaded package's file open without letting others replace it.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_the_game_has_open_is_finished_when_it_closes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mods = std::env::temp_dir().join(format!("openark-builtin-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&mods);
+        ensure_installed(&mods).unwrap();
+        let dir = mods.join(DINO_BOOKS_MOD_ID.to_string());
+        for name in ["T_DinoTome_Metal.uasset", "PrimalItem_DinoBook_Tek.uasset"] {
+            std::fs::write(dir.join(name), b"last version").unwrap();
+        }
+        let open = std::fs::OpenOptions::new().read(true).share_mode(1).open(dir.join("T_DinoTome_Metal.uasset")).unwrap();
+        assert_eq!(ensure_installed(&mods).unwrap(), Installed::InUse(vec!["T_DinoTome_Metal.uasset".into()]));
+        assert_ne!(std::fs::read(dir.join("PrimalItem_DinoBook_Tek.uasset")).unwrap(), b"last version", "the rest is written");
+        drop(open);
+        assert_eq!(ensure_installed(&mods).unwrap(), Installed::Wrote);
+        assert_eq!(ark_contracts::sha256::hash_mod_u64(&mods, DINO_BOOKS_MOD_ID).unwrap(), bundle_hash());
+        let _ = std::fs::remove_dir_all(&mods);
     }
 }
