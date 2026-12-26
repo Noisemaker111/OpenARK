@@ -20,7 +20,7 @@
 //                                                              runner that lacks them (stage does this too)
 //
 // `door` lets a change to truth/ in only with the signature of truth/manifest. Nothing here can make one: the key is in a folder this
-// account cannot open, and Jon approves each signature (tokens-and-context tools/sign-truth-pack.ps1).
+// account cannot open, and the recorder has the set signed there (tokens-and-context tools/sign-truth-pack.ps1).
 import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -219,7 +219,7 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
   writeFileSync(manifest, [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n");
   rmSync(`${manifest}.sig`, { force: true });
   run(["git", "add", "-A", "--", "truth"]);
-  console.log(`staged, not signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Jon approves the signature; then commit it as it is and land.`);
+  console.log(`staged, not signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Commit it as it is, push, sign it and open the pull request.`);
   await share();
 }
 
