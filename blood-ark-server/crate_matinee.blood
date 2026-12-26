@@ -76,6 +76,7 @@ priv fn ArkServer.send_crate_matinee(mut srv: ArkServer, pi: u64, i: u64, flags:
     let vals = layout.default_values()
     let _ = layout.set_by_name(mut vals, "PlayRate", .Float { v: srv.drops.matinee_rate })
     let _ = layout.set_by_name(mut vals, "GroupActorInfos", crate_group(.None))
+    let _ = layout.set_by_name(mut vals, "InterpPosition", .Float { v: 0.0f32 })
     let k = match known {
         .Some(at) => at
         .None => {

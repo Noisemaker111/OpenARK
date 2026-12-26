@@ -206,6 +206,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.load_held_weapons(parsed)
     srv.load_skin_buffs(parsed)
     srv.load_day_clock_from_save(parsed)
+    srv.weather.resume(parsed)
     srv.load_sleeper_rests(parsed)
     srv.load_script_values(parsed)
     srv.world_save = .Some(move parsed)
@@ -280,7 +281,8 @@ pub fn ArkServer.checkpoint_world_atomic(
         mut srv.world_events.eggs,
     )
     stamp_cryo_pods(mut base_save, mut patch_idx, srv.pod_texts())
-    stamp_day_clock(mut base_save, mut patch_idx, srv.day_number, srv.day_time_secs)
+    srv.last_save_time = srv.world_time_secs()
+    stamp_day_clock(mut base_save, mut patch_idx, srv.day_number, srv.day_time_secs, srv.last_save_time)
     let summary = write_ark_save_atomic_full(
         srv.save_file_path,
         base_save,

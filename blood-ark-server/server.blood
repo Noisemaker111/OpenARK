@@ -165,6 +165,8 @@ pub struct ArkServer {
     pub join_gifts: JoinGifts
     pub day_number: i32
     pub day_time_secs: f32
+    /// World time of the last save, 0 before the first.
+    pub last_save_time: f64
     pub utc_secs: u32
     /// How long the last frame really took, told to clients as the server's frame rate.
     pub frame_secs: f32
@@ -444,6 +446,7 @@ pub fn ArkServer.new(
         join_gifts: JoinGifts.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
+        last_save_time: 0.0,
         utc_secs: 0u32,
         frame_secs: FIXED_DT_30HZ,
         day_clock: DayClock.native(),

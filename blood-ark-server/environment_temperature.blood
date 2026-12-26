@@ -143,6 +143,14 @@ priv fn map_f32(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Propert
     cooked_f32(v) ?? native
 }
 
+/// @derived UE4.5 FBoolProperty value kept in the property tag
+fn map_flag(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str, native: bool) -> bool {
+    for j in 0..props.props.len() {
+        if pkg.name_is(props.props[j].name, name) && props.props[j].tag is .Bool { value } { return value != 0u8 }
+    }
+    native
+}
+
 /// The first export of `class_name` owned by export `owner`.
 /// @derived UE4.5 FObjectExport OuterIndex
 priv fn child_export(pkg: blood_ark_core.UassetPackage, owner: u64, class_name: str) -> Option<u64> {
