@@ -115,6 +115,21 @@ fn stands_still(events: &[WireEvent]) -> Vec<WireEvent> {
     all
 }
 
+/// Has the player a hand's width from where they are, at every move.
+fn aside(events: &[WireEvent]) -> Vec<WireEvent> {
+    let time = |e: &WireEvent| e.args.iter().find(|(n, _)| n == "TimeStamp").and_then(|(_, v)| if let WireValue::Float(t) = v { Some(t.to_bits()) } else { None });
+    let said: std::collections::HashMap<u64, Vec<WireValue>> = events.iter().filter(|e| e.dir == WireDir::C2S && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
+        .filter_map(|e| match &e.args.iter().find(|(n, _)| n == "ClientLoc")?.1 { WireValue::Array(at) => Some((time(e)?, at.clone())), _ => None }).collect();
+    let mut all = events.to_vec();
+    for e in all.iter_mut().filter(|e| is_call(e) && is(e, "ClientAckGoodMove")) {
+        let Some(mut at) = time(e).and_then(|t| said.get(&t).cloned()) else { continue };
+        if let Some(WireValue::Float(x)) = at.first_mut() { *x += 10.0 }
+        e.name = Some("ClientAdjustPosition".into());
+        e.args.push(("NewLoc".into(), WireValue::Array(at)));
+    }
+    all
+}
+
 /// Nobody can tell its creatures apart.
 fn nameless(events: &[WireEvent]) -> Vec<WireEvent> {
     let mut all = events.to_vec();
@@ -161,7 +176,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 12] = [
+const FAKES: [(&str, Fake, &[Must]); 13] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -177,6 +192,7 @@ const FAKES: [(&str, Fake, &[Must]); 12] = [
     ("kills the survivor", dies, &[LoseSome("state PlayerPawn")]),
     ("points at the wrong files", wrong_files, &[LoseSome("state "), LoseSome("answers ")]),
     ("has the player stand still", stands_still, &[WinNone("walks ")]),
+    ("has the player ten centimetres aside", aside, &[WinNone("walks ")]),
     ("does not say which creature is which", nameless, &[WinNone("shows no creature")]),
 ];
 

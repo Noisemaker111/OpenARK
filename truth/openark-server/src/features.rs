@@ -966,17 +966,52 @@ fn answered(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) -> Vec<Stri
     extra
 }
 
+fn far(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// Where the player's own game said they were, by the move's time.
+fn said(s: &Session) -> BTreeMap<u64, [f64; 3]> {
+    s.stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "rpc" && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
+        .filter_map(|e| Some((number(&e.args, "TimeStamp")?.to_bits(), place(&e.args, "ClientLoc")?))).collect()
+}
+
+/// Two recordings are at the same place when this near, cm. Moving a player further than this is no matter of a move sooner or later.
+const SAME_PLACE: f64 = 25.0;
+/// How long after such a place the player may still be off by as much, s: the recorded one went on from where stock put them.
+const SETTLES_S: f64 = 2.0;
+
+/// The places where stock moves a walking player back in one recording of a scene and lets them pass in another: where, and how far
+/// back at most. Whether a climb begins on this move or the next is decided there by less than a millimetre.
+fn toss_ups(takes: &[(BTreeMap<u64, [f64; 3]>, &View)]) -> Vec<([f64; 3], f64)> {
+    let moved: Vec<Vec<([f64; 3], f64)>> = takes.iter().map(|(said, stock)| {
+        stock.path.iter().filter_map(|(t, to)| { let at = said.get(&t.to_bits())?; Some((*at, far(to.as_ref()?, at))) }).collect()
+    }).collect();
+    let mut out = Vec::new();
+    for (at, by) in moved.iter().flatten().filter(|(_, by)| *by < SAME_PLACE) {
+        let passes = takes.iter().zip(&moved).any(|((said, _), moved)| {
+            said.values().any(|p| far(p, at) < SAME_PLACE) && !moved.iter().any(|(p, _)| far(p, at) < 2.0 * SAME_PLACE)
+        });
+        if passes { out.push((*at, *by)) }
+    }
+    out
+}
+
 /// Walking: where the server had the player at every move, next to where stock had them.
 fn walked(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
+    let mut chance: BTreeMap<String, Vec<([f64; 3], f64)>> = BTreeMap::new();
+    for of in sessions.iter().map(|s| scene(&s.name)).filter(|of| !of.is_empty()).collect::<BTreeSet<_>>() {
+        let takes: Vec<_> = sessions.iter().zip(views).filter(|(s, _)| scene(&s.name) == of).map(|(s, (stock, _))| (said(s), stock)).collect();
+        chance.insert(of, toss_ups(&takes));
+    }
     for (s, (stock, ours)) in sessions.iter().zip(views) {
-        // Where the player's own game said they were, by the move's time.
-        let said: BTreeMap<u64, [f64; 3]> = s.stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "rpc" && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
-            .filter_map(|e| Some((number(&e.args, "TimeStamp")?.to_bits(), place(&e.args, "ClientLoc")?))).collect();
+        let said = said(s);
+        let chance = chance.get(&scene(&s.name)).map_or(&[][..], Vec::as_slice);
+        let mut allowed = (f64::NEG_INFINITY, 0.0);
         let at = |v: &View| -> BTreeMap<u64, [f64; 3]> {
             v.path.iter().filter_map(|(t, moved)| Some((t.to_bits(), (*moved).or_else(|| said.get(&t.to_bits()).copied())?))).collect()
         };
         let (want, got) = (at(stock), at(ours));
-        let far = |a: &[f64; 3], b: &[f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
         // Stock lets a player be this far from where it has them before it moves them back.
         let free = stock.path.iter().filter_map(|(t, moved)| Some(far(&(*moved)?, said.get(&t.to_bits())?))).fold(f64::INFINITY, f64::min);
         let free = if free.is_finite() { free } else { 1.0 };
@@ -984,7 +1019,11 @@ fn walked(sessions: &[Session], views: &[Pair], sheet: &mut Sheet) {
         for (t, p) in &got {
             let Some(truth) = want.get(t).or_else(|| said.get(t)) else { continue };
             let off = far(p, truth);
-            if off >= free.max(0.02) {
+            let now = f64::from_bits(*t);
+            let here = chance.iter().filter(|(at, _)| far(at, truth) < SAME_PLACE).map(|(_, by)| *by).fold(0.0, f64::max);
+            if here > 0.0 { allowed = (now, here) }
+            let slack = if now - allowed.0 <= SETTLES_S { allowed.1 * 1.05 } else { 0.0 };
+            if off >= free.max(0.02) && off > slack {
                 if std::env::var_os("TRUTH_WALK").is_some() { eprintln!("{} t={} off={off:.1} ours={p:?} truth={truth:?} stock_spoke={} ours_moved={}", s.name, f64::from_bits(*t), want.contains_key(t), ours.path.iter().any(|(x, m)| x.to_bits() == *t && m.is_some())); }
                 bad.push(format!("{off:.0} cm from where stock has the player, {:.1} s in ({})", f64::from_bits(*t), s.name));
             }
