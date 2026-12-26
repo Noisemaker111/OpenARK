@@ -35,8 +35,9 @@ jobs:
             ~/.blood
             ~/.cache/blood
             .blood
+          # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked, and
+          # every branch then checks it all again.
           key: ${{ matrix.job }}-for-${{ env.trunk }}
-          restore-keys: ${{ matrix.job }}-for-
       - if: steps.kept.outputs.cache-hit != 'true'
         name: Blood
         run: |
