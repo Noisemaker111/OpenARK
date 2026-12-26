@@ -1,0 +1,150 @@
+/// The level a spawn zone gives a creature: its entry's forced level, offset, multiplier and
+/// difficulty ranges, and the zone's own forced level (the Tek cave's 40, 65 and 125).
+namespace blood_ark_server
+
+/// One `FNPCDifficultyLevelRange`: the level bounds at each listed difficulty.
+/// @derived ShooterGameServer.pdb FNPCDifficultyLevelRange EnemyLevelsMin, EnemyLevelsMax, GameDifficulties
+pub struct LevelRange {
+    pub min: Vec<f32>
+    pub max: Vec<f32>
+    pub difficulties: Vec<f32>
+}
+
+/// What one `FNPCSpawnEntry` says about the level of each creature it lists.
+/// @derived ShooterGameServer.pdb FNPCSpawnEntry NPCMinLevelOffset .. LevelDifficultyTestOverride
+pub struct EntryLevels {
+    /// `NPCOverrideLevel`: 1 drops the creature's own roll.
+    pub forced: Vec<u8>
+    pub min_offset: Vec<f32>
+    pub max_offset: Vec<f32>
+    pub min_scale: Vec<f32>
+    pub max_scale: Vec<f32>
+    pub offset_first: bool
+    pub ranges: Vec<LevelRange>
+    /// `LevelDifficultyTestOverride`, below 0 for the game's own difficulty.
+    pub test_difficulty: f32
+}
+
+/// What `ANPCZoneManager::SpawnNPC` writes on a creature before it begins play.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bNPCSpawnerOverrideLevel, NPCSpawnerExtraLevelOffset, NPCSpawnerLevelMultiplier, NPCSpawnerAddLevelOffsetBeforeMultiplier
+@derive(Copy, Eq, Show)
+pub struct SpawnLevel {
+    pub forced: bool
+    pub offset: i32
+    pub scale: f32
+    pub offset_first: bool
+}
+
+/// A creature no zone placed.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter NPCSpawnerLevelMultiplier 1
+pub fn SpawnLevel.none() -> SpawnLevel {
+    SpawnLevel { forced: false, offset: 0i32, scale: 1.0f32, offset_first: false }
+}
+
+/// @derived cooked TArray<float>
+priv fn floats_of(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Vec<f32> {
+    let items = array_of(prop_named(pkg, props, name))
+    let out = Vec.with_capacity<f32>(items.len())
+    for i in 0..items.len() {
+        if cooked_f32(items[i].clone()) is .Some(v) { out.push(v) }
+    }
+    out
+}
+
+/// @derived cooked UNPCSpawnEntriesContainer::NPCSpawnEntries
+fn read_entry_levels(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList) -> EntryLevels {
+    let forced = Vec.new<u8>()
+    let flags = array_of(prop_named(pkg, props, "NPCOverrideLevel"))
+    for i in 0..flags.len() {
+        if flags[i] is .Byte { v } { forced.push(v) }
+    }
+    let ranges = Vec.new<LevelRange>()
+    let rows = array_of(prop_named(pkg, props, "NPCDifficultyLevelRanges"))
+    for i in 0..rows.len() {
+        let .Struct { props: row } = rows[i] else { continue }
+        ranges.push(LevelRange {
+            min: floats_of(pkg, row, "EnemyLevelsMin"),
+            max: floats_of(pkg, row, "EnemyLevelsMax"),
+            difficulties: floats_of(pkg, row, "GameDifficulties"),
+        })
+    }
+    EntryLevels {
+        forced: move forced,
+        min_offset: floats_of(pkg, props, "NPCMinLevelOffset"),
+        max_offset: floats_of(pkg, props, "NPCMaxLevelOffset"),
+        min_scale: floats_of(pkg, props, "NPCMinLevelMultiplier"),
+        max_scale: floats_of(pkg, props, "NPCMaxLevelMultiplier"),
+        offset_first: (tagged_bool(pkg, props, "bAddLevelOffsetBeforeMultiplier") ?? false),
+        ranges: move ranges,
+        test_difficulty: map_f32(pkg, props, "LevelDifficultyTestOverride", -1.0f32),
+    }
+}
+
+/// `min` plus a whole number of steps toward `max`, as stock rounds the random part alone.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnFromEntries (0x003b2250) RoundToInt(rand * (max - min))
+priv fn whole_steps(min: f32, max: f32, roll: f32) -> f32 {
+    min + std.f32.floor(roll * (max - min) + 0.5f32)
+}
+
+/// The level at `roll` between the bounds of `difficulty`. A difficulty above every listed one
+/// takes the first row, because stock's search leaves both ends there.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnFromEntries (0x003b2250) NPCDifficultyLevelRanges
+pub fn LevelRange.level_at(r: LevelRange, game: f32, override_at: f32, roll: f32) -> i32 {
+    let lo = 0u64
+    let hi = 0u64
+    for i in 0..r.difficulties.len() {
+        if game <= r.difficulties[i] {
+            hi = i
+            lo = if i == 0u64 { 0u64 } else { i - 1u64 }
+            break
+        }
+    }
+    let difficulty = if override_at < 0.0f32 { game } else { override_at }
+    let from = r.difficulties[lo]
+    let to = r.difficulties[hi]
+    let along = if to <= from { 1.0f32 } else { (difficulty - from) / (to - from) }
+    let low = r.min[lo] * (1.0f32 - along) + r.min[hi] * along
+    let high = r.max[lo] * (1.0f32 - along) + r.max[hi] * along
+    (low + (high - low) * roll).to_i64().to_i32()
+}
+
+/// What the entry and its zone give creature `k`. It draws a number only where the entry lists a
+/// span, so an entry without levels leaves the shared sequence alone.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnFromEntries (0x003b2250)
+pub fn EntryLevels.for_member(e: EntryLevels, mut w: WildSpawner, k: u64, zone_forced: i32, zone_scale: f32, game: f32) -> SpawnLevel {
+    let forced = if k < e.forced.len() { e.forced[k] == 1u8 } else { zone_forced >= 1i32 }
+    let offset = if zone_forced < 2i32 { 0i32 } else { zone_forced - 1i32 }
+    if k < e.min_offset.len() && k < e.max_offset.len() {
+        offset = whole_steps(e.min_offset[k], e.max_offset[k], w.roll()).to_i64().to_i32()
+    }
+    let scale = 1.0f32
+    if k < e.min_scale.len() && k < e.max_scale.len() { scale = whole_steps(e.min_scale[k], e.max_scale[k], w.roll()) }
+    if !e.ranges.is_empty() {
+        let row = if k < e.ranges.len() { k } else { e.ranges.len() - 1u64 }
+        let listed = e.ranges[row].difficulties.len()
+        // Stock reads all three lists by the same index, so a shorter one has no defined level.
+        if listed != 0u64 && e.ranges[row].min.len() >= listed && e.ranges[row].max.len() >= listed {
+            forced = true
+            scale = 1.0f32
+            offset = e.ranges[row].level_at(game, e.test_difficulty, w.roll())
+        }
+    }
+    SpawnLevel { forced, offset, scale: scale * zone_scale, offset_first: e.offset_first }
+}
+
+/// The level a creature begins play with, from its own roll and what its spawner wrote on it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) AbsoluteBaseLevel, DifficultyValue, FinalNPCLevelMultiplier
+pub fn LevelRules.spawned_level(r: LevelRules, from: SpawnLevel, difficulty: f32, pick: f32, within: f32) -> i32 {
+    let level = r.fixed
+    if level == 0i32 {
+        let rolled = if from.forced { 0i32 } else { r.roll_level(pick, within) }
+        level = if from.offset_first {
+            (rolled + from.offset) * from.scale.to_i64().to_i32()
+        } else {
+            (rolled.to_f32() * from.scale).to_i64().to_i32() + from.offset
+        }
+        level = (level.to_f32() * difficulty).to_i64().to_i32()
+    }
+    level = (level.to_f32() * r.final_scale).to_i64().to_i32()
+    if level < 1i32 { 1i32 } else { level }
+}

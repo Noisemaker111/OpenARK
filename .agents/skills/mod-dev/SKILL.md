@@ -10,7 +10,7 @@ description: How to build an ARK mod in OpenARK without launching ARK. New work 
 ## Blood (new work)
 
 - **Assets and previews:** `openark-blood-studio` on real read-only cooked assets: `inspect-uasset <file>`, `render3d <out_dir> --asset <asset>`, `render-ui <uasset> --out <png>`, `validate-mod --mod-id <id>`. It is a generic engine for any cooked ARK or mod asset; don't add per-dino or per-mod scenes.
-- **Client UI:** `blood-ark-client/`, built from the real cooked UMG widgets. **Server logic:** `blood-ark-server/`, tried on cloned testmaps; live maps stay on stock C++.
+- **Client UI:** `blood-ark-client/`, built from the real cooked UMG widgets. **Server logic:** `blood-ark-server/`, proven by replaying recordings; live maps stay on stock C++.
 - **Loop:** `blood-t3 <pkg> -- test` (the studio is in the root `workspace.blood`, so run `blood-t3 -- test` from the repo root).
 
 ## Rust shim loop (maintenance only)

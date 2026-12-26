@@ -211,6 +211,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
     for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) != "PrimalWorldSettings" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        srv.keep_inventory_appends(pkg, props)
         let appends = array_of(prop_named(pkg, props, "InventoryComponentAppends"))
         for r in 0..appends.len() {
             let .Struct { props: row } = appends[r] else { continue }

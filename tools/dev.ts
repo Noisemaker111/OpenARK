@@ -167,8 +167,8 @@ export function outOfPipeline(o: { pipelineRun?: string; jonAsked?: string; dryR
   if (o.dryRun || o.pipelineRun || (o.jonAsked && o.jonAsked.trim().length >= 3) || !o.jonTargets.length) return null;
   return (
     `refusing to reload into ${o.jonTargets.join(" and ")} from a worker: changes reach Jon's game and the maps only after they land ` +
-    "(openark land -> openark reload, one batched, announced reload). During work verify offline: openark mod, tests, a testmap " +
-    "(openark server testmap up, openark sim run). If Jon asked for this build in his game, pass --jon-asked \"<his words>\"."
+    "(openark land -> openark reload, one batched, announced reload). During work verify offline: openark mod, tests, recorded replays. " +
+    "If Jon asked for this build in his game, pass --jon-asked \"<his words>\"."
   );
 }
 

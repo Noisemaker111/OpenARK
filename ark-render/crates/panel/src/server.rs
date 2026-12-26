@@ -981,7 +981,7 @@ mod job_tests {
 
     /// A made-up ARK folder. `cluster_maps` is emptied so no restore can see, stop or start a
     /// real `ark-map@*` unit on the machine running the test.
-    fn made_up_ark(tag: &str) -> (Config, PathBuf) {
+    fn made_up_ark(tag: &str) -> (Config, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("openark-{tag}-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut c = crate::config::tests::sample_config();
