@@ -235,7 +235,10 @@ pub fn handle_pause_and_craft_progress(
         let (lat, lon) = ue_xy_to_theisland_lat_lon(px, py)
         let reg = theisland_region_name(lat, lon)
         let temp_c = std.f32.round(18.0f32 + std.f32.sin((tod - 6.0f32) * (std.f32.PI / 12.0f32)) * 10.0f32 - (if lat < 30.0f32 { 16.0f32 } else { 0.0f32 })).to_i32()
-        ext_txt = "Day 1  ${hr}:${if mn < 10i32 { "0" } else { "" }}${mn}  |  $reg (${std.f32.round(lat).to_i32()}, ${std.f32.round(lon).to_i32()})  |  ${temp_c} C  |  $tribe"
+        let armor_lbl = if live_sess_opt is .Some(ls) {
+            armor_tier_display_name(equipped_armor_tier_from_inventory(ls.rpc_events.inventory_items.view_of()))
+        } else { "Unarmored" }
+        ext_txt = "Day 1  ${hr}:${if mn < 10i32 { "0" } else { "" }}${mn}  |  $reg (${std.f32.round(lat).to_i32()}, ${std.f32.round(lon).to_i32()})  |  ${temp_c} C  |  $tribe  |  Armor: $armor_lbl"
     }
     let diag_txt = ""
     if umg_hud.hud_state.diag_open {

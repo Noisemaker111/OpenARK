@@ -16,6 +16,12 @@ pub struct HudTargetInfo {
     pub is_knocked_out: bool
     pub dist_m: f32
     pub struct_guid: u32 = 0u32
+    pub torpor: f32 = 0.0f32
+    pub max_torpor: f32 = 0.0f32
+    pub tame_pct: f32 = 0.0f32
+    pub is_tamed: bool = false
+    pub has_saddle: bool = false
+    pub is_rideable_species: bool = false
 }
 
 /// Returns an inactive `HudTargetInfo` (emits zero HUD widgets).
@@ -51,14 +57,21 @@ pub fn find_aimed_live_dino(
         if dot < 0.75f32 { continue }
         best_d2 = d2
         let hp_pct = if st.max_health > 0.0f32 { st.health / st.max_health } else { 1.0f32 }
+        let tp = if st.req_tame_affinity > 0.0f32 {
+            let pct = (st.tame_affinity / st.req_tame_affinity) * 100.0f32
+            if pct < 0.0f32 { 0.0f32 } else if pct > 100.0f32 { 100.0f32 } else { pct }
+        } else { 0.0f32 }
+        let rideable = st.species_kind != DINO_SPECIES_DODO && st.species_kind != DINO_SPECIES_DILO && st.species_kind != DINO_SPECIES_HUMAN && st.species_kind != DINO_SPECIES_UNKNOWN
         best = HudTargetInfo {
             active: true,
             species_label: dino_species_display_name(st.species_kind),
             health: st.health,
             max_health: st.max_health,
             is_hurt: st.hurt_seq > 0u32 && st.health < st.max_health,
-            is_knocked_out: hp_pct <= 0.25f32 && st.hurt_seq > 0u32,
+            is_knocked_out: st.is_sleeping || (hp_pct <= 0.25f32 && st.hurt_seq > 0u32),
             dist_m: dist * 0.01f32,
+            torpor: st.torpor, max_torpor: st.max_torpor, tame_pct: tp,
+            is_tamed: st.is_tamed, has_saddle: st.has_saddle, is_rideable_species: rideable,
         }
     }
     best
@@ -141,7 +154,20 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     let hp_i = std.f32.round(t.health).to_i32()
     let max_i = std.f32.round(t.max_health).to_i32()
     let dist_i = std.f32.round(t.dist_m).to_i32()
-    let tag = if t.is_knocked_out { "  [KNOCKED OUT - FEED TO TAME]" } else if t.is_hurt { "  [HIT]" } else { "" }
+    let tag = if t.is_knocked_out {
+        let torp_i = std.f32.round(t.torpor).to_i32()
+        let max_t = std.f32.round(t.max_torpor).to_i32()
+        let tame_i = std.f32.round(t.tame_pct).to_i32()
+        "  [UNCONSCIOUS | Torpor ${torp_i}/${max_t} | Taming ${tame_i}% - FEED TO TAME]"
+    } else if t.is_tamed && t.is_rideable_species {
+        if t.has_saddle { "  [TAMED | E Ride]" } else { "  [TAMED | Needs Saddle]" }
+    } else if t.is_tamed {
+        "  [TAMED]"
+    } else if t.is_hurt {
+        "  [HIT]"
+    } else {
+        ""
+    }
     let label = "${t.species_label}  HP ${hp_i}/${max_i}  (${dist_i}m)$tag"
     let col = if t.is_knocked_out {
         UmgColor.rgba(0.75f32, 0.45f32, 1.0f32, 1.0f32)

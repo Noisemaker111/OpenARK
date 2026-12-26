@@ -236,6 +236,37 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
     }
 }
 
+/// Resolves the highest equipped armor tier (`0=None, 1=Cloth, 2=Hide, 3=Chitin, 4=Flak, 5=Riot/Tek`)
+/// from the survivor's replicated inventory items (`slot_index` or `is_equipped` armor classes).
+/// @derived AShooterCharacter::UpdateArmorMesh (ShooterGame.pdb)
+pub fn equipped_armor_tier_from_inventory(inv_items: [ReplicatedInventoryItem]) -> u8 {
+    let best = 0u8
+    for i in 0..inv_items.len() {
+        let it = inv_items[i]
+        if it.quantity == 0u32 { continue }
+        let cn = it.class_name
+        let t = if net_contains_nocase(cn, "tekarmor") || net_contains_nocase(cn, "riot") { 5u8 }
+            else if net_contains_nocase(cn, "metalhelmet") || net_contains_nocase(cn, "metalshirt") || net_contains_nocase(cn, "metalpants") || net_contains_nocase(cn, "metalgloves") || net_contains_nocase(cn, "metalboots") { 4u8 }
+            else if net_contains_nocase(cn, "chitin") { 3u8 }
+            else if net_contains_nocase(cn, "hidehelmet") || net_contains_nocase(cn, "hideshirt") || net_contains_nocase(cn, "hidepants") || net_contains_nocase(cn, "hidegloves") || net_contains_nocase(cn, "hideboots") { 2u8 }
+            else if net_contains_nocase(cn, "clothhat") || net_contains_nocase(cn, "clothshirt") || net_contains_nocase(cn, "clothpants") || net_contains_nocase(cn, "clothgloves") || net_contains_nocase(cn, "clothboots") { 1u8 }
+            else { 0u8 }
+        if t > best { best = t }
+    }
+    best
+}
+
+/// Returns a display label for equipped armor tier (`0..5`).
+/// @derived AShooterCharacter::UpdateArmorMesh (ShooterGame.pdb)
+pub fn armor_tier_display_name(tier: u8) -> str {
+    if tier == 5u8 { "Riot/Tek" }
+    else if tier == 4u8 { "Flak" }
+    else if tier == 3u8 { "Chitin" }
+    else if tier == 2u8 { "Hide" }
+    else if tier == 1u8 { "Cloth" }
+    else { "Unarmored" }
+}
+
 test "build_split_item_stack_rpc_bunch encodes ServerSplitItemStack RPC 12 and CombatFeedbackState triggers" {
     let w = build_split_item_stack_rpc_bunch(55u32, 100u32, 200u32, 0i32)
     assert w.num_bits > 64u64
@@ -272,4 +303,35 @@ test "build_split_item_stack_rpc_bunch encodes ServerSplitItemStack RPC 12 and C
     })
     assert fb.step(actors, 85.0f32, 0.016f32)
     assert fb.hitmarker_s > 0.0f32 && fb.damage_flash_s > 0.0f32
+}
+
+test "dino taming progress, saddle indicator, and cooked armor/saddle icons resolve cleanly" {
+    let actors = Map.new<u32, ReplicatedActorState>()
+    actors.insert(40u32, ReplicatedActorState {
+        actor_id: 40u32, species_kind: DINO_SPECIES_REX, px: 0.0f32, py: 500.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 420.0f32, max_health: 600.0f32,
+        is_dead: false, hurt_seq: 2u32, is_sleeping: true, torpor: 820.0f32, max_torpor: 1000.0f32,
+        tame_affinity: 450.0f32, req_tame_affinity: 1000.0f32, is_tamed: false, has_saddle: false,
+    })
+    let t1 = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 0.0f32)
+    assert t1.active && t1.is_knocked_out && std.f32.abs(t1.tame_pct - 45.0f32) < 0.1f32 && t1.is_rideable_species && !t1.has_saddle
+
+    actors.insert(40u32, ReplicatedActorState {
+        actor_id: 40u32, species_kind: DINO_SPECIES_REX, px: 0.0f32, py: 500.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 600.0f32, max_health: 600.0f32,
+        is_dead: false, hurt_seq: 0u32, is_sleeping: false, torpor: 0.0f32, max_torpor: 1000.0f32,
+        tame_affinity: 1000.0f32, req_tame_affinity: 1000.0f32, is_tamed: true, has_saddle: true,
+    })
+    let t2 = find_aimed_live_dino(actors, 0.0f32, 0.0f32, 0.0f32)
+    assert t2.active && t2.is_tamed && t2.has_saddle && t2.is_rideable_species
+
+    assert resolve_cooked_primal_item_icon("PrimalItemArmor_MetalShirt_C").is_some()
+    assert resolve_cooked_primal_item_icon("PrimalItemArmor_RexSaddle_C").is_some()
+    assert resolve_cooked_primal_item_icon("PrimalItem_WeaponCrossbow_C").is_some()
+    let inv: Vec<ReplicatedInventoryItem> = [
+        ReplicatedInventoryItem { item_id1: 1u32, item_id2: 0u32, archetype_guid: 0u32, quantity: 1u32, slot_index: -1i32, equipped: true, class_name: "PrimalItemArmor_HideShirt_C" },
+        ReplicatedInventoryItem { item_id1: 2u32, item_id2: 0u32, archetype_guid: 0u32, quantity: 1u32, slot_index: -1i32, equipped: true, class_name: "PrimalItemArmor_MetalHelmet_C" },
+    ]
+    assert equipped_armor_tier_from_inventory(inv.view_of()) == 4u8
+    assert armor_tier_display_name(4u8) == "Flak"
 }
