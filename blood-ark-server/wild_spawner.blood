@@ -92,6 +92,8 @@ pub struct WildSpawner {
     pub strip_start: Vec<u32>
     /// Every actor row as this tick's first zone visit found it, strip by strip.
     pub strip_rows: Vec<u32>
+    /// The strip each row was in when they were sorted.
+    pub strip_was: Vec<u8>
 }
 
 const STRIPS: u64 = 256u64
@@ -109,7 +111,7 @@ pub fn WildSpawner.off() -> WildSpawner {
     WildSpawner {
         enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
         containers: Vec.new<SpawnContainer>(), cursor: 0u64, started_tick: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
-        keepouts: Vec.new<(Vec3, f32)>(), strip_start: Vec.new<u32>(), strip_rows: Vec.new<u32>(),
+        keepouts: Vec.new<(Vec3, f32)>(), strip_start: Vec.new<u32>(), strip_rows: Vec.new<u32>(), strip_was: Vec.new<u8>(),
     }
 }
 
@@ -638,11 +640,24 @@ priv fn ArkServer.strip_population(srv: ArkServer, w: WildSpawner, zi: u64) -> V
 /// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone overlap query broadphase
 priv fn ArkServer.sort_into_strips(srv: ArkServer, mut w: WildSpawner) {
     let n = srv.actors.len()
+    // Nearly the whole map sleeps, so on most ticks no one has crossed into another strip.
+    if w.strip_was.len() == n {
+        let moved = false
+        for i in 0..n {
+            if strip_of(srv.actors.px[i]) != w.strip_was[i].to_u64() {
+                moved = true
+                break
+            }
+        }
+        if !moved { return }
+    }
+    w.strip_was.clear()
     w.strip_start.clear()
     for _ in 0..STRIPS + 1u64 { w.strip_start.push(0u32) }
     for i in 0..n {
         let s = strip_of(srv.actors.px[i]) + 1u64
         w.strip_start[s] = w.strip_start[s] + 1u32
+        w.strip_was.push((s - 1u64).to_u8())
     }
     for s in 0..STRIPS { w.strip_start[s + 1u64] = w.strip_start[s + 1u64] + w.strip_start[s] }
     w.strip_rows.clear()
