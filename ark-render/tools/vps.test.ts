@@ -30,6 +30,7 @@ import {
   verifySignedManifest,
 } from "./publish-client-dll.ts";
 import { DLL_RELEASE_CARGO_ARGS } from "./vps/build.ts";
+import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./vps/verify-offline.ts";
 import { buildStatusRemoteScript, buildStreamOriginUnit, buildWatchRunSshArgs, extractMarkedJson, formatStatus, parseStreamOriginArgs, portCollisions, STREAM_ORIGIN_PORT, STREAM_ORIGIN_UNIT, STREAM_STATUS_MARKER, statusVerdict, type StreamOriginStatus } from "./vps/stream-origin.ts";
 
 const HEAD = "4f69639aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -844,4 +845,37 @@ describe("stream-origin plan/status/smoke", () => {
     expect(() => extractMarkedJson("no marker", STREAM_STATUS_MARKER)).toThrow(/missing/);
   });
 
+});
+
+describe("offline server-lib gate verification", () => {
+  test("buildRemoteVerifyCommand targets ark gate verify without ever invoking ark stage", () => {
+    const both = buildRemoteVerifyCommand("/srv/ark/live/gate-abc/ark", {
+      kinds: ["arkfix", "livemods"],
+      arkfix: "/srv/ark/live/x/libarkfix.so",
+      livemods: "/srv/ark/live/x/liblivemods.so",
+      by: "dev:1234",
+    });
+    expect(both).toContain("gate");
+    expect(both).toContain("verify");
+    expect(both).toContain("all");
+    expect(both).toContain("--arkfix");
+    expect(both).toContain("--livemods");
+    expect(both).not.toContain("stage");
+
+    const one = buildRemoteVerifyCommand("/srv/ark/bin/ark", {
+      kinds: ["livemods"],
+      livemods: "/srv/ark/live/x/liblivemods.so",
+    });
+    expect(one).toContain("livemods");
+    expect(one).not.toContain("all");
+
+    expect(() => buildRemoteVerifyCommand("/srv/ark/bin/ark", { kinds: [] })).toThrow(/arkfix or livemods/);
+  });
+
+  test("runOfflineRepoChecks passes on this repo (mod-infra + offset-lint + wire-pdb-lint --source-only)", () => {
+    const repoRoot = join(import.meta.dir, "..", "..");
+    const rep = runOfflineRepoChecks(repoRoot);
+    expect(rep.checks.map((c) => c.name)).toEqual(["mod-infra", "offset-lint", "wire-pdb-lint"]);
+    expect(rep.ok).toBe(true);
+  });
 });

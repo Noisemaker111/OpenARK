@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
-import { checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "../../../tools/mod-infra.ts";
+import { lockedOutBy, MANIFEST_FILE, parseManifest } from "../../../tools/mod-infra.ts";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
@@ -17,6 +17,7 @@ import {
 } from "../publish-client-dll.ts";
 import { dllMembers, remoteArtifactPath, runBuild } from "./build.ts";
 import { usersSeeCheck } from "./deploy.ts";
+import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./verify-offline.ts";
 
 /**
  * Default client build args for `ship`: builds `-p ark-render` ONLY (`ark_payload.dll`),
@@ -397,10 +398,11 @@ export async function cmdShip(args: string[]) {
     console.log("[ship] (dry run) would refuse: user-visible change check failed");
   }
   const modRoot = fileURLToPath(new URL("../../../", import.meta.url));
-  const modProblems = checkModInfra(modRoot).filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
-  if (modProblems.length) {
-    if (!dryRun) fail(`REFUSED: ${modProblems.join("\n")}`);
-    console.log(`[ship] (dry run) would refuse: ${modProblems.join("; ")}`);
+  const offlineChecks = runOfflineRepoChecks(modRoot);
+  if (!offlineChecks.ok) {
+    const problems = offlineChecks.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+    if (!dryRun) fail(`REFUSED: ${problems.join("\n")}`);
+    console.log(`[ship] (dry run) would refuse: ${problems.join("; ")}`);
   }
   const dist = checkPanelDistFreshness(REPO);
   if (!dist.ok) {
@@ -715,15 +717,13 @@ async function runAtomicReleaseShip(ctx: {
   }
 
   // 4. Start durable systemd-run release on VPS (survives PC SSH disconnect from this point on!).
-  // The release's own `ark`, not the installed one: an older one still stages on a booted test server.
+  // The release's own `ark`, not the installed one: runs offline ELF/prologue/dlopen verify before promote.
   const startArgs = [
     `/srv/ark/releases/${shortSha}/ark`,
     "release",
     "start",
     "--sha",
     shortSha,
-    "--map",
-    "--client-mode",
     "--skip-build",
   ];
   if (primarySig) startArgs.push("--sig", primarySig);
@@ -823,11 +823,19 @@ async function runLegacyShip(ctx: {
     if (dryRun && plan.deploy) console.log("[ship] (dry run) the plan above is for the libraries staged now; the deploy would stage HEAD's");
   }
   if (needs.blocked.length) fail(`REFUSED: blocked build(s) ${needs.blocked.join(", ")}; fix and ship a new build`);
-  // Staging boots the stock server, which a release never does: an unstaged library is not promoted.
+  // Offline verification (replaces booting a test ShooterGameServer): verifies ELF exports,
+  // ShooterGameServer prologues/GOT/globals, and isolated dlopen(RTLD_NOW)+dlsym, then writes the pass.
   if (needs.stage.length) {
-    const why = `${needs.stage.join(" + ")} has no staging pass`;
-    if (!dryRun) fail(`REFUSED: ${why}; nothing was promoted`);
-    console.log(`[ship] (dry run) would refuse: ${why}`);
+    const verifyCmd = buildRemoteVerifyCommand(ARK_BIN, {
+      kinds: needs.stage,
+      by: (note ?? `ship:${headSha.slice(0, 9)}`).replace(/\s+/g, ":"),
+    });
+    if (dryRun) {
+      console.log(`[ship] (dry run) would run offline verify: ${verifyCmd}`);
+    } else {
+      const c = await timed("verify", async () => (await sshRun(verifyCmd)).status ?? 1);
+      if (c) fail(`offline verify failed for ${needs.stage.join(" + ")} (exit ${c}); nothing was promoted`);
+    }
   }
 
   const promoteNeeded = !promotePlan || promotePlan.changes.some((c) => c.maps.length > 0) || plan.deploy;
