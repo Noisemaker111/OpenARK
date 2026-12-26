@@ -285,7 +285,7 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                     draw_outline_btn(mut v, "st_copy", cp_lbl, .Studio(.CopySliceCmd))
                     draw_small_btn(mut v, "st_sync_host", "Sync from Host", false, false, .Studio(.SyncFromHost))
                     v.space()
-                    if s.studio_tool.found && installed_mods.len() > 0u64 {
+                    if installed_mods.len() > 0u64 {
                         draw_small_btn(mut v, "st_audit", "Audit Mod Pack (${installed_mods.len()})", false, false, .AuditModPack)
                     }
                 }

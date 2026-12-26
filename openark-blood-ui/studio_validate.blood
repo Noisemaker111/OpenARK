@@ -177,20 +177,156 @@ pub fn validate_workshop_mod_builtin(
     }
 }
 
+priv fn walk_mod_audit_files(
+    abs_dir: str,
+    rel_prefix: str,
+    depth: u64,
+    max_depth: u64,
+    max_files: u64,
+    mut scanned: u64,
+    mut valid_pkgs: u64,
+    mut corrupt_pkgs: u64,
+    mut rel_paths: Vec<str>,
+) needs { std.sys.Fs } {
+    if depth > max_depth || scanned >= max_files { return }
+    let entries = try { std.sys.Fs.list(abs_dir)? } catch { std.sys.IoError { .. } => return }
+    for ent in entries {
+        if scanned >= max_files { break }
+        let name = ent.name
+        if name.is_empty() || name.starts_with(".") { continue }
+        let full = std.path.join(abs_dir, name)
+        let rel = if rel_prefix.is_empty() { name.clone() } else { "${rel_prefix}/${name}" }
+        if ent.kind is .Dir {
+            walk_mod_audit_files(full, rel, depth + 1u64, max_depth, max_files, mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut rel_paths)
+            continue
+        }
+        let low = ascii_lower(name)
+        if low.ends_with(".uasset") || low.ends_with(".umap") {
+            scanned += 1u64
+            if has_valid_ue4_package_header(full) {
+                valid_pkgs += 1u64
+            } else {
+                corrupt_pkgs += 1u64
+            }
+            rel_paths.push(rel)
+        }
+    }
+}
+
+/// Built-in pure-Blood multi-mod pack auditor (zero external `openark-blood-studio.exe` needed).
+/// Inspects every mod in load order, verifies real UE4 `.uasset`/`.umap` headers, and detects
+/// cross-mod load-order asset collisions where two mods cook the exact same relative package path.
+pub fn audit_mod_pack_builtin(
+    mod_ids: Vec<u64>,
+    ark_dir: Option<str>,
+    steam_root: Option<str>,
+    max_files_per_mod: u64,
+) -> ModPackAuditSummary needs { std.sys.Fs, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let cap = if max_files_per_mod == 0u64 { 1500u64 } else { max_files_per_mod }
+    let ids_copy: Vec<u64> = []
+    for mid in mod_ids { ids_copy.push(mid) }
+
+    let seen_owner: Map<str, u64> = Map.new()
+    let seen_order: Map<str, u64> = Map.new()
+    let mods_out: Vec<AuditPackModItem> = []
+    let conflicts: Vec<AuditPackConflict> = []
+    let total_uassets: u64 = 0u64
+    let total_valid: u64 = 0u64
+    let total_corrupt: u64 = 0u64
+    let hard_collisions: u64 = 0u64
+
+    for idx in 0..mod_ids.len() {
+        let mid = mod_ids[idx]
+        let order = idx + 1u64
+        let mt0 = std.sys.Clock.now()
+        let scanned: u64 = 0u64
+        let valid_pkgs: u64 = 0u64
+        let corrupt_pkgs: u64 = 0u64
+        let rel_paths: Vec<str> = []
+
+        if find_installed_mod_dir(ark_dir.clone(), steam_root.clone(), mid) is .Some(mdir) {
+            walk_mod_audit_files(mdir, "", 0u64, 8u64, cap, mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut rel_paths)
+        }
+
+        for rp in rel_paths {
+            let key = ascii_lower(rp)
+            let prev_mid = seen_owner.get(key) ?? 0u64
+            if prev_mid != 0u64 && prev_mid != mid {
+                hard_collisions += 1u64
+                if conflicts.len() < 32u64 {
+                    let prev_ord = seen_order.get(key) ?? 0u64
+                    conflicts.push(AuditPackConflict {
+                        severity: "error"
+                        kind: "asset_collision"
+                        target_key: rp.clone()
+                        winner_load_order: order
+                        winner_mod_id: "${mid}"
+                        winner_mod_name: "Mod ${mid}"
+                        summary: "Mod ${mid} (#${order}) overwrites ${rp} from Mod ${prev_mid} (#${prev_ord})"
+                    })
+                }
+            }
+            let _ = seen_owner.insert(key.clone(), mid)
+            let _ = seen_order.insert(key, order)
+        }
+
+        let melapsed = (std.sys.Clock.now() - mt0) / 1_000_000u64
+        total_uassets += scanned
+        total_valid += valid_pkgs
+        total_corrupt += corrupt_pkgs
+        mods_out.push(AuditPackModItem {
+            load_order: order
+            mod_id: "${mid}"
+            display_name: "Mod ${mid}"
+            files_scanned: scanned
+            valid_packages: valid_pkgs
+            corrupt_packages: corrupt_pkgs
+            elapsed_ms: melapsed
+        })
+    }
+
+    let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
+    let clean = total_corrupt == 0u64 && hard_collisions == 0u64
+    ModPackAuditSummary {
+        ok: true
+        status: if clean { "CLEAN" } else { "CONFLICTS" }
+        passed: clean
+        error: ""
+        studio_bin_source: "builtin"
+        mod_ids: ids_copy
+        mod_count: mod_ids.len()
+        total_uassets
+        valid_packages: total_valid
+        corrupt_packages: total_corrupt
+        hard_collisions
+        elapsed_ms
+        exit_code: if clean { 0i32 } else { 1i32 }
+        mods: mods_out
+        conflicts
+    }
+}
+
 test "pure-Blood Workshop mod validator verifies UE4 package headers and catches corrupt uassets" {
     provide { std.sys.Host } {
         let dir = try { std.r#test.TempDir.with_prefix("openark-mod-val-")? } catch { std.sys.IoError { .. } => { assert false; return } }
         defer { let _ = try { dir.close()?; true } catch { std.sys.IoError { .. } => false } }
         let root = dir.path()
-        let mdir = "${root}\\ShooterGame\\Content\\Mods\\731604991"
-        let _ = try { std.sys.Fs.make_dir_all("${mdir}\\Structures")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let mods_dir = std.path.join(std.path.join(std.path.join(root, "ShooterGame"), "Content"), "Mods")
+        let mdir = std.path.join(mods_dir, "731604991")
+        let mdir2 = std.path.join(mods_dir, "761535755")
+        let sdir = std.path.join(mdir, "Structures")
+        let sdir2 = std.path.join(mdir2, "Structures")
+        let _ = try { std.sys.Fs.make_dir_all(sdir)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.make_dir_all(sdir2)? } catch { std.sys.IoError { .. } => { assert false; return } }
 
         // Real UE4 FPackageFileSummary header: Tag = 0x9E2A83C1 LE, LegacyFileVersion = -6 (0xFFFFFFFA LE)
         let valid_hdr: Vec<u8> = [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8, 0xFAu8, 0xFFu8, 0xFFu8, 0xFFu8, 0x00u8, 0x00u8]
 
-        let _ = try { std.sys.Fs.write("${mdir}\\mod.info", [0x53u8, 0x2Bu8])? } catch { std.sys.IoError { .. } => { assert false; return } }
-        let _ = try { std.sys.Fs.write("${mdir}\\Structures\\SPlus_Forge.uasset", valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
-        let _ = try { std.sys.Fs.write("${mdir}\\Structures\\SPlus_Test.umap", valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(mdir, "mod.info"), [0x53u8, 0x2Bu8])? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir, "SPlus_Forge.uasset"), valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir, "SPlus_Test.umap"), valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir2, "SPlus_Forge.uasset"), valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
 
         let ok_rep = validate_workshop_mod_builtin(.Some(root.clone()), .None, 731604991u64, 100u64)
         assert ok_rep.ok
@@ -200,8 +336,16 @@ test "pure-Blood Workshop mod validator verifies UE4 package headers and catches
         assert ok_rep.map_files == 1u64
         assert ok_rep.summary.contains("2 valid UE4 packages")
 
+        // Multi-mod pack audit detects the cross-mod collision on Structures/SPlus_Forge.uasset
+        let pack_rep = audit_mod_pack_builtin([731604991u64, 761535755u64], .Some(root.clone()), .None, 100u64)
+        assert pack_rep.ok && pack_rep.status == "CONFLICTS" && !pack_rep.passed
+        assert pack_rep.studio_bin_source == "builtin"
+        assert pack_rep.total_uassets == 3u64 && pack_rep.valid_packages == 3u64
+        assert pack_rep.hard_collisions == 1u64 && pack_rep.conflicts.len() == 1u64
+        assert pack_rep.conflicts[0].winner_mod_id == "761535755" && pack_rep.conflicts[0].target_key == "Structures/SPlus_Forge.uasset"
+
         // Add a truncated/corrupt .uasset -> validator must catch it and report its relative path
-        let _ = try { std.sys.Fs.write("${mdir}\\Structures\\Broken_Mesh.uasset", [0x4Eu8, 0x4Fu8, 0x54u8, 0x5Fu8, 0x55u8, 0x45u8, 0x34u8, 0x00u8])? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir, "Broken_Mesh.uasset"), [0x4Eu8, 0x4Fu8, 0x54u8, 0x5Fu8, 0x55u8, 0x45u8, 0x34u8, 0x00u8])? } catch { std.sys.IoError { .. } => { assert false; return } }
         let bad_rep = validate_workshop_mod_builtin(.Some(root.clone()), .None, 731604991u64, 100u64)
         assert !bad_rep.ok
         assert bad_rep.valid_packages == 2u64

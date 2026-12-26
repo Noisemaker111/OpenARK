@@ -428,7 +428,7 @@ pub fn run_verify_live_host_cli(args: Vec<str>) -> u8
 /// Runs `openark-blood-studio.exe audit-pack --mods <csv> --json` live via direct `CreateProcessW`
 /// (zero shell, strictly validated numeric mod IDs) and prints structured JSON proof (`--verify-audit-pack`).
 pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
 {
     let raw_mods = find_flag_value(args, "--mods") ?? "731604991,761535755,1404697612"
     let mod_ids = match parse_workshop_mod_ids_csv(raw_mods) {
@@ -456,7 +456,11 @@ pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
     let studio_tool = detect_blood_studio()
 
     let rep = match build_audit_pack_plan(mod_ids, studio_tool, det.ark_dir) {
-        .Ok(plan) => execute_audit_pack_plan(plan, 60000u32)
+        .Ok(plan) => if plan.studio_bin_found {
+            execute_audit_pack_plan(plan, 60000u32)
+        } else {
+            audit_mod_pack_builtin(plan.mod_ids, det.ark_dir, det.steam_root, 1500u64)
+        }
         .Err(e) => ModPackAuditSummary {
             ok: false
             status: "ERROR"

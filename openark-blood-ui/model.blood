@@ -2365,23 +2365,12 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 let ids = s.mod_ids_for_audit_pack()
                 match build_audit_pack_plan(ids, s.studio_tool, s.steam.ark_dir) {
                     .Ok(plan) => {
-                        if plan.studio_bin_found {
-                            let n = plan.mod_ids.len()
-                            s.mod_audit_running = true
-                            s.banner_text = "Auditing ${n} installed Workshop mod(s) with OpenARK Blood Studio..."
-                            s.banner_is_error = false
-                            s.status_kind = 10u64
-                            s.pending_mod_audit = .Some(move plan)
-                        } else {
-                            let preview = plan.command_preview.clone()
-                            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
-                                text: preview.clone()
-                                confirm_banner: "openark-blood-studio.exe not found locally — copied validated audit-pack command: ${preview}"
-                            })
-                            s.banner_text = "openark-blood-studio.exe not found locally — copied validated audit-pack command: ${preview}"
-                            s.banner_is_error = false
-                            s.status_kind = 10u64
-                        }
+                        let n = plan.mod_ids.len()
+                        s.mod_audit_running = true
+                        s.banner_text = "Auditing ${n} installed Workshop mod(s)..."
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                        s.pending_mod_audit = .Some(move plan)
                     }
                     .Err(e) => {
                         s.banner_text = e

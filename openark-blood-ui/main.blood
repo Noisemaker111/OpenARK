@@ -710,7 +710,7 @@ priv enum WorkerCmd {
     LaunchWorldSlice { plan: WorldSliceLaunchPlan, local_app_data: Option<str>, dry_run: bool }
     ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str>, mod_ids: Vec<u64> }
     ValidateWorkshopMod { ark_dir: Option<str>, steam_root: Option<str>, mod_id: u64 }
-    RunModPackAudit { plan: AuditPackPlan }
+    RunModPackAudit { plan: AuditPackPlan, ark_dir: Option<str>, steam_root: Option<str> }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str> }
     UninstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>, custom_ark_dir: Option<str> }
@@ -1126,9 +1126,13 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         let _ = ev_sink.try_send(.ModValidated(move rep))
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 12u64)
                     }
-                    .RunModPackAudit { plan } => {
+                    .RunModPackAudit { plan, ark_dir, steam_root } => {
                         let tk = reserve_ticket(inbox, ep)
-                        let rep = execute_audit_pack_plan(plan, 60000u32)
+                        let rep = if plan.studio_bin_found {
+                            execute_audit_pack_plan(plan, 60000u32)
+                        } else {
+                            audit_mod_pack_builtin(plan.mod_ids, ark_dir, steam_root, 1500u64)
+                        }
                         let _ = ev_sink.try_send(.ModPackAuditReady(move rep))
                         finish_ticket(inbox, tk, INBOX_TAG_AUDIT, 1u64)
                     }
@@ -1332,7 +1336,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 for m in state.steam.installed_mods { push_unique_id(mut mids, m.id) }
                 let _ = cmd_sink.try_send(.ScanStudioAssets { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_ids: move mids })
             }
-            if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan }) }
+            if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan, ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone() }) }
 
             dispatch_tiny(mut state, tiny_sink, tiny_cancel, local_app_data, std.sys.Clock.now())
             if state.browse_folder_requested {
