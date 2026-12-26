@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [blood, blood-server] # each job of checks.yml that runs Blood has a state of its own
+        job: [blood, blood-native, blood-server] # each job of checks.yml that runs Blood has a state of its own
     steps:
       - uses: actions/checkout@v5
         with:
