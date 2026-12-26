@@ -29,7 +29,7 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    per-level stats, engram overrides, structure pickup.
    The clock runs at the level's own day matinee speed (`day_clock.blood`; The Island only, on other maps
    the time of day stands still), and the day and time load from and go into the world save.
-   Missing: other maps, spawner level multipliers, the hives Bee Queens build, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
+   Missing: other maps, spawner level multipliers, honey and defending bees from the hives wild Bee Queens hide in (`bee_hives.blood`), hives hung in redwoods, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
    decomposed dinos' rows. All 113 classes in the Island's spawn tables load, the untameable ants,
    leeches and ammonites included; no stock client has seen those.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,

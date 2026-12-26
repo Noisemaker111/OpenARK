@@ -14,6 +14,8 @@ pub struct LoadedStructure {
     pub package: str
     /// Cooked variable name of its inventory component; empty without one.
     pub inventory_component: str
+    /// `PreventSavingOnServer`: a restart does not bring it back.
+    pub unsaved: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (MyInventoryComponent)
@@ -67,6 +69,13 @@ pub fn StructureWorld.loaded_kind(sw: StructureWorld, class_name: str) -> u16 {
     STRUCT_NONE
 }
 
+/// Whether a placed kind is left out of the world save.
+/// @derived ShooterGame/Content PrimalEarth/Structures/BeeHive/BeeHive.uasset PreventSavingOnServer
+pub fn StructureWorld.unsaved(sw: StructureWorld, kind: u16) -> bool {
+    for i in 0..sw.loaded.len() { if sw.loaded[i].kind == kind { return sw.loaded[i].unsaved } }
+    false
+}
+
 /// The cooked class name of any placed kind.
 /// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld: a saved object names its class
 pub fn StructureWorld.class_name_of(sw: StructureWorld, kind: u16) -> str {
@@ -113,7 +122,7 @@ fn ArkServer.structure_of_item(mut srv: ArkServer, item: u16) -> u16 needs { std
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure class defaults by class name
-priv fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) needs { std.sys.Fs } {
+fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) needs { std.sys.Fs } {
     if srv.structures.loaded_kind(class_name) != STRUCT_NONE { return }
     let .Some(package) = srv.dino_registry.package_of(class_name.clone()) else { return }
     let roots = srv.dino_registry.roots.clone()
@@ -131,7 +140,8 @@ priv fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) need
     }
     srv.struct_guids.add(mut srv.guid_cache, kind, package, class_name)
     let inventory_component = if container { cooked_inventory_component(roots, package) } else { "" }
-    srv.structures.loaded.push(LoadedStructure { kind, class_name: class_name.clone(), package: move package, inventory_component: move inventory_component })
+    let unsaved = read_cooked_class_bool(roots, package, "PreventSavingOnServer") ?? false
+    srv.structures.loaded.push(LoadedStructure { unsaved, kind, class_name: class_name.clone(), package: move package, inventory_component: move inventory_component })
 }
 
 /// Tells apart the objects a save lists twice under one name: stock spawns the first and finds the

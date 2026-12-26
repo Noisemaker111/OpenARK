@@ -24,6 +24,8 @@ pub struct Gang {
     /// Its eyes are lit, and when its Blueprint next looks at the time of day.
     pub lit: bool
     pub look_in: f32
+    /// Inside its hive (`bee_hives.blood`): unseen, still and unhurt.
+    pub hidden: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter bUseGang (native false)
@@ -34,7 +36,7 @@ pub fn GangRule.none() -> GangRule {
 /// Counted at once, wherever it stands.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastGangCheckTime -1000
 pub fn Gang.fresh() -> Gang {
-    Gang { count: 0i32, counted_in: 0.0f32, counted_at: Vec3.zero(), lit: false, look_in: 0.0f32 }
+    Gang { count: 0i32, counted_in: 0.0f32, counted_at: Vec3.zero(), lit: false, look_in: 0.0f32, hidden: false }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter GangOverlapRange 420, MaxGangCount 8, GangDamage 0.3, GangDamageResistance -0.085; APrimalCharacter::APrimalCharacter BPTimerServerMin 2.5, BPTimerServerMax 5
@@ -54,9 +56,9 @@ pub fn load_gang_rule(roots: ArkMapRoots, dino: str, body: Vec<ChainLink>) -> Ga
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740) ExtraMeleeDamageMultiplier
 pub fn gang_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.gang[i].count.to_f32() * gp.ai[i].gang.dealt_each }
 
-/// What damage to a creature is multiplied by for its company.
+/// What damage to a creature is multiplied by for its company, or for hiding.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage ExtraReceiveDamageMultiplier
-pub fn gang_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.gang[i].count.to_f32() * gp.ai[i].gang.taken_each }
+pub fn gang_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { if gp.gang[i].hidden { 0.0f32 } else { 1.0f32 + gp.gang[i].count.to_f32() * gp.ai[i].gang.taken_each } }
 
 /// How many of its kind and team are awake in the box around creature `i`, up to its limit.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGang (0x006d0800) OverlapMultiInternalOctree, TargetingTeam, Class, IsConscious

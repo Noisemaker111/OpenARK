@@ -425,6 +425,7 @@ pub fn capture_world_snapshot(
     }
     let structs = Vec.with_capacity<PlacedStructure>(srv.structures.structures.len())
     for i in 0..srv.structures.structures.len() {
+        if srv.structures.unsaved(srv.structures.structures[i].kind) { continue }
         structs.push(clone_placed_structure(srv.structures.structures[i]))
     }
     let bags = Vec.with_capacity<DeathBag>(srv.structures.death_bags.len())

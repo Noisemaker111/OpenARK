@@ -99,10 +99,19 @@ test "the island's cooked zone managers load with their tables, volumes and desi
         for a in first..srv.actors.len() {
             let on_point = false
             for p in 0..srv.wild.zones[z].points.len() {
-                if srv.wild.zones[z].points[p].sub(Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])).len() < 1.0f32 { on_point = true }
+                if srv.wild.zones[z].points[p].sub(Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])).len() < 21.0f32 { on_point = true }
             }
-            assert on_point
+            assert on_point && srv.gameplay.gang[a].hidden && gang_takes(srv.gameplay, a) == 0.0f32
         }
+        // Each sits in a hive standing half her height over the point, and comes out when it is destroyed.
+        let hives = srv.structures.structures.len()
+        assert hives >= 1u64 && srv.structures.unsaved(srv.structures.structures[0].kind)
+        let up = srv.structures.structures[0].z - srv.structures.structures[0].lift - srv.actors.pz[srv.housed[0].queen]
+        assert std.f32.abs(up - 20.0f32 - srv.mount_half_height(srv.housed[0].queen)) < 0.1f32
+        for h in 0..hives { srv.structures.structures[h].destroyed = true }
+        srv.tick_count = 30u64
+        srv.step_hives()
+        assert srv.housed.is_empty() && !srv.gameplay.gang[first].hidden
     }
     assert pointed == 15u64
     // Three compies and a bit fill one place; a queen fills a whole one.

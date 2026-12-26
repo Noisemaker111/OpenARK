@@ -524,6 +524,7 @@ pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, wat
     srv.metadata.push(ActorMetadata.wild(st.class_name))
     let points = srv.roll_wild_points(species, level)
     srv.apply_stat_points(new_idx, points)
+    srv.house_queen(new_idx)
     new_idx
 }
 
@@ -736,7 +737,7 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
     for i in 0..srv.actors.len() {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
         let asleep = srv.gameplay.is_tamed[i] == 0u8
-        if asleep {
+        if asleep && !srv.gameplay.gang[i].hidden {
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
                 if past_any_bounds(players[p], here, srv.widest_stasis, WAKE_HALF_SIZE_CM) { continue }

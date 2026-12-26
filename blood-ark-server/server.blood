@@ -132,6 +132,7 @@ pub struct ArkServer {
     pub bosses: BossWorld
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
+    pub housed: Vec<HousedQueen>
     pub consumption: Consumption
     pub food_buffs: FoodBuffs
     pub admin: AdminState
@@ -413,6 +414,7 @@ pub fn ArkServer.new(
         held: HeldItems.new(),
         bosses: BossWorld.empty(),
         widest_stasis: 0.0f32,
+        housed: Vec.new<HousedQueen>(),
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
@@ -964,6 +966,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_consumption(dt)
     srv.step_laying()
     srv.step_gangs(dt)
+    srv.step_hives()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
         for i in 0..n {
