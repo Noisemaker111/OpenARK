@@ -1,0 +1,306 @@
+/// The mods' own scripts, kept for as long as the server is up: a player's game asks something of a buff
+/// a mod gave it, the buff's script answers here, and what it says goes back to that player.
+namespace blood_ark_server
+
+/// One mod singleton's script world, with everything it spawned.
+pub struct ModWorld {
+    rt: ServerBpRuntime
+    /// Package of every class its scripts can name, by lowercased class name; empty when two share it.
+    packages: Map<str, str>
+    calls: Map<str, ScriptCalls>
+    /// The script object behind each buff a client has open.
+    buffs: Vec<(NetworkGuid, blood_ark_bpvm.ObjectId)>
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame (each mod's singletons share the world)
+fn ModWorld.of(move rt: ServerBpRuntime, move packages: Map<str, str>) -> ModWorld {
+    ModWorld { rt: move rt, packages: move packages, calls: Map.new<str, ScriptCalls>(), buffs: Vec.new<(NetworkGuid, blood_ark_bpvm.ObjectId)>() }
+}
+
+/// @derived ShooterGameServer.pdb UObject::GetPathName (a script world knows classes by name alone)
+fn note_class_package(mut packages: Map<str, str>, package: str) {
+    let key = ascii_lower_str(class_name_of(package))
+    let known = packages.lookup(key) ?? package
+    packages.insert(key, if known == package { package.clone() } else { "" })
+}
+
+/// The item classes the active mods swap, in stock's order, and the parent of every class among them.
+pub struct ItemSwaps {
+    pairs: Vec<(str, str)>
+    parents: Map<str, str>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::MergeModData (0x00734690) Remap_Items appended mod by mod
+fn ArkServer.item_swaps(srv: ArkServer, roots: ArkMapRoots) -> ItemSwaps needs { std.sys.Fs } {
+    let out = ItemSwaps { pairs: Vec.new<(str, str)>(), parents: Map.new<str, str>() }
+    for m in 0..srv.workshop_mods.mods.len() {
+        let game_data = srv.workshop_mods.mods[m].primal_game_data_virtual.clone()
+        if game_data.is_empty() { continue }
+        let items = remapped_items(roots, package_of_class_path(game_data))
+        for i in 0..items.len() {
+            let cur = items[i].1.clone()
+            while !cur.is_empty() && !out.parents.contains(class_name_of(cur)) {
+                let .Some(raw) = read_cooked_package(roots, cur) else { break }
+                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let parent = parent_blueprint_package(pkg)
+                out.parents.insert(class_name_of(cur), if parent.is_empty() { native_class_of(roots, cur) } else { class_name_of(parent) })
+                cur = parent
+            }
+            out.pairs.push((items[i].0.clone(), items[i].1.clone()))
+        }
+    }
+    out
+}
+
+/// Gives a script world those swaps, as the game data its scripts ask for lists them. A script only asks
+/// what kind of item each is, so the item's own script is not loaded.
+/// @derived ShooterGameServer.pdb UPrimalGameData::BPGetGameData (0x0073b480), UPrimalGameData::Remap_Items
+fn ServerBpRuntime.take_item_swaps(mut rt: ServerBpRuntime, swaps: ItemSwaps, mut packages: Map<str, str>) {
+    let classes = swaps.parents.keys()
+    for i in 0..classes.len() {
+        if rt.host.memory.classes.contains(ascii_lower_str(classes[i])) { continue }
+        rt.host.memory.register_class(blood_ark_bpvm.ClassDef.new(classes[i], swaps.parents.lookup(classes[i])))
+    }
+    let list = Vec.with_capacity<blood_ark_bpvm.Value>(swaps.pairs.len())
+    for i in 0..swaps.pairs.len() {
+        let (from, to) = swaps.pairs[i]
+        note_class_package(mut packages, from)
+        note_class_package(mut packages, to)
+        let pair = Vec.with_capacity<blood_ark_bpvm.StructFieldEntry>(2u64)
+        pair.push(blood_ark_bpvm.StructFieldEntry { name: "FromClass", val: .Class(.Some(class_name_of(from))) })
+        pair.push(blood_ark_bpvm.StructFieldEntry { name: "ToClass", val: .Class(.Some(class_name_of(to))) })
+        list.push(.Struct { type_name: "ClassRemapping", fields: move pair })
+    }
+    let _ = rt.host.memory.try_set_property(rt.host.singleton_game_data, "Remap_Items", .Array(move list))
+}
+
+/// Loads every class a buff's script names, and what the function libraries among them name in turn.
+/// @derived UE4.5 FLinkerLoad::LoadAllObjects (a package's imports load with it)
+fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, mut packages: Map<str, str>, depth: u32) needs { std.sys.Fs } fails { BpRuntimeError } {
+    let .Some(raw) = read_cooked_package(roots, package) else { return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let named = named_classes(raw, pkg)
+    for i in 0..named.len() {
+        note_class_package(mut packages, named[i])
+        if rt.loaded_uassets.contains(resolve_game_uasset_path(roots, named[i]) ?? "") { continue }
+        rt.load_class_chain(roots, named[i])?
+        if depth < 8u32 && native_class_of(roots, named[i]) == "BlueprintFunctionLibrary" { rt.load_scripts_of(roots, named[i], mut packages, depth + 1u32)? }
+    }
+}
+
+/// A value a script sends, as the wire takes it.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
+priv fn ArkServer.to_wire(mut srv: ArkServer, w: u64, wire: ScriptWire, val: blood_ark_bpvm.Value) -> RepPropValue fails { NetError } {
+    if val is .None { return wire.nothing() }
+    match wire {
+        .One { ty } => match ty {
+            .Bool => .Bool { v: val.as_bool() }
+            .Byte => .Byte { v: val.as_u8() }
+            .Int32 => .Int32 { v: val.as_i32() }
+            .Float => .Float { v: val.as_f32() }
+            .Double => .Double { v: val.as_f64() }
+            .Str => .Str { v: val.as_str_value() }
+            .Vector => {
+                let v = val.as_vector()
+                .Vector { v: Vec3.new(v.x, v.y, v.z) }
+            }
+            .RotatorShort => {
+                let v = val.as_rotator()
+                .Rotator { v: Rotator { pitch: v.pitch, yaw: v.yaw, roll: v.roll } }
+            }
+            _ => fail nerr("a kind of value this server cannot write")
+        }
+        .Class => {
+            let .Class(named) = val else { fail nerr("expected a class") }
+            let .Some(name) = named else { return wire.nothing() }
+            let package = srv.mod_worlds[w].packages.lookup(ascii_lower_str(name)) ?? ""
+            if package.is_empty() { fail nerr("which package $name is in is not known") }
+            .Object { v: srv.guid_cache.register_static_path("$package.$name", Guid.zero()) }
+        }
+        .Object => {
+            let .Some(id) = val.as_object() else { return wire.nothing() }
+            for i in 0..srv.mod_worlds[w].buffs.len() {
+                if srv.mod_worlds[w].buffs[i].1 == id { return .Object { v: srv.mod_worlds[w].buffs[i].0 } }
+            }
+            fail nerr("an object clients do not know")
+        }
+        .Struct { fields } => {
+            let out = Vec.with_capacity<RepPropValue>(fields.len())
+            for i in 0..fields.len() { out.push(srv.to_wire(w, fields[i].wire, val.get_struct_field(fields[i].name))?) }
+            .Struct { fields: move out }
+        }
+        .List { of } => {
+            let .Array(items) = val else { fail nerr("expected a list") }
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() { out.push(srv.to_wire(w, of[0], items[i])?) }
+            .Array { items: move out }
+        }
+    }
+}
+
+/// A value a client sent, as a script takes it.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
+priv fn ArkServer.to_script(srv: ArkServer, w: u64, wire: ScriptWire, val: RepPropValue) -> blood_ark_bpvm.Value fails { NetError } {
+    match wire {
+        .One { .. } => match val {
+            .Bool { v } => .Bool(v)
+            .Byte { v } => .Byte(v)
+            .Int32 { v } => .Int(v)
+            .Float { v } => .Float(v)
+            .Double { v } => .Double(v)
+            .Str { v } => .Str(v.clone())
+            .Vector { v } => .Vector(blood_ark_bpvm.Vec3.new(v.x, v.y, v.z))
+            .Rotator { v } => .Rotator(blood_ark_bpvm.Rotator.new(v.pitch, v.yaw, v.roll))
+            _ => fail nerr("a kind of value scripts do not take")
+        }
+        .Class => {
+            let path = match val {
+                .Str { v } => v.clone()
+                .Object { v } => {
+                    if !v.is_valid() { return .Class(.None) }
+                    srv.guid_cache.full_path(v) ?? ""
+                }
+                _ => ""
+            }
+            let dot = path.find(".") catch { std.NotFound { .. } => fail nerr("a class the server does not know") }
+            .Class(.Some(path[(dot + 1u64)..path.len()].clone()))
+        }
+        .Object => {
+            let .Object { v } = val else { fail nerr("an object named by path") }
+            if !v.is_valid() { return .Object(.None) }
+            for i in 0..srv.mod_worlds[w].buffs.len() {
+                if srv.mod_worlds[w].buffs[i].0 == v { return .Object(.Some(srv.mod_worlds[w].buffs[i].1)) }
+            }
+            fail nerr("an object this mod's scripts do not have")
+        }
+        .Struct { fields } => {
+            let .Struct { fields: vals } = val else { fail nerr("expected a struct") }
+            let out = Vec.with_capacity<blood_ark_bpvm.StructFieldEntry>(fields.len())
+            for i in 0..fields.len() {
+                out.push(blood_ark_bpvm.StructFieldEntry { name: fields[i].name.clone(), val: srv.to_script(w, fields[i].wire, vals[i])? })
+            }
+            .Struct { type_name: "", fields: move out }
+        }
+        .List { of } => {
+            let .Array { items } = val else { fail nerr("expected a list") }
+            let out = Vec.with_capacity<blood_ark_bpvm.Value>(items.len())
+            for i in 0..items.len() { out.push(srv.to_script(w, of[0], items[i])?) }
+            .Array(move out)
+        }
+    }
+}
+
+/// What a client asks of a buff. False when the channel is not a buff's.
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
+fn ArkServer.receive_buff_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) -> bool needs { std.sys.Fs } {
+    let slot: Option<u64> = for k in 0..srv.peers[pi].view.observed.len() {
+        let seen = srv.peers[pi].view.observed[k]
+        if seen.guid.is_valid() && seen.buff.is_valid() && seen.ch.ch_index == bunch.ch_index { break .Some(k) }
+    } else { .None }
+    let .Some(k) = slot else { return false }
+    let guid = srv.peers[pi].view.observed[k].guid
+    let package = package_of_class_path(srv.guid_cache.full_path(srv.peers[pi].view.observed[k].buff) ?? "")
+    let class = class_name_of(package)
+    let home: Option<u64> = for w in 0..srv.mod_worlds.len() {
+        if (srv.mod_worlds[w].packages.lookup(ascii_lower_str(class)) ?? "") == package { break .Some(w) }
+    } else { .None }
+    let .Some(w) = home else {
+        srv.not_1to1("rpc-unported:$class", "no mod's scripts gave this buff, so what the client asked of it is ignored")
+        return true
+    }
+    let kept = srv.mod_worlds[w].calls.remove(package)
+    let read = if kept is .None { read_script_calls(srv.dino_registry.roots, package) } else { move kept }
+    let .Some(calls) = move read else {
+        srv.not_1to1("rpc-undecoded:$class", "how many net fields its class has is not known")
+        return true
+    }
+    let asked: Vec<(u64, Vec<RepPropValue>)> = try {
+        calls.read_bunch(bunch, guid, mut srv.peers[pi].package_map, mut srv.guid_cache)?
+    } catch {
+        NetError { detail } => {
+            srv.not_1to1("rpc-undecoded:$class", detail)
+            Vec.new<(u64, Vec<RepPropValue>)>()
+        }
+    }
+    for i in 0..asked.len() {
+        let failed: Option<str> = try {
+            srv.answer_buff_call(pi, w, guid, class, calls, asked[i].0, asked[i].1)?
+            .None
+        } catch {
+            NetError { detail } => .Some(detail)
+            BpRuntimeError { detail } => .Some(detail)
+        }
+        if failed is .Some(detail) { srv.not_1to1("rpc-unanswered:$class::${calls.calls[asked[i].0].name}", detail) }
+    }
+    srv.mod_worlds[w].calls.insert(package, move calls)
+    true
+}
+
+/// Runs one call on the buff's own script and sends what the script tells its player.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent, AActor::CallRemoteFunction
+priv fn ArkServer.answer_buff_call(mut srv: ArkServer, pi: u64, w: u64, guid: NetworkGuid, class: str, calls: ScriptCalls, call: u64, args: Vec<RepPropValue>) fails { NetError, BpRuntimeError } {
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let name = calls.calls[call].name.clone()
+    if (calls.calls[call].flags & FUNC_NET_SERVER) == 0u32 { fail nerr("not a call a client may make") }
+    let buff = srv.buff_object(w, guid, class)
+    let given = Vec.with_capacity<blood_ark_bpvm.Value>(args.len())
+    if calls.calls[call].params is .Some(params) {
+        for i in 0..params.len() { given.push(srv.to_script(w, params[i].wire, args[i])?) }
+    }
+    let waiting = srv.mod_worlds[w].rt.host.latent_manager.pending_count()
+    let ran: Result<bool, str> = try {
+        let _ = srv.mod_worlds[w].rt.call_function(buff, name, given)?
+        .Ok(true)
+    } catch { BpRuntimeError { detail } => .Err(detail) }
+    let said = std.mem.take(mut srv.mod_worlds[w].rt.host.remote_calls)
+    if ran is .Err(detail) { fail nerr(detail) }
+    if srv.mod_worlds[w].rt.host.latent_manager.pending_count() > waiting { srv.not_1to1("script-waits:$class::$name", "the script goes on after a delay, which is not followed") }
+    for s in 0..said.len() {
+        let .Some(c) = calls.named(said[s].function) else { fail nerr("${said[s].function} is not a call of $class") }
+        if said[s].object != buff { fail nerr("${said[s].function} is on an actor clients are not told of") }
+        let .Some(params) = calls.calls[c].params else { fail nerr("${said[s].function} has a parameter this server cannot write") }
+        let out = Vec.with_capacity<RepPropValue>(params.len())
+        for i in 0..params.len() {
+            out.push(if i < said[s].args.len() { srv.to_wire(w, params[i].wire, said[s].args[i])? } else { params[i].wire.nothing() })
+        }
+        for p in 0..srv.peers.len() {
+            if p != pi && !said[s].everyone { continue }
+            for k in 0..srv.peers[p].view.observed.len() {
+                if srv.peers[p].view.observed[k].guid != guid { continue }
+                let ch = srv.peers[p].view.observed[k].ch.ch_index
+                let (b, ex) = calls.bunch(c, ch, guid, out, mut srv.peers[p].package_map, srv.guid_cache)?
+                let _ = srv.queue_peer_bunch(p, move b, ex)
+            }
+        }
+    }
+}
+
+/// Whether any client still has the actor open.
+/// @derived ShooterGameServer.pdb UNetDriver::ActorChannels
+priv fn ArkServer.is_open_anywhere(srv: ArkServer, guid: NetworkGuid) -> bool {
+    for p in 0..srv.peers.len() {
+        for k in 0..srv.peers[p].view.observed.len() { if srv.peers[p].view.observed[k].guid == guid { return true } }
+    }
+    false
+}
+
+/// The script object behind an open buff, made the first time its player asks something of it. Those of
+/// buffs nobody has open any more go.
+/// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff, AActor::Instigator
+priv fn ArkServer.buff_object(mut srv: ArkServer, w: u64, guid: NetworkGuid, class: str) -> blood_ark_bpvm.ObjectId {
+    let kept = Vec.new<(NetworkGuid, blood_ark_bpvm.ObjectId)>()
+    for i in 0..srv.mod_worlds[w].buffs.len() {
+        let (at, id) = srv.mod_worlds[w].buffs[i]
+        if at == guid { return id }
+        if srv.is_open_anywhere(at) { kept.push((at, id)); continue }
+        if srv.mod_worlds[w].rt.host.get_owner(id) is .Some(survivor) { srv.mod_worlds[w].rt.host.destroy_actor(survivor) }
+        srv.mod_worlds[w].rt.host.destroy_actor(id)
+    }
+    let survivor = srv.mod_worlds[w].rt.spawn_bp_actor("ShooterCharacter", Vec3.zero(), .None)
+    let id = srv.mod_worlds[w].rt.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .Some(survivor))
+    let _ = srv.mod_worlds[w].rt.host.memory.try_set_property(id, "Instigator", .Object(.Some(survivor)))
+    kept.push((guid, id))
+    srv.mod_worlds[w].buffs = move kept
+    id
+}

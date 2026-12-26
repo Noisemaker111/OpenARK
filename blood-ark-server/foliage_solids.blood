@@ -1,82 +1,292 @@
-/// The collision of single trees and rocks. Each blocking foliage instance knows which triangles of
-/// the world's collision are its own, so an emptied one stops blocking until it grows back.
+/// The collision of trees and rocks. Every kind has one mesh, each tree or rock is only where that
+/// mesh stands, and an emptied one stops blocking until it grows back.
 namespace blood_ark_server
 
-/// Set on the `face_index` of a triangle whose instance is gone; sweeps and rays pass through it.
-/// @derived ShooterGameServer.pdb FBodyInstance::UpdatePhysicsFilterData as UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0) calls it
-pub const HIDDEN_TRI: u32 = 0x8000_0000u32
+/// Set on the `face_index` of a hit on a tree or rock; the rest of it is the number of the solid.
+const PLACED_SOLID: u32 = 0x8000_0000u32
 
-/// An instance's triangles, by the number each was given before the tree sorted them, and how far
-/// the farthest corner is from where the instance stands.
+/// Which of the world's placed solids an instance is, if anything collides with it.
 @derive(Copy, Eq, Show)
 pub struct FoliageSolid {
-    pub first: u32
-    pub count: u32
-    pub reach: f32
+    pub number: Option<u32>
 }
 
 /// An instance nothing collides with.
 /// @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0) skips a null InstanceBodies entry
-pub fn FoliageSolid.none() -> FoliageSolid { FoliageSolid { first: 0u32, count: 0u32, reach: 0.0f32 } }
+pub fn FoliageSolid.none() -> FoliageSolid { FoliageSolid { number: .None } }
 
-/// Adds the collision of a component's first `take` instances and notes on each harvestable one,
-/// listed in `placed` from `from` on, which triangles are its own. Returns how many were added.
-/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies (one body per PerInstanceSMData entry)
-pub fn place_instances(
-    mesh: Vec<WorldTri>, data: [u8], at: u64, take: u64, component: PhysTransform,
-    mut tris: Vec<WorldTri>, mut placed: Vec<RawFoliageInstance>, from: u64,
-) -> u64 {
-    let added = 0u64
-    let next = from
-    for i in 0..take {
-        let xf = PhysTransform.from_ue_matrix_bytes(data, at + i * 80u64).compose(component)
-        let first = tris.len()
-        let count = append_transformed_tris(mesh, xf, mut tris)
-        if count == 0u64 { continue }
-        added += 1u64
-        while next < placed.len() && placed[next].instance_index.to_u64() < i { next += 1u64 }
-        if next >= placed.len() || placed[next].instance_index.to_u64() != i { continue }
-        let far = 0.0f32
-        for t in first..tris.len() {
-            for corner in [tris[t].v0, tris[t].v1, tris[t].v2] {
-                let d = corner.sub(xf.translation)
-                far = f32_max(far, d.dot(d))
-            }
-        }
-        placed[next].solid = FoliageSolid { first: first.to_u32(), count: count.to_u32(), reach: std.f32.sqrt(far) + 1.0f32 }
-    }
-    added
+/// One tree or rock: a mesh and where it stands.
+@derive(Copy)
+pub struct PlacedSolid {
+    pub mesh: u32
+    pub hidden: bool
+    /// Whether bodies walk on it and into it. The rest only meet a swing.
+    pub walked: bool
+    pub at: PhysTransform
 }
 
-/// Takes an instance standing at `at` out of the world's collision, or puts it back.
-/// @derived ShooterGameServer.pdb UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0), UInstancedStaticMeshComponent::ShowInstance
-pub fn CollisionWorld.set_solid_hidden(mut w: CollisionWorld, at: Vec3, solid: FoliageSolid, hidden: bool) {
-    if solid.count == 0u32 || w.static_bvh.nodes.is_empty() { return }
-    let stack = Vec.with_capacity<u32>(64u64)
-    stack.push(0u32)
-    while !stack.is_empty() {
-        let n = stack.pop() catch { std.NotFound { .. } => break }
-        let node = w.static_bvh.nodes[n.to_u64()]
-        if node.min.x > at.x + solid.reach || node.max.x < at.x - solid.reach
-            || node.min.y > at.y + solid.reach || node.max.y < at.y - solid.reach
-            || node.min.z > at.z + solid.reach || node.max.z < at.z - solid.reach { continue }
+/// How many of one component's instances hold up and stop bodies. Stock's all do; ours wait until
+/// survivors and creatures step over rocks as stock's do.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies has one body for every instance
+priv const WALKED_INSTANCES: u64 = 128u64
+
+/// A mesh a map file places, by the name it has in every file.
+pub struct NamedMesh {
+    pub name: str
+    pub tris: Vec<WorldTri>
+}
+
+/// Every tree and rock of the world, in a tree of the boxes they fill.
+pub struct PlacedSolids {
+    pub meshes: Vec<BvhBranch>
+    pub solids: Vec<PlacedSolid>
+    /// Each component's name, with the number its last solid ends before.
+    pub sources: Vec<(u32, str)>
+    /// The solids in the order the boxes list them.
+    order: Vec<u32>
+    pub nodes: Vec<BvhNode>
+}
+
+/// A world without trees and rocks.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies
+pub fn PlacedSolids.none() -> PlacedSolids {
+    PlacedSolids { meshes: Vec.new<BvhBranch>(), solids: Vec.new<PlacedSolid>(), sources: Vec.new<(u32, str)>(), order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() }
+}
+
+/// Whether a mesh can stand at `xf`.
+/// @derived ShooterGameServer.pdb FBodyInstance::InitBody Scale3D near zero makes no body
+fn is_placeable(xf: PhysTransform) -> bool {
+    if !std.f32.is_finite(xf.translation.x) || !std.f32.is_finite(xf.translation.y) || !std.f32.is_finite(xf.translation.z) { return false }
+    let s = f32_abs(xf.scale.x) + f32_abs(xf.scale.y) + f32_abs(xf.scale.z)
+    s >= 1.0e-5f32 && s <= 1.0e6f32
+}
+
+/// Places a component's instances and notes on each harvestable one, listed in `placed` from `from`
+/// on, which solid is its own. Returns how many were added.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies (one body per PerInstanceSMData entry)
+fn place_instances(
+    mesh: u32, data: [u8], at: u64, count: u64, all_walked: bool, component: PhysTransform,
+    mut solids: Vec<PlacedSolid>, mut placed: Vec<RawFoliageInstance>, from: u64,
+) -> u64 {
+    let before = solids.len()
+    let next = from
+    for i in 0..count {
+        let xf = PhysTransform.from_ue_matrix_bytes(data, at + i * 80u64).compose(component)
+        if !is_placeable(xf) { continue }
+        while next < placed.len() && placed[next].instance_index.to_u64() < i { next += 1u64 }
+        if next < placed.len() && placed[next].instance_index.to_u64() == i {
+            placed[next].solid = FoliageSolid { number: .Some(solids.len().to_u32()) }
+        }
+        solids.push(PlacedSolid { mesh, hidden: false, walked: all_walked || i < WALKED_INSTANCES, at: xf })
+    }
+    solids.len() - before
+}
+
+/// The number of a mesh among those this file places, added the first time.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::StaticMesh
+fn number_mesh(mut meshes: Vec<NamedMesh>, name: str, tris: Vec<WorldTri>) -> u32 {
+    for i in 0..meshes.len() { if meshes[i].name == name { return i.to_u32() } }
+    meshes.push(NamedMesh { name: name.clone(), tris: tris.clone() })
+    meshes.len().to_u32() - 1u32
+}
+
+/// Every solid of the map's files. A mesh several files place is built once.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::StaticMesh, InstanceBodies
+fn PlacedSolids.of_files(umaps: Vec<LoadedUmap>) -> PlacedSolids {
+    let meshes = Vec.new<BvhBranch>()
+    let mesh_numbers = Map.new<str, u32>()
+    let solids = Vec.new<PlacedSolid>()
+    let sources = Vec.new<(u32, str)>()
+    for ui in 0..umaps.len() {
+        let first = solids.len()
+        for i in 0..umaps[ui].solids.len() { solids.push(umaps[ui].solids[i]) }
+        for i in 0..umaps[ui].solid_sources.len() {
+            let (end, path) = umaps[ui].solid_sources[i]
+            sources.push((first.to_u32() + end, path.clone()))
+        }
+        for i in 0..umaps[ui].solid_meshes.len() {
+            let name = umaps[ui].solid_meshes[i].name.clone()
+            if mesh_numbers.contains(name) { continue }
+            mesh_numbers.insert(name, meshes.len().to_u32())
+            meshes.push(build_branch(umaps[ui].solid_meshes[i].tris.clone(), 4u64))
+        }
+        for i in first..solids.len() {
+            solids[i].mesh = mesh_numbers.lookup(umaps[ui].solid_meshes[solids[i].mesh.to_u64()].name) ?? 0u32
+        }
+    }
+    PlacedSolids.build(move meshes, move solids, move sources)
+}
+
+/// Sorts the solids into boxes.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSolid>, move sources: Vec<(u32, str)>) -> PlacedSolids {
+    let boxes = Vec.with_capacity<WorldTri>(solids.len())
+    for i in 0..solids.len() {
+        let mesh = solids[i].mesh.to_u64()
+        if meshes[mesh].nodes.is_empty() { continue }
+        let own = meshes[mesh].nodes[0].aabb()
+        let whole = Aabb.empty()
+        for x in [own.min.x, own.max.x] {
+            for y in [own.min.y, own.max.y] {
+                for z in [own.min.z, own.max.z] { whole.grow_point(solids[i].at.apply_point(Vec3.new(x, y, z))) }
+            }
+        }
+        // The box as a triangle from corner to corner, which is all the builder looks at.
+        boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16 })
+    }
+    if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() } }
+    let sorted = build_branch(move boxes, 2u64)
+    let order = Vec.with_capacity<u32>(sorted.tris.len())
+    for i in 0..sorted.tris.len() { order.push(sorted.tris[i].face_index) }
+    PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: move order, nodes: move sorted.nodes }
+}
+
+/// What moves through the world: a ray, or an upright capsule.
+@derive(Copy)
+struct Mover {
+    start: Vec3
+    delta: Vec3
+    is_ray: bool
+    radius: f32
+    half_height: f32
+    /// Floors this flat are not met.
+    walkable_floor_z: Option<f32>
+    /// A swing meets every tree and rock, a body only those that are walked on.
+    is_swing: bool
+}
+
+/// The first solid `m` meets, if it comes before `found` and `t_max_in`.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0), UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+fn PlacedSolids.meet(p: PlacedSolids, m: Mover, t_max_in: f32, found: Option<PhysHit>) -> Option<PhysHit> {
+    if p.nodes.is_empty() { return found }
+    let best = found
+    let t_max = if found is .Some(h) { h.t } else { t_max_in }
+    let size = Vec3.new(m.radius, m.radius, m.radius + m.half_height)
+    let inv = ray_inv_dir(m.delta)
+    let stack: [u32; 64] = [0u32; 64]
+    let depth = 1u64
+    while depth > 0u64 {
+        depth -= 1u64
+        let node = p.nodes[stack[depth].to_u64()]
+        if node.aabb().expand_vec(size).intersect_ray(m.start, inv, t_max) is .None { continue }
         if !node.is_leaf() {
-            stack.push(node.left_or_first)
-            stack.push(node.left_or_first + 1u32)
+            depth = push_nearer_last(p.nodes, node.left_or_first, m.delta, mut stack, depth)
             continue
         }
         let first = node.left_or_first.to_u64()
-        for t in first..(first + node.count.to_u64()) {
-            let number = w.static_bvh.tris[t].face_index & (HIDDEN_TRI - 1u32)
-            if number < solid.first || number - solid.first >= solid.count { continue }
-            w.static_bvh.tris[t].face_index = if hidden { number | HIDDEN_TRI } else { number }
+        for i in first..(first + node.count.to_u64()) {
+            let number = p.order[i]
+            if p.solids[number.to_u64()].hidden || !(m.is_swing || p.solids[number.to_u64()].walked) { continue }
+            best = p.meet_one(number, m, t_max, best)
+            if best is .Some(h) { t_max = h.t }
         }
     }
+    best
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn push_nearer_last(nodes: Vec<BvhNode>, left: u32, along: Vec3, mut stack: [u32; 64], depth: u64) -> u64 {
+    assert depth + 2u64 <= 64u64
+    let a = nodes[left.to_u64()].aabb().center().dot(along)
+    let b = nodes[left.to_u64() + 1u64].aabb().center().dot(along)
+    stack[depth] = if a <= b { left + 1u32 } else { left }
+    stack[depth + 1u64] = if a <= b { left } else { left + 1u32 }
+    depth + 2u64
+}
+
+/// Looks for the triangles near `m` in the mesh's own space, and tests those where they stand.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0), UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn PlacedSolids.meet_one(p: PlacedSolids, number: u32, m: Mover, t_max_in: f32, found: Option<PhysHit>) -> Option<PhysHit> {
+    let solid = p.solids[number.to_u64()]
+    let mesh = solid.mesh.to_u64()
+    let xf = solid.at
+    let back = Quat { x: -xf.rotation.x, y: -xf.rotation.y, z: -xf.rotation.z, w: xf.rotation.w }
+    let shrink = ray_inv_dir(xf.scale)
+    let start = back.rotate_vec3(m.start.sub(xf.translation)).times(shrink)
+    let delta = back.rotate_vec3(m.delta).times(shrink)
+    let ax = back.rotate_vec3(Vec3.new(1.0f32, 0.0f32, 0.0f32))
+    let ay = back.rotate_vec3(Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    let az = back.rotate_vec3(Vec3.unit_z())
+    let tall = m.radius + m.half_height
+    // A tenth of a millimetre for rounding on the way there and back.
+    let size = Vec3.new(
+        (f32_abs(ax.x) + f32_abs(ay.x)) * m.radius + f32_abs(az.x) * tall + 0.01f32,
+        (f32_abs(ax.y) + f32_abs(ay.y)) * m.radius + f32_abs(az.y) * tall + 0.01f32,
+        (f32_abs(ax.z) + f32_abs(ay.z)) * m.radius + f32_abs(az.z) * tall + 0.01f32,
+    ).times(Vec3.new(f32_abs(shrink.x), f32_abs(shrink.y), f32_abs(shrink.z)))
+    let inv = ray_inv_dir(delta)
+    let best = found
+    let t_max = t_max_in
+    let stack: [u32; 64] = [0u32; 64]
+    let depth = 1u64
+    while depth > 0u64 {
+        depth -= 1u64
+        let node = p.meshes[mesh].nodes[stack[depth].to_u64()]
+        if node.aabb().expand_vec(size).intersect_ray(start, inv, t_max) is .None { continue }
+        if !node.is_leaf() {
+            depth = push_nearer_last(p.meshes[mesh].nodes, node.left_or_first, delta, mut stack, depth)
+            continue
+        }
+        let first = node.left_or_first.to_u64()
+        for i in first..(first + node.count.to_u64()) {
+            let own = p.meshes[mesh].tris[i]
+            let tri = WorldTri.new(xf.apply_point(own.v0), xf.apply_point(own.v1), xf.apply_point(own.v2), number | PLACED_SOLID, own.material_index)
+            let met = if m.is_ray {
+                ray_triangle(m.start, m.delta, t_max, tri.v0, tri.v1, tri.v2, false, tri.face_index, tri.material_index)
+            } else {
+                sweep_capsule_triangle(m.start, m.delta, m.radius, m.half_height, t_max, tri.v0, tri.v1, tri.v2, tri.face_normal, false, tri.face_index, tri.material_index)
+            }
+            let .Some(h) = met else { continue }
+            if m.walkable_floor_z is .Some(z) && (h.normal.z >= z || (h.start_penetrating && h.normal.dot(m.delta) >= 0.0f32)) { continue }
+            if hit_is_better(h, best, m.delta) {
+                t_max = h.t
+                best = .Some(h)
+            }
+        }
+    }
+    best
+}
+
+/// @derived ShooterGameServer.pdb FTransform::InverseTransformPosition
+priv fn Vec3.times(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x * b.x, a.y * b.y, a.z * b.z) }
+
+/// Zero-allocation front-to-back SAH BVH raycast.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
+    let still = bvh.raycast_tris(origin, delta, t_max_in)
+    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None, is_swing: false }, t_max_in, still)
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
+@budget(max_heap_allocs: 0)
+fn TriMeshBvh.sweep_capsule_filtered(
+    bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
+    walkable_floor_z: Option<f32>,
+) -> Option<PhysHit> {
+    let still = bvh.sweep_tris(start, delta, radius, half_height, t_max_in, walkable_floor_z)
+    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z, is_swing: false }, t_max_in, still)
+}
+
+/// The first thing a swing from `start` along `delta` meets, the ground included. No `radius` is a look.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) UWorld::LineTraceSingle, UWorld::SweepSingle
+fn CollisionWorld.meet_swing(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32) -> Option<PhysHit> {
+    let look = radius == 0.0f32
+    let still = if look { w.raycast(start, delta, 1.0f32) } else { w.sweep_sphere(start, delta, radius, 1.0f32) }
+    w.static_bvh.placed.meet(Mover { start, delta, is_ray: look, radius, half_height: 0.0f32, walkable_floor_z: .None, is_swing: true }, 1.0f32, still)
+}
+
+/// The tree or rock that was hit, by its number.
+/// @derived ShooterGameServer.pdb FHitResult::Item
+fn PhysHit.placed_solid(h: PhysHit) -> Option<u32> {
+    if h.face_index & PLACED_SOLID == 0u32 { .None } else { .Some(h.face_index - PLACED_SOLID) }
 }
 
 /// Makes one foliage node block or stop blocking, as it empties or grows back.
-/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0)
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0), UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0)
 pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
-    let n = srv.foliage.nodes[node]
-    srv.collision.set_solid_hidden(Vec3.new(n.x, n.y, n.z), n.solid, !solid)
+    if srv.foliage.nodes[node].solid.number is .Some(n) { srv.collision.static_bvh.placed.solids[n.to_u64()].hidden = !solid }
 }

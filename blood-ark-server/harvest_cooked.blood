@@ -35,6 +35,8 @@ pub struct HarvestRule {
     pub effectiveness: f32
     /// Share of the tool's per-hit durability this harvest costs.
     pub wear: f32
+    /// The burst shown when this empties a node, in place of the map component's own.
+    pub effect: str
 }
 
 /// One cooked `UPrimalHarvestingComponent` class.
@@ -105,6 +107,8 @@ pub struct HarvestBook {
     pub classes: Vec<HarvestClass>
     /// Index into `classes` per map foliage component, `-1` when it names none.
     pub components: Map<u32, i32>
+    /// The burst each map foliage component shows for an emptied instance, "" when it names none.
+    pub effects: Map<u32, str>
     pub types: Vec<HarvestDamageType>
     pub tools: Vec<HarvestTool>
     /// Damage and effectiveness a node has banked towards its next yield.
@@ -134,6 +138,14 @@ pub struct HarvestGain {
     pub self_damage: f32
     /// The struck rule's `DamageDurabilityConsumptionMultiplier`; zero when nothing wears.
     pub wear: f32
+    /// The nodes this emptied that burst, and the class each bursts into.
+    pub bursts: Vec<(u64, str)>
+}
+
+/// A strike that gave nothing.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) before any yield
+fn HarvestGain.none() -> HarvestGain {
+    HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32, wear: 0.0f32, bursts: Vec.new<(u64, str)>() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent, loaded per class on first strike
@@ -141,6 +153,7 @@ pub fn HarvestBook.empty() -> HarvestBook {
     HarvestBook {
         classes: Vec.new<HarvestClass>(),
         components: Map.new<u32, i32>(),
+        effects: Map.new<u32, str>(),
         types: Vec.new<HarvestDamageType>(),
         tools: Vec.new<HarvestTool>(),
         banked: Map.new<u32, (f32, f32)>(),
@@ -274,6 +287,7 @@ priv fn read_rule(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Prope
         quantity: member_number(pkg, props, "HarvestQuantityMultiplier", 1.0f32),
         effectiveness: member_number(pkg, props, "DamageHarvestAdditionalEffectiveness", 0.0f32),
         wear: member_number(pkg, props, "DamageDurabilityConsumptionMultiplier", 1.0f32),
+        effect: member_package(pkg, props, "HarvestDamageFXOverride"),
     }
 }
 
@@ -486,7 +500,7 @@ pub fn ArkServer.harvest_class(mut srv: ArkServer, node_idx: u64) -> Option<u64>
 }
 
 /// @derived ShooterGameServer.pdb UShooterDamageType class default, loaded once per class
-priv fn ArkServer.damage_type_at(mut srv: ArkServer, package: str) -> u64 needs { std.sys.Fs } {
+fn ArkServer.damage_type_at(mut srv: ArkServer, package: str) -> u64 needs { std.sys.Fs } {
     for i in 0..srv.harvest.types.len() {
         if srv.harvest.types[i].package == package { return i }
     }
@@ -560,6 +574,8 @@ priv fn give_one(
 
 /// What a strike left behind.
 pub struct Struck {
+    /// The burst the struck rule names for itself, or "".
+    pub effect: str
     pub gain: HarvestGain
     pub health: f32
     pub damage_bank: f32
@@ -592,12 +608,12 @@ priv fn ArkServer.work_harvest(mut srv: ArkServer, class: u64, damage_type: str,
         }
         if chosen < 0i64 { return .None }
     }
-    let (rule_damage, rule_quantity, rule_effectiveness, rule_wear) = if override_at >= 0i64 {
+    let (rule_damage, rule_quantity, rule_effectiveness, rule_wear, effect) = if override_at >= 0i64 {
         let o = override_at.to_u64()
-        (srv.harvest.types[ti].overrides[o].rule.damage, srv.harvest.types[ti].overrides[o].rule.quantity, srv.harvest.types[ti].overrides[o].rule.effectiveness, srv.harvest.types[ti].overrides[o].rule.wear)
+        (srv.harvest.types[ti].overrides[o].rule.damage, srv.harvest.types[ti].overrides[o].rule.quantity, srv.harvest.types[ti].overrides[o].rule.effectiveness, srv.harvest.types[ti].overrides[o].rule.wear, srv.harvest.types[ti].overrides[o].rule.effect.clone())
     } else {
         let r = chosen.to_u64()
-        (srv.harvest.classes[class].rules[r].damage, srv.harvest.classes[class].rules[r].quantity, srv.harvest.classes[class].rules[r].effectiveness, srv.harvest.classes[class].rules[r].wear)
+        (srv.harvest.classes[class].rules[r].damage, srv.harvest.classes[class].rules[r].quantity, srv.harvest.classes[class].rules[r].effectiveness, srv.harvest.classes[class].rules[r].wear, srv.harvest.classes[class].rules[r].effect.clone())
     }
 
     let dealt = rule_damage * damage
@@ -614,7 +630,7 @@ priv fn ArkServer.work_harvest(mut srv: ArkServer, class: u64, damage_type: str,
     }
 
     let left = health - dealt
-    let gain = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: left <= 0.0f32, self_damage: 0.0f32, wear: rule_wear }
+    let gain = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: left <= 0.0f32, self_damage: 0.0f32, wear: rule_wear, bursts: Vec.new<(u64, str)>() }
     let yields = (rolls.to_f32() * rule_quantity * quantity).to_u32()
     let chain = if use_fallback { srv.harvest.types[ti].fallback.clone() } else { srv.harvest.types[ti].chain.clone() }
     let own_entries = override_at >= 0i64 && !srv.harvest.types[ti].overrides[override_at.to_u64()].entries.is_empty()
@@ -641,15 +657,16 @@ priv fn ArkServer.work_harvest(mut srv: ArkServer, class: u64, damage_type: str,
         }
     }
     if srv.harvest.types[ti].hurts_attacker { gain.self_damage = srv.harvest.classes[class].self_damage }
-    .Some(Struck { gain: move gain, health: left, damage_bank, effect_bank })
+    .Some(Struck { effect: move effect, gain: move gain, health: left, damage_bank, effect_bank })
 }
 
-/// A strike on a foliage node, whose health is the class's `MaxHarvestHealth` at the instance's size.
+/// A strike on a foliage node, whose health is the class's `MaxHarvestHealth` at the size its component gives it.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::SetAttachedTo (0x00744250), Reset
 priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
     let node = srv.foliage.nodes[node_idx]
     if node.depleted != 0u8 { return .None }
-    let max_health = srv.harvest.classes[class].health * (if srv.harvest.classes[class].scales_with_size { node.scale } else { 1.0f32 })
+    if node.harvest_scale <= 0.0f32 { return .None }
+    let max_health = srv.harvest.classes[class].health * (if srv.harvest.classes[class].scales_with_size { node.harvest_scale } else { 1.0f32 })
     let health = node.health
     let banked = srv.harvest.banked.lookup(node.node_id) ?? (0.0f32, 0.0f32)
     if node.harvest_hits == 0u16 || node.health >= node.max_health {
@@ -660,7 +677,12 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
     let .Some(struck) = srv.work_harvest(class, damage_type, damage, quantity, rate, health, banked) else { return .None }
     srv.harvest.banked.insert(node.node_id, (struck.damage_bank, struck.effect_bank))
     let _ = srv.foliage.set_node_health(node_idx, struck.health)
-    .Some(move struck.gain)
+    let gain = move struck.gain
+    if gain.depleted_now && !srv.picks_by_hand(class, damage_type) {
+        let effect = if struck.effect.is_empty() { srv.node_effect(node.component_guid) } else { struck.effect.clone() }
+        if !effect.is_empty() { gain.bursts.push((node_idx, effect)) }
+    }
+    .Some(move gain)
 }
 
 /// The harvesting class a creature's corpse carries.
@@ -718,7 +740,7 @@ pub fn ArkServer.swing_at_corpse(mut srv: ArkServer, di: u64, kind: u16, factor:
     let damage_type = srv.harvest.tools[t].damage_type.clone()
     let damage = srv.harvest.tools[t].damage * factor
     let quantity = srv.harvest.tools[t].quantity
-    let empty = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32, wear: 0.0f32 }
+    let empty = HarvestGain.none()
     if !srv.swing_harvests(class, damage_type.clone()) { return .Some(move empty) }
     match srv.strike_corpse(di, class, damage_type, damage, quantity, rate) {
         .Some(gain) => .Some(move gain),
@@ -752,7 +774,7 @@ priv fn ArkServer.swing_harvests(mut srv: ArkServer, class: u64, damage_type: st
 /// @derived UE4.5 cooked map components without AttachedComponentClass (fixture grids)
 priv fn ArkServer.strike_built_in(mut srv: ArkServer, node_idx: u64, kind: u16, rate: f32) -> Option<HarvestGain> {
     let .Some(out) = srv.foliage.harvest_node(node_idx, kind, rate) else { return .None }
-    let gain = HarvestGain { items: Vec.new<(u16, u32)>(), xp: out.xp_gained, depleted_now: out.depleted_now, self_damage: 0.0f32, wear: 1.0f32 }
+    let gain = HarvestGain { items: Vec.new<(u16, u32)>(), xp: out.xp_gained, depleted_now: out.depleted_now, self_damage: 0.0f32, wear: 1.0f32, bursts: Vec.new<(u64, str)>() }
     for part in [(out.item1_kind, out.item1_qty), (out.item2_kind, out.item2_qty), (out.item3_kind, out.item3_qty)] {
         if part.0 != ITEM_NONE && part.1 > 0u32 { gain.items.push(part) }
     }
@@ -773,7 +795,7 @@ pub fn ArkServer.swing_at_node(mut srv: ArkServer, node_idx: u64, kind: u16, fac
         let force = srv.harvest.tools[t].usable_damage * factor
         let radius = srv.harvest.tools[t].usable_radius
         let around = srv.foliage.nodes_within(srv.foliage.nodes[node_idx].x, srv.foliage.nodes[node_idx].y, srv.foliage.nodes[node_idx].z, radius)
-        let total = HarvestGain { items: Vec.new<(u16, u32)>(), xp: 0.0f32, depleted_now: false, self_damage: 0.0f32, wear: 0.0f32 }
+        let total = HarvestGain.none()
         let hit_any = false
         for i in 0..around.len() {
             let at = around[i]
@@ -856,6 +878,7 @@ priv fn HarvestGain.absorb(mut gain: HarvestGain, other: HarvestGain) {
         }
         if !merged { gain.items.push((kind, amount)) }
     }
+    for i in 0..other.bursts.len() { gain.bursts.push(other.bursts[i].clone()) }
     gain.xp = gain.xp + other.xp
     gain.depleted_now = gain.depleted_now || other.depleted_now
     gain.wear = std.f32.max(gain.wear, other.wear)

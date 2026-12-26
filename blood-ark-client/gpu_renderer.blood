@@ -207,7 +207,9 @@ pub struct GpuRenderer {
     pub scratch_rp: std.bytes.Bytes
     pub vol_taa: GpuVolTaaState
     pub light_shafts: GpuLightShaftsState
-    pub sss: GpuSubsurfaceState
+    pub tiled_light: GpuTiledLightState
+    pub distortion: GpuDistortionState
+    pub motion_blur: GpuMotionBlurState
 }
 
 /// Releases every GPU buffer/texture/view/bind-group handle owned by a `GpuMeshSlot`.
@@ -278,7 +280,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         ssr_pipe: 0u64, ssr_bg: 0u64, ibl_pipe: 0u64, ibl_bg: 0u64,
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
         land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
-        sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(29u64, 0u64),
+        sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(30u64, 0u64),
         pp_cfg: Vec.filled(48u64, 0.0f32), pp_cfg_set: false,
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
@@ -302,7 +304,9 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         scratch_rp: std.bytes.Bytes.with_capacity(256u64),
         vol_taa: gpu_vol_taa_empty(),
         light_shafts: gpu_ls_empty(),
-        sss: gpu_sss_empty(),
+        tiled_light: gpu_tl_empty(),
+        distortion: gpu_dist_empty(),
+        motion_blur: gpu_mb_empty(),
     }
 }
 
@@ -410,7 +414,9 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     }
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
-    gpu_sss_rebuild_rts(mut r.sss, r.targets, r.clamp_samp, r.near_samp)
+    gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
+    gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp, r.lin_samp, r.near_samp)
+    gpu_mb_rebuild_rts(mut r.motion_blur, r.targets, r.clamp_samp, r.near_samp, r.def_blk_view)
 }
 
 /// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
@@ -958,6 +964,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
                 if r.sh_msk_bnd[ci] != 0u64 { let _ = WgpuFfi.release(r.sh_msk_bnd[ci]); r.sh_msk_bnd[ci] = 0u64; r.sh_msk_bnd_hash[ci] = 0u64 }
             }
             r.max_slot_used = 0u64; r.scene_gen += 1u64
+            r.motion_blur.has_prev_vp = false; r.vol_taa.taa_has_history = false
             0i32
         }
     }
@@ -1141,6 +1148,11 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r =>
             let idx = slot.to_u64()
             if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            let old = r.meshes[idx].dxbc_vbo
+            if old != 0u64 && old != vbo {
+                let _ = WgpuFfi.release(old)
+                r.scene_gen += 1u64
+            }
             r.meshes[idx].dxbc_vbo = vbo; 0i32
         }
     }
@@ -1172,7 +1184,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     fn set_world_pass(handles: [u8]) -> i32 {
         state.with { mut r =>
             if handles.len() < 28u64 * 8u64 { return -1i32 }
-            let n = if handles.len() >= 29u64 * 8u64 { 29u64 } else { 28u64 }
+            let n = if handles.len() >= 30u64 * 8u64 { 30u64 } else if handles.len() >= 29u64 * 8u64 { 29u64 } else { 28u64 }
             for i in 0u64..n { r.world_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             for i in 0u64..r.max_slot_used { if r.meshes[i].active { r.meshes[i].mat_dirty = true } }
             0i32
@@ -1188,7 +1200,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             b.push_u64_le(r.ps_mods[0u64]); b.push_u64_le(r.ps_mods[1u64]); b.push_u64_le(r.ps_mods[3u64])
             b.push_u64_le(r.ps_mods[4u64]); b.push_u64_le(r.ps_mods[5u64])
             b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
-            b.push_u64_le(r.ps_mods[11u64]); b.push_u64_le(r.ps_mods[15u64]); b.push_u64_le(r.ps_mods[16u64])
+            b.push_u64_le(r.ps_mods[11u64]); b.push_u64_le(0u64); b.push_u64_le(0u64)
             std.bytes.Bytes.into_vec(move b)
         }
         for i in 0u64..128u64 { out[i] = buf[i] }
@@ -1201,7 +1213,9 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             for i in 0u64..n { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             gpu_vol_taa_init(mut r.vol_taa, r.pvs_h.view_of())
             gpu_ls_init(mut r.light_shafts, r.pvs_h.view_of())
-            gpu_sss_init(mut r.sss, r.pvs_h.view_of())
+            gpu_tl_init(mut r.tiled_light)
+            gpu_dist_init(mut r.distortion, r.pvs_h.view_of())
+            gpu_mb_init(mut r.motion_blur, r.pvs_h.view_of())
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32
         }
