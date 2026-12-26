@@ -12,8 +12,9 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 1. **Wild dino spawning** (`wild_spawner.blood`): on a `--map-dir` boot of TheIsland the cooked
    zone managers (860 of the map's 888, about 17,700 wild dinos wanted; the disabled and
    single-player-only ones stay off and water-only zones hold water creatures) fill from their spawn
-   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos outside the
-   24,000-unit waking box of every survivor are in stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
+   tables, one zone a tick. Only a world under two minutes old by its saved clock fills at once; a loaded one adds one group
+   to each short zone, then one every 45 s. Every creature and sleeping survivor
+   outside the 24,000-unit waking box of every connected player is in stasis (no AI, hunger or physics; a tame still eats and heals). Spawned dinos save in the `.ark` and a restart counts them.
    Each dino rolls its level from the
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and
@@ -28,7 +29,7 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    per-level stats, engram overrides, structure pickup.
    The clock runs at the level's own day matinee speed (`day_clock.blood`; The Island only, on other maps
    the time of day stands still), and the day and time load from and go into the world save.
-   Missing: other maps, spawner level multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
+   Missing: other maps, spawner level multipliers, honey and defending bees from the hives wild Bee Queens hide in (`bee_hives.blood`), hives hung in redwoods, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
    decomposed dinos' rows. All 113 classes in the Island's spawn tables load, the untameable ants,
    leeches and ammonites included; no stock client has seen those.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
@@ -56,9 +57,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
-   destination pick, waits and restart on waking. It is not landed because the scorer counts which dinos a recorded random
-   walk brought to the edge of view, so any change to walking wins or loses a few of them by chance.
+   Idle walking (`wild_wander.blood`) picks its spots as the real server does and rests by each creature's own cooked
+   `NoEnemyTree`. Missing: a swimmer's depths are still guesses, and a class's own `OverrideRandomWanderLocation` (Gacha) is not run.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
@@ -165,7 +165,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    every 45 s). Not scored yet: the replay server is too young for a crate to lose health. A stock client gets the crate's matinee (`crate_matinee.blood`) and
    plays the fall itself; the Blood client still drops the crate when it lands. Missing: additional item
    sets, random points inside a volume, dinos guarding cave crates, event crates, other maps, and a check
-   that a stock client draws them.
+   that a stock client draws them. The random draws start from one fixed seed, so every start of the same world
+   drops the same crates in the same places.
 
 7. **Obelisks and boss arenas** (`boss_arena.blood`, `death_loot.blood`, TheIsland): the three obelisk
    terminals are the map's own, listing the nine tribute portals its world settings add. A portal
@@ -243,9 +244,12 @@ A creature that spots something or is hit plays its cooked startled montage, at 
 a flyer its take-off and landing; a wild grazer feeds when one of the plants it eats is in reach
 (`dino_anims.blood`). A plant counts from its foot, not its whole outline, and carcasses are not grazed.
 - A creature's own Blueprint values reach the client as the world save has them (`script_values.blood`): wanted
-  taming food, harvest skills, last meal, and the size of its pack. Missing: values its script works out while
-  running (pack leader, climbing, pouncing, plate mode changes), changes after it comes into view, the values
-  of a creature born after the save, and byte, object and struct values.
+  taming food, harvest skills, last meal, the size of its pack and a Troodon's eyes, lit at night; a change is sent while it is in view.
+  Missing: other values its script works out while running (pack leader, climbing, pouncing, plate mode changes),
+  the values of a creature born after the save, and byte, object and struct values.
+- Creatures that gain from company (`gangs.blood`: Troodon, Direwolf, Megalodon, Compy and others) deal and take
+  damage by how many of their own are near, on their cooked numbers; a Troodon's company counts only at night.
+  A Troodon's longer sight at night is missing, as is what other Blueprints do on the same timer.
 A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays the cooked stamina,
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.
@@ -426,8 +430,13 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`).
 An emptied tree or rock stops blocking until it grows back (`foliage_solids.blood`), and a real save's
 harvested ones load emptied, with half the usual wait as the real server gives them
-(`saved_foliage.blood`). Missing: at most 128 instances of one foliage component get collision
-(`--max-hism`), and a harvested kind the server does not count as a resource still blocks.
+(`saved_foliage.blood`).
+
+The whole map is loaded: every level beside the persistent one, as World Composition does
+(`umap_loader.blood`). A mesh is kept once and placed many times (`placed_meshes.blood`), and only
+those the map gives collision block. A walking creature stands on what its body meets
+(`standing_on.blood`). Missing: a mesh whose Blueprint template, not its placement, turns collision on
+(TheIsland has none), and collision channels: what blocks only some creatures blocks none.
 
 A returning survivor holds the weapon their save says they held, with its own rounds, and a reload takes
 the weapon's real time (`held_weapon.blood`). The ammunition a real save has loaded in a weapon loads too.
@@ -443,8 +452,8 @@ picking bushes and ground stones by hand, and a ridden creature's own bite. A cr
 yields from its species' death harvest table the same way. The random rolls are
 this server's, so single swings differ from stock. Levelled and buffed
 melee damage scales every swing at nodes, corpses and structures, and a levelled mount's bite
-(unchecked against the real game). Missing: per-resource server multipliers, corpse size and level scaling, and
-foliage with no harvesting component still uses the built-in table and timer.
+(unchecked against the real game). Foliage with no harvesting component gives nothing. Missing:
+per-resource server multipliers, and corpse size and level scaling.
 
 ### 5. Tribes, alliances and social (0 RPCs)
 

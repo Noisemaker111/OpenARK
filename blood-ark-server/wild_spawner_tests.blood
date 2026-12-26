@@ -52,7 +52,7 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     srv.wild.volumes.clear()
     srv.wild.volumes.push(SpawnVolume {
         lo: Vec3.new(center.x - h, center.y - h, center.z - h), hi: Vec3.new(center.x + h, center.y + h, center.z + h),
-        hull, count_land: true, count_water: false,
+        hull, count_land: true, count_water: false, only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })
     let count_volumes = Vec.new<u64>()
     count_volumes.push(0u64)
@@ -61,10 +61,12 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     srv.wild.zones.clear()
     srv.wild.zones.push(SpawnZone {
         name: "", manual: false, desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
-        interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
-        only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
+        points: Vec.new<Vec3>(), player_distance: PLAYER_DISTANCE_CM, tamed_distance: TAMED_DISTANCE_CM,
+        structure_distance: STRUCTURE_DISTANCE_CM, min_floor_normal: MIN_FLOOR_NORMAL,
+        interval: 45.0f32, interval_max: 0.0f32, last_at: NEVER_SPAWNED, wait: 0.0f32,
     })
-    srv.wild.started_tick = srv.tick_count
+    // A world just made, which fills at once.
+    srv.world_time_offset = 0.0f64 - srv.tick_count.to_f64() / 30.0f64
     srv.wild.enabled = true
 }
 
@@ -81,12 +83,48 @@ test "the island's cooked zone managers load with their tables, volumes and desi
         desired += srv.wild.zones[z].desired.to_u64()
         if !srv.wild.zones[z].spawn_volumes.is_empty() && !srv.wild.zones[z].count_volumes.is_empty() { placed += 1u64 }
     }
+    // A bee zone starts its queens only at its ten listed points.
+    let pointed = 0u64
+    for z in 0..srv.wild.zones.len() {
+        if !srv.wild.zones[z].points.is_empty() && srv.wild.zones[z].name.contains("PersistentGameplaySublevel_DinoSpawns") { pointed += 1u64 }
+        if !srv.wild.zones[z].name.ends_with("DinoSpawns.umap:BeeZoneManager") { continue }
+        assert srv.wild.zones[z].points.len() == 10u64
+        srv.load_table_species(srv.wild.zones[z].container)
+        // No map is loaded here, so the bare sea would stand over the points.
+        srv.wild.zones[z].never_water = false
+        let name = srv.wild.zones[z].name.clone()
+        let first = srv.actors.len()
+        srv.fill_zone(name)
+        assert srv.actors.len() == first + srv.wild.zones[z].desired.to_u64()
+        for a in first..srv.actors.len() {
+            let on_point = false
+            for p in 0..srv.wild.zones[z].points.len() {
+                if srv.wild.zones[z].points[p].sub(Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])).len() < 21.0f32 { on_point = true }
+            }
+            assert on_point && srv.gameplay.gang[a].hidden && gang_takes(srv.gameplay, a) == 0.0f32
+        }
+        // Each sits in a hive standing half her height over the point, and comes out when it is destroyed.
+        let hives = srv.structures.structures.len()
+        assert hives >= 1u64 && srv.structures.unsaved(srv.structures.structures[0].kind)
+        let up = srv.structures.structures[0].z - srv.structures.structures[0].lift - srv.actors.pz[srv.housed[0].queen]
+        assert std.f32.abs(up - 20.0f32 - srv.mount_half_height(srv.housed[0].queen)) < 0.1f32
+        for h in 0..hives { srv.structures.structures[h].destroyed = true }
+        srv.tick_count = 30u64
+        srv.step_hives()
+        assert srv.housed.is_empty() && !srv.gameplay.gang[first].hidden
+    }
+    assert pointed == 15u64
+    // Three compies and a bit fill one place; a queen fills a whole one.
+    let .Some(compy) = srv.ensure_dino_species("Compy_Character_BP_C") else { assert false; return }
+    assert std.f32.abs(srv.dino_registry.zone_counting[compy.to_u64()].weight - 0.3f32) < 0.001f32
+    let .Some(queen) = srv.ensure_dino_species("Bee_Queen_Character_BP_C") else { assert false; return }
+    assert srv.dino_registry.zone_counting[queen.to_u64()].weight == 1.0f32
     let rows = 0u64
     for c in 0..srv.wild.containers.len() {
         assert !srv.wild.containers[c].entries.is_empty()
         rows += srv.wild.containers[c].entries.len()
     }
-    assert srv.wild.zones.len() == 860u64 && placed == 860u64 && desired == 17660u64
+    assert srv.wild.zones.len() == 860u64 && placed == 860u64 && desired == 17695u64
     assert srv.wild.containers.len() == 66u64 && rows > 100u64
     }
 }
@@ -143,7 +181,8 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
             srv.actors.health[first[i]] = 0.0f32
             srv.gameplay.is_dead[first[i]] = 1u8
         }
-        srv.wild.zones[0].next_at = (srv.tick_count - srv.wild.started_tick).to_f64() / 30.0f64 + 45.0f64
+        srv.wild.zones[0].last_at = srv.world_time_secs()
+        srv.wild.zones[0].wait = 45.0f32
         spawn_run(mut srv, 30u64)
         assert srv.zone_population(srv.wild, 0u64).is_empty()
         spawn_run(mut srv, 20u64)
@@ -159,8 +198,27 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         // Between the waking box and the view box a dino lives without being shown; past both it sleeps.
         srv.actors.py[ai] = srv.actors.py[refilled[0]]
         srv.actors.px[ai] = srv.actors.px[refilled[0]] - 24500.0f32
+        // Someone asleep beside it wakes nothing and is frozen too; a tame there only eats.
+        let sleeper = srv.actors.len()
+        let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+        srv.actors.push(WorldActor {
+            actor_id: 990001u32, px: srv.actors.px[refilled[0]], py: srv.actors.py[refilled[0]], pz: srv.actors.pz[refilled[0]], vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32, health: 100.0f32, max_health: 100.0f32,
+            max_walk_speed: MAX_WALK_SPEED, floor_z: srv.actors.pz[refilled[0]], water_z: -200000.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, 0.0f32, 0.0f32, 0.0f32, 1i32, true, 990001u32))
+        srv.inventories.push(ActorInventory.new(sleeper, NetworkGuid.invalid(), 100.0f32))
+        srv.metadata.push(ActorMetadata.player("Sleeper", 76561198000000782u64, ""))
+        srv.gameplay.is_tamed[refilled[0]] = 1u8
+        srv.gameplay.food[refilled[0]] = 50.0f32
         spawn_run(mut srv, 1u64)
-        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        let (xp, food) = (srv.gameplay.xp[refilled[0]], srv.gameplay.food[sleeper])
+        spawn_run(mut srv, 3u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8 && srv.gameplay.stasis[sleeper] == 1u8 && srv.gameplay.stasis[ai] == 0u8
+        assert srv.gameplay.xp[refilled[0]] == xp && srv.gameplay.food[refilled[0]] < 50.0f32
+        assert srv.gameplay.food[sleeper] == food
+        srv.gameplay.is_tamed[refilled[0]] = 0u8
         srv.actors.px[ai] = srv.actors.px[refilled[0]] - 23000.0f32
         spawn_run(mut srv, 1u64)
         assert srv.gameplay.stasis[refilled[0]] == 0u8 && !srv.dino_relevant(ai, refilled[0])

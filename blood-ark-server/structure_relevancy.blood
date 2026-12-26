@@ -101,7 +101,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         srv.peers[pi].view.structure_sleep.waiting.push(si)
     }
     let budget = srv.open_budget(pi)
-    if budget == 0u64 || srv.peers[pi].view.structure_sleep.waiting.is_empty() { return opened }
+    if budget == 0u64 || srv.peers[pi].view.pawns_waiting || srv.peers[pi].view.structure_sleep.waiting.is_empty() { return opened }
     let waiting = Vec.new<Waiting>()
     for i in 0..srv.peers[pi].view.structure_sleep.waiting.len() {
         let si = srv.peers[pi].view.structure_sleep.waiting[i]

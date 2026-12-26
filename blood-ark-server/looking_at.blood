@@ -1,0 +1,62 @@
+/// How far up or down a creature looks: at whom it chases, or at where it swims or flies.
+namespace blood_ark_server
+
+/// Degrees up from `from` to `to`.
+/// @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) atan2f(dz, dxy)
+priv fn degrees_up(from: Vec3, to: Vec3) -> f32 {
+    let d = to.sub(from)
+    std.f32.atan2(d.z, std.f32.sqrt(d.x * d.x + d.y * d.y)) * (180.0f32 / std.f32.PI)
+}
+
+/// The control pitch of creature `ai`. On the ground it is level unless the creature is after
+/// someone; in water or air it points at the goal. With nowhere to go it keeps its own pitch.
+/// @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) CurrentGoal, IsMovingOnGround, AAIController::UpdateMoveFocus, AAIController::ClearFocus, AAIController::GetFocalPoint (0x02256830)
+fn ArkServer.look_pitch(srv: ArkServer, ai: u64) -> f32 {
+    let own = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
+    if ai >= srv.gameplay.len() { return own }
+    let st = srv.gameplay.ai_state[ai]
+    let after = if st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK {
+        srv.gameplay.target_actor_idx[ai]
+    } else if st == AI_STATE_TAMED_FOLLOW {
+        srv.gameplay.follow_target_idx[ai]
+    } else {
+        -1i32
+    }
+    if after >= 0i32 && after.to_u64() < srv.actors.len() && srv.actors.mode[after.to_u64()] != MODE_NONE {
+        let t = after.to_u64()
+        let at = if srv.actors.kind[t] == KIND_PLAYER { Vec3.new(srv.actors.px[t], srv.actors.py[t], srv.actors.pz[t]) } else { srv.dino_replicated_pos(t) }
+        return degrees_up(srv.dino_replicated_pos(ai), at)
+    }
+    let mode = srv.actors.mode[ai]
+    if mode != MODE_FLYING && mode != MODE_SWIMMING { return if st == AI_STATE_IDLE { own } else { 0.0f32 } }
+    let feet = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    if st == AI_STATE_WANDER || st == AI_STATE_ORDERED_MOVE || srv.gameplay.flight[ai].landing {
+        return degrees_up(feet, Vec3.new(srv.gameplay.goal_x[ai], srv.gameplay.goal_y[ai], srv.gameplay.goal_z[ai]))
+    }
+    // Fleeing and ridden creatures head where they are moving.
+    let v = Vec3.new(srv.actors.vx[ai], srv.actors.vy[ai], srv.actors.vz[ai])
+    if v.len_sq() > 1.0f32 { degrees_up(Vec3.zero(), v) } else { own }
+}
+
+/// Says how far up or down creature `ai` looks and turns. A walker's wanted turn is always level.
+/// @derived ShooterGameServer.pdb APawn::Tick RemoteViewPitch = fmod(ControlRotation.Pitch, 360) * 255 / 360, APrimalDinoCharacter::SetLastMovementDesiredRotation (0x006da2a0)
+fn ArkServer.set_look_pitch(srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
+    let pitch = srv.look_pitch(ai)
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: pitch_byte(pitch) })
+    let mode = srv.actors.mode[ai]
+    let turn = if mode == MODE_FLYING || mode == MODE_SWIMMING { pitch } else { 0.0f32 }
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: turn, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+}
+
+/// @derived ShooterGameServer.pdb APawn::Tick RemoteViewPitch
+priv fn pitch_byte(pitch: f32) -> u8 {
+    (std.f32.rem_euclid(pitch, 360.0f32) * 255.0f32 / 360.0f32).to_i32().to_u8()
+}
+
+test "a pitch is sent as one byte, a slight look down as 254" {
+    assert pitch_byte(0.0f32) == 0u8
+    assert pitch_byte(-1.0f32) == 254u8
+    assert pitch_byte(-14.0f32) == 245u8
+    assert pitch_byte(73.7f32) == 52u8
+    assert f32_abs(degrees_up(Vec3.zero(), Vec3.new(0.0f32, 100.0f32, -100.0f32)) + 45.0f32) < 0.001f32
+}

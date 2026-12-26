@@ -134,6 +134,7 @@ pub struct ArkServer {
     pub bosses: BossWorld
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
+    pub housed: Vec<HousedQueen>
     pub consumption: Consumption
     pub food_buffs: FoodBuffs
     pub admin: AdminState
@@ -422,6 +423,7 @@ pub fn ArkServer.new(
         held: HeldItems.new(),
         bosses: BossWorld.empty(),
         widest_stasis: 0.0f32,
+        housed: Vec.new<HousedQueen>(),
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
@@ -948,7 +950,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_structure_processors(dt.to_f64())
     srv.step_power_grid(dt)
     srv.step_farm_timer()
-    srv.step_wild_spawner(dt)
+    srv.step_wild_spawner()
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
     if srv.explorer_notes.player_progress.len() > 0u64 {
@@ -979,6 +981,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_consumption(dt)
     srv.step_status_sync(dt)
     srv.step_laying()
+    srv.step_gangs(dt)
+    srv.step_hives()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
         for i in 0..n {
@@ -1117,9 +1121,6 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
             srv.gameplay.temperament[di] = TEMPER_PASSIVE_FLEE
             srv.gameplay.targeting_team[di] = dodo_st.team_in_the_wild()
             srv.gameplay.ai_state[di] = AI_STATE_IDLE
-            srv.gameplay.home_x[di] = dx
-            srv.gameplay.home_y[di] = dy
-            srv.gameplay.home_z[di] = dz
             srv.gameplay.goal_x[di] = dx
             srv.gameplay.goal_y[di] = dy
             srv.gameplay.goal_z[di] = dz

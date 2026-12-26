@@ -12,6 +12,10 @@ pub struct DinoAi {
     pub sight_range: f32
     pub wander_min: f32
     pub wander_extra: f32
+    /// Ground it will wander to: the least upright normal, and whether it may be under water.
+    pub wander_floor_z: f32
+    pub wanders_wet: bool
+    pub idle: IdleWalk
     pub follow_stop: f32
     /// `DragWeight`, and whether a knocked-out one can be dragged (`bCanBeDragged`).
     pub drag_weight: f32
@@ -65,6 +69,7 @@ pub struct DinoAi {
     pub poop_max: f32
     pub poop_life: f32
     pub flight: FlightFacts
+    pub gang: GangRule
 }
 
 /// The row value before cooked content is applied: the species table stays in charge.
@@ -75,6 +80,9 @@ pub fn DinoAi.unread() -> DinoAi {
         sight_range: 0.0f32,
         wander_min: 250.0f32,
         wander_extra: 550.0f32,
+        wander_floor_z: 0.7f32,
+        wanders_wet: false,
+        idle: IdleWalk.unread(),
         follow_stop: DEFAULT_FOLLOW_STOP_DIST_CM,
         drag_weight: SURVIVOR_DRAG_WEIGHT,
         draggable: true,
@@ -110,6 +118,7 @@ pub fn DinoAi.unread() -> DinoAi {
         poop_max: 0.0f32,
         poop_life: 0.0f32,
         flight: FlightFacts.unread(),
+        gang: GangRule.none(),
     }
 }
 
@@ -230,6 +239,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
         wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
+        wander_floor_z: chain_f32(controller, "MinimumWanderGroundNormalZ", 0i32, 0.7f32),
+        wanders_wet: cooks_true(roots, dino, "bIsAmphibious") || cooks_true(roots, dino, "bUseAmphibiousTargeting") || cooks_true(roots, dino, "bIsWaterDino"),
+        idle: load_idle_walk(roots, controller),
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
@@ -265,7 +277,13 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
+        gang: load_gang_rule(roots, dino, body),
     })
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter bIsAmphibious, bUseAmphibiousTargeting, bIsWaterDino (native false)
+priv fn cooks_true(roots: ArkMapRoots, dino: str, name: str) -> bool needs { std.sys.Fs } {
+    read_cooked_class_bool(roots, dino.clone(), name) ?? false
 }
 
 /// Reach and damage of `AttackInfos[0]`, the attack a dino uses unless its Blueprint picks another.

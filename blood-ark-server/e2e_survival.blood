@@ -8,7 +8,7 @@ namespace blood_ark_server
 pub struct SurvivalE2eReport {
     pub map_dir_booted: bool
     pub umaps_loaded: u64
-    pub bvh_tris: u64
+    pub mesh_tris: u64
     pub species_uassets_loaded: u64
     pub bp_packages_loaded: u64
     pub actor_count: u64
@@ -284,17 +284,17 @@ pub fn run_survival_loop_e2e(
     srv.load_cooked_content(map_dir)
     let map_booted = false
     let umaps_loaded = 0u64
-    let bvh_tris = 0u64
+    let mesh_tris = 0u64
     if !map_dir.is_empty() {
         let mb_res: Option<MapBootSummary> = try {
-            .Some(srv.boot_from_map_dir(map_dir, 6u64, 0u64, 128u64)?)
+            .Some(srv.boot_from_map_dir_named(map_dir, "")?)
         } catch {
             UmapError { .. } => .None
         }
         if mb_res is .Some(ms) {
             map_booted = true
             umaps_loaded = ms.umaps_loaded
-            bvh_tris = ms.bvh_tris
+            mesh_tris = ms.mesh_tris
         }
     }
     let _ = try {
@@ -328,9 +328,6 @@ pub fn run_survival_loop_e2e(
     srv.gameplay.required_tame_affinity[0] = 60.0f32 // 2 Mejoberries
     srv.gameplay.taming_effectiveness[0] = 1.0f32
     srv.gameplay.targeting_team[0] = TEAM_WILD_HERBIVORE
-    srv.gameplay.home_x[0] = 320.0f32
-    srv.gameplay.home_y[0] = 0.0f32
-    srv.gameplay.home_z[0] = dodo_gz
     srv.metadata[0].class_name = "Dodo_Character_BP_C"
     srv.metadata[0].tamed_name = ""
     srv.metadata[0].tamer_string = ""
@@ -343,7 +340,6 @@ pub fn run_survival_loop_e2e(
             let dy = srv.actors.py[di]
             if dx * dx + dy * dy < 3000.0f32 * 3000.0f32 {
                 srv.actors.px[di] = srv.actors.px[di] + 4000.0f32
-                srv.gameplay.home_x[di] = srv.actors.px[di]
             }
         }
     }
@@ -591,7 +587,7 @@ pub fn run_survival_loop_e2e(
     SurvivalE2eReport {
         map_dir_booted: map_booted,
         umaps_loaded,
-        bvh_tris,
+        mesh_tris,
         species_uassets_loaded: srv.species_stats.uassets_loaded,
         bp_packages_loaded: srv.species_stats.bp_packages_loaded,
         actor_count: srv.actors.len(),

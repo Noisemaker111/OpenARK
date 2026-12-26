@@ -11,7 +11,7 @@ test "grounded dino sweep blocks on cooked cliff rock BodySetup" {
         let rock = decode_external_uasset_body_setup(disk)
         assert !rock.tris.is_empty()
         let col = CollisionWorld.empty()
-        col.static_bvh = TriMeshBvh.build(rock.tris.clone(), 4u64, false)
+        col.static_bvh = PlacedMeshes.of(TriMeshBvh.build(rock.tris.clone(), 4u64, false))
         let shapes = load_character_collision_shapes(roots)
         for species in [SPECIES_DODO, SPECIES_REX] {
             let shape = character_collision_shape(shapes, species)
@@ -33,6 +33,27 @@ test "grounded dino sweep blocks on cooked cliff rock BodySetup" {
             }
             assert hit
         }
+    }
+}
+
+@tag("game-files")
+test "invisible walls stand wherever they are placed, and nothing stands on a trigger box" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let level = "Maps/TheIslandSubMaps/TheIsland"
+        let ids = NetGuidCache.new()
+        let loaded: Option<LoadedUmap> = try {
+            .Some(load_umap_file(std.path.join(roots.content_root.clone(), "$level.umap"), "/Game/$level", 1u64, mut ids)?)
+        } catch { UmapError { .. } => .None }
+        let .Some(island) = loaded else { assert false; return }
+        let walls = 0u64
+        for i in 0..island.sources.len() {
+            let name = ascii_lower_str(island.sources[i])
+            assert !name.contains("streamingvolume") && !name.contains("painvolume") && !name.contains("damagevolume")
+            if name.contains("blockingvolume") { walls += 1u64 }
+        }
+        // Three of these five share one shape.
+        assert walls == 5u64
     }
 }
 
@@ -171,10 +192,10 @@ test "zero-alloc multi-tile CollisionWorld queries work across scaled LandscapeT
         terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
         terrain_origin: Vec3.zero(),
         extra_tiles: move tiles,
-        static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
+        static_bvh: PlacedMeshes.none(),
         has_water_plane: true,
         ocean_water_z: 150.0f32,
-        water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
+        water_volumes: Vec.new<WaterVolume>(),
     }
     let (gz, rh_ok, ch_ok) = zero_alloc_multitile_probe(world)
     assert gz > 199.0f32 && gz < 201.0f32

@@ -1,21 +1,6 @@
 /// Cooked map boot and `.ark` world load and checkpoint.
 namespace blood_ark_server
 
-/// Boots `ArkServer` directly from a real read-only cooked ARK `--map-dir`: loads
-/// `TheIsland.umap` + `landscapesublevel.umap` + adjacent sublevels, registers real cooked
-/// `PackageGuid`s and static actor `NetGUID`s into `srv.guid_cache`, builds the terrain
-/// heightfield + static rock/cliff/ruin SAH BVH `CollisionWorld`, computes real `world_bounds`,
-/// and snaps walking actors to real ground height.
-pub fn ArkServer.boot_from_map_dir(
-    mut srv: ArkServer,
-    map_dir: str,
-    max_adjacent_sublevels: u64,
-    max_hf_tiles: u64,
-    max_hism_per_comp: u64,
-) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    srv.boot_from_map_dir_named(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp)?
-}
-
 /// A map read off disk, with network ids of its own until a server takes it in.
 pub struct PreparedMap {
     pub map: Result<MapBootResult, str>
@@ -24,11 +9,11 @@ pub struct PreparedMap {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld streams a level's actors before the world takes them in
-pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
+pub fn prepare_map(map_dir: str, map_name: str) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
     let ids = NetGuidCache.new()
     if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids, level_scripts: Vec.new<str>() } }
     let map: Result<MapBootResult, str> = try {
-        .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut ids)?)
+        .Ok(load_map_dir_for_map(map_dir, map_name, mut ids)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
@@ -38,27 +23,24 @@ pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max
 /// Loads the cooked items, creatures and rules while another core reads the map.
 /// @derived ShooterGameServer.pdb FAsyncPackage::Tick loads packages beside the game thread
 pub fn ArkServer.load_content_beside_map(
-    mut srv: ArkServer, map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64,
+    mut srv: ArkServer, map_dir: str, map_name: str,
 ) -> PreparedMap needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     scope {
-        let map = fork { prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp) }
+        let map = fork { prepare_map(map_dir, map_name) }
         srv.dino_registry.index_on_all_cores(find_ark_content_roots(map_dir).content_root)
         srv.load_cooked_content(map_dir)
         std.tasks.Task.join_ok(move map)
     }
 }
 
-/// Multi-map variant of `boot_from_map_dir` supporting `--map <MapName>` for any real cooked
-/// ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`, `Aberration`, `TheCenter`, `Fjordur`, etc.).
+/// Makes a cooked map this server's world, `--map <MapName>` (`""` for the one the folder holds)
+/// naming any ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`, `Aberration`, `TheCenter`, `Fjordur`, etc.).
 pub fn ArkServer.boot_from_map_dir_named(
     mut srv: ArkServer,
     map_dir: str,
     map_name: str,
-    max_adjacent_sublevels: u64,
-    max_hf_tiles: u64,
-    max_hism_per_comp: u64,
 ) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    srv.enter_map(prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp), map_dir)?
+    srv.enter_map(prepare_map(map_dir, map_name), map_dir)?
 }
 
 /// Makes a prepared map this server's world.
@@ -79,33 +61,7 @@ pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_d
     srv.world_bounds = booted.summary.world_bounds
     srv.a2s_state.map_name = booted.summary.map_name.clone()
     srv.tribes.map_name = booted.summary.map_name.clone()
-    let summary = MapBootSummary {
-        map_name: booted.summary.map_name.clone(),
-        map_dir: booted.summary.map_dir.clone(),
-        umaps_loaded: booted.summary.umaps_loaded,
-        umap_names: booted.summary.umap_names.clone(),
-        persistent_package_guid: booted.summary.persistent_package_guid,
-        static_actor_guids_registered: booted.summary.static_actor_guids_registered,
-        heightfield_tiles_loaded: booted.summary.heightfield_tiles_loaded,
-        heightfield_samples_loaded: booted.summary.heightfield_samples_loaded,
-        heightfield_quad_tris_loaded: booted.summary.heightfield_quad_tris_loaded,
-        body_setups_decoded: booted.summary.body_setups_decoded,
-        embedded_sm_instances: booted.summary.embedded_sm_instances,
-        external_sm_uassets_resolved: booted.summary.external_sm_uassets_resolved,
-        external_sm_instances: booted.summary.external_sm_instances,
-        hism_instances_loaded: booted.summary.hism_instances_loaded,
-        foliage_nodes_indexed: booted.summary.foliage_nodes_indexed,
-        foliage_trees_indexed: booted.summary.foliage_trees_indexed,
-        foliage_rocks_indexed: booted.summary.foliage_rocks_indexed,
-        foliage_bushes_indexed: booted.summary.foliage_bushes_indexed,
-        bvh_tris: booted.summary.bvh_tris,
-        bvh_nodes: booted.summary.bvh_nodes,
-        water_volumes_loaded: booted.summary.water_volumes_loaded,
-        has_water_plane: booted.summary.has_water_plane,
-        ocean_water_z: booted.summary.ocean_water_z,
-        world_bounds: booted.summary.world_bounds,
-        boot_ms: booted.summary.boot_ms,
-    }
+    let summary = booted.summary.clone()
     srv.map_boot = .Some(move booted.summary)
     // Load real cooked species status CDOs (`DinoCharacterStatusComponent_BP_*.uasset`) +
     // cooked SupplyCrate, Fertilized Egg, Obelisk/Boss, & Tek structure assets!
@@ -121,7 +77,6 @@ pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_d
             srv.actors.floor_z[i] = gz
             srv.actors.pz[i] = gz
             if i < srv.gameplay.len() {
-                srv.gameplay.home_z[i] = gz
                 srv.gameplay.goal_z[i] = gz
             }
         }

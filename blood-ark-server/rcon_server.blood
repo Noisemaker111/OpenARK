@@ -555,6 +555,17 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
         } else if key == "overrideofficialdifficulty" {
             official = fv
             applied += 1u64
+        } else if key.starts_with("perlevelstatsmultiplier_dinotamed") && key.ends_with("]") {
+            let open = key.split("[")
+            if open.len() == 2u64 && rcon_parse_f64(open[1][0u64..(open[1].len() - 1u64)].clone()) is .Some(at) && at >= 0.0 && at < 12.0 {
+                let k = at.to_u64()
+                let table = open[0][33u64..open[0].len()].clone()
+                applied += 1u64
+                if table == "" { srv.multipliers.tamed_stats.per_level[k] = fv }
+                else if table == "_add" { srv.multipliers.tamed_stats.addition[k] = fv }
+                else if table == "_affinity" { srv.multipliers.tamed_stats.affinity[k] = fv }
+                else { applied -= 1u64 }
+            }
         } else if key.starts_with("perlevelstatsmultiplier_player[") && key.ends_with("]") {
             let idx_s = key[31u64..(key.len() - 1u64)].clone()
             if rcon_parse_f64(idx_s) is .Some(idx_d) {

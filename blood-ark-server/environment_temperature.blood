@@ -114,6 +114,13 @@ pub fn Climate.base_temperature(c: Climate, day_secs: f32) -> f32 {
     last
 }
 
+/// The air around `ai`, or the water it swims in, which is five degrees colder.
+/// @derived ShooterGameServer.pdb ADayCycleManager::GetTemperatureAtLocation (0x00289330)
+fn ArkServer.degrees_around(srv: ArkServer, ai: u64) -> f32 {
+    let air = srv.climate.temperature_at(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), srv.day_time_secs)
+    if srv.actors.mode[ai] == MODE_SWIMMING { air - 5.0f32 } else { air }
+}
+
 /// Degrees at `at`: the highest priority volume containing the point adjusts the day's base.
 /// @derived ShooterGameServer.pdb ABiomeZoneVolume::GetBiomeTemperature (0x00201e10), BiomeZonePriority
 pub fn Climate.temperature_at(c: Climate, at: Vec3, day_secs: f32) -> f32 {
@@ -337,8 +344,7 @@ pub fn ArkServer.step_body_temperature(mut srv: ArkServer, dt: f32) {
             srv.gameplay.water[ai] = std.f32.min(srv.gameplay.water[ai] + DRINK_PER_SECOND * dt, srv.gameplay.max_water[ai])
         }
         if srv.climate.curve.is_empty() { continue }
-        let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-        let degrees = srv.climate.temperature_at(at, srv.day_time_secs)
+        let degrees = srv.degrees_around(ai)
         srv.gameplay.temperature[ai] = degrees
         let (cold, heat) = srv.insulation(ai)
         let below = HYPOTHERMIA_DEGREES - INSULATION_DEGREES_PER_POINT * cold - degrees

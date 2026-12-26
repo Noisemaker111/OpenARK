@@ -70,10 +70,12 @@ pub fn ArkServer.client_has_level(srv: ArkServer, pi: u64, actor: NetworkGuid) -
 priv fn ArkServer.size_foliage_components(mut srv: ArkServer) {
     if srv.respawns.sized_nodes == srv.foliage.nodes.len() { return }
     srv.respawns.sizes = Map.new<u32, u32>()
+    srv.respawns.starts = Map.new<u32, u64>()
     for i in 0..srv.foliage.nodes.len() {
         let key = srv.foliage.nodes[i].component_guid.val
         let count = srv.foliage.nodes[i].instance_index + 1u32
         if count > (srv.respawns.sizes.lookup(key) ?? 0u32) { srv.respawns.sizes.insert(key, count) }
+        if !srv.respawns.starts.contains(key) { srv.respawns.starts.insert(key, i) }
     }
     srv.respawns.sized_nodes = srv.foliage.nodes.len()
 }
@@ -172,11 +174,16 @@ priv fn ArkServer.send_saved_foliage_subs(mut srv: ArkServer, pi: u64, mut ch: A
                 if words.is_empty() || already_sent.contains(cguid) { continue }
                 let bits = Vec.with_capacity<u32>(words.len())
                 for w in 0..words.len() { bits.push(words[w]) }
-                for d in 0..srv.foliage.depleted_indices.len() {
-                    let n = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()]
-                    if n.component_guid != cguid { continue }
-                    let w = (n.instance_index / 32u32).to_u64()
-                    if w < bits.len() { bits[w] = bits[w] & (0xFFFF_FFFFu32 ^ (1u32 << (n.instance_index % 32u32))) }
+                // What stands here now, over what the save said when it was read.
+                if srv.respawns.starts.lookup(cguid.val) is .Some(start) {
+                    for k in start..srv.foliage.nodes.len() {
+                        let n = srv.foliage.nodes[k]
+                        if n.component_guid != cguid { break }
+                        let w = (n.instance_index / 32u32).to_u64()
+                        if w >= bits.len() { continue }
+                        let bit = 1u32 << (n.instance_index % 32u32)
+                        bits[w] = if n.depleted != 0u8 { bits[w] & (0xFFFF_FFFFu32 ^ bit) } else { bits[w] | bit }
+                    }
                 }
                 let arr = Vec.with_capacity<RepPropValue>(bits.len())
                 for w in 0..bits.len() { arr.push(.UInt32 { v: bits[w] }) }

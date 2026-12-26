@@ -92,7 +92,8 @@ test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and f
             srv.tick_count += 1u64
         }
         assert srv.gameplay.is_tamed[0] == 1u8 && srv.gameplay.taming_effectiveness[0] > 0.5f32
-        assert srv.gameplay.melee_damage_mult[0] > 2.0f32
+        // Cooked addition 1 x 0.14, then cooked bonus 0.4 x 0.44 x effectiveness.
+        assert f32_abs(srv.gameplay.melee_damage_mult[0] - 1.14f32 * (1.0f32 + 0.176f32 * srv.gameplay.taming_effectiveness[0])) < 0.0001f32
     }
 }
 

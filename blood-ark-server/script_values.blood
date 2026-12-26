@@ -9,6 +9,9 @@ priv const CPF_NET: u64 = 0x20u64
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack.uasset GatherPack ReplicatedPackSize
 priv const PACK_COUNT: str = "ReplicatedPackSize"
 
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset EyesActivated (OnRep_EyesActivated)
+priv const LIT_EYES: str = "EyesActivated"
+
 /// What one species' Blueprints add to a creature's replicated properties.
 pub struct ScriptProps {
     /// `APrimalDinoCharacter`'s layout with the Blueprints' own properties behind it.
@@ -17,6 +20,10 @@ pub struct ScriptProps {
     pub defaults: Vec<RepPropValue>
     pub pack_radius: f32
     pub pack_max: u64
+    /// Its eyes light up at night.
+    pub lights_eyes: bool
+    /// It hides in a hive.
+    pub hides: bool
 }
 
 pub struct ScriptValues {
@@ -168,7 +175,10 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
         }
     }
     if layout.properties.len() == native { return .None }
+    let lights_eyes = layout.property_index(LIT_EYES).is_some()
+    let hides = layout.property_index(HIDES).is_some()
     .Some(ScriptProps {
+        lights_eyes, hides,
         layout: move layout, defaults: move defaults,
         pack_radius: chain_f32(chain, "PackRadius", 0i32, 0.0f32),
         pack_max: match chain_value(chain, "PackSize", 0i32) { .Some((_, v)) => (cooked_i32(v) ?? 0i32).to_u64(), .None => 0u64 },
@@ -249,6 +259,13 @@ priv fn ArkServer.pack_count(srv: ArkServer, i: u64, radius: f32, most: u64) -> 
     count.to_i32()
 }
 
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset BPTimerServer
+fn ArkServer.lights_eyes(srv: ArkServer, i: u64) -> bool {
+    let slot = srv.gameplay.species_id[i].to_u64()
+    if slot >= srv.script_values.species.len() { return false }
+    match srv.script_values.species[slot] { .Some(facts) => facts.lights_eyes, .None => false }
+}
+
 /// Creature `i`'s properties with its Blueprint's own behind them, and what the client already
 /// takes them to be. Nothing for a species that adds none.
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0) against the archetype
@@ -267,6 +284,8 @@ pub fn ArkServer.with_script_values(srv: ArkServer, i: u64, native: Vec<RepPropV
     if facts.pack_max > 0u64 {
         let _ = facts.layout.set_by_name(mut vals, PACK_COUNT, .Int32 { v: srv.pack_count(i, facts.pack_radius, facts.pack_max) })
     }
+    if facts.lights_eyes { let _ = facts.layout.set_by_name(mut vals, LIT_EYES, .Bool { v: srv.gameplay.gang[i].lit }) }
+    if facts.hides { let _ = facts.layout.set_by_name(mut vals, HIDES, .Bool { v: srv.gameplay.gang[i].hidden }) }
     .Some((facts.layout.clone(), move vals, RepState { values: move known }))
 }
 

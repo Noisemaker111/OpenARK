@@ -293,9 +293,6 @@ pub fn tame_settings_tick(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: 
         return AI_STATE_TAMED_FOLLOW
     }
     if (gp.tame_flags[i] & TAME_WANDERING) == 0u8 || st != AI_STATE_TAMED_FOLLOW || gp.follow_target_idx[i] >= 0i32 || gp.rider_actor_idx[i] >= 0i32 { return st }
-    gp.home_x[i] = actors.px[i]
-    gp.home_y[i] = actors.py[i]
-    gp.home_z[i] = actors.pz[i]
     gp.ai_state[i] = AI_STATE_IDLE
     AI_STATE_IDLE
 }

@@ -25,6 +25,8 @@ pub struct DinoRegistry {
     pub teams: Vec<TeamRule>
     /// The game data's `NamedTeamDefinitions`, read once.
     pub named_teams: Vec<str>
+    /// How each species counts toward a spawn zone, by species id.
+    pub zone_counting: Vec<ZoneCounting>
 }
 
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
@@ -37,6 +39,7 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
         food: Vec.new<FoodItemFacts>(),
         teams: Vec.new<TeamRule>(),
         named_teams: Vec.new<str>(),
+        zone_counting: Vec.new<ZoneCounting>(),
     }
 }
 
@@ -278,8 +281,10 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     srv.load_damage_event(roots, species_id, package.clone())
     srv.load_breeding_facts(roots, species_id, package.clone())
     srv.load_lay_facts(roots, species_id, package.clone())
+    srv.load_zone_counting(roots, species_id, package.clone())
     srv.load_dino_anims(roots, species_id, package.clone())
     srv.load_script_props(roots, species_id, package.clone())
+    srv.load_hive_class(species_id)
     srv.note_boss_barred(roots, species_id, package.clone())
     srv.load_attack_states(species_id, ai)
     srv.load_death_loot(roots, species_id, package.clone())

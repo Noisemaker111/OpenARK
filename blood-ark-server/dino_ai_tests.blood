@@ -50,6 +50,18 @@ test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
         assert trike.temperament() == TEMPER_NEUTRAL && trike.notify_range == 7000.0f32 && trike.follow_stop == 400.0f32
         let .Some(rex) = load_dino_ai(roots, species_asset(SPECIES_REX).bp_package, teams) else { assert false; return }
         assert rex.hunts_players && rex.sight_range == 6500.0f32 && rex.notify_range == 5000.0f32
+        assert rex.idle == IdleWalk.unread()
+        // Each kind idles by its own tree: a Troodon rests briefly, a Quetzal's flying tree hands over to a long walk, a Tridacna stays put.
+        let .Some(troodon) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP", teams) else { assert false; return }
+        assert troodon.idle.rest == RandomWait { least: 0.0f32, extra: 1.5f32, power: 3.0f32 } && troodon.idle.lost.least == 1.0f32
+        // Company: a Troodon's own numbers, a Megalodon's from the native class, none for a Dodo.
+        assert troodon.gang.most == 4i32 && troodon.gang.reach == 3000.0f32 && troodon.gang.dealt_each == 0.33f32
+        let .Some(mega) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP", teams) else { assert false; return }
+        assert mega.gang.most == 8i32 && mega.gang.taken_each == -0.085f32 && dodo.gang.most == 0i32
+        let .Some(quetz) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Quetzalcoatlus/Quetz_Character_BP", teams) else { assert false; return }
+        assert quetz.idle.walks && quetz.idle.secs == 120.0f32 && quetz.idle.reach == 300.0f32
+        let .Some(clam) = load_dino_ai(roots, "/Game/Abyss/Dinos/Tridacna/Tridacna_Character_BP", teams) else { assert false; return }
+        assert !clam.idle.walks
     }
 }
 
@@ -84,7 +96,7 @@ test "hitting one of a herd turns its neighbours on the attacker, runners run in
     assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[1] == 0i32
     assert gp.ai_state[2] == AI_STATE_AGGRO_CHASE
     // The third is out of the first's alert range.
-    assert gp.ai_state[3] == AI_STATE_WANDER
+    assert gp.ai_state[3] == AI_STATE_IDLE
 
     for i in 1..gp.len() { gp.temperament[i] = TEMPER_PASSIVE_FLEE }
     let _ = apply_damage_and_torpor(mut actors, mut gp, 3u64, 0i32, 5.0f32, 0.0f32, mults)
@@ -181,6 +193,36 @@ test "hurting a survivor brings their nearby neutral tames down on the attacker,
     gp.aggro[5] = AggroList.empty()
     let _ = apply_final_damage(mut actors, mut gp, 0u64, -1i32, 1.0f32, 0.0f32)
     assert gp.aggro[5].of(6i32) == 0.0f32
+}
+
+test "an idle dino walks its cooked distance from where it stands, rests, and is not tied to where it began" {
+    let (actors, gp) = herd(1u64)
+    let world = CollisionWorld.build_island_beach_fixture()
+    let shapes = Vec.new<CharacterCollisionShape>()
+    let shape = CharacterCollisionShape.native()
+    gp.ai[1] = DinoAi.unread()
+    let found = 0u64
+    for s in 0u32..200u32 {
+        let at = Vec3.new(0.0f32, 0.0f32, world.ground_z_at(0.0f32, 0.0f32, 5000.0f32, 0.0f32) + shape.half_height)
+        let .Some(spot) = wander_spot(world, gp.ai[1], at, shape.half_height, s.wrapping_mul(2654435761u32)) else { continue }
+        found += 1u64
+        let far = std.f32.sqrt(spot.x * spot.x + spot.y * spot.y)
+        assert far > 249.0f32 && far < 801.0f32
+    }
+    assert found > 20u64
+    let mults = GameplayMultipliers.stock()
+    actors.pz[1] = world.ground_z_at(actors.px[1], actors.py[1], 5000.0f32, 0.0f32)
+    gp.ai_state[1] = AI_STATE_IDLE
+    start_wander(actors, mut gp, world, shapes, 1u64, 7u64, false)
+    for t in 8u64..40u64 {
+        if gp.ai_state[1] == AI_STATE_WANDER { break }
+        start_wander(actors, mut gp, world, shapes, 1u64, t, false)
+    }
+    assert gp.ai_state[1] == AI_STATE_WANDER && gp.ai_state_timer[1] == 30.0f32
+    actors.px[1] = gp.goal_x[1] + 200.0f32
+    actors.py[1] = gp.goal_y[1]
+    let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, 41u64, mults, Vec.new<u64>())
+    assert gp.ai_state[1] == AI_STATE_IDLE && gp.ai_state_timer[1] >= 0.0f32 && gp.ai_state_timer[1] <= 5.0f32
 }
 
 @tag("game-files")

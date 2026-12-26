@@ -1759,285 +1759,6 @@ priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>, delta: Vec3) -> bool
 // 5. Zero-Alloc SAH BVH & Heightfield Traversals (`@budget(max_heap_allocs: 0)`)
 // ============================================================================
 
-/// Zero-allocation front-to-back SAH BVH raycast.
-/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
-@budget(max_heap_allocs: 0)
-pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
-    if bvh.nodes.is_empty() {
-        return .None
-    }
-    let inv_dir = ray_inv_dir(delta)
-    if bvh.nodes[0].aabb().intersect_ray(origin, inv_dir, t_max_in) is .None {
-        return .None
-    }
-
-    let st_idx = [
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-    ]
-    let st_t = [
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-    ]
-    let sp = 0u64
-    let cur = 0u32
-    let t_max = t_max_in
-    let best: Option<PhysHit> = .None
-    loop () {
-        let node = bvh.nodes[cur.to_u64()]
-        if node.is_leaf() {
-            let first = node.left_or_first.to_u64()
-            let end = first + node.count.to_u64()
-            for i in first..end {
-                let tri = bvh.tris[i]
-                if tri.face_index >= HIDDEN_TRI { continue }
-                if ray_triangle(origin, delta, t_max, tri.v0, tri.v1, tri.v2, bvh.double_sided, tri.face_index, tri.material_index) is .Some(h) {
-                    if hit_is_better(h, best, delta) {
-                        t_max = h.t
-                        best = .Some(h)
-                    }
-                }
-            }
-            let popped = false
-            while sp > 0u64 {
-                sp -= 1u64
-                if st_t[sp] <= t_max {
-                    cur = st_idx[sp]
-                    popped = true
-                    break
-                }
-            }
-            if !popped {
-                return best
-            }
-            continue()
-        }
-
-        let left = node.left_or_first
-        let right = left + 1u32
-        let tl = bvh.nodes[left.to_u64()].aabb().intersect_ray(origin, inv_dir, t_max)
-        let tr = bvh.nodes[right.to_u64()].aabb().intersect_ray(origin, inv_dir, t_max)
-        match tl {
-            .Some(dl) => {
-                match tr {
-                    .Some(dr) => {
-                        if dl <= dr {
-                            if sp < 64u64 {
-                                st_idx[sp] = right
-                                st_t[sp] = dr
-                                sp += 1u64
-                            }
-                            cur = left
-                        } else {
-                            if sp < 64u64 {
-                                st_idx[sp] = left
-                                st_t[sp] = dl
-                                sp += 1u64
-                            }
-                            cur = right
-                        }
-                        continue()
-                    }
-                    .None => {
-                        cur = left
-                        continue()
-                    }
-                }
-            }
-            .None => {
-                match tr {
-                    .Some(_) => {
-                        cur = right
-                        continue()
-                    }
-                    .None => {
-                        let popped = false
-                        while sp > 0u64 {
-                            sp -= 1u64
-                            if st_t[sp] <= t_max {
-                                cur = st_idx[sp]
-                                popped = true
-                                break
-                            }
-                        }
-                        if !popped {
-                            return best
-                        }
-                        continue()
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Zero-allocation front-to-back expanded-AABB SAH BVH capsule/sphere sweep (`half_height == 0` for sphere).
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-@budget(max_heap_allocs: 0)
-pub fn TriMeshBvh.sweep_capsule(
-    bvh: TriMeshBvh,
-    start: Vec3,
-    delta: Vec3,
-    radius: f32,
-    half_height: f32,
-    t_max_in: f32,
-) -> Option<PhysHit> {
-    bvh.sweep_capsule_filtered(start, delta, radius, half_height, t_max_in, .None)
-}
-
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
-@budget(max_heap_allocs: 0)
-priv fn TriMeshBvh.sweep_capsule_filtered(
-    bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
-    walkable_floor_z: Option<f32>,
-) -> Option<PhysHit> {
-    if bvh.nodes.is_empty() {
-        return .None
-    }
-    let he = Vec3 { x: radius, y: radius, z: radius + half_height }
-    let inv_dir = ray_inv_dir(delta)
-    if bvh.nodes[0].aabb().expand_vec(he).intersect_ray(start, inv_dir, t_max_in) is .None {
-        return .None
-    }
-
-    let st_idx = [
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
-    ]
-    let st_t = [
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
-    ]
-    let sp = 0u64
-    let cur = 0u32
-    let t_max = t_max_in
-    let best: Option<PhysHit> = .None
-    loop () {
-        let node = bvh.nodes[cur.to_u64()]
-        if node.is_leaf() {
-            let first = node.left_or_first.to_u64()
-            let end = first + node.count.to_u64()
-            for i in first..end {
-                let tri = bvh.tris[i]
-                if tri.face_index >= HIDDEN_TRI { continue }
-                if sweep_capsule_triangle(
-                    start, delta, radius, half_height, t_max,
-                    tri.v0, tri.v1, tri.v2, tri.face_normal,
-                    bvh.double_sided, tri.face_index, tri.material_index,
-                ) is .Some(h) {
-                    if walkable_floor_z is .Some(z) {
-                        if h.normal.z >= z || (h.start_penetrating && h.normal.dot(delta) >= 0.0f32) { continue }
-                    }
-                    if hit_is_better(h, best, delta) {
-                        t_max = h.t
-                        best = .Some(h)
-                    }
-                }
-            }
-            let popped = false
-            while sp > 0u64 {
-                sp -= 1u64
-                if st_t[sp] <= t_max {
-                    cur = st_idx[sp]
-                    popped = true
-                    break
-                }
-            }
-            if !popped {
-                return best
-            }
-            continue()
-        }
-
-        let left = node.left_or_first
-        let right = left + 1u32
-        let tl = bvh.nodes[left.to_u64()].aabb().expand_vec(he).intersect_ray(start, inv_dir, t_max)
-        let tr = bvh.nodes[right.to_u64()].aabb().expand_vec(he).intersect_ray(start, inv_dir, t_max)
-        match tl {
-            .Some(dl) => {
-                match tr {
-                    .Some(dr) => {
-                        if dl <= dr {
-                            if sp < 64u64 {
-                                st_idx[sp] = right
-                                st_t[sp] = dr
-                                sp += 1u64
-                            }
-                            cur = left
-                        } else {
-                            if sp < 64u64 {
-                                st_idx[sp] = left
-                                st_t[sp] = dl
-                                sp += 1u64
-                            }
-                            cur = right
-                        }
-                        continue()
-                    }
-                    .None => {
-                        cur = left
-                        continue()
-                    }
-                }
-            }
-            .None => {
-                match tr {
-                    .Some(_) => {
-                        cur = right
-                        continue()
-                    }
-                    .None => {
-                        let popped = false
-                        while sp > 0u64 {
-                            sp -= 1u64
-                            if st_t[sp] <= t_max {
-                                cur = st_idx[sp]
-                                popped = true
-                                break
-                            }
-                        }
-                        if !popped {
-                            return best
-                        }
-                        continue()
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Zero-allocation sphere sweep against SAH BVH.
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-@budget(max_heap_allocs: 0)
-pub fn TriMeshBvh.sweep_sphere(bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
-    bvh.sweep_capsule(start, delta, radius, 0.0f32, t_max)
-}
-
 /// Zero-allocation 2D Amanatides-Woo DDA raycast against `PxHeightField` in local space.
 /// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 @budget(max_heap_allocs: 0)
@@ -2280,19 +2001,18 @@ pub struct CollisionWorld {
     pub terrain: PxHeightField
     pub terrain_origin: Vec3
     pub extra_tiles: Vec<LandscapeTile>
-    pub static_bvh: TriMeshBvh
+    pub static_bvh: PlacedMeshes
     pub has_water_plane: bool
     pub ocean_water_z: f32
     pub water_volumes: Vec<WaterVolume>
-    pub tri_sources: Vec<(u32, str)>
 }
 
 pub fn CollisionWorld.empty() -> CollisionWorld {
     CollisionWorld {
         has_terrain: false, terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
         terrain_origin: Vec3.zero(), extra_tiles: Vec.new<LandscapeTile>(),
-        static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
-        has_water_plane: false, ocean_water_z: -14_350.0f32, water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
+        static_bvh: PlacedMeshes.none(),
+        has_water_plane: false, ocean_water_z: -14_350.0f32, water_volumes: Vec.new<WaterVolume>(),
     }
 }
 
@@ -2467,10 +2187,10 @@ pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
         terrain: move hf,
         terrain_origin: origin,
         extra_tiles: Vec.new<LandscapeTile>(),
-        static_bvh: move bvh,
+        static_bvh: PlacedMeshes.of(move bvh),
         has_water_plane: true,
         ocean_water_z: -200.0f32,
-        water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
+        water_volumes: Vec.new<WaterVolume>(),
     }
 }
 
@@ -2747,7 +2467,7 @@ pub const CHARACTER_FLOOR_DIST: f32 = 2.15f32
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_grounded_obstacle(w: CollisionWorld, feet: Vec3, delta: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> Option<PhysHit> {
     let center = feet.add(Vec3.new(0.0f32, 0.0f32, shape.half_height + CHARACTER_FLOOR_DIST))
-    w.static_bvh.sweep_capsule_filtered(center, delta, shape.radius, f32_max(shape.half_height - shape.radius, 0.0f32), 1.0f32, .Some(floor_z))
+    w.static_bvh.sweep_walker(center, delta, shape.radius, f32_max(shape.half_height - shape.radius, 0.0f32), floor_z)
 }
 
 /// First contact of a segment with an upright capsule expanded by the melee sweep sphere.

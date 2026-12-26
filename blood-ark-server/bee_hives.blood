@@ -1,0 +1,80 @@
+/// Wild Bee Queens and their hives: a queen new to the world builds one where she stands and hides inside,
+/// out of sight and out of harm. She comes out when it is gone.
+namespace blood_ark_server
+
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP.uasset bIsHidden (OnRep_bIsHidden), HideInHive
+const HIDES: str = "bIsHidden"
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP.uasset Init BeginSpawningActorFromClass
+priv const HIVE_CLASS: str = "BeeHive_C"
+/// How far below the hive's place she sits.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP.uasset HideInHive
+priv const SITS_BELOW: f32 = 20.0f32
+
+/// A queen inside her hive.
+@derive(Copy, Eq, Show)
+pub struct HousedQueen {
+    pub queen: u64
+    pub hive: u32
+}
+
+/// Whether creatures of this species build a hive and hide in it.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP.uasset bIsHidden
+priv fn ArkServer.builds_hive(srv: ArkServer, species: u16) -> bool {
+    let slot = species.to_u64()
+    if slot >= srv.script_values.species.len() { return false }
+    match srv.script_values.species[slot] { .Some(facts) => facts.hides, .None => false }
+}
+
+/// Reads the hive's class with the queen's, so that no tick reads a file.
+/// @derived ShooterGame/Content PrimalEarth/Structures/BeeHive/BeeHive.uasset
+fn ArkServer.load_hive_class(mut srv: ArkServer, species: u16) needs { std.sys.Fs } {
+    if !srv.builds_hive(species) { return }
+    srv.load_structure_class(HIVE_CLASS)
+    srv.not_1to1("bee-hives", "a hive gives no honey, its bees do not come out when it is hurt, and it is never hung in a redwood")
+}
+
+/// Gives a queen just spawned her hive, at her own place, and puts her in it.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP.uasset Init, HideInHive
+fn ArkServer.house_queen(mut srv: ArkServer, i: u64) {
+    if !srv.builds_hive(srv.gameplay.species_id[i]) { return }
+    let kind = srv.structures.loaded_kind(HIVE_CLASS)
+    if kind == STRUCT_NONE { return }
+    let half = srv.mount_half_height(i)
+    let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + half)
+    // Two queens of one zone may draw the same point.
+    let hive: Option<u32> = for k in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[k]
+        if s.kind == kind && !s.destroyed && s.x == at.x && s.y == at.y { break .Some(s.structure_id) }
+    } else { .None }
+    let hive = hive ?? {
+        let placed = srv.structures.commit_placement(PlaceStructureRequest {
+            kind, build_location: at, build_yaw: srv.actors.yaw[i], parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32,
+            want_snap: false, owner_tribe_id: 0i32, owner_steam_id: 0u64,
+        }, "", "", mut srv.guid_cache, Vec3.new(at.x, at.y, at.z + srv.structures.lift_of(kind)), srv.actors.yaw[i], false, 0u32)
+        let .Placed { structure_id, .. } = placed else { return }
+        structure_id
+    }
+    srv.actors.pz[i] -= SITS_BELOW
+    srv.gameplay.gang[i].hidden = true
+    srv.housed.push(HousedQueen { queen: i, hive })
+}
+
+/// Lets out every queen whose hive is gone.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Bee/Bee_Queen_Character_BP.uasset BPTimerServer IsValid(BeeHiveRef)
+pub fn ArkServer.step_hives(mut srv: ArkServer) {
+    if srv.housed.is_empty() || srv.tick_count % 30u64 != 0u64 { return }
+    let k = 0u64
+    while k < srv.housed.len() {
+        let home = srv.housed[k]
+        let stands = for s in 0..srv.structures.structures.len() {
+            if srv.structures.structures[s].structure_id == home.hive { break !srv.structures.structures[s].destroyed }
+        } else { false }
+        if stands {
+            k += 1u64
+            continue
+        }
+        if home.queen < srv.gameplay.len() { srv.gameplay.gang[home.queen].hidden = false }
+        srv.housed[k] = srv.housed[srv.housed.len() - 1u64]
+        let _ = srv.housed.pop() catch { std.NotFound { .. } => return }
+    }
+}

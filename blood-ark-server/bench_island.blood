@@ -124,7 +124,7 @@ pub struct IslandBenchReport {
     pub boot_ms: u64
     pub umaps_loaded: u64
     pub hf_tiles_loaded: u64
-    pub bvh_tris: u64
+    pub mesh_tris: u64
     pub foliage_nodes_indexed: u64
     pub foliage_trees_indexed: u64
     pub foliage_rocks_indexed: u64
@@ -373,8 +373,6 @@ pub fn run_island_stress_bench(
     num_clients: u64,
     num_dinos: u64,
     ticks: u64,
-    max_sublevels: u64,
-    max_hism: u64,
 ) -> IslandBenchReport needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
     let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
@@ -400,16 +398,16 @@ pub fn run_island_stress_bench(
     let map_booted = false
     let umaps_loaded = 0u64
     let hf_tiles = 0u64
-    let bvh_tris = 0u64
+    let mesh_tris = 0u64
     if !map_dir.is_empty() {
         let mb_opt: Option<MapBootSummary> = try {
-            .Some(srv.boot_from_map_dir(map_dir, max_sublevels, 0u64, max_hism)?)
+            .Some(srv.boot_from_map_dir_named(map_dir, "")?)
         } catch { UmapError { .. } => .None }
         if mb_opt is .Some(ms) {
             map_booted = true
             umaps_loaded = ms.umaps_loaded
             hf_tiles = ms.heightfield_tiles_loaded
-            bvh_tris = ms.bvh_tris
+            mesh_tris = ms.mesh_tris
         }
     }
 
@@ -442,9 +440,6 @@ pub fn run_island_stress_bench(
         srv.actors.floor_z[di] = gz
         srv.actors.pz[di] = if srv.actors.mode[di] == MODE_FLYING { gz + 600.0f32 } else { gz }
         if di < srv.gameplay.len() {
-            srv.gameplay.home_x[di] = dx
-            srv.gameplay.home_y[di] = dy
-            srv.gameplay.home_z[di] = gz
         }
     }
 
@@ -687,7 +682,7 @@ pub fn run_island_stress_bench(
         boot_ms,
         umaps_loaded,
         hf_tiles_loaded: hf_tiles,
-        bvh_tris,
+        mesh_tris,
         foliage_nodes_indexed: srv.foliage.len(),
         foliage_trees_indexed: srv.foliage.tree_count,
         foliage_rocks_indexed: srv.foliage.rock_count,

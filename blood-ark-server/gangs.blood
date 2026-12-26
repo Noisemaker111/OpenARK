@@ -1,0 +1,112 @@
+/// Creatures that fight harder in company: each like one near them raises the damage they deal and
+/// changes the damage they take. A Troodon's company only counts at night, while its eyes are lit.
+namespace blood_ark_server
+
+/// What one kind gains from its own near it; `most` is 0 for a kind that gains nothing.
+@derive(Copy, Eq, Show)
+pub struct GangRule {
+    /// Half the side of the box it counts in.
+    pub reach: f32
+    pub most: i32
+    pub dealt_each: f32
+    pub taken_each: f32
+    /// Its Blueprint's own server timer.
+    pub timer_min: f32
+    pub timer_max: f32
+}
+
+/// One creature's company as last counted, and when it is counted next.
+@derive(Copy, Eq, Show)
+pub struct Gang {
+    pub count: i32
+    pub counted_in: f32
+    pub counted_at: Vec3
+    /// Its eyes are lit, and when its Blueprint next looks at the time of day.
+    pub lit: bool
+    pub look_in: f32
+    /// Inside its hive (`bee_hives.blood`): unseen, still and unhurt.
+    pub hidden: bool
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bUseGang (native false)
+pub fn GangRule.none() -> GangRule {
+    GangRule { reach: 0.0f32, most: 0i32, dealt_each: 0.0f32, taken_each: 0.0f32, timer_min: 2.5f32, timer_max: 5.0f32 }
+}
+
+/// Counted at once, wherever it stands.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastGangCheckTime -1000
+pub fn Gang.fresh() -> Gang {
+    Gang { count: 0i32, counted_in: 0.0f32, counted_at: Vec3.zero(), lit: false, look_in: 0.0f32, hidden: false }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter GangOverlapRange 420, MaxGangCount 8, GangDamage 0.3, GangDamageResistance -0.085; APrimalCharacter::APrimalCharacter BPTimerServerMin 2.5, BPTimerServerMax 5
+pub fn load_gang_rule(roots: ArkMapRoots, dino: str, body: Vec<ChainLink>) -> GangRule needs { std.sys.Fs } {
+    if !(read_cooked_class_bool(roots, dino, "bUseGang") ?? false) { return GangRule.none() }
+    GangRule {
+        reach: chain_f32(body, "GangOverlapRange", 0i32, 420.0f32),
+        most: match chain_value(body, "MaxGangCount", 0i32) { .Some((_, v)) => cooked_i32(v) ?? 8i32, .None => 8i32 },
+        dealt_each: chain_f32(body, "GangDamage", 0i32, 0.3f32),
+        taken_each: chain_f32(body, "GangDamageResistance", 0i32, -0.085f32),
+        timer_min: chain_f32(body, "BPTimerServerMin", 0i32, 2.5f32),
+        timer_max: chain_f32(body, "BPTimerServerMax", 0i32, 5.0f32),
+    }
+}
+
+/// What a creature's attacks are multiplied by for its company.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740) ExtraMeleeDamageMultiplier
+pub fn gang_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.gang[i].count.to_f32() * gp.ai[i].gang.dealt_each }
+
+/// What damage to a creature is multiplied by for its company, or for hiding.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage ExtraReceiveDamageMultiplier
+pub fn gang_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { if gp.gang[i].hidden { 0.0f32 } else { 1.0f32 + gp.gang[i].count.to_f32() * gp.ai[i].gang.taken_each } }
+
+/// How many of its kind and team are awake in the box around creature `i`, up to its limit.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGang (0x006d0800) OverlapMultiInternalOctree, TargetingTeam, Class, IsConscious
+priv fn ArkServer.company_of(srv: ArkServer, i: u64) -> i32 {
+    let gp = srv.gameplay
+    let rule = gp.ai[i].gang
+    let count = 0i32
+    for j in 0..srv.actors.len() {
+        if gp.species_id[j] != gp.species_id[i] || j == i || gp.targeting_team[j] != gp.targeting_team[i] { continue }
+        if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { continue }
+        if std.f32.abs(srv.actors.px[j] - srv.actors.px[i]) > rule.reach || std.f32.abs(srv.actors.py[j] - srv.actors.py[i]) > rule.reach { continue }
+        if std.f32.abs(srv.actors.pz[j] - srv.actors.pz[i]) > rule.reach { continue }
+        count += 1i32
+        if count == rule.most { break }
+    }
+    count
+}
+
+/// Counts the company of every awake creature that gains from it, two to three seconds apart and only once it has moved.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGang (0x006d0800); PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset BPTimerServer
+pub fn ArkServer.step_gangs(mut srv: ArkServer, dt: f32) {
+    let day = srv.day_clock.is_day(srv.day_time_secs)
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for i in 0..n {
+        let rule = srv.gameplay.ai[i].gang
+        if rule.most <= 0i32 || srv.gameplay.is_dead[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        let g = srv.gameplay.gang[i]
+        let nocturnal = srv.lights_eyes(i)
+        let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
+        if nocturnal {
+            g.look_in -= dt
+            if g.look_in <= 0.0f32 {
+                g.look_in = rule.timer_min + (rule.timer_max - rule.timer_min) * roll
+                g.lit = !day
+                if day { g.count = 0i32 }
+            }
+        }
+        if srv.gameplay.stasis[i] == 0u8 && (g.lit || !nocturnal) {
+            g.counted_in -= dt
+            let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+            if g.counted_in <= 0.0f32 {
+                g.counted_in = 2.0f32 + roll
+                if at != g.counted_at {
+                    g.counted_at = at
+                    g.count = srv.company_of(i)
+                }
+            }
+        }
+        srv.gameplay.gang[i] = g
+    }
+}

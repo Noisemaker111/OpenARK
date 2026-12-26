@@ -1,0 +1,202 @@
+/// Where an idle dino walks next and how long it rests after, by the native destination pick and the
+/// behaviour tree every land dino runs with no enemy.
+namespace blood_ark_server
+
+/// How one kind of dino spends its time with nothing to chase or flee, by the behaviour tree its controller names for that.
+@derive(Copy, Eq, Show)
+pub struct IdleWalk {
+    /// The tree looks for somewhere to go; without it the dino stays where it is.
+    pub walks: bool
+    /// How near is there, and how long it may take.
+    pub reach: f32
+    pub secs: f32
+    /// Rest after a walk, and rest when no spot was found.
+    pub rest: RandomWait
+    pub lost: RandomWait
+}
+
+/// A fixed wait and a share of a random one, the share being a random number to a power.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/RandomWait_TK.uasset ExecuteUbergraph_RandomWait_TK
+@derive(Copy, Eq, Show)
+pub struct RandomWait {
+    pub least: f32
+    pub extra: f32
+    pub power: f32
+}
+
+@budget(max_heap_allocs: 0)
+fn RandomWait.secs(w: RandomWait, roll: f32) -> f32 { w.least + w.extra * std.f32.pow(roll, w.power) }
+
+/// The tree of a plain dino, for one whose content was not read.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTTask_MoveDirectlyToward_14, BTDecorator_TimeLimit_59, RandomWait_TK_C_0, RandomWait_TK_C_518
+pub fn IdleWalk.unread() -> IdleWalk {
+    IdleWalk {
+        walks: true, reach: 300.0f32, secs: 30.0f32,
+        rest: RandomWait { least: 0.0f32, extra: 5.0f32, power: 3.0f32 },
+        lost: RandomWait { least: 2.0f32, extra: 5.0f32, power: 1.0f32 },
+    }
+}
+
+/// One node of a cooked behaviour tree: its class, the node above it, and its numbers.
+priv struct TreeNode {
+    class_name: str
+    name: str
+    above: i32
+    asset: str
+    numbers: Vec<(str, f32)>
+}
+
+priv fn TreeNode.number(n: TreeNode, name: str, native: f32) -> f32 {
+    for i in 0..n.numbers.len() {
+        if n.numbers[i].0 == name { return n.numbers[i].1 }
+    }
+    native
+}
+
+/// Every object of a cooked behaviour tree, in export order.
+/// @derived UE4.5 cooked UBTNode::ParentNode, UBTTask_RunBehavior::BehaviorAsset
+priv fn read_tree(roots: ArkMapRoots, tree: str) -> Vec<TreeNode> needs { std.sys.Fs } {
+    let out = Vec.new<TreeNode>()
+    let .Some(raw) = read_cooked_package(roots, tree) else { return out }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    for i in 0..pkg.exports.len() {
+        let node = TreeNode { class_name: import_object_name(pkg, pkg.exports[i].class_index), name: pkg.name(pkg.exports[i].object_name), above: 0i32, asset: "", numbers: Vec.new<(str, f32)>() }
+        if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
+            for k in 0..props.props.len() {
+                let p = props.props[k]
+                let field = pkg.name(p.name)
+                if field == "ParentNode" && p.value is .Object { index } { node.above = index }
+                if field == "BehaviorAsset" && p.value is .Object { index } { node.asset = import_package_path(pkg, index) }
+                if cooked_f32(p.value) is .Some(v) { node.numbers.push((field, v)) }
+            }
+        }
+        out.push(move node)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::NoEnemyTree; cooked trees: the wander task's sequence walks, then rests, and the selector above it rests when that failed
+fn load_idle_walk(roots: ArkMapRoots, controller: Vec<ChainLink>) -> IdleWalk needs { std.sys.Fs } {
+    let still = IdleWalk.unread()
+    still.walks = false
+    let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
+    // A flyer's tree hands over to a walker's.
+    for _ in 0..4 {
+        if tree.is_empty() { return still }
+        let nodes = read_tree(roots, tree)
+        let next = ""
+        let sequence = 0i32
+        for i in 0..nodes.len() {
+            if nodes[i].class_name == "BTTask_GetRandomWanderDestination" { sequence = nodes[i].above }
+            if next.is_empty() && nodes[i].class_name == "BTTask_RunBehavior" { next = nodes[i].asset.clone() }
+        }
+        if sequence <= 0i32 {
+            tree = next
+            continue
+        }
+        let out = IdleWalk.unread()
+        let mover = 0i32
+        for i in 0..nodes.len() {
+            if nodes[i].class_name != "BTTask_MoveDirectlyToward" || nodes[i].above <= 0i32 { continue }
+            let above = nodes[i].above
+            // The walk is a step of the sequence, or of one nested right under it.
+            if above != sequence && (above.to_u64() > nodes.len() || nodes[above.to_u64() - 1u64].above != sequence || mover != 0i32) { continue }
+            if nodes[i].number("AcceptableRadius", 50.0f32) <= 0.0f32 { continue }
+            mover = above
+            out.reach = nodes[i].number("AcceptableRadius", 50.0f32)
+        }
+        for i in 0..nodes.len() {
+            if nodes[i].class_name == "BTDecorator_TimeLimit" && nodes[i].above == mover { out.secs = nodes[i].number("TimeLimit", 5.0f32) }
+            if !nodes[i].class_name.starts_with("RandomWait_TK") { continue }
+            let wait = RandomWait { least: nodes[i].number("FixedWait", 0.0f32), extra: nodes[i].number("RandomWait", 0.0f32), power: nodes[i].number("RandomPower", 1.0f32) }
+            if nodes[i].above != sequence { out.lost = wait } else if nodes[i].name.ends_with("_C_0") { out.rest = wait }
+        }
+        return out
+    }
+    still
+}
+
+/// Tries for a spot, how far above and below it the ground is looked for, and how far around it the ground must also be walkable.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059a990)
+priv const SPOT_TRIES: u32 = 4u32
+priv const SPOT_REACH_CM: f32 = 600.0f32
+priv const SPOT_ROOM_CM: f32 = 550.0f32
+
+/// The ground under `at` when a dino would wander onto it: upright enough, or no steeper than what it stands on (`footing_z`).
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x005a1734) MinimumWanderGroundNormalZ, CharacterMovement CurrentFloor.HitResult.ImpactNormal.Z
+@budget(max_heap_allocs: 0)
+priv fn wander_ground(collision: CollisionWorld, ai: DinoAi, at: Vec3, half_height: f32, footing_z: f32) -> Option<Vec3> {
+    let drop = Vec3.new(0.0f32, 0.0f32, -2.0f32 * (SPOT_REACH_CM + half_height))
+    let .Some(hit) = collision.raycast(at.add(Vec3.new(0.0f32, 0.0f32, SPOT_REACH_CM)), drop, 1.0f32) else { return .None }
+    let z = hit.impact_normal.z
+    if z > ai.wander_floor_z || z >= footing_z - 0.0001f32 { .Some(hit.impact_point) } else { .None }
+}
+
+/// Open, walkable, dry ground a cooked distance from where the dino stands, or none when every try fails.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059a990), UBTTask_GetRandomWanderDestination::UBTTask_GetRandomWanderDestination bUseRandomNegativeXDir
+@budget(max_heap_allocs: 0)
+fn wander_spot(collision: CollisionWorld, ai: DinoAi, at: Vec3, half_height: f32, seed: u32) -> Option<Vec3> {
+    let under = collision.raycast(at, Vec3.new(0.0f32, 0.0f32, -2.0f32 * half_height), 1.0f32)
+    let footing_z = match under { .Some(h) => h.impact_normal.z, .None => 0.0f32 }
+    for t in 0u32..SPOT_TRIES {
+        let s = seed.wrapping_add(t.wrapping_mul(7919u32))
+        let far = ai.wander_min + ai_hash_f32(s) * ai.wander_extra
+        let way = Vec3.new(ai_hash_f32(s ^ 0x5A5Au32) * 2.0f32 - 1.0f32, ai_hash_f32(s ^ 0xC3C3u32) * 2.0f32 - 1.0f32, 0.0f32)
+        let near = at.add(way.normalize_or(Vec3.zero()).scale(far))
+        let .Some(spot) = wander_ground(collision, ai, near, half_height, footing_z) else { continue }
+        let roomy = true
+        for k in 0u32..9u32 {
+            let dx = (k % 3u32).to_f32() - 1.0f32
+            let dy = (k / 3u32).to_f32() - 1.0f32
+            if roomy && k != 4u32 && wander_ground(collision, ai, near.add(Vec3.new(dx * SPOT_ROOM_CM, dy * SPOT_ROOM_CM, 0.0f32)), half_height, footing_z) is .None { roomy = false }
+        }
+        if !roomy { continue }
+        let eye = spot.add(Vec3.new(0.0f32, 0.0f32, half_height))
+        if collision.raycast(eye, at.sub(eye), 1.0f32).is_some() { continue }
+        if !ai.wanders_wet && collision.water_z_at(spot.x, spot.y, spot.z) is .Some(surface) && spot.z <= surface { continue }
+        return .Some(spot)
+    }
+    .None
+}
+
+/// Sends an idle dino to its next spot, or lets it rest when there is none.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTComposite_Sequence_2, BTComposite_Selector_36
+@budget(max_heap_allocs: 0)
+fn start_wander(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, tick_num: u64, swims: bool) {
+    let idle = gp.ai[i].idle
+    if !idle.walks { return }
+    let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
+    let half_height = character_collision_shape(shapes, gp.species_id[i]).half_height
+    // A swimmer's own position is its middle already.
+    let at = Vec3.new(actors.px[i], actors.py[i], if swims { actors.pz[i] } else { actors.pz[i] + half_height })
+    let found: Option<Vec3> = if swims && gp.ai[i].wanders_wet { next_leg(collision, gp.ai[i].flight, at, seed, .Some(character_collision_shape(shapes, gp.species_id[i]).radius)) } else { wander_spot(collision, gp.ai[i], at, half_height, seed) }
+    let .Some(spot) = found else {
+        gp.ai_state_timer[i] = idle.lost.secs(ai_hash_f32(seed ^ 0x6666u32))
+        return
+    }
+    gp.goal_x[i] = spot.x
+    gp.goal_y[i] = spot.y
+    gp.goal_z[i] = spot.z
+    gp.stuck_ticks[i] = 0u16
+    gp.ai_state[i] = AI_STATE_WANDER
+    gp.ai_state_timer[i] = idle.secs
+}
+
+/// Stands a dino still once it is there, out of time or stuck.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/RandomWait_TK.uasset ExecuteUbergraph_RandomWait_TK
+@budget(max_heap_allocs: 0)
+fn rest_after_wander(mut gp: ActorGameplay.SoA, i: u64, tick_num: u64) {
+    gp.ai_state[i] = AI_STATE_IDLE
+    gp.ai_state_timer[i] = gp.ai[i].idle.rest.secs(ai_hash_f32(tick_num.to_u32().wrapping_mul(1013904223u32) ^ i.to_u32()))
+    gp.stuck_ticks[i] = 0u16
+}
+
+/// A woken dino drops whatever walk it was on and thinks afresh, so it picks a spot at once.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::Unstasis (0x005a5df0) AbortMove, StartTree
+@budget(max_heap_allocs: 0)
+fn restart_on_waking(mut gp: ActorGameplay.SoA, i: u64) {
+    if gp.ai_state[i] != AI_STATE_IDLE && gp.ai_state[i] != AI_STATE_WANDER { return }
+    gp.ai_state[i] = AI_STATE_IDLE
+    gp.ai_state_timer[i] = 0.0f32
+    gp.flight[i] = FlightState.fresh()
+}

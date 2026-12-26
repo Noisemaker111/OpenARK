@@ -513,7 +513,7 @@ test "a survivor steps over low rocks, stops at walls and is never trapped by ro
     wall_quad(mut tris, 100.0f32, -50.0f32, 40.0f32) // ledge lower than a step
     wall_quad(mut tris, 300.0f32, -50.0f32, 400.0f32) // cliff face
     let col = CollisionWorld.empty()
-    col.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    col.static_bvh = PlacedMeshes.of(TriMeshBvh.build(move tris, 4u64, true))
     let from = Vec3.new(0.0f32, 0.0f32, 88.0f32)
     let radius = SURVIVOR_CAPSULE_RADIUS
     let half = SURVIVOR_CAPSULE_HALF_HEIGHT

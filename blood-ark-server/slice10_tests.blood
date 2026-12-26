@@ -161,6 +161,7 @@ test "Slice 10: 3D Underwater Swimming AI (Megalodon, Coelacanth, Mosasaurus) bo
     let meta = Vec.new<ActorMetadata>()
 
     let water_z = 1800.0f32
+    col.ocean_water_z = water_z
     let seabed = col.ground_z_at(800.0f32, 800.0f32, water_z, -300.0f32)
     let ids = spawn_marine_ecosystem(mut actors, mut gp, mut invs, mut meta, st, 800.0f32, 800.0f32, water_z, seabed, 9u64)
     assert ids.len() == 9u64
