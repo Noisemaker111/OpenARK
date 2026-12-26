@@ -193,6 +193,14 @@ test "over UDP stacks and a tame go up to the ARK, are listed, come back once, a
         srv.poll_udp(qfd, gfd, 3u64)
         srv.replicate_tick(gfd)
         assert ark_news(cfd, mut conn, pc, mut pm, mut cache) == "ClientLoadArkItems#1,true,true;ClientFinishedLoadArkItems;"
+        // Without a cluster the client's own list comes back, here an empty one.
+        let cluster = srv.cluster_cfg.clone()
+        srv.cluster_cfg = ClusterConfig.disabled()
+        send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerLoadArkInventoryItems", [RepPropValue.Array { items: Vec.new<RepPropValue>() }, .Bool { v: true }], mut pm, cache)?
+        srv.poll_udp(qfd, gfd, 3u64)
+        srv.replicate_tick(gfd)
+        assert ark_news(cfd, mut conn, pc, mut pm, mut cache) == "ClientLoadArkItems#0,true,true;ClientFinishedLoadArkItems;"
+        srv.cluster_cfg = move cluster
 
         // Three back, then the rest; a third ask finds nothing.
         let held = ItemNetId { item_id1: up[0].id1, item_id2: up[0].id2 }
