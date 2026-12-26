@@ -823,6 +823,16 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let dist_d = gpu_dist_encode(enc, mut r.scratch_rp, r.distortion, r.targets, r.wat_vbo, w_ibo, w_icnt, r.wat_vs_bg, gr_eye_vs_bg(r, false), vbo)
     if dist_d > 0u32 { fs.main_draw_calls += dist_d; exec_fb |= (1u32 << 9u32) }
 
+    // Pass 2.86 Cooked Bokeh Depth of Field (2-stage Downsample -> FPostProcessBokehDOFRecombinePS1)
+    gpu_dof_update_cbs(mut r.bokeh_dof, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    let dof_d = gpu_dof_encode(enc, mut r.scratch_rp, r.bokeh_dof, r.targets, vbg1, vbo)
+    if dof_d > 0u32 { fs.main_draw_calls += dof_d; exec_fb |= (1u32 << 11u32) }
+
+    // Pass 2.88 Cooked Motion Blur (Setup 2-MRT -> Blur PS1 -> Recombine; exact 0.00% smear on still camera)
+    gpu_mb_update_cbs(mut r.motion_blur, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    let mb_d = gpu_mb_encode(enc, mut r.scratch_rp, r.motion_blur, r.targets, vbg1, vbo)
+    if mb_d > 0u32 { fs.main_draw_calls += mb_d; exec_fb |= (1u32 << 12u32) }
+
     let (bl_d, bl_bits) = ge_encode_bloom(enc, mut r)
     fs.main_draw_calls += bl_d
     exec_pb |= bl_bits

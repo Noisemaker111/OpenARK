@@ -210,6 +210,8 @@ pub struct GpuRenderer {
     pub sss: GpuSubsurfaceState
     pub tiled_light: GpuTiledLightState
     pub distortion: GpuDistortionState
+    pub bokeh_dof: GpuBokehDofState
+    pub motion_blur: GpuMotionBlurState
 }
 
 /// Releases every GPU buffer/texture/view/bind-group handle owned by a `GpuMeshSlot`.
@@ -307,6 +309,8 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         sss: gpu_sss_empty(),
         tiled_light: gpu_tl_empty(),
         distortion: gpu_dist_empty(),
+        bokeh_dof: gpu_dof_empty(),
+        motion_blur: gpu_mb_empty(),
     }
 }
 
@@ -417,6 +421,8 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     gpu_sss_rebuild_rts(mut r.sss, r.targets, r.clamp_samp, r.near_samp)
     gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
     gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp)
+    gpu_dof_rebuild_rts(mut r.bokeh_dof, r.targets, r.clamp_samp, r.near_samp)
+    gpu_mb_rebuild_rts(mut r.motion_blur, r.targets, r.clamp_samp, r.near_samp, r.def_blk_view)
 }
 
 /// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
@@ -964,6 +970,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
                 if r.sh_msk_bnd[ci] != 0u64 { let _ = WgpuFfi.release(r.sh_msk_bnd[ci]); r.sh_msk_bnd[ci] = 0u64; r.sh_msk_bnd_hash[ci] = 0u64 }
             }
             r.max_slot_used = 0u64; r.scene_gen += 1u64
+            r.motion_blur.has_prev_vp = false; r.vol_taa.taa_has_history = false
             0i32
         }
     }
@@ -1210,6 +1217,8 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             gpu_sss_init(mut r.sss, r.pvs_h.view_of())
             gpu_tl_init(mut r.tiled_light)
             gpu_dist_init(mut r.distortion, r.pvs_h.view_of())
+            gpu_dof_init(mut r.bokeh_dof, r.pvs_h.view_of(), r.def_wht_view)
+            gpu_mb_init(mut r.motion_blur, r.pvs_h.view_of())
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32
         }
