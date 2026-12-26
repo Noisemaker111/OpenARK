@@ -270,10 +270,10 @@ fn listed_recipe_args(inventory: NetworkGuid, id: ItemNetId, class: NetworkGuid,
     args
 }
 
-/// Tells everyone looking which stacks the ingredients came from. One used up runs down to nothing
+/// Tells everyone looking which stacks were used up; crafting first names each one for the panel. One used up runs down to nothing
 /// first, and everyone who sees the station learns its new count.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310) SetNextItemConsumptionID, ClientUpdateItemQuantity, ClientRemoveActorItem
-priv fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNetId, u32)>) {
+fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNetId, u32)>, crafting: bool) {
     let guid = srv.inventory_guid(at)
     let viewers = srv.inventory_viewers(guid)
     let held: i32 = if srv.copy_inventory(at) is .Some(inv) { inv.held_count() } else { 0i32 }
@@ -282,7 +282,7 @@ priv fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(I
         let (id, left) = spent[i]
         for n in 0..viewers.len() {
             let pi = viewers[n]
-            if srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
+            if crafting && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, id, left.to_i32()))
         }
         if left > 0u32 { continue }
@@ -334,7 +334,7 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
         match steps[n].clone() {
             .Started { job, spent, next } => {
                 let (start, _) = srv.craft_sounds_at(at, job.repair.is_some())
-                srv.tell_spent(at, spent)
+                srv.tell_spent(at, spent, true)
                 if next { srv.tell_recipe(at, job, true) }
                 srv.viewers_sound(viewers, start, job.repair.is_none(), false)
                 if !next { srv.tell_recipe(at, job, true) }

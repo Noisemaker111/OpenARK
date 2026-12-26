@@ -33,6 +33,8 @@ pub struct SnapFacts {
     pub lift: f32
     /// This piece's class package and its parents'.
     pub lineage: Vec<str>
+    /// The class whose pieces may be built in this one's place; empty when none may.
+    pub replaced_by: str
     pub rules: Vec<SnapRule>
 }
 
@@ -62,7 +64,7 @@ const SNAP_SEARCH_CM: f32 = 700.0f32
 const FLOOR_TOP_CM: f32 = 60.0f32
 /// How far from the ground an unsnapped piece may be traced before it is put on the ground.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetPlacingGroundLocation PlacementHitLocOffset
-const GROUND_REACH_CM: f32 = 300.0f32
+pub const GROUND_REACH_CM: f32 = 300.0f32
 
 /// One place the new piece can go.
 /// @derived ShooterGameServer.pdb FAttachmentPoint
@@ -273,6 +275,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         needs_snap: read_cooked_class_bool(roots, package, "bRequiresSnapping") ?? false,
         lift,
         lineage,
+        replaced_by: read_cooked_class_reference(roots, blueprint_path, "AllowReplacementByStructureClassType"),
         rules,
     })
 }
@@ -296,6 +299,12 @@ pub fn StructureWorld.lift_of(sw: StructureWorld, kind: u16) -> f32 {
     if cooked_station(kind) is .Some(st) && st.boxed { st.lift } else { 0.0f32 }
 }
 
+/// How far above the traced ground a piece of `kind` is put down.
+/// @derived ShooterGameServer.pdb APrimalStructure::PlacementHitLocOffset (0x614); cooked Floor_Base_SM: 40
+pub fn StructureWorld.rise_of(sw: StructureWorld, kind: u16) -> f32 {
+    if kind.to_u64() < sw.rises.len() { sw.rises[kind.to_u64()] } else { 0.0f32 }
+}
+
 /// Smallest angle between two headings, in degrees.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation fmodf 360, wrapped to 180
 priv fn heading_gap(a: f32, b: f32) -> f32 {
@@ -306,6 +315,25 @@ priv fn heading_gap(a: f32, b: f32) -> f32 {
 /// @derived ShooterGameServer.pdb FSortAttachmentPoints (0x0097f2c0) SnapDistance, then SnapRotationYawDiff
 priv fn comes_first(a: Attachment, b: Attachment) -> bool {
     if std.f32.abs(a.distance - b.distance) < SNAP_TIE_CM { a.turn < b.turn } else { a.distance < b.distance }
+}
+
+/// The owner's own piece that `req` may be built in place of: a wall over a doorframe, say.
+/// @derived ShooterGameServer.pdb APrimalStructure::AllowReplacementByStructureClassType (0x740), bIsBeingReplaced
+fn StructureWorld.replaceable_at(sw: StructureWorld, req: PlaceStructureRequest, at: Vec3) -> Option<u64> {
+    if !sw.has_snaps(req.kind) { return .None }
+    let .Some(mine) = sw.snaps[req.kind.to_u64()] else { return .None }
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        if s.destroyed || s.kind == req.kind || !sw.has_snaps(s.kind) || !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
+        if Vec3.new(s.x - at.x, s.y - at.y, (s.z - sw.lift_of(s.kind)) - (at.z - mine.lift)).len_sq() > SAME_SPOT_CM * SAME_SPOT_CM { continue }
+        if sw.snaps[s.kind.to_u64()] is .Some(theirs) && !theirs.replaced_by.is_empty() && mine.lineage.contains(theirs.replaced_by) { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) encroachment, AllowReplacementByStructureClassType
+priv fn StructureWorld.slot_taken(sw: StructureWorld, req: PlaceStructureRequest, at: Vec3) -> bool {
+    sw.has_slot_overlap(req.kind, at.x, at.y, at.z) && sw.replaceable_at(req, at) is .None
 }
 
 /// Every free place `req` can snap to among its owner's pieces, best first.
@@ -333,7 +361,7 @@ priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: Pl
                 let origin = Vec3.new(base.x + tx - mx, base.y + ty - my, base.z + theirs.at.z * parent.scale - mine.at.z * facts.scale)
                 if origin.sub(base).len_sq() < SAME_SPOT_CM * SAME_SPOT_CM { continue }
                 let distance = std.f32.sqrt(origin.sub(want).len_sq())
-                if distance > facts.max_range || sw.has_slot_overlap(req.kind, origin.x, origin.y, origin.z + facts.lift) { continue }
+                if distance > facts.max_range || sw.slot_taken(req, Vec3.new(origin.x, origin.y, origin.z + facts.lift)) { continue }
                 let found = Attachment { distance, turn: heading_gap(yaw + theirs.extra_yaw, req.build_yaw), origin, yaw, parent_id: s.structure_id }
                 let at = 0u64
                 while at < out.len() && !comes_first(found, out[at]) { at += 1u64 }
@@ -376,6 +404,6 @@ pub fn StructureWorld.place_snapped(
     let ground = col.ground_z_at(want.x, want.y, want.z + 400.0f32, want.z)
     let base = if std.f32.abs(want.z - ground) <= GROUND_REACH_CM { want.z } else { ground }
     let floor = sw.surface_z_at(want.x, want.y, want.z)
-    let at = Vec3.new(want.x, want.y, (floor ?? base) + facts.lift)
+    let at = Vec3.new(want.x, want.y, (floor ?? (base + sw.rise_of(req.kind))) + facts.lift)
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, at, wrap_yaw_deg(req.build_yaw), floor is .Some(_), 0u32)
 }
