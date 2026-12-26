@@ -9,6 +9,7 @@ struct SpecialAttack {
     species: u16
     slot: u8
     usable: bool
+    spits: bool
     /// The montage, and the custom anim notify inside it that does the work.
     length: f32
     start: f32
@@ -187,7 +188,7 @@ fn cooked_count(chain: Vec<ChainLink>, prop: str) -> u32 {
 /// @derived cooked PrimalEarth attack state, its montage, projectile and damage type
 fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot: u8, kind: u8) -> SpecialAttack needs { std.sys.Fs } {
     let out = SpecialAttack {
-        species, slot, usable: false, length: 0.0f32, start: 0.0f32, window: 0.0f32, muzzle: Vec3.zero(),
+        species, slot, usable: false, spits: false, length: 0.0f32, start: 0.0f32, window: 0.0f32, muzzle: Vec3.zero(),
         profile: 0u64, every: 0.0f32, lead: 0.0f32, aim_lift: 0.0f32, spread_pitch: 0.0f32, spread_yaw: 0.0f32,
         minions: Vec.new<u16>(), weights: Vec.new<f32>(), drop: Vec3.zero(), lays: 0u32, max_alive: 0u32, max_total: 0u32, level: 1i32, batch: 0u32, cooldown: 0.0f32, jitter: Vec3.zero(),
     }
@@ -202,6 +203,10 @@ fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot
     out.start = start
     out.window = window
     out.length = length
+    if kind == SPECIAL_TAUNT {
+        out.usable = true
+        return out
+    }
     let socket = if kind != SPECIAL_SPRAY { chain_name(state, "EggSocket") } else {
         // A melee state that spits (the Dragon's flame) names its own socket, projectile and pace.
         let spit = chain_name(state, "SpawnProjectileSocket")
@@ -219,6 +224,7 @@ fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot
         if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
         out.profile = srv.ranged.profiles.len()
         srv.ranged.profiles.push(move profile)
+        out.spits = true
         out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, chain_f32(state, "SpawnProjectileInterval", 0i32, 0.0f32))
         out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
         out.spread_yaw = chain_f32(state, "SpreadOffset", 0i32, 0.0f32)
@@ -450,10 +456,10 @@ pub fn ArkServer.step_boss_attacks(mut srv: ArkServer, dt: f32) {
         let seed = i.to_u32().wrapping_mul(2654435761u32) ^ (srv.world_time_secs() * 1000.0).to_u64().to_u32()
         if srv.bosses.specials.known[s].lays > 0u32 {
             if !cast.laid && cast.secs >= start { srv.lay_eggs(i, s, seed); cast.laid = true }
-        } else if every > 0.0f32 && cast.secs >= start && cast.secs <= end && cast.secs >= cast.next {
+        } else if srv.bosses.specials.known[s].spits && every > 0.0f32 && cast.secs >= start && cast.secs <= end && cast.secs >= cast.next {
             srv.spit(i, s, seed)
             cast.next = cast.secs + every
-        } else if every == 0.0f32 && !cast.laid && cast.secs >= end {
+        } else if srv.bosses.specials.known[s].spits && every == 0.0f32 && !cast.laid && cast.secs >= end {
             srv.spit(i, s, seed)
             cast.laid = true
         }

@@ -345,21 +345,26 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
     ""
 }
 
-/// Returns the cooked static mesh component path owning `face` in `w.static_bvh`, or `""`.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0)
+/// The component `face` belongs to, a tree or rock or any other mesh of the map, or `""`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0), FHitResult::Component
 fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+    if face & PLACED_SOLID != 0u32 { return source_of(w.static_bvh.placed.sources, face - PLACED_SOLID) }
+    source_of(w.tri_sources, face)
+}
+
+/// The name in `sources` whose range `n` falls in. Each names the numbers from the last one's end up to its own.
+/// @derived ShooterGameServer.pdb FHitResult::Component
+priv fn source_of(sources: Vec<(u32, str)>, n: u32) -> str {
     let lo = 0u64
-    let hi = w.tri_sources.len()
+    let hi = sources.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2u64
-        let (end_t, _) = w.tri_sources[mid]
-        if face < end_t { hi = mid } else { lo = mid + 1u64 }
+        let (end, _) = sources[mid]
+        if n < end { hi = mid } else { lo = mid + 1u64 }
     }
-    if lo < w.tri_sources.len() {
-        let (_, path) = w.tri_sources[lo]
-        return path.clone()
-    }
-    ""
+    if lo == sources.len() { return "" }
+    let (_, path) = sources[lo]
+    path.clone()
 }
 
 /// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) for a grounded dino standing on
@@ -371,16 +376,23 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
-    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.45f32 {
-        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
-        if on_mesh {
-            let path = static_base_path_for_face(srv.collision, hit.face_index)
-            if !path.is_empty() {
-                let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
-                let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
-                return
-            }
+    let ray_z = pz + 60.0f32
+    for _ in 0..4 {
+        let .Some(hit) = srv.collision.static_bvh.raycast(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) else { break }
+        if hit.normal.z < 0.45f32 { break }
+        let path = static_base_path_for_face(srv.collision, hit.face_index)
+        let path_lo = ascii_lower_str(path.clone())
+        if path_lo.contains(".theisland:persistentlevel.") && !path_lo.contains("staticmesh") {
+            ray_z = hit.impact_point.z - 1.0f32
+            continue
         }
+        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
+        if on_mesh && !path.is_empty() {
+            let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
+            let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+            return
+        }
+        break
     }
     let tile_name = landscape_tile_name_at(srv.collision, x, y)
     if tile_name.is_empty() { return }
@@ -406,10 +418,27 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     let horiz = std.f32.sqrt(vx * vx + vy * vy)
     let view_pitch = saved_pitch
     let desired_pitch = saved_pitch
-    if mode == MODE_FLYING || mode == MODE_SWIMMING {
+    if mode == MODE_FLYING {
         if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
             let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
             view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+            desired_pitch = view_pitch
+        }
+    } else if mode == MODE_SWIMMING {
+        // @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) FocalPoint pitch
+        if ai < srv.gameplay.len() && srv.gameplay.ai_state[ai] == AI_STATE_WANDER {
+            let gdx = srv.gameplay.goal_x[ai] - srv.actors.px[ai]
+            let gdy = srv.gameplay.goal_y[ai] - srv.actors.py[ai]
+            let gdz = srv.gameplay.goal_z[ai] - srv.actors.pz[ai]
+            let gdxy = std.f32.sqrt(gdx * gdx + gdy * gdy)
+            if gdxy > 1.0f32 {
+                let p = std.f32.atan2(gdz, gdxy) * 180.0f32 / 3.14159265f32
+                view_pitch = if p > 12.0f32 { 12.0f32 } else if p < -12.0f32 { -12.0f32 } else { p }
+                desired_pitch = view_pitch
+            }
+        } else if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
+            let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 12.0f32 { 12.0f32 } else if p < -12.0f32 { -12.0f32 } else { p }
             desired_pitch = view_pitch
         }
     } else if mode == MODE_WALKING && horiz > 1.0f32 && ai < srv.gameplay.len() && srv.gameplay.ai_state[ai] == AI_STATE_WANDER {

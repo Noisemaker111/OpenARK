@@ -86,6 +86,8 @@ pub struct PeerSession {
     /// Stock `APrimalCharacter::bWantsToRun` toggled by `ServerSetRunning` RPC.
     pub wants_to_run: bool
     pub adjustments_sent: u64
+    /// Server `last_now_ms` when the last `ServerMove` arrived (for 0.5 s `ForcePositionUpdate`).
+    pub last_move_ms: u64
     pub acks_sent: u64
     pub gameplay_rpcs_handled: u64
     pub profile_xp: f32
@@ -683,6 +685,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         server_moves_handled: 0u64,
         wants_to_run: false,
         adjustments_sent: 0u64,
+        last_move_ms: 0u64,
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,
         profile_xp: 0.0f32,
@@ -820,6 +823,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         server_moves_handled: 0u64,
         wants_to_run: false,
         adjustments_sent: 0u64,
+        last_move_ms: 0u64,
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,
         profile_xp: 0.0f32,
@@ -913,6 +917,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
     }
     srv.step_bp_events()
+    srv.tick_forced_player_falls(dt)
     for i in 0..n {
         if !srv.gameplay.ai[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
@@ -1142,7 +1147,19 @@ pub fn ArkServer.poll_udp_ms(
     game_fd: std.os.Fd,
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
-    srv.utc_secs = (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u32()
+    srv.poll_udp_dated(query_fd, game_fd, now_ms, (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u32())
+}
+
+/// The same poll on a given date: a replay has the date of its recording, not of the machine.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), FDateTime::UtcNow
+fn ArkServer.poll_udp_dated(
+    mut srv: ArkServer,
+    query_fd: std.os.Fd,
+    game_fd: std.os.Fd,
+    now_ms: u64,
+    utc_secs: u32,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    srv.utc_secs = utc_secs
     srv.pick_season()
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)

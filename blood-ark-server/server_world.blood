@@ -11,9 +11,8 @@ pub fn ArkServer.boot_from_map_dir(
     map_dir: str,
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
-    max_hism_per_comp: u64,
 ) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    srv.boot_from_map_dir_named(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp)?
+    srv.boot_from_map_dir_named(map_dir, "", max_adjacent_sublevels, max_hf_tiles)?
 }
 
 /// A map read off disk, with network ids of its own until a server takes it in.
@@ -24,11 +23,11 @@ pub struct PreparedMap {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld streams a level's actors before the world takes them in
-pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
+pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
     let ids = NetGuidCache.new()
     if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids, level_scripts: Vec.new<str>() } }
     let map: Result<MapBootResult, str> = try {
-        .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut ids)?)
+        .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, mut ids)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
@@ -38,10 +37,10 @@ pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max
 /// Loads the cooked items, creatures and rules while another core reads the map.
 /// @derived ShooterGameServer.pdb FAsyncPackage::Tick loads packages beside the game thread
 pub fn ArkServer.load_content_beside_map(
-    mut srv: ArkServer, map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, max_hism_per_comp: u64,
+    mut srv: ArkServer, map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64,
 ) -> PreparedMap needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     scope {
-        let map = fork { prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp) }
+        let map = fork { prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles) }
         srv.dino_registry.index_on_all_cores(find_ark_content_roots(map_dir).content_root)
         srv.load_cooked_content(map_dir)
         std.tasks.Task.join_ok(move map)
@@ -56,9 +55,8 @@ pub fn ArkServer.boot_from_map_dir_named(
     map_name: str,
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
-    max_hism_per_comp: u64,
 ) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    srv.enter_map(prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp), map_dir)?
+    srv.enter_map(prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles), map_dir)?
 }
 
 /// Makes a prepared map this server's world.
@@ -224,6 +222,8 @@ pub fn ArkServer.load_world_from_save_file(
             if srv.actors.kind[i] != KIND_PLAYER {
                 if srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) is .Some(wz) && srv.actors.pz[i] < wz - 10.0f32 {
                     srv.actors.mode[i] = MODE_SWIMMING
+                } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + srv.mount_half_height(i) + 50.0f32 {
+                    srv.actors.mode[i] = MODE_FLYING
                 }
             }
         }

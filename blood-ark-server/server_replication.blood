@@ -116,8 +116,20 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         movement.compressed_rotation_pitch = true
         if actor_idx < srv.metadata.len() { movement.rotation.pitch = srv.metadata[actor_idx].saved_pitch }
     }
+    if actor_idx < srv.gameplay.len() && srv.gameplay.ai[actor_idx].replicate_velocity_hq {
+        movement.linear_velocity_hq = true
+    }
+    if actor_idx < srv.gameplay.len() && srv.gameplay.ai[actor_idx].replicate_rotation_hq {
+        movement.compressed_rotation = false
+    }
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
-    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
+    // @derived cooked ShooterCharacterMovement DefaultWaterMovementMode "MOVE_Flying" (Coel_Character_BP, Megalodon_Character_BP)
+    let wire_mode = if srv.actors.mode[actor_idx] == MODE_SWIMMING && actor_idx < srv.gameplay.len() && is_aquatic_species(srv.gameplay.species_id[actor_idx]) {
+        MODE_FLYING
+    } else {
+        srv.actors.mode[actor_idx]
+    }
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: wire_mode })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     if actor_idx < srv.gameplay.len() {

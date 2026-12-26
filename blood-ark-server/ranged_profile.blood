@@ -380,6 +380,7 @@ pub fn load_creature_profile(roots: ArkMapRoots, key: u32, projectile: str) -> (
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())
     out.projectile_package = projectile.clone()
+    out.client_shots = !(read_cooked_class_bool(roots, projectile.clone(), "bReplicates") ?? false)
     out.stats = s
     out.structure = damage_of_type(roots, type_package.clone(), s.damage)
     if s.blast_radius > 0.0f32 {

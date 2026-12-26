@@ -24,6 +24,7 @@ pub const ATTACK_SKIP_FLYERS: u8 = 8
 pub const SPECIAL_NONE: u8 = 0
 pub const SPECIAL_SPRAY: u8 = 1
 pub const SPECIAL_MINIONS: u8 = 2
+pub const SPECIAL_TAUNT: u8 = 3
 
 /// @derived ShooterGameServer.pdb FAggroEntry::FAggroEntry (0x005cdd50)
 @derive(Copy, Eq, Show)
@@ -146,6 +147,7 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
         let a = AttackSpec.none()
         a.slot = i.to_u8()
         let skip_ai = false
+        let null_damage_type = false
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = body[c].pkg.name(p.name)
@@ -155,6 +157,7 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
             else if name == "MinAttackRange" { a.min_range = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "MeleeDamageAmount" { a.damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
+            else if name == "MeleeDamageType" && p.value is .Object { index } && index == 0i32 { null_damage_type = true }
             else if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
             else if name == "bSkipAI" { skip_ai = on }
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
@@ -163,6 +166,10 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
             else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY }
+        }
+        if null_damage_type && a.special == SPECIAL_NONE {
+            a.damage = 0.0f32
+            if a.activate > 0.0f32 && a.anims > 0u8 { a.special = SPECIAL_TAUNT }
         }
         if skip_ai || (a.damage <= 0.0f32 && a.special == SPECIAL_NONE) || a.range <= 0.0f32 || a.weight <= 0.0f32 { continue }
         out[count.to_u64()] = a

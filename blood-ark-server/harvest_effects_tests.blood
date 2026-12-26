@@ -1,0 +1,21 @@
+/// How big a resource an instance carries, and what the player who empties it is shown.
+namespace blood_ark_server
+
+test "a rock's resource is sized against the middle of the sizes it was painted with" {
+    let native = AttachedSize { unscaled: false, scale_min: 1.0f32, scale_max: 1.0f32, factor: 1.0f32, smallest: 0.0f32, largest: 0.0f32 }
+    assert native.of(1.5f32) == 1.5f32
+    let painted = AttachedSize { unscaled: false, scale_min: 1.0f32, scale_max: 3.0f32, factor: 1.0f32, smallest: 0.0f32, largest: 0.0f32 }
+    assert painted.of(3.0f32) == 1.5f32
+    let limited = AttachedSize { unscaled: false, scale_min: 1.0f32, scale_max: 1.0f32, factor: 0.0f32, smallest: 0.5f32, largest: 2.0f32 }
+    assert limited.of(1.0f32) == 1.0f32
+    assert limited.of(0.4f32) == 0.0f32
+    assert limited.of(2.5f32) == 0.0f32
+    let unscaled = AttachedSize { unscaled: true, scale_min: 1.0f32, scale_max: 3.0f32, factor: 2.0f32, smallest: 0.0f32, largest: 0.0f32 }
+    assert unscaled.of(3.0f32) == 2.0f32
+}
+
+test "the burst is call 88 of the player controller and its angle is three bytes" {
+    let cache = build_player_controller_net_cache()
+    assert cache.index_of("NetSpawnActorAtLocation") == .Some(88u32)
+    assert StockStructKind.RotatorBytes.field_types().len() == 3u64
+}

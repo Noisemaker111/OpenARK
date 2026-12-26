@@ -459,11 +459,25 @@ pub fn EngramBook.load_mod_engrams(mut book: EngramBook, roots: ArkMapRoots, mod
                 if props.props[i].value is .Array { items } {
                     for k in 0..items.len() {
                         if items[k] is .Struct { props: sprops } {
+                            let fpkg = ""
+                            let tpkg = ""
                             for f in 0..sprops.props.len() {
-                                if !pk.files[file].pkg.name_is(sprops.props[f].name, "FromClass") { continue }
-                                if sprops.props[f].value is .Object { index: fidx } {
-                                    let fpkg = ascii_lower_str(object_package(pk, file, fidx))
-                                    if !fpkg.is_empty() { book.remapped_from.insert(move fpkg, true) }
+                                if pk.files[file].pkg.name_is(sprops.props[f].name, "FromClass") {
+                                    if sprops.props[f].value is .Object { index: fidx } {
+                                        fpkg = ascii_lower_str(object_package(pk, file, fidx))
+                                    }
+                                } else if pk.files[file].pkg.name_is(sprops.props[f].name, "ToClass") {
+                                    if sprops.props[f].value is .Object { index: tidx } {
+                                        tpkg = ascii_lower_str(object_package(pk, file, tidx))
+                                    }
+                                }
+                            }
+                            if !fpkg.is_empty() {
+                                book.remapped_from.insert(fpkg.clone(), true)
+                                if !tpkg.is_empty() && !book.points_by_package.contains(tpkg.clone()) {
+                                    if book.points_by_package.lookup(fpkg) is .Some(pts) {
+                                        book.points_by_package.insert(move tpkg, pts)
+                                    }
                                 }
                             }
                         }
