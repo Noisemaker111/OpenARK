@@ -288,6 +288,12 @@ fn ArkServer.play_open_inventory(mut srv: ArkServer, pi: u64) needs { std.sys.Fs
     srv.play_survivor_montage(pi, "ActivateInventoryAnimation")
 }
 
+/// A survivor reaches out as they take a piece down or pick it up.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790), APrimalStructure::PickupStructure PickupItemAnimation
+fn ArkServer.play_pickup(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
+    srv.play_survivor_montage(pi, "PickupItemAnimation")
+}
+
 /// Plays the montage the survivor's cooked class names in `property`, on their own screen and everyone else's.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx ClientPlayAnimation, cooked PlayerPawnTest_Male class defaults
 priv fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: str) needs { std.sys.Fs } {

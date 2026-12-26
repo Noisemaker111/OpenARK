@@ -97,6 +97,8 @@ pub struct BossWorld {
     pub arenas: Vec<BossArena>
     pub specials: BossAttacks
     pub fights: Vec<BossFight>
+    /// Bosses spawned this tick, still setting themselves up.
+    pub arriving: Vec<u64>
     pub portals: Vec<BossPortal>
     pub portals_opened: u64
     /// The terminals' engram entries: one per tribute, in order.
@@ -120,7 +122,7 @@ pub struct BossWorld {
 pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
         terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(), lair: DragonLair.none(), flights: Vec.new<DragonFlight>(),
-        fights: Vec.new<BossFight>(), portals: Vec.new<BossPortal>(), portals_opened: 0u64, blueprints: Vec.new<(NetworkGuid, u32)>(), makes: Vec.new<(NetworkGuid, u32)>(), make_kinds: Vec.new<u16>(), open: Vec.new<(i32, u64)>(),
+        fights: Vec.new<BossFight>(), arriving: Vec.new<u64>(), portals: Vec.new<BossPortal>(), portals_opened: 0u64, blueprints: Vec.new<(NetworkGuid, u32)>(), makes: Vec.new<(NetworkGuid, u32)>(), make_kinds: Vec.new<u16>(), open: Vec.new<(i32, u64)>(),
         barred: Vec.new<u16>(), victories: 0u64, cave: TekCave.none(), cave_blueprints: Vec.new<(NetworkGuid, u32)>(),
     }
 }
@@ -647,6 +649,7 @@ priv fn ArkServer.enter_arena(mut srv: ArkServer, mut fight: BossFight) -> bool 
     for k in 0..fight.tames.len() { srv.place_actor(fight.tames[k], spawn) }
     let home = srv.bosses.arenas[arena].boss_spawn
     fight.boss = srv.spawn_wild_dino(srv.bosses.tributes[t].boss_species, home, home.z - 100_000.0f32, srv.bosses.arenas[arena].boss_level, 0.0f32)
+    srv.bosses.arriving.push(fight.boss)
     srv.gameplay.target_actor_idx[fight.boss] = fight.players[0].to_u32().to_i32()
     srv.gameplay.ai_state[fight.boss] = AI_STATE_AGGRO_CHASE
     fight.stage = STAGE_FIGHT
@@ -734,6 +737,7 @@ priv fn ArkServer.step_fight(mut srv: ArkServer, move fight: BossFight, dt: f32)
 
 /// @derived cooked BossTeleporter DeactivateAfterTime; BossArenaManager timers
 pub fn ArkServer.step_bosses(mut srv: ArkServer, dt: f32) {
+    srv.bosses.arriving.clear()
     srv.step_boss_attacks(dt)
     srv.step_dragon_flight(dt)
     srv.step_tek_cave()

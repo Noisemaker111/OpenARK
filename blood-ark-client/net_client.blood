@@ -1014,7 +1014,7 @@ priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
     else if net_contains_nocase(arch_path, "stonedoor") { 15u16 }
     else if net_contains_nocase(arch_path, "simplebed") || net_contains_nocase(arch_path, "structurebed") { 16u16 }
     else if net_contains_nocase(arch_path, "storagebox") { 17u16 }
-    else if net_contains_nocase(arch_path, "campfire") { 23u16 }
+    else if net_contains_nocase(arch_path, "campfire") { 23u16 } else if net_contains_nocase(arch_path, "supplycrate") { 30u16 }
     else if net_contains_nocase(arch_path, "standingtorch") || net_contains_nocase(arch_path, "torchemplacement") { 26u16 }
     else if net_contains_nocase(arch_path, "tekgenerator") { 18u16 }
     else if net_contains_nocase(arch_path, "autoturrettek") || net_contains_nocase(arch_path, "tekturret") { 21u16 }
@@ -1510,7 +1510,7 @@ pub fn decode_actor_channel_bunch_full_into(
                     player_status.spawn_ue_y = ly
                     player_status.spawn_ue_z = lz
                 }
-            } else if b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER {
+            } else if (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER) || (b.ch_index != CLIENT_CH_SHOOTER_CHARACTER && net_contains_nocase(arch_path, "playerpawn")) {
                 let sp = infer_dino_species_kind(arch_path)
                 actors.insert(ag, ReplicatedActorState {
                     actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz,

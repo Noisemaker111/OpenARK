@@ -291,7 +291,7 @@ pub fn SurvivorController.step(
         let cp = std.f32.cos(s.pitch_rad)
         let sp = std.f32.sin(s.pitch_rad)
         let up_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
-            - (if (input.key_mask & WIN_KEY_DOWN) != 0u32 { 1.0f32 } else { 0.0f32 })
+            - (if (input.key_mask & (WIN_KEY_DOWN | WIN_KEY_C)) != 0u32 { 1.0f32 } else { 0.0f32 })
         s.vx = (fwd_x * cp * f_in + right_x * r_in) * swim_speed
         s.vz = (fwd_z * cp * f_in + right_z * r_in) * swim_speed
         let target_vy = (sp * f_in + up_in * 0.85f32) * swim_speed + 0.35f32 // gentle natural buoyancy
@@ -330,7 +330,19 @@ pub fn SurvivorController.step(
             s.vy = 0.0f32
             s.grounded = true
         }
+        // Submerged oxygen drain / surfaced oxygen recovery
+        if s.y + s.eye_height < terrain.sea_y_m {
+            s.stats.oxygen -= 0.045f32 * dt
+            if s.stats.oxygen < 0.0f32 { s.stats.oxygen = 0.0f32 }
+        } else {
+            s.stats.oxygen += 0.22f32 * dt
+            if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
+        }
     } else {
+        if s.stats.oxygen < 1.0f32 {
+            s.stats.oxygen += 0.28f32 * dt
+            if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
+        }
         s.vx = wish_x * target_speed
         s.vz = wish_z * target_speed
 
@@ -460,6 +472,9 @@ pub struct MountedFlyerController {
     pub sprint_speed: f32
     pub mounted: bool
     pub stamina: f32
+    pub airborne: bool = true
+    pub can_fly: bool = true
+    pub prev_space_down: bool = false
 }
 
 pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerController {
@@ -477,6 +492,9 @@ pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerContr
         sprint_speed: 26.0f32,
         mounted: true,
         stamina: 0.92f32,
+        airborne: true,
+        can_fly: true,
+        prev_space_down: false,
     }
 }
 
@@ -510,22 +528,40 @@ pub fn MountedFlyerController.step(
         - (if (input.key_mask & WIN_KEY_S) != 0u32 { 0.55f32 } else { 0.0f32 })
     let r_in = (if (input.key_mask & WIN_KEY_D) != 0u32 { 1.0f32 } else { 0.0f32 })
         - (if (input.key_mask & WIN_KEY_A) != 0u32 { 1.0f32 } else { 0.0f32 })
-    let u_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
-        - (if (input.key_mask & WIN_KEY_DOWN) != 0u32 { 1.0f32 } else { 0.0f32 })
+    let space_down = (input.key_mask & WIN_KEY_UP) != 0u32
+    let ground_pre = ground_actor_y(terrain, colliders, f.x, f.z)
+    if f.can_fly && space_down && !f.prev_space_down {
+        if !f.airborne {
+            f.airborne = true
+            f.y = std.f32.max(f.y, ground_pre) + 1.5f32
+            f.vy = 6.5f32
+        } else if f.y <= ground_pre + 4.0f32 {
+            f.airborne = false
+            f.y = ground_pre
+            f.vy = 0.0f32
+        }
+    }
+    f.prev_space_down = space_down
+    let u_in = (if space_down && f.airborne { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & (WIN_KEY_DOWN | WIN_KEY_C)) != 0u32 && f.airborne { 1.0f32 } else { 0.0f32 })
 
     let boosting = (input.key_mask & WIN_KEY_SHIFT) != 0u32 && f.stamina > 0.05f32 && f_in > 0.0f32
-    let spd = if boosting { f.sprint_speed } else { f.cruise_speed }
+    let spd = if f.airborne {
+        if boosting { f.sprint_speed } else { f.cruise_speed }
+    } else {
+        if boosting { 11.0f32 } else { 6.2f32 }
+    }
     if boosting {
         f.stamina -= 0.085f32 * dt
         if f.stamina < 0.0f32 { f.stamina = 0.0f32 }
     } else {
-        f.stamina += 0.10f32 * dt
+        f.stamina += (if f.airborne { 0.10f32 } else { 0.22f32 }) * dt
         if f.stamina > 1.0f32 { f.stamina = 1.0f32 }
     }
 
-    let tvx = (fwd_x * cp * f_in + right_x * r_in * 0.72f32) * spd
-    let tvz = (fwd_z * cp * f_in + right_z * r_in * 0.72f32) * spd
-    let tvy = (sp * f_in + u_in * 0.78f32) * spd
+    let tvx = (fwd_x * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_x * r_in * 0.72f32) * spd
+    let tvz = (fwd_z * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_z * r_in * 0.72f32) * spd
+    let tvy = if f.airborne { (sp * f_in + u_in * 0.78f32) * spd } else { 0.0f32 }
     let lerp_k = std.f32.min(1.0f32, 5.5f32 * dt)
     f.vx += (tvx - f.vx) * lerp_k
     f.vy += (tvy - f.vy) * lerp_k
@@ -546,12 +582,17 @@ pub fn MountedFlyerController.step(
         if f.z > max_z { f.z = max_z }
     }
 
-    // Never clip into terrain or drown flyer below sea surface
+    // Clamp to terrain when landed, or maintain safe terrain/ocean clearance when flying
     let ground_y = ground_actor_y(terrain, colliders, f.x, f.z)
-    let min_fly_y = std.f32.max(ground_y + 1.45f32, terrain.sea_y_m + 1.65f32)
-    if f.y < min_fly_y {
-        f.y = min_fly_y
-        if f.vy < 0.0f32 { f.vy = 0.0f32 }
+    if !f.airborne {
+        f.y = ground_y
+        f.vy = 0.0f32
+    } else {
+        let min_fly_y = std.f32.max(ground_y + 1.45f32, terrain.sea_y_m + 1.65f32)
+        if f.y < min_fly_y {
+            f.y = min_fly_y
+            if f.vy < 0.0f32 { f.vy = 0.0f32 }
+        }
     }
 }
 

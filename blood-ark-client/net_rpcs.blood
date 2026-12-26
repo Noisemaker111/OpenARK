@@ -594,6 +594,8 @@ pub struct LiveRpcEvents {
     pub held_weapon_ch: u32
     pub held_weapon_guid: u32
     pub held_weapon_arch: str
+    pub weather_rain: f32
+    pub weather_fog: f32
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ClientAddActorItem_Implementation (nothing received yet)
@@ -623,6 +625,8 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         held_weapon_ch: 0u32,
         held_weapon_guid: 0u32,
         held_weapon_arch: "",
+        weather_rain: 0.0f32,
+        weather_fog: 0.0f32,
     }
 }
 

@@ -22,9 +22,45 @@ pub const DINO_SPECIES_DOED: u8 = 12u8
 pub const DINO_SPECIES_ARGENT: u8 = 13u8
 pub const DINO_SPECIES_MEGALODON: u8 = 14u8
 pub const DINO_SPECIES_SARCO: u8 = 15u8
+pub const DINO_SPECIES_SPINO: u8 = 16u8
+pub const DINO_SPECIES_GIGA: u8 = 17u8
+pub const DINO_SPECIES_QUETZ: u8 = 18u8
+pub const DINO_SPECIES_THERI: u8 = 19u8
+pub const DINO_SPECIES_MAMMOTH: u8 = 20u8
+pub const DINO_SPECIES_SABER: u8 = 21u8
+pub const DINO_SPECIES_HUMAN: u8 = 22u8
+
+/// Live creature animation states driven from replicated velocity & combat/knockout state.
+/// @derived UAnimInstance::NativeUpdateAnimation (ShooterGame.pdb)
+pub const DINO_ANIM_IDLE: u8 = 0u8
+pub const DINO_ANIM_WALK: u8 = 1u8
+pub const DINO_ANIM_RUN: u8 = 2u8
+pub const DINO_ANIM_ATTACK: u8 = 3u8
+pub const DINO_ANIM_UNCONSCIOUS: u8 = 4u8
+
+/// Classifies a replicated creature's live animation state & playback speed from its
+/// replicated velocity (`vx, vy`) and combat/health state (`hurt_seq`, `health / max_health`).
+/// @derived APrimalDinoCharacter::Tick, UAnimInstance::NativeUpdateAnimation (ShooterGame.pdb)
+pub fn classify_dino_anim_state(st: ReplicatedActorState) -> (u8, f32) {
+    let hp_pct = if st.max_health > 0.0f32 { st.health / st.max_health } else { 1.0f32 }
+    if st.hurt_seq > 0u32 && hp_pct <= 0.25f32 {
+        return (DINO_ANIM_UNCONSCIOUS, 0.15f32)
+    }
+    if st.hurt_seq > 0u32 && st.health < st.max_health {
+        return (DINO_ANIM_ATTACK, 1.45f32)
+    }
+    let speed_uu = std.f32.sqrt(st.vx * st.vx + st.vy * st.vy)
+    if speed_uu > 320.0f32 {
+        return (DINO_ANIM_RUN, 1.55f32)
+    }
+    if speed_uu > 25.0f32 {
+        return (DINO_ANIM_WALK, 1.0f32)
+    }
+    (DINO_ANIM_IDLE, 1.0f32)
+}
 
 /// Infers core TheIsland dino species from a cooked UE4 Blueprint path.
-/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero,Trike,Stego,Rex,Carno,Sauropod,Ankylo,Doedicurus,Argentavis,Megalodon,Sarco}
+/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero,Trike,Stego,Rex,Carno,Sauropod,Ankylo,Doedicurus,Argentavis,Megalodon,Sarco,Spino,Giganotosaurus,Quetzalcoatlus,Therizinosaurus,Mammoth,Saber}
 pub fn infer_dino_species_kind(arch_path: str) -> u8 {
     if net_contains_nocase(arch_path, "dodo") { return DINO_SPECIES_DODO }
     if net_contains_nocase(arch_path, "raptor") { return DINO_SPECIES_RAPTOR }
@@ -41,6 +77,13 @@ pub fn infer_dino_species_kind(arch_path: str) -> u8 {
     if net_contains_nocase(arch_path, "argent") { return DINO_SPECIES_ARGENT }
     if net_contains_nocase(arch_path, "megalodon") || net_contains_nocase(arch_path, "shark") { return DINO_SPECIES_MEGALODON }
     if net_contains_nocase(arch_path, "sarco") { return DINO_SPECIES_SARCO }
+    if net_contains_nocase(arch_path, "spino") { return DINO_SPECIES_SPINO }
+    if net_contains_nocase(arch_path, "gigant") || net_contains_nocase(arch_path, "giga") { return DINO_SPECIES_GIGA }
+    if net_contains_nocase(arch_path, "quetz") { return DINO_SPECIES_QUETZ }
+    if net_contains_nocase(arch_path, "theriz") || net_contains_nocase(arch_path, "theri") { return DINO_SPECIES_THERI }
+    if net_contains_nocase(arch_path, "mammoth") { return DINO_SPECIES_MAMMOTH }
+    if net_contains_nocase(arch_path, "saber") { return DINO_SPECIES_SABER }
+    if net_contains_nocase(arch_path, "playerpawn") || net_contains_nocase(arch_path, "human_") { return DINO_SPECIES_HUMAN }
     DINO_SPECIES_UNKNOWN
 }
 
@@ -62,6 +105,13 @@ pub fn dino_species_display_name(sp: u8) -> str {
     if sp == DINO_SPECIES_ARGENT { return "Argentavis" }
     if sp == DINO_SPECIES_MEGALODON { return "Megalodon" }
     if sp == DINO_SPECIES_SARCO { return "Sarco" }
+    if sp == DINO_SPECIES_SPINO { return "Spino" }
+    if sp == DINO_SPECIES_GIGA { return "Giganotosaurus" }
+    if sp == DINO_SPECIES_QUETZ { return "Quetzal" }
+    if sp == DINO_SPECIES_THERI { return "Therizinosaur" }
+    if sp == DINO_SPECIES_MAMMOTH { return "Mammoth" }
+    if sp == DINO_SPECIES_SABER { return "Sabertooth" }
+    if sp == DINO_SPECIES_HUMAN { return "Survivor" }
     "Wild Creature"
 }
 
@@ -75,6 +125,7 @@ pub struct LiveDinoMeshPart {
     pub sk: DecodedSkeletalMesh
     pub bind_cs: Vec<SkelTransform>
     pub anim: Option<DecodedAnimSequence>
+    pub anim_move: Option<DecodedAnimSequence>
 }
 
 /// Collection of real cooked animated creature species loaded for live multiplayer sessions.
@@ -124,6 +175,21 @@ priv fn LiveDinoBank.add_part(
         if !label.is_empty() {
             write_line("animated_dino[slot=$slot]: $label verts=$rv tris=$rt anim_frames=$af")
         }
+        let move_rel = spec.anim_rel.replace("-idle.uasset", "-move-fwd.uasset")
+        let move_opt: Option<DecodedAnimSequence> = if move_rel != spec.anim_rel {
+            let mfull = std.path.join(spec.content_root, move_rel)
+            match (try { Option.Some(std.sys.Fs.read(mfull)?) } catch { std.sys.IoError { .. } => .None }) {
+                .Some(mb) => {
+                    let bnames = Vec.with_capacity<str>(sk.bones.len())
+                    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+                    match (try { Option.Some(decode_anim_sequence(mb.view_of(), bnames.view_of())?) } catch { Ue4Error { .. } => .None }) {
+                        .Some(ma) => .Some(move ma)
+                        .None => .None
+                    }
+                }
+                .None => .None
+            }
+        } else { .None }
         bank.parts.push(LiveDinoMeshPart {
             slot,
             species,
@@ -132,6 +198,7 @@ priv fn LiveDinoBank.add_part(
             sk: move sk,
             bind_cs: move bcs,
             anim: move aopt,
+            anim_move: move move_opt,
         })
         bank.total_verts += rv
         bank.total_tris += rt
@@ -318,16 +385,114 @@ pub fn LiveDinoBank.load_all(
         palette_name: "sarco", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
         rough: 0.48f32, spec: 0.44f32, max_tex, anim_time,
     }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_SPINO, "Spino body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Spino/Spino_New/spino_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Spino/Animations/spino-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Spino/spino_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Spino/spino_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Spino/spino_colorize_m.uasset",
+        palette_name: "spino", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.50f32, spec: 0.42f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_GIGA, "Giga body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Giganotosaurus/giganotosaurus.uasset",
+        anim_rel: "PrimalEarth/Dinos/Giganotosaurus/Animations/giganotosaurus-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Giganotosaurus/gigantosaurus_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Giganotosaurus/gigantosaurus_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Giganotosaurus/gigantosaurus_colorize_m.uasset",
+        palette_name: "rex", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.54f32, spec: 0.38f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_QUETZ, "Quetzal body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Quetzalcoatlus/quetzalcoatlus.uasset",
+        anim_rel: "PrimalEarth/Dinos/Quetzalcoatlus/Animations/quetzalcoatlus-fly-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Quetzalcoatlus/quetzalcoatlus_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Quetzalcoatlus/quetzalcoatlus_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Quetzalcoatlus/quetzalcoatlus_colorize_m.uasset",
+        palette_name: "ptero", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.54f32, spec: 0.38f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_THERI, "Therizinosaur body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Therizinosaurus/therizinosaurus.uasset",
+        anim_rel: "PrimalEarth/Dinos/Therizinosaurus/Animations/therizinosaurus-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Therizinosaurus/therizinosaurus_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Therizinosaurus/therizinosaurus_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Therizinosaurus/therizinosaurus_colorize_m.uasset",
+        palette_name: "theri", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.34f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_MAMMOTH, "Mammoth body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Mammoth/Mammoth_New/sk_mammoth_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Mammoth/Animations/mammoth-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Mammoth/Mammoth_New/Textures/t_mammoth_new_colorized_bc.uasset",
+        norm_rel: "",
+        mask_rel: "PrimalEarth/Dinos/Mammoth/Mammoth_New/Textures/t_mammoth_new_colorized_m.uasset",
+        palette_name: "trike", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.72f32, spec: 0.24f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_SABER, "Sabertooth body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Saber/saber.uasset",
+        anim_rel: "PrimalEarth/Dinos/Saber/Animations/saber-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Saber/TexturesNew/saber_colorized_d.uasset",
+        norm_rel: "",
+        mask_rel: "PrimalEarth/Dinos/Saber/TexturesNew/saber_colorized_m.uasset",
+        palette_name: "raptor", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
+        rough: 0.64f32, spec: 0.30f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_HUMAN, "Survivor body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: SURVIVOR_PREVIEW_MESH_REL,
+        anim_rel: SURVIVOR_PREVIEW_ANIM_REL,
+        diff_rel: SURVIVOR_PREVIEW_BODY_DIFF_REL,
+        norm_rel: "",
+        mask_rel: SURVIVOR_PREVIEW_BODY_MASK_REL,
+        palette_name: "dodo", section: 1i32, scale: 0.010f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.24f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_HUMAN, "", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: SURVIVOR_PREVIEW_MESH_REL,
+        anim_rel: SURVIVOR_PREVIEW_ANIM_REL,
+        diff_rel: SURVIVOR_PREVIEW_HEAD_DIFF_REL,
+        norm_rel: "",
+        mask_rel: SURVIVOR_PREVIEW_HEAD_MASK_REL,
+        palette_name: "dodo", section: 0i32, scale: 0.010f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.24f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
     bank
 }
 
-/// Evaluates skeletal animation poses at `sim_t` for every loaded creature species slot.
+/// Evaluates skeletal animation poses at `sim_t` for every loaded creature species slot,
+/// driving idle/walk/run/attack/unconscious clip & speed transitions from live replicated actors.
 /// @derived USkeletalMeshComponent::RefreshBoneTransforms (ShooterGame.pdb)
-pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, WgpuFfi } {
+pub fn LiveDinoBank.reskin_live(
+    bank: LiveDinoBank,
+    sim_t: f32,
+    live_sess_opt: Option<LiveUdpSession>,
+) needs { ArkWgpuHost, WgpuFfi } {
     for i in 0..bank.parts.len() {
         let p = bank.parts[i]
-        if p.anim is .Some(a) {
-            let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t)
+        let best_state = DINO_ANIM_IDLE
+        let best_rate = 1.0f32
+        if live_sess_opt is .Some(ls) {
+            let ks = ls.actors.keys_view()
+            for ki in 0..ks.len() {
+                let .Some(st) = ls.actors.lookup(ks[ki]) else { continue }
+                if st.is_dead || st.species_kind != p.species { continue }
+                let (as_st, rate) = classify_dino_anim_state(st)
+                if as_st > best_state { best_state = as_st; best_rate = rate }
+            }
+        }
+        let use_move = best_state == DINO_ANIM_WALK || best_state == DINO_ANIM_RUN || best_state == DINO_ANIM_ATTACK
+        let clip_opt = if use_move && p.anim_move.is_some() { p.anim_move } else { p.anim }
+        if clip_opt is .Some(a) {
+            let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t * best_rate)
             let gb = pack_animated_skeletal_mesh_section_to_gpu(
                 p.sk, p.bind_cs.view_of(), pcs.view_of(),
                 p.section, 0.0f32, 0.0f32, 0.0f32, p.scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
@@ -337,20 +502,27 @@ pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, 
     }
 }
 
-/// Uploads live server-replicated creature instances per species into `bank`'s GPU slots
-/// using the shared player/structure world origin (`origin_ue_x/y`).
+/// Evaluates default idle skeletal animation poses at `sim_t`.
+/// @derived USkeletalMeshComponent::RefreshBoneTransforms (ShooterGame.pdb)
+pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, WgpuFfi } {
+    bank.reskin_live(sim_t, .None)
+}
+
+/// Uploads live server-replicated creature instances (plus optional local third-person survivor)
+/// per species into `bank`'s GPU slots using the shared world origin (`origin_ue_x/y`).
 /// Returns `(n_raptors, n_dodos, total_live_drawn)`.
 /// @derived AActor::PostNetReceiveLocationAndRotation (ShooterGame.pdb)
-pub fn LiveDinoBank.upload_instances(
+pub fn LiveDinoBank.upload_instances_ex(
     bank: LiveDinoBank,
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
     origin_ue_x: f32,
     origin_ue_y: f32,
     live_actors: Option<Map<u32, ReplicatedActorState>>,
+    local_tpv: Option<(f32, f32, f32, f32)>,
 ) -> (u32, u32, u32) needs { ArkWgpuHost } {
-    let .Some(amap) = live_actors else { return (0u32, 0u32, 0u32) }
-    if amap.is_empty() || bank.parts.is_empty() { return (0u32, 0u32, 0u32) }
+    if bank.parts.is_empty() { return (0u32, 0u32, 0u32) }
+    if live_actors.is_none() && local_tpv.is_none() { return (0u32, 0u32, 0u32) }
 
     let all_x = Vec.new<f32>()
     let all_z = Vec.new<f32>()
@@ -358,26 +530,32 @@ pub fn LiveDinoBank.upload_instances(
     let all_sp = Vec.new<u8>()
     let all_hurt = Vec.new<bool>()
 
-    let keys = amap.keys_view()
-    for ki in 0..keys.len() {
-        if all_x.len() >= 64u64 { break }
-        let .Some(st) = amap.lookup(keys[ki]) else { continue }
-        if st.is_dead || st.health <= 0.0f32 { continue }
-        let dx_uu = st.px - origin_ue_x
-        let dy_uu = st.py - origin_ue_y
-        if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
-        all_x.push(dx_uu * terrain.world_scale)
-        all_z.push(dy_uu * terrain.world_scale)
-        all_yaw.push(st.yaw_deg * (std.f32.PI / 180.0f32))
-        let sp = if st.species_kind != DINO_SPECIES_UNKNOWN {
-            st.species_kind
-        } else if (all_x.len() & 1u64) == 1u64 {
-            DINO_SPECIES_RAPTOR
-        } else {
-            DINO_SPECIES_DODO
+    if live_actors is .Some(amap) {
+        let keys = amap.keys_view()
+        for ki in 0..keys.len() {
+            if all_x.len() >= 63u64 { break }
+            let .Some(st) = amap.lookup(keys[ki]) else { continue }
+            if st.is_dead || st.health <= 0.0f32 { continue }
+            let dx_uu = st.px - origin_ue_x
+            let dy_uu = st.py - origin_ue_y
+            if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
+            all_x.push(dx_uu * terrain.world_scale)
+            all_z.push(dy_uu * terrain.world_scale)
+            all_yaw.push(st.yaw_deg * (std.f32.PI / 180.0f32))
+            let sp = if st.species_kind != DINO_SPECIES_UNKNOWN {
+                st.species_kind
+            } else if (all_x.len() & 1u64) == 1u64 {
+                DINO_SPECIES_RAPTOR
+            } else {
+                DINO_SPECIES_DODO
+            }
+            all_sp.push(sp)
+            all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
         }
-        all_sp.push(sp)
-        all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
+    }
+    if local_tpv is .Some((lx, _ly, lz, lyaw)) {
+        all_x.push(lx); all_z.push(lz); all_yaw.push(lyaw)
+        all_sp.push(DINO_SPECIES_HUMAN); all_hurt.push(false)
     }
 
     let total_n = all_x.len()
@@ -392,14 +570,15 @@ pub fn LiveDinoBank.upload_instances(
     let n_rap = 0u32
     let n_dod = 0u32
     let n_tot = 0u32
-    let species_list: [u8; 15] = [
+    let species_list: [u8; 22] = [
         DINO_SPECIES_DODO, DINO_SPECIES_RAPTOR, DINO_SPECIES_PARA, DINO_SPECIES_DILO,
         DINO_SPECIES_PTERO, DINO_SPECIES_TRIKE, DINO_SPECIES_STEGO, DINO_SPECIES_REX, DINO_SPECIES_CARNO,
         DINO_SPECIES_BRONTO, DINO_SPECIES_ANKYLO, DINO_SPECIES_DOED, DINO_SPECIES_ARGENT,
-        DINO_SPECIES_MEGALODON, DINO_SPECIES_SARCO,
+        DINO_SPECIES_MEGALODON, DINO_SPECIES_SARCO, DINO_SPECIES_SPINO, DINO_SPECIES_GIGA,
+        DINO_SPECIES_QUETZ, DINO_SPECIES_THERI, DINO_SPECIES_MAMMOTH, DINO_SPECIES_SABER, DINO_SPECIES_HUMAN,
     ]
     let buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    for si in 0u64..15u64 {
+    for si in 0u64..22u64 {
         let sp = species_list[si]
         let cnt = 0u32
         let sc = if sp == DINO_SPECIES_DODO { 1.14f32 } else { 1.10f32 }
@@ -424,7 +603,20 @@ pub fn LiveDinoBank.upload_instances(
     (n_rap, n_dod, n_tot)
 }
 
-test "infer_dino_species_kind recognizes all 15 core TheIsland species" {
+/// Uploads live server-replicated creature instances per species into `bank`'s GPU slots.
+/// @derived AActor::PostNetReceiveLocationAndRotation (ShooterGame.pdb)
+pub fn LiveDinoBank.upload_instances(
+    bank: LiveDinoBank,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    live_actors: Option<Map<u32, ReplicatedActorState>>,
+) -> (u32, u32, u32) needs { ArkWgpuHost } {
+    bank.upload_instances_ex(terrain, colliders, origin_ue_x, origin_ue_y, live_actors, .None)
+}
+
+test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim states" {
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C") == DINO_SPECIES_DODO
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP_C") == DINO_SPECIES_RAPTOR
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP_C") == DINO_SPECIES_PARA
@@ -440,5 +632,26 @@ test "infer_dino_species_kind recognizes all 15 core TheIsland species" {
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP.Argent_Character_BP_C") == DINO_SPECIES_ARGENT
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP.Megalodon_Character_BP_C") == DINO_SPECIES_MEGALODON
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP.Sarco_Character_BP_C") == DINO_SPECIES_SARCO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Spino/Spino_Character_BP.Spino_Character_BP_C") == DINO_SPECIES_SPINO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Giganotosaurus/Gigant_Character_BP.Gigant_Character_BP_C") == DINO_SPECIES_GIGA
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Quetzalcoatlus/Quetz_Character_BP.Quetz_Character_BP_C") == DINO_SPECIES_QUETZ
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Therizinosaurus/Therizino_Character_BP.Therizino_Character_BP_C") == DINO_SPECIES_THERI
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Mammoth/Mammoth_Character_BP.Mammoth_Character_BP_C") == DINO_SPECIES_MAMMOTH
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Saber/Saber_Character_BP.Saber_Character_BP_C") == DINO_SPECIES_SABER
+    assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C") == DINO_SPECIES_HUMAN
     assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/Structures/Campfire_C") == DINO_SPECIES_UNKNOWN
+
+    let base = ReplicatedActorState {
+        actor_id: 1u32, species_kind: DINO_SPECIES_RAPTOR, px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+    }
+    assert classify_dino_anim_state(base).0 == DINO_ANIM_IDLE
+    let walk = base; walk.vx = 120.0f32
+    assert classify_dino_anim_state(walk).0 == DINO_ANIM_WALK
+    let run = base; run.vx = 450.0f32
+    assert classify_dino_anim_state(run).0 == DINO_ANIM_RUN
+    let atk = base; atk.health = 70.0f32; atk.hurt_seq = 1u32
+    assert classify_dino_anim_state(atk).0 == DINO_ANIM_ATTACK
+    let ko = base; ko.health = 15.0f32; ko.hurt_seq = 2u32
+    assert classify_dino_anim_state(ko).0 == DINO_ANIM_UNCONSCIOUS
 }

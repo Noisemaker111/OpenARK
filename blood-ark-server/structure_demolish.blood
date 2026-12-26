@@ -41,19 +41,20 @@ pub fn StructureWorld.collapse(mut sw: StructureWorld, idx: u64) -> Vec<u64> {
 /// The two radial picks that remove a structure: Demolish, and Structures Plus
 /// (`--mods 731604991`) pick-up back into the inventory.
 /// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse
-pub fn ArkServer.take_down_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid, use_index: i32) {
+pub fn ArkServer.take_down_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid, use_index: i32) needs { std.sys.Fs } {
     if use_index == MULTI_USE_REPAIR {
         srv.repair_structure(pi, actor_idx, guid)
         return
     }
     if use_index == MULTI_USE_DEMOLISH {
-        srv.demolish_structure(pi, actor_idx, guid)
+        srv.demolish_structure(pi, actor_idx, guid, true)
         return
     }
     let team = if actor_idx < srv.gameplay.len() { srv.gameplay.targeting_team[actor_idx] } else { 0i32 }
     let steam_id = if actor_idx < srv.metadata.len() { srv.metadata[actor_idx].steam_id } else { 0u64 }
     if srv.structures.pickup_structure(guid, team, steam_id) is .Some(item) {
         srv.total_structures_picked_up += 1u64
+        srv.play_pickup(pi)
         srv.grant_player_item_and_replicate(pi, actor_idx, item, 1u32)
     }
 }
@@ -61,7 +62,7 @@ pub fn ArkServer.take_down_structure(mut srv: ArkServer, pi: u64, actor_idx: u64
 /// Handles a demolish pick on a structure: only the owning tribe may. What containers held is left
 /// in a bag where they stood.
 /// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse, APrimalStructure::Demolish (0x00950720)
-pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid) {
+pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid, by_menu: bool) needs { std.sys.Fs } {
     let .Some(idx) = srv.structures.find_by_guid(guid) else { return }
     if actor_idx >= srv.gameplay.len() || srv.structures.structures[idx].destroyed { return }
     // Another tribe may only clear what has decayed.
@@ -72,23 +73,46 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
         return
     }
     let kind = srv.structures.structures[idx].kind
+    // Building another piece in its place takes it down without the gesture.
+    if by_menu { srv.play_pickup(pi) }
+    let most = srv.structures.structures[idx].max_health
+    let health_share = if most > 0.0f32 { srv.structures.structures[idx].health / most } else { 1.0f32 }
     let down = srv.structures.collapse(idx)
     for k in 0..down.len() {
         srv.spill_structure_inventory(down[k])
     }
     if !owned { return }
-    let item = structure_spec(kind).item_kind
-    let .Some(r) = srv.recipes.index_of(item) else {
-        srv.not_1to1("demolish-refund:${structure_spec(kind).class_name}", "no cooked recipe, nothing refunded")
-        return
+    srv.refund_demolished(pi, actor_idx, kind, health_share)
+}
+
+/// The class package of a structure kind, built in or read from a mod.
+/// @derived ShooterGameServer.pdb UObject::GetClass of a placed APrimalStructure
+fn ArkServer.structure_package(srv: ArkServer, kind: u16) -> str {
+    for i in 0..srv.structures.loaded.len() {
+        if srv.structures.loaded[i].kind == kind { return srv.structures.loaded[i].package.clone() }
     }
-    let count = srv.recipes.recipes[r].ingredients.len()
-    for n in 0..count {
-        let ingredient = srv.recipes.recipes[r].ingredients[n].kind
-        let qty = (srv.recipes.recipes[r].ingredients[n].qty.to_f32() * DEMOLISH_REFUND_FRACTION).to_u32()
-        if ingredient != ITEM_NONE && qty > 0u32 {
-            srv.give_refund(pi, actor_idx, ingredient, qty)
-        }
+    package_of_class_path(structure_spec(kind).blueprint_path)
+}
+
+/// Gives back part of what the item that placed the piece costs, less for a damaged one.
+/// @derived ShooterGameServer.pdb APrimalStructure::Demolish (0x00950720) ConsumesPrimalItem, DemolishGiveItemCraftingResourcePercentage / ItemQuantity * GetHealthPercentage, bResourcePreventGivingFromDemolition
+priv fn ArkServer.refund_demolished(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, health_share: f32) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let package = srv.structure_package(kind)
+    let item = read_cooked_class_reference(roots, package.clone(), "ConsumesPrimalItem")
+    if item.is_empty() { return }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, srv.dino_registry.package_of(class_name_of(item)) ?? item, mut chain)
+    let .Some((c, cost)) = chain_value(chain, "BaseCraftingResourceRequirements", 0i32) else { return }
+    let ingredients = read_ingredients(roots, chain[c].pkg, cost)
+    let made = std.num.max(chain_int(chain, "ItemQuantity", 1i32), 1i32).to_f32()
+    let share = (read_cooked_class_f32(roots, package, "DemolishGiveItemCraftingResourcePercentage") ?? DEMOLISH_REFUND_FRACTION) / made * health_share
+    for n in 0..ingredients.len() {
+        if read_cooked_class_bool(roots, ingredients[n].package_path.clone(), "bResourcePreventGivingFromDemolition") ?? false { continue }
+        let qty = std.f32.floor(share * ingredients[n].qty.to_f32())
+        if qty < 1.0f32 { continue }
+        let resource = if ingredients[n].kind != ITEM_NONE { ingredients[n].kind } else { srv.load_item_class(ingredients[n].class_name.clone()) }
+        if resource != ITEM_NONE { srv.give_refund(pi, actor_idx, resource, qty.to_u32()) }
     }
 }
 

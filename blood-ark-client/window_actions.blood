@@ -104,18 +104,26 @@ fn handle_hotbar_and_fire(
                 }
             } else if proj_fam == 3u8 && !inv_ui_on && !hotbar_clicked && build.kind == 0u16 {
                 // Bow / Spear: press draws bowstring (`ServerSetPullString(true)`), release looses arrow (`ServerFireProjectileEx`).
-                if lmb_down && !prev_lmb_down {
-                    match std.mem.replace(mut live_sess_opt, .None) {
-                        .Some(sess) => {
-                            let _ = sess.send_ranged_pull_rpc(true)
-                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                if lmb_down {
+                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                        bank.set_bow_drawing(true, 0.016f32)
+                        vm_bank_opt = .Some(move bank)
+                    }
+                    if !prev_lmb_down {
+                        match std.mem.replace(mut live_sess_opt, .None) {
+                            .Some(sess) => {
+                                let _ = sess.send_ranged_pull_rpc(true)
+                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                            }
+                            .None => {}
                         }
-                        .None => {}
                     }
                 } else if !lmb_down && prev_lmb_down {
                     let _ = sound_bank.play("pickaxe_impact")
                     if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                        bank.set_bow_drawing(false, 0.016f32)
                         bank.trigger_swing(true)
+                        bank.trigger_reload()
                         vm_bank_opt = .Some(move bank)
                     }
                     match std.mem.replace(mut live_sess_opt, .None) {
@@ -229,21 +237,28 @@ fn handle_e_interact(
                     write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
                     handled = true
                 } else if best_cont_ag != 0u32 && best_cont_ig != 0u32 {
-                    let sent = sess.send_view_remote_inventory_rpc(best_cont_ig)
-                    active_remote_struct_guid = best_cont_ag
-                    inv_ui_on = true; inv_active_tab = 0u32
-                    let _ = ArkWin32Host.set_cursor_mode(1i32)
-                    write_line("ui_toggle: open_remote_inventory_e struct_guid=$best_cont_ag inv_guid=$best_cont_ig rpc_sent=$sent")
-                    inv_ui_dirty = true
+                    if (pst.key_mask & WIN_KEY_SHIFT) != 0u32 {
+                        let sent = sess.send_toggle_container_rpc(best_cont_ag)
+                        write_line("container_ignite_e: struct_guid=$best_cont_ag rpc_sent=$sent")
+                    } else {
+                        let sent = sess.send_view_remote_inventory_rpc(best_cont_ig)
+                        active_remote_struct_guid = best_cont_ag
+                        inv_ui_on = true; inv_active_tab = 0u32
+                        let _ = ArkWin32Host.set_cursor_mode(1i32)
+                        write_line("ui_toggle: open_remote_inventory_e struct_guid=$best_cont_ag inv_guid=$best_cont_ig rpc_sent=$sent")
+                        inv_ui_dirty = true
+                    }
                     handled = true
                 } else if find_nearest_live_dino_guid(sess.actors, p_ue_x, p_ue_y, 500.0f32) is .Some(dg) {
                     let sent = sess.send_mount_dino_rpc(dg)
                     if sent {
                         mounted_dino_guid = dg
+                        let sp = match sess.actors.lookup(dg) { .Some(a) => a.species_kind, .None => DINO_SPECIES_UNKNOWN }
+                        let is_flyer = sp == DINO_SPECIES_PTERO || sp == DINO_SPECIES_ARGENT || sp == DINO_SPECIES_QUETZ
                         flyer_ctrl.x = surv.x; flyer_ctrl.y = surv.y + 1.2f32; flyer_ctrl.z = surv.z
                         flyer_ctrl.yaw_rad = surv.yaw_rad; flyer_ctrl.pitch_rad = 0.0f32
                         flyer_ctrl.vx = 0.0f32; flyer_ctrl.vy = 0.0f32; flyer_ctrl.vz = 0.0f32
-                        flyer_ctrl.mounted = true
+                        flyer_ctrl.can_fly = is_flyer; flyer_ctrl.airborne = false; flyer_ctrl.mounted = true
                         let _ = sound_bank.play("raptor_vocal")
                     }
                     write_line("dino_mount: dino_guid=$dg rpc_sent=$sent")
