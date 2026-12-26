@@ -11,11 +11,13 @@
 //   server   arkfix + livemods                                      -> vps live (offline verify, hot swap or handover)
 //   client   the signed payload, built-in mods included             -> app-release --payload-only, then `ark client-feed`
 //   app      OpenARK.exe and the site                               -> app-release --full (GitHub builds it)
-// Then, once players can get the client: running maps that loaded older mod files are handed over (`ark restart <map>`,
-// players stay on). A stopped map is never started, and no step starts ARK to test anything.
+// Then, once players can get the client: running maps that show older mod files take the new ones in place, players on
+// (mod-reload.ts). A map that refuses says why and fails the ship; it is never restarted for it. A stopped map is never
+// started, and no step starts ARK to test anything.
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, watch } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { changedFiles, libsCommit, type LiveBuild, panelCommit, readLiveBuild } from "../ark-render/tools/vps/live-build.ts";
+import { reloadMods, staleMods } from "../ark-render/tools/vps/mod-reload.ts";
 import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { lockedOutBy, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 import { versionCode } from "./release-version.ts";
@@ -45,12 +47,6 @@ export function modsDiffer(want: Record<string, string>, have: LiveBuild["mods"]
   return [...new Set([...Object.keys(want), ...Object.keys(have)])].filter((f) => want[f] !== have[f]?.blob).sort();
 }
 
-/** Running maps that started before the box got the mod files they load. */
-export function staleMaps(live: LiveBuild): string[] {
-  const got = Object.entries(live.mods).filter(([f]) => live.listed.includes(f.split(/[./]/)[0]!)).map(([, m]) => m.ms);
-  return live.maps.filter((m) => got.some((ms) => ms > m.startedMs)).map((m) => m.map);
-}
-
 export function planShip(f: Facts, opts: { app?: boolean; skipClient?: boolean } = {}): Plan {
   const mods = modsDiffer(f.mods, f.live.mods);
   const all = LANES.map((lane): Due => (lane === "mods" ? { lane, base: "the box", files: mods } : { lane, base: f.bases[lane], files: f.changed[lane] ?? [] }));
@@ -63,7 +59,7 @@ export function planShip(f: Facts, opts: { app?: boolean; skipClient?: boolean }
     due,
     waits: opts.app ? null : wanted.find((d) => d.lane === "app") ?? null,
     feed: client || (!opts.skipClient && f.live.payload < f.published),
-    reload: mods.length && loads ? f.live.maps.map((m) => m.map) : staleMaps(f.live),
+    reload: mods.length && loads ? f.live.maps.map((m) => m.map) : Object.keys(staleMods(f.live)),
   };
 }
 
@@ -79,14 +75,14 @@ export function formatPlan(p: Plan): string {
   const row = (d: Due) => `  ${d.lane.padEnd(7)} ${d.files.length ? `${d.files.length} file(s) differ from ${d.base?.slice(0, 12)}, e.g. ${d.files.slice(0, 2).join(", ")}` : "what is live matches no commit here"}`;
   const out = p.due.map((d) => `${row(d)}\n          ${HOW[d.lane]}`);
   if (p.feed) out.push("  feed    the maps ask for the newest payload");
-  if (p.reload.length) out.push(`  reload  ${p.reload.join(", ")}: loaded older mod files; handover, players stay on`);
+  if (p.reload.length) out.push(`  reload  ${p.reload.join(", ")}: new mod files in place, players stay on`);
   if (!out.length) out.push("  nothing: trunk is live");
   if (p.waits) out.push(`  WAITS   the app: ${p.waits.files.length} file(s) differ from ${p.waits.base}. Players get a new OpenARK.exe only with --app`);
   return out.join("\n");
 }
 
-/** `vps panel` syncs the mods too. Reuses the `ark` this run's `vps live` just built. */
-export const panelArgs = (panelBin: string | null) => ["vps", "panel", ...(panelBin ? ["--bin", panelBin] : [])];
+/** `vps panel` syncs the mods too; the maps show them last, in the reload step. Reuses the `ark` this run's `vps live` just built. */
+export const panelArgs = (panelBin: string | null) => ["vps", "panel", "--no-mod-reload", ...(panelBin ? ["--bin", panelBin] : [])];
 /** The payload alone unless the app was asked for: a full release replaces every player's OpenARK.exe. The app, the loader
  *  and the maps all read GitHub's latest release, so a payload needs no site deploy. */
 export const clientArgs = (app: boolean, bump: string) => ["app-release", ...(app ? ["--full"] : ["--payload-only", "--no-site"]), "--bump", bump];
@@ -425,15 +421,12 @@ async function ship(args: string[]): Promise<number> {
   };
   const players = async () => (!client || (await step(has("app") ? "app" : "client", "client", clientArgs(has("app"), bump)))) && (!plan.feed || step("client-feed", "client", ["vps", "sh", "--cmd", "ark client-feed"], { timeoutMs: 120_000 }));
   let ok = (await Promise.all([box(), players()])).every(Boolean);
-  // Last, and only when both passed: a map with new mod files turns away players who cannot get the matching client yet.
+  // Last, and only when both passed: a map tells its players' clients to show the new files, and they need the payload that has them.
   if (ok && plan.reload.length) {
     ok = await step("reload", "maps", async () => {
-      const stale = staleMaps(await readLiveBuild(lanePaths(root).mods.map((p) => p.slice(p.indexOf("/dist/") + 6))));
-      for (const map of stale) {
-        const p = Bun.spawn([process.execPath, join(root, "tools", "openark.ts"), "vps", "sh", "--cmd", `ark restart ${map}`], { cwd: root, stdout: "inherit", stderr: "inherit" });
-        if ((await p.exited) !== 0) throw new Error(`ark restart ${map} exited ${p.exitCode}`);
-      }
-      say(`  [reload] ${stale.join(", ") || "every running map already has the new files"}`);
+      const stale = staleMods(await readLiveBuild(lanePaths(root).mods.map((p) => p.slice(p.indexOf("/dist/") + 6))));
+      const done = await reloadMods(stale, (s) => say(`  [reload] ${s}`));
+      if (!done.length) say("  [reload] every running map already shows the new files");
     });
   }
   if (ok) ok = await step("health", "maps", () => mapsHealthy(say));
@@ -453,7 +446,7 @@ if (import.meta.main) {
   const known = ["--dry-run", "--app", "--skip-client", "--bump", "patch", "minor"];
   const odd = args.find((a) => !known.includes(a));
   if (odd) {
-    console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 18).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 16).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(/^(-h|--help|help)$/.test(odd) ? 0 : 2);
   }
   try {

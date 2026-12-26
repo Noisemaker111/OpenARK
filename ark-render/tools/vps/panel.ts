@@ -2,7 +2,7 @@
 // and declared built-in server mods) live on the host without a full release. Maps are separate units
 // (ark-map@*) and keep running; only the website/API restarts (~1 s).
 //
-//   bun tools/vps.ts panel [--dry-run] [--bin <host path to ark>] [--panel-bin <host path to openark-panel>]
+//   bun tools/vps.ts panel [--dry-run] [--bin <host path to ark>] [--panel-bin <host path to openark-panel>] [--no-mod-reload]
 //
 // Steps, each one timed line:
 //   live     what the box runs and from which commit (live-build.ts): a binary whose sources have not changed since is not
@@ -15,6 +15,8 @@
 //            MainPID's /proc/$PID/exe matches the new `openark-panel`; on failure roll back all three
 //   mods     sync declared built-in mod files (`BUILTIN_MODS_JSON` in `blood/panel/builtin_mods.blood`)
 //            atomically into /srv/ark/server/ShooterGame/Content/Mods/ if missing or changed
+//   reload   running maps that show older files of those mods take the new ones in place, players on
+//            (mod-reload.ts). `openark ship` passes --no-mod-reload and does it once players can get the client
 // The release pointer (releases/live.json) is not touched: `ark release` still owns full releases and
 // their rollback.
 import { spawn } from "node:child_process";
@@ -28,6 +30,7 @@ import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../
 import { PANEL_BLOOD_INPUTS, panelRustInputs } from "../../../tools/ship-inputs.ts";
 import { buildGateTools, liveWorkspace } from "./live.ts";
 import { changedFiles, panelCommit, readLiveBuild } from "./live-build.ts";
+import { reloadMods, staleMods } from "./mod-reload.ts";
 
 export const PANEL_BIN_NAME = "openark-panel";
 export const REMOTE_MODS_ROOT = "/srv/ark/server/ShooterGame/Content/Mods";
@@ -441,7 +444,7 @@ export async function syncBuiltinMods(
 export async function cmdPanel(args: string[]) {
   if (args.includes("--help") || args.includes("-h")) {
     console.log(
-      "usage: bun tools/vps.ts panel [--dry-run] [--bin <host ark path>] [--panel-bin <host openark-panel path>]   (this checkout's openark-panel + ark + arkswarm into /srv/ark/bin and built-in mods into Content/Mods; restarts only ark-panel)",
+      "usage: bun tools/vps.ts panel [--dry-run] [--bin <host ark path>] [--panel-bin <host openark-panel path>] [--no-mod-reload]   (this checkout's openark-panel + ark + arkswarm into /srv/ark/bin and built-in mods into Content/Mods, which running maps then show in place; restarts only ark-panel)",
     );
     return;
   }
@@ -549,6 +552,9 @@ export async function cmdPanel(args: string[]) {
     }
 
     await syncBuiltinMods(dryRun, say, undefined, undefined, builtins);
+    if (!dryRun && !args.includes("--no-mod-reload")) {
+      await reloadMods(staleMods(await readLiveBuild(builtins.flatMap((m) => m.serverFiles))), say);
+    }
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);
