@@ -381,7 +381,12 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
     let ray_z = pz + 60.0f32
     for _ in 0..4 {
-        let .Some(hit) = srv.collision.static_bvh.raycast_tris(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) else { break }
+        let hit_opt = if land.is_none() {
+            srv.collision.static_bvh.raycast(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32)
+        } else {
+            srv.collision.static_bvh.raycast_tris(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32)
+        }
+        let .Some(hit) = hit_opt else { break }
         if hit.normal.z < 0.45f32 { break }
         if hit.placed_solid() is .Some(sn) && sn.to_u64() < srv.collision.static_bvh.placed.solids.len() {
             let lim = srv.collision.static_bvh.placed.solids[sn.to_u64()].limits.creature

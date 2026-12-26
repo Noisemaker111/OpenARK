@@ -217,7 +217,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             server_movement_mode: srv.wire_movement_mode(ai),
         }
         srv.peers[pi].view.pending_move_reply = .Some((mv.timestamp, .Some(adj)))
-    } else if !(srv.peers[pi].view.pending_move_reply is .Some((_, .Some(_)))) {
+    } else {
         srv.peers[pi].view.pending_move_reply = .Some((mv.timestamp, .None))
     }
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
