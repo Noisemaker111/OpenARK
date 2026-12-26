@@ -2,6 +2,7 @@ name: checks
 # Every branch's own tests, on each push: a pull request shows them.
 # Nobody outside can push a branch here, so no stranger's code reaches our own server; GitHub blocks pull_request_target in public repos.
 # What no change may break (a recording, a secret, the recorded score) is judged by queue.yml, from trunk's copy.
+# So are the Rust tests and the tests that read the game's files: they need our own server, once per batch.
 on:
   push:
     branches-ignore: [main]
@@ -31,22 +32,6 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 --wildcards "*/rg"
       - run: |
           bun tools/check.ts --no-rust
-  rust:
-    # Our own server: a warm build takes seconds here and over ten minutes on a fresh machine.
-    runs-on: [self-hosted, ours]
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          clean: false
-      - run: git clean -ffdxq -e .blood -e target
-      - name: Install
-        run: |
-          bun install --frozen-lockfile
-          cd ark-render && bun install --frozen-lockfile
-      - run: bun tools/check.ts --rust-only --changed
   blood:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,16 +39,52 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Today
+      - name: Date each file by its content
+        # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
         run: |
-          echo "day=$(date +%F)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+          git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
         with:
           path: |
             ~/.blood
             ~/.cache/blood
             .blood
-          key: blood-${{ env.day }}
+          key: blood-${{ github.sha }}
+          restore-keys: blood-
+      - name: Blood
+        run: |
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          if [ ! -x ~/.blood/bin/blood ]; then
+            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: |
+          blood pkg fetch
+      - run: |
+          # Every other member of the workspace, read from it, so that a new package is never left out.
+          # By name (`-k`): naming a package itself also runs every test elsewhere that uses it.
+          others=$(grep -oP '"\K[^", ]+(?=")' workspace.blood | while read d; do grep -m1 -oP '^ *name: *"\K[^"]+' "$d/package.blood"; done | grep -vx blood_ark_server | sed 's/.*/-k &./')
+          # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
+          timeout 200 blood test $others --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
+  blood-server: # the biggest package has a machine of its own
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Date each file by its content
+        # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
+        run: |
+          git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+            .blood
+          key: blood-${{ github.sha }}
           restore-keys: blood-
       - name: Blood
         run: |
@@ -77,16 +98,4 @@ jobs:
           blood pkg fetch
       - run: |
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          timeout 200 blood test --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
-  game-files:
-    # Our own server: these tests read the real game's files.
-    runs-on: [self-hosted, ours]
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-          clean: false
-      - run: git clean -ffdxq -e .blood -e target
-      - run: blood pkg fetch
-      - run: blood test --tag game-files
+          timeout 200 blood test -k blood_ark_server. --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }

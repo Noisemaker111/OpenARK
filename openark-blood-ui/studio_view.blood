@@ -27,6 +27,12 @@ pub fn render_studio_screenshot_1080p(out_path: str) -> u8
         steam: det
     }
     state.studio.asset_input = "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
+    state.studio.last_result = .Some(WorldSliceResult {
+        ok: true, live_window: false, map_id: "TheIsland",
+        out_path: "C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-TheIsland.png",
+        elapsed_ms: 385u64, file_bytes: 612352u64,
+        summary: "Rendered TheIsland world slice (598 KB · 385 ms)", error: "",
+    })
 
     if parent_dir_of(out_path) is .Some(pdir) {
         let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
@@ -53,6 +59,9 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
 
     let active_map_raw = s.current_studio_map_raw()
     let active_tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
+    let active_dist = if s.studio.drop_dist_idx < 3u64 { STUDIO_DROP_DIST_VALUES[s.studio.drop_dist_idx] } else { "6.0" }
+    let active_yaw = if s.studio.drop_yaw_idx < 4u64 { STUDIO_DROP_YAW_VALUES[s.studio.drop_yaw_idx] } else { "0" }
+    let active_weapon = if s.studio.weapon_idx < 6u64 { STUDIO_WEAPON_VALUES[s.studio.weapon_idx] } else { "" }
     let connect_opt: Option<str> = if s.studio.connect_local {
         .Some("127.0.0.1:${s.host_game_port_input}")
     } else {
@@ -68,10 +77,14 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
         active_map_raw,
         active_tod,
         s.studio.asset_input,
+        active_dist,
+        active_yaw,
         s.studio.show_hud,
+        s.studio.show_inventory,
+        active_weapon,
         s.studio.live_window,
         connect_opt,
-        "world-slice-1080p.png",
+        "world-slice-${canonical_ark_map_id(active_map_raw)}.png",
         safe_tool,
         .None,
     ) {
@@ -225,10 +238,30 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                             v.space()
                         }
                         v.text("ahint", "Accepts any cooked StaticMesh or SkeletalMesh .uasset from base ARK or an installed Workshop mod.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                        if !s.studio.live_window && !s.studio.asset_input.trim().is_empty() {
+                            v.row("st_place", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                                v.text("dl", "DIST", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_ink3()))
+                                for di in 0..3u64 {
+                                    draw_filter_pill(mut v, "sdist_${di}", STUDIO_DROP_DIST_LABELS[di], s.studio.drop_dist_idx == di, .Studio(.SelectDropDist(di)))
+                                }
+                                v.text("yl", "YAW", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_ink3()))
+                                for yi in 0..4u64 {
+                                    draw_filter_pill(mut v, "syaw_${yi}", STUDIO_DROP_YAW_LABELS[yi], s.studio.drop_yaw_idx == yi, .Studio(.SelectDropYaw(yi)))
+                                }
+                            }
+                        }
+                    }
+
+                    v.row("st_wep_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.text("wl", "WEAPON", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_ink3()))
+                        for wi in 0..6u64 {
+                            draw_filter_pill(mut v, "swep_${wi}", STUDIO_WEAPON_LABELS[wi], s.studio.weapon_idx == wi, .Studio(.SelectWeapon(wi)))
+                        }
                     }
 
                     v.row("st_opts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                         draw_filter_pill(mut v, "st_hud", if s.studio.show_hud { "✓ Show in-game HUD" } else { "Show in-game HUD" }, s.studio.show_hud, .Studio(.ToggleHud))
+                        draw_filter_pill(mut v, "st_inv", if s.studio.show_inventory { "✓ Show Inventory UI" } else { "Show Inventory UI" }, s.studio.show_inventory, .Studio(.ToggleInventory))
                         draw_filter_pill(mut v, "st_loc", if s.studio.connect_local { "✓ Connect local server :${s.host_game_port_input}" } else { "Connect local server" }, s.studio.connect_local, .Studio(.ToggleConnectLocal))
                     }
 
@@ -240,13 +273,19 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                 v.rect("st_act_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
 
                 v.row("st_acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                    let primary_lbl = if s.studio.live_window { "OPEN LIVE SLICE" } else { "LAUNCH WORLD SLICE" }
+                    let primary_lbl = if s.studio.slice_running {
+                        "RENDERING SLICE..."
+                    } else if s.studio.live_window {
+                        "OPEN LIVE SLICE"
+                    } else {
+                        "LAUNCH WORLD SLICE"
+                    }
                     draw_primary_btn(mut v, "st_launch", primary_lbl, .Studio(.LaunchSlice))
                     let cp_lbl = if s.studio.copied_cmd { "Copied ✓" } else { "Copy Slice Cmd" }
                     draw_outline_btn(mut v, "st_copy", cp_lbl, .Studio(.CopySliceCmd))
                     draw_small_btn(mut v, "st_sync_host", "Sync from Host", false, false, .Studio(.SyncFromHost))
                     v.space()
-                    if s.studio_tool.found && installed_mods.len() > 0u64 {
+                    if installed_mods.len() > 0u64 {
                         draw_small_btn(mut v, "st_audit", "Audit Mod Pack (${installed_mods.len()})", false, false, .AuditModPack)
                     }
                 }
@@ -279,6 +318,19 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                         .None => "Cooked ARK folder not detected — set it in Settings before launching."
                     }
                     v.text("ark_n", ark_note, st_body(mut v, 11.5, ui.FACE_REGULAR, if s.steam.ark_dir.is_some() { c_ink3() } else { c_warn() }))
+                    if s.studio.slice_running {
+                        v.text("sl_run", "Rendering 1:1 world slice via blood-ark-client...", st_mono(mut v, 11.0, c_amber()))
+                    } else if s.studio.last_result is .Some(res) {
+                        v.row("sl_res", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            let msg = if res.ok { res.summary } else { res.error }
+                            v.text("sr_t", trunc_label(msg, if wide { 62u64 } else { 38u64 }), st_mono(mut v, 10.5, if res.ok { c_good() } else { c_bad() }))
+                            v.space()
+                            if res.ok && !res.out_path.is_empty() {
+                                draw_small_btn(mut v, "sl_open", "Open Render", true, false, .Studio(.OpenLastSlice))
+                                draw_small_btn(mut v, "sl_cp", "Copy Path", false, false, .Studio(.CopyLastSlicePath))
+                            }
+                        }
+                    }
                 }
 
                 // Real Cooked Asset Browser (scanned from ShooterGame/Content & installed Workshop mods)
@@ -382,11 +434,14 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                                         v.text("id", "Mod ${m.id} · ${m.size_text}", st_mono(mut v, 10.0, c_ink3()))
                                     }
                                     draw_small_btn(mut v, "addh_${m.id}", "+ Host", false, false, .Studio(.AddModToHost(m.id)))
-                                    if s.studio_tool.found {
-                                        draw_small_btn(mut v, "val_${m.id}", "Validate", false, false, .Studio(.ValidateMod(m.id)))
-                                    }
+                                    let is_val = s.studio.validating_mod is .Some(vm) && vm == m.id
+                                    draw_small_btn(mut v, "val_${m.id}", if is_val { "Checking..." } else { "Validate" }, false, false, .Studio(.ValidateMod(m.id)))
                                 }
                             }
+                        }
+                        if s.studio.last_validation is .Some(rep) {
+                            let vtxt = if rep.ok { rep.summary } else { rep.error }
+                            v.text("st_val_res", trunc_label(vtxt, if wide { 76u64 } else { 48u64 }), st_mono(mut v, 10.5, if rep.ok { c_good() } else { c_bad() }))
                         }
                     }
                 }

@@ -264,6 +264,31 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
     cooked_f32(read_cooked_subobject_property(roots, package_path, object_name, prop)?.value)
 }
 
+/// Returns `true` when any `SCS_Node` export in `package_path`'s Blueprint chain declares a
+/// component with `VariableName == var_name` (e.g. `Gacha_Claus_Character_BP`'s `BaseInventory`).
+/// @derived UE4.5 cooked USimpleConstructionScript / USCS_Node::VariableName
+pub fn cooked_has_scs_variable(roots: ArkMapRoots, package_path: str, var_name: str) -> bool needs { std.sys.Fs } {
+    let cur = package_of_class_path(package_path)
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { return false }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return false }
+        for i in 0..pkg.exports.len() {
+            if !pkg.name(pkg.exports[i].object_name).starts_with("SCS_Node") { continue }
+            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
+                for j in 0..props.props.len() {
+                    let p = props.props[j]
+                    if pkg.name_is(p.name, "VariableName") && p.value is .Name { v } && pkg.name_is(v, var_name) {
+                        return true
+                    }
+                }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    false
+}
+
 /// @derived UE4.5 cooked FObjectProperty class reference (UPrimalItem::WeaponTemplate, AShooterCharacter::DefaultWeapon)
 pub fn read_cooked_class_reference(roots: ArkMapRoots, package_path: str, prop: str) -> str needs { std.sys.Fs } {
     let out = ""
@@ -694,6 +719,8 @@ fn read_cooked_class_bool(roots: ArkMapRoots, path: str, prop: str) -> Option<bo
 pub struct CookedInventoryBlueprint {
     pub blueprint_path: str
     pub flags: u32
+    /// What a new one starts at when its class says so, else 0.
+    pub durability: f32
 }
 
 /// @derived cooked FPackageIndex class import and FObjectProperty class path
@@ -716,6 +743,11 @@ priv fn merge_cooked_item_refs(pkg: blood_ark_core.UassetPackage, props: blood_a
                 if refs[slot].is_none() && items[j] is .Object { index } {
                     refs[slot] = .Some(imported_item_class_path(pkg, index))
                 }
+                else if refs[slot].is_none() && items[j] is .Asset { path } {
+                    // The path names the blueprint; its class is the one stock adds.
+                    let blueprint = path.to_string_lossy()
+                    refs[slot] = .Some(if blueprint.is_empty() || blueprint.ends_with("_C") { blueprint } else { "${blueprint}_C" })
+                }
             }
             return
         }
@@ -726,11 +758,15 @@ priv fn merge_cooked_item_refs(pkg: blood_ark_core.UassetPackage, props: blood_a
     }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), FItemNetInfo bIsBlueprint/bIsEngram/bHideFromInventoryDisplay
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), UPrimalInventoryComponent::OnComponentCreated DefaultInventoryItems2 to 4 and DefaultEngrams2 to 4, InitDefaultInventory (0x00762010) DefaultInventoryItemsClasses, UPrimalItem::InitNewItem NewItemDurabilityOverride, FItemNetInfo bIsBlueprint/bIsEngram/bHideFromInventoryDisplay
 pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> Vec<CookedInventoryBlueprint> needs { std.sys.Fs } {
     let out = Vec.new<CookedInventoryBlueprint>()
     let .Some((tpl, template_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
     let refs = Vec.new<Option<str>>()
+    let more = [Vec.new<Option<str>>(), Vec.new<Option<str>>(), Vec.new<Option<str>>()].to_vec()
+    let more_engrams = Vec.new<Option<Vec<blood_ark_core.PropertyValue>>>()
+    for _ in 0..more.len() { more_engrams.push(.None) }
+    let named = Vec.new<Option<str>>()
     let all_engrams: Option<bool> = .None
     let force_bp: Option<bool> = .None
     let hide: Option<bool> = .None
@@ -748,6 +784,8 @@ pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> 
         }
         if row is .Some((pkg, .Some(props))) {
             merge_cooked_item_refs(pkg, props, "DefaultInventoryItems", mut refs)
+            for n in 0..more.len() { merge_cooked_item_refs(pkg, props, "DefaultInventoryItems${n + 2u64}", mut more[n]) }
+            merge_cooked_item_refs(pkg, props, "DefaultInventoryItemsClasses", mut named)
             for i in 0..props.props.len() {
                 let p = props.props[i]
                 let name = pkg.name(p.name)
@@ -755,11 +793,22 @@ pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> 
                 else if name == "bForceInventoryBlueprints" && force_bp.is_none() && p.tag is .Bool { value } { force_bp = .Some(value != 0u8) }
                 else if name == "bHideDefaultInventoryItemsFromDisplay" && hide.is_none() && p.tag is .Bool { value } { hide = .Some(value != 0u8) }
                 else if name == "DefaultEngrams" && engrams.is_none() && p.value is .Array { items } { engrams = .Some(items.clone()) }
+                else if name.starts_with("DefaultEngrams") && p.value is .Array { items } {
+                    for n in 0..more_engrams.len() { if name == "DefaultEngrams${n + 2u64}" && more_engrams[n].is_none() { more_engrams[n] = .Some(items.clone()) } }
+                }
             }
         }
         if cur.is_empty() { break }
     }
     let choices = engrams ?? Vec.new<blood_ark_core.PropertyValue>()
+    // Stock joins the further lists on only when the second has something, then the ones named by path.
+    if !more[0].is_empty() {
+        for n in 0..more.len() {
+            for i in 0..more[n].len() { refs.push(more[n][i].clone()) }
+            if more_engrams[n] is .Some(flags) { for i in 0..flags.len() { choices.push(flags[i].clone()) } }
+        }
+    }
+    for i in 0..named.len() { refs.push(named[i].clone()) }
     for i in 0..refs.len() {
         let .Some(path) = refs[i] else { continue }
         if path.is_empty() { continue }
@@ -767,8 +816,12 @@ pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> 
             .BoolItem { v } => v == 1u8, .Byte { v } => v == 1u8, _ => false,
         })
         if !engram && !(force_bp ?? false) { continue }
-        let flags = (if engram { 3u32 } else { 1u32 }) | (if hide ?? false { 64u32 } else { 0u32 })
-        out.push(CookedInventoryBlueprint { blueprint_path: path.clone(), flags })
+        let package = package_of_class_path(path)
+        let stats = read_cooked_class_bool(roots, package.clone(), "bUseItemStats") ?? false
+        let flags = (if engram { 3u32 } else { 1u32 }) | (if hide ?? false { 64u32 } else { 0u32 }) | (if stats { 65536u32 } else { 0u32 })
+        let starts = read_cooked_class_f32(roots, package.clone(), "NewItemDurabilityOverride") ?? -1.0f32
+        let wears = starts > 0.0f32 && (read_cooked_class_bool(roots, package, "bUseItemDurability") ?? false)
+        out.push(CookedInventoryBlueprint { blueprint_path: path.clone(), flags, durability: if wears { starts } else { 0.0f32 } })
     }
     out
 }

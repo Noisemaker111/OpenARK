@@ -22,6 +22,8 @@ pub enum BackendEvent {
     SteamReady(SteamDetection)
     LocalToolsReady { client_tool: DetectedTool, server_tool: DetectedTool, studio_tool: DetectedTool }
     StudioAssetsReady(Vec<CookedAssetItem>)
+    WorldSliceFinished(WorldSliceResult)
+    ModValidated(BuiltinModValidation)
     PublicServersReady(Vec<PublicServerRecord>)
     /// A server answered A2S_INFO; its full `ServerReplyByKey` follows when the probe round ends.
     ServerPinged { key: str, info: A2sInfo }

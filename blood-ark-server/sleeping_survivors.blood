@@ -144,7 +144,15 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.layout_char.set_by_name(mut vals, "bIsSleeping", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
     let linked_pid = srv.metadata[ai].steam_id
-    if linked_pid != 0u64 {
+    let sent_profile_id = false
+    if !srv.metadata[ai].platform_profile_id.is_empty() {
+        let _ = srv.layout_char.set_by_name(mut vals, "PlatformProfileID", .UniqueNetId { v: .Some(srv.metadata[ai].platform_profile_id.clone()) })
+        if !srv.metadata[ai].platform_profile_name.is_empty() {
+            let _ = srv.layout_char.set_by_name(mut vals, "PlatformProfileName", .Str { v: srv.metadata[ai].platform_profile_name.clone() })
+        }
+        sent_profile_id = true
+    }
+    if !sent_profile_id && linked_pid != 0u64 {
         let keys = srv.profiles.keys()
         for ki in 0..keys.len() {
             let sid = keys[ki]

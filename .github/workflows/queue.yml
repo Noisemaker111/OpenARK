@@ -4,7 +4,7 @@ name: queue
 on:
   workflow_run:
     workflows: [checks]
-    types: [completed]
+    types: [requested, completed] # at the push too: a change is scored while its own checks run
   schedule:
     - cron: "*/10 * * * *" # one opened, or taken out of draft, after its checks had ended
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   queue:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository }}
-    runs-on: [self-hosted, ours]
+    runs-on: [self-hosted, queue] # a runner of its own, ahead of everything else on that machine
     # Many judgements, each held to 5 minutes by the tool.
     timeout-minutes: 60
     steps:

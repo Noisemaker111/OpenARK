@@ -25,7 +25,7 @@ test "a crafted Campfire places on the ground with a cooked inventory component"
     let sw = StructureWorld.new()
     let req = PlaceStructureRequest {
         kind: STRUCT_CAMPFIRE,
-        build_location: Vec3.new(600.0f32, 0.0f32, 0.0f32),
+        build_location: Vec3.new(600.0f32, 0.0f32, 180.0f32),
         build_yaw: 0.0f32,
         parent_guid: NetworkGuid.invalid(),
         snap_point_cycle: 0i32,
@@ -77,7 +77,7 @@ test "cooked snap points join floors, walls, doors, ramps, gates, hatches, trian
         ("GateFrame_Metal_C", 0u64, (900.0f32, 0.0f32, 0.0f32), (900.0f32, 0.0f32, 0.0f32), 0.0f32),
         ("Gate_Metal_C", 11u64, (180.0f32, 0.0f32, 230.0f32), (180.0f32, 0.0f32, 230.0f32), 0.0f32),
         ("Sign_Wall_Wood_C", 0u64, (0.0f32, -20.0f32, 150.0f32), (0.0f32, -20.0f32, 150.0f32), 0.0f32),
-        ("StandingTorch_C", 0u64, (60.0f32, 60.0f32, 70.0f32), (60.0f32, 60.0f32, 60.0f32), 0.0f32),
+        ("StandingTorch_C", 0u64, (60.0f32, 60.0f32, 60.0f32), (60.0f32, 60.0f32, 60.0f32), 0.0f32),
         ("BP_TriFoundation_Wood_C", 0u64, (-280.0f32, 0.0f32, 0.0f32), (-279.3f32, 0.0f32, 0.0f32), 180.0f32),
         ("StairSM_Metal_C", 0u64, (0.0f32, 150.0f32, 60.0f32), (0.0f32, 142.2f32, 60.0f32), 90.0f32),
         ("StairSM_Metal_C", 16u64, (297.0f32, 0.0f32, 366.0f32), (297.2f32, -1.2f32, 366.7f32), 90.0f32),

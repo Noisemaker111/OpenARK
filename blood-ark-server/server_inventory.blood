@@ -86,6 +86,18 @@ priv fn ArkServer.refresh_copy(srv: ArkServer, at: InventoryRef, mut inv: ActorI
     inv.refresh_spoiling(srv.spoil_book, profile, active, srv.world_time_secs(), srv.workshop_mods)
 }
 
+/// Updates `srv.gameplay.weight[ai]` by the modded weight delta `(after_w - before_w)`, preserving
+/// saved modded/custom item weights that differ from `total_weight_modded`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetInventoryWeight (0x0077c3f0)
+fn ArkServer.apply_weight_delta(mut srv: ArkServer, ai: u64, before_w: f32, after_w: f32) {
+    if ai >= srv.gameplay.len() { return }
+    if ai < srv.actors.len() && srv.gameplay.weight[ai] > 0.0f32 && std.f32.abs(srv.gameplay.weight[ai] - before_w) > 0.01f32 {
+        srv.gameplay.weight[ai] = std.f32.max(srv.gameplay.weight[ai] + (after_w - before_w), 0.0f32)
+    } else {
+        srv.gameplay.weight[ai] = after_w
+    }
+}
+
 /// Stores `inv` at `at` and tells its owner, its viewers and `requester` what changed.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
@@ -107,16 +119,17 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
             if i < srv.gameplay.len() {
                 let before_w = before.total_weight_modded(srv.workshop_mods)
                 let after_w = inv.total_weight_modded(srv.workshop_mods)
-                if i < srv.actors.len() && srv.gameplay.weight[i] > 0.0f32 && std.f32.abs(srv.gameplay.weight[i] - before_w) > 0.01f32 {
-                    srv.gameplay.weight[i] = std.f32.max(srv.gameplay.weight[i] + (after_w - before_w), 0.0f32)
-                } else {
-                    srv.gameplay.weight[i] = after_w
-                }
+                srv.apply_weight_delta(i, before_w, after_w)
                 if i < srv.actors.len() && srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
                     sync_dino_inventory_to_soa(inv, mut srv.gameplay, i, srv.dino_rules)
                 }
             }
             srv.inventories[i] = move inv
+            if srv.held_slot(i).is_some() {
+                for pi in 0..srv.peers.len() {
+                    if srv.peers[pi].player_actor_idx == .Some(i) { srv.replicate_ammo(pi, i) }
+                }
+            }
         }
         .Structure { i } => {
             if reshaped { srv.structures.rep_revision += 1u64 }
@@ -237,8 +250,8 @@ fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: Ite
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ActivePlayerInventoryTick (0x00780520), UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
     if srv.tick_count % INVENTORY_REFRESH_TICKS != 0u64 { return }
-    for i in 0..srv.inventories.len() {
-        if i >= srv.actors.len() || i >= srv.gameplay.len() { break }
+    let rows = std.num.min(srv.actors.len(), srv.gameplay.len())
+    for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
     }

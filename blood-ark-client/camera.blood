@@ -24,6 +24,9 @@ pub struct EnvironmentFx {
     pub sea_y_m: f32
     pub caustic_strength: f32
     pub underwater_fog_density: f32
+    pub underwater_tint_r: f32
+    pub underwater_tint_g: f32
+    pub underwater_tint_b: f32
     pub fire_light_count: u32
     pub fire0: FireLight
     pub fire1: FireLight
@@ -35,7 +38,10 @@ pub fn EnvironmentFx.none() -> EnvironmentFx {
     EnvironmentFx {
         sea_y_m: -10000.0f32,
         caustic_strength: 0.0f32,
-        underwater_fog_density: 0.042f32,
+        underwater_fog_density: 0.0f32,
+        underwater_tint_r: 0.0f32,
+        underwater_tint_g: 0.0f32,
+        underwater_tint_b: 0.0f32,
         fire_light_count: 0u32,
         fire0: FireLight.none(),
         fire1: FireLight.none(),
@@ -48,13 +54,170 @@ pub fn EnvironmentFx.with_sea(sea_y_m: f32, caustic_strength: f32) -> Environmen
     EnvironmentFx {
         sea_y_m,
         caustic_strength,
-        underwater_fog_density: 0.025f32,
+        underwater_fog_density: 0.0f32,
+        underwater_tint_r: 0.0f32,
+        underwater_tint_g: 0.0f32,
+        underwater_tint_b: 0.0f32,
         fire_light_count: 0u32,
         fire0: FireLight.none(),
         fire1: FireLight.none(),
         fire2: FireLight.none(),
         fire3: FireLight.none(),
     }
+}
+
+/// Decoded cooked underwater extinction parameters from `PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset`.
+/// @derived UMaterialInstanceConstant PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset
+@derive(Copy, Eq, Show)
+pub struct UnderwaterExtinctionParams {
+    pub loaded: bool
+    pub shallow_r: f32
+    pub shallow_g: f32
+    pub shallow_b: f32
+    pub deep_r: f32
+    pub deep_g: f32
+    pub deep_b: f32
+    pub shallow_depth_cm: f32
+    pub deep_depth_cm: f32
+    pub shallow_dist_cm: f32
+    pub deep_dist_cm: f32
+    pub fog_light_min: f32
+    pub fog_light_max: f32
+}
+
+/// Returns empty `UnderwaterExtinctionParams`.
+/// @derived UMaterialInstanceConstant PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset
+pub fn UnderwaterExtinctionParams.empty() -> UnderwaterExtinctionParams {
+    UnderwaterExtinctionParams {
+        loaded: false,
+        shallow_r: 0.0f32, shallow_g: 0.0f32, shallow_b: 0.0f32,
+        deep_r: 0.0f32, deep_g: 0.0f32, deep_b: 0.0f32,
+        shallow_depth_cm: 0.0f32, deep_depth_cm: 0.0f32,
+        shallow_dist_cm: 0.0f32, deep_dist_cm: 0.0f32,
+        fog_light_min: 1.0f32, fog_light_max: 1.0f32,
+    }
+}
+
+/// Reads cooked LinearColor & scalar extinction parameters from `PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset`.
+/// @derived UMaterialInstanceConstant PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset
+pub fn load_underwater_extinction(content_root: str) -> UnderwaterExtinctionParams needs { std.sys.Fs } {
+    let out = UnderwaterExtinctionParams.empty()
+    if content_root.is_empty() { return out }
+    let p = std.path.join(content_root, "PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset")
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw_vec) = raw_opt else { return out }
+    let raw = raw_vec.view_of()
+    let .Ok(pkg) = try parse_package(raw) else { return out }
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let start = ex.serial_offset
+        let end = start + ex.serial_size
+        if end > raw.len() || start >= end { continue }
+        let d = raw[start..end]
+        let r = Reader.new(d.len())
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                r.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                r.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            let is_vec = str_eq_nocase(pname, "VectorParameterValues")
+            let is_scl = str_eq_nocase(pname, "ScalarParameterValues")
+            if (is_vec || is_scl) && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
+                let ar = Reader.at(p0, p0 + psz.to_u64())
+                let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+                if cnt > 0i32 && cnt <= 64i32 {
+                    for _ in 0..cnt {
+                        let vname = ""
+                        let sv = 0.0f32
+                        let cr = 0.0f32; let cg = 0.0f32; let cb = 0.0f32
+                        let got = false
+                        loop () {
+                            if ar.remaining() < 8u64 { break }
+                            let sni = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let snn = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let spname = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                            if str_eq_nocase(spname, "None") { break }
+                            let sti = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let stn = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let skind = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                            let spsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                            let _sslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                            if str_eq_nocase(skind, "BoolProperty") {
+                                ar.skip(1u64) catch { Ue4Error { .. } => break }
+                                continue()
+                            }
+                            if str_eq_nocase(skind, "StructProperty") || str_eq_nocase(skind, "ByteProperty") || str_eq_nocase(skind, "ArrayProperty") {
+                                ar.skip(8u64) catch { Ue4Error { .. } => break }
+                            }
+                            let sp0 = ar.pos
+                            if spsz > 0i32 { ar.skip(spsz.to_u64()) catch { Ue4Error { .. } => break } }
+                            if str_eq_nocase(spname, "ParameterName") && str_eq_nocase(skind, "NameProperty") && spsz >= 8i32 {
+                                let fi = std.bytes.load_i32_le(d, sp0)
+                                let fn_n = std.bytes.load_i32_le(d, sp0 + 4u64)
+                                if (try pkg.resolve_name(fi, fn_n)) is .Ok(nm) { vname = nm }
+                            } else if is_vec && str_eq_nocase(spname, "ParameterValue") && str_eq_nocase(skind, "StructProperty") && spsz >= 16i32 {
+                                cr = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
+                                cg = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 4u64))
+                                cb = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 8u64))
+                                got = true
+                            } else if is_scl && str_eq_nocase(spname, "ParameterValue") && str_eq_nocase(skind, "FloatProperty") && spsz >= 4i32 {
+                                sv = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
+                                got = true
+                            }
+                            continue()
+                        }
+                        if got && !vname.is_empty() {
+                            if is_vec {
+                                if str_eq_nocase(vname, "Shallow water color") {
+                                    out.shallow_r = cr; out.shallow_g = cg; out.shallow_b = cb; out.loaded = true
+                                } else if str_eq_nocase(vname, "Deep water color") {
+                                    out.deep_r = cr; out.deep_g = cg; out.deep_b = cb
+                                }
+                            } else {
+                                if str_eq_nocase(vname, "Shallow extinction depth") { out.shallow_depth_cm = sv }
+                                else if str_eq_nocase(vname, "Deep extinction depth") { out.deep_depth_cm = sv }
+                                else if str_eq_nocase(vname, "Shallow extinction distance") { out.shallow_dist_cm = sv }
+                                else if str_eq_nocase(vname, "Deep extinction distance") { out.deep_dist_cm = sv }
+                                else if str_eq_nocase(vname, "Fog Light Min") { out.fog_light_min = sv }
+                                else if str_eq_nocase(vname, "Fog Light Max") { out.fog_light_max = sv }
+                            }
+                        }
+                    }
+                }
+            }
+            continue()
+        }
+    }
+    out
+}
+
+/// Applies decoded `PP_underwaterExtinction_Inst` color & Beer-Lambert extinction density at `cam_y_m`.
+/// @derived UMaterialInstanceConstant PrimalEarth/Test_Steve/PP_underwaterExtinction_Inst.uasset
+pub fn EnvironmentFx.apply_underwater_extinction(mut fx: EnvironmentFx, uw: UnderwaterExtinctionParams, cam_y_m: f32) {
+    if !uw.loaded { return }
+    let depth_cm = std.f32.max(0.0f32, (fx.sea_y_m - cam_y_m) * 100.0f32)
+    let span = std.f32.max(1.0f32, uw.deep_depth_cm - uw.shallow_depth_cm)
+    let t = clamp01((depth_cm - uw.shallow_depth_cm) / span)
+    fx.underwater_tint_r = uw.shallow_r * (1.0f32 - t) + uw.deep_r * t
+    fx.underwater_tint_g = uw.shallow_g * (1.0f32 - t) + uw.deep_g * t
+    fx.underwater_tint_b = uw.shallow_b * (1.0f32 - t) + uw.deep_b * t
+    let ext_dist_m = std.f32.max(1.0f32, (uw.shallow_dist_cm * (1.0f32 - t) + uw.deep_dist_cm * t) * 0.01f32)
+    fx.underwater_fog_density = 2.0f32 / ext_dist_m
 }
 
 pub fn EnvironmentFx.push_fire_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f32, intensity: f32) {
@@ -577,6 +740,9 @@ pub struct MapSkySettings {
     pub dir_color_r: f32
     pub dir_color_g: f32
     pub dir_color_b: f32
+    pub matinee_pos: f32
+    pub has_cooked_sky_sh: bool
+    pub cooked_sky_sh: [f32; 28]
 }
 
 /// Returns neutral unit `MapSkySettings` when no `.umap` is available.
@@ -635,6 +801,9 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         dir_color_r: 1.0f32,
         dir_color_g: 1.0f32,
         dir_color_b: 1.0f32,
+        matinee_pos: 61.4f32,
+        has_cooked_sky_sh: false,
+        cooked_sky_sh: [0.0f32; 28],
     }
 }
 
@@ -661,6 +830,7 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
     ms.dir_color_r = dc.dir_color_r
     ms.dir_color_g = dc.dir_color_g
     ms.dir_color_b = dc.dir_color_b
+    ms.matinee_pos = dc.matinee_pos
     ms.skylight_intensity = dc.sky_intensity
     ms.dir_light_mult = dc.sm4_dir_mult
     ms.sky_light_mult = dc.sm4_sky_mult
@@ -680,12 +850,81 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
     }
 }
 
+/// Loads pre-baked `USkyLightData.SkySHData` (`FSHVectorRGB3`) from Wildcard's
+/// `DynamicCaptureManager1` `Snapshot_0..31.uasset` at `CaptureInterval = 4.0` Matinee seconds
+/// and projects it via UE4 `SetupSkyIrradianceEnvironmentMapConstants`.
+/// @derived ADynamicCaptureManager::UpdateCaptures / USkyLightData::Serialize (ShooterGame.pdb rva 0x2f09650)
+priv fn load_dynamic_capture_sh_snapshot(mut ms: MapSkySettings, content_root: str) needs { std.sys.Fs } {
+    let snap_raw = std.f32.floor(ms.matinee_pos * 0.25f32).to_i32()
+    let snap_idx = if snap_raw < 0i32 { 0i32 } else if snap_raw > 31i32 { 31i32 } else { snap_raw }
+    let sh_path = std.path.join(
+        content_root,
+        "reflectioncaptures/theisland/persistentlevel/dynamiccapturemanager1/snapshot_${snap_idx}.uasset",
+    )
+    let sh_st: Option<u64> = try { .Some(std.sys.Fs.lstat(sh_path)?.len) } catch { std.sys.IoError { .. } => .None }
+    if sh_st is .Some(fsz) {
+        if fsz >= 152u64 {
+            let fd_opt: Option<std.os.Fd> = try { .Some(std.sys.Fs.open(sh_path, std.sys.OpenHow.Read)?) } catch { std.sys.IoError { .. } => .None }
+            match move fd_opt {
+                .Some(fd) => {
+                    let tail_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, fsz - 148u64, 148u64)?) } catch { std.sys.IoError { .. } => .None }
+                    std.sys.Fs.close_quiet(move fd)
+                    if tail_opt is .Some(tail) {
+                        let tv = tail.view_of()
+                        if std.bytes.load_u32_le(tv, 144u64) == 0x9E2A83C1u32 {
+                            let sp = std.f32.sqrt(std.f32.PI)
+                            let c0 = 1.0f32 / (2.0f32 * sp)
+                            let c1 = std.f32.sqrt(3.0f32) / (3.0f32 * sp)
+                            let c2 = std.f32.sqrt(15.0f32) / (8.0f32 * sp)
+                            let c3 = std.f32.sqrt(5.0f32) / (16.0f32 * sp)
+                            let c4 = 0.5f32 * c2
+                            for ch in 0u64..3u64 {
+                                let base = ch * 48u64
+                                let v0 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 0u64))
+                                let v1 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 4u64))
+                                let v2 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 8u64))
+                                let v3 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 12u64))
+                                let v4 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 16u64))
+                                let v5 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 20u64))
+                                let v6 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 24u64))
+                                let v7 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 28u64))
+                                let v8 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 32u64))
+                                // SkyIrradianceEnvironmentMap[0..2] (Ar, Ag, Ab: L0 + L1)
+                                ms.cooked_sky_sh[ch * 4u64 + 0u64] = -c1 * v3
+                                ms.cooked_sky_sh[ch * 4u64 + 1u64] = -c1 * v1
+                                ms.cooked_sky_sh[ch * 4u64 + 2u64] =  c1 * v2
+                                ms.cooked_sky_sh[ch * 4u64 + 3u64] =  c0 * v0 - c3 * v6
+                                // SkyIrradianceEnvironmentMap[3..5] (Br, Bg, Bb: L2)
+                                let b_row = 12u64 + ch * 4u64
+                                ms.cooked_sky_sh[b_row + 0u64] =  c2 * v4
+                                ms.cooked_sky_sh[b_row + 1u64] = -c2 * v5
+                                ms.cooked_sky_sh[b_row + 2u64] =  3.0f32 * c3 * v6
+                                ms.cooked_sky_sh[b_row + 3u64] = -c2 * v7
+                                // SkyIrradianceEnvironmentMap[6] (C: L2 m=2)
+                                ms.cooked_sky_sh[24u64 + ch] = c4 * v8
+                            }
+                            ms.cooked_sky_sh[27u64] = 1.0f32
+                            ms.has_cooked_sky_sh = true
+                        }
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+}
+
 /// Samples Wildcard's real cooked `C_Sky_Horizon_Color.uasset`, `EngineSky/C_Sky_Zenith_Color.uasset`,
 /// and `EngineSky/C_Sky_Cloud_Color.uasset` into `ms` at `time_of_day_hours`.
 /// @derived UCurveLinearColor PrimalEarth/Environment/Sky/c_sky_horizon_color.uasset, Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset, Engine/Content/EngineSky/C_Sky_Cloud_Color.uasset
 pub fn load_ark_sky_curves_into(mut ms: MapSkySettings, content_root: str, time_of_day_hours: f32) needs { std.sys.Fs } {
     let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
-    let (_sd, _is_day, se) = compute_sun_dir_for_hour(h)
+    let se = if ms.has_matinee_sun && ms.sun_intensity > 1.0f32 {
+        ms.matinee_sun_y
+    } else {
+        let (_sd, _is_day, s0) = compute_sun_dir_for_hour(h)
+        s0
+    }
     let h_path = std.path.join(content_root, "PrimalEarth/Environment/Sky/c_sky_horizon_color.uasset")
     let h_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(h_path)?) } catch { std.sys.IoError { .. } => .None }
     let sg_dir = std.path.parent(content_root) ?? ""
@@ -714,6 +953,7 @@ pub fn load_ark_sky_curves_into(mut ms: MapSkySettings, content_root: str, time_
         }
     }
     if got_h && got_z { ms.has_curves = true }
+    load_dynamic_capture_sh_snapshot(mut ms, content_root)
 }
 
 /// `Bloom3Size` -> `(2, false)`, `Bloom3Tint` -> `(2, true)`.
@@ -961,11 +1201,11 @@ pub fn load_map_sky_and_day_cycles(
     (out, dcs)
 }
 
-/// Packs the 48 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog parameters.
-/// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0
+/// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
+/// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
 priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
-    let pp = Vec.filled(192u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 192u64)
+    let pp = Vec.filled(320u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 320u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -995,16 +1235,18 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     write_f32_le(mut ps, 180u64, if ms.atmo_visible { 1.0f32 } else { 0.0f32 })
     write_f32_le(mut ps, 184u64, ms.truesky_haze)
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
+    write_f32_le(mut ps, 192u64, if ms.has_cooked_sky_sh { 1.0f32 } else { 0.0f32 })
+    for i in 0u64..28u64 { write_f32_le(mut ps, 196u64 + i * 4u64, ms.cooked_sky_sh[i]) }
     pp
 }
 
-/// Updates the 48 f32 cooked post-process uniforms on `ArkWgpuHost` AND all pure-Blood `GpuWorldPasses`
+/// Updates the cooked post-process uniforms on `ArkWgpuHost` AND all pure-Blood `GpuWorldPasses`
 /// sub-passes (`ehf`, `env`, `eye`, `sky`), keeping LUT/dirt/cloud textures resident across scenes in `slice-batch`.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3
 pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
     let empty = Vec.new<u8>()
-    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of())
+    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of()[0u64..192u64])
     let cr = if ms.has_cloud_curve { ms.curve_cloud_r } else { 1.0f32 }
     let cg = if ms.has_cloud_curve { ms.curve_cloud_g } else { 1.0f32 }
     let cbl = if ms.has_cloud_curve { ms.curve_cloud_b } else { 1.0f32 }
@@ -1039,7 +1281,7 @@ pub fn upload_ark_post_process_and_clouds(
             }
         }
     }
-    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of())
+    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of()[0u64..192u64])
 
     let ark_root = std.path.parent(sg_dir) ?? ""
     // BloomDirtMask referenced by Global_PostProcess_Blueprint_C
@@ -1344,10 +1586,10 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 320u64, fx.fire1.x); write_f32_le(mut out, 324u64, fx.fire1.y); write_f32_le(mut out, 328u64, fx.fire1.z); write_f32_le(mut out, 332u64, fx.fire1.intensity)
     write_f32_le(mut out, 336u64, fx.fire2.x); write_f32_le(mut out, 340u64, fx.fire2.y); write_f32_le(mut out, 344u64, fx.fire2.z); write_f32_le(mut out, 348u64, fx.fire2.intensity)
     write_f32_le(mut out, 352u64, fx.fire3.x); write_f32_le(mut out, 356u64, fx.fire3.y); write_f32_le(mut out, 360u64, fx.fire3.z); write_f32_le(mut out, 364u64, fx.fire3.intensity)
-    // underwater_tint (rich tropical turquoise-cerulean rgb + volumetric depth fog density)
-    write_f32_le(mut out, 368u64, 0.014f32)
-    write_f32_le(mut out, 372u64, 0.275f32)
-    write_f32_le(mut out, 376u64, 0.395f32)
+    // underwater_tint (decoded PP_underwaterExtinction_Inst LinearColor + Beer-Lambert extinction density)
+    write_f32_le(mut out, 368u64, fx.underwater_tint_r)
+    write_f32_le(mut out, 372u64, fx.underwater_tint_g)
+    write_f32_le(mut out, 376u64, fx.underwater_tint_b)
     write_f32_le(mut out, 380u64, fx.underwater_fog_density)
 }
 
