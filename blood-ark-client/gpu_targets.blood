@@ -42,6 +42,8 @@ pub struct GpuTargets {
     pub rough_view: u64
     pub hzb_tex: u64
     pub hzb_view: u64
+    pub hzb_mip_tex: u64
+    pub hzb_mip_view: u64
     pub hdr_post_tex: u64
     pub hdr_post_view: u64
     pub half_scene_tex: u64
@@ -68,6 +70,9 @@ pub struct GpuTargets {
     pub ssao_setup_bg: u64
     pub ssao_bg: u64
     pub basepass_ao_bg: u64
+    pub hzb_build_bg: u64
+    pub sss_setup_bg: u64
+    pub distortion_bg: u64
     pub fmt_scene_color: u32
     pub fmt_gbuf_a: u32
     pub fmt_gbuf_b: u32
@@ -91,7 +96,7 @@ pub fn gpu_targets_empty() -> GpuTargets {
         vm_depth_tex: 0u64, vm_depth_view: 0u64, vm_depth_sample_view: 0u64, hdr_sky_tex: 0u64, hdr_sky_view: 0u64,
         light_atten_tex: 0u64, light_atten_view: 0u64, tonemap_tex: 0u64, tonemap_view: 0u64,
         ssao_setup_tex: 0u64, ssao_setup_view: 0u64, ssao_tex: 0u64, ssao_view: 0u64,
-        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64, hdr_post_tex: 0u64, hdr_post_view: 0u64,
+        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64, hzb_mip_tex: 0u64, hzb_mip_view: 0u64, hdr_post_tex: 0u64, hdr_post_view: 0u64,
         half_scene_tex: 0u64, half_scene_view: 0u64, half_scene_ds_cb: 0u64, half_scene_ds_bg: 0u64,
         readback_buf: 0u64, readback_size: 0u64,
         shadow_proj_bg0: 0u64, shadow_proj_bg1: 0u64, shadow_proj_bg2: 0u64, shadow_proj_bg3: 0u64,
@@ -99,6 +104,7 @@ pub fn gpu_targets_empty() -> GpuTargets {
         tonemap_bg: 0u64, fxaa_bg: 0u64, bloom_setup_bg: 0u64,
         downsample_bg0: 0u64, downsample_bg1: 0u64, downsample_bg2: 0u64, downsample_bg3: 0u64,
         ssao_setup_bg: 0u64, ssao_bg: 0u64, basepass_ao_bg: 0u64,
+        hzb_build_bg: 0u64, sss_setup_bg: 0u64, distortion_bg: 0u64,
         fmt_scene_color: 0u32, fmt_gbuf_a: 0u32, fmt_gbuf_b: 0u32, fmt_gbuf_c: 0u32,
         fmt_gbuf_d: 0u32, fmt_gbuf_e: 0u32, fmt_scene_depth: 0u32,
         fmt_hzb: 0u32, fmt_hdr_post: 0u32, fmt_output_color: 0u32,
@@ -121,6 +127,7 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.downsample_bg0 = gt_rel(t.downsample_bg0); t.downsample_bg1 = gt_rel(t.downsample_bg1)
     t.downsample_bg2 = gt_rel(t.downsample_bg2); t.downsample_bg3 = gt_rel(t.downsample_bg3)
     t.ssao_setup_bg = gt_rel(t.ssao_setup_bg); t.ssao_bg = gt_rel(t.ssao_bg); t.basepass_ao_bg = gt_rel(t.basepass_ao_bg)
+    t.hzb_build_bg = gt_rel(t.hzb_build_bg); t.sss_setup_bg = gt_rel(t.sss_setup_bg); t.distortion_bg = gt_rel(t.distortion_bg)
     t.half_scene_ds_bg = gt_rel(t.half_scene_ds_bg); t.half_scene_ds_cb = gt_rel(t.half_scene_ds_cb)
     t.half_scene_view = gt_rel(t.half_scene_view); t.half_scene_tex = gt_rel(t.half_scene_tex)
     t.readback_buf = gt_rel(t.readback_buf); t.readback_size = 0u64
@@ -140,6 +147,7 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.ssao_view = gt_rel(t.ssao_view); t.ssao_tex = gt_rel(t.ssao_tex)
     t.rough_view = gt_rel(t.rough_view); t.rough_tex = gt_rel(t.rough_tex)
     t.hzb_view = gt_rel(t.hzb_view); t.hzb_tex = gt_rel(t.hzb_tex)
+    t.hzb_mip_view = gt_rel(t.hzb_mip_view); t.hzb_mip_tex = gt_rel(t.hzb_mip_tex)
     t.hdr_post_view = gt_rel(t.hdr_post_view); t.hdr_post_tex = gt_rel(t.hdr_post_tex)
     t.fmt_scene_color = 0u32; t.fmt_gbuf_a = 0u32; t.fmt_gbuf_b = 0u32; t.fmt_gbuf_c = 0u32
     t.fmt_gbuf_d = 0u32; t.fmt_gbuf_e = 0u32; t.fmt_scene_depth = 0u32
@@ -196,7 +204,8 @@ pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuF
     let (rt, rv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);    t.rough_tex = rt; t.rough_view = rv
     t.fmt_gbuf_d = if rt != 0u64 { WGPU_FMT_RGBA8_UNORM } else { 0u32 }
     let (zt, zv) = gt_mk_rt(w, h, WGPU_FMT_R16_FLOAT, rtb);      t.hzb_tex = zt; t.hzb_view = zv
-    t.fmt_hzb = if zt != 0u64 { WGPU_FMT_R16_FLOAT } else { 0u32 }
+    let (zmt, zmv) = gt_mk_rt(hw, hh, WGPU_FMT_R16_FLOAT, rtb);  t.hzb_mip_tex = zmt; t.hzb_mip_view = zmv
+    t.fmt_hzb = if zmt != 0u64 { WGPU_FMT_R16_FLOAT } else { 0u32 }
     let (hpt, hpv) = gt_mk_rt(hw, hh, WGPU_FMT_RG11B10_UFLOAT, rtb); t.hdr_post_tex = hpt; t.hdr_post_view = hpv
     t.fmt_hdr_post = if hpt != 0u64 { WGPU_FMT_RG11B10_UFLOAT } else { 0u32 }
     let bpr = ((w * 4u32) + 255u32) & 0xFFFFFF00u32

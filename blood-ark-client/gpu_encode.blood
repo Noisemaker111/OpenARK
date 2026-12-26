@@ -286,6 +286,7 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
 
     if r.base_bnd == 0u64 || r.base_bnd_hash != h {
         if r.base_bnd != 0u64 { let _ = WgpuFfi.release(r.base_bnd); r.base_bnd = 0u64 }
+        if r.prepass_bnd != 0u64 { let _ = WgpuFfi.release(r.prepass_bnd); r.prepass_bnd = 0u64; r.prepass_bnd_draws = 0u32 }
         let has_vm = false; let has_beam = false
         let opq_s = Vec.new<u64>(); let opq_d = Vec.new<f32>()
         let lnd_s = Vec.new<u64>(); let lnd_d = Vec.new<f32>()
@@ -370,10 +371,43 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
         }
         r.base_bnd_hash = h; r.base_bnd_draws = b_draws; r.base_bnd_insts = b_insts; r.base_bnd_tris = b_tris
         r.base_bnd_has_vm = has_vm; r.base_bnd_has_beam = has_beam; r.base_bnd_exec_bits = b_exec
+        // Build Z-only Depth Prepass RenderBundle for opaque world meshes (RTV=0, DSV=Depth32FloatStencil8)
+        let dp_p = r.world_h[28u64]
+        if dp_p != 0u64 && vs_bg != 0u64 && !opq_s.is_empty() {
+            let empty_fmts = std.bytes.Bytes.new()
+            let prb = WgpuFfi.begin_render_bundle(empty_fmts.view_of(), WGPU_FMT_DEPTH32_FLOAT_STENCIL8)
+            let p_draws = 0u32
+            if prb != 0u64 {
+                WgpuFfi.rb_set_pipeline(prb, dp_p); WgpuFfi.rb_set_bg(prb, 1u32, vs_bg)
+                for k in 0u64..opq_s.len() {
+                    let ms = r.meshes[opq_s[k]]
+                    let use_vis = ms.has_inst_cpu && ms.vis_inst_buf != 0u64 && ms.vis_inst_count > 0u32
+                    let ibuf = if use_vis { ms.vis_inst_buf } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_buf } else { r.ident_inst_buf }
+                    let icnt = if use_vis { ms.vis_inst_count } else if ms.inst_buf != 0u64 && ms.inst_count > 0u32 { ms.inst_count } else { 1u32 }
+                    WgpuFfi.rb_set_vb(prb, 0u32, ms.dxbc_vbo, 0u64, 0u64); WgpuFfi.rb_set_vb(prb, 1u32, ibuf, 0u64, 0u64)
+                    WgpuFfi.rb_set_ib(prb, ms.ibo, WGPU_IDX_UINT32, 0u64, 0u64); WgpuFfi.rb_draw_indexed(prb, ms.index_count, icnt, 0u32, 0i32, 0u32)
+                    p_draws += 1u32
+                }
+                r.prepass_bnd = WgpuFfi.rb_finish(prb)
+                r.prepass_bnd_draws = p_draws
+            }
+        }
     }
 
     let exec_bits = 0u32
-    let rp = ge_begin_6mrt(enc, mut r, r.targets.depth_view, true, true)
+    let did_prepass = false
+    if r.prepass_bnd != 0u64 && r.prepass_bnd_draws > 0u32 {
+        r.scratch_rp.clear()
+        r.scratch_rp.push_u32_le(0u32); r.scratch_rp.push_u32_le(2u32)
+        ge_push_da(mut r.scratch_rp, r.targets.depth_view, WGPU_LOAD_CLEAR, 1.0f32)
+        let dpp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
+        WgpuFfi.rpass_execute_bundle(dpp, r.prepass_bnd)
+        WgpuFfi.rpass_end(dpp)
+        fs.main_draw_calls += r.prepass_bnd_draws
+        exec_bits |= (1u32 << 23u32)
+        did_prepass = true
+    }
+    let rp = ge_begin_6mrt(enc, mut r, r.targets.depth_view, true, !did_prepass)
     if r.base_bnd != 0u64 { WgpuFfi.rpass_execute_bundle(rp, r.base_bnd); exec_bits |= r.base_bnd_exec_bits }
     WgpuFfi.rpass_end(rp)
     fs.main_draw_calls += r.base_bnd_draws; fs.drawn_instances += r.base_bnd_insts; fs.drawn_triangles += r.base_bnd_tris
@@ -484,10 +518,11 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
             }
             r.sh_msk_bnd_hash[ci] = sh_h; r.sh_msk_bnd_draws[ci] = mdc
         }
+        let sh_sc = if r.shadow_map_size > 2u32 { r.shadow_map_size - 2u32 } else { 1022u32 }
         r.scratch_rp.clear()
         r.scratch_rp.push_u32_le(0u32); r.scratch_rp.push_u32_le(1u32); ge_push_da(mut r.scratch_rp, r.shadow_view, WGPU_LOAD_CLEAR, 1.0f32)
         let sp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
-        WgpuFfi.rpass_set_scissor(sp, 1u32, 1u32, 1022u32, 1022u32)
+        WgpuFfi.rpass_set_scissor(sp, 1u32, 1u32, sh_sc, sh_sc)
         if r.sh_bnd[ci] != 0u64 { WgpuFfi.rpass_execute_bundle(sp, r.sh_bnd[ci]); sh_exec_all |= r.sh_bnd_exec_bits[ci] }
         WgpuFfi.rpass_end(sp)
         fs.shadow_draw_calls += r.sh_bnd_draws[ci]
@@ -498,7 +533,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
             ge_push_ca(mut r.scratch_rp, r.shadow_r32_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
             ge_push_da(mut r.scratch_rp, r.shadow_view, WGPU_LOAD_LOAD, 1.0f32)
             let mp = WgpuFfi.begin_render_pass(enc, r.scratch_rp.view_of())
-            WgpuFfi.rpass_set_scissor(mp, 1u32, 1u32, 1022u32, 1022u32)
+            WgpuFfi.rpass_set_scissor(mp, 1u32, 1u32, sh_sc, sh_sc)
             WgpuFfi.rpass_execute_bundle(mp, r.sh_msk_bnd[ci])
             WgpuFfi.rpass_end(mp)
             fs.shadow_draw_calls += r.sh_msk_bnd_draws[ci]
@@ -518,10 +553,10 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
 
 /// Encodes Eye Adaptation (`FPostProcessHistogramCS` -> Reduce -> Adapt) & 16-slice 3D LUT synthesis.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FPostProcessHistogramCS, FPostProcessEyeAdaptationPS
-priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> u32 needs { WgpuFfi } {
+priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> (u32, bool) needs { WgpuFfi } {
     let hp = r.eye_h[0u64]; let hbg = r.eye_h[1u64]; let gx = (r.eye_h[2u64] >> 32u64).to_u32(); let gy = (r.eye_h[2u64] & 0xFFFFFFFFu64).to_u32()
     let rp_p = r.eye_h[4u64]; let ep = r.eye_h[9u64]; let ebg = r.eye_h[10u64]; let vbo = r.pvs_h[21u64]
-    if hp == 0u64 || hbg == 0u64 || gx == 0u32 || gy == 0u32 || rp_p == 0u64 || ep == 0u64 || ebg == 0u64 || vbo == 0u64 { return 0u32 }
+    if hp == 0u64 || hbg == 0u64 || gx == 0u32 || gy == 0u32 || rp_p == 0u64 || ep == 0u64 || ebg == 0u64 || vbo == 0u64 { return (0u32, false) }
     if r.eye_reset && r.pvs_h[0u64] != 0u64 {
         let crp = ge_begin_c1(enc, mut r.scratch_rp, r.pvs_h[0u64], WGPU_LOAD_CLEAR, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         WgpuFfi.rpass_end(crp)
@@ -530,18 +565,19 @@ priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> u32 needs { WgpuF
     }
     let prev = r.eye_ping & 1u32; let cur = prev ^ 1u32
     let rbg = if prev == 0u32 { r.eye_h[6u64] } else { r.eye_h[7u64] }
-    if rbg == 0u64 { return 0u32 }
+    if rbg == 0u64 { return (0u32, false) }
     // Stock UE4 FRCPassPostProcessDownsample -> HalfResScene (960x540) shared by HistogramCS & BloomSetup
     let ev0 = gr_eye_vs_bg(r, false); let ev1 = gr_eye_vs_bg(r, true)
     let ds_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.half_scene_view, WGPU_LOAD_CLEAR, r.pvs_h[38u64], r.targets.half_scene_ds_bg, ev0, vbo)
     let cp = WgpuFfi.begin_compute_pass(enc)
     WgpuFfi.cpass_set_pipeline(cp, hp); WgpuFfi.cpass_set_bg(cp, 0u32, hbg); WgpuFfi.cpass_dispatch(cp, gx, gy, 1u32); WgpuFfi.cpass_end(cp)
     let rvbg = if r.eye_h[5u64] != 0u64 { r.eye_h[5u64] } else { ev1 }
-    let _ = ge_fs_pass(enc, mut r.scratch_rp, r.eye_h[8u64], WGPU_LOAD_CLEAR, rp_p, rbg, rvbg, vbo)
+    let red_d = ge_fs_pass(enc, mut r.scratch_rp, r.eye_h[8u64], WGPU_LOAD_CLEAR, rp_p, rbg, rvbg, vbo)
     let dst_eye = if cur == 0u32 { r.pvs_h[0u64] } else { r.pvs_h[1u64] }
-    let _ = ge_fs_pass(enc, mut r.scratch_rp, dst_eye, WGPU_LOAD_CLEAR, ep, ebg, ev1, vbo)
+    let adapt_d = ge_fs_pass(enc, mut r.scratch_rp, dst_eye, WGPU_LOAD_CLEAR, ep, ebg, ev1, vbo)
     r.eye_ping = cur
-    let draws = 3u32 + ds_d
+    let draws = 1u32 + ds_d + red_d + adapt_d
+    let adapt_ran = red_d > 0u32 && adapt_d > 0u32
     let use_strip = r.lut_has_strip && r.eye_h[13u64] != 0u64 && r.eye_h[14u64] != 0u64
     let ulp = if use_strip { r.eye_h[13u64] } else { r.eye_h[11u64] }
     let ubg = if use_strip { r.eye_h[14u64] } else { r.eye_h[12u64] }
@@ -558,7 +594,7 @@ priv fn ge_encode_eye_and_lut(enc: u64, mut r: GpuRenderer) -> u32 needs { WgpuF
             draws += 1u32
         }
     }
-    draws
+    (draws, adapt_ran)
 }
 
 /// Encodes Pass 2.9: High-Preset 15-Pass Bloom + 8-Ghost Lens Flares.
@@ -686,12 +722,16 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
 
     let enc = WgpuFfi.begin_encoder()
     if enc == 0u64 { return -2i32 }
-    let exec_pb = 0u32
+    let exec_pb = 0u32; let exec_fb = 0u32
     let (has_vm, base_bits) = ge_encode_base_passes(enc, mut r, cam_frust, camx, camy, camz, mut fs)
     exec_pb |= base_bits
     exec_pb |= ge_encode_shadows(enc, mut r, mut fs)
 
     let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
+    // Pass 1.15 HZB Build (THZBBuildPS<0> -> half-res R16Float hzb_mip_view)
+    let hzb_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.hzb_mip_view, WGPU_LOAD_CLEAR, r.pvs_h[79u64], r.targets.hzb_build_bg, vbg1, vbo)
+    fs.main_draw_calls += hzb_d
+    if hzb_d > 0u32 { exec_fb |= (1u32 << 4u32) }
     // Pass 1.5 SkyLight + Pass 1.6 3x SSAO
     let sl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo)
     fs.main_draw_calls += sl_d
@@ -747,14 +787,21 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         WgpuFfi.rpass_set_vb(ehp, 0u32, r.ehf_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(ehp, 3u32, 1u32, 0u32, 0u32); WgpuFfi.rpass_end(ehp); fs.main_draw_calls += 1u32
         exec_pb |= (1u32 << 17u32)
     }
-    let eye_d = ge_encode_eye_and_lut(enc, mut r)
+    let (eye_d, eye_ran) = ge_encode_eye_and_lut(enc, mut r)
     fs.main_draw_calls += eye_d
-    if eye_d > 0u32 { exec_pb |= (1u32 << 20u32) }
+    if eye_ran { exec_pb |= (1u32 << 20u32) }
     if has_vm {
         let prev_dc = fs.main_draw_calls
         ge_encode_fx(enc, mut r, true, mut fs)
         if fs.main_draw_calls > prev_dc { exec_pb |= (1u32 << 5u32) }
     }
+    // Pass 2.8 Subsurface Setup (FPostProcessSubsurfaceSetupPS0) + Translucent Distortion (FDistortionApplyScreenPS)
+    let sss_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.hdr_post_view, WGPU_LOAD_CLEAR, r.pvs_h[82u64], r.targets.sss_setup_bg, vbg1, vbo)
+    fs.main_draw_calls += sss_d
+    if sss_d > 0u32 { exec_fb |= (1u32 << 8u32) }
+    let dist_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.hdr_post_view, WGPU_LOAD_LOAD, r.pvs_h[84u64], r.targets.distortion_bg, vbg1, vbo)
+    fs.main_draw_calls += dist_d
+    if dist_d > 0u32 { exec_fb |= (1u32 << 9u32) }
     let (bl_d, bl_bits) = ge_encode_bloom(enc, mut r)
     fs.main_draw_calls += bl_d
     exec_pb |= bl_bits
@@ -771,7 +818,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += fx_d
         if fx_d > 0u32 { exec_pb |= (1u32 << 22u32) }
     }
-    ge_record_trace(mut r, camx, camy, camz, exec_pb, 0u32)
+    ge_record_trace(mut r, camx, camy, camz, exec_pb, exec_fb)
 
     // Pass 4 UMG UI (skip empty render pass when no UI batches are active)
     if r.umg.enabled && r.umg.batch_count > 0u64 {
@@ -861,7 +908,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_CLEAR, r.ssr_pipe, r.ssr_bg, vbg1, vbo)
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.ibl_pipe, r.ibl_bg, vbg1, vbo)
         }
-        let _ = ge_encode_eye_and_lut(enc, mut r)
+        let (_ed1, _er1) = ge_encode_eye_and_lut(enc, mut r)
         if has_vm { ge_encode_fx(enc, mut r, true, mut fs) }
         let (_bd, _bb2) = ge_encode_bloom(enc, mut r)
         let use_fxaa = r.pvs_h[75u64] != 0u64 && r.targets.fxaa_bg != 0u64 && r.pvs_h[33u64] != 0u64 && vbo != 0u64 && r.targets.tonemap_view != 0u64
@@ -962,7 +1009,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     let t5 = std.sys.Clock.now()
 
     let e5 = WgpuFfi.begin_encoder()
-    let _ = ge_encode_eye_and_lut(e5, mut r)
+    let (_ed2, _er2) = ge_encode_eye_and_lut(e5, mut r)
     if has_vm { ge_encode_fx(e5, mut r, true, mut fs) }
     let (_bd2, _bb4) = ge_encode_bloom(e5, mut r)
     let use_fxaa = r.pvs_h[75u64] != 0u64 && r.targets.fxaa_bg != 0u64 && r.pvs_h[33u64] != 0u64 && vbo != 0u64 && r.targets.tonemap_view != 0u64
