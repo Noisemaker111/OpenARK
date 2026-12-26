@@ -1,5 +1,6 @@
 //! What counts as a feature, and when it matches. Stock decides both: a fact about the world is only held against a build
 //! when the real server showed it in most recordings of the same save and never showed anything else.
+use ark_server_net::wire_proxy::gameplay::referred;
 use ark_server_net::wire_proxy::{WireDir, WireEvent, WireValue};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -274,6 +275,13 @@ fn view(events: &[WireEvent]) -> View {
                 }
             }
             "rpc" => {
+                // The server can name a component in the call that first uses it, and never describe it.
+                for (g, p, n) in e.detail.as_deref().map(referred).unwrap_or_default() {
+                    if !now.shown.contains_key(&g) && let Some((class, id)) = now.shown.get(&p).cloned() {
+                        now.shown.insert(g, (format!("{class}/{n}"), id));
+                        if owned.contains(&p) { owned.insert(g); }
+                    }
+                }
                 if let Some(n) = e.name.as_deref().filter(|n| ["ClientAckGoodMove", "ClientAdjustPosition"].contains(n))
                     && let Some(at) = number(&e.args, "TimeStamp")
                 {

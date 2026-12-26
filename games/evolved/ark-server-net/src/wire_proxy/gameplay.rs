@@ -42,9 +42,63 @@ struct World {
     s2c_rpcs: HashSet<(String, String)>,
     /// Components the client called by actor and name before the server gave them a number.
     by_path: HashSet<(u32, String)>,
+    /// Every item the server put in an inventory, in order.
+    items: Vec<Item>,
+}
+
+struct Item {
+    id: (u32, u32),
+    class: String,
+    inventory: u32,
+}
+
+/// What a message's own `ref:` parts say: a number, the actor it is on, and what it is called there.
+pub fn referred(detail: &str) -> Vec<(u32, u32, String)> {
+    detail.split(';').filter_map(|part| {
+        let (id, hex) = part.strip_prefix("ref:")?.split_once('=')?;
+        let bytes = (0..hex.len() / 2).map(|k| u8::from_str_radix(hex.get(2 * k..2 * k + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?;
+        let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+        let name = bytes.get(8..8 + usize::try_from(word(4)?).ok()?)?.strip_suffix(&[0])?;
+        Some((id.parse().ok()?, word(0)?, String::from_utf8(name.to_vec()).ok()?))
+    }).collect()
+}
+
+/// The pair of numbers an item goes by.
+fn item_id(v: &PropValue) -> Option<(u32, u32)> {
+    let (PropValue::Struct(pair) | PropValue::Array(pair)) = v else { return None };
+    match pair.as_slice() {
+        [PropValue::UInt32(a), PropValue::UInt32(b)] => Some((*a, *b)),
+        _ => None,
+    }
 }
 
 impl World {
+    fn add_item(&mut self, event: &ParsedEvent) {
+        let (Some(WireValue::Guid(inventory)), Some(WireValue::Str(info))) = (event.args.get("forInventory"), event.args.get("ItemInfo")) else { return };
+        let number = |key: &str| info.split_once(key)?.1.split([',', ' ']).next()?.parse().ok();
+        let (Some(a), Some(b)) = (number("item_id1: "), number("item_id2: ")) else { return };
+        let class = event.detail.as_deref().and_then(|d| d.split(';').find_map(|p| p.strip_prefix("item_path="))).unwrap_or_default().to_ascii_lowercase();
+        self.items.push(Item { id: (a, b), class, inventory: *inventory });
+    }
+
+    /// The item the server under test made where stock made `id`. A server makes up the number of every new item, so the same split
+    /// stack has another in each session: it is the next new one of its class in the same inventory. None: it is not a new one.
+    fn made_as(&self, id: (u32, u32), live: &World) -> Option<(u32, u32)> {
+        let has = |world: &World, id| world.items.iter().any(|i| i.id == id);
+        if has(live, id) { return None }
+        let it = self.items.iter().find(|i| i.id == id)?;
+        let there = self.resolve(it.inventory, live);
+        let new = |of: &World, other: &World, inventory: u32| {
+            let mut ids: Vec<(u32, u32)> = Vec::new();
+            for i in of.items.iter().filter(|i| i.class == it.class && i.inventory == inventory && !has(other, i.id)) {
+                if !ids.contains(&i.id) { ids.push(i.id) }
+            }
+            ids
+        };
+        let nth = new(self, live, it.inventory).iter().position(|i| *i == id)?;
+        new(live, self, there?).get(nth).copied()
+    }
+
     fn observe(&mut self, event: &ParsedEvent, channel: Option<u32>) {
         if event.dir != Some(WireDir::S2C) {
             return;
@@ -58,6 +112,13 @@ impl World {
                 .or_else(|| event.actor.clone())
                 .unwrap_or_default();
             self.s2c_rpcs.insert((class, name.clone()));
+            if name == "ClientAddActorItem" { self.add_item(event); }
+            // A server can name a component in the call that first uses it, and never describe it.
+            for (id, on, called) in event.detail.as_deref().map(referred).unwrap_or_default() {
+                if !self.objects.contains_key(&id) && self.objects.get(&on).is_some_and(|o| o.component.is_none()) {
+                    self.objects.insert(id, Object { component: Some((on, called)), ..Default::default() });
+                }
+            }
         }
         let Some(id) = event.guid else { return };
         if event.kind == "spawn" {
@@ -215,7 +276,8 @@ impl World {
             let owner = self.resolve(*parent, live)?;
             return live
                 .unique(|_, o| {
-                    o.component.as_ref().is_some_and(|(p, n)| *p == owner && n == name) && o.class == src.class
+                    // One named in a call has no class said.
+                    o.component.as_ref().is_some_and(|(p, n)| *p == owner && n == name) && (o.class == src.class || o.class.is_empty() || src.class.is_empty())
                 })
                 .or_else(|| {
                     live.unique(|_, o| {
@@ -739,8 +801,16 @@ impl Client<'_> {
         if self.decoder.state.channels.get(&channel).map(|ch| ch.actor_guid.0) != Some(actor) {
             return Err("channel closed or reassigned".into());
         }
-        let class = &object.class;
+        let said = e.class.clone().unwrap_or_default();
+        let class = if object.class.is_empty() { &said } else { &object.class };
         remap_args(&mut args, &remap)?;
+        for arg in &mut args {
+            let Some((a, b)) = item_id(arg).and_then(|id| original.made_as(id, &self.world)) else { continue };
+            *arg = match arg {
+                PropValue::Struct(_) => PropValue::Struct(vec![PropValue::UInt32(a), PropValue::UInt32(b)]),
+                _ => PropValue::Array(vec![PropValue::UInt32(a), PropValue::UInt32(b)]),
+            };
+        }
         let state = &mut self.decoder.state;
         let layout = resolve_class(&mut state.class_cache, &root.class);
         let layout = layout
@@ -1258,6 +1328,33 @@ mod tests {
             expand_static_outer(&cache, w.into_bytes()),
             exported_path(&cache, full).unwrap()
         );
+    }
+
+    #[test]
+    fn a_new_item_goes_by_the_number_this_server_gave_it() {
+        let add = |inventory: u32, id: (u32, u32)| ParsedEvent {
+            dir: Some(WireDir::S2C),
+            kind: "rpc".into(),
+            name: Some("ClientAddActorItem".into()),
+            detail: Some(format!(";item_path=/Game/Wood.Wood_C;ref:{inventory}=080000000400000042616700")),
+            args: [
+                ("forInventory".to_string(), WireValue::Guid(inventory)),
+                ("ItemInfo".to_string(), WireValue::Str(format!("ItemNetInfo(ItemNetInfo {{ item_id1: {}, item_id2: {}, item_quantity: 1 }})", id.0, id.1))),
+            ].into(),
+            ..Default::default()
+        };
+        let world = |inventory: u32, ids: &[(u32, u32)]| {
+            let mut w = World::default();
+            w.objects.insert(8, Object { class: "PlayerControllerBlueprint_C".into(), channel: Some(1), ..Default::default() });
+            for id in ids { w.observe(&add(inventory, *id), None); }
+            w
+        };
+        assert_eq!(referred(";ref:20=080000000400000042616700"), [(20, 8, "Bag".to_string())]);
+        let (stock, ours) = (world(20, &[(1, 1), (5, 5), (6, 6)]), world(30, &[(1, 1), (7, 7), (9, 9)]));
+        assert_eq!(stock.made_as((1, 1), &ours), None, "a saved item keeps its number");
+        assert_eq!(stock.made_as((5, 5), &ours), Some((7, 7)));
+        assert_eq!(stock.made_as((6, 6), &ours), Some((9, 9)));
+        assert_eq!(stock.made_as((6, 6), &world(30, &[(1, 1), (7, 7)])), None, "one this server never made");
     }
 
     #[test]
