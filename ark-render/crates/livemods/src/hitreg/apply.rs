@@ -138,6 +138,10 @@ pub fn build_layout(class: usize, func: usize) -> Result<Layout, &'static str> {
     })
 }
 
+fn arrow_f32(arrow: usize, off: usize) -> *mut f32 {
+    (arrow + off) as *mut f32
+}
+
 /// Clamps `TornOffLifeSpan` and `PostExplosionKeepAliveLifeSpan` before `OnImpact` runs on a
 /// non-character surface so break-on-impact defers destruction past `PAIR_WINDOW_S`.
 pub fn keep_arrow_alive(l: Layout, arrow: usize) -> BeforeImpact {
@@ -147,11 +151,11 @@ pub fn keep_arrow_alive(l: Layout, arrow: usize) -> BeforeImpact {
     }
     before.destroy_on_explode = reflect::get_bool(arrow, "bDestroyOnExplode") == Some(true);
     if let Some(off) = l.torn_off_lifespan {
-        let p = (arrow + off) as *mut f32;
+        let p = arrow_f32(arrow, off);
         unsafe { *p = clamp_keep_alive(*p) };
     }
     if let Some(off) = l.post_explosion_lifespan {
-        let p = (arrow + off) as *mut f32;
+        let p = arrow_f32(arrow, off);
         before.post_explosion_lifespan = Some(unsafe { *p });
         unsafe { *p = clamp_keep_alive(*p) };
     }
@@ -170,7 +174,7 @@ pub fn limit_pickup(l: Layout, arrow: usize, before: BeforeImpact) {
     let (Some(off), Some(stock)) = (l.post_explosion_lifespan, before.post_explosion_lifespan) else {
         return;
     };
-    let lifespan = (arrow + off) as *mut f32;
+    let lifespan = arrow_f32(arrow, off);
     let kept = KeptArrow {
         post_explosion_lifespan: unsafe { *lifespan },
         pickup_item: reflect::get::<usize>(arrow, "PickupItemClass").unwrap_or(0),
