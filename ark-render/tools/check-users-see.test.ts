@@ -20,7 +20,7 @@ const REAL_PANEL_WEB_LOG = rec(
   "Bring GitHub main up to date with the installer/ lineage and fix app versioning (#4)",
   [
     "ark-render/crates/panel/web/src/views/PerformanceView.tsx",
-    "ark-render/tools/vps/ship.ts",
+    "ark-render/tools/vps/live.ts",
   ],
 );
 
@@ -80,7 +80,7 @@ describe("users-see batched check", () => {
       files: ["README.md"],
     };
     expect(checkCommits([cover, bare])).toEqual([]);
-    const nonUi = gitRepoPaths(["tools/vps/ship.ts"]);
+    const nonUi = gitRepoPaths(["tools/vps/live.ts"]);
     expect(checkCommits([{ sha: "c".repeat(40), message: "tools only", files: nonUi }])).toEqual([]);
   });
 

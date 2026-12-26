@@ -203,7 +203,7 @@
         "openark hygiene-check",
         "openark loop-budget",
         "openark ship-artifacts",
-        "openark train",
+        "openark ship",
         "openark app-release",
         "openark env",
         "openark usage",
@@ -267,7 +267,7 @@
         "docs/live-truth-and-rollout-audit.md",
         "ark-render/tools/vps.ts",
         "ark-render/tools/vps/help.ts",
-        "ark-render/tools/vps/ship.ts",
+        "tools/ship.ts",
         "ark-render/tools/vps/live.ts",
         "tools/offsite-backup.ts"
       ],
@@ -315,8 +315,8 @@
       "id": "deploy-paths",
       "area": "server",
       "status": "overlapping",
-      "summary": "Five deploy/swap tools overlap: `openark vps ship`, `openark vps live`, `openark dev`, `openark reload`, `openark train`, and `openark sweep` (ask 104). See `docs/live-truth-and-rollout-audit.md`.",
-      "canonical": "openark live --brief (truth), openark sweep (30 s in-place swap), openark reload (post-land queue), openark train (player release)",
+      "summary": "`openark ship` is the one way trunk reaches players; it runs `openark vps panel`, `openark vps live` and `openark app-release` itself. `openark dev`, `openark reload` and `openark sweep` (ask 104) swap builds on running games. See `docs/live-truth-and-rollout-audit.md`.",
+      "canonical": "openark live --brief (truth), openark sweep (30 s in-place swap), openark reload (post-land queue), openark ship (player release)",
       "note": "Do not add another deploy script or local 'live state' JSON ledger."
     },
     {

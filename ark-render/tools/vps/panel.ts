@@ -5,6 +5,8 @@
 //   bun tools/vps.ts panel [--dry-run] [--bin <host path to ark>] [--panel-bin <host path to openark-panel>]
 //
 // Steps, each one timed line:
+//   live     what the box runs and from which commit (live-build.ts): a binary whose sources have not changed since is not
+//            built again. Until Dec 26 every run built all three for 4 min, also when only a mod's texture had changed
 //   build    Linux Blood `openark-panel` (via `blood-t3` on Linux compute, uploaded to an immutable
 //            `live/panel-<hash12>/` dir, or reused via `--panel-bin`), plus `ark` + `arkswarm`
 //            (`buildGateTools`, or reused via `--bin`)
@@ -23,7 +25,9 @@ import { builtinModDirs, checkBuiltinCookedMods, parseManifest } from "../../../
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { packDeltaFiles, REPO, shQuote, sshRun, type SshResult } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
+import { PANEL_BLOOD_INPUTS, panelRustInputs } from "../../../tools/ship-inputs.ts";
 import { buildGateTools, liveWorkspace } from "./live.ts";
+import { changedFiles, panelCommit, readLiveBuild } from "./live-build.ts";
 
 export const PANEL_BIN_NAME = "openark-panel";
 export const REMOTE_MODS_ROOT = "/srv/ark/server/ShooterGame/Content/Mods";
@@ -460,13 +464,12 @@ export async function cmdPanel(args: string[]) {
   try {
     const builtins = discoverBuiltinMods();
     let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
+    const live = await readLiveBuild();
+    const builtFrom = panelCommit(live);
+    const repoRoot = join(REPO, "..");
+    const unchanged = async (paths: string[]) => (await changedFiles(repoRoot, builtFrom, paths))?.length === 0;
     if (!dryRun) {
-      const curProbe = await sshRun("cat /srv/ark/releases/current.json 2>/dev/null || true", { capture: true });
-      let liveSha: string | null = null;
-      try {
-        const cur = JSON.parse(String(curProbe.stdout).trim()) as { full_sha?: string; sha?: string };
-        liveSha = cur.full_sha || cur.sha || null;
-      } catch {}
+      const liveSha = live.panel?.sha ?? null;
       guardChecked = checkWithLiveGuard({
         repo: REPO,
         target: "openark/panel",
@@ -486,6 +489,10 @@ export async function cmdPanel(args: string[]) {
         say(`ark tools build: skipped duplicate build, reusing ${bin} (--bin)`);
         return { ark: bin, swarm, compiled: "reused same-run build (--bin)" };
       }
+      if (await unchanged(panelRustInputs(repoRoot))) {
+        say(`ark tools build: skipped, sources unchanged since the live ${builtFrom}`);
+        return { ark: "/srv/ark/bin/ark", swarm: "/srv/ark/bin/arkswarm", compiled: "nothing" };
+      }
       const built = await buildGateTools();
       say(`ark tools build: ${built.compiled}; ${built.ark}`);
       return built;
@@ -496,6 +503,10 @@ export async function cmdPanel(args: string[]) {
         if (check.status !== 0) throw new Error(`panel --panel-bin ${panelBin}: ${panelBin} is not executable on the host`);
         say(`openark-panel build: reusing ${panelBin} (--panel-bin)`);
         return panelBin;
+      }
+      if (await unchanged(PANEL_BLOOD_INPUTS)) {
+        say(`openark-panel build: skipped, sources unchanged since the live ${builtFrom}`);
+        return "/srv/ark/bin/openark-panel";
       }
       const built = await buildAndStageBloodPanel({ say });
       say(`openark-panel build: ${(built.sizeBytes / 1_048_576).toFixed(2)} MiB (${built.sha256.slice(0, 12)}) in ${(built.ms / 1000).toFixed(1)} s; ${built.panelBin}`);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { reachedPackages } from "./plan.ts";
+import { reachedPackages, testedPackages } from "./plan.ts";
 
 const crates = [
   { name: "movement", dir: "games/movement", needs: [] },
@@ -17,4 +17,11 @@ test("a change reaches the crate that owns it and every crate built from that on
 test("a new lock file or compiler reaches every crate", () => {
   expect(reachedPackages(crates, ["games/server/Cargo.lock"]).size).toBe(crates.length);
   expect(reachedPackages(crates, ["rust-toolchain.toml"]).size).toBe(crates.length);
+});
+
+test("a crate of a paused product is tested only for a change in that product, not for one it shares with what ships", () => {
+  const all = [...crates, { name: "shared", dir: "helpers/shared", needs: [] }, { name: "live", dir: "live", needs: ["helpers/shared"] }, { name: "old", dir: "games/old", needs: ["helpers/shared", "games/movement"] }];
+  const tested = (...f: string[]) => [...testedPackages(all, f, ["live", "helpers/shared"])].sort();
+  expect(tested("helpers/shared/src/lib.rs")).toEqual(["helpers/shared", "live"]);
+  expect(tested("games/movement/src/fall.rs")).toEqual(["games/movement", "games/old", "games/server", "tools/host"]);
 });

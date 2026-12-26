@@ -1,4 +1,4 @@
-// Fast (<1s) offline repo checks and remote `ark gate verify` command builder for `vps live` and `vps ship`.
+// Fast (<1s) offline repo checks and remote `ark gate verify` command builder for `vps live`.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { checkModInfra } from "../../../tools/mod-infra.ts";
