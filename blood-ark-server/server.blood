@@ -131,8 +131,6 @@ pub struct ArkServer {
     pub turrets: GunnerSeats
     pub held: HeldItems
     pub departed: Set<u64>
-    /// What clients were last told of each survivor's status, by actor.
-    pub told_status: Map<u64, ToldStatus>
     pub bosses: BossWorld
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
@@ -418,7 +416,6 @@ pub fn ArkServer.new(
         ark_changed_ms: Map.new<u32, u64>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
-        told_status: Map.new<u64, ToldStatus>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
@@ -930,6 +927,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
         }
     }
+    srv.mark_watched_creatures()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     srv.drag_tick()
     srv.step_charges(dt)
@@ -982,7 +980,6 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_bosses(dt)
     srv.step_food_buffs(dt)
     srv.step_consumption(dt)
-    srv.step_status_sync(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {

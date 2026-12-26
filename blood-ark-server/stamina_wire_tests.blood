@@ -49,17 +49,15 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
             let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, 0u64, srv.multipliers, played)
             assert (srv.gameplay.food[ai] < 100.0f32 && srv.gameplay.water[ai] < 100.0f32) == !played.is_empty()
         }
-        srv.step_status_sync(0.5f32)
-        let told = srv.told_status.get(ai) ?? { assert false; return }
-        srv.gameplay.food[ai] = 99.0f32
-        srv.step_status_sync(0.4f32)
-        assert (srv.told_status.get(ai) ?? told).food == told.food
-        srv.step_status_sync(0.2f32)
-        assert (srv.told_status.get(ai) ?? told).food == 99.0f32
+        // Clients still have the food of the tick before last; the meal goes to them at once.
+        let starved = srv.gameplay.shared[ai]
+        assert starved.food < 100.0f32
+        for _ in 0..4 { let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, 0u64, srv.multipliers, [ai]) }
+        assert srv.gameplay.food[ai] < starved.food && srv.gameplay.shared[ai].food == starved.food
         srv.gameplay.food[ai] = 100.0f32
         srv.gameplay.water[ai] = 100.0f32
-        srv.step_status_sync(0.01f32)
-        assert (srv.told_status.get(ai) ?? told).food == 100.0f32
+        share_outside_change(srv.actors, mut srv.gameplay, ai)
+        assert srv.gameplay.shared[ai].food == 100.0f32
 
         srv.actors.flags[ai] = FLAG_SPRINT
         srv.actors.vx[ai] = 800.0f32

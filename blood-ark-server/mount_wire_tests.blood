@@ -40,7 +40,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     srv.gameplay.species_id[0] = SPECIES_PTERO
     srv.gameplay.is_tamed[0] = 1u8
     srv.metadata[0].class_name = "Ptero_Character_BP_C"
-
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
     let (conn, pm, ccache, pc_guid, _, dino_guid) = connect_cluster_udp_client(
         cfd, mut srv, qfd, gfd, game_addr, "Flyer", "76561198000777777", false,
     ) catch { std.sys.IoError { .. } => { assert false; return } }
@@ -69,7 +69,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     } catch { NetError { .. } => false }
     send_all(cfd, game_addr, mut conn)
     srv.poll_udp(qfd, gfd, 2u64)
-    assert srv.peers[0].view.dino_status[0].values[build_status_component_layout().property_index("MaxStatusValues") ?? 0u64] == .Float { v: srv.actors.max_health[0] }
+    assert srv.peers[0].view.dino_status[0].values[build_status_component_layout().property_index("ReplicatedGlobalMaxStatusValues") ?? 0u64] == .Float { v: srv.actors.max_health[0] }
     assert srv.gameplay.saddle_item_kind[0] == ITEM_PTERO_SADDLE
     assert srv.gameplay.mounted_dino_idx[pai] == 0i32
     // The client is told the saddle is worn; without that it never offers Ride.
