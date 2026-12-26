@@ -53,7 +53,8 @@ function scorer(linux = false): string {
   const key = sha256(files.map((f) => `${relative(ROOT, f)} ${sha256(readFileSync(f))}`).join("\n") + run(["rustc", "--version"], crate)).slice(0, 20);
   const kept = join(STORE, "bin", `built-${key}${linux ? "" : ".exe"}`);
   if (existsSync(kept)) return kept;
-  run(["compute", "--here", "--need", "local", "--", "cargo", "build", "--release", ...(linux ? ["--target", LINUX] : [])], crate);
+  const cargoCmd = ["cargo", "build", "--release", ...(linux ? ["--target", LINUX] : [])];
+  run(Bun.which("compute") ? ["compute", "--here", "--need", "local", "--", ...cargoCmd] : cargoCmd, crate);
   mkdirSync(dirname(kept), { recursive: true });
   copyFileSync(linux ? join(meta.target_directory, LINUX, "release", "openark-server-truth") : join(meta.target_directory, "release", "openark-server-truth.exe"), `${kept}.new`);
   renameSync(`${kept}.new`, kept);

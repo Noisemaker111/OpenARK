@@ -131,7 +131,8 @@ function buildAlone(tree: string, kept: string): string {
   run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
   const fresh = join(STORE, "servers", `new-${process.pid}${EXE}`);
   // Blood's linker takes forward slashes only.
-  run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, "blood-ark-server"));
+  const bloodCmd = ["blood", "build", "-o", fresh.replaceAll("\\", "/")];
+  run(Bun.which("compute") ? ["compute", "--here", "--", ...bloodCmd] : bloodCmd, join(source, "blood-ark-server"));
   renameSync(fresh, kept);
   // The newest builds are the ones trunk and its open branches score with.
   const dir = join(STORE, "servers");
@@ -182,11 +183,13 @@ function recordingsOf(family: string, pack: Pack): string[] {
 /** What one family still gets wrong, in seconds. Stock stands in for the recordings it does not play, so this is no score. */
 async function look(family: string, server: string | undefined, pack: Pack): Promise<number> {
   const t0 = performance.now();
+  checkPack(pack);
   const names = recordingsOf(family, pack);
-  const exe = server ? resolve(server) : await build(treeOf(), sourceKey(treeOf()));
+  const headTree = treeOf();
+  const exe = server ? resolve(server) : await build(headTree, sourceKey(headTree));
   const out = join(tmpdir(), `truth-look-${process.pid}.json`);
   try {
-    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", exe, "--content", contentDir(pack.content), "--only", names.join(","), "--out", out]);
+    run([join(STORE, "bin", `${scorerOf(pack)}${EXE}`), "score", "--pack", packDir(pack.files), "--server", exe, "--content", contentDir(pack.content), "--content-hash", pack.content, "--only", names.join(","), "--out", out]);
     const { features } = JSON.parse(readFileSync(out, "utf8")) as Score;
     const wrong = Object.entries(features).filter(([, bad]) => bad !== null);
     for (const [name, bad] of wrong) console.log(`DIFFER ${name}: ${bad}`);
@@ -208,11 +211,12 @@ async function main(args: string[]): Promise<number> {
   // The commit that brings the pack in has nothing before it to compare with.
   const compared = base !== undefined && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0;
   // Reading scores that are already kept builds and plays nothing, so it waits for no one. The pack is checked either way.
-  const allKept = [treeOf(), ...(compared ? [base] : [])].every((t) => existsSync(keptScore(sourceKey(t), pack)));
+  const headTree = treeOf();
+  const allKept = [headTree, ...(compared ? [base] : [])].every((t) => existsSync(keptScore(sourceKey(t), pack)));
   const done = allKept ? () => {} : await turn();
   try {
     checkPack(pack);
-    const now = await scoreTree(treeOf(), pack);
+    const now = await scoreTree(headTree, pack);
     const why = flag("--why");
     if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
     if (args.includes("--json")) {
@@ -247,7 +251,10 @@ async function scoreTree(tree: string, pack: Pack): Promise<Score> {
 }
 
 /** The server this checkout makes. */
-export const serverHere = (): Promise<string> => build(treeOf(), sourceKey(treeOf()));
+export const serverHere = (): Promise<string> => {
+  const headTree = treeOf();
+  return build(headTree, sourceKey(headTree));
+};
 
 if (import.meta.main) {
   process.exit(await main(process.argv.slice(2)).catch((e: Error) => {
