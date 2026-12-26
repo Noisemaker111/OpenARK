@@ -365,7 +365,22 @@ priv fn handle_island_ui_input(
                 write_line("ui_action: close_hub")
                 inv_ui_dirty = true
             }
-            .SwitchTab { tab } => { inv_active_tab = tab; write_line("ui_action: switch_tab=$tab"); inv_ui_dirty = true }
+            .SwitchTab { tab } => {
+                inv_active_tab = tab
+                if tab == 3u32 {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let tname = "Tribe of ${sess.player_name}"
+                            let sent = sess.send_create_tribe_rpc(tname)
+                            write_line("ui_action: tribe_tab create='$tname' rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                }
+                write_line("ui_action: switch_tab=$tab")
+                inv_ui_dirty = true
+            }
             .SelectInventorySlot { slot_idx } => { sel_inv_slot = .Some(slot_idx); write_line("ui_action: select_inv_slot=$slot_idx"); inv_ui_dirty = true }
             .UseInventorySlot { slot_idx } => {
                 sel_inv_slot = .Some(slot_idx)

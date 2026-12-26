@@ -1243,6 +1243,9 @@ pub fn UmgInventoryUi.hit_test_pointer(
     if tag == "hub_engrams" {
         return (move scope, .SwitchTab { tab: 2u32 })
     }
+    if tag == "hub_tribe" {
+        return (move scope, .SwitchTab { tab: 3u32 })
+    }
     if tag.starts_with("inv_slot:") {
         let idx = std.num.parse_u64(tag[9u64..tag.len()]) catch {
             std.Malformed { .. } => 0u64

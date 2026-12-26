@@ -32,6 +32,8 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == VK_RETURN) return 1 << 24;
     if (vk == 'T') return 1 << 25;
     if (vk == 'O') return 1 << 26;
+    if (vk == 'J') return 1 << 27; if (vk == 'U') return 1 << 28;
+    if (vk == 0xBA) return 1 << 29; if (vk == 0xBD) return 1 << 30; if (vk == 'M') return (int32_t)(1u << 31);
     return 0;
 }
 
