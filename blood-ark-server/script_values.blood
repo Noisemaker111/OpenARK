@@ -9,6 +9,9 @@ priv const CPF_NET: u64 = 0x20u64
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack.uasset GatherPack ReplicatedPackSize
 priv const PACK_COUNT: str = "ReplicatedPackSize"
 
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset BPTimerServer EyesActivated
+priv const NIGHT_EYES: str = "EyesActivated"
+
 /// What one species' Blueprints add to a creature's replicated properties.
 pub struct ScriptProps {
     /// `APrimalDinoCharacter`'s layout with the Blueprints' own properties behind it.
@@ -240,7 +243,38 @@ pub fn ArkServer.with_script_values(srv: ArkServer, i: u64, native: Vec<RepPropV
     if facts.pack_max > 0u64 {
         let _ = facts.layout.set_by_name(mut vals, PACK_COUNT, .Int32 { v: srv.pack_count(i, facts.pack_radius, facts.pack_max) })
     }
+    // Eyes that glow in the dark are lit whenever it is not day.
+    let _ = facts.layout.set_by_name(mut vals, NIGHT_EYES, .Bool { v: !srv.day_clock.is_day(srv.day_time_secs) })
     .Some((facts.layout.clone(), move vals, RepState { values: move known }))
+}
+
+/// At dawn and dusk, the creatures whose eyes glow at night tell everyone who already sees them.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset BPTimerServer FlushNetDormancy, EyesActivated
+fn ArkServer.turn_night_eyes(mut srv: ArkServer) {
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    for pi in 0..srv.peers.len() {
+        for k in 0..srv.peers[pi].dino_actor_indices.len() {
+            let ai = srv.peers[pi].dino_actor_indices[k]
+            if ai == NO_ACTOR || ai >= srv.gameplay.len() { continue }
+            let sent = srv.peers[pi].dino_channels[k].rep_state.values.clone()
+            let .Some((layout, vals, _)) = srv.with_script_values(ai, sent) else { continue }
+            let .Some(.Bool { v: lit }) = layout.get_by_name(vals, NIGHT_EYES) else { continue }
+            let native = sent.len()
+            // They hold every other value already, and the eyes as they were.
+            let before = vals.clone()
+            let _ = layout.set_by_name(mut before, NIGHT_EYES, .Bool { v: !lit })
+            srv.peers[pi].dino_channels[k].rep_state = RepState { values: move before }
+            let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[k])
+            if (try {
+                srv.peers[pi].dino_channels[k].replicate_properties(
+                    spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+                )?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
+            srv.peers[pi].dino_channels[k].rep_state.values.truncate(native)
+        }
+    }
 }
 
 @tag("game-files")
@@ -256,6 +290,8 @@ test "a species sends what its own Blueprints declare, on from the native handle
         assert hesp.layout.property_index("TimeOfLastFeeding") == .Some(hesp.layout.properties.len() - 1u64) && hesp.defaults[1] == .Double { v: 20.0 }
         let .Some(raptor) = read_script_props(roots, "/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP") else { assert false; return }
         assert raptor.pack_max == 6u64 && raptor.pack_radius == 6000.0f32
+        let .Some(troodon) = read_script_props(roots, "/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP") else { assert false; return }
+        assert troodon.layout.get_by_name(troodon.layout.default_values(), NIGHT_EYES) == .Some(.Bool { v: false })
         assert read_script_props(roots, "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP").is_none()
     }
 }
