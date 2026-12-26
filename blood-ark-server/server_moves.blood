@@ -269,12 +269,13 @@ fn ArkServer.step_walker(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArg
     let old = srv.environment.walkers.lookup(ai)
     let going = match old { .Some((last, _)) => last.vel, .None => Vec3.zero() }
     let run = if running && going.unit_flat().dot(fwd) > 0.8f32 { rules.running_modifier } else { 1.0f32 }
+    let here = match old { .Some((last, _)) => last.at, .None => mv.client_loc }
     let r = WalkRules {
         radius: SURVIVOR_CAPSULE_RADIUS, half, step: SURVIVOR_MAX_STEP_HEIGHT,
-        floor_z: SURVIVOR_WALKABLE_FLOOR_Z, volume_z: srv.collision.floor_z_at(mv.client_loc),
+        floor_z: SURVIVOR_WALKABLE_FLOOR_Z, volume_z: srv.collision.floor_z_at(here),
         max_speed: base * run * srv.survivor_speed_modifier(ai), walk_speed: base, backwards: 0.65f32, forward: fwd,
     }
-    let near = srv.structures.pieces_near(match old { .Some((last, _)) => last.at, .None => mv.client_loc })
+    let near = srv.structures.pieces_near(here)
     if old is .Some((last, stamp)) {
         let dt = mv.timestamp - stamp
         if dt <= 0.0f32 {
