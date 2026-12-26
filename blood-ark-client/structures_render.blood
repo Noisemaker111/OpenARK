@@ -643,7 +643,7 @@ pub fn placed_pieces_from_replicated_structures(
         }
         let open_extra = if st.is_door_open { 1.48f32 } else { 0.0f32 }
         let yaw_rad = st.yaw_deg * (std.f32.PI / 180.0f32) + open_extra
-        let is_lit = st.kind == STRUCT_KIND_CAMPFIRE || st.kind == STRUCT_KIND_STANDING_TORCH
+        let is_lit = st.is_activated && (st.kind == STRUCT_KIND_CAMPFIRE || st.kind == STRUCT_KIND_STANDING_TORCH)
         out.push(PlacedBasePiece {
             kind: st.kind,
             x: wx, y: wy, z: wz,

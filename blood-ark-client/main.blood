@@ -2566,6 +2566,7 @@ pub fn main() -> u8 {
             return cmd_inspect(args[1])
         }
         if dispatch_player_cmd(cmd, args.view_of()) is .Some(code) { return code }
+        if cmd == "two-player-audit" { return cmd_two_player_audit(if args.len() >= 2u64 { args[1] } else { "127.0.0.1:27777" }, 20_000u64) }
         if cmd == "live-gameplay-audit" {
             if args.len() < 2u64 {
                 write_line("usage: blood-ark-client live-gameplay-audit <ip:game_port> [--name Survivor] [--timeout MS]")

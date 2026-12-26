@@ -997,21 +997,21 @@ priv fn net_contains_nocase(haystack: str, needle: str) -> bool {
 }
 
 priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
-    if net_contains_nocase(arch_path, "thatchfloor") { 1u16 }
-    else if net_contains_nocase(arch_path, "woodfloor") { 2u16 }
-    else if net_contains_nocase(arch_path, "stonefloor") { 3u16 }
-    else if net_contains_nocase(arch_path, "thatchwallwithdoor") { 10u16 }
-    else if net_contains_nocase(arch_path, "woodwallwithdoor") { 11u16 }
-    else if net_contains_nocase(arch_path, "stonewallwithdoor") { 12u16 }
-    else if net_contains_nocase(arch_path, "thatchwall") { 4u16 }
-    else if net_contains_nocase(arch_path, "woodwall") { 5u16 }
-    else if net_contains_nocase(arch_path, "stonewall") { 6u16 }
-    else if net_contains_nocase(arch_path, "thatchceiling") { 7u16 }
-    else if net_contains_nocase(arch_path, "woodceiling") { 8u16 }
-    else if net_contains_nocase(arch_path, "stoneceiling") { 9u16 }
-    else if net_contains_nocase(arch_path, "thatchdoor") { 13u16 }
-    else if net_contains_nocase(arch_path, "wooddoor") { 14u16 }
-    else if net_contains_nocase(arch_path, "stonedoor") { 15u16 }
+    if net_contains_nocase(arch_path, "thatchfloor") || net_contains_nocase(arch_path, "thatch_floor") { 1u16 }
+    else if net_contains_nocase(arch_path, "woodfloor") || net_contains_nocase(arch_path, "floor_wood") { 2u16 }
+    else if net_contains_nocase(arch_path, "stonefloor") || net_contains_nocase(arch_path, "floor_stone") { 3u16 }
+    else if net_contains_nocase(arch_path, "thatchwallwithdoor") || net_contains_nocase(arch_path, "thatch_doorframe") { 10u16 }
+    else if net_contains_nocase(arch_path, "woodwallwithdoor") || net_contains_nocase(arch_path, "doorframe_wood") { 11u16 }
+    else if net_contains_nocase(arch_path, "stonewallwithdoor") || net_contains_nocase(arch_path, "doorframe_stone") { 12u16 }
+    else if net_contains_nocase(arch_path, "thatchwall") || net_contains_nocase(arch_path, "thatch_wall") { 4u16 }
+    else if net_contains_nocase(arch_path, "woodwall") || net_contains_nocase(arch_path, "wall_wood") { 5u16 }
+    else if net_contains_nocase(arch_path, "stonewall") || net_contains_nocase(arch_path, "wall_stone") { 6u16 }
+    else if net_contains_nocase(arch_path, "thatchceiling") || net_contains_nocase(arch_path, "thatch_ceiling") { 7u16 }
+    else if net_contains_nocase(arch_path, "woodceiling") || net_contains_nocase(arch_path, "ceiling_wood") { 8u16 }
+    else if net_contains_nocase(arch_path, "stoneceiling") || net_contains_nocase(arch_path, "ceiling_stone") { 9u16 }
+    else if net_contains_nocase(arch_path, "thatchdoor") || net_contains_nocase(arch_path, "thatch_door") { 13u16 }
+    else if net_contains_nocase(arch_path, "wooddoor") || net_contains_nocase(arch_path, "door_wood") { 14u16 }
+    else if net_contains_nocase(arch_path, "stonedoor") || net_contains_nocase(arch_path, "door_stone") { 15u16 }
     else if net_contains_nocase(arch_path, "simplebed") || net_contains_nocase(arch_path, "structurebed") { 16u16 }
     else if net_contains_nocase(arch_path, "storagebox") { 17u16 }
     else if net_contains_nocase(arch_path, "campfire") { 23u16 } else if net_contains_nocase(arch_path, "supplycrate") { 30u16 }
@@ -1464,7 +1464,7 @@ pub fn decode_actor_channel_bunch_full_into(
     }
 
     let actor_guid = channel_actors.lookup(b.ch_index) ?? 0u32
-    let is_structure_ch = b.ch_index >= CLIENT_CH_FIRST_STRUCTURE
+    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !actors.contains(actor_guid))
     if b.open {
         let ag = read_object_ref_depth_c(mut r, buf, 0u32)?
         actor_guid = ag
@@ -1479,8 +1479,24 @@ pub fn decode_actor_channel_bunch_full_into(
             if arch_path.contains("PlayerController") || b.ch_index == CLIENT_CH_PLAYER_CONTROLLER {
                 let _net_player_idx = r.read_u8(buf)?
             }
+            let inferred_sp = infer_dino_species_kind(arch_path)
             let inferred_kind = infer_structure_kind_from_path(arch_path)
-            if is_structure_ch || inferred_kind > 0u16 {
+            if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
+                if !player_status.has_spawn_pos {
+                    player_status.has_spawn_pos = true
+                    player_status.spawn_ue_x = lx
+                    player_status.spawn_ue_y = ly
+                    player_status.spawn_ue_z = lz
+                }
+            } else if inferred_sp != DINO_SPECIES_UNKNOWN || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER && inferred_kind == 0u16) {
+                is_structure_ch = false
+                actors.insert(ag, ReplicatedActorState {
+                    actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz,
+                    species_kind: inferred_sp, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+                })
+                dino_channels.insert(ag, b.ch_index)
+                dino_updates += 1u64
+            } else if inferred_kind > 0u16 {
                 is_structure_ch = true
                 structures.insert(ag, ReplicatedStructureState {
                     actor_guid: ag,
@@ -1503,21 +1519,6 @@ pub fn decode_actor_channel_bunch_full_into(
                     tribe_name: "",
                 })
                 struct_updates += 1u64
-            } else if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
-                if !player_status.has_spawn_pos {
-                    player_status.has_spawn_pos = true
-                    player_status.spawn_ue_x = lx
-                    player_status.spawn_ue_y = ly
-                    player_status.spawn_ue_z = lz
-                }
-            } else if (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER) || (b.ch_index != CLIENT_CH_SHOOTER_CHARACTER && net_contains_nocase(arch_path, "playerpawn")) {
-                let sp = infer_dino_species_kind(arch_path)
-                actors.insert(ag, ReplicatedActorState {
-                    actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz,
-                    species_kind: sp, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
-                })
-                dino_channels.insert(ag, b.ch_index)
-                dino_updates += 1u64
             }
         }
     }
@@ -1626,7 +1627,7 @@ pub fn decode_actor_channel_bunch_full_into(
                 structures.insert(actor_guid, move cur_st)
                 struct_updates += 1u64
             }
-        } else if b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER && is_actor {
+        } else if (actors.contains(actor_guid) || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER)) && is_actor {
             let mv: Option<ReplicatedActorState> = .None
             let vit = CharacterVitalsUpdate.empty()
             let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv, mut vit) catch {
