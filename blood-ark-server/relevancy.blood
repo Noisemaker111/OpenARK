@@ -559,6 +559,20 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         if arriving { status.live_values = status.layout.default_values() }
         d_subs.push(status)
     }
+    if !arriving && srv.dino_has_structure_painting(species) {
+        let p_guid = srv.guid_cache.get_or_assign_static(d_guid, "StructurePainting1", .None)
+        let p_layout = build_painting_component_layout()
+        let p_vals = p_layout.default_values()
+        let saved_pid = if ai < srv.metadata.len() { srv.metadata[ai].unique_painting_id } else { 0i32 }
+        let pid = if saved_pid > 0i32 { saved_pid } else { (((srv.gameplay.dino_id1[ai] ^ srv.gameplay.dino_id2[ai]) % 2_000_000_000u32) + 1u32).to_i32() }
+        let _ = p_layout.set_by_name(mut p_vals, "bIsActive", .Bool { v: true })
+        let _ = p_layout.set_by_name(mut p_vals, "UniquePaintingId", .Int32 { v: pid })
+        let p_sent = RepState.new(p_layout)
+        d_subs.push(SubobjectRepEntry {
+            guid: p_guid, class_guid: srv.stock_guids.painting_component_class, stably_named: true,
+            layout: move p_layout, live_values: move p_vals, rep_state: move p_sent,
+        })
+    }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     let native = d_vals.len()
     let layout = srv.layout_dino.clone()
